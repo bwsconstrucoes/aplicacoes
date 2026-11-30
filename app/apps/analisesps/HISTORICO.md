@@ -12304,6 +12304,9 @@ somente Solicitações de uma conta especifica"*.
 - **A tela não mudou** (decisão dele, 30/11/2026). Folha do mês: nada muda.
 - Testes: `test_analisesps_folha_decimo.py` (terços sem perder centavo, relatório em
   meses, recorte por conta, folha do mês em dias, análise sem dias).
+- **Publicada em 30/11/2026** (sem migração). Na suíte, só duas falhas, de fora desta
+  área e que falham igual na `main` pura: `test_relatorios_especie_banco` (fluxo do
+  financeiro do ERP). Falta o dono abrir o relatório da folha do 13º de verdade e conferir.
 
 #### Leva 290 — O cadastro de colaboradores passa a vir do ERP; a planilha sai (27/11/2026)
 
