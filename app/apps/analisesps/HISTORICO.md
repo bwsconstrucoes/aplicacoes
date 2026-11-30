@@ -12415,6 +12415,12 @@ somente Solicitações de uma conta especifica"*.
   dia (mês com carga não usa o relatório) — nada a desfazer.
 - **Publicado em 27/11/2026, com a leva 285** (sem migração). Falta o dono enviar o
   relatório anual pela tela do 13º e conferir a divisão por obra.
+- **30/11/2026 — conferido com o dono:** ele achou que o mês da planilha valia "um dia".
+  Não vale: a conta é por MÊS para todos (exemplo: 8 meses na A pela planilha, set/out
+  na B, nov na C → 8/11, 2/11, 1/11). O que confunde é a TELA: a coluna "Dias" conta o
+  mês da planilha como 1 ao lado dos dias reais, o "Valor x Dia" sai dessa mistura, e há
+  um centavo de arredondamento (800,01/199,99). Ele abriu a janela de uma pessoa, viu a
+  distribuição certa e **decidiu não mudar a tela** ("não"). Não reabrir sem ele pedir.
 
 #### Leva 285 — Tela do Ponto: a frase "credenciais recusadas" só quando a falha é a credencial (27/11/2026)
 
