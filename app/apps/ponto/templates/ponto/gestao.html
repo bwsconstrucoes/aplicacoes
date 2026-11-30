@@ -1774,7 +1774,7 @@ function desenharPainel() {
   const P = PAINEL, p = P.pessoa;
   const pend = (P.pedidos || []).filter(x => String(x.status).startsWith("AGUARDANDO")).length + (P.em_conferencia || []).length;
   els("dp-titulo").textContent = p.nome;
-  const quem = {id: p.id, nome: p.nome, obra: (p.obra_principal || {}).codigo};
+  const quem = {id: p.id, nome: p.nome, obra: (p.obra_principal || {}).codigo, regime_banco: p.regime_banco};
   // A FICHA ÚNICA (13/11/2026, o dono: "eu cliquei no cadastro da pessoa, a partir daquele nome, tudo que envolve a
   // pessoa eu tenho acesso"): o cadastro e os pagamentos do ERP entram como abas; "Cadastro" do ponto virou
   // "Configuração do ponto" (a chave continua "cadastro" — os atalhos das outras telas abrem nela).
@@ -3619,7 +3619,10 @@ async function lancarAfastamento(p, depois) {
         {valor: "AFASTAMENTO", rotulo: "Afastamento (INSS, acidente, maternidade)"},
         {valor: "DECLARACAO", rotulo: "Declaração de comparecimento (consulta, exame)"},
         ...abonos.map(a => ({valor: `AB:${escapar(a.codigo)}`, rotulo: escapar(rotuloDoAbono(a))})),
-        {valor: "ABONO", rotulo: "Abono (outro motivo)"}]},
+        {valor: "ABONO", rotulo: "Abono (outro motivo)"},
+        // a folga do banco pelo DP (30/11/2026, o dono: "melhor lançar folga do banco"): só para quem tem banco
+        ...(["BANCO_6_MESES", "BANCO_12_MESES"].includes(p.regime_banco)
+            ? [{valor: "FOLGA_BANCO", rotulo: "Folga do banco de horas (o dia é abonado e as horas saem do banco)"}] : [])]},
       {nome: "subtipo", rotulo: "Tipo de licença", tipo: "select", valor: "", largura: 3, opcoes: opcoesDeLicenca(lic)},
       {nome: "data_inicio", rotulo: "Primeiro dia", tipo: "date", obrigatorio: true, largura: 1},
       {nome: "data_fim", rotulo: "Último dia", tipo: "date", largura: 1,
@@ -3652,7 +3655,8 @@ async function lancarAfastamento(p, depois) {
       data_fim: fim || r.data_inicio, descricao: r.descricao, cid: r.cid,
       medico: r.medico, crm: r.crm, documento_base64: conteudo,
       documento_nome: r.documento ? r.documento.name : "", aprovar_ja: true});
-    aviso("mensagem", "Afastamento lançado e aprovado. Os dias já aparecem abonados.", "ok");
+    aviso("mensagem", r.tipo === "FOLGA_BANCO" ? "Folga do banco lançada e aprovada: o dia fica abonado e as horas saíram do banco."
+                                               : "Afastamento lançado e aprovado. Os dias já aparecem abonados.", "ok");
     if (depois) await depois();
   } catch (e) { falhou(e); }
 }

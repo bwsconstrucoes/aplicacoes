@@ -391,6 +391,10 @@ parte dos buracos, você corrige também"*.
 - **Buraco 4 — domingo e feriado:** não entram mais no banco; a hora extra desses dias vai para a folha com o
   percentual do dia (feriado compensado da 12x36 é dia comum). **Decisão minha, dita ao dono para trocar** se a
   convenção mandar creditar em dobro.
+- **A falta do dia inteiro continua falta** (desconto em folha), também para quem tem banco — perguntado pelo dono, que
+  preferiu: *"melhor lançar folga do banco"*. Por isso o DP ganhou **"Folga do banco de horas"** em Lançar afastamento
+  (ficha da pessoa e espelho), só para quem tem banco de 6/12 meses, já aprovada: abona o dia e tira as horas do
+  banco. Antes só existia pelo aplicativo (a pessoa, o administrativo ou o aparelho da obra).
 - Testes: `tests/test_ponto_banco_horas_buracos_banco.py` (as regras puras; a compensação no mês no fechamento; o
   domingo na folha; o pagamento e o desconto no fechamento; o vencido pago uma vez; o alerta de quem sai) e o de
   `test_ponto_gestao_banco.py` que exigia o acordo (agora cobra). Telas conferidas no navegador. SEM MIGRAÇÃO.

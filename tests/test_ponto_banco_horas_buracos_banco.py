@@ -181,3 +181,24 @@ def test_o_credito_vencido_e_pago_uma_vez_e_quem_sai_aparece(app, mundo, banco):
         with banco.connect() as c:
             c.execute(text("UPDATE colaboradores SET demissao = NULL WHERE id = :i"), {"i": mundo["joao"]})
             c.commit()
+
+
+@pytest.mark.banco
+def test_o_dp_lanca_a_folga_do_banco_no_erp(app, mundo, banco):
+    """30/11/2026, o dono: "melhor lançar folga do banco" — o DP lança em Lançar afastamento, já aprovada."""
+    from app.apps.ponto import db, horario
+    from app.apps.ponto.core import espelho
+    dia = dias_de_trabalho_antes(banco, horario.hoje(), quantos=1, dias_da_semana=(0, 1, 2, 3))[0]
+    dp = como(app, mundo["dp"])
+    corpo = {"tipo": "FOLGA_BANCO", "colaborador_id": mundo["joao"], "data_inicio": dia.isoformat(),
+             "data_fim": dia.isoformat(), "descricao": "folga combinada", "aprovar_ja": True}
+    assert dp.post("/erp/api/ponto/afastamentos", json=corpo).status_code == 400        # sem banco, não
+    _regime(dp, mundo, "BANCO_12_MESES", dia - dt.timedelta(days=30))
+    r = dp.post("/erp/api/ponto/afastamentos", json=corpo)
+    assert r.status_code == 201, r.get_json()
+    with db.conexao() as conn:
+        d = espelho.montar(conn, mundo["joao"], dia, dia)["dias"][0]
+        assert d["situacao"] == "ABONADO" and not d["falta"]
+        lanc = db.todos(conn, "SELECT tipo, minutos FROM ponto.banco_lancamentos WHERE colaborador_id = :c",
+                        c=mundo["joao"])
+    assert [(l["tipo"], l["minutos"]) for l in lanc] == [("FOLGA", -540)]
