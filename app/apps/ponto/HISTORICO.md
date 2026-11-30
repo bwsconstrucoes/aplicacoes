@@ -365,6 +365,27 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (9) — A redução do aviso prévio trabalhado no ponto; o ponto para no último dia trabalhado
+
+O dono: *"quando a gente dá o aviso de alguém, tem que optar por redução de jornada, 2 horas, ou falta de 7 dias
+corridos ao final (…) a folha de ponto tem que saber interpretar (…) para não considerar as 2 horas que ela saiu mais
+cedo como falta parcial (…) nem essas últimas 7 faltas"*. A escolha JÁ EXISTIA no pedido de desligamento do ERP
+(`dp_solicitacoes.dados.reducao_jornada`, o DP preenche no atendimento; vai no texto do aviso) — o ponto não lia.
+- **O ponto lê** (`core/aviso_previo.py`, lido no `Lote` e no espelho de uma pessoa): do pedido de desligamento mais
+  recente, não cancelado nem recusado, de AVISO TRABALHADO. DUAS_HORAS: em cada dia de trabalho do aviso (do dia
+  seguinte ao aviso até o 30º dia — Súmula 380), até 2 h abonadas: sair 2 h mais cedo não dá débito nem "saída
+  antecipada". SETE_DIAS: os 7 últimos dias corridos do aviso abonados. O dia diz por quê ("Aviso prévio — 2 horas
+  a menos por dia (CLT art. 488)"). Quem trabalha o dia inteiro na redução NÃO ganha extra por isso (decisão minha:
+  é direito da pessoa; se trabalhou, o DP decide se paga).
+- **O fim do trabalho no ponto passou a ser o ÚLTIMO DIA TRABALHADO** (`cadastros._FIM_DO_TRABALHO` =
+  `LEAST(c.demissao, c.ultimo_dia)`): a data de saída do aviso PROJETA os dias indenizados (o proporcional da Lei
+  12.506 e os 7 dias), e o ponto contava esses dias como falta. Sem último dia no cadastro, vale a saída (como antes).
+  Depois do último dia trabalhado, a pessoa sai do ponto (não bate).
+- **No ERP (área do DP — registrado também em `HISTORICO_PESSOAL.md`):** com SETE_DIAS, a sugestão do último dia no
+  atendimento é o 30º dia MENOS 7 (`dp_analise.sugestoes_do_desligamento`), e o texto do aviso diz até quando vai o
+  aviso e qual é o último dia de trabalho (`desligamento_processo`).
+- Testes: `tests/test_ponto_aviso_previo_banco.py` e um caso novo em `tests/test_dp_analise.py`. SEM MIGRAÇÃO.
+
 ## 30/11/2026 (8) — A batida a mais sai sozinha, e aparece riscada
 
 O dono, em três dias com 5 batidas (06:54 12:02 13:00 16:19 17:01; 07:01 11:55 13:01 15:20 18:12; 06:40 12:00 12:41

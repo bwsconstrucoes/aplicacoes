@@ -379,6 +379,7 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Que dias do Fulano foram corrigidos por ajuste? 🔒 (Relatórios › Fechamento › Horas extras por obra: o ✎ ao lado do dia; na janela da pessoa, as batidas "AJUSTADA"; desde 25/11/2026)
 - O que foi aprovado (ou negado) nas Validações na semana passada, e por quem? 🔒 (Validações › "Já decididos": a data é a da DECISÃO, não a do pedido; pedidos e batidas em conferência; desde 30/11/2026; muda conforme quem pergunta)
 - O que exatamente foi abonado na declaração do Fulano no dia X? 🔒 (o espelho › clique na declaração: o horário da declaração e o abono — dia todo, só o período, N horas ou nada)
+- O Fulano está no aviso com redução de jornada? Qual? 🔒 (o pedido de desligamento › "Redução da jornada no aviso trabalhado"; no espelho, os dias do aviso dizem "Aviso prévio — 2 horas a menos por dia" ou "7 dias corridos de folga no fim"; desde 30/11/2026)
 - Quem tem banco de horas sem o acordo assinado? 🔒 (Ponto › Banco de horas: "⚠ acordo pendente"; alerta "Banco de horas sem o acordo assinado"; desde 30/11/2026 o acordo não trava o cadastro)
 - Quanto do banco do Fulano venceu e foi pago? 🔒 (Ponto › Banco de horas › a pessoa: os lançamentos "Pagamento" feitos por "sistema (crédito vencido do banco)"; vão para o fechamento como hora extra; desde 30/11/2026)
 - Quem vai sair com saldo no banco de horas? 🔒 (alerta "Vai sair com saldo no banco de horas"; e a Conferência do fechamento; "sair" = data de saída marcada no cadastro)

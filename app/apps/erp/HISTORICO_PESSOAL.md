@@ -25,6 +25,20 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 
 ---
 
+
+## 30/11/2026 — (feito pelo chat do PONTO) Os 7 dias de folga do aviso antecipam o último dia trabalhado
+
+O dono, no chat do ponto: *"quando há redução de jornada, isso aí deveria impactar no ponto (…) e no último dia
+trabalhado"*. O campo `reducao_jornada` (DUAS_HORAS / SETE_DIAS) já existia no atendimento do desligamento; mudou:
+- `dp_analise.sugestoes_do_desligamento`: no AVISO_TRABALHADO com SETE_DIAS, o último dia sugerido é o 30º dia do
+  aviso menos 7 (a saída projetada não muda), com a explicação.
+- `desligamento_processo` (o texto do aviso): com SETE_DIAS, "trabalhado por 30 dias, até <30º dia> (…) O último
+  dia de trabalho é <…>".
+- **O ponto passou a ler a redução** (2 h abonadas por dia do aviso, ou os 7 dias abonados) e a parar no
+  `ultimo_dia` do cadastro, e não na data de saída projetada — ver `app/apps/ponto/HISTORICO.md`, 30/11 (9).
+- ⚠️ A sugestão é calculada com o que está no pedido quando a janela abre: se o DP escolher "7 dias" no mesmo
+  atendimento, confira o último dia (ou reabra a janela).
+
 ## Onde o trabalho está
 
 Cadastro de pessoas, as etapas do DP (a fila de trabalho dele),

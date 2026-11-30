@@ -422,10 +422,16 @@ def texto_do_aviso(s: Session, sol: dict[str, Any]) -> tuple[str, str, str]:
                 if reducao == "SETE_DIAS" else
                 "com a redução de jornada da lei (2 horas por dia ou 7 dias "
                 "corridos no fim), à sua escolha")
+        # 30/11/2026: com os 7 dias de folga no fim, o aviso vai até o 30º dia,
+        # mas o último dia TRABALHADO é 7 dias antes — o texto diz os dois
+        fim_aviso = esp["ultimo_dia"] if reducao == "SETE_DIAS" else ultimo
         texto_ = (f"{empresa} comunica a {quem} que o seu contrato de trabalho "
                   f"será encerrado, sem justa causa, e lhe concede nesta data, "
                   f"{br(aviso)}, o aviso prévio.\n\nO aviso será TRABALHADO "
-                  f"por 30 dias, até {br(ultimo)}, {como} (CLT art. 488).")
+                  f"por 30 dias, até {br(fim_aviso)}, {como} (CLT art. 488).")
+        if reducao == "SETE_DIAS":
+            trabalhado = ultimo if ultimo < fim_aviso else fim_aviso - timedelta(days=7)
+            texto_ += f" O último dia de trabalho é {br(trabalhado)}."
         if esp["indenizados"]:
             texto_ += (f" Os outros {esp['indenizados']} dias do aviso "
                        "proporcional (Lei 12.506/2011) serão indenizados; a "
