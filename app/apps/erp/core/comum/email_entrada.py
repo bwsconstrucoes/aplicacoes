@@ -422,7 +422,7 @@ def _mover_para_a_pasta_do_agente(s: Session, caixa, uids: list[bytes]) -> str:
 # A RODADA: ler, casar, arquivar, conferir
 # ---------------------------------------------------------------------------
 def rodada(s: Session, usuario: Optional[Usuario] = None, *,
-           gravar: bool = True) -> dict[str, Any]:
+           gravar: bool = True, teto: Optional[int] = None) -> dict[str, Any]:
     """Lê as não lidas, casa cada uma e entrega o retorno ao pedido.
 
     `gravar=False` só olha e conta — é o botão "conferir" da tela, para ver o
@@ -462,7 +462,8 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
         ok, dados = caixa.uid("SEARCH", None, "UNSEEN", "SINCE", desde)
         if ok != "OK":
             return {**rel, "erro": "o servidor não respondeu à busca"}
-        uids = _so_as_novas(s, caixa, (dados[0] or b"").split())[:TETO_MENSAGENS]
+        uids = _so_as_novas(s, caixa,
+                            (dados[0] or b"").split())[:(teto or TETO_MENSAGENS)]
         for uid in uids:
             rel["olhou"] += 1
             try:

@@ -310,6 +310,36 @@ def obras_da_pessoa(conn: Connection, colaborador_id: int) -> set[int]:
     return obras
 
 
+def obras_de_varias_pessoas(conn: Connection,
+                            ids: list[int]) -> dict[int, set[int]]:
+    """O mesmo que `obras_da_pessoa`, para MUITA gente, em duas consultas.
+
+    ⚑ POR QUE EXISTE (30/11/2026). `obras_da_pessoa` custa DUAS idas ao banco
+    por pessoa, e a tela de validações do ponto a chamava dentro de um laço de
+    até mil ocorrências — até **2.000 consultas numa abertura de tela**. Na
+    tela de Saúde que o dono mandou, essa rota aparecia com **14,8 segundos de
+    média** e 49 s no pior caso: a segunda que mais consumia o sistema.
+
+    Com 4 pistas (1 worker × 4 threads), uma abertura dessas segurava uma
+    delas por quinze segundos — e é por isso que o financeiro travava quando o
+    DP ia conferir o ponto.
+    """
+    ids = [int(i) for i in dict.fromkeys(ids) if i]
+    if not ids:
+        return {}
+    saida: dict[int, set[int]] = {i: set() for i in ids}
+    for l in db.todos(conn, """
+            SELECT colaborador_id, obra_id FROM ponto.colaborador_obras
+             WHERE colaborador_id = ANY(:ids)
+        """, ids=ids):
+        saida.setdefault(int(l["colaborador_id"]), set()).add(int(l["obra_id"]))
+    for l in db.todos(conn, _sql_colaborador(conn) + " WHERE c.id = ANY(:ids)",
+                      ids=ids, jornada_padrao=JORNADA_PADRAO):
+        if l.get("obra_id"):
+            saida.setdefault(int(l["id"]), set()).add(int(l["obra_id"]))
+    return saida
+
+
 def funcoes_de(conn: Connection, ids: list[int]) -> dict[int, str]:
     """{pessoa: função} — da mesma base do resto do ponto (o ERP ou o Registro de Colaboradores)."""
     if not ids:

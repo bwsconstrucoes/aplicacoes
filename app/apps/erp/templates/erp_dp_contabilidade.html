@@ -436,6 +436,14 @@ async function acaoCaixa(qual){
     const r = await api(`/erp/api/dp/caixa/${qual}`, {method: "POST"});
     if (qual === "testar") {
       aviso("cx-msg", `Conectou. ${r.nao_lidas} mensagem(ns) não lida(s).`, "ok");
+    } else if (qual === "ler") {
+      // ⚑ "LER AGORA" PASSOU A SER UM PEDIDO (30/11/2026). A leitura inteira
+      // dentro do clique custava 40 s de média e 106 s no pior caso, segurando
+      // um quarto do sistema. Agora ela entra na fila que já lê essa caixa de
+      // hora em hora, e a tela volta na hora.
+      aviso("cx-msg", escapar(r.recado || "Leitura pedida."), "ok");
+      // uma espiada depois, para a lista já mostrar o que entrou
+      setTimeout(carregarCaixa, 8000);
     } else {
       // 26/11/2026: a tela é redesenhada ANTES do recado — antes, o recado
       // aparecia e sumia no mesmo instante, e ninguém sabia se tinha lido.

@@ -15086,13 +15086,46 @@ def api_dp_caixa_acao(acao: str):
     "Ler agora" ao DP, que recebia "sem permissão". Ler a caixa é trabalho do
     DP; configurá-la (servidor, senha) continua na rota de configuração."""
     from app.apps.erp.core.comum import email_entrada
+    # Quantas mensagens o "conferir" olha: o suficiente para a pessoa decidir,
+    # pouco o bastante para a espera caber numa tela. O "ler" não tem teto aqui
+    # porque roda na fila.
+    TETO_DA_CONFERENCIA = 10
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
             if acao == "testar":
                 r = email_entrada.testar(s)
-            elif acao in ("ler", "conferir"):
-                r = email_entrada.rodada(s, usuario, gravar=(acao == "ler"))
+            elif acao == "ler":
+                # ⚑ "LER AGORA" PEDE A LEITURA, NÃO SEGURA A TELA (30/11/2026).
+                #
+                # Antes, apertar o botão fazia a rodada inteira DENTRO do
+                # pedido: conectar no servidor de e-mail, baixar até 40
+                # mensagens com anexos, casar cada uma e gravar. A tela de
+                # Saúde mostrou o preço: **39,7 segundos de média e 106 no pior
+                # caso**. Com 4 pistas (1 worker × 4 threads), um clique
+                # prendia um quarto do sistema por quase dois minutos — e 106 s
+                # é perto demais do corte que a internet faz em conexão parada.
+                #
+                # A fila já existe e já lê essa caixa de hora em hora
+                # (`agente_dp_caixa`). O botão passou a ser "não quero esperar
+                # a hora": enfileira e devolve a tela na hora.
+                from app.apps.erp.core.comum import tarefas
+                tarefa = tarefas.enfileirar_unico(
+                    s, "agente_dp_caixa", rotulo="Ler a caixa do DP",
+                    usuario=usuario, frescor_minutos=0)
+                r = {"enfileirado": tarefa is not None,
+                     "tarefa_id": tarefa.id if tarefa is not None else None,
+                     "recado": ("Pedi a leitura da caixa. O resultado aparece "
+                                "aqui quando terminar."
+                                if tarefa is not None else
+                                "Já há uma leitura em andamento — espere ela "
+                                "terminar.")}
+            elif acao == "conferir":
+                # "Conferir" é conversa: mostra o que ENTRARIA, sem gravar, e a
+                # pessoa decide na hora. Fica no pedido, com teto menor, para a
+                # espera ser honesta.
+                r = email_entrada.rodada(s, usuario, gravar=False,
+                                         teto=TETO_DA_CONFERENCIA)
             else:
                 return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
             s.commit()
