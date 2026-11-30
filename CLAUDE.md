@@ -454,6 +454,28 @@ O dono trocou o Start Command do Render no mesmo dia (os dois com 5000) e
 repetiu o teste com **10 aparelhos simulados: zero erros**. Se a memória subir, o
 caminho de volta é o texto com 1000 e 100, nos DOIS lugares.
 
+**30/11/2026 — `--threads` subiu de 4 para 6.** Decisão do dono depois de
+medir, e a medição é que importa: ele mandou a tela de **Saúde do sistema**, e
+ela mostrou que o tempo do ERP não está em CÁLCULO, está em **ESPERA** — IA
+lendo documento (4,9 s), Drive, caixa de e-mail (39,7 s), e um defeito de
+banco no Lançar (7,3 s). Thread que espera solta o processador para as outras,
+então mais threads ajudam de verdade nesse perfil — o que NÃO seria verdade se
+o gargalo fosse cálculo.
+
+⚠️ **Seis é o teto confortável, e o limite é o pool de conexões**: a engine
+abre `pool_size=5 + max_overflow=5` = **10 conexões**, e quem as consome são as
+threads da web MAIS a linha de trabalhos em segundo plano e o relógio. Com 6
+threads: 6 + 2 = 8 de 10. Passar de 6 sem subir o pool é pedir fila por
+conexão, que é mais lento do que a espera que se queria resolver.
+
+**O que NÃO se resolve com thread:** `--workers 1` continua valendo (estado em
+memória por processo), e com 1 worker o sistema usa **1 dos 2 núcleos** da
+máquina. Para usar o segundo é preciso ou um segundo SERVIÇO no Render (cada
+app no seu endereço, sem mexer em código) ou 2 workers (e aí tirar da memória
+a sessão do chatbot, a anti-repetição, o `_sps_em_andamento` do botão do
+Pipefy e os trabalhos do Análise de SPs). Decisão parada por escolha dele em
+30/11/2026.
+
 **A armadilha continua de pé, e é por isso que a nota fica:** o Start Command
 **sobrescreve o Procfile**. Como hoje os dois são iguais, mexer só no Procfile
 não teria efeito nenhum em produção, e ninguém perceberia. Ao mudar o comando,
