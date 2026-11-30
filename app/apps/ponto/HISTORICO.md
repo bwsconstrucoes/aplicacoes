@@ -365,6 +365,26 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (11) — Alerta "Tentou bater por celular não liberado" — SEM MIGRAÇÃO (ainda no ramo)
+
+O dono colou do registro do servidor `batida RECUSADA — aparelho pendente (… cpf ***470, obra AREVENTUROSA)` e
+perguntou: *"essas recusas foram ignoradas? Alguma coisa fica gravada em algum canto?"* Ficava gravada
+(`ponto.recusas`: motivo, aparelho, CPF, obra, hora, onde o celular estava), mas **ninguém era avisado**: só a recusa
+fora da área, o QR antigo e o CPF errado no tablet viravam alerta. A pessoa batia achando que valeu e aparecia com
+batida faltando. Agora: alerta `BATIDA_RECUSADA_APARELHO` (Atenção), por pessoa e dia, com quantas tentativas, o
+motivo e o código do aparelho (o mesmo que a tela do celular mostra), e o atalho "ver os aparelhos". Vale para
+aparelho pendente, bloqueado, vencido ou desconhecido. Teste: `test_a_batida_pelo_celular_nao_liberado_vira_alerta`.
+
+- **Achado ao testar:** a recusa "aparelho pendente" só chega a quem JÁ está liberado para bater no celular — quem
+  não está é recusado antes ("o seu ponto é batido no aparelho da obra"). Ou seja, a do dono é de alguém que já teve
+  celular aprovado (a aprovação do celular pessoal cadastra a exceção), e o caso mais provável é o celular que "virou
+  novo" (dados do navegador apagados, aplicativo reinstalado, outro navegador).
+- **O que o dono perguntou e a resposta:** aprovar o celular novo como pessoal, em nome da pessoa, **bloqueia o antigo
+  sozinho** (`dispositivos.aprovar`, "um celular pessoal por pessoa", desde 06/10/2026) — não ficam dois valendo.
+- **Não explicado:** com o aparelho pendente, a tela do aplicativo desabilita o botão de bater; a tentativa chegou ao
+  servidor mesmo assim (a tela aberta desde antes, ou outro caminho). O servidor recusou — não é brecha —, mas o
+  porquê não foi achado sem ver os dados da produção. O alerta novo vai mostrar se é frequente.
+
 ## 30/11/2026 (10) — "Refazer o dia das batidas" de TODOS os vigias de uma vez — SEM MIGRAÇÃO (ainda no ramo)
 
 O dono, sobre o botão da ficha: *"e se tiverem vários vigias da mesma forma, preciso fazer de um em um?"* Não precisa

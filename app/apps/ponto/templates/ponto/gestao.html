@@ -7188,7 +7188,7 @@ function desenharAlertas() {
           ? `<button type="button" class="link-btn elo" data-a-incluir="${a.id}">➕ incluir a batida que faltou</button>` : "";
         const validar = ["PEDIDO_PARADO", "BATIDA_EM_ANALISE_PARADA"].includes(a.codigo)
           ? `<a class="elo" href="/erp/ponto/pendencias">ir para as Validações</a>` : "";
-        const aparelho = ["APARELHO_PENDENTE", "APARELHO_VENCENDO", "TENTATIVAS_DE_CPF", "CAMERA_TRAVADA"].includes(a.codigo)
+        const aparelho = ["APARELHO_PENDENTE", "APARELHO_VENCENDO", "TENTATIVAS_DE_CPF", "CAMERA_TRAVADA", "BATIDA_RECUSADA_APARELHO"].includes(a.codigo)
           ? `<a class="elo" href="/erp/ponto/configuracao#aparelhos">ver os aparelhos</a>` : "";
         const rosto = a.codigo === "ROSTO_NAO_CONFERE" && a.colaborador_id
           ? `<button type="button" class="link-btn elo" data-abrir-pessoa="${escapar(a.colaborador_id)}" data-aba="rosto">conferir o rosto e a foto de cadastro</button>` : "";
@@ -7349,7 +7349,7 @@ const ALERTA_DE_DIA = new Set(["FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COM
   "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H", "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO",
   "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO", "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA",
   "SEM_FOTO", "FOTO_ESCURA", "FOTO_REPETIDA", "CAMERA_TRAVADA", "ROSTO_NAO_CONFERE", "QR_ANTIGO_USADO",
-  "BATIDA_RECUSADA_FORA_DA_OBRA", "DOIS_LUGARES", "BATIDA_EM_ANALISE_PARADA"]);
+  "BATIDA_RECUSADA_FORA_DA_OBRA", "BATIDA_RECUSADA_APARELHO", "DOIS_LUGARES", "BATIDA_EM_ANALISE_PARADA"]);
 // "incluir a batida que faltou": o dia da pessoa diz qual faltou e a hora que a escala previa — o pedido já vem com ela
 els("a-grupos").addEventListener("click", async ev => {
   const b = ev.target.closest("[data-a-incluir]");
