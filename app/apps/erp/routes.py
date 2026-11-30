@@ -13689,6 +13689,19 @@ def api_dp_solicitacao_sugestoes(solicitacao_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 404
 
 
+@bp.route("/erp/api/dp/solicitacoes/<int:solicitacao_id>/para-a-obra")
+@login_obrigatorio
+@permissao("atender_dp")
+def api_dp_solicitacao_para_a_obra(solicitacao_id: int):
+    """O que a janela "Mandar para a obra" mostra (30/11/2026): os documentos
+    ligados ao pedido e quem recebe."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc
+    from app.apps.erp.core.auth.permissoes import exigir_solicitacao_dp_no_escopo
+    with get_session() as s:
+        exigir_solicitacao_dp_no_escopo(s, _usuario_logado(s), solicitacao_id)
+        return jsonify({"ok": True, **svc.para_a_obra(s, solicitacao_id)})
+
+
 @bp.route("/erp/api/dp/solicitacoes/<int:solicitacao_id>/<acao>", methods=["POST"])
 @login_obrigatorio
 @permissao("solicitar_dp")
@@ -13714,11 +13727,17 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "encerrar", "assinar", "assinada", "corrigir",
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
-                        "devolucao_papel") \
+                        "devolucao_papel", "para_obra") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
                                 "acompanhar o que abriu."}), 403
+            if acao == "para_obra":
+                # ⚑ 30/11/2026: mandar documentos escolhidos para a obra.
+                feito = svc.mandar_para_a_obra(s, svc.ler(s, solicitacao_id), d, usuario)
+                s.commit()
+                return jsonify({"ok": True, "feito": feito,
+                                "solicitacao": svc.ler(s, solicitacao_id)})
             if acao == "atender":
                 p = svc.atender(s, solicitacao_id, d, usuario)
             elif acao == "recusar":
@@ -13759,6 +13778,11 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                     raise ErroNaoEncontrado("Documento não encontrado.")
                 termos.validar(s, tid, usuario, aceitar=bool(d.get("aceitar")),
                                motivo=str(d.get("motivo") or ""))
+                if not d.get("aceitar"):
+                    # 30/11/2026: a obra fica sabendo o que corrigir.
+                    svc.avisar_quem_pediu_que_voltou(
+                        s, solicitacao_id, termos.ler(s, tid).get("numero") or "",
+                        str(d.get("motivo") or ""))
                 svc.termo_voltou(s, tid, usuario)
                 s.flush()
                 p = svc.ler(s, solicitacao_id)
@@ -15224,6 +15248,27 @@ def api_portal_ciente_da_recusa(solicitacao_id: int):
     except Exception as e:
         logger.exception("ERP: falha ao registrar a ciência da recusa")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/devolucoes/<int:devolucao_id>/arquivo/<int:documento_id>")
+@login_obrigatorio
+@permissao("solicitar_dp")
+def api_portal_devolucao_arquivo(devolucao_id: int, documento_id: int):
+    """A obra baixa o que o DP mandou para assinar (30/11/2026). Antes o portal
+    mostrava a pendência e não mostrava o documento."""
+    from flask import Response
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            dados, mime, nome = svc_portal.arquivo_para_a_obra(
+                s, devolucao_id, documento_id, _usuario_logado(s))
+            if not dados:
+                return jsonify({"ok": False, "erro": "Arquivo sem conteúdo."}), 404
+            from urllib.parse import quote
+            return Response(dados, mimetype=mime, headers={
+                "Content-Disposition": f"inline; filename*=UTF-8''{quote(nome or 'documento')}"})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
 
 
 @bp.route("/erp/portal/api/devolucoes/<int:devolucao_id>", methods=["POST"])

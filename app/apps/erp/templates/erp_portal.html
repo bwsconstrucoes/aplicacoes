@@ -601,6 +601,9 @@ function pintarDevolucoes(){
         <b>${esc(d.o_que)}</b><br>
         <small>${esc(d.pessoa || "")} ${d.obra ? "· " + esc(d.obra) : ""}
           · devolver: ${esc(d.documento)}</small><br>
+        ${(d.arquivos || []).length ? `<div style="margin:4px 0">📄 Para imprimir:
+          ${d.arquivos.map(a => `<a href="/erp/portal/api/devolucoes/${d.id}/arquivo/${a.documento_id}"
+             target="_blank" rel="noopener">${esc(a.nome)}</a>`).join(" · ")}</div>` : ""}
         <span class="etiqueta ${d.atrasada ? "vermelha" : ""}">
           ${d.prazo ? (d.atrasada ? "venceu em " : "até ") + dataBR(d.prazo) : "sem prazo"}
         </span>

@@ -22,7 +22,8 @@ def _msg(mid, assunto, corpo):
 
 
 class CaixaFalsa:
-    capabilities = ("IMAP4REV1", "MOVE", "UIDPLUS")
+    capabilities = ("IMAP4REV1",)          # como antes do login: não conta que sabe mover
+    sabe_mover = True
 
     def __init__(self, mensagens):
         self.msgs = dict(mensagens)          # uid(bytes) -> bytes
@@ -31,7 +32,10 @@ class CaixaFalsa:
     def uid(self, cmd, *args):
         cmd = cmd.upper()
         if cmd == "SEARCH":
-            return "OK", [b" ".join(u for u in self.msgs if u not in self.lidas)]
+            vivas = [u for u in self.msgs if u not in self.movidas]
+            if "UNSEEN" in args:
+                vivas = [u for u in vivas if u not in self.lidas]
+            return "OK", [b" ".join(vivas)]
         if cmd == "FETCH":
             conjunto, partes = args
             uids = conjunto.split(b",")
@@ -52,9 +56,19 @@ class CaixaFalsa:
                 self.lidas |= set(conjunto.split(b","))
             return "OK", []
         if cmd == "MOVE":
+            if not self.sabe_mover:
+                return "NO", [b"MOVE nao suportado"]
             conjunto, pasta = args
             for u in conjunto.split(b","):
                 self.movidas[u] = pasta
+            return "OK", []
+        if cmd == "COPY":
+            conjunto, pasta = args
+            self.copiadas = {u: pasta for u in conjunto.split(b",")}
+            return "OK", []
+        if cmd == "EXPUNGE":
+            for u in args[0].split(b","):
+                self.movidas[u] = self.copiadas[u]
             return "OK", []
         raise AssertionError(cmd)
 
@@ -110,3 +124,34 @@ def test_ler_sem_gravar_nao_mexe_em_nada(sessao_real, monkeypatch):
     monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
     ee.rodada(sessao_real, None, gravar=False)
     assert not caixa.lidas and not caixa.movidas
+
+
+def test_servidor_que_nao_move_copia_e_tira_da_entrada(sessao_real, monkeypatch):
+    """30/11/2026 — ele: *"o e-mail não foi movido para a pasta agente"*."""
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    s.execute(text("INSERT INTO dp_pedidos (numero, template, situacao) "
+                   "VALUES ('CT-09002', 'DEPENDENTE', 'ENVIADO')"))
+    caixa = CaixaFalsa({b"31": _msg("<r2@escritorio>", "Re: [CT-09002] x", "ok")})
+    caixa.sabe_mover = False
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    ee.rodada(s, None, gravar=True)
+    assert caixa.movidas == {b"31": "INBOX.Agente"}
+
+
+def test_a_que_casou_antes_e_ficou_na_entrada_vai_para_a_pasta(sessao_real, monkeypatch):
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    pid = s.execute(text("INSERT INTO dp_pedidos (numero, template, situacao) "
+                         "VALUES ('CT-09003', 'DEPENDENTE', 'ENVIADO') RETURNING id")).scalar()
+    s.execute(text("INSERT INTO email_entrada_mensagens (message_id, pedido_id, situacao) "
+                   "VALUES ('<antiga@escritorio>', :p, 'CASADA')"), {"p": pid})
+    caixa = CaixaFalsa({b"41": _msg("<antiga@escritorio>", "Re: [CT-09003] x", "ok")})
+    caixa.lidas.add(b"41")
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    r = ee.rodada(s, None, gravar=True)
+    assert r["movidas_atrasadas"] == 1 and caixa.movidas == {b"41": "INBOX.Agente"}
