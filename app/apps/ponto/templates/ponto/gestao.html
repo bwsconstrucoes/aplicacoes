@@ -953,6 +953,8 @@
   <button class="btn secundario" type="button" id="pe-volta" disabled>✅ Voltar a bater ponto…</button>
   <small class="suave">Marque as pessoas na lista. Quem já não bate está no botão “Não bate ponto”, em cima da lista.</small>
 </div>{% endif %}
+{% if pode.aprovar_afastamento %}<div style="margin:0 0 8px"><button class="link-btn" type="button" id="pe-realinhar-noite"
+  title="Para os vigias e quem tem escala da noite: põe cada batida dos últimos 62 dias no dia de trabalho certo">🔄 Refazer o dia das batidas de todos os vigias…</button></div>{% endif %}
 <div class="tabela-wrap">
   <div class="tabela-rolagem"><table>
     <thead><tr>{% if pode.tratar_ponto %}<th class="sem-ordem" style="width:28px"><input type="checkbox" id="pe-todas" title="marcar todas da lista"></th>{% endif %}<th class="sem-ordem">Foto</th><th class="sem-ordem">Nome</th><th class="sem-ordem">Função</th>
@@ -6558,6 +6560,21 @@ if (els("pe-lote")) {
   els("pe-nao-bate").addEventListener("click", () => peMarcarBate(false));
   els("pe-volta").addEventListener("click", () => peMarcarBate(true));
 }
+// REFAZER O DIA DAS BATIDAS DE TODOS OS VIGIAS DE UMA VEZ (30/11/2026, o dono: "preciso fazer de um em um?")
+if (els("pe-realinhar-noite")) els("pe-realinhar-noite").addEventListener("click", async () => {
+  if (!await perguntar({titulo: "Refazer o dia das batidas de todos os vigias", campos: [], textoOk: "Refazer de todos",
+    aviso: "Para cada vigia e cada pessoa com escala da noite, as batidas dos últimos 62 dias voltam a ser colocadas no dia " +
+           "de trabalho certo pela regra de hoje — o mesmo botão da pessoa, para todos de uma vez. A hora, a obra e o registro " +
+           "não mudam; mês fechado não é tocado. Pode levar alguns segundos."})) return;
+  const b = els("pe-realinhar-noite"); b.disabled = true; const txt = b.textContent; b.textContent = "⏳ Refazendo…";
+  try { const r = await postar("/erp/api/ponto/realinhar-noite", {});
+        aviso("mensagem", r.batidas
+          ? `${r.batidas} batida(s) mudaram de dia, em ${r.mudadas.length} de ${r.pessoas} pessoa(s): ${r.mudadas.join(", ")}.`
+          : r.pessoas ? `Nada mudou: as batidas das ${r.pessoas} pessoa(s) já estavam no dia certo.`
+          : "Nenhum vigia nem pessoa com escala da noite bateu ponto nos últimos 62 dias.", "ok"); }
+  catch (e) { falhou(e, "mensagem"); }
+  finally { b.disabled = false; b.textContent = txt; }
+});
 document.querySelectorAll("[data-pe-foto], [data-pe-exc], [data-pe-termo]").forEach(x => x.addEventListener("change", desenharPessoas));
 // ?termo=FALTA (o link do alerta) já abre a lista filtrada
 (() => { const t = new URLSearchParams(location.search).get("termo");

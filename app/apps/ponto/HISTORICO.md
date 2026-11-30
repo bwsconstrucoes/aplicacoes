@@ -365,6 +365,25 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (10) — "Refazer o dia das batidas" de TODOS os vigias de uma vez — SEM MIGRAÇÃO (ainda no ramo)
+
+O dono, sobre o botão da ficha: *"e se tiverem vários vigias da mesma forma, preciso fazer de um em um?"* Não precisa
+mais: **Ponto › Pessoas › "🔄 Refazer o dia das batidas de todos os vigias…"** (só o DP — ação `aprovar_afastamento`;
+rota `POST /erp/api/ponto/realinhar-noite`). É o mesmo `escalas.realinhar_dias` da ficha, para cada pessoa:
+últimos 62 dias, só o dia de referência muda (hora, obra e registro ficam — Portaria 671), mês fechado intocado,
+só quem está no alcance de quem aperta. A resposta diz quantas batidas mudaram e de quem.
+
+- **Quem entra** (`escalas.quem_trabalha_de_noite`): quem bateu ponto no período E é vigia (jornada ou função) OU teve,
+  no período, escala com turno que passa da meia-noite (12x36 da noite, ou semanal com alguma noite) OU, sem escala
+  própria, é julgado por uma escala padrão da noite. Quem trabalha de dia **nem é lido**: a regra da véspera não
+  muda o dia dessas batidas, e ler todo mundo multiplicaria as idas ao banco sem efeito.
+- **O custo, contado:** só a batida da manhã gasta consulta (de 3 a 6 cada — véspera de folga, plantão dobrado,
+  véspera aberta); a da tarde e da noite, nenhuma. Um vigia 12x36 em 62 dias ≈ 31 manhãs ≈ 150 consultas; 20
+  vigias ≈ 3 mil consultas ao banco do próprio servidor — segundos, não minutos. Nada vai à internet (Google, Pipefy).
+- Teste: `test_refazer_o_dia_de_todos_os_vigias_de_uma_vez` (o caso de 20–22/11 gravado do jeito antigo volta ao dia
+  certo; quem é de dia fica de fora; o supervisor não alcança a rota nem vê o botão); conferido no navegador.
+- O botão da ficha continua (para uma pessoa só, e para quem não é vigia mas teve a escala trocada).
+
 ## 30/11/2026 — PUBLICADO (com o "pode" do dono; `main` em `578528b9`; suíte inteira sem falhas) — SEM MIGRAÇÃO
 
 Foram juntos: (3) o manual com o banco de horas; (4) o almoço curto; (5) o pedido completo a um clique e o histórico

@@ -513,3 +513,48 @@ def test_a_batida_da_manha_depois_da_noite_de_folga_comeca_o_dia(app, mundo):
     with db.conexao() as conn:
         assert escalas.dia_de_trabalho(conn, {"id": mundo["joao"], "tipo_jornada": "PADRAO_4"},
                                        local(d[3] + dt.timedelta(days=2), 6, 0).astimezone(dt.timezone.utc)) == d[3] + dt.timedelta(days=1)
+
+
+def test_refazer_o_dia_de_todos_os_vigias_de_uma_vez(app, mundo):
+    """30/11/2026, o dono: "e se tiverem vários vigias da mesma forma, preciso fazer de um em um?" — um botão só, para
+    quem é vigia ou tem escala da noite; quem trabalha de dia nem é lido."""
+    from app.apps.ponto import db, horario
+    from app.apps.ponto.core import escalas
+    from tests.test_ponto_gestao_banco import CPF_JOAO, bater_via_chave, local
+    seg = _segunda_passada()
+    d = [seg + dt.timedelta(days=n) for n in range(4)]
+    with db.conexao() as conn:
+        db.executar(conn, "DELETE FROM ponto.colaborador_escalas WHERE colaborador_id = :c", c=mundo["joao"])
+        noite = escalas.gravar(conn, {"nome": "Vigia 12x36 18h-6h lote", "tipo": "CICLO_12X36",
+                                      "ciclo_entrada": "18:00", "ciclo_saida": "06:00"})
+        escalas.atribuir(conn, mundo["joao"], noite["id"], d[0].isoformat(), por="teste")
+    bater_via_chave(app, CPF_JOAO, local(d[0], 15, 59))
+    bater_via_chave(app, CPF_JOAO, local(d[1], 6, 1))
+    bater_via_chave(app, CPF_JOAO, local(d[2], 6, 0))
+    bater_via_chave(app, CPF_JOAO, local(d[2], 18, 4))
+    with db.conexao() as conn:                                  # gravado do jeito antigo
+        db.executar(conn, "UPDATE ponto.marcacoes SET data_referencia = :v WHERE colaborador_id = :c AND "
+                          "timestamp_servidor = :t", v=d[1], c=mundo["joao"], t=local(d[2], 6, 0))
+        desde = horario.hoje() - dt.timedelta(days=62)
+        noturnos = escalas.quem_trabalha_de_noite(conn, desde)
+    assert mundo["joao"] in noturnos
+    assert mundo["maria"] not in noturnos                       # de dia, sem escala da noite: nem é lida
+    assert como(app, mundo["sup"]).post("/erp/api/ponto/realinhar-noite").status_code in (403, 404)
+    r = como(app, mundo["dp"]).post("/erp/api/ponto/realinhar-noite").get_json()
+    assert r["ok"] and r["batidas"] >= 1 and any("JO" in n.upper() for n in r["mudadas"]), r
+    with db.conexao() as conn:
+        assert db.um(conn, "SELECT data_referencia AS d FROM ponto.marcacoes WHERE colaborador_id = :c AND "
+                           "timestamp_servidor = :t", c=mundo["joao"], t=local(d[2], 6, 0))["d"] == d[2]
+    # de novo: nada a mudar
+    assert como(app, mundo["dp"]).post("/erp/api/ponto/realinhar-noite").get_json()["batidas"] == 0
+    # o botão está na tela Pessoas para o DP, e não para o supervisor
+    assert b'id="pe-realinhar-noite"' in como(app, mundo["dp"]).get("/erp/ponto/pessoas").data
+    assert b'id="pe-realinhar-noite"' not in como(app, mundo["sup"]).get("/erp/ponto/pessoas").data
+
+
+def test_a_escala_da_noite_e_reconhecida():
+    from app.apps.ponto.core import escalas
+    assert escalas._escala_da_noite({"tipo": "CICLO_12X36", "ciclo_entrada": "18:00", "ciclo_saida": "06:00"})
+    assert not escalas._escala_da_noite({"tipo": "CICLO_12X36", "ciclo_entrada": "06:00", "ciclo_saida": "18:00"})
+    assert escalas._escala_da_noite({"tipo": "SEMANAL", "semana": {"4": [["22:00", "06:00"]]}})
+    assert not escalas._escala_da_noite({"tipo": "SEMANAL", "semana": {"0": [["07:00", "17:00"]]}})

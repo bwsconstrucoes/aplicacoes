@@ -962,6 +962,27 @@ def ponto_api_realinhar(colaborador_id: int):
     return _ok(mudou=mudou)
 
 
+@bp.route("/erp/api/ponto/realinhar-noite", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar_noite():
+    """O mesmo "refazer o dia das batidas", para TODOS os vigias e quem tem turno da noite de uma vez (30/11/2026, o
+    dono: "se tiverem vários vigias da mesma forma, preciso fazer de um em um?"). Dos últimos 62 dias, mês fechado
+    intocado, só quem está no alcance de quem pede."""
+    quem = _quem()
+    desde = horario.hoje() - dt.timedelta(days=62)
+    with db.conexao() as conn:
+        ids = [i for i in escalas.quem_trabalha_de_noite(conn, desde)
+               if quem.obras is None or ocorrencias.pessoa_no_alcance(conn, quem, i)]
+        r = escalas.realinhar_varios(conn, ids, desde)
+        nomes = cadastros.colaboradores_por_ids(conn, r["pessoas_mudadas"])
+    logger.info("Ponto: dia das batidas refeito em lote por %s — %s pessoas lidas, %s batidas mudadas",
+                quem.nome, r["pessoas"], r["batidas"])
+    return _ok(pessoas=r["pessoas"], batidas=r["batidas"],
+               mudadas=sorted((nomes.get(i) or {}).get("nome") or f"#{i}" for i in r["pessoas_mudadas"]))
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
