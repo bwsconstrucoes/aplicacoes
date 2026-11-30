@@ -12275,6 +12275,36 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 291 — Os relatórios do 13º contam MESES, não dias (30/11/2026)
+
+- O dono, depois de conferir que a conta do 13º está certa e decidir não mexer na tela:
+  *"então tem que ajustar essa parte de relatórios porque vai para uma parceria, ele vai
+  estranhar. Tem que colocar direito isso aí."* O relatório levava a mesma coluna
+  "Dias" da tela: o mês do relatório anual contava 1 ao lado de dias reais (8 + 44 +
+  18), o "Valor x dia" saía dessa mistura e a lista "Dias: 01/09…" mostrava um "01" por
+  mês do anual. O dinheiro estava certo; o número ao lado dele não o explicava.
+- **No relatório da folha (Excel e PDF, inclusive o PDF por conta que vai com a SP),
+  só quando a folha é 13º** (`folha_relatorio.e_decimo`): "Meses" no lugar de "Dias"
+  (pessoa e "Por obra"), "Valor x mês" no lugar de "Valor x dia", a obra como "A (8
+  meses), B (2 meses)", a lista "Meses: jan a ago (relatório anual); set a nov (ponto)",
+  o contracheque com "mês(es)" por obra, e a frase do rodapé explicando os avos. Os
+  meses de cada obra são o PESO da apropriação (`por_obra["peso"]`, novo), não uma conta
+  à parte — o relatório não tem como discordar do dinheiro. No recorte por conta, os
+  meses são só os da conta.
+- **O centavo:** três terços de mês somavam 0,999… e a obra de 1 mês perdia 1 centavo
+  (199,99/800,01). A soma dos pesos por obra é arredondada em 12 casas
+  (`apropriar_pelo_ponto`); na folha do mês os pesos são inteiros e nada muda.
+  ⚠️ Num 13º JÁ FECHADO, a tela pode diferir do fechamento em 1 centavo entre obras —
+  o pagamento por pessoa não muda.
+- **A planilha de análise do arquivo de pagamento** ("Por funcionário") perde a coluna
+  "Dias" no 13º: o fechamento guarda só a contagem inteira (coluna `dias INTEGER`), e
+  meses fracionados pediriam migração. Os meses estão no relatório da folha.
+- Complementar do 13º: a divisão da diferença carrega o peso, e o relatório dela também
+  mostra meses.
+- **A tela não mudou** (decisão dele, 30/11/2026). Folha do mês: nada muda.
+- Testes: `test_analisesps_folha_decimo.py` (terços sem perder centavo, relatório em
+  meses, recorte por conta, folha do mês em dias, análise sem dias).
+
 #### Leva 290 — O cadastro de colaboradores passa a vir do ERP; a planilha sai (27/11/2026)
 
 - O dono: *"a planilha já está hoje desatualizada (…) o cadastro é o ERP"* — e, quando
@@ -12312,6 +12342,8 @@ somente Solicitações de uma conta especifica"*.
   `test_tarefas_banco.py::test_quem_enxerga_o_sistema_inteiro_ve_a_fila_toda`.
 - Sem migração. Testes novos em `test_analisesps_colaboradores_banco.py` e
   `test_analisesps_folha_analitica.py` (ERP de verdade no banco de teste).
+- **Publicado em 27/11/2026** (sem migração). Pendente (dono): apertar "Atualizar
+  cadastro" em Colaboradores e passar os números (pessoas, sem ID Fortes, avisos).
 
 #### Leva 289 — O mapa do cadastro: as colunas da planilha que o pagamento usa × o ERP (27/11/2026)
 
@@ -12413,6 +12445,13 @@ somente Solicitações de uma conta especifica"*.
   dia (mês com carga não usa o relatório) — nada a desfazer.
 - **Publicado em 27/11/2026, com a leva 285** (sem migração). Falta o dono enviar o
   relatório anual pela tela do 13º e conferir a divisão por obra.
+- **30/11/2026 — conferido com o dono:** ele achou que o mês da planilha valia "um dia".
+  Não vale: a conta é por MÊS para todos (exemplo: 8 meses na A pela planilha, set/out
+  na B, nov na C → 8/11, 2/11, 1/11). O que confunde é a TELA: a coluna "Dias" conta o
+  mês da planilha como 1 ao lado dos dias reais, o "Valor x Dia" sai dessa mistura, e há
+  um centavo de arredondamento (800,01/199,99). Ele abriu a janela de uma pessoa, viu a
+  distribuição certa e **decidiu não mudar a tela** ("não"). Não reabrir sem ele pedir.
+  Os RELATÓRIOS ele pediu para ajustar (vão ao parceiro) — leva 291.
 
 #### Leva 285 — Tela do Ponto: a frase "credenciais recusadas" só quando a falha é a credencial (27/11/2026)
 

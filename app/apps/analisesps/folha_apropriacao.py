@@ -290,15 +290,21 @@ def apropriar_pelo_ponto(valor, dias_uteis) -> dict:
 
     # O peso de cada obra é a SOMA dos pesos dos seus dias — o número de dias na
     # folha do mês (peso 1); os avos, no 13º.
-    pesos = [sum(Decimal(str(d.get("peso", 1))) for d in dias_por_obra[o]) for o in ordem]
+    # ⚠️ A SOMA É ARREDONDADA EM 12 CASAS (30/11/2026): no 13º o dia pesa 1/3 de mês, e
+    # três terços em Decimal somam 0,999…9 — a obra de 1 mês perdia um centavo para a
+    # outra (100,00 virava 99,99). Na folha do mês os pesos são inteiros: nada muda.
+    pesos = [sum(Decimal(str(d.get("peso", 1))) for d in dias_por_obra[o]).quantize(
+        Decimal("1E-12")) for o in ordem]
     valores = _repartir(total, pesos)
 
     por_obra = []
     por_dia = []
     for obra, peso, parte in zip(ordem, pesos, valores):
         quantos = len(dias_por_obra[obra])
+        # `peso`: os dias, na folha do mês; os MESES (avos), no 13º — é o número que o
+        # relatório do 13º mostra no lugar dos dias (`folha_relatorio`).
         por_obra.append({"obra": obra, "dias": quantos, "valor": parte,
-                         "origem": DO_PONTO})
+                         "origem": DO_PONTO, "peso": peso})
         # Dentro da obra, o valor é dividido igualmente entre os dias dela; a
         # sobra fica no primeiro dia, que é o único critério que não precisa de
         # explicação.
