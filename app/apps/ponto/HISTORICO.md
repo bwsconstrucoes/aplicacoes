@@ -398,6 +398,7 @@ parte dos buracos, você corrige também"*.
 - Testes: `tests/test_ponto_banco_horas_buracos_banco.py` (as regras puras; a compensação no mês no fechamento; o
   domingo na folha; o pagamento e o desconto no fechamento; o vencido pago uma vez; o alerta de quem sai) e o de
   `test_ponto_gestao_banco.py` que exigia o acordo (agora cobra). Telas conferidas no navegador. SEM MIGRAÇÃO.
+  **Publicado em 30/11/2026** (com o "pode" do dono, junto com a folga do banco pelo DP; `main` em `98c49b3f`).
 
 ## 30/11/2026 — O aviso da BaixaBradesco: os 3 testes do ponto "vermelhos" na main
 
