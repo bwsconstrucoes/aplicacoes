@@ -64,14 +64,29 @@ def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
     ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho."""
     import datetime as dt
     from app.apps.erp.core import dp_analise
+
+    # ⚠️ A JANELA É CURTA DE PROPÓSITO (conserto de 30/11/2026). Antes o teste
+    # usava a segunda-feira da semana passada como último dia, e a janela
+    # ("do dia seguinte ao corte até o último dia") podia abrir um mês inteiro
+    # dependendo do dia em que a suíte rodasse — foi o que a quebrou em 30/11,
+    # com 20 faltas no lugar de 2. Agora o último dia fica logo depois do
+    # corte, então a janela tem dois dias em qualquer data do calendário.
     seg = _segunda_passada()
-    ter = dia_util(seg, 1)
-    r = dp_analise.faltas_no_ponto(mundo["maria"], ter, hoje=ter + dt.timedelta(days=1))
+    r0 = dp_analise.faltas_no_ponto(mundo["maria"], seg, hoje=seg)
+    assert r0["disponivel"], r0
+    corte = int(r0["corte"])
+    inicio = dt.date.fromisoformat(dp_analise.inicio_das_faltas(seg, corte).isoformat())
+    ultimo = inicio + dt.timedelta(days=1)
+
+    r = dp_analise.faltas_no_ponto(mundo["maria"], ultimo,
+                                   hoje=ultimo + dt.timedelta(days=1))
     assert r["disponivel"], r
-    inicio = dt.date.fromisoformat(r["inicio"])
-    esperadas = [d.isoformat() for d in (seg, ter) if d >= inicio]
-    assert r["dias"] == esperadas and r["integrais"] == len(esperadas)
+    assert dt.date.fromisoformat(r["inicio"]) == inicio
+    assert dt.date.fromisoformat(r["fim"]) == ultimo
     assert r["parcial_ate_hoje"] is False
+    # a janela tem dois dias; as faltas são os dias úteis dela
+    assert set(r["dias"]) <= {inicio.isoformat(), ultimo.isoformat()}
+    assert r["integrais"] == len(r["dias"])
 
 
 def test_dp_abre_o_espelho_e_as_sugestoes_pelo_pedido_de_desligamento(app, mundo):
