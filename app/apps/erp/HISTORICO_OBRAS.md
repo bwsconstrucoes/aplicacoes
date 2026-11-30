@@ -144,17 +144,36 @@ diário — só que agora a tela diz isso em vez de dar erro. Marcar é em
 **Configurações › Operadores › a pessoa › obras** (ou marcar "enxerga: tudo das
 obras designadas"). O sistema não pode adivinhar de quem é qual obra.
 
-### 30/11/2026 (2) — RELATADO, NÃO CONSERTADO: "Material recebido" nunca mostra nada
+### 30/11/2026 (2) — "Material recebido" nunca mostrou nada, por uma palavra
 
-Achado de passagem no teste acima. Em `core/diario.py` (`material_recebido`) a
-consulta pede `insumos.nome`, e a coluna é `insumos.descricao` — **não existe
-coluna `nome` nessa tabela**. O erro é engolido por `_consulta_opcional`
-(protegida de propósito, porque Suprimentos pode não ter sido usado), então o
-bloco **"Material recebido" sai vazio todo dia, em toda obra**, desde que
-existe — e no papel que vai para a fiscalização também.
+Achado de passagem no teste acima, consertado no mesmo dia com o "pode" dele.
 
-É uma palavra. Não foi consertado porque muda o que sai no documento impresso,
-e isso é decisão do dono — está esperando o "pode".
+Em `core/diario.py` (`material_recebido`) a consulta pedia `insumos.nome`, e a
+coluna é `insumos.descricao` — **nunca existiu coluna `nome` nessa tabela**. O
+erro era engolido por `_consulta_opcional`, então o bloco **"Material
+recebido" saía vazio todo dia, em toda obra**, desde que existe — e no papel
+que vai para a fiscalização também. **Sem erro nenhum na tela.**
+
+⚑ **O QUE ESCONDEU O DEFEITO ERA UMA PROTEÇÃO CERTA, e é essa a parte que
+interessa para o futuro.** `_consulta_opcional` engole a falha de propósito:
+o diário lê de Suprimentos e do ponto, e esses podem não ter sido usados neste
+banco — derrubar a tela do diário porque Suprimentos está vazio seria pior.
+Só que ela não distinguia dois casos que não têm nada a ver um com o outro:
+
+| A consulta falhou porque | É |
+|---|---|
+| a tabela ou o schema não existe | o caso que a proteção cobre. Segue engolido, e está certo |
+| nome de coluna errado, função inexistente, erro de sintaxe | **defeito de código** — entrega um bloco que nunca mostra nada e não avisa ninguém |
+
+**Travado em `tests/test_diario_consultas_opcionais_banco.py`**, que abre um
+dia de diário e exige que NENHUMA consulta protegida tenha falhado por coluna
+inexistente. Tabela ausente continua tolerada. Contra o código publicado, os
+dois casos falham.
+
+⚠️ **Vale para quem escrever consulta protegida daqui em diante**, no diário ou
+em qualquer outro lugar: proteção contra "o módulo vizinho não foi usado" não
+pode virar proteção contra erro de digitação. Se o `except` é largo, alguém
+precisa conferir que a consulta está certa — e esse alguém é um teste.
 
 ### 26/11/2026 (2) — No celular, o diário abre com os filtros à mostra
 

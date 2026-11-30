@@ -596,8 +596,19 @@ def material_recebido(s: Session, obra_id: int, dia: date) -> list[dict[str, Any
     Protegida pelo mesmo motivo do efetivo: Suprimentos pode não ter sido
     usado ainda neste banco.
     """
+    # ⚠️ `insumos.descricao`, NÃO `insumos.nome` — e esta palavra custou meses
+    # de bloco vazio. A tabela nunca teve coluna `nome`; o erro era engolido
+    # por `_consulta_opcional` (protegida de propósito, porque Suprimentos
+    # pode não ter sido usado neste banco), então o bloco "Material recebido"
+    # saía vazio TODO DIA, em TODA obra, inclusive no papel que vai para a
+    # fiscalização — sem erro nenhum na tela. Achado em 30/11/2026, de
+    # passagem, lendo o registro de um teste.
+    #
+    # A lição está travada em `tests/test_diario_consultas_opcionais_banco.py`:
+    # consulta protegida pode falhar por tabela que não existe; nome de coluna
+    # errado é defeito e tem de aparecer.
     linhas = _consulta_opcional(s, """
-            SELECT COALESCE(i.nome, si.especificacao, '—') AS item,
+            SELECT COALESCE(i.descricao, si.especificacao, '—') AS item,
                    ri.quantidade, si.unidade,
                    r.nota_numero, f.razao_social AS fornecedor
               FROM recebimentos r
