@@ -12288,6 +12288,7 @@ somente Solicitações de uma conta especifica"*.
   (Ctrl+V) — fora de campo de texto, então colar a lista de SPs continua igual; vale
   nas duas telas.
 - Numa tela de 1366 px o campo de soltar desce para uma segunda linha, à direita.
+- **Publicada em 30/11/2026** (sem migração; suíte inteira verde, com a `main` dos outros chats trazida antes).
 
 #### Leva 291 — Os relatórios do 13º contam MESES, não dias (30/11/2026)
 
