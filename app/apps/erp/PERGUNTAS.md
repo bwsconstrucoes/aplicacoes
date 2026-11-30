@@ -1852,7 +1852,19 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 **Respondidas por código escrito:**
 
 - "Quais obras estão com diário atrasado?" — e quantos dias cada uma deve.
+  ⚠️ **A RESPOSTA MUDA CONFORME QUEM PERGUNTA, e isto foi consertado em
+  30/11/2026**: até então a cobrança de diário vinha da empresa inteira para
+  quem o cadastro marca como "só o que eu lancei". Agora vem só das obras
+  marcadas no cadastro da pessoa — e, sem obra marcada, de nenhuma. Quem
+  responde isso ao assistente tem de dizer de QUANTAS obras está falando.
 - "Faltou diário em que dias da obra 081 este mês?"
+- "Por que esta pessoa não consegue abrir (ou imprimir) o diário da obra tal?"
+  — ⚠️ **a resposta quase nunca é permissão**. Perfil decide se a pessoa vê a
+  TELA do diário; quais OBRAS ela alcança é outra coisa, e mora no cadastro do
+  operador (obras marcadas, projeto, empresa, a obra onde bate ponto, ou
+  "enxerga todas"). Sem obra alcançada, o diário responde "Obra não
+  encontrada" — 404 de propósito, nunca "sem permissão", porque dizer "sem
+  permissão" confirmaria que aquele número de obra existe.
 - "Quantas pessoas trabalharam na obra tal dia?" — vem do ponto, não digitado.
 - "Quem trabalhou na obra naquele dia, e fazendo o quê?" — **passou a trazer a
   FUNÇÃO em 10/11/2026**, e ela vem de três lugares, nesta ordem: o cargo do

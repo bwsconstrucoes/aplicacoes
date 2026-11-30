@@ -3,6 +3,42 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 30/11/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A tela de validações parou de perguntar as obras de cada pessoa
+
+**Como apareceu.** O dono: *"eu continuo achando aqui muito lento o sistema
+como um todo. E principalmente nessas horas que começa a bater o ponto (…) 400
+a 500 pessoas batendo ponto. O financeiro trabalhando aí nas solicitações."*
+Ele mandou a tela de **Configurações › Saúde do sistema**, e ela respondeu
+melhor que qualquer palpite:
+
+```
+erp.ponto_api_validacoes      51 chamadas   14.768 ms de média   753,20 s de pista
+```
+
+⚠️ **E o que NÃO estava lento: a batida.** `ponto_api_marcar` não aparece nem
+entre as 25 piores; a foto da batida (`ponto_api_foto_cadastral`) custa **74
+ms**. O que travava na hora do ponto era a tela de VALIDAÇÕES, que é do DP —
+não o aparelho na obra. Vale registrar porque a suspeita natural era a
+contrária, e ela estava errada.
+
+**A causa.** `ocorrencias.listar` chamava `cadastros.obras_da_pessoa` dentro do
+laço, uma vez por ocorrência, para decidir se a pessoa está no alcance de quem
+olha. `obras_da_pessoa` custa **duas** consultas. Com até mil ocorrências na
+tela, eram até **2.000 idas ao banco por abertura**.
+
+**O conserto.** `cadastros.obras_de_varias_pessoas(conn, ids)` — **2 consultas
+para todo mundo**, e `listar` materializa as linhas antes e carrega o mapa de
+alcance de uma vez. `pessoa_no_alcance` e `_pode_na_etapa` passaram a aceitar
+`alcance=None` (quando vem o mapa, não perguntam nada).
+
+Travado em `tests/test_telas_pesadas_banco.py`, que conta as consultas a
+`colaborador_obras` e exige **1**. Contar consulta é o jeito honesto: tempo
+depende da máquina, e o defeito volta calado quando a base cresce.
+
+**O que ficou de fora:** não foi medido em produção depois da publicação. A
+conferência é reabrir Saúde do sistema em um ou dois dias e ver se os 14,8 s
+caíram.
+
 ## 26/11/2026 — (feito pelo chat do DP, a pedido do dono) A pessoa abre no modal-ponte do ERP
 
 `gestao.html`: `abrirPessoaPainel` passa a abrir `abrirPessoa` (erp_base.html) — o mesmo modal de Pessoal, com o
