@@ -84,13 +84,20 @@ def cenario(sessao_real):
         s.flush()
         return t
 
+    # ⚠️ O VENCIMENTO É HOJE, E NÃO "HOJE PRESO AO DIA 28" (30/11/2026).
+    #
+    # Era `hoje.replace(day=min(hoje.day, 28))`, e isso virou uma bomba-relógio:
+    # o fluxo de caixa começa na SEMANA CORRENTE (`date_trunc('week',
+    # CURRENT_DATE)`), então em todo dia 29, 30 ou 31 que cai em semana
+    # diferente do dia 28 o título saía da janela e o teste quebrava sozinho.
+    # Aconteceu em 30/11/2026, e o dono só teria visto a suíte vermelha sem
+    # nada quebrado de verdade — que é o jeito mais rápido de ensinar a equipe
+    # a "rodar de novo" em vez de investigar.
     hoje = date.today()
-    titulo("SP7001", creche, conta_custo, CUSTO, EspecieTitulo.PAGAR,
-           hoje.replace(day=min(hoje.day, 28)))
-    titulo("SP7002", creche, conta_receita, RECEITA, EspecieTitulo.RECEBER,
-           hoje.replace(day=min(hoje.day, 28)))
+    titulo("SP7001", creche, conta_custo, CUSTO, EspecieTitulo.PAGAR, hoje)
+    titulo("SP7002", creche, conta_receita, RECEITA, EspecieTitulo.RECEBER, hoje)
     titulo("SP7003", escola, conta_custo, Decimal("2000"), EspecieTitulo.PAGAR,
-           hoje.replace(day=min(hoje.day, 28)))
+           hoje)
     s.commit()
     return {"usuario": quem, "creche": creche, "escola": escola,
             "empresa": emp, "outra": outra}

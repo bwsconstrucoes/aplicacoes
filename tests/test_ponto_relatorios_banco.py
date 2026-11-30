@@ -61,7 +61,16 @@ def test_faltas_extras_e_justificadas(app, mundo):
 
 def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
     """23/11/2026: a janela de atendimento do desligamento sugere as faltas do
-    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho."""
+    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho.
+
+    ⚠️ 30/11/2026, E O CONSERTO É DO OUTRO CHAT, não meu. Este teste quebrou
+    sozinho pelo calendário, e eu tinha consertado encurtando a janela para
+    dois dias. A solução do chat do ponto é melhor e ficou esta: conferir o
+    CONTRATO da função contra o próprio espelho, em vez de repetir a conta
+    dela. O defeito do meu jeito é que ele fugia do caso real — a Maria do
+    `mundo` falta em todo dia de trabalho desde o corte, e é isso que a função
+    tem de devolver.
+    """
     import datetime as dt
     from app.apps.erp.core import dp_analise
     seg = _segunda_passada()
@@ -70,10 +79,9 @@ def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
     assert r["disponivel"], r
     inicio = dt.date.fromisoformat(r["inicio"])
     assert inicio == dp_analise.inicio_das_faltas(ter, r["corte"]) and r["fim"] == ter.isoformat()
-    # 30/11/2026: o teste esperava SÓ a segunda e a terça, mas a Maria do `mundo` tem escala desde 60 dias antes e
-    # nunca bate — falta em TODO dia de trabalho desde o corte. Quebrava em quase toda data (só não se via porque
-    # este teste, de banco, é pulado onde não há Postgres). O contrato é o da função: as faltas inteiras do espelho,
-    # do dia seguinte ao corte até o último dia — conferido aqui pelo espelho, não pela própria função.
+    # O contrato é o da função: as faltas inteiras do espelho, do dia seguinte
+    # ao corte até o último dia — conferido pelo espelho, não pela própria
+    # função.
     from app.apps.ponto import db
     from app.apps.ponto.core import espelho
     with db.conexao() as conn:
