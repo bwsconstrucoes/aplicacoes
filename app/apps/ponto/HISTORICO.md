@@ -395,6 +395,9 @@ sido trabalhado"*.
 - **A empresa primeiro:** com a empresa escolhida, as obras de OUTRA empresa (`obras.empresa_id`) vão para o fim,
   sob "Funcionários da X que também trabalharam em obras de outras empresas", cada uma com o nome da empresa dela. A
   obra sem empresa no cadastro fica em cima (não dá para dizer que é de outra). Sem empresa escolhida, nada muda.
+  **Decidido pelo dono em 30/11/2026: fica assim.** "A empresa X" = as pessoas cujo CADASTRO é da X; quem é de outra
+  empresa e trabalhou numa obra da X não entra nesse recorte (ele entra na folha da empresa dele). Perguntado e
+  respondido: "deixa como está" — não oferecer de novo a visão "pelas obras".
 - **O dia corrigido — NÃO reproduzido.** No teste, o ajuste aprovado do dia inteiro aparece com ✓ na obra do pedido.
   Hipótese mais provável: a obra do ajuste é outra (a do cadastro, por exemplo), e o dia foi para o calendário
   DAQUELA obra — o que ele vê é a linha da obra de costume com o dia em branco. **Feito para enxergar:** o dia com
