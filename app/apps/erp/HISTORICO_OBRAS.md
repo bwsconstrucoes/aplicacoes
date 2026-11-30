@@ -151,8 +151,25 @@ Achado de passagem no teste acima, consertado no mesmo dia com o "pode" dele.
 Em `core/diario.py` (`material_recebido`) a consulta pedia `insumos.nome`, e a
 coluna é `insumos.descricao` — **nunca existiu coluna `nome` nessa tabela**. O
 erro era engolido por `_consulta_opcional`, então o bloco **"Material
-recebido" saía vazio todo dia, em toda obra**, desde que existe — e no papel
-que vai para a fiscalização também. **Sem erro nenhum na tela.**
+recebido" saía vazio todo dia, em toda obra**, desde que existe. **Sem erro
+nenhum na tela.**
+
+⚠️ **CORREÇÃO DE UMA AFIRMAÇÃO ERRADA MINHA, feita no mesmo dia** (ela está na
+mensagem dos dois commits e fica registrada aqui porque commit não se
+reescreve): eu disse que o bloco vazio ia **"no papel que vai para a
+fiscalização"**. **NÃO VAI.** O `erp_diario_papel.html` não desenha material
+nenhum — o bloco só existe na TELA do diário. Conferido ao responder a
+pergunta dele "precisarei fazer algo em relação aos diários?", e é por isso
+que a resposta certa foi "nada": **a folha impressa não mudou**, nem a de hoje
+nem a de um mês passado reimpressa.
+
+**E sobrou uma conta feia de passagem:** `relatorio` (a função do papel)
+CALCULA `material` para cada página e o modelo **joga fora**. Enquanto a
+consulta estava quebrada isso custava quase nada; agora que funciona, é **uma
+ida ao banco por dia impresso** — num trimestre, cerca de **90 consultas cujo
+resultado ninguém olha**. Duas saídas, e a escolha é do dono: **mostrar** o
+material na folha (o RDO de muitos órgãos tem esse campo) ou **parar de
+calcular** o que não se usa. Não foi mexido.
 
 ⚑ **O QUE ESCONDEU O DEFEITO ERA UMA PROTEÇÃO CERTA, e é essa a parte que
 interessa para o futuro.** `_consulta_opcional` engole a falha de propósito:
