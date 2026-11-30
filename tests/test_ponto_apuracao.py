@@ -184,9 +184,26 @@ def test_batida_repetida_conta_uma_vez_e_avisa():
     # 13/10/2026: "e se eu bater duas vezes o ponto de entrada, como será o tratamento?"
     assert ap.sem_repetidas([420, 425, 660, 720, 1020]) == ([420, 660, 720, 1020], 1)
     assert ap.sem_repetidas([420, 430]) == ([420, 430], 0)            # 10 min já é outra batida
+    # 30/11/2026 — o almoço de 5 minutos: a saída e a volta do intervalo contam as duas
+    assert ap.sem_repetidas([420, 720, 725, 1020]) == ([420, 720, 725, 1020], 0)
+    # o toque duplo na entrada, com o dia de 4 batidas: continua repetida (um "período" de 3 min não existe)
+    assert ap.sem_repetidas([420, 423, 720, 1020]) == ([420, 720, 1020], 1)
+    # toque duplo na saída do almoço sem a volta (5 batidas): continua repetida
+    assert ap.sem_repetidas([420, 720, 722, 780, 1020]) == ([420, 720, 780, 1020], 1)
+    # o vigia que bateu a entrada duas vezes
+    assert ap.sem_repetidas([1140, 1144]) == ([1140], 1)
     r = ap.apurar_dia(SEGUNDA, OBRA, b(SEGUNDA, "07:00", "07:05", "11:00", "12:00", "17:00"))
     assert r.situacao == "OK" and r.trabalhado == 9 * 60 and "BATIDA_REPETIDA" in r.alertas
     assert r.batidas == 5                                             # o registro guarda as cinco
+
+
+
+def test_o_almoco_de_5_minutos_conta_e_avisa_o_intervalo_curto():
+    """30/11/2026, o dono: "a pessoa praticamente não tirou o almoço (…) bateu com um intervalo de 5 minutos"."""
+    r = ap.apurar_dia(SEGUNDA, OBRA, b(SEGUNDA, "07:00", "11:00", "11:05", "17:00"))
+    assert "BATIDA_REPETIDA" not in r.alertas and "INTERVALO_CURTO" in r.alertas
+    assert r.situacao == "OK" and r.trabalhado == 9 * 60 + 55 and r.intervalo == 5
+    assert r.extra == 55 and r.debito == 0                            # trabalhou o almoço: 55 min a mais
 
 
 def test_o_feriado_na_noite_do_ciclo_12x36_e_dia_normal():

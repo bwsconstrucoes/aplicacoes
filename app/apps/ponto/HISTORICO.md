@@ -365,6 +365,17 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (4) — O almoço de 5 minutos deixou de ser "batida repetida"
+
+O dono: *"um ponto batido em menos de 10 minutos, só que a pessoa praticamente não tirou o almoço (…) está considerando
+batida repetida"*. 07:00, 12:00, 12:05, 17:00 perdia o 12:05 (duas batidas a menos de 10 min = uma só, desde 13/10) e
+o dia virava "batida faltando". Agora a POSIÇÃO decide (`apuracao.sem_repetidas`): com número PAR de batidas, a
+diferença curta entre a saída de um par e a entrada do seguinte é INTERVALO — as duas contam, o dia fica com as horas
+trabalhadas (no exemplo, 55 min a mais) e o aviso "intervalo curto" acende para o DP. A diferença curta dentro de um
+par (o toque duplo na entrada) continua repetida. ⚠️ O caso que fica igual a um almoço curto: bateu a saída do almoço
+duas vezes E esqueceu a volta — agora conta como intervalo de poucos minutos (antes, "batida faltando"); o aviso de
+intervalo curto é o que mostra ao DP. Manual: uma linha na parte 3. Testes em `test_ponto_apuracao.py`.
+
 ## 30/11/2026 (3) — O manual do colaborador com o banco de horas
 
 O dono: *"atualiza o manual do ponto com o banco de horas"*. Na parte 5 (Pedidos), um passo novo "Banco de horas (só

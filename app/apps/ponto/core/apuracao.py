@@ -228,7 +228,18 @@ def sem_repetidas(marcas: list[int], janela: int = BATIDA_REPETIDA_MIN) -> tuple
     intervalo e o dia inteiro saía errado. A marcação continua no registro — o
     ponto eletrônico não pode impedir nem apagar marcação (Portaria 671); só o
     cálculo a desconsidera, e o dia ganha o aviso BATIDA_REPETIDA. Devolve
-    (marcas que contam, quantas ficaram de fora)."""
+    (marcas que contam, quantas ficaram de fora).
+
+    O INTERVALO CURTO NÃO É REPETIDA (30/11/2026, o dono: "a pessoa praticamente não tirou o almoço (…) bateu com um
+    intervalo de 5 minutos (…) está considerando batida repetida"): 07:00, 12:00, 12:05, 17:00 perdia o 12:05 e o
+    dia virava "batida faltando". A posição decide: com o número de batidas PAR, a diferença curta entre a SAÍDA de
+    um par e a ENTRADA do seguinte (a 2ª e a 3ª, a 4ª e a 5ª…) é intervalo — as duas contam, e o aviso de intervalo
+    curto avisa o DP. A diferença curta DENTRO de um par (a 1ª e a 2ª: um "período" de menos de 10 min) é toque
+    repetido, como antes."""
+    em_ordem = sorted(marcas)
+    curtas = [i for i in range(len(em_ordem) - 1) if em_ordem[i + 1] - em_ordem[i] < janela]
+    if curtas and len(em_ordem) % 2 == 0 and all(i % 2 == 1 for i in curtas):
+        return em_ordem, 0
     contam: list[int] = []
     for m in sorted(marcas):
         if contam and m - contam[-1] < janela:
