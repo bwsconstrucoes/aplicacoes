@@ -3660,3 +3660,16 @@ nota…), que é 1 para 1.
 - Que medições têm foto de cada serviço medido, e quais não têm?
 - **Ainda não sabe:** quem PODE assinar por cada empresa — não há essa lista;
   qualquer colaborador ativo pode ser escolhido.
+
+## Mandar documentos para a obra (30/11/2026)
+
+### Perguntas que o sistema responde
+
+- O que o DP mandou para a obra assinar no pedido X? Quais arquivos? *(dentro da SDP)*
+- A obra já devolveu? Está atrasada? Quantas vezes foi cobrada?
+- Quem recebeu o aviso de que tinha documento para assinar? *(quem pediu, se tem telefone)*
+- ⚠️ muda conforme quem pergunta: a obra só vê as pendências das obras que alcança.
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- A obra abriu/baixou o arquivo? — não se registra o download.

@@ -502,6 +502,9 @@ function pintarPedido(){
     ${blocoDoProcesso(p)}
     ${blocoDosEmails(p)}
     ${blocoDasDevolucoes(p)}
+    ${PODE_ATENDER && p.colaborador_id && !["RECUSADA", "CANCELADA"].includes(p.situacao)
+      ? `<div style="margin:6px 0 10px"><button class="btn secundario" id="s-para-obra"
+          type="button">Mandar documentos para a obra…</button></div>` : ""}
     ${blocoDaConversa(p)}
     <div id="dlg-agente"></div>
     {# ⚑ OS DOCUMENTOS E O CADASTRO, À VISTA (19/11/2026). Ele: *"conferir se
@@ -551,6 +554,10 @@ function pintarPedido(){
     </div>` : ""}`;
   ligarBotoesDoProcesso(p);
   pintarOQueOAgenteFez(p);
+  if (els("s-para-obra")) els("s-para-obra").addEventListener("click", () =>
+    janelaParaAObra(p, {titulo: "Mandar documentos para a obra",
+      explicacao: "A obra recebe os arquivos marcados no portal, colhe a assinatura e "
+           + "devolve pelo portal. Vencido o prazo, o agente cobra a obra pelo WhatsApp."}));
   els("dlg-corpo").querySelectorAll("[data-email-ct]").forEach(b =>
     b.addEventListener("click", () => verPedidoContabil(+b.dataset.emailCt)));
   els("dlg-corpo").querySelectorAll("[data-cobrar-dev]").forEach(b =>
@@ -674,7 +681,7 @@ function blocoDoProcesso(p){
       b.push(`<button class="btn" data-pr-assinar="1">Mandar para a obra assinar…</button>`);
     if (x.a_validar) {
       if (x.anexo_id)
-        b.push(`<a class="link-btn" href="/erp/anexo/${x.anexo_id}" target="_blank">abrir o arquivo</a>`);
+        b.push(`<a class="link-btn" href="/erp/anexo/${x.anexo_id}" data-ver-anexo="${x.anexo_id}">abrir o arquivo</a>`);
       b.push(`<button class="btn" data-pr-validar="1">Validar</button>
         <button class="btn secundario" data-pr-recusar-ass="1">Recusar…</button>`);
     }
@@ -765,8 +772,10 @@ function blocoDasDevolucoes(p){
     <table><tbody>${l.map(d => `<tr>
       <td class="dados" style="white-space:nowrap">${escapar(d.numero)}</td>
       <td>${escapar(d.o_que)}${d.obra ? `<br><small class="desc">obra ${escapar(d.obra)}</small>` : ""}
-        ${d.anexo_enviado ? `<br><a class="link-btn" href="/erp/anexo/${d.anexo_enviado}" target="_blank">o que foi para a obra</a>` : ""}
-        ${d.anexo_devolvido ? ` · <a class="link-btn" href="/erp/anexo/${d.anexo_devolvido}" target="_blank">o que voltou</a>` : ""}</td>
+        ${(d.arquivos || []).length ? `<br><small class="desc">foi para a obra:</small> ${d.arquivos.map(a =>
+          `<a class="link-btn" href="/erp/anexo/${a.anexo_id}" data-ver-anexo="${a.anexo_id}"
+             data-nome="${escapar(a.nome)}">${escapar(a.nome)}</a>`).join(" · ")}` : ""}
+        ${d.anexo_devolvido ? ` · <a class="link-btn" href="/erp/anexo/${d.anexo_devolvido}" data-ver-anexo="${d.anexo_devolvido}">o que voltou</a>` : ""}</td>
       <td class="dados">${d.prazo ? "prazo " + dataBR(d.prazo) : ""}${d.cobrancas
         ? `<br><small>${d.cobrancas} cobrança(s)</small>` : ""}</td>
       <td><span class="etiqueta ${d.situacao === "DEVOLVIDA" ? "verde"
@@ -774,6 +783,56 @@ function blocoDasDevolucoes(p){
         ${PODE_REVISAR_AGENTE && ["ABERTA", "COBRADA"].includes(d.situacao)
           ? `<br><button class="link-btn" data-cobrar-dev="${d.id}">cobrar a obra</button>` : ""}</td>
     </tr>`).join("")}</tbody></table>`;
+}
+
+{# ⚑ MANDAR PARA A OBRA, ESCOLHENDO OS ARQUIVOS (30/11/2026). Ele: *"era
+   para aparecer a lista dos arquivos aqui, eu selecionar o que é para mandar
+   (…) quem é que vai receber isso aqui? (…) e que isso seja ampliado para
+   todas as outras demandas."* Uma janela só: a rescisão e qualquer outro
+   pedido. Os que vieram da contabilidade já vêm marcados; "ver" abre o
+   arquivo por cima, sem fechar a janela. #}
+async function janelaParaAObra(p, {titulo, explicacao, rescisao}){
+  let info;
+  try { info = await api(`/erp/api/dp/solicitacoes/${p.id}/para-a-obra`); }
+  catch(e){ aviso("dlg-msg", e.message, "erro"); return; }
+  const docs = info.documentos || [];
+  const quem = `Aparece no Portal da obra ${info.obra || "(sem obra no cadastro)"}`
+    + `${info.obra_nome ? " — " + info.obra_nome : ""}, na lista "A devolver", para `
+    + `${info.solicitante ? info.solicitante + " (quem pediu)" : "quem pediu"} e para quem cuida dessa obra.\n`
+    + (info.solicitante_tem_telefone
+        ? `${info.solicitante || "Quem pediu"} recebe aviso no WhatsApp na hora.`
+        : `Quem pediu não tem telefone no cadastro — não vai receber aviso no celular.`);
+  const campos = [
+    {nome: "quem", rotulo: "Quem recebe", tipo: "leitura", valor: quem, altura: 90},
+    docs.length
+      ? {nome: "documentos", rotulo: "Arquivos que vão (marque os que a obra deve imprimir)",
+         tipo: "caixas", altura: 260,
+         valor: docs.filter(d => d.da_contabilidade).map(d => String(d.id)),
+         opcoes: docs.map(d => ({valor: String(d.id), rotulo: `<span>${escapar(d.nome)}
+           <small class="desc">· ${escapar(d.tipo || "documento")}${d.da_contabilidade
+             ? " · veio da contabilidade" : ""}</small>
+           <a href="/erp/anexo/${d.anexo_id}" data-ver-anexo="${d.anexo_id}"
+              data-nome="${escapar(d.nome)}" style="margin-left:6px">ver</a></span>`}))}
+      : {nome: "sem_docs", rotulo: "Arquivos", tipo: "leitura",
+         valor: "Nenhum arquivo desta pessoa ligado ao pedido ainda."},
+    {nome: "dias", rotulo: "Prazo para devolver (dias)", largura: 2, valor: "5"},
+    {nome: "o_que", rotulo: "Recado para a obra (opcional)", tipo: "textarea",
+     largura: 6, linhas: 2},
+  ];
+  if (rescisao) campos.push({nome: "sem_arquivo", tipo: "select", largura: 6,
+    rotulo: "Sem arquivo marcado",
+    opcoes: [{valor: "", rotulo: "não mandar sem arquivo"},
+             {valor: "1", rotulo: "mandar assim mesmo (o papel vai por outro caminho)"}]});
+  const r = await perguntar({titulo, aviso: explicacao, textoOk: "Mandar para a obra", campos});
+  if (!r) return;
+  if (rescisao) { acao("assinar", r); return; }
+  try {
+    const x = await api(`/erp/api/dp/solicitacoes/${p.id}/para_obra`,
+                        {method: "POST", body: JSON.stringify(r)});
+    ABERTA = x.solicitacao; pintarPedido();
+    aviso("dlg-msg", `${x.feito.numero}: ${(r.documentos || []).length} arquivo(s) no portal da obra`
+      + (x.feito.avisou ? " — quem pediu foi avisado no WhatsApp." : "."), "ok");
+  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
 }
 
 {# ⚑ A CONVERSA INTEIRA (27/11/2026): cada e-mail que saiu (pedido, reenvio,
@@ -842,23 +901,12 @@ function ligarBotoesDoProcesso(p){
      precisa ser cobrado pelo Agente e recebido (…) o agente analisa e o DP
      valida o recebimento."* A ida é a pendência do portal (com prazo, que o
      agente cobra por WhatsApp); a volta chega pelo portal; o DP valida. #}
-  um("[data-pr-assinar]", async () => {
-    const r = await perguntar({titulo: "Mandar para a obra assinar",
-      aviso: "A obra recebe a documentação rescisória no portal, apresenta ao "
-           + "colaborador, colhe as assinaturas e devolve pelo portal. Vencido o "
-           + "prazo, o agente cobra a obra pelo WhatsApp.",
-      textoOk: "Mandar",
-      campos: [
-        {nome: "dias", rotulo: "Prazo (dias)", largura: 2, valor: "5"},
-        {nome: "o_que", rotulo: "Recado para a obra (opcional)", tipo: "textarea",
-         largura: 6, linhas: 2},
-        {nome: "sem_arquivo", rotulo: "Se a contabilidade ainda não mandou o arquivo",
-         tipo: "select", largura: 4,
-         opcoes: [{valor: "", rotulo: "esperar o arquivo"},
-                  {valor: "1", rotulo: "mandar assim mesmo (o papel vai por outro caminho)"}]},
-      ]});
-    if (r) acao("assinar", r);
-  });
+  um("[data-pr-assinar]", () => janelaParaAObra(p, {
+    titulo: "Mandar a documentação rescisória para a obra assinar",
+    explicacao: "A obra recebe os arquivos marcados no portal, imprime, apresenta ao "
+         + "colaborador, colhe as assinaturas e devolve pelo portal. Vencido o "
+         + "prazo, o agente cobra a obra pelo WhatsApp.",
+    rescisao: true}));
   um("[data-pr-validar]", () => {
     if (confirm("Você abriu o arquivo e confere que está assinado?"))
       acao("assinada", {acao: "validar"});

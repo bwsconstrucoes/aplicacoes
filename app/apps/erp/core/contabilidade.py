@@ -1197,7 +1197,8 @@ def receber_arquivo(s: Session, pedido_id: int, *, conteudo: bytes, nome_arquivo
         s, conteudo, nome_arquivo,
         tipo_codigo=p.get("documento_esperado") or "DOC-PESSOA-OUTRO",
         colaborador_id=p["colaborador_id"],
-        referencia=f"{p['numero']} — retorno da contabilidade",
+        referencia=(f"{p['numero']} — retorno da contabilidade — "
+                    f"{(nome_arquivo or '').rsplit('.', 1)[0][:60]}"),
         origem="TELA", observacao="anexado pelo DP no pedido", usuario=usuario)
     return conferencia_retorno.conferir_e_talvez_concluir(
         s, pedido_id, doc.id, conteudo, nome_arquivo, usuario)
@@ -1374,7 +1375,8 @@ def o_que_voltou(s: Session, pedido_id: int, numero: str) -> dict[str, Any]:
         for k in ("recebido_em", "processado_em"):
             r[k] = r[k].isoformat() if r.get(k) else None
     docs = [dict(r) for r in s.execute(text("""
-        SELECT d.id, d.anexo_id, d.nome_padronizado AS nome, t.nome AS tipo
+        SELECT d.id, d.anexo_id, COALESCE(d.nome_original, d.nome_padronizado) AS nome,
+               d.nome_padronizado, t.nome AS tipo
           FROM documentos d LEFT JOIN documento_tipos t ON t.codigo = d.tipo_codigo
          WHERE d.referencia LIKE :ref ORDER BY d.id"""),
         {"ref": f"{numero} — retorno%"}).mappings().all()] if numero else []

@@ -910,7 +910,54 @@ def minhas_devolucoes(s: Session, usuario: Optional[Usuario]) -> list[dict[str, 
         "atrasada": bool(l["prazo"] and l["prazo"] < hoje),
         "cobrancas": l["cobrancas"],
         "tem_anexo_para_baixar": bool(l["documento_enviado_id"]),
+        # ⚑ 30/11/2026: os arquivos que o DP mandou, para a obra baixar e
+        # imprimir — antes o portal não mostrava nenhum.
+        "arquivos": arquivos_da_devolucao(s, l["id"]),
     } for l in linhas]
+
+
+_TEM_LISTA: dict[str, bool] = {}
+
+
+def devolucao_tem_lista(s: Session) -> bool:
+    """A migração 133 (vários arquivos por devolução) já foi aplicada?"""
+    if "ok" not in _TEM_LISTA:
+        _TEM_LISTA["ok"] = bool(s.execute(text("""
+            SELECT 1 FROM information_schema.columns
+             WHERE table_name = 'dp_devolucoes' AND column_name = 'documentos_enviados'
+        """)).first())
+    return _TEM_LISTA["ok"]
+
+
+def arquivos_da_devolucao(s: Session, devolucao_id: int) -> list[dict[str, Any]]:
+    """Os documentos que foram para a obra nesta pendência, na ordem."""
+    lista = "d.documentos_enviados" if devolucao_tem_lista(s) else "ARRAY[d.documento_enviado_id]"
+    return [dict(l) for l in s.execute(text(f"""
+        SELECT doc.id AS documento_id, doc.anexo_id,
+               COALESCE(doc.nome_original, doc.nome_padronizado) AS nome
+          FROM dp_devolucoes d
+          JOIN LATERAL unnest({lista}) WITH ORDINALITY AS x(doc_id, ordem) ON TRUE
+          JOIN documentos doc ON doc.id = x.doc_id
+         WHERE d.id = :d ORDER BY x.ordem"""), {"d": devolucao_id}).mappings().all()]
+
+
+def arquivo_para_a_obra(s: Session, devolucao_id: int, documento_id: int,
+                        usuario: Optional[Usuario]):
+    """O arquivo que a obra baixa pelo portal. Só de pendência de obra que ela
+    alcança, e só documento que foi mandado nela — fora disso, "não encontrado"."""
+    eu = quem_esta(s, usuario)
+    linha = s.execute(text("SELECT obra_id FROM dp_devolucoes WHERE id = :d"),
+                      {"d": devolucao_id}).mappings().first()
+    alcance = obras_que_alcanca(s, eu)
+    if linha is None or (alcance is not None and linha["obra_id"] not in set(alcance)):
+        raise ErroNaoEncontrado("Arquivo não encontrado.")
+    achado = next((a for a in arquivos_da_devolucao(s, devolucao_id)
+                   if int(a["documento_id"]) == int(documento_id)), None)
+    if achado is None or not achado["anexo_id"]:
+        raise ErroNaoEncontrado("Arquivo não encontrado.")
+    from app.apps.erp.core.documentos.armazenamento import conteudo_de, obter
+    a = obter(s, achado["anexo_id"])
+    return conteudo_de(s, a), (a.mime_type or "application/octet-stream"), achado["nome"]
 
 
 def devolver(s: Session, devolucao_id: int, conteudo: bytes,
@@ -1005,6 +1052,9 @@ def abrir_devolucao(s: Session, dados: dict[str, Any],
             "conferível e achável depois.")
     dias = int(dados.get("dias") or 5)
     numero = proximo_numero_devolucao(s)
+    # ⚑ VÁRIOS ARQUIVOS, ESCOLHIDOS PELO DP (30/11/2026, migração 133).
+    docs = [int(x) for x in (dados.get("documentos_enviados") or []) if str(x).isdigit()]
+    primeiro = docs[0] if docs else dados.get("documento_enviado_id")
     linha = s.execute(text("""
         INSERT INTO dp_devolucoes (numero, pedido_id, colaborador_id, obra_id,
                                    o_que, documento_enviado_id,
@@ -1014,9 +1064,15 @@ def abrir_devolucao(s: Session, dados: dict[str, Any],
         {"n": numero,
          "ped": int(dados["pedido_id"]) if dados.get("pedido_id") else None,
          "c": c.id, "o": obra_id, "q": o_que,
-         "env": dados.get("documento_enviado_id"), "tipo": tipo,
+         "env": primeiro, "tipo": tipo,
          "prazo": date.today() + timedelta(days=dias),
          "u": usuario.id if usuario else None}).one()
+    if devolucao_tem_lista(s):
+        s.execute(text("""UPDATE dp_devolucoes SET documentos_enviados = :docs,
+                                 solicitacao_id = :sol WHERE id = :i"""),
+                  {"docs": docs or ([int(primeiro)] if primeiro else []),
+                   "sol": int(dados["solicitacao_id"]) if dados.get("solicitacao_id") else None,
+                   "i": linha.id})
     registrar_evento(s, "colaborador", c.id, "DEVOLUCAO_PEDIDA",
                      {"numero": numero, "o_que": o_que, "obra_id": obra_id},
                      usuario.id if usuario else None)

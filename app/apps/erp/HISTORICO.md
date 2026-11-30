@@ -164,6 +164,15 @@ Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).
 - `core/documentos/armazenamento.CATEGORIAS`: + FATURA e RECIBO.
 Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026.
 
+### 30/11/2026 — (chat do DP) `erp_base.html`: arquivo abre numa janela por cima (`data-ver-anexo`)
+
+`verArquivoNaJanela(anexoId, nome)` e um ouvinte global: qualquer link com
+`data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre o arquivo numa
+janela, com "Baixar", sem fechar a janela de baixo. Pedido dele: *"o correto é
+que ele abra no modal."* Outras áreas podem usar. E no portal (moldura de
+"A devolver"), a obra passou a ver e baixar o arquivo que o DP mandou.
+Detalhe em `HISTORICO_PESSOAL.md`, 30/11/2026.
+
 ### 26/11/2026 (3) — (chat do DP) Relógio na fila de trabalhos (`core/comum/tarefas.py`)
 
 `tarefas.registrar_relogio(f)`: a linha de fundo chama `f` uma vez por minuto,

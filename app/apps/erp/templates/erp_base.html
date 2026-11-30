@@ -1747,6 +1747,37 @@ function ligarRevisaoDoAgente(lugar, depois){
 // ⚑ O QUE A CONTABILIDADE RESPONDEU (26/11/2026) — o texto de cada resposta
 // lida pela caixa e os documentos que vieram nelas, dentro do pedido. Usado
 // pela tela da Contabilidade e pelo pedido ao DP (`contabilidade.o_que_voltou`).
+// ⚑ O ARQUIVO ABRE NA JANELA, NÃO NOUTRA ABA (30/11/2026). Ele: *"esse
+// arquivo dos e-mails, o correto é que ele abra no modal."* Qualquer link com
+// `data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre aqui — por
+// cima da janela que estiver aberta. A janela nasce na hora, uma só.
+let _JANELA_DO_ARQUIVO = null;
+function verArquivoNaJanela(anexoId, nome){
+  if (!_JANELA_DO_ARQUIVO) {
+    _JANELA_DO_ARQUIVO = document.createElement("dialog");
+    _JANELA_DO_ARQUIVO.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DO_ARQUIVO);
+    _JANELA_DO_ARQUIVO.addEventListener("close", () => { _JANELA_DO_ARQUIVO.innerHTML = ""; });
+  }
+  const url = `/erp/anexo/${encodeURIComponent(anexoId)}`;
+  _JANELA_DO_ARQUIVO.innerHTML = `<div style="display:flex; flex-direction:column; height:100%">
+    <div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
+      <b style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapar(nome || "documento")}</b>
+      <a class="btn secundario" href="${url}" download="${escapar(nome || "documento")}">⬇ Baixar</a>
+      <button class="btn" type="button" data-fechar-arquivo="1">Fechar</button></div>
+    <iframe src="${url}" title="documento" style="flex:1; border:0; width:100%; background:#fff"></iframe>
+  </div>`;
+  _JANELA_DO_ARQUIVO.querySelector("[data-fechar-arquivo]").addEventListener("click",
+    () => _JANELA_DO_ARQUIVO.close());
+  _JANELA_DO_ARQUIVO.showModal();
+}
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-ver-anexo]");
+  if (!a) return;
+  ev.preventDefault();
+  verArquivoNaJanela(a.dataset.verAnexo, a.dataset.nome || a.textContent.trim());
+});
+
 function blocoDoQueVoltou(p){
   const rs = p.respostas || [], ds = p.documentos_que_voltaram || [];
   if (!rs.length && !ds.length) return "";
@@ -1754,7 +1785,8 @@ function blocoDoQueVoltou(p){
   return `<div style="margin-top:12px; border-left:4px solid var(--verde, #1C6B3C); padding:8px 12px;
       background:#E8F6EE; border-radius:8px"><b>O que a contabilidade respondeu</b>
     ${ds.length ? `<div style="margin-top:6px"><small>Documentos que vieram (já no Arquivo da pessoa):</small>
-      ${ds.map(d => `<div>📎 <a href="/erp/anexo/${d.anexo_id}" target="_blank">${escapar(d.nome || d.tipo || "documento")}</a>
+      ${ds.map(d => `<div>📎 <a href="/erp/anexo/${d.anexo_id}" data-ver-anexo="${d.anexo_id}"
+          data-nome="${escapar(d.nome || "documento")}">${escapar(d.nome || d.tipo || "documento")}</a>
         ${d.tipo ? `<small class="desc">· ${escapar(d.tipo)}</small>` : ""}</div>`).join("")}</div>` : ""}
     ${rs.map(r => `<details style="margin-top:6px" ${rs.length === 1 ? "open" : ""}>
       <summary><small>${escapar(quando(r))} · ${escapar(r.de || "")} · ${r.anexos || 0} anexo(s)</small></summary>
