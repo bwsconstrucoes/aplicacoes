@@ -953,6 +953,8 @@
   <button class="btn secundario" type="button" id="pe-volta" disabled>✅ Voltar a bater ponto…</button>
   <small class="suave">Marque as pessoas na lista. Quem já não bate está no botão “Não bate ponto”, em cima da lista.</small>
 </div>{% endif %}
+{% if pode.aprovar_afastamento %}<div style="margin:0 0 8px"><button class="link-btn" type="button" id="pe-realinhar-noite"
+  title="Para os vigias e quem tem escala da noite: põe cada batida dos últimos 62 dias no dia de trabalho certo">🔄 Refazer o dia das batidas de todos os vigias…</button></div>{% endif %}
 <div class="tabela-wrap">
   <div class="tabela-rolagem"><table>
     <thead><tr>{% if pode.tratar_ponto %}<th class="sem-ordem" style="width:28px"><input type="checkbox" id="pe-todas" title="marcar todas da lista"></th>{% endif %}<th class="sem-ordem">Foto</th><th class="sem-ordem">Nome</th><th class="sem-ordem">Função</th>
@@ -6558,6 +6560,21 @@ if (els("pe-lote")) {
   els("pe-nao-bate").addEventListener("click", () => peMarcarBate(false));
   els("pe-volta").addEventListener("click", () => peMarcarBate(true));
 }
+// REFAZER O DIA DAS BATIDAS DE TODOS OS VIGIAS DE UMA VEZ (30/11/2026, o dono: "preciso fazer de um em um?")
+if (els("pe-realinhar-noite")) els("pe-realinhar-noite").addEventListener("click", async () => {
+  if (!await perguntar({titulo: "Refazer o dia das batidas de todos os vigias", campos: [], textoOk: "Refazer de todos",
+    aviso: "Para cada vigia e cada pessoa com escala da noite, as batidas dos últimos 62 dias voltam a ser colocadas no dia " +
+           "de trabalho certo pela regra de hoje — o mesmo botão da pessoa, para todos de uma vez. A hora, a obra e o registro " +
+           "não mudam; mês fechado não é tocado. Pode levar alguns segundos."})) return;
+  const b = els("pe-realinhar-noite"); b.disabled = true; const txt = b.textContent; b.textContent = "⏳ Refazendo…";
+  try { const r = await postar("/erp/api/ponto/realinhar-noite", {});
+        aviso("mensagem", r.batidas
+          ? `${r.batidas} batida(s) mudaram de dia, em ${r.mudadas.length} de ${r.pessoas} pessoa(s): ${r.mudadas.join(", ")}.`
+          : r.pessoas ? `Nada mudou: as batidas das ${r.pessoas} pessoa(s) já estavam no dia certo.`
+          : "Nenhum vigia nem pessoa com escala da noite bateu ponto nos últimos 62 dias.", "ok"); }
+  catch (e) { falhou(e, "mensagem"); }
+  finally { b.disabled = false; b.textContent = txt; }
+});
 document.querySelectorAll("[data-pe-foto], [data-pe-exc], [data-pe-termo]").forEach(x => x.addEventListener("change", desenharPessoas));
 // ?termo=FALTA (o link do alerta) já abre a lista filtrada
 (() => { const t = new URLSearchParams(location.search).get("termo");
@@ -7171,7 +7188,7 @@ function desenharAlertas() {
           ? `<button type="button" class="link-btn elo" data-a-incluir="${a.id}">➕ incluir a batida que faltou</button>` : "";
         const validar = ["PEDIDO_PARADO", "BATIDA_EM_ANALISE_PARADA"].includes(a.codigo)
           ? `<a class="elo" href="/erp/ponto/pendencias">ir para as Validações</a>` : "";
-        const aparelho = ["APARELHO_PENDENTE", "APARELHO_VENCENDO", "TENTATIVAS_DE_CPF", "CAMERA_TRAVADA"].includes(a.codigo)
+        const aparelho = ["APARELHO_PENDENTE", "APARELHO_VENCENDO", "TENTATIVAS_DE_CPF", "CAMERA_TRAVADA", "BATIDA_RECUSADA_APARELHO"].includes(a.codigo)
           ? `<a class="elo" href="/erp/ponto/configuracao#aparelhos">ver os aparelhos</a>` : "";
         const rosto = a.codigo === "ROSTO_NAO_CONFERE" && a.colaborador_id
           ? `<button type="button" class="link-btn elo" data-abrir-pessoa="${escapar(a.colaborador_id)}" data-aba="rosto">conferir o rosto e a foto de cadastro</button>` : "";
@@ -7332,7 +7349,7 @@ const ALERTA_DE_DIA = new Set(["FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COM
   "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H", "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO",
   "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO", "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA",
   "SEM_FOTO", "FOTO_ESCURA", "FOTO_REPETIDA", "CAMERA_TRAVADA", "ROSTO_NAO_CONFERE", "QR_ANTIGO_USADO",
-  "BATIDA_RECUSADA_FORA_DA_OBRA", "DOIS_LUGARES", "BATIDA_EM_ANALISE_PARADA"]);
+  "BATIDA_RECUSADA_FORA_DA_OBRA", "BATIDA_RECUSADA_APARELHO", "DOIS_LUGARES", "BATIDA_EM_ANALISE_PARADA"]);
 // "incluir a batida que faltou": o dia da pessoa diz qual faltou e a hora que a escala previa — o pedido já vem com ela
 els("a-grupos").addEventListener("click", async ev => {
   const b = ev.target.closest("[data-a-incluir]");

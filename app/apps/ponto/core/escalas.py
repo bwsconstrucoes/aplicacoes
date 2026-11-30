@@ -534,6 +534,63 @@ def realinhar_dias(conn: Connection, colaborador_id: int, desde: dt.date) -> int
     return mudou
 
 
+
+# REFAZER DE UMA VEZ (30/11/2026, o dono: "e se tiverem vários vigias da mesma forma, preciso fazer de um em um?").
+# Só quem pode ter a batida da manhã jogada para a véspera: o vigia (jornada ou função) e quem tem, no período, escala
+# com turno que passa da meia-noite (ou é julgado pela escala padrão que passa). O resto não é lido — a batida de quem
+# trabalha de dia não muda de dia por esta regra, e ler todo mundo multiplicaria as idas ao banco sem efeito.
+def _escala_da_noite(e: dict) -> bool:
+    try:
+        esc = para_apuracao(e)
+    except Exception:  # noqa: BLE001 — escala mal preenchida não para o lote
+        return False
+    if esc.tipo == "CICLO_12X36":
+        return bool(esc.periodo_ciclo) and esc.periodo_ciclo[1] > 1440
+    return any(_vira(ps) for ps in esc.semana.values())
+
+
+def quem_trabalha_de_noite(conn: Connection, desde: dt.date) -> list[int]:
+    """As pessoas com batida desde `desde` (a véspera incluída) que são vigias ou têm turno da noite no período."""
+    from . import cadastros
+    ids = [int(r["colaborador_id"]) for r in db.todos(conn, """
+        SELECT DISTINCT colaborador_id FROM ponto.marcacoes WHERE data_referencia >= :d""",
+        d=desde - dt.timedelta(days=1))]
+    if not ids:
+        return []
+    pessoas = cadastros.colaboradores_por_ids(conn, ids)
+    vigencias: dict[int, list[dict]] = {}
+    for v in db.todos(conn, """
+            SELECT ce.colaborador_id, ce.vigencia_inicio, e.*
+              FROM ponto.colaborador_escalas ce JOIN ponto.escalas e ON e.id = ce.escala_id
+             WHERE ce.colaborador_id = ANY(:ids) ORDER BY ce.vigencia_inicio""", ids=ids):
+        vigencias.setdefault(int(v["colaborador_id"]), []).append(v)
+    padrao = escala_padrao(conn)
+    padrao_noite = bool(padrao) and _escala_da_noite(padrao)
+    saida = []
+    for cid in ids:
+        p = pessoas.get(cid) or {}
+        jornada, funcao = str(p.get("tipo_jornada") or ""), str(p.get("funcao") or "").upper()
+        lista = vigencias.get(cid, [])
+        # as vigências que valeram no período: a última que começou antes dele e as que começaram dentro
+        no_periodo = [v for i, v in enumerate(lista)
+                      if v["vigencia_inicio"] >= desde or i + 1 >= len(lista) or lista[i + 1]["vigencia_inicio"] > desde]
+        sem_propria_no_inicio = not lista or lista[0]["vigencia_inicio"] > desde
+        if (jornada.startswith("VIGIA") or "VIGIA" in funcao or any(_escala_da_noite(v) for v in no_periodo)
+                or (sem_propria_no_inicio and padrao_noite)):
+            saida.append(cid)
+    return saida
+
+
+def realinhar_varios(conn: Connection, ids: list[int], desde: dt.date) -> dict:
+    """`realinhar_dias` para cada pessoa; devolve quantas pessoas foram lidas, quantas tiveram batida mudada e o total."""
+    pessoas_mudadas, batidas = [], 0
+    for cid in ids:
+        n = realinhar_dias(conn, int(cid), desde)
+        if n:
+            pessoas_mudadas.append(int(cid))
+            batidas += n
+    return {"pessoas": len(ids), "pessoas_mudadas": pessoas_mudadas, "batidas": batidas}
+
 # ---------------------------------------------------------------------------
 # AS ESCALAS DAS PESSOAS, EM LOTE (26/10/2026, o dono: "eu quero aplicar a escala,
 # selecionar as pessoas e aplicar; a escala dos vigias: selecionar os vigias todos

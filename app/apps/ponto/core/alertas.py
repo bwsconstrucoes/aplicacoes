@@ -47,7 +47,7 @@ GRAVIDADE = {
     # Sinais de fraude e de foto (migração 003)
     "SEM_FOTO": "ATENCAO", "FOTO_ESCURA": "ATENCAO", "FOTO_REPETIDA": "URGENTE", "CAMERA_TRAVADA": "ATENCAO",
     "SEQUENCIA_RAPIDA": "ATENCAO", "ROSTO_NAO_CONFERE": "URGENTE", "QR_ANTIGO_USADO": "ATENCAO", "TENTATIVAS_DE_CPF": "ATENCAO",
-    "MOSAICO_PENDENTE": "ATENCAO", "BATIDA_RECUSADA_FORA_DA_OBRA": "ATENCAO",
+    "MOSAICO_PENDENTE": "ATENCAO", "BATIDA_RECUSADA_FORA_DA_OBRA": "ATENCAO", "BATIDA_RECUSADA_APARELHO": "ATENCAO",
     "ASSINATURA_PENDENTE": "ATENCAO", "TERMO_PENDENTE": "ATENCAO", "RONDA_SEM_FOTO": "ATENCAO",
 }
 ROTULO = {
@@ -80,6 +80,7 @@ ROTULO = {
     "QR_ANTIGO_USADO": "QR Code antigo usado", "TENTATIVAS_DE_CPF": "CPFs errados em sequência no tablet",
     "MOSAICO_PENDENTE": "Mosaico de fotos sem conferência",
     "BATIDA_RECUSADA_FORA_DA_OBRA": "Tentou bater fora da área da obra",
+    "BATIDA_RECUSADA_APARELHO": "Tentou bater por celular não liberado",
     "ASSINATURA_PENDENTE": "Folhas de ponto sem assinatura",
     "TERMO_PENDENTE": "Termo do ponto sem assinatura",
     "RONDA_SEM_FOTO": "Ronda registrada sem foto (o celular não conseguiu)",
@@ -781,6 +782,31 @@ def sinais_de_fraude(conn: Connection, vistos: set, inicio: dt.date, fim: dt.dat
                             "da batida",
                    colaborador_id=r["colaborador_id"], obra_id=r["obra_id"], data=r["dia"])
         contagem["BATIDA_RECUSADA_FORA_DA_OBRA"] += 1
+
+    # --- tentou bater por aparelho não liberado (30/11/2026, o dono, vendo "batida RECUSADA — aparelho pendente" no
+    # registro do servidor: "essas recusas foram ignoradas?"). Eram: ficavam gravadas, mas ninguém era avisado — e a
+    # pessoa, achando que bateu, aparecia com batida faltando. O alerta diz quem, quantas vezes e o código do aparelho.
+    for r in db.todos(conn, """
+        SELECT c.id AS colaborador_id, c.nome, c.obra_id,
+               (r.criado_em AT TIME ZONE 'America/Fortaleza')::date AS dia, count(*) AS n,
+               min(r.motivo) AS exemplo, min(r.device_uuid) AS device_uuid
+          FROM ponto.recusas r JOIN public.colaboradores c
+            ON regexp_replace(c.cpf, '\\D', '', 'g') = r.cpf_informado
+         WHERE (r.motivo IN ('aparelho pendente', 'aparelho bloqueado', 'aparelho desconhecido ou token inválido')
+                OR r.motivo LIKE 'a liberação deste aparelho venceu%')
+           AND r.criado_em >= :a AND r.criado_em < :b
+         GROUP BY c.id, c.nome, c.obra_id, dia""", a=inicio_ts, b=fim_ts):
+        if colaborador_ids is not None and r["colaborador_id"] not in colaborador_ids:
+            continue
+        from .dispositivos import codigo_curto
+        cod = codigo_curto(r["device_uuid"]) if r["device_uuid"] else ""
+        _registrar(conn, vistos, chave=f"BATIDA_RECUSADA_APARELHO:{r['colaborador_id']}:{r['dia'].isoformat()}",
+                   codigo="BATIDA_RECUSADA_APARELHO",
+                   mensagem=f"{r['nome']}: {r['n']} tentativa(s) de bater ponto por um celular não liberado em "
+                            f"{r['dia']:%d/%m} ({r['exemplo']}{f', aparelho de código {cod}' if cod else ''}) — nada "
+                            "foi gravado; se o celular é dela, aprovar o aparelho e lançar o ajuste das batidas",
+                   colaborador_id=r["colaborador_id"], obra_id=r["obra_id"], data=r["dia"])
+        contagem["BATIDA_RECUSADA_APARELHO"] += 1
 
     # --- mosaico obrigatório sem conferência ---------------------------------
     for m in db.todos(conn, """
