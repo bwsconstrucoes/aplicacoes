@@ -11263,6 +11263,15 @@ def api_listar_obras():
                     "fase": o.fase, "fase_rotulo": fases.get(o.fase, o.fase),
                     "status": o.status,
                     "numeros": ve_numeros,
+                    # ⚑ ESTA OBRA ESTÁ NO ALCANCE DESTA PESSOA PARA REGISTRO
+                    # SEM AUTOR? (30/11/2026) Mesmo cálculo dos números, outro
+                    # uso: a tela do DIÁRIO monta a lista de escolher obra com
+                    # esta rota, e oferecia obras que o diário depois recusava
+                    # com "Obra não encontrada" — o dono tropeçou nisso ao
+                    # tentar imprimir. Quem precisa escolher obra para
+                    # ARQUIVAR documento continua com a lista larga; quem
+                    # precisa ABRIR o registro da obra filtra por aqui.
+                    "no_meu_alcance": ve_numeros,
                     "valor_contrato": contrato if ve_numeros else None,
                     "aditivos": aditivos.get(o.id, 0.0) if ve_numeros else None,
                     "valor_vigente": vigente if ve_numeros else None,
@@ -14368,17 +14377,26 @@ def api_diario_quadro():
 
     ⚑ RESPEITA O ESCOPO: quem é preso a obras vê só as dele. Sem isto, o
     quadro seria a porta dos fundos para a lista inteira de obras da empresa.
+
+    ⚠️ E O ESCOPO É O DE REGISTRO SEM AUTOR (30/11/2026), não
+    `obras_do_usuario`. A diferença morde e era uma brecha: para quem o
+    cadastro marca como "só o que eu lancei", `obras_do_usuario` devolve None
+    — "sem filtro de obra" —, e o quadro mostrava o estado do diário de TODAS
+    as obras da empresa. Diário não tem autoria que sirva de recorte (quem
+    escreve o dia não é dono do dia), então o único recorte possível é a obra,
+    que é exatamente o que `abrir o dia` e `imprimir` já exigiam. É a mesma
+    armadilha das Locações (11/09/2026) e das obras (27/11/2026).
     """
     from datetime import date as _date
 
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         hoje = _date.today()
         ano = request.args.get("ano", type=int) or hoje.year
         mes = request.args.get("mes", type=int) or hoje.month
         with get_session() as s:
-            minhas = obras_do_usuario(s, _usuario_logado(s))
+            minhas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             # ⚑ ?todas=1 traz também as obras em fase de conclusão. A tela
             # inicial NÃO manda isso: ele, em 19/11/2026, *"a tela inicial
             # exibe só as obras ativas. As obras concluídas ficam ocultas. Aí
@@ -14568,12 +14586,19 @@ def api_diario_procurar():
     laje do bloco B foi concretada — lembra que foi concretada.
 
     O escopo vale aqui: quem é preso a obra só acha diário das obras dele.
+
+    ⚠️ E É O ESCOPO DE REGISTRO SEM AUTOR (30/11/2026). Com
+    `obras_do_usuario`, esta era a PIOR das quatro portas largas do diário:
+    quem o cadastro marca como "só o que eu lancei" não tinha recorte nenhum
+    aqui — e esta rota não devolve o estado do dia, devolve o TEXTO ESCRITO.
+    Procurar por "acidente", "atraso" ou pelo nome de um fiscal varria o
+    relato de todas as obras da BWS. Achada varrendo as três outras.
     """
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         with get_session() as s:
-            permitidas = obras_do_usuario(s, _usuario_logado(s))
+            permitidas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             obra = request.args.get("obra_id")
             return jsonify({"ok": True, **svc.procurar(
                 s, request.args.get("q") or "",
@@ -14594,12 +14619,17 @@ def api_diario_procurar():
 @login_obrigatorio
 @permissao("ver_diario")
 def api_diario_pendencias():
-    """Por qual obra começar — a visão de quem olha todas."""
+    """Por qual obra começar — a visão de quem olha todas.
+
+    O escopo é o de registro SEM AUTOR, pelo mesmo motivo do quadro do mês
+    (30/11/2026): com `obras_do_usuario`, quem o cadastro marca como "só o que
+    eu lancei" via a cobrança de diário da empresa inteira.
+    """
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         with get_session() as s:
-            permitidas = obras_do_usuario(s, _usuario_logado(s))
+            permitidas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             return jsonify({"ok": True, "obras": svc.pendencias_por_obra(
                 s, obra_ids=list(permitidas) if permitidas is not None else None,
                 incluir_encerradas=request.args.get("todas") == "1")})
