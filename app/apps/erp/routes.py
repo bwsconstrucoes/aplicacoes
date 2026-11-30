@@ -5802,13 +5802,22 @@ def _credor_para_lancamento(s, forn) -> dict:
 def api_dados_lancamento():
     """Cadastros necessários ao formulário, já filtrados para uso."""
     from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
     from app.apps.erp.core.titulos import pleitos
     from app.apps.erp.db.models.cadastros import (
         Categoria, Fornecedor, Obra, StatusConta,
     )
     try:
         with get_session() as s:
-            forns = s.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True))
+            # ⚑ AS CONTAS VÊM JUNTO, NUMA CONSULTA SÓ (30/11/2026). Sem isto,
+            # `f.contas` lá embaixo busca as contas de CADA fornecedor, uma
+            # consulta por fornecedor: com 300 fornecedores medimos **318 idas
+            # ao banco** nesta única tela. Era a rota mais cara do sistema
+            # inteiro na tela de Saúde — 234 chamadas, 7,3 s de média, 1.716 s
+            # de tempo de pista, todas as 234 marcadas como lentas.
+            forns = s.scalars(select(Fornecedor)
+                              .options(selectinload(Fornecedor.contas))
+                              .where(Fornecedor.ativo.is_(True))
                               .order_by(Fornecedor.razao_social)).all()
             obras = s.scalars(select(Obra).where(Obra.status == "ATIVA")
                               .order_by(Obra.codigo)).all()
