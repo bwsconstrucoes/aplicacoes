@@ -401,6 +401,14 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 — PUBLICADO (10) e (11) (com o "pode" do dono; `main` em `f962b39c`; suíte inteira sem falhas) — SEM MIGRAÇÃO
+
+O botão "Refazer o dia das batidas de todos os vigias" e o alerta "Tentou bater por celular não liberado".
+**Falta o dono:** apertar o botão novo uma vez (Ponto › Pessoas) — resolve o vigia de 20–22/11 junto com os outros.
+Na mesma conversa, a pedido dele, uma imagem de passo a passo para o grupo do WhatsApp (corrigir o ponto da equipe
+antes do fechamento: 🏆 Ponto da minha equipe › a pessoa › "Abrir o ponto e corrigir" › "Esqueceu de bater"), feita
+com as telas do manual — não entrou no repositório.
+
 ## 30/11/2026 (11) — Alerta "Tentou bater por celular não liberado" — SEM MIGRAÇÃO (ainda no ramo)
 
 O dono colou do registro do servidor `batida RECUSADA — aparelho pendente (… cpf ***470, obra AREVENTUROSA)` e
