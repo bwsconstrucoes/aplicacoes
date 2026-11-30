@@ -648,6 +648,13 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
                             if forma == "AVISO_TRABALHADO" else
                             f"Indenizado: o último dia é o do aviso ({_br(ultimo)}); ")
                          + f"a saída é a projeção do aviso, {_br(data_saida)}.")
+                # OS 7 DIAS DE FOLGA NO FIM (CLT art. 488; 30/11/2026, o dono: "isso aí impacta, inclusive, no
+                # último dia trabalhado"): o aviso vai até o 30º dia, mas o último dia TRABALHADO é 7 dias antes
+                if forma == "AVISO_TRABALHADO" and \
+                        str(dados.get("reducao_jornada") or "").upper() == "SETE_DIAS":
+                    ultimo = ultimo - timedelta(days=7)
+                    texto += (f" Com os 7 dias corridos de folga no fim do aviso, o último dia "
+                              f"TRABALHADO é {_br(ultimo)}; a saída não muda.")
         if ultimo:
             saida["valores"]["ultimo_dia"] = ultimo.isoformat()
             saida["explicacoes"]["ultimo_dia"] = texto

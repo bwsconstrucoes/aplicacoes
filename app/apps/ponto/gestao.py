@@ -947,6 +947,21 @@ def ponto_api_pessoa_banco(colaborador_id: int):
     return _ok()
 
 
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/realinhar", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar(colaborador_id: int):
+    """Refaz a que dia de trabalho cada batida pertence, pela regra de hoje (30/11/2026: o plantão do dia na folga do
+    vigia ia para a véspera). Só muda o dia de referência — a hora, a obra e o registro ficam (Portaria 671); mês
+    fechado não é tocado. Dos últimos 62 dias."""
+    quem = _quem()
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        mudou = escalas.realinhar_dias(conn, colaborador_id, horario.hoje() - dt.timedelta(days=62))
+    return _ok(mudou=mudou)
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -964,6 +979,8 @@ def ponto_api_espelho(colaborador_id: int):
         from .core import trocas
         esp["trocas"] = trocas.da_pessoa(conn, colaborador_id, dt.date.fromisoformat(esp["inicio"]),
                                          dt.date.fromisoformat(esp["fim"]), esp=esp)
+        # o banco de horas no espelho (30/11/2026): o regime, o que o mês põe no banco e o saldo
+        esp["banco"] = banco.no_espelho(conn, colaborador_id, (esp.get("pessoa") or {}).get("regime_banco"), esp["dias"])
     return _ok(**esp)
 
 
@@ -1124,6 +1141,26 @@ def ponto_api_decidir_batida_dp(marcacao_id: int):
 # 04/10/2026: "uma tela onde liste tudo que está pendente para validação (…)
 # filtrar por obra, período (…) poder ver os mosaicos também").
 # ---------------------------------------------------------------------------
+@bp.route("/erp/api/ponto/validacoes/decididos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_validacoes_decididos():
+    """O histórico das Validações (30/11/2026): o que já foi decidido no período, com quem decidiu e por quê."""
+    quem = _quem()
+    a = request.args
+    with db.conexao() as conn:
+        obra_id = None
+        if a.get("obra"):
+            o = cadastros.resolver_obra(conn, a.get("obra"))
+            if not o or not quem.alcanca_obra(o["id"]):
+                raise NaoEncontrado("obra não encontrada")
+            obra_id = int(o["id"])
+        from .core import validacoes as val
+        r = val.decididos(conn, quem, obra_id=obra_id, de=a.get("de"), ate=a.get("ate"), busca=a.get("busca") or "")
+    return _ok(**r)
+
+
 @bp.route("/erp/api/ponto/validacoes")
 @login_obrigatorio
 @permissao("ver_ponto")

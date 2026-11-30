@@ -401,6 +401,130 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (9) — A redução do aviso prévio trabalhado no ponto; o ponto para no último dia trabalhado
+
+O dono: *"quando a gente dá o aviso de alguém, tem que optar por redução de jornada, 2 horas, ou falta de 7 dias
+corridos ao final (…) a folha de ponto tem que saber interpretar (…) para não considerar as 2 horas que ela saiu mais
+cedo como falta parcial (…) nem essas últimas 7 faltas"*. A escolha JÁ EXISTIA no pedido de desligamento do ERP
+(`dp_solicitacoes.dados.reducao_jornada`, o DP preenche no atendimento; vai no texto do aviso) — o ponto não lia.
+- **O ponto lê** (`core/aviso_previo.py`, lido no `Lote` e no espelho de uma pessoa): do pedido de desligamento mais
+  recente, não cancelado nem recusado, de AVISO TRABALHADO. DUAS_HORAS: em cada dia de trabalho do aviso (do dia
+  seguinte ao aviso até o 30º dia — Súmula 380), até 2 h abonadas: sair 2 h mais cedo não dá débito nem "saída
+  antecipada". SETE_DIAS: os 7 últimos dias corridos do aviso abonados. O dia diz por quê ("Aviso prévio — 2 horas
+  a menos por dia (CLT art. 488)"). Quem trabalha o dia inteiro na redução NÃO ganha extra por isso (decisão minha:
+  é direito da pessoa; se trabalhou, o DP decide se paga).
+- **O fim do trabalho no ponto passou a ser o ÚLTIMO DIA TRABALHADO** (`cadastros._FIM_DO_TRABALHO` =
+  `LEAST(c.demissao, c.ultimo_dia)`): a data de saída do aviso PROJETA os dias indenizados (o proporcional da Lei
+  12.506 e os 7 dias), e o ponto contava esses dias como falta. Sem último dia no cadastro, vale a saída (como antes).
+  Depois do último dia trabalhado, a pessoa sai do ponto (não bate).
+- **No ERP (área do DP — registrado também em `HISTORICO_PESSOAL.md`):** com SETE_DIAS, a sugestão do último dia no
+  atendimento é o 30º dia MENOS 7 (`dp_analise.sugestoes_do_desligamento`), e o texto do aviso diz até quando vai o
+  aviso e qual é o último dia de trabalho (`desligamento_processo`).
+- Testes: `tests/test_ponto_aviso_previo_banco.py` e um caso novo em `tests/test_dp_analise.py`. SEM MIGRAÇÃO.
+
+## 30/11/2026 (8) — A batida a mais sai sozinha, e aparece riscada
+
+O dono, em três dias com 5 batidas (06:54 12:02 13:00 16:19 17:01; 07:01 11:55 13:01 15:20 18:12; 06:40 12:00 12:41
+12:58 17:15), todos virando "falta parcial · batida faltando" com horas a menos: *"o que eu gostaria que o sistema
+fizesse de forma automática e de alguma forma ilustrar a batida que está sendo desconsiderada (…) cuidado só nas
+situações que geram extra, quando a batida dupla for na saída, vamos considerar a mais tarde"*.
+- **A regra** (`apuracao.sem_a_batida_a_mais`): com UMA batida além das previstas (5 numa escala de 4; vale para
+  escalas com intervalo), a primeira entrada e a ÚLTIMA saída ficam sempre; das do meio, sai a que deixa o dia mais
+  perto da escala. Nos três casos saem 16:19, 15:20 e 12:41; com a saída dupla (17:00 e 17:30), sai a 17:00 e vale a
+  mais tarde. Com DUAS ou mais a mais, nada muda (precisa de gente olhando). Aviso do dia "Batida a mais"
+  (INFO; também no resumo da equipe).
+- **O desenho:** toda batida que o cálculo não usa — a repetida, a do meio da noite e a a mais — vai riscada no
+  espelho e no Quadro, com o porquê no passar do mouse (`Dia.desconsideradas` → `batidas[].desconsiderada`). Nada se
+  apaga (Portaria 671); é só o cálculo.
+- ⚠️ Mudou um teste de 29/10 que esperava o contrário (07:00 11:00 12:00 17:00 17:30 = 9h00 sem extra): agora 9h30,
+  30 min de extra, pela regra dele da saída dupla.
+- Testes em `test_ponto_apuracao.py`; tela conferida no navegador. SEM MIGRAÇÃO.
+
+## 30/11/2026 (7) — O plantão do dia na folga do vigia; a brecha do "bater sem foto" fechada
+
+**O vigia** (12x36, noite das 18h às 6h): trabalhou a noite de 20/11 (15:59 → 06:01), folgou o 21 e, no 22, *"tirou
+um plantão diurno e emendou com o plantão normal noturno"*: 06:00, 17:43, 18:04 e 06:00 do 23. O sistema pôs o 06:00
+do dia 22 no dia 21 (Descanso, batida faltando), e no 22 o 18:04 virou "batida no meio do turno". Duas causas:
+- **Toda batida antes das 10h ia para a véspera**, no vigia e na escala da noite, mesmo com a véspera sem batida
+  nenhuma (folga). Agora (`escalas._vespera_de_folga`): a véspera SEM batida e DE FOLGA — na semanal, sem horário
+  naquele dia; no 12x36, com a noite anterior a ela trabalhada (no 12x36 não há duas noites seguidas) — faz a batida
+  da manhã começar o dia. A noite de trabalho com a entrada esquecida continua levando a saída da manhã para ela.
+- **A batida no meio da noite** (30/10) jogava fora tudo entre a primeira e a última. Agora
+  (`apuracao.sem_batidas_no_meio_da_noite`): se a primeira batida é 4 h ou mais antes do começo da noite, são dois
+  turnos — o plantão do dia e a noite —, e a saída e a volta entre eles contam (no caso: 11h43 + 11h56).
+- **O que já estava gravado:** a regra vale para as batidas novas. Para as antigas, o DP tem **"🔄 Refazer o dia das
+  batidas"** no Espelho do mês da ficha (últimos 62 dias; mês fechado não muda; só o dia de referência —
+  `escalas.realinhar_dias`, rota `/erp/api/ponto/pessoas/<id>/realinhar`). **Para o vigia do caso, apertar uma vez.**
+- Manual (parte 9): "Fiz um plantão de dia na minha folga e emendei com a minha noite".
+
+**A brecha** (o dono: *"tem uma pessoa que curiosamente bate ponto sem foto (…) tem alguma brecha?"* — tinha: no
+celular próprio, o link "A câmera não abre? Bater sem foto" ficava sempre ao lado do botão, e a batida VALIA na hora,
+só com um alerta). Com o "ok" dele: o link só aparece depois de **3 tentativas** de foto que não deram certo (como na
+ronda, 17/11), e a batida do celular sem foto vai para a **conferência** (`MOTIVO_SEM_FOTO_NO_CELULAR`; categoria
+"Sem foto no celular" nas Validações). A espera da câmera tem prazo (90 s), para o botão não ficar preso. Manual
+(parte 4) atualizado. O teste do celular que batia sem foto e esperava "válida" mudou para a regra nova.
+Onde ver quando foi (dito ao dono): Alertas › "Batida sem foto" com a pessoa; ou o espelho, clicando na batida.
+
+## 30/11/2026 (6) — O banco de horas na ficha e no espelho da pessoa
+
+O dono: *"no espelho do mês de uma pessoa que está cadastrada com banco de horas (…) ninguém tem informação nenhuma de
+que essa pessoa opta por banco (…) gera dúvida quando você vê extra e débito (…) onde é que eu acompanho o banco de
+hora individual? (…) tem que estar atrelado à pessoa, dentro da aba ponto"*. O acompanhamento individual existia só em
+Ponto › Banco de horas (clicando no nome) — ninguém achava.
+- **A ficha, área Ponto:** aba nova **"🏦 Banco de horas"** (só para quem tem banco ou compensação no mês): o regime e
+  as regras em uma frase, o acordo pendente, o saldo até ontem, o que vence, mês a mês, os lançamentos e **"Lançar à
+  mão"** (DP). E no alto da ficha, a etiqueta "🏦 Banco de 12 meses…", que leva à aba.
+- **O espelho do mês** (ficha e aba Espelho): o aviso "🏦 Banco de 12 meses: a extra e o débito abaixo não vão para a
+  folha: vão para o banco (…) este mês põe +Xh; saldo até ontem…", e os números "Extra → banco", "Débito → banco",
+  "Este mês no banco" e "Saldo do banco". Os de "→ banco" contam só desde o início do banco e sem a falta do dia
+  inteiro (na 1ª versão o débito vinha do resumo do mês — com as faltas — e dava 117 h contra +5 h no banco; achado no
+  navegador). Compensação no mês: o aviso e a "Sobra do mês".
+- Servidor: `banco.conta_do_dia` (a regra do dia, usada também pelo saldo) e `banco.no_espelho`; o espelho
+  (`/erp/api/ponto/espelho/<id>`) leva `banco`. Testes em `test_ponto_banco_horas_buracos_banco.py`.
+
+## 30/11/2026 (5) — O pedido completo a um clique do espelho; o histórico nas Validações
+
+O dono, num dia com "Falta parcial · batida faltando · Entrada 07:30" e "Declaração de comparecimento — abonado só o
+período": *"a partir do espelho do ponto, a gente poder clicar e já visualizar com facilidade que documento é aquele
+e o que é que foi pedido exatamente (…) o que foi validado eu não consigo mais ver"*.
+- **O clique:** no espelho (ficha e aba Espelho) a etiqueta do atestado, da licença, do abono, da declaração e da
+  compensação virou botão (🔎) que abre a janela do pedido; no Quadro também (`quadro` manda `ocorrencia_id`).
+- **A janela do pedido** (`htmlDoPedido` + `detalheDoPedido`): os dias; a hora pedida no ajuste; os dois dias da
+  compensação; na declaração, o horário dela e **o que foi abonado** ("só o período — das 07:30 às 09:33 (2h03); o
+  resto do dia é julgado pelas batidas", o dia todo, N horas, nada); médico/CRM/CID; o que a leitura automática achou;
+  e o documento com a imagem já na janela (PDF: o botão). `abono_minutos` passou a ir no JSON do pedido.
+- **O histórico:** Validações ganhou "⏳ Esperando decisão | 📜 Já decididos (histórico)" (também `?visao=decididos`):
+  pedidos aprovados, negados e cancelados e batidas validadas/rejeitadas, pela data da DECISÃO (sem datas, os últimos
+  30 dias; até 186), com quem decidiu e por quê; usa os filtros do lado (pessoa, período, obra, tipo); clique abre
+  tudo. Rota `/erp/api/ponto/validacoes/decididos` (`validacoes.decididos`, `ocorrencias.listar_decididos`), no
+  alcance de quem olha.
+- De passagem: a declaração NEGADA aparecia como "falta decidir o abono" — agora "Declaração de comparecimento".
+- **O caso dele (explicado, sem mudança):** batidas 12:02, 13:00, 17:03 — falta a ENTRADA da manhã. A declaração
+  abonou só o período dela; o resto da manhã sem batida ficou falta (2h27). Se a pessoa voltou ao trabalho depois da
+  consulta e esqueceu de bater, o certo é o ajuste da entrada com a HORA EM QUE CHEGOU — o "07:30" do aviso é a hora
+  da escala, não a sugestão certa nesse caso.
+- Testes: `tests/test_ponto_validacoes_historico_banco.py`. Telas conferidas no navegador. SEM MIGRAÇÃO.
+
+## 30/11/2026 (4) — O almoço de 5 minutos deixou de ser "batida repetida"
+
+O dono: *"um ponto batido em menos de 10 minutos, só que a pessoa praticamente não tirou o almoço (…) está considerando
+batida repetida"*. 07:00, 12:00, 12:05, 17:00 perdia o 12:05 (duas batidas a menos de 10 min = uma só, desde 13/10) e
+o dia virava "batida faltando". Agora a POSIÇÃO decide (`apuracao.sem_repetidas`): com número PAR de batidas, a
+diferença curta entre a saída de um par e a entrada do seguinte é INTERVALO — as duas contam, o dia fica com as horas
+trabalhadas (no exemplo, 55 min a mais) e o aviso "intervalo curto" acende para o DP. A diferença curta dentro de um
+par (o toque duplo na entrada) continua repetida. ⚠️ O caso que fica igual a um almoço curto: bateu a saída do almoço
+duas vezes E esqueceu a volta — agora conta como intervalo de poucos minutos (antes, "batida faltando"); o aviso de
+intervalo curto é o que mostra ao DP. Manual: uma linha na parte 3. Testes em `test_ponto_apuracao.py`.
+
+## 30/11/2026 (3) — O manual do colaborador com o banco de horas
+
+O dono: *"atualiza o manual do ponto com o banco de horas"*. Na parte 5 (Pedidos), um passo novo "Banco de horas (só
+para quem tem)": onde ver o saldo (Meu ponto › Hoje), o que vai e o que não vai para o banco (domingo e feriado na
+folha; a falta do dia inteiro continua falta), como pedir a folga do banco, o vencimento pago como hora extra e o
+acerto na rescisão. Duas dúvidas novas. Duas telas novas (44 e 45), com o navegador em português (a primeira foto
+saiu com a data "mm/dd/yyyy": o Chromium usa o idioma do sistema, não o da página — `--lang=pt-BR`). PDF com 38
+páginas. Só o manual; SEM MIGRAÇÃO.
+
 ## 30/11/2026 (2) — BANCO DE HORAS: o acordo deixa de travar, e os quatro buracos fechados
 
 O dono vai pôr no banco **só algumas pessoas do administrativo, provavelmente no de 12 meses**. Pediu: *"não quero
@@ -434,6 +558,7 @@ parte dos buracos, você corrige também"*.
 - Testes: `tests/test_ponto_banco_horas_buracos_banco.py` (as regras puras; a compensação no mês no fechamento; o
   domingo na folha; o pagamento e o desconto no fechamento; o vencido pago uma vez; o alerta de quem sai) e o de
   `test_ponto_gestao_banco.py` que exigia o acordo (agora cobra). Telas conferidas no navegador. SEM MIGRAÇÃO.
+  **Publicado em 30/11/2026** (com o "pode" do dono, junto com a folga do banco pelo DP; `main` em `98c49b3f`).
 
 ## 30/11/2026 — O aviso da BaixaBradesco: os 3 testes do ponto "vermelhos" na main
 

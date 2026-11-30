@@ -156,14 +156,20 @@ def _tem_tipo_contrato(conn: Connection) -> bool:
 #
 # ⚠️ A régua é `<` hoje, igual à da planilha, e é de propósito: **a pessoa
 # trabalha o último dia**. Saída marcada para hoje bate ponto hoje.
-_SITUACAO_DO_ERP = """CASE
-    WHEN c.demissao IS NOT NULL AND c.demissao < CURRENT_DATE THEN 'DESLIGADO'
+#
+# ⚑ O ÚLTIMO DIA TRABALHADO (30/11/2026): o fim do TRABALHO é o último dia trabalhado do cadastro (`ultimo_dia`),
+# quando ele vem antes da data de saída. A data de saída do aviso projeta os dias indenizados (o proporcional, e
+# os 7 dias de folga no fim do aviso, CLT art. 488) — dias em que ninguém trabalha, e que o ponto contava como falta.
+# `LEAST` ignora o nulo: sem último dia, vale a saída, como antes.
+_FIM_DO_TRABALHO = "LEAST(c.demissao, c.ultimo_dia)"
+_SITUACAO_DO_ERP = f"""CASE
+    WHEN {_FIM_DO_TRABALHO} IS NOT NULL AND {_FIM_DO_TRABALHO} < CURRENT_DATE THEN 'DESLIGADO'
     WHEN c.situacao = 'DESLIGADO' AND c.demissao IS NOT NULL THEN 'ATIVO'
     ELSE c.situacao END"""
 
 _DO_ERP = {"nome": "c.nome", "obra_id": "c.obra_id", "situacao": _SITUACAO_DO_ERP,
            "admissao": "LEAST(c.data_inicio, c.admissao)",
-           "demissao": "c.demissao", "telefone": "c.telefone",
+           "demissao": _FIM_DO_TRABALHO, "telefone": "c.telefone",
            "funcao": "f.nome", "no_registro": "NULL::boolean", "fase": "NULL::text", "join": "",
            "nao_bate": None, "tipo_cadastro": "c.tipo_contrato"}
 _SEM_EXCECAO = ("FALSE AS bate_por_excecao, NULL::text AS excecao_motivo, NULL::text AS excecao_por, "
