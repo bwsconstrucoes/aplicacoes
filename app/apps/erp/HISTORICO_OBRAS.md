@@ -72,6 +72,131 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 30/11/2026 — (achado pelo dono) O diário oferecia obras que ele mesmo recusava
+
+**O que ele viu:** uma pessoa com perfil de diário de obra não conseguia
+imprimir o diário; ele testou como administrador e funcionava. O recado que
+apareceu: **"Obra não encontrada"**.
+
+**NÃO ERA PERMISSÃO**, e isso foi medido antes de mexer em nada: com um perfil
+que só tem a seção "Diário de obra", a folha de impressão responde
+**exatamente igual** à tela do dia, em todas as combinações testadas (seção em
+LER e em EDITAR, com e sem a caixa "entra pelo portal", com e sem obra
+marcada). Perfil nenhum abre uma e fecha a outra.
+
+**Era ESCOPO DE OBRA, e o diário tinha QUATRO portas largas** — a que ele
+tropeçou e três que foram achadas varrendo as outras:
+
+1. **A caixa de escolher obra oferecia o que o diário recusava.** A lista vem
+   de `/erp/api/obras`, que é larga **de propósito** desde 11/09/2026: ela
+   alimenta cinco telas e em quatro delas serve para escolher onde ARQUIVAR
+   documento — fechá-la deixaria o lançador sem conseguir arquivar nada. Mas
+   abrir o dia e imprimir exigem outra coisa: as obras marcadas no cadastro da
+   pessoa. Medido num caso real: a caixa oferecia **2 obras e o diário aceitava
+   0**. A pessoa escolhia, clicava, e levava "Obra não encontrada" — que não
+   explica nada a quem está na frente da tela.
+
+2. **O quadro do mês e as pendências mostravam a empresa inteira** — e isto
+   é brecha, não incômodo. Os dois usavam `obras_do_usuario`, que devolve
+   `None` (= "sem filtro de obra") para quem o cadastro marca como "só o que
+   eu lancei". Resultado: essa pessoa via o estado do diário, e a cobrança de
+   diário atrasado, de **todas as obras da BWS**. O docstring do quadro até
+   dizia "⚑ RESPEITA O ESCOPO" — e não respeitava.
+
+3. **A BUSCA POR TEXTO, e esta é a pior das quatro.** Mesmo defeito, só que
+   esta rota não devolve o ESTADO do dia: devolve o que foi **ESCRITO**.
+   Procurar por "acidente", "atraso", "embargo" ou pelo nome de um fiscal
+   varria o relato, as ocorrências, o histórico e a observação da fiscalização
+   de todas as obras da empresa. Ninguém reclamou porque ninguém sabia que
+   dava.
+
+**A causa de fundo é a mesma de duas outras vezes:** diário é registro **sem
+autor** (quem escreve o dia não é dono do dia), então autoria não serve de
+recorte e o único possível é a obra. É a armadilha das Locações (11/09/2026) e
+do detalhe da obra (27/11/2026), no terceiro lugar.
+
+**O conserto, em três pontas:**
+
+| Onde | O que mudou |
+|---|---|
+| `routes.py` › `api_diario_quadro` | `obras_do_usuario` → `obras_de_registro_sem_autor` |
+| `routes.py` › `api_diario_pendencias` | o mesmo |
+| `routes.py` › `api_diario_procurar` | o mesmo — a busca por texto |
+| `routes.py` › `api_listar_obras` | passou a dizer, por obra, `no_meu_alcance` — mesmo cálculo que os números já faziam, zero consulta nova. **A lista continua larga**: quem arquiva documento não perdeu nada |
+| `erp_diario.html` | a caixa filtra por `no_meu_alcance`, e **lista vazia diz por quê**: "Nenhuma obra liberada para você — precisa marcar a sua obra no seu cadastro, em Configurações › Operadores" |
+
+Antes, a caixa vazia não existia: a pessoa escolhia e o erro vinha depois.
+
+**Travado em `tests/test_diario_so_as_obras_da_pessoa_banco.py`** (11 casos,
+banco de verdade). Rodado contra o código publicado: **4 dos 11 falham** — as
+quatro portas acima. Os outros 7 passam nos dois, que é a prova de que o
+perfil nunca foi o problema.
+
+⚠️ **Uma porta larga FICOU larga, de propósito:** `/erp/api/arquivo/donos`, a
+lista de onde se escolhe onde ARQUIVAR documento. Ela devolve só código e nome
+da obra — a identificação, que é a parte deliberadamente aberta desde
+11/09/2026 —, e fechá-la deixaria quem arquiva sem conseguir arquivar. Foi
+conferida e deixada como está.
+
+⚠️ **O QUE ISTO NÃO CONSERTA, e é o que destrava a pessoa dele hoje:** se a
+obra não está marcada no cadastro do operador, ele continua sem alcançar o
+diário — só que agora a tela diz isso em vez de dar erro. Marcar é em
+**Configurações › Operadores › a pessoa › obras** (ou marcar "enxerga: tudo das
+obras designadas"). O sistema não pode adivinhar de quem é qual obra.
+
+### 30/11/2026 (2) — "Material recebido" nunca mostrou nada, por uma palavra
+
+Achado de passagem no teste acima, consertado no mesmo dia com o "pode" dele.
+
+Em `core/diario.py` (`material_recebido`) a consulta pedia `insumos.nome`, e a
+coluna é `insumos.descricao` — **nunca existiu coluna `nome` nessa tabela**. O
+erro era engolido por `_consulta_opcional`, então o bloco **"Material
+recebido" saía vazio todo dia, em toda obra**, desde que existe. **Sem erro
+nenhum na tela.**
+
+⚑ **E A FOLHA IMPRESSA MOSTRA SIM — nos TRÊS modelos.** Fica escrito com
+ênfase porque eu errei isto duas vezes no mesmo dia, e a segunda vez foi pior
+que a primeira: ao responder a pergunta dele *"precisarei fazer algo em
+relação aos diários?"*, procurei "material" **só no `erp_diario_papel.html`**
+(a moldura), não achei, e disse a ele que a folha não tinha o quadro. Os três
+modelos vivem em arquivos **incluídos** — `_bws`, `_orgao` e `_completo` — e
+**os três têm o quadro**. A afirmação original estava certa; a "correção",
+errada. Corrigido aqui no mesmo dia.
+
+⚠️ **A CONSEQUÊNCIA, que é o que o dono precisava saber:** reimprimir o diário
+de um dia passado em que houve entrega lançada em Suprimentos passa a sair com
+um quadro **"Material recebido"** que a via já assinada pela fiscalização não
+tem. A folha de hoje em diante é a certa — é a via antiga que estava
+incompleta. Se isso for problema com algum órgão, é decisão dele; o sistema
+não guarda cópia do que foi impresso, a folha é sempre montada na hora.
+
+**A LIÇÃO, e ela vale para qualquer tela com modelos incluídos:** ler o
+modelo não prova o que sai na folha. **Montar o dado e imprimir, prova.** É o
+que faz `tests/test_diario_material_na_folha_banco.py`: monta a corrente
+inteira de Suprimentos (insumo, fornecedor, solicitação, item, pedido
+autorizado, recebimento com nota) e exige o item nas três folhas.
+
+⚑ **O QUE ESCONDEU O DEFEITO ERA UMA PROTEÇÃO CERTA, e é essa a parte que
+interessa para o futuro.** `_consulta_opcional` engole a falha de propósito:
+o diário lê de Suprimentos e do ponto, e esses podem não ter sido usados neste
+banco — derrubar a tela do diário porque Suprimentos está vazio seria pior.
+Só que ela não distinguia dois casos que não têm nada a ver um com o outro:
+
+| A consulta falhou porque | É |
+|---|---|
+| a tabela ou o schema não existe | o caso que a proteção cobre. Segue engolido, e está certo |
+| nome de coluna errado, função inexistente, erro de sintaxe | **defeito de código** — entrega um bloco que nunca mostra nada e não avisa ninguém |
+
+**Travado em `tests/test_diario_consultas_opcionais_banco.py`**, que abre um
+dia de diário e exige que NENHUMA consulta protegida tenha falhado por coluna
+inexistente. Tabela ausente continua tolerada. Contra o código publicado, os
+dois casos falham.
+
+⚠️ **Vale para quem escrever consulta protegida daqui em diante**, no diário ou
+em qualquer outro lugar: proteção contra "o módulo vizinho não foi usado" não
+pode virar proteção contra erro de digitação. Se o `except` é largo, alguém
+precisa conferir que a consulta está certa — e esse alguém é um teste.
+
 ### 26/11/2026 (2) — No celular, o diário abre com os filtros à mostra
 
 Ele tinha deixado a dúvida em aberto de manhã (*"na hora que abre, ele abre no

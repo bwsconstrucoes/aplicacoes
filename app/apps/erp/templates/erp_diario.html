@@ -316,11 +316,34 @@ function mostrarTodasAsFases(){
   return !!(f && f.value === "1");
 }
 
+{# ⚑ SÓ AS OBRAS QUE ESTA PESSOA ALCANÇA (30/11/2026) — e isto é conserto.
+
+   A lista vem de `/erp/api/obras`, que é de propósito LARGA: ela alimenta
+   cinco telas, e em quatro delas serve para escolher onde ARQUIVAR um
+   documento. Para o diário isso virou armadilha: a obra aparecia na caixa, a
+   pessoa escolhia, e abrir o dia ou imprimir respondia **"Obra não
+   encontrada"** — sem dizer por quê, porque o escopo do diário é outro (as
+   obras marcadas no cadastro da pessoa).
+
+   O dono encontrou isso em 30/11/2026 tentando imprimir o diário com uma
+   pessoa de obra: *"ele não está conseguindo imprimir o diário (…) deu um
+   erro aqui: Obra não encontrada"*.
+
+   Agora a caixa só oferece o que o diário aceita. Lista vazia é resposta
+   honesta: quer dizer que falta marcar a obra no cadastro da pessoa
+   (Configurações › Operadores), e o aviso abaixo diz isso em português. #}
+function obrasNoAlcance(){
+  // `no_meu_alcance` ausente (rota antiga em cache) não esconde nada:
+  // na dúvida, mostrar — o servidor continua sendo quem recusa.
+  return OBRAS.filter(o => o.no_meu_alcance !== false);
+}
+
 function obrasVisiveis(){
-  if (mostrarTodasAsFases()) return OBRAS;
+  const minhas = obrasNoAlcance();
+  if (mostrarTodasAsFases()) return minhas;
   // Obra SEM fase preenchida continua aparecendo: não dá para concluir que
   // ela acabou só porque ninguém marcou a fase.
-  return OBRAS.filter(o => FASES_FORA.indexOf(o.fase || "") < 0);
+  return minhas.filter(o => FASES_FORA.indexOf(o.fase || "") < 0);
 }
 
 // `manter` é a obra que estava escolhida — ela só continua escolhida se o
@@ -331,7 +354,18 @@ function montarListaDeObras(manter){
     `<option value="${o.id}">${escapar(rotuloObra(o))}</option>`).join("");
   els("f-obra").value =
     (manter && lista.some(o => String(o.id) === String(manter))) ? manter : "";
-  els("obras-achadas").innerHTML = "";
+  {# LISTA VAZIA DIZ POR QUÊ, em vez de deixar a caixa muda. Sem isto, a
+     pessoa de obra sem obra marcada no cadastro via uma caixa vazia e
+     nenhuma explicação — era o que acontecia antes, só que depois de
+     escolher, na forma de "Obra não encontrada". #}
+  const recado = els("obras-achadas");
+  if (recado) {
+    recado.innerHTML = lista.length ? "" : (OBRAS.length
+      ? `<div class="aviso info">Nenhuma obra liberada para você. Quem cuida
+           do sistema precisa marcar a sua obra no seu cadastro, em
+           Configurações › Operadores.</div>`
+      : `<small class="desc">Nenhuma obra cadastrada.</small>`);
+  }
 }
 
 // ---------------------------------------------------------------------------

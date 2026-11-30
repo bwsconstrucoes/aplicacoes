@@ -422,10 +422,16 @@ def texto_do_aviso(s: Session, sol: dict[str, Any]) -> tuple[str, str, str]:
                 if reducao == "SETE_DIAS" else
                 "com a redução de jornada da lei (2 horas por dia ou 7 dias "
                 "corridos no fim), à sua escolha")
+        # 30/11/2026: com os 7 dias de folga no fim, o aviso vai até o 30º dia,
+        # mas o último dia TRABALHADO é 7 dias antes — o texto diz os dois
+        fim_aviso = esp["ultimo_dia"] if reducao == "SETE_DIAS" else ultimo
         texto_ = (f"{empresa} comunica a {quem} que o seu contrato de trabalho "
                   f"será encerrado, sem justa causa, e lhe concede nesta data, "
                   f"{br(aviso)}, o aviso prévio.\n\nO aviso será TRABALHADO "
-                  f"por 30 dias, até {br(ultimo)}, {como} (CLT art. 488).")
+                  f"por 30 dias, até {br(fim_aviso)}, {como} (CLT art. 488).")
+        if reducao == "SETE_DIAS":
+            trabalhado = ultimo if ultimo < fim_aviso else fim_aviso - timedelta(days=7)
+            texto_ += f" O último dia de trabalho é {br(trabalhado)}."
         if esp["indenizados"]:
             texto_ += (f" Os outros {esp['indenizados']} dias do aviso "
                        "proporcional (Lei 12.506/2011) serão indenizados; a "
@@ -466,6 +472,8 @@ def gerar_termo(s: Session, sol: dict[str, Any], usuario: Optional[Usuario],
                      obra_id=sol.get("obra_id"), dias=dias, usuario=usuario)
     _evento(s, sol["id"], "AVISO_PARA_ASSINAR", {"numero": r["numero"],
                                                  "titulo": titulo}, usuario)
+    from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_tem_assinatura
+    avisar_quem_pediu_que_tem_assinatura(s, int(sol["id"]), r["numero"], titulo)
     return r
 
 
@@ -926,19 +934,27 @@ def mandar_para_assinar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
     pedido = _pedido_a_contabilidade(s, sol)
     if _devolucao(s, sol, pedido) is not None:
         raise ErroValidacao("A documentação já foi mandada para a obra.")
-    enviado = None
-    if pedido:
+    # ⚑ OS ARQUIVOS SÃO ESCOLHIDOS PELO DP (30/11/2026). Ele: *"era para
+    # aparecer a lista dos arquivos aqui, eu selecionar o que é para mandar."*
+    # Sem escolha (chamada antiga), vale o documento do retorno, como antes.
+    from app.apps.erp.core.pessoal_solicitacoes import (
+        _documentos_escolhidos, avisar_quem_pediu_que_foi_para_a_obra)
+    escolhidos = _documentos_escolhidos(s, sol, dados)
+    enviado = escolhidos[0] if escolhidos else None
+    if not escolhidos and pedido and "documentos" not in dados:
         enviado = s.execute(text("SELECT documento_id FROM dp_pedidos WHERE id = :i"),
                             {"i": pedido["id"]}).scalar()
     if not enviado and not str(dados.get("sem_arquivo") or ""):
         raise ErroValidacao(
-            "A documentação rescisória ainda não voltou da contabilidade com o "
-            "arquivo. Espere o retorno — ou confirme que vai mandar o papel por "
-            "outro caminho.")
+            "Nenhum arquivo marcado — ou a documentação rescisória ainda não voltou "
+            "da contabilidade. Marque os arquivos que vão para a obra, ou confirme "
+            "que o papel vai por outro caminho.")
     r = svc_portal.abrir_devolucao(s, {
         "colaborador_id": sol["colaborador_id"],
         "obra_id": sol.get("obra_id"),
         "pedido_id": pedido["id"] if pedido else None,
+        "solicitacao_id": sol["id"],
+        "documentos_enviados": escolhidos,
         "documento_enviado_id": enviado,
         "documento_esperado": DOC_ASSINADA,
         "dias": dados.get("dias") or 5,
@@ -947,7 +963,11 @@ def mandar_para_assinar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
                      "colaborador, colher as assinaturas e devolver pelo "
                      "portal.")}, usuario)
     _evento(s, sol["id"], "MANDADA_PARA_ASSINAR",
-            {"devolucao": r["numero"], "com_arquivo": bool(enviado)}, usuario)
+            {"devolucao": r["numero"], "com_arquivo": bool(enviado),
+             "arquivos": len(escolhidos) or (1 if enviado else 0)}, usuario)
+    if enviado:
+        r["avisou"] = avisar_quem_pediu_que_foi_para_a_obra(
+            s, sol["id"], r["numero"], len(escolhidos) or 1)
     # ⚑ O ASO DEMISSIONAL VAI JUNTO, como pendência própria (21/11/2026): a
     # obra devolve pelo portal e o agente cobra como as outras — mas o
     # desligamento não espera por ele.
@@ -1004,6 +1024,8 @@ def validar_assinada(s: Session, sol: dict[str, Any], dados: dict[str, Any],
              "m": motivo[:500], "d": dev["id"]})
         _evento(s, sol["id"], "ASSINADA_RECUSADA",
                 {"devolucao": dev["numero"], "motivo": motivo}, usuario)
+        from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_voltou
+        avisar_quem_pediu_que_voltou(s, int(sol["id"]), dev["numero"], motivo)
         return {"validada": False}
     raise ErroValidacao("Diga se valida ou recusa.")
 

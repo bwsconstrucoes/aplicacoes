@@ -156,14 +156,20 @@ def _tem_tipo_contrato(conn: Connection) -> bool:
 #
 # ⚠️ A régua é `<` hoje, igual à da planilha, e é de propósito: **a pessoa
 # trabalha o último dia**. Saída marcada para hoje bate ponto hoje.
-_SITUACAO_DO_ERP = """CASE
-    WHEN c.demissao IS NOT NULL AND c.demissao < CURRENT_DATE THEN 'DESLIGADO'
+#
+# ⚑ O ÚLTIMO DIA TRABALHADO (30/11/2026): o fim do TRABALHO é o último dia trabalhado do cadastro (`ultimo_dia`),
+# quando ele vem antes da data de saída. A data de saída do aviso projeta os dias indenizados (o proporcional, e
+# os 7 dias de folga no fim do aviso, CLT art. 488) — dias em que ninguém trabalha, e que o ponto contava como falta.
+# `LEAST` ignora o nulo: sem último dia, vale a saída, como antes.
+_FIM_DO_TRABALHO = "LEAST(c.demissao, c.ultimo_dia)"
+_SITUACAO_DO_ERP = f"""CASE
+    WHEN {_FIM_DO_TRABALHO} IS NOT NULL AND {_FIM_DO_TRABALHO} < CURRENT_DATE THEN 'DESLIGADO'
     WHEN c.situacao = 'DESLIGADO' AND c.demissao IS NOT NULL THEN 'ATIVO'
     ELSE c.situacao END"""
 
 _DO_ERP = {"nome": "c.nome", "obra_id": "c.obra_id", "situacao": _SITUACAO_DO_ERP,
            "admissao": "LEAST(c.data_inicio, c.admissao)",
-           "demissao": "c.demissao", "telefone": "c.telefone",
+           "demissao": _FIM_DO_TRABALHO, "telefone": "c.telefone",
            "funcao": "f.nome", "no_registro": "NULL::boolean", "fase": "NULL::text", "join": "",
            "nao_bate": None, "tipo_cadastro": "c.tipo_contrato"}
 _SEM_EXCECAO = ("FALSE AS bate_por_excecao, NULL::text AS excecao_motivo, NULL::text AS excecao_por, "
@@ -308,6 +314,36 @@ def obras_da_pessoa(conn: Connection, colaborador_id: int) -> set[int]:
     if p and p.get("obra_id"):
         obras.add(int(p["obra_id"]))
     return obras
+
+
+def obras_de_varias_pessoas(conn: Connection,
+                            ids: list[int]) -> dict[int, set[int]]:
+    """O mesmo que `obras_da_pessoa`, para MUITA gente, em duas consultas.
+
+    ⚑ POR QUE EXISTE (30/11/2026). `obras_da_pessoa` custa DUAS idas ao banco
+    por pessoa, e a tela de validações do ponto a chamava dentro de um laço de
+    até mil ocorrências — até **2.000 consultas numa abertura de tela**. Na
+    tela de Saúde que o dono mandou, essa rota aparecia com **14,8 segundos de
+    média** e 49 s no pior caso: a segunda que mais consumia o sistema.
+
+    Com 4 pistas (1 worker × 4 threads), uma abertura dessas segurava uma
+    delas por quinze segundos — e é por isso que o financeiro travava quando o
+    DP ia conferir o ponto.
+    """
+    ids = [int(i) for i in dict.fromkeys(ids) if i]
+    if not ids:
+        return {}
+    saida: dict[int, set[int]] = {i: set() for i in ids}
+    for l in db.todos(conn, """
+            SELECT colaborador_id, obra_id FROM ponto.colaborador_obras
+             WHERE colaborador_id = ANY(:ids)
+        """, ids=ids):
+        saida.setdefault(int(l["colaborador_id"]), set()).add(int(l["obra_id"]))
+    for l in db.todos(conn, _sql_colaborador(conn) + " WHERE c.id = ANY(:ids)",
+                      ids=ids, jornada_padrao=JORNADA_PADRAO):
+        if l.get("obra_id"):
+            saida.setdefault(int(l["id"]), set()).add(int(l["obra_id"]))
+    return saida
 
 
 def funcoes_de(conn: Connection, ids: list[int]) -> dict[int, str]:

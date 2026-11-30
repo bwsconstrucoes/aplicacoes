@@ -164,6 +164,15 @@ Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).
 - `core/documentos/armazenamento.CATEGORIAS`: + FATURA e RECIBO.
 Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026.
 
+### 30/11/2026 — (chat do DP) `erp_base.html`: arquivo abre numa janela por cima (`data-ver-anexo`)
+
+`verArquivoNaJanela(anexoId, nome)` e um ouvinte global: qualquer link com
+`data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre o arquivo numa
+janela, com "Baixar", sem fechar a janela de baixo. Pedido dele: *"o correto é
+que ele abra no modal."* Outras áreas podem usar. E no portal (moldura de
+"A devolver"), a obra passou a ver e baixar o arquivo que o DP mandou.
+Detalhe em `HISTORICO_PESSOAL.md`, 30/11/2026.
+
 ### 26/11/2026 (3) — (chat do DP) Relógio na fila de trabalhos (`core/comum/tarefas.py`)
 
 `tarefas.registrar_relogio(f)`: a linha de fundo chama `f` uma vez por minuto,
@@ -10649,6 +10658,72 @@ cadastrada em seguida já nasceu no grupo certo, na ordem certa.
    senha (`ERP_COMPROVANTE_SECRET`) já está no Render; falta o Make usá-la.
 
 ---
+
+## 30/11/2026 — O sistema estava lento, e a medição apontou o dedo (atravessa áreas)
+
+Registrado aqui, e não só no histórico de uma área, porque os três consertos
+são de áreas diferentes e o quarto (as threads) é de todo mundo. Detalhe de
+cada um: `HISTORICO_FINANCEIRO.md`, `app/apps/ponto/HISTORICO.md` e
+`CONTEXTO.md` §9.
+
+**A queixa dele:** *"eu continuo achando aqui muito lento o sistema como um
+todo. E principalmente nessas horas que começa a bater o ponto (…) o
+financeiro trabalhando aí nas solicitações. E não é legal trabalhar no sistema
+dessa forma."*
+
+**A medição que resolveu a discussão** foi a tela de **Configurações › Saúde do
+sistema**, que ele mandou. Ela mostrou que o tempo do ERP não está em CÁLCULO,
+está em **ESPERA** — e isso muda o que adianta fazer. As três piores, por
+tempo total de pista:
+
+| Rota | Chamadas | Média | Pista |
+|---|---|---|---|
+| `api_dados_lancamento` (Lançar) | 234 | 7.337 ms | 1.716,90 s |
+| `ponto_api_validacoes` (DP) | 51 | 14.768 ms | 753,20 s |
+| `api_dp_caixa_acao` (ler a caixa) | 4 | 39.672 ms | 158,70 s |
+
+**As duas primeiras eram o MESMO defeito em lugares diferentes:** uma consulta
+ao banco por item, dentro de um laço.
+
+- **Lançar** pedia as contas de cada fornecedor, uma por uma: **318 idas ao
+  banco** numa chamada só, com 300 fornecedores. Virou **19** (`selectinload`).
+- **Validações do ponto** perguntava as obras de cada pessoa, duas consultas
+  por ocorrência: até **2.000 por abertura de tela**. Virou **uma leitura em
+  bloco**.
+- **A caixa do DP** fazia a rodada inteira de e-mail dentro do clique — 39,7 s
+  de média, 106 s no pior caso, segurando um quarto do sistema. Agora o botão
+  **enfileira** o trabalho que já lia essa caixa de hora em hora e devolve a
+  tela na hora.
+
+Os três estão travados em `tests/test_telas_pesadas_banco.py`, que conta
+consultas em vez de medir tempo — tempo depende da máquina; a conta não.
+
+**E a quarta coisa, que é de configuração: `--threads` 4 → 6.** Faz sentido
+justamente porque o gargalo é espera (IA lendo documento, Drive, caixa de
+e-mail): thread que espera solta o processador para as outras. Não faria
+sentido se fosse cálculo. ⚠️ **Seis é o teto confortável** — o limite é o pool
+de 10 conexões (`pool_size=5 + max_overflow=5`), consumido pelas threads da web
+mais a fila de segundo plano e o relógio: 6 + 2 = 8 de 10. O dono trocou o
+Start Command do Render no mesmo dia (os dois lugares com 6). Detalhe e o
+caminho de volta em `CLAUDE.md` › Gunicorn.
+
+**RELATADO E NÃO CONSERTADO** (é decisão dele, e os números estão medidos):
+
+1. **Toda página do ERP paga 16 idas ao banco**, das quais **5 são repetidas** —
+   a mesma pergunta de permissão feita várias vezes no mesmo pedido.
+2. **`CREATE TABLE IF NOT EXISTS _migracoes` roda a cada página carregada.**
+   Com o item 1, é cerca de **um terço** das idas ao banco de cada página.
+
+**PARADO POR ESCOLHA DELE em 30/11/2026** — as duas formas de usar o segundo
+núcleo da máquina (hoje `--workers 1` usa 1 de 2): **(a)** um segundo SERVIÇO no
+Render, roteando por endereço (o webhook do WhatsApp, por exemplo), sem uma
+linha de código; **(b)** 2 workers, que exige tirar da memória quatro estados
+(sessão do chatbot, anti-repetição, `_sps_em_andamento` do botão do Pipefy e os
+trabalhos do Análise de SPs).
+
+**A conferência que falta, e ela é dele:** reabrir Saúde do sistema em um ou
+dois dias e ver se `api_dados_lancamento` saiu do topo, se `ponto_api_validacoes`
+caiu dos 14,8 s e se `api_dp_caixa_acao` desapareceu.
 
 ## 25/11/2026 — O manual do Portal da Obra (atravessa áreas)
 

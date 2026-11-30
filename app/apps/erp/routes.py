@@ -5802,13 +5802,22 @@ def _credor_para_lancamento(s, forn) -> dict:
 def api_dados_lancamento():
     """Cadastros necessários ao formulário, já filtrados para uso."""
     from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
     from app.apps.erp.core.titulos import pleitos
     from app.apps.erp.db.models.cadastros import (
         Categoria, Fornecedor, Obra, StatusConta,
     )
     try:
         with get_session() as s:
-            forns = s.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True))
+            # ⚑ AS CONTAS VÊM JUNTO, NUMA CONSULTA SÓ (30/11/2026). Sem isto,
+            # `f.contas` lá embaixo busca as contas de CADA fornecedor, uma
+            # consulta por fornecedor: com 300 fornecedores medimos **318 idas
+            # ao banco** nesta única tela. Era a rota mais cara do sistema
+            # inteiro na tela de Saúde — 234 chamadas, 7,3 s de média, 1.716 s
+            # de tempo de pista, todas as 234 marcadas como lentas.
+            forns = s.scalars(select(Fornecedor)
+                              .options(selectinload(Fornecedor.contas))
+                              .where(Fornecedor.ativo.is_(True))
                               .order_by(Fornecedor.razao_social)).all()
             obras = s.scalars(select(Obra).where(Obra.status == "ATIVA")
                               .order_by(Obra.codigo)).all()
@@ -11254,6 +11263,15 @@ def api_listar_obras():
                     "fase": o.fase, "fase_rotulo": fases.get(o.fase, o.fase),
                     "status": o.status,
                     "numeros": ve_numeros,
+                    # ⚑ ESTA OBRA ESTÁ NO ALCANCE DESTA PESSOA PARA REGISTRO
+                    # SEM AUTOR? (30/11/2026) Mesmo cálculo dos números, outro
+                    # uso: a tela do DIÁRIO monta a lista de escolher obra com
+                    # esta rota, e oferecia obras que o diário depois recusava
+                    # com "Obra não encontrada" — o dono tropeçou nisso ao
+                    # tentar imprimir. Quem precisa escolher obra para
+                    # ARQUIVAR documento continua com a lista larga; quem
+                    # precisa ABRIR o registro da obra filtra por aqui.
+                    "no_meu_alcance": ve_numeros,
                     "valor_contrato": contrato if ve_numeros else None,
                     "aditivos": aditivos.get(o.id, 0.0) if ve_numeros else None,
                     "valor_vigente": vigente if ve_numeros else None,
@@ -13671,6 +13689,19 @@ def api_dp_solicitacao_sugestoes(solicitacao_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 404
 
 
+@bp.route("/erp/api/dp/solicitacoes/<int:solicitacao_id>/para-a-obra")
+@login_obrigatorio
+@permissao("atender_dp")
+def api_dp_solicitacao_para_a_obra(solicitacao_id: int):
+    """O que a janela "Mandar para a obra" mostra (30/11/2026): os documentos
+    ligados ao pedido e quem recebe."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc
+    from app.apps.erp.core.auth.permissoes import exigir_solicitacao_dp_no_escopo
+    with get_session() as s:
+        exigir_solicitacao_dp_no_escopo(s, _usuario_logado(s), solicitacao_id)
+        return jsonify({"ok": True, **svc.para_a_obra(s, solicitacao_id)})
+
+
 @bp.route("/erp/api/dp/solicitacoes/<int:solicitacao_id>/<acao>", methods=["POST"])
 @login_obrigatorio
 @permissao("solicitar_dp")
@@ -13696,11 +13727,17 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "encerrar", "assinar", "assinada", "corrigir",
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
-                        "devolucao_papel") \
+                        "devolucao_papel", "para_obra") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
                                 "acompanhar o que abriu."}), 403
+            if acao == "para_obra":
+                # ⚑ 30/11/2026: mandar documentos escolhidos para a obra.
+                feito = svc.mandar_para_a_obra(s, svc.ler(s, solicitacao_id), d, usuario)
+                s.commit()
+                return jsonify({"ok": True, "feito": feito,
+                                "solicitacao": svc.ler(s, solicitacao_id)})
             if acao == "atender":
                 p = svc.atender(s, solicitacao_id, d, usuario)
             elif acao == "recusar":
@@ -13741,6 +13778,11 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                     raise ErroNaoEncontrado("Documento não encontrado.")
                 termos.validar(s, tid, usuario, aceitar=bool(d.get("aceitar")),
                                motivo=str(d.get("motivo") or ""))
+                if not d.get("aceitar"):
+                    # 30/11/2026: a obra fica sabendo o que corrigir.
+                    svc.avisar_quem_pediu_que_voltou(
+                        s, solicitacao_id, termos.ler(s, tid).get("numero") or "",
+                        str(d.get("motivo") or ""))
                 svc.termo_voltou(s, tid, usuario)
                 s.flush()
                 p = svc.ler(s, solicitacao_id)
@@ -14359,17 +14401,26 @@ def api_diario_quadro():
 
     ⚑ RESPEITA O ESCOPO: quem é preso a obras vê só as dele. Sem isto, o
     quadro seria a porta dos fundos para a lista inteira de obras da empresa.
+
+    ⚠️ E O ESCOPO É O DE REGISTRO SEM AUTOR (30/11/2026), não
+    `obras_do_usuario`. A diferença morde e era uma brecha: para quem o
+    cadastro marca como "só o que eu lancei", `obras_do_usuario` devolve None
+    — "sem filtro de obra" —, e o quadro mostrava o estado do diário de TODAS
+    as obras da empresa. Diário não tem autoria que sirva de recorte (quem
+    escreve o dia não é dono do dia), então o único recorte possível é a obra,
+    que é exatamente o que `abrir o dia` e `imprimir` já exigiam. É a mesma
+    armadilha das Locações (11/09/2026) e das obras (27/11/2026).
     """
     from datetime import date as _date
 
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         hoje = _date.today()
         ano = request.args.get("ano", type=int) or hoje.year
         mes = request.args.get("mes", type=int) or hoje.month
         with get_session() as s:
-            minhas = obras_do_usuario(s, _usuario_logado(s))
+            minhas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             # ⚑ ?todas=1 traz também as obras em fase de conclusão. A tela
             # inicial NÃO manda isso: ele, em 19/11/2026, *"a tela inicial
             # exibe só as obras ativas. As obras concluídas ficam ocultas. Aí
@@ -14559,12 +14610,19 @@ def api_diario_procurar():
     laje do bloco B foi concretada — lembra que foi concretada.
 
     O escopo vale aqui: quem é preso a obra só acha diário das obras dele.
+
+    ⚠️ E É O ESCOPO DE REGISTRO SEM AUTOR (30/11/2026). Com
+    `obras_do_usuario`, esta era a PIOR das quatro portas largas do diário:
+    quem o cadastro marca como "só o que eu lancei" não tinha recorte nenhum
+    aqui — e esta rota não devolve o estado do dia, devolve o TEXTO ESCRITO.
+    Procurar por "acidente", "atraso" ou pelo nome de um fiscal varria o
+    relato de todas as obras da BWS. Achada varrendo as três outras.
     """
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         with get_session() as s:
-            permitidas = obras_do_usuario(s, _usuario_logado(s))
+            permitidas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             obra = request.args.get("obra_id")
             return jsonify({"ok": True, **svc.procurar(
                 s, request.args.get("q") or "",
@@ -14585,12 +14643,17 @@ def api_diario_procurar():
 @login_obrigatorio
 @permissao("ver_diario")
 def api_diario_pendencias():
-    """Por qual obra começar — a visão de quem olha todas."""
+    """Por qual obra começar — a visão de quem olha todas.
+
+    O escopo é o de registro SEM AUTOR, pelo mesmo motivo do quadro do mês
+    (30/11/2026): com `obras_do_usuario`, quem o cadastro marca como "só o que
+    eu lancei" via a cobrança de diário da empresa inteira.
+    """
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         with get_session() as s:
-            permitidas = obras_do_usuario(s, _usuario_logado(s))
+            permitidas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             return jsonify({"ok": True, "obras": svc.pendencias_por_obra(
                 s, obra_ids=list(permitidas) if permitidas is not None else None,
                 incluir_encerradas=request.args.get("todas") == "1")})
@@ -15187,6 +15250,27 @@ def api_portal_ciente_da_recusa(solicitacao_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/portal/api/devolucoes/<int:devolucao_id>/arquivo/<int:documento_id>")
+@login_obrigatorio
+@permissao("solicitar_dp")
+def api_portal_devolucao_arquivo(devolucao_id: int, documento_id: int):
+    """A obra baixa o que o DP mandou para assinar (30/11/2026). Antes o portal
+    mostrava a pendência e não mostrava o documento."""
+    from flask import Response
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            dados, mime, nome = svc_portal.arquivo_para_a_obra(
+                s, devolucao_id, documento_id, _usuario_logado(s))
+            if not dados:
+                return jsonify({"ok": False, "erro": "Arquivo sem conteúdo."}), 404
+            from urllib.parse import quote
+            return Response(dados, mimetype=mime, headers={
+                "Content-Disposition": f"inline; filename*=UTF-8''{quote(nome or 'documento')}"})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+
+
 @bp.route("/erp/portal/api/devolucoes/<int:devolucao_id>", methods=["POST"])
 @login_obrigatorio
 @permissao("solicitar_dp")
@@ -15371,13 +15455,46 @@ def api_dp_caixa_acao(acao: str):
     "Ler agora" ao DP, que recebia "sem permissão". Ler a caixa é trabalho do
     DP; configurá-la (servidor, senha) continua na rota de configuração."""
     from app.apps.erp.core.comum import email_entrada
+    # Quantas mensagens o "conferir" olha: o suficiente para a pessoa decidir,
+    # pouco o bastante para a espera caber numa tela. O "ler" não tem teto aqui
+    # porque roda na fila.
+    TETO_DA_CONFERENCIA = 10
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
             if acao == "testar":
                 r = email_entrada.testar(s)
-            elif acao in ("ler", "conferir"):
-                r = email_entrada.rodada(s, usuario, gravar=(acao == "ler"))
+            elif acao == "ler":
+                # ⚑ "LER AGORA" PEDE A LEITURA, NÃO SEGURA A TELA (30/11/2026).
+                #
+                # Antes, apertar o botão fazia a rodada inteira DENTRO do
+                # pedido: conectar no servidor de e-mail, baixar até 40
+                # mensagens com anexos, casar cada uma e gravar. A tela de
+                # Saúde mostrou o preço: **39,7 segundos de média e 106 no pior
+                # caso**. Com 4 pistas (1 worker × 4 threads), um clique
+                # prendia um quarto do sistema por quase dois minutos — e 106 s
+                # é perto demais do corte que a internet faz em conexão parada.
+                #
+                # A fila já existe e já lê essa caixa de hora em hora
+                # (`agente_dp_caixa`). O botão passou a ser "não quero esperar
+                # a hora": enfileira e devolve a tela na hora.
+                from app.apps.erp.core.comum import tarefas
+                tarefa = tarefas.enfileirar_unico(
+                    s, "agente_dp_caixa", rotulo="Ler a caixa do DP",
+                    usuario=usuario, frescor_minutos=0)
+                r = {"enfileirado": tarefa is not None,
+                     "tarefa_id": tarefa.id if tarefa is not None else None,
+                     "recado": ("Pedi a leitura da caixa. O resultado aparece "
+                                "aqui quando terminar."
+                                if tarefa is not None else
+                                "Já há uma leitura em andamento — espere ela "
+                                "terminar.")}
+            elif acao == "conferir":
+                # "Conferir" é conversa: mostra o que ENTRARIA, sem gravar, e a
+                # pessoa decide na hora. Fica no pedido, com teto menor, para a
+                # espera ser honesta.
+                r = email_entrada.rodada(s, usuario, gravar=False,
+                                         teto=TETO_DA_CONFERENCIA)
             else:
                 return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
             s.commit()

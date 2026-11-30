@@ -25,6 +25,20 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 
 ---
 
+
+## 30/11/2026 — (feito pelo chat do PONTO) Os 7 dias de folga do aviso antecipam o último dia trabalhado
+
+O dono, no chat do ponto: *"quando há redução de jornada, isso aí deveria impactar no ponto (…) e no último dia
+trabalhado"*. O campo `reducao_jornada` (DUAS_HORAS / SETE_DIAS) já existia no atendimento do desligamento; mudou:
+- `dp_analise.sugestoes_do_desligamento`: no AVISO_TRABALHADO com SETE_DIAS, o último dia sugerido é o 30º dia do
+  aviso menos 7 (a saída projetada não muda), com a explicação.
+- `desligamento_processo` (o texto do aviso): com SETE_DIAS, "trabalhado por 30 dias, até <30º dia> (…) O último
+  dia de trabalho é <…>".
+- **O ponto passou a ler a redução** (2 h abonadas por dia do aviso, ou os 7 dias abonados) e a parar no
+  `ultimo_dia` do cadastro, e não na data de saída projetada — ver `app/apps/ponto/HISTORICO.md`, 30/11 (9).
+- ⚠️ A sugestão é calculada com o que está no pedido quando a janela abre: se o DP escolher "7 dias" no mesmo
+  atendimento, confira o último dia (ou reabra a janela).
+
 ## Onde o trabalho está
 
 Cadastro de pessoas, as etapas do DP (a fila de trabalho dele),
@@ -530,6 +544,64 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 30/11/2026 — E-mail para a pasta Agente de verdade; nome original dos anexos; arquivo abre na janela; mandar para a obra escolhendo os arquivos (migração 133)
+
+**Publicado em 30/11/2026** (com o "pode" dele). ⚠️ Migração **133** — confirmar que ele apertou "Aplicar atualizações do banco", e conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
+
+Ele, olhando a primeira rescisão que voltou pela caixa: o agente conferiu e
+marcou o retorno, mas (1) *"o e-mail não foi movido para a pasta agente"* (a
+pasta foi criada, ficou vazia); (2) os 4 anexos ficaram com o MESMO nome no
+ERP — *"a nomenclatura original se perdeu (…) tem que abrir um por um"*; (3)
+*"o correto é que ele abra no modal"*; (4) em "Mandar para a obra assinar"
+*"ninguém sabe o que é que vai ser enviado (…) era para aparecer a lista dos
+arquivos aqui, eu selecionar (…) quem é que vai receber isso aqui? (…) e que
+isso seja ampliado para todas as outras demandas"*.
+
+- **(1) A pasta:** a causa provável é que o sistema perguntava ao servidor se
+  ele sabe MOVER antes do login (o `imaplib` guarda a lista da conexão) e
+  muitos servidores só contam isso depois — então nunca movia. Agora tenta
+  MOVE; recusado, COPIA para a pasta e apaga da entrada só as copiadas (UID
+  EXPUNGE; sem ele, EXPUNGE comum, que apaga de vez o que já estava marcado
+  como apagado na entrada). E **as que casaram e ficaram para trás** (a da
+  rescisão incluída) vão para a pasta na próxima leitura
+  (`_mover_as_que_ficaram`: só procura no servidor se o banco disser que há).
+  ⚠️ Não testado contra o servidor de verdade — conferir na próxima leitura.
+- **(2) Nomes:** o nome original do anexo entra no nome do arquivo guardado
+  (vai na "referência": "CT-… — retorno da contabilidade — TRCT"), e a tela
+  mostra o nome original. Os 4 da rescisão que JÁ entraram continuam com o
+  nome antigo no Arquivo, mas na tela do pedido aparecem pelo nome original
+  (que estava guardado).
+- **(3) Janela:** `verArquivoNaJanela` (erp_base): qualquer link com
+  `data-ver-anexo` abre o arquivo numa janela por cima, com "Baixar".
+- **(4) Mandar para a obra:** UMA janela para a rescisão e para qualquer
+  pedido ("Mandar documentos para a obra…" dentro da solicitação): lista os
+  documentos da pessoa ligados ao pedido (os da contabilidade primeiro e já
+  marcados), cada um com "ver"; diz **quem recebe** (no Portal da obra X,
+  para quem pediu e quem cuida da obra; quem pediu recebe WhatsApp na hora);
+  prazo e recado. Só documento da própria pessoa é aceito pelo servidor.
+- **Achado de passagem, corrigido:** o portal mostrava a pendência "A devolver"
+  mas **não mostrava o arquivo para a obra baixar e imprimir**. Agora mostra
+  ("📄 Para imprimir"), por uma rota do portal que confere a obra
+  (`/erp/portal/api/devolucoes/<id>/arquivo/<doc>`).
+- **A revisão das outras ações (pergunta dele: "isso vale para todas as outras
+  ações dentro de solicitações. Você revisou?")** — o que manda algo para a obra
+  ou devolve algo a ela, e como ficou:
+  · rescisão para assinar → a janela com a lista (acima);
+  · qualquer pedido → "Mandar documentos para a obra…" (a mesma janela);
+  · ASO demissional → é pendência sem arquivo (a obra é que traz o ASO): sem
+    lista, mas aparece na SDP com as outras devoluções;
+  · documento para a pessoa assinar pelo PIN (aviso prévio, aviso de férias,
+    autorização de desconto) → não há arquivo a escolher (é um texto gerado);
+    o que faltava era AVISO: agora quem pediu recebe WhatsApp na hora
+    (`avisar_quem_pediu_que_tem_assinatura`);
+  · o DP devolve à obra (documentação recusada, documento do PIN recusado) →
+    quem pediu recebe WhatsApp com o motivo (`avisar_quem_pediu_que_voltou`);
+  · e-mail à contabilidade → já tinha a lista "Vai junto" com tirar/anexar;
+    ganhou "ver" em cada anexo acrescentado.
+- **Migração 133:** `dp_devolucoes.documentos_enviados` (vários arquivos) e
+  `solicitacao_id` (a pendência aparece na SDP sem adivinhar). Sem ela o
+  código segue com um arquivo só.
+
 ### 27/11/2026 (2) — A readmissão pedida já bate ponto; a saída antiga fica no histórico
 
 **Publicado em 27/11/2026** (com o "pode" dele). Sem migração.

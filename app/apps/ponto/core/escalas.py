@@ -369,6 +369,23 @@ def turno_da_noite(escala: Optional[apuracao.Escala], dia_anterior: dt.date) -> 
 HORA_LIMITE_TURNO_ESTICADO = 12
 
 
+def _vespera_de_folga(conn: Connection, pessoa: dict, anterior: dt.date, momento: dt.datetime,
+                      escalas_da_pessoa: Optional["EscalasDaPessoa"] = None) -> bool:
+    """A véspera não teve batida nenhuma e era folga: na escala semanal, sem horário naquele dia; no 12x36 (ou no
+    vigia sem escala), porque a noite ANTERIOR a ela foi trabalhada — no 12x36 não se trabalham duas noites seguidas.
+    Sem batida e sem folga (esqueceu a entrada numa noite de trabalho), a batida da manhã continua sendo a saída."""
+    pid = int(pessoa["id"])
+    if db.um(conn, """SELECT 1 AS x FROM ponto.marcacoes WHERE colaborador_id = :c AND data_referencia = :d
+                        AND status <> 'REJEITADA' AND timestamp_servidor < :m LIMIT 1""", c=pid, d=anterior, m=momento):
+        return False
+    vig = escalas_da_pessoa or EscalasDaPessoa(conn, pid)
+    esc, _ = vig.no_dia(anterior)
+    if esc is not None and esc.tipo == "SEMANAL":
+        return not esc.periodos(anterior)
+    return db.um(conn, """SELECT 1 AS x FROM ponto.marcacoes WHERE colaborador_id = :c AND data_referencia = :d
+                            AND status <> 'REJEITADA' LIMIT 1""", c=pid, d=anterior - dt.timedelta(days=1)) is not None
+
+
 def _vespera_aberta(conn: Connection, colaborador_id: int, anterior: dt.date, momento: dt.datetime) -> bool:
     """A véspera tem um turno sem saída: número ímpar de batidas, a última a menos de 24 h desta."""
     linhas = db.todos(conn, """
@@ -465,6 +482,13 @@ def _dia_de_trabalho(conn: Connection, pessoa: dict, momento: dt.datetime,
             noite = turno_da_noite(vig.no_dia(anterior)[0], anterior)
         if noite and _vespera_aberta(conn, int(pessoa["id"]), anterior, momento):
             return anterior
+    # O PLANTÃO DO DIA NA FOLGA (30/11/2026, o dono, no vigia que folgou o sábado e no domingo "tirou um plantão diurno
+    # e emendou com o plantão normal noturno": o 06:00 de domingo foi parar no sábado, como saída de uma noite que não
+    # existiu). A batida da manhã só é a saída da véspera se a véspera foi noite de TRABALHO: véspera sem batida
+    # nenhuma e de folga — pela escala semanal, ou, no 12x36, com a noite anterior a ela trabalhada — começa o dia.
+    if local.hour < horario.HORA_DE_CORTE_NOTURNO and pessoa.get("id") and \
+            _vespera_de_folga(conn, pessoa, anterior, momento, escalas_da_pessoa):
+        return local.date()
     if pessoa.get("tipo_jornada") == "VIGIA_NOTURNO_2" or local.hour >= horario.HORA_DE_CORTE_NOTURNO:
         return horario.data_referencia(momento, pessoa.get("tipo_jornada") or "")
     vig = escalas_da_pessoa or EscalasDaPessoa(conn, int(pessoa["id"]))
@@ -509,6 +533,63 @@ def realinhar_dias(conn: Connection, colaborador_id: int, desde: dt.date) -> int
         mudou += 1
     return mudou
 
+
+
+# REFAZER DE UMA VEZ (30/11/2026, o dono: "e se tiverem vários vigias da mesma forma, preciso fazer de um em um?").
+# Só quem pode ter a batida da manhã jogada para a véspera: o vigia (jornada ou função) e quem tem, no período, escala
+# com turno que passa da meia-noite (ou é julgado pela escala padrão que passa). O resto não é lido — a batida de quem
+# trabalha de dia não muda de dia por esta regra, e ler todo mundo multiplicaria as idas ao banco sem efeito.
+def _escala_da_noite(e: dict) -> bool:
+    try:
+        esc = para_apuracao(e)
+    except Exception:  # noqa: BLE001 — escala mal preenchida não para o lote
+        return False
+    if esc.tipo == "CICLO_12X36":
+        return bool(esc.periodo_ciclo) and esc.periodo_ciclo[1] > 1440
+    return any(_vira(ps) for ps in esc.semana.values())
+
+
+def quem_trabalha_de_noite(conn: Connection, desde: dt.date) -> list[int]:
+    """As pessoas com batida desde `desde` (a véspera incluída) que são vigias ou têm turno da noite no período."""
+    from . import cadastros
+    ids = [int(r["colaborador_id"]) for r in db.todos(conn, """
+        SELECT DISTINCT colaborador_id FROM ponto.marcacoes WHERE data_referencia >= :d""",
+        d=desde - dt.timedelta(days=1))]
+    if not ids:
+        return []
+    pessoas = cadastros.colaboradores_por_ids(conn, ids)
+    vigencias: dict[int, list[dict]] = {}
+    for v in db.todos(conn, """
+            SELECT ce.colaborador_id, ce.vigencia_inicio, e.*
+              FROM ponto.colaborador_escalas ce JOIN ponto.escalas e ON e.id = ce.escala_id
+             WHERE ce.colaborador_id = ANY(:ids) ORDER BY ce.vigencia_inicio""", ids=ids):
+        vigencias.setdefault(int(v["colaborador_id"]), []).append(v)
+    padrao = escala_padrao(conn)
+    padrao_noite = bool(padrao) and _escala_da_noite(padrao)
+    saida = []
+    for cid in ids:
+        p = pessoas.get(cid) or {}
+        jornada, funcao = str(p.get("tipo_jornada") or ""), str(p.get("funcao") or "").upper()
+        lista = vigencias.get(cid, [])
+        # as vigências que valeram no período: a última que começou antes dele e as que começaram dentro
+        no_periodo = [v for i, v in enumerate(lista)
+                      if v["vigencia_inicio"] >= desde or i + 1 >= len(lista) or lista[i + 1]["vigencia_inicio"] > desde]
+        sem_propria_no_inicio = not lista or lista[0]["vigencia_inicio"] > desde
+        if (jornada.startswith("VIGIA") or "VIGIA" in funcao or any(_escala_da_noite(v) for v in no_periodo)
+                or (sem_propria_no_inicio and padrao_noite)):
+            saida.append(cid)
+    return saida
+
+
+def realinhar_varios(conn: Connection, ids: list[int], desde: dt.date) -> dict:
+    """`realinhar_dias` para cada pessoa; devolve quantas pessoas foram lidas, quantas tiveram batida mudada e o total."""
+    pessoas_mudadas, batidas = [], 0
+    for cid in ids:
+        n = realinhar_dias(conn, int(cid), desde)
+        if n:
+            pessoas_mudadas.append(int(cid))
+            batidas += n
+    return {"pessoas": len(ids), "pessoas_mudadas": pessoas_mudadas, "batidas": batidas}
 
 # ---------------------------------------------------------------------------
 # AS ESCALAS DAS PESSOAS, EM LOTE (26/10/2026, o dono: "eu quero aplicar a escala,

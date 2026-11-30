@@ -3395,6 +3395,8 @@ def gerar_autorizacao_de_desconto(s: Session, sol: dict[str, Any],
                      solicitacao_id=int(sol["id"]), obra_id=sol.get("obra_id"),
                      dias=3, usuario=usuario)
     _evento(s, sol["id"], "AUTORIZACAO_PARA_ASSINAR", {"numero": r["numero"]}, usuario)
+    avisar_quem_pediu_que_tem_assinatura(s, int(sol["id"]), r["numero"],
+                                         "Autorização de desconto em folha")
     return r
 
 
@@ -3567,6 +3569,156 @@ def emails_da_solicitacao(s: Session, solicitacao_id: int, colaborador_id: Optio
     } for l in linhas]
 
 
+# ---------------------------------------------------------------------------
+# ⚑ MANDAR DOCUMENTOS PARA A OBRA, ESCOLHENDO QUAIS (30/11/2026). Ele, na
+# rescisão: *"ninguém sabe o que é que vai ser enviado aqui se eu clicar em
+# mandar (…) era para aparecer a lista dos arquivos aqui, eu selecionar o que
+# é para mandar (…) quem é que vai receber isso aqui? (…) quem foi que fez o
+# pleito é a mesma pessoa que vai receber (…) e que isso seja ampliado para
+# todas as outras demandas."*
+#
+# Uma janela só para todo pedido: a lista dos documentos da pessoa ligados à
+# solicitação (os que a contabilidade devolveu primeiro), com caixinha e com
+# "ver"; quem recebe; prazo e recado. A rescisão usa a mesma janela, com o
+# documento que volta já definido (a documentação assinada).
+# ---------------------------------------------------------------------------
+def para_a_obra(s: Session, solicitacao_id: int) -> dict[str, Any]:
+    """O que a janela "Mandar para a obra" mostra: os documentos que dá para
+    mandar e quem vai receber. Duas leituras ao banco."""
+    sol = s.execute(text("""
+        SELECT sol.id, sol.numero, sol.colaborador_id, sol.criado_em, sol.obra_id,
+               COALESCE(u.nome, sc.nome) AS solicitante,
+               COALESCE(u.telefone, sc.telefone) AS telefone,
+               o.codigo AS obra, o.nome AS obra_nome
+          FROM dp_solicitacoes sol
+          LEFT JOIN usuarios u ON u.id = sol.solicitante_id
+          LEFT JOIN colaboradores sc ON sc.id = sol.solicitante_colaborador_id
+          LEFT JOIN colaboradores c ON c.id = sol.colaborador_id
+          LEFT JOIN obras o ON o.id = COALESCE(sol.obra_id, c.obra_id)
+         WHERE sol.id = :i"""), {"i": solicitacao_id}).mappings().first()
+    if sol is None:
+        raise ErroNaoEncontrado("Solicitação não encontrada.")
+    docs: list[dict[str, Any]] = []
+    if sol["colaborador_id"]:
+        cts = [r[0] for r in s.execute(text(
+            "SELECT numero FROM dp_pedidos WHERE solicitacao_id = :i"), {"i": sol["id"]}).all()]
+        refs = [f"{n} — retorno%" for n in cts] or ["—nada—"]
+        for l in s.execute(text("""
+            SELECT d.id, d.anexo_id, COALESCE(d.nome_original, d.nome_padronizado) AS nome,
+                   t.nome AS tipo, d.criado_em, (d.referencia LIKE ANY(:refs)) AS da_contabilidade
+              FROM documentos d LEFT JOIN documento_tipos t ON t.codigo = d.tipo_codigo
+             WHERE d.colaborador_id = :c
+               AND (d.referencia LIKE ANY(:refs) OR d.criado_em >= :desde)
+             ORDER BY (d.referencia LIKE ANY(:refs)) DESC, d.id
+             LIMIT 60"""),
+                {"c": sol["colaborador_id"], "refs": refs,
+                 "desde": sol["criado_em"]}).mappings().all():
+            docs.append({"id": l["id"], "anexo_id": l["anexo_id"], "nome": l["nome"],
+                         "tipo": l["tipo"] or "", "da_contabilidade": bool(l["da_contabilidade"]),
+                         "criado_em": l["criado_em"].isoformat() if l["criado_em"] else None})
+    return {
+        "documentos": docs,
+        "solicitante": sol["solicitante"] or "",
+        "solicitante_tem_telefone": bool(sol["telefone"]),
+        "obra": sol["obra"] or "", "obra_nome": sol["obra_nome"] or "",
+    }
+
+
+def avisar_quem_pediu_que_foi_para_a_obra(s: Session, solicitacao_id: int,
+                                          numero_devolucao: str, quantos: int) -> bool:
+    """Quem pediu recebe no celular: tem documento no portal para colher a
+    assinatura. A cobrança, se o prazo vencer, continua com o agente."""
+    return _avisar_a_obra(s, solicitacao_id, lambda l: (
+        f"*{numero_devolucao} — documento para colher assinatura*\n\n"
+        f"O DP mandou {quantos} arquivo(s) de {l['pessoa'] or 'colaborador'} "
+        f"(pedido {l['numero']}). Abra o *Portal da obra › A devolver*, baixe, "
+        "colha a assinatura e devolva pelo portal."))
+
+
+def avisar_quem_pediu_que_tem_assinatura(s: Session, solicitacao_id: int,
+                                         numero: str, titulo: str) -> bool:
+    """O documento que a pessoa assina pelo portal (aviso prévio, aviso de
+    férias, autorização de desconto) nasceu: quem pediu fica sabendo na hora
+    (30/11/2026 — a mesma regra do "mandar para a obra")."""
+    return _avisar_a_obra(s, solicitacao_id, lambda l: (
+        f"*{numero} — {titulo} para assinar*\n\n"
+        f"Está no *Portal da obra*, para {l['pessoa'] or 'o colaborador'} assinar com o "
+        f"PIN (pedido {l['numero']}). Apresente o texto e colha a assinatura."))
+
+
+def avisar_quem_pediu_que_voltou(s: Session, solicitacao_id: int, numero: str,
+                                 motivo: str) -> bool:
+    """O DP recusou o que a obra devolveu: ela precisa saber o que corrigir."""
+    return _avisar_a_obra(s, solicitacao_id, lambda l: (
+        f"*{numero} — o DP devolveu o documento*\n\n{motivo}\n\n"
+        f"Pessoa: {l['pessoa'] or '—'} (pedido {l['numero']}). Corrija e envie de "
+        "novo pelo *Portal da obra › A devolver*."))
+
+
+def _avisar_a_obra(s: Session, solicitacao_id: int, montar) -> bool:
+    """Manda a mensagem ao WhatsApp de quem pediu. Nunca levanta erro: avisar
+    não pode desfazer o que o DP acabou de fazer."""
+    try:
+        from app.apps.notificador import notificar
+        l = s.execute(text("""
+            SELECT sol.numero, COALESCE(c.nome, sol.nome_informado) AS pessoa,
+                   COALESCE(u.telefone, sc.telefone) AS telefone
+              FROM dp_solicitacoes sol
+              LEFT JOIN colaboradores c ON c.id = sol.colaborador_id
+              LEFT JOIN usuarios u ON u.id = sol.solicitante_id
+              LEFT JOIN colaboradores sc ON sc.id = sol.solicitante_colaborador_id
+             WHERE sol.id = :i"""), {"i": solicitacao_id}).mappings().first()
+        if not l or not l["telefone"]:
+            return False
+        r = notificar(telefone=l["telefone"], finalidade="erp.dp_devolucao",
+                      mensagem=montar(l))
+        return any((v or {}).get("ok") for v in (r or {}).values())
+    except Exception as e:                              # noqa: BLE001
+        logger.warning("ERP/DP: não avisei quem pediu (%s)", e)
+        return False
+
+
+def mandar_para_a_obra(s: Session, sol: dict[str, Any], dados: dict[str, Any],
+                       usuario: Optional[Usuario]) -> dict[str, Any]:
+    """A janela genérica: os documentos escolhidos vão para a obra, que devolve
+    assinado pelo portal (com prazo e cobrança do agente)."""
+    from app.apps.erp.core import portal as svc_portal
+    if not sol.get("colaborador_id"):
+        raise ErroValidacao("Este pedido não tem pessoa — não há o que mandar para a obra.")
+    escolhidos = _documentos_escolhidos(s, sol, dados)
+    if not escolhidos:
+        raise ErroValidacao("Marque os documentos que vão para a obra.")
+    r = svc_portal.abrir_devolucao(s, {
+        "colaborador_id": sol["colaborador_id"], "obra_id": sol.get("obra_id"),
+        "solicitacao_id": sol["id"], "documentos_enviados": escolhidos,
+        "documento_esperado": "DOC-PESSOA-OUTRO", "dias": dados.get("dias") or 5,
+        "o_que": (str(dados.get("o_que") or "").strip()
+                  or "Imprimir, apresentar ao colaborador, colher a assinatura e "
+                     "devolver pelo portal.")}, usuario)
+    _evento(s, sol["id"], "MANDADO_PARA_A_OBRA",
+            {"devolucao": r["numero"], "arquivos": len(escolhidos)}, usuario)
+    r["avisou"] = avisar_quem_pediu_que_foi_para_a_obra(s, sol["id"], r["numero"],
+                                                        len(escolhidos))
+    return r
+
+
+def _documentos_escolhidos(s: Session, sol: dict[str, Any], dados: dict[str, Any]) -> list[int]:
+    """Os ids marcados, conferidos: só documento da própria pessoa entra —
+    o navegador não escolhe o arquivo de outro colaborador."""
+    ids = [int(x) for x in (dados.get("documentos") or []) if str(x).isdigit()]
+    if not ids:
+        return []
+    validos = {r[0] for r in s.execute(text(
+        "SELECT id FROM documentos WHERE id = ANY(:i) AND colaborador_id = :c"),
+        {"i": ids, "c": sol["colaborador_id"]}).all()}
+    return [i for i in ids if i in validos]
+
+
+def _tem_sol_na_devolucao(s: Session) -> bool:
+    from app.apps.erp.core import portal as svc_portal
+    return svc_portal.devolucao_tem_lista(s)
+
+
 def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Optional[int],
                            criado_em) -> dict[str, Any]:
     """TUDO NO MESMO CANTO (27/11/2026). Ele: *"A devolver pela obra é melhor
@@ -3581,7 +3733,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
     """
     emails = emails_da_solicitacao(s, solicitacao_id, colaborador_id, criado_em)
     ids = [e["id"] for e in emails]
-    devs = [dict(l) for l in s.execute(text("""
+    devs = [dict(l) for l in s.execute(text(f"""
         SELECT d.id, d.numero, d.o_que, d.prazo, d.situacao, d.cobrancas,
                d.criado_em, d.devolvido_em, o.codigo AS obra,
                doc.anexo_id AS anexo_devolvido, env.anexo_id AS anexo_enviado
@@ -3589,13 +3741,16 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
           LEFT JOIN obras o ON o.id = d.obra_id
           LEFT JOIN documentos doc ON doc.id = d.documento_id
           LEFT JOIN documentos env ON env.id = d.documento_enviado_id
-         WHERE d.pedido_id = ANY(:ids)
+         WHERE d.pedido_id = ANY(:ids) {"OR d.solicitacao_id = :sid" if _tem_sol_na_devolucao(s) else ""}
             OR (CAST(:c AS integer) IS NOT NULL AND d.colaborador_id = :c
                 AND d.criado_em >= :desde
                 AND d.criado_em < CAST(:desde AS timestamptz) + interval '60 days')
          ORDER BY d.id"""),
-        {"ids": ids, "c": colaborador_id, "desde": criado_em}).mappings().all()]
+        {"ids": ids, "c": colaborador_id, "desde": criado_em,
+         "sid": solicitacao_id}).mappings().all()]
+    from app.apps.erp.core import portal as svc_portal
     for d in devs:
+        d["arquivos"] = svc_portal.arquivos_da_devolucao(s, d["id"])
         for k in ("prazo", "criado_em", "devolvido_em"):
             d[k] = d[k].isoformat() if d.get(k) else None
     dev_ids = [d["id"] for d in devs]

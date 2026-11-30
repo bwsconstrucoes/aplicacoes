@@ -947,6 +947,42 @@ def ponto_api_pessoa_banco(colaborador_id: int):
     return _ok()
 
 
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/realinhar", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar(colaborador_id: int):
+    """Refaz a que dia de trabalho cada batida pertence, pela regra de hoje (30/11/2026: o plantão do dia na folga do
+    vigia ia para a véspera). Só muda o dia de referência — a hora, a obra e o registro ficam (Portaria 671); mês
+    fechado não é tocado. Dos últimos 62 dias."""
+    quem = _quem()
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        mudou = escalas.realinhar_dias(conn, colaborador_id, horario.hoje() - dt.timedelta(days=62))
+    return _ok(mudou=mudou)
+
+
+@bp.route("/erp/api/ponto/realinhar-noite", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar_noite():
+    """O mesmo "refazer o dia das batidas", para TODOS os vigias e quem tem turno da noite de uma vez (30/11/2026, o
+    dono: "se tiverem vários vigias da mesma forma, preciso fazer de um em um?"). Dos últimos 62 dias, mês fechado
+    intocado, só quem está no alcance de quem pede."""
+    quem = _quem()
+    desde = horario.hoje() - dt.timedelta(days=62)
+    with db.conexao() as conn:
+        ids = [i for i in escalas.quem_trabalha_de_noite(conn, desde)
+               if quem.obras is None or ocorrencias.pessoa_no_alcance(conn, quem, i)]
+        r = escalas.realinhar_varios(conn, ids, desde)
+        nomes = cadastros.colaboradores_por_ids(conn, r["pessoas_mudadas"])
+    logger.info("Ponto: dia das batidas refeito em lote por %s — %s pessoas lidas, %s batidas mudadas",
+                quem.nome, r["pessoas"], r["batidas"])
+    return _ok(pessoas=r["pessoas"], batidas=r["batidas"],
+               mudadas=sorted((nomes.get(i) or {}).get("nome") or f"#{i}" for i in r["pessoas_mudadas"]))
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -964,6 +1000,8 @@ def ponto_api_espelho(colaborador_id: int):
         from .core import trocas
         esp["trocas"] = trocas.da_pessoa(conn, colaborador_id, dt.date.fromisoformat(esp["inicio"]),
                                          dt.date.fromisoformat(esp["fim"]), esp=esp)
+        # o banco de horas no espelho (30/11/2026): o regime, o que o mês põe no banco e o saldo
+        esp["banco"] = banco.no_espelho(conn, colaborador_id, (esp.get("pessoa") or {}).get("regime_banco"), esp["dias"])
     return _ok(**esp)
 
 
@@ -1124,6 +1162,26 @@ def ponto_api_decidir_batida_dp(marcacao_id: int):
 # 04/10/2026: "uma tela onde liste tudo que está pendente para validação (…)
 # filtrar por obra, período (…) poder ver os mosaicos também").
 # ---------------------------------------------------------------------------
+@bp.route("/erp/api/ponto/validacoes/decididos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_validacoes_decididos():
+    """O histórico das Validações (30/11/2026): o que já foi decidido no período, com quem decidiu e por quê."""
+    quem = _quem()
+    a = request.args
+    with db.conexao() as conn:
+        obra_id = None
+        if a.get("obra"):
+            o = cadastros.resolver_obra(conn, a.get("obra"))
+            if not o or not quem.alcanca_obra(o["id"]):
+                raise NaoEncontrado("obra não encontrada")
+            obra_id = int(o["id"])
+        from .core import validacoes as val
+        r = val.decididos(conn, quem, obra_id=obra_id, de=a.get("de"), ate=a.get("ate"), busca=a.get("busca") or "")
+    return _ok(**r)
+
+
 @bp.route("/erp/api/ponto/validacoes")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -2465,7 +2523,9 @@ def ponto_api_criar_ocorrencia():
 def ponto_api_criar_afastamento():
     """Atestado, licença, férias, afastamento e abono — registrados pelo DP."""
     quem, d = _quem(), _corpo()
-    if str(d.get("tipo") or "").upper() not in ("ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "ABONO", "DECLARACAO"):
+    # a folga do banco também (30/11/2026): o DP lança direto, já aprovada — só para quem tem banco (ocorrencias)
+    if str(d.get("tipo") or "").upper() not in ("ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "ABONO", "DECLARACAO",
+                                                "FOLGA_BANCO"):
         raise ErroDeValidacao("tipo de afastamento desconhecido", campo="tipo")
     with db.conexao() as conn:
         o = ocorrencias.criar(conn, quem, d, origem="GESTAO")
@@ -2695,7 +2755,7 @@ def ponto_api_banco_lista():
                            "regime": s["regime_rotulo"], "saldo": s["saldo"],
                            "vence_logo": [v for v in s["vencimentos"]
                                           if (dt.date.fromisoformat(v["vence_em"]) - horario.hoje()).days <= 30],
-                           "aviso": s.get("aviso")})
+                           "aviso": s.get("aviso"), "acordo_pendente": s.get("acordo_pendente", False)})
     return _ok(pessoas=linhas)
 
 

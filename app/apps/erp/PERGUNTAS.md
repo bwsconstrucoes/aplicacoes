@@ -377,6 +377,15 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Quem trabalhou em cada dia do período, com ou sem hora extra? 🔒 (Relatórios › Fechamento › "Calendário geral" ligado: o ✓ é o dia trabalhado no horário; "período" = o do fechamento, 26→25; não entra quem não trabalhou dia nenhum nem faltou)
 - Quem da empresa X trabalhou em obra de outra empresa no período? 🔒 ⚠️ (Relatórios › Fechamento, com a empresa escolhida: as obras de outras empresas vêm no fim, na parte "Funcionários da X que também trabalharam em obras de outras empresas"; "da empresa X" = a empresa do CADASTRO da pessoa (sem ela, a da obra do cadastro); a obra é a do dia, onde a pessoa bateu; desde 25/11/2026; ❌ quem é de OUTRA empresa e trabalhou numa obra da X não aparece nesse recorte)
 - Que dias do Fulano foram corrigidos por ajuste? 🔒 (Relatórios › Fechamento › Horas extras por obra: o ✎ ao lado do dia; na janela da pessoa, as batidas "AJUSTADA"; desde 25/11/2026)
+- O que foi aprovado (ou negado) nas Validações na semana passada, e por quem? 🔒 (Validações › "Já decididos": a data é a da DECISÃO, não a do pedido; pedidos e batidas em conferência; desde 30/11/2026; muda conforme quem pergunta)
+- O que exatamente foi abonado na declaração do Fulano no dia X? 🔒 (o espelho › clique na declaração: o horário da declaração e o abono — dia todo, só o período, N horas ou nada)
+- O Fulano está no aviso com redução de jornada? Qual? 🔒 (o pedido de desligamento › "Redução da jornada no aviso trabalhado"; no espelho, os dias do aviso dizem "Aviso prévio — 2 horas a menos por dia" ou "7 dias corridos de folga no fim"; desde 30/11/2026)
+- Quem tem banco de horas sem o acordo assinado? 🔒 (Ponto › Banco de horas: "⚠ acordo pendente"; alerta "Banco de horas sem o acordo assinado"; desde 30/11/2026 o acordo não trava o cadastro)
+- Quanto do banco do Fulano venceu e foi pago? 🔒 (Ponto › Banco de horas › a pessoa: os lançamentos "Pagamento" feitos por "sistema (crédito vencido do banco)"; vão para o fechamento como hora extra; desde 30/11/2026)
+- Quem vai sair com saldo no banco de horas? 🔒 (alerta "Vai sair com saldo no banco de horas"; e a Conferência do fechamento; "sair" = data de saída marcada no cadastro)
+- A hora extra de domingo do Fulano foi para o banco? ⚠️ (não: desde 30/11/2026, domingo e feriado vão para a folha com o percentual do dia, mesmo para quem tem banco; o total aparece na janela do banco da pessoa)
+- Alguém tentou bater ponto e foi recusado por causa do celular? Quem, quando? 🔒 (alerta "Tentou bater por celular não liberado": por pessoa e dia, com o código do aparelho; aparelho pendente, bloqueado, vencido ou desconhecido; desde 30/11/2026 — as recusas de antes estão gravadas, mas só aparecem no alerta se caírem na janela dele)
+- Alguma batida de vigia está no dia errado (a manhã do plantão contada como saída da noite de folga)? 🔒 (não há lista pronta; o DP aperta Ponto › Pessoas › "🔄 Refazer o dia das batidas de todos os vigias" e a resposta diz quantas batidas mudaram e de quem — últimos 62 dias, mês fechado não muda; desde 30/11/2026. O sistema ainda NÃO sabe responder "quais estão erradas" sem refazer)
 - Que permutas de plantão foram lançadas ou aprovadas este mês? 🔒 ⚠️ (pedidos "Permuta de plantão" — compensação com subtipo PERMUTA e o colega; aprovada, os dois lados estão aprovados; as de antes de 31/10 são "Troca de plantão com …"; "este mês" = mês das noites, não do pedido)
 - Que permutas o sistema achou e ninguém aplicou? 🔒 (Validações › "Permutas que o sistema identificou nas batidas": últimos 35 dias, só vigias do 12x36; é sugestão — pode ter sido hora extra de fato)
 - Quem bate ponto por exceção (fora da regra da planilha)? 🔒 (janela da pessoa › Cadastro › "Bate ponto?": "Sim, por exceção", com o motivo, quem e quando; ainda não há uma lista que junte só esses — falta uma consulta)
@@ -1843,7 +1852,19 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 **Respondidas por código escrito:**
 
 - "Quais obras estão com diário atrasado?" — e quantos dias cada uma deve.
+  ⚠️ **A RESPOSTA MUDA CONFORME QUEM PERGUNTA, e isto foi consertado em
+  30/11/2026**: até então a cobrança de diário vinha da empresa inteira para
+  quem o cadastro marca como "só o que eu lancei". Agora vem só das obras
+  marcadas no cadastro da pessoa — e, sem obra marcada, de nenhuma. Quem
+  responde isso ao assistente tem de dizer de QUANTAS obras está falando.
 - "Faltou diário em que dias da obra 081 este mês?"
+- "Por que esta pessoa não consegue abrir (ou imprimir) o diário da obra tal?"
+  — ⚠️ **a resposta quase nunca é permissão**. Perfil decide se a pessoa vê a
+  TELA do diário; quais OBRAS ela alcança é outra coisa, e mora no cadastro do
+  operador (obras marcadas, projeto, empresa, a obra onde bate ponto, ou
+  "enxerga todas"). Sem obra alcançada, o diário responde "Obra não
+  encontrada" — 404 de propósito, nunca "sem permissão", porque dizer "sem
+  permissão" confirmaria que aquele número de obra existe.
 - "Quantas pessoas trabalharam na obra tal dia?" — vem do ponto, não digitado.
 - "Quem trabalhou na obra naquele dia, e fazendo o quê?" — **passou a trazer a
   FUNÇÃO em 10/11/2026**, e ela vem de três lugares, nesta ordem: o cargo do
@@ -3641,3 +3662,16 @@ nota…), que é 1 para 1.
 - Que medições têm foto de cada serviço medido, e quais não têm?
 - **Ainda não sabe:** quem PODE assinar por cada empresa — não há essa lista;
   qualquer colaborador ativo pode ser escolhido.
+
+## Mandar documentos para a obra (30/11/2026)
+
+### Perguntas que o sistema responde
+
+- O que o DP mandou para a obra assinar no pedido X? Quais arquivos? *(dentro da SDP)*
+- A obra já devolveu? Está atrasada? Quantas vezes foi cobrada?
+- Quem recebeu o aviso de que tinha documento para assinar? *(quem pediu, se tem telefone)*
+- ⚠️ muda conforme quem pergunta: a obra só vê as pendências das obras que alcança.
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- A obra abriu/baixou o arquivo? — não se registra o download.

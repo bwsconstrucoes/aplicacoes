@@ -383,6 +383,86 @@ def _nome_da_pasta_do_agente(caixa) -> str:
     return f"INBOX{delim}{PASTA_DO_AGENTE}" if filhas_da_inbox else PASTA_DO_AGENTE
 
 
+def _mover(caixa, conjunto: bytes, pasta: str) -> str:
+    """Move de verdade. Devolve a pasta, ou "" se o servidor não deixou.
+
+    ⚑ 30/11/2026 — o e-mail da rescisão ficou na entrada, lido, com a pasta
+    criada e vazia. A causa: perguntávamos ao servidor se ele sabe MOVER antes
+    do login (a lista que o `imaplib` guarda é a da conexão), e muitos
+    servidores só contam isso depois de entrar na conta. Agora não se pergunta:
+    tenta MOVE; recusado, copia para a pasta e apaga da entrada SÓ as
+    mensagens copiadas (UID EXPUNGE). Ele: *"o e-mail não foi movido para a
+    pasta agente"*.
+    """
+    try:
+        ok, _ = caixa.uid("MOVE", conjunto, pasta)
+        if ok == "OK":
+            return pasta
+    except Exception:                                   # noqa: BLE001
+        pass
+    try:
+        ok, _ = caixa.uid("COPY", conjunto, pasta)
+        if ok != "OK":
+            return ""
+        caixa.uid("STORE", conjunto, "+FLAGS", "(\\Deleted)")
+        try:
+            ok, _ = caixa.uid("EXPUNGE", conjunto)
+        except Exception:                               # noqa: BLE001
+            ok = "NO"
+        if ok != "OK":
+            # Sem UID EXPUNGE, o EXPUNGE comum. Ele apaga de vez o que estiver
+            # marcado como apagado na entrada — que, num webmail, é o que já
+            # foi para a lixeira.
+            caixa.expunge()
+        return pasta
+    except Exception:                                   # noqa: BLE001
+        logger.warning("ERP/caixa: não consegui mover para %s", pasta, exc_info=True)
+        return ""
+
+
+def _mover_as_que_ficaram(s: Session, caixa, desde: str) -> int:
+    """As mensagens que JÁ casaram mas ficaram na entrada (antes do conserto de
+    30/11/2026, ou com o servidor fora na hora) vão para a pasta agora. Só
+    procura no servidor se o banco disser que há alguma."""
+    if not _tem_coluna_corpo(s):
+        return 0
+    ids = [r[0] for r in s.execute(text("""
+        SELECT message_id FROM email_entrada_mensagens
+         WHERE movida_para IS NULL AND (pedido_id IS NOT NULL OR devolucao_id IS NOT NULL)
+           AND processado_em > now() - interval '30 days'""")).all()]
+    if not ids:
+        return 0
+    ok, dados = caixa.uid("SEARCH", None, "SINCE", desde)
+    uids = (dados[0] or b"").split() if ok == "OK" else []
+    if not uids:
+        return 0
+    ok, dados = caixa.uid("FETCH", b",".join(uids), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+    achados: dict[bytes, str] = {}
+    for parte in dados or []:
+        if isinstance(parte, tuple):
+            m = re.search(rb"UID (\d+)", parte[0] or b"")
+            mid = (email.message_from_bytes(parte[1] or b"").get("Message-ID") or "").strip()
+            if m and mid in ids:
+                achados[m.group(1)] = mid
+    if not achados:
+        return 0
+    pasta = _nome_da_pasta_do_agente(caixa)
+    try:
+        caixa.create(pasta)
+    except Exception:                                   # noqa: BLE001
+        pass
+    conjunto = b",".join(achados)
+    try:
+        caixa.uid("STORE", conjunto, "+FLAGS", "(\\Seen)")
+    except Exception:                                   # noqa: BLE001
+        pass
+    if not _mover(caixa, conjunto, pasta):
+        return 0
+    s.execute(text("UPDATE email_entrada_mensagens SET movida_para = :p "
+                   "WHERE message_id = ANY(:i)"), {"p": pasta, "i": list(achados.values())})
+    return len(achados)
+
+
 def _mover_para_a_pasta_do_agente(s: Session, caixa, uids: list[bytes]) -> str:
     """Leva para a pasta do agente, lidas, as mensagens que casaram. Cria a
     pasta na primeira vez. Se o servidor não souber mover, ao menos marca como
@@ -401,16 +481,7 @@ def _mover_para_a_pasta_do_agente(s: Session, caixa, uids: list[bytes]) -> str:
         caixa.uid("STORE", conjunto, "+FLAGS", "(\\Seen)")
     except Exception:                                   # noqa: BLE001
         pass
-    movida = ""
-    try:
-        if "MOVE" in {str(x).upper() for x in (getattr(caixa, "capabilities", ()) or ())}:
-            ok, _ = caixa.uid("MOVE", conjunto, pasta)
-            movida = pasta if ok == "OK" else ""
-        # Sem MOVE não se copia-e-apaga: um "apagado" esquecido na caixa de
-        # entrada some no próximo "esvaziar" do webmail. Ficam lidas onde estão.
-    except Exception:                                   # noqa: BLE001
-        logger.warning("ERP/caixa: não consegui mover para %s; ficaram lidas na "
-                       "caixa de entrada", pasta, exc_info=True)
+    movida = _mover(caixa, conjunto, pasta)
     if movida and _tem_coluna_corpo(s):
         s.execute(text("UPDATE email_entrada_mensagens SET movida_para = :p "
                        "WHERE movida_para IS NULL AND processado_em > now() - interval '1 hour' "
@@ -422,7 +493,7 @@ def _mover_para_a_pasta_do_agente(s: Session, caixa, uids: list[bytes]) -> str:
 # A RODADA: ler, casar, arquivar, conferir
 # ---------------------------------------------------------------------------
 def rodada(s: Session, usuario: Optional[Usuario] = None, *,
-           gravar: bool = True) -> dict[str, Any]:
+           gravar: bool = True, teto: Optional[int] = None) -> dict[str, Any]:
     """Lê as não lidas, casa cada uma e entrega o retorno ao pedido.
 
     `gravar=False` só olha e conta — é o botão "conferir" da tela, para ver o
@@ -462,7 +533,8 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
         ok, dados = caixa.uid("SEARCH", None, "UNSEEN", "SINCE", desde)
         if ok != "OK":
             return {**rel, "erro": "o servidor não respondeu à busca"}
-        uids = _so_as_novas(s, caixa, (dados[0] or b"").split())[:TETO_MENSAGENS]
+        uids = _so_as_novas(s, caixa,
+                            (dados[0] or b"").split())[:(teto or TETO_MENSAGENS)]
         for uid in uids:
             rel["olhou"] += 1
             try:
@@ -473,6 +545,11 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
                 rel["erros"].append(str(e))
         if gravar and para_a_pasta:
             rel["pasta_do_agente"] = _mover_para_a_pasta_do_agente(s, caixa, para_a_pasta)
+        if gravar:
+            try:
+                rel["movidas_atrasadas"] = _mover_as_que_ficaram(s, caixa, desde)
+            except Exception:                           # noqa: BLE001
+                logger.warning("ERP/caixa: não movi as que tinham ficado", exc_info=True)
     finally:
         _fechar(caixa)
     logger.info("ERP/caixa: %d mensagens, %d casadas, %d sem dono, %d anexos "
@@ -588,6 +665,10 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
         tipo = p.get("documento_esperado") or "DOC-PESSOA-OUTRO"
         dono = {"colaborador_id": p["colaborador_id"]}
         referencia = f"{p['numero']} — retorno da contabilidade"
+        # ⚑ 30/11/2026 — O NOME ORIGINAL ENTRA NO NOME DO ARQUIVO. Ele: *"os 4
+        # arquivos que estavam anexos ao e-mail (…) a nomenclatura original se
+        # perdeu e a gente não sabe nem do que é que se trata."* Os quatro
+        # ganhavam o mesmo nome padronizado (tipo + pessoa + pedido).
     else:
         linha = s.execute(text("""
             SELECT colaborador_id, documento_esperado, numero
@@ -606,9 +687,11 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
             # documento.
             continue
         try:
+            original = (a["nome"] or "").rsplit(".", 1)[0][:60]
             d = svc_arq.arquivar(
                 s, a["conteudo"], a["nome"], tipo_codigo=tipo, **dono,
-                referencia=referencia, origem="EMAIL",
+                referencia=f"{referencia} — {original}" if original else referencia,
+                origem="EMAIL",
                 observacao=f"recebido de {de} — assunto: {assunto}",
                 usuario=usuario)
             quantos += 1

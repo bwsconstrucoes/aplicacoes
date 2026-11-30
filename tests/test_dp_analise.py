@@ -55,7 +55,7 @@ def test_faltas_contam_do_dia_seguinte_ao_corte():
 
 
 def _sugere(monkeypatch, forma, aviso, admissao=date(2022, 1, 10),
-            contrato=None, cumpre=None, faltas=None):
+            contrato=None, cumpre=None, faltas=None, reducao=None):
     monkeypatch.setattr(a, "_pessoa", lambda s, i: {
         "vinculo": "CTPS", "admissao": admissao, "contrato_experiencia": contrato})
     monkeypatch.setattr(a, "faltas_no_ponto", lambda cid, ultimo, hoje=None: faltas or {
@@ -66,6 +66,8 @@ def _sugere(monkeypatch, forma, aviso, admissao=date(2022, 1, 10),
     dados = {"forma_desligamento": forma, "aviso_previo": aviso.isoformat()}
     if cumpre is not None:
         dados["cumpre_aviso"] = cumpre
+    if reducao is not None:
+        dados["reducao_jornada"] = reducao
     return a.sugestoes_do_desligamento(
         None, {"colaborador_id": 7, "dados": dados}, hoje=date(2026, 12, 5))
 
@@ -76,6 +78,16 @@ def test_sugestao_do_aviso_trabalhado_projeta_a_saida(monkeypatch):
     assert r["valores"]["data_saida"] == "2027-01-01"        # 42 dias
     assert r["valores"]["faltas_a_descontar"] == "2"
     assert "1h30" in r["explicacoes"]["faltas_a_descontar"]
+
+
+def test_os_7_dias_de_folga_antecipam_o_ultimo_dia_trabalhado(monkeypatch):
+    """30/11/2026, o dono: os 7 dias corridos do fim do aviso "impactam, inclusive, no último dia trabalhado"."""
+    r = _sugere(monkeypatch, "AVISO_TRABALHADO", date(2026, 11, 20), reducao="SETE_DIAS")
+    assert r["valores"]["ultimo_dia"] == "2026-12-13"        # 20/12 menos 7
+    assert r["valores"]["data_saida"] == "2027-01-01"        # a saída não muda
+    assert "TRABALHADO" in r["explicacoes"]["ultimo_dia"]
+    d = _sugere(monkeypatch, "AVISO_TRABALHADO", date(2026, 11, 20), reducao="DUAS_HORAS")
+    assert d["valores"]["ultimo_dia"] == "2026-12-20"
 
 
 def test_sugestao_do_pedido_de_demissao(monkeypatch):

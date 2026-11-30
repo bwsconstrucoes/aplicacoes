@@ -21,7 +21,7 @@ from sqlalchemy import text
 from app.apps.erp.core import documentos_de_pessoa as svc_doc
 from app.apps.erp.core import pessoal_solicitacoes as svc
 from app.apps.erp.core.cadastros import pessoas as svc_pessoas
-from app.apps.erp.core.comum.auditoria import ErroValidacao
+from app.apps.erp.core.comum.auditoria import ErroNaoEncontrado, ErroValidacao
 
 CPF_NOVO = "39053344705"
 CPF_VOLTA = "52998224725"
@@ -1683,3 +1683,65 @@ def test_a_readmissao_pedida_antes_da_mudanca_tambem_e_liberada(mundo):
     c = s.get(svc_pessoas.Colaborador, volta.id)
     assert c.situacao == "ATIVO" and c.demissao is None
     assert svc.liberar_readmissoes_ja_pedidas(s) == 0, "rodar de novo não faz nada"
+
+
+# ---------------------------------------------------------------------------
+# 30/11/2026 — mandar para a obra escolhendo os arquivos; a obra baixa no portal
+# ---------------------------------------------------------------------------
+@pytestmark_banco
+def test_o_dp_escolhe_os_arquivos_que_vao_para_a_obra_e_a_obra_baixa(mundo, monkeypatch):
+    """Ele: *"era para aparecer a lista dos arquivos aqui, eu selecionar o que é
+    para mandar (…) quem é que vai receber isso aqui?"*"""
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core import portal as svc_portal
+    from app.apps.erp.core.arquivo import service as svc_arq
+    from app.apps.erp.core import pessoal_solicitacoes as ps
+    monkeypatch.setattr(ps, "avisar_quem_pediu_que_foi_para_a_obra", lambda *a, **k: True)
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    ct = svc_ct.ler(s, pid)["numero"]
+    ids = [svc_arq.arquivar(s, (b"%PDF-1.4 " + n.encode()) * 50, f"{n}.pdf",
+                            tipo_codigo="DOC-PESSOA-OUTRO", colaborador_id=c.id,
+                            referencia=f"{ct} — retorno da contabilidade — {n}").id
+           for n in ("TRCT", "Extrato FGTS", "Guia GRRF")]
+    info = ps.para_a_obra(s, p["id"])
+    nomes = {d["nome"]: d for d in info["documentos"]}
+    assert {"TRCT.pdf", "Extrato FGTS.pdf", "Guia GRRF.pdf"} <= set(nomes), "o nome original aparece"
+    assert all(nomes[n]["da_contabilidade"] for n in ("TRCT.pdf", "Guia GRRF.pdf"))
+    assert info["solicitante"], "diz quem vai receber"
+    r = ps.mandar_para_a_obra(s, ps.ler(s, p["id"]), {"documentos": [ids[0], ids[2]], "dias": 3},
+                              mundo["dp"])
+    arquivos = svc_portal.arquivos_da_devolucao(s, r["id"])
+    assert [a["nome"] for a in arquivos] == ["TRCT.pdf", "Guia GRRF.pdf"], "só os marcados, na ordem"
+    assert [d["numero"] for d in ps.ler(s, p["id"])["devolucoes"]] == [r["numero"]]
+    dados, mime, nome = svc_portal.arquivo_para_a_obra(s, r["id"], ids[0], mundo["dp"])
+    assert dados.startswith(b"%PDF") and nome == "TRCT.pdf"
+    with pytest.raises(ErroNaoEncontrado):      # o que não foi marcado não sai
+        svc_portal.arquivo_para_a_obra(s, r["id"], ids[1], mundo["dp"])
+    with pytest.raises(ErroNaoEncontrado):      # quem não alcança a obra não baixa
+        svc_portal.arquivo_para_a_obra(s, r["id"], ids[0], mundo["obra_user"])
+
+
+@pytestmark_banco
+def test_documento_de_outra_pessoa_nao_vai_para_a_obra(mundo, monkeypatch):
+    from app.apps.erp.core.arquivo import service as svc_arq
+    from app.apps.erp.core import pessoal_solicitacoes as ps
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    outro = svc_arq.arquivar(s, b"%PDF-1.4 x" * 60, "x.pdf", tipo_codigo="DOC-PESSOA-OUTRO",
+                             colaborador_id=mundo["volta"].id).id
+    with pytest.raises(ErroValidacao):
+        ps.mandar_para_a_obra(s, ps.ler(s, p["id"]), {"documentos": [outro]}, mundo["dp"])
+
+
+@pytestmark_banco
+def test_a_obra_e_avisada_quando_o_dp_devolve_ou_manda_para_assinar(mundo, monkeypatch):
+    """30/11/2026: a mesma regra do "mandar para a obra" em todas as ações."""
+    from app.apps.notificador import __name__ as _n  # noqa: F401
+    import app.apps.notificador as notif
+    from app.apps.erp.core import pessoal_solicitacoes as ps
+    enviadas = []
+    monkeypatch.setattr(notif, "notificar", lambda **k: enviadas.append(k) or {"w": {"ok": True}})
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    assert ps.avisar_quem_pediu_que_tem_assinatura(s, p["id"], "TM-1", "Aviso de férias")
+    assert ps.avisar_quem_pediu_que_voltou(s, p["id"], "DV-1", "faltou a assinatura")
+    assert "Aviso de férias" in enviadas[0]["mensagem"]
+    assert "faltou a assinatura" in enviadas[1]["mensagem"]

@@ -136,14 +136,21 @@ def _data(valor, campo: str) -> dt.date:
         raise ErroDeValidacao(f"{campo} ilegível (AAAA-MM-DD)", campo=campo) from e
 
 
-def pessoa_no_alcance(conn: Connection, quem: Quem, colaborador_id: int) -> bool:
+def pessoa_no_alcance(conn: Connection, quem: Quem, colaborador_id: int,
+                      alcance: Optional[dict[int, set[int]]] = None) -> bool:
+    """`alcance` é o mapa pessoa → obras já lido em bloco, quando houver.
+
+    Sem ele, cada chamada custa DUAS idas ao banco — tolerável numa conferência
+    avulsa, caro dentro de um laço (ver `cadastros.obras_de_varias_pessoas`).
+    """
     if quem.pessoas is not None:
         return int(colaborador_id) in quem.pessoas
     if quem.colaborador_id is not None:
         return quem.colaborador_id == colaborador_id
     if quem.obras is None:
         return True
-    obras = cadastros.obras_da_pessoa(conn, colaborador_id)
+    obras = (alcance.get(int(colaborador_id), set()) if alcance is not None
+             else cadastros.obras_da_pessoa(conn, colaborador_id))
     return bool(obras & set(quem.obras))
 
 
@@ -329,7 +336,9 @@ def criar(conn: Connection, quem: Quem, dados: dict, *, origem: str = "GESTAO") 
         if len(descricao) < 5:
             raise ErroDeValidacao("descreva a compensação", campo="descricao")
     elif tipo == "FOLGA_BANCO":
-        if pessoa.get("regime_banco") in (None, "SEM_BANCO"):
+        # só o banco de 6 ou 12 meses (30/11/2026): na compensação no mês, a folga é a Compensação (o dia e o outro)
+        from . import banco as _banco
+        if not _banco.tem_banco(pessoa.get("regime_banco")):
             raise ErroDeValidacao("esta pessoa não tem banco de horas", campo="tipo")
     elif tipo == "ATESTADO" and origem in ORIGENS_DO_APLICATIVO and not dados.get("documento_base64"):
         raise ErroDeValidacao("anexe a foto ou o PDF do atestado", campo="documento")
@@ -533,7 +542,10 @@ def _para_json(o: dict, quem: Quem, etapas: tuple | None = None) -> dict:
                   "Compensação de horas" if o["tipo"] == "COMPENSACAO" and o.get("subtipo") == "HORAS" else
                   SUBTIPOS_ABONO[o["subtipo"]] if o["tipo"] == "ABONO" and o.get("subtipo") in SUBTIPOS_ABONO else
                   (f"Declaração de comparecimento — {int(o['abono_minutos']) // 60}h{int(o['abono_minutos']) % 60:02d} abonadas"
-                   if o.get("subtipo") == "DECL_HORAS" and o.get("abono_minutos") else NOME_DECLARACAO[o["subtipo"]])
+                   if o.get("subtipo") == "DECL_HORAS" and o.get("abono_minutos") else
+                   # a negada ou cancelada não está "esperando o abono" (30/11/2026)
+                   "Declaração de comparecimento" if o["subtipo"] == "DECLARACAO" and o["status"] in ("NEGADA", "CANCELADA")
+                   else NOME_DECLARACAO[o["subtipo"]])
                   if e_declaracao(o) else
                   ROTULO_TIPO[o["tipo"]] + (f" — {MOTIVO_LOTE}" if o.get("subtipo") == SUBTIPO_LOTE else
                                             f" — {_NOME_SUBTIPO.get(o['subtipo'], o['subtipo']).split(' (')[0].lower()}"
@@ -551,6 +563,7 @@ def _para_json(o: dict, quem: Quem, etapas: tuple | None = None) -> dict:
         "horario": horario.texto(o.get("horario")),
         "dia_trabalhado": o["dia_trabalhado"].isoformat() if o.get("dia_trabalhado") else None,
         "minutos": o.get("minutos"), "declaracao": e_declaracao(o),
+        "abono_minutos": o.get("abono_minutos"),
         "declaracao_periodo": (f"{horario.para_local(o['horario']):%H:%M} às "
                                f"{horario.para_local(o['horario']) + dt.timedelta(minutes=int(o['minutos'] or 0)):%H:%M}"
                                if e_declaracao(o) and o.get("horario") and o.get("minutos") else None),
@@ -645,6 +658,41 @@ def trocar_obra(conn: Connection, ocorrencia_id: int, quem: Quem, *, obra: str, 
     return obter(conn, ocorrencia_id, quem)
 
 
+def listar_decididos(conn: Connection, quem: Quem, *, de: dt.date, ate: dt.date, obra_id: int | None = None,
+                     limite: int = 500) -> list[dict]:
+    """O HISTÓRICO DAS VALIDAÇÕES (30/11/2026, o dono: "o que foi validado eu não consigo mais ver"): os pedidos
+    decididos (aprovados, negados, cancelados) com a decisão entre `de` e `ate`, do mais recente ao mais antigo, no
+    alcance de quem olha. `decidido_em` e `decidido_por` dizem quem fechou o pedido."""
+    _nomes_das_licencas(conn)
+    quando = "COALESCE(oc.dp_em, oc.supervisor_em, oc.atualizado_em, oc.criado_em)"
+    sql = (_SQL + f""" WHERE oc.status IN ('APROVADA', 'NEGADA', 'CANCELADA')
+                        AND ({quando} AT TIME ZONE 'America/Fortaleza')::date BETWEEN :de AND :ate""")
+    params = {"de": de, "ate": ate, "lim": max(1, min(int(limite), 1000))}
+    if obra_id:
+        sql += " AND (oc.obra_id = :ob OR (oc.obra_id IS NULL AND c.obra_id = :ob))"
+        params["ob"] = obra_id
+    if quem.colaborador_id is not None:
+        sql += " AND oc.colaborador_id = :eu"
+        params["eu"] = quem.colaborador_id
+    elif quem.obras is not None:
+        sql += """ AND (c.obra_id = ANY(:obras) OR EXISTS (
+                   SELECT 1 FROM ponto.colaborador_obras co
+                    WHERE co.colaborador_id = c.id AND co.obra_id = ANY(:obras)))"""
+        params["obras"] = list(quem.obras) or [0]
+    sql += f" ORDER BY {quando} DESC, oc.id DESC LIMIT :lim"
+    regra = {t: validacao.etapas_do_tipo(conn, t) for t in ETAPAS}
+    saida = []
+    for o in db.todos(conn, sql, **params):
+        j = _para_json(o, quem, regra[o["tipo"]])
+        em = o.get("dp_em") or o.get("supervisor_em") or o.get("atualizado_em") or o.get("criado_em")
+        j["decidido_em"] = horario.texto(em)
+        j["decidido_por"] = (o.get("dp_nome") or o.get("supervisor_nome")
+                             or ("quem pediu (cancelou)" if o["status"] == "CANCELADA" else "—"))
+        j["pedido_por"] = pedido_por(o["origem"], o["solicitado_por"], o["colaborador_nome"])
+        saida.append(j)
+    return saida
+
+
 def listar(conn: Connection, quem: Quem, *, status: str | None = None,
            colaborador_id: int | None = None, limite: int = 300) -> list[dict]:
     _nomes_das_licencas(conn)
@@ -668,10 +716,18 @@ def listar(conn: Connection, quem: Quem, *, status: str | None = None,
     sql += " ORDER BY oc.id DESC LIMIT :lim"
     saida = []
     regra = {t: validacao.etapas_do_tipo(conn, t) for t in ETAPAS}
-    for o in db.todos(conn, sql, **params):
+    # ⚑ AS OBRAS DE TODA A LISTA NUMA LEITURA SÓ (30/11/2026). Antes, cada
+    # ocorrência perguntava as obras da pessoa dela — duas idas ao banco cada,
+    # até 2.000 numa abertura da tela de validações. Era a segunda rota mais
+    # cara do sistema (14,8 s de média, pela tela de Saúde).
+    linhas = db.todos(conn, sql, **params)
+    alcance = cadastros.obras_de_varias_pessoas(
+        conn, [o["colaborador_id"] for o in linhas if o.get("colaborador_id")])
+    for o in linhas:
         j = _para_json(o, quem, regra[o["tipo"]])
         j["pode_decidir"] = (j["etapa_atual"] is not None
-                             and _pode_na_etapa(conn, quem, o, j["etapa_atual"]))
+                             and _pode_na_etapa(conn, quem, o, j["etapa_atual"],
+                                                alcance))
         saida.append(j)
     return saida
 
@@ -723,7 +779,8 @@ def _etapa_atual(o: dict) -> Optional[str]:
     return {"AGUARDANDO_SUPERVISOR": SUPERVISOR, "AGUARDANDO_DP": DP}.get(o["status"])
 
 
-def _pode_na_etapa(conn: Connection, quem: Quem, o: dict, etapa: str) -> bool:
+def _pode_na_etapa(conn: Connection, quem: Quem, o: dict, etapa: str,
+                   alcance: Optional[dict[int, set[int]]] = None) -> bool:
     if quem.colaborador_id is not None:
         return False
     if etapa == DP:
@@ -733,7 +790,7 @@ def _pode_na_etapa(conn: Connection, quem: Quem, o: dict, etapa: str) -> bool:
     obra = o.get("obra_id") or o.get("obra_principal_id")
     if quem.alcanca_obra(obra):
         return True
-    return pessoa_no_alcance(conn, quem, o["colaborador_id"])
+    return pessoa_no_alcance(conn, quem, o["colaborador_id"], alcance)
 
 
 def decidir(conn: Connection, ocorrencia_id: int, quem: Quem, *, aprovar: bool,

@@ -51,7 +51,7 @@ from sqlalchemy.engine import Connection
 
 from .. import db, horario
 from ..erros import ErroDeValidacao
-from . import apuracao, competencias, hora_extra, parametros, relatorios, vigencia
+from . import apuracao, banco, competencias, hora_extra, parametros, relatorios, vigencia
 from .ocorrencias import Quem
 
 logger = logging.getLogger("ponto.fechamento")
@@ -178,7 +178,13 @@ def evento_da_hora_extra(d: dict, cfg: Optional[dict] = None, obra: Optional[str
 
 
 def tem_banco(p: dict) -> bool:
-    return p.get("regime_banco") not in (None, "", "SEM_BANCO")
+    """O banco de 6 ou 12 meses: a hora extra e as horas a menos vão para o saldo. Desde 30/11/2026 a "compensação
+    no mês" NÃO é banco aqui — ela se acerta dentro do próprio pedaço do mês (`compensa_no_mes`)."""
+    return banco.tem_banco(p.get("regime_banco"))
+
+
+def compensa_no_mes(p: dict) -> bool:
+    return p.get("regime_banco") == "COMPENSACAO_MENSAL"
 
 
 def falta_do_dia(d: dict) -> Optional[dict]:
@@ -277,6 +283,16 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
     ps_faltas, ps_extras = defaultdict(int), defaultdict(int)
     pequenas: list[int] = []
     pequenas_neg: list[int] = []
+    # os lançamentos do banco que vão para a folha (30/11/2026): o PAGAMENTO (inclusive o do crédito vencido) é hora
+    # extra; o DESCONTO, hora descontada — lidos de uma vez, de quem tem banco
+    do_banco: dict[int, list[dict]] = defaultdict(list)
+    com_banco = [int(p["id"]) for p, _ in espelhos if tem_banco(p)]
+    if com_banco:
+        for l in db.todos(conn, """
+                SELECT colaborador_id, data, minutos, tipo, descricao FROM ponto.banco_lancamentos
+                 WHERE tipo IN ('PAGAMENTO', 'DESCONTO') AND data BETWEEN :i AND :f AND colaborador_id = ANY(:c)
+                 ORDER BY data, id""", i=ai, f=cf, c=com_banco):
+            do_banco[int(l["colaborador_id"])].append(dict(l))
     for p, esp in espelhos:
         base = relatorios._base(p)
         vai_ao_ps = relatorios.conta_horas(p)          # o prestador aparece no calendário, não no .ps da folha
@@ -284,6 +300,10 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
         idf, sem_id = id_fortes_ok(fortes.get(cpf))
         base = {**base, "cpf": cpf, "id_fortes": idf or ""}
         banco_de_horas = tem_banco(p)
+        compensa = compensa_no_mes(p)
+        if banco.acordo_pendente(p):
+            r["conferencia"].append({**base, "aviso": "banco de horas SEM o acordo assinado anexado — anexe em Pessoas › "
+                                                         "Banco de horas", "tipo": "BANCO_SEM_ACORDO"})
         if p.get("no_registro") and not (p.get("tipo_cadastro") or "").strip():
             r["conferencia"].append({**base, "aviso": "a coluna \"Tipo\" (D) da planilha está vazia — entrou como CTPS; "
                                                          "confira o cadastro"})
@@ -370,6 +390,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                         ps_faltas[(idf, EVENTO_FALTA, dia)] += 1
                 else:
                     r["cor_faltas_parciais"].append(linha)
+            # domingo e feriado de quem tem banco (30/11/2026): a hora extra vai para a folha, não para o banco
+            banco_dia = banco_de_horas and not banco.vai_para_a_folha(d)
             if d.get("extra") or d.get("extra_negada"):
                 # para a supervisão conferir (29/10/2026): toda hora extra do dia, na obra em que foi feita —
                 # inclusive a de quem tem banco de horas (marcada) e a negada na conferência (marcada, fora
@@ -381,13 +403,13 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                 r["he_dias"].append({**base, "data": d["data"], "obra_do_dia": ob_up or "",
                                      "obra_nome": (obras.get(ob_up) or {}).get("nome") or "",
                                      "minutos": d.get("extra") or d.get("extra_negada") or 0, "evento": ev_sup,
-                                     "banco": banco_de_horas, "negada": bool(not d.get("extra") and negada),
+                                     "banco": banco_dia, "negada": bool(not d.get("extra") and negada),
                                      "desconsiderada": bool(d.get("extra") and d["extra"] <= minima),
                                      "negada_motivo": (negada or {}).get("motivo"), "ajustado": ajustado,
                                      "negada_por": (negada or {}).get("por")})
-            if d.get("extra") and d["extra"] <= minima and not banco_de_horas:
+            if d.get("extra") and d["extra"] <= minima and not banco_dia:
                 pequenas.append(d["extra"])          # a hora extra pequena desconsiderada: fora das contas
-            elif d.get("extra") and not banco_de_horas:
+            elif d.get("extra") and not banco_dia:
                 teve_algo = True
                 ev = ev_sup
                 if anterior:
@@ -397,11 +419,57 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                                  "feriado": d.get("feriado") or ""})
                 else:
                     he_cor[(ev, dia if por_dia else cf)] += d["extra"]
-        if abate and not banco_de_horas:
+        if compensa:
+            # A COMPENSAÇÃO NO MÊS (CLT art. 59, §6º; 30/11/2026): as horas a menos (atraso, saída antes e falta
+            # parcial) saem das extras do MESMO pedaço do mês — o anterior (26 a 31) e o corrente (1 a 25) são meses
+            # diferentes. O que sobra de extra é pago; o que sobra devendo é descontado. Antes a sobra sumia.
+            for periodo, pool, devendo in (("anterior", he_ant, devendo_ant), ("corrente", he_cor, devendo_cor)):
+                tirou = abater(pool, devendo)
+                if tirou:
+                    r["abatimentos"].append({**base, "periodo": periodo, "minutos": tirou, "motivo": "compensação no mês"})
+        elif abate and not banco_de_horas:
             for periodo, pool, linhas_atraso in (("anterior", he_ant, atrasos_ant), ("corrente", he_cor, atrasos_cor)):
                 tirou = abater(pool, linhas_atraso)
                 if tirou:
                     r["abatimentos"].append({**base, "periodo": periodo, "minutos": tirou})
+        if banco_de_horas:
+            obra_p = str(p.get("obra_codigo") or "").upper() or None
+            regra, _ = hora_extra.regra_de(cfg, obra_p, (obras.get(obra_p) or {}).get("uf"))
+            ev_banco = hora_extra.EVENTO_DO_PERCENTUAL[regra["semana"]]
+            for l in do_banco.get(int(p["id"]), []):
+                anterior = ai <= l["data"] <= af
+                if l["tipo"] == "PAGAMENTO" and l["minutos"] < 0:
+                    # o pagamento do banco (o do crédito vencido também) vai como hora extra de dia útil
+                    teve_algo = True
+                    minutos = -int(l["minutos"])
+                    if anterior:
+                        he_ant[ev_banco] += minutos
+                        r["ant_extras_dias"].append({**base, "data": l["data"].isoformat(),
+                                                     "dia_semana": "", "evento": ev_banco,
+                                                     "rotulo": ROTULO_EVENTO[ev_banco] + " (pagamento do banco)",
+                                                     "minutos": minutos, "feriado": ""})
+                    else:
+                        he_cor[(ev_banco, l["data"] if por_dia else cf)] += minutos
+                    r["conferencia"].append({**base, "aviso": f"pagamento do banco de horas em {_br(l['data'].isoformat())}: "
+                                             f"{hhmm(minutos)} vão como {ROTULO_EVENTO[ev_banco].lower()} — "
+                                             f"{l.get('descricao') or ''}", "tipo": "BANCO_PAGAMENTO"})
+                elif l["tipo"] == "DESCONTO" and l["minutos"] > 0:
+                    teve_algo = True
+                    linha = {**base, "data": l["data"].isoformat(), "dia_semana": "",
+                             "tipo": "Desconto do banco de horas", "minutos": int(l["minutos"]), "previsto": 0,
+                             "batidas": ""}
+                    (r["ant_faltas"] if anterior else r["cor_faltas_parciais"]).append(linha)
+            # QUEM SAI COM SALDO (30/11/2026): o banco se acerta na rescisão
+            saida = p.get("demissao")
+            if saida and not isinstance(saida, dt.date):
+                saida = dt.date.fromisoformat(str(saida)[:10])
+            if saida and ai <= saida <= cf + dt.timedelta(days=31):
+                sb = banco.saldo(conn, int(p["id"]), ate=min(saida, horario.hoje() - dt.timedelta(days=1)))
+                if sb["saldo"]:
+                    r["conferencia"].append({**base, "tipo": "BANCO_RESCISAO", "aviso": (
+                        f"sai em {saida:%d/%m/%Y} com {hhmm(abs(sb['saldo']))} "
+                        + ("A FAVOR no banco de horas — pagar na rescisão como hora extra" if sb["saldo"] > 0
+                           else "DEVENDO no banco de horas — descontar na rescisão, se o acordo permitir"))})
         # HORA EXTRA DE QUEM ESTÁ DEVENDO HORAS (06/11/2026, o dono: "o DP não pode, não deve pagar horas extras
         # quando a pessoa está devendo"): no mesmo período, sobrou hora extra E hora a menos (depois do abatimento,
         # se ligado) — pode ser uma compensação de horas combinada e não lançada.
@@ -429,7 +497,9 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                 r["cor_extras_quebradas"].append({**comum, "minutos": resto})
         if teve_algo and banco_de_horas:
             r["conferencia"].append({**base, "aviso": "tem banco de horas: as horas extras e as faltas parciais "
-                                                         "ficaram fora (vão para o banco); a falta integral entra"})
+                                                         "ficaram fora (vão para o banco); a falta integral, a hora "
+                                                         "extra de domingo e feriado e os pagamentos e descontos "
+                                                         "lançados no banco entram"})
         if sem_id and vai_ao_ps and (any(x["cpf"] == cpf for x in r["cor_faltas_integrais"])
                        or any(x["cpf"] == cpf for x in r["cor_extras_integrais"])):
             r["conferencia"].append({**base, "aviso": f"IGNORADA no arquivo .ps — {sem_id}; lance à mão ou "

@@ -878,6 +878,38 @@ disse que a planilha já está desatualizada e desativada."*
 - A coluna `fase` da cópia guarda a ETAPA do ERP ("Concluído", "Desligado"…); a
   `obra_codigo`, a OBRA DE CADASTRO (não a obra atual do ponto).
 
+### 30/11/2026 — DESEMPENHO: as três telas que seguravam o sistema, e 6 threads
+
+O dono: *"eu continuo achando aqui muito lento o sistema como um todo. E
+principalmente nessas horas que começa a bater o ponto."* Ele mandou a tela de
+**Saúde do sistema**, e ela respondeu melhor que qualquer palpite — inclusive
+derrubando o meu, que era "o gargalo é cálculo".
+
+| Rota | Chamadas | Média | Tempo de pista | O que era |
+|---|---|---|---|---|
+| `api_dados_lancamento` | 234 | 7,3 s | **1.716,9 s** | uma consulta por fornecedor (`f.contas` no laço) |
+| `ponto_api_validacoes` | 51 | 14,8 s | 753,2 s | duas consultas por ocorrência (as obras da pessoa) |
+| `api_dp_caixa_acao` | 4 | **39,7 s** | 158,7 s | a leitura da caixa de e-mail DENTRO do clique |
+
+Os dois primeiros eram o mesmo defeito em lugares diferentes, e viraram
+`selectinload` e `cadastros.obras_de_varias_pessoas`. Medido: **318 → 19**
+consultas na tela de Lançar. O terceiro passou a enfileirar na fila que já lia
+essa caixa de hora em hora.
+
+**O que a medição ensinou, e vale para a próxima vez:** o tempo do ERP está em
+**espera** (IA, Drive, e-mail, banco), não em cálculo. Por isso `--threads`
+subiu de 4 para 6 — ver `CLAUDE.md` › Gunicorn, inclusive o teto imposto pelo
+pool de 10 conexões. E por isso **a foto da batida não era o problema**: 74 ms
+de CPU, 6% de um núcleo no pico das 500 batidas.
+
+⚠️ **A batida nem aparece entre as 25 rotas mais caras.** O que pesa no
+horário do ponto (07, 12, 13, 17 e 16 na sexta) é a tela de **validações**, que
+o DP abre — não as pessoas batendo.
+
+**Testes em `tests/test_telas_pesadas_banco.py`, e eles contam CONSULTAS, não
+tempo:** tempo depende da máquina; consulta, não. É assim que esse defeito não
+volta calado.
+
 ### 27/11/2026 — AUTORIZAÇÃO: o acesso vem SÓ do perfil cadastrado
 
 ⚠️ **A mudança mais larga do dia, e ela tranca gente:** o **cargo deixou de

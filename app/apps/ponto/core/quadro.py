@@ -176,12 +176,14 @@ def _linha(p: dict, d: dict, etiquetas: set[str], marcas: list[dict]) -> dict:
                      "fora_da_cerca": b.get("fora_da_cerca"), "distancia_metros": b.get("distancia_metros"),
                      "motivo_analise": b.get("motivo_analise"), "registrado_por": b.get("registrado_por"),
                      "recebida_em": b.get("recebida_em"), "fora_do_previsto": i in sobrando,
+                     "desconsiderada": b.get("desconsiderada"),
                      "tem_foto": bool(b.get("tem_foto"))}
                     for i, b in enumerate(d["batidas"])],
         "previstas": d.get("previstas") or [], "faltando": d.get("faltando") or [],
         "pre_assinalado": d.get("pre_assinalado") or [],
         "so_entrada_e_saida": bool(d.get("so_entrada_e_saida")),       # o vigia: sem intervalo (04/11/2026)
         "ocorrencia": (d.get("ocorrencia") or {}).get("rotulo"),
+        "ocorrencia_id": (d.get("ocorrencia") or {}).get("id"),       # o clique abre o pedido (30/11/2026)
         "pendentes": [{"id": x["id"], "tipo": x["tipo"], "status": x["status"], "rotulo": x["rotulo"],
                        "hora": x.get("hora")} for x in d.get("pendentes") or []],
         "em_analise": d.get("em_analise") or 0, "alertas": d.get("_alertas") or [],

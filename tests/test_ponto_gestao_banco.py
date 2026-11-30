@@ -522,18 +522,24 @@ def test_mes_fechado_trava_pedido_e_reabrir_pede_motivo(app, mundo):
                    json={"motivo": "faltou lançar o atestado"}).get_json()["situacao"] == "ABERTA"
 
 
-def test_banco_de_horas_exige_acordo_e_soma_extra_e_folga(app, mundo):
+def test_banco_de_horas_cobra_o_acordo_e_soma_extra_e_folga(app, mundo):
     seg = _segunda_passada()
     dp = como(app, mundo["dp"])
+    # 30/11/2026, o dono: "cobre ele, mas não deixe obrigatório" — sem o acordo, salva e fica pendente
     sem_acordo = dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
                          json={"regime_banco": "BANCO_6_MESES", "banco_inicio": seg.isoformat()})
-    assert sem_acordo.status_code == 400 and sem_acordo.get_json()["campo"] == "acordo"
+    assert sem_acordo.status_code == 200, sem_acordo.get_json()
+    assert dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()["acordo_pendente"] is True
+    assert dp.get("/erp/api/ponto/banco").get_json()["pessoas"][0]["acordo_pendente"] is True
+    assert dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
+                   json={"regime_banco": "BANCO_6_MESES"}).status_code == 400            # a data de início, sim
     assert como(app, mundo["sup"]).post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
                                         json={"regime_banco": "SEM_BANCO"}).status_code == 403
     ok = dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
                  json={"regime_banco": "BANCO_6_MESES", "banco_inicio": seg.isoformat(),
                        "acordo_base64": _png(), "acordo_nome": "acordo.png"})
     assert ok.status_code == 200, ok.get_json()
+    assert dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()["acordo_pendente"] is False
     for h in ((7, 0), (11, 0), (12, 0), (19, 0)):          # 2 h de extra
         bater_via_chave(app, CPF_JOAO, local(seg, *h))
     s = dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()
@@ -544,6 +550,10 @@ def test_banco_de_horas_exige_acordo_e_soma_extra_e_folga(app, mundo):
     assert lanc.status_code == 200 and lanc.get_json()["lancamento"]["minutos"] == -90
     depois = dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()["saldo"]
     assert depois == s["saldo"] - 90
+    # o sinal vem do tipo (30/11/2026): pagamento digitado sem o menos também tira do banco
+    lanc = dp.post(f"/erp/api/ponto/banco/{mundo['joao']}/lancamentos",
+                   json={"horas": "0,5", "tipo": "PAGAMENTO", "descricao": "pagas na folha de novembro"})
+    assert lanc.get_json()["lancamento"]["minutos"] == -30
     lista = dp.get("/erp/api/ponto/banco").get_json()["pessoas"]
     assert [p["nome"] for p in lista] == ["João Obra A"]
 
@@ -634,12 +644,19 @@ def test_celular_bate_so_aprovado_e_so_para_o_dono_com_comprovante(app, mundo, m
     assert "João Obra A" in aparelho["descricao"]
     assert dp.post(f"/erp/api/ponto/dispositivos/{aparelho['id']}/aprovar",
                    json={"perfil": "INDIVIDUAL", "cpf": CPF_JOAO}).status_code == 200
+    from tests.test_ponto_termo_banco import _jpeg
     ok = cel.post("/ponto/app/api/bater", json={"obra": "PG-A", "latitude": OBRA_A[0] - 0.0001,
-                                                "longitude": OBRA_A[1]}, headers=h)
+                                                "longitude": OBRA_A[1], "foto_base64": _jpeg()}, headers=h)
     assert ok.status_code == 201, ok.get_json()
     c = ok.get_json()["comprovante"]
     assert c["empregado"] == "João Obra A" and c["cpf"] == "529.982.247-25" and c["nsr"] >= 1
-    assert ok.get_json()["status"] == "VALIDA"
+    # com foto, nada de "sem foto" (a foto de teste não tem rosto: pode ir à conferência por isso, não por falta dela)
+    assert "sem foto" not in (ok.get_json().get("motivo_analise") or ""), ok.get_json()
+    # 30/11/2026 — a brecha fechada: no celular, SEM foto, a batida vai para a conferência (antes valia na hora)
+    from app.apps.ponto.core import marcacoes as _m
+    _, motivos = _m.decidir(origem="PWA", dentro_da_cerca=True, motivo_cerca=None, diferenca_relogio_s=0,
+                            situacao_pessoa="ATIVO", obra_na_lista_da_pessoa=True, sem_foto_no_celular=True)
+    assert motivos == [_m.MOTIVO_SEM_FOTO_NO_CELULAR]
     eu = cel.get("/ponto/app/api/eu").get_json()
     assert eu["hoje"]["batidas"] and eu["primeiro_nome"] == "João"
     marc_id = eu["hoje"]["batidas"][0]["id"]
