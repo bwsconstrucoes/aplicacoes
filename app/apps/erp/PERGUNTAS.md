@@ -377,6 +377,10 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Quem trabalhou em cada dia do período, com ou sem hora extra? 🔒 (Relatórios › Fechamento › "Calendário geral" ligado: o ✓ é o dia trabalhado no horário; "período" = o do fechamento, 26→25; não entra quem não trabalhou dia nenhum nem faltou)
 - Quem da empresa X trabalhou em obra de outra empresa no período? 🔒 ⚠️ (Relatórios › Fechamento, com a empresa escolhida: as obras de outras empresas vêm no fim, na parte "Funcionários da X que também trabalharam em obras de outras empresas"; "da empresa X" = a empresa do CADASTRO da pessoa (sem ela, a da obra do cadastro); a obra é a do dia, onde a pessoa bateu; desde 25/11/2026; ❌ quem é de OUTRA empresa e trabalhou numa obra da X não aparece nesse recorte)
 - Que dias do Fulano foram corrigidos por ajuste? 🔒 (Relatórios › Fechamento › Horas extras por obra: o ✎ ao lado do dia; na janela da pessoa, as batidas "AJUSTADA"; desde 25/11/2026)
+- Quem tem banco de horas sem o acordo assinado? 🔒 (Ponto › Banco de horas: "⚠ acordo pendente"; alerta "Banco de horas sem o acordo assinado"; desde 30/11/2026 o acordo não trava o cadastro)
+- Quanto do banco do Fulano venceu e foi pago? 🔒 (Ponto › Banco de horas › a pessoa: os lançamentos "Pagamento" feitos por "sistema (crédito vencido do banco)"; vão para o fechamento como hora extra; desde 30/11/2026)
+- Quem vai sair com saldo no banco de horas? 🔒 (alerta "Vai sair com saldo no banco de horas"; e a Conferência do fechamento; "sair" = data de saída marcada no cadastro)
+- A hora extra de domingo do Fulano foi para o banco? ⚠️ (não: desde 30/11/2026, domingo e feriado vão para a folha com o percentual do dia, mesmo para quem tem banco; o total aparece na janela do banco da pessoa)
 - Que permutas de plantão foram lançadas ou aprovadas este mês? 🔒 ⚠️ (pedidos "Permuta de plantão" — compensação com subtipo PERMUTA e o colega; aprovada, os dois lados estão aprovados; as de antes de 31/10 são "Troca de plantão com …"; "este mês" = mês das noites, não do pedido)
 - Que permutas o sistema achou e ninguém aplicou? 🔒 (Validações › "Permutas que o sistema identificou nas batidas": últimos 35 dias, só vigias do 12x36; é sugestão — pode ter sido hora extra de fato)
 - Quem bate ponto por exceção (fora da regra da planilha)? 🔒 (janela da pessoa › Cadastro › "Bate ponto?": "Sim, por exceção", com o motivo, quem e quando; ainda não há uma lista que junte só esses — falta uma consulta)
@@ -3625,3 +3629,19 @@ nota…), que é 1 para 1.
 - Quanto tempo o agente economizou? — falta medir o tempo do DP antes/depois.
 - O agente está acertando mais com o tempo? — dá para contar ✔/✘ por mês, mas
   não há tela; e o agente não aprende sozinho (de propósito).
+
+## Contratos de empreita assinados pelo sistema (27/11/2026)
+
+- Quais contratos estão **esperando assinatura**, de quem, e há quantos dias o
+  link foi enviado? *(contrato AGUARDANDO_ASSINATURA + `contrato_assinaturas`)*
+  — **muda conforme quem pergunta**: quem é da obra vê só as obras dele.
+- O empreiteiro **abriu o link** e não assinou? *(`aberto_em` preenchido,
+  `assinado_em` vazio)*
+- Quem assinou pela empresa este contrato, quando, e por qual canal veio o
+  código? *(o registro no PDF final e em `contrato_assinaturas`)*
+- Que contratos têm **multa por atraso**, ou equipamento emprestado? *(as
+  escolhas do documento, `contrato_documentos.escolhas`)*
+- Quanto falta medir de cada serviço do contrato X? *(saldo por item)*
+- Que medições têm foto de cada serviço medido, e quais não têm?
+- **Ainda não sabe:** quem PODE assinar por cada empresa — não há essa lista;
+  qualquer colaborador ativo pode ser escolhido.

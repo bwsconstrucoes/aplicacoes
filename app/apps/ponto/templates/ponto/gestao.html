@@ -1008,7 +1008,12 @@
     <b>Falta de dia inteiro não entra no banco</b>: é desconto em folha, não
     hora devida. Quando a pessoa usa o banco, <b>o crédito mais antigo é usado
     primeiro</b> — e o que sobra de cada mês vence no fim do prazo do acordo
-    (6 ou 12 meses). Hoje ainda não conta: o saldo vai até ontem.
+    (6 ou 12 meses). Hoje ainda não conta: o saldo vai até ontem.<br>
+    <b>Desde 30/11/2026:</b> domingo e feriado não entram no banco (a hora extra vai para a folha); o
+    crédito que vence sem ser usado é pago sozinho — vira um "pagamento" no banco no dia seguinte ao vencimento;
+    todo pagamento e todo desconto em folha lançados aqui vão para o fechamento do mês. Quem sai com saldo
+    aparece na Conferência do fechamento, para acertar na rescisão. Na <b>compensação dentro do mês</b>, o saldo
+    mostrado é só o do mês; no fechamento, a sobra é paga ou descontada.
   </div>
 </div>
 <div class="cartao" id="b-ficha" hidden></div>
@@ -1769,7 +1774,7 @@ function desenharPainel() {
   const P = PAINEL, p = P.pessoa;
   const pend = (P.pedidos || []).filter(x => String(x.status).startsWith("AGUARDANDO")).length + (P.em_conferencia || []).length;
   els("dp-titulo").textContent = p.nome;
-  const quem = {id: p.id, nome: p.nome, obra: (p.obra_principal || {}).codigo};
+  const quem = {id: p.id, nome: p.nome, obra: (p.obra_principal || {}).codigo, regime_banco: p.regime_banco};
   // A FICHA ÚNICA (13/11/2026, o dono: "eu cliquei no cadastro da pessoa, a partir daquele nome, tudo que envolve a
   // pessoa eu tenho acesso"): o cadastro e os pagamentos do ERP entram como abas; "Cadastro" do ponto virou
   // "Configuração do ponto" (a chave continua "cadastro" — os atalhos das outras telas abrem nela).
@@ -2421,7 +2426,9 @@ function painelCadastroTabela(p, esc, linha) {
     linha("Obras extras", escapar((p.obras_adicionais || []).map(o => o.codigo).join(", ") || "—")),
     linha("Jornada", escapar(rotuloJornada(p.tipo_jornada))),
     linha("Escala", escapar(esc ? `${esc.escala} (desde ${dataBR(esc.desde)})` : p.escala_padrao ? `${p.escala_padrao.nome} (padrão da empresa)` : "sem escala")),
-    linha("Banco de horas", escapar(rotuloRegime(p.regime_banco))),
+    linha("Banco de horas", escapar(rotuloRegime(p.regime_banco))
+      + (["BANCO_6_MESES", "BANCO_12_MESES"].includes(p.regime_banco) && !p.acordo_banco
+         ? ` <span class="selo aguardando" title="o banco vale; o acordo assinado ainda não foi anexado">⚠ acordo pendente</span>` : "")),
     linha("No aplicativo", escapar([p.bate_no_celular ? "bate no celular" : "bate no ponto da obra",
       p.pede_no_celular ? "faz pedidos pelo celular" : "", p.administrativo_obra ? "administrativo da obra" : "",
       p.faz_ronda ? "ronda surpresa ligada" : "",
@@ -3269,9 +3276,13 @@ async function formaDeBater(p) {
 async function regimeDoBanco(p) {
   const r = await perguntar({
     titulo: `Banco de horas — ${escapar(p.nome)}`,
-    aviso: `Nem todo mundo pode ter banco de horas. O de 6 meses exige acordo
-      individual escrito; o de 12, acordo ou convenção coletiva. Nos dois casos o
-      acordo assinado tem de ser anexado.`,
+    aviso: `Nem todo mundo pode ter banco de horas. O de 6 meses pede acordo
+      individual escrito; o de 12, acordo ou convenção COLETIVA (com o sindicato).
+      Dá para salvar sem o acordo: o banco vale e fica <b>"acordo pendente"</b> na ficha,
+      na lista do banco e nos alertas até ele ser anexado aqui.<br>
+      Domingo e feriado não entram no banco: a hora extra desses dias vai para a folha.
+      Na <b>compensação dentro do mês</b>, o que sobra no fim do mês é pago (extra) ou
+      descontado (horas a menos) no fechamento.`,
     campos: [
       {nome: "regime_banco", rotulo: "Regime", tipo: "select", valor: p.regime_banco || "SEM_BANCO",
        largura: 3, opcoes: REGIMES},
@@ -3286,9 +3297,7 @@ async function regimeDoBanco(p) {
   if (!r) return;
   const precisaAcordo = r.regime_banco === "BANCO_6_MESES" || r.regime_banco === "BANCO_12_MESES";
   if (precisaAcordo && !r.banco_inicio) { aviso("dp-msg", "Diga a data de início do banco.", "erro"); return; }
-  if (precisaAcordo && !r.acordo && !p.acordo_banco) {
-    aviso("dp-msg", "Banco de 6 ou 12 meses exige o acordo assinado anexado.", "erro"); return;
-  }
+  // o acordo não trava mais (30/11/2026): sem ele, fica "acordo pendente"
   try {
     const conteudo = await lerArquivo(r.acordo);
     await postar(`/erp/api/ponto/pessoas/${p.id}/banco`, {
@@ -3610,7 +3619,10 @@ async function lancarAfastamento(p, depois) {
         {valor: "AFASTAMENTO", rotulo: "Afastamento (INSS, acidente, maternidade)"},
         {valor: "DECLARACAO", rotulo: "Declaração de comparecimento (consulta, exame)"},
         ...abonos.map(a => ({valor: `AB:${escapar(a.codigo)}`, rotulo: escapar(rotuloDoAbono(a))})),
-        {valor: "ABONO", rotulo: "Abono (outro motivo)"}]},
+        {valor: "ABONO", rotulo: "Abono (outro motivo)"},
+        // a folga do banco pelo DP (30/11/2026, o dono: "melhor lançar folga do banco"): só para quem tem banco
+        ...(["BANCO_6_MESES", "BANCO_12_MESES"].includes(p.regime_banco)
+            ? [{valor: "FOLGA_BANCO", rotulo: "Folga do banco de horas (o dia é abonado e as horas saem do banco)"}] : [])]},
       {nome: "subtipo", rotulo: "Tipo de licença", tipo: "select", valor: "", largura: 3, opcoes: opcoesDeLicenca(lic)},
       {nome: "data_inicio", rotulo: "Primeiro dia", tipo: "date", obrigatorio: true, largura: 1},
       {nome: "data_fim", rotulo: "Último dia", tipo: "date", largura: 1,
@@ -3643,7 +3655,8 @@ async function lancarAfastamento(p, depois) {
       data_fim: fim || r.data_inicio, descricao: r.descricao, cid: r.cid,
       medico: r.medico, crm: r.crm, documento_base64: conteudo,
       documento_nome: r.documento ? r.documento.name : "", aprovar_ja: true});
-    aviso("mensagem", "Afastamento lançado e aprovado. Os dias já aparecem abonados.", "ok");
+    aviso("mensagem", r.tipo === "FOLGA_BANCO" ? "Folga do banco lançada e aprovada: o dia fica abonado e as horas saíram do banco."
+                                               : "Afastamento lançado e aprovado. Os dias já aparecem abonados.", "ok");
     if (depois) await depois();
   } catch (e) { falhou(e); }
 }
@@ -6705,7 +6718,7 @@ function desenharBanco() {
   if (!lista.length) els("b-vazio").innerHTML = `<b>Ninguém com banco de horas</b>O regime
     de cada pessoa é marcado pelo DP, em Pessoas › Banco de horas.`;
   els("b-corpo").innerHTML = lista.map(p => `<tr style="cursor:pointer" data-banco="${p.colaborador_id}">
-    <td><b>${escapar(p.nome)}</b>${p.aviso ? `<small>${escapar(p.aviso)}</small>` : ""}</td>
+    <td><b>${escapar(p.nome)}</b>${p.acordo_pendente ? ` <span class="selo aguardando" title="anexe em Pessoas › Banco de horas">⚠ acordo pendente</span>` : ""}${p.aviso ? `<small>${escapar(p.aviso)}</small>` : ""}</td>
     <td class="dados">${escapar(p.obra || "—")}</td>
     <td>${escapar(p.regime)}</td>
     <td class="dados direita" style="color:${corDoSaldo(p.saldo)}; font-weight:700">${hm(p.saldo)}</td>
@@ -6727,6 +6740,8 @@ async function abrirBanco(id) {
         <button class="link-btn" type="button" id="b-fechar">fechar</button></div>
       <div id="b-msg"></div>
       ${s.aviso ? `<div class="aviso info">${escapar(s.aviso)}</div>` : ""}
+      ${s.acordo_pendente ? `<div class="aviso">⚠ <b>Acordo pendente:</b> o banco vale, mas o acordo assinado ainda não foi anexado. Anexe em Pessoas › Banco de horas.</div>` : ""}
+      ${s.domingo_e_feriado_na_folha ? `<div class="cartao-dica">${hm(s.domingo_e_feriado_na_folha)} de hora extra em domingo e feriado ficaram fora do banco: vão para a folha.</div>` : ""}
       <div class="kpis">
         <div class="kpi estatico ${s.saldo < 0 ? "vermelho" : "verde"}"><div class="kpi-rotulo">Saldo até ontem</div>
           <div class="kpi-valor" style="color:${corDoSaldo(s.saldo)}">${hm(s.saldo)}</div>
@@ -6768,8 +6783,10 @@ async function abrirBanco(id) {
 async function lancarNoBanco(id, nome) {
   const r = await perguntar({
     titulo: `Lançar no banco de horas — ${escapar(nome)}`,
-    aviso: `Use sinal de menos para TIRAR do banco. Exemplos: saldo que a pessoa
-      trouxe de antes = <b>12:30</b>; pagamento de 10 horas = <b>-10</b>.`,
+    aviso: `Digite as horas. <b>Pagamento</b> tira do banco e <b>desconto em folha</b> põe (o sinal vem do tipo).
+      Os dois vão para o fechamento da folha do mês da data: o pagamento como hora extra, o desconto como hora
+      descontada. Saldo inicial e correção valem como digitados — use sinal de menos para tirar.<br>
+      Exemplos: saldo que a pessoa trouxe de antes = <b>12:30</b>; pagamento de 10 horas = <b>10</b>.`,
     campos: [
       {nome: "data", rotulo: "Data", tipo: "date", valor: hojeISO(), obrigatorio: true, largura: 1},
       {nome: "horas", rotulo: "Horas", obrigatorio: true, largura: 1, exemplo: "ex.: 1:30 ou -2,5"},

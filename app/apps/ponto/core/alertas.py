@@ -43,6 +43,7 @@ GRAVIDADE = {
     "FORA_DA_CERCA_REPETIDO": "ATENCAO", "DOIS_LUGARES": "URGENTE",
     "PEDIDO_PARADO": "ATENCAO", "BATIDA_EM_ANALISE_PARADA": "ATENCAO",
     "APARELHO_PENDENTE": "INFO", "APARELHO_VENCENDO": "ATENCAO", "BANCO_VENCENDO": "ATENCAO", "BANCO_NEGATIVO": "ATENCAO",
+    "BANCO_SEM_ACORDO": "ATENCAO", "BANCO_VENCIDO_PAGO": "INFO", "BANCO_NA_RESCISAO": "URGENTE",
     # Sinais de fraude e de foto (migração 003)
     "SEM_FOTO": "ATENCAO", "FOTO_ESCURA": "ATENCAO", "FOTO_REPETIDA": "URGENTE", "CAMERA_TRAVADA": "ATENCAO",
     "SEQUENCIA_RAPIDA": "ATENCAO", "ROSTO_NAO_CONFERE": "URGENTE", "QR_ANTIGO_USADO": "ATENCAO", "TENTATIVAS_DE_CPF": "ATENCAO",
@@ -67,6 +68,9 @@ ROTULO = {
     "BATIDA_EM_ANALISE_PARADA": "Batida em análise esperando", "APARELHO_PENDENTE": "Aparelho esperando aprovação",
     "APARELHO_VENCENDO": "Aparelho com a liberação vencendo",
     "BANCO_VENCENDO": "Banco de horas vencendo", "BANCO_NEGATIVO": "Banco de horas negativo",
+    "BANCO_SEM_ACORDO": "Banco de horas sem o acordo assinado",
+    "BANCO_NA_RESCISAO": "Vai sair com saldo no banco de horas (acertar na rescisão)",
+    "BANCO_VENCIDO_PAGO": "Crédito do banco vencido — vai para a folha como hora extra",
     "SEM_FOTO": "Batida sem foto", "FOTO_ESCURA": "Foto escura ou sem rosto",
     "FOTO_REPETIDA": "A mesma foto em batidas diferentes",
     "CAMERA_TRAVADA": "Câmera do aparelho travada (a mesma imagem para pessoas diferentes)",
@@ -261,6 +265,27 @@ def gerar(conn: Connection, *, ate: Optional[dt.date] = None,
             contagem["FORA_DA_CERCA_REPETIDO"] += 1
 
         if p.get("regime_banco") in ("BANCO_6_MESES", "BANCO_12_MESES"):
+            # O ACORDO PENDENTE (30/11/2026, o dono: "cobre ele, mas não deixe obrigatório"): um alerta por pessoa,
+            # até o acordo ser anexado em Pessoas › Banco de horas
+            if banco.acordo_pendente(p):
+                _registrar(conn, vistos, chave=f"BANCO_SEM_ACORDO:{p['id']}", codigo="BANCO_SEM_ACORDO",
+                           mensagem=f"{p['nome']}: tem banco de horas ({banco.ROTULOS[p['regime_banco']].lower()}) "
+                                    "sem o acordo assinado anexado — anexe em Pessoas › Banco de horas",
+                           colaborador_id=p["id"], obra_id=p.get("obra_id"), data=ate)
+                contagem["BANCO_SEM_ACORDO"] += 1
+            # O CRÉDITO VENCIDO É PAGO (30/11/2026): vira um PAGAMENTO no banco, e o fechamento leva à folha
+            try:
+                with conn.begin_nested():
+                    pagos = banco.pagar_vencidos(conn, p["id"])
+            except Exception:  # noqa: BLE001 — o mês fechado ou o banco mal configurado não derruba a rodada
+                logger.warning("Ponto: o crédito vencido de %s não foi pago", p["id"], exc_info=True)
+                pagos = []
+            for l in pagos:
+                _registrar(conn, vistos, chave=f"BANCO_VENCIDO_PAGO:{p['id']}:{l['id']}", codigo="BANCO_VENCIDO_PAGO",
+                           mensagem=f"{p['nome']}: {_hhmm(-int(l['minutos']))} do banco venceram sem ser usados e vão "
+                                    f"para a folha como hora extra ({l['descricao']})",
+                           colaborador_id=p["id"], obra_id=p.get("obra_id"), data=l["data"])
+                contagem["BANCO_VENCIDO_PAGO"] += 1
             try:
                 b = banco.saldo(conn, p["id"], ate=ate)
             except Exception:  # noqa: BLE001 — banco mal configurado não derruba a rodada
@@ -276,6 +301,17 @@ def gerar(conn: Connection, *, ate: Optional[dt.date] = None,
                                             f"{v['mes']} vencem em {vence:%d/%m/%Y}",
                                    colaborador_id=p["id"], obra_id=p.get("obra_id"), data=vence)
                         contagem["BANCO_VENCENDO"] += 1
+                # QUEM VAI SAIR COM SALDO (30/11/2026): o banco se acerta na rescisão — o positivo é pago como hora
+                # extra; o negativo, descontado se o acordo permitir
+                if p.get("demissao") and b["saldo"]:
+                    saida = p["demissao"] if isinstance(p["demissao"], dt.date) else dt.date.fromisoformat(str(p["demissao"])[:10])
+                    _registrar(conn, vistos, chave=f"BANCO_NA_RESCISAO:{p['id']}", codigo="BANCO_NA_RESCISAO",
+                               mensagem=f"{p['nome']}: sai em {saida:%d/%m/%Y} com {_hhmm(abs(b['saldo']))} "
+                                        + ("a favor no banco de horas — pagar na rescisão como hora extra"
+                                           if b["saldo"] > 0 else
+                                           "devendo no banco de horas — descontar na rescisão, se o acordo permitir"),
+                               colaborador_id=p["id"], obra_id=p.get("obra_id"), data=ate)
+                    contagem["BANCO_NA_RESCISAO"] += 1
                 if b["saldo"] <= BANCO_NEGATIVO_MIN:
                     _so_o_mais_recente(conn, codigo="BANCO_NEGATIVO", prefixo=f"BANCO_NEGATIVO:{p['id']}:",
                                        chave_atual=f"BANCO_NEGATIVO:{p['id']}:{ate:%Y-%m}")

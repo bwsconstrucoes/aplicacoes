@@ -522,18 +522,24 @@ def test_mes_fechado_trava_pedido_e_reabrir_pede_motivo(app, mundo):
                    json={"motivo": "faltou lançar o atestado"}).get_json()["situacao"] == "ABERTA"
 
 
-def test_banco_de_horas_exige_acordo_e_soma_extra_e_folga(app, mundo):
+def test_banco_de_horas_cobra_o_acordo_e_soma_extra_e_folga(app, mundo):
     seg = _segunda_passada()
     dp = como(app, mundo["dp"])
+    # 30/11/2026, o dono: "cobre ele, mas não deixe obrigatório" — sem o acordo, salva e fica pendente
     sem_acordo = dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
                          json={"regime_banco": "BANCO_6_MESES", "banco_inicio": seg.isoformat()})
-    assert sem_acordo.status_code == 400 and sem_acordo.get_json()["campo"] == "acordo"
+    assert sem_acordo.status_code == 200, sem_acordo.get_json()
+    assert dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()["acordo_pendente"] is True
+    assert dp.get("/erp/api/ponto/banco").get_json()["pessoas"][0]["acordo_pendente"] is True
+    assert dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
+                   json={"regime_banco": "BANCO_6_MESES"}).status_code == 400            # a data de início, sim
     assert como(app, mundo["sup"]).post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
                                         json={"regime_banco": "SEM_BANCO"}).status_code == 403
     ok = dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/banco",
                  json={"regime_banco": "BANCO_6_MESES", "banco_inicio": seg.isoformat(),
                        "acordo_base64": _png(), "acordo_nome": "acordo.png"})
     assert ok.status_code == 200, ok.get_json()
+    assert dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()["acordo_pendente"] is False
     for h in ((7, 0), (11, 0), (12, 0), (19, 0)):          # 2 h de extra
         bater_via_chave(app, CPF_JOAO, local(seg, *h))
     s = dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()
@@ -544,6 +550,10 @@ def test_banco_de_horas_exige_acordo_e_soma_extra_e_folga(app, mundo):
     assert lanc.status_code == 200 and lanc.get_json()["lancamento"]["minutos"] == -90
     depois = dp.get(f"/erp/api/ponto/banco/{mundo['joao']}").get_json()["saldo"]
     assert depois == s["saldo"] - 90
+    # o sinal vem do tipo (30/11/2026): pagamento digitado sem o menos também tira do banco
+    lanc = dp.post(f"/erp/api/ponto/banco/{mundo['joao']}/lancamentos",
+                   json={"horas": "0,5", "tipo": "PAGAMENTO", "descricao": "pagas na folha de novembro"})
+    assert lanc.get_json()["lancamento"]["minutos"] == -30
     lista = dp.get("/erp/api/ponto/banco").get_json()["pessoas"]
     assert [p["nome"] for p in lista] == ["João Obra A"]
 

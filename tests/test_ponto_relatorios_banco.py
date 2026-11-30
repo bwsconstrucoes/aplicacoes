@@ -61,32 +61,36 @@ def test_faltas_extras_e_justificadas(app, mundo):
 
 def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
     """23/11/2026: a janela de atendimento do desligamento sugere as faltas do
-    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho."""
+    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho.
+
+    ⚠️ 30/11/2026, E O CONSERTO É DO OUTRO CHAT, não meu. Este teste quebrou
+    sozinho pelo calendário, e eu tinha consertado encurtando a janela para
+    dois dias. A solução do chat do ponto é melhor e ficou esta: conferir o
+    CONTRATO da função contra o próprio espelho, em vez de repetir a conta
+    dela. O defeito do meu jeito é que ele fugia do caso real — a Maria do
+    `mundo` falta em todo dia de trabalho desde o corte, e é isso que a função
+    tem de devolver.
+    """
     import datetime as dt
     from app.apps.erp.core import dp_analise
-
-    # ⚠️ A JANELA É CURTA DE PROPÓSITO (conserto de 30/11/2026). Antes o teste
-    # usava a segunda-feira da semana passada como último dia, e a janela
-    # ("do dia seguinte ao corte até o último dia") podia abrir um mês inteiro
-    # dependendo do dia em que a suíte rodasse — foi o que a quebrou em 30/11,
-    # com 20 faltas no lugar de 2. Agora o último dia fica logo depois do
-    # corte, então a janela tem dois dias em qualquer data do calendário.
     seg = _segunda_passada()
-    r0 = dp_analise.faltas_no_ponto(mundo["maria"], seg, hoje=seg)
-    assert r0["disponivel"], r0
-    corte = int(r0["corte"])
-    inicio = dt.date.fromisoformat(dp_analise.inicio_das_faltas(seg, corte).isoformat())
-    ultimo = inicio + dt.timedelta(days=1)
-
-    r = dp_analise.faltas_no_ponto(mundo["maria"], ultimo,
-                                   hoje=ultimo + dt.timedelta(days=1))
+    ter = dia_util(seg, 1)
+    r = dp_analise.faltas_no_ponto(mundo["maria"], ter, hoje=ter + dt.timedelta(days=1))
     assert r["disponivel"], r
-    assert dt.date.fromisoformat(r["inicio"]) == inicio
-    assert dt.date.fromisoformat(r["fim"]) == ultimo
+    inicio = dt.date.fromisoformat(r["inicio"])
+    assert inicio == dp_analise.inicio_das_faltas(ter, r["corte"]) and r["fim"] == ter.isoformat()
+    # O contrato é o da função: as faltas inteiras do espelho, do dia seguinte
+    # ao corte até o último dia — conferido pelo espelho, não pela própria
+    # função.
+    from app.apps.ponto import db
+    from app.apps.ponto.core import espelho
+    with db.conexao() as conn:
+        esp = espelho.montar(conn, mundo["maria"], inicio, ter)
+    esperadas = [d["data"] for d in esp["dias"] if d["situacao"] == "FALTA" and not d.get("ocorrencia")]
+    assert seg.isoformat() in esperadas and ter.isoformat() in esperadas
+    assert r["dias"] == esperadas and r["integrais"] == len(esperadas)
+    assert all(dt.date.fromisoformat(d).weekday() < 5 for d in r["dias"])        # fim de semana não é falta
     assert r["parcial_ate_hoje"] is False
-    # a janela tem dois dias; as faltas são os dias úteis dela
-    assert set(r["dias"]) <= {inicio.isoformat(), ultimo.isoformat()}
-    assert r["integrais"] == len(r["dias"])
 
 
 def test_dp_abre_o_espelho_e_as_sugestoes_pelo_pedido_de_desligamento(app, mundo):

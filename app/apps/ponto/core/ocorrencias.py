@@ -336,7 +336,9 @@ def criar(conn: Connection, quem: Quem, dados: dict, *, origem: str = "GESTAO") 
         if len(descricao) < 5:
             raise ErroDeValidacao("descreva a compensação", campo="descricao")
     elif tipo == "FOLGA_BANCO":
-        if pessoa.get("regime_banco") in (None, "SEM_BANCO"):
+        # só o banco de 6 ou 12 meses (30/11/2026): na compensação no mês, a folga é a Compensação (o dia e o outro)
+        from . import banco as _banco
+        if not _banco.tem_banco(pessoa.get("regime_banco")):
             raise ErroDeValidacao("esta pessoa não tem banco de horas", campo="tipo")
     elif tipo == "ATESTADO" and origem in ORIGENS_DO_APLICATIVO and not dados.get("documento_base64"):
         raise ErroDeValidacao("anexe a foto ou o PDF do atestado", campo="documento")

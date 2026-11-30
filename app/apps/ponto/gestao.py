@@ -2465,7 +2465,9 @@ def ponto_api_criar_ocorrencia():
 def ponto_api_criar_afastamento():
     """Atestado, licença, férias, afastamento e abono — registrados pelo DP."""
     quem, d = _quem(), _corpo()
-    if str(d.get("tipo") or "").upper() not in ("ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "ABONO", "DECLARACAO"):
+    # a folga do banco também (30/11/2026): o DP lança direto, já aprovada — só para quem tem banco (ocorrencias)
+    if str(d.get("tipo") or "").upper() not in ("ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "ABONO", "DECLARACAO",
+                                                "FOLGA_BANCO"):
         raise ErroDeValidacao("tipo de afastamento desconhecido", campo="tipo")
     with db.conexao() as conn:
         o = ocorrencias.criar(conn, quem, d, origem="GESTAO")
@@ -2695,7 +2697,7 @@ def ponto_api_banco_lista():
                            "regime": s["regime_rotulo"], "saldo": s["saldo"],
                            "vence_logo": [v for v in s["vencimentos"]
                                           if (dt.date.fromisoformat(v["vence_em"]) - horario.hoje()).days <= 30],
-                           "aviso": s.get("aviso")})
+                           "aviso": s.get("aviso"), "acordo_pendente": s.get("acordo_pendente", False)})
     return _ok(pessoas=linhas)
 
 

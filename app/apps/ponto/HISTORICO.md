@@ -365,6 +365,55 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (2) — BANCO DE HORAS: o acordo deixa de travar, e os quatro buracos fechados
+
+O dono vai pôr no banco **só algumas pessoas do administrativo, provavelmente no de 12 meses**. Pediu: *"não quero
+que você torne obrigatório o termo. Cobre ele, mas não deixe obrigatório (…) fica pendente no cadastro"* e *"essa
+parte dos buracos, você corrige também"*.
+- **O acordo:** dá para salvar o banco de 6 ou 12 meses sem ele (a data de início continua obrigatória). Fica
+  "⚠ acordo pendente" na ficha, na lista do Banco de horas (e na janela de cada um), na Conferência do fechamento e
+  num alerta por pessoa ("Banco de horas sem o acordo assinado"), até ser anexado em Pessoas › Banco de horas.
+  ⚠️ Dito ao dono: o de **12 meses**, pela lei, é por acordo ou convenção **COLETIVA** (com o sindicato); a
+  assinatura individual sustenta só o de 6.
+- **Buraco 1 — compensação no mês:** a sobra sumia (a pessoa saía do fechamento e o saldo zerava no mês seguinte).
+  Agora, no fechamento, as horas a menos (atraso, saída antes, falta parcial) saem das extras do MESMO pedaço do mês
+  (26–31 e 1–25 são meses diferentes); o que sobra de extra é pago, o que sobra devendo é descontado. A "folga do
+  banco" ficou só para o banco de verdade (6/12).
+- **Buraco 2 — vencido e pagamento:** o crédito que vence sem uso vira sozinho um PAGAMENTO no banco no dia seguinte
+  ao vencimento (rodada dos alertas; alerta "crédito vencido — vai para a folha"). Todo PAGAMENTO do banco vai ao
+  fechamento como hora extra de dia útil (o percentual da obra) e todo DESCONTO como hora descontada. O sinal do
+  lançamento vem do tipo (pagamento e folga tiram; desconto põe) — antes dependia do DP lembrar do menos.
+  O saldo passou a contar o "primeiro que entra, primeiro que sai" por DATA (`creditos_que_sobram`): antes o
+  pagamento entrava no resultado do mês dele e podia comer a extra nova em vez do crédito vencido — e o vencido
+  seria pago de novo todo dia.
+- **Buraco 3 — quem sai:** alerta "vai sair com saldo no banco" (urgente) para quem tem data de saída e saldo; e a
+  Conferência do fechamento diz o saldo de quem sai no período, para pagar ou descontar na rescisão.
+- **Buraco 4 — domingo e feriado:** não entram mais no banco; a hora extra desses dias vai para a folha com o
+  percentual do dia (feriado compensado da 12x36 é dia comum). **Decisão minha, dita ao dono para trocar** se a
+  convenção mandar creditar em dobro.
+- **A falta do dia inteiro continua falta** (desconto em folha), também para quem tem banco — perguntado pelo dono, que
+  preferiu: *"melhor lançar folga do banco"*. Por isso o DP ganhou **"Folga do banco de horas"** em Lançar afastamento
+  (ficha da pessoa e espelho), só para quem tem banco de 6/12 meses, já aprovada: abona o dia e tira as horas do
+  banco. Antes só existia pelo aplicativo (a pessoa, o administrativo ou o aparelho da obra).
+- Testes: `tests/test_ponto_banco_horas_buracos_banco.py` (as regras puras; a compensação no mês no fechamento; o
+  domingo na folha; o pagamento e o desconto no fechamento; o vencido pago uma vez; o alerta de quem sai) e o de
+  `test_ponto_gestao_banco.py` que exigia o acordo (agora cobra). Telas conferidas no navegador. SEM MIGRAÇÃO.
+
+## 30/11/2026 — O aviso da BaixaBradesco: os 3 testes do ponto "vermelhos" na main
+
+O chat da BaixaBradesco avisou (por mensagem agendada) três falhas da área do ponto no commit `225bf067`.
+Reproduzido aqui, banco limpo, suíte inteira em paralelo:
+- `test_faltas_sugeridas_no_desligamento_vem_do_espelho` (escrito em 23/11 pelo chat do DP): **o teste estava
+  errado**. Esperava só a segunda e a terça, mas a Maria do `mundo` tem escala desde 60 dias antes e nunca bate — o
+  certo (e o que a função faz) é sugerir TODA falta desde o dia seguinte ao corte. Nunca tinha rodado: é de banco, e é
+  pulado onde não há Postgres. Corrigido para conferir contra o espelho, não contra a própria função.
+- Os dois de `test_ponto_registro_banco.py` **passam aqui**, sozinhos e em paralelo. O texto que voltou lá ("cópia do
+  Registro atualizada em 2026-11-28…") mostra uma cópia do cadastro que sobrou no banco de teste DAQUELE chat — o
+  banco limpo não tem. Nada mudado.
+- **De passagem, de outra área (Financeiro), só relatado:** `test_relatorios_especie_banco.py::test_fluxo_*` falham
+  do dia 29 ao 31: o teste põe o vencimento no dia 28 e o fluxo começa na semana corrente — em 30/11 (segunda) o dia
+  28 ficou fora. É o teste, não o relatório.
+
 ## 25/11/2026 (4) — O calendário do fechamento: dia da semana, feriado, CLT/Prestador, a empresa primeiro, o ✎ do ajuste
 
 O dono, olhando o calendário (Relatórios › Fechamento › Horas extras por obra): cor no feriado; a inicial do dia da
@@ -380,6 +429,9 @@ sido trabalhado"*.
 - **A empresa primeiro:** com a empresa escolhida, as obras de OUTRA empresa (`obras.empresa_id`) vão para o fim,
   sob "Funcionários da X que também trabalharam em obras de outras empresas", cada uma com o nome da empresa dela. A
   obra sem empresa no cadastro fica em cima (não dá para dizer que é de outra). Sem empresa escolhida, nada muda.
+  **Decidido pelo dono em 30/11/2026: fica assim.** "A empresa X" = as pessoas cujo CADASTRO é da X; quem é de outra
+  empresa e trabalhou numa obra da X não entra nesse recorte (ele entra na folha da empresa dele). Perguntado e
+  respondido: "deixa como está" — não oferecer de novo a visão "pelas obras".
 - **O dia corrigido — NÃO reproduzido.** No teste, o ajuste aprovado do dia inteiro aparece com ✓ na obra do pedido.
   Hipótese mais provável: a obra do ajuste é outra (a do cadastro, por exemplo), e o dia foi para o calendário
   DAQUELA obra — o que ele vê é a linha da obra de costume com o dia em branco. **Feito para enxergar:** o dia com
@@ -387,7 +439,8 @@ sido trabalhado"*.
   `ajustado`. **Pedido ao dono:** o nome e um dia, para conferir.
 - Testes: `tests/test_ponto_fechamento_calendario_banco.py` (a ordem por empresa, o vínculo, o feriado no Excel, o
   domingo cinza, o ✎; com banco: o ajuste marcado, o feriado da obra que não vaza, a empresa de cada obra). Tela e
-  impressão conferidas no navegador. SEM MIGRAÇÃO. Não publicado — espera o "pode".
+  impressão conferidas no navegador. SEM MIGRAÇÃO. **Publicado em 25/11/2026** (com o "pode" do dono; `main` em
+  `927a15ac`; suíte inteira passando depois de trazer a `main`).
 - **Ambiente de teste:** a suíte em paralelo estourou "out of shared memory" no Postgres local deste chat
   (`max_locks_per_transaction`); subido para 1024. Não é do código.
 
@@ -408,7 +461,7 @@ que a pessoa passou a ver depois. **Entrou:**
   páginas (eram 31). A capa passou de uma página na primeira tentativa (o PDF saiu com a página 2 em branco):
   encurtado o parágrafo de abertura e o título da parte 8 no sumário.
 - **Fora:** a tela da ronda não foi fotografada (precisa de uma ronda aberta); o texto descreve.
-SEM MIGRAÇÃO. Não publicado — espera o "pode".
+**Publicado em 25/11/2026** (com o "pode" do dono, junto com o calendário abaixo; `main` em `927a15ac`) — SEM MIGRAÇÃO.
 
 ## 25/11/2026 (2) — A tolerância do fechamento destravada; relatórios por vínculo e empresa; as folhas do recorte
 
