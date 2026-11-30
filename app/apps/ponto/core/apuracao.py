@@ -248,6 +248,9 @@ def sem_repetidas(marcas: list[int], janela: int = BATIDA_REPETIDA_MIN) -> tuple
     return contam, len(marcas) - len(contam)
 
 
+PLANTAO_DO_DIA_ANTES_DA_NOITE_MIN = 4 * 60     # a 1ª batida 4 h ou mais antes da noite: é um plantão do dia
+
+
 def sem_batidas_no_meio_da_noite(marcas: list[int], periodos: list[tuple[int, int]],
                                  escala: Optional["Escala"]) -> tuple[list[int], int]:
     """PURA. O TURNO DA NOITE SEM INTERVALO (30/10/2026, o dono, num vigia com 17:05, 22:56, 04:48 e 07:07:
@@ -262,6 +265,12 @@ def sem_batidas_no_meio_da_noite(marcas: list[int], periodos: list[tuple[int, in
     else:
         noite = escala.tipo == "CICLO_12X36" and bool(escala.periodo_ciclo) and escala.periodo_ciclo[1] > 1440
     if not noite:
+        return marcas, 0
+    # O PLANTÃO DO DIA EMENDADO NA NOITE (30/11/2026): o dia que começa de manhã, horas antes da noite (06:00, 17:43,
+    # 18:04 e 06:00 do dia seguinte), são dois turnos — a saída e a volta entre eles contam. A regra acima é para a
+    # batida no MEIO da noite, não para o plantão diurno que vem antes dela.
+    inicio_da_noite = periodos[0][0] if periodos else escala.periodo_ciclo[0]
+    if marcas[0] <= inicio_da_noite - PLANTAO_DO_DIA_ANTES_DA_NOITE_MIN:
         return marcas, 0
     return [marcas[0], marcas[-1]], len(marcas) - 2
 

@@ -644,12 +644,19 @@ def test_celular_bate_so_aprovado_e_so_para_o_dono_com_comprovante(app, mundo, m
     assert "João Obra A" in aparelho["descricao"]
     assert dp.post(f"/erp/api/ponto/dispositivos/{aparelho['id']}/aprovar",
                    json={"perfil": "INDIVIDUAL", "cpf": CPF_JOAO}).status_code == 200
+    from tests.test_ponto_termo_banco import _jpeg
     ok = cel.post("/ponto/app/api/bater", json={"obra": "PG-A", "latitude": OBRA_A[0] - 0.0001,
-                                                "longitude": OBRA_A[1]}, headers=h)
+                                                "longitude": OBRA_A[1], "foto_base64": _jpeg()}, headers=h)
     assert ok.status_code == 201, ok.get_json()
     c = ok.get_json()["comprovante"]
     assert c["empregado"] == "João Obra A" and c["cpf"] == "529.982.247-25" and c["nsr"] >= 1
-    assert ok.get_json()["status"] == "VALIDA"
+    # com foto, nada de "sem foto" (a foto de teste não tem rosto: pode ir à conferência por isso, não por falta dela)
+    assert "sem foto" not in (ok.get_json().get("motivo_analise") or ""), ok.get_json()
+    # 30/11/2026 — a brecha fechada: no celular, SEM foto, a batida vai para a conferência (antes valia na hora)
+    from app.apps.ponto.core import marcacoes as _m
+    _, motivos = _m.decidir(origem="PWA", dentro_da_cerca=True, motivo_cerca=None, diferenca_relogio_s=0,
+                            situacao_pessoa="ATIVO", obra_na_lista_da_pessoa=True, sem_foto_no_celular=True)
+    assert motivos == [_m.MOTIVO_SEM_FOTO_NO_CELULAR]
     eu = cel.get("/ponto/app/api/eu").get_json()
     assert eu["hoje"]["batidas"] and eu["primeiro_nome"] == "João"
     marc_id = eu["hoje"]["batidas"][0]["id"]

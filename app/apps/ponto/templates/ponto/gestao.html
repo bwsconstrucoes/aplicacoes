@@ -1905,6 +1905,17 @@ function desenharPainel() {
   ligar("dp-documento", () => entregarDocumento(quem, recarregarPainel));
   ligar("dp-abono", () => pedirAbono(quem, recarregarPainel));
   ligar("dp-afastamento", () => lancarAfastamento(quem, recarregarPainel));
+  // REFAZER O DIA DAS BATIDAS (30/11/2026, o vigia cujo plantão do dia na folga foi parar na véspera)
+  ligar("dp-realinhar", async () => {
+    if (!await perguntar({titulo: "Refazer o dia das batidas", campos: [], textoOk: "Refazer",
+      aviso: "Cada batida dos últimos 62 dias volta a ser colocada no dia de trabalho certo pela regra de hoje — por exemplo, a " +
+             "batida da manhã que é o começo de um plantão (e não a saída da noite anterior). A hora, a obra e o registro não mudam; " +
+             "mês fechado não é tocado."})) return;
+    try { const r = await postar(`/erp/api/ponto/pessoas/${p.id}/realinhar`, {});
+          aviso("dp-msg", r.mudou ? `${r.mudou} batida(s) mudaram de dia.` : "Nada mudou: todas já estavam no dia certo.", "ok");
+          ESP_PAINEL = null; recarregarPainel(); }
+    catch (e) { falhou(e, "dp-msg"); }
+  });
   ligar("dp-ant", () => abrirPessoaPainel(p.id, somarDias(P.data, -1)));
   ligar("dp-prox", () => abrirPessoaPainel(p.id, somarDias(P.data, 1)));
   ligar("dp-hoje", () => abrirPessoaPainel(p.id, hojeISO()));
@@ -2150,7 +2161,9 @@ function painelMes() {
   const p = PAINEL.pessoa, comp = PAINEL.mes.competencia;
   const nav = `<div class="dp-nav"><button class="btn secundario" type="button" id="dp-mes-ant">‹ Mês anterior</button>
       <b>${mesBR(comp)}</b><button class="btn secundario" type="button" id="dp-mes-prox">Próximo mês ›</button>
-      ${PAINEL.mes.competencia_fechada ? `<span class="selo outro">mês fechado — os números estão travados</span>` : ""}</div>`;
+      ${PAINEL.mes.competencia_fechada ? `<span class="selo outro">mês fechado — os números estão travados</span>` : ""}
+      ${PODE_DP && !PAINEL.mes.competencia_fechada ? `<button class="link-btn" type="button" id="dp-realinhar"
+        title="refaz a que dia cada batida pertence (a saída da madrugada, o plantão do dia na folga), pela regra de hoje — nada se apaga">🔄 Refazer o dia das batidas</button>` : ""}</div>`;
   const E0 = ESP_PAINEL;
   if (!E0 || E0.id !== p.id || E0.comp !== comp) { carregarEspelhoDoPainel(p.id, comp); return nav + "carregando o espelho…"; }
   if (E0.carregando) return nav + "carregando o espelho…";

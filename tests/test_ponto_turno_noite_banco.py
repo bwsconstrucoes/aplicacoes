@@ -453,3 +453,63 @@ def test_o_segundo_ponto_do_plantao_dobrado_comeca_o_dia_novo(app, mundo):
     esp = dp.get(f"/erp/api/ponto/espelho/{mundo['joao']}?competencia={ter:%Y-%m}").get_json()
     d = next(x for x in esp["dias"] if x["data"] == ter.isoformat())
     assert d["trabalhado"] == 11 * 60 + 56 and d["extra"] == 11 * 60 + 56
+
+
+def test_o_plantao_do_dia_emendado_na_noite_conta_os_dois_turnos():
+    """30/11/2026, o dono: o vigia que, no domingo, "tirou um plantão diurno e emendou com o plantão normal noturno"
+    (06:00, 17:43, 18:04 e 06:00 do dia seguinte): são dois turnos, e não uma noite com batidas no meio."""
+    from app.apps.ponto import horario
+    from app.apps.ponto.core import apuracao
+    dom = dt.date(2026, 11, 22)
+    noite = apuracao.Escala(tipo="CICLO_12X36", periodo_ciclo=(18 * 60, 30 * 60), data_base=dom)
+
+    def em(d, h, m):
+        return dt.datetime(d.year, d.month, d.day, h, m, tzinfo=horario.FUSO)
+    seg = dom + dt.timedelta(days=1)
+    r = apuracao.apurar_dia(dom, noite, [em(dom, 6, 0), em(dom, 17, 43), em(dom, 18, 4), em(seg, 6, 0)])
+    assert "BATIDA_NO_MEIO_DO_TURNO" not in r.alertas
+    assert r.trabalhado == (17 * 60 + 43 - 6 * 60) + (30 * 60 - (18 * 60 + 4))           # 11h43 + 11h56
+
+
+@pytest.mark.banco
+def test_a_batida_da_manha_depois_da_noite_de_folga_comeca_o_dia(app, mundo):
+    """30/11/2026, o caso dele: trabalhou a noite do dia 20 (15:59 → 06:01), folgou o 21 e, no 22, bateu 06:00 (o
+    plantão do dia), 17:43, 18:04 e 06:00 do dia 23. O 06:00 do dia 22 ia para o 21, como saída de uma noite que não
+    existiu."""
+    from app.apps.ponto import db
+    from app.apps.ponto.core import escalas
+    from tests.test_ponto_gestao_banco import CPF_JOAO, bater_via_chave, local
+    seg = _segunda_passada()
+    d = [seg + dt.timedelta(days=n) for n in range(4)]
+
+    def dias():
+        with db.conexao() as conn:
+            return [r["data_referencia"] for r in db.todos(
+                conn, "SELECT data_referencia FROM ponto.marcacoes WHERE colaborador_id = :c "
+                      "ORDER BY timestamp_servidor", c=mundo["joao"])]
+    with db.conexao() as conn:
+        db.executar(conn, "DELETE FROM ponto.colaborador_escalas WHERE colaborador_id = :c", c=mundo["joao"])
+        noite = escalas.gravar(conn, {"nome": "Vigia 12x36 18h-6h", "tipo": "CICLO_12X36",
+                                      "ciclo_entrada": "18:00", "ciclo_saida": "06:00"})
+        escalas.atribuir(conn, mundo["joao"], noite["id"], d[0].isoformat(), por="teste")
+    bater_via_chave(app, CPF_JOAO, local(d[0], 15, 59))
+    bater_via_chave(app, CPF_JOAO, local(d[1], 6, 1))          # a saída da noite do dia 0
+    bater_via_chave(app, CPF_JOAO, local(d[2], 6, 0))          # o plantão do dia 2 (o dia 1 foi folga)
+    bater_via_chave(app, CPF_JOAO, local(d[2], 17, 43))
+    bater_via_chave(app, CPF_JOAO, local(d[2], 18, 4))
+    bater_via_chave(app, CPF_JOAO, local(d[3], 6, 0))          # a saída da noite do dia 2
+    assert dias() == [d[0], d[0], d[2], d[2], d[2], d[2]]
+    # o que já estava gravado do jeito antigo: o DP refaz pela ficha
+    with db.conexao() as conn:
+        db.executar(conn, "UPDATE ponto.marcacoes SET data_referencia = :v WHERE colaborador_id = :c AND "
+                          "timestamp_servidor = :t", v=d[1], c=mundo["joao"], t=local(d[2], 6, 0))
+    assert dias()[2] == d[1]
+    dp = como(app, mundo["dp"])
+    assert como(app, mundo["sup"]).post(f"/erp/api/ponto/pessoas/{mundo['joao']}/realinhar").status_code in (403, 404)
+    r = dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/realinhar")
+    assert r.status_code == 200 and r.get_json()["mudou"] == 1, r.get_json()
+    assert dias() == [d[0], d[0], d[2], d[2], d[2], d[2]]
+    # a noite de trabalho com a ENTRADA esquecida continua com a saída da manhã (a véspera não era folga)
+    with db.conexao() as conn:
+        assert escalas.dia_de_trabalho(conn, {"id": mundo["joao"], "tipo_jornada": "PADRAO_4"},
+                                       local(d[3] + dt.timedelta(days=2), 6, 0).astimezone(dt.timezone.utc)) == d[3] + dt.timedelta(days=1)

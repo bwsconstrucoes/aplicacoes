@@ -365,6 +365,31 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (7) — O plantão do dia na folga do vigia; a brecha do "bater sem foto" fechada
+
+**O vigia** (12x36, noite das 18h às 6h): trabalhou a noite de 20/11 (15:59 → 06:01), folgou o 21 e, no 22, *"tirou
+um plantão diurno e emendou com o plantão normal noturno"*: 06:00, 17:43, 18:04 e 06:00 do 23. O sistema pôs o 06:00
+do dia 22 no dia 21 (Descanso, batida faltando), e no 22 o 18:04 virou "batida no meio do turno". Duas causas:
+- **Toda batida antes das 10h ia para a véspera**, no vigia e na escala da noite, mesmo com a véspera sem batida
+  nenhuma (folga). Agora (`escalas._vespera_de_folga`): a véspera SEM batida e DE FOLGA — na semanal, sem horário
+  naquele dia; no 12x36, com a noite anterior a ela trabalhada (no 12x36 não há duas noites seguidas) — faz a batida
+  da manhã começar o dia. A noite de trabalho com a entrada esquecida continua levando a saída da manhã para ela.
+- **A batida no meio da noite** (30/10) jogava fora tudo entre a primeira e a última. Agora
+  (`apuracao.sem_batidas_no_meio_da_noite`): se a primeira batida é 4 h ou mais antes do começo da noite, são dois
+  turnos — o plantão do dia e a noite —, e a saída e a volta entre eles contam (no caso: 11h43 + 11h56).
+- **O que já estava gravado:** a regra vale para as batidas novas. Para as antigas, o DP tem **"🔄 Refazer o dia das
+  batidas"** no Espelho do mês da ficha (últimos 62 dias; mês fechado não muda; só o dia de referência —
+  `escalas.realinhar_dias`, rota `/erp/api/ponto/pessoas/<id>/realinhar`). **Para o vigia do caso, apertar uma vez.**
+- Manual (parte 9): "Fiz um plantão de dia na minha folga e emendei com a minha noite".
+
+**A brecha** (o dono: *"tem uma pessoa que curiosamente bate ponto sem foto (…) tem alguma brecha?"* — tinha: no
+celular próprio, o link "A câmera não abre? Bater sem foto" ficava sempre ao lado do botão, e a batida VALIA na hora,
+só com um alerta). Com o "ok" dele: o link só aparece depois de **3 tentativas** de foto que não deram certo (como na
+ronda, 17/11), e a batida do celular sem foto vai para a **conferência** (`MOTIVO_SEM_FOTO_NO_CELULAR`; categoria
+"Sem foto no celular" nas Validações). A espera da câmera tem prazo (90 s), para o botão não ficar preso. Manual
+(parte 4) atualizado. O teste do celular que batia sem foto e esperava "válida" mudou para a regra nova.
+Onde ver quando foi (dito ao dono): Alertas › "Batida sem foto" com a pessoa; ou o espelho, clicando na batida.
+
 ## 30/11/2026 (6) — O banco de horas na ficha e no espelho da pessoa
 
 O dono: *"no espelho do mês de uma pessoa que está cadastrada com banco de horas (…) ninguém tem informação nenhuma de

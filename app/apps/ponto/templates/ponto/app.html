@@ -403,7 +403,7 @@
           localização, o ponto não é registrado.</p>
       </div>
       <button class="btn grande" id="btn-bater" type="button">Tirar foto e bater ponto</button>
-      <button class="link" id="btn-sem-foto" type="button">A câmera não abre? Bater sem foto</button>
+      <button class="link oculto" id="btn-sem-foto" type="button">Tentou 3 vezes e a câmera não abre? Bater sem foto (vai para conferência)</button>
     </div>
     <div class="cartao">
       <h2>Hoje</h2>
@@ -1281,8 +1281,17 @@ async function bater({obra, comFoto}) {
       justificativa = await pedirJustificativa();
       if (!justificativa) return;
     }
-    const foto = comFoto ? await tirarFoto() : null;
-    if (comFoto && !foto) { aviso("A foto não foi tirada. Tente de novo ou use “bater sem foto”.", "ambar"); return; }
+    // A BRECHA FECHADA (30/11/2026): o "bater sem foto" só aparece depois de 3 tentativas de foto que não deram certo
+    // (como na ronda), e a batida vai para a conferência — o servidor decide, não esta tela
+    if (comFoto) TENTATIVAS_DE_FOTO += 1;
+    const foto = comFoto ? await Promise.race([tirarFoto(), new Promise(r => setTimeout(() => r(null), 90000))]) : null;
+    if (comFoto && !foto) {
+      if (TENTATIVAS_DE_FOTO >= TENTATIVAS_ANTES_DE_SEM_FOTO) $("btn-sem-foto").classList.remove("oculto");
+      aviso(TENTATIVAS_DE_FOTO >= TENTATIVAS_ANTES_DE_SEM_FOTO
+        ? "A foto não saiu de novo. Se a câmera não abre mesmo, use “bater sem foto” — a batida vai para a conferência."
+        : "A foto não foi tirada. Tente de novo.", "ambar");
+      return;
+    }
     aviso("Registrando…", "info");
     const local = await localizacao();
     if (local) { LOCAL = local; mostrarLocal(local); obra = $("i-obra").value; } else mostrarLocal(null);
@@ -1297,6 +1306,7 @@ async function bater({obra, comFoto}) {
     aviso(e.status === 403 ? `Batida recusada: ${e.message}.` : e.message, "erro");
   } finally { botao.disabled = false; }
 }
+let TENTATIVAS_DE_FOTO = 0;
 $("btn-bater").addEventListener("click", () => bater({obra: $("i-obra").value, comFoto: true}));
 $("btn-sem-foto").addEventListener("click", () => bater({obra: $("i-obra").value, comFoto: false}));
 

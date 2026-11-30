@@ -947,6 +947,21 @@ def ponto_api_pessoa_banco(colaborador_id: int):
     return _ok()
 
 
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/realinhar", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar(colaborador_id: int):
+    """Refaz a que dia de trabalho cada batida pertence, pela regra de hoje (30/11/2026: o plantão do dia na folga do
+    vigia ia para a véspera). Só muda o dia de referência — a hora, a obra e o registro ficam (Portaria 671); mês
+    fechado não é tocado. Dos últimos 62 dias."""
+    quem = _quem()
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        mudou = escalas.realinhar_dias(conn, colaborador_id, horario.hoje() - dt.timedelta(days=62))
+    return _ok(mudou=mudou)
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
