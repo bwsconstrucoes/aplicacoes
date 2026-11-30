@@ -365,6 +365,13 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 — PUBLICADO (com o "pode" do dono; `main` em `578528b9`; suíte inteira sem falhas) — SEM MIGRAÇÃO
+
+Foram juntos: (3) o manual com o banco de horas; (4) o almoço curto; (5) o pedido completo a um clique e o histórico
+das Validações; (6) o banco de horas na ficha e no espelho; (7) o plantão do dia do vigia e a brecha do sem foto;
+(8) a batida a mais; (9) a redução do aviso prévio e o último dia trabalhado.
+**Falta o dono:** na ficha do vigia do caso de 20–22/11, Espelho do mês › "🔄 Refazer o dia das batidas", uma vez.
+
 ## 30/11/2026 (9) — A redução do aviso prévio trabalhado no ponto; o ponto para no último dia trabalhado
 
 O dono: *"quando a gente dá o aviso de alguém, tem que optar por redução de jornada, 2 horas, ou falta de 7 dias
