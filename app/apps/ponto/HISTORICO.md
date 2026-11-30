@@ -365,6 +365,15 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (3) — O manual do colaborador com o banco de horas
+
+O dono: *"atualiza o manual do ponto com o banco de horas"*. Na parte 5 (Pedidos), um passo novo "Banco de horas (só
+para quem tem)": onde ver o saldo (Meu ponto › Hoje), o que vai e o que não vai para o banco (domingo e feriado na
+folha; a falta do dia inteiro continua falta), como pedir a folga do banco, o vencimento pago como hora extra e o
+acerto na rescisão. Duas dúvidas novas. Duas telas novas (44 e 45), com o navegador em português (a primeira foto
+saiu com a data "mm/dd/yyyy": o Chromium usa o idioma do sistema, não o da página — `--lang=pt-BR`). PDF com 38
+páginas. Só o manual; SEM MIGRAÇÃO.
+
 ## 30/11/2026 (2) — BANCO DE HORAS: o acordo deixa de travar, e os quatro buracos fechados
 
 O dono vai pôr no banco **só algumas pessoas do administrativo, provavelmente no de 12 meses**. Pediu: *"não quero
