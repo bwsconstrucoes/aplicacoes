@@ -1817,7 +1817,7 @@ function desenharPainel() {
   // "Ponto": cadastro, pagamentos e mensagens são abas DO MODAL, e o nome da pessoa está no alto dele. Aqui ficam só
   // as abas do ponto — com os documentos assinados do ponto junto delas.
   const AREAS = SO_PONTO ? [{chave: "ponto", rotulo: "🕐 Ponto", abas: [
-      ["dia", "Dia"], ["mes", "Espelho do mês"],
+      ["dia", "Dia"], ["mes", "Espelho do mês"], ...(["BANCO_6_MESES", "BANCO_12_MESES", "COMPENSACAO_MENSAL"].includes(p.regime_banco) ? [["banco", "🏦 Banco de horas"]] : []),
       ["pedidos", `Pedidos${pend ? ` (${pend} esperando)` : ""}`],
       ["aparelhos", `Aparelhos (${(p.aparelhos || []).length})`],
       ["cadastro", "Configuração do ponto"],
@@ -1829,7 +1829,7 @@ function desenharPainel() {
       ...(PODE_VER_PESSOAL ? [["pagamentos", "Pagamentos"]] : []),
     ]},
     {chave: "ponto", rotulo: "🕐 Ponto", abas: [
-      ["dia", "Dia"], ["mes", "Espelho do mês"],
+      ["dia", "Dia"], ["mes", "Espelho do mês"], ...(["BANCO_6_MESES", "BANCO_12_MESES", "COMPENSACAO_MENSAL"].includes(p.regime_banco) ? [["banco", "🏦 Banco de horas"]] : []),
       ["pedidos", `Pedidos${pend ? ` (${pend} esperando)` : ""}`],
       ["aparelhos", `Aparelhos (${(p.aparelhos || []).length})`],
       ["cadastro", "Configuração do ponto"],
@@ -1857,7 +1857,8 @@ function desenharPainel() {
           : "a do cadastro (sem batida nos últimos 60 dias)";
         return `<span class="dados" title="${escapar(dica)}">${escapar(o.codigo || "sem obra")}${o.nome ? ` — ${escapar(o.nome)}` : ""}</span>`; })()}
       <span class="suave dados">CPF ${escapar(p.cpf || "—")}</span></div>
-    ${naAreaDoPonto ? `<div>${marcasHtml(p.etiquetas)}${PODE_TRATAR ? ` <button class="link-btn" type="button" data-dp-cad="codigo"
+    ${naAreaDoPonto ? `<div>${["BANCO_6_MESES", "BANCO_12_MESES", "COMPENSACAO_MENSAL"].includes(p.regime_banco)
+      ? `<button type="button" class="selo pago" data-dp-aba-ir="banco" title="clique para ver o banco de horas">🏦 ${escapar(rotuloRegime(p.regime_banco))}</button> ` : ""}${marcasHtml(p.etiquetas)}${PODE_TRATAR ? ` <button class="link-btn" type="button" data-dp-cad="codigo"
       title="ver se o código chegou pelo WhatsApp, ou gerar um para entregar em mãos">🔑 código de acesso do aplicativo</button>` : ""}</div>` : ""}
     ${PODE_TRATAR && naAreaDoPonto ? `<div class="barra-acoes" style="margin-top:10px">
       <button class="btn" type="button" id="dp-ajuste">Ajustar o dia (incluir batida)</button>
@@ -1878,12 +1879,16 @@ function desenharPainel() {
     <div id="dp-msg"></div>
     <div id="dp-conteudo">${({dia: painelDia, mes: painelMes, pedidos: painelPedidos, aparelhos: painelAparelhos,
                               cadastro: painelCadastro, rosto: painelRosto, pessoa: painelPessoaErp,
+                              banco: () => '<div id="dp-banco"><p class="suave">carregando o banco de horas…</p></div>',
                               pagamentos: painelPagamentosErp,
                               mensagens: () => '<div id="dp-mensagens"></div>',
                               assinaturas: () => '<div id="dp-assinaturas"><p class="suave">carregando…</p></div>'}[PAINEL_ABA] || painelDia)()}</div>`;
   if (PAINEL_ABA === "pessoa" || PAINEL_ABA === "pagamentos") carregarErpDaPessoa(p.id);
   if (PAINEL_ABA === "mensagens") mensagensDaPessoa(els("dp-mensagens"), p.id);  // bloco da Mensageria (erp_base)
   if (PAINEL_ABA === "assinaturas") assinaturasDaPessoa(p.id);
+  if (PAINEL_ABA === "banco") bancoDaPessoa(p.id, p.nome);
+  els("dp-corpo").querySelectorAll("[data-dp-aba-ir]").forEach(b => b.addEventListener("click", () => {
+    PAINEL_ABA = b.dataset.dpAbaIr; desenharPainel(); }));
   els("dp-corpo").querySelectorAll("[data-dp-aba]").forEach(b => b.addEventListener("click", () => {
     PAINEL_ABA = b.dataset.dpAba; desenharPainel(); }));
   // Trocar de ÁREA cai na primeira aba dela — e não numa aba vazia.
@@ -2007,6 +2012,95 @@ function obrasDoDia(d, p) {
         ? `<small>${porObra[c].map(escapar).join(", ")}</small>` : ""}</div>`;
   }).join("");
 }
+// O BANCO DE HORAS DA PESSOA, NA FICHA (30/11/2026, o dono: "onde é que eu visualizo (…) e acompanho o banco de hora
+// individual? (…) tem que estar atrelado à pessoa, dentro da aba ponto"): o saldo, mês a mês, o que vence, os
+// lançamentos — e lançar à mão, para o DP.
+const TIPOS_LANC_BANCO = {SALDO_INICIAL: "Saldo inicial", PAGAMENTO: "Pagamento (horas pagas)", DESCONTO: "Desconto em folha",
+  CORRECAO: "Correção", FOLGA: "Folga aprovada"};
+async function bancoDaPessoa(id, nome) {
+  const alvo = els("dp-banco");
+  if (!alvo) return;
+  let s;
+  try { s = await api(`/erp/api/ponto/banco/${id}`); } catch (e) { alvo.innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+  const sinal = m => `${m > 0 ? "+" : m < 0 ? "−" : ""}${hm(Math.abs(m))}`;
+  const cor = m => m > 0 ? "var(--verde)" : m < 0 ? "var(--vermelho)" : "var(--tinta)";
+  const tabela = (cab, linhas, vazio) => linhas.length ? `<table><thead><tr>${cab.map(c => `<th class="sem-ordem">${c}</th>`).join("")}</tr></thead>
+    <tbody>${linhas.join("")}</tbody></table>` : `<div class="cartao-dica">${vazio}</div>`;
+  alvo.innerHTML = `<div class="aviso info" style="margin:0 0 10px">🏦 <b>${escapar(s.regime_rotulo)}</b>${s.inicio ? ` — contado desde ${escapar(dataBR(s.inicio))}` : ""}.
+      A extra e o débito dos dias vão para o banco; domingo e feriado vão para a folha; a falta do dia inteiro é descontada
+      na folha. O crédito mais antigo é usado primeiro, e o que vence sem uso é pago sozinho como hora extra.</div>
+    ${s.aviso ? `<div class="aviso">${escapar(s.aviso)}</div>` : ""}
+    ${s.acordo_pendente ? `<div class="aviso">⚠ <b>Acordo pendente:</b> o banco vale, mas o acordo assinado ainda não foi anexado (Configuração do ponto › Banco de horas).</div>` : ""}
+    <div class="kpis" style="margin-bottom:10px">
+      <div class="kpi estatico ${s.saldo < 0 ? "vermelho" : "verde"}"><div class="kpi-rotulo">Saldo até ontem</div>
+        <div class="kpi-valor" style="color:${cor(s.saldo)}">${sinal(s.saldo)}</div></div>
+      <div class="kpi estatico ambar"><div class="kpi-rotulo">A vencer</div>
+        <div class="kpi-valor">${hm((s.vencimentos || []).reduce((t, v) => t + v.minutos, 0))}</div></div>
+      ${s.domingo_e_feriado_na_folha ? `<div class="kpi estatico"><div class="kpi-rotulo">Domingo e feriado (folha)</div>
+        <div class="kpi-valor">${hm(s.domingo_e_feriado_na_folha)}</div></div>` : ""}
+    </div>
+    ${PODE_DP ? `<div class="barra-acoes"><button class="btn" type="button" id="dpb-lancar">Lançar à mão</button>
+      <a class="btn secundario" style="text-decoration:none" href="/erp/ponto/banco">ver todos no Banco de horas</a></div>` : ""}
+    <div class="form-grade" style="grid-template-columns:repeat(auto-fit, minmax(260px, 1fr))">
+      <div><h4 style="font-size:12px; text-transform:uppercase; color:var(--tinta-suave)">Mês a mês</h4>
+        ${tabela(["Mês", "Resultado"], (s.meses || []).map(m => `<tr><td class="dados">${mesBR(m.mes)}</td>
+          <td class="dados" style="color:${cor(m.liquido)}">${sinal(m.liquido)}</td></tr>`), "Nada contado ainda.")}</div>
+      <div><h4 style="font-size:12px; text-transform:uppercase; color:var(--tinta-suave)">Vencimentos</h4>
+        ${tabela(["Crédito de", "Sobra", "Vence em"], (s.vencimentos || []).map(v => `<tr><td class="dados">${mesBR(v.mes)}</td>
+          <td class="dados">${hm(v.minutos)}</td><td class="dados">${dataBR(v.vence_em)}</td></tr>`), "Nenhum crédito a vencer.")}</div>
+    </div>
+    <h4 style="font-size:12px; text-transform:uppercase; color:var(--tinta-suave)">Lançamentos</h4>
+    ${tabela(["Data", "Tipo", "Horas", "Descrição", "Por"], (s.lancamentos || []).map(l => `<tr><td class="dados">${dataBR(l.data)}</td>
+      <td>${escapar(TIPOS_LANC_BANCO[l.tipo] || l.tipo)}</td><td class="dados" style="color:${cor(l.minutos)}">${sinal(l.minutos)}</td>
+      <td class="desc">${escapar(l.descricao || "—")}</td><td>${escapar(l.usuario_nome || "—")}</td></tr>`), "Nenhum lançamento à mão.")}`;
+  if (els("dpb-lancar")) els("dpb-lancar").addEventListener("click", async () => {
+    const r = await perguntar({titulo: `Lançar no banco de horas — ${escapar(nome)}`,
+      aviso: `Digite as horas. <b>Pagamento</b> tira do banco e <b>desconto em folha</b> põe (o sinal vem do tipo); os dois
+        vão para o fechamento da folha do mês da data. Saldo inicial e correção valem como digitados — use o menos para tirar.`,
+      campos: [{nome: "data", rotulo: "Data", tipo: "date", valor: hojeISO(), obrigatorio: true, largura: 2},
+               {nome: "horas", rotulo: "Horas", obrigatorio: true, largura: 2, exemplo: "ex.: 1:30 ou 2,5"},
+               {nome: "tipo", rotulo: "Tipo", tipo: "select", valor: "CORRECAO", largura: 2, opcoes: [
+                 {valor: "SALDO_INICIAL", rotulo: "Saldo inicial"}, {valor: "PAGAMENTO", rotulo: "Pagamento (horas pagas)"},
+                 {valor: "DESCONTO", rotulo: "Desconto em folha"}, {valor: "CORRECAO", rotulo: "Correção"}]},
+               {nome: "descricao", rotulo: "Descrição", tipo: "textarea", linhas: 2, largura: 6, obrigatorio: true}],
+      textoOk: "Lançar"});
+    if (!r) return;
+    const t = String(r.horas || "").trim().replace(",", "."), m = t.match(/^([+-]?)(\d{1,4})[:h](\d{1,2})$/);
+    const horas = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : Number(t);
+    if (!isFinite(horas) || !horas) { aviso("dp-msg", "Não entendi as horas. Escreva assim: 1:30, -2 ou 2,5.", "erro"); return; }
+    try { await postar(`/erp/api/ponto/banco/${id}/lancamentos`, {data: r.data, horas: Math.round(horas * 10000) / 10000,
+                                                                  tipo: r.tipo, descricao: r.descricao});
+          aviso("dp-msg", "Lançamento feito.", "ok"); bancoDaPessoa(id, nome); }
+    catch (e) { falhou(e, "dp-msg"); }
+  });
+}
+
+// O BANCO DE HORAS NO ESPELHO (30/11/2026, o dono: "ninguém tem informação nenhuma de que essa pessoa opta por banco
+// (…) gera dúvida quando você vê extra e débito"): o aviso e os números do banco, para quem tem.
+function avisoDoBanco(B, idPessoa) {
+  if (!B) return "";
+  const sinal = m => `${m > 0 ? "+" : m < 0 ? "−" : ""}${hm(Math.abs(m))}`;
+  if (!B.tem_banco) return `<div class="aviso info" style="margin:0 0 10px">⏱️ <b>Compensação dentro do mês.</b>
+    As horas a menos deste mês são pagas pelas horas a mais do mesmo mês; no fechamento, o que sobrar
+    (<b>${sinal(B.resultado_do_mes)}</b> até agora) é pago como extra ou descontado.</div>`;
+  return `<div class="aviso info" style="margin:0 0 10px">🏦 <b>${escapar(B.regime_rotulo)}.</b>
+    A <b>extra</b> e o <b>débito</b> abaixo <b>não vão para a folha</b>: vão para o banco de horas. Este mês põe
+    <b style="color:var(--${B.resultado_do_mes < 0 ? "vermelho" : "verde"})">${sinal(B.resultado_do_mes)}</b> no banco;
+    saldo até ontem <b>${sinal(B.saldo)}</b>.
+    ${B.na_folha ? `Domingo e feriado (${hm(B.na_folha)}) vão para a folha. ` : ""}A falta do dia inteiro é descontada na folha.
+    ${(B.vence_logo || []).length ? `<br>⚠️ Vence em 30 dias: ${B.vence_logo.map(v => `${hm(v.minutos)} em ${escapar(dataBR(v.vence_em))}`).join(", ")}.` : ""}
+    ${B.acordo_pendente ? `<br><span class="selo aguardando">⚠ acordo pendente</span>` : ""}
+    ${idPessoa ? ` <button class="link-btn" type="button" data-dp-aba-ir="banco">ver o banco de horas da pessoa ›</button>` : ""}</div>`;
+}
+function kpisDoBanco(B, kpi) {
+  if (!B) return [];
+  const sinal = m => `${m > 0 ? "+" : m < 0 ? "−" : ""}${hm(Math.abs(m))}`;
+  return B.tem_banco
+    ? [kpi("Este mês no banco", sinal(B.resultado_do_mes), B.resultado_do_mes < 0 ? "vermelho" : "verde", "extra menos débito deste mês, sem domingo e feriado"),
+       kpi("Saldo do banco", sinal(B.saldo), B.saldo < 0 ? "vermelho" : "verde", "o banco inteiro, até ontem")]
+    : [kpi("Sobra do mês", sinal(B.resultado_do_mes), B.resultado_do_mes < 0 ? "vermelho" : "verde", "compensação no mês: o que o fechamento paga (+) ou desconta (−)")];
+}
+
 function linhaDoEspelho(d, E, podeAjustar) {
   const [classe, rot] = SITUACAO_DIA[d.situacao] || ["outro", d.situacao];
   const repete = a => (a === "FALTA" && d.situacao === "FALTA") || (a === "SEM_ESCALA" && d.situacao === "SEM_ESCALA")
@@ -2070,11 +2164,13 @@ function painelMes() {
       (obra ${escapar(t.obra || "—")}): ${escapar(p.nome.split(" ")[0])} trabalhou a noite de <b>${ddmm(eu.cobriu)}</b> no lugar
       do colega, e o colega a de <b>${ddmm(eu.deixou)}</b>. Confirmada, as faltas e as horas extras desses dias saem, para os dois.
       ${PODE_TRATAR ? `<button class="btn" type="button" style="margin-left:8px" data-troca-confirmar="${escapar(eu.cobriu)}">Aplicar a permuta</button>` : ""}</div>`; }).join("");
-  return nav + trocasHtml + `<div class="kpis" style="margin-bottom:10px">${[
+  const B = E.banco, noBanco = B && B.tem_banco;
+  return nav + trocasHtml + avisoDoBanco(B, p.id) + `<div class="kpis" style="margin-bottom:10px">${[
       kpi("Trabalhado", hm(r.trabalhado), "", `em ${r.dias} dia(s) contados`),
       kpi("Previsto", hm(r.previsto), "", "o que a escala pedia"),
-      kpi("Extra", hm(r.extra), "verde", "acima do previsto"),
-      kpi("Débito", hm(r.debito), "vermelho", "atraso e saída antes da hora"),
+      kpi(noBanco ? "Extra → banco" : "Extra", hm(noBanco ? B.extra_banco : r.extra), "verde", noBanco ? "acima do previsto, desde o início do banco — vai para o banco (domingo e feriado, para a folha)" : "acima do previsto"),
+      kpi(noBanco ? "Débito → banco" : "Débito", hm(noBanco ? B.debito_banco : r.debito), "vermelho", noBanco ? "atraso e saída antes, desde o início do banco — sai do banco (a falta do dia inteiro, não)" : "atraso e saída antes da hora"),
+      ...kpisDoBanco(B, kpi),
       kpi("Faltas", r.faltas, r.faltas ? "vermelho" : "", "dias sem batida e sem justificativa"),
       kpi("Batida faltando", r.incompletos, r.incompletos ? "ambar" : "", "dias com batida faltando pela escala"),
       kpi("Abonados", r.abonados, "ciano", "atestado, férias, folga aprovada"),
@@ -4940,11 +5036,14 @@ function desenharEspelho() {
   const kpi = (rot, valor, cor, sub) => `<div class="kpi estatico ${cor}">
     <div class="kpi-rotulo">${rot}</div><div class="kpi-valor">${valor}</div>
     <div class="kpi-sub">${sub}</div></div>`;
+  const B = ESP.banco, noBanco = B && B.tem_banco;
+  els("e-fechado").innerHTML += avisoDoBanco(B, null);
   els("e-kpis").innerHTML = [
     kpi("Trabalhado", hm(r.trabalhado), "", `em ${r.dias} dia(s) contados`),
     kpi("Previsto", hm(r.previsto), "", "o que a escala pedia"),
-    kpi("Extra", hm(r.extra), "verde", "acima do previsto"),
-    kpi("Débito", hm(r.debito), "vermelho", "atraso e saída antes da hora"),
+    kpi(noBanco ? "Extra → banco" : "Extra", hm(noBanco ? B.extra_banco : r.extra), "verde", noBanco ? "acima do previsto, desde o início do banco" : "acima do previsto"),
+    kpi(noBanco ? "Débito → banco" : "Débito", hm(noBanco ? B.debito_banco : r.debito), "vermelho", noBanco ? "atraso e saída antes; a falta do dia inteiro, não" : "atraso e saída antes da hora"),
+    ...kpisDoBanco(B, kpi),
     kpi("Faltas", r.faltas, "vermelho", "dias sem batida e sem justificativa"),
     kpi("Abonados", r.abonados, "ciano", "atestado, férias, folga aprovada"),
     kpi("Batida faltando", r.incompletos, "ambar", "dias com batida ímpar"),

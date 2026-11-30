@@ -365,6 +365,23 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (6) — O banco de horas na ficha e no espelho da pessoa
+
+O dono: *"no espelho do mês de uma pessoa que está cadastrada com banco de horas (…) ninguém tem informação nenhuma de
+que essa pessoa opta por banco (…) gera dúvida quando você vê extra e débito (…) onde é que eu acompanho o banco de
+hora individual? (…) tem que estar atrelado à pessoa, dentro da aba ponto"*. O acompanhamento individual existia só em
+Ponto › Banco de horas (clicando no nome) — ninguém achava.
+- **A ficha, área Ponto:** aba nova **"🏦 Banco de horas"** (só para quem tem banco ou compensação no mês): o regime e
+  as regras em uma frase, o acordo pendente, o saldo até ontem, o que vence, mês a mês, os lançamentos e **"Lançar à
+  mão"** (DP). E no alto da ficha, a etiqueta "🏦 Banco de 12 meses…", que leva à aba.
+- **O espelho do mês** (ficha e aba Espelho): o aviso "🏦 Banco de 12 meses: a extra e o débito abaixo não vão para a
+  folha: vão para o banco (…) este mês põe +Xh; saldo até ontem…", e os números "Extra → banco", "Débito → banco",
+  "Este mês no banco" e "Saldo do banco". Os de "→ banco" contam só desde o início do banco e sem a falta do dia
+  inteiro (na 1ª versão o débito vinha do resumo do mês — com as faltas — e dava 117 h contra +5 h no banco; achado no
+  navegador). Compensação no mês: o aviso e a "Sobra do mês".
+- Servidor: `banco.conta_do_dia` (a regra do dia, usada também pelo saldo) e `banco.no_espelho`; o espelho
+  (`/erp/api/ponto/espelho/<id>`) leva `banco`. Testes em `test_ponto_banco_horas_buracos_banco.py`.
+
 ## 30/11/2026 (5) — O pedido completo a um clique do espelho; o histórico nas Validações
 
 O dono, num dia com "Falta parcial · batida faltando · Entrada 07:30" e "Declaração de comparecimento — abonado só o

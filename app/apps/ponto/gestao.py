@@ -964,6 +964,8 @@ def ponto_api_espelho(colaborador_id: int):
         from .core import trocas
         esp["trocas"] = trocas.da_pessoa(conn, colaborador_id, dt.date.fromisoformat(esp["inicio"]),
                                          dt.date.fromisoformat(esp["fim"]), esp=esp)
+        # o banco de horas no espelho (30/11/2026): o regime, o que o mês põe no banco e o saldo
+        esp["banco"] = banco.no_espelho(conn, colaborador_id, (esp.get("pessoa") or {}).get("regime_banco"), esp["dias"])
     return _ok(**esp)
 
 

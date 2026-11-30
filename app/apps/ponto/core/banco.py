@@ -161,15 +161,11 @@ def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = Non
     dos_dias: dict[str, int] = {}
     folha_fora = 0
     for d in esp["dias"]:
-        if d["falta"]:
-            continue
-        extra = d["extra"]
-        if extra and vai_para_a_folha(d):          # domingo e feriado: para a folha, não para o banco
-            folha_fora += extra
-            extra = 0
+        no_banco, na_folha = conta_do_dia(d)
+        folha_fora += na_folha
         chave = d["data"][:7]
-        por_mes[chave] = por_mes.get(chave, 0) + extra - d["debito"]
-        dos_dias[chave] = dos_dias.get(chave, 0) + extra - d["debito"]
+        por_mes[chave] = por_mes.get(chave, 0) + no_banco
+        dos_dias[chave] = dos_dias.get(chave, 0) + no_banco
     lancamentos = db.todos(conn, """
         SELECT * FROM ponto.banco_lancamentos WHERE colaborador_id = :c AND data BETWEEN :i AND :f
          ORDER BY data, id
@@ -192,6 +188,41 @@ def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = Non
                               "criado_em": horario.texto(l["criado_em"])} for l in lancamentos],
                 vencimentos=vencimentos, domingo_e_feriado_na_folha=folha_fora)
     return base
+
+
+def conta_do_dia(d: dict) -> tuple[int, int]:
+    """PURA. (o que o dia põe no banco — extra menos atraso/saída antes —, a hora extra que vai para a folha). A falta
+    do dia inteiro não entra (é desconto em folha); a extra de domingo e feriado vai para a folha."""
+    if d.get("falta"):
+        return 0, 0
+    extra = int(d.get("extra") or 0)
+    if extra and vai_para_a_folha(d):
+        return -int(d.get("debito") or 0), extra
+    return extra - int(d.get("debito") or 0), 0
+
+
+def no_espelho(conn: Connection, colaborador_id: int, regime: Optional[str], dias: list[dict]) -> Optional[dict]:
+    """O BANCO NO ESPELHO DO MÊS (30/11/2026, o dono: "na hora que a gente abre ele, ninguém tem informação nenhuma
+    de que essa pessoa opta por banco (…) gera dúvida quando você vê extra e débito"): o regime, o que ESTE mês põe
+    ou tira do banco, o que foi para a folha, o saldo e o que vence logo. Sem banco, None."""
+    if regime not in REGIMES or regime == "SEM_BANCO":
+        return None
+    s = saldo(conn, colaborador_id)
+    # só os dias que contam para o banco: desde o início dele, sem o dia ainda aberto; a falta do dia inteiro fica fora
+    # (é desconto em folha) — por isso a extra e o débito daqui não são os do resumo do mês
+    desde = s.get("inicio") or "0000-00-00"
+    contados = [d for d in dias if d.get("situacao") not in ("FUTURO", "EM_ANDAMENTO", "FORA_DO_CONTRATO")
+                and d["data"] >= desde and not d.get("falta")]
+    no_mes = sum(conta_do_dia(d)[0] for d in contados)
+    na_folha = sum(conta_do_dia(d)[1] for d in contados)
+    extra_banco = sum(int(d.get("extra") or 0) for d in contados if not vai_para_a_folha(d))
+    debito_banco = sum(int(d.get("debito") or 0) for d in contados)
+    hoje = horario.hoje()
+    return {"regime": regime, "regime_rotulo": ROTULOS[regime], "tem_banco": tem_banco(regime),
+            "resultado_do_mes": no_mes, "na_folha": na_folha, "saldo": s["saldo"], "inicio": s.get("inicio"),
+            "extra_banco": extra_banco, "debito_banco": debito_banco,
+            "acordo_pendente": s.get("acordo_pendente", False), "aviso": s.get("aviso"),
+            "vence_logo": [v for v in s["vencimentos"] if (dt.date.fromisoformat(v["vence_em"]) - hoje).days <= 30]}
 
 
 def creditos_que_sobram(dos_dias: dict[str, int], lancamentos: list[dict]) -> list[list]:

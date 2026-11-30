@@ -202,3 +202,29 @@ def test_o_dp_lanca_a_folga_do_banco_no_erp(app, mundo, banco):
         lanc = db.todos(conn, "SELECT tipo, minutos FROM ponto.banco_lancamentos WHERE colaborador_id = :c",
                         c=mundo["joao"])
     assert [(l["tipo"], l["minutos"]) for l in lanc] == [("FOLGA", -540)]
+
+
+def test_a_conta_do_dia_para_o_banco():
+    assert bh.conta_do_dia({"data": "2026-11-24", "extra": 60, "debito": 0}) == (60, 0)
+    assert bh.conta_do_dia({"data": "2026-11-24", "extra": 0, "debito": 30}) == (-30, 0)
+    assert bh.conta_do_dia({"data": "2026-11-29", "extra": 240, "debito": 0}) == (0, 240)        # domingo: folha
+    assert bh.conta_do_dia({"data": "2026-11-24", "falta": True, "debito": 540}) == (0, 0)       # falta: folha
+
+
+@pytest.mark.banco
+def test_o_espelho_diz_que_a_pessoa_tem_banco(app, mundo, banco):
+    """30/11/2026, o dono: "na hora que a gente abre ele, ninguém tem informação nenhuma de que essa pessoa opta por
+    banco" — o espelho leva o regime, o que o mês põe no banco e o saldo."""
+    from app.apps.ponto import horario
+    dp = como(app, mundo["dp"])
+    assert dp.get(f"/erp/api/ponto/espelho/{mundo['joao']}").get_json()["banco"] is None
+    dia = dias_de_trabalho_antes(banco, horario.hoje(), quantos=1, dias_da_semana=(0, 1, 2, 3))[0]
+    _regime(dp, mundo, "BANCO_12_MESES", dia)
+    for h in (7, 11, 12, 19):                                           # 2 h a mais
+        bater_via_chave(app, CPF_JOAO, local(dia, h, 0))
+    b = dp.get(f"/erp/api/ponto/espelho/{mundo['joao']}?competencia={dia:%Y-%m}").get_json()["banco"]
+    assert b["tem_banco"] and b["regime"] == "BANCO_12_MESES" and b["acordo_pendente"] is True
+    assert b["extra_banco"] == 120 and b["debito_banco"] == 0 and b["resultado_do_mes"] == 120 and b["saldo"] == 120
+    _regime(dp, mundo, "COMPENSACAO_MENSAL")
+    b = dp.get(f"/erp/api/ponto/espelho/{mundo['joao']}?competencia={dia:%Y-%m}").get_json()["banco"]
+    assert b["tem_banco"] is False and b["regime"] == "COMPENSACAO_MENSAL"
