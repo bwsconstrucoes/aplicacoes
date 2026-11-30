@@ -136,14 +136,21 @@ def _data(valor, campo: str) -> dt.date:
         raise ErroDeValidacao(f"{campo} ilegível (AAAA-MM-DD)", campo=campo) from e
 
 
-def pessoa_no_alcance(conn: Connection, quem: Quem, colaborador_id: int) -> bool:
+def pessoa_no_alcance(conn: Connection, quem: Quem, colaborador_id: int,
+                      alcance: Optional[dict[int, set[int]]] = None) -> bool:
+    """`alcance` é o mapa pessoa → obras já lido em bloco, quando houver.
+
+    Sem ele, cada chamada custa DUAS idas ao banco — tolerável numa conferência
+    avulsa, caro dentro de um laço (ver `cadastros.obras_de_varias_pessoas`).
+    """
     if quem.pessoas is not None:
         return int(colaborador_id) in quem.pessoas
     if quem.colaborador_id is not None:
         return quem.colaborador_id == colaborador_id
     if quem.obras is None:
         return True
-    obras = cadastros.obras_da_pessoa(conn, colaborador_id)
+    obras = (alcance.get(int(colaborador_id), set()) if alcance is not None
+             else cadastros.obras_da_pessoa(conn, colaborador_id))
     return bool(obras & set(quem.obras))
 
 
@@ -709,10 +716,18 @@ def listar(conn: Connection, quem: Quem, *, status: str | None = None,
     sql += " ORDER BY oc.id DESC LIMIT :lim"
     saida = []
     regra = {t: validacao.etapas_do_tipo(conn, t) for t in ETAPAS}
-    for o in db.todos(conn, sql, **params):
+    # ⚑ AS OBRAS DE TODA A LISTA NUMA LEITURA SÓ (30/11/2026). Antes, cada
+    # ocorrência perguntava as obras da pessoa dela — duas idas ao banco cada,
+    # até 2.000 numa abertura da tela de validações. Era a segunda rota mais
+    # cara do sistema (14,8 s de média, pela tela de Saúde).
+    linhas = db.todos(conn, sql, **params)
+    alcance = cadastros.obras_de_varias_pessoas(
+        conn, [o["colaborador_id"] for o in linhas if o.get("colaborador_id")])
+    for o in linhas:
         j = _para_json(o, quem, regra[o["tipo"]])
         j["pode_decidir"] = (j["etapa_atual"] is not None
-                             and _pode_na_etapa(conn, quem, o, j["etapa_atual"]))
+                             and _pode_na_etapa(conn, quem, o, j["etapa_atual"],
+                                                alcance))
         saida.append(j)
     return saida
 
@@ -764,7 +779,8 @@ def _etapa_atual(o: dict) -> Optional[str]:
     return {"AGUARDANDO_SUPERVISOR": SUPERVISOR, "AGUARDANDO_DP": DP}.get(o["status"])
 
 
-def _pode_na_etapa(conn: Connection, quem: Quem, o: dict, etapa: str) -> bool:
+def _pode_na_etapa(conn: Connection, quem: Quem, o: dict, etapa: str,
+                   alcance: Optional[dict[int, set[int]]] = None) -> bool:
     if quem.colaborador_id is not None:
         return False
     if etapa == DP:
@@ -774,7 +790,7 @@ def _pode_na_etapa(conn: Connection, quem: Quem, o: dict, etapa: str) -> bool:
     obra = o.get("obra_id") or o.get("obra_principal_id")
     if quem.alcanca_obra(obra):
         return True
-    return pessoa_no_alcance(conn, quem, o["colaborador_id"])
+    return pessoa_no_alcance(conn, quem, o["colaborador_id"], alcance)
 
 
 def decidir(conn: Connection, ocorrencia_id: int, quem: Quem, *, aprovar: bool,
