@@ -365,6 +365,29 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (5) — O pedido completo a um clique do espelho; o histórico nas Validações
+
+O dono, num dia com "Falta parcial · batida faltando · Entrada 07:30" e "Declaração de comparecimento — abonado só o
+período": *"a partir do espelho do ponto, a gente poder clicar e já visualizar com facilidade que documento é aquele
+e o que é que foi pedido exatamente (…) o que foi validado eu não consigo mais ver"*.
+- **O clique:** no espelho (ficha e aba Espelho) a etiqueta do atestado, da licença, do abono, da declaração e da
+  compensação virou botão (🔎) que abre a janela do pedido; no Quadro também (`quadro` manda `ocorrencia_id`).
+- **A janela do pedido** (`htmlDoPedido` + `detalheDoPedido`): os dias; a hora pedida no ajuste; os dois dias da
+  compensação; na declaração, o horário dela e **o que foi abonado** ("só o período — das 07:30 às 09:33 (2h03); o
+  resto do dia é julgado pelas batidas", o dia todo, N horas, nada); médico/CRM/CID; o que a leitura automática achou;
+  e o documento com a imagem já na janela (PDF: o botão). `abono_minutos` passou a ir no JSON do pedido.
+- **O histórico:** Validações ganhou "⏳ Esperando decisão | 📜 Já decididos (histórico)" (também `?visao=decididos`):
+  pedidos aprovados, negados e cancelados e batidas validadas/rejeitadas, pela data da DECISÃO (sem datas, os últimos
+  30 dias; até 186), com quem decidiu e por quê; usa os filtros do lado (pessoa, período, obra, tipo); clique abre
+  tudo. Rota `/erp/api/ponto/validacoes/decididos` (`validacoes.decididos`, `ocorrencias.listar_decididos`), no
+  alcance de quem olha.
+- De passagem: a declaração NEGADA aparecia como "falta decidir o abono" — agora "Declaração de comparecimento".
+- **O caso dele (explicado, sem mudança):** batidas 12:02, 13:00, 17:03 — falta a ENTRADA da manhã. A declaração
+  abonou só o período dela; o resto da manhã sem batida ficou falta (2h27). Se a pessoa voltou ao trabalho depois da
+  consulta e esqueceu de bater, o certo é o ajuste da entrada com a HORA EM QUE CHEGOU — o "07:30" do aviso é a hora
+  da escala, não a sugestão certa nesse caso.
+- Testes: `tests/test_ponto_validacoes_historico_banco.py`. Telas conferidas no navegador. SEM MIGRAÇÃO.
+
 ## 30/11/2026 (4) — O almoço de 5 minutos deixou de ser "batida repetida"
 
 O dono: *"um ponto batido em menos de 10 minutos, só que a pessoa praticamente não tirou o almoço (…) está considerando

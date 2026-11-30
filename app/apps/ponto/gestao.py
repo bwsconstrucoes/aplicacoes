@@ -1124,6 +1124,26 @@ def ponto_api_decidir_batida_dp(marcacao_id: int):
 # 04/10/2026: "uma tela onde liste tudo que está pendente para validação (…)
 # filtrar por obra, período (…) poder ver os mosaicos também").
 # ---------------------------------------------------------------------------
+@bp.route("/erp/api/ponto/validacoes/decididos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_validacoes_decididos():
+    """O histórico das Validações (30/11/2026): o que já foi decidido no período, com quem decidiu e por quê."""
+    quem = _quem()
+    a = request.args
+    with db.conexao() as conn:
+        obra_id = None
+        if a.get("obra"):
+            o = cadastros.resolver_obra(conn, a.get("obra"))
+            if not o or not quem.alcanca_obra(o["id"]):
+                raise NaoEncontrado("obra não encontrada")
+            obra_id = int(o["id"])
+        from .core import validacoes as val
+        r = val.decididos(conn, quem, obra_id=obra_id, de=a.get("de"), ate=a.get("ate"), busca=a.get("busca") or "")
+    return _ok(**r)
+
+
 @bp.route("/erp/api/ponto/validacoes")
 @login_obrigatorio
 @permissao("ver_ponto")

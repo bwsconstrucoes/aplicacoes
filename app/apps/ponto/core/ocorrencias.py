@@ -535,7 +535,10 @@ def _para_json(o: dict, quem: Quem, etapas: tuple | None = None) -> dict:
                   "Compensação de horas" if o["tipo"] == "COMPENSACAO" and o.get("subtipo") == "HORAS" else
                   SUBTIPOS_ABONO[o["subtipo"]] if o["tipo"] == "ABONO" and o.get("subtipo") in SUBTIPOS_ABONO else
                   (f"Declaração de comparecimento — {int(o['abono_minutos']) // 60}h{int(o['abono_minutos']) % 60:02d} abonadas"
-                   if o.get("subtipo") == "DECL_HORAS" and o.get("abono_minutos") else NOME_DECLARACAO[o["subtipo"]])
+                   if o.get("subtipo") == "DECL_HORAS" and o.get("abono_minutos") else
+                   # a negada ou cancelada não está "esperando o abono" (30/11/2026)
+                   "Declaração de comparecimento" if o["subtipo"] == "DECLARACAO" and o["status"] in ("NEGADA", "CANCELADA")
+                   else NOME_DECLARACAO[o["subtipo"]])
                   if e_declaracao(o) else
                   ROTULO_TIPO[o["tipo"]] + (f" — {MOTIVO_LOTE}" if o.get("subtipo") == SUBTIPO_LOTE else
                                             f" — {_NOME_SUBTIPO.get(o['subtipo'], o['subtipo']).split(' (')[0].lower()}"
@@ -553,6 +556,7 @@ def _para_json(o: dict, quem: Quem, etapas: tuple | None = None) -> dict:
         "horario": horario.texto(o.get("horario")),
         "dia_trabalhado": o["dia_trabalhado"].isoformat() if o.get("dia_trabalhado") else None,
         "minutos": o.get("minutos"), "declaracao": e_declaracao(o),
+        "abono_minutos": o.get("abono_minutos"),
         "declaracao_periodo": (f"{horario.para_local(o['horario']):%H:%M} às "
                                f"{horario.para_local(o['horario']) + dt.timedelta(minutes=int(o['minutos'] or 0)):%H:%M}"
                                if e_declaracao(o) and o.get("horario") and o.get("minutos") else None),
@@ -645,6 +649,41 @@ def trocar_obra(conn: Connection, ocorrencia_id: int, quem: Quem, *, obra: str, 
                  m=motivo[:500], u=quem.usuario_id, n=quem.nome[:120])
     logger.info("Ponto: pedido %d — obra corrigida de %s para %s por %s", ocorrencia_id, de, nova["codigo"], quem.nome)
     return obter(conn, ocorrencia_id, quem)
+
+
+def listar_decididos(conn: Connection, quem: Quem, *, de: dt.date, ate: dt.date, obra_id: int | None = None,
+                     limite: int = 500) -> list[dict]:
+    """O HISTÓRICO DAS VALIDAÇÕES (30/11/2026, o dono: "o que foi validado eu não consigo mais ver"): os pedidos
+    decididos (aprovados, negados, cancelados) com a decisão entre `de` e `ate`, do mais recente ao mais antigo, no
+    alcance de quem olha. `decidido_em` e `decidido_por` dizem quem fechou o pedido."""
+    _nomes_das_licencas(conn)
+    quando = "COALESCE(oc.dp_em, oc.supervisor_em, oc.atualizado_em, oc.criado_em)"
+    sql = (_SQL + f""" WHERE oc.status IN ('APROVADA', 'NEGADA', 'CANCELADA')
+                        AND ({quando} AT TIME ZONE 'America/Fortaleza')::date BETWEEN :de AND :ate""")
+    params = {"de": de, "ate": ate, "lim": max(1, min(int(limite), 1000))}
+    if obra_id:
+        sql += " AND (oc.obra_id = :ob OR (oc.obra_id IS NULL AND c.obra_id = :ob))"
+        params["ob"] = obra_id
+    if quem.colaborador_id is not None:
+        sql += " AND oc.colaborador_id = :eu"
+        params["eu"] = quem.colaborador_id
+    elif quem.obras is not None:
+        sql += """ AND (c.obra_id = ANY(:obras) OR EXISTS (
+                   SELECT 1 FROM ponto.colaborador_obras co
+                    WHERE co.colaborador_id = c.id AND co.obra_id = ANY(:obras)))"""
+        params["obras"] = list(quem.obras) or [0]
+    sql += f" ORDER BY {quando} DESC, oc.id DESC LIMIT :lim"
+    regra = {t: validacao.etapas_do_tipo(conn, t) for t in ETAPAS}
+    saida = []
+    for o in db.todos(conn, sql, **params):
+        j = _para_json(o, quem, regra[o["tipo"]])
+        em = o.get("dp_em") or o.get("supervisor_em") or o.get("atualizado_em") or o.get("criado_em")
+        j["decidido_em"] = horario.texto(em)
+        j["decidido_por"] = (o.get("dp_nome") or o.get("supervisor_nome")
+                             or ("quem pediu (cancelou)" if o["status"] == "CANCELADA" else "—"))
+        j["pedido_por"] = pedido_por(o["origem"], o["solicitado_por"], o["colaborador_nome"])
+        saida.append(j)
+    return saida
 
 
 def listar(conn: Connection, quem: Quem, *, status: str | None = None,

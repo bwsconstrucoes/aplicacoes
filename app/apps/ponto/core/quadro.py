@@ -182,6 +182,7 @@ def _linha(p: dict, d: dict, etiquetas: set[str], marcas: list[dict]) -> dict:
         "pre_assinalado": d.get("pre_assinalado") or [],
         "so_entrada_e_saida": bool(d.get("so_entrada_e_saida")),       # o vigia: sem intervalo (04/11/2026)
         "ocorrencia": (d.get("ocorrencia") or {}).get("rotulo"),
+        "ocorrencia_id": (d.get("ocorrencia") or {}).get("id"),       # o clique abre o pedido (30/11/2026)
         "pendentes": [{"id": x["id"], "tipo": x["tipo"], "status": x["status"], "rotulo": x["rotulo"],
                        "hora": x.get("hora")} for x in d.get("pendentes") or []],
         "em_analise": d.get("em_analise") or 0, "alertas": d.get("_alertas") or [],

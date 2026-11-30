@@ -851,6 +851,11 @@
    topo para caso eu role a tela"): o título e o aprovar das marcadas, sempre à mão. #}
 <div class="v-fixo">
 <h2>Validações <small>tudo o que espera uma decisão, numa lista só</small></h2>
+{# O HISTÓRICO (30/11/2026, o dono: "o que foi validado eu não consigo mais ver"): os mesmos filtros do lado #}
+<div class="barra-acoes" id="v-visao" style="margin:0 0 8px">
+  <button class="btn" type="button" data-v-visao="esperando">⏳ Esperando decisão</button>
+  <button class="btn secundario" type="button" data-v-visao="decididos">📜 Já decididos (histórico)</button>
+</div>
 <div id="mensagem"></div>
 <div class="barra-lote" id="v-lote" hidden>
   <button class="btn" id="v-lote-btn" type="button">Aprovar / validar selecionados (0)</button>
@@ -862,7 +867,16 @@
 {# as permutas que o sistema achou nas batidas (31/10/2026): sugestão, quem trata o ponto aplica #}
 <div id="v-permutas" class="oculto"></div>
 
-<div class="tabela-wrap">
+<div class="tabela-wrap" id="v-historico" hidden>
+  <div class="tabela-barra"><span class="resumo" id="v-h-resumo">carregando…</span></div>
+  <div class="validacoes-lista"><table class="validacoes-tabela">
+    <thead><tr><th class="sem-ordem">Decidido em</th><th class="sem-ordem">Resultado</th><th class="sem-ordem">Tipo</th>
+      <th class="sem-ordem">Pessoa</th><th class="sem-ordem">O que foi pedido</th><th class="sem-ordem">Quem decidiu</th>
+      <th class="sem-ordem">Por quê</th></tr></thead>
+    <tbody id="v-h-corpo"></tbody></table></div>
+  <div class="vazio oculto" id="v-h-vazio"><b>Nada decidido</b>no período e com estes filtros.</div>
+</div>
+<div class="tabela-wrap" id="v-esperando">
   <div class="tabela-barra"><span class="resumo" id="v-resumo">carregando…</span></div>
   <div class="validacoes-lista"><table class="validacoes-tabela">
     <thead><tr><th class="sem-ordem" style="width:28px"><input type="checkbox" id="v-todos"
@@ -2006,10 +2020,15 @@ function linhaDoEspelho(d, E, podeAjustar) {
     ? `<span class="chip qd-falta" title="a escala esperava ${escapar(d.faltando.map(f => f.sugestao).join(", "))}">nenhuma batida — esperava ${d.faltando.length}</span>`
     : (d.faltando || []).map(f => `<span class="chip qd-falta" title="falta a ${escapar(f.rotulo.toLowerCase())} — a escala esperava ${escapar(f.sugestao)}">${escapar(f.rotulo)} ${escapar(f.sugestao)}</span>`).join("");
   const ocorr = [
-    d.ocorrencia ? `<span class="selo pago">${escapar(d.ocorrencia.rotulo)}</span>` : "",
-    ...(d.declaracoes || []).filter(x => !d.ocorrencia || x.id !== d.ocorrencia.id).map(x => `<span class="selo pago">${escapar(x.rotulo)}</span>`),
-    d.compensacao ? `<small>${d.compensacao.rotulo && /^(Troca de plantão|Permuta) com/.test(d.compensacao.rotulo)
-      ? `🔁 ${escapar(d.compensacao.rotulo)} (trabalhou a noite do colega)` : "trabalhou no lugar de uma folga"}</small>` : "",
+    // o clique abre o pedido completo — o que foi pedido, o que foi abonado, quem decidiu e o documento (30/11/2026,
+    // o dono: "a partir do espelho do ponto, a gente poder clicar e já visualizar com facilidade que documento é aquele")
+    d.ocorrencia ? (d.ocorrencia.id ? `<button type="button" class="selo pago" data-pedido="${d.ocorrencia.id}" title="clique para ver o pedido completo e o documento">${escapar(d.ocorrencia.rotulo)} 🔎</button>`
+      : `<span class="selo pago">${escapar(d.ocorrencia.rotulo)}</span>`) : "",
+    ...(d.declaracoes || []).filter(x => !d.ocorrencia || x.id !== d.ocorrencia.id).map(x => x.id
+      ? `<button type="button" class="selo pago" data-pedido="${x.id}" title="clique para ver o pedido completo e o documento">${escapar(x.rotulo)} 🔎</button>`
+      : `<span class="selo pago">${escapar(x.rotulo)}</span>`),
+    d.compensacao ? `<button type="button" class="link-btn" ${d.compensacao.id ? `data-pedido="${d.compensacao.id}"` : ""} title="ver a compensação"><small>${d.compensacao.rotulo && /^(Troca de plantão|Permuta) com/.test(d.compensacao.rotulo)
+      ? `🔁 ${escapar(d.compensacao.rotulo)} (trabalhou a noite do colega)` : "trabalhou no lugar de uma folga"}</small></button>` : "",
     ...(d.pendentes || []).filter(o => o.tipo !== "AJUSTE_BATIDA").map(o => o.id
       ? `<button type="button" class="selo aguardando" data-pedido="${o.id}" title="clique para ver e decidir">${escapar(o.rotulo)} esperando</button>`
       : `<span class="selo aguardando">${escapar(o.rotulo)} esperando</span>`),
@@ -2700,6 +2719,39 @@ function depoisDeDecidir() {
   if (typeof QD !== "undefined" && QD && els("qd-tabela")) qdMontar();
 }
 
+// as linhas do que foi pedido: os dias, a hora, o período da declaração, o que o DP abonou, o médico, a leitura
+function detalheDoPedido(p) {
+  const out = [];
+  const dias = p.data_fim && p.data_fim !== p.data_inicio
+    ? `de <b>${escapar(dataBR(p.data_inicio))}</b> a <b>${escapar(dataBR(p.data_fim))}</b> (${p.dias} dias)`
+    : `<b>${escapar(dataBR(p.data_inicio))}</b>`;
+  if (p.tipo === "AJUSTE_BATIDA") out.push(["Batida pedida", `${dias}, às <b>${escapar((p.horario || "").slice(-5) || "?")}</b>`]);
+  else if (p.tipo === "COMPENSACAO" && p.dia_trabalhado)
+    out.push(["Os dois dias", p.subtipo === "HORAS"
+      ? `horas a menos em <b>${escapar(dataBR(p.data_inicio))}</b>, pagas pelas horas a mais de <b>${escapar(dataBR(p.dia_trabalhado))}</b>`
+      : `folga em ${dias}; trabalho em <b>${escapar(dataBR(p.dia_trabalhado))}</b>`]);
+  else out.push(["Dias", dias]);
+  if (p.declaracao) {
+    out.push(["Na declaração", p.declaracao_periodo ? `das <b>${escapar(p.declaracao_periodo)}</b> (${hm(p.minutos || 0)})` : "sem horário"]);
+    const abono = {DECLARACAO: "ainda não decidido", DECL_TOTAL: "o dia todo",
+      DECL_PERIODO: p.declaracao_periodo ? `só o período da declaração — das ${p.declaracao_periodo} (${hm(p.minutos || 0)}); o resto do dia é julgado pelas batidas` : "só o período da declaração",
+      DECL_HORAS: `${hm(p.abono_minutos || 0)} — o resto do dia é julgado pelas batidas`, DECL_NADA: "nada — o dia é julgado pelas batidas"}[p.subtipo];
+    if (abono) out.push(["O que foi abonado", `<b>${escapar(abono)}</b>`]);
+  } else if (["ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "FOLGA_BANCO"].includes(p.tipo)) {
+    out.push(["O que foi abonado", p.status === "APROVADA" ? `<b>os dias inteiros</b>${p.tipo === "FOLGA_BANCO" ? " — as horas saíram do banco" : ""}` : "nada, enquanto não for aprovado"]);
+  } else if (p.tipo === "ABONO") {
+    out.push(["O que foi abonado", p.minutos ? `<b>${hm(p.minutos)}</b> do dia — o resto é julgado pelas batidas` : "<b>os dias inteiros</b>"]);
+  }
+  if (p.medico || p.crm || p.cid) out.push(["Médico", escapar([p.medico, p.crm ? `CRM ${p.crm}` : "", p.cid ? `CID ${p.cid}` : ""].filter(Boolean).join(" · "))]);
+  const l = p.leitura_ia;
+  if (l && typeof l === "object" && (l.data_inicio || l.horario_inicio || l.dias_afastamento != null)) {
+    out.push(["Lido no documento", escapar([l.data_inicio ? `a partir de ${dataBR(l.data_inicio)}` : "",
+      l.dias_afastamento != null ? `${l.dias_afastamento} dia(s)` : "", l.horario_inicio ? `das ${l.horario_inicio} às ${l.horario_fim || "?"}` : "",
+      l.medico || "", l.legivel === false ? "pouco legível" : ""].filter(Boolean).join(" · ")) + "<small>leitura automática — confira com o papel</small>"]);
+  }
+  return out;
+}
+
 function htmlDoPedido(p) {
   const por = p.pedido_por || {};
   const linhas = [
@@ -2714,6 +2766,9 @@ function htmlDoPedido(p) {
     ["Quando pediu", escapar(quando(p.criado_em))],
     ["Motivo", escapar(p.descricao || "—")],
   ];
+  // O QUE FOI PEDIDO E O QUE FOI ABONADO, por inteiro (30/11/2026, o dono: "não consigo visualizar exatamente o que
+  // é que foi pedido e como foi pedido. Qual foi a hora, o que é que foi abonado exatamente")
+  linhas.splice(1, 0, ...detalheDoPedido(p));
   if (p.supervisor) linhas.push(["Responsável da obra", `${escapar(p.supervisor)} — ${escapar(quando(p.supervisor_em))}`]);
   if (p.dp) linhas.push(["DP", `${escapar(p.dp)} — ${escapar(quando(p.dp_em))}`]);
   if (p.motivo_negativa) linhas.push(["Por que foi negado", escapar(p.motivo_negativa)]);
@@ -2722,7 +2777,10 @@ function htmlDoPedido(p) {
     `de <b>${escapar(a.de || "—")}</b> para <b>${escapar(a.para || "—")}</b> — ${escapar(a.por)}, ${escapar(quando(a.em))}<small>${escapar(a.motivo)}</small>`]));
   if (p.tem_documento) linhas.push(["Documento", p.documento_id
     ? `<button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}"
-        data-legenda="${escapar(`${p.colaborador} — ${p.rotulo}`)}">ver o documento</button>`
+        data-legenda="${escapar(`${p.colaborador} — ${p.rotulo}`)}">ver o documento em tela cheia</button>
+       <img src="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}" alt="" loading="lazy"
+         style="display:block; max-width:100%; max-height:360px; margin-top:6px; border:1px solid var(--borda); border-radius:8px; cursor:zoom-in"
+         onerror="this.remove()" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}" data-legenda="${escapar(`${p.colaborador} — ${p.rotulo}`)}">`
     : `<span class="suave">guardado — documento de saúde, só o DP abre</span>`]);
   return `<dl class="bt-ficha">${linhas.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
 }
@@ -4214,7 +4272,7 @@ function qdDesenhar() {
       <td><span class="selo ${(SITUACAO_DIA[l.situacao] || ["outro"])[0]}">${escapar(l.situacao_rotulo)}</span></td>
       <td class="dados">${escapar(l.obra_do_dia || "—")}</td>
       <td><small style="margin:0">${escapar(l.feriado ? `feriado: ${l.feriado}` : (l.escala || "—"))}</small></td>
-      <td><small style="margin:0">${[l.ocorrencia ? escapar(l.ocorrencia) : "",
+      <td><small style="margin:0">${[l.ocorrencia ? (l.ocorrencia_id ? `<button type="button" class="link-btn" data-pedido="${l.ocorrencia_id}" title="ver o pedido completo e o documento">${escapar(l.ocorrencia)}</button>` : escapar(l.ocorrencia)) : "",
           ...l.pendentes.map(p => `<button type="button" class="link-btn" data-pedido="${p.id}">pedido: ${escapar(p.rotulo)}${p.hora ? ` ${escapar(p.hora)}` : ""}</button>`),
           l.em_analise ? `${l.em_analise} em conferência` : "",
           ...(l.declaracoes || []).map(x => `<button type="button" class="link-btn" data-pedido="${x.id}">${escapar(x.rotulo)}${x.subtipo === "DECL_PERIODO" && x.minutos ? ` (${hm(x.minutos)})` : ""}</button>`),
@@ -5105,7 +5163,65 @@ async function carregarPermutasSugeridas() {
   }));
 }
 
+// ---- o histórico (30/11/2026) ----
+let VISAO_V = doUrl("visao") === "decididos" ? "decididos" : "esperando";
+const RESULTADO_PEDIDO = {APROVADA: ["aprovado", "✅ aprovado"], NEGADA: ["bloqueado", "❌ negado"], CANCELADA: ["outro", "cancelado"]};
+const RESULTADO_BATIDA = {VALIDA: ["aprovado", "✅ batida validada"], REJEITADA: ["bloqueado", "❌ batida rejeitada"]};
+function mostrarVisaoV() {
+  els("v-historico").hidden = VISAO_V !== "decididos";
+  els("v-esperando").hidden = VISAO_V === "decididos";
+  els("v-lote").hidden = VISAO_V === "decididos" || els("v-lote").hidden;
+  document.querySelectorAll("[data-v-visao]").forEach(b => b.className = b.dataset.vVisao === VISAO_V ? "btn" : "btn secundario");
+}
+document.querySelectorAll("[data-v-visao]").forEach(b => b.addEventListener("click", () => {
+  VISAO_V = b.dataset.vVisao;
+  const u = new URL(location.href);
+  VISAO_V === "decididos" ? u.searchParams.set("visao", "decididos") : u.searchParams.delete("visao");
+  history.replaceState(null, "", u);
+  mostrarVisaoV();
+  carregarValidacoes();
+}));
+async function carregarDecididos() {
+  const p = new URLSearchParams();
+  if (els("v-obra").value) p.set("obra", els("v-obra").value);
+  if (els("v-de").value) p.set("de", els("v-de").value);
+  if (els("v-ate").value) p.set("ate", els("v-ate").value);
+  if (els("v-busca").value.trim()) p.set("busca", els("v-busca").value.trim());
+  els("v-h-resumo").textContent = "carregando…";
+  let d;
+  try { d = await api(`/erp/api/ponto/validacoes/decididos?${p}`); } catch (e) { falhou(e); return; }
+  const linhas = [
+    ...d.pedidos.filter(x => !FILTRO.tipos.size || FILTRO.tipos.has(x.tipo)).map(x => {
+      const [cls, rot] = RESULTADO_PEDIDO[x.status] || ["outro", x.status];
+      return {em: x.decidido_em, html: `<tr style="cursor:pointer" data-pedido="${x.id}" title="clique para ver o pedido completo e o documento">
+        <td class="dados" data-rotulo="Decidido em">${escapar(quando(x.decidido_em))}</td>
+        <td data-rotulo="Resultado"><span class="selo ${cls}">${escapar(rot)}</span></td>
+        <td data-rotulo="Tipo">${escapar(x.declaracao ? "Declaração" : TIPOS_VAL[x.tipo] || x.tipo)}</td>
+        <td data-rotulo="Pessoa"><b>${escapar(x.colaborador)}</b><small>pedido por ${escapar((x.pedido_por || {}).nome || x.solicitado_por || "—")}</small></td>
+        <td data-rotulo="O que foi pedido">${escapar(x.rotulo)}<small>${escapar(dataBR(x.data_inicio))}${x.data_fim !== x.data_inicio ? ` a ${escapar(dataBR(x.data_fim))}` : ""}${x.declaracao_periodo ? ` · das ${escapar(x.declaracao_periodo)}` : x.horario && x.tipo === "AJUSTE_BATIDA" ? ` · às ${escapar(x.horario.slice(11, 16))}` : ""}${x.tem_documento ? " · 📎 documento" : ""}</small></td>
+        <td data-rotulo="Quem decidiu">${escapar(x.decidido_por || "—")}</td>
+        <td data-rotulo="Por quê" class="desc">${escapar(x.motivo_negativa || "")}</td></tr>`};
+    }),
+    ...(!FILTRO.tipos.size || FILTRO.tipos.has("BATIDA_EM_ANALISE") ? d.batidas : []).map(x => {
+      const [cls, rot] = RESULTADO_BATIDA[x.para] || ["outro", `${x.de} → ${x.para}`];
+      return {em: x.decidido_em, html: `<tr style="cursor:pointer" data-mapa-batida="${x.marcacao_id}" title="clique para ver a batida">
+        <td class="dados" data-rotulo="Decidido em">${escapar(quando(x.decidido_em))}</td>
+        <td data-rotulo="Resultado"><span class="selo ${cls}">${escapar(rot)}</span></td>
+        <td data-rotulo="Tipo">Batida em conferência</td>
+        <td data-rotulo="Pessoa"><b>${escapar(x.colaborador)}</b></td>
+        <td data-rotulo="O que foi pedido">batida de ${escapar(dataBR(x.data))} às ${escapar(x.hora)}${x.obra ? ` <small>obra ${escapar(x.obra)}</small>` : ""}</td>
+        <td data-rotulo="Quem decidiu">${escapar(x.decidido_por || "—")}</td>
+        <td data-rotulo="Por quê" class="desc">${escapar(x.motivo || "")}</td></tr>`};
+    })].sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  els("v-h-resumo").innerHTML = `<b>${linhas.length}</b> decisão(ões) de ${escapar(dataBR(d.de))} a ${escapar(dataBR(d.ate))}
+    <small class="suave" style="display:inline">· o período é o da DECISÃO (sem datas no filtro, os últimos 30 dias) · clique numa linha para ver tudo</small>`;
+  els("v-h-corpo").innerHTML = linhas.map(l => l.html).join("");
+  els("v-h-vazio").classList.toggle("oculto", linhas.length > 0);
+}
+
 async function carregarValidacoes() {
+  mostrarVisaoV();
+  if (VISAO_V === "decididos") return carregarDecididos();
   const p = new URLSearchParams(FP_V.parametros());
   if (els("v-obra").value) p.set("obra", els("v-obra").value);
   if (els("v-de").value) p.set("de", els("v-de").value);
