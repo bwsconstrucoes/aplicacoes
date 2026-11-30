@@ -7,6 +7,42 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 26/11/2026 (3) — (chat do DP) Tipo novo `erp.pedido_resolvido` (Telegram)
+
+Quando a solicitação ao DP fecha (pelo DP ou pelo agente), quem pediu recebe
+"✅ Pedido resolvido" pelo Telegram (`pessoal_solicitacoes.avisar_quem_pediu`).
+Nunca derruba o fechamento: falha no envio só vai para o log. Ver
+`erp/HISTORICO_PESSOAL.md`, 26/11/2026 (11).
+
+## 26/11/2026 (2) — (chat do DP) A janela antiga da ficha (`dlg-ficha`) saiu de `mensagens.html`
+
+O dono mandou apagar as fichas antigas ("é lixo"). `abrirFicha` agora só chama `abrirPessoa(id, "mensagens")`.
+
+## 26/11/2026 — (feito pelo chat do DP) O nome da pessoa abre o modal-ponte
+
+`templates/mensagens.html`, `abrirFicha`: abre `abrirPessoa(id, "mensagens")` (erp_base.html), o modal único da
+pessoa, já na aba Mensagens. Detalhe em `erp/HISTORICO_PESSOAL.md`, 26/11/2026 (4).
+
+## 25/11/2026 — o "55" repetido que vem do Make, e o nome de quem está sem DDD
+
+Dois casos que o dono trouxe da aba Enviadas.
+
+1. **Wyllyan "não recebe nada"**, mas o teste da ficha chegou no Telegram
+   dele. O aviso de SP CANCELADA, que vem do Make pelo `/telegram/enviar`,
+   chegou para `55555581984262674`: o 55 do país três vezes. Nenhuma busca
+   achava a pessoa, e o aviso caiu em "sem Telegram cadastrado". Quem repete
+   o 55 é o cenário do Make, que não se mexe (regra do dono). Do nosso lado:
+   `sem_55_repetido` no robô e na mensageria, ou seja, número com mais de 13
+   dígitos que começa com 55 perde os 55 da frente. O DDD 55 (RS) não se
+   confunde. Não deu para ver no banco quantas outras pessoas foram afetadas;
+   na aba Enviadas são as linhas "Envio externo" com número começando por
+   5555.
+2. **"Esse tem cadastro, mas não envia"**: o aviso de SP VALIDADA (ValidaSP)
+   sai para DOIS telefones, o do responsável e o do requerente. A cópia do
+   Anthonny chegou. A que falhou era para OUTRO número, (82) 99102-1992, sem
+   nome na tela. A aba Enviadas não dava nome a quem tem telefone SEM DDD no
+   cadastro, e agora dá (pelo final do número, de uma pessoa só).
+
 ## 25/11/2026 — (feito pelo chat do Pessoal) Tipo novo `erp.acesso_portal`
 
 Uma linha em `core.py` (TIPOS): "Pedido de acesso ao portal", política
@@ -861,3 +897,12 @@ Isso se faz **em fases, cada uma segura sozinha, sem mexer em pasta**:
 - **Make quebrava JSON com aspas** na mensagem do `/telegram/enviar`.
   Conserto: a rota aceita formulário e upload, além de JSON, e destrava `\n`
   literal. Sem data.
+
+## 27/11/2026 — (chat do Financeiro) tipo novo `erp.contrato_assinatura`
+
+Política **WhatsApp**: leva o link do contrato de empreita e o código de 6
+dígitos para quem assina — o empreiteiro, que é de fora e não tem o Telegram
+do bot, e o colaborador que assina pela empresa. Decisão do dono: *"vai ser o
+WhatsApp mesmo. WhatsApp e e-mail"*. Quem manda é
+`app/apps/erp/core/titulos/contrato_assinatura.py`. Detalhe em
+`app/apps/erp/HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).

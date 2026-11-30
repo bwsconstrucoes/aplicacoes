@@ -136,9 +136,22 @@ AREAS: tuple[dict[str, Any], ...] = (
     },
     {
         "chave": "financeiro",
-        "nome": "Pagamentos",
-        "explicacao": "pedir pagamento de nota, boleto, reembolso",
-        "pronta": False,
+        # ⚑ "FINANCEIRO", E EM TESTE SÓ COM O ADMINISTRADOR (27/11/2026). Ele:
+        # *"Pedir Pagamento, Fundo Fixo, Medição de Empreita e o Cadastro dela,
+        # Cancelar um Pedido e uma forma de listar e visualizar todos esses
+        # lançamentos, devem estar disponíveis no portal"* — e, na véspera:
+        # *"vamos deixar ele ativo somente para o administrador."*
+        #
+        # Para quem não é administrador a área continua aparecendo FECHADA,
+        # como antes. Abrir para a obra: `EM_TESTE_SO_ADMIN = False` em
+        # `core/titulos/portal_financeiro.py`. Quem decide é `liberado()`, lá.
+        "nome": "Financeiro",
+        "explicacao": "pedir pagamento, fundo fixo, contrato e medição de "
+                      "empreita, e acompanhar o que você pediu",
+        "pronta": True,
+        "so_tela": True,
+        "tela": "/erp/portal/financeiro",
+        "liberacao": "financeiro",
         "enquanto_isso": "Continue pedindo pagamento como você pede hoje.",
     },
     {
@@ -256,6 +269,13 @@ def areas(s: Session, eu: dict[str, Any]) -> list[dict[str, Any]]:
     quem = eu.get("usuario") if isinstance(eu, dict) else None
     saida = []
     for a in AREAS:
+        # A área EM TESTE: aberta só para quem `liberado()` deixa; para os
+        # demais, fechada com o aviso de sempre — "vai vir".
+        if a.get("liberacao") == "financeiro":
+            from app.apps.erp.core.titulos.portal_financeiro import liberado
+            saida.append({**a, "tipos": 0,
+                          "pronta": bool(quem is not None and liberado(quem))})
+            continue
         acao = a.get("acao")
         if acao and quem is not None and not pode(quem, acao):
             continue
@@ -416,7 +436,8 @@ def tipos(s: Session) -> list[dict[str, Any]]:
             if k not in svc_sp.TIPOS:
                 continue
             d = svc_sp.TIPOS[k]
-            campos = list(d["campos"])
+            # 26/11/2026: com os campos de cada vínculo — ver `campos_para_desenhar`.
+            campos = svc_sp.campos_para_desenhar(d)
             # ⚑ A OBRA SÓ ONDE NÃO HÁ DE ONDE TIRÁ-LA (15/11/2026). Ele: *"a
             # obra está no cadastro. Ignora isso aí, tira isso aí"* — e,
             # perguntado se valia para gente nova: *"admissão nova ou de
@@ -432,6 +453,8 @@ def tipos(s: Session) -> list[dict[str, Any]]:
                 "chave": k, "area": area, "nome": d["nome"],
                 "explicacao": d["explicacao"],
                 "exige_pessoa": d["exige_pessoa"],
+                # 26/11/2026: a diversa pode ser sobre alguém, sem obrigar.
+                "pessoa_opcional": bool(d.get("pessoa_opcional")),
                 # ⚑ O vínculo que este tipo aceita, quando ele aceita só um
                 # (17/11/2026): a busca de pessoa filtra por ele.
                 "so_vinculo": d.get("so_vinculo") or "",
@@ -553,6 +576,10 @@ def listas_fechadas(s: Session | None = None) -> dict[str, list[dict[str, str]]]
     listas["forma_desligamento"] = par(
         "forma_desligamento", svc.FORMAS_DESLIGAMENTO,
         svc.FORMA_DESLIGAMENTO_ROTULOS)
+    # 26/11/2026: como o prestador saiu (o desligamento dele não tem as formas da CLT).
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    listas["saida_prestador"] = [{"valor": x, "rotulo": x}
+                                 for x in svc_sp.SAIDAS_DE_PRESTADOR]
     listas["parentesco"] = par("parentesco", svc.PARENTESCOS,
                                svc.PARENTESCO_ROTULOS)
     # 24/11/2026: no pedido de demissão, a obra diz se a pessoa sai de
@@ -686,7 +713,18 @@ def meus_pedidos(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]
                sol.colaborador_id, sol.dados,
                sol.resposta, COALESCE(c.nome, sol.nome_informado) AS pessoa,
                COALESCE(c.cpf, sol.cpf_informado) AS cpf,
-               o.codigo AS obra, COALESCE(gc.nome, gp.nome) AS cargo
+               o.codigo AS obra, COALESCE(gc.nome, gp.nome) AS cargo,
+               (sol.situacao = 'RECUSADA' AND NOT EXISTS (
+                    SELECT 1 FROM dp_solicitacao_eventos e
+                     WHERE e.solicitacao_id = sol.id
+                       AND e.acao = :visto)) AS recusa_nao_vista,
+               -- 26/11/2026: o resolvido também avisa (só os de agora em
+               -- diante — os antigos não viram alerta de uma vez).
+               (sol.situacao = 'ATENDIDA' AND sol.atualizado_em >= DATE '2026-11-27'
+                AND NOT EXISTS (
+                    SELECT 1 FROM dp_solicitacao_eventos e
+                     WHERE e.solicitacao_id = sol.id
+                       AND e.acao = :visto_ok)) AS resolvido_nao_visto
           FROM dp_solicitacoes sol
           LEFT JOIN colaboradores c ON c.id = sol.colaborador_id
           LEFT JOIN obras o ON o.id = sol.obra_id
@@ -695,7 +733,8 @@ def meus_pedidos(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]
          WHERE (sol.solicitante_colaborador_id = :eu
                 OR (:u IS NOT NULL AND sol.solicitante_id = :u))
          ORDER BY sol.id DESC LIMIT 100"""),
-        {"eu": eu["colaborador_id"], "u": eu["usuario_id"]}).mappings().all()
+        {"eu": eu["colaborador_id"], "u": eu["usuario_id"],
+         "visto": RECUSA_VISTA, "visto_ok": RESULTADO_VISTO}).mappings().all()
     from app.apps.erp.core import pessoal_solicitacoes as svc_sp
     return [{
         "numero": l["numero"],
@@ -713,7 +752,65 @@ def meus_pedidos(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]
         "cpf": _cpf_inteiro(l["cpf"]) if l["cpf"] else "",
         "obra": l["obra"] or "", "cargo": l["cargo"] or "",
         "quando": str(l["criado_em"]), "resposta": l["resposta"] or "",
+        "recusa_nao_vista": bool(l["recusa_nao_vista"]),
+        "resolvido_nao_visto": bool(l["resolvido_nao_visto"]),
     } for l in linhas]
+
+
+# ---------------------------------------------------------------------------
+# ⚑ A RECUSA APARECE NA ENTRADA DO PORTAL (25/11/2026). Ele: *"uma recusa é
+# algo mais crítico (…) o natural é ser atendido. Aí quando você recusa, o
+# ideal é que a pessoa, na hora que ela logasse no portal, ela já se deparasse
+# com aquela mensagem, aquele alerta de recusa."*
+#
+# Antes, a recusa só virava uma etiqueta vermelha no fim da lista "o que você
+# pediu" — quem não rolava a tela até lá não sabia. Agora ela fica no ALTO,
+# com o motivo, até quem pediu tocar em "Entendi". O "visto" é um evento na
+# trilha do pedido (sem coluna nova): o DP enxerga quando a obra viu.
+# ---------------------------------------------------------------------------
+RECUSA_VISTA = "QUEM_PEDIU_VIU_A_RECUSA"
+RESULTADO_VISTO = "QUEM_PEDIU_VIU_O_RESULTADO"   # o "resolvido" (26/11/2026)
+
+
+# ---------------------------------------------------------------------------
+# ⚑ ONDE A RECUSA DE ASSINAR NÃO VALE (25/11/2026). A recusa com duas
+# testemunhas é a praxe para documento que a EMPRESA comunica (aviso prévio,
+# aviso de férias): a pessoa foi avisada, assinando ou não. Nos documentos que
+# são a VONTADE da própria pessoa, recusar é o contrário do documento — e a
+# recusa validada contava como "concluído", deixando a rescisão (ou o desconto)
+# seguir sem a carta e sem a autorização. Ele, no mesmo dia: *"pedido de
+# demissão tem que ter carta de pedido sempre."*
+#
+# A trava de verdade está em `core/termos.registrar_recusa` (vale também para
+# a central do aplicativo do ponto); aqui é só a tela não oferecer a recusa.
+# ---------------------------------------------------------------------------
+def recusa_nao_vale(tipo: str) -> str:
+    """O motivo de a recusa não valer para este tipo de documento, ou "".
+    A lista mora em `termos.TIPOS_SEM_RECUSA`, que trava as duas portas."""
+    from app.apps.erp.core import termos
+    return termos.TIPOS_SEM_RECUSA.get(str(tipo or "").upper(), "")
+
+
+def ciente_da_recusa(s: Session, solicitacao_id: int,
+                     usuario: Optional[Usuario]) -> None:
+    """Quem pediu marca que viu a recusa. Pedido de outro: não encontrado."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    eu = quem_esta(s, usuario)
+    linha = s.execute(text("""
+        SELECT situacao FROM dp_solicitacoes
+         WHERE id = :i AND (solicitante_colaborador_id = :eu
+                            OR (:u IS NOT NULL AND solicitante_id = :u))"""),
+        {"i": solicitacao_id, "eu": eu["colaborador_id"],
+         "u": eu["usuario_id"]}).first()
+    if linha is None or linha[0] not in ("RECUSADA", "ATENDIDA"):
+        raise ErroNaoEncontrado("Pedido não encontrado.")
+    acao = RECUSA_VISTA if linha[0] == "RECUSADA" else RESULTADO_VISTO
+    ja = s.execute(text("SELECT 1 FROM dp_solicitacao_eventos WHERE "
+                        "solicitacao_id = :i AND acao = :a"),
+                   {"i": solicitacao_id, "a": acao}).first()
+    if ja is None:
+        svc_sp._evento(s, solicitacao_id, acao,
+                       {"nome": eu.get("nome") or ""}, usuario)
 
 
 def ferias_da_equipe(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]:

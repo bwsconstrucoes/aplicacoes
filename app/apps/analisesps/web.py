@@ -1752,6 +1752,48 @@ def validar():
     return _gravar_alteracao(ids, "validacao", "Sim", "Validar")
 
 
+# CANCELAR SP PELO SISTEMA (26/11/2026) — ver `cancelar_sp.py`. A prévia lista o
+# que vai ser cancelado; a confirmação cria os cards no Pipefy (o Make termina).
+@bp.route("/api/cancelar-sp/previa", methods=["POST"])
+@exige_operador
+def cancelar_sp_previa():
+    from . import cancelar_sp
+    from .formatos import data_br, moeda
+    ids, erro = _ids_do_pedido(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    vista = cancelar_sp.previa(ids)
+    return {"ok": True, "vao": vista["vao"], "sps": [
+        {"id": s["id"], "achada": s["achada"], "credor": s.get("credor", ""),
+         "valor": moeda(s.get("valor")) if s.get("valor") is not None else "",
+         "vencimento": data_br(s["vencimento"]) if s.get("vencimento") else "",
+         "status": s.get("status", ""), "obra": s.get("obra", ""),
+         "agendado": s.get("agendado", ""),
+         "cancelada": bool(s.get("cancelada")), "bloqueio": s.get("bloqueio", ""),
+         "pedido": (f"já pedido em {s['pedido']['em']:%d/%m/%Y %H:%M}"
+                    + (f" por {s['pedido']['por']}" if s["pedido"]["por"] else ""))
+                   if s.get("pedido") and s["pedido"].get("em") else ""}
+        for s in vista["sps"]]}
+
+
+@bp.route("/api/cancelar-sp", methods=["POST"])
+@exige_operador
+def cancelar_sp_confirmar():
+    from . import cancelar_sp
+    ids, erro = _ids_do_pedido(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    try:
+        feito = cancelar_sp.pedir(ids, auth.nome_atual() or "",
+                                  auth.ROTULOS.get(auth.perfil_atual(), ""))
+    except cancelar_sp.ErroDoCancelamento as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001 — token ausente, Pipefy fora do ar
+        logger.exception("Cancelar SP: falhou o pedido ao Pipefy")
+        return {"ok": False, "erro": f"Não consegui falar com o Pipefy: {e}"}, 502
+    return {"ok": True, **feito}
+
+
 # ---------------------------------------------------------------------------
 # Configurações e sincronização
 # ---------------------------------------------------------------------------
@@ -3826,6 +3868,32 @@ def folha_a_descontar_descontado():
     return {"ok": True}
 
 
+@bp.route("/folha/<int:folha_id>/ponto-anual", methods=["POST"])
+@exige_operador
+def folha_ponto_anual(folha_id: int):
+    """O relatório anual de presenças do Mobponto, para o rateio do 13º (27/11/2026) —
+    ver `ponto_anual.py`. O ano é o da folha."""
+    from . import folha_arquivo as fa, ponto_anual
+    folha = fa.abrir(folha_id)
+    if not folha:
+        return redirect(url_for("analisesps.tela_folha"))
+    arquivo = request.files.get("arquivo")
+    try:
+        conteudo = arquivo.read(ponto_anual.MAXIMO + 1) if arquivo else b""
+        pessoas = ponto_anual.ler(conteudo)
+        feito = ponto_anual.guardar(int(folha["ano"]), pessoas, auth.nome_atual() or "",
+                                    getattr(arquivo, "filename", "") or "")
+        meses = ", ".join(f"{m:02d}" for m in feito["por_mes"])
+        aviso = (f"Relatório anual de presenças importado: {feito['pessoas']} pessoas, "
+                 f"meses {meses}/{folha['ano']}. O rateio do 13º já usa os meses sem ponto.")
+    except ponto_anual.ErroDoRelatorioAnual as e:
+        aviso = f"Não consegui ler o relatório anual: {e}"
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório anual de presenças: falhou a importação")
+        aviso = f"Não consegui importar o relatório anual: {e}"
+    return redirect(url_for("analisesps.tela_folha_aberta", folha_id=folha_id, aviso=aviso))
+
+
 @bp.route("/folha/<int:folha_id>")
 @exige_consulta
 def tela_folha_aberta(folha_id: int):
@@ -3882,6 +3950,8 @@ def tela_folha_aberta(folha_id: int):
     return render_template(
         "analisesps_folha_aberta.html", aba="folha", subaba="importar",
         grupos=subtelas_agrupadas(), montado=montado, erro=erro,
+        recado=request.args.get("aviso") or None,
+        agrupamentos=fg.AGRUPAMENTOS,
         folha=montado.get("folha"), folhas=fa.listar(teto=24),
         criticas=fa.criticas(folha_id) if montado else None,
         filiais=fa.totais_por_filial(folha_id) if montado else [],
@@ -3913,6 +3983,8 @@ def _filtros_da_folha() -> dict:
     filtros = {"busca": request.args.get("q") or ""}
     for chave in fg.CHAVES_DE_FILTRO:
         filtros[chave] = [v for v in request.args.getlist(chave) if v]
+    # O agrupamento da lista (27/11/2026) — não é filtro: só arruma as linhas.
+    filtros["agrupar"] = request.args.get("agrupar") or ""
     return filtros
 
 
@@ -7133,7 +7205,7 @@ def lote_relatorio_completo_estado(chave: str):
                                      "sido renovado). Gere de novo."}, 404
     return {"ok": True, "pronto": t["pronto"], "erro": t["erro"], "etapa": t["etapa"],
             "feitos": t["feitos"], "total": t["total"], "nome": t["nome"],
-            "tamanho": t.get("tamanho") or 0,
+            "tamanho": t.get("tamanho") or 0, "aviso": t.get("aviso") or "",
             "arquivo": (url_for("analisesps.lote_relatorio_completo_arquivo", chave=chave)
                         if t["pronto"] else "")}
 
@@ -8804,6 +8876,11 @@ def tela_dda():
         erro = str(e)
     return render_template(
         "analisesps_dda.html", aba="dda", base=base, lista=lista, filtros=filtros,
+        args_sem_situacao=[(k, v) for k, v in request.args.items(multi=True)
+                           if k not in ("situacao", "f", "aviso", "p")],
+        # a paginação leva todos os filtros e troca só a página
+        args_sem_pagina=[(k, v) for k, v in request.args.items(multi=True)
+                         if k not in ("p", "aviso")],
         erro=erro, aviso=request.args.get("aviso") or None,
         dda=dda, pode_operar=auth.pode_operar(),
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())

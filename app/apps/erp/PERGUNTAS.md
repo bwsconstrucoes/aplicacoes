@@ -255,6 +255,29 @@ contando.
 - Quais colaboradores estão com exame ocupacional vencido?
 - Quanto foi gasto com EPI na obra X?
 
+### Acesso: quem entra, e no quê (27/11/2026)
+
+Nasceram da repaginação da tela de Operadores e da mudança que tirou o **cargo
+base** da decisão. São perguntas que o dono fez de verdade nesta semana, e que
+custaram um dia de trabalho por não terem resposta na tela.
+
+- Quais telas o fulano abre quando entra no sistema? — **o cadastro responde
+  agora**, na aba "O que faz"
+- Por que o fulano cai no portal em vez das telas de dentro? — porque o perfil
+  dele não abre nenhuma tela de escritório; sem perfil, porque o cargo base é
+  de obra
+- Quem está sem perfil de acesso escolhido? ⚠️ — **o sistema ainda não
+  responde**: falta uma coluna ou um filtro na lista de operadores. Enquanto
+  isso, a lista mostra o perfil de cada um
+- Quantas telas este perfil abre? — o cadastro do perfil mostra o placar
+- Quais pessoas estão neste perfil? — a lista de perfis mostra a contagem
+- Quem tem ajuste de permissão fora do perfil, e qual? ⚠️ — **o sistema ainda
+  não responde por pessoa toda de uma vez**: hoje é preciso abrir cada
+  cadastro. O dado existe em `usuario_permissoes`
+- Quem pode aprovar título hoje? / Quem pode liberar pedido de compra? 🔒
+- Quem mexeu na permissão de fulano, e quando? — está na auditoria
+  (`PERMISSOES_AJUSTADAS`), mas **não há tela que mostre isso** ⚠️
+
 ### Ponto eletrônico (módulo `ponto`, fase 1 — 03/10/2026)
 
 O dia de uma batida é a `data_referencia`, não a hora do relógio: para o vigia
@@ -3109,6 +3132,67 @@ memória e arriscar descrever uma tela que mudou.
 
 ---
 
+## 3z-undevicies. O DIA COMEÇADO — foto sem relato ainda (26/11/2026)
+
+Estado novo no diário: o dia existe porque alguém mandou uma foto, mas ninguém
+escreveu o relato. Ele **conta como pendente**. Entra aqui porque cria uma
+pergunta que antes não existia — e uma armadilha de contagem.
+
+### ⚠️ As palavras ambíguas desta parte
+
+| Palavra | Por que trava a resposta |
+|---|---|
+| **"dia preenchido"** | ① tem LINHA no banco (inclui o começado, que não tem relato); ② tem RELATO escrito; ③ está FECHADO. Somar os três dá um número que parece melhor do que a realidade |
+| **"faltam X diários"** | o começado **conta como faltando**. Quem responder pela contagem de linhas vai achar que falta menos |
+| **"a obra está em dia"** | só se todo dia útil tem relato ou está marcado sem expediente. Foto não põe em dia |
+
+### O que dá para perguntar
+
+- **"Quais dias têm foto mas não têm relato?"** — a fila de trabalho de quem
+  fotografou na obra e precisa terminar.
+- **"Quantos dias começados cada obra tem?"**
+- **"Há quanto tempo este dia está começado?"** — começado e esquecido é pior
+  que vazio: parece que alguém cuidou dele.
+
+### O que o sistema ainda NÃO responde, e o que falta
+
+- **"Quem começou este dia?"** — fica na trilha de auditoria (evento
+  `COMECADO`), mas nenhuma tela mostra.
+- **"Avise quem mandou a foto que o relato ainda falta."** — não existe
+  cobrança própria do dia começado; ele só aparece em âmbar no quadro.
+
+---
+
+## 3z-vicies. ⚑ ESTE ARQUIVO MUDOU DE PAPEL (27/11/2026)
+
+Ele tinha **219 perguntas escritas** e o assistente respondia **20**. O dono
+desmontou a lógica: *"a pergunta que a gente vai fazer é algo meio que
+infinito. Não tem como ser previsto tudo (…) nessa lógica nunca vai
+funcionar."*
+
+**O que mudou:** o assistente passou a montar a consulta na hora contra um
+**mapa** (`core/perguntas/mapa.py`), começando pelo Pessoal. A pergunta não
+precisa mais estar escrita aqui para ser respondida.
+
+**Então para que este arquivo continua servindo?** Para a parte que o mapa NÃO
+resolve, e que é a mais valiosa dele:
+
+- **as PALAVRAS AMBÍGUAS.** "A pagar" quer dizer três coisas; "custo da obra",
+  duas; "situação" e "etapa" parecem a mesma e não são. **É isto que vira o
+  campo `cuidados` de cada visão do mapa** — e é o que impede o número errado
+  com cara de certo. Ao descrever uma visão nova, as ambiguidades daqui vão
+  junto.
+- **a pergunta que o sistema AINDA NÃO responde, e o que falta.** Continua
+  valendo, e agora com uma fonte melhor: a varredura dos papéis
+  (`scripts/varrer_perguntas.py`) gera essa lista sozinha, pelo uso, em vez de
+  por adivinhação.
+
+**O que este arquivo deixou de ser:** a fila do que precisa virar código. Uma
+pergunta escrita aqui **não** precisa mais de uma função própria para ser
+respondida.
+
+---
+
 ## 4. Como esta lista vira código
 
 Cada pergunta daqui vira uma função em `core/perguntas/respostas.py`, com nome,
@@ -3152,6 +3236,7 @@ consulta inventada vai sendo usado cada vez menos.
 |---|---|
 | **"admissão"** | o PEDIDO "Admissão de Colaborador" (que cobre gente nova E readmissão) ou a ADMISSÃO da carteira (a data). O pedido de prestador virando CTPS é outro: "Admissão de Prestador" |
 | **"matrícula"** | desde 19/11/2026, para quem entra, é o CPF. Quem já estava antes mantém a antiga — "a matrícula do fulano" pode ser um número antigo |
+| **"data de entrada" / "quando começou"** | desde 25/11/2026 são DUAS datas: o **início** (o dia em que pisou na obra, informado pela obra) e a **admissão** (a da carteira, confirmada pelo DP — costuma ser dia 1º ou 16). Para a contabilidade vale a admissão; para os dias de diária, o intervalo entre as duas. Na dúvida, pergunte qual |
 | **"cadastro completo"** | completo para o eSocial/SomaPay (a lista de `CAMPOS_DA_PESSOA`) ou para o DP concluir (`o_que_falta`)? São listas diferentes |
 
 ### Perguntas que o sistema responde
@@ -3162,6 +3247,25 @@ consulta inventada vai sendo usado cada vez menos.
   recusa; consulta direta nas colunas.
 - **"Quem entrou com matrícula diferente do CPF?"** — quem entrou antes de
   19/11/2026, ou quem o DP digitou outra.
+- **"Quantos dias o fulano recebeu como diarista antes de ser fichado?"** —
+  os dias de ponto entre a **data de início** e a **data de admissão** da
+  ficha (desde 25/11/2026 as duas ficam guardadas). ⚠️ O cálculo que PAGA
+  esses dias hoje é o da Análise de SPs, que lê a planilha "Registro de
+  Colaboradores", não o ERP — se as duas fontes divergirem, vale a que pagou.
+- **"Quem foi admitido com data diferente da que começou?"** — ficha de
+  carteira com admissão ≠ início.
+- **"Quais solicitações diversas foram à contabilidade?"** — desde 26/11/2026
+  o atendimento guarda a escolha ("Encaminhar à contabilidade?") e o pedido à
+  contabilidade nasce com o modelo "Solicitação diversa". ⚠️ É texto livre:
+  "quantos reajustes de salário houve" não sai daqui com certeza — depende do
+  que foi escrito.
+- **"Quantos prestadores saíram a pedido este mês?"** — desde 26/11/2026 o
+  desligamento de prestador diz como saiu ("A pedido do prestador", "Pela
+  empresa", "Fim do serviço ou do contrato"). ⚠️ Os anteriores não têm a resposta.
+- **"A obra já viu que recusei o pedido X?"** — desde 25/11/2026: o pedido
+  guarda quando quem pediu tocou em "Entendi" no alerta do portal.
+- **"Quais recusas a obra ainda não viu?"** — pedidos RECUSADA sem o evento de
+  visto. ⚠️ "Viu" é "tocou em Entendi", não "corrigiu e pediu de novo".
 - **"Os documentos da admissão do fulano chegaram?"** — sim desde 19/11/2026:
   ficam no cadastro dele, com a origem PORTAL e o número do pedido.
 
@@ -3463,3 +3567,77 @@ não há orçamento de material por obra no ERP.
   assinados pelo portal? *(documento PAPEL "carta anexada pela obra" × assinado
   na tela)*
 
+
+## Financeiro no portal e os subtipos de pagamento (27/11/2026)
+
+Os subtipos, as formas e os campos de cada um estão em `PLEITOS_FINANCEIRO.md`
+(gerado de `core/titulos/pleitos.py`). O subtipo não fica gravado à parte: ele
+se lê pelo **tipo interno** do título (T1 nota de material, T2 nota de
+serviço, T3 frete, T6 pessoa física, T8 guia, T9 conta de consumo, T14 sem
+nota…), que é 1 para 1.
+
+- Quantos pedidos de pagamento a obra X abriu este mês, e de que tipo? *("este
+  mês" = mês do pedido, `criado_em`, não o vencimento)* — **muda conforme quem
+  pergunta**: quem é da obra vê só o que ele mesmo pediu.
+- Quanto em despesa **sem nota** (exceção) cada obra lançou no mês, e com que
+  justificativa? *(tipo T14; é o que custa até 34% a mais em imposto)*
+- Quais pedidos estão **parados** e por quê? *(status BLOQUEADO + a crítica
+  que bloqueou na última análise; o mais comum é conta do credor sem
+  homologar)*
+- Quais pedidos a obra **cancelou**, quem cancelou e com que motivo?
+- Quais pagamentos por **boleto** chegaram sem o boleto anexado? *(antes de
+  27/11/2026 a tela não exigia; depois, o envio recusa)*
+- Quantas contas de credor foram **informadas pela obra** e esperam
+  homologação? *(contas PENDENTE criadas pelo lançamento ou pelo portal)*
+- Quantas prestações de fundo fixo de **adiantamento** e quantas de
+  **reembolso** cada pessoa fez no trimestre, e de quanto?
+- Que medições a obra registrou e ainda **esperam a autorização**? *(medição
+  com status MEDIDA)* — e há quanto tempo?
+- Que contratos de empreita a obra cadastrou e ainda **esperam o aval**?
+- Quantos pedidos de pagamento entraram pelo **portal** e quantos pela tela do
+  ERP? *(campo `origem` do título: "PORTAL" para o portal, desde 27/11/2026;
+  a prestação de fundo fixo, o contrato e a medição do portal usam as rotas do
+  ERP e **não** marcam a porta)*
+
+## O agente que trabalha sozinho, o diário e o número único (26/11/2026)
+
+### ⚠️ As palavras ambíguas desta área
+
+- **"o agente fez"** — só o que ele fez SOZINHO (diário `dp_agente_acoes`).
+  Sugestão aprovada por gente (modo SUGERE) não é ação dele.
+- **"revisado"** — alguém marcou ✔ ou ✘. Sem marca, a solicitação leva "🤖 agente".
+- **"o número do pedido"** — para o e-mail novo é o da solicitação (SDP-…,
+  com /2 no segundo e-mail); o CT é só chave interna. Pedido antigo (antes de
+  26/11) e pedido sem solicitação mostram o CT.
+
+### Perguntas que o sistema responde
+
+- O que o agente fez sozinho esta semana? *(diário, por data)*
+- Tem coisa feita pelo agente que ninguém conferiu? Quantas?
+- Quais pedidos o agente concluiu sozinho? E em quais achou diferença?
+- O agente já errou? O que a gente marcou como errado, e o que era para ter feito?
+- Por que o agente não mandou sozinho o pedido do fulano? *(NAO_ENVIOU, com o motivo)*
+- Quem pediu já foi avisado que o pedido foi resolvido? *(AVISOU; e o "Entendi" no portal)*
+- A resposta da contabilidade com "[SDP-000123]" é de qual pedido?
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Quanto tempo o agente economizou? — falta medir o tempo do DP antes/depois.
+- O agente está acertando mais com o tempo? — dá para contar ✔/✘ por mês, mas
+  não há tela; e o agente não aprende sozinho (de propósito).
+
+## Contratos de empreita assinados pelo sistema (27/11/2026)
+
+- Quais contratos estão **esperando assinatura**, de quem, e há quantos dias o
+  link foi enviado? *(contrato AGUARDANDO_ASSINATURA + `contrato_assinaturas`)*
+  — **muda conforme quem pergunta**: quem é da obra vê só as obras dele.
+- O empreiteiro **abriu o link** e não assinou? *(`aberto_em` preenchido,
+  `assinado_em` vazio)*
+- Quem assinou pela empresa este contrato, quando, e por qual canal veio o
+  código? *(o registro no PDF final e em `contrato_assinaturas`)*
+- Que contratos têm **multa por atraso**, ou equipamento emprestado? *(as
+  escolhas do documento, `contrato_documentos.escolhas`)*
+- Quanto falta medir de cada serviço do contrato X? *(saldo por item)*
+- Que medições têm foto de cada serviço medido, e quais não têm?
+- **Ainda não sabe:** quem PODE assinar por cada empresa — não há essa lista;
+  qualquer colaborador ativo pode ser escolhido.

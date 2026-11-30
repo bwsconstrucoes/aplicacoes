@@ -40,6 +40,154 @@ serviço. Contas a pagar completo; Pessoal, Empreitas e Locações em uso;
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 27/11/2026 (3) — (chat do DP) ⚠️ SEM PERFIL DE ACESSO, A PESSOA NÃO ENTRA EM NADA
+
+**Atravessa as quatro áreas e muda quem entra no sistema.** Relato completo em
+`HISTORICO_PESSOAL.md`, 27/11/2026 (4).
+
+Regra dele, sem meio-termo: *"se o cara não fez o cadastramento, ponto final,
+ele não tem absolutamente acesso a nada, ele é apenas um colaborador
+cadastrado (…) até então, absolutamente tudo bloqueado."* O cargo antigo
+**deixou de conceder acesso**.
+
+| Situação | O que vale |
+|---|---|
+| tabela de perfis ausente, ou pessoa não encontrada | o cargo — a rede entre publicar e aplicar a migração |
+| pessoa existe e **sem perfil** | **nada**, nem o portal |
+| ADMIN sem perfil | só entrar, Configurações e Operadores (`PROTEGIDAS_DO_ADMIN`) |
+
+⚠️ **AO PUBLICAR:** quem estiver sem perfil perde o acesso na hora. A lista em
+Configurações › Operadores avisa em vermelho quantos são e quem são.
+
+⚠️ **AO ESCREVER TESTE COM BANCO:** não precisa fazer nada — o `conftest.py`
+cola um **perfil equivalente ao cargo** em quem for gravado sem perfil
+(`perfis_equivalentes_aos_cargos`). Para testar gente SEM perfil, grave o
+usuário por **SQL direto**, que passa por fora disso.
+
+⚠️ **APERTO DE ESCOPO NO MESMO DIA:** quem enxerga "só os próprios
+lançamentos" abria o detalhe de **qualquer obra**; agora abre só as obras
+marcadas no cadastro dela. Obra não tem autor, então o único recorte possível
+é a própria obra (`pode_ver_obra`).
+
+### 27/11/2026 (2) — (chat do DP) O CARGO BASE NÃO MANDA MAIS; e a tela de Operadores foi repaginada
+
+**Atravessa as quatro áreas.** Mexe na guarda que roda antes de TODA rota, no
+menu, no catálogo de seções e no cadastro do operador — que é o mesmo
+formulário usado pela tela de Operadores e pela ficha da pessoa em Pessoal.
+Relato completo em `HISTORICO_PESSOAL.md`, 27/11/2026 (2) e (3).
+
+**A mudança de regra**, pedida por ele (*"o cargo base não deveria influenciar
+em nada. quem deve mandar é o perfil"*): quem tem **perfil de acesso**
+cadastrado tem tudo decidido pelo perfil — inclusive entrar pelo portal ou
+pelas telas de dentro. O **cargo** só vale para quem **não tem perfil nenhum**,
+e some sozinho quando todos tiverem. "Entrar pelo portal" virou uma **marcação no
+perfil** (migração **130**): *"Esta gente trabalha na obra: entra pelo
+portal"*. Deduzir pela permissão NÃO serve, e está registrado por quê — o
+portal lista colaboradores e abre solicitação ao DP, então quem é da obra
+precisa dessas permissões para usá-lo.
+
+⚠️ **MIGRAÇÃO 130 — apertar "Aplicar atualizações do banco" no mesmo momento
+da junção.** Enquanto ela não roda, ninguém entra pelo portal.
+
+⚠️ **AO MEXER EM PERMISSÃO, saiba que `so_portal(cargo)` não é mais a
+pergunta.** A pergunta é `permissoes.entra_pelo_portal(s, usuario_id, cargo)`.
+
+**A repaginação** (mesmo dia, pedido dele): o cadastro do operador virou quatro
+abas (Quem é · O que faz · Onde faz · Limites), passou a mostrar **"o que esta
+pessoa vê quando entra"**, e o cadastro de perfil passou a ser agrupado **pelo
+menu do ERP**, com o nome das telas que cada marcação abre, níveis em botão
+colorido e "o módulo todo" em um clique.
+
+**Arquivos compartilhados mexidos:** `routes.py`, `core/auth/permissoes.py`,
+`core/auth/secoes.py`, `templates/erp_config.html`,
+`templates/erp_operador_form.html`, `static/erp.css`.
+
+### 27/11/2026 — (chat do DP) AUTORIZAÇÃO: a tela passa a abrir para quem tem o trabalho dela
+
+**Atravessa as quatro áreas — está aqui por isso.** Mexe em
+`core/auth/permissoes.py` (a `ACOES_IMPLICADAS`), que decide quem entra em
+toda tela do ERP. O relato completo, com os números e o que ficou de fora,
+está em `HISTORICO_PESSOAL.md`, 27/11/2026.
+
+**O defeito:** **8 telas não abriam para quem tinha justamente o trabalho
+delas**, por **17 marcações** diferentes — quem podia "Cadastrar e editar
+colaboradores" não abria Pessoal; quem podia "Fechar e reabrir o mês do ponto"
+não abria o Ponto. Sem erro na tela: a área não existia no menu.
+
+**A causa:** há três caminhos que concedem ação, e só um passa pela seção. O
+**perfil cadastrado** sempre deu o "só olhar" junto com o "olhar e mexer"
+(`secoes.acoes_do_nivel`) — nunca teve o furo. O **cargo em código** e a
+**marcação por pessoa** entregam ação solta, e a tabela de implicações estava
+escrita à mão desde 13/09/2026, com 17 pares esquecidos.
+
+**O conserto:** a tabela nasce do **catálogo de seções** — toda ação do "olhar
+e mexer" implica o "só olhar" da mesma seção. Seção nova entra certa sozinha.
+Ninguém ganha verbo novo; desmarcar à mão continua fechando (teste próprio).
+Efeito nos cargos: gestor e supervisor de obra passam a ver Suprimentos ›
+Pedidos; os outros nove não mudam.
+
+⚠️ **Ao criar seção nova em `core/auth/secoes.py`**, ponha a ação de entrada da
+tela no `ler` dela. O teste `test_toda_aba_do_menu_tem_secao_que_a_abre` cobra
+isso, e é o que garante que o dono consiga montar o perfil pela tela, sem
+código.
+
+**Pendente, e é decisão dele:** o "método mais simples" que ele pediu para a
+tela de perfis. Levantamento feito: **59 telas no menu, 28 ações de entrada**
+(marcar uma seção do Ponto abre as 15 telas do Ponto) e **8 das 39 seções não
+abrem tela nenhuma** — são permissões dentro da tela, e na tela de cadastro
+parecem área. Três saídas propostas; nada feito.
+### ⚑ 27/11/2026 (2) — (chat do Financeiro) ASSINATURA DE CONTRATO À DISTÂNCIA; MIGRAÇÃO 132 (registro entre áreas)
+
+- **Migração 132** (`contrato_documentos`, `contrato_assinaturas`): só tabelas novas.
+- **Mensageria:** tipo novo `erp.contrato_assinatura` (WhatsApp) em
+  `app/apps/mensageria/core.py`; `tests/test_mensageria.py` sabe dele.
+- **Cinco rotas públicas novas** (`/erp/assinar/<token>…`): quem assina é de
+  fora e não tem login. `tests/test_permissoes_rotas.py` lista as cinco com o
+  motivo.
+- `api_aprovar_empreita`: contrato com documento gerado vai para
+  `AGUARDANDO_ASSINATURA` no aval (não vigente) e os links saem.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).
+
+### ⚑ 27/11/2026 — (chat do Financeiro) O PORTAL GANHOU A ÁREA FINANCEIRO; `_gravar_lancamento` (registro entre áreas)
+
+- `core/portal.py` (`AREAS`): "Pagamentos" virou **"Financeiro"**, área-tela
+  (`/erp/portal/financeiro`), aberta só para quem `portal_financeiro.liberado()`
+  deixa — hoje só o ADMIN; para os outros aparece fechada como antes. Manual do
+  portal atualizado (a parte 5).
+- `routes.py`: o corpo de `api_criar_titulo` virou `_gravar_lancamento`, usado
+  pela tela Lançar E pelo portal. Ele confere os campos pelo catálogo
+  (`core/titulos/pleitos.py`) e, para quem é da obra, a obra do rateio contra o
+  alcance. As rotas de prestação, empreitas (POST) e medição também conferem
+  pelo catálogo — **o período da medição passou a ser obrigatório** no ERP.
+- `core/titulos/empreita.listar`: quem é da obra vê só os contratos das obras
+  dele (via `obras_de_registro_sem_autor`).
+- `core/documentos/armazenamento.CATEGORIAS`: + FATURA e RECIBO.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026.
+
+### 26/11/2026 (3) — (chat do DP) Relógio na fila de trabalhos (`core/comum/tarefas.py`)
+
+`tarefas.registrar_relogio(f)`: a linha de fundo chama `f` uma vez por minuto,
+para rotinas com hora marcada — elas só enfileiram. Primeiro uso: a caixa do
+DP de hora em hora fora das batidas do ponto. Regra do dono para TODAS as
+áreas: rotina pesada se abstém das batidas (7h, 12h, 13h, 16h, 17h) — ver
+`agente_dp.em_janela_de_batida`. Detalhe em `HISTORICO_PESSOAL.md` (12).
+
+### 26/11/2026 (2) — (chat do DP) `erp_base.html`: "Processando…" em todo botão, e o diário do agente
+
+Todo clique que chama o servidor (`api()`) desativa o botão, põe ⏳ e mostra
+"Processando…" no alto até a resposta — vale para as quatro áreas. E três
+funções novas compartilhadas: `blocoDoQueVoltou`, `desenharAcoesDoAgente` e
+`ligarRevisaoDoAgente` (usadas pelo DP). Sem migração de outra área; a 129 é
+do DP. Detalhe em `HISTORICO_PESSOAL.md`, 26/11/2026 (10) e (11).
+
+### 26/11/2026 — (chat do DP) O modal-ponte da pessoa atravessa o ERP inteiro
+
+`abrirPessoa` em `erp_base.html`, ação nova `abrir_pessoa` (permissoes.py,
+secoes.py — seção Colaboradores), rota `/erp/api/pessoa/<id>/ambiente`, e as
+portas de pessoa de Arquivo, Cargos, Títulos, Férias, Regras do DP, Pedidos ao
+DP e Configurações › Operadores passam por ele. Detalhe completo em
+`HISTORICO_PESSOAL.md`, 26/11/2026 (4).
+
 ### ⚑ 25/11/2026 — ACESSO AO PORTAL: SÓ O ADMINISTRADOR LIBERA; MIGRAÇÃO 128 (registro entre áreas)
 
 `liberar_acesso_portal` virou só do ADMIN; `ver_pedidos_de_acesso` (ADMIN e
