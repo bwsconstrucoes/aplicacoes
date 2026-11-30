@@ -12275,6 +12275,20 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 292 — Tela do Lote: a faixa de cima numa linha só, com o campo de soltar comprovantes (30/11/2026)
+
+- Pedido do dono: o "Relatório completo (para a parceria)" e o "Lote · N SP(s) · total"
+  no mesmo alinhamento dos botões Exportar/Relatório/Excel; o texto explicativo ("Sai
+  com os mesmos grupos…") fora da tela — ficou na dica dos botões, ao passar o mouse;
+  e, na mesma linha, um campo pequeno para soltar comprovantes com o botão "Mandar para
+  a baixa", *"da tela do lote, que é a tela que eu mais uso"*.
+- O envio é o MESMO da tela Comprovantes (`enviar_comprovantes`), com `voltar=lote` para
+  voltar ao lote; o acompanhamento continua na tela Comprovantes. Só para quem opera; no
+  celular o campo some (como os botões de exportar). Os PDFs também podem ser COLADOS
+  (Ctrl+V) — fora de campo de texto, então colar a lista de SPs continua igual; vale
+  nas duas telas.
+- Numa tela de 1366 px o campo de soltar desce para uma segunda linha, à direita.
+
 #### Leva 291 — Os relatórios do 13º contam MESES, não dias (30/11/2026)
 
 - O dono, depois de conferir que a conta do 13º está certa e decidir não mexer na tela:
