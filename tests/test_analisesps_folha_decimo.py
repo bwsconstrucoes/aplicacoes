@@ -386,3 +386,104 @@ def test_a_admissao_vem_do_cadastro_COMPLETADO_PELO_ERP(monkeypatch):
     assert cad["000013"]["admissao"] == dt.date(2026, 10, 15)
     assert pedidos == [["11122233344"]], "só os CPFs DESTA folha"
     assert "admissao" not in cad["000999"]
+
+
+# ---------------------------------------------------------------------------
+# O RELATÓRIO DO 13º EM MESES (30/11/2026) — vai para o parceiro: "Dias" misturava um
+# mês do relatório anual (1 entrada) com dias reais, e o número não explicava o valor.
+# ---------------------------------------------------------------------------
+def _ano_em_tercos(monkeypatch):
+    """Relatório anual: jan a ago na A. Setembro: 3 dias na B. Outubro: 1 dia na B e 2
+    na C. Novembro: 2 na B e 1 na C. Meses: A 8, B 1 + 1/3 + 2/3 = 2, C 1 — 11."""
+    from app.apps.analisesps import ponto, ponto_anual
+
+    dias_do_mes = {9: [(1, "B"), (2, "B"), (3, "B")],
+                   10: [(1, "B"), (2, "C"), (3, "C")],
+                   11: [(1, "B"), (2, "B"), (3, "C")]}
+
+    def do_mes(ano, mes):
+        if mes not in dias_do_mes:
+            return {}
+        return {"11122233344": [{"data": dt.date(ano, mes, d), "marcacoes": [o] * 4,
+                                 "presenca": "PRESENÇA", "falta": ""}
+                                for d, o in dias_do_mes[mes]]}
+    monkeypatch.setattr(ponto, "dias_por_cpf", do_mes)
+    monkeypatch.setattr(ponto_anual, "carregar", lambda ano: {
+        "pessoas": {"11122233344": {m: "A" for m in range(1, 9)}}})
+    ponto._ANO_GUARDADO.clear()
+    feito = ponto.dias_do_ano(dt.date(2026, 1, 1), dt.date(2026, 11, 30))
+    ponto._ANO_GUARDADO.clear()
+    return ap.apropriar([Linha("1100.00", "000013", "FULANO")], feito["dias"],
+                        cadastro_por_id={"000013": {"cpf": "11122233344", "nome": "FULANO"}},
+                        periodo=ap.periodo_do_pagamento(2026, 11, "decimo_1"))
+
+
+def test_tres_TERCOS_de_mes_fazem_um_mes_inteiro_sem_perder_centavo(monkeypatch):
+    apropriado = _ano_em_tercos(monkeypatch)
+    por_obra = {o["obra"]: o["valor"] for o in apropriado["por_obra"]}
+    assert por_obra == {"A": D("800.00"), "B": D("200.00"), "C": D("100.00")}
+
+
+def _montado_do_13(apropriado, tipo="decimo_1"):
+    pessoa = dict(apropriado["pessoas"][0], entra=True, nome_na_tela="FULANO",
+                  situacao_rotulo="ok")
+    return {"folha": {"competencia": "11/2026", "tipo": tipo, "rotulo_do_tipo": "13º"},
+            "pessoas": [pessoa], "totais": {"pessoas": 1}, "filtros": {}}
+
+
+def test_o_RELATORIO_do_13o_conta_MESES_e_nao_dias(monkeypatch):
+    from app.apps.analisesps import folha_relatorio as fr
+    dados = fr.montar(_montado_do_13(_ano_em_tercos(monkeypatch)), {})
+    p = dados["pessoas"][0]
+    assert dados["decimo"] and p["meses"] == D("11.00")
+    assert p["valor_por_mes"] == D("100.00")
+    assert p["obras_resumo"] == "A (8 meses), B (2 meses), C (1 mês)"
+    assert fr.meses_do_ano_txt(p) == "Meses: jan a ago (relatório anual); set a nov (ponto)"
+    assert {o["obra"]: fr.meses_txt(o["meses"]) for o in dados["grupos"]["por_obra"]} == {
+        "A": "8", "B": "2", "C": "1"}
+    assert "MESES (avos)" in fr._aviso_de_origem(dados)
+
+    from openpyxl import load_workbook
+    import io
+    planilha = load_workbook(io.BytesIO(fr.excel(dados)))
+    cabeca = [c.value for c in planilha["Pessoas"][1]]
+    assert "Meses" in cabeca and "Valor x mês" in cabeca and "Dias" not in cabeca
+    linha = dict(zip(cabeca, [c.value for c in planilha["Pessoas"][2]]))
+    assert linha["Meses"] == 11 and linha["Valor x mês"] == 100
+    assert [c.value for c in planilha["Por obra"][1]][3] == "Meses"
+    assert fr.pdf(dados)[:4] == b"%PDF"
+
+
+def test_o_RECORTE_POR_CONTA_do_13o_leva_so_os_meses_da_conta(monkeypatch):
+    from app.apps.analisesps import folha_relatorio as fr
+    dados = fr.montar(_montado_do_13(_ano_em_tercos(monkeypatch)),
+                      {"A": "CONTA1", "B": "CONTA2", "C": "CONTA2"}, conta="CONTA2")
+    p = dados["pessoas"][0]
+    assert p["meses"] == D("3") and p["valor"] == D("300.00")
+    assert p["obras_resumo"] == "B (2 meses), C (1 mês)"
+
+
+def test_a_folha_do_MES_continua_em_DIAS_no_relatorio():
+    from app.apps.analisesps import folha_relatorio as fr
+    dias = [_dia(dt.date(2026, 11, d), "A") for d in range(1, 4)]
+    feito = ap.apropriar([Linha("300.00", "000013", "FULANO")], {"111": dias},
+                         cadastro_por_id={"000013": {"cpf": "111", "nome": "FULANO"}},
+                         periodo=ap.periodo_do_pagamento(2026, 11, "quinzena"))
+    dados = fr.montar(_montado_do_13(feito, tipo="quinzena"), {})
+    assert not dados["decimo"] and "meses" not in dados["pessoas"][0]
+    from openpyxl import load_workbook
+    import io
+    cabeca = [c.value for c in load_workbook(io.BytesIO(fr.excel(dados)))["Pessoas"][1]]
+    assert "Dias" in cabeca and "Meses" not in cabeca
+
+
+def test_a_ANALISE_do_arquivo_do_13o_nao_mostra_dias():
+    from app.apps.analisesps import folha_geracao as fg
+    from openpyxl import load_workbook
+    import io
+    detalhe = [{"nome": "FULANO", "cpf": "11122233344", "conta": "X", "verba": "folha",
+                "obra": "A", "dias": 9, "valor": D("800.00"), "origem": "ponto"}]
+    for tipo, tem in (("decimo_1", False), ("quinzena", True)):
+        aba = load_workbook(io.BytesIO(fg.analise_xlsx(
+            [], ano=2026, mes=11, tipo=tipo, detalhe=detalhe)))["Por funcionário"]
+        assert ("Dias" in [c.value for c in aba[1]]) is tem
