@@ -19,6 +19,17 @@ construção disser outra coisa, muda aqui, num lugar só.
 
 VENCIMENTO: o crédito mais antigo é o primeiro a ser usado (primeiro que entra,
 primeiro que sai). O que sobra de cada mês vence no fim do prazo do regime.
+
+30/11/2026 — OS QUATRO BURACOS FECHADOS (o dono: "essa parte dos buracos, você corrige também"):
+  · COMPENSACAO_MENSAL deixa de "sumir" com a sobra: no fechamento ela é tratada como quem não tem banco, com
+    as horas a menos abatidas das extras DENTRO do mesmo pedaço do mês (`fechamento`). O que sobra de extra é
+    pago; o que sobra devendo é descontado. Aqui o saldo dela é só o do mês corrente, para a pessoa acompanhar.
+  · O CRÉDITO VENCIDO é pago sozinho: `pagar_vencidos` lança um PAGAMENTO no dia seguinte ao vencimento, e o
+    fechamento leva todo PAGAMENTO ao .ps como hora extra (e todo DESCONTO às horas descontadas).
+  · DOMINGO E FERIADO NÃO ENTRAM NO BANCO (`vai_para_a_folha`): a hora extra desses dias vai para a folha, com o
+    percentual do dia. Decisão minha, para o dono trocar se a convenção disser outra coisa.
+  · O ACORDO deixou de ser obrigatório para marcar o banco (o dono: "não deixe obrigatório (…) fica pendente no
+    cadastro"): sem ele, `acordo_pendente` — na ficha, na lista do banco e num alerta por pessoa.
 """
 from __future__ import annotations
 
@@ -37,6 +48,28 @@ ROTULOS = {"SEM_BANCO": "Sem banco de horas", "COMPENSACAO_MENSAL": "Compensaç�
            "BANCO_12_MESES": "Banco de 12 meses (acordo coletivo)"}
 PRAZO_MESES = {"BANCO_6_MESES": 6, "BANCO_12_MESES": 12}
 TIPOS_LANCAMENTO = ("SALDO_INICIAL", "PAGAMENTO", "DESCONTO", "FOLGA", "CORRECAO")
+# o sinal de cada tipo (30/11/2026): o pagamento e a folga TIRAM do banco; o desconto em folha PÕE (a pessoa devia,
+# pagou com o salário) — o DP digita as horas e o sinal vem do tipo; saldo inicial e correção, como digitados
+SINAL_DO_TIPO = {"PAGAMENTO": -1, "FOLGA": -1, "DESCONTO": 1}
+USUARIO_DO_VENCIMENTO = "sistema (crédito vencido do banco)"
+
+
+def tem_banco(regime) -> bool:
+    """O banco de verdade (6 ou 12 meses): a hora extra e as horas a menos vão para o saldo, não para a folha."""
+    return regime in PRAZO_MESES
+
+
+def acordo_pendente(p: dict) -> bool:
+    """PURA. Banco de 6 ou 12 meses sem o acordo anexado."""
+    return tem_banco(p.get("regime_banco")) and not p.get("acordo_documento_id")
+
+
+def vai_para_a_folha(d: dict) -> bool:
+    """PURA. O dia cuja hora extra NÃO entra no banco: domingo e feriado (o feriado já compensado da 12x36 é dia
+    comum). Ela vai para a folha, com o percentual do dia."""
+    if d.get("feriado") and not d.get("feriado_compensado"):
+        return True
+    return dt.date.fromisoformat(d["data"]).weekday() == 6
 
 
 def _somar_meses(d: dt.date, meses: int) -> dt.date:
@@ -56,12 +89,7 @@ def definir_regime(conn: Connection, colaborador_id: int, regime: str, *,
         except ValueError as e:
             raise ErroDeValidacao("diga a data de início do banco (AAAA-MM-DD)",
                                   campo="banco_inicio") from e
-        tem_acordo = acordo_documento_id or db.um(
-            conn, "SELECT acordo_documento_id FROM ponto.colaborador_config WHERE colaborador_id = :c",
-            c=colaborador_id)
-        if not acordo_documento_id and not (tem_acordo and tem_acordo.get("acordo_documento_id")):
-            raise ErroDeValidacao("banco de horas exige o acordo assinado anexado",
-                                  campo="acordo")
+        # o acordo NÃO trava mais (30/11/2026): sem ele, o banco vale e fica "acordo pendente" (`acordo_pendente`)
     db.executar(conn, """
         INSERT INTO ponto.colaborador_config (colaborador_id, regime_banco, banco_inicio,
                                               acordo_documento_id)
@@ -88,6 +116,8 @@ def lancar(conn: Connection, colaborador_id: int, *, data, minutos: int, tipo: s
         raise ErroDeValidacao("minutos inválidos", campo="minutos") from e
     if minutos == 0:
         raise ErroDeValidacao("lançamento de zero minuto não muda nada", campo="minutos")
+    if tipo in SINAL_DO_TIPO:
+        minutos = SINAL_DO_TIPO[tipo] * abs(minutos)
     if len((descricao or "").strip()) < 5 and tipo != "FOLGA":
         raise ErroDeValidacao("descreva o lançamento", campo="descricao")
     competencias.exigir_aberta(conn, dia)
@@ -110,7 +140,7 @@ def _inicio_do_banco(regime: str, banco_inicio: Optional[dt.date], ate: dt.date)
 
 def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = None) -> dict:
     """Saldo, vencimentos e o extrato por mês. `ate` padrão = ontem (hoje não fechou)."""
-    cfg = db.um(conn, "SELECT regime_banco, banco_inicio FROM ponto.colaborador_config "
+    cfg = db.um(conn, "SELECT regime_banco, banco_inicio, acordo_documento_id FROM ponto.colaborador_config "
                       "WHERE colaborador_id = :c", c=colaborador_id) or {}
     regime = cfg.get("regime_banco") or "SEM_BANCO"
     # O cálculo do dia vai até ONTEM (hoje ainda não fechou); o lançamento à mão
@@ -118,7 +148,8 @@ def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = Non
     lancamentos_ate = ate or horario.hoje()
     ate = ate or (horario.hoje() - dt.timedelta(days=1))
     base = {"regime": regime, "regime_rotulo": ROTULOS[regime], "saldo": 0, "meses": [],
-            "lancamentos": [], "vencimentos": [], "inicio": None}
+            "lancamentos": [], "vencimentos": [], "inicio": None,
+            "acordo_pendente": acordo_pendente({**cfg, "regime_banco": regime})}
     if regime == "SEM_BANCO":
         return base
     inicio = _inicio_do_banco(regime, cfg.get("banco_inicio"), ate)
@@ -127,11 +158,18 @@ def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = Non
         return base
     esp = espelho.montar(conn, colaborador_id, inicio, ate, hoje=ate + dt.timedelta(days=1))
     por_mes: dict[str, int] = {}
+    dos_dias: dict[str, int] = {}
+    folha_fora = 0
     for d in esp["dias"]:
         if d["falta"]:
             continue
+        extra = d["extra"]
+        if extra and vai_para_a_folha(d):          # domingo e feriado: para a folha, não para o banco
+            folha_fora += extra
+            extra = 0
         chave = d["data"][:7]
-        por_mes[chave] = por_mes.get(chave, 0) + d["extra"] - d["debito"]
+        por_mes[chave] = por_mes.get(chave, 0) + extra - d["debito"]
+        dos_dias[chave] = dos_dias.get(chave, 0) + extra - d["debito"]
     lancamentos = db.todos(conn, """
         SELECT * FROM ponto.banco_lancamentos WHERE colaborador_id = :c AND data BETWEEN :i AND :f
          ORDER BY data, id
@@ -144,22 +182,7 @@ def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = Non
 
     vencimentos = []
     if regime in PRAZO_MESES:
-        # Primeiro que entra, primeiro que sai: o débito de um mês consome o
-        # crédito mais antigo que ainda sobra.
-        creditos: list[list] = []
-        for m in meses:
-            valor = m["liquido"]
-            if valor > 0:
-                creditos.append([m["mes"], valor])
-            elif valor < 0:
-                falta = -valor
-                for c in creditos:
-                    usado = min(c[1], falta)
-                    c[1] -= usado
-                    falta -= usado
-                    if not falta:
-                        break
-        for mes, resto in creditos:
+        for mes, resto in creditos_que_sobram(dos_dias, lancamentos):
             if resto > 0:
                 ano, mm = map(int, mes.split("-"))
                 vence = _somar_meses(dt.date(ano, mm, 1), PRAZO_MESES[regime] + 1) - dt.timedelta(days=1)
@@ -167,5 +190,63 @@ def saldo(conn: Connection, colaborador_id: int, *, ate: Optional[dt.date] = Non
     base.update(saldo=total, meses=meses, inicio=inicio.isoformat(),
                 lancamentos=[{**l, "data": l["data"].isoformat(),
                               "criado_em": horario.texto(l["criado_em"])} for l in lancamentos],
-                vencimentos=vencimentos)
+                vencimentos=vencimentos, domingo_e_feriado_na_folha=folha_fora)
     return base
+
+
+def creditos_que_sobram(dos_dias: dict[str, int], lancamentos: list[dict]) -> list[list]:
+    """PURA. Primeiro que entra, primeiro que sai — em ordem de DATA. Cada mês rende o resultado dos dias dele (ao
+    fim do mês); cada lançamento vale na data dele. O que tira (débito do mês, pagamento, folga) consome o crédito
+    mais antigo que ainda sobra; o que tira sem crédito fica devendo, e o crédito seguinte paga a dívida primeiro.
+    [[mês de origem, minutos]] dos créditos que sobram.
+
+    30/11/2026: antes os lançamentos entravam no resultado do mês deles. O pagamento do crédito vencido, lançado
+    num mês com hora extra, acabava comendo a extra NOVA — e o vencido continuava lá, para ser pago de novo."""
+    eventos = []
+    for mes, v in dos_dias.items():
+        ano, mm = map(int, mes.split("-"))
+        eventos.append((_somar_meses(dt.date(ano, mm, 1), 1) - dt.timedelta(days=1), 1, mes, v))
+    for l in lancamentos:
+        d = l["data"] if isinstance(l["data"], dt.date) else dt.date.fromisoformat(str(l["data"]))
+        eventos.append((d, 0, f"{d:%Y-%m}", int(l["minutos"])))
+    creditos: list[list] = []
+    devendo = 0
+    for _, _, mes, valor in sorted(eventos, key=lambda e: (e[0], e[1])):
+        if valor > 0:
+            pago = min(devendo, valor)
+            devendo -= pago
+            if valor - pago:
+                creditos.append([mes, valor - pago])
+        elif valor < 0:
+            falta = -valor
+            for c in creditos:
+                usado = min(c[1], falta)
+                c[1] -= usado
+                falta -= usado
+                if not falta:
+                    break
+            devendo += falta
+    return [c for c in creditos if c[1] > 0]
+
+
+def pagar_vencidos(conn: Connection, colaborador_id: int, hoje: Optional[dt.date] = None) -> list[dict]:
+    """O crédito que venceu sem ser usado é pago como hora extra (CLT art. 59, §3º): um PAGAMENTO no dia seguinte ao
+    vencimento (ou hoje, se aquele mês já fechou) — e o fechamento leva todo PAGAMENTO ao .ps. Roda na rodada dos
+    alertas; não lança duas vezes, porque o pagamento consome o crédito vencido (o mais antigo)."""
+    hoje = hoje or horario.hoje()
+    s = saldo(conn, colaborador_id)          # os dias até ontem, os lançamentos até hoje: não paga duas vezes
+    if not tem_banco(s["regime"]):
+        return []
+    feitos = []
+    for v in s["vencimentos"]:
+        vence = dt.date.fromisoformat(v["vence_em"])
+        if vence >= hoje or v["minutos"] <= 0:
+            continue
+        descricao = (f"crédito de {v['mes'][5:]}/{v['mes'][:4]} vencido em {vence:%d/%m/%Y} sem ser usado — "
+                     "pago como hora extra na folha")
+        dia = vence + dt.timedelta(days=1)
+        if competencias.esta_fechada(conn, dia):
+            dia = hoje
+        feitos.append(lancar(conn, colaborador_id, data=dia, minutos=v["minutos"], tipo="PAGAMENTO",
+                             descricao=descricao, usuario_id=None, usuario_nome=USUARIO_DO_VENCIMENTO))
+    return feitos

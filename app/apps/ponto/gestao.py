@@ -2695,7 +2695,7 @@ def ponto_api_banco_lista():
                            "regime": s["regime_rotulo"], "saldo": s["saldo"],
                            "vence_logo": [v for v in s["vencimentos"]
                                           if (dt.date.fromisoformat(v["vence_em"]) - horario.hoje()).days <= 30],
-                           "aviso": s.get("aviso")})
+                           "aviso": s.get("aviso"), "acordo_pendente": s.get("acordo_pendente", False)})
     return _ok(pessoas=linhas)
 
 
