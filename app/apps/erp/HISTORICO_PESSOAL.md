@@ -546,7 +546,7 @@ IA.
 ---
 ### 30/11/2026 — E-mail para a pasta Agente de verdade; nome original dos anexos; arquivo abre na janela; mandar para a obra escolhendo os arquivos (migração 133)
 
-**Publicado em 30/11/2026** (com o "pode" dele). ⚠️ Migração **133** — confirmar que ele apertou "Aplicar atualizações do banco", e conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
+**Publicado em 30/11/2026** (com o "pode" dele). Migração **133** aplicada por ele no mesmo dia. Falta conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
 
 Ele, olhando a primeira rescisão que voltou pela caixa: o agente conferiu e
 marcou o retorno, mas (1) *"o e-mail não foi movido para a pasta agente"* (a
