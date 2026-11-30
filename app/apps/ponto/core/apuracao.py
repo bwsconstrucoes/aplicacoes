@@ -188,6 +188,8 @@ class Dia:
     batidas: int = 0
     situacao: str = "OK"            # OK | FALTA | FALTA_PARCIAL | ABONADO | DESCANSO | SEM_ESCALA
     alertas: list = field(default_factory=list)
+    # as batidas que o cálculo NÃO usou, para a tela mostrar riscadas (30/11/2026): [(minuto, por quê)]
+    desconsideradas: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -332,6 +334,34 @@ def pares_comprovados(marcas: list[int], periodos: list[tuple[int, int]]) -> Opt
     return pares_em_sequencia
 
 
+def sem_a_batida_a_mais(marcas: list[int], periodos: list[tuple[int, int]]) -> tuple[list[int], Optional[int]]:
+    """PURA. A BATIDA A MAIS (30/11/2026, o dono: "a pessoa fez uma batida a mais (…) o sistema está considerando
+    falta parcial e reduzindo as horas quando, na verdade, a pessoa trabalhou normal"). Com UMA batida além das
+    previstas (5 numa escala de 4), sai a do MEIO que deixa o dia mais perto da escala — 06:54 12:02 13:00 16:19 17:01
+    perde o 16:19; 06:40 12:00 12:41 12:58 17:15 perde o 12:41 (o 12:58 é a volta). A primeira entrada e a ÚLTIMA
+    saída ficam sempre: com a saída dupla, vale a mais tarde ("cuidado só nas situações que geram extra, quando a
+    batida dupla for na saída, vamos considerar a mais tarde"). (marcas que contam, a descartada ou None)."""
+    esperadas = [m for p in periodos for m in p]
+    if len(periodos) < 2 or len(marcas) != len(esperadas) + 1:
+        return marcas, None
+    meio_esperado = esperadas[1:-1]
+    melhor = min(range(1, len(marcas) - 1),
+                 key=lambda i: (sum(abs(m - e) for m, e in zip(marcas[1:i] + marcas[i + 1:-1], meio_esperado)), -i))
+    return marcas[:melhor] + marcas[melhor + 1:], marcas[melhor]
+
+
+def _faltando_nas(todas: list[int], usadas: list[int]) -> list[int]:
+    """PURA. As de `todas` que não estão em `usadas` (contando repetidas)."""
+    resto = list(usadas)
+    fora = []
+    for m in todas:
+        if m in resto:
+            resto.remove(m)
+        else:
+            fora.append(m)
+    return fora
+
+
 def _comprovado(pares: list[tuple[int, int]], periodos: list[tuple[int, int]]) -> int:
     """PURA. O tempo dos pares DENTRO dos períodos da escala (a falta parcial não ganha extra), com a
     tolerância de 5 min de cada batida (art. 58, §1º) puxando-a para o horário previsto."""
@@ -353,17 +383,27 @@ def apurar_dia(dia: dt.date, escala: Optional[Escala], batidas: list[dt.datetime
     """Apura um dia. `batidas` são as marcações VÁLIDAS (ou ajustadas) cuja
     `data_referencia` é este dia, com fuso."""
     r = Dia(data=dia, feriado=feriado, batidas=len(batidas))
-    marcas, repetidas = sem_repetidas([minutos_desde(dia, b) for b in batidas])
+    todas = sorted(minutos_desde(dia, b) for b in batidas)
+    marcas, repetidas = sem_repetidas(todas)
     if repetidas:
         r.alertas.append("BATIDA_REPETIDA")
+        r.desconsideradas += [(m, "batida repetida (menos de 10 min da anterior) — contou uma vez")
+                              for m in _faltando_nas(todas, marcas)]
     periodos = [] if escala is None else escala.periodos(dia)
     if feriado and periodos and escala.tipo == "CICLO_12X36":
         r.feriado_compensado = True             # 12x36: o feriado já é compensado na escala (art. 59-A)
     elif feriado:
         periodos = []
+    antes_da_noite = list(marcas)
     marcas, no_meio = sem_batidas_no_meio_da_noite(marcas, periodos, escala)
     if no_meio:
         r.alertas.append("BATIDA_NO_MEIO_DO_TURNO")
+        r.desconsideradas += [(m, "no meio do turno da noite — não contou como saída")
+                              for m in _faltando_nas(antes_da_noite, marcas)]
+    marcas, a_mais = sem_a_batida_a_mais(marcas, periodos)
+    if a_mais is not None:
+        r.alertas.append("BATIDA_A_MAIS")
+        r.desconsideradas.append((a_mais, "batida a mais — desconsiderada; as outras batem com a escala"))
     if intervalo_pre_assinalado:
         marcas = completar_pre_assinalado(marcas, periodos)
     r.previsto = sum(max(0, s - e) for e, s in periodos)

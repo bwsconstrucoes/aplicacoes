@@ -365,6 +365,24 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026 (8) — A batida a mais sai sozinha, e aparece riscada
+
+O dono, em três dias com 5 batidas (06:54 12:02 13:00 16:19 17:01; 07:01 11:55 13:01 15:20 18:12; 06:40 12:00 12:41
+12:58 17:15), todos virando "falta parcial · batida faltando" com horas a menos: *"o que eu gostaria que o sistema
+fizesse de forma automática e de alguma forma ilustrar a batida que está sendo desconsiderada (…) cuidado só nas
+situações que geram extra, quando a batida dupla for na saída, vamos considerar a mais tarde"*.
+- **A regra** (`apuracao.sem_a_batida_a_mais`): com UMA batida além das previstas (5 numa escala de 4; vale para
+  escalas com intervalo), a primeira entrada e a ÚLTIMA saída ficam sempre; das do meio, sai a que deixa o dia mais
+  perto da escala. Nos três casos saem 16:19, 15:20 e 12:41; com a saída dupla (17:00 e 17:30), sai a 17:00 e vale a
+  mais tarde. Com DUAS ou mais a mais, nada muda (precisa de gente olhando). Aviso do dia "Batida a mais"
+  (INFO; também no resumo da equipe).
+- **O desenho:** toda batida que o cálculo não usa — a repetida, a do meio da noite e a a mais — vai riscada no
+  espelho e no Quadro, com o porquê no passar do mouse (`Dia.desconsideradas` → `batidas[].desconsiderada`). Nada se
+  apaga (Portaria 671); é só o cálculo.
+- ⚠️ Mudou um teste de 29/10 que esperava o contrário (07:00 11:00 12:00 17:00 17:30 = 9h00 sem extra): agora 9h30,
+  30 min de extra, pela regra dele da saída dupla.
+- Testes em `test_ponto_apuracao.py`; tela conferida no navegador. SEM MIGRAÇÃO.
+
 ## 30/11/2026 (7) — O plantão do dia na folga do vigia; a brecha do "bater sem foto" fechada
 
 **O vigia** (12x36, noite das 18h às 6h): trabalhou a noite de 20/11 (15:59 → 06:01), folgou o 21 e, no 22, *"tirou

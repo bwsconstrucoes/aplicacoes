@@ -428,6 +428,7 @@
   button.chip { cursor:pointer; font-weight:600; }
   button.chip:hover { border-color:var(--azul-claro); }
   .chip.ajustada { background:#fff; border:1px dashed var(--azul-claro); }
+  .chip.desconsiderada { text-decoration:line-through; opacity:.55; }
   .chip.pre { background:transparent; border:1px dotted #9CA3AF; color:#6B7280; font-style:italic; }
   .chip.analise  { background:#FDF1DC; color:var(--ambar); }
   .chip.fora     { border-color:var(--vermelho); color:var(--vermelho); }
@@ -1658,6 +1659,7 @@ const ROTULO_ALERTA_DIA = {
   FORA_DO_CICLO: "noite fora do ciclo 12x36 (o DP confere)",
   BATIDA_NO_MEIO_DO_TURNO: "batida no meio do turno da noite — não contou como saída",
   BATIDA_REPETIDA: "batida repetida (menos de 10 min da anterior — contada uma vez)",
+  BATIDA_A_MAIS: "batida a mais (desconsiderada — riscada)",
   BATIDA_EM_DIA_ABONADO: "bateu em dia abonado", SEM_ESCALA: "sem escala",
 };
 // A situação do dia no espelho: [classe do selo, rótulo].
@@ -3834,6 +3836,8 @@ function chipBatida(b, comFoto) {
   const classes = ["chip"], dicas = [];
   let marca = "";
   if (b.status === "AJUSTADA") { classes.push("ajustada"); marca = "✎"; dicas.push("incluída por ajuste aprovado"); }
+  // a batida que o cálculo não usou (30/11/2026, o dono: "ilustrar a batida que está sendo desconsiderada"): riscada
+  if (b.desconsiderada) { classes.push("desconsiderada"); dicas.push(`não entra no cálculo: ${b.desconsiderada}`); }
   if (b.status === "EM_ANALISE") {
     classes.push("analise"); marca = "?";
     dicas.push("em análise — ainda pode ser rejeitada" + (b.motivo_analise ? `: ${b.motivo_analise}` : ""));
@@ -3842,7 +3846,7 @@ function chipBatida(b, comFoto) {
     classes.push("fora");
     dicas.push("fora da cerca da obra" + (b.distancia_metros != null ? ` (${distancia(b.distancia_metros)})` : ""));
   }
-  if (b.fora_do_previsto) {
+  if (b.fora_do_previsto && !b.desconsiderada) {
     classes.push("fora-previsto"); marca = marca || "⚠";
     dicas.push("não casa com nenhum horário da escala — confira se é batida errada ou repetida");
   }

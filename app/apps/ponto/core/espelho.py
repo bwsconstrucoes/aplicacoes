@@ -439,6 +439,7 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
         r = apuracao.apurar_dia(dia, escala, [horario.para_local(b["timestamp_servidor"]) for b in do_dia],
                                 feriado=bool(nome_feriado), ocorrencia=abono,
                                 intervalo_pre_assinalado=so_duas)
+        fora_do_calculo = _batidas_fora_do_calculo(dia, do_dia, r.desconsideradas)
         pre_assinalado = (apuracao.intervalo_pre_assinalado(
             dia, escala, [horario.para_local(b["timestamp_servidor"]) for b in do_dia], bool(nome_feriado))
             if so_duas else [])
@@ -613,6 +614,8 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
             "pre_assinalado": [f"{(m // 60) % 24:02d}:{m % 60:02d}" for m in pre_assinalado],
             "batidas": [{
                 "id": b["id"], "nsr": b["nsr"],
+                # a batida que o cálculo não usou (30/11/2026): a tela mostra riscada, com o porquê
+                "desconsiderada": fora_do_calculo.get(b["id"]),
                 "hora": horario.para_local(b["timestamp_servidor"]).strftime("%H:%M"),
                 "data_hora": horario.texto(b["timestamp_servidor"]),
                 "status": b["status"], "obra": b["obra_codigo"], "origem": b["origem"],
@@ -696,3 +699,19 @@ def do_mes(conn: Connection, colaborador_id: int, competencia, **kw) -> dict:
     esp["competencia"] = comp.strftime("%Y-%m")
     esp["competencia_fechada"] = competencias.esta_fechada(conn, comp)
     return esp
+
+
+def _batidas_fora_do_calculo(dia: dt.date, do_dia: list[dict], desconsideradas: list) -> dict:
+    """{id da batida: por quê} das que o cálculo não usou (a repetida, a do meio da noite, a batida a mais). A mesma
+    hora batida duas vezes: a segunda é a que sai."""
+    if not desconsideradas:
+        return {}
+    falta = [list(x) for x in desconsideradas]
+    saida = {}
+    for b in sorted(do_dia, key=lambda x: x["timestamp_servidor"], reverse=True):
+        m = apuracao.minutos_desde(dia, horario.para_local(b["timestamp_servidor"]))
+        achou = next((x for x in falta if x[0] == m), None)
+        if achou:
+            saida[b["id"]] = achou[1]
+            falta.remove(achou)
+    return saida

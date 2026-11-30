@@ -176,6 +176,7 @@ def _linha(p: dict, d: dict, etiquetas: set[str], marcas: list[dict]) -> dict:
                      "fora_da_cerca": b.get("fora_da_cerca"), "distancia_metros": b.get("distancia_metros"),
                      "motivo_analise": b.get("motivo_analise"), "registrado_por": b.get("registrado_por"),
                      "recebida_em": b.get("recebida_em"), "fora_do_previsto": i in sobrando,
+                     "desconsiderada": b.get("desconsiderada"),
                      "tem_foto": bool(b.get("tem_foto"))}
                     for i, b in enumerate(d["batidas"])],
         "previstas": d.get("previstas") or [], "faltando": d.get("faltando") or [],

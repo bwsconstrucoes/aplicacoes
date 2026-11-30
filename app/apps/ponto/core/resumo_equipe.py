@@ -27,6 +27,7 @@ from sqlalchemy.engine import Connection
 # alerta do dia → o texto do "provavelmente errado"
 SUSPEITAS = {
     "BATIDA_REPETIDA": "batida repetida (bateu duas vezes seguidas)",
+    "BATIDA_A_MAIS": "batida a mais (uma além das previstas — o sistema desconsiderou)",
     "BATIDA_NO_MEIO_DO_TURNO": "batida no meio do turno da noite",
     "FORA_DO_CICLO": "noite fora do ciclo 12x36 (troca de plantão ou extra?)",
 }
