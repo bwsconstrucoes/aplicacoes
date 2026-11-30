@@ -3395,6 +3395,8 @@ def gerar_autorizacao_de_desconto(s: Session, sol: dict[str, Any],
                      solicitacao_id=int(sol["id"]), obra_id=sol.get("obra_id"),
                      dias=3, usuario=usuario)
     _evento(s, sol["id"], "AUTORIZACAO_PARA_ASSINAR", {"numero": r["numero"]}, usuario)
+    avisar_quem_pediu_que_tem_assinatura(s, int(sol["id"]), r["numero"],
+                                         "Autorização de desconto em folha")
     return r
 
 
@@ -3626,6 +3628,36 @@ def avisar_quem_pediu_que_foi_para_a_obra(s: Session, solicitacao_id: int,
                                           numero_devolucao: str, quantos: int) -> bool:
     """Quem pediu recebe no celular: tem documento no portal para colher a
     assinatura. A cobrança, se o prazo vencer, continua com o agente."""
+    return _avisar_a_obra(s, solicitacao_id, lambda l: (
+        f"*{numero_devolucao} — documento para colher assinatura*\n\n"
+        f"O DP mandou {quantos} arquivo(s) de {l['pessoa'] or 'colaborador'} "
+        f"(pedido {l['numero']}). Abra o *Portal da obra › A devolver*, baixe, "
+        "colha a assinatura e devolva pelo portal."))
+
+
+def avisar_quem_pediu_que_tem_assinatura(s: Session, solicitacao_id: int,
+                                         numero: str, titulo: str) -> bool:
+    """O documento que a pessoa assina pelo portal (aviso prévio, aviso de
+    férias, autorização de desconto) nasceu: quem pediu fica sabendo na hora
+    (30/11/2026 — a mesma regra do "mandar para a obra")."""
+    return _avisar_a_obra(s, solicitacao_id, lambda l: (
+        f"*{numero} — {titulo} para assinar*\n\n"
+        f"Está no *Portal da obra*, para {l['pessoa'] or 'o colaborador'} assinar com o "
+        f"PIN (pedido {l['numero']}). Apresente o texto e colha a assinatura."))
+
+
+def avisar_quem_pediu_que_voltou(s: Session, solicitacao_id: int, numero: str,
+                                 motivo: str) -> bool:
+    """O DP recusou o que a obra devolveu: ela precisa saber o que corrigir."""
+    return _avisar_a_obra(s, solicitacao_id, lambda l: (
+        f"*{numero} — o DP devolveu o documento*\n\n{motivo}\n\n"
+        f"Pessoa: {l['pessoa'] or '—'} (pedido {l['numero']}). Corrija e envie de "
+        "novo pelo *Portal da obra › A devolver*."))
+
+
+def _avisar_a_obra(s: Session, solicitacao_id: int, montar) -> bool:
+    """Manda a mensagem ao WhatsApp de quem pediu. Nunca levanta erro: avisar
+    não pode desfazer o que o DP acabou de fazer."""
     try:
         from app.apps.notificador import notificar
         l = s.execute(text("""
@@ -3638,14 +3670,11 @@ def avisar_quem_pediu_que_foi_para_a_obra(s: Session, solicitacao_id: int,
              WHERE sol.id = :i"""), {"i": solicitacao_id}).mappings().first()
         if not l or not l["telefone"]:
             return False
-        r = notificar(telefone=l["telefone"], finalidade="erp.dp_devolucao", mensagem=(
-            f"*{numero_devolucao} — documento para colher assinatura*\n\n"
-            f"O DP mandou {quantos} arquivo(s) de {l['pessoa'] or 'colaborador'} "
-            f"(pedido {l['numero']}). Abra o *Portal da obra › A devolver*, baixe, "
-            "colha a assinatura e devolva pelo portal."))
+        r = notificar(telefone=l["telefone"], finalidade="erp.dp_devolucao",
+                      mensagem=montar(l))
         return any((v or {}).get("ok") for v in (r or {}).values())
     except Exception as e:                              # noqa: BLE001
-        logger.warning("ERP/DP: não avisei quem pediu da ida à obra (%s)", e)
+        logger.warning("ERP/DP: não avisei quem pediu (%s)", e)
         return False
 
 

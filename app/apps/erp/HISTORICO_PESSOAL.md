@@ -581,6 +581,21 @@ isso seja ampliado para todas as outras demandas"*.
   mas **não mostrava o arquivo para a obra baixar e imprimir**. Agora mostra
   ("📄 Para imprimir"), por uma rota do portal que confere a obra
   (`/erp/portal/api/devolucoes/<id>/arquivo/<doc>`).
+- **A revisão das outras ações (pergunta dele: "isso vale para todas as outras
+  ações dentro de solicitações. Você revisou?")** — o que manda algo para a obra
+  ou devolve algo a ela, e como ficou:
+  · rescisão para assinar → a janela com a lista (acima);
+  · qualquer pedido → "Mandar documentos para a obra…" (a mesma janela);
+  · ASO demissional → é pendência sem arquivo (a obra é que traz o ASO): sem
+    lista, mas aparece na SDP com as outras devoluções;
+  · documento para a pessoa assinar pelo PIN (aviso prévio, aviso de férias,
+    autorização de desconto) → não há arquivo a escolher (é um texto gerado);
+    o que faltava era AVISO: agora quem pediu recebe WhatsApp na hora
+    (`avisar_quem_pediu_que_tem_assinatura`);
+  · o DP devolve à obra (documentação recusada, documento do PIN recusado) →
+    quem pediu recebe WhatsApp com o motivo (`avisar_quem_pediu_que_voltou`);
+  · e-mail à contabilidade → já tinha a lista "Vai junto" com tirar/anexar;
+    ganhou "ver" em cada anexo acrescentado.
 - **Migração 133:** `dp_devolucoes.documentos_enviados` (vários arquivos) e
   `solicitacao_id` (a pendência aparece na SDP sem adivinhar). Sem ela o
   código segue com um arquivo só.

@@ -13778,6 +13778,11 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                     raise ErroNaoEncontrado("Documento não encontrado.")
                 termos.validar(s, tid, usuario, aceitar=bool(d.get("aceitar")),
                                motivo=str(d.get("motivo") or ""))
+                if not d.get("aceitar"):
+                    # 30/11/2026: a obra fica sabendo o que corrigir.
+                    svc.avisar_quem_pediu_que_voltou(
+                        s, solicitacao_id, termos.ler(s, tid).get("numero") or "",
+                        str(d.get("motivo") or ""))
                 svc.termo_voltou(s, tid, usuario)
                 s.flush()
                 p = svc.ler(s, solicitacao_id)

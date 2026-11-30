@@ -1351,6 +1351,11 @@ def ler(s: Session, pedido_id: int) -> dict[str, Any]:
     # O que vai junto no e-mail (23/11/2026): a tela mostra antes de enviar.
     d["anexos"] = anexos_que_vao(s, d)
     d["anexos_extras"] = anexos_extras(d)
+    # 30/11/2026: cada anexo acrescentado pelo DP abre na janela para conferir.
+    for x in d["anexos_extras"]:
+        if x.get("documento_id"):
+            x["anexo_id"] = s.execute(text("SELECT anexo_id FROM documentos WHERE id = :i"),
+                                      {"i": int(x["documento_id"])}).scalar()
     d["situacao_rotulo"] = SITUACAO_ROTULOS.get(d["situacao"], d["situacao"])
     d["para_que_vai"] = list(d.get("para") or []) or list(endereco_padrao(s) or [])
     d.update(o_que_voltou(s, pedido_id, d.get("numero") or ""))

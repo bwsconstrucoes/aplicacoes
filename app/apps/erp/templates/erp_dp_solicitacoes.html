@@ -1121,7 +1121,9 @@ async function verPedidoContabil(id){
         <div id="pc-anexos">${(p.anexos || []).length ? "" : "<small class='desc'>nenhum anexo</small>"}
         ${(p.anexos || []).map(n => {
           const ex = (p.anexos_extras || []).find(x => x.nome === n);
-          return `<div>📎 ${escapar(n)}${ex && aberto ? ` <button class="link-btn"
+          return `<div>📎 ${escapar(n)}${ex && ex.anexo_id ? ` <a class="link-btn"
+            href="/erp/anexo/${ex.anexo_id}" data-ver-anexo="${ex.anexo_id}"
+            data-nome="${escapar(n)}">ver</a>` : ""}${ex && aberto ? ` <button class="link-btn"
             data-pc-tirar="${ex.documento_id}">tirar</button>` : ""}</div>`; }).join("")}</div>
         ${aberto ? `<button class="btn secundario" id="pc-anexar" style="margin-top:6px">Anexar arquivo…</button>` : ""}
       </div>

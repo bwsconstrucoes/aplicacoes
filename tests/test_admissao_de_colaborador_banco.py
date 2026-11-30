@@ -1730,3 +1730,18 @@ def test_documento_de_outra_pessoa_nao_vai_para_a_obra(mundo, monkeypatch):
                              colaborador_id=mundo["volta"].id).id
     with pytest.raises(ErroValidacao):
         ps.mandar_para_a_obra(s, ps.ler(s, p["id"]), {"documentos": [outro]}, mundo["dp"])
+
+
+@pytestmark_banco
+def test_a_obra_e_avisada_quando_o_dp_devolve_ou_manda_para_assinar(mundo, monkeypatch):
+    """30/11/2026: a mesma regra do "mandar para a obra" em todas as ações."""
+    from app.apps.notificador import __name__ as _n  # noqa: F401
+    import app.apps.notificador as notif
+    from app.apps.erp.core import pessoal_solicitacoes as ps
+    enviadas = []
+    monkeypatch.setattr(notif, "notificar", lambda **k: enviadas.append(k) or {"w": {"ok": True}})
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    assert ps.avisar_quem_pediu_que_tem_assinatura(s, p["id"], "TM-1", "Aviso de férias")
+    assert ps.avisar_quem_pediu_que_voltou(s, p["id"], "DV-1", "faltou a assinatura")
+    assert "Aviso de férias" in enviadas[0]["mensagem"]
+    assert "faltou a assinatura" in enviadas[1]["mensagem"]

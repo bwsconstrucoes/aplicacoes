@@ -472,6 +472,8 @@ def gerar_termo(s: Session, sol: dict[str, Any], usuario: Optional[Usuario],
                      obra_id=sol.get("obra_id"), dias=dias, usuario=usuario)
     _evento(s, sol["id"], "AVISO_PARA_ASSINAR", {"numero": r["numero"],
                                                  "titulo": titulo}, usuario)
+    from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_tem_assinatura
+    avisar_quem_pediu_que_tem_assinatura(s, int(sol["id"]), r["numero"], titulo)
     return r
 
 
@@ -1022,6 +1024,8 @@ def validar_assinada(s: Session, sol: dict[str, Any], dados: dict[str, Any],
              "m": motivo[:500], "d": dev["id"]})
         _evento(s, sol["id"], "ASSINADA_RECUSADA",
                 {"devolucao": dev["numero"], "motivo": motivo}, usuario)
+        from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_voltou
+        avisar_quem_pediu_que_voltou(s, int(sol["id"]), dev["numero"], motivo)
         return {"validada": False}
     raise ErroValidacao("Diga se valida ou recusa.")
 
