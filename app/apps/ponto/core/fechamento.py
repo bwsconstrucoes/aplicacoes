@@ -642,6 +642,9 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             i=ai, f=cf)},
         "empresas_nomes": nomes_empresas, "empresa": empresa,
         **r, "ps_faltas": linhas_faltas, "ps_extras": linhas_extras,
+        # as somas por pessoa, também na tela (01/12/2026, o dono: "somar todos os minutos de 70% de uma pessoa")
+        "cor_extras_quebradas_total": quebradas_por_pessoa(r["cor_extras_quebradas"]),
+        "ant_faltas_por_pessoa": faltas_por_pessoa(r["ant_faltas"]),
         "totais": {
             "ant_faltas_integrais": sum(1 for x in r["ant_faltas"] if x["tipo"] == "Falta integral"),
             "ant_faltas_parciais": sum(1 for x in r["ant_faltas"] if x["tipo"] != "Falta integral"),
@@ -752,11 +755,61 @@ def quebradas_por_pessoa(linhas: list[dict]) -> list[dict]:
     soma: dict = {}
     for x in linhas:
         k = (x.get("nome") or "", x.get("cpf") or "", x["evento"])
-        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra")},
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra", "colaborador_id", "vinculo")},
                                 "evento": x["evento"], "rotulo": x["rotulo"], "minutos": 0, "dias": []})
         g["minutos"] += x["minutos"]
         g["dias"].append(f"{_br(x['data'])[:5]} ({x['minutos']} min)")
     return [soma[k] for k in sorted(soma)]
+
+
+# AS FALTAS DO MÊS ANTERIOR CONTADAS POR PESSOA (01/12/2026, o dono: "preciso que o relatório de faltas do mês
+# anterior tenha uma aba com a qtd de faltas por pessoa"). Primeira aba do relatório "Mês anterior · faltas": quantas
+# faltas integrais e quantas parciais (atrasos e saídas entram nas parciais, como na lista), e as horas de cada.
+def faltas_por_pessoa(linhas: list[dict]) -> list[dict]:
+    """PURA. As linhas de faltas (uma por pessoa e dia) contadas por pessoa."""
+    soma: dict = {}
+    for x in linhas:
+        k = (x.get("nome") or "", x.get("cpf") or "")
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra", "colaborador_id", "vinculo")},
+                                "integrais": 0, "parciais": 0, "min_integrais": 0, "min_parciais": 0, "dias": []})
+        if x.get("tipo") == "Falta integral":
+            g["integrais"] += 1
+            g["min_integrais"] += int(x.get("minutos") or 0)
+        else:
+            g["parciais"] += 1
+            g["min_parciais"] += int(x.get("minutos") or 0)
+        g["dias"].append(_br(x["data"])[:5] + ("" if x.get("tipo") == "Falta integral" else " (parcial)"))
+    return [soma[k] for k in sorted(soma)]
+
+
+def _aba_faltas_por_pessoa(wb, f: dict, primeira: bool, negrito, cab):
+    from openpyxl.styles import Font
+    ws = wb.active if primeira else wb.create_sheet()
+    ws.title = "Ant - Faltas por pessoa"
+    ant = f["anterior"]
+    ws.append([f"Mês anterior ({_br(ant['de'])} a {_br(ant['ate'])}) — quantidade de faltas por pessoa"])
+    ws["A1"].font = Font(bold=True, size=12)
+    ws.append(["Nome", "CPF", "ID Fortes", "Função", "Obra", "Faltas integrais", "Faltas parciais", "Total de faltas",
+               "Horas (integrais)", "Horas (parciais)", "Horas (total)", "Horas (decimal)", "Dias"])
+    for cel in ws[2]:
+        cel.font, cel.fill = negrito, cab
+    linhas = faltas_por_pessoa(f.get("ant_faltas") or [])
+    for g in linhas:
+        total = g["min_integrais"] + g["min_parciais"]
+        ws.append([g["nome"] or "", g["cpf"] or "", g["id_fortes"] or "", g["funcao"] or "", g["obra"] or "",
+                   g["integrais"], g["parciais"], g["integrais"] + g["parciais"], hhmm(g["min_integrais"]),
+                   hhmm(g["min_parciais"]), hhmm(total), _horas(total), ", ".join(g["dias"])])
+    if linhas:
+        ti, tp = sum(g["integrais"] for g in linhas), sum(g["parciais"] for g in linhas)
+        mi, mp = sum(g["min_integrais"] for g in linhas), sum(g["min_parciais"] for g in linhas)
+        ws.append(["Total", "", "", "", "", ti, tp, ti + tp, hhmm(mi), hhmm(mp), hhmm(mi + mp), _horas(mi + mp), ""])
+        for cel in ws[ws.max_row]:
+            cel.font = negrito
+    else:
+        ws.append(["(nenhuma falta neste período)"])
+    for i, w in enumerate((32, 16, 10, 22, 10, 10, 10, 10, 11, 11, 11, 10, 60)):
+        ws.column_dimensions[chr(65 + i)].width = w
+    ws.freeze_panes = "A3"
 
 
 def _aba_quebradas_por_pessoa(wb, f: dict, primeira: bool, negrito, cab):
@@ -847,6 +900,9 @@ def excel(f: dict, so: Optional[str] = None) -> bytes:
     for chave, aba, titulo, colunas in partes:
         if chave == "cor_extras_quebradas":
             _aba_quebradas_por_pessoa(wb, f, primeira, negrito, cab)
+            primeira = False
+        if chave == "ant_faltas":
+            _aba_faltas_por_pessoa(wb, f, primeira, negrito, cab)
             primeira = False
         ws = wb.active if primeira else wb.create_sheet()
         primeira = False

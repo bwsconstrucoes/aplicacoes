@@ -194,6 +194,8 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     assert f["por_dia"] is True and [x["data"] for x in he] == [dia.isoformat()]
     assert [x["data"] for x in joao("cor_extras_quebradas")] == [dia.isoformat()]
     assert [x["minutos"] for x in joao("cor_extras_quebradas")] == [30]
+    # a soma por pessoa e tipo de hora extra também vem para a tela (01/12/2026)
+    assert [(x["evento"], x["minutos"]) for x in joao("cor_extras_quebradas_total")] == [("004", 30)]
     integrais = joao("cor_faltas_integrais")
     assert all(x["id_fortes"] == "000123" for x in integrais)
     assert len([l for l in f["ps_faltas"] if l[1:7] == "000123"]) == len(integrais)
@@ -218,7 +220,7 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
                                            f"horas_extras_{dia:%Y%m}.ps"])
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(z.read(f"fechamento_folha_{dia:%Y%m}.xlsx")))
-    assert wb.sheetnames == ["Resumo", "Ant - Faltas", "Ant - Horas extras", "Ant - HE por dia", "Faltas integrais",
+    assert wb.sheetnames == ["Resumo", "Ant - Faltas por pessoa", "Ant - Faltas", "Ant - Horas extras", "Ant - HE por dia", "Faltas integrais",
                              "Faltas parciais", "HE integrais", "HE quebradas - total", "HE quebradas - por dia",
                              "Conferência"]
     uma = load_workbook(io.BytesIO(dp.post("/erp/api/ponto/fechamento/arquivo",
@@ -339,3 +341,18 @@ def test_as_horas_quebradas_somadas_por_pessoa():
     s = fe.quebradas_por_pessoa(linhas)
     assert [(x["nome"], x["evento"], x["minutos"]) for x in s] == [("Ana", "003", 50), ("Ana", "006", 10), ("Bia", "006", 46)]
     assert s[1]["dias"] == ["03/11 (7 min)", "04/11 (3 min)"]
+
+
+
+def test_as_faltas_do_mes_anterior_contadas_por_pessoa():
+    """01/12/2026, o dono: "preciso que o relatório de faltas do mês anterior tenha uma aba com a qtd de faltas por
+    pessoa"."""
+    b = {"nome": "Ana", "cpf": "1", "id_fortes": "9", "funcao": "Pedreiro", "obra": "AA"}
+    linhas = [{**b, "data": "2026-10-27", "tipo": "Falta integral", "minutos": 540},
+              {**b, "data": "2026-10-28", "tipo": "Falta parcial (tarde)", "minutos": 240},
+              {**b, "data": "2026-10-29", "tipo": "Atraso ou saída antecipada", "minutos": 30},
+              {**b, "nome": "Bia", "cpf": "2", "data": "2026-10-29", "tipo": "Falta integral", "minutos": 480}]
+    s = fe.faltas_por_pessoa(linhas)
+    assert [(x["nome"], x["integrais"], x["parciais"], x["min_integrais"] + x["min_parciais"]) for x in s] == [
+        ("Ana", 1, 2, 810), ("Bia", 1, 0, 480)]
+    assert s[0]["dias"] == ["27/10", "28/10 (parcial)", "29/10 (parcial)"]

@@ -245,6 +245,11 @@ def test_a_troca_de_plantao_lancada_como_compensacao_vira_o_voto_do_ciclo(app, m
     dp = como(app, mundo["dp"])
     d0 = _segunda_passada()
     d1, d2 = d0 + dt.timedelta(days=1), d0 + dt.timedelta(days=2)
+    with db.conexao() as conn:                   # o vigia do 12x36 (a troca de plantão é dele)
+        db.executar(conn, "DELETE FROM ponto.colaborador_escalas WHERE colaborador_id = :c", c=mundo["joao"])
+        noite = escalas.gravar(conn, {"nome": "Vigia 12x36 troca", "tipo": "CICLO_12X36",
+                                      "ciclo_entrada": "17:00", "ciclo_saida": "05:00"})
+        escalas.atribuir(conn, mundo["joao"], noite["id"], d0.isoformat(), por="teste")
     bater_via_chave(app, CPF_JOAO, local(d1, 17, 0))
     bater_via_chave(app, CPF_JOAO, local(d1, 23, 0))
     with db.conexao() as conn:

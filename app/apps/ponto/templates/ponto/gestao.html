@@ -502,6 +502,16 @@
   .dia-cartao .dc-l.atencao { color:#9A5B00; font-weight:700; }
   .he-grade .per { font-size:10px; color:#B91C1C; font-weight:700; vertical-align:super; margin-left:1px; }
   .he-grade td.he-esq { box-shadow:inset 0 0 0 2px #F0A020; }
+  .he-grade td[data-falta-marcada] { background:#DBEAFE !important; box-shadow:inset 0 0 0 2px #2563EB !important; }
+  #dlg-faltas .ff-tabela td { vertical-align:top; font-size:13px; }
+  #dlg-faltas .ff-b { background:#EEF3F8; border-radius:6px; padding:1px 6px; font-variant-numeric:tabular-nums; }
+  #dlg-faltas .ff-b.risc { text-decoration:line-through; color:#999; }
+  #dlg-faltas .ff-f { display:flex; align-items:center; gap:6px; margin:0 0 4px; white-space:nowrap; }
+  #dlg-faltas .ff-f input[type=time] { width:110px; padding:2px 6px; }
+  #dlg-faltas .ff-pessoa { display:flex; align-items:center; gap:6px; }
+  #dlg-faltas .ff-esq { color:#9A5B00; font-weight:700; }
+  #dlg-faltas tr.ff-fora { opacity:.7; }
+  #dlg-faltas .ff-outra { margin-top:6px; }
   tr.rl-esquecida td { background:#FFF4E0; }
   td.rl-atencao { color:#9A5B00; font-weight:700; white-space:nowrap; }
   .he-secao { margin:22px 0 2px; padding:8px 10px; border-left:4px solid #B45309; background:#FFF7ED; border-radius:6px; }
@@ -2910,7 +2920,7 @@ function htmlDoPedido(p) {
   if (p.dp) linhas.push(["DP", `${escapar(p.dp)} — ${escapar(quando(p.dp_em))}`]);
   if (p.motivo_negativa) linhas.push(["Por que foi negado", escapar(p.motivo_negativa)]);
   // o que o DP mudou antes de decidir (29/10/2026, migração 016): a pessoa pediu uma coisa, e fica escrito
-  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : `${escapar(a.campo)} corrigido`,
+  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : `${escapar(a.campo)} corrigido`,
     `de <b>${escapar(a.de || "—")}</b> para <b>${escapar(a.para || "—")}</b> — ${escapar(a.por)}, ${escapar(quando(a.em))}<small>${escapar(a.motivo)}</small>`]));
   if (p.tem_documento) linhas.push(["Documento", p.documento_id
     ? `<button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}"
@@ -2960,11 +2970,58 @@ async function abrirPedido(id) {
         <button class="btn perigo" type="button" id="mp-negar">Negar…</button>
         ${p.pode_trocar_obra ? `<button class="btn secundario" type="button" id="mp-trocar-obra">Corrigir a obra…</button>` : ""}</div>`
         : p.etapa_atual ? `<div class="aviso info">Esta etapa (${escapar(ETAPA_PEDIDO[p.status] || "")}) não é sua.</div>` : ""}
+      ${p.pode_corrigir_abono ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-corrigir-abono">Corrigir o abono…</button></div>` : ""}
+      ${p.pode_cancelar_compensacao ? `<div class="barra-acoes"><button class="btn perigo" type="button" id="mp-cancelar-comp">Cancelar a compensação…</button></div>` : ""}
       <p style="margin:10px 0 0"><button class="link-btn" type="button" data-abrir-pessoa="${p.colaborador_id}" data-dia="${p.data_inicio}">abrir a pessoa</button></p>`;
     if (p.decidir_em) {
       els("mp-aprovar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", true, "mp-msg", p)) abrirPedido(id); });
       els("mp-negar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", false, "mp-msg")) abrirPedido(id); });
     }
+    // CANCELAR A COMPENSAÇÃO PELO PRÓPRIO PEDIDO (01/12/2026: a folga de quinta "paga" com outra quinta — o dia de
+    // pagar normal virava falta). A folga volta a ser julgada pelo ponto e o termo dela cai junto.
+    if (p.pode_cancelar_compensacao && els("mp-cancelar-comp")) els("mp-cancelar-comp").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Cancelar a compensação nº ${p.id}`,
+        aviso: "A folga volta a ser julgada pelo ponto (sem batida, falta) e o dia de pagar deixa de cobrar as horas. " +
+               "O termo de compensação dela, se houver, é cancelado junto. Depois, lance o acerto certo — abono, outro dia de " +
+               "pagar (um dia de descanso) ou folga do banco.",
+        campos: [{nome: "motivo", rotulo: "Por quê", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: o dia de pagar era dia normal de trabalho — lançado por engano"}],
+        textoOk: "Cancelar a compensação"});
+      if (!r) return;
+      try {
+        await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/cancelar-compensacao`, {motivo: r.motivo});
+        await abrirPedido(id);
+        aviso("mp-msg", "Compensação cancelada.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
+    // CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "foi feito só de algumas horas e deveria ser o
+    // dia todo") — "o que falta no dia" cobre o débito sem fazer o trabalhado virar extra
+    if (p.pode_corrigir_abono && els("mp-corrigir-abono")) els("mp-corrigir-abono").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Corrigir o abono do pedido nº ${p.id}`,
+        aviso: "A troca fica registrada no pedido — o abono que era, o novo, o seu nome e o motivo. " +
+               "<b>O que falta no dia</b> abona exatamente as horas que o dia ainda deve: o trabalhado continua contado e " +
+               "não vira extra (o <b>dia todo</b> abona as horas previstas inteiras — com parte trabalhada, essa parte sobra como extra).",
+        campos: [{nome: "abono", rotulo: "Abonar", tipo: "select", largura: 3, valor: "O_QUE_FALTA", opcoes: [
+                   {valor: "O_QUE_FALTA", rotulo: "o que falta no dia (recomendado)"}, {valor: "TOTAL", rotulo: "o dia todo"},
+                   {valor: "PERIODO", rotulo: "só o período da declaração"}, {valor: "HORAS", rotulo: "uma quantidade de horas"},
+                   {valor: "NADA", rotulo: "nada"}]},
+                 {nome: "horas", rotulo: "Horas (só para “uma quantidade”)", exemplo: "ex.: 2:30", largura: 3},
+                 {nome: "motivo", rotulo: "Por que corrigir", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: a declaração cobre a manhã inteira — abonar o dia todo, não só o período"}],
+        textoOk: "Corrigir"});
+      if (!r) return;
+      let minutos = null;
+      if (r.abono === "HORAS") {
+        const m = /^(\d{1,2}):(\d{2})$/.exec((r.horas || "").trim());
+        if (!m) return aviso("mp-msg", "Horas no formato 2:30.", "erro");
+        minutos = Number(m[1]) * 60 + Number(m[2]);
+      }
+      try {
+        await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/corrigir-abono`, {abono: r.abono, minutos, motivo: r.motivo});
+        await abrirPedido(id);
+        aviso("mp-msg", "Abono corrigido.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
     // A OBRA ERRADA NO PEDIDO (29/10/2026): o DP corrige antes de decidir, com o motivo — o pedido ainda
     // não é batida; a troca fica registrada no pedido (o que era, o que ficou, quem e por quê).
     if (p.pode_trocar_obra && els("mp-trocar-obra")) els("mp-trocar-obra").addEventListener("click", async () => {
@@ -4916,6 +4973,10 @@ async function qdIncluir() {
   const rotulos = {};
   linhas.forEach(l => l.faltando.forEach(f => { rotulos[f.rotulo] = (rotulos[f.rotulo] || 0) + 1; }));
   const opcoes = Object.entries(rotulos).sort((a, b) => b[1] - a[1]).map(([r, n]) => ({valor: r, rotulo: `${r} — falta em ${n} das ${linhas.length}`}));
+  // 01/12/2026, o dono: "em incluir batida, precisa permitir bater saída e volta do intervalo" — as duas do almoço de
+  // uma vez, pela escala de cada um (entra só a que falta: uma ou as duas)
+  const doAlmoco = linhas.filter(l => l.faltando.some(f => ["Saída para o intervalo", "Volta do intervalo"].includes(f.rotulo))).length;
+  if (doAlmoco) opcoes.unshift({valor: "INTERVALO", rotulo: `Saída e volta do intervalo (as que faltam, pela escala) — em ${doAlmoco} das ${linhas.length}`});
   // as quatro de sempre, também, para quem não tem escala ou bateu fora do previsto (aí com a hora digitada)
   // só vigias marcados (turno corrido, 04/11/2026): sem as do intervalo
   (linhas.every(l => l.so_entrada_e_saida) ? ["Entrada", "Saída"] : ["Entrada", "Saída para o intervalo", "Volta do intervalo", "Saída"])
@@ -4933,6 +4994,13 @@ async function qdIncluir() {
     textoOk: "Incluir"});
   if (!r) return;
   if (r.hora && !/^\d{1,2}:\d{2}$/.test(r.hora)) { aviso("qd-lote-msg", "Hora no formato 17:00.", "erro"); return; }
+  if (r.rotulo === "INTERVALO") {
+    if (r.hora) { aviso("qd-lote-msg", "A saída e a volta do intervalo entram pelos horários da escala de cada um: deixe a hora em branco.", "erro"); return; }
+    const doIntervalo = linhas.filter(l => l.faltando.some(f => ["Saída para o intervalo", "Volta do intervalo"].includes(f.rotulo)));
+    await qdRodarLote("/erp/api/ponto/quadro/incluir", qdItens(doIntervalo),
+                      {acao: "batida", rotulo: "INTERVALO", hora: null, motivo: r.motivo}, ["dia com o intervalo incluído", "dias com o intervalo incluído"]);
+    return;
+  }
   // com a hora digitada vale para todas; sem ela, só para quem a escala diz que falta essa batida
   const alvo = r.hora ? linhas : linhas.filter(l => l.faltando.some(f => f.rotulo === r.rotulo));
   if (!alvo.length) { aviso("qd-lote-msg", `Nenhuma das marcadas tem “${escapar(r.rotulo)}” faltando pela escala — digite a hora.`, "info"); return; }
@@ -5923,10 +5991,14 @@ function rlAtalho(qual) {
 const FP_RL = new FiltroPessoas("rl", {aoEnter: () => rlMontar()});
 // O FECHAMENTO DA FOLHA (29/10/2026, core/fechamento.py): do dia 26 do mês anterior ao 25 do mês da folha.
 // O mês anterior vai em planilha; o corrente, no .ps (o inteiro) e em planilha (o quebrado).
-const FECH_PARTES = [["supervisao", "📋 Horas extras por obra"], ["ant_faltas", "Mês anterior · faltas"], ["ant_extras", "Mês anterior · horas extras"],
+const FECH_PARTES = [["supervisao", "📋 Horas extras por obra"], ["ant_faltas_por_pessoa", "Mês anterior · faltas por pessoa"],
+  ["ant_faltas", "Mês anterior · faltas"], ["ant_extras", "Mês anterior · horas extras"],
   ["ant_extras_dias", "Mês anterior · HE por dia"], ["cor_faltas_integrais", "Faltas integrais (.ps)"],
   ["cor_faltas_parciais", "Faltas parciais"], ["cor_extras_integrais", "HE integrais (.ps)"],
-  ["cor_extras_quebradas", "HE quebradas"], ["conferencia", "⚠️ Conferência"]];
+  ["cor_extras_quebradas_total", "HE quebradas · total por pessoa"], ["cor_extras_quebradas", "HE quebradas · por dia"],
+  ["conferencia", "⚠️ Conferência"]];
+// as somas por pessoa (01/12/2026) baixam no Excel da parte de que vêm — que já abre por elas
+const FECH_PARTE_DO_EXCEL = {cor_extras_quebradas_total: "cor_extras_quebradas", ant_faltas_por_pessoa: "ant_faltas"};
 function fechPeriodos() {
   const v = els("rl-comp") && els("rl-comp").value;
   if (!v) return;
@@ -6072,6 +6144,110 @@ function ligarCartaoDoDia(raiz) {
   if (!cartao.dataset.ligado) { cartao.dataset.ligado = "1"; window.addEventListener("scroll", () => { cartao.hidden = true; }, {passive: true, capture: true}); }
 }
 const FECH_MARC = new Set();
+// INCLUIR AS BATIDAS QUE FALTAM, A PARTIR DO CALENDÁRIO (01/12/2026, o dono: "eu queria poder marcar esses que estão
+// em laranja (…) abrir um modal listando cada pessoa, cada data (…) a batida que está faltando (…) você sugere a da
+// escala (…) já vem pré-marcado (…) desmarcar quem eu não quero alterar (…) e aplico tudo de uma vez").
+const FECH_FALTA = new Set();
+function fechFaltaContar() {
+  const q = els("fech-falta-qtd");
+  if (q) q.textContent = contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida");
+}
+async function fechFaltaIncluir() {
+  const chaves = [...FECH_FALTA];
+  if (!chaves.length) return aviso("mensagem", "Marque no calendário, com um clique, os dias (no de hora extra, Shift + clique) — ou use “marcar todos os laranja”.", "erro");
+  const itens = chaves.map(k => { const [id, data] = k.split("|"); return {colaborador_id: Number(id), data}; });
+  const nomes = {};
+  document.querySelectorAll("tr[data-nome]").forEach(tr => {
+    const c = tr.querySelector("[data-abrir-duplo]"); if (c) nomes[c.dataset.abrirDuplo] = tr.dataset.nome; });
+  aviso("mensagem", `Lendo os dias marcados… (${itens.length})`, "info");
+  let lidos = [];
+  try {
+    for (let i = 0; i < itens.length; i += 40)
+      lidos = lidos.concat((await postar("/erp/api/ponto/quadro/faltando", {itens: itens.slice(i, i + 40)})).itens);
+  } catch (e) { return falhou(e); }
+  els("mensagem").innerHTML = "";
+  lidos.sort((a, b) => String(a.nome || nomes[a.colaborador_id] || "").localeCompare(String(b.nome || nomes[b.colaborador_id] || "")) || a.data.localeCompare(b.data));
+  const anterior = els("dlg-faltas"); if (anterior) anterior.remove();
+  const dlg = document.createElement("dialog");
+  dlg.id = "dlg-faltas"; dlg.style.width = "min(1050px, 96vw)";
+  document.body.appendChild(dlg);
+  const linha = (x, i) => {
+    const bat = (x.batidas || []).map(b => `<span class="ff-b ${b.desconsiderada ? "risc" : ""}">${escapar(b.hora)}</span>`).join(" ") || `<span class="suave">—</span>`;
+    if (!x.ok) return `<tr class="ff-fora"><td><b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></td><td class="dados">${dataBR(x.data).slice(0, 5)}</td>
+      <td>${bat}</td><td colspan="2" style="color:#8A1C1C">✗ ${escapar(x.erro || "")}</td></tr>`;
+    const falt = (x.faltando || []).map((f, j) => `<label class="ff-f"><input type="checkbox" data-ff-b="${i}|${j}" checked>
+        <span>${escapar(f.rotulo)}</span>
+        <input type="time" data-ff-h="${i}|${j}" value="${escapar(f.hora)}" step="60"></label>`).join("")
+      || `<span class="suave">pela escala, nada falta${(x.pendentes || []).length ? " (há pedido esperando)" : ""}</span>`;
+    const outra = `<label class="ff-f ff-outra"><span class="suave">outra batida</span><input type="time" data-ff-outra="${i}" step="60"></label>`;
+    return `<tr data-ff-linha="${i}"><td><label class="ff-pessoa"><input type="checkbox" data-ff-l="${i}" ${(x.faltando || []).length ? "checked" : ""}>
+        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label></td>
+      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small></td>
+      <td>${bat}${(x.batidas || []).filter(b => !b.desconsiderada).length % 2 ? ` <small class="ff-esq">⏱️ ímpar</small>` : ""}</td>
+      <td>${falt}${outra}</td></tr>`;
+  };
+  dlg.innerHTML = `<div class="dlg-topo"><h3>Incluir as batidas que faltam — ${contar(lidos.length, "dia", "dias")}</h3>
+      <button class="topo-btn" style="margin-left:auto" type="button" data-ff-fechar>Cancelar</button></div>
+    <div class="dlg-corpo">
+      <div class="aviso info">Cada batida marcada vira um ajuste <b>aprovado na hora</b>, com o motivo e o seu nome. O horário vem da
+        <b>escala</b> de cada um — <b>troque pelo horário real</b> quando souber (o almoço pela escala está dentro da lei: CLT art. 74 §2º).
+        Desmarque a pessoa ou a batida que não quer incluir.</div>
+      <div class="campo"><label>Motivo (vai no registro de cada batida) *</label>
+        <textarea id="ff-motivo" rows="2">Esqueceu de bater — conferido pelo DP no fechamento da folha</textarea></div>
+      <div style="max-height:56vh; overflow:auto; margin-top:8px"><table class="tabela ff-tabela"><thead><tr>
+        <th><label class="ff-pessoa"><input type="checkbox" id="ff-todos" checked> Pessoa</label></th><th>Dia</th><th>Batidas do dia</th><th>Faltam — incluir</th></tr></thead>
+        <tbody>${lidos.map(linha).join("")}</tbody></table></div>
+      <div class="barra-acoes" style="margin-top:10px"><button class="btn" type="button" id="ff-aplicar">Incluir</button>
+        <span id="ff-resumo" class="suave"></span></div>
+    </div>`;
+  const escolhidas = () => lidos.map((x, i) => {
+    const l = dlg.querySelector(`[data-ff-l="${i}"]`);
+    if (!x.ok || !l || !l.checked) return null;
+    const batidas = (x.faltando || []).map((f, j) => dlg.querySelector(`[data-ff-b="${i}|${j}"]`).checked
+      ? {rotulo: f.rotulo, hora: dlg.querySelector(`[data-ff-h="${i}|${j}"]`).value} : null).filter(Boolean);
+    const extra = dlg.querySelector(`[data-ff-outra="${i}"]`);
+    if (extra && extra.value) batidas.push({rotulo: "Outra", hora: extra.value});
+    return batidas.length ? {colaborador_id: x.colaborador_id, data: x.data, batidas} : null;
+  }).filter(Boolean);
+  const resumir = () => {
+    const e = escolhidas(), n = e.reduce((s, x) => s + x.batidas.length, 0);
+    els("ff-resumo").textContent = `${contar(n, "batida", "batidas")} em ${contar(e.length, "dia", "dias")}`;
+    els("ff-aplicar").textContent = `Incluir ${contar(n, "batida", "batidas")}`;
+    els("ff-aplicar").disabled = !n;
+  };
+  dlg.addEventListener("change", ev => {
+    if (ev.target.id === "ff-todos") dlg.querySelectorAll("[data-ff-l]:not(:disabled)").forEach(x => { x.checked = ev.target.checked; });
+    if (ev.target.dataset.ffOutra !== undefined && ev.target.value) {
+      const l = dlg.querySelector(`[data-ff-l="${ev.target.dataset.ffOutra}"]`); if (l) l.checked = true; }
+    resumir();
+  });
+  dlg.querySelector("[data-ff-fechar]").addEventListener("click", () => dlg.close());
+  els("ff-aplicar").addEventListener("click", async () => {
+    const e = escolhidas(), motivo = els("ff-motivo").value.trim();
+    if (motivo.length < 10) return aviso("ff-resumo", "Diga o motivo (ao menos 10 letras).", "erro");
+    if (e.some(x => x.batidas.some(b => !/^\d{2}:\d{2}$/.test(b.hora)))) return aviso("ff-resumo", "Há batida marcada sem hora.", "erro");
+    const b = els("ff-aplicar"); b.disabled = true; b.textContent = "Incluindo…";
+    const res = [];
+    try {
+      for (let i = 0; i < e.length; i += 40)
+        res.push(...(await postar("/erp/api/ponto/quadro/incluir-escolhidas", {itens: e.slice(i, i + 40), motivo})).resultados);
+    } catch (err) { b.disabled = false; return aviso("ff-resumo", escapar(err.message), "erro"); }
+    const ok = res.filter(x => x.ok), fora = res.filter(x => !x.ok);
+    dlg.close();
+    FECH_FALTA.clear();
+    aviso("mensagem", `<b>${contar(ok.reduce((s, x) => s + (x.batidas || 0), 0), "batida incluída", "batidas incluídas")}</b> em ${contar(ok.length, "dia", "dias")}` +
+      (fora.length ? ` · ${fora.length} não entraram:<ul style="margin:6px 0 0 18px">${fora.slice(0, 30).map(x =>
+        `<li>${escapar(x.nome || "")} ${dataBR(x.data).slice(0, 5)}: ${escapar(x.erro || "")}</li>`).join("")}</ul>` : "") +
+      " — montando o fechamento de novo…", fora.length ? "alerta" : "ok");
+    RL_REFAZER = true;
+    const visao = RL_VISAO;
+    await rlMontar();
+    if (visao && RL) { RL_VISAO = visao; rlDesenhar(); }
+  });
+  resumir();
+  dlg.showModal();
+}
+let RL_REFAZER = false;
 function fechGradeSupervisao() {
   const {dias, obras, empresaNome} = fechGrupos();
   let separou = false;
@@ -6085,7 +6261,11 @@ function fechGradeSupervisao() {
       <b id="fech-he-qtd">${contar(FECH_MARC.size, "hora marcada", "horas marcadas")}</b>
       <button class="btn secundario" type="button" id="fech-he-negar">🚫 Negar as horas marcadas…</button>
       <button class="btn secundario" type="button" id="fech-he-voltar">↩️ Voltar a contar as marcadas</button>
-      <small class="suave">Um clique na hora extra marca (ou desmarca) para negar; dois cliques no dia abrem o espelho.
+      <span style="border-left:1px solid var(--borda); height:22px; margin:0 4px"></span>
+      <b id="fech-falta-qtd">${contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida")}</b>
+      <button class="btn" type="button" id="fech-falta-incluir">➕ Incluir as batidas que faltam…</button>
+      <button class="link-btn" type="button" id="fech-falta-laranja">marcar todos os laranja</button>
+      <small class="suave">Um clique na hora extra marca (ou desmarca) para negar; um clique em qualquer outro dia marca (em azul) para incluir batidas — no dia de hora extra, Shift + clique; dois cliques no dia abrem o espelho.
         Em cinza, sábado e domingo; em <span style="background:#FDE7C2; padding:0 3px">laranja</span>, o feriado (o nome aparece com o mouse em cima do dia);
         <span style="color:#7C3AED">✎</span> = dia com batida incluída por ajuste aprovado;
         <b style="color:#B91C1C">M</b> / <b style="color:#B91C1C">T</b> = falta parcial da manhã / da tarde;
@@ -6104,12 +6284,17 @@ function fechGradeSupervisao() {
           // 31/10/2026, o dono: o clique que abria o espelho tomava o lugar do marcar para negar — agora um clique
           // marca a hora extra e DOIS cliques abrem o espelho
           const aj = p.ajustados[d] ? `<span class="aj" title="dia com batida incluída por ajuste aprovado">✎</span>` : "";
-          const abre = `data-abrir-duplo="${p.id}" data-dia="${d}" data-aba="mes" data-competencia="${d.slice(0, 7)}"`;
+          // 01/12/2026, o dono: "permitir selecionar qualquer dia. Mas o laranja é o indicador principal" — todo dia se
+          // marca para incluir batida (um clique; no de hora extra, que o clique marca para negar, Shift + clique)
+          const abre = `data-abrir-duplo="${p.id}" data-dia="${d}" data-aba="mes" data-competencia="${d.slice(0, 7)}" data-falta="${p.id}|${d}"`
+            + (FECH_FALTA.has(`${p.id}|${d}`) ? ` data-falta-marcada="1"` : "");
           if (pq && !m && !ng) return `<td class="he-dia he-pequena ${fds(d)}" ${abre}
             title="${escapar(`${hm(pq.minutos)} — até ${RL.he_minima} min: desconsiderada`)}">(${hm(pq.minutos)})</td>`;
           const neg = p.negativos[d];
           if (neg && !m && !ng && !pq) { const c = celulaNegativa(neg);
-            return `<td class="he-dia ${c.classe} ${fds(d)}" ${abre} title="${escapar(c.dica)}">${c.texto}${letraDoPeriodo(c)}${aj}</td>`; }
+            // 01/12/2026: a falta parcial (o dia com batida) se marca com um clique, para incluir a batida que falta
+            return `<td class="he-dia ${c.classe} ${fds(d)}" ${abre} data-esquecida="${neg.esquecida ? 1 : 0}"
+              title="${escapar(c.dica)}">${c.texto}${letraDoPeriodo(c)}${aj}</td>`; }
           if (!m && !ng && p.trabalhou[d]) return `<td class="he-dia he-ok ${fds(d)}" ${abre}
             title="${escapar(`trabalhou ${hm(p.trabalhou[d])} — no horário, sem hora a mais nem a menos`)}">✓${aj}</td>`;
           if (!m && !ng) return `<td class="he-dia ${fds(d)}" ${abre} title="dois cliques: o espelho de ${dataBR(d)}"></td>`;
@@ -6129,7 +6314,19 @@ function fechLigarGrade() {
     c.classList.toggle("marcada", FECH_MARC.has(k));
     els("fech-he-qtd").textContent = contar(FECH_MARC.size, "hora marcada", "horas marcadas");
   };
-  els("rl-tabela").querySelectorAll("[data-he]").forEach(c => c.addEventListener("click", () => marcar(c)));
+  els("rl-tabela").querySelectorAll("[data-he]").forEach(c => c.addEventListener("click", ev => { if (!ev.shiftKey) marcar(c); }));
+  els("rl-tabela").querySelectorAll("[data-falta]").forEach(c => c.addEventListener("click", ev => {
+    if (c.hasAttribute("data-he") && !ev.shiftKey) return;       // hora extra: o clique é o de negar
+    const k = c.dataset.falta;
+    FECH_FALTA.has(k) ? FECH_FALTA.delete(k) : FECH_FALTA.add(k);
+    c.toggleAttribute("data-falta-marcada", FECH_FALTA.has(k));
+    fechFaltaContar();
+  }));
+  if (els("fech-falta-incluir")) els("fech-falta-incluir").addEventListener("click", fechFaltaIncluir);
+  if (els("fech-falta-laranja")) els("fech-falta-laranja").addEventListener("click", () => {
+    els("rl-tabela").querySelectorAll("[data-falta][data-esquecida='1']").forEach(c => { FECH_FALTA.add(c.dataset.falta); c.setAttribute("data-falta-marcada", "1"); });
+    fechFaltaContar();
+  });
   els("rl-tabela").querySelectorAll("[data-abrir-duplo]").forEach(c => c.addEventListener("dblclick", ev => {
     ev.preventDefault();
     // os dois cliques do duplo já marcaram e desmarcaram a hora: ela fica como estava
@@ -6282,7 +6479,8 @@ async function rlMontar() {
     els("rl-tabela").innerHTML = `<div class="vazio"><b>Montando o fechamento…</b>passa pelo espelho de todo mundo — pode levar alguns segundos.</div>`;
     try {
       const filtros = {...FP_RL.valores(), vinculo: els("rl-vinculo").value, empresa: els("rl-empresa").value};
-      RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros,
+      const refazer = RL_REFAZER; RL_REFAZER = false;
+      RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros, ...(refazer ? {refazer: true} : {}),
                                                       he_minima: els("rl-he-min").value,
                                                       calendario_todos: els("rl-cal-todos").checked ? "1" : "0",
                                                       ...(els("rl-he-abater").dataset.mudou ? {abater: els("rl-he-abater").checked ? "1" : "0"} : {}),
@@ -6337,6 +6535,11 @@ function rlColunas() {
       cor_extras_quebradas: [...p, ["Evento", l => l.rotulo], ["Data", l => dataBR(l.data), "dados"],
                              ["Minutos", l => l.minutos, "num"], ["Total do período", l => hm(l.minutos_total), "num"]],
       conferencia: [...p, ["Aviso", l => l.aviso]],
+      cor_extras_quebradas_total: [...p, ["Evento", l => l.rotulo], ["Minutos somados", l => l.minutos, "num"],
+                                   ["Em horas", l => hm(l.minutos), "num"], ["Dias que somam", l => (l.dias || []).join(", ")]],
+      ant_faltas_por_pessoa: [...p, ["Faltas integrais", l => l.integrais, "num"], ["Faltas parciais", l => l.parciais, "num"],
+                              ["Total de faltas", l => l.integrais + l.parciais, "num"],
+                              ["Horas", l => hm((l.min_integrais || 0) + (l.min_parciais || 0)), "num"], ["Dias", l => (l.dias || []).join(", ")]],
       supervisao: [...p, ["Obra do dia", l => l.obra_do_dia || ""], ["Dia", l => dataBR(l.data), "dados"],
                    ["Horas extras", l => hm(l.minutos), "num"], ["Negada", l => l.negada ? `sim — ${l.negada_motivo || ""}` : ""]]}[RL_VISAO];
   }
@@ -6410,7 +6613,7 @@ function rlDesenhar() {
     els("fech-sup-imprimir").addEventListener("click", fechImprimirSupervisao);
     els("fech-resumo").addEventListener("click", () => { els("dlg-resumo").showModal(); fechResumo(); });
     els("rl-kpis").querySelectorAll("[data-fech-baixar]").forEach(b => b.addEventListener("click", () =>
-      fechBaixar(b.dataset.fechBaixar === "parte" ? RL_VISAO : b.dataset.fechBaixar)));
+      fechBaixar(b.dataset.fechBaixar === "parte" ? (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO) : b.dataset.fechBaixar)));
     els("rl-visoes").innerHTML = FECH_PARTES.map(([c, r]) => `<button type="button" class="${c === RL_VISAO ? "ativa" : ""}" data-rl-visao="${c}">${r} <small style="display:inline">${(RL[c === "supervisao" ? "he_dias" : c] || []).length}</small></button>`).join("");
     els("rl-visoes").querySelectorAll("[data-rl-visao]").forEach(b => b.addEventListener("click", () => { RL_VISAO = b.dataset.rlVisao; rlDesenhar(); }));
     els("rl-acoes").hidden = false;
@@ -8649,7 +8852,7 @@ async function carregarCompetencias() {
   els("c-competencias").innerHTML = `<table><thead><tr><th class="sem-ordem">Mês</th>
       <th class="sem-ordem">Situação</th><th class="sem-ordem">Fechado por</th><th class="sem-ordem">Reaberto por</th>
       <th class="sem-ordem"></th></tr></thead><tbody>
-    ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b></td>
+    ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b>${c.de ? `<small>${dataBR(c.de).slice(0, 5)} a ${dataBR(c.ate).slice(0, 5)}</small>` : ""}</td>
       <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado${c.automatico ? " (automático)" : ""}</span>` : `<span class="selo aprovado">aberto</span>`}</td>
       <td>${c.fechada_por ? `${escapar(c.fechada_por)}<small>${escapar(quando(c.fechada_em))}</small>` : `<span class="suave">—</span>`}</td>
       <td>${c.reaberta_por ? `${escapar(c.reaberta_por)}<small>${escapar(quando(c.reaberta_em))}</small>
@@ -8659,15 +8862,17 @@ async function carregarCompetencias() {
         : `<button class="btn secundario" type="button" data-fechar-mes="${escapar(c.competencia)}">Fechar</button>`) : ""}</td>
     </tr>`).join("")}</tbody></table>`;
   els("c-competencias").querySelectorAll("[data-fechar-mes]").forEach(b =>
-    b.addEventListener("click", () => fecharMes(b.dataset.fecharMes)));
+    b.addEventListener("click", () => fecharMes(b.dataset.fecharMes, lista.find(c => c.competencia === b.dataset.fecharMes))));
   els("c-competencias").querySelectorAll("[data-reabrir-mes]").forEach(b =>
     b.addEventListener("click", () => reabrirMes(b.dataset.reabrirMes)));
 }
 
-async function fecharMes(comp) {
-  const r = await perguntar({titulo: `Fechar ${mesBR(comp)}`,
+async function fecharMes(comp, c) {
+  // 01/12/2026: o mês da folha vai do dia 26 ao 25 — o aviso diz os dias que travam
+  const dias = c && c.de ? ` (de ${dataBR(c.de)} a ${dataBR(c.ate)})` : "";
+  const r = await perguntar({titulo: `Fechar ${mesBR(comp)}${dias}`,
     aviso: `Fechado, ninguém registra pedido, decide batida em análise ou lança no banco
-      de horas de ${mesBR(comp)}. Confira antes se não há pendência do mês. Dá para reabrir depois, com motivo.`,
+      de horas da folha de ${mesBR(comp)}${dias}. Confira antes se não há pendência. Dá para reabrir depois, com motivo.`,
     campos: [], textoOk: "Fechar o mês"});
   if (!r) return;
   try {

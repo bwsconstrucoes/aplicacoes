@@ -743,6 +743,19 @@ def ponto_api_marcacao_local(marcacao_id: int):
         return _ok(**paineis.local_da_batida(conn, quem, marcacao_id))
 
 
+@bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>/corrigir-abono", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_corrigir_abono(ocorrencia_id: int):
+    """O DP corrige o abono da declaração de comparecimento já aprovada (01/12/2026)."""
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        p = ocorrencias.corrigir_abono_da_declaracao(conn, ocorrencia_id, quem, escolha=d.get("abono"),
+                                                     minutos=d.get("minutos"), motivo=d.get("motivo"))
+    return _ok(pedido=p)
+
+
 @bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -1971,6 +1984,34 @@ def ponto_api_quadro_incluir():
                aprovadas=sum(1 for x in r if x.get("aprovado")))
 
 
+@bp.route("/erp/api/ponto/quadro/faltando", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_quadro_faltando():
+    """As batidas do dia e as que faltam (com o horário da escala) das pessoas e dias marcados no calendário do
+    fechamento (01/12/2026) — para o quadro de "incluir as batidas que faltam". Só leitura; de 40 em 40."""
+    from .core import quadro
+    return _ok(itens=quadro.faltando_dos_itens(_quem(), _corpo().get("itens") or []))
+
+
+@bp.route("/erp/api/ponto/quadro/incluir-escolhidas", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_quadro_incluir_escolhidas():
+    """Inclui as batidas escolhidas uma a uma no quadro (01/12/2026): cada uma vira um ajuste da gestão aprovado na
+    hora, com o motivo — as travas de sempre (mês fechado, horário que já tem batida, pedido repetido)."""
+    from .core import quadro
+    quem, d = _quem(), _corpo()
+    r = quadro.incluir_escolhidas(quem, d.get("itens") or [], motivo=d.get("motivo"))
+    logger.info("Ponto: batidas escolhidas incluídas por %s — %d dias, %d com sucesso", quem.nome, len(r),
+                sum(1 for x in r if x.get("ok")))
+    return _ok(resultados=r, feitas=sum(1 for x in r if x.get("ok")),
+               batidas=sum(int(x.get("batidas") or 0) for x in r if x.get("ok")),
+               aprovadas=sum(1 for x in r if x.get("aprovado")))
+
+
 @bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/completar", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("tratar_ponto")
@@ -3099,7 +3140,11 @@ def ponto_api_feriado_apagar(feriado_id: int):
 def ponto_api_competencias():
     with db.conexao() as conn:
         lista = competencias.listar(conn)
+        # o período da folha de cada mês (01/12/2026: do 26 ao 25)
+        periodos = {c["competencia"]: competencias.periodo_da_folha(conn, c["competencia"]) for c in lista}
     return _ok(competencias=[{**c, "competencia": c["competencia"].strftime("%Y-%m"),
+                              "de": periodos[c["competencia"]][0].isoformat(),
+                              "ate": periodos[c["competencia"]][1].isoformat(),
                               "fechada_em": horario.texto(c.get("fechada_em")),
                               "reaberta_em": horario.texto(c.get("reaberta_em"))} for c in lista])
 
