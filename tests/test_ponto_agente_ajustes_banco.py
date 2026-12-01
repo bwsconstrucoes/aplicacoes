@@ -14,18 +14,32 @@ from tests.test_ponto_gestao_banco import (CPF_JOAO, _entrar_no_app, _schema_pon
 pytestmark = pytest.mark.banco
 
 
+def _dias_uteis_recentes():
+    """Os dois últimos dias úteis ANTES de hoje (o mais recente primeiro). O
+    ajuste tem de ser recente: pedido mais de 7 dias depois do dia é "atenção"
+    pela regra — e um teste preso à "segunda passada" virava tardio conforme o
+    dia da semana em que rodava."""
+    import datetime as dt
+    from app.apps.ponto import horario
+    d, achados = horario.hoje(), []
+    while len(achados) < 2:
+        d -= dt.timedelta(days=1)
+        if d.weekday() < 5:
+            achados.append(d)
+    return achados
+
+
 def test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente(app, mundo, banco, monkeypatch):
     from app.apps.ponto import db as ponto_db
     from app.apps.ponto.core import agente_ajustes
-    seg = _segunda_passada()
-    ter = dia_util(seg, 1)
-    for h in ((7, 0), (11, 0), (12, 0)):                  # segunda: só faltou a saída
+    seg, ter = _dias_uteis_recentes()                     # o mais recente e o anterior
+    for h in ((7, 0), (11, 0), (12, 0)):                  # só faltou a saída
         bater_via_chave(app, CPF_JOAO, local(seg, *h))
     cel = _entrar_no_app(app, CPF_JOAO, monkeypatch, excecao=True)
     um = cel.post("/ponto/app/api/pedidos/ajuste-do-dia", json={
         "horarios": [f"{seg}T17:00:00"], "motivo": "ESQUECI", "obra": "PG-A"})
     assert um.status_code == 201, um.get_json()
-    dia_todo = cel.post("/ponto/app/api/pedidos/ajuste-do-dia", json={   # terça: o dia inteiro
+    dia_todo = cel.post("/ponto/app/api/pedidos/ajuste-do-dia", json={   # o outro dia: inteiro
         "horarios": [f"{ter}T07:00:00", f"{ter}T11:00:00", f"{ter}T12:00:00", f"{ter}T17:00:00"],
         "motivo": "ESQUECI", "obra": "PG-A"})
     assert dia_todo.status_code == 201, dia_todo.get_json()
@@ -53,7 +67,7 @@ def test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente(app, mundo, b
 def test_so_sugere_nao_aprova(app, mundo, banco, monkeypatch):
     from app.apps.ponto import db as ponto_db
     from app.apps.ponto.core import agente_ajustes
-    seg = _segunda_passada()
+    seg = _dias_uteis_recentes()[0]
     for h in ((7, 0), (11, 0), (12, 0)):
         bater_via_chave(app, CPF_JOAO, local(seg, *h))
     cel = _entrar_no_app(app, CPF_JOAO, monkeypatch, excecao=True)
