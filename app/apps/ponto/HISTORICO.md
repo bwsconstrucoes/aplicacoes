@@ -401,6 +401,19 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 30/11/2026, 23h28 (Fortaleza) — PUBLICADO: (1), (2) e (3) de 01/12 (com o "pode" do dono; `main` em `60f10c81`) — SEM MIGRAÇÃO
+
+A falta parcial com o período e a provável batida esquecida (agora na Conferência), a letra M/T/N e a moldura no
+calendário, o quadrinho do dia, e o vigia da noite que faz plantão de dia. **Falta o dono:** apertar "🔄 Refazer o dia
+das batidas de todos os vigias" (Ponto › Pessoas) para a regra nova valer nas batidas já gravadas (o caso de 7–8/11).
+**A suíte, publicada às 23h28 de Fortaleza (já 1º/12 no relógio universal):** três testes antigos falham só das 21h à
+meia-noite de Fortaleza, por compararem o relógio UTC da máquina com o dia de Fortaleza — `test_diario_de_obra`
+(quadro do diário), `test_contabilidade_e_agente` (triagem de desligamento) e
+`test_ponto_central_assinaturas_banco::test_a_pessoa_assina_a_propria_folha_do_mes_fechado` (o `_dia_do_mes_passado`
+de `test_ponto_assinatura_folha_banco` usa `date.today()`). Não são defeito do sistema; passam fora dessa janela, e
+passaram com o relógio da máquina em Fortaleza. Três outros do ponto com o mesmo vício foram corrigidos (usam
+`horario.hoje()`). Ficou para outro dia: trocar o `date.today()` desses testes — dois são de outras áreas.
+
 ## 01/12/2026 (3) — A provável batida esquecida sai do desconto e vai para a Conferência — SEM MIGRAÇÃO
 
 O dono: *"o provável esquecimento pode ir pra conferência e que seja melhor descrito no relatório"*. A falta parcial
