@@ -1856,12 +1856,15 @@ def _fechamento(conn, quem, d: dict) -> dict:
     abate = fechamento.abater_negativas(conn, d.get("abater"), quem.nome)
     esquecidas = fechamento.descontar_esquecidas(conn, d.get("descontar_esquecidas"), quem.nome)   # 01/12/2026
     todos = str(d.get("calendario_todos") or "") in ("1", "true", "True")    # o calendário geral (31/10/2026)
-    chave = (str(d.get("competencia") or ""), bool(d.get("por_dia")), quem.nome, minima, abate, todos, esquecidas,
+    # A HORA EXTRA VAI AO .ps COM O DIA CERTO (01/12/2026, o dono: "quero então o dia correto") — antes ia o total do
+    # período com a data do dia 25 (decisão de 29/10/2026, agora revista). Só "por_dia": false volta ao total.
+    por_dia = str(d.get("por_dia", True)).strip().lower() not in ("0", "false", "none", "")
+    chave = (str(d.get("competencia") or ""), por_dia, quem.nome, minima, abate, todos, esquecidas,
              json.dumps(d.get("filtros") or {}, sort_keys=True, default=str))
     guardado = _FECHAMENTO_GUARDADO.get(chave)
     if guardado and time.time() - guardado[0] < 120 and not d.get("refazer"):
         return guardado[1]
-    f = fechamento.montar(conn, quem, d.get("competencia"), d.get("filtros") or {}, por_dia=bool(d.get("por_dia")),
+    f = fechamento.montar(conn, quem, d.get("competencia"), d.get("filtros") or {}, por_dia=por_dia,
                           minima=minima, abate=abate, calendario_todos=todos, esquecidas=esquecidas)
     _FECHAMENTO_GUARDADO.clear()
     _FECHAMENTO_GUARDADO[chave] = (time.time(), f)

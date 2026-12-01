@@ -730,17 +730,62 @@ def _partes(f: dict) -> list[tuple[str, str, str, list]]:
         ("cor_extras_integrais", "HE integrais", f"Mês corrente ({pc}) — horas extras inteiras (vão no arquivo .ps)",
          [*pessoa, ("Evento", lambda x: x["rotulo"]), ("Código", lambda x: x["evento"]),
           ("Data no arquivo", lambda x: _br(x["data"])), ("Horas inteiras", lambda x: x["horas"]),
-          ("Total do período", lambda x: hhmm(x["minutos_total"]))]),
-        ("cor_extras_quebradas", "HE quebradas", f"Mês corrente ({pc}) — os minutos que sobram das horas extras (lançar à mão)",
+          ("Total do dia" if f.get("por_dia") else "Total do período", lambda x: hhmm(x["minutos_total"]))]),
+        ("cor_extras_quebradas", "HE quebradas - por dia", f"Mês corrente ({pc}) — os minutos que sobram das horas extras, dia a dia (a soma por pessoa está na aba HE quebradas - total)",
          [*pessoa, ("Evento", lambda x: x["rotulo"]), ("Código", lambda x: x["evento"]),
           ("Data", lambda x: _br(x["data"])), ("Minutos", lambda x: x["minutos"]),
-          ("Total do período", lambda x: hhmm(x["minutos_total"]))]),
+          ("Total do dia" if f.get("por_dia") else "Total do período", lambda x: hhmm(x["minutos_total"]))]),
         ("conferencia", "Conferência", "Para conferir antes de mandar", [*pessoa, ("Aviso", lambda x: x["aviso"])]),
     ]
 
 
 PARTES = ("ant_faltas", "ant_extras", "ant_extras_dias", "cor_faltas_integrais", "cor_faltas_parciais",
           "cor_extras_integrais", "cor_extras_quebradas", "conferencia")
+
+
+# AS HORAS QUEBRADAS SOMADAS POR PESSOA (01/12/2026, o dono: "no relatório de horas quebradas (…) a aba principal (…)
+# que some os minutos por pessoa. Por exemplo, se uma pessoa tem 2 minutos e 5 minutos no dia e 3 no outro, eu quero
+# que some"). Com a hora extra indo ao .ps dia a dia, cada dia deixa a sua sobra de minutos; a contabilidade lança a
+# soma. Uma linha por pessoa e percentual (50% e 100% são eventos diferentes no Fortes).
+def quebradas_por_pessoa(linhas: list[dict]) -> list[dict]:
+    """PURA. As linhas de horas quebradas (uma por pessoa, evento e dia) somadas por pessoa e evento."""
+    soma: dict = {}
+    for x in linhas:
+        k = (x.get("nome") or "", x.get("cpf") or "", x["evento"])
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra")},
+                                "evento": x["evento"], "rotulo": x["rotulo"], "minutos": 0, "dias": []})
+        g["minutos"] += x["minutos"]
+        g["dias"].append(f"{_br(x['data'])[:5]} ({x['minutos']} min)")
+    return [soma[k] for k in sorted(soma)]
+
+
+def _aba_quebradas_por_pessoa(wb, f: dict, primeira: bool, negrito, cab):
+    from openpyxl.styles import Font
+    ws = wb.active if primeira else wb.create_sheet()
+    ws.title = "HE quebradas - total"
+    cor = f["corrente"]
+    ws.append([f"Mês corrente ({_br(cor['de'])} a {_br(cor['ate'])}) — horas extras quebradas SOMADAS por pessoa "
+               "(os minutos que sobram de cada dia; as horas inteiras vão no .ps)"])
+    ws["A1"].font = Font(bold=True, size=12)
+    cols = ["Nome", "CPF", "ID Fortes", "Função", "Obra", "Evento", "Código", "Minutos somados", "Em horas",
+            "Horas (decimal)", "Dias que somam"]
+    ws.append(cols)
+    for cel in ws[2]:
+        cel.font, cel.fill = negrito, cab
+    linhas = quebradas_por_pessoa(f.get("cor_extras_quebradas") or [])
+    for g in linhas:
+        ws.append([g["nome"] or "", g["cpf"] or "", g["id_fortes"] or "", g["funcao"] or "", g["obra"] or "",
+                   g["rotulo"], g["evento"], g["minutos"], hhmm(g["minutos"]), _horas(g["minutos"]), ", ".join(g["dias"])])
+    if linhas:
+        total = sum(g["minutos"] for g in linhas)
+        ws.append(["Total", "", "", "", "", "", "", total, hhmm(total), _horas(total), ""])
+        for cel in ws[ws.max_row]:
+            cel.font = negrito
+    else:
+        ws.append(["(nada neste período)"])
+    for i, w in enumerate((32, 16, 10, 22, 10, 18, 8, 10, 10, 10, 60)):
+        ws.column_dimensions[chr(65 + i)].width = w
+    ws.freeze_panes = "A3"
 
 
 def excel(f: dict, so: Optional[str] = None) -> bytes:
@@ -800,6 +845,9 @@ def excel(f: dict, so: Optional[str] = None) -> bytes:
         ws.column_dimensions["A"].width = 52
         ws.column_dimensions["B"].width = 60
     for chave, aba, titulo, colunas in partes:
+        if chave == "cor_extras_quebradas":
+            _aba_quebradas_por_pessoa(wb, f, primeira, negrito, cab)
+            primeira = False
         ws = wb.active if primeira else wb.create_sheet()
         primeira = False
         ws.title = aba[:31]

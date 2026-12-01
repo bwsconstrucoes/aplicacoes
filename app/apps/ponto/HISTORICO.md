@@ -401,6 +401,26 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (4) — A hora extra vai ao .ps com o DIA CERTO; as horas quebradas somadas por pessoa — SEM MIGRAÇÃO
+
+O dono, no relatório "HE integrais" e "HE quebradas": *"a coluna data no arquivo está saindo sempre a mesma, dia
+25/11"*. Era a decisão de 29/10 (o total do período, com a data do dia 25 — *"basta que seja tantas horas a tantos por
+cento"*). Explicada a origem, ele decidiu: *"quero então o dia correto (…) quero que tenha a data correta no
+relatório"*. **Revista a decisão de 29/10:**
+
+- **A hora extra do mês corrente vai ao .ps dia a dia** (`montar(por_dia=True)`, que já existia; a rota passou a
+  usar dia a dia por padrão — só `"por_dia": false` volta ao total). O relatório "HE integrais" e o .ps têm a mesma
+  data: o dia em que a hora foi feita. A coluna "Total do período" virou "Total do dia".
+- **Efeito que o dono precisa saber:** cada dia separa as suas horas inteiras dos seus minutos. 0h46 num dia e 0h50
+  noutro dão 0 hora inteira no .ps e 96 minutos nas quebradas (antes: 1 hora no .ps e 36 min). Por isso:
+- **"HE quebradas - total"** — a aba PRINCIPAL do relatório de horas quebradas (*"que some os minutos por pessoa (…) se
+  uma pessoa tem 2 minutos e 5 minutos no dia e 3 no outro, eu quero que some"*): uma linha por pessoa e percentual
+  (50% e 100% são eventos diferentes no Fortes), com os minutos somados, em horas, em decimal e os dias que somam; o
+  total no pé. A aba dia a dia continua, como "HE quebradas - por dia". `fechamento.quebradas_por_pessoa`.
+- **A confirmar com a contabilidade:** o Fortes recebendo várias linhas do mesmo evento no mês, uma por dia (o .ps de
+  faltas já ia assim, um dia por linha).
+- O mês anterior (faltas e horas extras em planilha) não mudou — o dono: *"tá tudo certo"*.
+
 ## 30/11/2026, 23h28 (Fortaleza) — PUBLICADO: (1), (2) e (3) de 01/12 (com o "pode" do dono; `main` em `60f10c81`) — SEM MIGRAÇÃO
 
 A falta parcial com o período e a provável batida esquecida (agora na Conferência), a letra M/T/N e a moldura no
