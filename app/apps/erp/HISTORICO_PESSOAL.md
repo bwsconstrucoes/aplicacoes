@@ -552,6 +552,24 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
+
+Ele: *"a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta enviadas
+(…) não tem essa cobrança"*; *"cujo prazo era, aí tá 2026-11-30"*; e
+*"precisamos colocar dados mais completos na admissão (…) Nome, RG, CPF,
+emissão, endereço. Pode mandar."*
+
+- `contabilidade.cobrar`: passou a pedir a cópia em Enviados
+  (`guardar_nos_enviados=True`) — só o primeiro envio pedia. O texto diz o
+  prazo em dd/mm/aaaa (`_data_br`).
+- Admissão (ASSINATURA_CTPS): depois dos "Dados do colaborador" vem "Dados
+  pessoais": mãe, pai, sexo, estado civil, escolaridade, naturalidade, RG
+  (órgão/UF e emissão), CTPS (UF, emissão, digital), primeiro emprego,
+  endereço, telefone, e-mail, conta/Pix. Só sai o que está preenchido.
+  **A data de início na obra NÃO vai** — decisão dele de 25/11: para a
+  contabilidade vale a admissão.
+- De passagem: "CTPS: série" saía sozinho quando não havia número; não sai mais.
+
 ### 01/12/2026 (4) — A rescisão que voltou POR FORA não é mais cobrada da contabilidade
 
 Ele, num desligamento: o DP marcou à mão "A documentação foi para a obra colher

@@ -1789,3 +1789,47 @@ def test_a_folha_do_analise_de_sps_acha_o_id_fortes_do_erp(monkeypatch):
     monkeypatch.setattr(col, "_pronto", lambda: False)
     monkeypatch.setattr(col, "_de_para_do_erp", lambda: {"004031": {"cpf": "11144477735", "nome": "X"}})
     assert col.de_para_do_fortes()["004031"]["cpf"] == "11144477735"
+
+
+# ---------------------------------------------------------------------------
+# 01/12/2026 — a cobrança fica nos enviados, com o prazo em dd/mm/aaaa; a
+# admissão vai com os dados pessoais
+# ---------------------------------------------------------------------------
+@pytestmark_banco
+def test_a_cobranca_vai_para_os_enviados_com_a_data_em_portugues(mundo, monkeypatch):
+    import datetime as dt
+    from types import SimpleNamespace
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.comum import email as svc_email
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = DATE '2026-11-30', "
+                   "para = ARRAY['contab@x.com'] WHERE id = :i"), {"i": pid})
+    pegou = {}
+    monkeypatch.setattr(svc_email, "enviar", lambda s_, **k: pegou.update(k) or SimpleNamespace(
+        situacao="ENVIADO", erro=None, copia_nos_enviados="guardado em Enviados"))
+    from app.apps.erp.core.comum import email_sistema
+    monkeypatch.setattr(email_sistema, "conta", lambda s_, q: SimpleNamespace(id=1))
+    r = svc_ct.cobrar(s, pid, mundo["dp"])
+    assert pegou.get("guardar_nos_enviados") is True, "a cobrança também fica na pasta de enviados"
+    assert "cujo prazo era 30/11/2026" in pegou["corpo"]
+    assert r["copia_nos_enviados"] == "guardado em Enviados"
+
+
+def test_a_admissao_vai_a_contabilidade_com_o_cadastro_completo():
+    """Ele: *"Nome, RG, CPF, emissão, endereço. Pode mandar."*"""
+    import datetime as dt
+    from app.apps.erp.core import contabilidade as ct
+    from app.apps.erp.db.models.cadastros import Colaborador
+    c = Colaborador(nome="FULANO DE TAL", cpf="11144477735", nome_mae="MARIA DE TAL", rg="1234567",
+                    rg_orgao="SSP", rg_uf="CE", rg_emissao=dt.date(2010, 5, 6), logradouro="RUA A",
+                    numero_endereco="10", bairro="CENTRO", municipio="FORTALEZA", uf="CE", cep="60000000",
+                    tipo_contrato="CLT_DETERMINADO", admissao=dt.date(2026, 12, 1))
+
+    class S:
+        def get(self, *a):
+            return None
+    corpo = ct.montar_mensagem(S(), "ASSINATURA_CTPS", c, {}, numero="SDP-000009")[1]
+    assert "Nome da mãe: MARIA DE TAL" in corpo
+    assert "RG: 1234567 — SSP/CE — emitido em 06/05/2010" in corpo
+    assert "Endereço: RUA A, 10, CENTRO, FORTALEZA/CE, CEP 60000000" in corpo
+    assert "CTPS: série" not in corpo and "Nome do pai" not in corpo, "campo vazio não sai"
