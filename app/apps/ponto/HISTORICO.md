@@ -477,6 +477,14 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (10) — "Ant - Faltas por pessoa": a quantidade de faltas do mês anterior por pessoa — SEM MIGRAÇÃO
+
+O dono: *"preciso que o relatório de faltas do mês anterior tenha uma aba com a qtd de faltas por pessoa"*. O Excel
+"Mês anterior · faltas" (e o relatório geral, antes da lista) ganha a aba **"Ant - Faltas por pessoa"**: faltas
+integrais, faltas parciais (os atrasos e saídas entram nas parciais, como na lista), o total de faltas, as horas de
+cada e o total (hh:mm e decimal), os dias, e o total no pé. `fechamento.faltas_por_pessoa`. Teste:
+`test_as_faltas_do_mes_anterior_contadas_por_pessoa`.
+
 ## 01/12/2026 (9) — "Corrigir o abono" da declaração de comparecimento já aprovada — SEM MIGRAÇÃO
 
 O dono, num dia com "Declaração de comparecimento — abonado só o período" e 2h27 de falta parcial: *"como corrijo
