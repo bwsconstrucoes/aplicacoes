@@ -477,6 +477,16 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026, 00h14 (Fortaleza) — PUBLICADO (4) (com o "pode" do dono; `main` em `822dc9ad`) — SEM MIGRAÇÃO
+
+A hora extra dia a dia no .ps e as horas quebradas somadas por pessoa. **A suíte na publicação:** falham 8 testes,
+TODOS iguais na `main` sem esta mudança (conferido numa cópia da `main` à parte) — dependem da data e quebram na
+virada do dia / no primeiro dia do mês: `test_diario_de_obra`, `test_contabilidade_e_agente` (outras áreas),
+`test_ponto_agente_ajustes_banco` (2, veio da `main` nesta noite, de outro chat), `test_ponto_papeis_banco`,
+`test_ponto_sem_internet_banco`, `test_ponto_espelho_app_banco` (os três batem "30 min atrás" — caiu no mês passado —
+e conferem "este mês") e `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca…` (escolhe os dias pelo mês
+de hoje). **Pendente:** deixar esses testes à prova da data (os do ponto aqui; os outros, nos chats das áreas).
+
 ## 01/12/2026 (4) — A hora extra vai ao .ps com o DIA CERTO; as horas quebradas somadas por pessoa — SEM MIGRAÇÃO
 
 O dono, no relatório "HE integrais" e "HE quebradas": *"a coluna data no arquivo está saindo sempre a mesma, dia
