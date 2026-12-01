@@ -12275,6 +12275,28 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 293 — A sincronização passa a conferir vencimento, conta, forma e valor (01/12/2026)
+
+- O dono, filtrando todo dia os boletos a pagar de uma conta: em 30/11 filtrou "até 30";
+  em 01/12, "até 01", e *"surgiram 2 registros que venceram (um dia 30, outro dia 29) e
+  já estavam lançados (…) um aqui já estava mais de mês lançado (…) de vez em quando não
+  aparece o boleto que era para aparecer"*.
+- **A causa (lida no código; as duas SPs não foram vistas no banco):** o mesmo buraco de
+  11/09. O delta só relê a linha quando o carimbo (coluna V, escrito pelo `onEdit`) muda ou
+  quando o Status Pgt difere. O Make/script que muda vencimento, conta ou forma não
+  carimba — a base fica com o valor velho, em silêncio, até outra coisa mexer na linha. O
+  filtro da tela estava certo ("até" inclui o dia).
+- **Conserto:** `COLUNAS_CONFERIDAS` = Status Pgt, Vencimento, Conta, Forma de Pagamento e
+  Valor. E a leitura do delta (ID, carimbo e as conferidas) virou UM pedido ao Google
+  (`_ler_colunas`, `batch_get` por colunas) — eram 3 pedidos, agora 1 com 7 colunas.
+- A base guarda o texto da célula como a planilha mostra (mesmo formato do `col_values`),
+  então não há releitura sem fim. ⚠️ Na primeira rodada depois de publicar, as linhas que já
+  estavam velhas voltam de uma vez — é o conserto agindo; o log do Render diz quantas
+  ("N linha(s) mudaram SEM carimbo novo").
+- Contorno, enquanto isso ou se acontecer de novo: "Atualizar da planilha" na ficha da SP.
+- Testes em `test_analisesps_banco.py` (cada coluna mudada sem carimbo é trazida — falham
+  com o código antigo; nada mudado, nada relido; um pedido só).
+
 #### Leva 292 — Tela do Lote: a faixa de cima numa linha só, com o campo de soltar comprovantes (30/11/2026)
 
 - Pedido do dono: o "Relatório completo (para a parceria)" e o "Lote · N SP(s) · total"
