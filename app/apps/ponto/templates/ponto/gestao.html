@@ -4916,6 +4916,10 @@ async function qdIncluir() {
   const rotulos = {};
   linhas.forEach(l => l.faltando.forEach(f => { rotulos[f.rotulo] = (rotulos[f.rotulo] || 0) + 1; }));
   const opcoes = Object.entries(rotulos).sort((a, b) => b[1] - a[1]).map(([r, n]) => ({valor: r, rotulo: `${r} — falta em ${n} das ${linhas.length}`}));
+  // 01/12/2026, o dono: "em incluir batida, precisa permitir bater saída e volta do intervalo" — as duas do almoço de
+  // uma vez, pela escala de cada um (entra só a que falta: uma ou as duas)
+  const doAlmoco = linhas.filter(l => l.faltando.some(f => ["Saída para o intervalo", "Volta do intervalo"].includes(f.rotulo))).length;
+  if (doAlmoco) opcoes.unshift({valor: "INTERVALO", rotulo: `Saída e volta do intervalo (as que faltam, pela escala) — em ${doAlmoco} das ${linhas.length}`});
   // as quatro de sempre, também, para quem não tem escala ou bateu fora do previsto (aí com a hora digitada)
   // só vigias marcados (turno corrido, 04/11/2026): sem as do intervalo
   (linhas.every(l => l.so_entrada_e_saida) ? ["Entrada", "Saída"] : ["Entrada", "Saída para o intervalo", "Volta do intervalo", "Saída"])
@@ -4933,6 +4937,13 @@ async function qdIncluir() {
     textoOk: "Incluir"});
   if (!r) return;
   if (r.hora && !/^\d{1,2}:\d{2}$/.test(r.hora)) { aviso("qd-lote-msg", "Hora no formato 17:00.", "erro"); return; }
+  if (r.rotulo === "INTERVALO") {
+    if (r.hora) { aviso("qd-lote-msg", "A saída e a volta do intervalo entram pelos horários da escala de cada um: deixe a hora em branco.", "erro"); return; }
+    const doIntervalo = linhas.filter(l => l.faltando.some(f => ["Saída para o intervalo", "Volta do intervalo"].includes(f.rotulo)));
+    await qdRodarLote("/erp/api/ponto/quadro/incluir", qdItens(doIntervalo),
+                      {acao: "batida", rotulo: "INTERVALO", hora: null, motivo: r.motivo}, ["dia com o intervalo incluído", "dias com o intervalo incluído"]);
+    return;
+  }
   // com a hora digitada vale para todas; sem ela, só para quem a escala diz que falta essa batida
   const alvo = r.hora ? linhas : linhas.filter(l => l.faltando.some(f => f.rotulo === r.rotulo));
   if (!alvo.length) { aviso("qd-lote-msg", `Nenhuma das marcadas tem “${escapar(r.rotulo)}” faltando pela escala — digite a hora.`, "info"); return; }
@@ -8649,7 +8660,7 @@ async function carregarCompetencias() {
   els("c-competencias").innerHTML = `<table><thead><tr><th class="sem-ordem">Mês</th>
       <th class="sem-ordem">Situação</th><th class="sem-ordem">Fechado por</th><th class="sem-ordem">Reaberto por</th>
       <th class="sem-ordem"></th></tr></thead><tbody>
-    ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b></td>
+    ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b>${c.de ? `<small>${dataBR(c.de).slice(0, 5)} a ${dataBR(c.ate).slice(0, 5)}</small>` : ""}</td>
       <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado${c.automatico ? " (automático)" : ""}</span>` : `<span class="selo aprovado">aberto</span>`}</td>
       <td>${c.fechada_por ? `${escapar(c.fechada_por)}<small>${escapar(quando(c.fechada_em))}</small>` : `<span class="suave">—</span>`}</td>
       <td>${c.reaberta_por ? `${escapar(c.reaberta_por)}<small>${escapar(quando(c.reaberta_em))}</small>
@@ -8659,15 +8670,17 @@ async function carregarCompetencias() {
         : `<button class="btn secundario" type="button" data-fechar-mes="${escapar(c.competencia)}">Fechar</button>`) : ""}</td>
     </tr>`).join("")}</tbody></table>`;
   els("c-competencias").querySelectorAll("[data-fechar-mes]").forEach(b =>
-    b.addEventListener("click", () => fecharMes(b.dataset.fecharMes)));
+    b.addEventListener("click", () => fecharMes(b.dataset.fecharMes, lista.find(c => c.competencia === b.dataset.fecharMes))));
   els("c-competencias").querySelectorAll("[data-reabrir-mes]").forEach(b =>
     b.addEventListener("click", () => reabrirMes(b.dataset.reabrirMes)));
 }
 
-async function fecharMes(comp) {
-  const r = await perguntar({titulo: `Fechar ${mesBR(comp)}`,
+async function fecharMes(comp, c) {
+  // 01/12/2026: o mês da folha vai do dia 26 ao 25 — o aviso diz os dias que travam
+  const dias = c && c.de ? ` (de ${dataBR(c.de)} a ${dataBR(c.ate)})` : "";
+  const r = await perguntar({titulo: `Fechar ${mesBR(comp)}${dias}`,
     aviso: `Fechado, ninguém registra pedido, decide batida em análise ou lança no banco
-      de horas de ${mesBR(comp)}. Confira antes se não há pendência do mês. Dá para reabrir depois, com motivo.`,
+      de horas da folha de ${mesBR(comp)}${dias}. Confira antes se não há pendência. Dá para reabrir depois, com motivo.`,
     campos: [], textoOk: "Fechar o mês"});
   if (!r) return;
   try {

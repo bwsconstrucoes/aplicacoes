@@ -295,3 +295,29 @@ def test_o_mapa_conta_quem_bateu_em_cada_obra(app, mundo, banco):
     assert r["pontos"] == [{"lat": -3.731, "lon": -38.521, "fora": True, "obra": "PG-A", "data": seg.isoformat()}]
     assert "_ids" not in dp.post("/erp/api/ponto/quadro", json={"de": seg.isoformat()}).get_json()
     assert como(app, mundo["fin"]).post("/erp/api/ponto/quadro/mapa", json={"de": seg.isoformat()}).status_code == 403
+
+
+def test_incluir_a_saida_e_a_volta_do_intervalo_de_uma_vez(app, mundo):
+    """01/12/2026, o dono: "no Quadro, em incluir batida, precisa permitir bater saída e volta do intervalo" — entram as
+    do almoço que faltam pela escala de cada um: as duas, ou só a que falta."""
+    from tests.test_ponto_gestao_banco import dia_util
+    seg = _segunda_passada()
+    ter = dia_util(seg, 1)
+    for h in ((7, 0), (17, 0)):                                   # só entrada e saída: faltam as duas do almoço
+        bater_via_chave(app, CPF_JOAO, local(seg, *h))
+    for h in ((7, 0), (11, 0), (17, 0)):                          # falta só a volta
+        bater_via_chave(app, CPF_JOAO, local(ter, *h))
+    dp = como(app, mundo["dp"])
+    itens = [{"colaborador_id": mundo["joao"], "data": seg.isoformat()}, {"colaborador_id": mundo["joao"], "data": ter.isoformat()}]
+    motivo = "almoço pré-assinalado — esqueceram de bater o intervalo"
+    assert dp.post("/erp/api/ponto/quadro/incluir", json={"itens": itens, "rotulo": "INTERVALO", "hora": "12:00",
+                                                          "motivo": motivo}).status_code == 400
+    r = dp.post("/erp/api/ponto/quadro/incluir", json={"itens": itens, "rotulo": "INTERVALO", "motivo": motivo}).get_json()
+    assert r["feitas"] == 2, r
+    por_dia = {x["data"]: x for x in r["resultados"]}
+    assert por_dia[seg.isoformat()]["batidas"] == 2 and por_dia[ter.isoformat()]["batidas"] == 1
+    q = _quadro(dp, seg, ter, busca="joão")
+    assert all(len(l["batidas"]) == 4 and "COMPLETO" in l["etiquetas"] for l in q["linhas"])
+    # de novo: nada falta no intervalo
+    r2 = dp.post("/erp/api/ponto/quadro/incluir", json={"itens": itens, "rotulo": "INTERVALO", "motivo": motivo}).get_json()
+    assert r2["feitas"] == 0 and "não falta batida do intervalo" in r2["resultados"][0]["erro"]

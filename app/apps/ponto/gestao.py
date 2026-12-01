@@ -3099,7 +3099,11 @@ def ponto_api_feriado_apagar(feriado_id: int):
 def ponto_api_competencias():
     with db.conexao() as conn:
         lista = competencias.listar(conn)
+        # o período da folha de cada mês (01/12/2026: do 26 ao 25)
+        periodos = {c["competencia"]: competencias.periodo_da_folha(conn, c["competencia"]) for c in lista}
     return _ok(competencias=[{**c, "competencia": c["competencia"].strftime("%Y-%m"),
+                              "de": periodos[c["competencia"]][0].isoformat(),
+                              "ate": periodos[c["competencia"]][1].isoformat(),
                               "fechada_em": horario.texto(c.get("fechada_em")),
                               "reaberta_em": horario.texto(c.get("reaberta_em"))} for c in lista])
 

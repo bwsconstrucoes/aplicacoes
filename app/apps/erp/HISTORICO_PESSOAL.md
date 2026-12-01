@@ -26,6 +26,14 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 ---
 
 
+
+## 01/12/2026 — (feito pelo chat do Ponto) O mês fechado do ponto passou a ser o da folha: do 26 ao 25
+
+A pedido do dono, no chat do Ponto. Mexe em `app/apps/ponto/core/competencias.py`, onde este chat fez hoje o
+fechamento parcial, o automático do dia 10 e a liberação de 30 minutos: fechar 11/2026 trava de 26/10 a 25/11 (antes,
+01 a 30/11), e o automático fecha a folha de um mês no dia N do mês seguinte. O resto das travas não mudou. Detalhe em
+`app/apps/ponto/HISTORICO.md`, 01/12/2026 (6).
+
 ## 30/11/2026 — (feito pelo chat do PONTO) Os 7 dias de folga do aviso antecipam o último dia trabalhado
 
 O dono, no chat do ponto: *"quando há redução de jornada, isso aí deveria impactar no ponto (…) e no último dia

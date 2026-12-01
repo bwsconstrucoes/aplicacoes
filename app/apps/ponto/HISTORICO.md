@@ -477,6 +477,43 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (7) — No Quadro, "Incluir uma batida": a saída E a volta do intervalo de uma vez — SEM MIGRAÇÃO
+
+O dono: *"no Quadro, em incluir batida, precisa permitir bater saída e volta do intervalo"*. A lista de "qual batida"
+ganha, no alto, **"Saída e volta do intervalo (as que faltam, pela escala)"**: para cada linha marcada entram as do
+almoço que faltam pela escala da pessoa — as duas, ou só a que falta —, nos horários da escala (a pré-assinalação do
+intervalo, CLT art. 74 §2º). Com hora digitada é recusado (para um horário só, uma batida de cada vez). As travas de
+sempre valem (mês fechado, horário que já tem batida). `quadro.incluir_em_lote` com `rotulo="INTERVALO"`. Teste:
+`test_incluir_a_saida_e_a_volta_do_intervalo_de_uma_vez`.
+
+Também nesta leva: o `_dia_de_corte` da competência lê o parâmetro pelo `_param` (que pergunta antes se a tabela
+existe) — a primeira versão usava `fechamento.dia_de_corte` e, num banco sem parâmetros, a consulta falhava e
+estragava a transação de quem chamou (a homologação acusou 500 em `/competencias` e `/assinaturas-central`).
+
+## 01/12/2026 (6) — O mês fechado é o da FOLHA: do dia 26 ao 25 — SEM MIGRAÇÃO (mexe na trava feita pelo chat do DP)
+
+O dono: *"em relação ao fechamento do mês precisamos fechar os períodos conforme fechamento da folha. Sempre do 26 ao
+25. Se fecho novembro, 11/2026, estou fechando do dia 26/10 ao 25/11"*. Antes, fechar 11/2026 travava de 01 a 30/11,
+enquanto o fechamento da folha (`core/fechamento.py`) já ia do 26 ao 25: os dias 26 a 31/10 ficavam abertos depois
+de pagos e os dias 26 a 30/11 travavam antes da hora.
+
+- `competencias.competencia_do_dia(conn, dia)`: o dia depois do dia de corte (o MESMO do fechamento,
+  `fechamento.dia_de_corte`, 25 por padrão) é da folha do mês seguinte; "AAAA-MM" é a própria competência.
+  `situacao` (e por ela `esta_fechada` e `exigir_aberta`) passou a usar isso — toda trava por dia segue a folha.
+- `periodo_da_folha(conn, comp)` → (26 do mês anterior, 25 do mês); a lista de Configuração › Fechamento do mês mostra
+  o período ao lado de cada mês, e o "Fechar" diz os dias que travam. A mensagem de recusa: "o mês 11/2026 está
+  fechado (a folha de 26/10 a 25/11)".
+- **O fechamento automático** (do chat do DP, de hoje): a folha de um mês fecha sozinha no dia N do mês SEGUINTE (a
+  de novembro, 26/10 a 25/11, no dia 10/12) — a mesma data de antes para novembro, agora por fórmula
+  (`_fechado_sozinho`). A lista começa pela folha em andamento (depois do dia 25, a do mês seguinte).
+- **Não mudou:** o espelho do mês e a folha assinada continuam do dia 1º ao último dia do mês (calendário). Fica a
+  pergunta ao dono se a folha assinada deve passar a ser a do 26 ao 25. Até lá, o selo "mês fechado" do espelho do
+  calendário vale pelo mês da folha — os dias 26 a 30 de um espelho podem estar abertos com o selo fechado; a trava
+  de cada dia é a certa (é ela que recusa).
+- **Arquivo compartilhado com o DP:** `core/competencias.py` foi mexido hoje pelos dois chats; esta mudança está
+  registrada também em `app/apps/erp/HISTORICO_PESSOAL.md`.
+- Testes: `test_o_mes_da_folha_vai_do_26_ao_25`, `test_fechar_novembro_trava_de_26_10_a_25_11`.
+
 ## 01/12/2026 (5) — Qual batida do almoço faltou: a melhor combinação, a mesma do cálculo — SEM MIGRAÇÃO
 
 O dono, no Quadro filtrado por "Falta a batida", com uma lista de casos: *"tem vários que não identifica

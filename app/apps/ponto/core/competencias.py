@@ -34,6 +34,49 @@ def ultimo_dia(competencia: dt.date) -> dt.date:
     return proximo - dt.timedelta(days=1)
 
 
+# ⚑ O MÊS DA FOLHA VAI DO DIA 26 AO 25 (01/12/2026, o dono: "em relação ao fechamento do mês precisamos fechar os
+# períodos conforme fechamento da folha. Sempre do 26 ao 25. Se fecho novembro, 11/2026, estou fechando do dia 26/10
+# ao 25/11"). Antes, fechar 11/2026 travava de 01 a 30/11 — e o fechamento da folha (core/fechamento.py) já ia do 26
+# ao 25: os dias 26 a 31/10 ficavam abertos depois de pagos, e os dias 26 a 30/11 travavam antes da hora. Agora o
+# DIA vai para a competência da folha: depois do dia de corte (o do fechamento, `fechamento.dia_de_corte`, 25 por
+# padrão), é do mês seguinte. A competência continua guardada pelo mês (2026-11-01 = a folha de novembro).
+def _dia_de_corte(conn: Optional[Connection]) -> int:
+    """O dia de corte do fechamento da folha (25 por padrão). Lido pelo `_param`, que pergunta antes se a tabela de
+    parâmetros existe — uma consulta que falha estragaria a transação de quem chamou (achado na homologação)."""
+    if conn is None:
+        return 25
+    from . import fechamento
+    v = _param(conn, fechamento.PARAMETRO_CORTE)
+    n = int(v) if v.strip().isdigit() else fechamento.CORTE_PADRAO
+    return n if 1 <= n <= 27 else fechamento.CORTE_PADRAO
+
+
+def competencia_do_dia(conn: Optional[Connection], dia) -> dt.date:
+    """O mês da folha a que o dia pertence. 'AAAA-MM' (ou o dia 1º) é a própria competência."""
+    if isinstance(dia, dt.date):
+        d = dia
+    else:
+        texto = str(dia or "").strip()
+        if len(texto) == 7:
+            return primeiro_dia(texto)
+        try:
+            d = dt.date.fromisoformat(texto[:10])
+        except ValueError as e:
+            raise ErroDeValidacao("data ilegível", campo="data") from e
+    if d.day > _dia_de_corte(conn):
+        return (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return d.replace(day=1)
+
+
+def periodo_da_folha(conn: Optional[Connection], competencia) -> tuple[dt.date, dt.date]:
+    """(primeiro dia, último dia) da folha da competência: do dia de corte + 1 do mês anterior ao dia de corte."""
+    comp = primeiro_dia(competencia)
+    corte = _dia_de_corte(conn)
+    anterior = comp - dt.timedelta(days=1)
+    return anterior.replace(day=min(corte, ultimo_dia(anterior).day)) + dt.timedelta(days=1), \
+        comp.replace(day=min(corte, ultimo_dia(comp).day))
+
+
 # ---------------------------------------------------------------------------
 # ⚑ 01/12/2026 — FECHAMENTO PARCIAL, AUTOMÁTICO TODO DIA 10, E A LIBERAÇÃO DE
 # 30 MINUTOS (feito pelo chat do DP, a pedido do dono). Ele: *"vou fechar a
@@ -148,21 +191,18 @@ def liberacao(conn: Connection) -> Optional[dict]:
 
 
 def _fechado_sozinho(conn: Connection, comp: dt.date, linha: Optional[dict]) -> bool:
-    """O mês anterior fecha sozinho a partir do dia N — e os de antes também."""
+    """A folha de um mês fecha sozinha a partir do dia N do mês SEGUINTE (a de novembro, 26/10 a 25/11, no dia 10/12)
+    — e as de antes também."""
     from .. import horario
     n = dia_automatico(conn)
     if n is None or (linha and linha.get("reaberta_por")):
         return False
-    hoje = horario.hoje()
-    este_mes = hoje.replace(day=1)
-    if comp >= este_mes:
-        return False
-    anterior = (este_mes - dt.timedelta(days=1)).replace(day=1)
-    return comp < anterior or hoje.day >= n
+    seguinte = (comp.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return horario.hoje() >= seguinte.replace(day=n)
 
 
 def situacao(conn: Connection, dia) -> dict:
-    comp = primeiro_dia(dia)
+    comp = competencia_do_dia(conn, dia)
     linha = db.um(conn, "SELECT * FROM ponto.competencias WHERE competencia = :c", c=comp)
     if (not linha or linha["situacao"] != "FECHADA") and _fechado_sozinho(conn, comp, linha):
         return {**(linha or {}), "competencia": comp, "situacao": "FECHADA",
@@ -194,10 +234,11 @@ def exigir_aberta(conn: Connection, *dias) -> None:
             continue
         d = dia if isinstance(dia, dt.date) else dt.date.fromisoformat(str(dia)[:10])
         if situacao(conn, d)["situacao"] == "FECHADA":
-            comp = primeiro_dia(d)
+            comp = competencia_do_dia(conn, d)
+            de, ate = periodo_da_folha(conn, comp)
             raise ErroDeValidacao(
-                f"o mês {comp:%m/%Y} está fechado; peça ao administrador para liberar "
-                f"por {MINUTOS_DA_LIBERACAO} minutos", campo="data")
+                f"o mês {comp:%m/%Y} está fechado (a folha de {de:%d/%m} a {ate:%d/%m}); peça ao administrador "
+                f"para liberar por {MINUTOS_DA_LIBERACAO} minutos", campo="data")
         if c and d <= c:
             raise ErroDeValidacao(
                 f"o ponto está fechado até {c:%d/%m/%Y} (a folha desse período já foi "
@@ -310,7 +351,7 @@ def reabrir(conn: Connection, competencia, por: str, motivo: str) -> dict:
 
 def listar(conn: Connection, quantos: int = 12) -> list[dict]:
     from .. import horario
-    hoje = horario.hoje().replace(day=1)
+    hoje = competencia_do_dia(conn, horario.hoje())       # a folha em andamento (depois do dia 25, a do mês seguinte)
     meses = []
     atual = hoje
     for _ in range(quantos):

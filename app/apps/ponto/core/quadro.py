@@ -406,6 +406,19 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
             raise ErroDeValidacao("hora no formato HH:MM", campo="hora")
     _conferir_itens(itens)
 
+    def o_intervalo(conn, pessoa, d, dia):
+        # A SAÍDA E A VOLTA DO ALMOÇO DE UMA VEZ (01/12/2026, o dono: "no Quadro, em incluir batida, precisa permitir
+        # bater saída e volta do intervalo"): entram as do intervalo que faltam pela escala de cada um — uma ou as duas —
+        # nos horários da escala (a pré-assinalação do intervalo, CLT art. 74 §2º).
+        if not d["batidas"]:
+            raise ErroDeValidacao("neste dia não há nenhuma batida — use “lançar o dia inteiro” ou abone a falta")
+        faltam = [f for f in d["faltando"] if f["rotulo"] in ROTULOS_DO_INTERVALO]
+        if not faltam:
+            raise ErroDeValidacao("pela escala, neste dia não falta batida do intervalo")
+        feitas = [_ajuste_em_lote(conn, quem, pessoa, d, dia, int(f["minuto"]), motivo) for f in faltam]
+        return {"hora": " · ".join(x["hora"] for x in feitas), "batidas": len(feitas),
+                "aprovado": all(x["aprovado"] for x in feitas), "status": feitas[-1]["status"]}
+
     def uma_batida(conn, pessoa, d, dia):
         if not d["batidas"]:
             # Sem batida nenhuma: uma batida só inventaria meio dia. O dia inteiro
@@ -430,7 +443,16 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
         return {"hora": " · ".join(x["hora"] for x in feitas), "batidas": len(feitas),
                 "aprovado": all(x["aprovado"] for x in feitas), "status": feitas[-1]["status"]}
 
+    if acao == "batida" and rotulo.upper() == INTERVALO:
+        if hora:
+            raise ErroDeValidacao("a saída e a volta do intervalo entram pelos horários da escala de cada um — deixe "
+                                  "a hora em branco (para um horário só, inclua uma batida de cada vez)", campo="hora")
+        return _cada_item(quem, itens, o_intervalo)
     return _cada_item(quem, itens, uma_batida if acao == "batida" else o_dia_inteiro)
+
+
+INTERVALO = "INTERVALO"
+ROTULOS_DO_INTERVALO = ("Saída para o intervalo", "Volta do intervalo")
 
 
 def abonar_em_lote(quem: Quem, itens: list[dict], *, motivo: str, subtipo: str = "") -> list[dict]:

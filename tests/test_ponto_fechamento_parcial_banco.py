@@ -96,3 +96,36 @@ def test_lancar_compensacao_com_dia_ja_pago_e_recusado_pela_tela(app, mundo):
         "dia_trabalhado": qua.isoformat(), "descricao": "folga paga com a quarta"})
     assert ok.status_code == 201, ok.get_json()
     dp.post("/erp/api/ponto/travas/compensacao", json={"ate": "", "motivo": "fim do teste, tirando a trava"})
+
+
+def test_o_mes_da_folha_vai_do_26_ao_25():
+    """01/12/2026, o dono: "precisamos fechar os períodos conforme fechamento da folha. Sempre do 26 ao 25. Se fecho
+    novembro, 11/2026, estou fechando do dia 26/10 ao 25/11"."""
+    import datetime as dt
+    from app.apps.ponto.core import competencias as c
+    novembro = dt.date(2026, 11, 1)
+    assert c.competencia_do_dia(None, dt.date(2026, 10, 26)) == novembro
+    assert c.competencia_do_dia(None, dt.date(2026, 11, 25)) == novembro
+    assert c.competencia_do_dia(None, dt.date(2026, 11, 26)) == dt.date(2026, 12, 1)
+    assert c.competencia_do_dia(None, dt.date(2026, 10, 25)) == dt.date(2026, 10, 1)
+    assert c.competencia_do_dia(None, "2026-11") == novembro
+    assert c.periodo_da_folha(None, "2026-11") == (dt.date(2026, 10, 26), dt.date(2026, 11, 25))
+    assert c.periodo_da_folha(None, "2027-01") == (dt.date(2026, 12, 26), dt.date(2027, 1, 25))
+    assert c.periodo_da_folha(None, "2026-03") == (dt.date(2026, 2, 26), dt.date(2026, 3, 25))
+
+
+def test_fechar_novembro_trava_de_26_10_a_25_11(app, mundo):
+    from app.apps.ponto import db
+    from app.apps.ponto.core import competencias as c
+    with _conn() as conn:
+        c.fechar(conn, "2025-11", "DP")
+        try:
+            for dia in (dt.date(2025, 10, 26), dt.date(2025, 11, 1), dt.date(2025, 11, 25)):
+                with pytest.raises(ErroDeValidacao, match=r"11/2025 está fechado \(a folha de 26/10 a 25/11\)"):
+                    c.exigir_aberta(conn, dia)
+            c.exigir_aberta(conn, dt.date(2025, 10, 25))      # é da folha de outubro
+            c.exigir_aberta(conn, dt.date(2025, 11, 26))      # já é da folha de dezembro
+            assert c.esta_fechada(conn, dt.date(2025, 10, 27)) and not c.esta_fechada(conn, dt.date(2025, 11, 27))
+            assert c.esta_fechada(conn, "2025-11")
+        finally:
+            db.executar(conn, "DELETE FROM ponto.competencias WHERE competencia = '2025-11-01'")
