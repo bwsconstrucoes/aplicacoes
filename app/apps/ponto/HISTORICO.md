@@ -477,6 +477,26 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (11) — A folga não se paga com um dia normal de trabalho; cancelar a compensação pelo pedido — SEM MIGRAÇÃO
+
+O dono, num espelho: folga de **22/10 (quinta)** "paga" com **29/10 (quinta)**, dia normal de 9h. Em 29/10 a pessoa
+trabalhou 9h01 e o dia apareceu como *"Compensação incompleta — cobriu 0h01 das 9h00; faltam 8h59"* e **falta
+parcial de 8h59**. *"Como é que se compensa um dia de escala normal? Não tem como, né? O sistema já deveria impedir"* e
+*"tá dizendo que não cobriu tudo porque ele esperou a soma das horas dos dois dias?"* — sim: a folga se paga com as
+horas ACIMA da jornada do dia de pagar; num dia normal, ele teria de trabalhar 18 h.
+
+- **A trava** (`ocorrencias.exigir_dia_de_pagar_livre`, na criação — depois da trava da compensação — e na aprovação):
+  recusa a compensação de dia cujo dia de pagar prevê, pela escala, tanto ou mais que o dia de folga ("é dia de
+  trabalho normal pela escala (9h00): as horas desse dia já são devidas…"). O sábado de meio expediente ainda paga
+  uma folga de dia inteiro. **Fora da trava:** a compensação de horas, a permuta e a escala 12x36 (o ciclo automático
+  sai das batidas — a noite trabalhada no lugar do colega aparece como "dele" até a compensação existir).
+- **O que já está lançado assim:** no pedido (🔎 da "Compensação"), o DP tem agora **"Cancelar a compensação…"**
+  (antes só pela central de assinaturas): a folga volta a ser julgada e o termo cai junto; depois, o acerto certo.
+- Três testes antigos usavam dia normal como dia de pagar (e um, a troca de vigia sem a escala 12x36): ajustados.
+  Teste novo: `test_a_folga_nao_se_paga_com_um_dia_normal_de_trabalho`.
+- **Ficou de fora:** procurar as compensações JÁ aprovadas com dia de pagar normal — o alerta "Compensação incompleta"
+  mostra cada uma; não há lista própria.
+
 ## 01/12/2026 (10) — "Ant - Faltas por pessoa": a quantidade de faltas do mês anterior por pessoa — SEM MIGRAÇÃO
 
 O dono: *"preciso que o relatório de faltas do mês anterior tenha uma aba com a qtd de faltas por pessoa"*. O Excel

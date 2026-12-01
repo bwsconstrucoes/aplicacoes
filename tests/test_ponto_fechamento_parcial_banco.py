@@ -91,9 +91,10 @@ def test_lancar_compensacao_com_dia_ja_pago_e_recusado_pela_tela(app, mundo):
         "tipo": "COMPENSACAO", "colaborador_id": mundo["joao"], "data_inicio": ter.isoformat(),
         "dia_trabalhado": seg.isoformat(), "descricao": "folga paga com a segunda"})
     assert r.status_code == 400 and "compensação está fechada" in r.get_json()["erro"], r.get_json()
+    sab = seg + dt.timedelta(days=5)        # 01/12/2026: o dia de pagar é um dia de descanso (a quarta é dia normal)
     ok = dp.post("/erp/api/ponto/ocorrencias", json={                       # dias depois da trava: passa
         "tipo": "COMPENSACAO", "colaborador_id": mundo["joao"], "data_inicio": ter.isoformat(),
-        "dia_trabalhado": qua.isoformat(), "descricao": "folga paga com a quarta"})
+        "dia_trabalhado": sab.isoformat(), "descricao": "folga paga com o sábado"})
     assert ok.status_code == 201, ok.get_json()
     dp.post("/erp/api/ponto/travas/compensacao", json={"ate": "", "motivo": "fim do teste, tirando a trava"})
 

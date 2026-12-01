@@ -2971,11 +2971,29 @@ async function abrirPedido(id) {
         ${p.pode_trocar_obra ? `<button class="btn secundario" type="button" id="mp-trocar-obra">Corrigir a obra…</button>` : ""}</div>`
         : p.etapa_atual ? `<div class="aviso info">Esta etapa (${escapar(ETAPA_PEDIDO[p.status] || "")}) não é sua.</div>` : ""}
       ${p.pode_corrigir_abono ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-corrigir-abono">Corrigir o abono…</button></div>` : ""}
+      ${p.pode_cancelar_compensacao ? `<div class="barra-acoes"><button class="btn perigo" type="button" id="mp-cancelar-comp">Cancelar a compensação…</button></div>` : ""}
       <p style="margin:10px 0 0"><button class="link-btn" type="button" data-abrir-pessoa="${p.colaborador_id}" data-dia="${p.data_inicio}">abrir a pessoa</button></p>`;
     if (p.decidir_em) {
       els("mp-aprovar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", true, "mp-msg", p)) abrirPedido(id); });
       els("mp-negar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", false, "mp-msg")) abrirPedido(id); });
     }
+    // CANCELAR A COMPENSAÇÃO PELO PRÓPRIO PEDIDO (01/12/2026: a folga de quinta "paga" com outra quinta — o dia de
+    // pagar normal virava falta). A folga volta a ser julgada pelo ponto e o termo dela cai junto.
+    if (p.pode_cancelar_compensacao && els("mp-cancelar-comp")) els("mp-cancelar-comp").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Cancelar a compensação nº ${p.id}`,
+        aviso: "A folga volta a ser julgada pelo ponto (sem batida, falta) e o dia de pagar deixa de cobrar as horas. " +
+               "O termo de compensação dela, se houver, é cancelado junto. Depois, lance o acerto certo — abono, outro dia de " +
+               "pagar (um dia de descanso) ou folga do banco.",
+        campos: [{nome: "motivo", rotulo: "Por quê", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: o dia de pagar era dia normal de trabalho — lançado por engano"}],
+        textoOk: "Cancelar a compensação"});
+      if (!r) return;
+      try {
+        await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/cancelar-compensacao`, {motivo: r.motivo});
+        await abrirPedido(id);
+        aviso("mp-msg", "Compensação cancelada.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
     // CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "foi feito só de algumas horas e deveria ser o
     // dia todo") — "o que falta no dia" cobre o débito sem fazer o trabalhado virar extra
     if (p.pode_corrigir_abono && els("mp-corrigir-abono")) els("mp-corrigir-abono").addEventListener("click", async () => {
