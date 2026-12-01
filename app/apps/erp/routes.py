@@ -106,7 +106,7 @@ def _saude_comecou():
         try:
             from app.apps.erp.core import pessoal_solicitacoes as _ps
             with get_session() as s:
-                if _ps.liberar_readmissoes_ja_pedidas(s):
+                if _ps.liberar_readmissoes_ja_pedidas(s) + _ps.fechar_cancelamentos_sem_contabilidade(s):
                     s.commit()
         except Exception:                           # noqa: BLE001
             logger.warning("ERP/readmissão: a liberação dos pedidos antigos não rodou",
@@ -13727,11 +13727,15 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "encerrar", "assinar", "assinada", "corrigir",
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
-                        "devolucao_papel", "para_obra") \
+                        "devolucao_papel", "para_obra", "fechar_sem_contabilidade") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
                                 "acompanhar o que abriu."}), 403
+            if acao == "fechar_sem_contabilidade":
+                p = svc.fechar_sem_contabilidade(s, solicitacao_id, str(d.get("motivo") or ""), usuario)
+                s.commit()
+                return jsonify({"ok": True, "solicitacao": p})
             if acao == "para_obra":
                 # ⚑ 30/11/2026: mandar documentos escolhidos para a obra.
                 feito = svc.mandar_para_a_obra(s, svc.ler(s, solicitacao_id), d, usuario)

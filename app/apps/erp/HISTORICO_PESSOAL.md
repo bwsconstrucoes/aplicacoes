@@ -552,6 +552,35 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
+
+O caso: SDP-000083 (desligamento) nunca foi à contabilidade (0/8 passos); o
+SDP-000092 (cancelar o desligamento) foi atendido e ficou EM ANDAMENTO
+esperando a contabilidade confirmar — com o e-mail montado e sem sentido
+enviar. Ele: *"Se não foi mandado nada para a contabilidade, não tem nada que
+ser retornado da contabilidade"* e *"outras inter-relações e correlações devem
+existir em outras solicitações (…) você tem que estar atento a isso."*
+
+- **A regra** (substitui o "sempre, para CTPS" de 20/11 no cancelamento de
+  desligamento): o pedido que corrige ou desfaz outro — cancelar desligamento,
+  alterar férias, cancelar férias, retorno de afastamento — só vai à
+  contabilidade se o original foi. `contabil_processo.nunca_foi`: é "nunca
+  foi" só quando o original ESTÁ NO ERP (há a solicitação) e o e-mail dele
+  nunca saiu. Original que veio de fora (férias marcadas no Pipefy,
+  desligamento comunicado por telefone) não tem solicitação aqui → VAI, que é
+  o lado seguro (um teste de 20/11 pegou exatamente isso).
+- **Os que já estão presos** (o 092 e iguais): fecham sozinhos no primeiro
+  acesso ao ERP depois de publicar (`fechar_cancelamentos_sem_contabilidade`,
+  no mesmo gancho das readmissões): o e-mail montado é cancelado e o pedido
+  vira ATENDIDA com o motivo.
+- **Saída à mão para o caso não previsto:** "fechar sem mandar à
+  contabilidade…" no pedido em andamento cujo e-mail nunca saiu — com motivo
+  obrigatório; cancela o e-mail montado e fecha como atendido. Depois que o
+  e-mail saiu, não: aí quem fecha é o retorno.
+- Outras correlações conferidas e que já estavam certas: retificação e
+  "cancelar o pedido em andamento" só geram e-mail à contabilidade se o
+  original foi enviado.
+
 ### 01/12/2026 (6) — Contabilidade e agente: aba ⚙️ Configurações; caixa pesquisável e ligada à SDP; cobrança no Diário
 
 Ele: *"de onde o DP manda, para onde a resposta volta, isso aqui devia ser uma
