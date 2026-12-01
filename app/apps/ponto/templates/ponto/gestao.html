@@ -1426,10 +1426,14 @@
 <div class="cartao" data-secao-card="jornada">
   <div class="cartao-cab"><h3>Fechamento do mês</h3>
     <small>os últimos 12 meses</small></div>
+  <div id="c-fechamento" style="margin-bottom:10px"></div>
   <div id="c-competencias">carregando…</div>
   <div class="cartao-dica">Mês fechado fica travado: ninguém registra pedido,
     decide batida em análise ou lança no banco de horas daquele mês. Dá para
-    reabrir, com motivo escrito — e fica registrado quem reabriu.</div>
+    reabrir, com motivo escrito — e fica registrado quem reabriu. O
+    <b>fechamento parcial</b> trava só até uma data; o <b>automático</b> fecha o mês
+    anterior sozinho num dia do mês; a <b>liberação</b> (só o administrador) abre
+    tudo por 30 minutos e fecha sozinha.</div>
 </div>
 
 {% if pode.configurar_ponto %}
@@ -1578,6 +1582,7 @@ const PODE_TRATAR = {{ 'true' if pode.tratar_ponto else 'false' }};
 const PODE_DP = {{ 'true' if pode.aprovar_afastamento else 'false' }};
 const PODE_FECHAR = {{ 'true' if pode.fechar_competencia else 'false' }};
 const PODE_CONFIGURAR = {{ 'true' if pode.configurar_ponto else 'false' }};
+const PODE_LIBERAR_FECHAMENTO = {{ 'true' if pode.configurar else 'false' }};
 // a ficha única da pessoa (13/11/2026): o cadastro e os pagamentos do ERP, para quem pode
 const PODE_VER_PESSOAL = {{ 'true' if pode.ver_pessoal else 'false' }};
 // ?area=ponto: esta ficha é a aba "Ponto" do modal-ponte da pessoa (26/11/2026) — ver `desenharPainel`.
@@ -5250,6 +5255,7 @@ function guardarFiltrosNoEndereco() {
   if (els("v-busca").value.trim()) p.set("busca", els("v-busca").value.trim());
   if (FILTRO.tipos.size) p.set("tipos", [...FILTRO.tipos].join(","));
   if (FILTRO.soMinhas !== null) p.set("so_minhas", FILTRO.soMinhas ? "1" : "0");
+  if (typeof VISAO_V !== "undefined" && VISAO_V === "decididos") p.set("visao", "decididos");
   history.replaceState(null, "", p.toString() ? `?${p}` : location.pathname);
 }
 
@@ -5308,6 +5314,8 @@ function mostrarVisaoV() {
   els("v-historico").hidden = VISAO_V !== "decididos";
   els("v-esperando").hidden = VISAO_V === "decididos";
   els("v-lote").hidden = VISAO_V === "decididos" || els("v-lote").hidden;
+  ["v-niveis-bloco", "v-motivos-bloco"].forEach(id => { if (els(id)) els(id).hidden = VISAO_V === "decididos"; });
+  if (els("v-so-minhas")) els("v-so-minhas").closest("label").style.display = VISAO_V === "decididos" ? "none" : "";
   document.querySelectorAll("[data-v-visao]").forEach(b => b.className = b.dataset.vVisao === VISAO_V ? "btn" : "btn secundario");
 }
 document.querySelectorAll("[data-v-visao]").forEach(b => b.addEventListener("click", () => {
@@ -5318,8 +5326,14 @@ document.querySelectorAll("[data-v-visao]").forEach(b => b.addEventListener("cli
   mostrarVisaoV();
   carregarValidacoes();
 }));
+{# ⚑ 01/12/2026 — O FILTRO DA BARRA VALE NO HISTÓRICO. O dono: "esse botão deveria afetar o sidebar para
+   permitir as filtragens, mas não funciona". As caixinhas ("O quê", funcionários) redesenhavam só a lista
+   de pendentes. Agora: a busca, as datas, a obra e os funcionários vão ao servidor; o "O quê" filtra aqui,
+   com a contagem do próprio histórico (aparece Compensação, Férias… mesmo sem nada pendente); a confiança
+   do ajuste e o motivo, que só existem para o que espera decisão, se escondem. #}
+let DEC = null;
 async function carregarDecididos() {
-  const p = new URLSearchParams();
+  const p = new URLSearchParams(FP_V.parametros());
   if (els("v-obra").value) p.set("obra", els("v-obra").value);
   if (els("v-de").value) p.set("de", els("v-de").value);
   if (els("v-ate").value) p.set("ate", els("v-ate").value);
@@ -5327,6 +5341,32 @@ async function carregarDecididos() {
   els("v-h-resumo").textContent = "carregando…";
   let d;
   try { d = await api(`/erp/api/ponto/validacoes/decididos?${p}`); } catch (e) { falhou(e); return; }
+  DEC = d;
+  guardarFiltrosNoEndereco();
+  desenharDecididos();
+}
+
+function desenharTiposDecididos() {
+  const d = DEC || {pedidos: [], batidas: []};
+  const conta = {};
+  d.pedidos.forEach(x => { conta[x.tipo] = (conta[x.tipo] || 0) + 1; });
+  if (d.batidas.length) conta.BATIDA_EM_ANALISE = d.batidas.length;
+  const tipos = Object.keys(TIPOS_VAL).filter(t => conta[t] || FILTRO.tipos.has(t));
+  els("v-tipos").innerHTML = tipos.map(t => `<button type="button" class="chip ${FILTRO.tipos.has(t) ? "ligado" : ""}"
+      data-tipo="${t}" aria-pressed="${FILTRO.tipos.has(t)}">${escapar(TIPOS_VAL[t])} <b>${conta[t] || 0}</b></button>`).join("")
+    || `<small class="suave">nada no período</small>`;
+  marcarBloco("v-tipos-bloco", FILTRO.tipos.size);
+  els("v-tipos").querySelectorAll("[data-tipo]").forEach(b => b.addEventListener("click", () => {
+    const t = b.dataset.tipo;
+    if (FILTRO.tipos.has(t)) FILTRO.tipos.delete(t); else FILTRO.tipos.add(t);
+    guardarFiltrosNoEndereco();
+    desenharDecididos();
+  }));
+}
+
+function desenharDecididos() {
+  const d = DEC || {pedidos: [], batidas: [], de: "", ate: ""};
+  desenharTiposDecididos();
   const linhas = [
     ...d.pedidos.filter(x => !FILTRO.tipos.size || FILTRO.tipos.has(x.tipo)).map(x => {
       const [cls, rot] = RESULTADO_PEDIDO[x.status] || ["outro", x.status];
@@ -5536,6 +5576,7 @@ async function decidirOGrupo(ms, sim) {
 }
 
 function desenharValidacoes() {
+  if (VISAO_V === "decididos") { desenharDecididos(); return; }
   desenharTipos();
   desenharNiveis();
   desenharMotivos();
@@ -8515,7 +8556,92 @@ async function apagarFeriado(f) {
 }
 
 // ------------------------------------------------- 4. fechamento do mês
+{# ⚑ 01/12/2026 — fechamento parcial, automático (dia N) e liberação de 30 minutos. #}
+async function carregarFechamento() {
+  let f;
+  try { f = await api("/erp/api/ponto/travas"); } catch (e) { erroNoCartao("c-fechamento", e); return; }
+  const lib = f.liberacao;
+  els("c-fechamento").innerHTML = `
+    ${lib ? `<div class="aviso alerta" style="margin-bottom:8px"><b>🔓 Liberado até
+      ${escapar(quando(lib.ate))}</b> por ${escapar(lib.por)} — “${escapar(lib.motivo)}”. Depois disso fecha sozinho.
+      ${PODE_LIBERAR_FECHAMENTO ? `<button class="link-btn" type="button" id="fc-encerrar">fechar agora</button>` : ""}</div>` : ""}
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+      <span><b>Fechado até:</b> ${f.corte ? `<span class="selo bloqueado">${escapar(dataBR(f.corte))}</span>`
+        : `<span class="suave">nenhuma data (só os meses fechados)</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-corte">Fechar até uma data…</button>` : ""}
+      <span style="margin-left:12px"><b>Compensação fechada até:</b> ${f.corte_compensacao
+        ? `<span class="selo bloqueado">${escapar(dataBR(f.corte_compensacao))}</span>`
+        : `<span class="suave">—</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-comp">Fechar a compensação até…</button>` : ""}
+      <span style="margin-left:12px"><b>Automático:</b> ${f.dia_automatico
+        ? `todo dia <b>${f.dia_automatico}</b> o mês anterior fecha sozinho` : `<span class="suave">desligado</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-auto">${f.dia_automatico ? "Mudar…" : "Ligar…"}</button>` : ""}
+      ${PODE_LIBERAR_FECHAMENTO && !lib ? `<button class="btn" type="button" id="fc-liberar"
+        title="Abre tudo por ${f.minutos_da_liberacao} minutos e fecha sozinho">🔓 Liberar por ${f.minutos_da_liberacao} minutos…</button>` : ""}
+    </div>
+    ${(f.historico || []).length ? `<details style="margin-top:6px"><summary><small>o que mudou no fechamento</small></summary>
+      <table><tbody>${f.historico.map(h => `<tr><td class="dados" style="white-space:nowrap">${escapar(quando(h.em))}</td>
+        <td>${escapar(h.o_que)}</td><td><small>${escapar(h.por)}</small></td>
+        <td class="desc">${escapar(h.motivo || "")}</td></tr>`).join("")}</tbody></table></details>` : ""}`;
+  const liga = (id, fn) => { if (els(id)) els(id).addEventListener("click", fn); };
+  liga("fc-corte", async () => {
+    const r = await perguntar({titulo: "Fechamento parcial",
+      aviso: "Todo dia até a data fica travado: pedido, ajuste, compensação, decisão de batida e banco "
+           + "de horas. Os dias depois continuam abertos. Deixe em branco para tirar o fechamento parcial.",
+      campos: [{nome: "ate", rotulo: "Fechado até", tipo: "date", valor: f.corte || ""},
+               {nome: "motivo", rotulo: "Motivo (obrigatório para destravar dias)", tipo: "textarea", linhas: 2}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/corte", r); aviso("mensagem", "Fechamento gravado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-comp", async () => {
+    const r = await perguntar({titulo: "Fechar só a compensação",
+      aviso: "Nenhuma compensação pode usar um dia até esta data — nem como folga, nem como o dia "
+           + "trabalhado que paga a folga —, porque a hora extra desses dias já foi paga na folha. Vale para "
+           + "pedir e para aprovar. Ajuste, atestado e o resto continuam abertos. Em branco tira a trava.",
+      campos: [{nome: "ate", rotulo: "Compensação fechada até", tipo: "date", valor: f.corte_compensacao || ""},
+               {nome: "motivo", rotulo: "Motivo (obrigatório para destravar dias)", tipo: "textarea", linhas: 2}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/compensacao", r); aviso("mensagem", "Trava da compensação gravada.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento();
+  });
+  liga("fc-auto", async () => {
+    const r = await perguntar({titulo: "Fechamento automático do mês",
+      aviso: "A partir deste dia de cada mês, o mês anterior fica fechado sozinho. Mês reaberto à mão, com "
+           + "motivo, não volta a fechar sozinho. Deixe em branco para desligar.",
+      campos: [{nome: "dia", rotulo: "Dia do mês (1 a 28)", valor: String(f.dia_automatico || 10)}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/automatico", r); aviso("mensagem", "Gravado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-liberar", async () => {
+    const r = await perguntar({titulo: `Liberar por ${f.minutos_da_liberacao} minutos`,
+      aviso: `Tudo o que está fechado (meses e o fechamento parcial) fica aberto por ${f.minutos_da_liberacao}
+        minutos, para lançar o que for necessário. Depois fecha sozinho. Fica registrado com o seu nome e o motivo.`,
+      campos: [{nome: "motivo", rotulo: "O que precisa ser lançado", tipo: "textarea", linhas: 2, obrigatorio: true}],
+      textoOk: "Liberar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/liberar", r); aviso("mensagem", "Liberado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-encerrar", async () => {
+    try { await postar("/erp/api/ponto/travas/liberar", {encerrar: true}); } catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+}
+
 async function carregarCompetencias() {
+  if (els("c-fechamento") && !els("c-fechamento").dataset.lido) {
+    els("c-fechamento").dataset.lido = "1";
+    carregarFechamento();
+  }
   let lista;
   try {
     lista = (await api("/erp/api/ponto/competencias")).competencias;
@@ -8524,7 +8650,7 @@ async function carregarCompetencias() {
       <th class="sem-ordem">Situação</th><th class="sem-ordem">Fechado por</th><th class="sem-ordem">Reaberto por</th>
       <th class="sem-ordem"></th></tr></thead><tbody>
     ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b></td>
-      <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado</span>` : `<span class="selo aprovado">aberto</span>`}</td>
+      <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado${c.automatico ? " (automático)" : ""}</span>` : `<span class="selo aprovado">aberto</span>`}</td>
       <td>${c.fechada_por ? `${escapar(c.fechada_por)}<small>${escapar(quando(c.fechada_em))}</small>` : `<span class="suave">—</span>`}</td>
       <td>${c.reaberta_por ? `${escapar(c.reaberta_por)}<small>${escapar(quando(c.reaberta_em))}</small>
           ${c.motivo ? `<small>“${escapar(c.motivo)}”</small>` : ""}` : `<span class="suave">—</span>`}</td>

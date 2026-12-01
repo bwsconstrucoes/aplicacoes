@@ -3,6 +3,82 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 01/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) Fechamento parcial, automático todo dia N e liberação de 30 minutos
+
+**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. ⚠️ O fechamento automático nasce DESLIGADO: ele liga na tela.
+
+O dono: *"vou fechar a folha e ela vai gerar extra. Se eu permitir lançar
+compensação usando um dia que já paguei extra o colaborador vai receber a
+mais."* E a decisão: *"prefiro pontualmente poder fazer esse fechamento
+parcial. E queria ainda que o fechamento da folha fosse automático. Todo dia
+10 fossem bloqueados novos ajustes, e se caso necessário, que o sistema
+permitisse abrir pelo administrador e que o mesmo fechasse automaticamente em
+30 minutos."*
+
+Tudo em `core/competencias.py`, em cima do `exigir_aberta` que TODO lançamento
+já chamava (pedido, ajuste, compensação — olha folga E dia trabalhado —,
+decisão de batida em análise, banco de horas, HE negada, mosaico):
+- **Fechamento parcial** ("Fechado até DD/MM"): trava todo dia até a data; o
+  resto do mês segue aberto. Voltar a data para trás exige motivo.
+- **Automático** (dia N, 1 a 28): a partir do dia N, o mês anterior (e os de
+  antes) está fechado sem ninguém apertar nada — é conta, não rotina. Mês
+  reaberto à mão (com motivo) não volta a fechar sozinho. **Nasce DESLIGADO no
+  código** de propósito: ligado por padrão, todo teste com data fixa de um mês
+  passado quebraria com o tempo. Liga-se na tela.
+- **Liberação** (só `configurar`, o administrador): abre TUDO (meses e o
+  parcial) por 30 minutos, com motivo; passado o prazo, fecha sozinho (compara
+  a hora). "fechar agora" encerra antes.
+- Sem migração: `ponto.parametros` (`fechamento.corte_ate`,
+  `fechamento.dia_automatico`, `fechamento.liberado`, `fechamento.historico` —
+  as 50 últimas mudanças, com quem e motivo).
+- Tela: Configuração › Jornada e feriados › Fechamento do mês. Rotas
+  `/erp/api/ponto/travas…` (o `/fechamento` já era o arquivo da folha).
+- Teste: `tests/test_ponto_fechamento_parcial_banco.py`.
+- ⚠️ Compensação aprovada ANTES do fechamento continua valendo: a trava é
+  para o que entra depois.
+- **A trava SÓ DA COMPENSAÇÃO** (mesmo dia, ele: *"eu fui bem claro. preciso
+  fechar compensação"*): "Compensação fechada até DD/MM" — nenhuma
+  compensação (de dia ou de horas) usa um dia até a data, nem como folga nem
+  como o dia trabalhado; vale ao PEDIR e ao APROVAR (`ocorrencias.criar` e
+  `decidir`). Ajuste, atestado e o resto seguem abertos. A liberação de 30
+  minutos também a abre. Rota `/erp/api/ponto/travas/compensacao`.
+
+## 01/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) O agente aprova o ajuste CRÍVEL; o filtro do histórico das Validações funciona
+
+**1. O agente aprova sozinho o ajuste de batida crível.** O dono: *"os ajustes
+críveis a gente pode deixar já pelo agente e marcar que o agente fez (…) Eles
+são críveis, já atende todas as regras (…) por mim tá ok."*
+- A regra é a MESMA de 28/10 (`core/credibilidade.py`), sem mudança. Os
+  críveis da fila de Validações são aprovados em todas as etapas pelo
+  `core/agente_ajustes.py`, assinando "Agente (ajuste crível)" (aparece em
+  "Quem decidiu" no histórico) e anotando no Diário do agente do ERP
+  (`dp_agente_acoes`, ação APROVOU_AJUSTE), onde alguém marca ✔/✘.
+- **Quando:** o relógio do ERP, nos mesmos horários da caixa do DP — dias
+  úteis, 8h30, 9h30, 10h30, 11h30, 14h30, 15h30, 18h30, fora das batidas — e
+  no botão "Rodar o agente agora". Liga/desliga em ERP › Contabilidade e
+  agente › rotinas ("Aprovador de ajuste de batida crível"); **nasce em FAZ**
+  por decisão dele. Em "Sugere", só anota "eu aprovaria".
+- Não mexe em batida: aprova o PEDIDO. Mês fechado é recusado pelo `decidir`
+  e o pedido fica na fila.
+- Teste: `tests/test_ponto_agente_ajustes_banco.py` (o crível aprovado com o
+  nome do agente, o dia inteiro fica para gente, rodar de novo não faz nada,
+  "sugere" não aprova).
+
+**2. "Já decididos (histórico)" e a barra lateral.** O dono: *"esse botão
+deveria afetar o sidebar para permitir as filtragens, mas não funciona."* As
+caixinhas "O quê" redesenhavam só a lista de pendentes, e o filtro de
+funcionários não ia ao servidor no histórico. Agora: "O quê" conta e filtra o
+próprio histórico (aparece Compensação, Férias… mesmo sem pendente), os
+filtros de funcionários valem (rota `/validacoes/decididos` aplica o mesmo
+`filtro_pessoas`), "Confiança", "Motivo" e "Só o que eu valido" se escondem
+no histórico, e o endereço guarda `visao=decididos`.
+
+⚠️ **Testes que falham perto da meia-noite UTC (21h–24h daqui), antes e depois
+desta mudança:** `test_ponto_validacoes_historico_banco`, `test_ponto_termo_banco`,
+dois de `test_ponto_central_assinaturas_banco`, um de `test_diario_de_obra` e um
+de `test_contabilidade_e_agente` — misturam a data de Londres com a daqui. Não
+corrigi (não é desta área); vale um chat olhar.
+
 ## 30/11/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A tela de validações parou de perguntar as obras de cada pessoa
 
 **Como apareceu.** O dono: *"eu continuo achando aqui muito lento o sistema

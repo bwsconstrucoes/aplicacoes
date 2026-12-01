@@ -12,6 +12,16 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 01/12/2026 — (feito pelo chat do DP, a pedido do dono) O ID Fortes também vem do cadastro do ERP
+
+`colaboradores.de_para_do_fortes` completa o de/para da planilha com o
+`id_fortes` do cadastro do ERP (`_de_para_do_erp`, uma consulta por carga); no
+mesmo código, o ERP vence. Motivo: quem foi admitido pelo ERP não está na
+planilha e aparecia na folha como "fora do cadastro". O código chega ao ERP
+pelo agente do DP (lido na ficha que a contabilidade devolve) ou pela
+importação das fichas do Fortes. Detalhe em `erp/HISTORICO_PESSOAL.md`,
+01/12/2026 (2).
+
 ## Onde o trabalho está
 
 > ⚠️ **ESTE ARQUIVO É CRONOLÓGICO, e o começo dele é de 02/09/2026.** Se você abriu

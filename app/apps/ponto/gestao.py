@@ -1199,8 +1199,19 @@ def ponto_api_validacoes_decididos():
             if not o or not quem.alcanca_obra(o["id"]):
                 raise NaoEncontrado("obra não encontrada")
             obra_id = int(o["id"])
-        from .core import validacoes as val
+        from .core import filtro_pessoas, validacoes as val
         r = val.decididos(conn, quem, obra_id=obra_id, de=a.get("de"), ate=a.get("ate"), busca=a.get("busca") or "")
+        # ⚑ 01/12/2026 — o filtro de funcionários da barra também vale no histórico (o dono: "esse botão
+        # deveria afetar o sidebar para permitir as filtragens, mas não funciona").
+        f = filtro_pessoas.de_argumentos(a)
+        if filtro_pessoas.ativo(f):
+            hoje = horario.hoje()
+            pessoas, _ = filtro_pessoas.aplicar(conn, quem, cadastros.listar_colaboradores(conn, so_ativos=False), f,
+                                                hoje - dt.timedelta(days=62), hoje)
+            ids = {int(p["id"]) for p in pessoas}
+            for chave in ("pedidos", "batidas"):
+                r[chave] = [i for i in r.get(chave) or []
+                            if i.get("colaborador_id") and int(i["colaborador_id"]) in ids]
     return _ok(**r)
 
 
@@ -3113,6 +3124,64 @@ def ponto_api_competencia_reabrir(competencia: str):
     with db.conexao() as conn:
         c = competencias.reabrir(conn, competencia, quem.nome, _corpo().get("motivo", ""))
     return _ok(situacao=c["situacao"])
+
+
+# ⚑ 01/12/2026 — o fechamento parcial, o automático e a liberação de 30 minutos
+# (`core/competencias.py`). Fechar e programar é de quem fecha o mês; LIBERAR é
+# só do administrador (`configurar`), como ele pediu.
+@bp.route("/erp/api/ponto/travas")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_travas():
+    with db.conexao() as conn:
+        return _ok(**competencias.estado(conn))
+
+
+@bp.route("/erp/api/ponto/travas/corte", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_corte():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        return _ok(**competencias.fechar_ate(conn, d.get("ate") or None, quem.nome,
+                                             str(d.get("motivo") or "")))
+
+
+@bp.route("/erp/api/ponto/travas/compensacao", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_compensacao():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        return _ok(**competencias.fechar_compensacao_ate(conn, d.get("ate") or None, quem.nome,
+                                                         str(d.get("motivo") or "")))
+
+
+@bp.route("/erp/api/ponto/travas/automatico", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_automatico():
+    quem, d = _quem(), _corpo()
+    dia = d.get("dia")
+    with db.conexao() as conn:
+        return _ok(**competencias.definir_automatico(
+            conn, int(dia) if str(dia or "").isdigit() else None, quem.nome))
+
+
+@bp.route("/erp/api/ponto/travas/liberar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar")
+@_api
+def ponto_api_travas_liberar():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        if d.get("encerrar"):
+            return _ok(**competencias.encerrar_liberacao(conn, quem.nome))
+        return _ok(**competencias.liberar(conn, quem.nome, str(d.get("motivo") or "")))
 
 
 @bp.route("/erp/api/ponto/dispositivos")

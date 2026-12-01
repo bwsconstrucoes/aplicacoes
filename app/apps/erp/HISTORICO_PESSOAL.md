@@ -544,9 +544,40 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (2) — O agente coleta o ID Fortes; o Análise de SPs lê o ID do ERP
+
+**Publicado em 01/12/2026**, junto com o agente dos ajustes críveis e as travas do ponto. Sem migração.
+
+Ele: *"O agente deve coletar e atualizar sim o ID."* O ID Fortes é o código da
+pessoa no Fortes; a folha da contabilidade só traz o código, e é por ele que o
+Análise de SPs cruza com o cadastro. Vinha da planilha, digitado à mão — quem
+foi admitido pelo ERP aparecia "fora do cadastro".
+
+- `conferencia_retorno.codigo_no_documento` / `gravar_id_fortes`: no retorno da
+  contabilidade, (1) se for a FICHA DE REGISTRO do Fortes em PDF, o "Código:"
+  se lê exato e sem IA (`importadores.fichas_fortes`), conferindo que o CPF da
+  ficha é o da pessoa — vale mesmo com a conferência desligada; (2) em outro
+  documento, a leitura do retorno (IA) agora pede também o código, e ele só
+  vale se o CPF lido no mesmo documento for o da pessoa. Grava com 6 dígitos;
+  o Fortes manda (decisão de 16/11): diferente, troca. Diário: ATUALIZOU_ID,
+  com o antes e o depois.
+- `analisesps/colaboradores.de_para_do_fortes` completa a planilha com o ID do
+  ERP (o ERP vence no mesmo código). Uma consulta por carga.
+- **Confirmado por ele (01/12):** depois do registro a contabilidade devolve a
+  ficha do Fortes — o caminho exato, sem IA, é o que vale no dia a dia.
+- Quem já está na casa sem ID: a importação das fichas do Fortes (PDF com
+  todas) completa de uma vez.
+
+### 01/12/2026 — O agente aprova o ajuste de batida crível (ponto)
+
+Decisão dele: *"os ajustes críveis a gente pode deixar já pelo agente e marcar
+que o agente fez."* Rotina nova "ajuste_crivel" no agente (nasce em FAZ,
+`modo_padrao`), aprovação anotada no Diário. Detalhe em `ponto/HISTORICO.md`,
+01/12/2026.
+
 ### 30/11/2026 — E-mail para a pasta Agente de verdade; nome original dos anexos; arquivo abre na janela; mandar para a obra escolhendo os arquivos (migração 133)
 
-**Publicado em 30/11/2026** (com o "pode" dele). ⚠️ Migração **133** — confirmar que ele apertou "Aplicar atualizações do banco", e conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
+**Publicado em 30/11/2026** (com o "pode" dele). Migração **133** aplicada por ele no mesmo dia. Falta conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
 
 Ele, olhando a primeira rescisão que voltou pela caixa: o agente conferiu e
 marcou o retorno, mas (1) *"o e-mail não foi movido para a pasta agente"* (a

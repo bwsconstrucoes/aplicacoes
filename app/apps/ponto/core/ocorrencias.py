@@ -382,6 +382,7 @@ def criar(conn: Connection, quem: Quem, dados: dict, *, origem: str = "GESTAO") 
             raise ErroDeValidacao("o abono parcial vai de 1 minuto a 24 horas", campo="minutos")
         fim = inicio
     competencias.exigir_aberta(conn, inicio, fim, dia_trabalhado)
+    competencias.exigir_compensacao_aberta(conn, tipo, inicio, fim, dia_trabalhado)
     sobreposta = db.um(conn, """
         SELECT id, tipo FROM ponto.ocorrencias
          WHERE colaborador_id = :c AND status NOT IN ('NEGADA', 'CANCELADA')
@@ -807,6 +808,9 @@ def decidir(conn: Connection, ocorrencia_id: int, quem: Quem, *, aprovar: bool,
         raise ErroDeValidacao("esta etapa é de " + ("quem aprova afastamento (DP)" if etapa == DP
                               else "quem trata o ponto da obra"), campo="etapa")
     competencias.exigir_aberta(conn, o["data_inicio"], o["data_fim"], o.get("dia_trabalhado"))
+    if aprovar:   # a compensação pedida antes da trava também não passa na aprovação (01/12/2026)
+        competencias.exigir_compensacao_aberta(conn, o["tipo"], o["data_inicio"], o["data_fim"],
+                                               o.get("dia_trabalhado"))
     campos = ("supervisor_usuario_id", "supervisor_nome", "supervisor_em") if etapa == SUPERVISOR \
         else ("dp_usuario_id", "dp_nome", "dp_em")
     if not aprovar:
