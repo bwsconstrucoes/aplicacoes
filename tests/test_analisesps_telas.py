@@ -8743,3 +8743,35 @@ def test_o_registro_do_arquivo_guarda_TODAS_as_SPs_e_nao_so_cinco():
     from app.apps.analisesps import folha_cards as fcd
     sps = [{"id": str(1400000000 + i)} for i in range(30)]
     assert fcd._ids_que_cabem(sps).split(",") == [s["id"] for s in sps]
+
+
+def test_a_FAIXA_do_lote_tem_os_botoes_e_o_campo_de_SOLTAR_comprovantes(app_lote):
+    """30/11/2026: o título, os botões e o campo de soltar comprovantes numa linha só;
+    o texto explicativo saiu da tela; o envio é o da tela Comprovantes e volta ao lote."""
+    html = como(app_lote, SENHA_OPERADOR).get("/analisesps/lote").get_data(as_text=True)
+    inicio = html.index('class="faixa-lote"')
+    faixa = html[inicio:html.index("<style>", inicio)]
+    for texto in ("SP(s) reconhecida(s)", "Relatório completo (para a parceria)",
+                  "Exportar o lote", "Lote em Excel", "Solte os comprovantes aqui",
+                  'name="voltar" value="lote"', "/analisesps/comprovantes/enviar",
+                  "Mandar para a baixa"):
+        assert texto in faixa, texto
+    assert '<span class="cartao-dica" style="margin-left:10px">' not in html
+
+
+def test_quem_so_CONSULTA_nao_ve_o_campo_de_soltar_no_lote(app_lote):
+    html = como(app_lote, SENHA_CONSULTA).get("/analisesps/lote").get_data(as_text=True)
+    assert "Solte os comprovantes aqui" not in html
+
+
+def test_mandar_para_a_baixa_PELO_LOTE_volta_ao_lote(app_lote, monkeypatch):
+    import io
+    from app.apps.analisesps import comprovantes, tarefas
+    guardados = []
+    monkeypatch.setattr(comprovantes, "guardar", lambda *a, **k: guardados.append(a[1]))
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: None)
+    r = como(app_lote, SENHA_OPERADOR).post(
+        "/analisesps/comprovantes/enviar", content_type="multipart/form-data",
+        data={"voltar": "lote", "arquivos": (io.BytesIO(b"%PDF-1.4"), "c.pdf")})
+    assert r.status_code == 302 and "/analisesps/lote" in r.headers["Location"]
+    assert guardados == ["c.pdf"] and "Comprovantes" in r.headers["Location"]

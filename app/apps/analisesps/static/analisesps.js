@@ -1199,7 +1199,22 @@ document.addEventListener("DOMContentLoaded", () => window.ligarFicha(document))
   });
 
   area.addEventListener("drop", e => {
-    const soltos = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    receber(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
+  });
+
+  // COLAR (Ctrl+V) os PDFs copiados na pasta (30/11/2026, tela do lote): so quando
+  // o que se colou sao ARQUIVOS e o cursor nao esta num campo de texto — colar a
+  // lista de SPs no lote continua igual.
+  document.addEventListener("paste", e => {
+    const alvo = e.target;
+    if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return;
+    const colados = Array.from((e.clipboardData && e.clipboardData.files) || []);
+    if (!colados.length) return;
+    e.preventDefault();
+    receber(colados);
+  });
+
+  function receber(soltos) {
     const pdfs = soltos.filter(a => /\.pdf$/i.test(a.name));
     if (!pdfs.length) {
       alert("Solte arquivos PDF. Comprovante em foto ou print ainda nao e "
@@ -1216,7 +1231,7 @@ document.addEventListener("DOMContentLoaded", () => window.ligarFicha(document))
     pdfs.forEach(a => saco.items.add(a));
     campo.files = saco.files;
     descrever();
-  });
+  }
 
   campo.addEventListener("change", descrever);
 

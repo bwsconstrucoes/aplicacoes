@@ -8728,12 +8728,15 @@ def enviar_comprovantes():
 
     arquivos = [a for a in request.files.getlist("arquivos")
                 if a and a.filename]
+    # Do LOTE (30/11/2026): o mesmo envio, com a volta para a tela do lote.
+    do_lote = request.form.get("voltar") == "lote"
+    volta = "analisesps.tela_lote" if do_lote else "analisesps.tela_comprovantes"
     if not arquivos:
-        return redirect(url_for("analisesps.tela_comprovantes",
+        return redirect(url_for(volta,
                                 aviso="Nenhum arquivo foi escolhido."))
     if len(arquivos) > comprovantes.MAXIMO_DE_ARQUIVOS:
         return redirect(url_for(
-            "analisesps.tela_comprovantes",
+            volta,
             aviso=f"São no máximo {comprovantes.MAXIMO_DE_ARQUIVOS} arquivos "
                   "por vez. Mande em duas levas."))
 
@@ -8757,11 +8760,12 @@ def enviar_comprovantes():
         # do que fingir que já está processando.
         tarefas.disparar("comprovantes", disparo=quem or "comprovantes")
 
-    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece aqui embaixo; "
-             "pode fechar a tela." if aceitos else "")
+    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece "
+             + ("na tela Comprovantes" if do_lote else "aqui embaixo")
+             + "; pode fechar a tela." if aceitos else "")
     if recusados:
         aviso = (aviso + " " if aviso else "") + " ".join(recusados)
-    return redirect(url_for("analisesps.tela_comprovantes", aviso=aviso))
+    return redirect(url_for(volta, aviso=aviso))
 
 
 @bp.route("/comprovantes/reenviar", methods=["POST"])
