@@ -477,6 +477,13 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026, 11h31 (Fortaleza) — PUBLICADO (9) a (12) (com o "pode" do dono; `main` em `0278a730`) — SEM MIGRAÇÃO
+
+Corrigir o abono da declaração, a aba "Ant - Faltas por pessoa", a trava da compensação em dia normal (com o
+"Cancelar a compensação…" no pedido) e as somas por pessoa na tela do fechamento. Suíte: só os testes que dependem da
+data (os mesmos da `main` antes). **Pendente com o dono:** o formato da soma das quebradas — hoje uma linha por pessoa
+e tipo de hora extra; ele pode preferir uma linha por pessoa com colunas 50/70/100.
+
 ## 01/12/2026 (12) — As somas por pessoa também NA TELA do fechamento — SEM MIGRAÇÃO
 
 O dono: *"no relatório de HE quebradas (…) uma aba com o somatório dos minutos por pessoa, categorizado por tipo de
