@@ -477,6 +477,27 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (5) — Qual batida do almoço faltou: a melhor combinação, a mesma do cálculo — SEM MIGRAÇÃO
+
+O dono, no Quadro filtrado por "Falta a batida", com uma lista de casos: *"tem vários que não identifica
+corretamente de qual ponto se trata, se volta ou saída"*. Exemplos: 07:15 13:14 16:51, 06:57 12:56 16:46, 06:58
+12:57 16:59 — todos diziam "falta a Volta do intervalo 13:00", e o batido perto das 13h ERA a volta; faltou a saída.
+
+- **A causa:** `ajustes.faltantes` casava guloso, na ordem da escala: a "saída para o intervalo" (12:00) pegava a
+  batida mais perto dela (12:57, a 57 min — dentro das 2 h de tolerância do casamento) e a volta (13:00) ficava sem
+  nada. O cálculo das horas (`apuracao.pares_comprovados`) já fazia a escolha certa (a combinação que deixa o dia
+  inteiro mais perto da escala), então **o desconto caía na manhã e a sugestão dizia "volta"** — e o "Falta parcial
+  (tarde)" de hoje herdava o erro.
+- **A correção:** com menos batidas que horários previstos, `faltantes` usa a MESMA combinação de
+  `pares_comprovados`; uma batida que, mesmo na melhor combinação, fica a mais de 2 h do horário não o cobre. Com
+  batidas a mais (ou o dia completo), nada muda.
+- **Onde aparece:** tudo que lê o "faltando" do espelho — o Quadro e o filtro "Falta a batida", o "Incluir uma
+  batida" em lote, o "Ponto da minha equipe", o "corrigir este dia" do aplicativo e a falta parcial (manhã/tarde).
+- **O perigo que isto evitou:** o ajuste em lote da "volta 13:00" nesses dias criaria um almoço de 3 minutos (12:57
+  → 13:00) e deixaria a saída das 12h sem batida. **Quem já lançou ajuste em lote da volta** nesses casos deve
+  conferir os dias.
+- Teste: `test_qual_batida_do_almoco_faltou_pela_melhor_combinacao`, com os casos do dono.
+
 ## 01/12/2026, 00h14 (Fortaleza) — PUBLICADO (4) (com o "pode" do dono; `main` em `822dc9ad`) — SEM MIGRAÇÃO
 
 A hora extra dia a dia no .ps e as horas quebradas somadas por pessoa. **A suíte na publicação:** falham 8 testes,
