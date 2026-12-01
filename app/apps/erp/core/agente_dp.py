@@ -516,17 +516,17 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
         logger.warning("ERP/agente: a caixa de entrada não respondeu — %s", e)
         return {"modo": m, "olhou": 0, "erro": str(e)}
     _carimbar(s, "caixa")
-    # MENSAGEM SEM DONO VIRA SUGESTÃO, para alguém resolver à mão: "não achei de
-    # quem é" é informação; silêncio não é.
-    for mens in r.get("mensagens", []):
-        if mens["situacao"] == "SEM_DONO":
-            sugerir(s, rotina="caixa", alvo_tipo="email",
-                    alvo_id=abs(hash(mens["assunto"])) % 2_000_000_000,
-                    acao="email_sem_dono",
-                    explicacao=(f"chegou um e-mail de {mens['de']} "
-                                f"(“{mens['assunto']}”) e eu não achei a que "
-                                f"pedido ele responde: {mens['motivo']}"),
-                    dados={"anexos": mens["anexos"]})
+    # ⚑ 01/12/2026 — E-MAIL SEM DONO NÃO VIRA MAIS SUGESTÃO. Antes, cada e-mail
+    # da caixa do DP que não respondia a um pedido virava uma linha em "O que o
+    # agente sugere" — 15 a 20 por dia, sem nada a aplicar, escondendo as
+    # sugestões que pedem decisão. Ele concordou em tirar: o e-mail continua não
+    # lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
+    # As que já tinham se acumulado são recusadas aqui (uma consulta; sem
+    # nenhuma aberta, não faz nada).
+    s.execute(text("""UPDATE dp_agente_sugestoes
+                         SET situacao = 'RECUSADA', decidido_em = now(),
+                             motivo = 'e-mail sem dono não vira mais sugestão — está na Caixa de entrada, filtro Sem dono'
+                       WHERE acao = 'email_sem_dono' AND situacao = 'ABERTA'"""))
     return {"modo": m, **r}
 
 

@@ -603,9 +603,10 @@ apareceu [no Diário]. Qual é a diferença?"*
   ele fazia pelo retorno (conferir, concluir, enviar, avisar). A cobrança de
   01/12 de manhã, anterior a isto, não está no Diário — está no histórico do
   e-mail do pedido.
-- **Pendente com ele:** as sugestões "e-mail sem dono" (uma por e-mail que não
-  é do DP, 15–20 por dia) não têm o que aplicar e repetem o que a caixa já
-  mostra. Proposto parar de criá-las; esperando o "pode".
+- **E-mail sem dono não vira mais sugestão** (com o "pode" dele, 01/12): eram
+  uma linha por e-mail que não é do DP, 15–20 por dia, sem nada a aplicar. As
+  acumuladas são recusadas na próxima leitura da caixa. O e-mail continua não
+  lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
 
 ### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
 
