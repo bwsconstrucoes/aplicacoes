@@ -36,6 +36,7 @@ ROTULOS = {
     "AVISOU": "Avisou quem pediu",
     "APROVOU_AJUSTE": "Aprovou ajuste de batida crível (ponto)",
     "SUGERIU_AJUSTE": "Aprovaria ajuste de batida crível (ponto)",
+    "ATUALIZOU_ID": "Gravou o código da pessoa no Fortes (ID Fortes)",
 }
 
 _TEM: dict[str, bool] = {}

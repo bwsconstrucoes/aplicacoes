@@ -544,6 +544,29 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (2) — O agente coleta o ID Fortes; o Análise de SPs lê o ID do ERP
+
+Ele: *"O agente deve coletar e atualizar sim o ID."* O ID Fortes é o código da
+pessoa no Fortes; a folha da contabilidade só traz o código, e é por ele que o
+Análise de SPs cruza com o cadastro. Vinha da planilha, digitado à mão — quem
+foi admitido pelo ERP aparecia "fora do cadastro".
+
+- `conferencia_retorno.codigo_no_documento` / `gravar_id_fortes`: no retorno da
+  contabilidade, (1) se for a FICHA DE REGISTRO do Fortes em PDF, o "Código:"
+  se lê exato e sem IA (`importadores.fichas_fortes`), conferindo que o CPF da
+  ficha é o da pessoa — vale mesmo com a conferência desligada; (2) em outro
+  documento, a leitura do retorno (IA) agora pede também o código, e ele só
+  vale se o CPF lido no mesmo documento for o da pessoa. Grava com 6 dígitos;
+  o Fortes manda (decisão de 16/11): diferente, troca. Diário: ATUALIZOU_ID,
+  com o antes e o depois.
+- `analisesps/colaboradores.de_para_do_fortes` completa a planilha com o ID do
+  ERP (o ERP vence no mesmo código). Uma consulta por carga.
+- ⚠️ **Não confirmado com ele:** se a contabilidade devolve a ficha do Fortes
+  em PDF depois do registro. Se devolver outro papel, a leitura por IA cobre,
+  com menos certeza; se mandar só um e-mail com o número, nada é lido.
+- Quem já está na casa sem ID: a importação das fichas do Fortes (PDF com
+  todas) completa de uma vez.
+
 ### 01/12/2026 — O agente aprova o ajuste de batida crível (ponto)
 
 Decisão dele: *"os ajustes críveis a gente pode deixar já pelo agente e marcar

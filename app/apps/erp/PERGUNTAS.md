@@ -3683,3 +3683,10 @@ nota…), que é 1 para 1.
 - Quem liberou o ponto fechado, quando e para quê? *(histórico do fechamento)*
 - ⚠️ "fechado" tem três sentidos: o mês fechado à mão, o fechado sozinho no dia
   N e o fechamento parcial até uma data — responder dizendo qual.
+
+## ID Fortes (01/12/2026)
+
+- Qual o código no Fortes de fulano? Quem está sem código?
+- O agente gravou ou trocou o código de alguém? De quanto para quanto? *(diário)*
+- Por que fulano aparece na folha como "fora do cadastro"? — sem ID Fortes no
+  ERP nem na planilha, ou o código da folha é outro.
