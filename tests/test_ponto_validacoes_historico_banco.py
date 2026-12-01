@@ -34,10 +34,11 @@ def test_o_historico_mostra_o_que_foi_decidido_e_o_pedido_diz_o_abono(app, mundo
     por = {x["id"]: x for x in h["pedidos"]}
     assert por[o2["id"]]["status"] == "APROVADA" and por[o2["id"]]["decidido_por"] == "DP"
     assert por[o3["id"]]["rotulo"] == "Declaração de comparecimento" and por[o3["id"]]["status"] == "NEGADA" and por[o3["id"]]["motivo_negativa"] == "declaração sem carimbo do posto"
-    assert h["de"] <= dt.date.today().isoformat() <= h["ate"]
+    from app.apps.ponto import horario
+    assert h["de"] <= horario.hoje().isoformat() <= h["ate"]     # não date.today(): a máquina é UTC
     assert dp.get("/erp/api/ponto/validacoes/decididos?busca=maria").get_json()["pedidos"]
     assert dp.get("/erp/api/ponto/validacoes/decididos?busca=ninguém assim").get_json()["pedidos"] == []
-    ontem = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    ontem = (horario.hoje() - dt.timedelta(days=1)).isoformat()
     assert dp.get(f"/erp/api/ponto/validacoes/decididos?de={ontem}&ate={ontem}").get_json()["pedidos"] == []
     assert dp.get("/erp/api/ponto/validacoes/decididos?de=2026-01-01&ate=2026-12-31").status_code == 400   # > 186 dias
     # o pedido completo: o período da declaração e o que foi abonado

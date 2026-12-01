@@ -66,6 +66,11 @@ PARAMETRO_HE_MINIMA = "fechamento.he_minima"
 # horas a menos) do período são abatidos das horas extras do mesmo período — primeiro das de menor percentual. A falta
 # parcial e a falta inteira NÃO são abatidas: continuam falta. A mesma tolerância (`he_minima`) vale para o atraso.
 PARAMETRO_ABATER = "fechamento.abater_negativas"
+# A PROVÁVEL BATIDA ESQUECIDA VAI PARA A CONFERÊNCIA (01/12/2026, o dono: "o provável esquecimento pode ir pra
+# conferência e que seja melhor descrito no relatório"). A falta parcial com número ÍMPAR de batidas (a pessoa esteve
+# na obra) não entra sozinha no desconto: vai para a aba Conferência, dizendo o que foi batido, o que faltou, quanto
+# seria descontado e o que fazer. Ligado (depois de conferir), entra no desconto como antes, marcado.
+PARAMETRO_DESCONTAR_ESQUECIDAS = "fechamento.descontar_esquecidas"
 # 06/11/2026, a revisão da Portaria e da CLT com o dono: a tolerância foi travada em 10 MINUTOS por dia — a CLT, art. 58
 # §1º, não conta as variações de até 5 min por marcação, no máximo 10 por dia; acima disso é hora devida.
 # 25/11/2026, ELE DESTRAVOU, com o motivo: *"pelo volume de pessoas (…) às vezes começa a bater ponto um pouquinho mais
@@ -115,6 +120,15 @@ def abater_negativas(conn: Connection, pedido=None, por: str = "") -> bool:
         parametros.gravar(conn, PARAMETRO_ABATER, "1" if valor else "0", por)
         return valor
     return (parametros.ler(conn, PARAMETRO_ABATER, "0") or "0") == "1"
+
+
+def descontar_esquecidas(conn: Connection, pedido=None, por: str = "") -> bool:
+    """Descontar as prováveis batidas esquecidas? Com `pedido`, grava como a nova escolha. O padrão é NÃO."""
+    if pedido is not None and str(pedido).strip() != "":
+        valor = str(pedido).strip().lower() in ("1", "true", "sim", "on")
+        parametros.gravar(conn, PARAMETRO_DESCONTAR_ESQUECIDAS, "1" if valor else "0", por)
+        return valor
+    return (parametros.ler(conn, PARAMETRO_DESCONTAR_ESQUECIDAS, "0") or "0") == "1"
 
 
 _PCT_DO_EVENTO = {cod: pct for pct, cod in hora_extra.EVENTO_DO_PERCENTUAL.items()}
@@ -187,6 +201,64 @@ def compensa_no_mes(p: dict) -> bool:
     return p.get("regime_banco") == "COMPENSACAO_MENSAL"
 
 
+# A FALTA PARCIAL DITA PELO NOME (01/12/2026, o dono, no relatório de faltas parciais: "Falta parcial 4h06 07:01
+# 11:54 — gostaria de ter a informação Falta parcial (manhã) ou (tarde)"; e, em "5h06 11:52 13:02 16:54" e "3h09
+# 07:01 11:51 15:52": "existe uma grande chance dessa pessoa não ter faltado e apenas ter sido esquecido").
+# O PERÍODO: o da escala que ficou sem uma das pontas batidas (a manhã começa antes do meio-dia, a tarde antes das
+# 18h, o resto é noite). A BATIDA ESQUECIDA: número ÍMPAR de batidas — uma entrada sem saída (ou o contrário) não
+# acontece de verdade; a pessoa esteve lá e faltou bater. Com número par (07:01 11:54), pode ser meia falta de
+# verdade: fica só o período, sem o destaque.
+AVISO_ESQUECIDA = "Provável batida esquecida (número ímpar de batidas: a pessoa esteve na obra) — conferido e descontado"
+
+
+def _periodo_do_horario(hora: str) -> str:
+    try:
+        h = int(str(hora)[:2])
+    except ValueError:
+        return ""
+    return "manhã" if h < 12 else "tarde" if h < 18 else "noite"
+
+
+def detalhe_da_parcial(d: dict) -> dict:
+    """PURA. {"periodo": "manhã" | "tarde" | "noite" | "manhã e tarde" | "dia todo" | "", "esquecida": bool,
+    "batidas_validas": n} do dia de falta parcial (o espelho do dia: `previstas`, `faltando`, `batidas`)."""
+    previstas = d.get("previstas") or []
+    validas = [b for b in d.get("batidas") or [] if not b.get("desconsiderada") and b.get("status") != "REJEITADA"]
+    esquecida = len(validas) % 2 == 1
+    periodo = ""
+    if len(previstas) >= 4 and len(previstas) % 2 == 0:
+        indice = {x.get("rotulo"): i for i, x in enumerate(previstas)}
+        sem_prova = sorted({indice[f["rotulo"]] // 2 for f in d.get("faltando") or [] if f.get("rotulo") in indice})
+        if sem_prova and len(sem_prova) == len(previstas) // 2:
+            periodo = "dia todo"
+        elif sem_prova:
+            nomes = []
+            for i in sem_prova:
+                n = _periodo_do_horario(previstas[2 * i].get("hora"))
+                if n and n not in nomes:
+                    nomes.append(n)
+            periodo = " e ".join(nomes)
+    return {"periodo": periodo, "esquecida": esquecida, "batidas_validas": len(validas)}
+
+
+def _lista_br(itens: list[str]) -> str:
+    itens = [i for i in itens if i]
+    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1] if itens else ""
+
+
+def descricao_da_esquecida(d: dict) -> str:
+    """PURA. O que foi batido e o que faltou bater, em português: "bateu só 07:05 (1 batida); faltou bater a saída
+    para o intervalo, a volta do intervalo e a saída"."""
+    validas = [b["hora"] for b in d.get("batidas") or [] if not b.get("desconsiderada") and b.get("status") != "REJEITADA"]
+    faltou = [f"a {str(f.get('rotulo') or '').lower()}" for f in d.get("faltando") or [] if f.get("rotulo")]
+    texto = f"bateu só {_lista_br(validas)} ({len(validas)} batida{'s' if len(validas) != 1 else ''})"
+    return texto + (f"; faltou bater {_lista_br(faltou)}" if faltou else "")
+
+
+def rotulo_da_parcial(det: dict) -> str:
+    return "Falta parcial" + (f" ({det['periodo']})" if det.get("periodo") else "")
+
+
 def falta_do_dia(d: dict) -> Optional[dict]:
     """PURA. A falta do dia, se houver: {tipo, minutos}. Integral = o dia previsto sem batida; parcial = o
     dia com batida faltando ou meio período; atraso/saída = dia completo com débito além da tolerância."""
@@ -196,7 +268,9 @@ def falta_do_dia(d: dict) -> Optional[dict]:
     if s == "FALTA":
         return {"tipo": "INTEGRAL", "rotulo": "Falta integral", "minutos": d.get("previsto") or 0}
     if s in apuracao.SITUACOES_PARCIAIS and d.get("debito"):
-        return {"tipo": "PARCIAL", "rotulo": "Falta parcial", "minutos": d["debito"]}
+        det = detalhe_da_parcial(d)
+        return {"tipo": "PARCIAL", "rotulo": rotulo_da_parcial(det), "minutos": d["debito"],
+                "periodo": det["periodo"], "esquecida": det["esquecida"]}
     if s == "OK" and d.get("debito"):
         return {"tipo": "ATRASO", "rotulo": "Atraso ou saída antecipada", "minutos": d["debito"]}
     return None
@@ -247,10 +321,12 @@ def _so_digitos(cpf) -> str:
 
 
 def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = None, *, por_dia: bool = False,
-           minima: Optional[int] = None, abate: Optional[bool] = None, calendario_todos: bool = False) -> dict:
+           minima: Optional[int] = None, abate: Optional[bool] = None, calendario_todos: bool = False,
+           esquecidas: Optional[bool] = None) -> dict:
     corte = dia_de_corte(conn)
     minima = he_minima(conn) if minima is None else int(minima)
     abate = abater_negativas(conn) if abate is None else bool(abate)
+    desconta_esquecidas = descontar_esquecidas(conn) if esquecidas is None else bool(esquecidas)
     per = periodos(competencia, corte)
     (ai, af), (ci, cf) = per["anterior"], per["corrente"]
     vale = vigencia.inicio(conn)
@@ -358,7 +434,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                       "desconsiderada": atraso_pequeno, "ajustado": ajustado,
                                       # para o resumo do WhatsApp (31/10/2026): o que foi batido e quantas faltaram
                                       "batidas": " ".join(b["hora"] for b in d.get("batidas") or []),
-                                      "faltam": len(d.get("faltando") or [])})
+                                      "faltam": len(d.get("faltando") or []),
+                                      "periodo": f.get("periodo") or "", "esquecida": bool(f.get("esquecida"))})
             if (d.get("trabalhado") or 0) > 0 and not f and not (d.get("extra") or d.get("extra_negada")):
                 # o dia trabalhado sem hora a mais nem a menos (30/10/2026, o dono: "nos dias em que não há, mesmo
                 # que tenha tido batida, fica vazio"): um ✓ no calendário da supervisão
@@ -373,11 +450,20 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                 f = None
             if f and banco_de_horas and f["tipo"] != "INTEGRAL":
                 f = None                     # vai para o banco de horas
+            if f and f.get("esquecida") and not desconta_esquecidas:
+                r["conferencia"].append({**base, "tipo": "BATIDA_ESQUECIDA", "data": d["data"], "esquecida": True, "aviso": (
+                    f"⏱️ PROVÁVEL BATIDA ESQUECIDA em {_br(d['data'])} ({d.get('dia_semana') or ''}) — NÃO DESCONTADA: "
+                    f"{descricao_da_esquecida(d)}. Número ímpar de batidas: a pessoa esteve na obra. Sem conferir, "
+                    f"seriam {hhmm(f['minutos'])} de {f['rotulo'][0].lower()}{f['rotulo'][1:]}. "
+                    "Trabalhou: peça o ajuste com o horário real (a falta some). Faltou de verdade: marque "
+                    "“Descontar também as prováveis batidas esquecidas” e monte o fechamento de novo.")})
+                f = None
             if f:
                 teve_algo = True
                 linha = {**base, "data": d["data"], "dia_semana": d.get("dia_semana"), "tipo": f["rotulo"],
                          "minutos": f["minutos"], "previsto": d.get("previsto") or 0,
-                         "batidas": " ".join(b["hora"] for b in d.get("batidas") or [])}
+                         "batidas": " ".join(b["hora"] for b in d.get("batidas") or []),
+                         "esquecida": bool(f.get("esquecida"))}
                 if f["tipo"] == "ATRASO":
                     (atrasos_ant if anterior else atrasos_cor).append(linha)
                 if f["tipo"] != "INTEGRAL":
@@ -548,6 +634,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
         "corrente": {"de": ci.isoformat(), "ate": cf.isoformat()},
         "vale_desde": vale.isoformat(), "pessoas": len(pessoas), "gerado_em": horario.texto(horario.agora()),
         "regras_hora_extra": hora_extra.para_json(cfg)["regras"], "he_minima": minima, "abater": abate,
+        "descontar_esquecidas": desconta_esquecidas,
         "feriados_por_obra": {k: v for k, v in feriados_por_obra.items()}, "obra_empresa": obra_empresa,
         # os nacionais valem em toda obra — também na que ninguém dela estava naquele dia
         "feriados_nacionais": {l["data"].isoformat(): l["nome"] for l in db.todos(
@@ -555,6 +642,9 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             i=ai, f=cf)},
         "empresas_nomes": nomes_empresas, "empresa": empresa,
         **r, "ps_faltas": linhas_faltas, "ps_extras": linhas_extras,
+        # as somas por pessoa, também na tela (01/12/2026, o dono: "somar todos os minutos de 70% de uma pessoa")
+        "cor_extras_quebradas_total": quebradas_por_pessoa(r["cor_extras_quebradas"]),
+        "ant_faltas_por_pessoa": faltas_por_pessoa(r["ant_faltas"]),
         "totais": {
             "ant_faltas_integrais": sum(1 for x in r["ant_faltas"] if x["tipo"] == "Falta integral"),
             "ant_faltas_parciais": sum(1 for x in r["ant_faltas"] if x["tipo"] != "Falta integral"),
@@ -565,6 +655,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             "cor_extras_quebradas_minutos": sum(x["minutos"] for x in r["cor_extras_quebradas"]),
             "ps_faltas": len(linhas_faltas), "ps_extras": len(linhas_extras),
             "conferencia": len(r["conferencia"]),
+            "esquecidas": sum(1 for x in r["conferencia"] if x.get("tipo") == "BATIDA_ESQUECIDA"),
             "he_desconsideradas_dias": len(pequenas), "he_desconsideradas_minutos": sum(pequenas),
             "atrasos_desconsiderados_dias": len(pequenas_neg), "atrasos_desconsiderados_minutos": sum(pequenas_neg),
             "abatido_minutos": sum(x["minutos"] for x in r["abatimentos"]),
@@ -624,7 +715,8 @@ def _partes(f: dict) -> list[tuple[str, str, str, list]]:
     pessoa = [(t, (lambda k: lambda x: x.get(k) or "")(k)) for t, k in PESSOA]
     falta = [*pessoa, ("Data", lambda x: _br(x["data"])), ("Dia", lambda x: x.get("dia_semana") or ""),
              ("Tipo", lambda x: x["tipo"]), ("Horas que faltaram", lambda x: hhmm(x["minutos"])),
-             ("Horas (decimal)", lambda x: _horas(x["minutos"])), ("Batidas do dia", lambda x: x.get("batidas") or "")]
+             ("Horas (decimal)", lambda x: _horas(x["minutos"])), ("Batidas do dia", lambda x: x.get("batidas") or ""),
+             ("Atenção", lambda x: AVISO_ESQUECIDA if x.get("esquecida") else "")]
     ant, cor = f["anterior"], f["corrente"]
     pa = f"{_br(ant['de'])} a {_br(ant['ate'])}"
     pc = f"{_br(cor['de'])} a {_br(cor['ate'])}"
@@ -641,17 +733,112 @@ def _partes(f: dict) -> list[tuple[str, str, str, list]]:
         ("cor_extras_integrais", "HE integrais", f"Mês corrente ({pc}) — horas extras inteiras (vão no arquivo .ps)",
          [*pessoa, ("Evento", lambda x: x["rotulo"]), ("Código", lambda x: x["evento"]),
           ("Data no arquivo", lambda x: _br(x["data"])), ("Horas inteiras", lambda x: x["horas"]),
-          ("Total do período", lambda x: hhmm(x["minutos_total"]))]),
-        ("cor_extras_quebradas", "HE quebradas", f"Mês corrente ({pc}) — os minutos que sobram das horas extras (lançar à mão)",
+          ("Total do dia" if f.get("por_dia") else "Total do período", lambda x: hhmm(x["minutos_total"]))]),
+        ("cor_extras_quebradas", "HE quebradas - por dia", f"Mês corrente ({pc}) — os minutos que sobram das horas extras, dia a dia (a soma por pessoa está na aba HE quebradas - total)",
          [*pessoa, ("Evento", lambda x: x["rotulo"]), ("Código", lambda x: x["evento"]),
           ("Data", lambda x: _br(x["data"])), ("Minutos", lambda x: x["minutos"]),
-          ("Total do período", lambda x: hhmm(x["minutos_total"]))]),
+          ("Total do dia" if f.get("por_dia") else "Total do período", lambda x: hhmm(x["minutos_total"]))]),
         ("conferencia", "Conferência", "Para conferir antes de mandar", [*pessoa, ("Aviso", lambda x: x["aviso"])]),
     ]
 
 
 PARTES = ("ant_faltas", "ant_extras", "ant_extras_dias", "cor_faltas_integrais", "cor_faltas_parciais",
           "cor_extras_integrais", "cor_extras_quebradas", "conferencia")
+
+
+# AS HORAS QUEBRADAS SOMADAS POR PESSOA (01/12/2026, o dono: "no relatório de horas quebradas (…) a aba principal (…)
+# que some os minutos por pessoa. Por exemplo, se uma pessoa tem 2 minutos e 5 minutos no dia e 3 no outro, eu quero
+# que some"). Com a hora extra indo ao .ps dia a dia, cada dia deixa a sua sobra de minutos; a contabilidade lança a
+# soma. Uma linha por pessoa e percentual (50% e 100% são eventos diferentes no Fortes).
+def quebradas_por_pessoa(linhas: list[dict]) -> list[dict]:
+    """PURA. As linhas de horas quebradas (uma por pessoa, evento e dia) somadas por pessoa e evento."""
+    soma: dict = {}
+    for x in linhas:
+        k = (x.get("nome") or "", x.get("cpf") or "", x["evento"])
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra", "colaborador_id", "vinculo")},
+                                "evento": x["evento"], "rotulo": x["rotulo"], "minutos": 0, "dias": []})
+        g["minutos"] += x["minutos"]
+        g["dias"].append(f"{_br(x['data'])[:5]} ({x['minutos']} min)")
+    return [soma[k] for k in sorted(soma)]
+
+
+# AS FALTAS DO MÊS ANTERIOR CONTADAS POR PESSOA (01/12/2026, o dono: "preciso que o relatório de faltas do mês
+# anterior tenha uma aba com a qtd de faltas por pessoa"). Primeira aba do relatório "Mês anterior · faltas": quantas
+# faltas integrais e quantas parciais (atrasos e saídas entram nas parciais, como na lista), e as horas de cada.
+def faltas_por_pessoa(linhas: list[dict]) -> list[dict]:
+    """PURA. As linhas de faltas (uma por pessoa e dia) contadas por pessoa."""
+    soma: dict = {}
+    for x in linhas:
+        k = (x.get("nome") or "", x.get("cpf") or "")
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra", "colaborador_id", "vinculo")},
+                                "integrais": 0, "parciais": 0, "min_integrais": 0, "min_parciais": 0, "dias": []})
+        if x.get("tipo") == "Falta integral":
+            g["integrais"] += 1
+            g["min_integrais"] += int(x.get("minutos") or 0)
+        else:
+            g["parciais"] += 1
+            g["min_parciais"] += int(x.get("minutos") or 0)
+        g["dias"].append(_br(x["data"])[:5] + ("" if x.get("tipo") == "Falta integral" else " (parcial)"))
+    return [soma[k] for k in sorted(soma)]
+
+
+def _aba_faltas_por_pessoa(wb, f: dict, primeira: bool, negrito, cab):
+    from openpyxl.styles import Font
+    ws = wb.active if primeira else wb.create_sheet()
+    ws.title = "Ant - Faltas por pessoa"
+    ant = f["anterior"]
+    ws.append([f"Mês anterior ({_br(ant['de'])} a {_br(ant['ate'])}) — quantidade de faltas por pessoa"])
+    ws["A1"].font = Font(bold=True, size=12)
+    ws.append(["Nome", "CPF", "ID Fortes", "Função", "Obra", "Faltas integrais", "Faltas parciais", "Total de faltas",
+               "Horas (integrais)", "Horas (parciais)", "Horas (total)", "Horas (decimal)", "Dias"])
+    for cel in ws[2]:
+        cel.font, cel.fill = negrito, cab
+    linhas = faltas_por_pessoa(f.get("ant_faltas") or [])
+    for g in linhas:
+        total = g["min_integrais"] + g["min_parciais"]
+        ws.append([g["nome"] or "", g["cpf"] or "", g["id_fortes"] or "", g["funcao"] or "", g["obra"] or "",
+                   g["integrais"], g["parciais"], g["integrais"] + g["parciais"], hhmm(g["min_integrais"]),
+                   hhmm(g["min_parciais"]), hhmm(total), _horas(total), ", ".join(g["dias"])])
+    if linhas:
+        ti, tp = sum(g["integrais"] for g in linhas), sum(g["parciais"] for g in linhas)
+        mi, mp = sum(g["min_integrais"] for g in linhas), sum(g["min_parciais"] for g in linhas)
+        ws.append(["Total", "", "", "", "", ti, tp, ti + tp, hhmm(mi), hhmm(mp), hhmm(mi + mp), _horas(mi + mp), ""])
+        for cel in ws[ws.max_row]:
+            cel.font = negrito
+    else:
+        ws.append(["(nenhuma falta neste período)"])
+    for i, w in enumerate((32, 16, 10, 22, 10, 10, 10, 10, 11, 11, 11, 10, 60)):
+        ws.column_dimensions[chr(65 + i)].width = w
+    ws.freeze_panes = "A3"
+
+
+def _aba_quebradas_por_pessoa(wb, f: dict, primeira: bool, negrito, cab):
+    from openpyxl.styles import Font
+    ws = wb.active if primeira else wb.create_sheet()
+    ws.title = "HE quebradas - total"
+    cor = f["corrente"]
+    ws.append([f"Mês corrente ({_br(cor['de'])} a {_br(cor['ate'])}) — horas extras quebradas SOMADAS por pessoa "
+               "(os minutos que sobram de cada dia; as horas inteiras vão no .ps)"])
+    ws["A1"].font = Font(bold=True, size=12)
+    cols = ["Nome", "CPF", "ID Fortes", "Função", "Obra", "Evento", "Código", "Minutos somados", "Em horas",
+            "Horas (decimal)", "Dias que somam"]
+    ws.append(cols)
+    for cel in ws[2]:
+        cel.font, cel.fill = negrito, cab
+    linhas = quebradas_por_pessoa(f.get("cor_extras_quebradas") or [])
+    for g in linhas:
+        ws.append([g["nome"] or "", g["cpf"] or "", g["id_fortes"] or "", g["funcao"] or "", g["obra"] or "",
+                   g["rotulo"], g["evento"], g["minutos"], hhmm(g["minutos"]), _horas(g["minutos"]), ", ".join(g["dias"])])
+    if linhas:
+        total = sum(g["minutos"] for g in linhas)
+        ws.append(["Total", "", "", "", "", "", "", total, hhmm(total), _horas(total), ""])
+        for cel in ws[ws.max_row]:
+            cel.font = negrito
+    else:
+        ws.append(["(nada neste período)"])
+    for i, w in enumerate((32, 16, 10, 22, 10, 18, 8, 10, 10, 10, 60)):
+        ws.column_dimensions[chr(65 + i)].width = w
+    ws.freeze_panes = "A3"
 
 
 def excel(f: dict, so: Optional[str] = None) -> bytes:
@@ -711,6 +898,12 @@ def excel(f: dict, so: Optional[str] = None) -> bytes:
         ws.column_dimensions["A"].width = 52
         ws.column_dimensions["B"].width = 60
     for chave, aba, titulo, colunas in partes:
+        if chave == "cor_extras_quebradas":
+            _aba_quebradas_por_pessoa(wb, f, primeira, negrito, cab)
+            primeira = False
+        if chave == "ant_faltas":
+            _aba_faltas_por_pessoa(wb, f, primeira, negrito, cab)
+            primeira = False
         ws = wb.active if primeira else wb.create_sheet()
         primeira = False
         ws.title = aba[:31]

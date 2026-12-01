@@ -1745,3 +1745,47 @@ def test_a_obra_e_avisada_quando_o_dp_devolve_ou_manda_para_assinar(mundo, monke
     assert ps.avisar_quem_pediu_que_voltou(s, p["id"], "DV-1", "faltou a assinatura")
     assert "Aviso de férias" in enviadas[0]["mensagem"]
     assert "faltou a assinatura" in enviadas[1]["mensagem"]
+
+
+# ---------------------------------------------------------------------------
+# 01/12/2026 — o agente coleta o ID Fortes do documento que volta
+# ---------------------------------------------------------------------------
+def _ficha_do_fortes(cpf: str, codigo: str) -> bytes:
+    import fitz
+    doc = fitz.open()
+    pg = doc.new_page()
+    texto = (f"FICHA DE REGISTRO DE EMPREGADO\nCódigo: {codigo}\nNome: PESSOA DE TESTE\n"
+             f"CPF: {cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}\n")
+    pg.insert_text((40, 60), texto, fontsize=10)
+    dados = doc.tobytes()
+    doc.close()
+    return dados
+
+
+@pytestmark_banco
+def test_o_agente_grava_o_id_fortes_lido_na_ficha_que_voltou(mundo, monkeypatch):
+    """Ele: *"O agente deve coletar e atualizar sim o ID."*"""
+    from app.apps.erp.core import conferencia_retorno as cr
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO' WHERE id = :i"), {"i": pid})
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('conferencia','DESLIGADA') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'DESLIGADA'"))   # sem IA: a ficha basta
+    pdf = _ficha_do_fortes(c.cpf, "4031")
+    assert cr.codigo_no_documento(pdf, "ficha.pdf", c.cpf) == "4031"
+    assert cr.codigo_no_documento(pdf, "ficha.pdf", "52998224725") == "", "ficha de outra pessoa não vale"
+    from app.apps.erp.core.arquivo import service as svc_arq
+    doc = svc_arq.arquivar(s, pdf, "ficha.pdf", tipo_codigo="DOC-PESSOA-OUTRO", colaborador_id=c.id).id
+    r = cr.conferir_e_talvez_concluir(s, pid, doc, pdf, "ficha.pdf")
+    assert r["id_fortes"] == "004031"
+    assert s.execute(text("SELECT id_fortes FROM colaboradores WHERE id = :i"), {"i": c.id}).scalar() == "004031"
+    assert s.execute(text("SELECT count(*) FROM dp_agente_acoes WHERE acao = 'ATUALIZOU_ID'")).scalar() == 1
+    # pela leitura de outro documento, só com o CPF do mesmo documento
+    assert cr.codigo_no_documento(b"x", "a.jpg", c.cpf, {"cpf": c.cpf, "_codigo_fortes": "4099"}) == "4099"
+    assert cr.codigo_no_documento(b"x", "a.jpg", c.cpf, {"cpf": "52998224725", "_codigo_fortes": "4099"}) == ""
+
+
+def test_a_folha_do_analise_de_sps_acha_o_id_fortes_do_erp(monkeypatch):
+    from app.apps.analisesps import colaboradores as col
+    monkeypatch.setattr(col, "_pronto", lambda: False)
+    monkeypatch.setattr(col, "_de_para_do_erp", lambda: {"004031": {"cpf": "11144477735", "nome": "X"}})
+    assert col.de_para_do_fortes()["004031"]["cpf"] == "11144477735"

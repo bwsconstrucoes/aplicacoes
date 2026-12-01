@@ -245,6 +245,11 @@ def test_a_troca_de_plantao_lancada_como_compensacao_vira_o_voto_do_ciclo(app, m
     dp = como(app, mundo["dp"])
     d0 = _segunda_passada()
     d1, d2 = d0 + dt.timedelta(days=1), d0 + dt.timedelta(days=2)
+    with db.conexao() as conn:                   # o vigia do 12x36 (a troca de plantão é dele)
+        db.executar(conn, "DELETE FROM ponto.colaborador_escalas WHERE colaborador_id = :c", c=mundo["joao"])
+        noite = escalas.gravar(conn, {"nome": "Vigia 12x36 troca", "tipo": "CICLO_12X36",
+                                      "ciclo_entrada": "17:00", "ciclo_saida": "05:00"})
+        escalas.atribuir(conn, mundo["joao"], noite["id"], d0.isoformat(), por="teste")
     bater_via_chave(app, CPF_JOAO, local(d1, 17, 0))
     bater_via_chave(app, CPF_JOAO, local(d1, 23, 0))
     with db.conexao() as conn:
@@ -558,3 +563,43 @@ def test_a_escala_da_noite_e_reconhecida():
     assert not escalas._escala_da_noite({"tipo": "CICLO_12X36", "ciclo_entrada": "06:00", "ciclo_saida": "18:00"})
     assert escalas._escala_da_noite({"tipo": "SEMANAL", "semana": {"4": [["22:00", "06:00"]]}})
     assert not escalas._escala_da_noite({"tipo": "SEMANAL", "semana": {"0": [["07:00", "17:00"]]}})
+
+
+def test_os_dois_plantoes_de_dia_do_vigia_da_noite(app, mundo):
+    """01/12/2026, o dono: o vigia da noite (12x36) bateu 07:00 e 18:57 do dia 7 e 07:02 e 18:57 do dia 8 — dois
+    plantões de dia. O 07:02 ia para o dia 7 como saída de uma noite (o 7 virava falta parcial com três batidas, o 8
+    "batida faltando"): "a interpretação deveria ser outra, não?" A véspera já fechada de dia não recebe a manhã."""
+    from app.apps.ponto import db
+    from app.apps.ponto.core import escalas
+    from tests.test_ponto_gestao_banco import CPF_JOAO, bater_via_chave, local
+    seg = _segunda_passada()
+    d = [seg + dt.timedelta(days=n) for n in range(4)]
+
+    def dias():
+        with db.conexao() as conn:
+            return [r["data_referencia"] for r in db.todos(
+                conn, "SELECT data_referencia FROM ponto.marcacoes WHERE colaborador_id = :c "
+                      "ORDER BY timestamp_servidor", c=mundo["joao"])]
+    with db.conexao() as conn:
+        db.executar(conn, "DELETE FROM ponto.colaborador_escalas WHERE colaborador_id = :c", c=mundo["joao"])
+        noite = escalas.gravar(conn, {"nome": "Vigia 12x36 19h-7h dois dias", "tipo": "CICLO_12X36",
+                                      "ciclo_entrada": "19:00", "ciclo_saida": "07:00"})
+        escalas.atribuir(conn, mundo["joao"], noite["id"], seg.isoformat(), por="teste")
+    bater_via_chave(app, CPF_JOAO, local(d[0], 18, 55))       # a noite de trabalho de sempre
+    bater_via_chave(app, CPF_JOAO, local(d[1], 7, 8))
+    bater_via_chave(app, CPF_JOAO, local(d[2], 7, 0))         # o plantão de dia (a véspera foi folga)
+    bater_via_chave(app, CPF_JOAO, local(d[2], 18, 57))
+    bater_via_chave(app, CPF_JOAO, local(d[3], 7, 2))         # o segundo plantão de dia: a véspera já fechou
+    bater_via_chave(app, CPF_JOAO, local(d[3], 18, 57))
+    assert dias() == [d[0], d[0], d[2], d[2], d[3], d[3]]
+    # a noite de sempre continua: só a entrada às 18:57, e a saída da manhã seguinte vai para ela
+    with db.conexao() as conn:
+        db.executar(conn, "DELETE FROM ponto.marcacoes WHERE colaborador_id = :c", c=mundo["joao"])
+    bater_via_chave(app, CPF_JOAO, local(d[0], 18, 57))
+    bater_via_chave(app, CPF_JOAO, local(d[1], 7, 0))
+    assert dias() == [d[0], d[0]]
+    # e a batida no meio da noite (02:00, já no dia seguinte) não fecha a véspera
+    bater_via_chave(app, CPF_JOAO, local(d[2], 19, 0))
+    bater_via_chave(app, CPF_JOAO, local(d[3], 2, 0))
+    bater_via_chave(app, CPF_JOAO, local(d[3], 7, 0))
+    assert dias() == [d[0], d[0], d[2], d[2], d[2]]

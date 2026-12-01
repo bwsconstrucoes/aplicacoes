@@ -194,6 +194,26 @@ ROTINAS: dict[str, dict[str, Any]] = {
         "usa_ia": False,
         "padrao": {},
     },
+    # ⚑ 01/12/2026 — o dono: *"os ajustes críveis a gente pode deixar já pelo
+    # agente e marcar que o agente fez."* Nasce LIGADA (FAZ) por decisão dele —
+    # ver `modo_padrao` e `ponto/core/agente_ajustes.py`.
+    "ajuste_crivel": {
+        "nome": "Aprovador de ajuste de batida crível (ponto)",
+        "quando": "dias úteis, às 8h30, 9h30, 10h30, 11h30, 14h30, 15h30 e "
+                  "18h30 — fora das batidas do ponto",
+        "analisa": "os pedidos de ajuste de batida que a regra do ponto marca "
+                   "como CRÍVEIS (uma batida só faltando num dia com as outras, "
+                   "ou pedido pelo administrativo da obra, no horário da "
+                   "escala, sem nada que peça atenção) — e aprova, assinando "
+                   "como agente",
+        "nao_analisa": "ajuste de dia inteiro, com foto ou local suspeito, longe "
+                       "da escala, tardio ou de quem tem muitos ajustes — esses "
+                       "ficam na fila para gente; atestado nunca",
+        "usa_ia": False,
+        "construida": True,
+        "modo_padrao": "FAZ",
+        "padrao": {},
+    },
 }
 
 
@@ -214,7 +234,7 @@ def configuracao(s: Session) -> list[dict[str, Any]]:
             "chave": chave, "nome": meta["nome"], "quando": meta["quando"],
             "analisa": meta["analisa"], "nao_analisa": meta["nao_analisa"],
             "usa_ia": meta["usa_ia"], "construida": meta.get("construida", True),
-            "modo": (linha.get("modo") or "DESLIGADA"),
+            "modo": (linha.get("modo") or meta.get("modo_padrao") or "DESLIGADA"),
             "parametros": params,
             "rodou_em": str(linha["rodou_em"]) if linha.get("rodou_em") else None,
         })
@@ -224,7 +244,7 @@ def configuracao(s: Session) -> list[dict[str, Any]]:
 def modo(s: Session, chave: str) -> str:
     v = s.execute(text("SELECT modo FROM dp_agente_rotinas WHERE chave = :c"),
                   {"c": chave}).scalar()
-    return (v or "DESLIGADA").upper()
+    return (v or ROTINAS.get(chave, {}).get("modo_padrao") or "DESLIGADA").upper()
 
 
 def parametros(s: Session, chave: str) -> dict[str, Any]:
@@ -1172,6 +1192,16 @@ def rodar(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]:
     if modo(s, "relatorio") != "DESLIGADA":
         feito["relatorio"] = relatorio(s, usuario=usuario)
         _carimbar(s, "relatorio")
+    if modo(s, "ajuste_crivel") != "DESLIGADA":
+        try:
+            from app.apps.ponto import db as ponto_db
+            from app.apps.ponto.core import agente_ajustes
+            with ponto_db.conexao() as conn:
+                r = agente_ajustes.aprovar_criveis(
+                    conn, so_sugerir=(modo(s, "ajuste_crivel") == "SUGERE"))
+            feito["ajustes"] = {k: v for k, v in r.items() if k != "itens"}
+        except Exception:  # noqa: BLE001 — o ponto fora do ar não derruba o resto
+            logger.warning("Agente: os ajustes críveis falharam", exc_info=True)
     ligadas = [c for c in ROTINAS if modo(s, c) != "DESLIGADA"]
     feito["rotinas_ligadas"] = ligadas
     if not ligadas:
@@ -1212,7 +1242,7 @@ HORARIOS_DA_CAIXA = ((8, 30), (9, 30), (10, 30), (11, 30),
 INICIO_DA_RODADA_DIARIA = (8, 30)
 _PARAMETRO_DA_RODADA = "agente_dp.rodada_em"
 _PARAMETRO_DA_CAIXA = "agente_dp.caixa_em"
-_rodada: dict[str, Optional[str]] = {"dia": None, "caixa": None}
+_rodada: dict[str, Optional[str]] = {"dia": None, "caixa": None, "ajustes": None}
 
 
 def agora_local() -> datetime:
@@ -1304,16 +1334,51 @@ def caixa_da_hora_se_preciso(s: Session, agora: Optional[datetime] = None) -> bo
         return False
 
 
+_PARAMETRO_DOS_AJUSTES = "agente_dp.ajustes_em"
+
+
+def ajustes_da_hora_se_preciso(s: Session, agora: Optional[datetime] = None) -> bool:
+    """Enfileira a aprovação dos ajustes críveis do horário, uma vez (mesmos
+    horários da caixa: dias úteis, fora das batidas). Nunca levanta."""
+    vez = vez_da_caixa(agora)
+    if vez is None or _rodada.get("ajustes") == vez:
+        return False
+    try:
+        _rodada["ajustes"] = vez
+        if modo(s, "ajuste_crivel") == "DESLIGADA":
+            return False
+        ja = s.execute(text("SELECT valor FROM parametros WHERE chave = :c"),
+                       {"c": _PARAMETRO_DOS_AJUSTES}).scalar()
+        if str(ja or "") == vez:
+            return False
+        s.execute(text("""
+            INSERT INTO parametros (chave, valor) VALUES (:c, :v)
+            ON CONFLICT (chave) DO UPDATE SET valor = :v, atualizado_em = now()"""),
+            {"c": _PARAMETRO_DOS_AJUSTES, "v": vez})
+        from app.apps.erp.core.comum import tarefas
+        tarefas.enfileirar_unico(s, "agente_ponto_ajustes", {},
+                                 rotulo=f"Ajustes de batida críveis ({vez[-5:]})",
+                                 frescor_minutos=20)
+        s.commit()
+        return True
+    except Exception:  # noqa: BLE001
+        logger.warning("Agente: os ajustes críveis não foram enfileirados", exc_info=True)
+        return False
+
+
 def tique_do_relogio() -> None:
     """Chamado pela linha de trabalho em segundo plano, uma vez por minuto."""
     from app.apps.erp.db.database import get_session
     agora = agora_local()
-    if not precisa_da_rodada(agora) and vez_da_caixa(agora) in (None, _rodada["caixa"]):
+    vez = vez_da_caixa(agora)
+    if not precisa_da_rodada(agora) and vez in (None, _rodada["caixa"]) \
+            and vez == _rodada.get("ajustes"):
         return
     with get_session() as s:
         if precisa_da_rodada(agora):
             rodada_do_dia_se_preciso(s)
         caixa_da_hora_se_preciso(s, agora)
+        ajustes_da_hora_se_preciso(s, agora)
 
 
 def _carimbar(s: Session, chave: str) -> None:

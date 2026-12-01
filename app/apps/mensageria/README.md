@@ -258,6 +258,13 @@ baixa do Dropbox o PDF da folha e manda o contracheque recortado. Sessões em
 memória (30 min) — um dos motivos do `--workers 1`. **Não passa pela
 mensageria**: responde a quem escreveu, e só.
 
+**O contracheque do 13º (01/12/2026).** Os dois robôs entregam também o 13º,
+pela mesma pasta do Dropbox: `2026.13.pdf` (parcela única) ou `2026.13-1.pdf` /
+`2026.13-2.pdf` (as duas parcelas). A regra é uma só, em
+`chatbot/decimo_terceiro.py`: o que o funcionário pode digitar, o que existe na
+pasta, quando perguntar a parcela e os textos ("13º salário 2026"). O
+contracheque do mês não passa por ali.
+
 ---
 
 ## Testes

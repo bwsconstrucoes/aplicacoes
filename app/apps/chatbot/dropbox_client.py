@@ -146,3 +146,62 @@ def listar_competencias_disponiveis() -> list[str]:
             return []
 
     return []
+
+# ---------------------------------------------------------------------------
+# Para o 13º (01/12/2026). Funções NOVAS de propósito: `baixar_pdf` e
+# `listar_competencias_disponiveis`, do contracheque do mês, ficam como estão.
+# ---------------------------------------------------------------------------
+def baixar_arquivo(nome_sem_extensao: str) -> bytes | None:
+    """Baixa `<nome>.pdf` da pasta dos contracheques (ex.: "2026.13-1").
+    None se não existir ou se o Dropbox falhar (o motivo vai para o log)."""
+    caminho = f"{DROPBOX_BASE_PATH}/{nome_sem_extensao}.pdf"
+    logger.info(f"[dropbox] Buscando: {caminho}")
+    for tentativa in (1, 2):
+        try:
+            resp = requests.post(
+                DROPBOX_API_CONTENT,
+                headers=_headers_download(caminho, forcar_token=(tentativa == 2)),
+                timeout=30,
+            )
+            if resp.status_code == 200:
+                logger.info(f"[dropbox] PDF encontrado: {caminho} ({len(resp.content)} bytes)")
+                return resp.content
+            if resp.status_code == 401 and tentativa == 1:
+                continue
+            if resp.status_code == 409:
+                logger.warning(f"[dropbox] PDF não encontrado: {caminho}")
+                return None
+            logger.error(f"[dropbox] Erro {resp.status_code}: {resp.text[:300]}")
+            return None
+        except Exception as e:
+            logger.error(f"[dropbox] Exceção ao baixar PDF: {e}")
+            return None
+    return None
+
+
+def listar_nomes() -> list[str]:
+    """Os nomes dos PDFs da pasta, sem ".pdf". Diferente de
+    `listar_competencias_disponiveis`, LEVANTA se o Dropbox falhar — quem
+    pergunta pelo 13º precisa distinguir "não tem o arquivo" de "a pasta não
+    respondeu". Segue a paginação (`has_more`)."""
+    nomes: list[str] = []
+    for tentativa in (1, 2):
+        token = obter_access_token(forcar=(tentativa == 2))
+        cab = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        resp = requests.post(DROPBOX_API_LIST, json={"path": DROPBOX_BASE_PATH}, headers=cab, timeout=30)
+        if resp.status_code == 401 and tentativa == 1:
+            continue
+        if resp.status_code != 200:
+            raise RuntimeError(f"Dropbox respondeu {resp.status_code} ao listar: {resp.text[:200]}")
+        data = resp.json()
+        while True:
+            nomes += [e["name"][:-4] for e in data.get("entries", [])
+                      if e.get("name", "").lower().endswith(".pdf")]
+            if not data.get("has_more"):
+                return nomes
+            resp = requests.post(DROPBOX_API_LIST + "/continue", json={"cursor": data["cursor"]},
+                                 headers=cab, timeout=30)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Dropbox respondeu {resp.status_code} ao continuar a lista")
+            data = resp.json()
+    raise RuntimeError("Dropbox recusou o token duas vezes ao listar")

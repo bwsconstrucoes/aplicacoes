@@ -382,6 +382,9 @@ def criar(conn: Connection, quem: Quem, dados: dict, *, origem: str = "GESTAO") 
             raise ErroDeValidacao("o abono parcial vai de 1 minuto a 24 horas", campo="minutos")
         fim = inicio
     competencias.exigir_aberta(conn, inicio, fim, dia_trabalhado)
+    competencias.exigir_compensacao_aberta(conn, tipo, inicio, fim, dia_trabalhado)
+    if tipo == "COMPENSACAO" and dia_trabalhado and not horas and not permuta:      # depois da trava (01/12/2026)
+        exigir_dia_de_pagar_livre(conn, colaborador_id, inicio, dia_trabalhado)
     sobreposta = db.um(conn, """
         SELECT id, tipo FROM ponto.ocorrencias
          WHERE colaborador_id = :c AND status NOT IN ('NEGADA', 'CANCELADA')
@@ -603,6 +606,13 @@ def obter(conn: Connection, ocorrencia_id: int, quem: Quem) -> dict:
     # o DP corrige a obra do ajuste que ainda espera decisão (29/10/2026, migração 016)
     j["pode_trocar_obra"] = bool(quem.dp and o["tipo"] == "AJUSTE_BATIDA" and j["etapa_atual"] is not None
                                  and db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"))
+    # e cancelar a compensação de dia já aprovada, pelo próprio pedido (01/12/2026)
+    j["pode_cancelar_compensacao"] = bool(quem.dp and o["tipo"] == "COMPENSACAO" and o["status"] == "APROVADA"
+                                          and o.get("subtipo") not in ("HORAS",))
+    # e o abono da declaração já aprovada (01/12/2026)
+    j["pode_corrigir_abono"] = bool(quem.dp and o["tipo"] == "ATESTADO" and o["status"] == "APROVADA"
+                                    and o.get("subtipo") in DECLARACAO_ABONO.values()
+                                    and db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"))
     return j
 
 
@@ -655,6 +665,79 @@ def trocar_obra(conn: Connection, ocorrencia_id: int, quem: Quem, *, obra: str, 
         VALUES (:id, 'obra', :de, :para, :m, :u, :n)""", id=ocorrencia_id, de=de, para=nova["codigo"],
                  m=motivo[:500], u=quem.usuario_id, n=quem.nome[:120])
     logger.info("Ponto: pedido %d — obra corrigida de %s para %s por %s", ocorrencia_id, de, nova["codigo"], quem.nome)
+    return obter(conn, ocorrencia_id, quem)
+
+
+# CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "como corrijo esse abono? foi feito só de algumas
+# horas e deveria ser o dia todo"). O abono a mais pelo Quadro esbarra no "já existe um pedido para esses dias" — a
+# própria declaração. Então o DP troca a decisão no pedido: dia todo, só o período, uma quantidade de horas, nada, ou
+# "o que falta no dia" — as horas abonadas passam a cobrir exatamente o débito do dia, sem que o trabalhado vire
+# extra (o "dia todo" abona as horas previstas inteiras; com a pessoa tendo trabalhado parte, essa parte sobra como
+# extra). Fica em `ocorrencia_alteracoes`: o que era, o que ficou, quem, quando e por quê. Mês fechado não muda.
+ROTULO_DO_ABONO = {"DECL_TOTAL": "o dia todo", "DECL_PERIODO": "só o período", "DECL_NADA": "nada",
+                   "DECL_HORAS": "horas"}
+
+
+def corrigir_abono_da_declaracao(conn: Connection, ocorrencia_id: int, quem: Quem, *, escolha: str,
+                                 minutos: Optional[int] = None, motivo: str) -> dict:
+    from . import espelho
+    if not quem.dp:
+        raise ErroDeValidacao("só o DP corrige o abono", campo="abono")
+    if not db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"):
+        raise ErroDeValidacao("aplique as atualizações do ponto (migração 016) antes")
+    o = _bruta(conn, ocorrencia_id)
+    if not pessoa_no_alcance(conn, quem, o["colaborador_id"]):
+        raise NaoEncontrado("pedido não encontrado")
+    if o["tipo"] != "ATESTADO" or o.get("subtipo") not in DECLARACAO_ABONO.values() or o["status"] != "APROVADA":
+        raise ErroDeValidacao("só a declaração de comparecimento já aprovada tem o abono corrigido aqui", campo="abono")
+    motivo = " ".join(str(motivo or "").split())
+    if len(motivo) < MOTIVO_MINIMO_TROCA:
+        raise ErroDeValidacao("diga por que o abono está sendo corrigido (ao menos 10 letras)", campo="motivo")
+    competencias.exigir_aberta(conn, o["data_inicio"], o["data_fim"])
+    escolha = str(escolha or "").strip().upper()
+    de_rot = ROTULO_DO_ABONO.get(o["subtipo"], o["subtipo"])
+    if o["subtipo"] == "DECL_HORAS" and o.get("abono_minutos"):
+        de_rot = f"{int(o['abono_minutos']) // 60}h{int(o['abono_minutos']) % 60:02d}"
+    if escolha == "O_QUE_FALTA":
+        if o["data_inicio"] != o["data_fim"]:
+            raise ErroDeValidacao("“o que falta no dia” é para a declaração de um dia só", campo="abono")
+        if o["subtipo"] == "DECL_TOTAL":
+            raise ErroDeValidacao("a declaração já abona o dia todo", campo="abono")
+        from . import escalas
+        dia = o["data_inicio"]
+        d = espelho.montar(conn, int(o["colaborador_id"]), dia, dia)["dias"][0]
+        # o que a declaração abona HOJE (a mesma conta do espelho) + o que o dia ainda deve depois dela
+        esc, _ = escalas.EscalasDaPessoa(conn, int(o["colaborador_id"])).no_dia(dia)
+        abonado = espelho._abono_da_declaracao(o, esc, dia)
+        minutos = abonado + int(d.get("debito") or 0)
+        if not minutos:
+            raise ErroDeValidacao("o dia já não tem horas a menos — nada a abonar", campo="abono")
+        escolha = "HORAS"
+    if escolha not in DECLARACAO_ABONO:
+        raise ErroDeValidacao("escolha: o dia todo, só o período, uma quantidade de horas ou nada", campo="abono")
+    if escolha == "HORAS":
+        try:
+            minutos = int(minutos or 0)
+        except (TypeError, ValueError):
+            minutos = 0
+        if not 0 < minutos <= 24 * 60:
+            raise ErroDeValidacao("diga quantas horas são abonadas (ex.: 2:30)", campo="minutos")
+        if not db.tem_coluna(conn, "ocorrencias", "abono_minutos"):
+            raise ErroDeValidacao("aplique as atualizações do ponto (migração 020) antes", campo="abono")
+    novo = DECLARACAO_ABONO[escolha]
+    para_rot = f"{minutos // 60}h{minutos % 60:02d}" if escolha == "HORAS" else ROTULO_DO_ABONO[novo]
+    if novo == o["subtipo"] and (escolha != "HORAS" or int(o.get("abono_minutos") or 0) == minutos):
+        raise ErroDeValidacao("o abono já é este", campo="abono")
+    db.executar(conn, "UPDATE ponto.ocorrencias SET subtipo = :s, atualizado_em = now() WHERE id = :id",
+                s=novo, id=ocorrencia_id)
+    if escolha == "HORAS":
+        db.executar(conn, "UPDATE ponto.ocorrencias SET abono_minutos = :m WHERE id = :id", m=minutos, id=ocorrencia_id)
+    db.executar(conn, """
+        INSERT INTO ponto.ocorrencia_alteracoes (ocorrencia_id, campo, de, para, motivo, usuario_id, usuario_nome)
+        VALUES (:id, 'abono', :de, :para, :m, :u, :n)""", id=ocorrencia_id, de=de_rot, para=para_rot,
+                 m=motivo[:500], u=quem.usuario_id, n=quem.nome[:120])
+    logger.info("Ponto: pedido %d — abono da declaração corrigido de %s para %s por %s", ocorrencia_id, de_rot,
+                para_rot, quem.nome)
     return obter(conn, ocorrencia_id, quem)
 
 
@@ -807,6 +890,11 @@ def decidir(conn: Connection, ocorrencia_id: int, quem: Quem, *, aprovar: bool,
         raise ErroDeValidacao("esta etapa é de " + ("quem aprova afastamento (DP)" if etapa == DP
                               else "quem trata o ponto da obra"), campo="etapa")
     competencias.exigir_aberta(conn, o["data_inicio"], o["data_fim"], o.get("dia_trabalhado"))
+    if aprovar:   # a compensação pedida antes da trava também não passa na aprovação (01/12/2026)
+        competencias.exigir_compensacao_aberta(conn, o["tipo"], o["data_inicio"], o["data_fim"],
+                                               o.get("dia_trabalhado"))
+        if o["tipo"] == "COMPENSACAO" and o.get("dia_trabalhado") and o.get("subtipo") not in ("HORAS", PERMUTA):
+            exigir_dia_de_pagar_livre(conn, int(o["colaborador_id"]), o["data_inicio"], o["dia_trabalhado"])
     campos = ("supervisor_usuario_id", "supervisor_nome", "supervisor_em") if etapa == SUPERVISOR \
         else ("dp_usuario_id", "dp_nome", "dp_em")
     if not aprovar:
@@ -944,6 +1032,31 @@ def depois_da_requisicao(resposta):
     except Exception:  # noqa: BLE001 — nunca derruba a resposta
         logger.exception("Ponto: falha ao abrir o termo de compensação depois da requisição")
     return resposta
+
+
+# O DIA DE PAGAR NÃO PODE SER UM DIA DE TRABALHO NORMAL (01/12/2026, o dono, numa folga de quinta paga com outra
+# quinta: "como é que se compensa um dia de escala normal? Não tem como, né? O sistema já deveria impedir"). A folga
+# se paga com as horas trabalhadas ACIMA da jornada do dia de pagar: num dia normal, a jornada já é devida — só os
+# minutos a mais contavam (cobriu 0h01 de 9h00) e o resto virava FALTA no dia de pagar, com a pessoa tendo
+# trabalhado o dia inteiro. Recusa quando o dia de pagar prevê, pela escala, tanto ou mais que o dia de folga (o
+# sábado de meio expediente ainda paga uma folga de dia inteiro com as horas além das dele).
+def exigir_dia_de_pagar_livre(conn: Connection, colaborador_id: int, folga: dt.date, trabalhado: dt.date) -> None:
+    from . import escalas, espelho
+    # o 12x36 fica de fora: o ciclo automático sai das batidas, e a noite trabalhada no lugar do colega (a troca de
+    # plantão lançada como compensação) aparece como dia "dele" até a compensação existir
+    esc, _ = escalas.EscalasDaPessoa(conn, int(colaborador_id)).no_dia(trabalhado)
+    if esc is not None and esc.tipo == "CICLO_12X36":
+        return
+    dias = {d["data"]: d for d in espelho.montar(conn, int(colaborador_id), min(folga, trabalhado),
+                                                  max(folga, trabalhado))["dias"]}
+    prev_pagar = int((dias.get(trabalhado.isoformat()) or {}).get("previsto") or 0)
+    prev_folga = int((dias.get(folga.isoformat()) or {}).get("previsto") or 0)
+    if prev_pagar and prev_pagar >= prev_folga:
+        raise ErroDeValidacao(
+            f"{trabalhado:%d/%m} é dia de trabalho normal pela escala ({prev_pagar // 60}h{prev_pagar % 60:02d}): as horas "
+            "desse dia já são devidas e não pagam a folga — escolha um dia de descanso (sábado, domingo, folga). "
+            "Para horas a mais num dia que paguem horas a menos de outro, use a “Compensação de horas”",
+            campo="dia_trabalhado")
 
 
 def cancelar_compensacao(conn: Connection, ocorrencia_id: int, quem: Quem, motivo: str) -> dict:

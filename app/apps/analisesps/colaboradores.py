@@ -1649,15 +1649,37 @@ def de_para_do_fortes() -> dict:
     resto (que é por CPF). Ver `folha_apropriacao.apropriar`, parâmetro
     `cadastro_por_id`."""
     from .db import consultar
-    if not _pronto() or not tem_id_fortes():
+    base: dict = {}
+    if _pronto() and tem_id_fortes():
+        linhas = consultar(
+            "SELECT id_fortes, cpf, nome FROM analisesps.colaborador "
+            " WHERE id_fortes <> ''")
+        # A chave sai normalizada (seis dígitos): um código gravado antes como
+        # "4031" continua casando com o "004031" da folha.
+        base = {normalizar_id_fortes(l[0]): {"cpf": l[1], "nome": l[2]}
+                for l in linhas}
+    # ⚑ O CADASTRO DO ERP TAMBÉM DIZ O CÓDIGO (01/12/2026, feito pelo chat do DP
+    # a pedido do dono). Quem foi admitido pelo ERP não está na planilha, e o
+    # código dele chega pelo agente (lido na ficha que a contabilidade devolve)
+    # ou pela importação das fichas do Fortes. O ERP vence a planilha quando os
+    # dois têm o mesmo código: é ele que recebe o que o Fortes diz.
+    # Custo: UMA consulta ao banco por carga, sem ida ao Google.
+    base.update(_de_para_do_erp())
+    return base
+
+
+def _de_para_do_erp() -> dict:
+    try:
+        from sqlalchemy import text
+        from app.apps.erp.db.database import get_session
+        with get_session() as s:
+            linhas = s.execute(text(
+                "SELECT id_fortes, regexp_replace(cpf, '\\D', '', 'g') AS cpf, nome "
+                "  FROM colaboradores WHERE coalesce(btrim(id_fortes), '') <> ''")).all()
+    except Exception:  # noqa: BLE001 — sem o ERP, fica a planilha, como antes
+        logger.warning("Folha: não consegui ler o ID Fortes do cadastro do ERP", exc_info=True)
         return {}
-    linhas = consultar(
-        "SELECT id_fortes, cpf, nome FROM analisesps.colaborador "
-        " WHERE id_fortes <> ''")
-    # A chave sai normalizada (seis dígitos): um código gravado antes como
-    # "4031" continua casando com o "004031" da folha.
-    return {normalizar_id_fortes(l[0]): {"cpf": l[1], "nome": l[2]}
-            for l in linhas}
+    return {normalizar_id_fortes(l[0]): {"cpf": l[1], "nome": l[2]} for l in linhas if l[1]}
 
 
 # ---------------------------------------------------------------------------
