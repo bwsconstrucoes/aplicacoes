@@ -561,9 +561,8 @@ foi admitido pelo ERP aparecia "fora do cadastro".
   com o antes e o depois.
 - `analisesps/colaboradores.de_para_do_fortes` completa a planilha com o ID do
   ERP (o ERP vence no mesmo código). Uma consulta por carga.
-- ⚠️ **Não confirmado com ele:** se a contabilidade devolve a ficha do Fortes
-  em PDF depois do registro. Se devolver outro papel, a leitura por IA cobre,
-  com menos certeza; se mandar só um e-mail com o número, nada é lido.
+- **Confirmado por ele (01/12):** depois do registro a contabilidade devolve a
+  ficha do Fortes — o caminho exato, sem IA, é o que vale no dia a dia.
 - Quem já está na casa sem ID: a importação das fichas do Fortes (PDF com
   todas) completa de uma vez.
 
