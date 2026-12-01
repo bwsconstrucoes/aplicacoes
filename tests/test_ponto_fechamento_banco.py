@@ -194,6 +194,8 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     assert f["por_dia"] is True and [x["data"] for x in he] == [dia.isoformat()]
     assert [x["data"] for x in joao("cor_extras_quebradas")] == [dia.isoformat()]
     assert [x["minutos"] for x in joao("cor_extras_quebradas")] == [30]
+    # a soma por pessoa e tipo de hora extra também vem para a tela (01/12/2026)
+    assert [(x["evento"], x["minutos"]) for x in joao("cor_extras_quebradas_total")] == [("004", 30)]
     integrais = joao("cor_faltas_integrais")
     assert all(x["id_fortes"] == "000123" for x in integrais)
     assert len([l for l in f["ps_faltas"] if l[1:7] == "000123"]) == len(integrais)

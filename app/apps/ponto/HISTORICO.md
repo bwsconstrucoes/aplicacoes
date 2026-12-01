@@ -477,6 +477,15 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (12) — As somas por pessoa também NA TELA do fechamento — SEM MIGRAÇÃO
+
+O dono: *"no relatório de HE quebradas (…) uma aba com o somatório dos minutos por pessoa, categorizado por tipo de
+hora extra (…) somar todos os minutos de 70% de uma pessoa"* — e, depois de gerar: *"não tá assim"*. O Excel já abria
+pela aba "HE quebradas - total" (publicado às 00h14), mas a TELA só tinha a lista dia a dia. Agora a tela do
+fechamento tem as visões **"HE quebradas · total por pessoa"** (por pessoa e tipo de hora extra: minutos somados, em
+horas e os dias) e **"Mês anterior · faltas por pessoa"**; o "Só esta aba (Excel)" delas baixa o Excel da parte de
+origem, que já abre pela soma. O fechamento passou a devolver `cor_extras_quebradas_total` e `ant_faltas_por_pessoa`.
+
 ## 01/12/2026 (11) — A folga não se paga com um dia normal de trabalho; cancelar a compensação pelo pedido — SEM MIGRAÇÃO
 
 O dono, num espelho: folga de **22/10 (quinta)** "paga" com **29/10 (quinta)**, dia normal de 9h. Em 29/10 a pessoa

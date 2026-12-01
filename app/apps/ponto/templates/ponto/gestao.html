@@ -5991,10 +5991,14 @@ function rlAtalho(qual) {
 const FP_RL = new FiltroPessoas("rl", {aoEnter: () => rlMontar()});
 // O FECHAMENTO DA FOLHA (29/10/2026, core/fechamento.py): do dia 26 do mês anterior ao 25 do mês da folha.
 // O mês anterior vai em planilha; o corrente, no .ps (o inteiro) e em planilha (o quebrado).
-const FECH_PARTES = [["supervisao", "📋 Horas extras por obra"], ["ant_faltas", "Mês anterior · faltas"], ["ant_extras", "Mês anterior · horas extras"],
+const FECH_PARTES = [["supervisao", "📋 Horas extras por obra"], ["ant_faltas_por_pessoa", "Mês anterior · faltas por pessoa"],
+  ["ant_faltas", "Mês anterior · faltas"], ["ant_extras", "Mês anterior · horas extras"],
   ["ant_extras_dias", "Mês anterior · HE por dia"], ["cor_faltas_integrais", "Faltas integrais (.ps)"],
   ["cor_faltas_parciais", "Faltas parciais"], ["cor_extras_integrais", "HE integrais (.ps)"],
-  ["cor_extras_quebradas", "HE quebradas"], ["conferencia", "⚠️ Conferência"]];
+  ["cor_extras_quebradas_total", "HE quebradas · total por pessoa"], ["cor_extras_quebradas", "HE quebradas · por dia"],
+  ["conferencia", "⚠️ Conferência"]];
+// as somas por pessoa (01/12/2026) baixam no Excel da parte de que vêm — que já abre por elas
+const FECH_PARTE_DO_EXCEL = {cor_extras_quebradas_total: "cor_extras_quebradas", ant_faltas_por_pessoa: "ant_faltas"};
 function fechPeriodos() {
   const v = els("rl-comp") && els("rl-comp").value;
   if (!v) return;
@@ -6531,6 +6535,11 @@ function rlColunas() {
       cor_extras_quebradas: [...p, ["Evento", l => l.rotulo], ["Data", l => dataBR(l.data), "dados"],
                              ["Minutos", l => l.minutos, "num"], ["Total do período", l => hm(l.minutos_total), "num"]],
       conferencia: [...p, ["Aviso", l => l.aviso]],
+      cor_extras_quebradas_total: [...p, ["Evento", l => l.rotulo], ["Minutos somados", l => l.minutos, "num"],
+                                   ["Em horas", l => hm(l.minutos), "num"], ["Dias que somam", l => (l.dias || []).join(", ")]],
+      ant_faltas_por_pessoa: [...p, ["Faltas integrais", l => l.integrais, "num"], ["Faltas parciais", l => l.parciais, "num"],
+                              ["Total de faltas", l => l.integrais + l.parciais, "num"],
+                              ["Horas", l => hm((l.min_integrais || 0) + (l.min_parciais || 0)), "num"], ["Dias", l => (l.dias || []).join(", ")]],
       supervisao: [...p, ["Obra do dia", l => l.obra_do_dia || ""], ["Dia", l => dataBR(l.data), "dados"],
                    ["Horas extras", l => hm(l.minutos), "num"], ["Negada", l => l.negada ? `sim — ${l.negada_motivo || ""}` : ""]]}[RL_VISAO];
   }
@@ -6604,7 +6613,7 @@ function rlDesenhar() {
     els("fech-sup-imprimir").addEventListener("click", fechImprimirSupervisao);
     els("fech-resumo").addEventListener("click", () => { els("dlg-resumo").showModal(); fechResumo(); });
     els("rl-kpis").querySelectorAll("[data-fech-baixar]").forEach(b => b.addEventListener("click", () =>
-      fechBaixar(b.dataset.fechBaixar === "parte" ? RL_VISAO : b.dataset.fechBaixar)));
+      fechBaixar(b.dataset.fechBaixar === "parte" ? (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO) : b.dataset.fechBaixar)));
     els("rl-visoes").innerHTML = FECH_PARTES.map(([c, r]) => `<button type="button" class="${c === RL_VISAO ? "ativa" : ""}" data-rl-visao="${c}">${r} <small style="display:inline">${(RL[c === "supervisao" ? "he_dias" : c] || []).length}</small></button>`).join("");
     els("rl-visoes").querySelectorAll("[data-rl-visao]").forEach(b => b.addEventListener("click", () => { RL_VISAO = b.dataset.rlVisao; rlDesenhar(); }));
     els("rl-acoes").hidden = false;

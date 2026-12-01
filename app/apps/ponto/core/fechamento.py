@@ -642,6 +642,9 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             i=ai, f=cf)},
         "empresas_nomes": nomes_empresas, "empresa": empresa,
         **r, "ps_faltas": linhas_faltas, "ps_extras": linhas_extras,
+        # as somas por pessoa, também na tela (01/12/2026, o dono: "somar todos os minutos de 70% de uma pessoa")
+        "cor_extras_quebradas_total": quebradas_por_pessoa(r["cor_extras_quebradas"]),
+        "ant_faltas_por_pessoa": faltas_por_pessoa(r["ant_faltas"]),
         "totais": {
             "ant_faltas_integrais": sum(1 for x in r["ant_faltas"] if x["tipo"] == "Falta integral"),
             "ant_faltas_parciais": sum(1 for x in r["ant_faltas"] if x["tipo"] != "Falta integral"),
@@ -752,7 +755,7 @@ def quebradas_por_pessoa(linhas: list[dict]) -> list[dict]:
     soma: dict = {}
     for x in linhas:
         k = (x.get("nome") or "", x.get("cpf") or "", x["evento"])
-        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra")},
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra", "colaborador_id", "vinculo")},
                                 "evento": x["evento"], "rotulo": x["rotulo"], "minutos": 0, "dias": []})
         g["minutos"] += x["minutos"]
         g["dias"].append(f"{_br(x['data'])[:5]} ({x['minutos']} min)")
@@ -767,7 +770,7 @@ def faltas_por_pessoa(linhas: list[dict]) -> list[dict]:
     soma: dict = {}
     for x in linhas:
         k = (x.get("nome") or "", x.get("cpf") or "")
-        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra")},
+        g = soma.setdefault(k, {**{c: x.get(c) for c in ("nome", "cpf", "id_fortes", "funcao", "obra", "colaborador_id", "vinculo")},
                                 "integrais": 0, "parciais": 0, "min_integrais": 0, "min_parciais": 0, "dias": []})
         if x.get("tipo") == "Falta integral":
             g["integrais"] += 1
