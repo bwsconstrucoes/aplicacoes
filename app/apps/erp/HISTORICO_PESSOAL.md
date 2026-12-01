@@ -544,6 +544,15 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (3) — Colaboradores: busca e coluna pelo ID Fortes
+
+Ele: *"consigo consultar alguém pelo ID Fortes?"* e *"consigo gerar um
+relatório que sai nome, CPF, id?"* A busca da lista achava só nome, CPF e
+empresa (o campo dizia "matrícula" e não achava). Agora acha também pela
+matrícula e pelo ID Fortes, com ou sem os zeros ("4031" acha "004031"), e a
+lista tem a coluna "ID Fortes" ao lado do CPF — o Excel e o PDF, que saem da
+tabela da tela, levam a coluna junto.
+
 ### 01/12/2026 (2) — O agente coleta o ID Fortes; o Análise de SPs lê o ID do ERP
 
 **Publicado em 01/12/2026**, junto com o agente dos ajustes críveis e as travas do ponto. Sem migração.
