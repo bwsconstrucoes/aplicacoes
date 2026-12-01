@@ -90,6 +90,20 @@ def faltantes(previstas: list[dict], batidas_min: list[int], *, casar_min: int =
     if previstas and len(contam) >= len(previstas) and len(contam) % 2 == 0:
         return []
     livres = sorted(batidas_min)
+    # QUAL BATIDA FALTOU, PELA MELHOR COMBINAÇÃO (01/12/2026, o dono, no Quadro filtrado por "falta a batida": "tem
+    # vários que não identifica corretamente de qual ponto se trata, se volta ou saída" — 06:58 12:57 16:59 dizia
+    # "falta a volta 13:00"). O casamento era guloso, na ordem da escala: a saída das 12:00 pegava o 12:57 (57 min) e a
+    # volta das 13:00 ficava sem nada, quando o 12:57 está a 3 min dela. Com menos batidas que horários, cada batida
+    # vai para o horário que deixa o dia inteiro mais perto da escala, na ordem — a MESMA escolha do cálculo das horas
+    # (`apuracao.pares_comprovados`), para a sugestão e o desconto falarem do mesmo período.
+    if previstas and 0 < len(livres) < len(previstas):
+        from itertools import combinations
+        minutos = [p["minuto"] for p in previstas]
+        melhor = min(combinations(range(len(previstas)), len(livres)),
+                     key=lambda idx: sum(abs(livres[i] - minutos[j]) for i, j in enumerate(idx)))
+        casadas = {j for i, j in enumerate(melhor) if abs(livres[i] - minutos[j]) <= casar_min}
+        return [{"rotulo": p["rotulo"], "sugestao": p["hora"], "minuto": p["minuto"]}
+                for j, p in enumerate(previstas) if j not in casadas]
     faltam = []
     for p in previstas:
         perto = min(livres, key=lambda b: abs(b - p["minuto"]), default=None)

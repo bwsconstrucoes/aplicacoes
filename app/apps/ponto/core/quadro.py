@@ -406,6 +406,19 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
             raise ErroDeValidacao("hora no formato HH:MM", campo="hora")
     _conferir_itens(itens)
 
+    def o_intervalo(conn, pessoa, d, dia):
+        # A SAÍDA E A VOLTA DO ALMOÇO DE UMA VEZ (01/12/2026, o dono: "no Quadro, em incluir batida, precisa permitir
+        # bater saída e volta do intervalo"): entram as do intervalo que faltam pela escala de cada um — uma ou as duas —
+        # nos horários da escala (a pré-assinalação do intervalo, CLT art. 74 §2º).
+        if not d["batidas"]:
+            raise ErroDeValidacao("neste dia não há nenhuma batida — use “lançar o dia inteiro” ou abone a falta")
+        faltam = [f for f in d["faltando"] if f["rotulo"] in ROTULOS_DO_INTERVALO]
+        if not faltam:
+            raise ErroDeValidacao("pela escala, neste dia não falta batida do intervalo")
+        feitas = [_ajuste_em_lote(conn, quem, pessoa, d, dia, int(f["minuto"]), motivo) for f in faltam]
+        return {"hora": " · ".join(x["hora"] for x in feitas), "batidas": len(feitas),
+                "aprovado": all(x["aprovado"] for x in feitas), "status": feitas[-1]["status"]}
+
     def uma_batida(conn, pessoa, d, dia):
         if not d["batidas"]:
             # Sem batida nenhuma: uma batida só inventaria meio dia. O dia inteiro
@@ -430,7 +443,65 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
         return {"hora": " · ".join(x["hora"] for x in feitas), "batidas": len(feitas),
                 "aprovado": all(x["aprovado"] for x in feitas), "status": feitas[-1]["status"]}
 
+    if acao == "batida" and rotulo.upper() == INTERVALO:
+        if hora:
+            raise ErroDeValidacao("a saída e a volta do intervalo entram pelos horários da escala de cada um — deixe "
+                                  "a hora em branco (para um horário só, inclua uma batida de cada vez)", campo="hora")
+        return _cada_item(quem, itens, o_intervalo)
     return _cada_item(quem, itens, uma_batida if acao == "batida" else o_dia_inteiro)
+
+
+# INCLUIR AS BATIDAS QUE FALTAM, ESCOLHIDAS UMA A UMA (01/12/2026, o dono, no calendário do fechamento: "eu queria
+# poder marcar esses que estão em laranja (…) abrir um modal listando cada pessoa, cada data que eu selecionei (…) a
+# batida que está faltando (…) você sugere a da escala (…) já vem pré-marcado, eu poder desmarcar quem eu não quero
+# alterar (…) e aplico tudo de uma vez"). Primeiro `faltando_dos_itens` diz, por pessoa e dia, o que foi batido e o
+# que falta (com o horário da escala); depois `incluir_escolhidas` inclui exatamente as batidas que ficaram marcadas,
+# na hora que ficou no quadro — o mesmo ajuste da gestão, aprovado na hora, com as travas de sempre.
+def faltando_dos_itens(quem: Quem, itens: list[dict]) -> list[dict]:
+    _conferir_itens(itens)
+
+    def ler(conn, pessoa, d, dia):
+        return {"dia_semana": d.get("dia_semana"), "situacao": d.get("situacao"), "debito": d.get("debito") or 0,
+                "batidas": [{"hora": b["hora"], "desconsiderada": bool(b.get("desconsiderada")),
+                             "status": b.get("status")} for b in d.get("batidas") or []],
+                "faltando": [{"rotulo": f["rotulo"], "hora": f["sugestao"], "minuto": f["minuto"]}
+                             for f in d.get("faltando") or []],
+                "pendentes": [x.get("rotulo") for x in d.get("pendentes") or []]}
+    return _cada_item(quem, itens, ler)
+
+
+def incluir_escolhidas(quem: Quem, itens: list[dict], *, motivo: str) -> list[dict]:
+    """`itens`: [{colaborador_id, data, batidas: [{rotulo, hora "HH:MM"}]}] — cada batida vira um ajuste da gestão."""
+    motivo = _motivo_do_lote(motivo)
+    _conferir_itens(itens)
+    saida = []
+    for it in itens:
+        pedidas = [x for x in (it.get("batidas") or []) if isinstance(x, dict) and x.get("hora")]
+
+        def fazer(conn, pessoa, d, dia, pedidas=pedidas):
+            if not pedidas:
+                raise ErroDeValidacao("nenhuma batida marcada neste dia")
+            # o dia sem batida nenhuma também: aqui quem lança escolheu cada batida, uma a uma (o dono, 01/12/2026:
+            # "permitir selecionar qualquer dia")
+            previsto = {f["rotulo"]: int(f["minuto"]) for f in d.get("faltando") or []}
+            feitas = []
+            for x in pedidas:
+                try:
+                    minuto = _minuto_de(x["hora"])
+                    assert 0 <= minuto < 1440
+                except (ValueError, AssertionError, TypeError):
+                    raise ErroDeValidacao(f"hora ilegível: {x.get('hora')!r} (use HH:MM)", campo="hora") from None
+                if previsto.get(x.get("rotulo"), 0) >= 1440 and minuto < 720:
+                    minuto += 1440                  # a saída do vigia é na madrugada do dia seguinte
+                feitas.append(_ajuste_em_lote(conn, quem, pessoa, d, dia, minuto, motivo))
+            return {"hora": " · ".join(f["hora"] for f in feitas), "batidas": len(feitas),
+                    "aprovado": all(f["aprovado"] for f in feitas), "status": feitas[-1]["status"]}
+        saida += _cada_item(quem, [it], fazer)
+    return saida
+
+
+INTERVALO = "INTERVALO"
+ROTULOS_DO_INTERVALO = ("Saída para o intervalo", "Volta do intervalo")
 
 
 def abonar_em_lote(quem: Quem, itens: list[dict], *, motivo: str, subtipo: str = "") -> list[dict]:
