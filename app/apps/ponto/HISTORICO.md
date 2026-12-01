@@ -477,6 +477,14 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026, 09h48 (Fortaleza) — PUBLICADO (5) a (8) (com o "pode" do dono; `main` em `80c506b0`) — SEM MIGRAÇÃO
+
+Qual batida do almoço faltou (a melhor combinação), o mês fechado do dia 26 ao 25, a saída e a volta do intervalo de
+uma vez no Quadro, e o quadro de incluir as batidas escolhidas a partir do calendário do fechamento. Suíte: só os
+testes que dependem da data (os mesmos da `main` antes desta leva). **Pendente com o dono:** a folha assinada passa a
+ser do 26 ao 25? (hoje é do dia 1º ao fim do mês). **Aviso dado:** quem lançou em lote a "volta do intervalo" antes
+desta publicação, nos dias com a batida perto das 13h, deve conferir (pode ter criado almoço de minutos).
+
 ## 01/12/2026 (8) — No calendário do fechamento: marcar os dias e incluir as batidas que faltam, escolhendo uma a uma — SEM MIGRAÇÃO
 
 O dono: *"eu queria poder marcar esses que estão em laranja (…) e na hora que eu botar para incluir batidas, abrir um
