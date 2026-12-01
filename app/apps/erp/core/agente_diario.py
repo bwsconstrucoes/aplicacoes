@@ -37,6 +37,10 @@ ROTULOS = {
     "APROVOU_AJUSTE": "Aprovou ajuste de batida crível (ponto)",
     "SUGERIU_AJUSTE": "Aprovaria ajuste de batida crível (ponto)",
     "ATUALIZOU_ID": "Gravou o código da pessoa no Fortes (ID Fortes)",
+    "COBROU": "Cobrou a contabilidade por e-mail",
+    "ESCALOU": "Parou de cobrar — as cobranças acabaram",
+    "NAO_COBROU": "Tentou cobrar e o e-mail não saiu",
+    "COBROU_OBRA": "Cobrou a obra pelo WhatsApp",
 }
 
 _TEM: dict[str, bool] = {}

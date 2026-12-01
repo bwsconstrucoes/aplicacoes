@@ -552,6 +552,104 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
+O caso: SDP-000083 (desligamento) nunca foi à contabilidade (0/8 passos); o
+SDP-000092 (cancelar o desligamento) foi atendido e ficou EM ANDAMENTO
+esperando a contabilidade confirmar — com o e-mail montado e sem sentido
+enviar. Ele: *"Se não foi mandado nada para a contabilidade, não tem nada que
+ser retornado da contabilidade"* e *"outras inter-relações e correlações devem
+existir em outras solicitações (…) você tem que estar atento a isso."*
+
+- **A regra** (substitui o "sempre, para CTPS" de 20/11 no cancelamento de
+  desligamento): o pedido que corrige ou desfaz outro — cancelar desligamento,
+  alterar férias, cancelar férias, retorno de afastamento — só vai à
+  contabilidade se o original foi. `contabil_processo.nunca_foi`: é "nunca
+  foi" só quando o original ESTÁ NO ERP (há a solicitação) e o e-mail dele
+  nunca saiu. Original que veio de fora (férias marcadas no Pipefy,
+  desligamento comunicado por telefone) não tem solicitação aqui → VAI, que é
+  o lado seguro (um teste de 20/11 pegou exatamente isso).
+- **Os que já estão presos** (o 092 e iguais): fecham sozinhos no primeiro
+  acesso ao ERP depois de publicar (`fechar_cancelamentos_sem_contabilidade`,
+  no mesmo gancho das readmissões): o e-mail montado é cancelado e o pedido
+  vira ATENDIDA com o motivo.
+- **Saída à mão para o caso não previsto:** "fechar sem mandar à
+  contabilidade…" no pedido em andamento cujo e-mail nunca saiu — com motivo
+  obrigatório; cancela o e-mail montado e fecha como atendido. Depois que o
+  e-mail saiu, não: aí quem fecha é o retorno.
+- Outras correlações conferidas e que já estavam certas: retificação e
+  "cancelar o pedido em andamento" só geram e-mail à contabilidade se o
+  original foi enviado.
+
+### 01/12/2026 (6) — Contabilidade e agente: aba ⚙️ Configurações; caixa pesquisável e ligada à SDP; cobrança no Diário
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
+Ele: *"de onde o DP manda, para onde a resposta volta, isso aqui devia ser uma
+espécie de configurações (…) não precisa estar aqui"*; *"a partir da caixa
+(…) clicar e abrir a solicitação"*; *"o e-mail aqui deveria ser pesquisável
+(…) pelo número da SDP, remetente"*; e *"a cobrança que o agente fez (…) não
+apareceu [no Diário]. Qual é a diferença?"*
+
+- Aba nova **⚙️ Configurações**: o e-mail da contabilidade, a conta de envio do
+  DP e a caixa que o agente lê. Saíram do alto as explicações longas e o
+  "Para onde vão os pedidos".
+- **Caixa de entrada** só com a lista: coluna "Solicitação" (link que abre a
+  SDP) e a pessoa; barra lateral com busca (assunto, remetente, texto, SDP,
+  CT, devolução, pessoa), situação e período (`email_entrada.listar_mensagens`,
+  uma consulta).
+- **O que o agente sugere**: uma linha diz o que Aplicar e Recusar fazem.
+- **Diário**: a cobrança do agente passou a entrar (COBROU, com a cópia em
+  Enviados; ESCALOU quando as cobranças acabam; NAO_COBROU se o e-mail não
+  saiu; COBROU_OBRA na devolução cobrada por WhatsApp). Antes só entrava o que
+  ele fazia pelo retorno (conferir, concluir, enviar, avisar). A cobrança de
+  01/12 de manhã, anterior a isto, não está no Diário — está no histórico do
+  e-mail do pedido.
+- **E-mail sem dono não vira mais sugestão** (com o "pode" dele, 01/12): eram
+  uma linha por e-mail que não é do DP, 15–20 por dia, sem nada a aplicar. As
+  acumuladas são recusadas na próxima leitura da caixa. O e-mail continua não
+  lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
+
+### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
+
+**Publicado em 01/12/2026.** Sem migração.
+
+Ele: *"a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta enviadas
+(…) não tem essa cobrança"*; *"cujo prazo era, aí tá 2026-11-30"*; e
+*"precisamos colocar dados mais completos na admissão (…) Nome, RG, CPF,
+emissão, endereço. Pode mandar."*
+
+- `contabilidade.cobrar`: passou a pedir a cópia em Enviados
+  (`guardar_nos_enviados=True`) — só o primeiro envio pedia. O texto diz o
+  prazo em dd/mm/aaaa (`_data_br`).
+- Admissão (ASSINATURA_CTPS): depois dos "Dados do colaborador" vem "Dados
+  pessoais": mãe, pai, sexo, estado civil, escolaridade, naturalidade, RG
+  (órgão/UF e emissão), CTPS (UF, emissão, digital), primeiro emprego,
+  endereço, telefone, e-mail, conta/Pix. Só sai o que está preenchido.
+  **A data de início na obra NÃO vai** — decisão dele de 25/11: para a
+  contabilidade vale a admissão.
+- De passagem: "CTPS: série" saía sozinho quando não havia número; não sai mais.
+
+### 01/12/2026 (4) — A rescisão que voltou POR FORA não é mais cobrada da contabilidade
+
+**Publicado em 01/12/2026.** Sem migração.
+
+Ele, num desligamento: o DP marcou à mão "A documentação foi para a obra colher
+a assinatura" (*"enviados via WhatsApp e também recebidos, devidamente
+assinados, pelo mesmo canal"*), mas o passo anterior seguia "esperando a
+contabilidade, prazo 04/12" — e o agente cobraria a contabilidade ao vencer.
+
+- `desligamento_processo`: se o passo da obra (ENCAMINHADA) ou o da assinada
+  (ASSINADA) está feito, "A contabilidade devolveu" conta FEITO ("voltou por
+  fora do sistema"); ao marcar um desses à mão, o e-mail da rescisão vira
+  RESPONDIDO com o evento "retorno recebido por fora do sistema"
+  (`retorno_por_fora`).
+- `agente_dp.rodar_cobranca`: antes de cobrar uma rescisão vencida, olha o
+  processo; se a documentação já foi para a obra, dá como devolvida e NÃO
+  cobra (é o que resolve o caso que já estava marcado antes do conserto).
+
 ### 01/12/2026 (3) — Colaboradores: busca e coluna pelo ID Fortes
 
 Ele: *"consigo consultar alguém pelo ID Fortes?"* e *"consigo gerar um

@@ -404,7 +404,7 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
         _linha("CPF", c.cpf),
         _linha("Data de nascimento", dia(c.data_nascimento)),
         _linha("PIS/NIS", c.pis),
-        _linha("CTPS", f"{c.ctps_numero or ''} série {c.ctps_serie or ''}".strip()),
+        _linha("CTPS", f"{c.ctps_numero} série {c.ctps_serie or ''}".strip() if c.ctps_numero else ""),
         _linha("Empresa de registro", empresa.razao_social if empresa else c.cnpj_admissao),
         _linha("Obra", f"{obra.codigo} — {obra.nome}" if obra else ""),
         _linha("Cargo", cargo.nome if cargo else ""),
@@ -414,13 +414,54 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
         _linha("Admissão", dia(admissao)),
     ]
     miolo: list[str] = []
+    extra: list[str] = []          # o que vem DEPOIS dos dados do colaborador
     if template == "ASSINATURA_CTPS":
+        # ⚑ 01/12/2026 — A ADMISSÃO VAI COM O CADASTRO COMPLETO. Ele: "nós
+        # precisamos colocar dados mais completos na admissão dos colaboradores.
+        # Tem que colocar o endereço, nome da mãe (…) Nome, RG, CPF, emissão,
+        # endereço. Pode mandar." Só sai o que está preenchido (`_linha` pula
+        # vazio), então nada de campo em branco no e-mail.
+        endereco = ", ".join(x for x in (
+            c.logradouro, c.numero_endereco, c.complemento, c.bairro,
+            f"{c.municipio or ''}{('/' + c.uf) if c.uf else ''}".strip("/"),
+            f"CEP {c.cep}" if c.cep else "") if x)
+        rg = " ".join(x for x in (
+            c.rg or "", f"— {c.rg_orgao}" if c.rg_orgao else "",
+            f"— emitido em {dia(c.rg_emissao)}" if c.rg_emissao else "") if x)
+        if c.rg_uf:
+            rg = rg.replace(f"— {c.rg_orgao}", f"— {c.rg_orgao}/{c.rg_uf}") if c.rg_orgao else f"{rg} /{c.rg_uf}"
+        ctps = " ".join(x for x in (
+            f"{c.ctps_numero or ''} série {c.ctps_serie or ''}".strip() if c.ctps_numero else "",
+            f"/{c.ctps_uf}" if c.ctps_uf else "",
+            f"— emitida em {dia(c.ctps_emissao)}" if c.ctps_emissao else "",
+            "(digital)" if c.ctps_digital else "") if x)
         miolo = [
             "Solicitamos o registro formal da admissão abaixo no eSocial.",
             "", _linha("Tipo de contrato", svc_pessoas.TIPO_CONTRATO_ROTULOS.get(
                 c.tipo_contrato or "", c.tipo_contrato or "")),
             _linha("Contrato de experiência", c.contrato_experiencia),
         ]
+        pessoais = [
+            _linha("Nome da mãe", c.nome_mae),
+            _linha("Nome do pai", c.nome_pai),
+            _linha("Sexo", c.sexo),
+            _linha("Estado civil", c.estado_civil),
+            _linha("Escolaridade", c.escolaridade),
+            _linha("Naturalidade", f"{c.naturalidade or ''}{('/' + c.naturalidade_uf) if c.naturalidade_uf else ''}".strip("/")),
+            _linha("RG", rg),
+            _linha("CTPS (detalhe)", ctps),
+            _linha("Primeiro emprego", "sim" if c.primeiro_emprego else ""),
+            _linha("Endereço", endereco),
+            _linha("Telefone", c.telefone),
+            _linha("E-mail", c.email),
+            _linha("Conta para pagamento", " ".join(x for x in (
+                f"banco {c.banco}" if c.banco else "", f"ag. {c.agencia}" if c.agencia else "",
+                f"conta {c.conta}" if c.conta else "",
+                f"— Pix ({c.pix_tipo or 'chave'}): {c.pix_chave}" if c.pix_chave else "") if x)),
+        ]
+        pessoais = [x for x in pessoais if x]
+        miolo = miolo[:1] + [""] + [x for x in miolo[1:] if x]
+        extra = (["", "--- Dados pessoais ---", *pessoais] if pessoais else [])
     elif template == "ALTERACAO_CARGO":
         miolo = ["Solicitamos a alteração de contrato abaixo.", "",
                  _linha("Cargo novo", d.get("cargo_novo") or (cargo.nome if cargo else "")),
@@ -546,6 +587,7 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
     corpo = "\n".join([x for x in miolo if x is not None]
                       + ["", "--- Dados do colaborador ---"]
                       + [x for x in cabeca if x]
+                      + extra
                       + ["", _linha("Observação", d.get("observacao"))]
                       + ["", "Mensagem gerada pelo ERP da BWS Construções."])
     # O NÚMERO VAI NO ASSUNTO, ENTRE COLCHETES, e isto não é enfeite: é por ele
@@ -991,6 +1033,12 @@ def definir_enderecos(s: Session, texto: str,
     return enderecos
 
 
+def _data_br(v: Any) -> str:
+    """'2026-11-30' → '30/11/2026'. Vazio vira '—'."""
+    txt = str(v or "")[:10]
+    return f"{txt[8:10]}/{txt[5:7]}/{txt[0:4]}" if len(txt) == 10 else "—"
+
+
 def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
            pelo_agente: bool = False) -> dict[str, Any]:
     """Cobra o retorno. Conta a cobrança e respeita o teto do template.
@@ -1034,9 +1082,9 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
     corpo = (
         f"Prezados,\n\n"
         f"Reiteramos o pedido {p['marca']} — {regra['nome']} — enviado "
-        f"em {p['criado_em'][:10].split('-')[::-1] and ''}"
-        f"{p['criado_em'][8:10]}/{p['criado_em'][5:7]}/{p['criado_em'][0:4]}, "
-        f"cujo prazo era {p['prazo'] or '—'}.\n\n"
+        f"em {p['criado_em'][8:10]}/{p['criado_em'][5:7]}/{p['criado_em'][0:4]}, "
+        # ⚑ 01/12/2026 — o prazo saía "2026-11-30"; a contabilidade lê dd/mm/aaaa.
+        f"cujo prazo era {_data_br(p['prazo'])}.\n\n"
         f"Ainda não recebemos o retorno esperado "
         f"({_rotulo_documento(s, regra['espera'])}).\n\n"
         f"Segue abaixo o pedido original.\n\n"
@@ -1045,7 +1093,11 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
         s, empresa=empresa, para=p["para"] or endereco_padrao(s),
         assunto=f"[{vez}ª cobrança] {p['assunto']}", corpo=corpo,
         entidade_tipo="dp_pedido", entidade_id=pedido_id, usuario=usuario,
-        destinatario_tipo="contabilidade")
+        destinatario_tipo="contabilidade",
+        # ⚑ 01/12/2026 — a cobrança também fica na pasta de enviados da conta.
+        # Ele: "a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta
+        # enviadas (…) não tem essa cobrança." Só o primeiro envio guardava.
+        guardar_nos_enviados=True)
     if registro.situacao != "ENVIADO":
         _evento(s, pedido_id, "FALHA_ENVIO",
                 f"cobrança não saiu: {registro.erro}", {}, usuario, pelo_agente)
@@ -1059,7 +1111,8 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
     _evento(s, pedido_id, "COBRADO", f"{vez}ª cobrança enviada",
             {"vez": vez, "proximo_prazo": str(proximo)}, usuario, pelo_agente)
     s.flush()
-    return {"cobrou": True, "vez": vez, "proximo_prazo": str(proximo)}
+    return {"cobrou": True, "vez": vez, "proximo_prazo": str(proximo),
+            "copia_nos_enviados": getattr(registro, "copia_nos_enviados", None)}
 
 
 def _rotulo_documento(s: Session, codigo: str) -> str:

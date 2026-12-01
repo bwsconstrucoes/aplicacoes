@@ -480,12 +480,56 @@ def test_cancelar_desligamento_apaga_a_saida_e_cancela_o_processo(mundo):
     assert desl["situacao"] == "CANCELADA"
     assert "continua trabalhando" in (desl["resposta"] or ""), \
         "quem pediu o desligamento precisa ler no portal que ele foi cancelado"
-    # ⚑ 20/11/2026: de carteira, o cancelamento SEMPRE vai à contabilidade —
-    # mesmo sem a rescisão ter sido pedida. Ele: *"esse cancelamento tem que
-    # ser avisado à contabilidade, ela tem que estar ciente."*
-    assert r["situacao"] == "EM_ANDAMENTO"
-    _devolve_e_conclui(mundo, canc["id"])
+    # ⚑ 01/12/2026 (substitui o "sempre" de 20/11): a rescisão não chegou à
+    # contabilidade, então não há o que ela confirmar — fecha no atendimento.
+    # Ele: *"Se não foi mandado nada para a contabilidade, não tem nada que ser
+    # retornado da contabilidade."*
+    assert r["situacao"] == "ATENDIDA"
+    assert not s.execute(text("SELECT 1 FROM dp_pedidos WHERE solicitacao_id = :s"),
+                         {"s": canc["id"]}).first(), "nenhum e-mail à contabilidade"
+
+
+@pytestmark_banco
+def test_cancelar_desligamento_ja_comunicado_vai_a_contabilidade(mundo):
+    import datetime as dt
+    s = mundo["s"]
+    c = _carteira(mundo)
+    d = svc.abrir(s, {"tipo": "DESLIGAMENTO", "colaborador_id": c.id,
+                      "forma_desligamento": "Demissão com Aviso Trabalhado",
+                      "aviso_previo": "2026-11-01",
+                      "continua_prestador": "Não, está saindo da empresa"}, mundo["obra_user"])
+    saida = (dt.date.today() + dt.timedelta(days=10)).isoformat()
+    svc.atender(s, d["id"], {"dados": {"data_saida": saida, "ultimo_dia": saida}}, mundo["dp"])
+    s.execute(text("""INSERT INTO dp_pedidos (numero, template, situacao, colaborador_id, solicitacao_id)
+                      VALUES ('CT-07777', 'DESLIGAMENTO', 'ENVIADO', :c, :d)"""),
+              {"c": c.id, "d": d["id"]})
+    canc = svc.abrir(s, {"tipo": "CANCELAR_DESLIGAMENTO", "colaborador_id": c.id,
+                         "observacao": "a obra desistiu"}, mundo["dp"])
+    r = svc.atender(s, canc["id"], {}, mundo["dp"])
+    assert r["situacao"] == "EM_ANDAMENTO", "a rescisão saiu: a contabilidade tem de saber"
+
+
+@pytestmark_banco
+def test_o_cancelamento_preso_esperando_a_contabilidade_a_toa_fecha_sozinho(mundo):
+    """O caso SDP-000092: atendido antes do conserto, com o e-mail montado e
+    nunca enviado, de um desligamento que nunca foi à contabilidade."""
+    import datetime as dt
+    from app.apps.erp.core import contabilidade as svc_ct
+    s = mundo["s"]
+    c = _carteira(mundo)
+    s.execute(text("""INSERT INTO dp_solicitacoes (numero, tipo, situacao, colaborador_id, dados)
+                      VALUES ('SDP-900083', 'DESLIGAMENTO', 'CANCELADA', :c, '{}')"""), {"c": c.id})
+    canc = svc.abrir(s, {"tipo": "CANCELAR_DESLIGAMENTO", "colaborador_id": c.id,
+                         "observacao": "afastado por saúde"}, mundo["dp"])
+    s.execute(text("UPDATE dp_solicitacoes SET situacao = 'EM_ANDAMENTO', "
+                   "dados = dados || '{\"processo_contabil\": \"1\"}'::jsonb WHERE id = :i"),
+              {"i": canc["id"]})
+    ct = svc_ct.abrir(s, {"template": "CANCELAMENTO_DESLIGAMENTO", "colaborador_id": c.id,
+                          "solicitacao_id": canc["id"], "dados": {}}, mundo["dp"])
+    assert svc.fechar_cancelamentos_sem_contabilidade(s) == 1
     assert svc.ler(s, canc["id"])["situacao"] == "ATENDIDA"
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": ct["id"]}).scalar() == "CANCELADO"
+    assert svc.fechar_cancelamentos_sem_contabilidade(s) == 0
 
 
 @pytestmark_banco
@@ -699,7 +743,9 @@ def test_cancelamento_pedido_segura_a_virada_do_dia(mundo):
     import unittest.mock as um
     with um.patch.object(svc_pessoas, "ja_saiu", return_value=True):
         res = svc.atender(s, canc["id"], {}, mundo["dp"])
-    assert res["situacao"] == "EM_ANDAMENTO"
+    # 01/12/2026: a rescisão nunca foi à contabilidade — o cancelamento fecha
+    # no atendimento (antes ficava EM_ANDAMENTO esperando a contabilidade).
+    assert res["situacao"] == "ATENDIDA"
     assert s.get(svc_pessoas.Colaborador, c.id).demissao is None
 
 
@@ -1789,3 +1835,112 @@ def test_a_folha_do_analise_de_sps_acha_o_id_fortes_do_erp(monkeypatch):
     monkeypatch.setattr(col, "_pronto", lambda: False)
     monkeypatch.setattr(col, "_de_para_do_erp", lambda: {"004031": {"cpf": "11144477735", "nome": "X"}})
     assert col.de_para_do_fortes()["004031"]["cpf"] == "11144477735"
+
+
+# ---------------------------------------------------------------------------
+# 01/12/2026 — a cobrança fica nos enviados, com o prazo em dd/mm/aaaa; a
+# admissão vai com os dados pessoais
+# ---------------------------------------------------------------------------
+@pytestmark_banco
+def test_a_cobranca_vai_para_os_enviados_com_a_data_em_portugues(mundo, monkeypatch):
+    import datetime as dt
+    from types import SimpleNamespace
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.comum import email as svc_email
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = DATE '2026-11-30', "
+                   "para = ARRAY['contab@x.com'] WHERE id = :i"), {"i": pid})
+    pegou = {}
+    monkeypatch.setattr(svc_email, "enviar", lambda s_, **k: pegou.update(k) or SimpleNamespace(
+        situacao="ENVIADO", erro=None, copia_nos_enviados="guardado em Enviados"))
+    from app.apps.erp.core.comum import email_sistema
+    monkeypatch.setattr(email_sistema, "conta", lambda s_, q: SimpleNamespace(id=1))
+    r = svc_ct.cobrar(s, pid, mundo["dp"])
+    assert pegou.get("guardar_nos_enviados") is True, "a cobrança também fica na pasta de enviados"
+    assert "cujo prazo era 30/11/2026" in pegou["corpo"]
+    assert r["copia_nos_enviados"] == "guardado em Enviados"
+
+
+def test_a_admissao_vai_a_contabilidade_com_o_cadastro_completo():
+    """Ele: *"Nome, RG, CPF, emissão, endereço. Pode mandar."*"""
+    import datetime as dt
+    from app.apps.erp.core import contabilidade as ct
+    from app.apps.erp.db.models.cadastros import Colaborador
+    c = Colaborador(nome="FULANO DE TAL", cpf="11144477735", nome_mae="MARIA DE TAL", rg="1234567",
+                    rg_orgao="SSP", rg_uf="CE", rg_emissao=dt.date(2010, 5, 6), logradouro="RUA A",
+                    numero_endereco="10", bairro="CENTRO", municipio="FORTALEZA", uf="CE", cep="60000000",
+                    tipo_contrato="CLT_DETERMINADO", admissao=dt.date(2026, 12, 1))
+
+    class S:
+        def get(self, *a):
+            return None
+    corpo = ct.montar_mensagem(S(), "ASSINATURA_CTPS", c, {}, numero="SDP-000009")[1]
+    assert "Nome da mãe: MARIA DE TAL" in corpo
+    assert "RG: 1234567 — SSP/CE — emitido em 06/05/2010" in corpo
+    assert "Endereço: RUA A, 10, CENTRO, FORTALEZA/CE, CEP 60000000" in corpo
+    assert "CTPS: série" not in corpo and "Nome do pai" not in corpo, "campo vazio não sai"
+
+
+@pytestmark_banco
+def test_a_cobranca_do_agente_entra_no_diario(mundo, monkeypatch):
+    """Ele: *"foi algo que ele fez, mas não apareceu aqui. Qual é a diferença?"*"""
+    import datetime as dt
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core import contabilidade as svc_ct
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = CURRENT_DATE - 3 WHERE id = :i"),
+              {"i": pid})
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('cobranca','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    monkeypatch.setattr(svc_ct, "cobrar", lambda s_, i, u, **k: {"cobrou": True, "vez": 1,
+                                                                   "copia_nos_enviados": "guardado em Enviados"})
+    hoje = dt.date.today()
+    while hoje.weekday() >= 5:
+        hoje -= dt.timedelta(days=1)
+    agente_dp.rodar_cobranca(s, None, hoje=hoje)
+    texto = s.execute(text("SELECT texto FROM dp_agente_acoes WHERE acao = 'COBROU' AND pedido_id = :p"),
+                      {"p": pid}).scalar()
+    assert texto and "1ª cobrança" in texto and "Enviados" in texto
+
+
+@pytestmark_banco
+def test_alterar_ferias_e_retorno_so_vao_a_contabilidade_se_o_original_foi(mundo):
+    """Ele: *"outras inter-relações e correlações devem existir em outras
+    solicitações (…) você tem que estar atento a isso."*"""
+    from app.apps.erp.core import contabil_processo as cp
+    s = mundo["s"]
+    c = _carteira(mundo)
+    # sem o original no ERP (marcado no Pipefy, por telefone): a contabilidade pode saber — vai
+    for tipo in ("ALTERACAO_FERIAS", "CANCELAMENTO_FERIAS", "RETORNO_AFASTAMENTO"):
+        assert cp.aplica(s, tipo, c.id, {}) is True, tipo
+    # o original ESTÁ no ERP e o e-mail dele nunca saiu: não vai
+    for tipo in ("FERIAS", "AFASTAMENTO"):
+        s.execute(text("""INSERT INTO dp_solicitacoes (numero, tipo, situacao, colaborador_id, dados)
+                          VALUES (:n, :t, 'ATENDIDA', :c, '{}')"""),
+                  {"n": f"SDP-9{tipo[:3]}", "t": tipo, "c": c.id})
+    s.execute(text("""INSERT INTO dp_pedidos (numero, template, situacao, colaborador_id)
+                      VALUES ('CT-07002', 'AFASTAMENTO', 'RASCUNHO', :c)"""), {"c": c.id})
+    assert cp.aplica(s, "ALTERACAO_FERIAS", c.id, {}) is False
+    assert cp.aplica(s, "RETORNO_AFASTAMENTO", c.id, {}) is False, "rascunho não conta"
+    s.execute(text("""INSERT INTO dp_pedidos (numero, template, situacao, colaborador_id)
+                      VALUES ('CT-07001', 'FERIAS', 'ENVIADO', :c)"""), {"c": c.id})
+    assert cp.aplica(s, "ALTERACAO_FERIAS", c.id, {}) is True, "as férias foram: a alteração vai"
+
+
+@pytestmark_banco
+def test_o_dp_fecha_sem_a_contabilidade_quando_nada_saiu(mundo):
+    """Ele: *"hoje eu não consigo colocar a SDP 092 como atendida (…) não tem por
+    que eu enviar."*"""
+    from app.apps.erp.core import contabilidade as svc_ct
+    s = mundo["s"]
+    c = _carteira(mundo)
+    sol = svc.abrir(s, {"tipo": "CANCELAR_DESLIGAMENTO", "colaborador_id": c.id,
+                        "observacao": "x"}, mundo["dp"])
+    s.execute(text("UPDATE dp_solicitacoes SET situacao = 'EM_ANDAMENTO' WHERE id = :i"), {"i": sol["id"]})
+    ct = svc_ct.abrir(s, {"template": "CANCELAMENTO_DESLIGAMENTO", "colaborador_id": c.id,
+                          "solicitacao_id": sol["id"], "dados": {}}, mundo["dp"])
+    with pytest.raises(ErroValidacao, match="por que"):
+        svc.fechar_sem_contabilidade(s, sol["id"], "", mundo["dp"])
+    r = svc.fechar_sem_contabilidade(s, sol["id"], "o desligamento nunca foi à contabilidade", mundo["dp"])
+    assert r["situacao"] == "ATENDIDA"
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": ct["id"]}).scalar() == "CANCELADO"

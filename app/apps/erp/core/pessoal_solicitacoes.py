@@ -2263,6 +2263,69 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Usuario) -> dict[str, Any]
     return ler(s, solicitacao_id)
 
 
+def fechar_cancelamentos_sem_contabilidade(s: Session) -> int:
+    """⚑ 01/12/2026 — o pedido que ficou ESPERANDO a contabilidade confirmar
+    algo que ela nunca recebeu (o caso SDP-000092: cancelar um desligamento
+    que nunca foi a ela; e, pelo mesmo motivo, alterar/cancelar férias e o
+    retorno de afastamento que nunca foram): o e-mail ainda não enviado é
+    cancelado e o pedido fecha como atendido. Só mexe no que está em andamento
+    e não mandou nada; rodar de novo não faz nada."""
+    from app.apps.erp.core import contabil_processo as svc_contabil
+    n = 0
+    for tipo, origem in svc_contabil.ORIGEM_DO_TIPO.items():
+        linhas = s.execute(text("""
+            SELECT sol.id, sol.colaborador_id FROM dp_solicitacoes sol
+             WHERE sol.tipo = :tipo AND sol.situacao = 'EM_ANDAMENTO'
+               AND NOT EXISTS (SELECT 1 FROM dp_pedidos p WHERE p.solicitacao_id = sol.id
+                                AND p.situacao NOT IN ('RASCUNHO', 'CANCELADO'))"""),
+            {"tipo": tipo}).mappings().all()
+        for l in linhas:
+            if not svc_contabil.nunca_foi(s, l["colaborador_id"], tipo):
+                continue
+            _fechar_sem_contabilidade(
+                s, int(l["id"]), None,
+                f"o pedido original ({origem.lower().replace('_', ' ')}) nunca foi à "
+                "contabilidade — não há o que ela confirmar")
+            n += 1
+    return n
+
+
+def _fechar_sem_contabilidade(s: Session, solicitacao_id: int, usuario: Optional[Usuario],
+                              motivo: str) -> None:
+    from app.apps.erp.core import contabilidade as svc_ct
+    for pid in [r[0] for r in s.execute(text(
+            "SELECT id FROM dp_pedidos WHERE solicitacao_id = :s AND situacao = 'RASCUNHO'"),
+            {"s": solicitacao_id}).all()]:
+        svc_ct.cancelar(s, pid, usuario, motivo=motivo[:300])
+    s.execute(text("""UPDATE dp_solicitacoes SET situacao = 'ATENDIDA', atendido_em = now(),
+                             atualizado_em = now(),
+                             resposta = coalesce(resposta || ' — ', '') || :m
+                       WHERE id = :s"""), {"s": solicitacao_id, "m": f"fechado: {motivo}"[:500]})
+    _evento(s, solicitacao_id, "ATENDIDA", {"texto": motivo}, usuario)
+
+
+def fechar_sem_contabilidade(s: Session, solicitacao_id: int, motivo: str,
+                             usuario: Optional[Usuario]) -> dict[str, Any]:
+    """⚑ A SAÍDA À MÃO (01/12/2026). Ele: *"hoje eu não consigo colocar a SDP
+    092 como atendida. Ele quer que eu envie o e-mail da contabilidade, mas não
+    tem por que eu enviar."* Para o caso que a regra não previu: o DP fecha o
+    pedido sem mandar o e-mail, com o motivo escrito. Só se NENHUM e-mail dele
+    saiu — depois que saiu, a contabilidade está esperando e quem fecha é o
+    retorno dela."""
+    p = ler(s, solicitacao_id)
+    if p["situacao"] != "EM_ANDAMENTO":
+        raise ErroValidacao(f"{p['numero']} não está em andamento.")
+    if s.execute(text("""SELECT 1 FROM dp_pedidos WHERE solicitacao_id = :s
+                           AND situacao NOT IN ('RASCUNHO', 'CANCELADO') LIMIT 1"""),
+                 {"s": solicitacao_id}).first():
+        raise ErroValidacao("O e-mail deste pedido já saiu para a contabilidade — ele "
+                            "fecha quando ela responder (ou cancele o e-mail no pedido).")
+    if len((motivo or "").strip()) < 10:
+        raise ErroValidacao("Diga por que não precisa da contabilidade (ao menos 10 letras).")
+    _fechar_sem_contabilidade(s, solicitacao_id, usuario, motivo.strip())
+    return ler(s, solicitacao_id)
+
+
 def liberar_readmissoes_ja_pedidas(s: Session) -> int:
     """Os pedidos de readmissão abertos ANTES de 27/11/2026 ficaram com a saída
     antiga no cadastro — e a pessoa sem bater ponto. Aplica neles a mesma
@@ -2416,8 +2479,26 @@ def cancelar_desligamento(s: Session, colaborador_id: int, p: dict[str, Any],
     # agendado) — avisar quando ela não sabia custa um e-mail; não avisar
     # quando ela sabia é rescisão de quem continua trabalhando.
     # O prestador não tem registro na contabilidade: fecha no atendimento.
-    if (vinculo_da_pessoa(s, c.id) or "CTPS").upper() == "CTPS":
+    # ⚑ 01/12/2026 — SÓ VAI À CONTABILIDADE O QUE ELA RECEBEU. Ele, no caso
+    # SDP-000083/092: *"o desligamento anterior ele não foi comunicado à
+    # contabilidade. E (…) a 092 está querendo que a gente ainda encaminhe o
+    # e-mail à contabilidade para a contabilidade responder confirmando uma
+    # coisa que nunca nem chegou a ela (…) Se não foi mandado nada para a
+    # contabilidade, não tem nada que ser retornado da contabilidade."* Isto
+    # substitui o "sempre, para CTPS" de 20/11: agora só quando a rescisão
+    # saiu do sistema (enviada, cobrada, respondida ou concluída).
+    comunicado = s.execute(text("""
+        SELECT 1 FROM dp_pedidos
+         WHERE template = 'DESLIGAMENTO' AND situacao NOT IN ('RASCUNHO', 'CANCELADO')
+           AND (solicitacao_id = :d OR (colaborador_id = :c AND CAST(:d AS bigint) IS NULL))
+         LIMIT 1"""), {"d": desl["id"] if desl else None, "c": c.id}).first() is not None \
+        or (rescisao is not None and rescisao["situacao"] != "RASCUNHO") \
+        or desl is None   # desligamento que não está no ERP: a contabilidade pode saber — vai
+    if (vinculo_da_pessoa(s, c.id) or "CTPS").upper() == "CTPS" and comunicado:
         efeito["precisa_contabilidade"] = True
+    elif (vinculo_da_pessoa(s, c.id) or "CTPS").upper() == "CTPS":
+        efeito["sem_contabilidade"] = ("o desligamento não chegou à contabilidade — "
+                                       "não há o que ela confirmar")
     return efeito
 
 
