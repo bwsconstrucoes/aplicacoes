@@ -743,6 +743,19 @@ def ponto_api_marcacao_local(marcacao_id: int):
         return _ok(**paineis.local_da_batida(conn, quem, marcacao_id))
 
 
+@bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>/corrigir-abono", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_corrigir_abono(ocorrencia_id: int):
+    """O DP corrige o abono da declaração de comparecimento já aprovada (01/12/2026)."""
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        p = ocorrencias.corrigir_abono_da_declaracao(conn, ocorrencia_id, quem, escolha=d.get("abono"),
+                                                     minutos=d.get("minutos"), motivo=d.get("motivo"))
+    return _ok(pedido=p)
+
+
 @bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>")
 @login_obrigatorio
 @permissao("ver_ponto")

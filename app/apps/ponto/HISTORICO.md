@@ -477,6 +477,22 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (9) — "Corrigir o abono" da declaração de comparecimento já aprovada — SEM MIGRAÇÃO
+
+O dono, num dia com "Declaração de comparecimento — abonado só o período" e 2h27 de falta parcial: *"como corrijo
+esse abono? foi feito só de algumas horas e deveria ser o dia todo"*. O caminho de abonar o resto pelo Quadro foi
+tentado e recusado — *"já existe um pedido para esses dias (nº 5687)"*: a própria declaração ocupa o dia.
+
+- **No pedido** (o 🔎 do espelho, ou Validações), para o DP, quando é declaração APROVADA: **"Corrigir o abono…"** —
+  o que falta no dia (recomendado), o dia todo, só o período, uma quantidade de horas ou nada, com motivo.
+- **"O que falta no dia"** vira "uma quantidade de horas" = o que a declaração abona hoje (a mesma conta do espelho,
+  `espelho._abono_da_declaracao`) + o débito que sobrou: o dia zera sem que o trabalhado vire extra. O "dia todo"
+  abona as horas previstas inteiras (o dia vira ABONADO) — com parte trabalhada, é a escolha errada.
+- A troca fica em `ocorrencia_alteracoes` (campo "abono": de, para, quem, quando, motivo) e aparece no pedido como
+  "Abono corrigido pelo DP". Mês fechado não muda (`exigir_aberta`).
+- `ocorrencias.corrigir_abono_da_declaracao`; rota `POST /erp/api/ponto/ocorrencias/<id>/corrigir-abono`
+  (aprovar_afastamento). Teste: `test_corrigir_o_abono_da_declaracao_ja_aprovada`.
+
 ## 01/12/2026 — DECIDIDO: a folha ASSINADA continua a do mês do calendário (1º ao último dia)
 
 Perguntado se a folha que a pessoa assina passaria a ser a do período da folha (26 a 25), o dono: *"a assinatura da

@@ -2920,7 +2920,7 @@ function htmlDoPedido(p) {
   if (p.dp) linhas.push(["DP", `${escapar(p.dp)} — ${escapar(quando(p.dp_em))}`]);
   if (p.motivo_negativa) linhas.push(["Por que foi negado", escapar(p.motivo_negativa)]);
   // o que o DP mudou antes de decidir (29/10/2026, migração 016): a pessoa pediu uma coisa, e fica escrito
-  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : `${escapar(a.campo)} corrigido`,
+  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : `${escapar(a.campo)} corrigido`,
     `de <b>${escapar(a.de || "—")}</b> para <b>${escapar(a.para || "—")}</b> — ${escapar(a.por)}, ${escapar(quando(a.em))}<small>${escapar(a.motivo)}</small>`]));
   if (p.tem_documento) linhas.push(["Documento", p.documento_id
     ? `<button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}"
@@ -2970,11 +2970,40 @@ async function abrirPedido(id) {
         <button class="btn perigo" type="button" id="mp-negar">Negar…</button>
         ${p.pode_trocar_obra ? `<button class="btn secundario" type="button" id="mp-trocar-obra">Corrigir a obra…</button>` : ""}</div>`
         : p.etapa_atual ? `<div class="aviso info">Esta etapa (${escapar(ETAPA_PEDIDO[p.status] || "")}) não é sua.</div>` : ""}
+      ${p.pode_corrigir_abono ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-corrigir-abono">Corrigir o abono…</button></div>` : ""}
       <p style="margin:10px 0 0"><button class="link-btn" type="button" data-abrir-pessoa="${p.colaborador_id}" data-dia="${p.data_inicio}">abrir a pessoa</button></p>`;
     if (p.decidir_em) {
       els("mp-aprovar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", true, "mp-msg", p)) abrirPedido(id); });
       els("mp-negar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", false, "mp-msg")) abrirPedido(id); });
     }
+    // CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "foi feito só de algumas horas e deveria ser o
+    // dia todo") — "o que falta no dia" cobre o débito sem fazer o trabalhado virar extra
+    if (p.pode_corrigir_abono && els("mp-corrigir-abono")) els("mp-corrigir-abono").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Corrigir o abono do pedido nº ${p.id}`,
+        aviso: "A troca fica registrada no pedido — o abono que era, o novo, o seu nome e o motivo. " +
+               "<b>O que falta no dia</b> abona exatamente as horas que o dia ainda deve: o trabalhado continua contado e " +
+               "não vira extra (o <b>dia todo</b> abona as horas previstas inteiras — com parte trabalhada, essa parte sobra como extra).",
+        campos: [{nome: "abono", rotulo: "Abonar", tipo: "select", largura: 3, valor: "O_QUE_FALTA", opcoes: [
+                   {valor: "O_QUE_FALTA", rotulo: "o que falta no dia (recomendado)"}, {valor: "TOTAL", rotulo: "o dia todo"},
+                   {valor: "PERIODO", rotulo: "só o período da declaração"}, {valor: "HORAS", rotulo: "uma quantidade de horas"},
+                   {valor: "NADA", rotulo: "nada"}]},
+                 {nome: "horas", rotulo: "Horas (só para “uma quantidade”)", exemplo: "ex.: 2:30", largura: 3},
+                 {nome: "motivo", rotulo: "Por que corrigir", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: a declaração cobre a manhã inteira — abonar o dia todo, não só o período"}],
+        textoOk: "Corrigir"});
+      if (!r) return;
+      let minutos = null;
+      if (r.abono === "HORAS") {
+        const m = /^(\d{1,2}):(\d{2})$/.exec((r.horas || "").trim());
+        if (!m) return aviso("mp-msg", "Horas no formato 2:30.", "erro");
+        minutos = Number(m[1]) * 60 + Number(m[2]);
+      }
+      try {
+        await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/corrigir-abono`, {abono: r.abono, minutos, motivo: r.motivo});
+        await abrirPedido(id);
+        aviso("mp-msg", "Abono corrigido.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
     // A OBRA ERRADA NO PEDIDO (29/10/2026): o DP corrige antes de decidir, com o motivo — o pedido ainda
     // não é batida; a troca fica registrada no pedido (o que era, o que ficou, quem e por quê).
     if (p.pode_trocar_obra && els("mp-trocar-obra")) els("mp-trocar-obra").addEventListener("click", async () => {
