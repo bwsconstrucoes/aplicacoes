@@ -122,3 +122,26 @@ def test_dp_abre_o_espelho_e_as_sugestoes_pelo_pedido_de_desligamento(app, mundo
     assert pagina.status_code == 200
     assert como(app, mundo["fin"]).get(
         f"/erp/api/dp/solicitacoes/{sid}/sugestoes").status_code in (302, 403, 404)
+
+
+def test_os_relatorios_saem_em_excel(app, mundo):
+    """01/12/2026, o dono: "prefiro que saiam todos os relatórios em Excel, porque senão tenho que converter depois"."""
+    import io as _io
+    from openpyxl import load_workbook
+    dp = como(app, mundo["dp"])
+    r = dp.post("/erp/api/ponto/relatorios/planilha", json={
+        "nome": "ponto-faltas-2026-11", "titulo": "Faltas — 01/11 a 25/11", "aba": "faltas",
+        "colunas": ["Pessoa", "CPF", "Faltas", "Horas"],
+        "linhas": [["Ana", "000.111.222-33", "3", "1,5"], ["Bia", "0123", "0", "9h00"]]})
+    assert r.status_code == 200 and "ponto-faltas-2026-11.xlsx" in r.headers["Content-Disposition"]
+    ws = load_workbook(_io.BytesIO(r.data)).active
+    linhas = [[c.value for c in x] for x in ws.iter_rows()]
+    assert linhas[0][0] == "Faltas — 01/11 a 25/11" and linhas[1] == ["Pessoa", "CPF", "Faltas", "Horas"]
+    assert linhas[2] == ["Ana", "000.111.222-33", 3, 1.5]          # número vira número
+    assert linhas[3] == ["Bia", "0123", 0, "9h00"]                  # o zero à esquerda (ID) fica texto
+    assert dp.post("/erp/api/ponto/relatorios/planilha", json={"colunas": [], "linhas": []}).status_code == 400
+    # o "Exportar mês" do Espelho também
+    x = dp.get("/erp/api/ponto/exportar.xlsx")
+    assert x.status_code == 200 and x.headers["Content-Disposition"].endswith('.xlsx"')
+    cab = [c.value for c in list(load_workbook(_io.BytesIO(x.data)).active.iter_rows())[1]]
+    assert cab[:4] == ["CPF", "Nome", "Obra", "Dias"]

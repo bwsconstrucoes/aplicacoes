@@ -608,7 +608,7 @@ def obter(conn: Connection, ocorrencia_id: int, quem: Quem) -> dict:
                                  and db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"))
     # e cancelar a compensação de dia já aprovada, pelo próprio pedido (01/12/2026)
     j["pode_cancelar_compensacao"] = bool(quem.dp and o["tipo"] == "COMPENSACAO" and o["status"] == "APROVADA"
-                                          and o.get("subtipo") not in ("HORAS",))
+                                          and o.get("subtipo") not in ("HORAS", PERMUTA))   # a permuta tem dois lados
     # e o abono da declaração já aprovada (01/12/2026)
     j["pode_corrigir_abono"] = bool(quem.dp and o["tipo"] == "ATESTADO" and o["status"] == "APROVADA"
                                     and o.get("subtipo") in DECLARACAO_ABONO.values()

@@ -477,6 +477,24 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (13) — Todos os relatórios em Excel, um botão só — SEM MIGRAÇÃO
+
+O dono, depois de gerar o relatório de HE quebradas: *"continua saindo sem a aba solicitada. Não é porque você está
+gerando um CSV? Inclusive prefiro que saiam todos os relatórios em Excel (…) não precisa dos dois botões, basta um em
+Excel"*. Era isso: o "⬇️ Baixar planilha" acima da tabela montava um CSV no navegador, com a tabela da tela; o Excel
+com a aba de soma só vinha pelo outro botão, "Só esta aba (Excel)".
+
+- **Um botão só:** "⬇️ Baixar planilha (Excel)". No fechamento, baixa o Excel completo da parte (as somas por pessoa
+  primeiro; na visão do calendário, o Excel das horas extras por obra); o "Só esta aba (Excel)" saiu. Nos outros
+  relatórios (faltas, horas extras, ausências, banco), as mesmas colunas e linhas da tela, em .xlsx montado no
+  servidor (`core/planilha.py`, rota `POST /erp/api/ponto/relatorios/planilha`): título, cabeçalho em negrito,
+  número como número (o zero à esquerda do ID fica texto).
+- **"Exportar mês" do Espelho:** em Excel (`/erp/api/ponto/exportar.xlsx`, horas em decimal como número). A rota CSV
+  continua (não é mais oferecida na tela).
+- **Ineficiência vista de passagem, não mexida:** o "Exportar mês" monta o espelho pessoa a pessoa sem o lote (uma
+  leva de consultas por pessoa); com centenas de pessoas, demora. O Quadro e os relatórios já usam o lote.
+- Teste: `test_os_relatorios_saem_em_excel`; conferido no navegador (as duas saídas).
+
 ## 01/12/2026, 11h31 (Fortaleza) — PUBLICADO (9) a (12) (com o "pode" do dono; `main` em `0278a730`) — SEM MIGRAÇÃO
 
 Corrigir o abono da declaração, a aba "Ant - Faltas por pessoa", a trava da compensação em dia normal (com o

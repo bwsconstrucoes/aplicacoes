@@ -1083,6 +1083,35 @@ def ponto_api_trocas_sugeridas():
     return _ok(permutas=achadas, dias=trocas.DIAS_SUGESTAO)
 
 
+@bp.route("/erp/api/ponto/relatorios/planilha", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_relatorio_planilha():
+    """O "Baixar planilha" dos relatórios em Excel (01/12/2026, o dono: "prefiro que saiam todos os relatórios em
+    Excel"): as mesmas colunas e linhas que a tela mostra — a tela só manda o que a pessoa já pôde ver."""
+    from .core import planilha
+    d = _corpo()
+    conteudo = planilha.xlsx(d.get("colunas") or [], d.get("linhas") or [], titulo=str(d.get("titulo") or ""),
+                             aba=str(d.get("aba") or "Relatório"))
+    nome = planilha.nome_seguro(d.get("nome"))
+    return Response(conteudo, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+@bp.route("/erp/api/ponto/exportar.xlsx")
+@login_obrigatorio
+@permissao("ver_ponto")
+def ponto_api_exportar_xlsx():
+    """Os totais do mês por pessoa, em Excel (01/12/2026) — o mesmo do CSV, com as horas como número."""
+    try:
+        return _exportar(excel=True)
+    except ProgrammingError as e:
+        if not _e_banco_atrasado(e):
+            raise
+        return jsonify({"ok": False, "banco_atrasado": True, "erro": BANCO_DO_PONTO_ATRASADO}), 409
+
+
 @bp.route("/erp/api/ponto/exportar.csv")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -1096,13 +1125,15 @@ def ponto_api_exportar():
         return jsonify({"ok": False, "banco_atrasado": True, "erro": BANCO_DO_PONTO_ATRASADO}), 409
 
 
-def _exportar():
+def _exportar(excel: bool = False):
     quem = _quem()
     inicio, fim = _datas_da_competencia(request.args.get("competencia"))
     saida = io.StringIO()
     w = csv.writer(saida, delimiter=";")
-    w.writerow(["cpf", "nome", "obra", "dias", "previsto_h", "trabalhado_h", "extra_h",
-                "debito_h", "faltas", "abonados", "incompletos", "noturno_h", "em_analise"])
+    cab = ["cpf", "nome", "obra", "dias", "previsto_h", "trabalhado_h", "extra_h",
+           "debito_h", "faltas", "abonados", "incompletos", "noturno_h", "em_analise"]
+    w.writerow(cab)
+    linhas_xlsx = []
     with db.conexao() as conn:
         pessoas = cadastros.listar_colaboradores(conn, so_ativos=True)
         for p in pessoas:
@@ -1113,6 +1144,17 @@ def _exportar():
             w.writerow([p["cpf"], p["nome"], p.get("obra_codigo") or "", r["dias"], h(r["previsto"]),
                         h(r["trabalhado"]), h(r["extra"]), h(r["debito"]), r["faltas"],
                         r["abonados"], r["incompletos"], h(r["noturno"]), r["em_analise"]])
+            linhas_xlsx.append([p["cpf"], p["nome"], p.get("obra_codigo") or "", r["dias"],
+                                *[round(r[k] / 60, 2) for k in ("previsto", "trabalhado", "extra", "debito")],
+                                r["faltas"], r["abonados"], r["incompletos"], round(r["noturno"] / 60, 2), r["em_analise"]])
+    if excel:
+        from .core import planilha
+        conteudo = planilha.xlsx(["CPF", "Nome", "Obra", "Dias", "Previsto (h)", "Trabalhado (h)", "Extra (h)",
+                                  "Débito (h)", "Faltas", "Abonados", "Batida faltando", "Noturno (h)", "Em análise"],
+                                 linhas_xlsx, titulo=f"Totais do mês {inicio:%m/%Y} por pessoa (horas em decimal)",
+                                 aba=f"Ponto {inicio:%m-%Y}")
+        return Response(conteudo, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="ponto_{inicio:%Y-%m}.xlsx"'})
     nome = f"ponto_{inicio:%Y-%m}.csv"
     return Response("﻿" + saida.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{nome}"'})

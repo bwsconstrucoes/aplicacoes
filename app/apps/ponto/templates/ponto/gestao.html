@@ -171,11 +171,11 @@
   <button class="btn" id="e-ver" type="button" style="width:100%; margin-top:14px">Ver espelho</button>
   <button class="btn secundario" id="e-imprimir" type="button" style="width:100%; margin-top:8px"
           title="Abre o espelho em outra aba, pronto para imprimir e assinar">Imprimir</button>
-  <a class="btn secundario" id="e-csv" href="/erp/api/ponto/exportar.csv"
+  <a class="btn secundario" id="e-csv" href="/erp/api/ponto/exportar.xlsx"
      style="display:block; text-align:center; text-decoration:none; margin-top:8px"
-     title="Totais do mês de todas as pessoas que você enxerga">Exportar mês (CSV)</a>
+     title="Totais do mês de todas as pessoas que você enxerga">Exportar mês (Excel)</a>
   <div class="cartao-dica" style="margin-top:16px">
-    O CSV traz os <b>totais do mês de todas as pessoas</b> que você enxerga,
+    A planilha traz os <b>totais do mês de todas as pessoas</b> que você enxerga,
     em horas decimais — é o que vai para a folha. O espelho da tela é de uma
     pessoa só.
   </div>
@@ -935,7 +935,7 @@
   <span class="espaco" style="flex:1"></span>
   <button class="btn secundario" type="button" id="rl-folhas" title="a folha de ponto de cada pessoa do recorte (o mesmo filtro, vínculo e empresa), uma por página">🗂️ Folhas de ponto do recorte</button>
   <button class="btn secundario" type="button" id="rl-imprimir">🖨️ Imprimir</button>
-  <button class="btn secundario" type="button" id="rl-csv">⬇️ Baixar planilha</button>
+  <button class="btn secundario" type="button" id="rl-csv">⬇️ Baixar planilha (Excel)</button>
 </div>
 <div class="tabela-wrap"><div class="tabela-rolagem" style="max-height:72vh"><div id="rl-tabela">
   <div class="vazio"><b>Nada montado ainda</b>Escolha o relatório e o período e aperte “Montar o relatório”.</div></div></div></div>
@@ -5060,7 +5060,7 @@ const doUrl = nome => new URLSearchParams(location.search).get(nome);
 
 function atualizarLinksDoEspelho() {
   const comp = els("e-mes").value || mesAtual();
-  els("e-csv").href = `/erp/api/ponto/exportar.csv?competencia=${encodeURIComponent(comp)}`;
+  els("e-csv").href = `/erp/api/ponto/exportar.xlsx?competencia=${encodeURIComponent(comp)}`;
 }
 
 // As obras com batida no mês, e as pessoas: as que bateram na obra escolhida no
@@ -6604,7 +6604,7 @@ function rlDesenhar() {
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_extras">📄 .ps de horas extras (${t.ps_extras})</button>
-        <button class="btn secundario" type="button" data-fech-baixar="parte">⬇️ Só esta aba (Excel)</button></div>
+</div>
       <div class="barra-acoes" style="margin:0 0 8px">
         <b style="align-self:center">Para a supervisão conferir:</b>
         <button class="btn secundario" type="button" id="fech-sup-imprimir">📋 Horas extras por obra — imprimir (paisagem)</button>
@@ -6643,14 +6643,26 @@ function rlDesenhar() {
       ? ` <button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(l.documento_id, l.sigiloso))}" data-legenda="${escapar(`${l.nome} — ${l.rotulo}`)}">📎</button>` : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`
     : `<div class="vazio"><b>Nada neste período</b>com estes filtros.</div>`;
 }
-function rlCsv() {
+// TODOS OS RELATÓRIOS EM EXCEL, UM BOTÃO SÓ (01/12/2026, o dono: "prefiro que saiam todos os relatórios em Excel (…)
+// não precisa dos dois botões, basta um em Excel"). No fechamento, o Excel completo da parte (as somas por pessoa
+// primeiro); nos outros, as mesmas colunas e linhas da tela, montadas em .xlsx no servidor.
+async function rlCsv() {
+  if (!RL) return;
+  if (RL.tipo === "fechamento")
+    return fechBaixar(RL_VISAO === "supervisao" ? "supervisao" : (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO));
   const cols = rlColunas(), linhas = rlLinhas();
-  const cel = v => { const t = String(v ?? ""); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const texto = [cols.map(c => cel(c[0] || " ")).join(";"), ...linhas.map(l => cols.map(c => cel(c[1](l))).join(";"))].join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["﻿" + texto], {type: "text/csv;charset=utf-8"}));
-  a.download = `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
+  const b = els("rl-csv"), txt = b.textContent; b.disabled = true; b.textContent = "gerando…";
+  try {
+    const resp = await fetch("/erp/api/ponto/relatorios/planilha", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({nome: `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}`, aba: RL.tipo,
+        titulo: `${(els("rl-tipos").querySelector("input:checked")?.closest("label")?.innerText || RL.tipo).trim()} — ${dataBR(RL.de)} a ${dataBR(RL.ate)}`,
+        colunas: cols.map(c => c[0] || ""), linhas: linhas.map(l => cols.map(c => String(c[1](l) ?? "")))})});
+    if (!resp.ok) { let m = "não deu para gerar a planilha"; try { m = (await resp.json()).erro || m; } catch (e) { /* */ } throw new Error(m); }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await resp.blob()); a.download = `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { aviso("mensagem", escapar(e.message), "erro"); }
+  finally { b.disabled = false; b.textContent = txt; }
 }
 function rlImprimir() {
   const cols = rlColunas(), linhas = rlLinhas();
