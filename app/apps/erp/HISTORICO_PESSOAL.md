@@ -554,6 +554,8 @@ IA.
 ---
 ### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
 
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
 O caso: SDP-000083 (desligamento) nunca foi à contabilidade (0/8 passos); o
 SDP-000092 (cancelar o desligamento) foi atendido e ficou EM ANDAMENTO
 esperando a contabilidade confirmar — com o e-mail montado e sem sentido
@@ -582,6 +584,8 @@ existir em outras solicitações (…) você tem que estar atento a isso."*
   original foi enviado.
 
 ### 01/12/2026 (6) — Contabilidade e agente: aba ⚙️ Configurações; caixa pesquisável e ligada à SDP; cobrança no Diário
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
 
 Ele: *"de onde o DP manda, para onde a resposta volta, isso aqui devia ser uma
 espécie de configurações (…) não precisa estar aqui"*; *"a partir da caixa
