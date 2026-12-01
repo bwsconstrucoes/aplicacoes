@@ -477,6 +477,15 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 — DECIDIDO: a folha ASSINADA continua a do mês do calendário (1º ao último dia)
+
+Perguntado se a folha que a pessoa assina passaria a ser a do período da folha (26 a 25), o dono: *"a assinatura da
+folha é a do mês"*. Fica como está: o espelho do mês e a folha assinada vão do dia 1º ao último dia; só o FECHAMENTO
+(a trava) segue a folha, do 26 ao 25. **Efeito conhecido:** a folha de novembro aparece para assinar quando a
+competência 11 fecha (26/10 a 25/11; sozinha no dia 10/12), mas os dias 26 a 30/11 são da competência 12 e seguem
+abertos até ela fechar — um ajuste neles depois da assinatura muda a folha (o lacre acusa e a pessoa assina de novo).
+Se virar problema, a saída é só mostrar a folha para assinar quando as duas competências estiverem fechadas.
+
 ## 01/12/2026, 09h48 (Fortaleza) — PUBLICADO (5) a (8) (com o "pode" do dono; `main` em `80c506b0`) — SEM MIGRAÇÃO
 
 Qual batida do almoço faltou (a melhor combinação), o mês fechado do dia 26 ao 25, a saída e a volta do intervalo de
