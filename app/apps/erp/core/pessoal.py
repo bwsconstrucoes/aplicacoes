@@ -281,6 +281,8 @@ def listar_colaboradores(s: Session, obra_id: Optional[int] = None,
 
     linhas = [{
         "id": c.id, "nome": c.nome, "cpf": c.cpf, "matricula": c.matricula,
+        # 01/12/2026: para a busca da lista achar pelo código no Fortes.
+        "id_fortes": c.id_fortes or "",
         # `funcao`/`funcao_id` continuam no JSON com o nome antigo porque o
         # ponto e as telas já os leem assim — mas o que vai neles é o CARGO
         # (migração 105).

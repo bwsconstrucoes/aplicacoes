@@ -468,8 +468,35 @@ def dia_de_trabalho(conn: Connection, pessoa: dict, momento: dt.datetime,
     return _dia_de_trabalho(conn, pessoa, momento, escalas_da_pessoa)
 
 
+# A VÉSPERA QUE FECHOU DE DIA (01/12/2026, o dono, no vigia da noite que fez dois plantões de dia no fim de semana —
+# 07:00 e 18:57 do dia 7, 07:02 e 18:57 do dia 8: "a interpretação deveria ser outra, não?"). O 07:02 do dia 8 ia para
+# o dia 7 como a saída de uma noite, e o dia 7 virava "falta parcial" com três batidas, o 8 "batida faltando". A batida
+# da manhã só é a saída da véspera se a véspera está ABERTA: se ela já tem entrada e saída (número par de batidas, o
+# toque duplo conta uma vez) e a última foi no próprio dia, antes das 20h — um plantão de dia fechado —, a batida da
+# manhã começa o dia novo. A batida no meio da noite (02:00, já no dia seguinte) não fecha a véspera: fica como antes.
+HORA_FECHOU_DE_DIA = 20
+
+
+def _vespera_fechou_de_dia(conn: Connection, colaborador_id: int, vespera: dt.date, momento: dt.datetime) -> bool:
+    grupos = _grupos_da_vespera(conn, colaborador_id, vespera, momento)
+    if len(grupos) < 2 or len(grupos) % 2:
+        return False
+    saida = horario.para_local(grupos[-1][-1])
+    return saida.date() == vespera and saida.hour < HORA_FECHOU_DE_DIA
+
+
 def _dia_de_trabalho(conn: Connection, pessoa: dict, momento: dt.datetime,
                      escalas_da_pessoa: Optional["EscalasDaPessoa"] = None) -> dt.date:
+    dia = _dia_pela_regra_da_noite(conn, pessoa, momento, escalas_da_pessoa)
+    local = horario.para_local(momento)
+    if dia < local.date() and local.hour < horario.HORA_DE_CORTE_NOTURNO and pessoa.get("id") \
+            and _vespera_fechou_de_dia(conn, int(pessoa["id"]), dia, momento):
+        return local.date()
+    return dia
+
+
+def _dia_pela_regra_da_noite(conn: Connection, pessoa: dict, momento: dt.datetime,
+                             escalas_da_pessoa: Optional["EscalasDaPessoa"] = None) -> dt.date:
     """O dia de trabalho a que a batida pertence: a jornada "vigia noturno" OU a
     escala com turno da noite levam a batida antes das 10h para o dia anterior — e,
     até o meio-dia, a que fecha o turno da véspera que ficou aberto."""

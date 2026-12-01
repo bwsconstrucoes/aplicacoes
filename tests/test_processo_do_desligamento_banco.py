@@ -852,3 +852,46 @@ def test_o_pdf_da_recusa_traz_cpf_e_assinatura_das_testemunhas():
     texto = "".join(p.get_text() for p in doc)
     assert "714.602.380-01" in texto and "286.255.878-87" in texto
     assert sum(len(p.get_image_info()) for p in doc) >= 2, "as duas assinaturas"
+
+
+# ---------------------------------------------------------------------------
+# 01/12/2026 — a documentação que voltou POR FORA não é mais cobrada
+# ---------------------------------------------------------------------------
+def _rescisao_enviada(mundo, *, prazo):
+    s = mundo["s"]
+    r = _desligamento(mundo, ultimo=HOJE + dt.timedelta(days=5))
+    ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+                           "solicitacao_id": r["id"],
+                           "dados": {"forma_desligamento": "AVISO_TRABALHADO"}}, mundo["dp"])
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = :p WHERE id = :i"),
+              {"p": prazo, "i": ped["id"]})
+    return r["id"], ped["id"]
+
+
+def test_marcar_que_foi_para_a_obra_da_a_documentacao_como_devolvida(mundo):
+    """Ele: *"nós já avançamos a etapa (…) ele tá cobrando algo da contabilidade
+    mas que já afirmamos ter encaminhado pra obra."*"""
+    s = mundo["s"]
+    sid, pid = _rescisao_enviada(mundo, prazo=HOJE + dt.timedelta(days=3))
+    proc.marcar(s, _ler(mundo, sid), {"passo": "ENCAMINHADA", "acao": "feito",
+                "observacao": "enviado e recebido assinado pelo WhatsApp"}, mundo["dp"])
+    s.flush()
+    sol = _ler(mundo, sid)
+    assert _estado(sol, "DOCUMENTACAO") == "FEITO"
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar() == "RESPONDIDO"
+
+
+def test_o_agente_nao_cobra_a_rescisao_que_ja_foi_para_a_obra(mundo, monkeypatch):
+    """O caso que já estava marcado antes do conserto: o agente, ao ver vencido,
+    dá como devolvido em vez de cobrar."""
+    from app.apps.erp.core import agente_dp
+    s = mundo["s"]
+    sid, pid = _rescisao_enviada(mundo, prazo=HOJE - dt.timedelta(days=2))
+    proc._gravar(s, sid, "ENCAMINHADA", "FEITO", mundo["dp"], observacao="pelo WhatsApp")
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('cobranca','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    cobrados = []
+    monkeypatch.setattr(svc_ct, "cobrar", lambda s_, i, u, **k: cobrados.append(i) or {"cobrou": True})
+    agente_dp.rodar_cobranca(s, None, hoje=HOJE if HOJE.weekday() < 5 else HOJE - dt.timedelta(days=HOJE.weekday() - 4))
+    assert pid not in cobrados
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar() == "RESPONDIDO"

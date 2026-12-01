@@ -384,6 +384,9 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Quanto do banco do Fulano venceu e foi pago? 🔒 (Ponto › Banco de horas › a pessoa: os lançamentos "Pagamento" feitos por "sistema (crédito vencido do banco)"; vão para o fechamento como hora extra; desde 30/11/2026)
 - Quem vai sair com saldo no banco de horas? 🔒 (alerta "Vai sair com saldo no banco de horas"; e a Conferência do fechamento; "sair" = data de saída marcada no cadastro)
 - A hora extra de domingo do Fulano foi para o banco? ⚠️ (não: desde 30/11/2026, domingo e feriado vão para a folha com o percentual do dia, mesmo para quem tem banco; o total aparece na janela do banco da pessoa)
+- Quais faltas parciais deste fechamento são provavelmente batida esquecida? 🔒 (Fechamento › Conferência: "⏱️ PROVÁVEL BATIDA ESQUECIDA … NÃO DESCONTADA" = número ímpar de batidas no dia, fora do desconto até alguém conferir; o quadro "Para conferir" diz quantas; ligando "Descontar também as prováveis batidas esquecidas" elas voltam às faltas, marcadas; desde 01/12/2026. ⚠️ "provável" — o sistema não sabe se a pessoa trabalhou; com número par, como só a manhã, pode ser meia falta de verdade)
+- A falta parcial do Fulano no dia X foi de manhã ou de tarde? 🔒 (o nome diz: "Falta parcial (manhã)", "(tarde)", "(noite)" ou "(dia todo)" — o período da escala que ficou sem uma das pontas batidas; no calendário, a letra M/T/N; desde 01/12/2026)
+- O abono da declaração do Fulano foi corrigido? Por quem, de quanto para quanto? 🔒 (o pedido mostra "Abono corrigido pelo DP": o que era, o que ficou, quem, quando e o motivo; desde 01/12/2026)
 - Alguém tentou bater ponto e foi recusado por causa do celular? Quem, quando? 🔒 (alerta "Tentou bater por celular não liberado": por pessoa e dia, com o código do aparelho; aparelho pendente, bloqueado, vencido ou desconhecido; desde 30/11/2026 — as recusas de antes estão gravadas, mas só aparecem no alerta se caírem na janela dele)
 - Alguma batida de vigia está no dia errado (a manhã do plantão contada como saída da noite de folga)? 🔒 (não há lista pronta; o DP aperta Ponto › Pessoas › "🔄 Refazer o dia das batidas de todos os vigias" e a resposta diz quantas batidas mudaram e de quem — últimos 62 dias, mês fechado não muda; desde 30/11/2026. O sistema ainda NÃO sabe responder "quais estão erradas" sem refazer)
 - Que permutas de plantão foram lançadas ou aprovadas este mês? 🔒 ⚠️ (pedidos "Permuta de plantão" — compensação com subtipo PERMUTA e o colega; aprovada, os dois lados estão aprovados; as de antes de 31/10 são "Troca de plantão com …"; "este mês" = mês das noites, não do pedido)
@@ -2329,6 +2332,13 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
   nome — o nome vem do cadastro pelo CPF, telefone ou ID do Telegram; número
   que não é de ninguém do ERP aparece sem nome)
 
+### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
+- "Quem já pegou o contracheque do 13º?" — os robôs não registram as
+  entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a
+  entrega no registro da Mensageria.
+- "O 13º de 2026 já está disponível para os funcionários?" — dá, olhando a
+  pasta do Dropbox (2026.13.pdf ou 2026.13-1/-2.pdf); o ERP não mostra isso.
+
 ### ⚠️ Palavra que mudou de sentido em 23/11
 - **"telefone bate"**: com DDD, o número inteiro (com ou sem 55 e o nono
   dígito). SEM DDD no cadastro, o final do número confirmado pelo Telegram —
@@ -3691,3 +3701,18 @@ nota…), que é 1 para 1.
 ### Perguntas que o sistema AINDA NÃO responde
 
 - A obra abriu/baixou o arquivo? — não se registra o download.
+
+## Fechamento do ponto: parcial, automático e liberação (01/12/2026)
+
+- Até que dia o ponto está fechado? O mês X está fechado? Quem fechou?
+- O fechamento automático está ligado? Em que dia?
+- Quem liberou o ponto fechado, quando e para quê? *(histórico do fechamento)*
+- ⚠️ "fechado" tem três sentidos: o mês fechado à mão, o fechado sozinho no dia
+  N e o fechamento parcial até uma data — responder dizendo qual.
+
+## ID Fortes (01/12/2026)
+
+- Qual o código no Fortes de fulano? Quem está sem código?
+- O agente gravou ou trocou o código de alguém? De quanto para quanto? *(diário)*
+- Por que fulano aparece na folha como "fora do cadastro"? — sem ID Fortes no
+  ERP nem na planilha, ou o código da folha é outro.

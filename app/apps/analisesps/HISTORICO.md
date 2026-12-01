@@ -12,6 +12,16 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 01/12/2026 — (feito pelo chat do DP, a pedido do dono) O ID Fortes também vem do cadastro do ERP
+
+`colaboradores.de_para_do_fortes` completa o de/para da planilha com o
+`id_fortes` do cadastro do ERP (`_de_para_do_erp`, uma consulta por carga); no
+mesmo código, o ERP vence. Motivo: quem foi admitido pelo ERP não está na
+planilha e aparecia na folha como "fora do cadastro". O código chega ao ERP
+pelo agente do DP (lido na ficha que a contabilidade devolve) ou pela
+importação das fichas do Fortes. Detalhe em `erp/HISTORICO_PESSOAL.md`,
+01/12/2026 (2).
+
 ## Onde o trabalho está
 
 > ⚠️ **ESTE ARQUIVO É CRONOLÓGICO, e o começo dele é de 02/09/2026.** Se você abriu
@@ -12275,6 +12285,21 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 292 — Tela do Lote: a faixa de cima numa linha só, com o campo de soltar comprovantes (30/11/2026)
+
+- Pedido do dono: o "Relatório completo (para a parceria)" e o "Lote · N SP(s) · total"
+  no mesmo alinhamento dos botões Exportar/Relatório/Excel; o texto explicativo ("Sai
+  com os mesmos grupos…") fora da tela — ficou na dica dos botões, ao passar o mouse;
+  e, na mesma linha, um campo pequeno para soltar comprovantes com o botão "Mandar para
+  a baixa", *"da tela do lote, que é a tela que eu mais uso"*.
+- O envio é o MESMO da tela Comprovantes (`enviar_comprovantes`), com `voltar=lote` para
+  voltar ao lote; o acompanhamento continua na tela Comprovantes. Só para quem opera; no
+  celular o campo some (como os botões de exportar). Os PDFs também podem ser COLADOS
+  (Ctrl+V) — fora de campo de texto, então colar a lista de SPs continua igual; vale
+  nas duas telas.
+- Numa tela de 1366 px o campo de soltar desce para uma segunda linha, à direita.
+- **Publicada em 30/11/2026** (sem migração; suíte inteira verde, com a `main` dos outros chats trazida antes).
+
 #### Leva 291 — Os relatórios do 13º contam MESES, não dias (30/11/2026)
 
 - O dono, depois de conferir que a conta do 13º está certa e decidir não mexer na tela:
@@ -12304,6 +12329,9 @@ somente Solicitações de uma conta especifica"*.
 - **A tela não mudou** (decisão dele, 30/11/2026). Folha do mês: nada muda.
 - Testes: `test_analisesps_folha_decimo.py` (terços sem perder centavo, relatório em
   meses, recorte por conta, folha do mês em dias, análise sem dias).
+- **Publicada em 30/11/2026** (sem migração). Na suíte, só duas falhas, de fora desta
+  área e que falham igual na `main` pura: `test_relatorios_especie_banco` (fluxo do
+  financeiro do ERP). Falta o dono abrir o relatório da folha do 13º de verdade e conferir.
 
 #### Leva 290 — O cadastro de colaboradores passa a vir do ERP; a planilha sai (27/11/2026)
 

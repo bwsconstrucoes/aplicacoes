@@ -26,6 +26,14 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 ---
 
 
+
+## 01/12/2026 — (feito pelo chat do Ponto) O mês fechado do ponto passou a ser o da folha: do 26 ao 25
+
+A pedido do dono, no chat do Ponto. Mexe em `app/apps/ponto/core/competencias.py`, onde este chat fez hoje o
+fechamento parcial, o automático do dia 10 e a liberação de 30 minutos: fechar 11/2026 trava de 26/10 a 25/11 (antes,
+01 a 30/11), e o automático fecha a folha de um mês no dia N do mês seguinte. O resto das travas não mudou. Detalhe em
+`app/apps/ponto/HISTORICO.md`, 01/12/2026 (6).
+
 ## 30/11/2026 — (feito pelo chat do PONTO) Os 7 dias de folga do aviso antecipam o último dia trabalhado
 
 O dono, no chat do ponto: *"quando há redução de jornada, isso aí deveria impactar no ponto (…) e no último dia
@@ -560,9 +568,147 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
+O caso: SDP-000083 (desligamento) nunca foi à contabilidade (0/8 passos); o
+SDP-000092 (cancelar o desligamento) foi atendido e ficou EM ANDAMENTO
+esperando a contabilidade confirmar — com o e-mail montado e sem sentido
+enviar. Ele: *"Se não foi mandado nada para a contabilidade, não tem nada que
+ser retornado da contabilidade"* e *"outras inter-relações e correlações devem
+existir em outras solicitações (…) você tem que estar atento a isso."*
+
+- **A regra** (substitui o "sempre, para CTPS" de 20/11 no cancelamento de
+  desligamento): o pedido que corrige ou desfaz outro — cancelar desligamento,
+  alterar férias, cancelar férias, retorno de afastamento — só vai à
+  contabilidade se o original foi. `contabil_processo.nunca_foi`: é "nunca
+  foi" só quando o original ESTÁ NO ERP (há a solicitação) e o e-mail dele
+  nunca saiu. Original que veio de fora (férias marcadas no Pipefy,
+  desligamento comunicado por telefone) não tem solicitação aqui → VAI, que é
+  o lado seguro (um teste de 20/11 pegou exatamente isso).
+- **Os que já estão presos** (o 092 e iguais): fecham sozinhos no primeiro
+  acesso ao ERP depois de publicar (`fechar_cancelamentos_sem_contabilidade`,
+  no mesmo gancho das readmissões): o e-mail montado é cancelado e o pedido
+  vira ATENDIDA com o motivo.
+- **Saída à mão para o caso não previsto:** "fechar sem mandar à
+  contabilidade…" no pedido em andamento cujo e-mail nunca saiu — com motivo
+  obrigatório; cancela o e-mail montado e fecha como atendido. Depois que o
+  e-mail saiu, não: aí quem fecha é o retorno.
+- Outras correlações conferidas e que já estavam certas: retificação e
+  "cancelar o pedido em andamento" só geram e-mail à contabilidade se o
+  original foi enviado.
+
+### 01/12/2026 (6) — Contabilidade e agente: aba ⚙️ Configurações; caixa pesquisável e ligada à SDP; cobrança no Diário
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
+Ele: *"de onde o DP manda, para onde a resposta volta, isso aqui devia ser uma
+espécie de configurações (…) não precisa estar aqui"*; *"a partir da caixa
+(…) clicar e abrir a solicitação"*; *"o e-mail aqui deveria ser pesquisável
+(…) pelo número da SDP, remetente"*; e *"a cobrança que o agente fez (…) não
+apareceu [no Diário]. Qual é a diferença?"*
+
+- Aba nova **⚙️ Configurações**: o e-mail da contabilidade, a conta de envio do
+  DP e a caixa que o agente lê. Saíram do alto as explicações longas e o
+  "Para onde vão os pedidos".
+- **Caixa de entrada** só com a lista: coluna "Solicitação" (link que abre a
+  SDP) e a pessoa; barra lateral com busca (assunto, remetente, texto, SDP,
+  CT, devolução, pessoa), situação e período (`email_entrada.listar_mensagens`,
+  uma consulta).
+- **O que o agente sugere**: uma linha diz o que Aplicar e Recusar fazem.
+- **Diário**: a cobrança do agente passou a entrar (COBROU, com a cópia em
+  Enviados; ESCALOU quando as cobranças acabam; NAO_COBROU se o e-mail não
+  saiu; COBROU_OBRA na devolução cobrada por WhatsApp). Antes só entrava o que
+  ele fazia pelo retorno (conferir, concluir, enviar, avisar). A cobrança de
+  01/12 de manhã, anterior a isto, não está no Diário — está no histórico do
+  e-mail do pedido.
+- **E-mail sem dono não vira mais sugestão** (com o "pode" dele, 01/12): eram
+  uma linha por e-mail que não é do DP, 15–20 por dia, sem nada a aplicar. As
+  acumuladas são recusadas na próxima leitura da caixa. O e-mail continua não
+  lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
+
+### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
+
+**Publicado em 01/12/2026.** Sem migração.
+
+Ele: *"a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta enviadas
+(…) não tem essa cobrança"*; *"cujo prazo era, aí tá 2026-11-30"*; e
+*"precisamos colocar dados mais completos na admissão (…) Nome, RG, CPF,
+emissão, endereço. Pode mandar."*
+
+- `contabilidade.cobrar`: passou a pedir a cópia em Enviados
+  (`guardar_nos_enviados=True`) — só o primeiro envio pedia. O texto diz o
+  prazo em dd/mm/aaaa (`_data_br`).
+- Admissão (ASSINATURA_CTPS): depois dos "Dados do colaborador" vem "Dados
+  pessoais": mãe, pai, sexo, estado civil, escolaridade, naturalidade, RG
+  (órgão/UF e emissão), CTPS (UF, emissão, digital), primeiro emprego,
+  endereço, telefone, e-mail, conta/Pix. Só sai o que está preenchido.
+  **A data de início na obra NÃO vai** — decisão dele de 25/11: para a
+  contabilidade vale a admissão.
+- De passagem: "CTPS: série" saía sozinho quando não havia número; não sai mais.
+
+### 01/12/2026 (4) — A rescisão que voltou POR FORA não é mais cobrada da contabilidade
+
+**Publicado em 01/12/2026.** Sem migração.
+
+Ele, num desligamento: o DP marcou à mão "A documentação foi para a obra colher
+a assinatura" (*"enviados via WhatsApp e também recebidos, devidamente
+assinados, pelo mesmo canal"*), mas o passo anterior seguia "esperando a
+contabilidade, prazo 04/12" — e o agente cobraria a contabilidade ao vencer.
+
+- `desligamento_processo`: se o passo da obra (ENCAMINHADA) ou o da assinada
+  (ASSINADA) está feito, "A contabilidade devolveu" conta FEITO ("voltou por
+  fora do sistema"); ao marcar um desses à mão, o e-mail da rescisão vira
+  RESPONDIDO com o evento "retorno recebido por fora do sistema"
+  (`retorno_por_fora`).
+- `agente_dp.rodar_cobranca`: antes de cobrar uma rescisão vencida, olha o
+  processo; se a documentação já foi para a obra, dá como devolvida e NÃO
+  cobra (é o que resolve o caso que já estava marcado antes do conserto).
+
+### 01/12/2026 (3) — Colaboradores: busca e coluna pelo ID Fortes
+
+Ele: *"consigo consultar alguém pelo ID Fortes?"* e *"consigo gerar um
+relatório que sai nome, CPF, id?"* A busca da lista achava só nome, CPF e
+empresa (o campo dizia "matrícula" e não achava). Agora acha também pela
+matrícula e pelo ID Fortes, com ou sem os zeros ("4031" acha "004031"), e a
+lista tem a coluna "ID Fortes" ao lado do CPF — o Excel e o PDF, que saem da
+tabela da tela, levam a coluna junto.
+
+### 01/12/2026 (2) — O agente coleta o ID Fortes; o Análise de SPs lê o ID do ERP
+
+**Publicado em 01/12/2026**, junto com o agente dos ajustes críveis e as travas do ponto. Sem migração.
+
+Ele: *"O agente deve coletar e atualizar sim o ID."* O ID Fortes é o código da
+pessoa no Fortes; a folha da contabilidade só traz o código, e é por ele que o
+Análise de SPs cruza com o cadastro. Vinha da planilha, digitado à mão — quem
+foi admitido pelo ERP aparecia "fora do cadastro".
+
+- `conferencia_retorno.codigo_no_documento` / `gravar_id_fortes`: no retorno da
+  contabilidade, (1) se for a FICHA DE REGISTRO do Fortes em PDF, o "Código:"
+  se lê exato e sem IA (`importadores.fichas_fortes`), conferindo que o CPF da
+  ficha é o da pessoa — vale mesmo com a conferência desligada; (2) em outro
+  documento, a leitura do retorno (IA) agora pede também o código, e ele só
+  vale se o CPF lido no mesmo documento for o da pessoa. Grava com 6 dígitos;
+  o Fortes manda (decisão de 16/11): diferente, troca. Diário: ATUALIZOU_ID,
+  com o antes e o depois.
+- `analisesps/colaboradores.de_para_do_fortes` completa a planilha com o ID do
+  ERP (o ERP vence no mesmo código). Uma consulta por carga.
+- **Confirmado por ele (01/12):** depois do registro a contabilidade devolve a
+  ficha do Fortes — o caminho exato, sem IA, é o que vale no dia a dia.
+- Quem já está na casa sem ID: a importação das fichas do Fortes (PDF com
+  todas) completa de uma vez.
+
+### 01/12/2026 — O agente aprova o ajuste de batida crível (ponto)
+
+Decisão dele: *"os ajustes críveis a gente pode deixar já pelo agente e marcar
+que o agente fez."* Rotina nova "ajuste_crivel" no agente (nasce em FAZ,
+`modo_padrao`), aprovação anotada no Diário. Detalhe em `ponto/HISTORICO.md`,
+01/12/2026.
+
 ### 30/11/2026 — E-mail para a pasta Agente de verdade; nome original dos anexos; arquivo abre na janela; mandar para a obra escolhendo os arquivos (migração 133)
 
-**Publicado em 30/11/2026** (com o "pode" dele). ⚠️ Migração **133** — confirmar que ele apertou "Aplicar atualizações do banco", e conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
+**Publicado em 30/11/2026** (com o "pode" dele). Migração **133** aplicada por ele no mesmo dia. Falta conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
 
 Ele, olhando a primeira rescisão que voltou pela caixa: o agente conferiu e
 marcou o retorno, mas (1) *"o e-mail não foi movido para a pasta agente"* (a

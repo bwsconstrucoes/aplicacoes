@@ -155,3 +155,40 @@ def test_a_que_casou_antes_e_ficou_na_entrada_vai_para_a_pasta(sessao_real, monk
     ee._COLUNA_CORPO.clear()
     r = ee.rodada(s, None, gravar=True)
     assert r["movidas_atrasadas"] == 1 and caixa.movidas == {b"41": "INBOX.Agente"}
+
+
+def test_a_caixa_se_pesquisa_e_mostra_a_solicitacao(sessao_real, monkeypatch):
+    """Ele: *"tem que poder buscar (…) pelo número da SDP, remetente e tal"* e
+    *"clicar e abrir a solicitação daqui."*"""
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    pid = s.execute(text("INSERT INTO dp_pedidos (numero, template, situacao) "
+                         "VALUES ('CT-09011', 'DEPENDENTE', 'ENVIADO') RETURNING id")).scalar()
+    s.execute(text("""INSERT INTO email_entrada_mensagens (message_id, de, assunto, pedido_id, situacao)
+                      VALUES ('<a@x>', 'contab@escritorio.com', 'Re: [CT-09011] Dependente', :p, 'CASADA'),
+                             ('<b@x>', 'loja@promo.com', 'Black Friday', NULL, 'SEM_DONO')"""), {"p": pid})
+    assert [m["assunto"] for m in ee.listar_mensagens(s, busca="CT-09011")] == ["Re: [CT-09011] Dependente"]
+    assert [m["de"] for m in ee.listar_mensagens(s, busca="promo")] == ["loja@promo.com"]
+    assert [m["situacao"] for m in ee.listar_mensagens(s, situacao="SEM_DONO")] == ["SEM_DONO"]
+    m = ee.listar_mensagens(s, busca="escritorio")[0]
+    assert m["pedido_numero"] == "CT-09011"
+
+
+def test_email_sem_dono_nao_vira_sugestao_e_as_antigas_sao_recusadas(sessao_real, monkeypatch):
+    """Ele concordou: as 15-20 sugestões por dia de "e-mail sem dono" saem; o
+    e-mail continua na caixa (filtro Sem dono)."""
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    s.execute(text("""INSERT INTO dp_agente_sugestoes (rotina, alvo_tipo, alvo_id, acao, explicacao, situacao)
+                      VALUES ('caixa', 'email', 1, 'email_sem_dono', 'antiga', 'ABERTA')"""))
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('caixa','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    caixa = CaixaFalsa({b"51": _msg("<promo2@loja>", "Oferta imperdível", "compre")})
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    agente_dp.rodar_caixa(s, None)
+    assert s.execute(text("SELECT count(*) FROM dp_agente_sugestoes WHERE acao = 'email_sem_dono' "
+                          "AND situacao = 'ABERTA'")).scalar() == 0
+    assert b"51" not in caixa.lidas, "o e-mail continua não lido para o DP"

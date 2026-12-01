@@ -733,6 +733,9 @@ function blocoDoProcesso(p){
         ${x.observacao ? `<br><i>${escapar(x.observacao)}</i>` : ""}
         ${x.por ? `<br>${escapar(x.por)}${x.em ? " · " + dataBR(x.em.slice(0, 10)) : ""}` : ""}</small></td>
       <td style="white-space:nowrap">${botoes(x)}</td></tr>`).join("")}</tbody></table>
+    ${vivo && !deslig && !admissao && (p.emails_contabilidade || []).every(e => ["RASCUNHO", "CANCELADO"].includes(e.situacao))
+      ? `<div style="margin-top:10px"><button class="link-btn" type="button" id="pr-sem-contab"
+          title="Nenhum e-mail deste pedido saiu. Fecha como atendido, com o motivo, e cancela o e-mail montado.">fechar sem mandar à contabilidade…</button></div>` : ""}
     ${vivo && pr.fecha_sozinho ? `<div style="margin-top:10px"><small class="desc">Falta:
       <b>${escapar(pr.proximo)}</b>.</small></div>` : ""}
     ${vivo && !pr.fecha_sozinho ? `<div style="margin-top:10px">${pr.pode_encerrar
@@ -874,6 +877,15 @@ function ligarBotoesDoProcesso(p){
   const corpo = els("dlg-corpo");
   const um = (sel, fn) => corpo.querySelectorAll(sel).forEach(b =>
     b.addEventListener("click", () => fn(b)));
+  um("#pr-sem-contab", async () => {
+    const r = await perguntar({titulo: "Fechar sem mandar à contabilidade",
+      aviso: "Use quando a contabilidade não precisa saber disto — por exemplo, o pedido "
+           + "original nunca foi a ela. O e-mail montado é cancelado e o pedido fecha como "
+           + "atendido, com o seu motivo no histórico.",
+      campos: [{nome: "motivo", rotulo: "Por que não vai à contabilidade", tipo: "textarea",
+                obrigatorio: true, linhas: 2}], textoOk: "Fechar o pedido"});
+    if (r) acao("fechar_sem_contabilidade", r);
+  });
   um("[data-pr-cont]", () => confirmarContinuidade(p));
   um("[data-pr-ct]", () => montarPedidoDeRescisao(p));
   {# ⚑ UM BOTÃO SÓ PARA TODOS OS PEDIDOS QUE PASSAM PELA CONTABILIDADE
