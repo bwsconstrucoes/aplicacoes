@@ -502,6 +502,16 @@
   .dia-cartao .dc-l.atencao { color:#9A5B00; font-weight:700; }
   .he-grade .per { font-size:10px; color:#B91C1C; font-weight:700; vertical-align:super; margin-left:1px; }
   .he-grade td.he-esq { box-shadow:inset 0 0 0 2px #F0A020; }
+  .he-grade td[data-falta-marcada] { background:#DBEAFE !important; box-shadow:inset 0 0 0 2px #2563EB !important; }
+  #dlg-faltas .ff-tabela td { vertical-align:top; font-size:13px; }
+  #dlg-faltas .ff-b { background:#EEF3F8; border-radius:6px; padding:1px 6px; font-variant-numeric:tabular-nums; }
+  #dlg-faltas .ff-b.risc { text-decoration:line-through; color:#999; }
+  #dlg-faltas .ff-f { display:flex; align-items:center; gap:6px; margin:0 0 4px; white-space:nowrap; }
+  #dlg-faltas .ff-f input[type=time] { width:110px; padding:2px 6px; }
+  #dlg-faltas .ff-pessoa { display:flex; align-items:center; gap:6px; }
+  #dlg-faltas .ff-esq { color:#9A5B00; font-weight:700; }
+  #dlg-faltas tr.ff-fora { opacity:.7; }
+  #dlg-faltas .ff-outra { margin-top:6px; }
   tr.rl-esquecida td { background:#FFF4E0; }
   td.rl-atencao { color:#9A5B00; font-weight:700; white-space:nowrap; }
   .he-secao { margin:22px 0 2px; padding:8px 10px; border-left:4px solid #B45309; background:#FFF7ED; border-radius:6px; }
@@ -6083,6 +6093,110 @@ function ligarCartaoDoDia(raiz) {
   if (!cartao.dataset.ligado) { cartao.dataset.ligado = "1"; window.addEventListener("scroll", () => { cartao.hidden = true; }, {passive: true, capture: true}); }
 }
 const FECH_MARC = new Set();
+// INCLUIR AS BATIDAS QUE FALTAM, A PARTIR DO CALENDÁRIO (01/12/2026, o dono: "eu queria poder marcar esses que estão
+// em laranja (…) abrir um modal listando cada pessoa, cada data (…) a batida que está faltando (…) você sugere a da
+// escala (…) já vem pré-marcado (…) desmarcar quem eu não quero alterar (…) e aplico tudo de uma vez").
+const FECH_FALTA = new Set();
+function fechFaltaContar() {
+  const q = els("fech-falta-qtd");
+  if (q) q.textContent = contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida");
+}
+async function fechFaltaIncluir() {
+  const chaves = [...FECH_FALTA];
+  if (!chaves.length) return aviso("mensagem", "Marque no calendário, com um clique, os dias (no de hora extra, Shift + clique) — ou use “marcar todos os laranja”.", "erro");
+  const itens = chaves.map(k => { const [id, data] = k.split("|"); return {colaborador_id: Number(id), data}; });
+  const nomes = {};
+  document.querySelectorAll("tr[data-nome]").forEach(tr => {
+    const c = tr.querySelector("[data-abrir-duplo]"); if (c) nomes[c.dataset.abrirDuplo] = tr.dataset.nome; });
+  aviso("mensagem", `Lendo os dias marcados… (${itens.length})`, "info");
+  let lidos = [];
+  try {
+    for (let i = 0; i < itens.length; i += 40)
+      lidos = lidos.concat((await postar("/erp/api/ponto/quadro/faltando", {itens: itens.slice(i, i + 40)})).itens);
+  } catch (e) { return falhou(e); }
+  els("mensagem").innerHTML = "";
+  lidos.sort((a, b) => String(a.nome || nomes[a.colaborador_id] || "").localeCompare(String(b.nome || nomes[b.colaborador_id] || "")) || a.data.localeCompare(b.data));
+  const anterior = els("dlg-faltas"); if (anterior) anterior.remove();
+  const dlg = document.createElement("dialog");
+  dlg.id = "dlg-faltas"; dlg.style.width = "min(1050px, 96vw)";
+  document.body.appendChild(dlg);
+  const linha = (x, i) => {
+    const bat = (x.batidas || []).map(b => `<span class="ff-b ${b.desconsiderada ? "risc" : ""}">${escapar(b.hora)}</span>`).join(" ") || `<span class="suave">—</span>`;
+    if (!x.ok) return `<tr class="ff-fora"><td><b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></td><td class="dados">${dataBR(x.data).slice(0, 5)}</td>
+      <td>${bat}</td><td colspan="2" style="color:#8A1C1C">✗ ${escapar(x.erro || "")}</td></tr>`;
+    const falt = (x.faltando || []).map((f, j) => `<label class="ff-f"><input type="checkbox" data-ff-b="${i}|${j}" checked>
+        <span>${escapar(f.rotulo)}</span>
+        <input type="time" data-ff-h="${i}|${j}" value="${escapar(f.hora)}" step="60"></label>`).join("")
+      || `<span class="suave">pela escala, nada falta${(x.pendentes || []).length ? " (há pedido esperando)" : ""}</span>`;
+    const outra = `<label class="ff-f ff-outra"><span class="suave">outra batida</span><input type="time" data-ff-outra="${i}" step="60"></label>`;
+    return `<tr data-ff-linha="${i}"><td><label class="ff-pessoa"><input type="checkbox" data-ff-l="${i}" ${(x.faltando || []).length ? "checked" : ""}>
+        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label></td>
+      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small></td>
+      <td>${bat}${(x.batidas || []).filter(b => !b.desconsiderada).length % 2 ? ` <small class="ff-esq">⏱️ ímpar</small>` : ""}</td>
+      <td>${falt}${outra}</td></tr>`;
+  };
+  dlg.innerHTML = `<div class="dlg-topo"><h3>Incluir as batidas que faltam — ${contar(lidos.length, "dia", "dias")}</h3>
+      <button class="topo-btn" style="margin-left:auto" type="button" data-ff-fechar>Cancelar</button></div>
+    <div class="dlg-corpo">
+      <div class="aviso info">Cada batida marcada vira um ajuste <b>aprovado na hora</b>, com o motivo e o seu nome. O horário vem da
+        <b>escala</b> de cada um — <b>troque pelo horário real</b> quando souber (o almoço pela escala está dentro da lei: CLT art. 74 §2º).
+        Desmarque a pessoa ou a batida que não quer incluir.</div>
+      <div class="campo"><label>Motivo (vai no registro de cada batida) *</label>
+        <textarea id="ff-motivo" rows="2">Esqueceu de bater — conferido pelo DP no fechamento da folha</textarea></div>
+      <div style="max-height:56vh; overflow:auto; margin-top:8px"><table class="tabela ff-tabela"><thead><tr>
+        <th><label class="ff-pessoa"><input type="checkbox" id="ff-todos" checked> Pessoa</label></th><th>Dia</th><th>Batidas do dia</th><th>Faltam — incluir</th></tr></thead>
+        <tbody>${lidos.map(linha).join("")}</tbody></table></div>
+      <div class="barra-acoes" style="margin-top:10px"><button class="btn" type="button" id="ff-aplicar">Incluir</button>
+        <span id="ff-resumo" class="suave"></span></div>
+    </div>`;
+  const escolhidas = () => lidos.map((x, i) => {
+    const l = dlg.querySelector(`[data-ff-l="${i}"]`);
+    if (!x.ok || !l || !l.checked) return null;
+    const batidas = (x.faltando || []).map((f, j) => dlg.querySelector(`[data-ff-b="${i}|${j}"]`).checked
+      ? {rotulo: f.rotulo, hora: dlg.querySelector(`[data-ff-h="${i}|${j}"]`).value} : null).filter(Boolean);
+    const extra = dlg.querySelector(`[data-ff-outra="${i}"]`);
+    if (extra && extra.value) batidas.push({rotulo: "Outra", hora: extra.value});
+    return batidas.length ? {colaborador_id: x.colaborador_id, data: x.data, batidas} : null;
+  }).filter(Boolean);
+  const resumir = () => {
+    const e = escolhidas(), n = e.reduce((s, x) => s + x.batidas.length, 0);
+    els("ff-resumo").textContent = `${contar(n, "batida", "batidas")} em ${contar(e.length, "dia", "dias")}`;
+    els("ff-aplicar").textContent = `Incluir ${contar(n, "batida", "batidas")}`;
+    els("ff-aplicar").disabled = !n;
+  };
+  dlg.addEventListener("change", ev => {
+    if (ev.target.id === "ff-todos") dlg.querySelectorAll("[data-ff-l]:not(:disabled)").forEach(x => { x.checked = ev.target.checked; });
+    if (ev.target.dataset.ffOutra !== undefined && ev.target.value) {
+      const l = dlg.querySelector(`[data-ff-l="${ev.target.dataset.ffOutra}"]`); if (l) l.checked = true; }
+    resumir();
+  });
+  dlg.querySelector("[data-ff-fechar]").addEventListener("click", () => dlg.close());
+  els("ff-aplicar").addEventListener("click", async () => {
+    const e = escolhidas(), motivo = els("ff-motivo").value.trim();
+    if (motivo.length < 10) return aviso("ff-resumo", "Diga o motivo (ao menos 10 letras).", "erro");
+    if (e.some(x => x.batidas.some(b => !/^\d{2}:\d{2}$/.test(b.hora)))) return aviso("ff-resumo", "Há batida marcada sem hora.", "erro");
+    const b = els("ff-aplicar"); b.disabled = true; b.textContent = "Incluindo…";
+    const res = [];
+    try {
+      for (let i = 0; i < e.length; i += 40)
+        res.push(...(await postar("/erp/api/ponto/quadro/incluir-escolhidas", {itens: e.slice(i, i + 40), motivo})).resultados);
+    } catch (err) { b.disabled = false; return aviso("ff-resumo", escapar(err.message), "erro"); }
+    const ok = res.filter(x => x.ok), fora = res.filter(x => !x.ok);
+    dlg.close();
+    FECH_FALTA.clear();
+    aviso("mensagem", `<b>${contar(ok.reduce((s, x) => s + (x.batidas || 0), 0), "batida incluída", "batidas incluídas")}</b> em ${contar(ok.length, "dia", "dias")}` +
+      (fora.length ? ` · ${fora.length} não entraram:<ul style="margin:6px 0 0 18px">${fora.slice(0, 30).map(x =>
+        `<li>${escapar(x.nome || "")} ${dataBR(x.data).slice(0, 5)}: ${escapar(x.erro || "")}</li>`).join("")}</ul>` : "") +
+      " — montando o fechamento de novo…", fora.length ? "alerta" : "ok");
+    RL_REFAZER = true;
+    const visao = RL_VISAO;
+    await rlMontar();
+    if (visao && RL) { RL_VISAO = visao; rlDesenhar(); }
+  });
+  resumir();
+  dlg.showModal();
+}
+let RL_REFAZER = false;
 function fechGradeSupervisao() {
   const {dias, obras, empresaNome} = fechGrupos();
   let separou = false;
@@ -6096,7 +6210,11 @@ function fechGradeSupervisao() {
       <b id="fech-he-qtd">${contar(FECH_MARC.size, "hora marcada", "horas marcadas")}</b>
       <button class="btn secundario" type="button" id="fech-he-negar">🚫 Negar as horas marcadas…</button>
       <button class="btn secundario" type="button" id="fech-he-voltar">↩️ Voltar a contar as marcadas</button>
-      <small class="suave">Um clique na hora extra marca (ou desmarca) para negar; dois cliques no dia abrem o espelho.
+      <span style="border-left:1px solid var(--borda); height:22px; margin:0 4px"></span>
+      <b id="fech-falta-qtd">${contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida")}</b>
+      <button class="btn" type="button" id="fech-falta-incluir">➕ Incluir as batidas que faltam…</button>
+      <button class="link-btn" type="button" id="fech-falta-laranja">marcar todos os laranja</button>
+      <small class="suave">Um clique na hora extra marca (ou desmarca) para negar; um clique em qualquer outro dia marca (em azul) para incluir batidas — no dia de hora extra, Shift + clique; dois cliques no dia abrem o espelho.
         Em cinza, sábado e domingo; em <span style="background:#FDE7C2; padding:0 3px">laranja</span>, o feriado (o nome aparece com o mouse em cima do dia);
         <span style="color:#7C3AED">✎</span> = dia com batida incluída por ajuste aprovado;
         <b style="color:#B91C1C">M</b> / <b style="color:#B91C1C">T</b> = falta parcial da manhã / da tarde;
@@ -6115,12 +6233,17 @@ function fechGradeSupervisao() {
           // 31/10/2026, o dono: o clique que abria o espelho tomava o lugar do marcar para negar — agora um clique
           // marca a hora extra e DOIS cliques abrem o espelho
           const aj = p.ajustados[d] ? `<span class="aj" title="dia com batida incluída por ajuste aprovado">✎</span>` : "";
-          const abre = `data-abrir-duplo="${p.id}" data-dia="${d}" data-aba="mes" data-competencia="${d.slice(0, 7)}"`;
+          // 01/12/2026, o dono: "permitir selecionar qualquer dia. Mas o laranja é o indicador principal" — todo dia se
+          // marca para incluir batida (um clique; no de hora extra, que o clique marca para negar, Shift + clique)
+          const abre = `data-abrir-duplo="${p.id}" data-dia="${d}" data-aba="mes" data-competencia="${d.slice(0, 7)}" data-falta="${p.id}|${d}"`
+            + (FECH_FALTA.has(`${p.id}|${d}`) ? ` data-falta-marcada="1"` : "");
           if (pq && !m && !ng) return `<td class="he-dia he-pequena ${fds(d)}" ${abre}
             title="${escapar(`${hm(pq.minutos)} — até ${RL.he_minima} min: desconsiderada`)}">(${hm(pq.minutos)})</td>`;
           const neg = p.negativos[d];
           if (neg && !m && !ng && !pq) { const c = celulaNegativa(neg);
-            return `<td class="he-dia ${c.classe} ${fds(d)}" ${abre} title="${escapar(c.dica)}">${c.texto}${letraDoPeriodo(c)}${aj}</td>`; }
+            // 01/12/2026: a falta parcial (o dia com batida) se marca com um clique, para incluir a batida que falta
+            return `<td class="he-dia ${c.classe} ${fds(d)}" ${abre} data-esquecida="${neg.esquecida ? 1 : 0}"
+              title="${escapar(c.dica)}">${c.texto}${letraDoPeriodo(c)}${aj}</td>`; }
           if (!m && !ng && p.trabalhou[d]) return `<td class="he-dia he-ok ${fds(d)}" ${abre}
             title="${escapar(`trabalhou ${hm(p.trabalhou[d])} — no horário, sem hora a mais nem a menos`)}">✓${aj}</td>`;
           if (!m && !ng) return `<td class="he-dia ${fds(d)}" ${abre} title="dois cliques: o espelho de ${dataBR(d)}"></td>`;
@@ -6140,7 +6263,19 @@ function fechLigarGrade() {
     c.classList.toggle("marcada", FECH_MARC.has(k));
     els("fech-he-qtd").textContent = contar(FECH_MARC.size, "hora marcada", "horas marcadas");
   };
-  els("rl-tabela").querySelectorAll("[data-he]").forEach(c => c.addEventListener("click", () => marcar(c)));
+  els("rl-tabela").querySelectorAll("[data-he]").forEach(c => c.addEventListener("click", ev => { if (!ev.shiftKey) marcar(c); }));
+  els("rl-tabela").querySelectorAll("[data-falta]").forEach(c => c.addEventListener("click", ev => {
+    if (c.hasAttribute("data-he") && !ev.shiftKey) return;       // hora extra: o clique é o de negar
+    const k = c.dataset.falta;
+    FECH_FALTA.has(k) ? FECH_FALTA.delete(k) : FECH_FALTA.add(k);
+    c.toggleAttribute("data-falta-marcada", FECH_FALTA.has(k));
+    fechFaltaContar();
+  }));
+  if (els("fech-falta-incluir")) els("fech-falta-incluir").addEventListener("click", fechFaltaIncluir);
+  if (els("fech-falta-laranja")) els("fech-falta-laranja").addEventListener("click", () => {
+    els("rl-tabela").querySelectorAll("[data-falta][data-esquecida='1']").forEach(c => { FECH_FALTA.add(c.dataset.falta); c.setAttribute("data-falta-marcada", "1"); });
+    fechFaltaContar();
+  });
   els("rl-tabela").querySelectorAll("[data-abrir-duplo]").forEach(c => c.addEventListener("dblclick", ev => {
     ev.preventDefault();
     // os dois cliques do duplo já marcaram e desmarcaram a hora: ela fica como estava
@@ -6293,7 +6428,8 @@ async function rlMontar() {
     els("rl-tabela").innerHTML = `<div class="vazio"><b>Montando o fechamento…</b>passa pelo espelho de todo mundo — pode levar alguns segundos.</div>`;
     try {
       const filtros = {...FP_RL.valores(), vinculo: els("rl-vinculo").value, empresa: els("rl-empresa").value};
-      RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros,
+      const refazer = RL_REFAZER; RL_REFAZER = false;
+      RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros, ...(refazer ? {refazer: true} : {}),
                                                       he_minima: els("rl-he-min").value,
                                                       calendario_todos: els("rl-cal-todos").checked ? "1" : "0",
                                                       ...(els("rl-he-abater").dataset.mudou ? {abater: els("rl-he-abater").checked ? "1" : "0"} : {}),

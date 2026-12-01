@@ -1971,6 +1971,34 @@ def ponto_api_quadro_incluir():
                aprovadas=sum(1 for x in r if x.get("aprovado")))
 
 
+@bp.route("/erp/api/ponto/quadro/faltando", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_quadro_faltando():
+    """As batidas do dia e as que faltam (com o horário da escala) das pessoas e dias marcados no calendário do
+    fechamento (01/12/2026) — para o quadro de "incluir as batidas que faltam". Só leitura; de 40 em 40."""
+    from .core import quadro
+    return _ok(itens=quadro.faltando_dos_itens(_quem(), _corpo().get("itens") or []))
+
+
+@bp.route("/erp/api/ponto/quadro/incluir-escolhidas", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_quadro_incluir_escolhidas():
+    """Inclui as batidas escolhidas uma a uma no quadro (01/12/2026): cada uma vira um ajuste da gestão aprovado na
+    hora, com o motivo — as travas de sempre (mês fechado, horário que já tem batida, pedido repetido)."""
+    from .core import quadro
+    quem, d = _quem(), _corpo()
+    r = quadro.incluir_escolhidas(quem, d.get("itens") or [], motivo=d.get("motivo"))
+    logger.info("Ponto: batidas escolhidas incluídas por %s — %d dias, %d com sucesso", quem.nome, len(r),
+                sum(1 for x in r if x.get("ok")))
+    return _ok(resultados=r, feitas=sum(1 for x in r if x.get("ok")),
+               batidas=sum(int(x.get("batidas") or 0) for x in r if x.get("ok")),
+               aprovadas=sum(1 for x in r if x.get("aprovado")))
+
+
 @bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/completar", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("tratar_ponto")

@@ -477,6 +477,29 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (8) — No calendário do fechamento: marcar os dias e incluir as batidas que faltam, escolhendo uma a uma — SEM MIGRAÇÃO
+
+O dono: *"eu queria poder marcar esses que estão em laranja (…) e na hora que eu botar para incluir batidas, abrir um
+modal listando cada pessoa, cada data que eu selecionei (…) a batida que está faltando (…) você sugere a da escala
+(…) já vem pré-marcado, eu poder desmarcar quem eu não quero alterar (…) e aplico tudo de uma vez"*; e, em seguida:
+*"permitir selecionar qualquer dia. Mas o laranja é o indicador principal de que é um esquecimento"*.
+
+- **No calendário** (Relatórios › Fechamento › Horas extras por obra): um clique em qualquer dia marca em azul para
+  incluir batida; no dia de hora extra, cujo clique já marca para negar, é **Shift + clique**. "marcar todos os
+  laranja" marca de uma vez os prováveis esquecimentos. Dois cliques continuam abrindo o espelho.
+- **"➕ Incluir as batidas que faltam…"** abre o quadro: por pessoa e dia, as batidas do dia (com "⏱️ ímpar"), cada
+  batida que falta com caixinha marcada e o horário da escala editável, e "outra batida" (um horário a mais, livre).
+  Desmarca-se a pessoa, ou a batida; o motivo vem preenchido e é editável. "Incluir N batidas" lança tudo, de 40 em
+  40, e monta o fechamento de novo (sem o guardado de 2 min).
+- **Rotas:** `POST /erp/api/ponto/quadro/faltando` (o que foi batido e o que falta, só leitura) e
+  `POST /erp/api/ponto/quadro/incluir-escolhidas` (cada batida = ajuste da gestão aprovado na hora, `tratar_ponto`, no
+  alcance; um dia por transação — uma batida recusada no dia recusa o dia, com o porquê, e não mexe nos outros).
+  O dia sem batida nenhuma também aceita (quem lança escolheu batida a batida).
+- **As travas de sempre** valem: mês fechado, horário colado em batida que já existe, pedido repetido. No teste no
+  navegador, uma hora digitada a 11 min de uma batida existente foi recusada com o porquê — é o comportamento certo.
+- Testes: `test_incluir_as_batidas_escolhidas_no_quadro_do_calendario`; conferido no navegador (marcar, o quadro, a
+  inclusão e o fechamento remontado).
+
 ## 01/12/2026 (7) — No Quadro, "Incluir uma batida": a saída E a volta do intervalo de uma vez — SEM MIGRAÇÃO
 
 O dono: *"no Quadro, em incluir batida, precisa permitir bater saída e volta do intervalo"*. A lista de "qual batida"
