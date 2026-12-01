@@ -1177,8 +1177,19 @@ def ponto_api_validacoes_decididos():
             if not o or not quem.alcanca_obra(o["id"]):
                 raise NaoEncontrado("obra não encontrada")
             obra_id = int(o["id"])
-        from .core import validacoes as val
+        from .core import filtro_pessoas, validacoes as val
         r = val.decididos(conn, quem, obra_id=obra_id, de=a.get("de"), ate=a.get("ate"), busca=a.get("busca") or "")
+        # ⚑ 01/12/2026 — o filtro de funcionários da barra também vale no histórico (o dono: "esse botão
+        # deveria afetar o sidebar para permitir as filtragens, mas não funciona").
+        f = filtro_pessoas.de_argumentos(a)
+        if filtro_pessoas.ativo(f):
+            hoje = horario.hoje()
+            pessoas, _ = filtro_pessoas.aplicar(conn, quem, cadastros.listar_colaboradores(conn, so_ativos=False), f,
+                                                hoje - dt.timedelta(days=62), hoje)
+            ids = {int(p["id"]) for p in pessoas}
+            for chave in ("pedidos", "batidas"):
+                r[chave] = [i for i in r.get(chave) or []
+                            if i.get("colaborador_id") and int(i["colaborador_id"]) in ids]
     return _ok(**r)
 
 

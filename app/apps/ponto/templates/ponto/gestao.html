@@ -5231,6 +5231,7 @@ function guardarFiltrosNoEndereco() {
   if (els("v-busca").value.trim()) p.set("busca", els("v-busca").value.trim());
   if (FILTRO.tipos.size) p.set("tipos", [...FILTRO.tipos].join(","));
   if (FILTRO.soMinhas !== null) p.set("so_minhas", FILTRO.soMinhas ? "1" : "0");
+  if (typeof VISAO_V !== "undefined" && VISAO_V === "decididos") p.set("visao", "decididos");
   history.replaceState(null, "", p.toString() ? `?${p}` : location.pathname);
 }
 
@@ -5289,6 +5290,8 @@ function mostrarVisaoV() {
   els("v-historico").hidden = VISAO_V !== "decididos";
   els("v-esperando").hidden = VISAO_V === "decididos";
   els("v-lote").hidden = VISAO_V === "decididos" || els("v-lote").hidden;
+  ["v-niveis-bloco", "v-motivos-bloco"].forEach(id => { if (els(id)) els(id).hidden = VISAO_V === "decididos"; });
+  if (els("v-so-minhas")) els("v-so-minhas").closest("label").style.display = VISAO_V === "decididos" ? "none" : "";
   document.querySelectorAll("[data-v-visao]").forEach(b => b.className = b.dataset.vVisao === VISAO_V ? "btn" : "btn secundario");
 }
 document.querySelectorAll("[data-v-visao]").forEach(b => b.addEventListener("click", () => {
@@ -5299,8 +5302,14 @@ document.querySelectorAll("[data-v-visao]").forEach(b => b.addEventListener("cli
   mostrarVisaoV();
   carregarValidacoes();
 }));
+{# ⚑ 01/12/2026 — O FILTRO DA BARRA VALE NO HISTÓRICO. O dono: "esse botão deveria afetar o sidebar para
+   permitir as filtragens, mas não funciona". As caixinhas ("O quê", funcionários) redesenhavam só a lista
+   de pendentes. Agora: a busca, as datas, a obra e os funcionários vão ao servidor; o "O quê" filtra aqui,
+   com a contagem do próprio histórico (aparece Compensação, Férias… mesmo sem nada pendente); a confiança
+   do ajuste e o motivo, que só existem para o que espera decisão, se escondem. #}
+let DEC = null;
 async function carregarDecididos() {
-  const p = new URLSearchParams();
+  const p = new URLSearchParams(FP_V.parametros());
   if (els("v-obra").value) p.set("obra", els("v-obra").value);
   if (els("v-de").value) p.set("de", els("v-de").value);
   if (els("v-ate").value) p.set("ate", els("v-ate").value);
@@ -5308,6 +5317,32 @@ async function carregarDecididos() {
   els("v-h-resumo").textContent = "carregando…";
   let d;
   try { d = await api(`/erp/api/ponto/validacoes/decididos?${p}`); } catch (e) { falhou(e); return; }
+  DEC = d;
+  guardarFiltrosNoEndereco();
+  desenharDecididos();
+}
+
+function desenharTiposDecididos() {
+  const d = DEC || {pedidos: [], batidas: []};
+  const conta = {};
+  d.pedidos.forEach(x => { conta[x.tipo] = (conta[x.tipo] || 0) + 1; });
+  if (d.batidas.length) conta.BATIDA_EM_ANALISE = d.batidas.length;
+  const tipos = Object.keys(TIPOS_VAL).filter(t => conta[t] || FILTRO.tipos.has(t));
+  els("v-tipos").innerHTML = tipos.map(t => `<button type="button" class="chip ${FILTRO.tipos.has(t) ? "ligado" : ""}"
+      data-tipo="${t}" aria-pressed="${FILTRO.tipos.has(t)}">${escapar(TIPOS_VAL[t])} <b>${conta[t] || 0}</b></button>`).join("")
+    || `<small class="suave">nada no período</small>`;
+  marcarBloco("v-tipos-bloco", FILTRO.tipos.size);
+  els("v-tipos").querySelectorAll("[data-tipo]").forEach(b => b.addEventListener("click", () => {
+    const t = b.dataset.tipo;
+    if (FILTRO.tipos.has(t)) FILTRO.tipos.delete(t); else FILTRO.tipos.add(t);
+    guardarFiltrosNoEndereco();
+    desenharDecididos();
+  }));
+}
+
+function desenharDecididos() {
+  const d = DEC || {pedidos: [], batidas: [], de: "", ate: ""};
+  desenharTiposDecididos();
   const linhas = [
     ...d.pedidos.filter(x => !FILTRO.tipos.size || FILTRO.tipos.has(x.tipo)).map(x => {
       const [cls, rot] = RESULTADO_PEDIDO[x.status] || ["outro", x.status];
@@ -5517,6 +5552,7 @@ async function decidirOGrupo(ms, sim) {
 }
 
 function desenharValidacoes() {
+  if (VISAO_V === "decididos") { desenharDecididos(); return; }
   desenharTipos();
   desenharNiveis();
   desenharMotivos();

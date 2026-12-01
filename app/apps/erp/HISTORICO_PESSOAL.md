@@ -544,6 +544,13 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 — O agente aprova o ajuste de batida crível (ponto)
+
+Decisão dele: *"os ajustes críveis a gente pode deixar já pelo agente e marcar
+que o agente fez."* Rotina nova "ajuste_crivel" no agente (nasce em FAZ,
+`modo_padrao`), aprovação anotada no Diário. Detalhe em `ponto/HISTORICO.md`,
+01/12/2026.
+
 ### 30/11/2026 — E-mail para a pasta Agente de verdade; nome original dos anexos; arquivo abre na janela; mandar para a obra escolhendo os arquivos (migração 133)
 
 **Publicado em 30/11/2026** (com o "pode" dele). Migração **133** aplicada por ele no mesmo dia. Falta conferir na próxima leitura da caixa se o e-mail da rescisão foi para a pasta Agente.
