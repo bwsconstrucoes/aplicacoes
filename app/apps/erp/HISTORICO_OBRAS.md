@@ -168,9 +168,38 @@ recuperá-lo). A tela diz isso ao mostrar o link, porque ele aparece uma vez só
 2. **O link não é enviado pelo sistema.** Ele é copiado da tela e mandado por
    quem gerou, por WhatsApp ou e-mail. Mandar sozinho exigiria cadastrar
    telefone e e-mail do fiscal, e ele não pediu isso.
-3. **A lista de links tem rota mas ainda não tem tela.** `GET` já devolve
-   todos, com situação (válido, vencido, revogado) e quantas aberturas; falta
-   o lugar na tela do diário para ver e revogar. É o próximo passo natural.
+3. ~~A lista de links tem rota mas ainda não tem tela.~~ **FEITA no mesmo dia,
+   a pedido dele.** Ver abaixo.
+
+#### A tela de ver e revogar (01/12/2026, no mesmo dia)
+
+⚑ **UMA PORTA SÓ**, e isso é regra da casa desde 17/09/2026: o botão "Link
+para a fiscalização" **não abre o formulário de gerar** — abre o ESTADO DOS
+LINKS daquela obra, e o "gerar um link novo" fica dentro. Dois botões lado a
+lado obrigariam a pessoa a escolher um caminho antes de saber a diferença
+entre eles, que foi exatamente a queixa dele sobre o cadastro de empresa.
+
+E há um motivo de uso além da regra: **antes de gerar o terceiro link para o
+mesmo fiscal, é bom ver que os outros dois já existem.**
+
+A lista traz, por link: para quem (e o órgão), o período, a situação com a
+data, quantas **aberturas** e quando foi a última. **Revogado e vencido ficam
+na lista** de propósito — sumir com eles apagaria o registro de quem teve
+acesso a quê, que é metade do valor de guardar isto.
+
+Revogar pede confirmação e **não tem volta**, e a janela diz isso: quem
+revogou por engano gera outro link; o que não dá é ressuscitar um endereço que
+já foi cancelado.
+
+⚠️ **UM DEFEITO ACHADO OLHANDO A TELA PRONTA, e ele é do tipo que teste não
+pega:** o link revogado mostrava *"venceu em 16/12/2026"* — uma data no
+**futuro**. A tela usava o prazo para os dois casos, e revogado não venceu:
+foi cancelado. São duas datas diferentes e contam histórias diferentes. O
+servidor passou a devolver `revogado_em` e a tela escolhe qual mostrar.
+
+**Exercitada no navegador de verdade**, do login ao fim: abrir a lista com os
+três estados, clicar em revogar, confirmar, e ver a linha virar "revogado ·
+cancelado em 01/12/2026" com o botão sumindo.
 
 ### 30/11/2026 (3) — Três achados dele na tela do diário, numa tacada
 

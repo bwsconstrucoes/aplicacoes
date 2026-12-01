@@ -176,6 +176,11 @@ def listar_da_obra(s: Session, obra_id: int) -> list[dict[str, Any]]:
         "id": l["id"], "de": str(l["de"]), "ate": str(l["ate"]),
         "fiscal_nome": l["fiscal_nome"], "fiscal_orgao": l["fiscal_orgao"] or "",
         "expira_em": l["expira_em"].isoformat() if l["expira_em"] else None,
+        # ⚠️ REVOGADO NÃO VENCEU, e a tela mostrava a data errada: um link
+        # cancelado hoje exibia "venceu em" com o prazo que ele AINDA teria.
+        # São duas datas diferentes e contam histórias diferentes.
+        "revogado_em": (l["revogado_em"].isoformat()
+                        if l["revogado_em"] else None),
         "criado_em": l["criado_em"].isoformat() if l["criado_em"] else None,
         "criado_por": l["criado_por_nome"] or "",
         "aberturas": l["aberturas"],

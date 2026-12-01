@@ -216,6 +216,57 @@ def test_link_revogado(cena, sessao_real):
         svc.abrir(sessao_real, r["token"])
 
 
+# ------------------------------------------------- a tela de ver e revogar
+def test_a_lista_diz_a_situacao_de_cada_link(cena, sessao_real):
+    """Os três estados, que é o que a tela pinta: válido, expirado, revogado."""
+    from app.apps.erp.core import diario_fiscal as svc
+
+    vivo = _gerar(sessao_real, cena, fiscal_nome="Ana")
+    velho = _gerar(sessao_real, cena, fiscal_nome="Carlos")
+    sessao_real.execute(text(
+        "UPDATE diario_links SET expira_em = now() - interval '3 days' "
+        " WHERE id = :i"), {"i": velho["id"]})
+    morto = _gerar(sessao_real, cena, fiscal_nome="Paulo")
+    svc.revogar(sessao_real, morto["id"], None)
+
+    por_nome = {l["fiscal_nome"]: l for l in svc.listar_da_obra(sessao_real, cena["obra"])}
+    assert por_nome["Ana"]["situacao"] == "válido"
+    assert por_nome["Carlos"]["situacao"] == "expirado"
+    assert por_nome["Paulo"]["situacao"] == "revogado"
+
+
+def test_o_link_revogado_traz_a_data_do_cancelamento(cena, sessao_real):
+    """⚠️ REVOGADO NÃO VENCEU, e a tela mostrava a data errada.
+
+    Encontrado olhando a tela pronta: um link cancelado hoje exibia "venceu
+    em" com o prazo que ele AINDA teria — uma data no futuro. São duas datas
+    diferentes e contam histórias diferentes.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+
+    r = _gerar(sessao_real, cena)
+    svc.revogar(sessao_real, r["id"], None)
+    linha = svc.listar_da_obra(sessao_real, cena["obra"])[0]
+    assert linha["revogado_em"], "a lista não diz quando o link foi cancelado"
+    assert linha["expira_em"] > linha["revogado_em"], (
+        "o cenário perdeu a graça: o prazo precisa ser FUTURO para o teste "
+        "provar que a tela não pode mostrar 'venceu em'")
+
+
+def test_a_tela_abre_a_lista_e_nao_o_formulario(app_real):
+    """UMA PORTA SÓ — regra da casa, cobrada por ele em 17/09/2026.
+
+    Dois botões lado a lado ("gerar" e "ver os links") obrigariam a pessoa a
+    escolher um caminho antes de saber a diferença entre eles.
+    """
+    from pathlib import Path
+
+    tela = Path("app/apps/erp/templates/erp_diario.html").read_text(encoding="utf-8")
+    assert "await painelDosLinks(obra);" in tela
+    assert 'id="lk-novo"' in tela, "sumiu o 'gerar um link novo' de dentro da lista"
+    assert "revogarLink" in tela
+
+
 # ------------------------------------------------------- quem pode distribuir
 def test_quem_so_olha_o_diario_nao_gera_link(cena, sessao_real, app_real):
     """Distribuir acesso ao diário é de quem lança, não de quem olha."""

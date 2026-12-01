@@ -1807,9 +1807,94 @@ async function imprimir(){
 // repassado faria o bloco da fiscalização não valer nada, e é justamente a
 // parte que a obra não controla que dá valor ao diário inteiro.
 // ---------------------------------------------------------------------------
+// ⚑ UMA PORTA SÓ, e é regra da casa: o botão não abre o formulário de gerar —
+// abre o ESTADO DOS LINKS daquela obra, e o "gerar um novo" fica dentro. Dois
+// botões lado a lado ("gerar" e "ver os links") obrigariam a pessoa a escolher
+// um caminho antes de saber a diferença entre eles, que foi exatamente a
+// queixa dele sobre o cadastro de empresa em 17/09/2026.
+//
+// E tem um motivo de uso além da regra: antes de gerar o terceiro link para o
+// mesmo fiscal, é bom ver que os outros dois já existem.
 async function linkDaFiscalizacao(){
   const obra = els("f-obra").value;
   if (!obra) { aviso("mensagem", "Escolha a obra primeiro.", "erro"); return; }
+  await painelDosLinks(obra);
+}
+
+async function painelDosLinks(obra){
+  els("dlg-titulo").textContent = "Links da fiscalização";
+  els("dlg-corpo").innerHTML = `<div class="cartao-dica">Carregando…</div>`;
+  els("dlg").showModal();
+  let d;
+  try { d = await api(`/erp/api/diario/${obra}/links`); }
+  catch(e){ els("dlg-corpo").innerHTML =
+    `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+
+  const links = d.links || [];
+  const vivos = links.filter(l => l.situacao === "válido").length;
+  els("dlg-corpo").innerHTML = `
+    <div class="cartao-dica">Quem recebe um link vê o diário <b>daquele
+      período</b> e escreve a observação da fiscalização de cada dia. O relato
+      da obra ele não altera.</div>
+    <button class="btn" id="lk-novo" style="margin:12px 0">
+      Gerar um link novo</button>
+    ${links.length ? `
+      <p class="desc">${vivos} válido(s) de ${links.length} gerado(s).</p>
+      <div class="tabela-wrap"><table><thead><tr>
+        <th>Para quem</th><th>Período</th><th>Situação</th>
+        <th class="direita">Aberturas</th><th></th>
+      </tr></thead><tbody>${links.map(linhaDoLink).join("")}</tbody></table></div>`
+      : `<p class="desc">Nenhum link gerado para esta obra ainda.</p>`}`;
+  els("lk-novo").addEventListener("click", () => gerarLinkNovo(obra));
+  document.querySelectorAll("[data-revogar]").forEach(b =>
+    b.addEventListener("click", () => revogarLink(+b.dataset.revogar, obra)));
+}
+
+// A COR DIZ O ESTADO antes de a pessoa ler: válido é verde, o resto é cinza.
+// Revogado e vencido ficam na lista de propósito — sumir com eles apagaria o
+// registro de quem teve acesso a quê, que é metade do valor de guardar isto.
+function linhaDoLink(l){
+  const valido = l.situacao === "válido";
+  // Revogado é VERMELHO porque alguém o cancelou — é ação da casa, e quem olha
+  // precisa distinguir isso de um link que simplesmente chegou ao fim do
+  // prazo, que é neutro.
+  const etiqueta = valido ? "verde"
+                 : (l.situacao === "revogado" ? "vermelha" : "");
+  return `<tr>
+    <td><b>${escapar(l.fiscal_nome)}</b>${l.fiscal_orgao
+          ? `<br><small class="desc">${escapar(l.fiscal_orgao)}</small>` : ""}</td>
+    <td>${dataBR(l.de)}<br><small class="desc">a ${dataBR(l.ate)}</small></td>
+    <td><span class="etiqueta ${etiqueta}">${escapar(l.situacao)}</span>
+      <br><small class="desc">${valido
+        ? "até " + dataBR((l.expira_em || "").slice(0,10))
+        : l.revogado_em
+          ? "cancelado em " + dataBR((l.revogado_em || "").slice(0,10))
+          : "venceu em " + dataBR((l.expira_em || "").slice(0,10))}</small></td>
+    <td class="direita">${l.aberturas}${l.ultimo_acesso
+      ? `<br><small class="desc">${dataHoraBR(l.ultimo_acesso)}</small>` : ""}</td>
+    <td class="direita">${valido
+      ? `<button class="link-btn" data-revogar="${l.id}">revogar</button>` : ""}</td>
+  </tr>`;
+}
+
+// ⚠️ REVOGAR NÃO TEM VOLTA, e a janela diz isso. Quem revogou por engano gera
+// outro link — o que não dá é ressuscitar um endereço que já foi cancelado.
+async function revogarLink(id, obra){
+  const r = await perguntar({
+    titulo: "Revogar este link",
+    aviso: "O link para de funcionar na hora, para quem quer que o tenha "
+         + "recebido ou repassado. Não tem volta: se precisar de novo, gere "
+         + "outro link.",
+    campos: [], textoOk: "Revogar"});
+  if (!r) return;
+  try {
+    await api(`/erp/api/diario/links/${id}/revogar`, {method: "POST"});
+    await painelDosLinks(obra);
+    aviso("mensagem", "Link revogado.", "ok");
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+async function gerarLinkNovo(obra){
   let d;
   try { d = await api(`/erp/api/diario/${obra}/links`); }
   catch(e){ aviso("mensagem", e.message, "erro"); return; }
@@ -1866,8 +1951,11 @@ async function mostrarOLink(novo, obra){
     <p class="desc" style="margin-top:10px">Vale até
       <b>${dataBR((novo.expira_em || "").slice(0,10))}</b>
       (${novo.dias} dias). Depois disso ele para de funcionar sozinho.</p>
-    <div id="lk-copiado" style="margin-top:6px"></div>`;
+    <div id="lk-copiado" style="margin-top:6px"></div>
+    <button class="btn secundario" id="lk-voltar" style="margin-top:12px">
+      ◀ Voltar para a lista de links</button>`;
   els("dlg").showModal();
+  els("lk-voltar").addEventListener("click", () => painelDosLinks(obra));
   els("lk-copiar").addEventListener("click", async () => {
     const campo = els("lk-url");
     campo.select();
