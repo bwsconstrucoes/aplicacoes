@@ -554,6 +554,8 @@ IA.
 ---
 ### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
 
+**Publicado em 01/12/2026.** Sem migração.
+
 Ele: *"a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta enviadas
 (…) não tem essa cobrança"*; *"cujo prazo era, aí tá 2026-11-30"*; e
 *"precisamos colocar dados mais completos na admissão (…) Nome, RG, CPF,
@@ -571,6 +573,8 @@ emissão, endereço. Pode mandar."*
 - De passagem: "CTPS: série" saía sozinho quando não havia número; não sai mais.
 
 ### 01/12/2026 (4) — A rescisão que voltou POR FORA não é mais cobrada da contabilidade
+
+**Publicado em 01/12/2026.** Sem migração.
 
 Ele, num desligamento: o DP marcou à mão "A documentação foi para a obra colher
 a assinatura" (*"enviados via WhatsApp e também recebidos, devidamente
