@@ -129,6 +129,18 @@
      poder folhear os formatos sem voltar aqui. #}
   <button class="btn secundario" id="btn-papel" style="width:100%; margin-top:8px">
     Imprimir / salvar em PDF</button>
+  {# ⚑ O LINK PARA A FISCALIZAÇÃO (01/12/2026). Ele: *"a gente precisa
+     disponibilizar para fiscalização o acesso ao diário (…) um link
+     específico para aquele diário, para aquele período daquela obra (…)
+     aquele link ele teria um prazo de validade."*
+
+     Fica ao lado do Imprimir porque é a mesma decisão: o que eu faço com o
+     diário deste período. Só para quem lança — quem só olha não distribui
+     acesso. #}
+  {% if pode.lancar_diario %}
+  <button class="btn secundario" id="btn-link-fiscal" style="width:100%; margin-top:8px">
+    Link para a fiscalização</button>
+  {% endif %}
 {% endblock %}
 
 {% block conteudo %}
@@ -264,6 +276,8 @@ async function iniciar(){
   ligarBusca();
   ligarBuscaDeObra();
   els("btn-papel").addEventListener("click", imprimir);
+  const bLink = els("btn-link-fiscal");
+  if (bLink) bLink.addEventListener("click", linkDaFiscalizacao);
   if (!OBRAS.length) {
     els("painel").innerHTML = `<div class="vazio">Nenhuma obra ao seu alcance.</div>`;
     return;
@@ -1779,6 +1793,88 @@ async function imprimir(){
   if (r.ate < r.de) { aviso("mensagem", "A data final é anterior à inicial.", "erro"); return; }
   window.open(`/erp/obras/diario/papel/${obra}?de=${r.de}&ate=${r.ate}`
               + (r.todos === "1" ? "&todos=1" : ""), "_blank");
+}
+
+// ---------------------------------------------------------------------------
+// O LINK PARA A FISCALIZAÇÃO (01/12/2026)
+//
+// Ele: *"gerar link do diário com prazo. Acabou (…) eu quero uma coisa
+// realmente simples."* Então: o período (já preenchido com o mês da tela), o
+// nome de quem vai receber, e o prazo em dias. Nada mais.
+//
+// ⚑ O NOME NÃO É BUROCRACIA. Sem código de confirmação, é o nome do link que
+// diz QUEM escreveu a observação — ele é gravado junto. Link anônimo que foi
+// repassado faria o bloco da fiscalização não valer nada, e é justamente a
+// parte que a obra não controla que dá valor ao diário inteiro.
+// ---------------------------------------------------------------------------
+async function linkDaFiscalizacao(){
+  const obra = els("f-obra").value;
+  if (!obra) { aviso("mensagem", "Escolha a obra primeiro.", "erro"); return; }
+  let d;
+  try { d = await api(`/erp/api/diario/${obra}/links`); }
+  catch(e){ aviso("mensagem", e.message, "erro"); return; }
+
+  const [ano, numero] = (els("f-mes").value || mesDoDia()).split("-").map(Number);
+  const dois = n => String(n).padStart(2, "0");
+  const ultimo = new Date(ano, numero, 0).getDate();
+  const r = await perguntar({
+    titulo: "Link do diário para a fiscalização",
+    textoOk: "Gerar o link",
+    aviso: "Quem receber o link vê o diário deste período e escreve a "
+         + "observação da fiscalização de cada dia — e só isso. O relato da "
+         + "obra ele não altera, e o diário fechado continua aceitando a "
+         + "observação dele.",
+    campos: [
+      {nome: "fiscal_nome", rotulo: "Para quem é o link", largura: 6,
+       obrigatorio: true, exemplo: "ex.: João da Silva",
+       dica: "O nome vai junto na observação que ele escrever — é ele que "
+           + "diz quem falou."},
+      {nome: "fiscal_orgao", rotulo: "Órgão (opcional)", largura: 6,
+       exemplo: "ex.: Prefeitura do Recife"},
+      {nome: "de", rotulo: "De", tipo: "date", largura: 3, obrigatorio: true,
+       valor: `${ano}-${dois(numero)}-01`},
+      {nome: "ate", rotulo: "Até", tipo: "date", largura: 3, obrigatorio: true,
+       valor: `${ano}-${dois(numero)}-${dois(ultimo)}`},
+      {nome: "dias", rotulo: "O link vale por (dias)", tipo: "number",
+       largura: 3, valor: String(d.dias_padrao || 15),
+       dica: "Depois disso ele para de funcionar sozinho."},
+    ]});
+  if (!r) return;
+  try {
+    const novo = await api(`/erp/api/diario/${obra}/links`,
+      {method: "POST", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify({fiscal_nome: r.fiscal_nome,
+                             fiscal_orgao: r.fiscal_orgao,
+                             de: r.de, ate: r.ate, dias: +r.dias || undefined})});
+    await mostrarOLink(novo, obra);
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+// ⚑ O LINK APARECE UMA VEZ SÓ, e a tela diz isso. O banco guarda só o resumo
+// dele — quem perder gera outro, que é mais barato que poder recuperá-lo.
+async function mostrarOLink(novo, obra){
+  els("dlg-titulo").textContent = "Link gerado";
+  els("dlg-corpo").innerHTML = `
+    <div class="cartao-dica"><b>Copie agora.</b> Por segurança o sistema não
+      guarda o endereço — ele aparece esta única vez. Se perder, é só gerar
+      outro.</div>
+    <div class="campo" style="margin-top:10px">
+      <label>Link para ${escapar(novo.fiscal_nome)}</label>
+      <input id="lk-url" readonly value="${escapar(novo.url)}"
+             onclick="this.select()" data-sem-mascara></div>
+    <button class="btn" id="lk-copiar">Copiar o link</button>
+    <p class="desc" style="margin-top:10px">Vale até
+      <b>${dataBR((novo.expira_em || "").slice(0,10))}</b>
+      (${novo.dias} dias). Depois disso ele para de funcionar sozinho.</p>
+    <div id="lk-copiado" style="margin-top:6px"></div>`;
+  els("dlg").showModal();
+  els("lk-copiar").addEventListener("click", async () => {
+    const campo = els("lk-url");
+    campo.select();
+    try { await navigator.clipboard.writeText(campo.value); }
+    catch(e){ document.execCommand("copy"); }
+    aviso("lk-copiado", "Copiado. Agora é só mandar para a fiscalização.", "ok");
+  });
 }
 
 async function abrirPendencias(){

@@ -72,6 +72,106 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 01/12/2026 — O link do diário para a fiscalização
+
+**O pedido dele:** *"A gente precisa disponibilizar para fiscalização o acesso
+ao diário para eles visualizarem o diário e poderem adicionar os comentários
+da fiscalização (…) um link específico para aquele diário, para aquele período
+daquela obra (…) aquele link ele teria um prazo de validade."*
+
+**A escolha entre link e conta, e ela foi dele:** *"Era interessante eu acho
+que só o link mesmo com prazo. Gerar link do diário com prazo. Acabou (…)
+Vamos só com link; mais código, mais coisa, fica muita coisa. Eu quero uma
+coisa realmente simples (…) expira em, por padrão, 15 dias da geração do
+link."*
+
+#### Por que link e não conta
+
+O fiscal é de outro órgão e rotaciona. Conta significa criar, senha esquecida
+e remover quando ele sai — a BWS viraria o suporte de informática da
+prefeitura. E conta entra no ERP; o link abre **uma obra, um período, ler e
+comentar**.
+
+**O padrão já existia na casa:** a assinatura do contrato de empreita
+(27/11/2026) manda link para o empreiteiro, que é de fora e não tem login.
+Daí vieram o token aleatório, o resumo SHA-256 no lugar do token e o teto por
+endereço de internet. O que NÃO veio foi o código de 6 dígitos — ver abaixo.
+
+#### O que o link faz, e a porta é estreita de propósito
+
+| Quem tem o link | |
+|---|---|
+| **lê** | o diário dos dias daquele período, daquela obra, com as fotos |
+| **escreve** | a observação da fiscalização de cada um desses dias |
+| **não alcança** | mais nada do ERP |
+
+A conferência é no `core/diario_fiscal.py`, **nunca na tela**: campo escondido
+se mostra com o navegador. Há teste batendo na rota pública com `relato`,
+`sem_expediente` e `tempo_manha` no corpo — e o diário da obra não muda.
+
+**Diário FECHADO continua aceitando a observação**, a pedido dele: *"a gente
+fecha para a empresa, mas a fiscalização poder ainda colocar essa
+informação."* O fechamento é da obra sobre o relato da obra; a fiscalização
+costuma visitar depois. A função `observar_como_fiscalizacao` já era assim
+desde que nasceu — o link só a alcançou.
+
+#### ⚠️ O QUE O LINK NÃO PROVA, e ele decidiu sabendo
+
+**Sem código de confirmação, quem abre é quem tem o endereço** — e endereço se
+repassa num grupo de WhatsApp. Eu propus o código de 6 dígitos (o mesmo da
+assinatura do contrato) e ele recusou, com razão de uso: *"o máximo que ele vai
+colocar é uma informação da fiscalização"*.
+
+**O que segura, no lugar disso, é a atribuição vir de FORA:**
+
+1. o link nasce **nominal** — quem gera diz para QUEM está gerando (campo
+   obrigatório, e a tela explica por quê);
+2. a observação é gravada com esse nome, não com "fiscalização";
+3. ficam registrados quem gerou, quando, quantas aberturas, a última e o
+   endereço de internet de cada acesso.
+
+**O caminho de volta está desenhado:** ligar o código de 6 dígitos é
+acrescentar duas rotas e reusar o módulo da assinatura — nada do que está aqui
+precisaria ser refeito. Fica anotado para o dia em que um órgão exigir.
+
+#### Os números e os limites
+
+| | |
+|---|---|
+| Prazo padrão | **15 dias** da geração (pedido dele) |
+| Prazo máximo | 180 dias — link que vale um ano não é link, é conta sem senha |
+| Período por link | 92 dias, o mesmo teto do diário impresso |
+| Custo de abrir | uma consulta para achar o link + as do período. **Zero** ida à internet, **zero** leitura de planilha |
+
+**O token não fica guardado** — só o resumo SHA-256. Quem tiver o banco não
+tem os links, e quem perder o link gera outro (mais barato que poder
+recuperá-lo). A tela diz isso ao mostrar o link, porque ele aparece uma vez só.
+
+#### Onde está
+
+| | |
+|---|---|
+| migração | `134_link_do_diario_para_a_fiscalizacao.sql` — tabela `diario_links` |
+| regra | `core/diario_fiscal.py` |
+| rotas de dentro | gerar e listar (`/erp/api/diario/<obra>/links`), revogar — exigem `lancar_diario` **e** a obra no escopo: quem só OLHA o diário não distribui acesso a ele |
+| rotas de fora | `/erp/fiscal/<token>` e duas de apoio, públicas com o motivo escrito |
+| tela do fiscal | `erp_diario_fiscal.html` — **sem `erp_base.html` e sem `erp.css`**, de propósito: quem abre é de outro órgão, e o menu de 38 telas não é dele |
+| tela de dentro | botão "Link para a fiscalização" na coluna do diário, ao lado do Imprimir — é a mesma decisão: o que eu faço com o diário deste período |
+
+**Travado em `tests/test_diario_link_da_fiscalizacao_banco.py`** (14 casos).
+
+#### O que ficou de fora, para não parecer pronto
+
+1. **Não existe aceite da fiscalização.** O sistema guarda a observação dela,
+   não uma concordância com o diário. Aceite é assinatura, e o caminho para
+   isso existe (o da assinatura do contrato) — não foi pedido.
+2. **O link não é enviado pelo sistema.** Ele é copiado da tela e mandado por
+   quem gerou, por WhatsApp ou e-mail. Mandar sozinho exigiria cadastrar
+   telefone e e-mail do fiscal, e ele não pediu isso.
+3. **A lista de links tem rota mas ainda não tem tela.** `GET` já devolve
+   todos, com situação (válido, vencido, revogado) e quantas aberturas; falta
+   o lugar na tela do diário para ver e revogar. É o próximo passo natural.
+
 ### 30/11/2026 (3) — Três achados dele na tela do diário, numa tacada
 
 Tudo encontrado pelo dono usando o sistema, e os três têm a mesma assinatura:

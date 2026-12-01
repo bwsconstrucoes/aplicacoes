@@ -999,7 +999,8 @@ def fechar(s: Session, obra_id: int, dia: date,
 # 7. O BLOCO DA FISCALIZAÇÃO — e é só ele que a fiscalização escreve
 # ---------------------------------------------------------------------------
 def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: str,
-                               usuario: Optional[Usuario]) -> dict[str, Any]:
+                               usuario: Optional[Usuario],
+                               *, por: str = "") -> dict[str, Any]:
     """A fiscalização escreve a observação dela. E NADA MAIS.
 
     Esta função é a outra metade da regra: `salvar` não deixa a obra escrever
@@ -1016,7 +1017,10 @@ def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: s
     obs = (texto_obs or "").strip()
     if not obs:
         raise ErroValidacao("Escreva a observação.")
-    quem = (usuario.nome if usuario else "") or "fiscalização"
+    # ⚑ `por` É PARA QUEM ENTRA PELO LINK (01/12/2026), que não tem usuário.
+    # O nome vem do link, que nasce nominal — é dele que sai a atribuição da
+    # observação quando não há login. Ver `diario_fiscal.py`.
+    quem = (por or "").strip() or (usuario.nome if usuario else "") or "fiscalização"
     s.execute(text("""
         UPDATE diarios_obra
            SET obs_fiscalizacao = :t, obs_fiscalizacao_por = :q,
