@@ -3,6 +3,25 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário no fechamento
+
+O teste `test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` quebrava na
+**virada do mês**, e estava vermelho na `main` publicada.
+
+**A causa, que é sutil:** ele pegava "os dias úteis DESTE mês antes de hoje" e,
+não achando nenhum (dia 1º), caía nos últimos 12 dias úteis — todos do mês
+passado. Depois calculava a competência a partir de `d1` **sozinho**. No dia 1º
+de dezembro isso dava os dias 25, 26, 27 e 30 de NOVEMBRO, com a competência
+vindo de 26/11 — que, como a folha fecha dia 25, já pertence a DEZEMBRO. O
+teste media o fechamento de dezembro procurando dias de novembro: `KeyError`.
+
+**O conserto:** os dias passam a ser agrupados **por competência**, e a
+escolhida é a mais recente que tenha quatro. Conferido em **731 dias seguidos**
+(dois anos), um por um: os quatro dias escolhidos são sempre da mesma
+competência.
+
+⚑ Nada no código do ponto tinha mudado. Quem quebrou foi o calendário.
+
 ## 30/11/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A tela de validações parou de perguntar as obras de cada pessoa
 
 **Como apareceu.** O dono: *"eu continuo achando aqui muito lento o sistema

@@ -593,6 +593,12 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
    os PULADOS; as falhas saem como bloco de erro na seção `FAILURES`. Procure
    por `^_____` ou pela própria seção, não por "FAILED".
+
+   ⚠️ **O JEITO QUE NÃO ERRA É O CÓDIGO DE SAÍDA: `RC=0` ou nada feito.** Esta
+   armadilha pegou de novo em 01/12/2026 — uma rodada com três falhas foi
+   contada como zero porque o contador procurava linhas "FAILED", e só não
+   virou "está verde, pode publicar" porque o `RC=1` estava impresso ao lado.
+   Conte falhas se quiser, mas **decida pelo RC**: ele não tem como mentir.
 2. **O registro do GitHub não serve para achar a falha.** Ao encerrar a rodada,
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
