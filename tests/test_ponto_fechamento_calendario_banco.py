@@ -121,3 +121,51 @@ def test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa(app, mundo, banco):
             c.execute(text("UPDATE obras SET empresa_id = NULL WHERE codigo IN ('PG-A', 'PG-B')"))
             c.execute(text("UPDATE colaboradores SET empresa_id = NULL WHERE id = :i"), {"i": mundo["joao"]})
             c.commit()
+
+
+def test_o_resumo_do_dia_para_o_quadrinho():
+    """01/12/2026, o dono: "ao pousar o mouse sobre o dia (…) as batidas" — e a escala também."""
+    from app.apps.ponto.core import ajustes, dia_resumido
+    prev = ajustes.marcas_previstas([(420, 720), (780, 1020)])
+    d = {"data": "2026-11-21", "dia_semana": "Sex", "obra_do_dia": "AA", "situacao": "FALTA_PARCIAL", "debito": 189,
+         "previsto": 480, "trabalhado": 291, "previstas": [{"hora": p["hora"], "rotulo": p["rotulo"]} for p in prev],
+         "faltando": ajustes.faltantes(prev, [421, 711, 952]),
+         "batidas": [{"hora": "07:01", "status": "VALIDA", "obra": "AA"}, {"hora": "11:51", "status": "AJUSTADA", "obra": "AA"},
+                     {"hora": "11:52", "status": "VALIDA", "obra": "AA", "desconsiderada": "repetida"},
+                     {"hora": "15:52", "status": "VALIDA", "obra": "BB"}],
+         "pendentes": [{"rotulo": "Ajuste de batida", "hora": "13:00"}], "alertas": ["FALTA_PARCIAL", "BATIDA_FALTANDO"]}
+    r = dia_resumido.resumir(d)
+    assert r["escala"] == "07:00–12:00 · 13:00–17:00"
+    assert [(b["hora"], b["tipo"], b["obra"]) for b in r["batidas"]] == [
+        ("07:01", "", ""), ("11:51", "aj", ""), ("11:52", "risc", ""), ("15:52", "", "BB")]
+    textos = [l["texto"] for l in r["linhas"]] + [x["texto"] for l in r["linhas"] for x in l.get("resultado") or []]
+    assert "Trabalhou 4:51" in textos and "-3:09 falta parcial (tarde)" in textos
+    assert any("provável batida esquecida" in t for t in textos)
+    assert any(t.startswith("⏳ Ajuste de batida esperando validação: 13:00") for t in textos)
+    assert any("Batida faltando" in t for t in textos) and not any("Falta parcial" == t[2:] for t in textos)
+    # a folga, e a extra com o percentual
+    folga = dia_resumido.resumir({"data": "2026-11-22", "situacao": "DESCANSO", "previstas": [], "batidas": [],
+                                  "trabalhado": 0})
+    assert folga["escala"] == "folga — sem horário" and folga["linhas"][0]["texto"] == "Descanso"
+    extra = dia_resumido.resumir({"data": "2026-11-18", "situacao": "OK", "trabalhado": 524, "extra": 46,
+                                  "batidas": [{"hora": "07:02"}], "previstas": []}, 50)
+    assert extra["linhas"][0]["resultado"][0]["texto"] == "+0:46 extra 50%"
+
+
+@pytest.mark.banco
+def test_o_quadrinho_le_os_dias_da_pessoa(app, mundo, banco):
+    from app.apps.ponto import horario
+    hoje = horario.hoje()
+    d1 = dias_de_trabalho_antes(banco, hoje, quantos=3)[-1]
+    for h, m in ((7, 1), (11, 51), (15, 52)):
+        bater_via_chave(app, CPF_JOAO, local(d1, h, m))
+    dp = como(app, mundo["dp"])
+    de, ate = (d1 - dt.timedelta(days=3)).isoformat(), d1.isoformat()
+    r = dp.get(f"/erp/api/ponto/pessoas/{mundo['joao']}/dias-resumidos?de={de}&ate={ate}")
+    assert r.status_code == 200, r.get_json()
+    dia = next(x for x in r.get_json()["dias"] if x["data"] == d1.isoformat())
+    assert [b["hora"] for b in dia["batidas"]] == ["07:01", "11:51", "15:52"]
+    assert dia["escala"] and any("esquecida" in l["texto"] for l in dia["linhas"])
+    assert dp.get(f"/erp/api/ponto/pessoas/{mundo['joao']}/dias-resumidos?de=2026-01-01&ate=2026-12-31").status_code == 400
+    assert dp.get(f"/erp/api/ponto/pessoas/{mundo['joao']}/dias-resumidos?de=x&ate=y").status_code == 400
+    assert dp.get(f"/erp/api/ponto/pessoas/999999/dias-resumidos?de={de}&ate={ate}").status_code == 404

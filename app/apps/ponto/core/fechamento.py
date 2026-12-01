@@ -187,6 +187,50 @@ def compensa_no_mes(p: dict) -> bool:
     return p.get("regime_banco") == "COMPENSACAO_MENSAL"
 
 
+# A FALTA PARCIAL DITA PELO NOME (01/12/2026, o dono, no relatório de faltas parciais: "Falta parcial 4h06 07:01
+# 11:54 — gostaria de ter a informação Falta parcial (manhã) ou (tarde)"; e, em "5h06 11:52 13:02 16:54" e "3h09
+# 07:01 11:51 15:52": "existe uma grande chance dessa pessoa não ter faltado e apenas ter sido esquecido").
+# O PERÍODO: o da escala que ficou sem uma das pontas batidas (a manhã começa antes do meio-dia, a tarde antes das
+# 18h, o resto é noite). A BATIDA ESQUECIDA: número ÍMPAR de batidas — uma entrada sem saída (ou o contrário) não
+# acontece de verdade; a pessoa esteve lá e faltou bater. Com número par (07:01 11:54), pode ser meia falta de
+# verdade: fica só o período, sem o destaque.
+AVISO_ESQUECIDA = "Provável batida esquecida (número ímpar de batidas): conferir antes de descontar"
+
+
+def _periodo_do_horario(hora: str) -> str:
+    try:
+        h = int(str(hora)[:2])
+    except ValueError:
+        return ""
+    return "manhã" if h < 12 else "tarde" if h < 18 else "noite"
+
+
+def detalhe_da_parcial(d: dict) -> dict:
+    """PURA. {"periodo": "manhã" | "tarde" | "noite" | "manhã e tarde" | "dia todo" | "", "esquecida": bool,
+    "batidas_validas": n} do dia de falta parcial (o espelho do dia: `previstas`, `faltando`, `batidas`)."""
+    previstas = d.get("previstas") or []
+    validas = [b for b in d.get("batidas") or [] if not b.get("desconsiderada") and b.get("status") != "REJEITADA"]
+    esquecida = len(validas) % 2 == 1
+    periodo = ""
+    if len(previstas) >= 4 and len(previstas) % 2 == 0:
+        indice = {x.get("rotulo"): i for i, x in enumerate(previstas)}
+        sem_prova = sorted({indice[f["rotulo"]] // 2 for f in d.get("faltando") or [] if f.get("rotulo") in indice})
+        if sem_prova and len(sem_prova) == len(previstas) // 2:
+            periodo = "dia todo"
+        elif sem_prova:
+            nomes = []
+            for i in sem_prova:
+                n = _periodo_do_horario(previstas[2 * i].get("hora"))
+                if n and n not in nomes:
+                    nomes.append(n)
+            periodo = " e ".join(nomes)
+    return {"periodo": periodo, "esquecida": esquecida, "batidas_validas": len(validas)}
+
+
+def rotulo_da_parcial(det: dict) -> str:
+    return "Falta parcial" + (f" ({det['periodo']})" if det.get("periodo") else "")
+
+
 def falta_do_dia(d: dict) -> Optional[dict]:
     """PURA. A falta do dia, se houver: {tipo, minutos}. Integral = o dia previsto sem batida; parcial = o
     dia com batida faltando ou meio período; atraso/saída = dia completo com débito além da tolerância."""
@@ -196,7 +240,9 @@ def falta_do_dia(d: dict) -> Optional[dict]:
     if s == "FALTA":
         return {"tipo": "INTEGRAL", "rotulo": "Falta integral", "minutos": d.get("previsto") or 0}
     if s in apuracao.SITUACOES_PARCIAIS and d.get("debito"):
-        return {"tipo": "PARCIAL", "rotulo": "Falta parcial", "minutos": d["debito"]}
+        det = detalhe_da_parcial(d)
+        return {"tipo": "PARCIAL", "rotulo": rotulo_da_parcial(det), "minutos": d["debito"],
+                "periodo": det["periodo"], "esquecida": det["esquecida"]}
     if s == "OK" and d.get("debito"):
         return {"tipo": "ATRASO", "rotulo": "Atraso ou saída antecipada", "minutos": d["debito"]}
     return None
@@ -358,7 +404,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                       "desconsiderada": atraso_pequeno, "ajustado": ajustado,
                                       # para o resumo do WhatsApp (31/10/2026): o que foi batido e quantas faltaram
                                       "batidas": " ".join(b["hora"] for b in d.get("batidas") or []),
-                                      "faltam": len(d.get("faltando") or [])})
+                                      "faltam": len(d.get("faltando") or []),
+                                      "periodo": f.get("periodo") or "", "esquecida": bool(f.get("esquecida"))})
             if (d.get("trabalhado") or 0) > 0 and not f and not (d.get("extra") or d.get("extra_negada")):
                 # o dia trabalhado sem hora a mais nem a menos (30/10/2026, o dono: "nos dias em que não há, mesmo
                 # que tenha tido batida, fica vazio"): um ✓ no calendário da supervisão
@@ -377,7 +424,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                 teve_algo = True
                 linha = {**base, "data": d["data"], "dia_semana": d.get("dia_semana"), "tipo": f["rotulo"],
                          "minutos": f["minutos"], "previsto": d.get("previsto") or 0,
-                         "batidas": " ".join(b["hora"] for b in d.get("batidas") or [])}
+                         "batidas": " ".join(b["hora"] for b in d.get("batidas") or []),
+                         "esquecida": bool(f.get("esquecida"))}
                 if f["tipo"] == "ATRASO":
                     (atrasos_ant if anterior else atrasos_cor).append(linha)
                 if f["tipo"] != "INTEGRAL":
@@ -624,7 +672,8 @@ def _partes(f: dict) -> list[tuple[str, str, str, list]]:
     pessoa = [(t, (lambda k: lambda x: x.get(k) or "")(k)) for t, k in PESSOA]
     falta = [*pessoa, ("Data", lambda x: _br(x["data"])), ("Dia", lambda x: x.get("dia_semana") or ""),
              ("Tipo", lambda x: x["tipo"]), ("Horas que faltaram", lambda x: hhmm(x["minutos"])),
-             ("Horas (decimal)", lambda x: _horas(x["minutos"])), ("Batidas do dia", lambda x: x.get("batidas") or "")]
+             ("Horas (decimal)", lambda x: _horas(x["minutos"])), ("Batidas do dia", lambda x: x.get("batidas") or ""),
+             ("Atenção", lambda x: AVISO_ESQUECIDA if x.get("esquecida") else "")]
     ant, cor = f["anterior"], f["corrente"]
     pa = f"{_br(ant['de'])} a {_br(ant['ate'])}"
     pc = f"{_br(cor['de'])} a {_br(cor['ate'])}"

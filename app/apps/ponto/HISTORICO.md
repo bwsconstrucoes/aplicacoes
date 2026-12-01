@@ -401,6 +401,34 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 — O fechamento lê melhor a falta parcial; o quadrinho do dia no calendário — SEM MIGRAÇÃO (ainda no ramo)
+
+Três pedidos do dono, olhando o relatório de faltas parciais e o calendário do fechamento:
+
+1. **"Falta parcial (manhã)" ou "(tarde)".** *"Falta parcial 4h06 07:01 11:54 — gostaria de ter a informação Falta
+   parcial (manhã) ou (tarde)."* O nome diz o período da escala que ficou sem uma das pontas batidas (começa antes do
+   meio-dia = manhã; antes das 18h = tarde; depois = noite; todos = "dia todo"). `fechamento.detalhe_da_parcial`, puro;
+   vale no fechamento (tela, Excel, o resumo do WhatsApp) e no relatório de Faltas (`relatorios.faltas`).
+2. **O provável esquecimento em destaque.** *"5h06 11:52 13:02 16:54 / 3h09 07:01 11:51 15:52 — existe uma grande
+   chance dessa pessoa não ter faltado e apenas ter sido esquecido."* O critério: **número ÍMPAR de batidas** (as
+   riscadas e as rejeitadas não contam) — uma entrada sem saída não acontece de verdade, a pessoa esteve lá. Com número
+   par (07:01 11:54) pode ser meia falta de verdade: só o período, sem destaque. Na tela, a linha fica laranja com
+   "⏱️ provável batida esquecida"; no Excel, coluna "Atenção"; nos quadros do alto, quantos são.
+3. **No calendário, sem mexer no tamanho.** A letra pequena no alto do "-5h00" (M / T / N), como o ✎ do ajuste, e a
+   moldura laranja por dentro da célula no provável esquecimento. Na impressão, a letra e um sublinhado tracejado.
+4. **O quadrinho do dia ao pousar o mouse** (o dono viu o exemplo: *"pode colocar a escala também"*). A escala do
+   dia, as batidas (✎ ajuste, ⏳ análise, riscada, 📍 outra obra), o trabalhado e o resultado (extra com o percentual,
+   falta parcial com o período), o aviso do esquecimento, a justificativa, o pedido esperando ou negado e os alertas.
+   `core/dia_resumido.py` + rota `GET /erp/api/ponto/pessoas/<id>/dias-resumidos?de&ate` (ver_ponto, no alcance,
+   até 62 dias). **O custo, contado:** uma ida por PESSOA, na primeira vez que o mouse passa nela (um espelho do
+   período + as negativas + a regra da hora extra: 4 a 6 consultas ao banco), guardada na tela; o relatório não
+   engorda. Só no computador (no celular não existe "pousar").
+
+Testes: `test_a_falta_parcial_diz_o_periodo_e_a_batida_esquecida`, `test_o_resumo_do_dia_para_o_quadrinho`,
+`test_o_quadrinho_le_os_dias_da_pessoa`; dois testes antigos mudaram o nome esperado ("Falta parcial (tarde)").
+Conferido no navegador: a letra T, a moldura só no dia de batida ímpar, o quadrinho com escala e batidas, a linha
+laranja na lista, as linhas com a mesma altura de antes.
+
 ## 30/11/2026 — PUBLICADO (10) e (11) (com o "pode" do dono; `main` em `f962b39c`; suíte inteira sem falhas) — SEM MIGRAÇÃO
 
 O botão "Refazer o dia das batidas de todos os vigias" e o alerta "Tentou bater por celular não liberado".

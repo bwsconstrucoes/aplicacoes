@@ -983,6 +983,28 @@ def ponto_api_realinhar_noite():
                mudadas=sorted((nomes.get(i) or {}).get("nome") or f"#{i}" for i in r["pessoas_mudadas"]))
 
 
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/dias-resumidos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_dias_resumidos(colaborador_id: int):
+    """O quadrinho do dia no calendário do fechamento (01/12/2026, o dono: "ao pousar o mouse sobre o dia (…) não
+    precisamos abrir o espelho toda vez"): os dias da pessoa de `de` a `ate`, resumidos. Pedido uma vez por pessoa."""
+    from .core import dia_resumido
+    quem = _quem()
+    try:
+        de = dt.date.fromisoformat(str(request.args.get("de") or ""))
+        ate = dt.date.fromisoformat(str(request.args.get("ate") or ""))
+    except ValueError:
+        raise ErroDeValidacao("período ilegível (de e ate, AAAA-MM-DD)") from None
+    if ate < de or (ate - de).days >= dia_resumido.MAX_DIAS:
+        raise ErroDeValidacao(f"período de 1 a {dia_resumido.MAX_DIAS} dias")
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        dias = dia_resumido.da_pessoa(conn, colaborador_id, de, ate)
+    return _ok(dias=dias)
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")

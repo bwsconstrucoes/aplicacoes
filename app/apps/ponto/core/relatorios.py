@@ -161,14 +161,18 @@ def _espelhos(conn: Connection, pessoas: list[dict], inicio: dt.date, fim: dt.da
 def faltas(conn: Connection, pessoas: list[dict], inicio: dt.date, fim: dt.date) -> dict:
     """A falta do dia inteiro e, desde 29/10/2026, a FALTA PARCIAL (o dia com batida faltando: vale o
     comprovado, o resto falta — `apuracao.pares_comprovados`). `faltou` = as horas que faltaram."""
+    from . import fechamento                     # (fechamento importa este módulo)
     linhas, por_pessoa = [], []
     for p, esp in _espelhos(conn, pessoas, inicio, fim):
         dias = [d for d in esp["dias"] if not d.get("ocorrencia")
                 and (d["situacao"] == "FALTA" or (d["situacao"] in apuracao.SITUACOES_PARCIAIS and d.get("debito")))]
         for d in dias:
             inteira = d["situacao"] == "FALTA"
+            det = None if inteira else fechamento.detalhe_da_parcial(d)      # (manhã)/(tarde) e o esquecimento
             linhas.append({**_base(p), "data": d["data"], "dia_semana": d["dia_semana"], "escala": d.get("escala"),
-                           "previsto": d["previsto"], "tipo": "Falta" if inteira else "Falta parcial",
+                           "previsto": d["previsto"],
+                           "tipo": "Falta" if inteira else fechamento.rotulo_da_parcial(det),
+                           "esquecida": bool(det and det["esquecida"]),
                            "faltou": d["previsto"] if inteira else d.get("debito") or 0,
                            "batidas": [b["hora"] for b in d.get("batidas") or []],
                            "pendente": ", ".join(x["rotulo"] for x in d.get("pendentes") or []),
