@@ -3123,6 +3123,17 @@ def ponto_api_travas_corte():
                                              str(d.get("motivo") or "")))
 
 
+@bp.route("/erp/api/ponto/travas/compensacao", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_compensacao():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        return _ok(**competencias.fechar_compensacao_ate(conn, d.get("ate") or None, quem.nome,
+                                                         str(d.get("motivo") or "")))
+
+
 @bp.route("/erp/api/ponto/travas/automatico", methods=["POST"])
 @login_obrigatorio
 @permissao("fechar_competencia")

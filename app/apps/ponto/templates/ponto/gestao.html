@@ -8473,6 +8473,10 @@ async function carregarFechamento() {
       <span><b>Fechado até:</b> ${f.corte ? `<span class="selo bloqueado">${escapar(dataBR(f.corte))}</span>`
         : `<span class="suave">nenhuma data (só os meses fechados)</span>`}</span>
       ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-corte">Fechar até uma data…</button>` : ""}
+      <span style="margin-left:12px"><b>Compensação fechada até:</b> ${f.corte_compensacao
+        ? `<span class="selo bloqueado">${escapar(dataBR(f.corte_compensacao))}</span>`
+        : `<span class="suave">—</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-comp">Fechar a compensação até…</button>` : ""}
       <span style="margin-left:12px"><b>Automático:</b> ${f.dia_automatico
         ? `todo dia <b>${f.dia_automatico}</b> o mês anterior fecha sozinho` : `<span class="suave">desligado</span>`}</span>
       ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-auto">${f.dia_automatico ? "Mudar…" : "Ligar…"}</button>` : ""}
@@ -8495,6 +8499,19 @@ async function carregarFechamento() {
     try { await postar("/erp/api/ponto/travas/corte", r); aviso("mensagem", "Fechamento gravado.", "ok"); }
     catch (e) { falhou(e); }
     await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-comp", async () => {
+    const r = await perguntar({titulo: "Fechar só a compensação",
+      aviso: "Nenhuma compensação pode usar um dia até esta data — nem como folga, nem como o dia "
+           + "trabalhado que paga a folga —, porque a hora extra desses dias já foi paga na folha. Vale para "
+           + "pedir e para aprovar. Ajuste, atestado e o resto continuam abertos. Em branco tira a trava.",
+      campos: [{nome: "ate", rotulo: "Compensação fechada até", tipo: "date", valor: f.corte_compensacao || ""},
+               {nome: "motivo", rotulo: "Motivo (obrigatório para destravar dias)", tipo: "textarea", linhas: 2}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/compensacao", r); aviso("mensagem", "Trava da compensação gravada.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento();
   });
   liga("fc-auto", async () => {
     const r = await perguntar({titulo: "Fechamento automático do mês",

@@ -57,6 +57,12 @@ def ultimo_dia(competencia: dt.date) -> dt.date:
 # histórico do mesmo lugar (`HISTORICO`).
 # ---------------------------------------------------------------------------
 CORTE = "fechamento.corte_ate"
+# ⚑ A TRAVA SÓ DA COMPENSAÇÃO (01/12/2026). Ele: *"mas eu preciso fechar
+# especificamente compensação."* As horas desses dias já saíram como extra na
+# folha; compensar com elas pagaria duas vezes. Ajuste, atestado e o resto
+# seguem abertos.
+CORTE_COMPENSACAO = "fechamento.compensacao_ate"
+TIPOS_COMPENSACAO = ("COMPENSACAO", "COMPENSACAO_HORAS")
 AUTOMATICO = "fechamento.dia_automatico"
 LIBERACAO = "fechamento.liberado"
 HISTORICO = "fechamento.historico"
@@ -78,6 +84,46 @@ def corte(conn: Connection) -> Optional[dt.date]:
         return dt.date.fromisoformat(v) if v else None
     except ValueError:
         return None
+
+
+def corte_compensacao(conn: Connection) -> Optional[dt.date]:
+    v = _param(conn, CORTE_COMPENSACAO)
+    try:
+        return dt.date.fromisoformat(v) if v else None
+    except ValueError:
+        return None
+
+
+def exigir_compensacao_aberta(conn: Connection, tipo: str, *dias) -> None:
+    """Compensação que usa um dia (a folga OU o dia trabalhado) até a data da
+    trava é recusada — na hora de pedir e na hora de aprovar."""
+    if str(tipo or "").upper() not in TIPOS_COMPENSACAO or liberacao(conn):
+        return
+    c = corte_compensacao(conn)
+    if not c:
+        return
+    for dia in dias:
+        if dia is None:
+            continue
+        d = dia if isinstance(dia, dt.date) else dt.date.fromisoformat(str(dia)[:10])
+        if d <= c:
+            raise ErroDeValidacao(
+                f"a compensação está fechada até {c:%d/%m/%Y}: as horas desses dias já foram "
+                f"pagas como extra na folha (dia {d:%d/%m/%Y}). Se for mesmo necessário, peça ao "
+                f"administrador para liberar por {MINUTOS_DA_LIBERACAO} minutos", campo="data")
+
+
+def fechar_compensacao_ate(conn: Connection, ate, por: str, motivo: str = "") -> dict:
+    from . import parametros
+    novo = dt.date.fromisoformat(str(ate)[:10]) if ate else None
+    atual = corte_compensacao(conn)
+    if (novo is None or (atual and novo < atual)) and len((motivo or "").strip()) < 10:
+        raise ErroDeValidacao("para destravar dias já fechados, diga por quê (ao menos 10 letras)",
+                              campo="motivo")
+    parametros.gravar(conn, CORTE_COMPENSACAO, novo.isoformat() if novo else "", por)
+    _anotar(conn, f"compensação fechada até {novo:%d/%m/%Y}" if novo
+            else "trava da compensação retirada", por, motivo)
+    return estado(conn)
 
 
 def dia_automatico(conn: Connection) -> Optional[int]:
@@ -226,7 +272,10 @@ def estado(conn: Connection) -> dict:
         hist = json.loads(_param(conn, HISTORICO) or "[]")
     except ValueError:
         hist = []
-    return {"corte": c.isoformat() if c else None, "dia_automatico": dia_automatico(conn),
+    cc = corte_compensacao(conn)
+    return {"corte": c.isoformat() if c else None,
+            "corte_compensacao": cc.isoformat() if cc else None,
+            "dia_automatico": dia_automatico(conn),
             "liberacao": liberacao(conn), "historico": hist[:15],
             "minutos_da_liberacao": MINUTOS_DA_LIBERACAO}
 

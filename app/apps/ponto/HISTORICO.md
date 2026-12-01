@@ -34,6 +34,12 @@ decisão de batida em análise, banco de horas, HE negada, mosaico):
 - Teste: `tests/test_ponto_fechamento_parcial_banco.py`.
 - ⚠️ Compensação aprovada ANTES do fechamento continua valendo: a trava é
   para o que entra depois.
+- **A trava SÓ DA COMPENSAÇÃO** (mesmo dia, ele: *"eu fui bem claro. preciso
+  fechar compensação"*): "Compensação fechada até DD/MM" — nenhuma
+  compensação (de dia ou de horas) usa um dia até a data, nem como folga nem
+  como o dia trabalhado; vale ao PEDIR e ao APROVAR (`ocorrencias.criar` e
+  `decidir`). Ajuste, atestado e o resto seguem abertos. A liberação de 30
+  minutos também a abre. Rota `/erp/api/ponto/travas/compensacao`.
 
 ## 01/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) O agente aprova o ajuste CRÍVEL; o filtro do histórico das Validações funciona
 

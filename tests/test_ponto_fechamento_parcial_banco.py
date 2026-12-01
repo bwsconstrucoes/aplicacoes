@@ -62,3 +62,37 @@ def test_o_mes_anterior_fecha_sozinho_no_dia_marcado(app, mundo, monkeypatch):
         c.reabrir(conn, "2026-11", "DP", "atestado que chegou depois do dia 10")
         c.exigir_aberta(conn, dt.date(2026, 11, 15))             # reaberto à mão não volta a fechar
         conn.rollback()
+
+
+def test_a_trava_so_da_compensacao_deixa_o_resto_aberto(app, mundo):
+    """Ele: *"mas eu preciso fechar especificamente compensação."*"""
+    from app.apps.ponto.core import competencias as c
+    with _conn() as conn:
+        c.fechar_compensacao_ate(conn, "2026-11-20", "DP")
+        with pytest.raises(ErroDeValidacao, match="compensação está fechada até 20/11/2026"):
+            c.exigir_compensacao_aberta(conn, "COMPENSACAO", dt.date(2026, 11, 25), dt.date(2026, 11, 25),
+                                        dt.date(2026, 11, 18))            # paga com um dia já pago
+        c.exigir_compensacao_aberta(conn, "COMPENSACAO", dt.date(2026, 11, 25), dt.date(2026, 11, 25),
+                                    dt.date(2026, 11, 22))                 # dias depois: pode
+        c.exigir_compensacao_aberta(conn, "AJUSTE_BATIDA", dt.date(2026, 11, 10))   # ajuste: aberto
+        c.exigir_aberta(conn, dt.date(2026, 11, 10))                       # nada mais travou
+        c.liberar(conn, "Administrador", "compensação combinada antes do fechamento")
+        c.exigir_compensacao_aberta(conn, "COMPENSACAO", dt.date(2026, 11, 10))  # liberado
+        conn.rollback()
+
+
+def test_lancar_compensacao_com_dia_ja_pago_e_recusado_pela_tela(app, mundo):
+    from tests.test_ponto_gestao_banco import _segunda_passada, como
+    dp = como(app, mundo["dp"])
+    seg = _segunda_passada()
+    ter, qua = seg + dt.timedelta(days=1), seg + dt.timedelta(days=2)
+    assert dp.post("/erp/api/ponto/travas/compensacao", json={"ate": seg.isoformat()}).status_code == 200
+    r = dp.post("/erp/api/ponto/ocorrencias", json={
+        "tipo": "COMPENSACAO", "colaborador_id": mundo["joao"], "data_inicio": ter.isoformat(),
+        "dia_trabalhado": seg.isoformat(), "descricao": "folga paga com a segunda"})
+    assert r.status_code == 400 and "compensação está fechada" in r.get_json()["erro"], r.get_json()
+    ok = dp.post("/erp/api/ponto/ocorrencias", json={                       # dias depois da trava: passa
+        "tipo": "COMPENSACAO", "colaborador_id": mundo["joao"], "data_inicio": ter.isoformat(),
+        "dia_trabalhado": qua.isoformat(), "descricao": "folga paga com a quarta"})
+    assert ok.status_code == 201, ok.get_json()
+    dp.post("/erp/api/ponto/travas/compensacao", json={"ate": "", "motivo": "fim do teste, tirando a trava"})
