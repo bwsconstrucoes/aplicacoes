@@ -105,6 +105,13 @@
          title="Mostrar só: {{ rotulo }}">
         <div class="kpi-rotulo">{{ rotulo }}</div><div class="kpi-valor">{{ quantos }}</div></a>
     {% endfor %}
+    {# BAIXADO NO OMIE, NÃO PAGO NA PLANILHA (01/12/2026) — o atalho para a lista deles. #}
+    <a class="kpi {{ 'vermelho' if lista.omie_sem_planilha }} {{ 'ativo' if filtros.omie_sem_planilha }}"
+       href="{{ url_for('analisesps.tela_comprovantes', f=1, omie_sem_planilha=(None if filtros.omie_sem_planilha else 1),
+                        busca=filtros.busca or None, de=filtros.de or None, ate=filtros.ate or None,
+                        lote=filtros.lote or None) }}"
+       title="Baixados (ou já pagos) no Omie cuja SP não está como Pago na planilha. Uma baixa feita agora pode levar até 5 minutos para sair daqui.">
+      <div class="kpi-rotulo">Omie baixado, planilha não</div><div class="kpi-valor">{{ lista.omie_sem_planilha }}</div></a>
   </div>
   {# BAIXAR DE NOVO (19/11/2026): *"nos que não foram baixados (…) um botão para
      baixar novamente (…) às vezes a gente esquece de alterar o status e acaba não
@@ -113,9 +120,14 @@
   <form method="post" id="form-reenviar" action="{{ url_for('analisesps.reenviar_comprovantes') }}">
   {% if pode_operar and reenviaveis %}
     <div class="barra-acoes-lista">
-      <label class="cartao-dica"><input type="checkbox" id="reenviar-todas"> marcar os {{ reenviaveis|length }} que não baixaram</label>
-      <button type="submit" class="btn secundario" id="reenviar-marcadas" disabled>Baixar de novo os marcados</button>
-      <span class="cartao-dica">Corrija antes o que impediu (status da SP, título no Omie) — a mesma página vai num envio novo; o que já baixou não baixa duas vezes.</span>
+      <label class="cartao-dica"><input type="checkbox" id="reenviar-todas"> marcar os {{ reenviaveis|length }} que pedem nova baixa</label>
+      <button type="submit" class="btn secundario" id="reenviar-marcadas" disabled
+              title="Omie, planilha e card — a mesma página vai num envio novo; o que já baixou não baixa duas vezes">Baixa completa nos marcados</button>
+      {% if reenviaveis|selectattr('pode_so_planilha')|list %}
+        <button type="submit" class="btn secundario" id="so-planilha-marcadas" name="modo" value="planilha" disabled
+                title="Só para os que o Omie já baixou: marca Pago na planilha (data, comprovante e conta), sem chamar o Omie nem mexer no card">Baixa só na planilha nos marcados</button>
+      {% endif %}
+      <span class="cartao-dica">Corrija antes o que impediu (status da SP, título no Omie). "Só na planilha" vale só para o que o Omie já baixou.</span>
     </div>
   {% endif %}
   <div class="tabela-wrap"><div class="tabela-rolagem livre">
@@ -127,6 +139,7 @@
       <tr class="{{ 'com-risco' if i.pede_acao }}">
         {% if pode_operar and reenviaveis %}<td class="marca">{% if i.pode_reenviar %}<input type="checkbox"
             class="marca-reenviar" name="pagina" value="{{ i.lote_id }}:{{ i.pagina }}"
+            data-so-planilha="{{ '1' if i.pode_so_planilha else '' }}"
             aria-label="Marcar a página {{ i.pagina }} para baixar de novo">{% endif %}</td>{% endif %}
         <td>{{ i.recebido_em|momento_br }}<br><span class="cartao-dica">{{ i.quem or '—' }}</span></td>
         <td><a href="{{ url_for('analisesps.tela_comprovantes', f=1, lote=i.lote_id, de='') }}"
@@ -137,7 +150,10 @@
           {% else %}<span class="etiqueta {{ 'ruim' if i.pede_acao else 'boa' }}">{{ i.rotulo }}</span>{% endif %}</td>
         <td class="id">{% if i.sp_id %}<a href="{{ url_for('analisesps.detalhe', sp_id=i.sp_id) }}"
               data-ficha="{{ url_for('analisesps.detalhe', sp_id=i.sp_id) }}" data-id="{{ i.sp_id }}"
-              title="Abre a SP aqui">{{ i.sp_id }}</a>{% else %}—{% endif %}</td>
+              title="Abre a SP aqui">{{ i.sp_id }}</a>
+            {% if i.status_sp %}<span class="selo {{ i.classe_sp }}" title="Status da SP na planilha">{{ i.status_sp }}</span>{% endif %}
+            {% if i.omie_sem_planilha %}<br><span class="cartao-dica" style="color:var(--vermelho)">Omie baixado, planilha não</span>{% endif %}
+          {% else %}—{% endif %}</td>
         <td>{{ i.valor or '—' }}</td>
         <td>{{ i.recebedor or '—' }}</td>
         <td class="sem-quebra">
@@ -150,7 +166,10 @@
           {% else %}<span class="cartao-dica">—</span>{% endif %}
           {% if pode_operar and i.pode_reenviar %}<br><button type="submit" class="btn secundario btn-pequeno"
               name="so" value="{{ i.lote_id }}:{{ i.pagina }}"
-              title="Manda esta mesma página de novo para a baixa, num envio novo">Baixar de novo</button>{% endif %}</td>
+              title="Manda esta mesma página de novo para a baixa completa (Omie, planilha e card), num envio novo">{{ 'Baixa completa' if i.omie_sem_planilha else 'Baixar de novo' }}</button>{% endif %}
+          {% if pode_operar and i.pode_so_planilha %}<br><button type="submit" class="btn secundario btn-pequeno"
+              name="so" value="{{ i.lote_id }}:{{ i.pagina }}" formaction="{{ url_for('analisesps.reenviar_comprovantes', modo='planilha') }}"
+              title="Marca Pago na planilha (data, comprovante e conta), sem chamar o Omie nem mexer no card">Baixa só na planilha</button>{% endif %}</td>
         <td>{% if i.motivo_explicado %}{{ i.motivo_explicado }}
             <details><summary class="cartao-dica">Detalhe técnico</summary><small>{{ i.motivo }}</small></details>
           {% else %}{{ i.motivo or '' }}{% endif %}
@@ -304,10 +323,18 @@
   const todas = document.getElementById("reenviar-todas");
   const botao = document.getElementById("reenviar-marcadas");
   if (!botao) return;
+  const soPlanilha = document.getElementById("so-planilha-marcadas");
   const atualizar = () => {
-    const n = marcas.filter(m => m.checked).length;
+    const marcadas = marcas.filter(m => m.checked);
+    const n = marcadas.length;
     botao.disabled = !n;
-    botao.textContent = n ? "Baixar de novo os " + n + " marcados" : "Baixar de novo os marcados";
+    botao.textContent = n ? "Baixa completa nos " + n + " marcados" : "Baixa completa nos marcados";
+    // "Só na planilha" só acende quando TODAS as marcadas foram baixadas no Omie.
+    if (soPlanilha) {
+      const ok = n && marcadas.every(m => m.dataset.soPlanilha);
+      soPlanilha.disabled = !ok;
+      soPlanilha.textContent = ok ? "Baixa só na planilha nos " + n + " marcados" : "Baixa só na planilha nos marcados";
+    }
   };
   marcas.forEach(m => m.addEventListener("change", atualizar));
   if (todas) todas.addEventListener("change", () => { marcas.forEach(m => { m.checked = todas.checked; }); atualizar(); });

@@ -12285,6 +12285,34 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 294 — Comprovantes: o status da SP ao lado do número, e a baixa SÓ NA PLANILHA (01/12/2026)
+
+- O dono: *"ao lado da SP aparece uma tag com o status dela, se pago, agendado, agendar,
+  pagar, falha agendar (…) baixas que acontecem no Omie e não acontecem na planilha,
+  quero poder visualizar essa situação (…) selecionáveis para que eu possa novamente
+  realizar a baixa somente na planilha. Seriam dois tipos de baixa, a total e a somente
+  da planilha."*
+- **O selo:** o status da SP na BASE (`comprovantes.status_da_sp`, a mesma regra do
+  `SQL_STATUS_AGEND`): Pago, Cancelado, Agendado, Agendar, Falha Agendar, Verificar, Pagar.
+- **"Omie baixado, planilha não"** (`SQL_OMIE_SEM_PLANILHA`): página Baixada ou "Já tinha
+  sido baixado" cuja SP não está Pago nem Cancelado na base. Tem KPI próprio (atalho de
+  filtro, `omie_sem_planilha=1`) e o aviso debaixo do número da SP. ⚠️ A base é conferida
+  de 5 em 5 minutos: uma baixa feita agora pode ficar ali esses minutos.
+- **As duas baixas**, por linha e nos marcados: "Baixa completa" (o reenvio de sempre —
+  Omie, planilha e card) e **"Baixa só na planilha"** — o mesmo robô, com as opções que
+  ele já tinha: `executar_omie=False`, `atualizar_pipefy=False`, planilha e comprovante
+  ligados. Grava O (Pago), V, X (data), AG (comprovante) e AK (conta), como a baixa
+  normal. Só vale para a página que o Omie confirmou (as outras ficam de fora, dizendo
+  por quê). A marca "só planilha" do envio fica no `meta` (`comprovantes.so_planilha.<id>`),
+  sem migração; o envio nasce com o nome "Só planilha - …". O resultado é lido pela
+  planilha (`responses.sheets.ok`), não pelo Omie.
+- **Nenhuma linha da BaixaBradesco foi mexida.** ⚠️ O limite vem de lá: o robô barra como
+  "já baixado" o comprovante cuja SP NÃO está na aba enxuta (Agendar/Agendado/Falha) — aí
+  nem a completa nem a só planilha passam, e a linha volta "Já tinha sido baixado".
+- O botão "Baixar de novo os marcados" virou "Baixa completa nos marcados".
+- Testes: `test_analisesps_comprovantes_gestao_banco.py` (selo por status, a lista e a
+  contagem, só planilha recusa o que o Omie não confirmou, opções enviadas ao robô, a tela).
+
 #### Leva 293 — A sincronização passa a conferir vencimento, conta, forma e valor (01/12/2026)
 
 - O dono, filtrando todo dia os boletos a pagar de uma conta: em 30/11 filtrou "até 30";
