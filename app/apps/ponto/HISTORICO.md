@@ -401,6 +401,26 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (2) — O vigia da noite que fez plantão de dia: a véspera já fechada não recebe a manhã — SEM MIGRAÇÃO
+
+O dono, no espelho de um vigia 12x36 da noite (ESCGUARUJA): batidas **07:00 e 18:57 do dia 7/11, 07:02 e 18:57 do dia
+8/11**. O sistema mostrava o dia 7 com 07:00 18:57 07:02, "falta parcial" de 10h03 e "batida faltando", e o dia 8 com
+só 18:57 ("descanso · batida faltando"). *"A interpretação deveria ser outra, não?"* Devia: a leitura que fecha todos os
+pares sem faltar batida nenhuma é a de **dois plantões de dia** (07:00–18:57 e 07:02–18:57).
+
+- **A causa:** para quem é da noite, toda batida antes das 10h ia para a véspera como saída da noite — mesmo com a
+  véspera já fechada (entrada e saída batidas). A regra de 30/11 (a véspera de folga) cobria o 07:00 do dia 7; o 07:02
+  do dia 8 não tinha regra.
+- **A regra nova** (`escalas._vespera_fechou_de_dia`, aplicada por fora da regra da noite em `_dia_de_trabalho`): a
+  batida da manhã só vai para a véspera se a véspera está aberta. Se a véspera tem número PAR de batidas (o toque duplo
+  conta uma) e a última foi no PRÓPRIO dia antes das 20h — um plantão de dia fechado —, a manhã começa o dia novo. A
+  batida no meio da noite (02:00, já no dia seguinte) não fecha a véspera; a noite de sempre (só a entrada às 18:57)
+  continua recebendo a saída da manhã. Custo: uma consulta a mais só quando a batida iria para a véspera.
+- **Com a leitura certa:** o dia 7 fica cumprido (11h57 dos 12h previstos, 3 min de saída antes); o dia 8, folga do
+  ciclo e domingo, vira 11h55 de trabalho em descanso — extra a 100%, ou troca de plantão/permuta, que é decisão do DP.
+- **O que já está gravado** muda pelo "🔄 Refazer o dia das batidas" (o da pessoa, ou o de todos os vigias).
+- Teste: `test_os_dois_plantoes_de_dia_do_vigia_da_noite`.
+
 ## 01/12/2026 — O fechamento lê melhor a falta parcial; o quadrinho do dia no calendário — SEM MIGRAÇÃO (ainda no ramo)
 
 Três pedidos do dono, olhando o relatório de faltas parciais e o calendário do fechamento:
