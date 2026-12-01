@@ -3,6 +3,38 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 01/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) Fechamento parcial, automático todo dia N e liberação de 30 minutos
+
+O dono: *"vou fechar a folha e ela vai gerar extra. Se eu permitir lançar
+compensação usando um dia que já paguei extra o colaborador vai receber a
+mais."* E a decisão: *"prefiro pontualmente poder fazer esse fechamento
+parcial. E queria ainda que o fechamento da folha fosse automático. Todo dia
+10 fossem bloqueados novos ajustes, e se caso necessário, que o sistema
+permitisse abrir pelo administrador e que o mesmo fechasse automaticamente em
+30 minutos."*
+
+Tudo em `core/competencias.py`, em cima do `exigir_aberta` que TODO lançamento
+já chamava (pedido, ajuste, compensação — olha folga E dia trabalhado —,
+decisão de batida em análise, banco de horas, HE negada, mosaico):
+- **Fechamento parcial** ("Fechado até DD/MM"): trava todo dia até a data; o
+  resto do mês segue aberto. Voltar a data para trás exige motivo.
+- **Automático** (dia N, 1 a 28): a partir do dia N, o mês anterior (e os de
+  antes) está fechado sem ninguém apertar nada — é conta, não rotina. Mês
+  reaberto à mão (com motivo) não volta a fechar sozinho. **Nasce DESLIGADO no
+  código** de propósito: ligado por padrão, todo teste com data fixa de um mês
+  passado quebraria com o tempo. Liga-se na tela.
+- **Liberação** (só `configurar`, o administrador): abre TUDO (meses e o
+  parcial) por 30 minutos, com motivo; passado o prazo, fecha sozinho (compara
+  a hora). "fechar agora" encerra antes.
+- Sem migração: `ponto.parametros` (`fechamento.corte_ate`,
+  `fechamento.dia_automatico`, `fechamento.liberado`, `fechamento.historico` —
+  as 50 últimas mudanças, com quem e motivo).
+- Tela: Configuração › Jornada e feriados › Fechamento do mês. Rotas
+  `/erp/api/ponto/travas…` (o `/fechamento` já era o arquivo da folha).
+- Teste: `tests/test_ponto_fechamento_parcial_banco.py`.
+- ⚠️ Compensação aprovada ANTES do fechamento continua valendo: a trava é
+  para o que entra depois.
+
 ## 01/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) O agente aprova o ajuste CRÍVEL; o filtro do histórico das Validações funciona
 
 **1. O agente aprova sozinho o ajuste de batida crível.** O dono: *"os ajustes

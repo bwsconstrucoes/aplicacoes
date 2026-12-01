@@ -3675,3 +3675,11 @@ nota…), que é 1 para 1.
 ### Perguntas que o sistema AINDA NÃO responde
 
 - A obra abriu/baixou o arquivo? — não se registra o download.
+
+## Fechamento do ponto: parcial, automático e liberação (01/12/2026)
+
+- Até que dia o ponto está fechado? O mês X está fechado? Quem fechou?
+- O fechamento automático está ligado? Em que dia?
+- Quem liberou o ponto fechado, quando e para quê? *(histórico do fechamento)*
+- ⚠️ "fechado" tem três sentidos: o mês fechado à mão, o fechado sozinho no dia
+  N e o fechamento parcial até uma data — responder dizendo qual.

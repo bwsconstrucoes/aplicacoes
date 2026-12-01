@@ -1407,10 +1407,14 @@
 <div class="cartao" data-secao-card="jornada">
   <div class="cartao-cab"><h3>Fechamento do mês</h3>
     <small>os últimos 12 meses</small></div>
+  <div id="c-fechamento" style="margin-bottom:10px"></div>
   <div id="c-competencias">carregando…</div>
   <div class="cartao-dica">Mês fechado fica travado: ninguém registra pedido,
     decide batida em análise ou lança no banco de horas daquele mês. Dá para
-    reabrir, com motivo escrito — e fica registrado quem reabriu.</div>
+    reabrir, com motivo escrito — e fica registrado quem reabriu. O
+    <b>fechamento parcial</b> trava só até uma data; o <b>automático</b> fecha o mês
+    anterior sozinho num dia do mês; a <b>liberação</b> (só o administrador) abre
+    tudo por 30 minutos e fecha sozinha.</div>
 </div>
 
 {% if pode.configurar_ponto %}
@@ -1559,6 +1563,7 @@ const PODE_TRATAR = {{ 'true' if pode.tratar_ponto else 'false' }};
 const PODE_DP = {{ 'true' if pode.aprovar_afastamento else 'false' }};
 const PODE_FECHAR = {{ 'true' if pode.fechar_competencia else 'false' }};
 const PODE_CONFIGURAR = {{ 'true' if pode.configurar_ponto else 'false' }};
+const PODE_LIBERAR_FECHAMENTO = {{ 'true' if pode.configurar else 'false' }};
 // a ficha única da pessoa (13/11/2026): o cadastro e os pagamentos do ERP, para quem pode
 const PODE_VER_PESSOAL = {{ 'true' if pode.ver_pessoal else 'false' }};
 // ?area=ponto: esta ficha é a aba "Ponto" do modal-ponte da pessoa (26/11/2026) — ver `desenharPainel`.
@@ -8455,7 +8460,75 @@ async function apagarFeriado(f) {
 }
 
 // ------------------------------------------------- 4. fechamento do mês
+{# ⚑ 01/12/2026 — fechamento parcial, automático (dia N) e liberação de 30 minutos. #}
+async function carregarFechamento() {
+  let f;
+  try { f = await api("/erp/api/ponto/travas"); } catch (e) { erroNoCartao("c-fechamento", e); return; }
+  const lib = f.liberacao;
+  els("c-fechamento").innerHTML = `
+    ${lib ? `<div class="aviso alerta" style="margin-bottom:8px"><b>🔓 Liberado até
+      ${escapar(quando(lib.ate))}</b> por ${escapar(lib.por)} — “${escapar(lib.motivo)}”. Depois disso fecha sozinho.
+      ${PODE_LIBERAR_FECHAMENTO ? `<button class="link-btn" type="button" id="fc-encerrar">fechar agora</button>` : ""}</div>` : ""}
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+      <span><b>Fechado até:</b> ${f.corte ? `<span class="selo bloqueado">${escapar(dataBR(f.corte))}</span>`
+        : `<span class="suave">nenhuma data (só os meses fechados)</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-corte">Fechar até uma data…</button>` : ""}
+      <span style="margin-left:12px"><b>Automático:</b> ${f.dia_automatico
+        ? `todo dia <b>${f.dia_automatico}</b> o mês anterior fecha sozinho` : `<span class="suave">desligado</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-auto">${f.dia_automatico ? "Mudar…" : "Ligar…"}</button>` : ""}
+      ${PODE_LIBERAR_FECHAMENTO && !lib ? `<button class="btn" type="button" id="fc-liberar"
+        title="Abre tudo por ${f.minutos_da_liberacao} minutos e fecha sozinho">🔓 Liberar por ${f.minutos_da_liberacao} minutos…</button>` : ""}
+    </div>
+    ${(f.historico || []).length ? `<details style="margin-top:6px"><summary><small>o que mudou no fechamento</small></summary>
+      <table><tbody>${f.historico.map(h => `<tr><td class="dados" style="white-space:nowrap">${escapar(quando(h.em))}</td>
+        <td>${escapar(h.o_que)}</td><td><small>${escapar(h.por)}</small></td>
+        <td class="desc">${escapar(h.motivo || "")}</td></tr>`).join("")}</tbody></table></details>` : ""}`;
+  const liga = (id, fn) => { if (els(id)) els(id).addEventListener("click", fn); };
+  liga("fc-corte", async () => {
+    const r = await perguntar({titulo: "Fechamento parcial",
+      aviso: "Todo dia até a data fica travado: pedido, ajuste, compensação, decisão de batida e banco "
+           + "de horas. Os dias depois continuam abertos. Deixe em branco para tirar o fechamento parcial.",
+      campos: [{nome: "ate", rotulo: "Fechado até", tipo: "date", valor: f.corte || ""},
+               {nome: "motivo", rotulo: "Motivo (obrigatório para destravar dias)", tipo: "textarea", linhas: 2}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/corte", r); aviso("mensagem", "Fechamento gravado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-auto", async () => {
+    const r = await perguntar({titulo: "Fechamento automático do mês",
+      aviso: "A partir deste dia de cada mês, o mês anterior fica fechado sozinho. Mês reaberto à mão, com "
+           + "motivo, não volta a fechar sozinho. Deixe em branco para desligar.",
+      campos: [{nome: "dia", rotulo: "Dia do mês (1 a 28)", valor: String(f.dia_automatico || 10)}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/automatico", r); aviso("mensagem", "Gravado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-liberar", async () => {
+    const r = await perguntar({titulo: `Liberar por ${f.minutos_da_liberacao} minutos`,
+      aviso: `Tudo o que está fechado (meses e o fechamento parcial) fica aberto por ${f.minutos_da_liberacao}
+        minutos, para lançar o que for necessário. Depois fecha sozinho. Fica registrado com o seu nome e o motivo.`,
+      campos: [{nome: "motivo", rotulo: "O que precisa ser lançado", tipo: "textarea", linhas: 2, obrigatorio: true}],
+      textoOk: "Liberar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/liberar", r); aviso("mensagem", "Liberado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-encerrar", async () => {
+    try { await postar("/erp/api/ponto/travas/liberar", {encerrar: true}); } catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+}
+
 async function carregarCompetencias() {
+  if (els("c-fechamento") && !els("c-fechamento").dataset.lido) {
+    els("c-fechamento").dataset.lido = "1";
+    carregarFechamento();
+  }
   let lista;
   try {
     lista = (await api("/erp/api/ponto/competencias")).competencias;
@@ -8464,7 +8537,7 @@ async function carregarCompetencias() {
       <th class="sem-ordem">Situação</th><th class="sem-ordem">Fechado por</th><th class="sem-ordem">Reaberto por</th>
       <th class="sem-ordem"></th></tr></thead><tbody>
     ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b></td>
-      <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado</span>` : `<span class="selo aprovado">aberto</span>`}</td>
+      <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado${c.automatico ? " (automático)" : ""}</span>` : `<span class="selo aprovado">aberto</span>`}</td>
       <td>${c.fechada_por ? `${escapar(c.fechada_por)}<small>${escapar(quando(c.fechada_em))}</small>` : `<span class="suave">—</span>`}</td>
       <td>${c.reaberta_por ? `${escapar(c.reaberta_por)}<small>${escapar(quando(c.reaberta_em))}</small>
           ${c.motivo ? `<small>“${escapar(c.motivo)}”</small>` : ""}` : `<span class="suave">—</span>`}</td>
