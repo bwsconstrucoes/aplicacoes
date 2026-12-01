@@ -154,22 +154,27 @@ erro era engolido por `_consulta_opcional`, então o bloco **"Material
 recebido" saía vazio todo dia, em toda obra**, desde que existe. **Sem erro
 nenhum na tela.**
 
-⚠️ **CORREÇÃO DE UMA AFIRMAÇÃO ERRADA MINHA, feita no mesmo dia** (ela está na
-mensagem dos dois commits e fica registrada aqui porque commit não se
-reescreve): eu disse que o bloco vazio ia **"no papel que vai para a
-fiscalização"**. **NÃO VAI.** O `erp_diario_papel.html` não desenha material
-nenhum — o bloco só existe na TELA do diário. Conferido ao responder a
-pergunta dele "precisarei fazer algo em relação aos diários?", e é por isso
-que a resposta certa foi "nada": **a folha impressa não mudou**, nem a de hoje
-nem a de um mês passado reimpressa.
+⚑ **E A FOLHA IMPRESSA MOSTRA SIM — nos TRÊS modelos.** Fica escrito com
+ênfase porque eu errei isto duas vezes no mesmo dia, e a segunda vez foi pior
+que a primeira: ao responder a pergunta dele *"precisarei fazer algo em
+relação aos diários?"*, procurei "material" **só no `erp_diario_papel.html`**
+(a moldura), não achei, e disse a ele que a folha não tinha o quadro. Os três
+modelos vivem em arquivos **incluídos** — `_bws`, `_orgao` e `_completo` — e
+**os três têm o quadro**. A afirmação original estava certa; a "correção",
+errada. Corrigido aqui no mesmo dia.
 
-**E sobrou uma conta feia de passagem:** `relatorio` (a função do papel)
-CALCULA `material` para cada página e o modelo **joga fora**. Enquanto a
-consulta estava quebrada isso custava quase nada; agora que funciona, é **uma
-ida ao banco por dia impresso** — num trimestre, cerca de **90 consultas cujo
-resultado ninguém olha**. Duas saídas, e a escolha é do dono: **mostrar** o
-material na folha (o RDO de muitos órgãos tem esse campo) ou **parar de
-calcular** o que não se usa. Não foi mexido.
+⚠️ **A CONSEQUÊNCIA, que é o que o dono precisava saber:** reimprimir o diário
+de um dia passado em que houve entrega lançada em Suprimentos passa a sair com
+um quadro **"Material recebido"** que a via já assinada pela fiscalização não
+tem. A folha de hoje em diante é a certa — é a via antiga que estava
+incompleta. Se isso for problema com algum órgão, é decisão dele; o sistema
+não guarda cópia do que foi impresso, a folha é sempre montada na hora.
+
+**A LIÇÃO, e ela vale para qualquer tela com modelos incluídos:** ler o
+modelo não prova o que sai na folha. **Montar o dado e imprimir, prova.** É o
+que faz `tests/test_diario_material_na_folha_banco.py`: monta a corrente
+inteira de Suprimentos (insumo, fornecedor, solicitação, item, pedido
+autorizado, recebimento com nota) e exige o item nas três folhas.
 
 ⚑ **O QUE ESCONDEU O DEFEITO ERA UMA PROTEÇÃO CERTA, e é essa a parte que
 interessa para o futuro.** `_consulta_opcional` engole a falha de propósito:
