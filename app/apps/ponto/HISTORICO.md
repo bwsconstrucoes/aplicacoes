@@ -475,6 +475,74 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (3) — A provável batida esquecida sai do desconto e vai para a Conferência — SEM MIGRAÇÃO
+
+O dono: *"o provável esquecimento pode ir pra conferência e que seja melhor descrito no relatório"*. A falta parcial
+com número ÍMPAR de batidas não entra mais sozinha nas listas de faltas do fechamento (nem no abatimento da
+compensação no mês): vai para a aba **Conferência**, com tipo `BATIDA_ESQUECIDA` e o aviso completo — o dia, o que foi
+batido, o que faltou bater, quanto seria descontado e o que fazer ("trabalhou: peça o ajuste; faltou de verdade:
+marque «Descontar também as prováveis batidas esquecidas» e monte de novo"). O quadro "Para conferir" diz quantas são.
+A escolha é guardada como as outras (`fechamento.descontar_esquecidas`, parâmetro `fechamento.descontar_esquecidas`,
+padrão **desligado**). Ligada, entra no desconto marcada "conferido e descontado". No relatório de Faltas (que não é o
+fechamento) a coluna Atenção descreve o caso (`descricao_da_esquecida`). Quem tem banco de horas não muda: a falta
+parcial dele vai para o banco, como antes. Teste: `test_a_provavel_batida_esquecida_vai_para_a_conferencia`.
+
+## 01/12/2026 (2) — O vigia da noite que fez plantão de dia: a véspera já fechada não recebe a manhã — SEM MIGRAÇÃO
+
+O dono, no espelho de um vigia 12x36 da noite (ESCGUARUJA): batidas **07:00 e 18:57 do dia 7/11, 07:02 e 18:57 do dia
+8/11**. O sistema mostrava o dia 7 com 07:00 18:57 07:02, "falta parcial" de 10h03 e "batida faltando", e o dia 8 com
+só 18:57 ("descanso · batida faltando"). *"A interpretação deveria ser outra, não?"* Devia: a leitura que fecha todos os
+pares sem faltar batida nenhuma é a de **dois plantões de dia** (07:00–18:57 e 07:02–18:57).
+
+- **A causa:** para quem é da noite, toda batida antes das 10h ia para a véspera como saída da noite — mesmo com a
+  véspera já fechada (entrada e saída batidas). A regra de 30/11 (a véspera de folga) cobria o 07:00 do dia 7; o 07:02
+  do dia 8 não tinha regra.
+- **A regra nova** (`escalas._vespera_fechou_de_dia`, aplicada por fora da regra da noite em `_dia_de_trabalho`): a
+  batida da manhã só vai para a véspera se a véspera está aberta. Se a véspera tem número PAR de batidas (o toque duplo
+  conta uma) e a última foi no PRÓPRIO dia antes das 20h — um plantão de dia fechado —, a manhã começa o dia novo. A
+  batida no meio da noite (02:00, já no dia seguinte) não fecha a véspera; a noite de sempre (só a entrada às 18:57)
+  continua recebendo a saída da manhã. Custo: uma consulta a mais só quando a batida iria para a véspera.
+- **Com a leitura certa:** o dia 7 fica cumprido (11h57 dos 12h previstos, 3 min de saída antes); o dia 8, folga do
+  ciclo e domingo, vira 11h55 de trabalho em descanso — extra a 100%, ou troca de plantão/permuta, que é decisão do DP.
+- **O que já está gravado** muda pelo "🔄 Refazer o dia das batidas" (o da pessoa, ou o de todos os vigias).
+- Teste: `test_os_dois_plantoes_de_dia_do_vigia_da_noite`.
+
+## 01/12/2026 — O fechamento lê melhor a falta parcial; o quadrinho do dia no calendário — SEM MIGRAÇÃO (ainda no ramo)
+
+Três pedidos do dono, olhando o relatório de faltas parciais e o calendário do fechamento:
+
+1. **"Falta parcial (manhã)" ou "(tarde)".** *"Falta parcial 4h06 07:01 11:54 — gostaria de ter a informação Falta
+   parcial (manhã) ou (tarde)."* O nome diz o período da escala que ficou sem uma das pontas batidas (começa antes do
+   meio-dia = manhã; antes das 18h = tarde; depois = noite; todos = "dia todo"). `fechamento.detalhe_da_parcial`, puro;
+   vale no fechamento (tela, Excel, o resumo do WhatsApp) e no relatório de Faltas (`relatorios.faltas`).
+2. **O provável esquecimento em destaque.** *"5h06 11:52 13:02 16:54 / 3h09 07:01 11:51 15:52 — existe uma grande
+   chance dessa pessoa não ter faltado e apenas ter sido esquecido."* O critério: **número ÍMPAR de batidas** (as
+   riscadas e as rejeitadas não contam) — uma entrada sem saída não acontece de verdade, a pessoa esteve lá. Com número
+   par (07:01 11:54) pode ser meia falta de verdade: só o período, sem destaque. Na tela, a linha fica laranja com
+   "⏱️ provável batida esquecida"; no Excel, coluna "Atenção"; nos quadros do alto, quantos são.
+3. **No calendário, sem mexer no tamanho.** A letra pequena no alto do "-5h00" (M / T / N), como o ✎ do ajuste, e a
+   moldura laranja por dentro da célula no provável esquecimento. Na impressão, a letra e um sublinhado tracejado.
+4. **O quadrinho do dia ao pousar o mouse** (o dono viu o exemplo: *"pode colocar a escala também"*). A escala do
+   dia, as batidas (✎ ajuste, ⏳ análise, riscada, 📍 outra obra), o trabalhado e o resultado (extra com o percentual,
+   falta parcial com o período), o aviso do esquecimento, a justificativa, o pedido esperando ou negado e os alertas.
+   `core/dia_resumido.py` + rota `GET /erp/api/ponto/pessoas/<id>/dias-resumidos?de&ate` (ver_ponto, no alcance,
+   até 62 dias). **O custo, contado:** uma ida por PESSOA, na primeira vez que o mouse passa nela (um espelho do
+   período + as negativas + a regra da hora extra: 4 a 6 consultas ao banco), guardada na tela; o relatório não
+   engorda. Só no computador (no celular não existe "pousar").
+
+Testes: `test_a_falta_parcial_diz_o_periodo_e_a_batida_esquecida`, `test_o_resumo_do_dia_para_o_quadrinho`,
+`test_o_quadrinho_le_os_dias_da_pessoa`; dois testes antigos mudaram o nome esperado ("Falta parcial (tarde)").
+Conferido no navegador: a letra T, a moldura só no dia de batida ímpar, o quadrinho com escala e batidas, a linha
+laranja na lista, as linhas com a mesma altura de antes.
+
+## 30/11/2026 — PUBLICADO (10) e (11) (com o "pode" do dono; `main` em `f962b39c`; suíte inteira sem falhas) — SEM MIGRAÇÃO
+
+O botão "Refazer o dia das batidas de todos os vigias" e o alerta "Tentou bater por celular não liberado".
+**Falta o dono:** apertar o botão novo uma vez (Ponto › Pessoas) — resolve o vigia de 20–22/11 junto com os outros.
+Na mesma conversa, a pedido dele, uma imagem de passo a passo para o grupo do WhatsApp (corrigir o ponto da equipe
+antes do fechamento: 🏆 Ponto da minha equipe › a pessoa › "Abrir o ponto e corrigir" › "Esqueceu de bater"), feita
+com as telas do manual — não entrou no repositório.
+
 ## 30/11/2026 (11) — Alerta "Tentou bater por celular não liberado" — SEM MIGRAÇÃO (ainda no ramo)
 
 O dono colou do registro do servidor `batida RECUSADA — aparelho pendente (… cpf ***470, obra AREVENTUROSA)` e

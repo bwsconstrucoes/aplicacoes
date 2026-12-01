@@ -983,6 +983,28 @@ def ponto_api_realinhar_noite():
                mudadas=sorted((nomes.get(i) or {}).get("nome") or f"#{i}" for i in r["pessoas_mudadas"]))
 
 
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/dias-resumidos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_dias_resumidos(colaborador_id: int):
+    """O quadrinho do dia no calendário do fechamento (01/12/2026, o dono: "ao pousar o mouse sobre o dia (…) não
+    precisamos abrir o espelho toda vez"): os dias da pessoa de `de` a `ate`, resumidos. Pedido uma vez por pessoa."""
+    from .core import dia_resumido
+    quem = _quem()
+    try:
+        de = dt.date.fromisoformat(str(request.args.get("de") or ""))
+        ate = dt.date.fromisoformat(str(request.args.get("ate") or ""))
+    except ValueError:
+        raise ErroDeValidacao("período ilegível (de e ate, AAAA-MM-DD)") from None
+    if ate < de or (ate - de).days >= dia_resumido.MAX_DIAS:
+        raise ErroDeValidacao(f"período de 1 a {dia_resumido.MAX_DIAS} dias")
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        dias = dia_resumido.da_pessoa(conn, colaborador_id, de, ate)
+    return _ok(dias=dias)
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -1843,14 +1865,15 @@ def _fechamento(conn, quem, d: dict) -> dict:
     from .core import fechamento
     minima = fechamento.he_minima(conn, d.get("he_minima"), quem.nome)       # a escolha da tela fica guardada
     abate = fechamento.abater_negativas(conn, d.get("abater"), quem.nome)
+    esquecidas = fechamento.descontar_esquecidas(conn, d.get("descontar_esquecidas"), quem.nome)   # 01/12/2026
     todos = str(d.get("calendario_todos") or "") in ("1", "true", "True")    # o calendário geral (31/10/2026)
-    chave = (str(d.get("competencia") or ""), bool(d.get("por_dia")), quem.nome, minima, abate, todos,
+    chave = (str(d.get("competencia") or ""), bool(d.get("por_dia")), quem.nome, minima, abate, todos, esquecidas,
              json.dumps(d.get("filtros") or {}, sort_keys=True, default=str))
     guardado = _FECHAMENTO_GUARDADO.get(chave)
     if guardado and time.time() - guardado[0] < 120 and not d.get("refazer"):
         return guardado[1]
     f = fechamento.montar(conn, quem, d.get("competencia"), d.get("filtros") or {}, por_dia=bool(d.get("por_dia")),
-                          minima=minima, abate=abate, calendario_todos=todos)
+                          minima=minima, abate=abate, calendario_todos=todos, esquecidas=esquecidas)
     _FECHAMENTO_GUARDADO.clear()
     _FECHAMENTO_GUARDADO[chave] = (time.time(), f)
     return f
