@@ -66,6 +66,11 @@ PARAMETRO_HE_MINIMA = "fechamento.he_minima"
 # horas a menos) do período são abatidos das horas extras do mesmo período — primeiro das de menor percentual. A falta
 # parcial e a falta inteira NÃO são abatidas: continuam falta. A mesma tolerância (`he_minima`) vale para o atraso.
 PARAMETRO_ABATER = "fechamento.abater_negativas"
+# A PROVÁVEL BATIDA ESQUECIDA VAI PARA A CONFERÊNCIA (01/12/2026, o dono: "o provável esquecimento pode ir pra
+# conferência e que seja melhor descrito no relatório"). A falta parcial com número ÍMPAR de batidas (a pessoa esteve
+# na obra) não entra sozinha no desconto: vai para a aba Conferência, dizendo o que foi batido, o que faltou, quanto
+# seria descontado e o que fazer. Ligado (depois de conferir), entra no desconto como antes, marcado.
+PARAMETRO_DESCONTAR_ESQUECIDAS = "fechamento.descontar_esquecidas"
 # 06/11/2026, a revisão da Portaria e da CLT com o dono: a tolerância foi travada em 10 MINUTOS por dia — a CLT, art. 58
 # §1º, não conta as variações de até 5 min por marcação, no máximo 10 por dia; acima disso é hora devida.
 # 25/11/2026, ELE DESTRAVOU, com o motivo: *"pelo volume de pessoas (…) às vezes começa a bater ponto um pouquinho mais
@@ -115,6 +120,15 @@ def abater_negativas(conn: Connection, pedido=None, por: str = "") -> bool:
         parametros.gravar(conn, PARAMETRO_ABATER, "1" if valor else "0", por)
         return valor
     return (parametros.ler(conn, PARAMETRO_ABATER, "0") or "0") == "1"
+
+
+def descontar_esquecidas(conn: Connection, pedido=None, por: str = "") -> bool:
+    """Descontar as prováveis batidas esquecidas? Com `pedido`, grava como a nova escolha. O padrão é NÃO."""
+    if pedido is not None and str(pedido).strip() != "":
+        valor = str(pedido).strip().lower() in ("1", "true", "sim", "on")
+        parametros.gravar(conn, PARAMETRO_DESCONTAR_ESQUECIDAS, "1" if valor else "0", por)
+        return valor
+    return (parametros.ler(conn, PARAMETRO_DESCONTAR_ESQUECIDAS, "0") or "0") == "1"
 
 
 _PCT_DO_EVENTO = {cod: pct for pct, cod in hora_extra.EVENTO_DO_PERCENTUAL.items()}
@@ -194,7 +208,7 @@ def compensa_no_mes(p: dict) -> bool:
 # 18h, o resto é noite). A BATIDA ESQUECIDA: número ÍMPAR de batidas — uma entrada sem saída (ou o contrário) não
 # acontece de verdade; a pessoa esteve lá e faltou bater. Com número par (07:01 11:54), pode ser meia falta de
 # verdade: fica só o período, sem o destaque.
-AVISO_ESQUECIDA = "Provável batida esquecida (número ímpar de batidas): conferir antes de descontar"
+AVISO_ESQUECIDA = "Provável batida esquecida (número ímpar de batidas: a pessoa esteve na obra) — conferido e descontado"
 
 
 def _periodo_do_horario(hora: str) -> str:
@@ -225,6 +239,20 @@ def detalhe_da_parcial(d: dict) -> dict:
                     nomes.append(n)
             periodo = " e ".join(nomes)
     return {"periodo": periodo, "esquecida": esquecida, "batidas_validas": len(validas)}
+
+
+def _lista_br(itens: list[str]) -> str:
+    itens = [i for i in itens if i]
+    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1] if itens else ""
+
+
+def descricao_da_esquecida(d: dict) -> str:
+    """PURA. O que foi batido e o que faltou bater, em português: "bateu só 07:05 (1 batida); faltou bater a saída
+    para o intervalo, a volta do intervalo e a saída"."""
+    validas = [b["hora"] for b in d.get("batidas") or [] if not b.get("desconsiderada") and b.get("status") != "REJEITADA"]
+    faltou = [f"a {str(f.get('rotulo') or '').lower()}" for f in d.get("faltando") or [] if f.get("rotulo")]
+    texto = f"bateu só {_lista_br(validas)} ({len(validas)} batida{'s' if len(validas) != 1 else ''})"
+    return texto + (f"; faltou bater {_lista_br(faltou)}" if faltou else "")
 
 
 def rotulo_da_parcial(det: dict) -> str:
@@ -293,10 +321,12 @@ def _so_digitos(cpf) -> str:
 
 
 def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = None, *, por_dia: bool = False,
-           minima: Optional[int] = None, abate: Optional[bool] = None, calendario_todos: bool = False) -> dict:
+           minima: Optional[int] = None, abate: Optional[bool] = None, calendario_todos: bool = False,
+           esquecidas: Optional[bool] = None) -> dict:
     corte = dia_de_corte(conn)
     minima = he_minima(conn) if minima is None else int(minima)
     abate = abater_negativas(conn) if abate is None else bool(abate)
+    desconta_esquecidas = descontar_esquecidas(conn) if esquecidas is None else bool(esquecidas)
     per = periodos(competencia, corte)
     (ai, af), (ci, cf) = per["anterior"], per["corrente"]
     vale = vigencia.inicio(conn)
@@ -420,6 +450,14 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                 f = None
             if f and banco_de_horas and f["tipo"] != "INTEGRAL":
                 f = None                     # vai para o banco de horas
+            if f and f.get("esquecida") and not desconta_esquecidas:
+                r["conferencia"].append({**base, "tipo": "BATIDA_ESQUECIDA", "data": d["data"], "esquecida": True, "aviso": (
+                    f"⏱️ PROVÁVEL BATIDA ESQUECIDA em {_br(d['data'])} ({d.get('dia_semana') or ''}) — NÃO DESCONTADA: "
+                    f"{descricao_da_esquecida(d)}. Número ímpar de batidas: a pessoa esteve na obra. Sem conferir, "
+                    f"seriam {hhmm(f['minutos'])} de {f['rotulo'][0].lower()}{f['rotulo'][1:]}. "
+                    "Trabalhou: peça o ajuste com o horário real (a falta some). Faltou de verdade: marque "
+                    "“Descontar também as prováveis batidas esquecidas” e monte o fechamento de novo.")})
+                f = None
             if f:
                 teve_algo = True
                 linha = {**base, "data": d["data"], "dia_semana": d.get("dia_semana"), "tipo": f["rotulo"],
@@ -596,6 +634,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
         "corrente": {"de": ci.isoformat(), "ate": cf.isoformat()},
         "vale_desde": vale.isoformat(), "pessoas": len(pessoas), "gerado_em": horario.texto(horario.agora()),
         "regras_hora_extra": hora_extra.para_json(cfg)["regras"], "he_minima": minima, "abater": abate,
+        "descontar_esquecidas": desconta_esquecidas,
         "feriados_por_obra": {k: v for k, v in feriados_por_obra.items()}, "obra_empresa": obra_empresa,
         # os nacionais valem em toda obra — também na que ninguém dela estava naquele dia
         "feriados_nacionais": {l["data"].isoformat(): l["nome"] for l in db.todos(
@@ -613,6 +652,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             "cor_extras_quebradas_minutos": sum(x["minutos"] for x in r["cor_extras_quebradas"]),
             "ps_faltas": len(linhas_faltas), "ps_extras": len(linhas_extras),
             "conferencia": len(r["conferencia"]),
+            "esquecidas": sum(1 for x in r["conferencia"] if x.get("tipo") == "BATIDA_ESQUECIDA"),
             "he_desconsideradas_dias": len(pequenas), "he_desconsideradas_minutos": sum(pequenas),
             "atrasos_desconsiderados_dias": len(pequenas_neg), "atrasos_desconsiderados_minutos": sum(pequenas_neg),
             "abatido_minutos": sum(x["minutos"] for x in r["abatimentos"]),

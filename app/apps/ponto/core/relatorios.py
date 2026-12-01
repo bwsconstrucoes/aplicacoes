@@ -173,6 +173,7 @@ def faltas(conn: Connection, pessoas: list[dict], inicio: dt.date, fim: dt.date)
                            "previsto": d["previsto"],
                            "tipo": "Falta" if inteira else fechamento.rotulo_da_parcial(det),
                            "esquecida": bool(det and det["esquecida"]),
+                           "esquecida_texto": fechamento.descricao_da_esquecida(d) if det and det["esquecida"] else "",
                            "faltou": d["previsto"] if inteira else d.get("debito") or 0,
                            "batidas": [b["hora"] for b in d.get("batidas") or []],
                            "pendente": ", ".join(x["rotulo"] for x in d.get("pendentes") or []),

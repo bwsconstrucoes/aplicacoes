@@ -401,6 +401,18 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
 
+## 01/12/2026 (3) — A provável batida esquecida sai do desconto e vai para a Conferência — SEM MIGRAÇÃO
+
+O dono: *"o provável esquecimento pode ir pra conferência e que seja melhor descrito no relatório"*. A falta parcial
+com número ÍMPAR de batidas não entra mais sozinha nas listas de faltas do fechamento (nem no abatimento da
+compensação no mês): vai para a aba **Conferência**, com tipo `BATIDA_ESQUECIDA` e o aviso completo — o dia, o que foi
+batido, o que faltou bater, quanto seria descontado e o que fazer ("trabalhou: peça o ajuste; faltou de verdade:
+marque «Descontar também as prováveis batidas esquecidas» e monte de novo"). O quadro "Para conferir" diz quantas são.
+A escolha é guardada como as outras (`fechamento.descontar_esquecidas`, parâmetro `fechamento.descontar_esquecidas`,
+padrão **desligado**). Ligada, entra no desconto marcada "conferido e descontado". No relatório de Faltas (que não é o
+fechamento) a coluna Atenção descreve o caso (`descricao_da_esquecida`). Quem tem banco de horas não muda: a falta
+parcial dele vai para o banco, como antes. Teste: `test_a_provavel_batida_esquecida_vai_para_a_conferencia`.
+
 ## 01/12/2026 (2) — O vigia da noite que fez plantão de dia: a véspera já fechada não recebe a manhã — SEM MIGRAÇÃO
 
 O dono, no espelho de um vigia 12x36 da noite (ESCGUARUJA): batidas **07:00 e 18:57 do dia 7/11, 07:02 e 18:57 do dia

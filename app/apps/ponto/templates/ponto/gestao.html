@@ -241,6 +241,11 @@
       <span class="rotulo" title="Abater os atrasos e as saídas antecipadas das horas extras">Abater os atrasos e as saídas antecipadas das horas extras</span></label>
     <details class="explica"><summary>ⓘ o que é</summary><small class="suave">Ligado: quem tem 1 h de extra e 30 min de atraso no período fica com 30 min de extra (o atraso
       abatido sai da planilha de atrasos). A falta parcial e a falta inteira não são abatidas.</small></details>
+    <label class="opcao" style="margin-top:6px"><input type="checkbox" id="rl-esquecidas">
+      <span class="rotulo" title="Descontar também as prováveis batidas esquecidas">Descontar também as prováveis batidas esquecidas</span></label>
+    <details class="explica"><summary>ⓘ o que é</summary><small class="suave">Desligado (o padrão): a falta parcial com número ímpar de
+      batidas — a pessoa esteve na obra e faltou bater — NÃO entra no desconto; vai para a aba Conferência, dizendo o que foi batido,
+      o que faltou e quanto seria. Ligue só depois de conferir que as faltas são de verdade.</small></details>
     <label class="opcao" style="margin-top:6px"><input type="checkbox" id="rl-cal-todos">
       <span class="rotulo" title="Calendário geral: todo mundo que trabalhou, com ou sem hora extra">Calendário geral: todo mundo que trabalhou, com ou sem hora extra</span></label>
     <details class="explica"><summary>ⓘ o que é</summary><small class="suave">Desligado, o calendário mostra só quem teve hora a mais ou a menos no período.</small></details>
@@ -6239,9 +6244,11 @@ async function rlMontar() {
       RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros,
                                                       he_minima: els("rl-he-min").value,
                                                       calendario_todos: els("rl-cal-todos").checked ? "1" : "0",
-                                                      ...(els("rl-he-abater").dataset.mudou ? {abater: els("rl-he-abater").checked ? "1" : "0"} : {})});
+                                                      ...(els("rl-he-abater").dataset.mudou ? {abater: els("rl-he-abater").checked ? "1" : "0"} : {}),
+                                                      ...(els("rl-esquecidas").dataset.mudou ? {descontar_esquecidas: els("rl-esquecidas").checked ? "1" : "0"} : {})});
       els("rl-he-min").value = RL.he_minima || 0;
       els("rl-he-abater").checked = !!RL.abater; delete els("rl-he-abater").dataset.mudou;
+      els("rl-esquecidas").checked = !!RL.descontar_esquecidas; delete els("rl-esquecidas").dataset.mudou;
       RL.tipo = "fechamento"; RL._filtros = filtros;
       if (!FECH_PARTES.some(([c]) => c === RL_VISAO)) RL_VISAO = "supervisao";
       RL.titulo = `Fechamento da folha de ${RL.competencia.slice(5)}/${RL.competencia.slice(0, 4)}`
@@ -6279,7 +6286,7 @@ function rlColunas() {
     const falta = [...p, ["Dia", l => dataBR(l.data), "dados"], ["", l => l.dia_semana || ""], ["Tipo", l => l.tipo],
       ["Horas que faltaram", l => hm(l.minutos), "num"], ["Batidas", l => l.batidas || "", "dados"],
       // 01/12/2026, o dono: "existe uma grande chance dessa pessoa não ter faltado e apenas ter sido esquecido"
-      ["Atenção", l => l.esquecida ? "⏱️ provável batida esquecida" : "", "rl-atencao"]];
+      ["Atenção", l => l.esquecida ? "⏱️ provável batida esquecida — conferido e descontado" : "", "rl-atencao"]];
     return {ant_faltas: falta, cor_faltas_integrais: falta, cor_faltas_parciais: falta,
       ant_extras: [...p, ...[50, 60, 70, 100].map(x => [`HE ${x}%`, l => hm(l["he" + x] || 0), "num"]), ["Total", l => hm(l.minutos), "num"]],
       ant_extras_dias: [...p, ["Dia", l => dataBR(l.data), "dados"], ["", l => l.dia_semana || ""], ["Evento", l => l.rotulo],
@@ -6298,7 +6305,7 @@ function rlColunas() {
     : [...pessoa, ["Dia", l => dataBR(l.data), "dados"], ["", l => l.dia_semana], ["Tipo", l => l.tipo || "Falta"],
        ["Escala", l => l.escala || ""], ["Batidas", l => (l.batidas || []).join(" "), "dados"],
        ["Previsto", l => hm(l.previsto), "num"], ["Faltou", l => hm(l.faltou ?? l.previsto), "num"],
-       ["Atenção", l => l.esquecida ? "⏱️ provável batida esquecida" : "", "rl-atencao"],
+       ["Atenção", l => l.esquecida ? `⏱️ provável batida esquecida: ${l.esquecida_texto || ""} — confirmar antes de descontar` : "", "rl-atencao"],
        ["Motivo", l => l.motivo || ""], ["Pedido esperando decisão", l => l.pendente || ""]];
   if (RL.tipo === "extras") return RL_VISAO === "pessoas"
     ? [...pessoa, ["Dias", l => l.dias, "num"], ["Em dia de trabalho", l => hmCelula(l.util), "num"],
@@ -6337,14 +6344,14 @@ function rlDesenhar() {
     els("rl-titulo").innerHTML = `${escapar(RL.titulo)} <small id="rl-sub">mês anterior ${ant} · mês corrente ${cor} · ${contar(RL.pessoas, "pessoa", "pessoas")}</small>`;
     els("rl-kpis").innerHTML = `<div class="kpis">
         ${k("Mês anterior · faltas", `${t.ant_faltas_integrais} + ${t.ant_faltas_parciais} parc.` + ((RL.ant_faltas || []).some(x => x.esquecida)
-            ? ` <small>· ⏱️ ${(RL.ant_faltas || []).filter(x => x.esquecida).length} prováveis esquecimentos</small>` : ""))}
+            ? ` <small>· ⏱️ ${(RL.ant_faltas || []).filter(x => x.esquecida).length} esquecimentos conferidos</small>` : ""))}
         ${k("Mês anterior · horas extras", hm(t.ant_extras_minutos))}
         ${k("Faltas integrais (.ps)", t.cor_faltas_integrais, t.cor_faltas_integrais ? "vermelho" : "")}
         ${k("Faltas parciais", t.cor_faltas_parciais + ((RL.cor_faltas_parciais || []).some(x => x.esquecida)
-            ? ` <small>· ⏱️ ${(RL.cor_faltas_parciais || []).filter(x => x.esquecida).length} prováveis esquecimentos</small>` : ""), t.cor_faltas_parciais ? "ambar" : "")}
+            ? ` <small>· ⏱️ ${(RL.cor_faltas_parciais || []).filter(x => x.esquecida).length} esquecimentos conferidos</small>` : ""), t.cor_faltas_parciais ? "ambar" : "")}
         ${k("HE inteiras (.ps)", `${t.cor_extras_horas} h`, "azul")}
         ${k("HE quebradas", hm(t.cor_extras_quebradas_minutos))}
-        ${k("Para conferir", t.conferencia, t.conferencia ? "ambar" : "verde")}
+        ${k("Para conferir", t.conferencia + (t.esquecidas ? ` <small>· ⏱️ ${t.esquecidas} prováveis batidas esquecidas, fora do desconto</small>` : ""), t.conferencia ? "ambar" : "verde")}
         ${RL.he_minima ? k(`HE de até ${RL.he_minima} min desconsideradas`, `${t.he_desconsideradas_dias} dia(s) · ${hm(t.he_desconsideradas_minutos)}`) : ""}
         ${RL.he_minima && t.atrasos_desconsiderados_dias ? k(`Atrasos de até ${RL.he_minima} min desconsiderados`, `${t.atrasos_desconsiderados_dias} dia(s) · ${hm(t.atrasos_desconsiderados_minutos)}`) : ""}
         ${RL.abater ? k("Atrasos abatidos das horas extras", hm(t.abatido_minutos || 0), "azul") : ""}</div>
@@ -6442,6 +6449,7 @@ rlMostrarOpcoes();
 window.addEventListener("pageshow", rlMostrarOpcoes);
 if (els("rl-comp")) { opcoesDeMes(els("rl-comp"), fechFolhaPadrao()); fechPeriodos(); els("rl-comp").addEventListener("change", fechPeriodos); }
 if (els("rl-he-abater")) els("rl-he-abater").addEventListener("change", e => { e.target.dataset.mudou = "1"; });
+if (els("rl-esquecidas")) els("rl-esquecidas").addEventListener("change", e => { e.target.dataset.mudou = "1"; });
 // o calendário geral: ligar ou desligar remonta, se o fechamento já está na tela
 if (els("rl-cal-todos")) els("rl-cal-todos").addEventListener("change", () => { if (RL && RL.tipo === "fechamento") rlMontar(); });
 els("rl-ver").addEventListener("click", rlMontar);

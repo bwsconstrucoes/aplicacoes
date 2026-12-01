@@ -169,3 +169,35 @@ def test_o_quadrinho_le_os_dias_da_pessoa(app, mundo, banco):
     assert dp.get(f"/erp/api/ponto/pessoas/{mundo['joao']}/dias-resumidos?de=2026-01-01&ate=2026-12-31").status_code == 400
     assert dp.get(f"/erp/api/ponto/pessoas/{mundo['joao']}/dias-resumidos?de=x&ate=y").status_code == 400
     assert dp.get(f"/erp/api/ponto/pessoas/999999/dias-resumidos?de={de}&ate={ate}").status_code == 404
+
+
+@pytest.mark.banco
+def test_a_provavel_batida_esquecida_vai_para_a_conferencia(app, mundo, banco):
+    """01/12/2026, o dono: "o provável esquecimento pode ir pra conferência e que seja melhor descrito"."""
+    from app.apps.ponto import horario
+    hoje = horario.hoje()
+    uteis = dias_de_trabalho_antes(banco, hoje, quantos=6)
+    d1, d2 = uteis[-1], uteis[-2]
+    comp = f"{d1:%Y-%m}" if d1.day <= 25 else f"{(d1.replace(day=28) + dt.timedelta(days=4)):%Y-%m}"
+    for h, m in ((7, 1), (11, 0), (15, 52)):                      # ímpar: esteve lá
+        bater_via_chave(app, CPF_JOAO, local(d1, h, m))
+    for h, m in ((7, 1), (11, 0)):                                # par: pode ser meia falta de verdade
+        bater_via_chave(app, CPF_JOAO, local(d2, h, m))
+    dp = como(app, mundo["dp"])
+    corpo = {"competencia": comp, "descontar_esquecidas": "0", "refazer": True}
+    f = dp.post("/erp/api/ponto/fechamento", json=corpo).get_json()
+    meus = lambda k: [x for x in f[k] if x["cpf"] == CPF_JOAO]  # noqa: E731
+    faltas = meus("ant_faltas") + meus("cor_faltas_parciais")
+    assert d1.isoformat() not in [x["data"] for x in faltas]                       # fora do desconto
+    assert d2.isoformat() in [x["data"] for x in faltas]                           # a meia falta continua
+    c = next(x for x in meus("conferencia") if x.get("tipo") == "BATIDA_ESQUECIDA")
+    assert c["data"] == d1.isoformat() and "NÃO DESCONTADA" in c["aviso"]
+    assert "bateu só 07:01, 11:00 e 15:52 (3 batidas); faltou bater a volta do intervalo" in c["aviso"]
+    assert "peça o ajuste" in c["aviso"] and f["totais"]["esquecidas"] == 1 and f["descontar_esquecidas"] is False
+    # depois de conferir, entra no desconto, marcada — e a escolha fica guardada
+    f2 = dp.post("/erp/api/ponto/fechamento", json={**corpo, "descontar_esquecidas": "1"}).get_json()
+    linha = next(x for x in [y for k in ("ant_faltas", "cor_faltas_parciais") for y in f2[k]]
+                 if x["cpf"] == CPF_JOAO and x["data"] == d1.isoformat())
+    assert linha["esquecida"] is True and linha["tipo"].startswith("Falta parcial (")
+    assert dp.post("/erp/api/ponto/fechamento", json={"competencia": comp, "refazer": True}).get_json()["descontar_esquecidas"] is True
+    dp.post("/erp/api/ponto/fechamento", json={**corpo, "descontar_esquecidas": "0"})
