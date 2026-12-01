@@ -79,7 +79,7 @@ def test_seis_das_oito_rotinas_nao_usam_ia():
     documento (a rotina de conferência) e ler documento de identidade."""
     sem_ia = [k for k, v in ag.ROTINAS.items() if not v["usa_ia"]]
     assert set(sem_ia) == {"triagem", "despacho", "cobranca", "caixa",
-                           "vigia", "relatorio"}
+                           "vigia", "relatorio", "ajuste_crivel"}
     assert {k for k, v in ag.ROTINAS.items() if v["usa_ia"]} == {
         "leitura", "conferencia"}
 

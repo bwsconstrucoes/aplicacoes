@@ -34,6 +34,8 @@ ROTULOS = {
     "DIVERGIU": "Achou diferença no documento — deixou para o DP",
     "NAO_ENVIOU": "Não enviou sozinho — deixou para o DP",
     "AVISOU": "Avisou quem pediu",
+    "APROVOU_AJUSTE": "Aprovou ajuste de batida crível (ponto)",
+    "SUGERIU_AJUSTE": "Aprovaria ajuste de batida crível (ponto)",
 }
 
 _TEM: dict[str, bool] = {}

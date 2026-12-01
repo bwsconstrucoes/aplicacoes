@@ -406,10 +406,25 @@ def agente_dp_caixa(s: Session, parametros: dict[str, Any], andamento) -> dict[s
     return {k: v for k, v in r.items() if k != "mensagens"}
 
 
+def agente_ponto_ajustes(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
+    """O agente aprova os ajustes de batida CRÍVEIS (01/12/2026) — ver
+    `ponto/core/agente_ajustes.py`. "Só sugere" anota no diário sem aprovar."""
+    from app.apps.erp.core import agente_dp
+    from app.apps.ponto import db as ponto_db
+    from app.apps.ponto.core import agente_ajustes
+    m = agente_dp.modo(s, "ajuste_crivel")
+    if m == "DESLIGADA":
+        return {"desligada": True}
+    with ponto_db.conexao() as conn:
+        r = agente_ajustes.aprovar_criveis(conn, so_sugerir=(m == "SUGERE"))
+    return {k: v for k, v in r.items() if k != "itens"}
+
+
 def registrar_todos() -> None:
     """Liga os executores à fila. Chamado uma vez, no import das rotas."""
     tarefas.registrar("agente_dp_dia", agente_dp_dia)
     tarefas.registrar("agente_dp_caixa", agente_dp_caixa)
+    tarefas.registrar("agente_ponto_ajustes", agente_ponto_ajustes)
     from app.apps.erp.core import agente_dp
     tarefas.registrar_relogio(agente_dp.tique_do_relogio)
     tarefas.registrar("importar_pipefy", importar_pipefy)
