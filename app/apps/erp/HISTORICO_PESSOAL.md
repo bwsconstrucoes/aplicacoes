@@ -546,6 +546,8 @@ IA.
 ---
 ### 01/12/2026 (2) — O agente coleta o ID Fortes; o Análise de SPs lê o ID do ERP
 
+**Publicado em 01/12/2026**, junto com o agente dos ajustes críveis e as travas do ponto. Sem migração.
+
 Ele: *"O agente deve coletar e atualizar sim o ID."* O ID Fortes é o código da
 pessoa no Fortes; a folha da contabilidade só traz o código, e é por ele que o
 Análise de SPs cruza com o cadastro. Vinha da planilha, digitado à mão — quem
