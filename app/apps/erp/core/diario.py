@@ -878,15 +878,38 @@ def salvar(s: Session, obra_id: int, dia: date, dados: dict[str, Any],
         else:
             limpo[campo] = str(valor or "").strip() or None
 
-    # DIA COM EXPEDIENTE PRECISA DE RELATO. Sem isso o diário vira linha vazia
-    # que conta como "preenchido" no calendário — e aí a pendência some sem o
-    # trabalho ter sido feito.
+    # DIA COM EXPEDIENTE PRECISA DE RELATO **E DE TEMPO**. Sem isso o diário
+    # vira linha vazia que conta como "preenchido" no calendário — e aí a
+    # pendência some sem o trabalho ter sido feito.
+    #
+    # ⚑ O TEMPO ENTROU NA EXIGÊNCIA EM 30/11/2026, a pedido do dono: *"o
+    # tempo, eu acho que deveria ser obrigatório para gravar o tempo e o
+    # relato (…) sem eles não grava."* E ele tem razão de sobra no RDO: o
+    # tempo é o que sustenta pleito de prazo por chuva. Diário sem tempo é
+    # diário que não serve para a única coisa que ninguém consegue provar
+    # depois.
+    #
+    # ⚠️ O QUE ISSO CUSTA, e está dito para ninguém se assustar: diário ANTIGO
+    # importado da planilha sem tempo só volta a ser gravável preenchendo o
+    # tempo. A regra vale na gravação, não no que já está guardado — ninguém
+    # perde diário, mas quem for corrigir um antigo vai ter de dizer o tempo.
+    #
+    # A exceção é a mesma do relato, e tem de ser: dia SEM EXPEDIENTE não tem
+    # tempo de trabalho para informar.
     if not limpo.get("sem_expediente", linha["sem_expediente"] if linha else False):
         relato = limpo.get("relato", linha["relato"] if linha else None)
         if not (relato or "").strip():
             raise ErroValidacao(
                 "Escreva o relato do dia. Se não houve expediente, marque "
                 "“não houve expediente” — aí o relato não é exigido.")
+        faltando = [rotulo for campo, rotulo in
+                    (("tempo_manha", "pela manhã"), ("tempo_tarde", "pela tarde"))
+                    if not (limpo.get(campo, linha[campo] if linha else None) or "")]
+        if faltando:
+            raise ErroValidacao(
+                "Informe o tempo " + " e ".join(faltando) + ". Se não houve "
+                "expediente, marque “não houve expediente” — aí o tempo não é "
+                "exigido.")
 
     if linha is None:
         novo = s.execute(text("""

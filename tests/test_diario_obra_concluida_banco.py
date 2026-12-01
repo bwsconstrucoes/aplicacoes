@@ -152,7 +152,7 @@ def test_lancar_diario_em_obra_concluida_continua_permitido(sessao_real,
 
     ontem = date.today() - timedelta(days=1)
     svc.salvar(sessao_real, cenario["concluida"], ontem,
-               {"relato": "Retirada do canteiro, já com a obra concluída."}, u)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Retirada do canteiro, já com a obra concluída."}, u)
     sessao_real.flush()
     gravado = sessao_real.execute(text("""
         SELECT relato FROM diarios_obra WHERE obra_id = :o AND data = :d"""),

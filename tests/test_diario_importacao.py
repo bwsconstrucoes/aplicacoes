@@ -268,7 +268,7 @@ def test_dia_que_ja_existe_no_erp_nao_e_sobrescrito(sessao_real, dono):
     obra = _obra(sessao_real, "ESCTESTE4")
     sessao_real.flush()
     svc.salvar(sessao_real, obra, date(2026, 1, 5),
-               {"relato": "O QUE A OBRA ESCREVEU AQUI."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "O QUE A OBRA ESCREVEU AQUI."}, dono)
     sessao_real.flush()
     r = imp.importar(sessao_real, _planilha([_linha(
         obra="ESCTESTE4", relato="o que vinha da planilha")]), None,

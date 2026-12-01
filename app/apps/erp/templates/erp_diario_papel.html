@@ -343,9 +343,28 @@
   .barra .dica { color: #64748b; flex-basis: 100%; font-size: 11px; }
   @media print { .barra { display: none; } }
 
+  {# ⚠️ A FOLHA DO ANEXO É UMA FOLHA TAMBÉM, e esta linha é CONSERTO de
+     30/11/2026. O dono, ao imprimir um diário com seis fotos: *"a página com
+     fotos ficou completamente esticada. Ela não respeitou uma página normal
+     (…) ficou só as fotos esticadas, ocupando a tela toda de uma ponta a
+     outra."*
+
+     A causa: este bloco desenhava a página branca de A4 só para `.folha`, e
+     o anexo fotográfico usa `.anexo-foto`. Na tela ele saía sem página
+     nenhuma — largura da janela inteira (medido: 1172 px contra os 794 px da
+     folha), fundo cinza, encostado na borda.
+
+     ⚑ SÓ A TELA ESTAVA ERRADA. Na impressão o anexo sempre respeitou a
+     página (`@page A4 portrait` mais `page-break-before`), e foi medido:
+     o PDF saía certo enquanto a tela mentia. Mas é pela tela que alguém
+     decide se pode mandar o documento — tela errada é documento não enviado.
+
+     Por isso as duas classes compartilham a regra: folha nova (um modelo que
+     venha) nasce com página se usar uma das duas, e quem criar uma terceira
+     classe de folha tem de se lembrar daqui. #}
   @media screen {
     body { background: #e8eaef; padding: 14px; }
-    .folha { background: #fff; width: 210mm; min-height: 297mm;
+    .folha, .anexo-foto { background: #fff; width: 210mm; min-height: 297mm;
              margin: 0 auto 14px; padding: 9mm 10mm 10mm;
              box-shadow: 0 2px 10px rgba(0,0,0,.18); }
   }

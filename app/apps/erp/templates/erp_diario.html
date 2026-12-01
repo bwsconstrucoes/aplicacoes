@@ -838,9 +838,15 @@ function blocoDoRelato(){
              das telas confere que todo `els("x")` tem um `id="x"` em algum
              lugar da página, e id montado dentro de função some da conferência.
              Quem monta o <select> é `listaDeTempo`, que recebe o id pronto. #}
-          <div class="campo"><label for="d-manha">Tempo pela manhã</label>
+          {# ⚑ O ASTERISCO É O AVISO ANTES DO ERRO (30/11/2026). Tempo e
+             relato passaram a ser exigidos para gravar — ver `diario.salvar`.
+             Marcar na tela é o que evita a pessoa escrever tudo, apertar
+             Gravar e só então descobrir o que faltava. #}
+          <div class="campo"><label for="d-manha">Tempo pela manhã
+            <b class="exigido">*</b></label>
             ${listaDeTempo("d-manha", d.tempo_manha, so_leitura)}</div>
-          <div class="campo"><label for="d-tarde">Tempo pela tarde</label>
+          <div class="campo"><label for="d-tarde">Tempo pela tarde
+            <b class="exigido">*</b></label>
             ${listaDeTempo("d-tarde", d.tempo_tarde, so_leitura)}</div>
         </div>
         {# O HORÁRIO JÁ VEM ESCRITO, conforme o dia da semana (7 às 17, e 7 às
@@ -870,7 +876,7 @@ function blocoDoRelato(){
             consultada em ${dataHoraBR(d.clima_medido.consultado_em)}.</small>
           </div>` : ""}
         <div class="campo" style="margin-top:10px">
-          <label>Relato diário</label>
+          <label for="d-relato">Relato diário <b class="exigido">*</b></label>
           <textarea id="d-relato" rows="6" ${so_leitura ? "disabled" : ""}
             placeholder="O que foi feito hoje.">${escapar(d.relato || "")}</textarea></div>
         ${anterior.relato && PODE_LANCAR ? `<button class="link-btn" id="btn-ontem">
@@ -921,7 +927,24 @@ function blocoDoRelato(){
       </div>
       ${PODE_LANCAR ? `<div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
         <button class="btn" id="btn-salvar">Gravar</button>
+        {# ⚑ "FECHAR O DIA" SÓ DEPOIS DE O DIA ESTAR ESCRITO (30/11/2026).
+
+           O dono encontrou o conflito: *"uma pessoa estava tentando fechar o
+           dia de um diário que não tinha sido feita a gravação inicial (…)
+           quando não tiver sido ainda gravado nada, o botão fechar o dia não
+           era nem para aparecer."*
+
+           `DIA.existe` NÃO BASTA, e o motivo é uma funcionalidade dele mesmo:
+           desde 26/11 a FOTO cria o dia ("comecei"), para quem fotografa na
+           obra antes de escrever. Aí o dia existia, o botão aparecia, e fechar
+           batia na recusa do servidor — "não dá para fechar um dia sem
+           relato". Botão que só serve para levar a um erro não devia estar na
+           tela.
+
+           A conta é a mesma do servidor (`diario.fechar`): dia sem expediente
+           pode fechar; com expediente, precisa de relato. #}
         ${DIA.existe && d.situacao === "ABERTO"
+          && (d.sem_expediente || (d.relato || "").trim())
           ? `<button class="btn secundario" id="btn-fechar">Fechar o dia</button>` : ""}
         {# ⚑ REPETIR O DIA (14/11/2026). Ele: *"digamos que eu queira replicar
            um determinado relato para vários dias (…) esse dia aqui foi igual
@@ -932,7 +955,10 @@ function blocoDoRelato(){
              em outros dias</button>` : ""}
         ${d.situacao === "FECHADO"
           ? `<span class="etiqueta verde">fechado em ${momentoBR(d.fechado_em)}</span>` : ""}
-      </div>` : ""}
+      </div>
+      <p class="legenda-exigido"><b class="exigido">*</b>
+        tempo e relato são obrigatórios para gravar. Dia sem trabalho: marque
+        <b>não houve expediente</b> lá em cima.</p>` : ""}
       ${d.situacao === "FECHADO" ? `<p class="cartao-dica">Diário fechado é
         documento: corrigir daqui em diante pede o motivo, e fica registrado o
         que mudou.</p>` : ""}
