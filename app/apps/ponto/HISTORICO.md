@@ -5,7 +5,7 @@ junto com o `README.md` e o `PLANO.md`.
 
 ## 01/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) Fechamento parcial, automático todo dia N e liberação de 30 minutos
 
-**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. ⚠️ O fechamento automático nasce DESLIGADO: ele liga na tela.
+**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. O dono LIGOU o fechamento automático e FECHOU a compensação pela tela no mesmo dia (01/12/2026). Com o automático ligado, outubro e os meses antes dele já contam como fechados; novembro fecha sozinho em 10/12.
 
 O dono: *"vou fechar a folha e ela vai gerar extra. Se eu permitir lançar
 compensação usando um dia que já paguei extra o colaborador vai receber a
