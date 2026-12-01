@@ -15422,18 +15422,14 @@ def api_dp_caixa():
         with get_session() as s:
             usuario = _usuario_logado(s)
             if request.method == "GET":
-                from sqlalchemy import text as _text
-                lidas = s.execute(_text("""
-                    SELECT message_id, de, assunto, situacao, motivo, anexos,
-                           arquivados, processado_em, pedido_id
-                      FROM email_entrada_mensagens
-                     ORDER BY processado_em DESC LIMIT 100""")).mappings().all()
+                # 01/12/2026: pesquisável, e cada uma com a solicitação dela.
+                a = request.args
                 return jsonify({
                     "ok": True,
                     "config": email_entrada.configuracao(s),
-                    "mensagens": [{**{k: (str(v) if k == "processado_em" else v)
-                                      for k, v in dict(l).items()}}
-                                  for l in lidas]})
+                    "mensagens": email_entrada.listar_mensagens(
+                        s, busca=a.get("busca") or "", situacao=a.get("situacao") or "",
+                        de=a.get("de") or None, ate=a.get("ate") or None)})
             r = email_entrada.configurar(
                 s, request.get_json(silent=True) or {}, usuario)
             s.commit()

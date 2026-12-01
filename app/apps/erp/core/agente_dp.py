@@ -587,6 +587,25 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
             try:
                 r = svc_ct.cobrar(s, p["id"], usuario, pelo_agente=True)
                 cobrou += 1 if r.get("cobrou") else 0
+                # ⚑ 01/12/2026 — a cobrança entra no Diário. Ele: "foi algo que
+                # ele fez, mas não apareceu aqui. Qual é a diferença?"
+                from app.apps.erp.core import agente_diario
+                if r.get("cobrou"):
+                    agente_diario.registrar(
+                        s, "COBROU", f"{p.get('marca') or p['numero']}: cobrei a contabilidade "
+                        f"({r.get('vez')}ª cobrança) — {p['template_nome']} de "
+                        f"{p['colaborador_nome']}, vencido há {p['dias_atraso']} dia(s)."
+                        + (f" Cópia: {r['copia_nos_enviados']}." if r.get("copia_nos_enviados") else ""),
+                        pedido_id=p["id"])
+                elif r.get("escalou"):
+                    agente_diario.registrar(
+                        s, "ESCALOU", f"{p.get('marca') or p['numero']}: as cobranças acabaram sem "
+                        "retorno da contabilidade — parei de cobrar; é hora de alguém ligar.",
+                        pedido_id=p["id"])
+                elif r.get("erro"):
+                    agente_diario.registrar(
+                        s, "NAO_COBROU", f"{p.get('marca') or p['numero']}: a cobrança não saiu — "
+                        f"{r['erro']}", pedido_id=p["id"])
             except ErroValidacao as e:
                 logger.warning("ERP/agente: não cobrei o pedido %s — %s",
                                p["numero"], e)
@@ -608,8 +627,16 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                  f"{d['obra'] or '—'} venceu há {d['dias_atraso']} dia(s)")
         if m == "FAZ":
             try:
-                svc_portal.cobrar_devolucao(s, d["id"], usuario, pelo_agente=True)
+                rd = svc_portal.cobrar_devolucao(s, d["id"], usuario, pelo_agente=True)
                 cobrou += 1
+                from app.apps.erp.core import agente_diario
+                cid = s.execute(text("SELECT colaborador_id FROM dp_devolucoes WHERE id = :i"),
+                                {"i": d["id"]}).scalar()
+                agente_diario.registrar(
+                    s, "COBROU_OBRA", f"{d['numero']}: cobrei a obra {d['obra'] or '—'} pelo WhatsApp "
+                    f"({d['o_que']}) — vencida há {d['dias_atraso']} dia(s); "
+                    f"{rd.get('avisados', 0)} de {rd.get('telefones', 0)} telefone(s) avisado(s).",
+                    colaborador_id=cid)
             except ErroValidacao as e:
                 logger.warning("ERP/agente: não cobrei a devolução %s — %s",
                                d["numero"], e)

@@ -2,6 +2,25 @@
 {% block titulo %}Contabilidade e agente — ERP BWS{% endblock %}
 
 {% block filtros %}
+  {# ⚑ 01/12/2026 — a caixa de entrada pesquisável. Ele: "o sidebar não tem
+     nada (…) tem que poder buscar pelas informações de e-mail, pelo número da
+     SDP, remetente e tal." Aparece só na aba Caixa de entrada. #}
+  <div id="lado-caixa" class="oculto">
+    <div class="filtros-cab"><h2>Caixa de entrada</h2>
+      <button class="link-btn" id="cxf-limpar" type="button">Limpar</button></div>
+    <div class="busca"><span class="lupa">⌕</span>
+      <input id="cxf-busca" type="search" placeholder="SDP, remetente, assunto, pessoa…"></div>
+    <div class="filtro aberto"><button class="filtro-cab" type="button"><span>Situação</span>
+        <span class="seta">▾</span></button>
+      <div class="filtro-cont">
+        <label class="opcao"><input type="radio" name="cxf-sit" value="" checked><span class="rotulo">Todas</span></label>
+        <label class="opcao"><input type="radio" name="cxf-sit" value="CASADA"><span class="rotulo">Casadas com um pedido</span></label>
+        <label class="opcao"><input type="radio" name="cxf-sit" value="SEM_DONO"><span class="rotulo">Sem dono</span></label>
+        <label class="opcao"><input type="radio" name="cxf-sit" value="SEM_ANEXO"><span class="rotulo">Sem anexo</span></label>
+      </div></div>
+    <div class="campo"><label>De</label><input type="date" id="cxf-de"></div>
+    <div class="campo"><label>Até</label><input type="date" id="cxf-ate"></div>
+  </div>
   {% if pode.pedir_contabilidade %}
   {# 27/11/2026: o "+ Pedido" avulso saiu — todo pedido nasce de uma solicitação
      (a Diversa leva texto livre à contabilidade). Pedido dele: "Pode tirar". #}
@@ -11,33 +30,28 @@
 {% endblock %}
 
 {% block conteudo %}
-<h2>Contabilidade e agente <small>a configuração do agente e da contabilidade — o trabalho do dia a dia é em Solicitações</small></h2>
+<h2>Contabilidade e agente</h2>
 <div id="mensagem"></div>
-{# ⚑ TELA ÚNICA (26/11/2026). Ele: *"unificar (…) uma tela só, um número só"* e
-   esta tela *"vira basicamente configuração"*. O pedido à contabilidade se lê,
-   envia, cobra, recebe e conclui DENTRO da solicitação. Aqui ficam o diário do
-   agente (o que ele fez sozinho, para revisar), as rotinas, a caixa de
-   entrada e o endereço da contabilidade. 27/11/2026: saíram as abas "Todos os
-   e-mails" e "A devolver pela obra" e o "+ Pedido" (ele: "Pode tirar") — tudo
-   isso mora dentro de cada solicitação. #}
-<div class="cartao-dica" style="margin-bottom:10px">O dia a dia — ler, enviar,
-  cobrar, receber o retorno e concluir — fica em
-  <a href="/erp/dp/solicitacoes">Solicitações</a>, dentro de cada pedido.</div>
-{# PARA ONDE VÃO OS PEDIDOS: sem ele preenchido, nenhum pedido sai — por isso
-   fica em cima de tudo, e GRITA quando está vazio. #}
-<div id="para-quem" style="margin-bottom:12px"></div>
-
+{# ⚑ 01/12/2026 — ele: "de onde o DP manda, para onde a resposta volta, isso
+   aqui devia ser uma espécie de configurações (…) não precisa estar aqui." O
+   e-mail da contabilidade, a conta do DP e a caixa de entrada foram para a aba
+   ⚙️ Configurações; as explicações longas do alto saíram. #}
 <div class="subabas">
   <button class="subaba ativa" data-painel="diario">Diário do agente</button>
   <button class="subaba" data-painel="agente">As rotinas do agente</button>
   <button class="subaba" data-painel="caixa">Caixa de entrada</button>
   <button class="subaba" data-painel="sugestoes">O que o agente sugere</button>
+  <button class="subaba" data-painel="config">⚙️ Configurações</button>
 </div>
 
 <div id="painel-diario"></div>
 <div id="painel-agente" class="oculto"></div>
 <div id="painel-caixa" class="oculto"></div>
 <div id="painel-sugestoes" class="oculto"></div>
+<div id="painel-config" class="oculto">
+  <div id="para-quem" style="margin-bottom:14px"></div>
+  <div id="config-contas"></div>
+</div>
 
 {% endblock %}
 {% block scripts %}
@@ -170,7 +184,11 @@ function pintarSugestoes(){
   els("painel-sugestoes").innerHTML = !SUGESTOES.length
     ? `<div class="vazio">Nada sugerido. Com as rotinas em <b>Sugere</b>, o que o
         agente faria aparece aqui para você aprovar ou recusar.</div>`
-    : `<div class="tabela-wrap"><div class="tabela-rolagem">
+    : `<div class="cartao-dica" style="margin-bottom:8px"><b>Aplicar</b> faz o que a linha diz
+        (cobra a contabilidade, cobra a obra, abre ou conclui o pedido, preenche o cadastro) — como se
+        você tivesse clicado no botão de lá. <b>Recusar</b> só tira a sugestão da lista, com o motivo;
+        nada muda no pedido. Linha que é só aviso (ex.: "e-mail sem dono") não tem o que aplicar: recuse.</div>
+      <div class="tabela-wrap"><div class="tabela-rolagem">
       <table><thead><tr><th>Quando</th><th>Rotina</th><th>O que ele faria</th>
         <th></th></tr></thead><tbody>
       ${SUGESTOES.map(g => `<tr>
@@ -270,12 +288,19 @@ async function carregarCaixa(){
   try {
     // DUAS chamadas, em paralelo: a conta de saída e a caixa de entrada. É uma
     // ida de rede, não duas em fila.
+    const q = new URLSearchParams();
+    if (els("cxf-busca").value.trim()) q.set("busca", els("cxf-busca").value.trim());
+    const sit = (document.querySelector("input[name=cxf-sit]:checked") || {}).value;
+    if (sit) q.set("situacao", sit);
+    if (els("cxf-de").value) q.set("de", els("cxf-de").value);
+    if (els("cxf-ate").value) q.set("ate", els("cxf-ate").value);
     const [cx, cd] = await Promise.all([
-      api("/erp/api/dp/caixa"),
+      api(`/erp/api/dp/caixa?${q}`),
       api("/erp/api/dp/email").catch(e => ({config: {}, falta: e.message})),
     ]);
     CAIXA = cx; CONTA_DP = cd;
     pintarCaixa();
+    pintarConfigContas();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
@@ -359,14 +384,10 @@ async function testarContaDoDp(){
   } catch(e){ aviso("cd-msg", e.message, "erro"); }
 }
 
-function pintarCaixa(){
+function pintarConfigContas(){
   const c = CAIXA.config || {};
-  els("painel-caixa").innerHTML = blocoDaContaDoDp() + `
-    <h3 style="margin:0 0 4px">📥 Para onde a resposta volta</h3>
-    <div class="cartao-dica">É daqui que o agente lê o retorno da contabilidade:
-      ele casa cada resposta com o pedido que a originou, baixa os anexos e
-      arquiva no Drive com o tipo esperado — <b>sem ninguém jogar anexo</b>.
-      ${c.usavel ? "" : `<br><b>Falta configurar</b> servidor, usuário e senha.`}</div>
+  els("config-contas").innerHTML = blocoDaContaDoDp() + `<div class="cartao">
+    <h3 style="margin:0 0 4px">📥 Para onde a resposta volta (a caixa que o agente lê)</h3>
     <div class="kpis" style="margin-top:10px">
       <div class="kpi estatico ${c.usavel ? "verde" : "ambar"}">
         <div class="kpi-rotulo">Configuração</div>
@@ -375,33 +396,49 @@ function pintarCaixa(){
       <div class="kpi estatico"><div class="kpi-rotulo">Servidor</div>
         <div class="kpi-valor" style="font-size:16px">${escapar(c.servidor || "—")}</div>
         <div class="kpi-sub">porta ${c.porta || "—"} · pasta ${escapar(c.pasta || "INBOX")}</div></div>
-      <div class="kpi estatico"><div class="kpi-rotulo">Mensagens lidas</div>
-        <div class="kpi-valor">${(CAIXA.mensagens || []).length}</div></div>
     </div>
     ${PODE_PEDIR ? `<div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
       <button class="btn secundario" id="cx-config">Configurar a caixa</button>
-      <button class="btn secundario" id="cx-testar">Testar a conexão</button>
-      <button class="btn secundario" id="cx-conferir">Ler sem gravar</button>
-      <button class="btn" id="cx-ler">Ler agora</button></div>` : ""}
-    <div id="cx-msg" style="margin-top:10px"></div>
-    ${(CAIXA.mensagens || []).length ? `<div class="tabela-wrap" style="margin-top:10px">
-      <div class="tabela-rolagem"><table>
-      <thead><tr><th>Quando</th><th>De</th><th>Assunto</th><th>Anexos</th>
-        <th>Situação</th><th>Observação</th></tr></thead><tbody>
-      ${CAIXA.mensagens.map(m => `<tr>
-        <td style="white-space:nowrap">${momentoBR(m.processado_em)}</td>
-        <td class="desc">${escapar(m.de || "—")}</td>
-        <td class="desc">${escapar(m.assunto || "—")}</td>
-        <td class="direita">${m.arquivados}/${m.anexos}</td>
-        <td><span class="etiqueta ${m.situacao === "CASADA" ? "verde"
-            : m.situacao === "SEM_DONO" ? "ambar" : ""}">${escapar(m.situacao)}</span></td>
-        <td class="desc">${escapar(m.motivo || "")}</td></tr>`).join("")}
-      </tbody></table></div></div>` : ""}`;
+      <button class="btn secundario" id="cx-testar">Testar a conexão</button></div>` : ""}
+    <div id="cfg-msg" style="margin-top:10px"></div></div>`;
   const liga = (id, fn) => { if (els(id)) els(id).addEventListener("click", fn); };
   liga("cd-config", configurarContaDoDp);
   liga("cd-testar", testarContaDoDp);
   liga("cx-config", configurarCaixa);
   liga("cx-testar", () => acaoCaixa("testar"));
+}
+
+{# ⚑ 01/12/2026 — cada e-mail casado abre a solicitação dele. Ele: "se tiver
+   alguma associação, alguma solicitação, a gente poder clicar e abrir." #}
+const ROTULO_CAIXA = {CASADA: "casada", SEM_DONO: "sem dono", SEM_ANEXO: "sem anexo",
+                      IGNORADA: "ignorada", FALHOU: "falhou", LIDA: "lida"};
+function pintarCaixa(){
+  const ms = CAIXA.mensagens || [];
+  els("painel-caixa").innerHTML = `
+    ${PODE_PEDIR ? `<div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+      <button class="btn" id="cx-ler">Ler agora</button>
+      <button class="btn secundario" id="cx-conferir">Ler sem gravar</button>
+      <small class="desc">${ms.length} mensagem(ns) na lista · a configuração fica em ⚙️ Configurações</small></div>` : ""}
+    <div id="cx-msg" style="margin-top:10px"></div>
+    ${ms.length ? `<div class="tabela-wrap" style="margin-top:10px">
+      <div class="tabela-rolagem"><table>
+      <thead><tr><th>Quando</th><th>De</th><th>Assunto</th><th>Solicitação</th><th>Anexos</th>
+        <th>Situação</th><th>Observação</th></tr></thead><tbody>
+      ${ms.map(m => `<tr>
+        <td style="white-space:nowrap">${momentoBR(m.processado_em)}</td>
+        <td class="desc">${escapar(m.de || "—")}</td>
+        <td class="desc">${escapar(m.assunto || "—")}</td>
+        <td style="white-space:nowrap">${m.solicitacao_id
+          ? `<a class="link-btn" href="/erp/dp/solicitacoes?pedido=${m.solicitacao_id}">${escapar(m.solicitacao_numero)}</a>
+             ${m.pessoa ? `<br><small class="desc">${escapar(m.pessoa)}</small>` : ""}`
+          : m.devolucao_numero ? `${escapar(m.devolucao_numero)}${m.pessoa ? `<br><small class="desc">${escapar(m.pessoa)}</small>` : ""}`
+          : m.pedido_numero ? escapar(m.pedido_numero) : `<span class="suave">—</span>`}</td>
+        <td class="direita">${m.arquivados}/${m.anexos}</td>
+        <td><span class="etiqueta ${m.situacao === "CASADA" ? "verde"
+            : m.situacao === "SEM_DONO" ? "ambar" : ""}">${escapar(ROTULO_CAIXA[m.situacao] || m.situacao)}</span></td>
+        <td class="desc">${escapar(m.motivo || "")}</td></tr>`).join("")}
+      </tbody></table></div></div>` : `<div class="vazio">Nenhuma mensagem neste recorte.</div>`}`;
+  const liga = (id, fn) => { if (els(id)) els(id).addEventListener("click", fn); };
   liga("cx-conferir", () => acaoCaixa("conferir"));
   liga("cx-ler", () => acaoCaixa("ler"));
 }
@@ -435,7 +472,7 @@ async function acaoCaixa(qual){
   try {
     const r = await api(`/erp/api/dp/caixa/${qual}`, {method: "POST"});
     if (qual === "testar") {
-      aviso("cx-msg", `Conectou. ${r.nao_lidas} mensagem(ns) não lida(s).`, "ok");
+      aviso("cfg-msg", `Conectou. ${r.nao_lidas} mensagem(ns) não lida(s).`, "ok");
     } else if (qual === "ler") {
       // ⚑ "LER AGORA" PASSOU A SER UM PEDIDO (30/11/2026). A leitura inteira
       // dentro do clique custava 40 s de média e 106 s no pior caso, segurando
@@ -462,15 +499,25 @@ document.querySelectorAll("[data-painel]").forEach(b =>
   b.addEventListener("click", () => {
     document.querySelectorAll("[data-painel]").forEach(x =>
       x.classList.toggle("ativa", x === b));
-    ["diario", "agente", "caixa", "sugestoes"].forEach(p =>
+    ["diario", "agente", "caixa", "sugestoes", "config"].forEach(p =>
       els("painel-" + p).classList.toggle("oculto", p !== b.dataset.painel));
-    if (b.dataset.painel === "caixa") carregarCaixa();
+    els("lado-caixa").classList.toggle("oculto", b.dataset.painel !== "caixa");
+    if (b.dataset.painel === "caixa" || b.dataset.painel === "config") carregarCaixa();
     if (b.dataset.painel === "diario") carregarDiario();
   }));
 
 document.querySelectorAll(".filtro-cab").forEach(b =>
   b.addEventListener("click", () => b.parentElement.classList.toggle("aberto")));
 if (els("btn-rodar")) els("btn-rodar").addEventListener("click", rodarAgora);
+let ESPERA_CX = null;
+els("cxf-busca").addEventListener("input", () => { clearTimeout(ESPERA_CX); ESPERA_CX = setTimeout(carregarCaixa, 350); });
+document.querySelectorAll("input[name=cxf-sit]").forEach(i => i.addEventListener("change", carregarCaixa));
+["cxf-de", "cxf-ate"].forEach(id => els(id).addEventListener("change", carregarCaixa));
+els("cxf-limpar").addEventListener("click", () => {
+  els("cxf-busca").value = ""; els("cxf-de").value = ""; els("cxf-ate").value = "";
+  document.querySelector("input[name=cxf-sit][value='']").checked = true;
+  carregarCaixa();
+});
 carregar();
 carregarDiario();
 </script>

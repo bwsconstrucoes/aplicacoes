@@ -1833,3 +1833,25 @@ def test_a_admissao_vai_a_contabilidade_com_o_cadastro_completo():
     assert "RG: 1234567 — SSP/CE — emitido em 06/05/2010" in corpo
     assert "Endereço: RUA A, 10, CENTRO, FORTALEZA/CE, CEP 60000000" in corpo
     assert "CTPS: série" not in corpo and "Nome do pai" not in corpo, "campo vazio não sai"
+
+
+@pytestmark_banco
+def test_a_cobranca_do_agente_entra_no_diario(mundo, monkeypatch):
+    """Ele: *"foi algo que ele fez, mas não apareceu aqui. Qual é a diferença?"*"""
+    import datetime as dt
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core import contabilidade as svc_ct
+    s, c, p, pid, _ = _dependente_enviado(mundo, monkeypatch)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = CURRENT_DATE - 3 WHERE id = :i"),
+              {"i": pid})
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('cobranca','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    monkeypatch.setattr(svc_ct, "cobrar", lambda s_, i, u, **k: {"cobrou": True, "vez": 1,
+                                                                   "copia_nos_enviados": "guardado em Enviados"})
+    hoje = dt.date.today()
+    while hoje.weekday() >= 5:
+        hoje -= dt.timedelta(days=1)
+    agente_dp.rodar_cobranca(s, None, hoje=hoje)
+    texto = s.execute(text("SELECT texto FROM dp_agente_acoes WHERE acao = 'COBROU' AND pedido_id = :p"),
+                      {"p": pid}).scalar()
+    assert texto and "1ª cobrança" in texto and "Enviados" in texto

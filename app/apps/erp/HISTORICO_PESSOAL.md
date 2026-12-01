@@ -552,6 +552,32 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (6) — Contabilidade e agente: aba ⚙️ Configurações; caixa pesquisável e ligada à SDP; cobrança no Diário
+
+Ele: *"de onde o DP manda, para onde a resposta volta, isso aqui devia ser uma
+espécie de configurações (…) não precisa estar aqui"*; *"a partir da caixa
+(…) clicar e abrir a solicitação"*; *"o e-mail aqui deveria ser pesquisável
+(…) pelo número da SDP, remetente"*; e *"a cobrança que o agente fez (…) não
+apareceu [no Diário]. Qual é a diferença?"*
+
+- Aba nova **⚙️ Configurações**: o e-mail da contabilidade, a conta de envio do
+  DP e a caixa que o agente lê. Saíram do alto as explicações longas e o
+  "Para onde vão os pedidos".
+- **Caixa de entrada** só com a lista: coluna "Solicitação" (link que abre a
+  SDP) e a pessoa; barra lateral com busca (assunto, remetente, texto, SDP,
+  CT, devolução, pessoa), situação e período (`email_entrada.listar_mensagens`,
+  uma consulta).
+- **O que o agente sugere**: uma linha diz o que Aplicar e Recusar fazem.
+- **Diário**: a cobrança do agente passou a entrar (COBROU, com a cópia em
+  Enviados; ESCALOU quando as cobranças acabam; NAO_COBROU se o e-mail não
+  saiu; COBROU_OBRA na devolução cobrada por WhatsApp). Antes só entrava o que
+  ele fazia pelo retorno (conferir, concluir, enviar, avisar). A cobrança de
+  01/12 de manhã, anterior a isto, não está no Diário — está no histórico do
+  e-mail do pedido.
+- **Pendente com ele:** as sugestões "e-mail sem dono" (uma por e-mail que não
+  é do DP, 15–20 por dia) não têm o que aplicar e repetem o que a caixa já
+  mostra. Proposto parar de criá-las; esperando o "pode".
+
 ### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
 
 **Publicado em 01/12/2026.** Sem migração.
