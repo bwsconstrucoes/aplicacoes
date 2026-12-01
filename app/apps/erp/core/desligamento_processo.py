@@ -671,8 +671,17 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
                                   "situacao": pedido["situacao"]}
 
         elif cod == "DOCUMENTACAO":
+            # ⚑ 01/12/2026 — o passo seguinte já feito prova que a documentação
+            # voltou, mesmo que por fora (WhatsApp, e-mail pessoal). Ele: "nós
+            # já avançamos a etapa (…) ele tá cobrando algo da contabilidade mas
+            # que já afirmamos ter encaminhado pra obra."
+            depois = _passo_seguinte_feito(marcas, dev)
             if pedido is None or pedido["situacao"] == "RASCUNHO":
                 item["detalhe"] = "depois do pedido à contabilidade"
+            elif depois and pedido["situacao"] in ("ENVIADO", "COBRADO"):
+                item["estado"] = "FEITO"
+                item["detalhe"] = ("voltou por fora do sistema — a documentação já foi "
+                                   "para a obra")
             elif pedido["situacao"] in ("RESPONDIDO", "CONCLUIDO"):
                 item["estado"] = "FEITO"
                 item["detalhe"] = f"voltou no {pedido['marca']}"
@@ -816,6 +825,31 @@ def _gravar(s: Session, solicitacao_id: int, passo: str, situacao: str,
          "u": usuario.id if usuario else None})
 
 
+def _passo_seguinte_feito(marcas: dict, dev: Optional[dict]) -> bool:
+    """A documentação já foi para a obra (pelo sistema ou marcado à mão), ou já
+    voltou assinada — então a contabilidade devolveu, por onde quer que tenha sido."""
+    if dev is not None:
+        return True
+    return any((marcas.get(c) or {}).get("situacao") == "FEITO" for c in ("ENCAMINHADA", "ASSINADA"))
+
+
+def retorno_por_fora(s: Session, sol: dict[str, Any], usuario: Optional[Usuario],
+                     motivo: str) -> bool:
+    """Dá o pedido de rescisão à contabilidade como devolvido (sem documento no
+    sistema) quando o processo já andou além dele — e a cobrança para. Devolve
+    se mudou alguma coisa."""
+    from app.apps.erp.core import contabilidade as svc_ct
+    pedido = _pedido_a_contabilidade(s, sol)
+    if not pedido or pedido["situacao"] not in ("ENVIADO", "COBRADO"):
+        return False
+    svc_ct.receber(s, int(pedido["id"]), usuario, documento_id=None, lido={},
+                   pelo_agente=usuario is None)
+    svc_ct._evento(s, int(pedido["id"]), "AVISO",
+                   f"retorno recebido por fora do sistema — {motivo}", {}, usuario,
+                   usuario is None)
+    return True
+
+
 def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
            usuario: Optional[Usuario]) -> dict[str, Any]:
     """Marca um passo: feito, dispensado, desfeito, ou o lançamento ligado.
@@ -916,6 +950,10 @@ def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
         _gravar(s, sol["id"], passo, "FEITO", usuario, observacao=obs)
         _evento(s, sol["id"], "PASSO_FEITO",
                 {"passo": meta["rotulo"], "observacao": obs}, usuario)
+        if passo in ("ENCAMINHADA", "ASSINADA"):
+            # A documentação já está com a obra: a contabilidade devolveu, e não
+            # se cobra mais dela (01/12/2026).
+            retorno_por_fora(s, sol, usuario, f"o DP marcou “{meta['rotulo']}”: {obs}"[:300])
         return {"passo": passo, "estado": "FEITO"}
 
     raise ErroValidacao("Ação desconhecida para o passo.")

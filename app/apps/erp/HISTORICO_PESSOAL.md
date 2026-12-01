@@ -552,6 +552,22 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 01/12/2026 (4) — A rescisão que voltou POR FORA não é mais cobrada da contabilidade
+
+Ele, num desligamento: o DP marcou à mão "A documentação foi para a obra colher
+a assinatura" (*"enviados via WhatsApp e também recebidos, devidamente
+assinados, pelo mesmo canal"*), mas o passo anterior seguia "esperando a
+contabilidade, prazo 04/12" — e o agente cobraria a contabilidade ao vencer.
+
+- `desligamento_processo`: se o passo da obra (ENCAMINHADA) ou o da assinada
+  (ASSINADA) está feito, "A contabilidade devolveu" conta FEITO ("voltou por
+  fora do sistema"); ao marcar um desses à mão, o e-mail da rescisão vira
+  RESPONDIDO com o evento "retorno recebido por fora do sistema"
+  (`retorno_por_fora`).
+- `agente_dp.rodar_cobranca`: antes de cobrar uma rescisão vencida, olha o
+  processo; se a documentação já foi para a obra, dá como devolvida e NÃO
+  cobra (é o que resolve o caso que já estava marcado antes do conserto).
+
 ### 01/12/2026 (3) — Colaboradores: busca e coluna pelo ID Fortes
 
 Ele: *"consigo consultar alguém pelo ID Fortes?"* e *"consigo gerar um

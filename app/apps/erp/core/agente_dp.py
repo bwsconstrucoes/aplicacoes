@@ -533,6 +533,26 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
 # ===========================================================================
 # R4 · COBRANÇA — a rotina diária, determinística
 # ===========================================================================
+def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
+    if p.get("template") != "DESLIGAMENTO":
+        return False
+    sol_id = s.execute(text("SELECT solicitacao_id FROM dp_pedidos WHERE id = :i"),
+                       {"i": p["id"]}).scalar()
+    if not sol_id:
+        return False
+    try:
+        from app.apps.erp.core import desligamento_processo as proc
+        from app.apps.erp.core.pessoal_solicitacoes import ler as ler_sol
+        sol = ler_sol(s, int(sol_id))
+        marcas = proc._marcas(s, int(sol_id))
+        if not proc._passo_seguinte_feito(marcas, proc._devolucao(s, sol, proc._pedido_a_contabilidade(s, sol))):
+            return False
+        return proc.retorno_por_fora(s, sol, None, "a documentação já tinha ido para a obra")
+    except Exception:  # noqa: BLE001 — na dúvida, segue a cobrança normal
+        logger.warning("Agente: não consegui olhar o processo do pedido %s", p.get("id"), exc_info=True)
+        return False
+
+
 def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                    *, hoje: Optional[date] = None) -> dict[str, Any]:
     """Varre os pedidos vencidos e cobra (ou sugere a cobrança).
@@ -551,6 +571,11 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
 
     vencidos = svc_ct.listar(s, atrasados=True)
     cobrou = sugeriu = 0
+    # ⚑ 01/12/2026 — NÃO COBRA O QUE JÁ VOLTOU POR FORA: rescisão cujo processo
+    # já mandou a documentação para a obra (pelo sistema ou marcado à mão) é
+    # dada como devolvida, e sai da cobrança. Ele: "ele tá cobrando algo da
+    # contabilidade mas que já afirmamos ter encaminhado pra obra."
+    vencidos = [p for p in vencidos if not _ja_voltou_por_fora(s, p)]
     for p in vencidos:
         regra = svc_ct.TEMPLATES.get(p["template"], {})
         texto = (f"o pedido {p['numero']} ({p['template_nome']}) de "
