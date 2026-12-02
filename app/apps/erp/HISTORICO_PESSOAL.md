@@ -568,6 +568,18 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (5) — A SDP abre por cima da Contabilidade, sem sair da tela
+
+Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de solicitações
+(…) quando deveria abrir o modal com a SDP aqui dentro mesmo."*
+
+- `abrirSolicitacaoNaJanela(id)` e o atalho `data-abrir-sdp`, no `erp_base.html` (arquivo compartilhado).
+  Abrem a MESMA tela de Solicitações em modo `embutido` (`?embutido=1`) dentro de uma janela. É a regra
+  de 17/11 da ficha da pessoa: reusar a tela, não fazer outra. No modo embutido a janela do pedido ocupa
+  o quadro todo, e fechar o pedido fecha a janela de fora (mensagem `bws-sdp`).
+- Ligado no Diário do Agente e na Caixa de entrada da tela Contabilidade e agente. Outra tela que
+  mostre o número de uma SDP pode ganhar o mesmo comportamento com `data-abrir-sdp="<id>"`.
+
 ### 02/12/2026 (4) — Desligamento: o aviso prévio corre em paralelo com a rescisão; papel para imprimir; "lembrar a obra"
 
 Pedido dele, num caso real de aviso esperando assinatura:

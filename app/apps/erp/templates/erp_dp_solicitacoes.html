@@ -1989,6 +1989,14 @@ carregar().then(() => {
   const n = new URLSearchParams(location.search).get("pedido");
   if (/^\d+$/.test(n || "")) abrirPedido(Number(n));
 });
+{# 02/12/2026: aberta DENTRO de outra tela (`abrirSolicitacaoNaJanela`, no
+   erp_base), fechar o pedido fecha a janela de fora — senão sobraria a tela
+   vazia. #}
+{% if embutido %}
+els("dlg").addEventListener("close", () => {
+  if (window.parent !== window) window.parent.postMessage({tipo: "bws-sdp", acao: "fechar"}, location.origin);
+});
+{% endif %}
 botoesDeExportar("exportar");
 </script>
 {% endblock %}
