@@ -1123,7 +1123,17 @@ def _executar_em_fases(plans: List[ExecutionPlan], card_data: dict, payload: dic
                 plan.responses['zapi'] = [{'ok': False, 'status': 0, 'error': str(e)}]
                 plan.responses['fila_zapi'] = enqueue_failure(plan, 'zapi', 'zapi_exception', str(e), payload)
                 plan.whatsapp_messages = []
-            _copiar_comprovante_para_a_obra(plan)
+
+    # ── Fase 6: a cópia do comprovante para quem acompanha a obra ─────────────
+    #
+    # ⚑ FORA DO `enviar_whatsapp`, DE PROPÓSITO (02/12/2026). Na primeira versão
+    # a cópia ficava dentro da fase 5 — e a tela de Comprovantes do Análise de
+    # SPs manda a baixa com `enviar_whatsapp: False` (não quer mensagem para
+    # fornecedor). Resultado, achado pelo dono no mesmo dia: comprovante baixado,
+    # grupo cadastrado, e nenhuma cópia — nem registro dela. A cópia é outro
+    # efeito, ligado só pelo cadastro em Mensagens › Encaminhar comprovantes.
+    for plan in confirmados:
+        _copiar_comprovante_para_a_obra(plan)
 
     return saida
 

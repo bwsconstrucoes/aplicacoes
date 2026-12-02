@@ -207,7 +207,10 @@ def obras_dos_centros(conn, centros: list[str]) -> list[int]:
     quando aponta UMA obra (texto curto que casa com três obras não é obra
     nenhuma). "123 - NOME" tenta também cada pedaço."""
     ids: list[int] = []
-    for cc in centros or []:
+    # Uma célula da SPsBD pode trazer várias obras ("OBRA1, OBRA2" / ";" / "/")
+    # — o mesmo separador que o Análise de SPs usa (`SEPARADOR_DE_OBRAS`).
+    separados = [p for cc in (centros or []) for p in re.split(r"\s*[,;/]\s*", _limpo(cc)) if p.strip()]
+    for cc in separados:
         alvo = _limpo(cc)
         if not alvo:
             continue
@@ -398,3 +401,65 @@ def grupos_do_whatsapp() -> list[dict]:
         if len(itens or []) < 200:
             break
     return sorted(grupos, key=lambda g: g["nome"].lower())
+
+
+# ---------------------------------------------------------------------------
+# "ENVIAR AO GRUPO" A PARTIR DO REGISTRO PAGO (02/12/2026)
+#
+# Ele: *"a partir de análise SP, de dentro do registro pago, eu conseguisse
+# enviar a informação de pagamento ao grupo, com aquela mensagem padrão e o
+# comprovante."* O BOTÃO é do Análise de SPs (a tela é dele); o ENVIO é daqui —
+# a mesma decisão de quem recebe, o mesmo teto, o mesmo registro. O Análise de
+# SPs chama estas duas funções e não reimplementa nada.
+# ---------------------------------------------------------------------------
+def quem_recebe(centros: list[str]) -> list[dict]:
+    """Os destinatários ativos das obras destes centros de custo — para a tela
+    só mostrar o botão quando há para quem mandar. [] se a migração 135 não
+    estiver aplicada ou o banco não responder (o botão simplesmente some)."""
+    try:
+        if not db.disponivel():
+            return []
+        with db.conexao() as conn:
+            if not instalado(conn):
+                return []
+            return [{"id": d["id"], "nome": d["nome"], "tipo": d["tipo"], "canal": d["canal"]}
+                    for d in destinos_das_obras(conn, obras_dos_centros(conn, centros))]
+    except Exception:  # noqa: BLE001
+        logger.warning("Mensagens: não consegui saber quem recebe a cópia", exc_info=True)
+        return []
+
+
+def enviar_agora(*, sp: str, centros: list[str], mensagem: str, arquivo_url: str = "",
+                 nome_arquivo: str = "", por: str = "") -> dict:
+    """Manda AGORA (sem segundo plano) a mensagem e o comprovante para quem
+    acompanha as obras da SP — inclusive para quem já recebeu: é o "mandar de
+    novo" de quem clicou. Devolve, por destinatário, o que aconteceu:
+        {"obras": [ids], "destinos": [{"nome", "status", "detalhe"}]}
+    status: ENVIADO | FALHOU | SEM_DESTINO | LIMITE | DESLIGADO | BARRADO."""
+    sp = str(sp or "").strip()
+    if not sp:
+        raise ValueError("informe o número da SP")
+    if not db.disponivel():
+        raise ValueError("a Mensageria não está disponível no banco agora")
+    with db.conexao() as conn:
+        if not instalado(conn):
+            raise ValueError("o encaminhamento de comprovantes ainda não está instalado (atualização 135)")
+        obras = obras_dos_centros(conn, centros)
+        destinos = destinos_das_obras(conn, obras)
+        decisao = core.decidir(conn, TIPO)
+    if not destinos:
+        return {"obras": obras, "destinos": []}
+    nome_arquivo = nome_arquivo or f"Comprovante de Pagamento - SP {sp}.pdf"
+    saida = []
+    for d in destinos:
+        status, detalhe = _enviar_um(d, decisao, mensagem, arquivo_url, nome_arquivo)
+        with db.conexao() as conn:
+            db.executar(conn, """INSERT INTO mensageria.comprovante_copias (sp, destino_id, status, detalhe)
+                                 VALUES (:s, :d, :st, :de)
+                                 ON CONFLICT (sp, destino_id) DO UPDATE
+                                    SET status = EXCLUDED.status, detalhe = EXCLUDED.detalhe, criado_em = now()""",
+                        s=sp, d=d["id"], st=status, de=(f"reenviado por {por}: " if por else "") + (detalhe or "")[:250])
+        saida.append({"nome": d["nome"], "status": status, "detalhe": detalhe})
+    logger.info("Mensagens: comprovante da SP %s enviado à mão por %s para %d destinatário(s)",
+                sp, por, len(saida))
+    return {"obras": obras, "destinos": saida}
