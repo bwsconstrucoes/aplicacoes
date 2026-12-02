@@ -2332,6 +2332,19 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
   nome — o nome vem do cadastro pelo CPF, telefone ou ID do Telegram; número
   que não é de ninguém do ERP aparece sem nome)
 
+### Encaminhar comprovantes (02/12/2026)
+- Quem recebe a cópia do comprovante da obra X? (Mensagens › Encaminhar
+  comprovantes, filtro por obra)
+- De quais obras o grupo Y recebe comprovante?
+- Quantas cópias o grupo Y recebeu nos últimos 30 dias? Quando foi a última?
+- A cópia do comprovante da SP 123 saiu? Para quem? (Enviadas, tipo "Cópia de
+  comprovante para a obra", busca pelo número da SP no texto)
+- Por que a cópia não chegou? (Enviadas: tipo desligado, WhatsApp desligado,
+  teto, sem Telegram, colaborador sem telefone completo)
+- ⚠️ "da obra X" aqui é **pelo centro de custo da SP**. SP de centro de custo que
+  não bate com nenhuma obra do ERP não gera cópia, e o sistema ainda NÃO lista
+  quais SPs ficaram sem cópia por isso. Falta: anotar a SP sem obra reconhecida.
+
 ### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
 - "Quem já pegou o contracheque do 13º?" — os robôs não registram as
   entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a

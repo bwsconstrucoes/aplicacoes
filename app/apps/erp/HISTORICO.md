@@ -136,6 +136,13 @@ tela de perfis. Levantamento feito: **59 telas no menu, 28 ações de entrada**
 (marcar uma seção do Ponto abre as 15 telas do Ponto) e **8 das 39 seções não
 abrem tela nenhuma** — são permissões dentro da tela, e na tela de cadastro
 parecem área. Três saídas propostas; nada feito.
+### ⚑ 02/12/2026 — (chat da Mensageria) MIGRAÇÃO 135, encaminhamento de comprovantes (registro entre áreas)
+
+A 135 cria duas tabelas no schema `mensageria` (`comprovante_destinos` e
+`comprovante_copias`) e não mexe em nada do ERP. Elas leem `public.obras` e
+`public.colaboradores` (chave estrangeira para o colaborador, com apagar em
+cascata). Detalhe em `app/apps/mensageria/HISTORICO.md`, 02/12/2026.
+
 ### ⚑ 27/11/2026 (2) — (chat do Financeiro) ASSINATURA DE CONTRATO À DISTÂNCIA; MIGRAÇÃO 132 (registro entre áreas)
 
 - **Migração 132** (`contrato_documentos`, `contrato_assinaturas`): só tabelas novas.

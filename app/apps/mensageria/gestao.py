@@ -28,7 +28,7 @@ from flask import jsonify, render_template_string, request
 from app.apps.erp import routes as R
 from app.apps.erp.routes import bp, login_obrigatorio, permissao
 
-from . import core, db, painel, telegram_cadastro as tc
+from . import comprovantes, core, db, painel, telegram_cadastro as tc
 
 logger = logging.getLogger("mensageria.gestao")
 
@@ -47,6 +47,8 @@ ABAS = [
     # intervalos, texto) mais a migração da planilha — que se mexe uma vez na
     # vida. Coisa de todo dia e coisa de uma vez não dividem página.
     ("msg_convite", "Convite e migração", "erp.mensagens_pagina_convite"),
+    # 02/12/2026 — a cópia do comprovante para quem acompanha a obra
+    ("msg_comprovantes", "Encaminhar comprovantes", "erp.mensagens_pagina_comprovantes"),
 ]
 MODULO = {
     "chave": "mensagens", "nome": "Mensagens", "sigla": "MSG",
@@ -525,6 +527,98 @@ def mensagens_api_pessoa_telegram(colaborador_id: int):
                                              por=_quem(), confirmar=bool(d.get("confirmar")))
         except LookupError:
             return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    return jsonify({"ok": True, **r})
+
+
+# ---------------------------------------------------------------------------
+# ENCAMINHAR COMPROVANTES (02/12/2026) — quem recebe a cópia do comprovante de
+# quais obras. A regra mora em `comprovantes.py`; aqui só a tela.
+# ---------------------------------------------------------------------------
+COMPROVANTES_ATRASADO = ("O encaminhamento de comprovantes ainda não está instalado no banco. Um "
+                         "administrador precisa abrir Configurações › Manutenção do banco e apertar "
+                         "“Aplicar atualizações do banco” (atualização 135).")
+
+
+@bp.route("/erp/mensagens/comprovantes")
+@login_obrigatorio
+@permissao("ver_mensagens")
+def mensagens_pagina_comprovantes():
+    return _pagina("msg_comprovantes")
+
+
+@bp.route("/erp/api/mensagens/comprovantes")
+@login_obrigatorio
+@permissao("ver_mensagens")
+@_api
+def mensagens_api_comprovantes():
+    obra = request.args.get("obra")
+    with db.conexao() as conn:
+        if not comprovantes.instalado(conn):
+            return jsonify({"ok": True, "banco_atrasado": True, "erro": COMPROVANTES_ATRASADO})
+        linhas = comprovantes.listar(conn, obra_id=int(obra) if obra and obra.isdigit() else None)
+        escolhidas = {i for l in comprovantes.listar(conn) for i in l["obras"]}
+        obras = db.todos(conn, """SELECT id, codigo, nome, status FROM public.obras
+                                   WHERE status = 'ATIVA' OR id = ANY(:e) ORDER BY codigo""", e=list(escolhidas))
+        politica = core.politica_do_tipo(conn, comprovantes.TIPO)
+        wa_ligado = core.whatsapp_ligado(conn)
+    from app.apps.erp.core.comum.rotulos import rotulo_da_obra
+    for l in linhas:
+        for k in ("criado_em", "atualizado_em", "ultima_copia"):
+            l[k] = _iso(l.get(k))
+    return jsonify({"ok": True, "destinos": linhas, "politica": politica, "whatsapp_ligado": wa_ligado,
+                    "obras": [{"id": o["id"], "rotulo": rotulo_da_obra(o["codigo"], o["nome"]),
+                               "ativa": o["status"] == "ATIVA"} for o in obras]})
+
+
+@bp.route("/erp/api/mensagens/comprovantes", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_salvar():
+    with db.conexao() as conn:
+        if not comprovantes.instalado(conn):
+            raise ValueError(COMPROVANTES_ATRASADO)
+        try:
+            d = comprovantes.salvar(conn, _corpo(), _quem())
+        except LookupError:
+            return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    for k in ("criado_em", "atualizado_em", "ultima_copia"):
+        d[k] = _iso(d.get(k))
+    return jsonify({"ok": True, "destino": d})
+
+
+@bp.route("/erp/api/mensagens/comprovantes/remover", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_remover():
+    try:
+        ident = int(_corpo().get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    with db.conexao() as conn:
+        try:
+            comprovantes.remover(conn, ident, _quem())
+        except LookupError:
+            return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/comprovantes/teste", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_teste():
+    """Manda uma mensagem de teste a UM destinatário, pelo mesmo caminho da
+    cópia — é o jeito de saber, antes do primeiro comprovante, se o ID do grupo
+    está certo e se o número da BWS está no grupo."""
+    try:
+        ident = int(_corpo().get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    r = comprovantes.testar(ident, _quem())
+    if r is None:
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
     return jsonify({"ok": True, **r})
 
 _registrar_no_menu()

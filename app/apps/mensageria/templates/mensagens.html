@@ -135,6 +135,14 @@
     ritmo do convite por WhatsApp, e a migração do cadastro que vinha da
     planilha. A gestão de quem recebe e quem não recebe está na aba
     <b>Cadastro do Telegram</b>.</div>
+{% elif aba_msg == "msg_comprovantes" %}
+  <div class="filtros-cab"><h2>Encaminhar comprovantes</h2></div>
+  <div class="campo"><label for="c-obra">Ver quem recebe de uma obra</label>
+    <select id="c-obra"><option value="">Todas as obras</option></select></div>
+  <div class="cartao-dica">Quando a baixa manda o comprovante a quem pediu a SP, manda também
+    uma <b>cópia</b> para quem está cadastrado aqui na obra da SP. A obra vem do <b>centro de
+    custo</b> da SP. A cópia é <b>uma mensagem</b>: o PDF do comprovante com o texto do pagamento
+    junto.</div>
 {% endif %}
 {% endblock %}
 
@@ -356,6 +364,31 @@
     <b>{nome}</b> vira o primeiro nome da pessoa e <b>{link}</b> o link pessoal.
   </div>
   <div id="tg-config">carregando…</div>
+</div>
+
+{% elif aba_msg == "msg_comprovantes" %}
+<h2>Encaminhar comprovantes <small>a cópia do comprovante para quem acompanha a obra</small></h2>
+<div id="c-situacao"></div>
+<div class="tabela-wrap">
+  <div class="tabela-barra"><span class="resumo" id="c-resumo">carregando…</span><span class="espaco"></span>
+    {% if pode.configurar_mensagens %}<button class="btn" id="c-novo" type="button">+ Quem recebe</button>{% endif %}</div>
+  <div class="tabela-rolagem"><div id="c-lista"></div></div>
+</div>
+<div class="cartao">
+  <div class="cartao-cab"><h3>A mensagem que vai</h3></div>
+  <div class="cartao-dica" style="margin-top:0">É o <b>mesmo texto</b> que quem pediu a SP recebe, como
+    legenda do PDF do comprovante:</div>
+  <pre style="white-space:pre-wrap; font-size:12.5px; background:var(--fundo-2, #f4f6f8); padding:10px 12px;
+       border-radius:8px; margin:6px 0 0">*Informação de Pagamento*
+
+*Nº da SP:* 1483033813
+Data do Pagamento: 25/11/2026
+Solicitante: FULANO DE TAL - 85999990000
+Centro de Custo: ESCALFREDAO
+Descrição: (a descrição da despesa, até 255 letras)
+Forma de Pagamento: PIX</pre>
+  <div class="cartao-dica">⚠️ A linha <b>Solicitante</b> leva o telefone de quem pediu a SP, e ele vai junto
+    para o grupo.</div>
 </div>
 
 {% elif aba_msg == "msg_envios" %}
@@ -975,6 +1008,146 @@ async function ver(){
 els("f-ver").addEventListener("click", ver);
 els("f-busca").addEventListener("keydown", ev => { if (ev.key === "Enter") ver(); });
 tiposNoFiltro().then(ver);
+
+{% elif aba_msg == "msg_comprovantes" %}
+// ===========================================================================
+// ENCAMINHAR COMPROVANTES (02/12/2026) — quem recebe a cópia, de quais obras.
+// ===========================================================================
+let C_DADOS = null;
+const C_TIPO = {COLABORADOR: "Colaborador", PESSOA: "Pessoa de fora", GRUPO: "Grupo do WhatsApp"};
+const C_SIT = {ENVIADO: "chegou", FALHOU: "falhou", SEM_DESTINO: "sem destino", LIMITE: "teto do WhatsApp",
+               DESLIGADO: "tipo desligado", BARRADO: "barrada"};
+
+async function carregarComprovantes(){
+  try {
+    const obra = els("c-obra").value;
+    const d = await api("/erp/api/mensagens/comprovantes" + (obra ? `?obra=${encodeURIComponent(obra)}` : ""));
+    if (d.banco_atrasado) {
+      els("c-situacao").innerHTML = `<div class="aviso alerta">${escapar(d.erro)}</div>`;
+      els("c-resumo").textContent = ""; els("c-lista").innerHTML = "";
+      const b = els("c-novo"); if (b) b.disabled = true;
+      return;
+    }
+    C_DADOS = d;
+    if (els("c-obra").options.length <= 1)
+      els("c-obra").innerHTML = '<option value="">Todas as obras</option>'
+        + d.obras.map(o => `<option value="${o.id}">${escapar(o.rotulo)}</option>`).join("");
+    desenharComprovantes(d);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+function desenharComprovantes(d){
+  const avisos = [];
+  if (d.politica === "DESLIGADO")
+    avisos.push("O tipo <b>Cópia de comprovante para a obra</b> está <b>Desligado</b> em Tipos e canais: nenhuma cópia sai.");
+  else if (d.politica === "TELEGRAM")
+    avisos.push("O tipo <b>Cópia de comprovante para a obra</b> está como <b>Só Telegram</b>: quem recebe por WhatsApp (grupos inclusive) fica sem a cópia.");
+  else if (d.politica === "WHATSAPP")
+    avisos.push("O tipo <b>Cópia de comprovante para a obra</b> está como <b>Só WhatsApp</b>: quem recebe por Telegram fica sem a cópia.");
+  if (!d.whatsapp_ligado)
+    avisos.push("O <b>WhatsApp está desligado</b> na aba Tipos e canais: as cópias por WhatsApp não saem até ele ser ligado.");
+  els("c-situacao").innerHTML = avisos.map(a => `<div class="aviso alerta">${a}</div>`).join("");
+  const L = d.destinos;
+  els("c-resumo").innerHTML = `<b>${L.length}</b> ${L.length === 1 ? "destinatário" : "destinatários"}`;
+  if (!L.length) {
+    els("c-lista").innerHTML = '<div class="aviso info" style="margin:12px">Ninguém cadastrado'
+      + (els("c-obra").value ? " para esta obra" : "") + ". Nenhuma cópia sai até alguém ser cadastrado.</div>";
+    return;
+  }
+  els("c-lista").innerHTML = '<table><thead><tr><th>Quem recebe</th><th>Por onde</th><th>Obras</th><th>Cópias (30 dias)</th>'
+    + (PODE_CONFIGURAR ? "<th></th>" : "") + "</tr></thead><tbody>"
+    + L.map(l => {
+        const quem = l.tipo === "COLABORADOR"
+          ? `<a href="#" class="elo" data-ficha="${l.colaborador_id}"><b>${escapar(l.nome)}</b></a>`
+          : `<b>${escapar(l.nome)}</b>`;
+        const onde = l.tipo === "GRUPO" ? `WhatsApp · grupo<br><small class="mono">${escapar(l.destino)}</small>`
+          : (l.canal === "TELEGRAM" ? "Telegram" : "WhatsApp")
+            + (l.destino ? `<br><small>${escapar(l.canal === "TELEGRAM" ? "ID " + l.destino : telefoneBonito(l.destino))}</small>` : "");
+        const falta = l.sem_destino
+          ? `<br><small style="color:var(--vermelho)">⚠ ${l.canal === "TELEGRAM" ? "não tem Telegram ligado" : "sem telefone completo no cadastro"} — a cópia não chega</small>` : "";
+        return `<tr${l.ativo ? "" : ' style="opacity:.55"'}><td>${quem}<br><small>${C_TIPO[l.tipo]}${l.ativo ? "" : " · pausado"}</small></td>
+          <td style="white-space:nowrap">${onde}${falta}</td>
+          <td style="white-space:normal; max-width:380px"><small>${l.obras_rotulo.map(o => escapar(o.rotulo)).join(" · ") || "—"}</small></td>
+          <td>${l.copias_30d || 0}${l.ultima_copia ? `<br><small>a última em ${new Date(l.ultima_copia).toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"})}</small>` : ""}</td>
+          ${PODE_CONFIGURAR ? `<td style="white-space:nowrap">
+            <button class="link-btn c-editar" data-id="${l.id}" type="button">editar</button><br>
+            <button class="link-btn c-testar" data-id="${l.id}" type="button" title="Manda uma mensagem de teste agora">testar</button><br>
+            <button class="link-btn c-remover" data-id="${l.id}" type="button">remover</button></td>` : ""}</tr>`;
+      }).join("") + "</tbody></table>";
+  document.querySelectorAll(".c-editar").forEach(b => b.addEventListener("click", () =>
+    editarDestino(C_DADOS.destinos.find(x => x.id === +b.dataset.id))));
+  document.querySelectorAll(".c-testar").forEach(b => b.addEventListener("click", () => testarDestino(+b.dataset.id, b)));
+  document.querySelectorAll(".c-remover").forEach(b => b.addEventListener("click", () => removerDestino(+b.dataset.id)));
+}
+
+async function editarDestino(atual){
+  const novo = !atual;
+  const tipoDe = v => novo ? v.tipo : atual.tipo;
+  const campos = [];
+  if (novo) campos.push({rotulo: "Quem recebe", nome: "tipo", tipo: "select", valor: "GRUPO",
+    opcoes: [{valor: "GRUPO", rotulo: "Grupo do WhatsApp"}, {valor: "COLABORADOR", rotulo: "Colaborador do cadastro"},
+             {valor: "PESSOA", rotulo: "Pessoa de fora (nome e telefone)"}]});
+  else campos.push({rotulo: C_TIPO[atual.tipo], tipo: "leitura", valor: atual.nome});
+  if (novo) campos.push({rotulo: "Colaborador", nome: "colaborador_id", tipo: "pessoa",
+    mostrar_se: v => tipoDe(v) === "COLABORADOR", obrigatorio_se: v => tipoDe(v) === "COLABORADOR"});
+  campos.push({rotulo: "Recebe por", nome: "canal", tipo: "select", valor: (atual && atual.canal) || "TELEGRAM",
+    opcoes: [{valor: "TELEGRAM", rotulo: "Telegram"}, {valor: "WHATSAPP", rotulo: "WhatsApp"}],
+    mostrar_se: v => tipoDe(v) === "COLABORADOR"});
+  campos.push({rotulo: "Nome", nome: "nome", valor: atual ? atual.nome : "",
+    mostrar_se: v => tipoDe(v) !== "COLABORADOR", obrigatorio_se: v => tipoDe(v) !== "COLABORADOR",
+    dica_de: v => tipoDe(v) === "GRUPO" ? "O nome do grupo, como aparece no WhatsApp — só para vocês reconhecerem aqui."
+                                        : "O nome da pessoa."});
+  campos.push({rotulo: "Telefone", nome: "telefone", valor: atual && atual.tipo === "PESSOA" ? atual.destino.replace(/^55/, "") : "",
+    exemplo: "(85) 99999-0000", mostrar_se: v => tipoDe(v) === "PESSOA", obrigatorio_se: v => tipoDe(v) === "PESSOA"});
+  campos.push({rotulo: "ID do grupo", nome: "destino", valor: atual && atual.tipo === "GRUPO" ? atual.destino : "",
+    exemplo: "120363012345678901-group", mostrar_se: v => tipoDe(v) === "GRUPO", obrigatorio_se: v => tipoDe(v) === "GRUPO",
+    dica: "O ID que o Z-API mostra para o grupo (termina em “-group”). O número da BWS precisa estar no grupo. "
+        + "Depois de gravar, use <b>testar</b> para conferir."});
+  campos.push({rotulo: "Obras", nome: "obras", tipo: "caixas", altura: 260, obrigatorio: true,
+    valor: atual ? atual.obras : (els("c-obra").value ? [+els("c-obra").value] : []),
+    opcoes: C_DADOS.obras.map(o => ({valor: o.id, rotulo: escapar(o.rotulo) + (o.ativa ? "" : " <small>(encerrada)</small>")}))});
+  if (!novo) campos.push({rotulo: "Situação", nome: "ativo", tipo: "select", valor: atual.ativo ? "1" : "0",
+    opcoes: [{valor: "1", rotulo: "Recebendo"}, {valor: "0", rotulo: "Pausado (não recebe)"}]});
+  const r = await perguntar({titulo: novo ? "Quem recebe a cópia do comprovante" : "Editar " + atual.nome,
+                             campos, textoOk: "Gravar"});
+  if (!r) return;
+  const corpo = {...r, obras: (r.obras || []).map(Number)};
+  if (!novo) Object.assign(corpo, {id: atual.id, tipo: atual.tipo, colaborador_id: atual.colaborador_id,
+                                   ativo: r.ativo === "1"});
+  try {
+    await api("/erp/api/mensagens/comprovantes", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                  body: JSON.stringify(corpo)});
+    aviso("mensagem", "Gravado.", "ok");
+    carregarComprovantes();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function testarDestino(id, botao){
+  botao.disabled = true; botao.textContent = "mandando…";
+  try {
+    const r = await api("/erp/api/mensagens/comprovantes/teste", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+    aviso("mensagem", r.status === "ENVIADO" ? "Teste enviado. Confira se chegou."
+      : `O teste não saiu (${escapar(C_SIT[r.status] || r.status)}): ${escapar(r.detalhe || "")}`, r.status === "ENVIADO" ? "ok" : "erro");
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+  botao.disabled = false; botao.textContent = "testar";
+  carregarComprovantes();
+}
+
+async function removerDestino(id){
+  const d = C_DADOS.destinos.find(x => x.id === id);
+  if (!confirm(`Remover ${d ? d.nome : "este destinatário"}? Ele deixa de receber a cópia dos comprovantes.`)) return;
+  try {
+    await api("/erp/api/mensagens/comprovantes/remover", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                          body: JSON.stringify({id})});
+    carregarComprovantes();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+els("c-obra").addEventListener("change", carregarComprovantes);
+const cNovo = els("c-novo");
+if (cNovo) cNovo.addEventListener("click", () => editarDestino(null));
+carregarComprovantes();
 {% endif %}
 </script>
 {% endblock %}

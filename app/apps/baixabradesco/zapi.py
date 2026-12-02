@@ -157,24 +157,14 @@ def send_messages_batch(auth: dict, messages: List[Dict[str, Any]]) -> List[dict
     return results
 
 
-def build_whatsapp_messages(plan, payload: dict) -> List[Dict[str, Any]]:
-    """Monta a lista de mensagens a enviar para o responsável pela SP.
-
-    Replica a lógica do módulo 1847 do Make:
-    - Mensagem de texto com dados do pagamento
-    - PDF do comprovante
-    - Mensagem para o Requerente (se houver)
-    """
+def dados_do_pagamento(plan) -> Dict[str, Any]:
+    """O texto "Informação de Pagamento", o link do PDF e os centros de custo
+    de uma SP baixada. Separado em 02/12/2026 para a cópia do comprovante
+    (Mensagens › Encaminhar comprovantes) mandar EXATAMENTE o mesmo texto que
+    o responsável recebe — o texto continua nascendo num lugar só."""
     card_info = plan.responses.get('pipefy_card_info')
     rec = plan.receipt
-
-    # Telefone do responsável — vem do campo Pipefy "Responsável pela Solicitação"
-    # formato: ["Nome - 85999999999"]
     resp_field = get_field_value(card_info, 'Responsável pela Solicitação')
-    telefone_resp = _extract_phone(resp_field)
-
-    if not telefone_resp:
-        return []
 
     # Centros de custo concatenados
     ccs = []
@@ -198,6 +188,27 @@ def build_whatsapp_messages(plan, payload: dict) -> List[Dict[str, Any]]:
         f'Descrição: {descricao}\n'
         f'Forma de Pagamento: {rec.forma_pagamento or rec.tipo_comprovante}'
     )
+    link = rec.drive_link.replace('?dl=0', '?dl=1').replace('&dl=0', '&dl=1') if rec.drive_link else ''
+    return {'mensagem': mensagem, 'link': link, 'centros': ccs}
+
+
+def build_whatsapp_messages(plan, payload: dict) -> List[Dict[str, Any]]:
+    """Monta a lista de mensagens a enviar para o responsável pela SP.
+
+    Replica a lógica do módulo 1847 do Make:
+    - Mensagem de texto com dados do pagamento
+    - PDF do comprovante
+    - Mensagem para o Requerente (se houver)
+    """
+    card_info = plan.responses.get('pipefy_card_info')
+    resp_field = get_field_value(card_info, 'Responsável pela Solicitação')
+    telefone_resp = _extract_phone(resp_field)
+
+    if not telefone_resp:
+        return []
+
+    pagamento = dados_do_pagamento(plan)
+    mensagem = pagamento['mensagem']
 
     msgs: List[Dict[str, Any]] = [
         {
@@ -209,7 +220,7 @@ def build_whatsapp_messages(plan, payload: dict) -> List[Dict[str, Any]]:
     ]
 
     # Comprovante em PDF
-    link_comprovante = rec.drive_link.replace('?dl=0', '?dl=1').replace('&dl=0', '&dl=1') if rec.drive_link else ''
+    link_comprovante = pagamento['link']
     if link_comprovante:
         msgs.append({
             'enabled': True,
