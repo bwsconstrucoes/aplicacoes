@@ -2807,11 +2807,15 @@ function resumoDoComplemento(c) {
     const a = e.target.closest("a[data-previa]");
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
     const url = a.dataset.previa;
-    if (!/^https?:\/\//i.test(url)) return;   // não é link: abre como antes
+    // Endereço DESTE sistema ("/analisesps/…", 02/12/2026: a página do comprovante):
+    // abre direto na janela.
+    const daqui = /^\/analisesps\//.test(url);
+    if (!daqui && !/^https?:\/\//i.test(url)) return;   // não é link: abre como antes
     const d = url.match(DRIVE);
     const doc = url.match(DOCS);
     let moldura = "";
-    if (d) moldura = "https://drive.google.com/file/d/" + (d[1] || d[2] || d[3]) + "/preview";
+    if (daqui) moldura = url;
+    else if (d) moldura = "https://drive.google.com/file/d/" + (d[1] || d[2] || d[3]) + "/preview";
     else if (doc) moldura = "https://docs.google.com/" + doc[1] + "/d/" + doc[2] + "/preview";
     else if (PELO_SERVIDOR.test(url)) moldura = urlVer + "?u=" + encodeURIComponent(url);
     // 13/10/2026 — o dono: *"que seja padrão, para anexos e para comprovante"*.

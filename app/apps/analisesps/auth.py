@@ -503,6 +503,7 @@ TELA_DA_ROTA = {
     "analisesps.dda_colar": ("dda",),
     "analisesps.dda_vincular": ("dda",),
     "analisesps.pagina_do_comprovante": ("comprovantes",),
+    "analisesps.comprovantes_pendentes": ("comprovantes",),
     "analisesps.reenviar_comprovantes": ("comprovantes",),
     "analisesps.enviar_comprovantes": ("comprovantes",),
     "analisesps.estado_comprovantes": ("comprovantes",),

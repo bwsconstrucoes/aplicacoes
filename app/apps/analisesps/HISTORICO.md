@@ -12285,6 +12285,34 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 295 — Comprovantes: a página baixada fica guardada, abre na janela, e "Por que não baixou?" (02/12/2026)
+
+- **"Não consigo selecionar"** (o dono, com um comprovante baixado no Omie e não na
+  planilha): a página BAIXADA não ficava em lugar nenhum — o PDF sai do servidor quando
+  nada pede nova tentativa (e o Render apaga o disco a cada reinício), e o Drive só
+  recebia as páginas que falharam. Agora cada envio sobe UMA cópia do PDF inteiro ao Drive
+  (pasta "Comprovantes enviados"; `guardar_inteiro_no_drive`, chave `inteiro` no
+  `paginas_no_drive`, junto das páginas — `_gravar_drive_do_lote` junta em vez de
+  sobrescrever). A página é recortada dele quando não há outra cópia. Custo: uma subida
+  por envio (3 chamadas ao Drive), não uma por página.
+  ⚠️ Envio anterior a 02/12/2026 não tem a cópia: a linha diz para soltar o PDF original
+  de novo em "Mandar para a baixa" (o robô reconhece o Omie já baixado e conclui a
+  planilha, se a SP estiver na aba dele).
+- **O nome do arquivo abre a página** (era o filtro "só este envio" — *"achei totalmente
+  sem razão de ser"*). A rota da página agora acha a página também no Drive
+  (`pagina_para_ver`).
+- **"Ver comprovante", "ver no Drive" e "ver a página" abrem na janela de ver** (a mesma
+  dos anexos da ficha, `data-previa`), em vez de baixar. O `analisesps.js` passou a aceitar
+  endereço do próprio sistema (`/analisesps/…`) nessa janela.
+- **"Pendentes de baixa na planilha"** e **"Por que não baixou?"** (por linha):
+  `pendentes_da_baixa.py` lê a aba que o ROBÔ lê ("baixabradesco", pela função dele — uma
+  leitura ao Google, guardada 1 minuto) e mostra as SPs pendentes com as colunas que o
+  casamento usa (valor, CPF/CNPJ, forma, agendado, conta, código de barras…). Para um
+  comprovante, os candidatos no alto (mesmo valor, ou nome em comum com quem recebeu) e
+  "Copiar para o chat": o comprovante, o link dele (Drive) e as linhas, em tabela.
+- Nada da BaixaBradesco foi alterado (só a função de leitura dela é usada).
+- Testes em `test_analisesps_comprovantes_gestao_banco.py`.
+
 #### Leva 294 — Comprovantes: o status da SP ao lado do número, e a baixa SÓ NA PLANILHA (01/12/2026)
 
 - O dono: *"ao lado da SP aparece uma tag com o status dela, se pago, agendado, agendar,

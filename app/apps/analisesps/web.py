@@ -8698,12 +8698,13 @@ def tela_comprovantes():
 @bp.route("/comprovantes/<int:lote_id>/pagina/<int:pagina>")
 @exige_consulta
 def pagina_do_comprovante(lote_id: int, pagina: int):
-    """Uma página do PDF de um envio, enquanto ele ainda está no servidor (18/11/2026)."""
+    """Uma página do PDF de um envio (18/11/2026) — do servidor ou, desde 02/12/2026,
+    do Drive (a cópia da página ou o PDF inteiro do envio). Abre na janela de ver."""
     from flask import Response
 
     from . import comprovantes
     try:
-        conteudo = comprovantes.pagina_do_servidor(lote_id, pagina)
+        conteudo = comprovantes.pagina_para_ver(lote_id, pagina)
     except comprovantes.ErroDeComprovante as e:
         return render_template("analisesps_erro.html", titulo="Página não encontrada",
                                mensagem=str(e)), 404
@@ -8713,6 +8714,51 @@ def pagina_do_comprovante(lote_id: int, pagina: int):
                                mensagem=str(e)), 500
     return Response(conteudo, mimetype="application/pdf", headers={
         "Content-Disposition": f'inline; filename="comprovante-{lote_id}-pag-{pagina}.pdf"'})
+
+
+@bp.route("/comprovantes/pendentes")
+@exige_consulta
+def comprovantes_pendentes():
+    """O que a planilha tem PENDENTE DE BAIXA — a aba que o robô lê —, numa janela
+    (02/12/2026). Com `lote` e `pagina`, os candidatos daquele comprovante no alto e
+    o texto para colar no chat. Ver `pendentes_da_baixa`."""
+    from . import comprovantes, pendentes_da_baixa as pend
+    from .db import consultar_um
+
+    comprovante = None
+    lote, pagina = request.args.get("lote", ""), request.args.get("pagina", "")
+    if lote.isdigit() and pagina.isdigit():
+        linha = consultar_um(
+            "SELECT i.situacao, i.sp_id, i.valor, i.recebedor, i.motivo, l.arquivo "
+            "  FROM analisesps.comprovantes_item i "
+            "  JOIN analisesps.comprovantes_lote l ON l.id = i.lote_id "
+            " WHERE i.lote_id = ? AND i.pagina = ? LIMIT 1", (int(lote), int(pagina)))
+        if linha:
+            no_drive = comprovantes.paginas_no_drive(int(lote))
+            inteiro = comprovantes.inteiro_no_drive(int(lote))
+            link = (no_drive.get(int(pagina))
+                    or (f"{inteiro} (página {pagina} do PDF)" if inteiro else "")
+                    or url_for("analisesps.pagina_do_comprovante", lote_id=int(lote),
+                               pagina=int(pagina), _external=True))
+            comprovante = {"lote_id": int(lote), "pagina": int(pagina),
+                           "situacao": linha[0],
+                           "rotulo": comprovantes.ROTULOS.get(linha[0], linha[0]),
+                           "sp_id": linha[1], "valor": linha[2], "recebedor": linha[3],
+                           "motivo": linha[4], "arquivo": linha[5], "link": link}
+    erro = ""
+    try:
+        linhas = pend.ler()
+    except Exception as e:  # noqa: BLE001 — a janela diz o que houve
+        logger.exception("Comprovantes: não consegui ler a aba de pendentes do robô")
+        linhas, erro = [], str(e)[:300]
+    candidatos = (pend.candidatos(linhas, comprovante["valor"], comprovante["recebedor"])
+                  if comprovante else [])
+    return render_template(
+        "_comprovantes_pendentes.html", comprovante=comprovante, linhas=linhas,
+        candidatos=candidatos, erro=erro, colunas=pend.COLUNAS, rotulos=pend.ROTULOS,
+        texto_candidatos=(pend.texto_para_o_chat(comprovante, candidatos)
+                          if comprovante else ""),
+        texto_todas=pend.texto_para_o_chat(None, linhas))
 
 
 @bp.route("/comprovantes/enviar", methods=["POST"])
