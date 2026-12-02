@@ -371,9 +371,12 @@
 <div id="c-situacao"></div>
 <div class="tabela-wrap">
   <div class="tabela-barra"><span class="resumo" id="c-resumo">carregando…</span><span class="espaco"></span>
-    {% if pode.configurar_mensagens %}<button class="btn" id="c-novo" type="button">+ Quem recebe</button>{% endif %}</div>
+    {% if pode.configurar_mensagens %}<button class="btn secundario" id="c-grupos-ver" type="button"
+      title="Lista os grupos do WhatsApp em que o número da BWS está, com o ID de cada um">Grupos do número da BWS</button>
+    <button class="btn" id="c-novo" type="button">+ Quem recebe</button>{% endif %}</div>
   <div class="tabela-rolagem"><div id="c-lista"></div></div>
 </div>
+<div id="c-grupos"></div>
 <div class="cartao">
   <div class="cartao-cab"><h3>A mensagem que vai</h3></div>
   <div class="cartao-dica" style="margin-top:0">É o <b>mesmo texto</b> que quem pediu a SP recebe, como
@@ -1080,11 +1083,32 @@ function desenharComprovantes(d){
   document.querySelectorAll(".c-remover").forEach(b => b.addEventListener("click", () => removerDestino(+b.dataset.id)));
 }
 
-async function editarDestino(atual){
+async function verGrupos(){
+  const b = els("c-grupos-ver");
+  b.disabled = true; b.textContent = "perguntando ao WhatsApp…";
+  try {
+    const d = await api("/erp/api/mensagens/comprovantes/grupos");
+    const ja = new Set((C_DADOS ? C_DADOS.destinos : []).map(x => x.destino));
+    els("c-grupos").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos do número da BWS</h3></div>
+      <div class="cartao-dica" style="margin-top:0">Os grupos em que o número da BWS está. Acabou de pôr o número num
+        grupo e ele não aparece? Mande uma mensagem no grupo e clique de novo.</div>
+      ${d.grupos.length ? '<table><thead><tr><th>Grupo</th><th>ID</th><th></th></tr></thead><tbody>'
+        + d.grupos.map(g => `<tr><td>${escapar(g.nome)}</td><td><small class="mono">${escapar(g.id)}</small></td>
+            <td>${ja.has(g.id) ? "<small>já cadastrado</small>"
+              : `<button class="link-btn c-usar" type="button" data-id="${escapar(g.id)}" data-nome="${escapar(g.nome)}">usar</button>`}</td></tr>`).join("")
+        + "</tbody></table>" : '<div class="aviso info">O número da BWS não está em nenhum grupo.</div>'}</div>`;
+    document.querySelectorAll(".c-usar").forEach(x => x.addEventListener("click", () =>
+      editarDestino(null, {tipo: "GRUPO", nome: x.dataset.nome, destino: x.dataset.id})));
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+  b.disabled = false; b.textContent = "Grupos do número da BWS";
+}
+
+async function editarDestino(atual, preset){
+  preset = preset || {};
   const novo = !atual;
   const tipoDe = v => novo ? v.tipo : atual.tipo;
   const campos = [];
-  if (novo) campos.push({rotulo: "Quem recebe", nome: "tipo", tipo: "select", valor: "GRUPO",
+  if (novo) campos.push({rotulo: "Quem recebe", nome: "tipo", tipo: "select", valor: preset.tipo || "GRUPO",
     opcoes: [{valor: "GRUPO", rotulo: "Grupo do WhatsApp"}, {valor: "COLABORADOR", rotulo: "Colaborador do cadastro"},
              {valor: "PESSOA", rotulo: "Pessoa de fora (nome e telefone)"}]});
   else campos.push({rotulo: C_TIPO[atual.tipo], tipo: "leitura", valor: atual.nome});
@@ -1093,13 +1117,13 @@ async function editarDestino(atual){
   campos.push({rotulo: "Recebe por", nome: "canal", tipo: "select", valor: (atual && atual.canal) || "TELEGRAM",
     opcoes: [{valor: "TELEGRAM", rotulo: "Telegram"}, {valor: "WHATSAPP", rotulo: "WhatsApp"}],
     mostrar_se: v => tipoDe(v) === "COLABORADOR"});
-  campos.push({rotulo: "Nome", nome: "nome", valor: atual ? atual.nome : "",
+  campos.push({rotulo: "Nome", nome: "nome", valor: atual ? atual.nome : (preset.nome || ""),
     mostrar_se: v => tipoDe(v) !== "COLABORADOR", obrigatorio_se: v => tipoDe(v) !== "COLABORADOR",
     dica_de: v => tipoDe(v) === "GRUPO" ? "O nome do grupo, como aparece no WhatsApp — só para vocês reconhecerem aqui."
                                         : "O nome da pessoa."});
   campos.push({rotulo: "Telefone", nome: "telefone", valor: atual && atual.tipo === "PESSOA" ? atual.destino.replace(/^55/, "") : "",
     exemplo: "(85) 99999-0000", mostrar_se: v => tipoDe(v) === "PESSOA", obrigatorio_se: v => tipoDe(v) === "PESSOA"});
-  campos.push({rotulo: "ID do grupo", nome: "destino", valor: atual && atual.tipo === "GRUPO" ? atual.destino : "",
+  campos.push({rotulo: "ID do grupo", nome: "destino", valor: atual && atual.tipo === "GRUPO" ? atual.destino : (preset.destino || ""),
     exemplo: "120363012345678901-group", mostrar_se: v => tipoDe(v) === "GRUPO", obrigatorio_se: v => tipoDe(v) === "GRUPO",
     dica: "O ID que o Z-API mostra para o grupo (termina em “-group”). O número da BWS precisa estar no grupo. "
         + "Depois de gravar, use <b>testar</b> para conferir."});
@@ -1147,6 +1171,8 @@ async function removerDestino(id){
 els("c-obra").addEventListener("change", carregarComprovantes);
 const cNovo = els("c-novo");
 if (cNovo) cNovo.addEventListener("click", () => editarDestino(null));
+const cGrupos = els("c-grupos-ver");
+if (cGrupos) cGrupos.addEventListener("click", verGrupos);
 carregarComprovantes();
 {% endif %}
 </script>

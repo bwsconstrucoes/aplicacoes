@@ -604,6 +604,16 @@ def mensagens_api_comprovantes_remover():
     return jsonify({"ok": True})
 
 
+@bp.route("/erp/api/mensagens/comprovantes/grupos")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_grupos():
+    """Os grupos do WhatsApp em que o número da BWS está, com o ID — para não
+    precisar descobrir o ID por fora (02/12/2026)."""
+    return jsonify({"ok": True, "grupos": comprovantes.grupos_do_whatsapp()})
+
+
 @bp.route("/erp/api/mensagens/comprovantes/teste", methods=["POST"])
 @login_obrigatorio
 @permissao("configurar_mensagens")

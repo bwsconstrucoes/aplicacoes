@@ -354,3 +354,47 @@ def testar(ident: int, por: str = "") -> Optional[dict]:
              "A partir de agora os comprovantes de pagamento das obras escolhidas chegam por aqui.")
     status, detalhe = _enviar_um(d, decisao, texto, "", "")
     return {"status": status, "detalhe": detalhe, "destino": d.get("destino") or ""}
+
+
+# ---------------------------------------------------------------------------
+# OS GRUPOS DO NÚMERO DA BWS (02/12/2026)
+#
+# Ele: *"eu preciso descobrir o ID de um grupo que eu vou adicionar agora.
+# (…) antigamente eu utilizava um webhook do make.com (…) ou tem outra forma
+# de eu descobrir o ID do grupo?"* O robô do WhatsApp IGNORA mensagem de grupo
+# (de propósito: não responde no grupo), então o ID não aparece em lugar
+# nenhum. Aqui se pergunta ao Z-API quais conversas o número tem, e ficam só
+# os grupos. UMA ida ao Z-API por clique no botão; nada fica guardado.
+# ---------------------------------------------------------------------------
+def grupos_do_whatsapp() -> list[dict]:
+    import requests
+    from app.apps import notificador as n
+    if not n.whatsapp_configurado():
+        raise ValueError("o WhatsApp (Z-API) não está configurado neste servidor")
+    cab = {"Client-Token": n._wa_credenciais()["client_token"]} if n._wa_credenciais()["client_token"] else {}
+    grupos, vistos = [], set()
+    for pagina in range(1, 6):                    # até 5 páginas de 200 conversas
+        try:
+            r = requests.get(n._wa_url("chats"), params={"page": pagina, "pageSize": 200},
+                             headers=cab, timeout=30)
+        except requests.RequestException as e:
+            raise ValueError(f"não consegui falar com o Z-API: {str(e)[:120]}")
+        if r.status_code != 200:
+            raise ValueError(f"o Z-API respondeu {r.status_code}: {r.text[:160]}")
+        itens = r.json() if r.content else []
+        if isinstance(itens, dict):
+            itens = itens.get("chats") or itens.get("data") or []
+        for c in itens or []:
+            ident = str(c.get("phone") or c.get("id") or "")
+            if not (c.get("isGroup") or ident.endswith("-group") or ident.endswith("@g.us")):
+                continue
+            try:
+                ident = normalizar_grupo(ident)
+            except ValueError:
+                continue
+            if ident not in vistos:
+                vistos.add(ident)
+                grupos.append({"id": ident, "nome": str(c.get("name") or "").strip() or "(grupo sem nome)"})
+        if len(itens or []) < 200:
+            break
+    return sorted(grupos, key=lambda g: g["nome"].lower())

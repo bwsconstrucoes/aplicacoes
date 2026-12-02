@@ -85,3 +85,41 @@ def test_a_copia_nunca_derruba_a_baixa(monkeypatch):
     plano = _plano()
     bb_core._copiar_comprovante_para_a_obra(plano)          # não levanta
     assert plano.responses["copia_obra"].startswith("falhou")
+
+
+class _Resp:
+    def __init__(self, dados, status=200):
+        self._d, self.status_code, self.content, self.text = dados, status, b"x", str(dados)
+
+    def json(self):
+        return self._d
+
+
+def test_os_grupos_do_numero_da_bws(monkeypatch):
+    import requests
+    from app.apps import notificador as n
+    monkeypatch.setattr(n, "whatsapp_configurado", lambda: True)
+    monkeypatch.setattr(n, "_wa_credenciais", lambda: {"instancia": "i", "token": "t", "client_token": "c"})
+    pedidos = []
+    monkeypatch.setattr(requests, "get", lambda url, **kw: pedidos.append((url, kw)) or _Resp([
+        {"phone": "5585999990000", "name": "Ana", "isGroup": False},
+        {"phone": "120363000000000002-group", "name": "Obra Creche", "isGroup": True},
+        {"phone": "120363000000000001-group", "name": "Obra Alfredão"},
+    ]))
+    grupos = comprovantes.grupos_do_whatsapp()
+    assert grupos == [{"id": "120363000000000001-group", "nome": "Obra Alfredão"},
+                      {"id": "120363000000000002-group", "nome": "Obra Creche"}]
+    assert pedidos[0][0].endswith("/chats") and pedidos[0][1]["headers"] == {"Client-Token": "c"}
+
+
+def test_os_grupos_sem_z_api_explica(monkeypatch):
+    import requests
+    from app.apps import notificador as n
+    monkeypatch.setattr(n, "whatsapp_configurado", lambda: True)
+    monkeypatch.setattr(n, "_wa_credenciais", lambda: {"instancia": "i", "token": "t", "client_token": ""})
+    monkeypatch.setattr(requests, "get", lambda url, **kw: _Resp({"error": "x"}, 401))
+    with pytest.raises(ValueError, match="401"):
+        comprovantes.grupos_do_whatsapp()
+    monkeypatch.setattr(n, "whatsapp_configurado", lambda: False)
+    with pytest.raises(ValueError, match="não está configurado"):
+        comprovantes.grupos_do_whatsapp()

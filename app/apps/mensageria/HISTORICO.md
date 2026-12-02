@@ -51,6 +51,17 @@ WhatsApp** (nome e o ID do grupo).
 mandar para desconhecido que nunca interagiu. Grupo em que o número da BWS
 está é "conhecido". Ele vai aumentar o teto por hora e por dia.
 
+**Descobrir o ID do grupo** (pergunta dele no mesmo dia: *"antigamente eu
+utilizava um webhook do make.com (…) tem outra forma de eu descobrir o ID do
+grupo?"*). O robô do WhatsApp (webhook "ao receber" do Z-API →
+`/api/chatbot/webhook`) IGNORA mensagem de grupo, de propósito, para não
+responder no grupo. Por isso o ID não aparece por ali. O botão **"Grupos do
+número da BWS"** pergunta ao Z-API as conversas do número (`GET /chats`, até 5
+páginas de 200) e lista só os grupos, com "usar", que já preenche nome e ID.
+Uma ida ao Z-API por clique. ⚠️ **Não verificado contra o Z-API de verdade:**
+o formato da resposta foi suposto (lista com `phone`/`name`/`isGroup`). Se
+vier diferente, a tela mostra o erro em vez de inventar.
+
 **Custo:** por comprovante, algumas leituras do banco (centros → obras →
 destinatários). Por destinatário, UMA mensagem. Obra sem destinatário não
 custa nada além da leitura.
