@@ -12310,6 +12310,9 @@ somente Solicitações de uma conta especifica"*.
   "já baixado" o comprovante cuja SP NÃO está na aba enxuta (Agendar/Agendado/Falha) — aí
   nem a completa nem a só planilha passam, e a linha volta "Já tinha sido baixado".
 - O botão "Baixar de novo os marcados" virou "Baixa completa nos marcados".
+- **Confirmado pelo dono em 02/12/2026:** *"acho que o Pipefy não tá falhando, então
+  somente a atualização da planilha"* — a baixa só na planilha fica SEM mexer no card,
+  como foi feita.
 - Testes: `test_analisesps_comprovantes_gestao_banco.py` (selo por status, a lista e a
   contagem, só planilha recusa o que o Omie não confirmou, opções enviadas ao robô, a tela).
 - **Levas 293 e 294 publicadas em 02/12/2026** (sem migração). Na suíte, só
