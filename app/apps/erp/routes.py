@@ -13601,7 +13601,10 @@ def api_colaborador_vinculo(colaborador_id: int, acao: str):
 @login_obrigatorio
 @permissao("solicitar_dp")
 def pagina_dp_solicitacoes():
+    # 02/12/2026: `?embutido=1` — só a janela do pedido, para abrir por cima de
+    # outra tela (`abrirSolicitacaoNaJanela`, no erp_base).
     return render_template("erp_dp_solicitacoes.html",
+                           embutido=request.args.get("embutido") == "1",
                            **_contexto("dp_solicitacoes"))
 
 
@@ -13727,7 +13730,8 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "encerrar", "assinar", "assinada", "corrigir",
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
-                        "devolucao_papel", "para_obra", "fechar_sem_contabilidade") \
+                        "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
+                        "lembrar_termo", "responder_email") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
@@ -13775,6 +13779,55 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                     svc_proc.gerar_termo(s, atual, usuario)
                 s.flush()
                 p = svc.ler(s, solicitacao_id)
+            elif acao == "responder_email":
+                # 02/12/2026: responder a contabilidade de dentro da SDP
+                # (`contabilidade.responder`). Multipart: o texto e, se houver,
+                # um arquivo anexo.
+                from sqlalchemy import text as _text
+                from app.apps.erp.core import contabilidade as svc_ct
+                entrada_id = int(request.form.get("entrada_id") or 0)
+                ped = s.execute(_text("""
+                    SELECT m.pedido_id FROM email_entrada_mensagens m
+                      JOIN dp_pedidos p ON p.id = m.pedido_id
+                     WHERE m.id = :m AND p.solicitacao_id = :s"""),
+                    {"m": entrada_id, "s": solicitacao_id}).scalar()
+                if not ped:
+                    raise ErroNaoEncontrado("E-mail não encontrado.")
+                anexos = []
+                for arq in request.files.getlist("arquivo"):
+                    conteudo = arq.read()
+                    if conteudo:
+                        anexos.append({"nome": arq.filename or "anexo",
+                                       "mime": arq.mimetype or "application/octet-stream",
+                                       "conteudo": conteudo})
+                r = svc_ct.responder(s, int(ped), entrada_id,
+                                     request.form.get("texto") or "", usuario,
+                                     anexos=anexos)
+                if not r["enviado"]:
+                    raise ErroValidacao(f"A resposta não saiu: {r['erro']}")
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = ("Resposta enviada" + (f" — {r['copia_nos_enviados']}"
+                                                    if r.get("copia_nos_enviados") else "")
+                              + ". O prazo da contabilidade recomeçou.")
+            elif acao == "lembrar_termo":
+                # 02/12/2026: avisa a obra de novo do MESMO documento — não
+                # cancela nem gera outro (ver o botão "lembrar a obra").
+                from app.apps.erp.core import termos
+                t_ = termos.do_pedido(s, solicitacao_id)
+                if t_ is None or t_["situacao"] != "ABERTO":
+                    raise ErroValidacao("Não há documento esperando a assinatura.")
+                if not svc.avisar_quem_pediu_que_tem_assinatura(
+                        s, solicitacao_id, t_["numero"], t_["titulo"]):
+                    raise ErroValidacao(
+                        "Não consegui avisar quem pediu: a pessoa não tem WhatsApp ou "
+                        "Telegram ligado. O documento continua no Portal da obra.")
+                svc._evento(s, solicitacao_id, "AVISO",
+                            {"texto": f"a obra foi lembrada de colher a assinatura de "
+                                      f"{t_['numero']}"}, usuario)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = f"A obra foi avisada de novo ({t_['numero']})."
             elif acao == "termo_validar":
                 from app.apps.erp.core import termos
                 tid = int(d.get("termo_id") or 0)
@@ -15301,6 +15354,10 @@ def api_portal_pessoas():
                 # de prestador, por exemplo. A tela diz qual; o servidor
                 # confere contra a regra, para a tela não poder alargar.
                 so_vinculo=svc_portal.vinculo_do_tipo(
+                    request.args.get("tipo", "")),
+                # 02/12/2026: o afastado entra; o Retorno de Afastamento só
+                # oferece afastados (regra do tipo, conferida aqui).
+                situacoes=svc_portal.situacoes_do_tipo(
                     request.args.get("tipo", "")))
         return jsonify({"ok": True, "pessoas": achados})
     except svc_portal.SemAcesso as e:
@@ -15606,6 +15663,57 @@ def api_portal_termo(termo_id: int):
         raise
     except Exception as e:
         logger.exception("ERP: falha no documento para assinar")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/termos/<int:termo_id>/imprimir")
+@login_obrigatorio
+@permissao("solicitar_dp")
+def api_portal_termo_imprimir(termo_id: int):
+    """02/12/2026: o documento em PDF, para imprimir e colher a assinatura à
+    mão. Mesmo alcance de quem conduz a assinatura (`termos._no_alcance`)."""
+    from app.apps.erp.core import portal as svc_portal
+    from app.apps.erp.core import termos
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            eu = svc_portal.quem_esta(s, usuario)
+            t = termos._no_alcance(s, termo_id, svc_portal.obras_que_alcanca(s, eu))
+            pdf = termos.papel_para_imprimir(t)
+        resp = make_response(pdf)
+        resp.headers["Content-Type"] = "application/pdf"
+        resp.headers["Content-Disposition"] = f'inline; filename="{t["numero"]}.pdf"'
+        return resp
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao gerar o papel para imprimir")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/termos/<int:termo_id>/imprimir")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_termo_imprimir(termo_id: int):
+    """02/12/2026: o mesmo PDF, pelo lado do DP (para mandar à obra ou imprimir
+    no escritório)."""
+    from app.apps.erp.core import termos
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    try:
+        with get_session() as s:
+            t = termos.ler(s, termo_id)
+            exigir_colaborador_no_escopo(s, _usuario_logado(s), int(t["colaborador_id"]))
+            pdf = termos.papel_para_imprimir(t)
+        resp = make_response(pdf)
+        resp.headers["Content-Type"] = "application/pdf"
+        resp.headers["Content-Disposition"] = f'inline; filename="{t["numero"]}.pdf"'
+        return resp
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao gerar o papel para imprimir")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 

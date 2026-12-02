@@ -37,7 +37,9 @@ def test_todo_template_diz_o_que_espera_de_volta_e_em_quantos_dias():
     for chave, t in ct.TEMPLATES.items():
         assert t["espera"], f"{chave} não diz que documento espera"
         assert t["prazo"] >= 1, f"{chave} sem prazo"
-        assert t["cobrancas"] >= 1, f"{chave} sem teto de cobrança"
+        # 02/12/2026: o complemento (o aviso assinado que seguiu depois da
+        # rescisão) não espera resposta — fecha ao sair, sem cobrança.
+        assert t["cobrancas"] >= 1 or t.get("sem_retorno"), f"{chave} sem teto de cobrança"
         assert t["conferir"], f"{chave} não diz o que conferir no retorno"
         assert len(t["explicacao"]) > 10, f"{chave} sem explicação em português"
 

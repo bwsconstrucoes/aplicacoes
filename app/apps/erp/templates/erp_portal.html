@@ -419,8 +419,11 @@ async function abrirTermo(id){
         <button class="btn-portal secundario" id="t-fechar">Fechar</button>
       </div>
       <details style="margin-top:14px"><summary style="cursor:pointer; color:#31507F">
-        A pessoa não tem PIN — assinou no papel</summary>
+        Assinar no papel (imprimir e enviar a foto)</summary>
         <p class="ajuda">Imprima, colha a assinatura e envie a foto. O DP confere.</p>
+        {# 02/12/2026: o papel para imprimir — o mesmo texto, com as linhas de assinatura. #}
+        <a class="btn-portal secundario" target="_blank" style="display:inline-block; margin:4px 0 8px"
+           href="/erp/portal/api/termos/${d.id}/imprimir">Baixar o documento para imprimir</a>
         <label class="escolher" for="t-papel" id="t-papel-rot">Escolher arquivo ou tirar foto</label>
         <input type="file" id="t-papel" accept=".pdf,.png,.jpg,.jpeg,image/*"
                capture="environment" style="display:none">
@@ -1571,7 +1574,13 @@ function pintarPapeis(t){
     return `<div class="papel ${tem ? "tem" : ""}">
       <span class="marca">${tem ? "✓" : "○"}</span>
       <div class="papel-corpo"><b>${esc(ROTULO_PAPEL[c] || c)}</b>
-        <small>${tem ? "em " + esc(tem.nome) : "ainda não veio"}</small></div>
+        <small>${tem ? "em " + esc(tem.nome)
+          {# 02/12/2026 — ele: "continua aparecendo CTPS, página com foto". A
+             página só sai quando se responde "Digital", e a pergunta fica mais
+             abaixo: sem a resposta, a linha parecia obrigatória para todos. #}
+          : (c === "CTPS-FOTO" && els("p-ctps_digital") && !els("p-ctps_digital").value)
+            ? "só se a carteira for de papel — responda “A carteira de trabalho é…” abaixo; sendo digital, esta linha sai"
+            : "ainda não veio"}</small></div>
     </div>`;
   }).join("") + aso
     : (READMITIDO || (CPF_JA_EXISTE && CPF_JA_EXISTE.situacao === "desligado")

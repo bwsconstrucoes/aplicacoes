@@ -568,6 +568,108 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (6) — Responder a contabilidade de dentro da SDP; o agente não cobra quando a vez é nossa; filtro de situação; "Mandar para a obra" sem o campo estranho
+
+**Publicado em 02/12/2026.** Sem migração.
+
+- **Responder pelo ERP** (`contabilidade.responder`, ação `responder_email`). Ele: *"esse e-mail que
+  ela solicitou dúvida, eu queria responder ele a partir da plataforma (…) tem que estar gravada
+  dentre os e-mails enviados, sair da mesma forma que sai um e-mail tradicional, e ela responderia
+  aqui nele de novo."*
+  - Cada mensagem que chegou, na "conversa com a contabilidade" da SDP, ganhou **Responder…**: texto e
+    um anexo opcional.
+  - A resposta sai pela conta do DP, para quem mandou, com "Re:" e o número no assunto, e com
+    In-Reply-To/References apontando para a mensagem dela, para o leitor de e-mail juntar na mesma
+    conversa (`email.enviar(em_resposta_a=…)`). A mensagem dela vai citada embaixo.
+  - A resposta fica na pasta Enviados e na conversa da SDP. O prazo do pedido recomeça.
+- **O agente não cobra quando a vez é nossa** (`contabilidade.a_vez_e_nossa`, filtro em
+  `agente_dp.rodar_cobranca`). Se a última mensagem da conversa é dela (uma dúvida), cobrar é
+  indevido: foi o caso que ele viu. A SDP mostra o aviso "a contabilidade escreveu por último — a vez é
+  nossa".
+- **Filtro de situação em Solicitações.** "Só as abertas" trazia abertas e em andamento juntas, e
+  "Desligamentos em andamento" pegava QUALQUER pedido em andamento (admissão inclusive), apesar do
+  nome. Agora as opções são:
+  - Abertas e em andamento (o padrão: a fila de trabalho);
+  - Abertas (ainda não atendidas);
+  - Em andamento;
+  - Todas, Atendidas, Recusadas e Canceladas, como antes.
+- **"Mandar para a obra assinar…"** perdeu o campo "Sem arquivo marcado: não mandar / mandar assim
+  mesmo". Ele: *"a gente marca o que quer e envia."* Só se nada for marcado a tela pergunta uma vez,
+  na hora.
+- Teste: `test_responder_a_contabilidade_de_dentro_da_sdp`. Sem migração. Arquivo compartilhado:
+  `core/comum/email.py` (parâmetro novo, opcional).
+
+### 02/12/2026 (5) — A SDP abre por cima da Contabilidade, sem sair da tela
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de solicitações
+(…) quando deveria abrir o modal com a SDP aqui dentro mesmo."*
+
+- `abrirSolicitacaoNaJanela(id)` e o atalho `data-abrir-sdp`, no `erp_base.html` (arquivo compartilhado).
+  Abrem a MESMA tela de Solicitações em modo `embutido` (`?embutido=1`) dentro de uma janela. É a regra
+  de 17/11 da ficha da pessoa: reusar a tela, não fazer outra. No modo embutido a janela do pedido ocupa
+  o quadro todo, e fechar o pedido fecha a janela de fora (mensagem `bws-sdp`).
+- Ligado no Diário do Agente e na Caixa de entrada da tela Contabilidade e agente. Outra tela que
+  mostre o número de uma SDP pode ganhar o mesmo comportamento com `data-abrir-sdp="<id>"`.
+
+### 02/12/2026 (4) — Desligamento: o aviso prévio corre em paralelo com a rescisão; papel para imprimir; "lembrar a obra"
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Pedido dele, num caso real de aviso esperando assinatura:
+
+- **"Gerar de novo" virou "lembrar a obra".** Ele clicou sem querer e perguntou o que fazia. Fazia isto:
+  cancelava o aviso que estava com a obra e criava outro, com número novo. *"Como é uma coisa de
+  sistema, no máximo é alertar a pessoa novamente, não precisa gerar outro."* Agora:
+  - **lembrar a obra** manda o aviso de novo a quem pediu (WhatsApp ou Telegram), com o mesmo documento e
+    o mesmo número (ação `lembrar_termo`, registrada na trilha);
+  - **refazer o documento…** continua existindo para quando a data ou a forma mudou, e pergunta antes,
+    explicando que cancela o atual.
+- **Papel para imprimir** (`termos.papel_para_imprimir`). É o mesmo texto do termo, com linhas para local
+  e data, para o colaborador e para o empregador, mais o número e o lacre. Fica no DP (link "baixar
+  TA-… para imprimir", rota `/erp/api/dp/termos/<id>/imprimir`) e no portal da obra (bloco "Assinar no
+  papel", rota `/erp/portal/api/termos/<id>/imprimir`). Só lê o termo: não muda número nem situação.
+- **A volta do papel já existia pelos dois lados**, e foi o que eu disse a ele: a obra envia a foto no
+  mesmo documento pelo portal (e o DP valida), e o DP anexa pelo "Chegou no papel? Anexar…" (já entra
+  validado).
+- **O aviso prévio não trava mais a rescisão.** Isto muda a decisão de 20/11 ("já com o aviso assinado").
+  Ele: *"enquanto a gente aguarda a assinatura do aviso, a gente já poder mandar um e-mail à
+  contabilidade solicitando a rescisão."*
+  - O e-mail da rescisão sai com a linha "Aviso prévio: está com a obra para a assinatura (TA-…) — segue
+    assinado em seguida".
+  - O despacho do agente monta a rescisão já no atendimento.
+  - Quando o aviso volta: se a rescisão ainda é rascunho, a linha vira "Aviso prévio assinado: … (segue
+    anexo)" e o anexo vai junto. Se já foi enviada, nasce o complemento **AVISO_ASSINADO**: rascunho
+    para o DP ler e enviar, que leva o aviso anexo e fecha ao sair, sem esperar resposta. Ele aparece
+    como passo extra do processo.
+  - **O pedido de demissão continua esperando a carta** (decisão de 25/11).
+  - Regra em `desligamento_processo.aviso_corre_em_paralelo` / `aviso_em_coleta` /
+    `complemento_do_aviso`.
+- Testes: `test_o_aviso_nasce_no_atendimento_e_corre_em_paralelo_com_a_rescisao` (substitui o "trava a
+  rescisão"), `..._em_rascunho_troca_a_linha`, `test_o_pedido_de_demissao_continua_esperando_a_carta`,
+  `test_o_papel_para_imprimir_...`. Sem migração.
+
+### 02/12/2026 (3) — Retorno de Afastamento não achava o afastado; a "página com a foto" explica que depende da resposta
+
+**Publicado em 02/12/2026.** Sem migração.
+
+- **A busca de pessoa do pedido só oferecia situação ATIVO**, e o afastado tem situação AFASTADO
+  (`SITUACAO_DA_ETAPA`). Ele: *"coloco o CPF dele ou o nome, ele não reconhece (…) está dentro da etapa
+  afastado."* Por isso o afastado sumia de todos os pedidos, inclusive do Retorno de Afastamento, que só
+  existe para ele. Agora a busca oferece ativo ou afastado (`portal.SITUACOES_DA_BUSCA`). O tipo que vale
+  só para um dos dois declara `so_situacao`: o Retorno só oferece afastados, e a Comunicação de
+  Afastamento só oferece ativos. A regra é conferida no servidor (`situacoes_do_tipo`), igual ao
+  `so_vinculo`. Teste: `test_o_retorno_de_afastamento_acha_quem_esta_afastado`.
+- **Assinar Carteira: "continua aparecendo CTPS, página com foto".** A regra funcionava: respondendo
+  "Digital", a linha sai (conferido na tela). O problema era a ordem. A lista de documentos fica no alto
+  e a pergunta "A carteira de trabalho é…" fica mais abaixo; sem a resposta, a linha parecia obrigatória
+  para todos. Agora, enquanto não há resposta, a linha diz: "só se a carteira for de papel — responda
+  abaixo; sendo digital, esta linha sai".
+- **"Já trabalhou conosco?" na Admissão de Colaborador:** ele achou que eu tinha mexido. Não mexi: o
+  bloco é de 19/11/2026, a pedido dele, para readmitir sem mandar os documentos de novo. Ele agora acha
+  desnecessário, porque o CPF dos documentos já identifica quem volta. Perguntei se tira.
+
 ### 02/12/2026 (2) — "Assinar Carteira de Prestador" e o filtro "Sem ID Fortes"
 
 - **Nome do pedido.** "Admissão de Prestador de Serviço" virou **"Assinar

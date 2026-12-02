@@ -839,6 +839,8 @@ TIPOS: dict[str, dict[str, Any]] = {
                        "maternidade — o DP comunica à contabilidade"),
         "exige_pessoa": True, "executa": "registrar_afastamento",
         "so_vinculo": "CTPS",
+        # Afastar quem já está afastado não existe (02/12/2026).
+        "so_situacao": ("ATIVO",),
         "campos": ("afastamento_natureza", "afast_inicio", "afast_previsao",
                    "observacao"),
         "obrigatorios": ("afast_inicio",),
@@ -850,6 +852,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "explicacao": "a pessoa voltou — o DP registra e comunica à contabilidade",
         "exige_pessoa": True, "executa": "registrar_retorno",
         "so_vinculo": "CTPS",
+        # ⚑ 02/12/2026 — ele: *"coloco o CPF dele ou o nome, ele não
+        # reconhece (…) está dentro da etapa afastado."* A busca do pedido só
+        # oferecia quem está ATIVO, e o afastado tem a situação AFASTADO —
+        # justamente o único que pode voltar sumia. Aqui a busca oferece SÓ
+        # os afastados (ver `so_situacao` em `portal.procurar_pessoas`).
+        "so_situacao": ("AFASTADO",),
         "campos": ("retorno_data", "observacao"),
         "obrigatorios": ("retorno_data",),
         "campos_do_dp": (),
@@ -3292,8 +3300,14 @@ def depois_de_atender(s: Session, sol: dict[str, Any],
                 {"texto": f"o documento para assinar não foi gerado: {e}"}, usuario)
     if agente_dp.modo(s, "despacho") == "DESLIGADA":
         return
-    if tipo in ("DESLIGAMENTO", "DESCONTO_EM_FOLHA"):
-        return          # esperam a assinatura; montam quando ela voltar
+    if tipo == "DESCONTO_EM_FOLHA":
+        return          # espera a assinatura; monta quando ela voltar
+    # 02/12/2026: o desligamento com AVISO PRÉVIO não espera mais a assinatura
+    # para montar a rescisão (corre em paralelo); o pedido de demissão espera a
+    # carta (`desligamento_processo.aviso_corre_em_paralelo`).
+    if tipo == "DESLIGAMENTO" and not svc_processo.aviso_corre_em_paralelo(
+            (sol.get("dados") or {}).get("forma_desligamento")):
+        return
     if not (svc_contabil.e_processo(tipo) or svc_admissao.e_processo(tipo)):
         return
     # A diversa só vai se o DP escolheu "Sim" e há pessoa ligada (26/11/2026).
@@ -3412,6 +3426,14 @@ def termo_voltou(s: Session, termo_id: int, usuario: Optional[Usuario]) -> None:
             _evento(s, sol["id"], "ATENDIDA",
                     {"texto": "a pessoa assinou o aviso de férias"}, usuario)
         return
+    if termos.concluido(t_) and sol and sol["tipo"] == "DESLIGAMENTO":
+        # 02/12/2026: a rescisão pode ter ido antes (o aviso corre em
+        # paralelo) — o aviso assinado segue num complemento.
+        comp = svc_processo.complemento_do_aviso(s, int(sol["id"]), usuario)
+        if comp:
+            _evento(s, sol["id"], "AVISO",
+                    {"texto": f"o aviso assinado vai à contabilidade em "
+                              f"{comp['numero']} — confira e envie"}, usuario)
     if termos.concluido(t_) and agente_dp.modo(s, "despacho") != "DESLIGADA":
         despachar(s, int(t_["solicitacao_id"]), usuario)
 
@@ -3872,7 +3894,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
         from app.apps.erp.core.comum import email_entrada
         com_corpo = email_entrada._tem_coluna_corpo(s)
         for l in s.execute(text(f"""
-            SELECT m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
+            SELECT m.id, m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
                    m.devolucao_id, m.anexos, m.arquivados,
                    {"m.corpo" if com_corpo else "NULL AS corpo"}
               FROM email_entrada_mensagens m
@@ -3881,6 +3903,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
             q = l["recebido_em"] or l["processado_em"]
             conversa.append({
                 "sentido": "CHEGOU", "quando": q.isoformat() if q else None,
+                "entrada_id": l["id"],
                 "pedido_id": l["pedido_id"], "devolucao_id": l["devolucao_id"],
                 "quem": l["de"] or "", "assunto": l["assunto"] or "",
                 "corpo": l["corpo"] or "", "anexos_qtd": int(l["anexos"] or 0),
