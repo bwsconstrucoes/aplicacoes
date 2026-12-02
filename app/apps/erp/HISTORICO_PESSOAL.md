@@ -570,6 +570,8 @@ IA.
 ---
 ### 02/12/2026 — CTPS digital: sem a "página com a foto"
 
+**Publicado em 02/12/2026.** Sem migração.
+
 Ele: *"tá exigindo CTPS página com foto, mas como a maioria das CTPS são
 digital, essa página não existe."* Valia nos dois pedidos: Admissão de
 Colaborador (vínculo CTPS) e Admissão de Prestador de Serviço (prestador que
