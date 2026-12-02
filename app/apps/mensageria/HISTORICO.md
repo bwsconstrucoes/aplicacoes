@@ -7,6 +7,80 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 02/12/2026 — ENCAMINHAR COMPROVANTES: a cópia do comprovante para quem acompanha a obra (migração 135)
+
+Ele: *"para algumas obras específicas, eu gostaria de que toda vida que fosse
+encaminhado um comprovante (…) esse comprovante também fosse enviado pelo
+WhatsApp para um determinado grupo."* Três jeitos de receber, como ele
+descreveu: **colaborador do cadastro** (Telegram ou WhatsApp, escolhido na
+busca), **pessoa de fora** (nome e telefone, só WhatsApp) e **grupo do
+WhatsApp** (nome e o ID do grupo).
+
+**Decisões (com o motivo):**
+- **Cadastro POR DESTINATÁRIO, com as obras dele.** Recomendação aceita: "este
+  grupo acompanha as obras A e B" é como se pensa na prática. A tela filtra por
+  obra para responder "quem recebe da obra A?".
+- **A obra vem do CENTRO DE CUSTO da SP** (o texto do card do Pipefy, campos
+  "Centro de Custo 1–5"): pelo código da obra, pelo nome igual ou por um pedaço
+  do nome. O pedaço só vale com 6 letras ou mais e se apontar UMA obra. Centro
+  de custo que não vira obra = sem cópia.
+- **Uma mensagem por destinatário**: o PDF com o texto do pagamento na legenda.
+  O responsável recebe duas (texto + PDF); a cópia gasta metade do teto do
+  WhatsApp e não enche o grupo.
+- **O texto é EXATAMENTE o do responsável**: a baixa passou a montá-lo numa
+  função só (`baixabradesco/zapi.dados_do_pagamento`). Se ele ajustar o texto,
+  muda para os dois. ⚠️ A linha "Solicitante" leva o telefone de quem pediu a
+  SP, e ele vai para o grupo junto. Mostrado na tela e dito a ele.
+- **Não passa pelo `notificador.notificar`**, porque ele deixa só dígitos no
+  destino e o ID do grupo termina em "-group". Usa as peças de baixo, com o
+  mesmo registro, o mesmo teto e a mesma trava de desligados.
+- **Interruptor:** o tipo "Cópia de comprovante para a obra" (Tipos e canais),
+  nascendo "Telegram ou WhatsApp". Desligado para tudo. O canal de cada
+  destinatário é o do cadastro. Depende também do WhatsApp ligado na tela.
+- **Sem cópia repetida:** `comprovante_copias` guarda (SP, destinatário).
+  Processar o mesmo comprovante de novo não manda de novo.
+- **Botão "testar"** em cada destinatário: manda um texto de teste pelo mesmo
+  caminho. É o jeito de saber se o ID do grupo está certo e se o número da BWS
+  está no grupo.
+- **Quando sai:** no mesmo momento em que a baixa manda o comprovante ao
+  responsável (fase 5 da baixa, `enviar_whatsapp` ligado no pedido do Make),
+  em segundo plano. Nunca atrasa nem derruba a baixa. Sai mesmo se o
+  responsável não tiver telefone.
+
+**Sobre o bloqueio do WhatsApp**, a leitura dele: o que mais bloqueia é
+mandar para desconhecido que nunca interagiu. Grupo em que o número da BWS
+está é "conhecido". Ele vai aumentar o teto por hora e por dia.
+
+**Descobrir o ID do grupo** (pergunta dele no mesmo dia: *"antigamente eu
+utilizava um webhook do make.com (…) tem outra forma de eu descobrir o ID do
+grupo?"*). O robô do WhatsApp (webhook "ao receber" do Z-API →
+`/api/chatbot/webhook`) IGNORA mensagem de grupo, de propósito, para não
+responder no grupo. Por isso o ID não aparece por ali. O botão **"Grupos do
+número da BWS"** pergunta ao Z-API as conversas do número (`GET /chats`, até 5
+páginas de 200) e lista só os grupos, com "usar", que já preenche nome e ID.
+Uma ida ao Z-API por clique. ⚠️ **Não verificado contra o Z-API de verdade:**
+o formato da resposta foi suposto (lista com `phone`/`name`/`isGroup`). Se
+vier diferente, a tela mostra o erro em vez de inventar.
+
+**Custo:** por comprovante, algumas leituras do banco (centros → obras →
+destinatários). Por destinatário, UMA mensagem. Obra sem destinatário não
+custa nada além da leitura.
+
+**Arquivos de outras áreas tocados:** `baixabradesco/zapi.py` (o texto foi
+para `dados_do_pagamento`, sem mudar uma letra) e `baixabradesco/core.py` (uma
+chamada protegida depois do envio ao responsável). Migração 135 (sequência
+comum do ERP).
+
+### Pendente AGORA
+1. Publicar, e apertar **"Aplicar atualizações do banco"** (135) no mesmo momento.
+2. Cadastrar os grupos e usar **testar** em cada um.
+3. Ele aumentar o teto do WhatsApp (Tipos e canais).
+4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
+   GRUPO pelo Z-API. O texto de teste vai sem PDF. O primeiro comprovante real
+   é a prova.
+5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
+   ali: a regra é por obra do ERP e serve igual.
+
 ## 01/12/2026 — O CONTRACHEQUE DO 13º NOS DOIS ROBÔS
 
 Ele: *"Quero que os robôs de contracheque (Telegram e WhatsApp) entreguem o

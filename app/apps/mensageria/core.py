@@ -130,6 +130,14 @@ CATALOGO: list[dict] = [
      "politica": WHATSAPP,
      "descricao": "Os dados de SPs (e os links do anexo e do comprovante) mandados a um "
                   "contato pela janela Encaminhar das Solicitações e do Lote."},
+    # Baixa de comprovantes — a cópia para quem acompanha a obra (02/12/2026,
+    # pedido do dono). O canal de cada destinatário é escolhido na aba
+    # "Encaminhar comprovantes"; aqui é o interruptor geral.
+    {"chave": "baixa.comprovante_copia", "nome": "Cópia de comprovante para a obra",
+     "modulo": "Baixa de comprovantes", "politica": TELEGRAM_OU_WHATSAPP,
+     "descricao": ("A cópia do comprovante de pagamento (PDF com o texto do pagamento) para quem "
+                   "está cadastrado em Mensagens › Encaminhar comprovantes, conforme a obra da SP. "
+                   "O canal de cada um é escolhido lá; Desligado aqui para todas as cópias.")},
     # Mensageria
     {"chave": "mensageria.limite", "nome": "Aviso de teto do WhatsApp", "modulo": "Mensagens",
      "politica": TELEGRAM,
