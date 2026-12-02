@@ -802,6 +802,262 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 01/12/2026 — Contar falhas pela linha "FAILED" mente; o código de saída não (atravessa áreas)
+
+Continuação direta da entrada de 28/11 logo abaixo, e pelo mesmo mecanismo:
+**a suíte estava vermelha e foi lida como verde.**
+
+A rodada tinha **três falhas** e o contador devolveu **zero**, porque procurava
+linhas começando com `FAILED` — e com `-rs` as falhas não saem assim, saem como
+bloco na seção `FAILURES`. Só não virou "está verde, pode publicar" porque o
+`RC=1` estava impresso ao lado.
+
+⚠️ **A regra que fica, e ela é de uma linha: decida pelo RC.** `RC=0` ou nada
+feito. Contar falhas serve para saber QUANTAS; para saber SE, só o código de
+saída, que não tem como mentir. Anotado em `CLAUDE.md` › "Antes de commitar".
+
+**As três falhas, para o registro:** uma era ação nova sem tipo de trabalho
+classificado (a trava do relatório de uso, funcionando); as outras duas eram
+**bombas de calendário já publicadas**, de outras áreas, que estouraram na
+virada do mês — ver `app/apps/ponto/HISTORICO.md` e `HISTORICO_PESSOAL.md`.
+São a quarta e a quinta desta família nesta base, e todas têm a mesma
+assinatura: **nada no código mudou; o tempo passou.**
+
+### 28/11/2026 — A `main` ficou TRÊS publicações vermelha sem ninguém ver, e agora dá para rodar os testes de banco no chat (atravessa áreas)
+
+**O que aconteceu:** as rodadas do GitHub em `1982f5e0` (27/11 18h39, Análise de
+SPs), `8d8ec64e` (27/11 19h37) e `f64262a4` (27/11 23h52) falharam, de chats
+diferentes, e nenhum percebeu. O mecanismo é sempre o mesmo: o chat roda a
+suíte, os testes marcados `banco` são **pulados** por falta de
+`ERP_TEST_DATABASE_URL`, tudo fica verde, ele publica e encerra. A rodada do
+GitHub — que sobe Postgres de verdade — só responde dez minutos depois.
+
+E o estrago se acumula: **cada publicação nova herda o vermelho da anterior**,
+então a cor deixa de dizer qualquer coisa sobre a última mudança.
+
+**As duas falhas de verdade** (as outras eram bibliotecas faltando no ambiente
+do chat) estão em `tests/test_ponto_registro_banco.py` e vêm da mudança de
+27/11 que fez o cadastro de colaboradores vir do ERP em vez da planilha: a busca
+por quem não está no cadastro passou a devolver um motivo novo, e os dois testes
+ainda esperam o texto antigo ("ESC RUSSAS", lista vazia). **Área do Ponto /
+Análise de SPs — não consertado aqui, de propósito.**
+
+**O que fica, e é a parte reaproveitável:** a máquina do chat não tem Docker,
+mas **tem o Postgres 16 instalado** — dá para subir um banco descartável em
+três comandos e rodar exatamente a suíte do GitHub. O passo a passo entrou no
+`CLAUDE.md`, na seção "Antes de commitar", junto com duas armadilhas na leitura
+do resultado (com `-rs` a falha não sai como linha "FAILED"; e o registro do
+GitHub é inútil para isso, porque o despejo do log do Postgres no fim enterra o
+resultado dos testes).
+
+
+### 28/11/2026 — A fila do BaixaBradesco fica VISÍVEL na tela de comprovantes (atravessa áreas: BaixaBradesco e Análise de SPs)
+
+**Metade feita, metade pendente.** O dono, no dia em que religou o disparo
+automático: *"eu reativei, mas por outro lado não tenho onde ver se tem algo na
+fila ou se não tem (…) deveria ter algo na tela de comprovantes. Uma coluna na
+própria linha avisando que tava na fila e ainda ia baixar na planilha (…) ou
+até forçar a baixa (…) pode ter até um indicador de cada comprovante se foi
+baixado no omie e planilha."*
+
+**O problema:** quando o Omie baixa e a planilha não (cota do Google, serviço
+reiniciado no meio, linha não encontrada), o robô registra a pendência e ela se
+resolve sozinha no disparo seguinte. Só que isso era invisível — para saber,
+abrir a planilha e procurar a linha. A pendência parecia perda, e a reação
+natural é refazer à mão, que é o caminho mais perigoso.
+
+**FEITO (BaixaBradesco):** `GET/POST /api/baixabradesco/situacao` responde, por
+SP, se o Omie confirmou, se há pendência na fila, em qual etapa, com que erro,
+quando é a próxima tentativa — e uma frase pronta em português para a coluna.
+E `POST /reprocessar-fila {"sps": [...]}` força aquela SP agora, ignorando o
+relógio e incluindo o que já desistiu. Contrato completo em
+`app/apps/baixabradesco/README.md`.
+
+**PENDENTE (Análise de SPs):** a coluna na tela de comprovantes, o indicador
+por comprovante (Omie / planilha) e o botão de forçar. A tela é de lá; o status
+da planilha ("Pago") já está no banco do próprio Análise de SPs, então de cá ela
+só precisa do que a fila sabe.
+
+
+### 27/11/2026 — O cadastro de colaboradores passa a vir do ERP; a planilha "Registro de Colaboradores" sai (atravessa Análise de SPs, ponto e ERP)
+
+O dono: *"a planilha já está hoje desatualizada (…) o cadastro é o ERP (…) Se eu já
+disse que a planilha já está desatualizada e desativada."*
+
+- A cópia `analisesps.colaborador` CONTINUA, mas quem a enche é o ERP
+  (`analisesps/colaboradores.py › atualizar_do_erp`), de 15 em 15 minutos pela tela
+  aberta (`tarefas.cadastro_se_preciso`, na pista "cadastro") e pelo botão "Atualizar
+  cadastro". Grava só o que mudou; tira quem saiu do ERP (com trava de 50%).
+- **Quem lê a cópia passa a ver o ERP sem mexer no código:** as telas de pagamento do
+  Análise de SPs, o **ponto** (`ponto/core/registro.py` e `fechamento.py` — nome,
+  celular e o ID Fortes) e o **ERP** (`core/diario.py` — cargo; `conferencia_folha.py`).
+  A conferência da folha do ERP (`conferencia_folha.py`), que compara ERP × "a cópia da
+  planilha", passa a comparar o ERP com ele mesmo — o chat do ERP deve olhar.
+- O mapa coluna a coluna (planilha → campo do ERP), confirmado pelo dono, e a regra da
+  etapa (Desligado e Cancelado não recebem; Afastado sem alimentação e transporte):
+  `app/apps/analisesps/CADASTRO_PLANILHA_X_ERP.md`.
+- A coluna `fase` da cópia guarda a ETAPA do ERP ("Concluído", "Desligado"…); a
+  `obra_codigo`, a OBRA DE CADASTRO (não a obra atual do ponto).
+
+### 30/11/2026 — DESEMPENHO: as três telas que seguravam o sistema, e 6 threads
+
+O dono: *"eu continuo achando aqui muito lento o sistema como um todo. E
+principalmente nessas horas que começa a bater o ponto."* Ele mandou a tela de
+**Saúde do sistema**, e ela respondeu melhor que qualquer palpite — inclusive
+derrubando o meu, que era "o gargalo é cálculo".
+
+| Rota | Chamadas | Média | Tempo de pista | O que era |
+|---|---|---|---|---|
+| `api_dados_lancamento` | 234 | 7,3 s | **1.716,9 s** | uma consulta por fornecedor (`f.contas` no laço) |
+| `ponto_api_validacoes` | 51 | 14,8 s | 753,2 s | duas consultas por ocorrência (as obras da pessoa) |
+| `api_dp_caixa_acao` | 4 | **39,7 s** | 158,7 s | a leitura da caixa de e-mail DENTRO do clique |
+
+Os dois primeiros eram o mesmo defeito em lugares diferentes, e viraram
+`selectinload` e `cadastros.obras_de_varias_pessoas`. Medido: **318 → 19**
+consultas na tela de Lançar. O terceiro passou a enfileirar na fila que já lia
+essa caixa de hora em hora.
+
+**O que a medição ensinou, e vale para a próxima vez:** o tempo do ERP está em
+**espera** (IA, Drive, e-mail, banco), não em cálculo. Por isso `--threads`
+subiu de 4 para 6 — ver `CLAUDE.md` › Gunicorn, inclusive o teto imposto pelo
+pool de 10 conexões. E por isso **a foto da batida não era o problema**: 74 ms
+de CPU, 6% de um núcleo no pico das 500 batidas.
+
+⚠️ **A batida nem aparece entre as 25 rotas mais caras.** O que pesa no
+horário do ponto (07, 12, 13, 17 e 16 na sexta) é a tela de **validações**, que
+o DP abre — não as pessoas batendo.
+
+**Testes em `tests/test_telas_pesadas_banco.py`, e eles contam CONSULTAS, não
+tempo:** tempo depende da máquina; consulta, não. É assim que esse defeito não
+volta calado.
+
+### 27/11/2026 — AUTORIZAÇÃO: o acesso vem SÓ do perfil cadastrado
+
+⚠️ **A mudança mais larga do dia, e ela tranca gente:** o **cargo deixou de
+conceder acesso**. Regra dele: *"se o cara não fez o cadastramento, ponto
+final, ele não tem absolutamente acesso a nada, ele é apenas um colaborador
+cadastrado (…) até então, absolutamente tudo bloqueado."*
+
+O que sobrou do cargo são duas coisas, e nenhuma é regra de negócio: a rede
+para quando **a tabela de perfis não pode ser lida** (banco atrás do código, a
+armadilha conhecida deste repositório — §9, 02/09/2026) e as três telas que o
+**ADMIN** precisa para consertar o sistema (`PROTEGIDAS_DO_ADMIN`).
+
+⚠️ **Para quem escrever teste com banco:** o `conftest.py` cola um perfil
+equivalente ao cargo em quem for gravado sem perfil. Para testar gente **sem**
+perfil, grave por SQL direto.
+
+**Veio junto um aperto de escopo:** quem enxerga "só os próprios lançamentos"
+abria o detalhe de qualquer obra da empresa — obra não tem autor, e o filtro
+dessa pessoa é a autoria. Agora vale a regra que já estava escrita para
+registro sem autor: só as obras marcadas no cadastro.
+
+### 27/11/2026 — AUTORIZAÇÃO: quem manda é o PERFIL, e a tela abre para quem tem o trabalho dela
+
+Duas mudanças no mesmo dia, na peça que decide quem entra onde. Relato
+completo em `app/apps/erp/HISTORICO_PESSOAL.md`, 27/11/2026.
+
+**1. A tela abre para quem tem o trabalho dela.** Havia **8 telas** que não
+abriam para quem tinha justamente o trabalho delas, por **17 marcações**
+diferentes — quem podia "Cadastrar e editar colaboradores" não abria Pessoal.
+A causa: três caminhos concedem ação (perfil cadastrado, cargo em código,
+marcação por pessoa) e só o primeiro passava pela seção, que sempre deu o "só
+olhar" junto com o "olhar e mexer". A `ACOES_IMPLICADAS` era escrita à mão e
+ficou para trás em 13/09/2026. Agora ela **nasce do catálogo de seções**.
+
+**2. O cargo base deixou de mandar** (*"o cargo base não deveria influenciar em
+nada. quem deve mandar é o perfil"*). Quem tem perfil cadastrado tem tudo
+decidido por ele, inclusive entrar pelo **portal** ou pelas telas de dentro,
+que virou uma **marcação do perfil** (migração 130). ⚠️ Deduzir isso da
+permissão não serve: o portal lista colaboradores e abre solicitação ao DP, e
+quem é da obra precisa dessas permissões para usá-lo — portal e telas de
+dentro são duas PORTAS para as mesmas permissões.
+
+⚠️ **`so_portal(cargo)` não é mais a pergunta** — é
+`permissoes.entra_pelo_portal(s, usuario_id, cargo)`, e na guarda
+`permissoes.acoes_e_portal`, que responde as duas coisas numa leitura só (sem
+ela seriam **duas consultas a mais por página**).
+
+A tela de Operadores foi repaginada no mesmo dia: cadastro em quatro abas,
+"o que esta pessoa vê quando entra", e o perfil agrupado **pelo menu do ERP**,
+com o nome das telas que cada marcação abre.
+
+### 27/11/2026 — O assistente passa a montar a consulta na hora, contra um MAPA
+
+Decisão do dono, e ela muda o desenho do assistente para TODAS as áreas:
+
+> *"A pergunta que a gente vai fazer é algo meio que infinito. Não tem como ser
+> previsto tudo (…) nessa lógica nunca vai funcionar (…) se a gente não poderia
+> construir algo dinâmico."*
+
+**O número que deu razão a ele:** o `PERGUNTAS.md` tinha 219 perguntas escritas
+e o catálogo respondia 20 — nove por cento, e a distância crescendo, porque
+cada funcionalidade nova nasce invisível para o assistente.
+
+**O desenho:** em vez de uma lista de PERGUNTAS, um **MAPA** de visões com as
+colunas explicadas em português de negócio e o recorte da pessoa já aplicado
+dentro; a IA monta a consulta contra o mapa; travas conferem o SQL antes de
+executar. **O catálogo escrito à mão continua** e é tentado primeiro: é exato e
+não custa IA.
+
+**Feito só para o PESSOAL** (`core/perguntas/mapa.py`, `consulta.py`,
+`na_hora.py`, rota `/erp/api/perguntar/pessoal`). Financeiro, Suprimentos e
+Obras seguem só com o catálogo — o mapa de cada uma é o mesmo trabalho, área
+por área, e **quem fizer deve seguir este desenho em vez de inventar outro**.
+
+**Entra aqui, e não só no histórico do Pessoal, por três razões:** vale para
+todas as áreas; abre um caminho em que **texto de IA vira SQL executado no
+banco da empresa** (as travas de `consulta.py` são a defesa, e são de leitura
+de texto, não um usuário só-leitura do Postgres — isso fica como o reforço
+seguinte); e cria um custo novo de IA por pergunta não catalogada.
+
+⚠️ **O caminho da IA nunca foi exercitado contra um modelo de verdade**: o
+ambiente de desenvolvimento não tem chave nem alcance de rede até a OpenAI. O
+que tem teste com banco é tudo o que acontece **depois** que ela responde — as
+travas, o recorte, a execução, o corte de linhas.
+
+### 26/11/2026 — Tela que serve várias áreas: manda o ASSUNTO, não a tela
+
+Decisão do dono, em resposta a uma dúvida dele próprio: *"o portal normalmente
+envolve tudo (…) Se for do financeiro, eu trato no chat financeiro. Se for do
+DP, eu trato no chat do DP (…) mesmo que o assunto seja portal. Pode ser dessa
+forma?"* Pode — e a regra ficou escrita no `CLAUDE.md`, com a tabela de qual
+chat trata o quê, as duas exceções (a MOLDURA da tela e mover código de lugar)
+e o que a divisão deixa passar.
+
+**Por que entra aqui, e não só no histórico de uma área:** a regra vale para
+toda tela compartilhada (o portal hoje; a tela de início e o `erp_base.html`
+amanhã), e muda o comportamento de TODOS os chats.
+
+**O dado que a sustenta:** em 10 dias o `erp_portal.html` foi mexido 18 vezes
+por chats diferentes; num único dia, quatro junções da `main` com três chats no
+mesmo arquivo — e a tela se juntou sozinha nas quatro. O conflito recorrente é
+o histórico da área, não o código.
+
+**O custo conhecido, registrado junto:** ninguém cuida da tela inteira. Em
+25/11/2026 a fila de pedidos de acesso ficou um dia invisível em Configurações ›
+Operadores — a OUTRA ponta de um caminho que começa em Pessoal. Quem publicou
+conferiu só a ponta de cá.
+
+### 26/11/2026 — A folha de diaristas lê o ERP para quem não está na planilha (atravessa ERP e Análise de SPs)
+
+A admissão deixou de ir à planilha (o dono, 25/11/2026). `analisesps/
+colaboradores.para_a_folha` completa a cópia da planilha com
+`erp/core/cadastros/pessoas.para_folha` (novo filtro `cpfs`): quem não está na
+cópia, ou voltou pelo ERP com história mais nova, vem do ERP. A troca total da
+fonte segue como decisão do dono. Ver `analisesps/HISTORICO.md`, 26/11/2026.
+
+### 25/11/2026 — Dependência nova: `pillow-heif` (foto de iPhone)
+
+Com o ok do dono: *"foto de iPhone no portal, sim, tem que aceitar também. É
+comum o pessoal ter iPhone."* Entrou no `requirements.txt`. Tem pacote pronto
+para Linux (não compila nada no Render). O uso fica em
+`app/apps/erp/core/comum/fotos.py`: o HEIC vira JPG **na chegada** dos quatro
+envios do portal (leitura de documentos, pedido com papéis, devolução assinada,
+papel do termo), e o leitor de documentos do ERP (`documentos/leitor.py`, usado
+por várias áreas) passa a abrir HEIC na leitura por IA. Sem a biblioteca, nada
+quebra: o arquivo segue como veio, como antes.
+
 ### 17/11/2026 — Os três logins passam a se enxergar, e a pessoa pede o acesso pelo ponto (atravessa ERP e ponto)
 
 **A pergunta que abriu isto:** *"nós temos ponto, nós temos portal e temos ERP.

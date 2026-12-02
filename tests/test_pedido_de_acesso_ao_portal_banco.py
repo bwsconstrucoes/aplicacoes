@@ -341,8 +341,10 @@ def pessoal(sessao_real):
     return u
 
 
-def test_o_dp_enxerga_e_resolve_a_fila_do_portal(app_real, sessao_real,
-                                                 pessoa, pessoal):
+def test_o_dp_enxerga_a_fila_do_portal_mas_nao_libera(app_real, sessao_real,
+                                                      pessoa, pessoal):
+    """25/11/2026, ele: *"o DP pode ser avisado. É bom que ele visualize (…) ele
+    só não vai ter o botão para confirmar."* Liberar é do administrador."""
     from tests.conftest import como                      # type: ignore
     pedido = fila.registrar(_conn(sessao_real), colaborador_id=pessoa.id,
                             cpf=pessoa.cpf, nome=pessoa.nome,
@@ -356,8 +358,8 @@ def test_o_dp_enxerga_e_resolve_a_fila_do_portal(app_real, sessao_real,
 
     r = c.post(f"/erp/api/portal/pedidos-de-acesso/{pedido['id']}",
                json={"acao": "LIBERAR"})
-    assert r.status_code == 200, r.get_json()
-    assert fila.listar(_conn(sessao_real)) == []
+    assert r.status_code == 403, r.get_json()
+    assert [p["id"] for p in fila.listar(_conn(sessao_real))] == [pedido["id"]]
 
 
 def test_o_dp_NAO_escolhe_o_perfil_do_acesso_que_libera(app_real, sessao_real,
@@ -371,12 +373,9 @@ def test_o_dp_NAO_escolhe_o_perfil_do_acesso_que_libera(app_real, sessao_real,
     r = como(app_real, pessoal.id).post(
         f"/erp/api/portal/pedidos-de-acesso/{pedido['id']}",
         json={"acao": "LIBERAR", "perfil": "ADMIN"})
-    assert r.status_code == 200, r.get_json()
-
-    novo = sessao_real.get(Colaborador, pessoa.id).usuario_id
-    assert novo
-    assert (sessao_real.get(Usuario, novo).perfil
-            == PerfilUsuario.ADMINISTRATIVO_OBRA)
+    # 25/11/2026: o DP nem libera mais — a trava ficou mais forte, não sumiu.
+    assert r.status_code == 403, r.get_json()
+    assert sessao_real.get(Colaborador, pessoa.id).usuario_id is None
 
 
 def test_a_fila_do_portal_NAO_da_ao_dp_a_tela_de_operadores(app_real, pessoal):
@@ -474,15 +473,10 @@ def test_o_dp_nao_escolhe_obra_nem_alcance(app_real, sessao_real, pessoa,
         f"/erp/api/portal/pedidos-de-acesso/{pedido['id']}",
         json={"acao": "LIBERAR", "perfil": "ADMIN",
               "obra_ids": [outra.id], "todas_as_obras": True})
-    assert r.status_code == 200, r.get_json()
+    # 25/11/2026: o DP nem libera mais — a trava ficou mais forte, não sumiu.
+    assert r.status_code == 403, r.get_json()
+    assert sessao_real.get(Colaborador, pessoa.id).usuario_id is None
 
-    novo = sessao_real.get(Colaborador, pessoa.id).usuario_id
-    u = sessao_real.get(Usuario, novo)
-    assert u.perfil == PerfilUsuario.ADMINISTRATIVO_OBRA
-    assert not u.ve_todas_as_obras
-    alcance = {x.obra_id for x in sessao_real.query(UsuarioObra)
-               .filter(UsuarioObra.usuario_id == novo).all()}
-    assert alcance == {obra.id}, "o DP leva a obra do cadastro, e só"
 
 
 def test_a_fila_diz_quem_administra_o_acesso(app_real, sessao_real,
@@ -601,3 +595,161 @@ def test_o_alcance_acompanha_a_obra_onde_a_pessoa_bate_ponto(app_real, sessao_re
                            "WHERE colaborador_id = :c"), {"c": pessoa.id, "o": c.id})
     assert set(obras_de_registro_sem_autor(sessao_real, u)) == {obra.id, c.id}, \
         "a obra antiga do ponto sai; a marcada à mão fica"
+
+
+def _perfil_de_obra(sessao_real, *, pelo_portal=True) -> int:
+    """O perfil que o administrador escolhe ao liberar alguém pelo portal.
+
+    ⚑ 27/11/2026: liberar não basta mais. O acesso vem só do perfil — *"ele só
+    iria ter a possibilidade de ser liberado a acessar alguma coisa no momento
+    que ele solicitasse o acesso E fosse liberado E definido um perfil"* —, e a
+    porta (portal ou telas de dentro) é uma marcação do perfil, não do cargo.
+    """
+    from sqlalchemy import text
+
+    pid = sessao_real.execute(text(
+        "INSERT INTO perfis (nome, descricao, ativo, entra_pelo_portal) "
+        "VALUES ('Gente de obra (teste)', '', true, :p) RETURNING id"),
+        {"p": pelo_portal}).scalar()
+    sessao_real.execute(
+        text("INSERT INTO perfil_secoes (perfil_id, secao, nivel) "
+             "VALUES (:p, :s, :n)"),
+        [{"p": pid, "s": s, "n": n} for s, n in
+         # "só olhar" em Solicitações = ABRIR pedido ao DP. "Olhar e mexer"
+         # seria ATENDER pedido, que é trabalho do DP e enxerga a empresa
+         # inteira — não é o que a obra faz.
+         (("obr_diario", "EDITAR"), ("pes_solicitacoes", "LER"),
+          ("pes_colaboradores", "LER"))])
+    return pid
+
+
+def test_administrativo_liberado_pelo_portal_so_ve_o_pessoal_da_obra_dele(
+        app_real, sessao_real, pessoa, obra, dp, pessoal):
+    """24/11/2026, ele: *"estão vendo (…) as solicitações do DP (…) 2
+    desligamentos (…) que ele não tem nada a ver."* Quem enxerga por autoria
+    ganhava "sem filtro" em toda tela do Pessoal. O DP continua vendo tudo."""
+    from tests.conftest import como                      # type: ignore
+    from app.apps.erp.core import pessoal_solicitacoes as svc
+    outra = Obra(codigo="OBROUT", nome="Obra de outra pessoa", status="ATIVA")
+    sessao_real.add(outra)
+    sessao_real.flush()
+    de_fora = Colaborador(nome="JOSE DE OUTRA OBRA", cpf="11144477735",
+                          situacao="ATIVO", obra_id=outra.id)
+    sessao_real.add(de_fora)
+    sessao_real.flush()
+    sol_fora = svc.abrir(sessao_real, {"tipo": "DESLIGAMENTO", "colaborador_id": de_fora.id,
+                                       "obra_id": outra.id,
+                                       "forma_desligamento": "Demissão com Aviso Trabalhado",
+                                       "aviso_previo": "2026-12-01",
+                                       "continua_prestador": "Não, está saindo da empresa"},
+                         dp)
+    sessao_real.commit()
+    pedido = fila.registrar(_conn(sessao_real), colaborador_id=pessoa.id, cpf=pessoa.cpf,
+                            nome=pessoa.nome, email="adm.obra@gmail.com", obra_id=obra.id)
+    uid = como(app_real, dp.id).post(f"/erp/api/portal/pedidos-de-acesso/{pedido['id']}",
+                                     json={"acao": "LIBERAR"}).get_json()["usuario_id"]
+    # Liberar cria o acesso; quem diz o que ele abre é o PERFIL (27/11/2026).
+    from sqlalchemy import text as _text
+    sessao_real.execute(_text("UPDATE usuarios SET perfil_id = :p WHERE id = :u"),
+                        {"p": _perfil_de_obra(sessao_real), "u": uid})
+    sessao_real.commit()
+    adm = como(app_real, uid)
+
+    fila_dele = adm.get("/erp/api/dp/solicitacoes").get_json()
+    assert sol_fora["id"] not in [x["id"] for x in fila_dele["solicitacoes"]]
+    assert adm.get(f"/erp/api/dp/solicitacoes/{sol_fora['id']}").status_code == 404
+    nomes = [c.get("nome") for c in adm.get("/erp/api/colaboradores").get_json()["colaboradores"]]
+    assert "JOSE DE OUTRA OBRA" not in nomes and "MARIA DO PEDIDO" in nomes
+
+    # o DP continua vendo a empresa inteira
+    fila_dp = como(app_real, pessoal.id).get("/erp/api/dp/solicitacoes").get_json()
+    assert sol_fora["id"] in [x["id"] for x in fila_dp["solicitacoes"]]
+
+
+def test_quem_e_da_obra_so_tem_o_portal(app_real, sessao_real, pessoa, obra, dp, pessoal):
+    """24/11/2026, ele: *"o pessoal da obra (…) têm acesso ao portal (…) Isso
+    em tudo."* O diário fica, só da obra dele. O escritório não muda."""
+    from tests.conftest import como                      # type: ignore
+    outra = Obra(codigo="OBRFORA", nome="Obra de fora", status="ATIVA")
+    sessao_real.add(outra)
+    sessao_real.flush()
+    pedido = fila.registrar(_conn(sessao_real), colaborador_id=pessoa.id, cpf=pessoa.cpf,
+                            nome=pessoa.nome, email="so.portal@gmail.com", obra_id=obra.id)
+    uid = como(app_real, dp.id).post(f"/erp/api/portal/pedidos-de-acesso/{pedido['id']}",
+                                     json={"acao": "LIBERAR"}).get_json()["usuario_id"]
+
+    # ⚑ LIBERAR E DEFINIR O PERFIL SÃO DOIS PASSOS (27/11/2026): liberar cria
+    # o acesso, e é o PERFIL que diz o que ele abre e por qual porta. A tela
+    # de liberação abre o cadastro justamente para o segundo passo.
+    #
+    # (Que a pessoa fique sem nada ENTRE os dois passos é conferido em
+    # `test_quem_entra_pelo_portal_banco.py`, com usuário criado por SQL
+    # direto: aqui o `conftest` cola um perfil em todo usuário gravado pelo
+    # ORM, inclusive nos que a própria rota cria.)
+    from sqlalchemy import text as _text
+    sessao_real.execute(_text("UPDATE usuarios SET perfil_id = :p WHERE id = :u"),
+                        {"p": _perfil_de_obra(sessao_real), "u": uid})
+    sessao_real.commit()
+    adm = como(app_real, uid)
+
+    # ⚑ DUAS COISAS DIFERENTES, e em 27/11/2026 elas se separaram. A tela que
+    # o perfil dela NÃO abre responde 403 — não há desvio, ela simplesmente
+    # não tem a permissão. O desvio para o portal é para a tela que ela ABRE e
+    # que é do escritório: a de entrada.
+    for desviada in ("/erp/inicio", "/erp/colaboradores", "/erp/dp/solicitacoes",
+                     "/erp/dp/contabilidade"):
+        r = adm.get(desviada)
+        assert r.status_code == 302 and r.headers["Location"].endswith("/erp/portal"), desviada
+    for fechada in ("/erp/titulos", "/erp/ponto/espelho"):
+        assert adm.get(fechada).status_code == 403, fechada
+    assert adm.get("/erp/portal").status_code == 200
+    assert "ERP completo" not in adm.get("/erp/portal").get_data(as_text=True)
+    assert adm.get("/erp/obras/diario").status_code == 200
+    # o diário só da obra dele
+    assert adm.get(f"/erp/api/diario/{obra.id}").status_code == 200
+    assert adm.get(f"/erp/api/diario/{outra.id}").status_code == 404
+
+    # o escritório continua igual
+    dp_real = como(app_real, pessoal.id)
+    assert dp_real.get("/erp/colaboradores").status_code == 200
+    assert dp_real.get("/erp/dp/solicitacoes").status_code == 200
+
+
+def test_pedido_novo_avisa_os_administradores_no_celular(sessao_real, pessoa, dp,
+                                                         monkeypatch):
+    """25/11/2026, ele: *"para o administrador, tanto no aviso no celular como
+    na tela de início do ERP."* Só o pedido NOVO avisa."""
+    import app.apps.notificador as notificador
+    enviados = []
+    monkeypatch.setattr(notificador, "enviar_telegram",
+                        lambda **k: enviados.append(k) or {"ok": True})
+    dp.telefone = "85999990000"
+    sessao_real.flush()
+    fila.registrar(_conn(sessao_real), colaborador_id=pessoa.id, cpf=pessoa.cpf,
+                   nome=pessoa.nome, email="aviso@gmail.com")
+    assert len(enviados) == 1 and enviados[0]["finalidade"] == "erp.acesso_portal"
+    assert pessoa.nome in enviados[0]["mensagem"]
+    fila.registrar(_conn(sessao_real), colaborador_id=pessoa.id, cpf=pessoa.cpf,
+                   nome=pessoa.nome, email="aviso@gmail.com")
+    assert len(enviados) == 1, "o pedido repetido não avisa de novo"
+
+
+def test_a_tela_de_inicio_mostra_os_pedidos_ao_administrador(app_real, sessao_real,
+                                                              pessoa, dp, pessoal,
+                                                              monkeypatch):
+    from tests.conftest import como                      # type: ignore
+    # Abrir o /erp/inicio dispara as rodadas do dia (agente de DP, virada dos
+    # desligamentos), que enfileiram trabalho no banco que este trabalhador
+    # divide com outros testes. Aqui só interessa o cartão.
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core.cadastros import desligamentos_do_dia
+    monkeypatch.setattr(agente_dp, "precisa_da_rodada", lambda: False)
+    monkeypatch.setattr(desligamentos_do_dia, "precisa_rodar", lambda: False)
+    fila.registrar(_conn(sessao_real), colaborador_id=pessoa.id, cpf=pessoa.cpf,
+                   nome=pessoa.nome, email="inicio@gmail.com")
+    sessao_real.commit()
+    html = como(app_real, dp.id).get("/erp/inicio").get_data(as_text=True)
+    assert "pedido de acesso ao portal" in html
+    html_dp = como(app_real, pessoal.id).get("/erp/inicio").get_data(as_text=True)
+    assert "esperando liberação" not in html_dp, "o cartão é de quem libera"
+

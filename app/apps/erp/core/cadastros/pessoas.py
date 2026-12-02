@@ -36,7 +36,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.apps.erp.core.comum.auditoria import ErroValidacao, registrar_evento
@@ -698,9 +698,23 @@ def salvar(s: Session, dados: dict[str, Any], usuario: Usuario) -> Colaborador:
     for campo in TEXTOS:
         if campo in dados:
             setattr(c, campo, (str(dados[campo]).strip() or None))
+    admissao_antes = c.admissao
     for campo in DATAS:
         if campo in dados:
             setattr(c, campo, _data(dados[campo], campo))
+    # ⚑ A ADMISSÃO CONFIRMADA PELO DP ACOMPANHA O VÍNCULO ABERTO (25/11/2026).
+    # O pré-cadastro nasce com a admissão igual ao início (é o que a obra
+    # informou); quando o DP confirma outra — dia 1º ou 16, para entrar na
+    # quinzena —, o vínculo que nasceu junto tem de mudar também, senão
+    # férias e rescisão contariam do dia errado. Só mexe no vínculo que tinha
+    # a data antiga: vínculo de outra história não é tocado aqui.
+    if (not novo and c.admissao and admissao_antes
+            and c.admissao != admissao_antes):
+        s.execute(update(ColaboradorVinculo)
+                  .where(ColaboradorVinculo.colaborador_id == c.id,
+                         ColaboradorVinculo.demissao.is_(None),
+                         ColaboradorVinculo.admissao == admissao_antes)
+                  .values(admissao=c.admissao))
     for campo in DINHEIRO:
         if campo in dados:
             setattr(c, campo, _dec(dados[campo], campo))
@@ -1140,7 +1154,10 @@ def readmitir(s: Session, colaborador_id: int, dados: dict[str, Any],
     # O cadastro passa a refletir o vínculo de hoje.
     c.situacao, c.demissao = "ATIVO", None
     c.aviso_previo = c.ultimo_dia = None
-    c.admissao, c.data_inicio = admissao, admissao
+    # A admissão (a da carteira) e o início (o dia em que pisou na obra) podem
+    # ser diferentes — 25/11/2026, ver `pessoal_solicitacoes.TIPOS["CADASTRO"]`.
+    c.admissao = admissao
+    c.data_inicio = _data(dados.get("data_inicio"), "data de início") or admissao
     c.vinculo, c.tipo_contrato = novo.vinculo, novo.tipo_contrato
     c.cargo_id, c.convencao_id, c.obra_id = novo.cargo_id, novo.convencao_id, novo.obra_id
     c.empresa_id, c.cnpj_admissao = novo.empresa_id, novo.cnpj_admissao
@@ -1182,6 +1199,106 @@ def readmitir(s: Session, colaborador_id: int, dados: dict[str, Any],
                       "vinculo_anterior_id": novo.vinculo_anterior_id},
                      usuario.id if usuario else None)
     return c
+
+
+# ---------------------------------------------------------------------------
+# ⚑ A READMISSÃO PEDIDA JÁ LIBERA O PONTO (27/11/2026). Ele: *"Como a pessoa
+# está desligada, ela tem uma data de saída registrada (…) Isso aí está
+# impactando na batida do ponto, mesmo que a pessoa tenha solicitado. (…) Essa
+# data de saída ela tem que ficar no histórico, mas na hora que a pessoa
+# solicitar a admissão, ela tem que sumir (…) E assim a pessoa já começa a
+# poder bater ponto imediatamente."*
+#
+# É a mesma decisão de 25/11 para a admissão nova (o pré-cadastro bate ponto
+# antes de o DP atender), agora para quem volta. O ponto lê do cadastro a
+# situação e a data de saída (`ponto/core/cadastros._SITUACAO_DO_ERP`): com a
+# saída vencida, a batida é recusada. Então, na hora do pedido:
+#   · a passagem anterior fica guardada no VÍNCULO (a história: admissão e
+#     saída) — se a pessoa não tinha vínculo gravado (cadastro importado), ele
+#     é criado agora com as datas do cadastro, para a saída não se perder;
+#   · o cadastro perde a saída, volta a ATIVO, com a admissão e o início do
+#     pedido (provisórios: o DP confirma a admissão ao atender) e vai para a
+#     etapa Inicial — a fila do DP;
+#   · o que havia antes é devolvido para ser gravado no pedido: recusado ou
+#     cancelado, `voltar_a_saida` põe tudo de volta.
+# ---------------------------------------------------------------------------
+def liberar_ponto_na_readmissao(s: Session, colaborador_id: int, inicio: Optional[date],
+                                usuario: Optional[Usuario], *, motivo: str = "") -> dict[str, Any]:
+    c = s.get(Colaborador, colaborador_id)
+    if c is None:
+        raise ErroValidacao("Colaborador não encontrado.")
+    guardado = {
+        "situacao": c.situacao, "etapa": c.etapa,
+        "demissao": c.demissao.isoformat() if c.demissao else None,
+        "ultimo_dia": c.ultimo_dia.isoformat() if c.ultimo_dia else None,
+        "aviso_previo": c.aviso_previo.isoformat() if c.aviso_previo else None,
+        "admissao": c.admissao.isoformat() if c.admissao else None,
+        "data_inicio": c.data_inicio.isoformat() if c.data_inicio else None,
+    }
+    if c.demissao is not None:
+        tem_historia = s.scalars(select(ColaboradorVinculo).where(
+            ColaboradorVinculo.colaborador_id == c.id,
+            ColaboradorVinculo.demissao.is_not(None))).first()
+        aberto = vinculo_aberto(s, c.id)
+        if aberto is not None:
+            # Vínculo aberto numa pessoa com saída: fecha com a saída do cadastro.
+            aberto.demissao = c.demissao
+            aberto.ultimo_dia = aberto.ultimo_dia or c.ultimo_dia
+            aberto.aviso_previo = aberto.aviso_previo or c.aviso_previo
+        elif tem_historia is None:
+            s.add(ColaboradorVinculo(
+                colaborador_id=c.id, vinculo=c.vinculo or "CTPS",
+                tipo_contrato=c.tipo_contrato, empresa_id=c.empresa_id,
+                cnpj_admissao=c.cnpj_admissao, cargo_id=c.cargo_id,
+                convencao_id=c.convencao_id, obra_id=c.obra_id, salario=c.salario,
+                matricula=c.matricula,
+                admissao=c.admissao or c.data_inicio or c.demissao,
+                demissao=c.demissao, ultimo_dia=c.ultimo_dia,
+                aviso_previo=c.aviso_previo,
+                motivo="passagem anterior guardada ao pedir a readmissão",
+                usuario_id=usuario.id if usuario else None))
+    c.situacao = "ATIVO"
+    c.demissao = c.ultimo_dia = c.aviso_previo = None
+    if inicio is not None:
+        c.data_inicio = inicio
+        c.admissao = inicio
+    de = (c.etapa or "").upper()
+    if de != "CADASTRO_INICIAL":
+        c.etapa = "CADASTRO_INICIAL"
+        s.add(ColaboradorEtapa(
+            colaborador_id=c.id, de=de or None, para="CADASTRO_INICIAL",
+            motivo=(motivo or "readmissão pedida: liberada para bater ponto")[:300],
+            automatico=True, usuario_id=usuario.id if usuario else None))
+    s.flush()
+    registrar_evento(s, "colaborador", c.id, "READMISSAO_PEDIDA_PONTO_LIBERADO",
+                     {"saida_anterior": guardado["demissao"],
+                      "inicio": inicio.isoformat() if inicio else None},
+                     usuario.id if usuario else None)
+    return guardado
+
+
+def voltar_a_saida(s: Session, colaborador_id: int, guardado: dict[str, Any],
+                   usuario: Optional[Usuario], *, motivo: str = "") -> None:
+    """A readmissão não foi adiante (recusada ou cancelada): o cadastro volta a
+    ser o do desligado, com a saída de antes — e o ponto volta a recusar."""
+    c = s.get(Colaborador, colaborador_id)
+    if c is None or not guardado:
+        return
+    d = lambda k: date.fromisoformat(guardado[k]) if guardado.get(k) else None  # noqa: E731
+    c.situacao = guardado.get("situacao") or "DESLIGADO"
+    c.demissao, c.ultimo_dia, c.aviso_previo = d("demissao"), d("ultimo_dia"), d("aviso_previo")
+    c.admissao, c.data_inicio = d("admissao"), d("data_inicio")
+    para = guardado.get("etapa") or "DESLIGADO"
+    if (c.etapa or "") != para:
+        s.add(ColaboradorEtapa(
+            colaborador_id=c.id, de=c.etapa or None, para=para,
+            motivo=(motivo or "readmissão não foi adiante: volta a saída anterior")[:300],
+            automatico=True, usuario_id=usuario.id if usuario else None))
+        c.etapa = para
+    s.flush()
+    registrar_evento(s, "colaborador", c.id, "READMISSAO_DESFEITA",
+                     {"saida": guardado.get("demissao"), "motivo": motivo},
+                     usuario.id if usuario else None)
 
 
 def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
@@ -1958,8 +2075,12 @@ def o_que_falta(c: Colaborador) -> list[str]:
 #     no campo — não mais a situação crua.
 # ---------------------------------------------------------------------------
 def para_folha(s: Session, *, so_ativos: bool = True,
-               obra_id: Optional[int] = None) -> list[dict[str, Any]]:
-    """O cadastro de quem recebe, na forma que a folha lê. Só leitura."""
+               obra_id: Optional[int] = None,
+               cpfs: Optional[list[str]] = None) -> list[dict[str, Any]]:
+    """O cadastro de quem recebe, na forma que a folha lê. Só leitura.
+
+    `cpfs` (26/11/2026): só estas pessoas — o cálculo dos diaristas pede as do
+    ponto do mês, e ler as ~3.500 fichas para usar 400 seria desperdício."""
     from app.apps.erp.db.models.cadastros import Obra
 
     def dinheiro(v: Any) -> Optional[float]:
@@ -1981,7 +2102,13 @@ def para_folha(s: Session, *, so_ativos: bool = True,
         "SELECT colaborador_id, obra_id FROM colaborador_obra_atual")).all()}
         if obra_atual.tem_tabela(s) else {})
     saida = []
-    for c in s.scalars(select(Colaborador)).all():
+    consulta = select(Colaborador)
+    if cpfs is not None:
+        limpos = sorted({_digitos(x) for x in cpfs if len(_digitos(x)) == 11})
+        if not limpos:
+            return []
+        consulta = consulta.where(Colaborador.cpf.in_(limpos))
+    for c in s.scalars(consulta).all():
         # ⚠️ "ATIVO" AQUI É DINHEIRO: quem cai fora desta lista não entra na
         # folha. Até 17/11/2026 bastava EXISTIR data de saída para sair — e
         # quem estava cumprindo aviso prévio, trabalhando, saía da folha.

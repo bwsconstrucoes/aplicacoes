@@ -61,7 +61,16 @@ def test_faltas_extras_e_justificadas(app, mundo):
 
 def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
     """23/11/2026: a janela de atendimento do desligamento sugere as faltas do
-    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho."""
+    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho.
+
+    ⚠️ 30/11/2026, E O CONSERTO É DO OUTRO CHAT, não meu. Este teste quebrou
+    sozinho pelo calendário, e eu tinha consertado encurtando a janela para
+    dois dias. A solução do chat do ponto é melhor e ficou esta: conferir o
+    CONTRATO da função contra o próprio espelho, em vez de repetir a conta
+    dela. O defeito do meu jeito é que ele fugia do caso real — a Maria do
+    `mundo` falta em todo dia de trabalho desde o corte, e é isso que a função
+    tem de devolver.
+    """
     import datetime as dt
     from app.apps.erp.core import dp_analise
     seg = _segunda_passada()
@@ -69,8 +78,18 @@ def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
     r = dp_analise.faltas_no_ponto(mundo["maria"], ter, hoje=ter + dt.timedelta(days=1))
     assert r["disponivel"], r
     inicio = dt.date.fromisoformat(r["inicio"])
-    esperadas = [d.isoformat() for d in (seg, ter) if d >= inicio]
+    assert inicio == dp_analise.inicio_das_faltas(ter, r["corte"]) and r["fim"] == ter.isoformat()
+    # O contrato é o da função: as faltas inteiras do espelho, do dia seguinte
+    # ao corte até o último dia — conferido pelo espelho, não pela própria
+    # função.
+    from app.apps.ponto import db
+    from app.apps.ponto.core import espelho
+    with db.conexao() as conn:
+        esp = espelho.montar(conn, mundo["maria"], inicio, ter)
+    esperadas = [d["data"] for d in esp["dias"] if d["situacao"] == "FALTA" and not d.get("ocorrencia")]
+    assert seg.isoformat() in esperadas and ter.isoformat() in esperadas
     assert r["dias"] == esperadas and r["integrais"] == len(esperadas)
+    assert all(dt.date.fromisoformat(d).weekday() < 5 for d in r["dias"])        # fim de semana não é falta
     assert r["parcial_ate_hoje"] is False
 
 

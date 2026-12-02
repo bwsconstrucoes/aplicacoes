@@ -44,7 +44,8 @@ def _termo_de(dp, mundo, cid):
 def test_a_pessoa_ve_e_assina_o_dela_pelo_meu_ponto(app, mundo, sem_drive, monkeypatch):
     import datetime as dt
     dp = como(app, mundo["dp"])
-    bater_via_chave(app, CPF_JOAO, local(dt.date.today(), 7, 0))
+    from app.apps.ponto import horario
+    bater_via_chave(app, CPF_JOAO, local(horario.hoje(), 7, 0))
     _termo_de(dp, mundo, mundo["joao"])
     _termo_de(dp, mundo, mundo["maria"])
     joao = _entrar_no_app(app, CPF_JOAO, monkeypatch)
@@ -78,7 +79,8 @@ def test_o_administrativo_conduz_na_tela_no_papel_e_a_recusa(app, mundo, carlos,
     import datetime as dt
     dp = como(app, mundo["dp"])
     _papeis(app, mundo, carlos, administrativo_obra=True)
-    hoje = dt.date.today()
+    from app.apps.ponto import horario
+    hoje = horario.hoje()            # não date.today(): a máquina é UTC (das 21h à meia-noite já é amanhã)
     bater_via_chave(app, CPF_JOAO, local(hoje, 7, 0))
     bater_via_chave(app, CPF_MARIA, local(hoje, 7, 0))
     _termo_de(dp, mundo, mundo["joao"])
@@ -110,8 +112,15 @@ def test_o_administrativo_conduz_na_tela_no_papel_e_a_recusa(app, mundo, carlos,
     r = adm.post(url.format(por_nome["Maria Obra B"]), json={"acao": "recusa", "motivo": "não quis assinar",
                                                              "testemunhas": [{"nome": "Ana Souza"}], **aqui})
     assert r.status_code == 400
+    # 25/11/2026: só o nome não basta mais — cada testemunha tem CPF e assina com o dedo
     r = adm.post(url.format(por_nome["Maria Obra B"]), json={"acao": "recusa", "motivo": "não quis assinar",
                                                              "testemunhas": [{"nome": "Ana Souza"}, {"nome": "Rui Lima"}], **aqui})
+    assert r.status_code == 400 and "CPF" in r.get_json()["erro"]
+    r = adm.post(url.format(por_nome["Maria Obra B"]), json={"acao": "recusa", "motivo": "não quis assinar",
+                                                             "testemunhas": [
+                                                                 {"nome": "Ana Souza", "cpf": "714.602.380-01", "assinatura": _png()},
+                                                                 {"nome": "Rui Lima", "cpf": "286.255.878-87", "assinatura": _png()}],
+                                                             **aqui})
     assert r.status_code == 201, r.get_json()
     assert dp.post(v, json={"aceitar": True}).status_code == 200
     central = dp.get("/erp/api/ponto/assinaturas-central").get_json()["documentos"]

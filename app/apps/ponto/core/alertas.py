@@ -38,15 +38,16 @@ GRAVIDADE = {
     "COMPENSACAO_NAO_CUMPRIDA": "ATENCAO", "COMPENSACAO_INCOMPLETA": "ATENCAO", "TRABALHOU_NA_FOLGA": "ATENCAO", "ATRASO": "INFO",
     "SAIDA_ANTECIPADA": "INFO", "EXTRA_ACIMA_DE_2H": "ATENCAO", "INTERVALO_CURTO": "ATENCAO",
     "INTERJORNADA_CURTA": "ATENCAO", "TRABALHO_EM_DESCANSO": "INFO", "FORA_DO_CICLO": "ATENCAO", "BATIDA_NO_MEIO_DO_TURNO": "ATENCAO", "TRABALHO_EM_FERIADO": "INFO",
-    "BATIDA_EM_DIA_ABONADO": "ATENCAO", "SEM_ESCALA": "INFO", "BATIDA_REPETIDA": "INFO",
+    "BATIDA_EM_DIA_ABONADO": "ATENCAO", "SEM_ESCALA": "INFO", "BATIDA_REPETIDA": "INFO", "BATIDA_A_MAIS": "INFO",
     "FALTAS_SEGUIDAS": "URGENTE", "ATRASO_RECORRENTE": "ATENCAO",
     "FORA_DA_CERCA_REPETIDO": "ATENCAO", "DOIS_LUGARES": "URGENTE",
     "PEDIDO_PARADO": "ATENCAO", "BATIDA_EM_ANALISE_PARADA": "ATENCAO",
     "APARELHO_PENDENTE": "INFO", "APARELHO_VENCENDO": "ATENCAO", "BANCO_VENCENDO": "ATENCAO", "BANCO_NEGATIVO": "ATENCAO",
+    "BANCO_SEM_ACORDO": "ATENCAO", "BANCO_VENCIDO_PAGO": "INFO", "BANCO_NA_RESCISAO": "URGENTE",
     # Sinais de fraude e de foto (migração 003)
     "SEM_FOTO": "ATENCAO", "FOTO_ESCURA": "ATENCAO", "FOTO_REPETIDA": "URGENTE", "CAMERA_TRAVADA": "ATENCAO",
     "SEQUENCIA_RAPIDA": "ATENCAO", "ROSTO_NAO_CONFERE": "URGENTE", "QR_ANTIGO_USADO": "ATENCAO", "TENTATIVAS_DE_CPF": "ATENCAO",
-    "MOSAICO_PENDENTE": "ATENCAO", "BATIDA_RECUSADA_FORA_DA_OBRA": "ATENCAO",
+    "MOSAICO_PENDENTE": "ATENCAO", "BATIDA_RECUSADA_FORA_DA_OBRA": "ATENCAO", "BATIDA_RECUSADA_APARELHO": "ATENCAO",
     "ASSINATURA_PENDENTE": "ATENCAO", "TERMO_PENDENTE": "ATENCAO", "RONDA_SEM_FOTO": "ATENCAO",
 }
 ROTULO = {
@@ -62,11 +63,15 @@ ROTULO = {
     "TRABALHO_EM_FERIADO": "Trabalho em feriado", "BATIDA_EM_DIA_ABONADO": "Bateu ponto em dia abonado",
     "SEM_ESCALA": "Sem escala cadastrada", "FALTAS_SEGUIDAS": "Faltas seguidas",
     "BATIDA_REPETIDA": "Batida repetida (menos de 10 min da anterior — contada uma vez)",
+    "BATIDA_A_MAIS": "Batida a mais (uma além das previstas — desconsiderada)",
     "ATRASO_RECORRENTE": "Atraso que se repete", "FORA_DA_CERCA_REPETIDO": "Fora da cerca várias vezes",
     "DOIS_LUGARES": "Dois lugares ao mesmo tempo", "PEDIDO_PARADO": "Pedido esperando decisão",
     "BATIDA_EM_ANALISE_PARADA": "Batida em análise esperando", "APARELHO_PENDENTE": "Aparelho esperando aprovação",
     "APARELHO_VENCENDO": "Aparelho com a liberação vencendo",
     "BANCO_VENCENDO": "Banco de horas vencendo", "BANCO_NEGATIVO": "Banco de horas negativo",
+    "BANCO_SEM_ACORDO": "Banco de horas sem o acordo assinado",
+    "BANCO_NA_RESCISAO": "Vai sair com saldo no banco de horas (acertar na rescisão)",
+    "BANCO_VENCIDO_PAGO": "Crédito do banco vencido — vai para a folha como hora extra",
     "SEM_FOTO": "Batida sem foto", "FOTO_ESCURA": "Foto escura ou sem rosto",
     "FOTO_REPETIDA": "A mesma foto em batidas diferentes",
     "CAMERA_TRAVADA": "Câmera do aparelho travada (a mesma imagem para pessoas diferentes)",
@@ -75,6 +80,7 @@ ROTULO = {
     "QR_ANTIGO_USADO": "QR Code antigo usado", "TENTATIVAS_DE_CPF": "CPFs errados em sequência no tablet",
     "MOSAICO_PENDENTE": "Mosaico de fotos sem conferência",
     "BATIDA_RECUSADA_FORA_DA_OBRA": "Tentou bater fora da área da obra",
+    "BATIDA_RECUSADA_APARELHO": "Tentou bater por celular não liberado",
     "ASSINATURA_PENDENTE": "Folhas de ponto sem assinatura",
     "TERMO_PENDENTE": "Termo do ponto sem assinatura",
     "RONDA_SEM_FOTO": "Ronda registrada sem foto (o celular não conseguiu)",
@@ -82,7 +88,7 @@ ROTULO = {
 # Os que nascem do cálculo de UM dia — podem ser resolvidos sozinhos.
 DO_DIA = {"FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COMPENSACAO_NAO_CUMPRIDA", "COMPENSACAO_INCOMPLETA", "TRABALHOU_NA_FOLGA", "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H",
           "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO", "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO",
-          "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA"}
+          "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA", "BATIDA_A_MAIS"}
 
 JANELA_DIAS = 7            # alertas de dia: só a última semana (sem enxurrada de histórico)
 JANELA_PADRAO = 28         # padrões: as últimas 4 semanas
@@ -261,6 +267,27 @@ def gerar(conn: Connection, *, ate: Optional[dt.date] = None,
             contagem["FORA_DA_CERCA_REPETIDO"] += 1
 
         if p.get("regime_banco") in ("BANCO_6_MESES", "BANCO_12_MESES"):
+            # O ACORDO PENDENTE (30/11/2026, o dono: "cobre ele, mas não deixe obrigatório"): um alerta por pessoa,
+            # até o acordo ser anexado em Pessoas › Banco de horas
+            if banco.acordo_pendente(p):
+                _registrar(conn, vistos, chave=f"BANCO_SEM_ACORDO:{p['id']}", codigo="BANCO_SEM_ACORDO",
+                           mensagem=f"{p['nome']}: tem banco de horas ({banco.ROTULOS[p['regime_banco']].lower()}) "
+                                    "sem o acordo assinado anexado — anexe em Pessoas › Banco de horas",
+                           colaborador_id=p["id"], obra_id=p.get("obra_id"), data=ate)
+                contagem["BANCO_SEM_ACORDO"] += 1
+            # O CRÉDITO VENCIDO É PAGO (30/11/2026): vira um PAGAMENTO no banco, e o fechamento leva à folha
+            try:
+                with conn.begin_nested():
+                    pagos = banco.pagar_vencidos(conn, p["id"])
+            except Exception:  # noqa: BLE001 — o mês fechado ou o banco mal configurado não derruba a rodada
+                logger.warning("Ponto: o crédito vencido de %s não foi pago", p["id"], exc_info=True)
+                pagos = []
+            for l in pagos:
+                _registrar(conn, vistos, chave=f"BANCO_VENCIDO_PAGO:{p['id']}:{l['id']}", codigo="BANCO_VENCIDO_PAGO",
+                           mensagem=f"{p['nome']}: {_hhmm(-int(l['minutos']))} do banco venceram sem ser usados e vão "
+                                    f"para a folha como hora extra ({l['descricao']})",
+                           colaborador_id=p["id"], obra_id=p.get("obra_id"), data=l["data"])
+                contagem["BANCO_VENCIDO_PAGO"] += 1
             try:
                 b = banco.saldo(conn, p["id"], ate=ate)
             except Exception:  # noqa: BLE001 — banco mal configurado não derruba a rodada
@@ -276,6 +303,17 @@ def gerar(conn: Connection, *, ate: Optional[dt.date] = None,
                                             f"{v['mes']} vencem em {vence:%d/%m/%Y}",
                                    colaborador_id=p["id"], obra_id=p.get("obra_id"), data=vence)
                         contagem["BANCO_VENCENDO"] += 1
+                # QUEM VAI SAIR COM SALDO (30/11/2026): o banco se acerta na rescisão — o positivo é pago como hora
+                # extra; o negativo, descontado se o acordo permitir
+                if p.get("demissao") and b["saldo"]:
+                    saida = p["demissao"] if isinstance(p["demissao"], dt.date) else dt.date.fromisoformat(str(p["demissao"])[:10])
+                    _registrar(conn, vistos, chave=f"BANCO_NA_RESCISAO:{p['id']}", codigo="BANCO_NA_RESCISAO",
+                               mensagem=f"{p['nome']}: sai em {saida:%d/%m/%Y} com {_hhmm(abs(b['saldo']))} "
+                                        + ("a favor no banco de horas — pagar na rescisão como hora extra"
+                                           if b["saldo"] > 0 else
+                                           "devendo no banco de horas — descontar na rescisão, se o acordo permitir"),
+                               colaborador_id=p["id"], obra_id=p.get("obra_id"), data=ate)
+                    contagem["BANCO_NA_RESCISAO"] += 1
                 if b["saldo"] <= BANCO_NEGATIVO_MIN:
                     _so_o_mais_recente(conn, codigo="BANCO_NEGATIVO", prefixo=f"BANCO_NEGATIVO:{p['id']}:",
                                        chave_atual=f"BANCO_NEGATIVO:{p['id']}:{ate:%Y-%m}")
@@ -744,6 +782,31 @@ def sinais_de_fraude(conn: Connection, vistos: set, inicio: dt.date, fim: dt.dat
                             "da batida",
                    colaborador_id=r["colaborador_id"], obra_id=r["obra_id"], data=r["dia"])
         contagem["BATIDA_RECUSADA_FORA_DA_OBRA"] += 1
+
+    # --- tentou bater por aparelho não liberado (30/11/2026, o dono, vendo "batida RECUSADA — aparelho pendente" no
+    # registro do servidor: "essas recusas foram ignoradas?"). Eram: ficavam gravadas, mas ninguém era avisado — e a
+    # pessoa, achando que bateu, aparecia com batida faltando. O alerta diz quem, quantas vezes e o código do aparelho.
+    for r in db.todos(conn, """
+        SELECT c.id AS colaborador_id, c.nome, c.obra_id,
+               (r.criado_em AT TIME ZONE 'America/Fortaleza')::date AS dia, count(*) AS n,
+               min(r.motivo) AS exemplo, min(r.device_uuid) AS device_uuid
+          FROM ponto.recusas r JOIN public.colaboradores c
+            ON regexp_replace(c.cpf, '\\D', '', 'g') = r.cpf_informado
+         WHERE (r.motivo IN ('aparelho pendente', 'aparelho bloqueado', 'aparelho desconhecido ou token inválido')
+                OR r.motivo LIKE 'a liberação deste aparelho venceu%')
+           AND r.criado_em >= :a AND r.criado_em < :b
+         GROUP BY c.id, c.nome, c.obra_id, dia""", a=inicio_ts, b=fim_ts):
+        if colaborador_ids is not None and r["colaborador_id"] not in colaborador_ids:
+            continue
+        from .dispositivos import codigo_curto
+        cod = codigo_curto(r["device_uuid"]) if r["device_uuid"] else ""
+        _registrar(conn, vistos, chave=f"BATIDA_RECUSADA_APARELHO:{r['colaborador_id']}:{r['dia'].isoformat()}",
+                   codigo="BATIDA_RECUSADA_APARELHO",
+                   mensagem=f"{r['nome']}: {r['n']} tentativa(s) de bater ponto por um celular não liberado em "
+                            f"{r['dia']:%d/%m} ({r['exemplo']}{f', aparelho de código {cod}' if cod else ''}) — nada "
+                            "foi gravado; se o celular é dela, aprovar o aparelho e lançar o ajuste das batidas",
+                   colaborador_id=r["colaborador_id"], obra_id=r["obra_id"], data=r["dia"])
+        contagem["BATIDA_RECUSADA_APARELHO"] += 1
 
     # --- mosaico obrigatório sem conferência ---------------------------------
     for m in db.todos(conn, """

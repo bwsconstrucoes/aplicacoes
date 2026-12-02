@@ -46,6 +46,43 @@ CHAVE = "suprimentos_exigir_pedido_desde"
 TIPOS_DE_MATERIAL = (TipoTitulo.T1_MATERIAL_NFE,)
 
 
+# ⚑ O QUE É "MATERIAL" (02/12/2026). O dono perguntou como o sistema sabe que
+# uma conta é de material e não, por exemplo, de energia — e apontou onde isso
+# já está dito: "pelo que vi no plano financeiro, já tem uma divisão do que é
+# material: tudo que está dentro de 3 · Custos de obra => 3.1 Materiais
+# aplicados."
+#
+# Até aqui a regra olhava só o TIPO deduzido do lançamento. E as contas de 3.1
+# aceitam dois tipos: material com nota e "despesa sem nota". Lançar cimento
+# SEM informar o número da nota virava "sem nota" — e escapava da trava. Era o
+# jeito mais fácil de furar.
+#
+# Agora vale a CONTA DO PLANO: está em 3.1 (a conta do título ou a de qualquer
+# linha do rateio), é material — com nota ou sem. Energia, serviço, frete,
+# locação e tributo ficam em outros grupos e não passam por aqui.
+SUBGRUPO_DE_MATERIAL = "3.1"
+
+
+def eh_material(s: Session, titulo) -> bool:
+    if titulo.tipo in TIPOS_DE_MATERIAL:
+        return True
+    from app.apps.erp.db.models.cadastros import Categoria
+    from app.apps.erp.db.models.financeiro import Rateio
+    ids = {titulo.categoria_id} if getattr(titulo, "categoria_id", None) else set()
+    ids |= {r.categoria_id for r in s.scalars(select(Rateio).where(
+        Rateio.titulo_id == titulo.id)).all()
+        if r.titulo_id == titulo.id and r.categoria_id}
+    for cat in (s.get(Categoria, i) for i in ids):
+        if cat is None:
+            continue
+        codigo = (cat.codigo or "").strip()
+        if (getattr(cat, "subgrupo_codigo", None) or "").strip() == SUBGRUPO_DE_MATERIAL \
+                or codigo == SUBGRUPO_DE_MATERIAL \
+                or codigo.startswith(SUBGRUPO_DE_MATERIAL + "."):
+            return True
+    return False
+
+
 class PrecisaDoMotivo(ErroValidacao):
     """O lançamento é de material sem pedido e ainda não veio com o motivo."""
 
@@ -124,7 +161,7 @@ def ligar(s: Session, usuario: Usuario, ligar: Any) -> Optional[date]:
 def conferir(s: Session, titulo, dados: dict[str, Any], usuario: Usuario) -> bool:
     """Chamado logo depois de o título nascer. Devolve True se ele ficou
     retido como compra fora do fluxo."""
-    if ligado_desde(s) is None or titulo.tipo not in TIPOS_DE_MATERIAL:
+    if ligado_desde(s) is None or not eh_material(s, titulo):
         return False
     tem_pedido = s.scalars(select(PedidoTitulo).where(
         PedidoTitulo.titulo_id == titulo.id)).first()

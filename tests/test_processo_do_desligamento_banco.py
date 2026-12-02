@@ -85,6 +85,9 @@ def _desligamento(mundo, *, forma="Demissão com Aviso Trabalhado",
         "tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
         "forma_desligamento": forma,
         "aviso_previo": (HOJE - dt.timedelta(days=40)).isoformat(),
+        # 24/11/2026: no pedido de demissão a obra diz se a pessoa trabalha o aviso
+        **({"cumpre_aviso": "Sim — vai trabalhar os 30 dias do aviso"}
+           if "Pedido" in forma else {}),
         "continua_prestador": continua}, mundo["obra_user"])
     dados = {"data_saida": (saida or HOJE + dt.timedelta(days=5)).isoformat()}
     if ultimo:
@@ -202,6 +205,7 @@ def test_desligamento_de_prestador_continua_fechando_no_atendimento(mundo):
     s = mundo["s"]
     p = svc.abrir(s, {"tipo": "DESLIGAMENTO",
                       "colaborador_id": mundo["prestador"].id,
+                      "saida_prestador": "Fim do serviço ou do contrato",
                       "data_saida": (HOJE + dt.timedelta(days=3)).isoformat()},
                   mundo["obra_user"])
     r = svc.atender(s, p["id"], {}, mundo["dp"])
@@ -595,14 +599,34 @@ def test_recusa_de_assinatura_precisa_de_duas_testemunhas_e_do_dp(mundo, monkeyp
         d.id = _documento(mundo, kw["tipo_codigo"], "recusa")
         return d
     monkeypatch.setattr(svc_arq, "arquivar", arquivar)
+    from tests.test_ponto_assinatura_folha_banco import _png   # type: ignore
     with pytest.raises(ErroValidacao, match="duas testemunhas"):
         termos.registrar_recusa(s, t_["id"], None, motivo="não quis assinar",
                                 testemunhas=[{"nome": "Fulano de Tal"}],
                                 conduzido_por={"nome": "Adm"})
+    # 25/11/2026: o nome sozinho não basta — CPF válido e a assinatura de cada uma
+    so_nomes = [{"nome": "Fulano de Tal"}, {"nome": "Beltrano Silva"}]
+    with pytest.raises(ErroValidacao, match="CPF"):
+        termos.registrar_recusa(s, t_["id"], None, motivo="não quis assinar",
+                                testemunhas=so_nomes, conduzido_por={"nome": "Adm"})
+    sem_assinar = [{"nome": "Fulano de Tal", "cpf": "71460238001"},
+                   {"nome": "Beltrano Silva", "cpf": "28625587887"}]
+    with pytest.raises(ErroValidacao, match="assinatura"):
+        termos.registrar_recusa(s, t_["id"], None, motivo="não quis assinar",
+                                testemunhas=sem_assinar, conduzido_por={"nome": "Adm"})
+    mesma = [{"nome": "Fulano de Tal", "cpf": "71460238001", "assinatura": _png()},
+             {"nome": "Beltrano Silva", "cpf": "714.602.380-01", "assinatura": _png()}]
+    with pytest.raises(ErroValidacao, match="pessoas diferentes"):
+        termos.registrar_recusa(s, t_["id"], None, motivo="não quis assinar",
+                                testemunhas=mesma, conduzido_por={"nome": "Adm"})
     termos.registrar_recusa(s, t_["id"], None, motivo="não quis assinar",
-                            testemunhas=[{"nome": "Fulano de Tal"},
-                                         {"nome": "Beltrano Silva"}],
+                            testemunhas=[{**x, "assinatura": _png()} for x in sem_assinar],
                             conduzido_por={"nome": "Adm"})
+    gravadas = s.execute(text("SELECT testemunhas FROM dp_termos WHERE id = :i"),
+                         {"i": t_["id"]}).scalar()
+    assert [x["cpf"] for x in gravadas] == ["71460238001", "28625587887"]
+    assert all("png" not in x and "assinatura" not in x for x in gravadas), \
+        "a assinatura vai para o PDF, não para o banco"
     assert _estado(_ler(mundo, sid), "AVISO") == "PENDENTE", "o DP ainda não validou"
     termos.validar(s, t_["id"], mundo["dp"], aceitar=True)
     assert _estado(_ler(mundo, sid), "AVISO") == "FEITO"
@@ -709,3 +733,165 @@ def test_rescisao_de_quem_veio_sem_historico_de_vinculo_usa_a_forma_do_pedido(mu
                            "dados": {"forma_desligamento": r["dados"]["forma_desligamento"]}},
                        mundo["dp"])
     assert ped["numero"]
+
+
+# ---------------------------------------------------------------------------
+# O pedido de demissão: sai de imediato ou trabalha o aviso; a carta da obra
+# (24/11/2026)
+# ---------------------------------------------------------------------------
+def _pedido_de_demissao(mundo, cumpre=None):
+    dados = {"tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+             "forma_desligamento": "À Pedido do Colaborador",
+             "aviso_previo": HOJE.isoformat(),
+             "continua_prestador": "Não, está saindo da empresa"}
+    if cumpre is not None:
+        dados["cumpre_aviso"] = cumpre
+    return svc.abrir(mundo["s"], dados, mundo["obra_user"])
+
+
+def test_pedido_de_demissao_pergunta_se_sai_de_imediato(mundo):
+    """Ele: *"o mais comum é que o colaborador peça para sair de imediato (…)
+    vamos ajustar para (…) trabalhar de uma forma ou de outra."*"""
+    from app.apps.erp.core import termos
+    with pytest.raises(ErroValidacao, match="trabalhar o aviso"):
+        _pedido_de_demissao(mundo)
+    p = _pedido_de_demissao(mundo, "Não — sai de imediato (pede dispensa do aviso)")
+    assert p["dados"]["cumpre_aviso"] == "0"
+    svc.atender(mundo["s"], p["id"], {"dados": {"data_saida": HOJE.isoformat()}},
+                mundo["dp"])
+    mundo["s"].flush()
+    t_ = termos.do_pedido(mundo["s"], p["id"])
+    assert t_["tipo"] == "PEDIDO-DEMISSAO" and "dispensa" in t_["texto"]
+    assert t_["situacao"] == "ABERTO", "sem carta, a pessoa assina pelo portal"
+
+
+def test_a_carta_anexada_pela_obra_vale_como_pedido_assinado(mundo):
+    """Ele: *"pode ser que a pessoa na obra já tenha feito a cartinha e a gente
+    vai anexar ao pedido."*"""
+    from app.apps.erp.core import termos
+    s = mundo["s"]
+    p = _pedido_de_demissao(mundo, "Sim — vai trabalhar os 30 dias do aviso")
+    doc = _documento(mundo, "PEDIDO-DEMISSAO", "carta escrita à mão")
+    s.execute(text("UPDATE documentos SET referencia = :r WHERE id = :i"),
+              {"r": f"{p['numero']} — enviado pela obra", "i": doc})
+    s.flush()
+    svc.atender(s, p["id"], {"dados": {"data_saida": (HOJE + dt.timedelta(days=30)).isoformat()}},
+                mundo["dp"])
+    s.flush()
+    t_ = termos.ler(s, termos.do_pedido(s, p["id"])["id"])
+    assert t_["forma"] == "PAPEL" and termos.concluido(t_), "a carta já vale"
+    assert _estado(_ler(mundo, p["id"]), "AVISO") == "FEITO"
+
+
+def test_pedido_de_demissao_nao_anda_sem_a_carta(mundo):
+    """Ele (25/11/2026): *"pedido de demissão tem que ter carta de pedido
+    sempre, seja pelo painel, seja anexado."* Sem carta anexada, o passo fica
+    esperando a assinatura pelo portal — e o DP não consegue dá-lo por feito
+    nem dispensá-lo à mão."""
+    s = mundo["s"]
+    p = _pedido_de_demissao(mundo, "Não — sai de imediato (pede dispensa do aviso)")
+    svc.atender(s, p["id"], {"dados": {"data_saida": HOJE.isoformat()}}, mundo["dp"])
+    s.flush()
+    sol = _ler(mundo, p["id"])
+    aviso = next(x for x in sol["processo"]["passos"] if x["codigo"] == "AVISO")
+    assert aviso["sem_marca_manual"] is True
+    for acao in ("feito", "nao_se_aplica"):
+        with pytest.raises(ErroValidacao, match="sempre tem a carta"):
+            proc.marcar(s, sol, {"passo": "AVISO", "acao": acao,
+                                 "observacao": "assinou no papel por fora"},
+                        mundo["dp"])
+    assert "carta de pedido de demissão" in proc.aviso_pendente(s, p["id"])
+
+
+def test_no_pedido_de_demissao_a_recusa_de_assinar_nao_vale(mundo, app_real):
+    """25/11/2026: o pedido de demissão é a vontade da pessoa — recusar não
+    pode virar o documento assinado (a recusa validada contava como
+    concluído). No aviso prévio a recusa continua valendo."""
+    from tests.conftest import como                      # type: ignore
+    from app.apps.erp.core import portal as svc_portal
+    from app.apps.erp.core import termos
+    assert svc_portal.recusa_nao_vale("PEDIDO-DEMISSAO")
+    assert svc_portal.recusa_nao_vale("AUTORIZACAO-DESCONTO")
+    assert not svc_portal.recusa_nao_vale("AVISO-PREVIO")
+    assert not svc_portal.recusa_nao_vale("AVISO-FERIAS")
+    s = mundo["s"]
+    p = _pedido_de_demissao(mundo, "Não — sai de imediato (pede dispensa do aviso)")
+    svc.atender(s, p["id"], {"dados": {"data_saida": HOJE.isoformat()}}, mundo["dp"])
+    s.commit()
+    t_ = termos.do_pedido(s, p["id"])
+    cli = como(app_real, mundo["dp"].id)
+    g = cli.get(f"/erp/portal/api/termos/{t_['id']}").get_json()
+    assert g["ok"] and "vontade da própria pessoa" in g["termo"]["sem_recusa"]
+    r = cli.post(f"/erp/portal/api/termos/{t_['id']}", json={
+        "acao": "recusa", "motivo": "não quis assinar",
+        "testemunhas": [{"nome": "Fulano de Tal"}, {"nome": "Beltrano Silva"}]})
+    assert r.status_code == 400 and "vontade" in r.get_json()["erro"]
+    with pytest.raises(ErroValidacao, match="vontade"):       # a porta do ponto também
+        termos.registrar_recusa(s, t_["id"], None, motivo="não quis assinar",
+                                testemunhas=[], conduzido_por={"nome": "Adm"})
+    assert termos.do_pedido(s, p["id"])["situacao"] == "ABERTO"
+
+
+def test_o_pdf_da_recusa_traz_cpf_e_assinatura_das_testemunhas():
+    """25/11/2026: *"faz as testemunhas assinarem na tela com CPF."*"""
+    import base64
+    from datetime import datetime, timezone
+    import fitz
+    from app.apps.erp.core import termos
+    from tests.test_ponto_assinatura_folha_banco import _png   # type: ignore
+    png = base64.b64decode(_png().split(",", 1)[1])
+    pdf = termos.documento_pdf(
+        {"numero": "TRM-1", "titulo": "Aviso prévio", "texto": "texto do aviso",
+         "pessoa": "Fulano", "cpf": "52998224725", "tipo": "AVISO-PREVIO",
+         "lacre": "abc123"},
+        assinatura=None, quando=datetime.now(timezone.utc), forma="RECUSA",
+        conduzido_por="Adm", motivo="não quis assinar",
+        testemunhas=[{"nome": "Ana Souza", "cpf": "71460238001", "png": png},
+                     {"nome": "Rui Lima", "cpf": "28625587887", "png": png}])
+    doc = fitz.open(stream=pdf, filetype="pdf")
+    texto = "".join(p.get_text() for p in doc)
+    assert "714.602.380-01" in texto and "286.255.878-87" in texto
+    assert sum(len(p.get_image_info()) for p in doc) >= 2, "as duas assinaturas"
+
+
+# ---------------------------------------------------------------------------
+# 01/12/2026 — a documentação que voltou POR FORA não é mais cobrada
+# ---------------------------------------------------------------------------
+def _rescisao_enviada(mundo, *, prazo):
+    s = mundo["s"]
+    r = _desligamento(mundo, ultimo=HOJE + dt.timedelta(days=5))
+    ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+                           "solicitacao_id": r["id"],
+                           "dados": {"forma_desligamento": "AVISO_TRABALHADO"}}, mundo["dp"])
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = :p WHERE id = :i"),
+              {"p": prazo, "i": ped["id"]})
+    return r["id"], ped["id"]
+
+
+def test_marcar_que_foi_para_a_obra_da_a_documentacao_como_devolvida(mundo):
+    """Ele: *"nós já avançamos a etapa (…) ele tá cobrando algo da contabilidade
+    mas que já afirmamos ter encaminhado pra obra."*"""
+    s = mundo["s"]
+    sid, pid = _rescisao_enviada(mundo, prazo=HOJE + dt.timedelta(days=3))
+    proc.marcar(s, _ler(mundo, sid), {"passo": "ENCAMINHADA", "acao": "feito",
+                "observacao": "enviado e recebido assinado pelo WhatsApp"}, mundo["dp"])
+    s.flush()
+    sol = _ler(mundo, sid)
+    assert _estado(sol, "DOCUMENTACAO") == "FEITO"
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar() == "RESPONDIDO"
+
+
+def test_o_agente_nao_cobra_a_rescisao_que_ja_foi_para_a_obra(mundo, monkeypatch):
+    """O caso que já estava marcado antes do conserto: o agente, ao ver vencido,
+    dá como devolvido em vez de cobrar."""
+    from app.apps.erp.core import agente_dp
+    s = mundo["s"]
+    sid, pid = _rescisao_enviada(mundo, prazo=HOJE - dt.timedelta(days=2))
+    proc._gravar(s, sid, "ENCAMINHADA", "FEITO", mundo["dp"], observacao="pelo WhatsApp")
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('cobranca','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    cobrados = []
+    monkeypatch.setattr(svc_ct, "cobrar", lambda s_, i, u, **k: cobrados.append(i) or {"cobrou": True})
+    agente_dp.rodar_cobranca(s, None, hoje=HOJE if HOJE.weekday() < 5 else HOJE - dt.timedelta(days=HOJE.weekday() - 4))
+    assert pid not in cobrados
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar() == "RESPONDIDO"

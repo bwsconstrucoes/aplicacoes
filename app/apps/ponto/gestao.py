@@ -743,6 +743,19 @@ def ponto_api_marcacao_local(marcacao_id: int):
         return _ok(**paineis.local_da_batida(conn, quem, marcacao_id))
 
 
+@bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>/corrigir-abono", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_corrigir_abono(ocorrencia_id: int):
+    """O DP corrige o abono da declaração de comparecimento já aprovada (01/12/2026)."""
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        p = ocorrencias.corrigir_abono_da_declaracao(conn, ocorrencia_id, quem, escolha=d.get("abono"),
+                                                     minutos=d.get("minutos"), motivo=d.get("motivo"))
+    return _ok(pedido=p)
+
+
 @bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -947,6 +960,64 @@ def ponto_api_pessoa_banco(colaborador_id: int):
     return _ok()
 
 
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/realinhar", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar(colaborador_id: int):
+    """Refaz a que dia de trabalho cada batida pertence, pela regra de hoje (30/11/2026: o plantão do dia na folga do
+    vigia ia para a véspera). Só muda o dia de referência — a hora, a obra e o registro ficam (Portaria 671); mês
+    fechado não é tocado. Dos últimos 62 dias."""
+    quem = _quem()
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        mudou = escalas.realinhar_dias(conn, colaborador_id, horario.hoje() - dt.timedelta(days=62))
+    return _ok(mudou=mudou)
+
+
+@bp.route("/erp/api/ponto/realinhar-noite", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_realinhar_noite():
+    """O mesmo "refazer o dia das batidas", para TODOS os vigias e quem tem turno da noite de uma vez (30/11/2026, o
+    dono: "se tiverem vários vigias da mesma forma, preciso fazer de um em um?"). Dos últimos 62 dias, mês fechado
+    intocado, só quem está no alcance de quem pede."""
+    quem = _quem()
+    desde = horario.hoje() - dt.timedelta(days=62)
+    with db.conexao() as conn:
+        ids = [i for i in escalas.quem_trabalha_de_noite(conn, desde)
+               if quem.obras is None or ocorrencias.pessoa_no_alcance(conn, quem, i)]
+        r = escalas.realinhar_varios(conn, ids, desde)
+        nomes = cadastros.colaboradores_por_ids(conn, r["pessoas_mudadas"])
+    logger.info("Ponto: dia das batidas refeito em lote por %s — %s pessoas lidas, %s batidas mudadas",
+                quem.nome, r["pessoas"], r["batidas"])
+    return _ok(pessoas=r["pessoas"], batidas=r["batidas"],
+               mudadas=sorted((nomes.get(i) or {}).get("nome") or f"#{i}" for i in r["pessoas_mudadas"]))
+
+
+@bp.route("/erp/api/ponto/pessoas/<int:colaborador_id>/dias-resumidos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_dias_resumidos(colaborador_id: int):
+    """O quadrinho do dia no calendário do fechamento (01/12/2026, o dono: "ao pousar o mouse sobre o dia (…) não
+    precisamos abrir o espelho toda vez"): os dias da pessoa de `de` a `ate`, resumidos. Pedido uma vez por pessoa."""
+    from .core import dia_resumido
+    quem = _quem()
+    try:
+        de = dt.date.fromisoformat(str(request.args.get("de") or ""))
+        ate = dt.date.fromisoformat(str(request.args.get("ate") or ""))
+    except ValueError:
+        raise ErroDeValidacao("período ilegível (de e ate, AAAA-MM-DD)") from None
+    if ate < de or (ate - de).days >= dia_resumido.MAX_DIAS:
+        raise ErroDeValidacao(f"período de 1 a {dia_resumido.MAX_DIAS} dias")
+    with db.conexao() as conn:
+        _exigir_pessoa(conn, quem, colaborador_id)
+        dias = dia_resumido.da_pessoa(conn, colaborador_id, de, ate)
+    return _ok(dias=dias)
+
+
 @bp.route("/erp/api/ponto/espelho/<int:colaborador_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -964,6 +1035,8 @@ def ponto_api_espelho(colaborador_id: int):
         from .core import trocas
         esp["trocas"] = trocas.da_pessoa(conn, colaborador_id, dt.date.fromisoformat(esp["inicio"]),
                                          dt.date.fromisoformat(esp["fim"]), esp=esp)
+        # o banco de horas no espelho (30/11/2026): o regime, o que o mês põe no banco e o saldo
+        esp["banco"] = banco.no_espelho(conn, colaborador_id, (esp.get("pessoa") or {}).get("regime_banco"), esp["dias"])
     return _ok(**esp)
 
 
@@ -1124,6 +1197,37 @@ def ponto_api_decidir_batida_dp(marcacao_id: int):
 # 04/10/2026: "uma tela onde liste tudo que está pendente para validação (…)
 # filtrar por obra, período (…) poder ver os mosaicos também").
 # ---------------------------------------------------------------------------
+@bp.route("/erp/api/ponto/validacoes/decididos")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_validacoes_decididos():
+    """O histórico das Validações (30/11/2026): o que já foi decidido no período, com quem decidiu e por quê."""
+    quem = _quem()
+    a = request.args
+    with db.conexao() as conn:
+        obra_id = None
+        if a.get("obra"):
+            o = cadastros.resolver_obra(conn, a.get("obra"))
+            if not o or not quem.alcanca_obra(o["id"]):
+                raise NaoEncontrado("obra não encontrada")
+            obra_id = int(o["id"])
+        from .core import filtro_pessoas, validacoes as val
+        r = val.decididos(conn, quem, obra_id=obra_id, de=a.get("de"), ate=a.get("ate"), busca=a.get("busca") or "")
+        # ⚑ 01/12/2026 — o filtro de funcionários da barra também vale no histórico (o dono: "esse botão
+        # deveria afetar o sidebar para permitir as filtragens, mas não funciona").
+        f = filtro_pessoas.de_argumentos(a)
+        if filtro_pessoas.ativo(f):
+            hoje = horario.hoje()
+            pessoas, _ = filtro_pessoas.aplicar(conn, quem, cadastros.listar_colaboradores(conn, so_ativos=False), f,
+                                                hoje - dt.timedelta(days=62), hoje)
+            ids = {int(p["id"]) for p in pessoas}
+            for chave in ("pedidos", "batidas"):
+                r[chave] = [i for i in r.get(chave) or []
+                            if i.get("colaborador_id") and int(i["colaborador_id"]) in ids]
+    return _ok(**r)
+
+
 @bp.route("/erp/api/ponto/validacoes")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -1654,6 +1758,68 @@ def ponto_api_relatorio():
     return _ok(**r)
 
 
+@bp.route("/erp/api/ponto/relatorios/empresas")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_relatorio_empresas():
+    """As empresas para escolher de qual o relatório sai (25/11/2026)."""
+    from .core import relatorios
+    with db.conexao() as conn:
+        return _ok(empresas=relatorios.empresas(conn), vinculos=relatorios.VINCULOS)
+
+
+MAX_FOLHAS_DE_UMA_VEZ = 150
+
+
+@bp.route("/erp/ponto/relatorios/folhas")
+@login_obrigatorio
+@permissao("ver_ponto")
+def ponto_relatorio_folhas():
+    """AS FOLHAS DE PONTO DO RECORTE, uma por pessoa, num arquivo só (25/11/2026, o dono: "gerar as folhas de ponto de
+    outros colaboradores (…) do prestador de serviço de uma empresa"): o mesmo filtro do relatório — obra, função,
+    vínculo e empresa — e o período escolhido. O cálculo é o da folha de cada um."""
+    from .core import filtro_pessoas, relatorios
+    from .app_colaborador import folha_que_nao_abriu
+    quem = _quem()
+    try:
+        from .core import competencias
+        hoje = horario.hoje()
+        inicio, fim = relatorios.periodo(request.args.get("de") or competencias.primeiro_dia(hoje).isoformat(),
+                                         request.args.get("ate") or hoje.isoformat())
+        f = filtro_pessoas.de_argumentos(request.args)
+        f["vinculo"], f["empresa"] = request.args.get("vinculo") or "", request.args.get("empresa") or ""
+        with db.conexao() as conn:
+            pessoas = relatorios.recorte(conn, quem, "folhas", inicio, fim, f)
+            if not pessoas:                 # uma página que diz isso, não um erro
+                return ("<!doctype html><meta charset='utf-8'><title>Folhas de ponto</title>"
+                        "<body style='font-family:Arial,sans-serif;padding:24px;color:#14213A'>"
+                        "<h2>Nenhuma folha</h2><p>Ninguém nesse recorte (período, filtro, vínculo e empresa).</p>")
+            if len(pessoas) > MAX_FOLHAS_DE_UMA_VEZ:
+                raise ErroDeValidacao(f"são {len(pessoas)} pessoas — no máximo {MAX_FOLHAS_DE_UMA_VEZ} de uma vez; "
+                                      "escolha uma obra ou uma empresa")
+            fechada = (competencias.esta_fechada(conn, competencias.primeiro_dia(inicio))
+                       and competencias.esta_fechada(conn, competencias.primeiro_dia(fim)))
+            pessoas = sorted(pessoas, key=lambda p: (p.get("nome") or "").upper())
+            lote = espelho.Lote(conn, pessoas, inicio, fim)
+            folhas = []
+            for p in pessoas:
+                esp = espelho.montar(conn, int(p["id"]), inicio, fim, lote=lote)
+                esp["competencia"], esp["competencia_fechada"], esp["periodo"] = f"{inicio:%Y-%m}", fechada, True
+                folhas.append(esp)
+        logger.info("Ponto: %d folhas de ponto abertas por %s (%s a %s)", len(folhas), quem.nome, inicio, fim)
+        return _render("espelho_impressao.html", folhas=folhas,
+                       gerado_em=horario.para_local(horario.agora()).strftime("%d/%m/%Y %H:%M"), gerado_por=quem.nome)
+    except (ErroDeValidacao, NaoEncontrado) as e:
+        return folha_que_nao_abriu(e)
+    except ProgrammingError as e:
+        if not _e_banco_atrasado(e):
+            raise
+        return ("<!doctype html><meta charset='utf-8'><title>Folhas de ponto</title>"
+                "<body style='font-family:Arial,sans-serif;padding:24px;color:#14213A'>"
+                f"<h2>Folhas de ponto</h2><p>{BANCO_DO_PONTO_ATRASADO}</p>")
+
+
 # O PERCENTUAL DA HORA EXTRA POR ESTADO OU OBRA (29/10/2026, core/hora_extra.py): o evento do .ps do Fortes.
 @bp.route("/erp/api/ponto/hora-extra/percentuais", methods=["GET", "POST"])
 @login_obrigatorio
@@ -1712,14 +1878,18 @@ def _fechamento(conn, quem, d: dict) -> dict:
     from .core import fechamento
     minima = fechamento.he_minima(conn, d.get("he_minima"), quem.nome)       # a escolha da tela fica guardada
     abate = fechamento.abater_negativas(conn, d.get("abater"), quem.nome)
+    esquecidas = fechamento.descontar_esquecidas(conn, d.get("descontar_esquecidas"), quem.nome)   # 01/12/2026
     todos = str(d.get("calendario_todos") or "") in ("1", "true", "True")    # o calendário geral (31/10/2026)
-    chave = (str(d.get("competencia") or ""), bool(d.get("por_dia")), quem.nome, minima, abate, todos,
+    # A HORA EXTRA VAI AO .ps COM O DIA CERTO (01/12/2026, o dono: "quero então o dia correto") — antes ia o total do
+    # período com a data do dia 25 (decisão de 29/10/2026, agora revista). Só "por_dia": false volta ao total.
+    por_dia = str(d.get("por_dia", True)).strip().lower() not in ("0", "false", "none", "")
+    chave = (str(d.get("competencia") or ""), por_dia, quem.nome, minima, abate, todos, esquecidas,
              json.dumps(d.get("filtros") or {}, sort_keys=True, default=str))
     guardado = _FECHAMENTO_GUARDADO.get(chave)
     if guardado and time.time() - guardado[0] < 120 and not d.get("refazer"):
         return guardado[1]
-    f = fechamento.montar(conn, quem, d.get("competencia"), d.get("filtros") or {}, por_dia=bool(d.get("por_dia")),
-                          minima=minima, abate=abate, calendario_todos=todos)
+    f = fechamento.montar(conn, quem, d.get("competencia"), d.get("filtros") or {}, por_dia=por_dia,
+                          minima=minima, abate=abate, calendario_todos=todos, esquecidas=esquecidas)
     _FECHAMENTO_GUARDADO.clear()
     _FECHAMENTO_GUARDADO[chave] = (time.time(), f)
     return f
@@ -1811,6 +1981,34 @@ def ponto_api_quadro_incluir():
     logger.info("Ponto: inclusão em lote (%s) por %s — %d pedidas, %d feitas", d.get("acao") or "batida",
                 quem.nome, len(r), sum(1 for x in r if x.get("ok")))
     return _ok(resultados=r, feitas=sum(1 for x in r if x.get("ok")),
+               aprovadas=sum(1 for x in r if x.get("aprovado")))
+
+
+@bp.route("/erp/api/ponto/quadro/faltando", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_quadro_faltando():
+    """As batidas do dia e as que faltam (com o horário da escala) das pessoas e dias marcados no calendário do
+    fechamento (01/12/2026) — para o quadro de "incluir as batidas que faltam". Só leitura; de 40 em 40."""
+    from .core import quadro
+    return _ok(itens=quadro.faltando_dos_itens(_quem(), _corpo().get("itens") or []))
+
+
+@bp.route("/erp/api/ponto/quadro/incluir-escolhidas", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_quadro_incluir_escolhidas():
+    """Inclui as batidas escolhidas uma a uma no quadro (01/12/2026): cada uma vira um ajuste da gestão aprovado na
+    hora, com o motivo — as travas de sempre (mês fechado, horário que já tem batida, pedido repetido)."""
+    from .core import quadro
+    quem, d = _quem(), _corpo()
+    r = quadro.incluir_escolhidas(quem, d.get("itens") or [], motivo=d.get("motivo"))
+    logger.info("Ponto: batidas escolhidas incluídas por %s — %d dias, %d com sucesso", quem.nome, len(r),
+                sum(1 for x in r if x.get("ok")))
+    return _ok(resultados=r, feitas=sum(1 for x in r if x.get("ok")),
+               batidas=sum(int(x.get("batidas") or 0) for x in r if x.get("ok")),
                aprovadas=sum(1 for x in r if x.get("aprovado")))
 
 
@@ -2403,7 +2601,9 @@ def ponto_api_criar_ocorrencia():
 def ponto_api_criar_afastamento():
     """Atestado, licença, férias, afastamento e abono — registrados pelo DP."""
     quem, d = _quem(), _corpo()
-    if str(d.get("tipo") or "").upper() not in ("ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "ABONO", "DECLARACAO"):
+    # a folga do banco também (30/11/2026): o DP lança direto, já aprovada — só para quem tem banco (ocorrencias)
+    if str(d.get("tipo") or "").upper() not in ("ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "ABONO", "DECLARACAO",
+                                                "FOLGA_BANCO"):
         raise ErroDeValidacao("tipo de afastamento desconhecido", campo="tipo")
     with db.conexao() as conn:
         o = ocorrencias.criar(conn, quem, d, origem="GESTAO")
@@ -2633,7 +2833,7 @@ def ponto_api_banco_lista():
                            "regime": s["regime_rotulo"], "saldo": s["saldo"],
                            "vence_logo": [v for v in s["vencimentos"]
                                           if (dt.date.fromisoformat(v["vence_em"]) - horario.hoje()).days <= 30],
-                           "aviso": s.get("aviso")})
+                           "aviso": s.get("aviso"), "acordo_pendente": s.get("acordo_pendente", False)})
     return _ok(pessoas=linhas)
 
 
@@ -2940,7 +3140,11 @@ def ponto_api_feriado_apagar(feriado_id: int):
 def ponto_api_competencias():
     with db.conexao() as conn:
         lista = competencias.listar(conn)
+        # o período da folha de cada mês (01/12/2026: do 26 ao 25)
+        periodos = {c["competencia"]: competencias.periodo_da_folha(conn, c["competencia"]) for c in lista}
     return _ok(competencias=[{**c, "competencia": c["competencia"].strftime("%Y-%m"),
+                              "de": periodos[c["competencia"]][0].isoformat(),
+                              "ate": periodos[c["competencia"]][1].isoformat(),
                               "fechada_em": horario.texto(c.get("fechada_em")),
                               "reaberta_em": horario.texto(c.get("reaberta_em"))} for c in lista])
 
@@ -2965,6 +3169,64 @@ def ponto_api_competencia_reabrir(competencia: str):
     with db.conexao() as conn:
         c = competencias.reabrir(conn, competencia, quem.nome, _corpo().get("motivo", ""))
     return _ok(situacao=c["situacao"])
+
+
+# ⚑ 01/12/2026 — o fechamento parcial, o automático e a liberação de 30 minutos
+# (`core/competencias.py`). Fechar e programar é de quem fecha o mês; LIBERAR é
+# só do administrador (`configurar`), como ele pediu.
+@bp.route("/erp/api/ponto/travas")
+@login_obrigatorio
+@permissao("ver_ponto")
+@_api
+def ponto_api_travas():
+    with db.conexao() as conn:
+        return _ok(**competencias.estado(conn))
+
+
+@bp.route("/erp/api/ponto/travas/corte", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_corte():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        return _ok(**competencias.fechar_ate(conn, d.get("ate") or None, quem.nome,
+                                             str(d.get("motivo") or "")))
+
+
+@bp.route("/erp/api/ponto/travas/compensacao", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_compensacao():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        return _ok(**competencias.fechar_compensacao_ate(conn, d.get("ate") or None, quem.nome,
+                                                         str(d.get("motivo") or "")))
+
+
+@bp.route("/erp/api/ponto/travas/automatico", methods=["POST"])
+@login_obrigatorio
+@permissao("fechar_competencia")
+@_api
+def ponto_api_travas_automatico():
+    quem, d = _quem(), _corpo()
+    dia = d.get("dia")
+    with db.conexao() as conn:
+        return _ok(**competencias.definir_automatico(
+            conn, int(dia) if str(dia or "").isdigit() else None, quem.nome))
+
+
+@bp.route("/erp/api/ponto/travas/liberar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar")
+@_api
+def ponto_api_travas_liberar():
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        if d.get("encerrar"):
+            return _ok(**competencias.encerrar_liberacao(conn, quem.nome))
+        return _ok(**competencias.liberar(conn, quem.nome, str(d.get("motivo") or "")))
 
 
 @bp.route("/erp/api/ponto/dispositivos")

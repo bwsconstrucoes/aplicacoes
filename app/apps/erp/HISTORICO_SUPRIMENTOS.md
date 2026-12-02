@@ -267,6 +267,30 @@ tem conta de e-mail; vi a autorização ficar e o motivo aparecer); a liberaçã
 feita por um supervisor de verdade pelo celular (vi o selo no portal e a
 liberação pela tela do ERP).
 
+### ⚑ 02/12/2026 — "MATERIAL" É O QUE ESTÁ EM 3.1 DO PLANO FINANCEIRO
+
+Ele perguntou como o sistema sabe que uma conta é de material e não de energia,
+e se era a IA que decidia. Não é: é a conta do plano financeiro. E ele mesmo
+apontou a regra: *"já tem uma divisão do que é material: tudo que está dentro
+de 3 · Custos de obra => 3.1 Materiais aplicados."*
+
+`fora_do_fluxo.eh_material`: é material o título de tipo material com nota OU
+com conta em 3.1 (a do título ou a de qualquer linha do rateio). **Fechou um
+furo:** as contas de 3.1 aceitam também "despesa sem nota"; lançar cimento sem
+informar o número da nota virava esse tipo e escapava da trava.
+
+**Furo que continua, dito a ele:** material lançado numa conta de fora de 3.1
+(cimento em "serviços") não é visto. É erro de classificação; fica para quem
+aprova.
+
+**Neste dia a `main` tinha 309 mudanças à frente** (o ramo estava parado desde
+24/11). Conflitos resolvidos: `routes.py` (a rota de lançar virou
+`_gravar_lancamento`; recoloquei lá o bloco que grava a nota), `erp_portal.html`
+(o DP criou "Pendências" com os documentos; o bloco "Esperando por você" ficou
+no alto, logo abaixo do alerta de recusas) e `HISTORICO.md` (os dois lados
+mantidos). Consertei também `tests/test_paginacao_banco.py`, de outra área, que
+tinha 01/12/2026 escrito à mão e quebrou com a virada do dia.
+
 ### ⚑ 24/11/2026 (9ª rodada) — O RECEBIMENTO GRAVA A NOTA, A TRAVA NASCE LIGADA, A CAMINHADA É TESTE
 
 **1. O recebimento grava a nota** (`lancamento.gravar_a_nota`). Ele: *"o

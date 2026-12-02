@@ -12,7 +12,7 @@
   </div>
   <div class="busca">
     <span class="lupa">⌕</span>
-    <input id="f-busca" type="search" placeholder="nome, CPF ou matrícula…">
+    <input id="f-busca" type="search" placeholder="nome, CPF, matrícula ou ID Fortes…">
   </div>
 
   {# A ETAPA É O QUE AS FASES DO CARD DAVAM DE GRAÇA: "o que falta fazer nesta
@@ -115,8 +115,15 @@
     </div>
   </div>
 
-  <button class="btn amarelo" id="btn-novo" style="width:100%; margin-top:12px">
-    + Colaborador</button>
+  {# ⚑ O "+ COLABORADOR" SAIU (26/11/2026). Ele: *"Esse cadastro (…) as regras
+     de cadastro não batem com as regras do portal. Então, a gente cadastrou
+     aqui, aí ficou faltando um bocado de informação (…) Vamos eliminar essa
+     possibilidade de cadastro colaborador dentro do ERP e deixar apenas no
+     portal. E a gente concentra o regramento todo lá."* Pessoa nova entra pelo
+     pedido de admissão do portal (que cria o pré-cadastro com os papéis); o
+     servidor também recusa cadastro novo pela tela (`api_colaborador_completo`). #}
+  <div class="cartao-dica" style="margin-top:12px">Pessoa nova entra pelo
+    <b>Portal da obra</b> › Colaboradores › Admissão de Colaborador.</div>
   {# ⚑ O BOTÃO "+ CARGO" SAIU DA BARRA em 17/11/2026, por pedido dele com
      todas as letras: *"eu não quero um botão mais cargo. Isso que não tem
      sentido. Cargo é para estar. Quando a gente for cadastrar, aqui eu ter a
@@ -218,31 +225,29 @@
   {# ⚑ A EMPRESA NA LISTA (13/11/2026). Ele: *"aqui em colaboradores, essa
      questão sempre vai ser um dado importante. Para a gente visualizar fácil,
      a empresa."* #}
-  <table><thead><tr><th>Nome</th><th>CPF</th><th>Empresa</th><th>Cargo</th><th>Obra</th>
+  <table><thead><tr><th>Nome</th><th>CPF</th><th>ID Fortes</th><th>Empresa</th><th>Cargo</th><th>Obra</th>
     <th>Vínculo</th><th>Etapa</th><th>Pendências</th>
     {% if pode.ver_remuneracao %}<th class="direita">Salário/diária</th>{% endif %}
     <th>Situação</th></tr></thead>
     <tbody id="corpo"></tbody></table>
 </div><div class="vazio oculto" id="vazio"></div></div>
+{# 26/11/2026: a ficha do ponto embutida (dlg-unica) saiu — a pessoa abre no
+   modal-ponte (`abrirPessoa`, erp_base.html). #}
 <dialog id="dlg"><div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
   {# "Fechar" volta UMA tela quando veio da ficha da pessoa — ver
      `VOLTAR_PARA_FICHA`. #}
   <button class="topo-btn" style="margin-left:auto"
           onclick="fecharFormulario()">Fechar</button></div>
   <div class="dlg-corpo" id="dlg-corpo"></div></dialog>
-{# A FICHA ÚNICA DA PESSOA (13/11/2026): a mesma janela que abre clicando no nome em qualquer tela do ponto — o
-   cadastro, os pagamentos, o ponto, os aparelhos, a configuração do ponto e o rosto. Ela mora no módulo do ponto
-   (/erp/ponto/pessoa/<id>) e aparece aqui inteira; editar o cadastro e os documentos voltam para o formulário daqui. #}
-<dialog id="dlg-unica" style="width:96vw; max-width:1400px; height:92vh; max-height:92vh; padding:0; overflow:hidden">
-  <div style="display:flex; flex-direction:column; height:100%">
-    {# A FAIXA DO AFASTAMENTO (19/11/2026) fica FORA do quadro do ponto, aqui no
-       ERP: a janela da pessoa é do ponto, e o afastamento é do cadastro. #}
-    <div id="unica-afast"></div>
-    <iframe id="unica-quadro" title="Ficha da pessoa" style="width:100%; flex:1; border:0; display:block"></iframe>
-  </div></dialog>
 {% endblock %}
 {% block scripts %}
 <script>
+{# O cadastro de operador, o MESMO que a tela de Configurações usa. Ver o
+   cabeçalho daquele arquivo: copiar daria duas telas que divergem.
+
+   ⚠️ DENTRO do `<script>`, e não antes dele: o arquivo incluído é JavaScript
+   puro, sem marcação. Fora daqui o navegador o leria como texto da página. #}
+{% include "erp_operador_form.html" %}
 // A área de jogar documento exige DUAS coisas: poder arquivar e enxergar
 // documento de pessoa (sigilo PESSOAL). Quem só tem a primeira arquivaria um
 // ASO que não conseguiria abrir depois.
@@ -260,7 +265,9 @@ const VE_REMUNERACAO = {{ 'true' if pode.ver_remuneracao else 'false' }};
 const LIBERA_ACESSO = {{ 'true' if pode.gerir_usuarios else 'false' }};
 {# A FILA DO PORTAL tem ação própria desde 18/11/2026 ("libera o DP
    também"): o DP resolve a fila sem ganhar a tela de operadores. #}
-const RESOLVE_FILA_PORTAL = {{ 'true' if pode.liberar_acesso_portal else 'false' }};
+{# 25/11/2026: o DP VÊ a fila, mas quem libera é o administrador, em
+   Configurações › Operadores — aqui não há botão. #}
+const RESOLVE_FILA_PORTAL = {{ 'true' if (pode.ver_pedidos_de_acesso or pode.liberar_acesso_portal) else 'false' }};
 const PODE_IMPORTAR = {{ 'true' if pode.configurar else 'false' }};
 {# A aba do PONTO dentro da ficha só aparece para quem enxerga o ponto. O
    módulo do ponto registra as ações dele no menu do ERP, então `pode.ver_ponto`
@@ -271,6 +278,11 @@ const PODE_VER_PONTO = {{ 'true' if pode.ver_ponto else 'false' }};
 const PODE_PEDIR_CT = {{ 'true' if pode.pedir_contabilidade else 'false' }};
 const PODE_VER_MENSAGENS = {{ 'true' if pode.ver_mensagens else 'false' }};
 let COL = [], OBRAS = [], FUNCOES = [], ETAPAS = [], CARGOS = [], CONVENCOES = [];
+// O que o formulário compartilhado do operador espera achar na página. Ficam
+// vazios até alguém abrir a aba Operador — ver `carregarApoioDoOperador`.
+let OPERADORES = [], PERFIS = [], PERFIS_CADASTRADOS = [],
+    PROJETOS_CAD = [], EMPRESAS_CAD = [],
+    DADOS = {categorias: [], obras: [], contas: [], usuarios: []};
 
 {# ⚑ ESTA TELA DENTRO DE OUTRA (17/11/2026) — ver o motivo em
    `routes.py` › pagina_colaborador_embutido e o estilo em `erp_base.html`.
@@ -280,6 +292,19 @@ let COL = [], OBRAS = [], FUNCOES = [], ETAPAS = [], CARGOS = [], CONVENCOES = [
    a janela fecha, para a tela de fora voltar a mandar. #}
 const EMBUTIDO = {{ 'true' if embutido else 'false' }};
 const ABRIR_CADASTRO = {{ abrir_cadastro|int if abrir_cadastro else 'null' }};
+{# ⚑ O MODAL-PONTE (26/11/2026) — `abrirPessoa`, em erp_base.html. Dentro
+   dele esta tela é UMA aba: o formulário (cadastro, arquivos, demandas) ou um
+   painel da ficha (resumo, documentos, pagamentos, mensagens, operador). Sem
+   título nem "Fechar" próprios — quem fecha é o modal de fora — e o que
+   levaria a outra tela pede ao modal para trocar de aba. #}
+const ABRIR_PAINEL = {{ abrir_painel|int if abrir_painel else 'null' }};
+const MOSTRAR = {{ (mostrar or '')|tojson }};
+const AMBIENTE = {{ 'true' if ambiente else 'false' }};
+function pedirAoAmbiente(aba, recarregar){
+  try { window.parent.postMessage({tipo: "bws-pessoa", acao: "aba", aba,
+                                   recarregar: !!recarregar}, location.origin); }
+  catch (e) { /* fora do modal, nada a pedir */ }
+}
 
 // Quem embute (a ficha do ponto) escuta estes avisos: "fechei" e "gravei".
 function avisarQuemEmbute(acao){
@@ -343,6 +368,8 @@ let FILA_PORTAL = [], FILA_OPCOES = {};
 // aviso aqui mesmo, e o acesso nasce com o padrão seguro — administrativo de
 // obra, preso à obra do cadastro.
 function irConfigurarOAcesso(usuarioId, convite){
+  // No modal-ponte o cadastro de operador é a aba ao lado: troca para ela.
+  if (AMBIENTE) { pedirAoAmbiente("operador", true); return; }
   const p = new URLSearchParams({operador: String(usuarioId)});
   // Só marcas conhecidas viajam na URL. O texto do aviso é montado lá,
   // porque o aviso escreve HTML na tela de quem administra o sistema.
@@ -371,10 +398,9 @@ async function carregarFilaDoPortal(){
          descreve o sistema errado é pior que texto nenhum. #}
       <div class="cartao-dica" style="margin:0 0 10px">Pediram pelo
         <b>portal</b> (criando o próprio acesso) ou pelo <b>aplicativo do
-        ponto</b>, e informaram o e-mail. Liberar cria o acesso como
-        <b>administrativo de obra</b> (abre pedidos da obra; não vê salário nem
-        documento de ninguém), liga a obra da pessoa e manda o convite para ela
-        criar a senha dela.
+        ponto</b>, e informaram o e-mail. <b>Quem libera é o administrador</b>,
+        em Configurações › Operadores, onde escolhe o perfil e as obras — aqui
+        é para o DP acompanhar e avisar se algo demorar.
         <br><b>“✓ identidade confirmada”</b> quer dizer que ela provou quem é:
         digitou o código que foi para o WhatsApp do telefone <b>do cadastro</b>.
         Sem essa marca, confira quem é antes de liberar.</div>
@@ -394,77 +420,21 @@ async function carregarFilaDoPortal(){
               ? `<br><span class="etiqueta ambar">${escapar(p.situacao)}</span>` : ""}</td>
           <td class="mono">${escapar(p.email)}</td>
           <td>${escapar(p.obra || "—")}</td>
-          <td style="white-space:nowrap">
-            <button class="btn" type="button" data-liberar="${p.id}">Liberar e convidar</button>
-            <button class="btn secundario" type="button" data-recusar="${p.id}">Recusar</button>
-          </td>
+          <td style="white-space:nowrap">${FILA_OPCOES.administra_acesso
+            {# ⚑ O LINK LEVA A PESSOA JUNTO (26/11/2026). Ele: *"clico, sou
+               remetido pra Operadores, mas não abre a tela pra liberação e
+               confirmação do perfil."* O link era o mesmo para todo mundo —
+               chegava em Operadores e a pessoa tinha de procurar de novo na
+               lista quem ela acabou de clicar. Com o número do pedido, a
+               confirmação abre sozinha do outro lado. #}
+            ? `<a class="btn" href="/erp/configuracoes?pedido=${p.id}#usuarios">Liberar em Operadores</a>`
+            : `<small class="desc">quem libera é o administrador</small>`}</td>
         </tr>`).join("")}</tbody></table>
     </div>`;
-  caixa.querySelectorAll("[data-liberar]").forEach(b =>
-    b.addEventListener("click", () => decidirPedidoDePortal(+b.dataset.liberar, "LIBERAR")));
-  caixa.querySelectorAll("[data-recusar]").forEach(b =>
-    b.addEventListener("click", () => decidirPedidoDePortal(+b.dataset.recusar, "RECUSAR")));
 }
 
-async function decidirPedidoDePortal(id, acao){
-  const p = FILA_PORTAL.find(x => x.id === id);
-  if (!p) return;
-  let corpo = {acao};
-  if (acao === "RECUSAR") {
-    // O MOTIVO VOLTA PARA O CELULAR DA PESSOA. Recusa sem motivo faz ela pedir
-    // de novo amanhã, com o mesmo e-mail, e ninguém sai do lugar.
-    const r = await perguntar({titulo: "Recusar o pedido de acesso",
-      aviso: `${escapar(p.nome)} não vai receber o acesso. O motivo aparece para ela no aplicativo do ponto.`,
-      campos: [{nome: "motivo", rotulo: "Por quê?", largura: 6,
-                dica: "ex.: pedido não confere com a função dela"}],
-      textoOk: "Recusar"});
-    if (!r) return;
-    corpo.motivo = r.motivo || "";
-  } else {
-    // O diálogo pergunta UMA coisa só: o e-mail, que é o login dela e para
-    // onde vai o convite. Perfil e obras não se escolhem aqui — quem
-    // administra cai na tela de configuração logo depois de confirmar.
-    const campos = [{nome: "email", rotulo: "E-mail (confira)",
-                     valor: p.email, largura: 6}];
-    const r = await perguntar({titulo: "Liberar o acesso ao portal",
-      aviso: `${escapar(p.nome)} vai receber um convite em <b>${escapar(p.email)}</b> para criar a senha dela.`
-           + (p.identidade_confirmada
-               ? ` <b>Ela já provou quem é</b> — o código foi conferido no WhatsApp do telefone do cadastro.`
-               : ` ⚠️ <b>Este pedido veio sem confirmação de identidade.</b> Confira quem é antes de liberar.`)
-           + (p.obra ? ` A obra do cadastro é ${escapar(p.obra)}.` : "")
-           + (FILA_OPCOES.administra_acesso
-               ? ` Ao confirmar, você vai para a tela onde define <b>o perfil e as obras</b> dela.`
-               : ""),
-      campos, textoOk: "Liberar e convidar"});
-    if (!r) return;
-    corpo.email = r.email || p.email;
-  }
-  try {
-    const d = await api(`/erp/api/portal/pedidos-de-acesso/${id}`,
-                        {method:"POST", body: JSON.stringify(corpo)});
-    const cv = d.convite || {};
-    // ⚑ QUEM ADMINISTRA SEGUE DIRETO PARA CONFIGURAR (18/11/2026), levando o
-    // resultado do convite junto — inclusive o link, quando o e-mail não sai.
-    // Sai desta tela, então o aviso de baixo não chega a ser lido.
-    if (acao === "LIBERAR" && d.usuario_id && FILA_OPCOES.administra_acesso) {
-      irConfigurarOAcesso(d.usuario_id, cv);
-      return;
-    }
-    // ⚠️ O LINK APARECE AQUI TAMBÉM (18/11/2026). Antes esta tela dizia só
-    // "reenvie pela ficha da pessoa" — e se o e-mail do sistema não estiver
-    // configurado, reenviar não vai sair também. Sem o link, a liberação
-    // acontecia e ninguém tinha como entrar. A ficha já mostrava; a fila, não.
-    aviso("mensagem", acao === "LIBERAR"
-      ? `Acesso liberado para ${escapar(p.nome)}.`
-        + (cv.enviado ? " O convite foi enviado."
-           : ` ⚠️ O convite NÃO saiu: ${escapar(cv.erro || "motivo não informado")}.`
-             + (cv.link ? `<br>Entregue este link para ela (vale uma vez): `
-                        + `<code>${escapar(cv.link)}</code>` : ""))
-      : `Pedido de ${escapar(p.nome)} recusado.`,
-      acao === "LIBERAR" && !cv.enviado ? "alerta" : "ok");
-    await carregar();
-  } catch(e){ aviso("mensagem", e.message, "erro"); }
-}
+{# A liberação (e a recusa) saiu daqui em 25/11/2026: é do administrador, em
+   Configurações › Operadores (`decidirPedidoDeAcesso` em erp_config.html). #}
 
 {# A partir de quantas opções o bloco ganha procura. É a mesma régua do
    Análise de SPs, e pelo mesmo motivo: doze se acham com o olho; oitenta
@@ -650,7 +620,7 @@ function caixinhaDaPessoa(c){
     linhas.push(`parado há ${c.dias_parado} dia(s)`);
   const pend = CAMPOS_CAIXINHA.has("pendencias") ? pendenciasDaLinha(c) : "";
   return `<div class="cartao-kanban" draggable="true" data-id="${c.id}"
-      onclick="abrirFichaCompleta(${c.id})"
+      onclick="abrirPessoa(${c.id})"
       style="background:var(--fundo); border:1px solid var(--borda);
              border-radius:8px; padding:8px 10px; margin-bottom:8px;
              cursor:grab">
@@ -795,7 +765,10 @@ function desenhar(){
      Agora são DUAS bases: `semEtapa` (tudo menos a etapa escolhida) alimenta
      os contadores; `base` (com ela) alimenta a lista. #}
   const passaNosOutros = c => {
-    if (b && !`${c.nome} ${c.cpf} ${documento(c.cpf)} ${c.empresa||""}`
+    {# 01/12/2026 — ele: "consigo consultar alguém pelo ID Fortes?" A busca
+       passa a achar também pela matrícula (o campo já dizia que achava) e pelo
+       código no Fortes, com ou sem os zeros da frente ("4031" acha "004031"). #}
+    if (b && !`${c.nome} ${c.cpf} ${documento(c.cpf)} ${c.empresa||""} ${c.matricula||""} ${c.id_fortes||""} ${(c.id_fortes||"").replace(/^0+/, "")}`
               .toLowerCase().includes(b)) return false;
     if (sit === "DESLIGADO" && (c.situacao||"") === "ATIVO") return false;
     if (sit === "ATIVO" && (c.situacao||"") !== "ATIVO") return false;
@@ -861,6 +834,9 @@ function desenhar(){
        para enxergar fácil. #}
     <td><b>${escapar(c.nome)}</b></td>
     <td class="dados">${documento(c.cpf)}</td>
+    {# 01/12/2026 — o ID Fortes na lista (e no Excel/PDF, que saem da tabela). Ele:
+       "consigo gerar um relatório que sai nome, CPF, id?" #}
+    <td class="dados">${escapar(c.id_fortes || "—")}</td>
     <td>${escapar(c.empresa || "—")}</td>
     <td>${escapar(c.cargo || c.funcao || "—")}</td>
     <td class="dados">${escapar(c.obra||"—")}</td>
@@ -890,7 +866,7 @@ function desenhar(){
     <td><span class="selo ${c.situacao==="ATIVO"?"aprovado":"outro"}">${rotulo(c.situacao)}</span></td>
   </tr>`).join("");
   document.querySelectorAll("[data-c]").forEach(tr=>tr.addEventListener("click",
-    ()=>abrirFichaUnica(+tr.dataset.c)));
+    ()=>abrirPessoa(+tr.dataset.c)));       // o modal-ponte (26/11/2026)
 }
 
 function etiquetaDaEtapa(c){
@@ -937,22 +913,6 @@ function pendenciasDaLinha(c){
 // ---------------------------------------------------------------------------
 let ABA_FICHA_PESSOA = "resumo", FICHA_ID = null, FICHA_H = null;
 
-// A FICHA ÚNICA (13/11/2026, o dono: "eu cliquei no cadastro da pessoa, a partir daquele nome, tudo que envolve a
-// pessoa eu tenho acesso — seja ponto, configurações, liberação de aparelhos, tudo"). Quem enxerga o ponto abre a
-// janela do ponto, que agora traz o cadastro e os pagamentos daqui; quem não enxerga, a ficha de sempre (abaixo).
-function abrirFichaUnica(id){
-  if (!PODE_VER_PONTO) return ficha(id);
-  FAIXA_DE = id;
-  els("unica-afast").innerHTML = "";
-  els("unica-quadro").src = `/erp/ponto/pessoa/${encodeURIComponent(id)}`;
-  els("dlg-unica").showModal();
-  pintarFaixaDoAfastamento(els("unica-afast"), id);
-}
-els("dlg-unica").addEventListener("close", () => {
-  els("unica-quadro").src = "about:blank";
-  els("unica-afast").innerHTML = "";
-  FAIXA_DE = null;
-});
 
 // ===========================================================================
 // ⚑ A FAIXA DO AFASTAMENTO NA JANELA DA PESSOA (19/11/2026)
@@ -969,7 +929,6 @@ els("dlg-unica").addEventListener("close", () => {
 // ⚠️ CUSTO: uma ida ao servidor, e só quando a lista já diz que a pessoa está
 // afastada. Para os outros, nenhuma.
 // ===========================================================================
-let FAIXA_DE = null;
 
 async function pintarFaixaDoAfastamento(alvo, id){
   if (!alvo || !PODE_EDITAR) return;
@@ -995,80 +954,14 @@ async function pintarFaixaDoAfastamento(alvo, id){
       ${a.tipo_desconhecido ? `<small>(data estimada pelo sistema — confira no retorno)</small>` : ""}
       — ${a.dias} dia(s) · ${escapar(a.tipo_rotulo || "")}
       ${impede.length ? `<br><small>Para voltar falta: ${impede.map(escapar).join(" ")}</small>` : ""}</div>
-    <button class="btn" type="button" data-faixa-voltar="${id}">↩️ Registrar o retorno…</button>
+    <small class="desc">A volta é pedida pelo <a href="/erp/portal" target="_top">Portal da obra</a> (Retorno de Afastamento).</small>
   </div>`;
-  alvo.querySelector("[data-faixa-voltar]").addEventListener("click",
-    () => irParaORetorno(id));
 }
 
 // Abre o cadastro completo já na aba Demandas e, carregado o afastamento,
 // a janela do retorno. A janela da pessoa fica ATRÁS (ver "A TELA DE TRÁS NÃO
 // FECHA MAIS").
-async function irParaORetorno(id){
-  try {
-    const r = await api(`/erp/api/colaboradores/${id}/ficha`);
-    await formulario(r.colaborador);
-    els("c-abas").querySelectorAll(".subaba").forEach(x =>
-      x.classList.toggle("ativa", x.dataset.aba === "demandas"));
-    ABA_FICHA = "demandas";
-    await pintarDemandasDaPessoa(els("c-painel"), FICHA);
-    if (AFASTAMENTO && AFASTAMENTO.aberto) registrarRetorno(FICHA);
-  } catch(e){ recado(e.message, "erro"); }
-}
 
-// ===========================================================================
-// ⚑ A TELA DE TRÁS NÃO FECHA MAIS PARA ABRIR A DA FRENTE (18/11/2026)
-//
-// Ele, pela segunda vez:
-//
-//   *"Já havia combinado que eu não estou conseguindo navegar no cadastro do
-//    colaborador. Se eu entro na tela principal do cadastro e clico no botão
-//    Editar o cadastro completo, a tela principal fecha e não consigo voltar
-//    pra ela. Só eu clicar novamente na lista dos colaboradores. Não pode
-//    fechar a tela principal pra abrir o modal seguinte."*
-//
-// ⚠️ EU HAVIA CONSERTADO O CAMINHO ERRADO. Em 17/11 ele disse a mesma coisa, e
-// eu resolvi só o caminho da ficha do ERP (`VOLTAR_PARA_FICHA`, que reabre a
-// ficha ao fechar o formulário). Mas o caminho que ele usa é OUTRO: a janela
-// da pessoa que vem do ponto (`dlg-unica`), e esta linha a FECHAVA de
-// propósito antes de abrir o formulário. Fechada, ela não volta por nada — o
-// `VOLTAR_PARA_FICHA` não a conhece.
-//
-// Agora ela fica aberta ATRÁS. Duas janelas modais empilham: a do formulário
-// nasce por cima, e fechá-la revela a de trás, com a pessoa ainda aberta.
-//
-// ⚠️ E SE ALGO FOI GRAVADO, a janela de trás é recarregada ao fechar o
-// formulário — senão ela mostraria o cadastro velho, que é pior que fechar:
-// ninguém desconfia de uma tela que está ali.
-// ===========================================================================
-let GRAVOU_NO_FORMULARIO = false;
-
-els("dlg").addEventListener("close", () => {
-  if (!els("dlg-unica").open) return;
-  if (GRAVOU_NO_FORMULARIO) {
-    GRAVOU_NO_FORMULARIO = false;
-    const q = els("unica-quadro");
-    if (q && q.src && q.src !== "about:blank") q.src = q.src;   // recarrega
-    // A faixa do afastamento também: quem acabou de registrar a volta não
-    // pode continuar vendo "Afastado desde…".
-    if (FAIXA_DE) {
-      const x = COL.find(y => y.id === FAIXA_DE);
-      if (x && FICHA && FICHA.id === FAIXA_DE) { x.etapa = FICHA.etapa; x.situacao = FICHA.situacao; }
-      pintarFaixaDoAfastamento(els("unica-afast"), FAIXA_DE);
-    }
-  }
-});
-
-// o que a janela pede: fechar, ou abrir aqui o formulário (editar) ou os documentos (ler e arquivar)
-window.addEventListener("message", ev => {
-  const d = ev.data || {};
-  if (ev.origin !== location.origin || d.tipo !== "bws-ficha") return;
-  // "fechar" é a janela dizendo que ELA fechou; as outras ações abrem algo em
-  // cima dela e ela FICA.
-  if (d.acao === "fechar") { if (els("dlg-unica").open) els("dlg-unica").close(); return; }
-  if (d.acao === "editar" && d.id) abrirFichaCompleta(Number(d.id));
-  else if (d.acao === "documentos" && d.id) ficha(Number(d.id), "documentos");
-});
 
 async function ficha(id, aba){
   try {
@@ -1078,7 +971,7 @@ async function ficha(id, aba){
     els("dlg-titulo").textContent = `${c.nome} — ${documento(c.cpf)}`;
     const dalista = COL.find(x => x.id === id) || {};
     els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
-      ${cabecaDaFicha(c, dalista)}
+      ${AMBIENTE ? "" : cabecaDaFicha(c, dalista)}
       <div id="fp-afast"></div>
       <div class="subabas" id="fp-abas">
         <button class="subaba" data-fp="resumo">Resumo</button>
@@ -1086,6 +979,17 @@ async function ficha(id, aba){
         <button class="subaba" data-fp="pagamentos">Pagamentos</button>
         <button class="subaba" data-fp="documentos">Documentos</button>
         ${PODE_VER_MENSAGENS ? `<button class="subaba" data-fp="mensagens">Telegram e mensagens</button>` : ""}
+        {# ⚑ A ABA DO OPERADOR (24/11/2026). Ele: *"quando eu entro no
+           cadastro de um colaborador em pessoal, eu queria ter acesso à parte
+           de operadores, para editar o cadastro dele (…) da mesma forma que
+           tem lá cadastro, ponto, mensagens (…) mas sem fechar o modal
+           inicial, permitindo voltar para ver as outras configurações da
+           pessoa."*
+
+           Só para quem gere operadores: é a mesma alçada que a tela de
+           Configurações exige, e aqui não pode ser menor só porque o caminho
+           é outro. #}
+        ${LIBERA_ACESSO ? `<button class="subaba" data-fp="operador">Operador</button>` : ""}
       </div>
       <div id="fp-painel"></div>`;
     els("fp-abas").querySelectorAll("[data-fp]").forEach(b =>
@@ -1154,7 +1058,90 @@ function painelDaPessoa(){
   if (ABA_FICHA_PESSOA === "ponto") return pintarPontoDaPessoa(alvo);
   if (ABA_FICHA_PESSOA === "pagamentos") return pintarPagamentosDaPessoa(alvo);
   if (ABA_FICHA_PESSOA === "mensagens") return mensagensDaPessoa(alvo, FICHA_ID);
+  if (ABA_FICHA_PESSOA === "operador") return pintarOperadorDaPessoa(alvo);
   return pintarDocumentosDaPessoa(alvo);
+}
+
+// ===========================================================================
+// A ABA DO OPERADOR — o cadastro de acesso, dentro da ficha da pessoa
+//
+// ⚑ É O MESMO FORMULÁRIO DA TELA DE CONFIGURAÇÕES, não uma cópia: ele mora
+// em `erp_operador_form.html` e as duas telas incluem o mesmo arquivo. Copiar
+// daria duas telas de cadastro de operador, e no primeiro ajuste uma ficaria
+// para trás — é a regra dele de 17/11, "um cadastro, uma porta".
+//
+// ⚠️ A JANELA DA FICHA NÃO FECHA ao salvar. Ele pediu com todas as letras:
+// *"sem fechar o modal inicial, permitindo voltar para ver as outras
+// configurações da pessoa."*
+//
+// CUSTO DE REDE: duas idas ao servidor, e só na PRIMEIRA vez que a aba é
+// aberta na sessão (a lista de operadores com perfis/projetos/empresas, e os
+// dados de configuração com obras e categorias). Depois ficam na página.
+// Quem nunca abre a aba não paga nada.
+// ===========================================================================
+let OP_CARREGADO = false;
+
+async function carregarApoioDoOperador(){
+  if (OP_CARREGADO) return true;
+  {# 26/11/2026: quem gere operadores mas não "configura" o sistema não lia
+     /erp/api/config e a aba quebrava. As obras e categorias vêm da mesma
+     fonte que esta tela já usa. #}
+  const [u, cfg] = await Promise.all([
+    api("/erp/api/usuarios"),
+    api("/erp/api/config").catch(() => api("/erp/api/lancamento/dados"))]);
+  OPERADORES = u.usuarios || [];
+  PERFIS = u.perfis || [];
+  PERFIS_CADASTRADOS = u.perfis_cadastrados || [];
+  PROJETOS_CAD = u.projetos_cadastrados || [];
+  EMPRESAS_CAD = u.empresas_cadastradas || [];
+  DADOS = cfg.dados || DADOS;
+  OP_CARREGADO = true;
+  return true;
+}
+
+async function pintarOperadorDaPessoa(alvo){
+  const c = (FICHA_H || {}).colaborador || {};
+  if (!c.usuario_id) {
+    // Sem acesso ainda: a aba NÃO vira um segundo jeito de criar operador.
+    // Liberar acesso já tem porta — na aba Endereço, onde está o e-mail que
+    // vira o login. Duas portas para criar acesso é o que ele cobrou em
+    // 17/11.
+    alvo.innerHTML = `<div class="cartao" style="margin-top:12px">
+      <h4 style="margin-top:0">Sem acesso ao sistema</h4>
+      <p class="cartao-dica">${escapar(c.nome || "Esta pessoa")} ainda não
+        entra no sistema — é só cadastro de quem trabalha.</p>
+      <p class="cartao-dica">Para liberar, abra <b>o cadastro completo</b> e
+        vá na aba <b>Endereço</b>: é lá que fica o e-mail, que vira o login.
+        Depois de liberado, o cadastro de operador aparece aqui.</p>
+      <button class="btn secundario" id="op-ir-cadastro">Abrir o cadastro completo</button>
+    </div>`;
+    const b = els("op-ir-cadastro");
+    if (b) b.addEventListener("click", () =>
+      AMBIENTE ? pedirAoAmbiente("cadastro") : abrirFichaCompleta(FICHA_ID));
+    return;
+  }
+  alvo.innerHTML = `<div class="cartao-dica" style="margin-top:12px">Carregando…</div>`;
+  try {
+    await carregarApoioDoOperador();
+  } catch(e){
+    alvo.innerHTML = `<div class="aviso erro" style="margin-top:12px">
+      Não consegui abrir o cadastro de operador: ${escapar(e.message)}</div>`;
+    return;
+  }
+  const u = OPERADORES.find(x => x.id === c.usuario_id);
+  if (!u) {
+    alvo.innerHTML = `<div class="aviso alerta" style="margin-top:12px">
+      O acesso ligado a esta pessoa não aparece na lista de operadores —
+      pode ter sido apagado. Abra Configurações › Usuários para conferir.</div>`;
+    return;
+  }
+  alvo.innerHTML = `<div id="fp-operador" style="margin-top:12px"></div>`;
+  formOperador(u, {
+    alvo: "fp-operador",
+    // Salvou: recarrega a lista de operadores (para a aba refletir o que
+    // mudou) e FICA na ficha.
+    aoSalvar: async () => { OP_CARREGADO = false; await carregarApoioDoOperador(); },
+  });
 }
 
 function pintarResumoDaPessoa(alvo){
@@ -1183,11 +1170,13 @@ function pintarResumoDaPessoa(alvo){
      VOLTAR uma, não fechar todas. `VOLTAR_PARA_FICHA` guarda de quem a pessoa
      veio; quem fecha o formulário reabre a ficha dela. #}
   els("ir-editar").addEventListener("click", () => {
+    if (AMBIENTE) return pedirAoAmbiente("cadastro");      // a aba ao lado
     VOLTAR_PARA_FICHA = FICHA_ID;
     els("dlg").close();
     formulario(COL.find(x => x.id === FICHA_ID));
   });
   if (els("ir-ponto")) els("ir-ponto").addEventListener("click", () => {
+    if (AMBIENTE) return pedirAoAmbiente("ponto");
     els("fp-abas").querySelector('[data-fp="ponto"]').click();
   });
 }
@@ -1552,11 +1541,16 @@ function desenharDemandas(c, sol, ped, afast){
       </tr>`).join("") || `<tr><td colspan="6" class="cartao-dica">
         Nenhum pedido à contabilidade para esta pessoa.</td></tr>`}
       </tbody></table>
-    ${PODE_PEDIR_CT ? `<div style="margin-top:10px">
-      <button class="btn amarelo" id="dem-novo">📨 Mandar para a contabilidade…</button>
-      <small class="desc"> — admissão, alteração de cargo, férias, desligamento…</small>
-    </div>` : `<div class="cartao-dica" style="margin-top:8px">Pedir à
-      contabilidade é do DP — você vê o andamento, mas não pode abrir.</div>`}
+    {# ⚑ O "MANDAR PARA A CONTABILIDADE" SAIU DAQUI (26/11/2026). Ele: *"eu
+       botei solicitar férias. Aí ele montou um rascunho (…) não tem campo
+       para preencher (…) férias de quando? (…) esse botão não está casando
+       com a metodologia do portal. (…) Tira esse botão aqui, tudo faz pelo
+       portal também. (…) Todo pleito é pelo portal."* O pedido à
+       contabilidade nasce do pedido do portal, quando o DP atende — com os
+       dados que o pedido trouxe. #}
+    <div class="cartao-dica" style="margin-top:8px">O pedido à contabilidade
+      nasce do pedido feito pelo <b>portal</b>, quando o DP atende — com os
+      dados que o pedido trouxe.</div>
 
     <h4 style="margin:18px 0 6px">Pedidos que a obra fez ao DP</h4>
     <div class="cartao-dica">O que chegou pelo portal sobre esta pessoa, e em
@@ -1583,12 +1577,8 @@ function desenharDemandas(c, sol, ped, afast){
   alvo = els("dem-corpo");
   alvo.querySelectorAll("[data-ct-abrir]").forEach(b =>
     b.addEventListener("click", () => abrirPedidoDaContabilidade(+b.dataset.ctAbrir, c)));
-  if (els("dem-novo"))
-    els("dem-novo").addEventListener("click", () => mandarParaAContabilidade(c));
-  if (els("af-afastar"))
-    els("af-afastar").addEventListener("click", () => afastar(c));
-  if (els("af-voltar"))
-    els("af-voltar").addEventListener("click", () => registrarRetorno(c));
+  // ("Mandar para a contabilidade…" e "Afastar…" saíram em 26/11/2026 — pelo portal.)
+  // (o retorno do afastamento é pedido pelo portal — 26/11/2026)
 }
 
 
@@ -1635,8 +1625,12 @@ function blocoDoAfastamento(c){
         <b>tipo</b> e a <b>data de início</b> — é o tipo que decide o que a
         volta vai exigir (exame de retorno, estabilidade, férias).</div>
       ${anteriores}
-      ${PODE_EDITAR ? `<div style="margin-top:8px">
-        <button class="btn secundario" id="af-afastar">🏥 Afastar…</button></div>` : ""}
+      {# ⚑ O "AFASTAR…" SAIU DAQUI (26/11/2026): afastamento é pedido do
+         portal ("Comunicação de Afastamento"), e o DP atende — ele, no mesmo
+         dia: *"isso aqui é para ir também pelo portal. É tudo pelo portal."* #}
+      <div class="cartao-dica" style="margin-top:8px">Afastamento é pedido
+        pelo <b>portal</b> (Comunicação de Afastamento); o DP atende e ele
+        aparece aqui.</div>
     </div>`;
   }
 
@@ -1660,116 +1654,13 @@ function blocoDoAfastamento(c){
     ${(r.acarreta || []).length ? `<div class="aviso info" style="margin-top:10px">
       <b>A volta acarreta:</b>${lista(r.acarreta, "")}</div>` : ""}
 
-    ${PODE_EDITAR ? `<div style="margin-top:10px">
-      <button class="btn" id="af-voltar">↩️ Registrar o retorno…</button>
-      <small class="desc"> — o sistema confere o que falta e devolve a pessoa à ativa</small>
-    </div>` : `<div class="cartao-dica" style="margin-top:8px">Registrar o
-      retorno é do DP.</div>`}
+    <div class="cartao-dica" style="margin-top:10px">A volta é pedida pelo
+      <a href="/erp/portal" target="_top">Portal da obra</a> (Retorno de Afastamento); o DP atende e o sistema
+      confere o que falta antes de devolver a pessoa à ativa.</div>
   </div>`;
 }
 
-async function afastar(c){
-  const tipos = AFASTAMENTO.tipos || [];
-  const r = await perguntar({
-    titulo: `Afastar — ${c.nome}`,
-    textoOk: "Afastar",
-    aviso: "A pessoa sai da ativa e <b>deixa de bater ponto</b> enquanto estiver "
-         + "afastada. O tipo decide o que a volta vai exigir — escolha com "
-         + "cuidado, e ele pode ser corrigido na hora do retorno.",
-    campos: [
-      {nome: "tipo", rotulo: "Tipo do afastamento", tipo: "select",
-       obrigatorio: true, largura: 6,
-       opcoes: tipos.map(x => ({valor: x.valor, rotulo: x.rotulo})),
-       dica_de: v => {
-         const x = tipos.find(y => y.valor === v.tipo);
-         if (!x) return "";
-         {# A explicação do tipo JÁ DIZ quanto é a estabilidade — repetir
-            "Gera 12 meses de estabilidade" logo depois foi o que a tela
-            mostrou no primeiro teste no navegador, e ficou bobo. #}
-         return escapar(x.explicacao)
-           + (x.base_legal ? ` <small>(${escapar(x.base_legal)})</small>` : "");
-       }},
-      {nome: "data_inicio", rotulo: "Começou em", tipo: "date",
-       obrigatorio: true, largura: 3, valor: hoje()},
-      {nome: "previsao_retorno", rotulo: "Volta prevista (opcional)",
-       tipo: "date", largura: 3,
-       dica: "serve para o exame de retorno ser marcado antes de ela aparecer"},
-      {nome: "motivo", rotulo: "Motivo / observação (opcional)", largura: 6},
-    ]});
-  if (!r) return;
-  try {
-    await api(`/erp/api/colaboradores/${c.id}/afastamento`,
-              {method: "POST", body: JSON.stringify(r)});
-    c.etapa = "AFASTADO"; c.situacao = "AFASTADO";
-    await pintarDemandasDaPessoa(els("c-painel"), c);
-    aviso("dem-msg", `${escapar(c.nome)} afastada. Ela deixa de bater ponto `
-          + `a partir de agora.`, "ok");
-    GRAVOU_NO_FORMULARIO = true;
-  } catch(e){ aviso("dem-msg", e.message, "erro"); }
-}
 
-async function registrarRetorno(c){
-  const a = AFASTAMENTO.aberto || {}, r0 = AFASTAMENTO.retorno || {};
-  const tipos = AFASTAMENTO.tipos || [];
-  // ⚑ O QUE FALTA VAI NO DIÁLOGO, não só no cartão atrás dele: quem clica em
-  // "registrar o retorno" está decidido a registrar, e descobrir a pendência
-  // só na recusa é o atrito que ele cobrou mais de uma vez.
-  const pendencia = (r0.impede || []).length
-    ? `<div class="aviso erro" style="margin:0 0 8px"><b>O sistema vai recusar
-         enquanto faltar:</b><ul style="margin:6px 0 0 18px">`
-      + r0.impede.map(x => `<li>${escapar(x)}</li>`).join("") + `</ul></div>`
-    : "";
-  const r = await perguntar({
-    titulo: `Retorno do afastamento — ${c.nome}`,
-    textoOk: "Registrar o retorno",
-    aviso: pendencia
-         + `Afastada desde <b>${dataBR(a.data_inicio)}</b> por `
-         + `<b>${escapar(a.tipo_rotulo || "")}</b>.`
-         + (a.tipo_desconhecido
-             ? " ⚠️ Este afastamento é antigo: a natureza dele não foi"
-               + " registrada na época e a data de início foi ESTIMADA pelo"
-               + " sistema. Diga o tipo e confira a data abaixo — o que falta"
-               + " é recalculado com a data que você informar."
-             : ""),
-    campos: [
-      ...(a.tipo_desconhecido || (r0.impede || []).some(x => x.indexOf("tipo") >= 0)
-          ? [{nome: "tipo", rotulo: "Qual era o tipo?", tipo: "select",
-              obrigatorio: true, largura: 6,
-              opcoes: tipos.map(x => ({valor: x.valor, rotulo: x.rotulo}))}]
-          : []),
-      {# ⚑ A DATA DE INÍCIO DO AFASTAMENTO ANTIGO É ESTIMADA (migração 111: a
-         última ida para "Afastado" ou, sem isso, a admissão). Corrigir aqui é
-         o que impede o sistema de cobrar ASO de quem ficou uma semana fora. #}
-      ...(a.tipo_desconhecido
-          ? [{nome: "data_inicio", rotulo: "Afastado desde (confira)", tipo: "date",
-              obrigatorio: true, largura: 3, valor: a.data_inicio,
-              dica: "a data veio estimada — corrija para o dia em que ele parou "
-                  + "de trabalhar; é ela que decide se o ASO é obrigatório"}]
-          : []),
-      {nome: "data_retorno", rotulo: "Voltou em", tipo: "date",
-       obrigatorio: true, largura: 3, valor: hoje(),
-       dica: "é esta data que define onde o ponto para de abonar"},
-      {nome: "observacao", rotulo: "Observação (opcional)", largura: 6,
-       dica: "ex.: ASO veio apto COM RESTRIÇÃO — não pode carregar peso"},
-    ]});
-  if (!r) return;
-  try {
-    const d = await api(`/erp/api/colaboradores/${c.id}/afastamento/retorno`,
-                        {method: "POST", body: JSON.stringify(r)});
-    c.etapa = d.etapa || "CONCLUIDO"; c.situacao = "ATIVO";
-    await pintarDemandasDaPessoa(els("c-painel"), c);
-    aviso("dem-msg",
-      `${escapar(c.nome)} voltou em ${dataBR(d.data_retorno)} `
-      + `(${d.dias} dia(s) afastada). Ela volta a bater ponto.`
-      + (d.estabilidade_ate ? `<br><b>⚖️ Estabilidade até `
-          + `${dataBR(d.estabilidade_ate)}</b> — não cabe demissão sem justa `
-          + `causa neste prazo.` : "")
-      + ((d.avisos || []).length ? `<br><br><b>Atenção:</b><br>`
-          + d.avisos.map(escapar).join("<br>") : ""),
-      d.estabilidade_ate || (d.avisos || []).length ? "alerta" : "ok");
-    GRAVOU_NO_FORMULARIO = true;
-  } catch(e){ aviso("dem-msg", e.message, "erro"); }
-}
 
 let TEMPLATES_CT = [];
 
@@ -1781,55 +1672,6 @@ let TEMPLATES_CT = [];
 // sai), e o servidor recusa. Então aqui se mostra o que falta **antes** de
 // alguém montar o pedido — recusa depois de preencher é o que o Pipefy fazia.
 // ---------------------------------------------------------------------------
-async function mandarParaAContabilidade(c){
-  // Os modelos JÁ VÊM com o que falta no cadastro DESTA pessoa (a resposta de
-  // `/erp/api/dp/pedidos?colaborador_id=`), então a lista diz de cara qual dá
-  // para pedir agora. Recusar depois de escolher é o que o Pipefy fazia.
-  if (!TEMPLATES_CT.length) {
-    try { TEMPLATES_CT = (await api(`/erp/api/dp/pedidos?colaborador_id=${c.id}`)).templates || []; }
-    catch(e){ return aviso("dem-msg", e.message, "erro"); }
-  }
-  const prontos = TEMPLATES_CT.filter(t => !(t.falta || []).length);
-  const travados = TEMPLATES_CT.filter(t => (t.falta || []).length);
-  if (!prontos.length) {
-    return aviso("dem-msg",
-      "Nenhum pedido pode sair com este cadastro como está. "
-      + travados.map(t => `<br><b>${escapar(t.nome)}</b>: falta ${escapar((t.falta || []).join(", "))}`).join("")
-      + "<br><br>Preencha nas abas do cadastro e volte aqui.", "alerta");
-  }
-  const r = await perguntar({
-    titulo: `Pedido à contabilidade — ${c.nome}`,
-    textoOk: "Montar o pedido",
-    aviso: "O sistema monta o texto, confere o que o cadastro precisa ter e "
-         + "guarda o que foi pedido. Enviar é o passo seguinte, e você lê o "
-         + "texto antes."
-         + (travados.length ? `<br><br><b>Fora da lista por falta de dado:</b>`
-             + travados.map(t => `<br>${escapar(t.nome)} — falta ${escapar((t.falta || []).join(", "))}`).join("") : ""),
-    campos: [
-      {nome: "template", rotulo: "O que está sendo pedido", tipo: "select",
-       obrigatorio: true, largura: 6,
-       opcoes: prontos.map(t => ({valor: t.chave,
-         rotulo: `${t.nome} — espera ${t.espera}, prazo ${t.prazo} dia(s) útil(eis)`})),
-       dica_de: v => {
-         const t = prontos.find(x => x.chave === v.template);
-         return t && (t.avisos || []).length
-           ? `⚠️ ${t.avisos.map(escapar).join(" ")}` : (t ? escapar(t.explicacao) : "");
-       }},
-      {nome: "observacao", rotulo: "Observação para a contabilidade (opcional)",
-       largura: 6},
-    ]});
-  if (!r) return;
-  try {
-    const d = await api("/erp/api/dp/pedidos", {method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({colaborador_id: c.id, template: r.template,
-                            observacao: r.observacao})});
-    await pintarDemandasDaPessoa(els("c-painel"), c);
-    aviso("dem-msg", `Pedido ${escapar(d.numero || "")} montado. `
-          + `Leia o texto e envie à contabilidade.`, "ok");
-    if (d.id) abrirPedidoDaContabilidade(d.id, c);
-  } catch(e){ aviso("dem-msg", e.message, "erro"); }
-}
 
 // ---------------------------------------------------------------------------
 // O PEDIDO ABERTO: o texto que vai (ou foi), a trilha, e o que dá para fazer
@@ -2739,8 +2581,18 @@ function painelDaFicha(){
         <td class="desc"><small>${escapar(x.justificativa || "")}</small></td>
       </tr>`).join("") || `<tr><td colspan="6" class="cartao-dica">Nenhuma alteração.</td></tr>`}
       </tbody></table>
-      ${PODE_EDITAR ? `<div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
-        <button class="btn secundario" id="c-alteracao">Registrar alteração</button>
+      {# ⚑ TODO PLEITO É PELO PORTAL (26/11/2026). Ele: *"qualquer coisa que eu
+         não tenha citado, para não dar conflito na tentativa de operacionalizar
+         pelo ERP, então vamos fazer pelo portal. Inclusive o próprio DP, se
+         precisar fazer de alguma coisa, ele também acessa o portal e faz o
+         pleito. E aquele pleito vai entrar em solicitações."* Saíram daqui
+         "Registrar alteração", "Readmitir", "Trocar o vínculo" e "Desligar".
+         Ficam "Conferência concluída" e "Mudar a etapa", que são o trabalho do
+         DP sobre o cadastro, não pedidos. #}
+      ${PODE_EDITAR ? `<div class="cartao-dica" style="margin-top:12px">Alteração
+        de cargo, desligamento, readmissão e troca de vínculo são pedidos pelo
+        <a href="/erp/portal" target="_top">Portal da obra</a> — inclusive pelo DP — e entram em Solicitações.</div>
+        <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap">
         {# ⚑ "CONFERÊNCIA CONCLUÍDA" TEM BOTÃO PRÓPRIO (17/11/2026), e não é
            uma das opções de "mudar etapa", porque quem decide o destino é a
            REGRA e não a pessoa: prestador morre no DP e vai para concluído,
@@ -2754,18 +2606,11 @@ function painelDaFicha(){
           ? `<button class="btn verde" id="c-conferido">Conferência concluída</button>`
           : ""}
         <button class="btn secundario" id="c-etapa">Mudar a etapa</button>
-        ${c.situacao === "DESLIGADO"
-          ? `<button class="btn" id="c-readmitir">Readmitir</button>`
-          : `<button class="btn secundario" id="c-trocar">Trocar o vínculo</button>
-             <button class="btn vermelho" id="c-desligar">Desligar</button>`}
       </div>` : ""}`;
     if (els("c-etapa")) els("c-etapa").addEventListener("click", abrirMudancaDeEtapa);
     if (els("c-conferido"))
       els("c-conferido").addEventListener("click", concluirAConferencia);
-    if (els("c-alteracao")) els("c-alteracao").addEventListener("click", abrirAlteracao);
-    if (els("c-readmitir")) els("c-readmitir").addEventListener("click", abrirReadmissao);
-    if (els("c-trocar")) els("c-trocar").addEventListener("click", abrirTrocaDeVinculo);
-    if (els("c-desligar")) els("c-desligar").addEventListener("click", abrirDesligamento);
+    // (alteração, readmissão, troca de vínculo e desligamento: pelo portal, 26/11/2026)
   }
   ligarCriacaoDeLista();
   aplicarMascaras(alvo);
@@ -3163,7 +3008,6 @@ async function salvarCadastro(){
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(corpoDoCadastro())});
     FICHA = r.colaborador;
-    GRAVOU_NO_FORMULARIO = true;      // a janela de trás precisa recarregar
     aviso("dlg-msg", "Cadastro salvo.", "ok");
     pintarOQueFalta();
     // Embutida não há lista para atualizar: avisa a tela de fora, que tem.
@@ -3224,81 +3068,8 @@ async function excluirDependente(id){
   } catch(e){ aviso("dlg-msg", e.message, "erro"); }
 }
 
-async function acaoDoVinculo(caminho, corpo){
-  try {
-    const d = await api(`/erp/api/colaboradores/${FICHA.id}/${caminho}`, {method: "POST",
-      headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
-    FICHA = d.colaborador;
-    painelDaFicha();
-    pintarOQueFalta();
-    carregar();
-    aviso("dlg-msg", "Pronto.", "ok");
-  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
-}
 
-async function abrirDesligamento(){
-  const o = OPCOES || {};
-  // ⚑ A ESTABILIDADE APARECE AQUI (18/11/2026), e é aqui que ela importa.
-  //
-  // Quem voltou de acidente de trabalho tem 12 meses em que não cabe demissão
-  // sem justa causa; quem voltou de licença-maternidade, até 5 meses depois do
-  // parto. Antes disso o sistema não guardava a informação em lugar nenhum, e
-  // quem fosse desligar não tinha como saber.
-  //
-  // ⚠️ É AVISO, NÃO TRAVA, e é decisão dele: *"a contabilidade conta, mas é
-  // interessante termos a informação também."* Há desligamento que cabe mesmo
-  // na estabilidade (pedido da própria pessoa, justa causa) — travar prenderia
-  // gente num limbo. O que não pode é ninguém SABER.
-  let estabilidade = null;
-  try {
-    estabilidade = (await api(`/erp/api/colaboradores/${FICHA.id}/afastamento`)).estabilidade;
-  } catch(e){ /* a consulta falhar não pode impedir um desligamento */ }
-  const r = await perguntar({titulo: `Desligar ${FICHA.nome}`,
-    aviso: (estabilidade ? `<div class="aviso erro" style="margin:0 0 8px">
-        <b>⚖️ Esta pessoa está com ESTABILIDADE no emprego até
-        ${dataBR(estabilidade.ate)}</b> (${estabilidade.dias} dia(s)).
-        ${escapar(estabilidade.motivo)}<br>
-        Neste prazo não cabe demissão sem justa causa. Confirme com a
-        contabilidade antes de seguir — o sistema não vai impedir, só avisar.
-        </div>` : "")
-         + "O vínculo é FECHADO, não apagado: a passagem dela pela empresa continua "
-         + "no histórico, com tudo que foi pago.",
-    textoOk: "Desligar",
-    campos: [
-      {nome: "data_saida", rotulo: "Data de saída", tipo: "date", obrigatorio: true},
-      {nome: "aviso_previo", rotulo: "Data do aviso prévio", tipo: "date"},
-      {nome: "ultimo_dia", rotulo: "Último dia trabalhado", tipo: "date"},
-      {nome: "forma_desligamento", rotulo: "Forma de desligamento", tipo: "select",
-       largura: 6, opcoes: (o.formas_desligamento || [])},
-      {nome: "motivo", rotulo: "Observação", largura: 6},
-    ]});
-  if (r) acaoDoVinculo("desligar", r);
-}
 
-async function abrirReadmissao(){
-  const o = OPCOES || {};
-  const r = await perguntar({titulo: `Readmitir ${FICHA.nome}`,
-    aviso: "O cadastro volta a ativo e nasce um vínculo NOVO. O anterior fica no "
-         + "histórico, com a data de saída — é o que a rescisão e o INSS perguntam.",
-    textoOk: "Readmitir",
-    campos: [
-      {nome: "admissao", rotulo: "Data de admissão", tipo: "date", obrigatorio: true},
-      {nome: "vinculo", rotulo: "Vínculo", tipo: "select", opcoes: (o.vinculos || [])},
-      // ⚑ A LISTA SEGUE O VÍNCULO (17/11/2026): carteira tem as duas CLT e o
-      // aprendiz; prestador tem PJ, RPA, mensalista, estágio e pró-labore.
-      // São dois campos com o MESMO nome, cada um visível para um vínculo —
-      // o coletor do `perguntar()` só lê o que está na tela.
-      {nome: "tipo_contrato", rotulo: "Tipo de contrato", tipo: "select",
-       largura: 4, opcoes: (o.tipos_contrato_ctps || []),
-       mostrar_se: v => v.vinculo === "CTPS"},
-      {nome: "tipo_contrato", rotulo: "Tipo de contrato", tipo: "select",
-       largura: 4, opcoes: (o.tipos_contrato_prestador || []),
-       mostrar_se: v => v.vinculo === "PRESTADOR"},
-      {nome: "salario", rotulo: "Salário", exemplo: "2.230,00"},
-      {nome: "matricula", rotulo: "Matrícula nova"},
-    ]});
-  if (r) acaoDoVinculo("readmitir", r);
-}
 
 {# ---------------------------------------------------------------------------
    MOVER O CADASTRO DE ETAPA — o que o DP fazia arrastando o card no Pipefy
@@ -3410,48 +3181,7 @@ async function abrirMudancaDeEtapa(){
   } catch(e){ recado(e.message, "erro"); }
 }
 
-async function abrirTrocaDeVinculo(){
-  const o = OPCOES || {};
-  const atual = FICHA.vinculo === "CTPS" ? "CTPS" : "PRESTADOR";
-  const destino = atual === "CTPS" ? "PRESTADOR" : "CTPS";
-  const r = await perguntar({titulo: `Trocar o vínculo de ${FICHA.nome}`,
-    aviso: `Hoje ela é ${atual === "CTPS" ? "carteira assinada" : "prestador de serviço"}. `
-         + "O vínculo atual é FECHADO no dia anterior e o novo começa na data informada — "
-         + "sem buraco e sem sobreposição, porque o período antigo continua valendo para "
-         + "o INSS.",
-    textoOk: "Trocar",
-    campos: [
-      {nome: "vinculo", rotulo: "Passa a ser", tipo: "select", valor: destino,
-       opcoes: (o.vinculos || [])},
-      {nome: "admissao", rotulo: "A partir de", tipo: "date", obrigatorio: true},
-      {nome: "tipo_contrato", rotulo: "Tipo de contrato", tipo: "select",
-       largura: 4, opcoes: (o.tipos_contrato_ctps || []),
-       mostrar_se: v => v.vinculo === "CTPS"},
-      {nome: "tipo_contrato", rotulo: "Tipo de contrato", tipo: "select",
-       largura: 4, opcoes: (o.tipos_contrato_prestador || []),
-       mostrar_se: v => v.vinculo === "PRESTADOR"},
-      {nome: "salario", rotulo: "Salário", exemplo: "2.230,00"},
-    ]});
-  if (r) acaoDoVinculo("trocar-vinculo", r);
-}
 
-async function abrirAlteracao(){
-  const o = OPCOES || {};
-  const r = await perguntar({titulo: `Alteração de ${FICHA.nome}`,
-    aviso: "Fica gravado o de→para, com o motivo. É o que responde “por que ela ganha "
-         + "mais que o piso” — a pergunta da auditoria e do sindicato.",
-    textoOk: "Registrar",
-    campos: [
-      {nome: "vigencia", rotulo: "A partir de", tipo: "date", obrigatorio: true},
-      {nome: "motivo", rotulo: "Motivo", tipo: "select", opcoes: (o.motivos_alteracao || [])},
-      {nome: "salario", rotulo: "Salário novo", exemplo: "2.230,00"},
-      {nome: "cargo_id", rotulo: "Cargo novo", tipo: "select", largura: 3,
-       opcoes: [{valor: "", rotulo: "— mantém —"}].concat(
-         (o.cargos || []).map(x => ({valor: x.id, rotulo: x.nome})))},
-      {nome: "justificativa", rotulo: "Justificativa", tipo: "textarea", largura: 6, linhas: 2},
-    ]});
-  if (r) acaoDoVinculo("alteracao", r);
-}
 
 // ---------------------------------------------------------------------------
 // IMPORTAR AS FICHAS DE REGISTRO DO FORTES (16/11/2026)
@@ -3734,7 +3464,7 @@ async function importarPessoas(gravar){
   b.disabled = false;
 }
 
-els("btn-novo").addEventListener("click", ()=>formulario(null));
+// (o "+ Colaborador" saiu em 26/11/2026 — admissão é pelo portal)
 if (els("btn-importar")) els("btn-importar").addEventListener("click", abrirImportacaoDePessoas);
 if (els("btn-fichas")) els("btn-fichas").addEventListener("click", abrirImportacaoDeFichas);
 {# O ouvinte do botão "+ Cargo" saiu junto com o botão (17/11/2026): criar
@@ -3807,24 +3537,62 @@ document.querySelectorAll(".filtro-cab").forEach(b =>
 function abrirPeloEndereco(){
   const q = new URLSearchParams(location.search);
   const n = k => /^\d+$/.test(q.get(k) || "") ? Number(q.get(k)) : null;
-  if (n("editar")) abrirFichaCompleta(n("editar"));
-  else if (n("documentos")) ficha(n("documentos"), "documentos");
-  else if (n("pessoa")) abrirFichaUnica(n("pessoa"));
+  // 26/11/2026: os três endereços antigos abrem o MESMO modal-ponte, na aba certa.
+  if (n("editar")) abrirPessoa(n("editar"), "cadastro");
+  else if (n("documentos")) abrirPessoa(n("documentos"), "documentos");
+  else if (n("pessoa")) abrirPessoa(n("pessoa"));
 }
 // EMBUTIDA, a partida é outra: só o que o formulário precisa (obras, funções
 // e as opções do cadastro) e a janela da pessoa já aberta. A lista inteira de
 // colaboradores fica de fora de propósito — ela não aparece aqui.
 async function partirEmbutido(){
   try {
+    if (AMBIENTE) prepararAmbiente();
     OBRAS = (await api("/erp/api/lancamento/dados")).dados.obras;
     FUNCOES = (await api("/erp/api/funcoes")).funcoes;
     const o = await api("/erp/api/colaboradores/opcoes");
     ETAPAS = o.etapas || []; CARGOS = o.cargos || []; CONVENCOES = o.convencoes || [];
-    await abrirFichaCompleta(ABRIR_CADASTRO);
+    if (ABRIR_PAINEL) {
+      await ficha(ABRIR_PAINEL, MOSTRAR || "resumo");
+      // No modal-ponte a fileira de abas da ficha some: as abas são as dele.
+      if (AMBIENTE && els("fp-abas")) els("fp-abas").style.display = "none";
+    } else {
+      await abrirFichaCompleta(ABRIR_CADASTRO);
+      if (AMBIENTE) recortarFormulario(MOSTRAR || "cadastro");
+    }
     // Fechar pelo Esc também tem de avisar quem está mostrando.
     els("dlg").addEventListener("close", () => avisarQuemEmbute("fechou"));
   } catch(e){ document.body.innerHTML =
     `<div class="aviso alerta" style="margin:16px">${e.message}</div>`; }
+}
+
+// O MODAL-PONTE: a janela ocupa a tela inteira, sem título nem "Fechar", e
+// o Esc não a fecha (fecha o modal de fora, que é quem manda).
+function prepararAmbiente(){
+  document.body.classList.add("ambiente");
+  document.head.insertAdjacentHTML("beforeend", `<style>
+    body.ambiente #dlg { width:100vw; max-width:100vw; height:100vh; max-height:100vh;
+      margin:0; border:0; border-radius:0; box-shadow:none; }
+    body.ambiente #dlg::backdrop { background:#fff; }
+    body.ambiente #dlg > .dlg-topo { display:none; }
+    body.ambiente #dlg > .dlg-corpo { max-height:none; height:100vh; overflow:auto; box-sizing:border-box; }
+  </style>`);
+  els("dlg").addEventListener("cancel", ev => ev.preventDefault());
+}
+// O formulário no modal-ponte: "cadastro" são os campos (sem Arquivos e
+// Demandas, que são abas do modal); "arquivos" e "demandas" abrem direto na
+// aba deles, sem a fileira.
+function recortarFormulario(qual){
+  const abas = els("c-abas");
+  if (!abas) return;
+  if (qual === "arquivos" || qual === "demandas") {
+    const b = abas.querySelector(`[data-aba="${qual}"]`);
+    if (b) b.click();
+    abas.style.display = "none";
+  } else {
+    abas.querySelectorAll('[data-aba="arquivos"], [data-aba="demandas"]')
+      .forEach(b => b.style.display = "none");
+  }
 }
 
 if (EMBUTIDO) partirEmbutido();

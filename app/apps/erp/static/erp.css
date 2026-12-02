@@ -1054,12 +1054,59 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
 .quadro-mes td.q-fechado { background: var(--verde-palido, #E8F6EE);
                            border-color: var(--verde, #1C6B3C); }
 .quadro-mes td.q-aberto { background: #fff; border: 1px dashed var(--verde, #1C6B3C); }
+/* COMEÇADO: o dia existe (alguém mandou foto) mas ninguém escreveu o relato.
+   Continua devendo diário, então a cor fica do lado do vermelho — âmbar, e não
+   verde: verde diria "resolvido", e não está. */
+.quadro-mes td.q-comecado { background: var(--ambar-palido, #FFF1D6);
+                            border-color: var(--ambar, #8A5A00); }
 .quadro-mes td.q-descanso, .quadro-mes td.q-sem_expediente {
   background: var(--fundo-suave, #F4F6FA); }
 .quadro-mes td.q-fora { background: transparent; border-color: transparent;
                         cursor: default; }
 .quadro-mes td:hover { outline: 2px solid var(--azul, #31507F); }
 .quadro-mes td.q-fora:hover { outline: 0; }
+/* O nome da obra é botão: leva para a obra, no mês do último diário dela.
+   ⚠️ `padding: 0` e `line-height: 1` não são enfeite: o botão herda o padding
+   do `.link-btn`, fica mais alto que a linha de 18 px do celular e TRANSBORDA
+   por cima da linha de baixo — a obra de cima ficava impossível de clicar,
+   porque o botão da obra seguinte recebia o toque. Pego dirigindo a tela. */
+.quadro-mes .obra-col .obra-ir {
+  flex: 1; min-width: 0; text-align: left; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font: inherit;
+  padding: 0; line-height: 1; height: 100%;
+}
+.quadro-mes .obra-col { overflow: hidden; }
+
+/* ---------------------------------------------------------------------------
+   O QUADRO NO CELULAR (26/11/2026)
+
+   ⚑ Ele, olhando no telefone: *"na hora que abre, ele abre no quadro do mês
+   (…) não é boa a visualização no mês. Aliás, no celular. A tela ficou um
+   pouquinho maior do que deveria."*
+
+   A conta explica: a coluna da obra pedia 150–190 px e cada dia, 22 px. Um mês
+   de 31 dias dava ~680 px numa tela de 368 px úteis — **apareciam 7 dias**, e o
+   resto só rolando uma faixa estreita. Quem abria no celular via a primeira
+   semana e achava que era isso.
+
+   Aqui o mês INTEIRO cabe: a coluna da obra encolhe (o nome continua inteiro
+   no toque e no `title`) e o dia vira uma barrinha de 9 px — alta o bastante
+   para marcar presença, estreita o bastante para o mês caber. O alvo de dedo
+   passa a ser o NOME DA OBRA, que abre a obra e o calendário de dias grandes.
+   --------------------------------------------------------------------------- */
+.quadro-mes .so-estreito { display: none; }
+@media (max-width: 640px) {
+  .quadro-mes { border-spacing: 1px; font-size: 10px; }
+  .quadro-mes thead th { width: 8px; min-width: 8px; font-size: 7px; }
+  .quadro-mes .obra-col { min-width: 46px; max-width: 46px; padding-right: 4px; }
+  .quadro-mes tbody td { width: 8px; min-width: 8px; height: 18px; border-radius: 2px; }
+  .quadro-mes tbody .obra-col { height: 18px; }
+  /* O número de dias em falta por obra sai da linha no celular — ele já está
+     no alto do cartão, somado, e aqui roubaria a largura de três dias. */
+  .quadro-mes .obra-col .etiqueta { display: none; }
+  .quadro-mes .so-largo { display: none; }
+  .quadro-mes .so-estreito { display: inline; font-weight: 700; }
+}
 
 /* A lista de obras achadas na busca da coluna da esquerda. */
 .busca-achados .achado {
@@ -1125,6 +1172,8 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
    vermelho, e só ele. */
 .cal-dia.fechado { background: var(--verde-palido, #E8F6EE); border-color: var(--verde, #1C6B3C);
                    color: var(--verde, #1C6B3C); font-weight: 600; }
+.cal-dia.comecado { background: var(--ambar-palido, #FFF1D6);
+                    border-color: var(--ambar, #8A5A00); font-weight: 700; }
 .cal-dia.aberto { background: #fff; border: 1px dashed var(--verde, #1C6B3C);
                   color: var(--verde, #1C6B3C); font-weight: 600; }
 .cal-dia.descanso { background: var(--fundo-suave, #F4F6FA); color: var(--tinta-suave, #5A6B85); }
@@ -1152,6 +1201,8 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
 .cal-amostra.aberto { background: #fff; border: 1px dashed var(--verde, #1C6B3C); }
 .cal-amostra.falta { background: var(--vermelho-palido, #FDECEC);
                      border-color: var(--vermelho, #A32020); }
+.cal-amostra.comecado { background: var(--ambar-palido, #FFF1D6);
+                        border-color: var(--ambar, #8A5A00); }
 .cal-amostra.descanso, .cal-amostra.sem_expediente {
   background: var(--fundo-suave, #F4F6FA); }
 
@@ -1269,3 +1320,95 @@ body.com-mapa-cheio { overflow: hidden; }
    tabela larga: ocupam quase a tela toda. */
 dialog.largo { width: min(1500px, 97vw); }
 dialog.largo .dlg-corpo { max-height: 86vh; }
+
+/* ===========================================================================
+   OPERADORES E PERFIS — a repaginação de 27/11/2026
+
+   Pedido dele, com as palavras dele: *"essa tela de operadores é bem ruim.
+   Acho ela bagunçada e desorganizada. A forma de seleção das coisas é ruim. A
+   divisão dessas seções tá totalmente solta, sem conexão entre cada área e
+   cada tela"*, e em seguida *"essa tela precisa de uma repaginação completa. a
+   experiência de uso dela é péssima."*
+
+   O que estava ruim, sem rodeio: o cadastro era UM formulário de noventa
+   controles em rolagem única (quem é, o que faz, onde faz, limites, contas do
+   plano, obras, 64 caixinhas de ajuste), e o perfil era uma lista de 39 linhas
+   com um menu suspenso em cada uma, agrupada por áreas que não batiam com os
+   módulos do topo da tela.
+
+   Três peças resolvem isso:
+     · `.dlg-abas`  — o cadastro em quatro perguntas, uma por aba.
+     · `.nivel3`    — os três níveis como botão único, e com COR: cinza fecha,
+                      azul olha, verde mexe. Dá para ler o perfil inteiro de
+                      longe, sem abrir menu nenhum.
+     · `.mod-bloco` — cada módulo numa caixa, com o nome das TELAS que a
+                      marcação abre, que é a conexão que faltava.
+   ======================================================================== */
+.dlg-abas { display: flex; gap: 2px; flex-wrap: wrap; margin: 0 0 14px;
+  border-bottom: 2px solid var(--borda); }
+.dlg-abas button { background: none; border: 0; border-bottom: 3px solid transparent;
+  padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--tinta-suave);
+  cursor: pointer; margin-bottom: -2px; }
+.dlg-abas button:hover { color: var(--tinta); }
+.dlg-abas button.ativa { color: var(--azul); border-bottom-color: var(--azul); }
+.dlg-pagina { display: none; }
+.dlg-pagina.ativa { display: block; }
+
+.nivel3 { display: inline-flex; border: 1px solid var(--borda-forte); border-radius: 8px;
+  overflow: hidden; background: var(--branco); flex: 0 0 auto; }
+.nivel3 input { position: absolute; opacity: 0; pointer-events: none; }
+.nivel3 label { margin: 0; cursor: pointer; }
+.nivel3 label span { display: block; padding: 5px 9px; font-size: 12px; font-weight: 600;
+  color: var(--tinta-suave); border-left: 1px solid var(--borda); white-space: nowrap; }
+.nivel3 label:first-child span { border-left: 0; }
+.nivel3 label:hover span { background: #EEF2FA; }
+.nivel3 input:checked + span { color: #fff; background: var(--cinza); }
+.nivel3 input.n-ler:checked + span { background: var(--azul-claro); }
+.nivel3 input.n-editar:checked + span { background: var(--verde); }
+.nivel3 input:disabled + span { opacity: .35; cursor: not-allowed; }
+
+.mod-bloco { border: 1px solid var(--borda); border-radius: var(--raio-p);
+  margin-bottom: 10px; background: var(--branco); overflow: hidden; }
+.mod-bloco > header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 7px 10px; background: #F4F7FB; border-bottom: 1px solid var(--borda); }
+.mod-bloco > header b { font-size: 13px; }
+.mod-bloco > header .espaco { flex: 1; }
+.mod-linha { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  padding: 7px 10px; border-top: 1px solid #EDF1F7; }
+.mod-linha:first-of-type { border-top: 0; }
+.mod-linha > div { flex: 1 1 240px; min-width: 0; }
+.mod-linha b { font-size: 13px; }
+.mod-linha .abre { display: block; font-size: 11.5px; color: var(--azul-claro); }
+.mod-linha .abre b { font-weight: 700; font-size: 11.5px; }
+.mod-linha .dica { margin: 1px 0 0; font-size: 12px; color: var(--tinta-suave); line-height: 1.35; }
+.mod-dentro { padding: 7px 10px; background: #FBFCFE; border-top: 1px dashed var(--borda); }
+.mod-dentro > small { display: block; color: var(--tinta-suave); font-size: 11px;
+  text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-bottom: 4px; }
+
+/* "O que esta pessoa vê": o resumo que o cadastro passou a responder. */
+.ve-caixa { border: 1px solid var(--borda); border-radius: var(--raio-p);
+  background: var(--branco); padding: 10px 12px; }
+.ve-caixa .ve-mod { margin-bottom: 7px; font-size: 12.5px; }
+.ve-caixa .ve-mod:last-child { margin-bottom: 0; }
+.ve-caixa .ve-mod b { display: block; font-size: 12px; }
+.ve-caixa .ve-mod span { color: var(--tinta-suave); }
+@media (max-width: 640px) {
+  .mod-linha > div { flex: 1 1 100%; }
+  .nivel3 label span { padding: 6px 8px; }
+}
+
+/* ===========================================================================
+   CAMPO EXIGIDO — o asterisco (30/11/2026)
+
+   Nasceu no diário, a pedido do dono: tempo e relato passaram a ser exigidos
+   para gravar, e marcar isso na tela é o que evita a pessoa escrever tudo,
+   apertar Gravar e só então descobrir o que faltava.
+
+   Fica no `erp.css` e não na tela do diário de propósito: é formato de campo,
+   e formato de campo é do estilo comum — qualquer tela que precise marcar um
+   campo como exigido usa `<b class="exigido">*</b>` no rótulo e a legenda
+   `<p class="legenda-exigido">` perto do botão de gravar.
+   =========================================================================== */
+.exigido { color: var(--vermelho); font-weight: 700; margin-left: 2px; }
+.legenda-exigido { font-size: 12px; color: var(--tinta-suave); margin: 6px 0 0; }
+.legenda-exigido .exigido { margin-left: 0; }

@@ -257,12 +257,12 @@ def listar_colaboradores(s: Session, obra_id: Optional[int] = None,
     Colaborador SEM obra é do escritório, e não aparece para quem responde por
     uma obra: o escritório não é a frente dele.
     """
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_no_pessoal
 
     stmt = select(Colaborador).options(
         selectinload(Colaborador.cargo), selectinload(Colaborador.obra))
     if usuario is not None:
-        permitidas = obras_do_usuario(s, usuario)
+        permitidas = obras_no_pessoal(s, usuario)  # 24/11/2026: a regra do Pessoal
         if permitidas is not None:
             if not permitidas:
                 return []
@@ -281,6 +281,8 @@ def listar_colaboradores(s: Session, obra_id: Optional[int] = None,
 
     linhas = [{
         "id": c.id, "nome": c.nome, "cpf": c.cpf, "matricula": c.matricula,
+        # 01/12/2026: para a busca da lista achar pelo código no Fortes.
+        "id_fortes": c.id_fortes or "",
         # `funcao`/`funcao_id` continuam no JSON com o nome antigo porque o
         # ponto e as telas já os leem assim — mas o que vai neles é o CARGO
         # (migração 105).
@@ -880,7 +882,13 @@ def historico(s: Session, colaborador_id: int, meses: int = 24) -> dict[str, Any
                         "obra": c.obra.codigo if c.obra else None,
                         "situacao": c.situacao,
                         "admissao": c.admissao.isoformat() if c.admissao else None,
-                        "demissao": c.demissao.isoformat() if c.demissao else None},
+                        "demissao": c.demissao.isoformat() if c.demissao else None,
+                        # ⚑ O ACESSO AO SISTEMA (24/11/2026): é por ele que a
+                        # ficha sabe se mostra o cadastro de operador na aba
+                        # Operador ou o recado de "ainda não entra no
+                        # sistema". Sem isto a aba acha que ninguém tem
+                        # acesso — foi o que aconteceu ao dirigir a tela.
+                        "usuario_id": getattr(c, "usuario_id", None)},
         "lancamentos": linhas, "total": round(total, 2),
         "ultimos_12_meses": round(ultimos_12, 2),
         "por_verba": sorted(({"verba": k, "valor": round(v, 2)}

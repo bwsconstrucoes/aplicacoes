@@ -196,7 +196,7 @@ def _pedido_a_contabilidade(s: Session, sol: dict[str, Any]
     if not sol.get("colaborador_id"):
         return None
     linha = s.execute(text("""
-        SELECT id, numero, situacao, prazo, respondido_em
+        SELECT id, numero, situacao, prazo, respondido_em, COALESCE(substring(assunto from '\\[((SDP|CT)-[0-9]{4,6}(/[0-9]{1,2})?)\\]'), numero) AS marca
           FROM dp_pedidos
          WHERE template = 'DESLIGAMENTO' AND situacao <> 'CANCELADO'
            AND (solicitacao_id = :sid
@@ -335,6 +335,8 @@ def _passo_do_aviso(s: Session, sol: dict[str, Any], forma: str,
         return
     if forma == "PEDIDO_COLABORADOR":
         item["rotulo"] = "Pedido de demissão assinado pelo colaborador"
+        # A carta é sempre exigida (25/11/2026): sem "feito por fora".
+        item["sem_marca_manual"] = True
     t = termos.do_pedido(s, int(sol["id"]))
     if sol.get("situacao") not in (EM_ANDAMENTO, "ATENDIDA"):
         item["detalhe"] = "o DP analisa e atende; aí o documento vai para a obra"
@@ -420,10 +422,16 @@ def texto_do_aviso(s: Session, sol: dict[str, Any]) -> tuple[str, str, str]:
                 if reducao == "SETE_DIAS" else
                 "com a redução de jornada da lei (2 horas por dia ou 7 dias "
                 "corridos no fim), à sua escolha")
+        # 30/11/2026: com os 7 dias de folga no fim, o aviso vai até o 30º dia,
+        # mas o último dia TRABALHADO é 7 dias antes — o texto diz os dois
+        fim_aviso = esp["ultimo_dia"] if reducao == "SETE_DIAS" else ultimo
         texto_ = (f"{empresa} comunica a {quem} que o seu contrato de trabalho "
                   f"será encerrado, sem justa causa, e lhe concede nesta data, "
                   f"{br(aviso)}, o aviso prévio.\n\nO aviso será TRABALHADO "
-                  f"por 30 dias, até {br(ultimo)}, {como} (CLT art. 488).")
+                  f"por 30 dias, até {br(fim_aviso)}, {como} (CLT art. 488).")
+        if reducao == "SETE_DIAS":
+            trabalhado = ultimo if ultimo < fim_aviso else fim_aviso - timedelta(days=7)
+            texto_ += f" O último dia de trabalho é {br(trabalhado)}."
         if esp["indenizados"]:
             texto_ += (f" Os outros {esp['indenizados']} dias do aviso "
                        "proporcional (Lei 12.506/2011) serão indenizados; a "
@@ -443,6 +451,16 @@ def gerar_termo(s: Session, sol: dict[str, Any], usuario: Optional[Usuario],
     if not termos.tem_tabela(s):
         return None
     vivo = termos.do_pedido(s, int(sol["id"]))
+    # ⚑ A CARTA QUE A OBRA ANEXOU VALE COMO O PEDIDO ASSINADO (24/11/2026).
+    # Ele: *"pode ser que a pessoa na obra já tenha feito a cartinha e a gente
+    # vai anexar ao pedido."* Se a obra mandou a carta junto com o pedido de
+    # demissão, ela é registrada como o documento assinado (no papel), já
+    # conferida — quem atende é o DP, olhando a carta no pedido — e o sistema
+    # não gera outro texto para a pessoa assinar de novo.
+    if forma == "PEDIDO_COLABORADOR" and vivo is None:
+        carta = carta_do_pedido(s, sol)
+        if carta is not None:
+            return _registrar_carta(s, sol, carta, usuario)
     if vivo is not None and vivo["situacao"] != "CANCELADO":
         if vivo["situacao"] == "ABERTO":
             termos.cancelar(s, vivo["id"], "gerado de novo pelo DP", usuario)
@@ -454,6 +472,51 @@ def gerar_termo(s: Session, sol: dict[str, Any], usuario: Optional[Usuario],
                      obra_id=sol.get("obra_id"), dias=dias, usuario=usuario)
     _evento(s, sol["id"], "AVISO_PARA_ASSINAR", {"numero": r["numero"],
                                                  "titulo": titulo}, usuario)
+    from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_tem_assinatura
+    avisar_quem_pediu_que_tem_assinatura(s, int(sol["id"]), r["numero"], titulo)
+    return r
+
+
+def carta_do_pedido(s: Session, sol: dict[str, Any]) -> Optional[int]:
+    """O documento "Pedido de demissão" que a obra anexou ao pedido, se houver."""
+    if not sol.get("colaborador_id"):
+        return None
+    return s.execute(text("""
+        SELECT id FROM documentos
+         WHERE tipo_codigo = 'PEDIDO-DEMISSAO'
+           AND (dp_solicitacao_id = :s
+                OR (colaborador_id = :c AND referencia LIKE :ref))
+         ORDER BY id DESC LIMIT 1"""),
+        {"s": sol["id"], "c": sol["colaborador_id"],
+         "ref": f"{sol.get('numero') or '?'} %"}).scalar()
+
+
+def _registrar_carta(s: Session, sol: dict[str, Any], documento_id: int,
+                     usuario: Optional[Usuario]) -> dict[str, Any]:
+    """A carta da obra vira o documento assinado do pedido: assinado no papel,
+    já validado pelo DP que atendeu. Daí para a frente o processo segue como
+    se a pessoa tivesse assinado pelo portal (`termo_voltou`)."""
+    from app.apps.erp.core import termos
+    from app.apps.erp.core.pessoal_solicitacoes import _evento, termo_voltou
+    tipo, titulo, texto_ = texto_do_aviso(s, sol)
+    r = termos.abrir(s, colaborador_id=int(sol["colaborador_id"]), tipo=tipo,
+                     titulo=titulo,
+                     texto_="Carta de pedido de demissão escrita e assinada pelo "
+                            "colaborador, anexada pela obra ao pedido "
+                            f"{sol.get('numero') or ''}.",
+                     solicitacao_id=int(sol["id"]), obra_id=sol.get("obra_id"),
+                     usuario=usuario)
+    s.execute(text("""
+        UPDATE dp_termos SET situacao = 'ASSINADO', forma = 'PAPEL',
+               documento_id = :doc, assinado_em = now(),
+               conduzido_por_nome = 'carta anexada pela obra',
+               validado_por = :u, validado_em = now()
+         WHERE id = :i"""),
+        {"doc": documento_id, "u": getattr(usuario, "id", None), "i": r["id"]})
+    _evento(s, sol["id"], "AVISO", {"texto": "a carta de pedido de demissão que a "
+                                    "obra anexou vale como o documento assinado "
+                                    f"({r['numero']})"}, usuario)
+    termo_voltou(s, int(r["id"]), usuario)
     return r
 
 
@@ -476,6 +539,10 @@ def aviso_pendente(s: Session, solicitacao_id: int) -> str:
         return ""
     if termos.concluido(termos.do_pedido(s, solicitacao_id)):
         return ""
+    if forma == "PEDIDO_COLABORADOR":
+        return ("A carta de pedido de demissão ainda não voltou assinada pelo "
+                "colaborador (ou o DP ainda não validou). Sem ela a rescisão "
+                "não vai à contabilidade.")
     return ("O aviso prévio ainda não voltou assinado pelo colaborador (ou o DP "
             "ainda não validou). A rescisão vai à contabilidade com o aviso "
             "assinado — ou marque o passo como feito por fora do sistema.")
@@ -594,22 +661,32 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
             if pedido is None:
                 item["detalhe"] = "abrir o pedido de rescisão à contabilidade"
             elif pedido["situacao"] == "RASCUNHO":
-                item["detalhe"] = f"{pedido['numero']} montado e ainda não enviado"
+                item["detalhe"] = f"{pedido['marca']} montado e ainda não enviado"
             else:
                 item["estado"] = "FEITO"
-                item["detalhe"] = f"{pedido['numero']} enviado"
+                item["detalhe"] = f"{pedido['marca']} enviado"
             if pedido:
                 item["pedido"] = {"id": pedido["id"], "numero": pedido["numero"],
+                                  "marca": pedido["marca"],
                                   "situacao": pedido["situacao"]}
 
         elif cod == "DOCUMENTACAO":
+            # ⚑ 01/12/2026 — o passo seguinte já feito prova que a documentação
+            # voltou, mesmo que por fora (WhatsApp, e-mail pessoal). Ele: "nós
+            # já avançamos a etapa (…) ele tá cobrando algo da contabilidade mas
+            # que já afirmamos ter encaminhado pra obra."
+            depois = _passo_seguinte_feito(marcas, dev)
             if pedido is None or pedido["situacao"] == "RASCUNHO":
                 item["detalhe"] = "depois do pedido à contabilidade"
+            elif depois and pedido["situacao"] in ("ENVIADO", "COBRADO"):
+                item["estado"] = "FEITO"
+                item["detalhe"] = ("voltou por fora do sistema — a documentação já foi "
+                                   "para a obra")
             elif pedido["situacao"] in ("RESPONDIDO", "CONCLUIDO"):
                 item["estado"] = "FEITO"
-                item["detalhe"] = f"voltou no {pedido['numero']}"
+                item["detalhe"] = f"voltou no {pedido['marca']}"
             elif pedido["situacao"] == "DIVERGENTE":
-                item["detalhe"] = (f"voltou no {pedido['numero']} com dado "
+                item["detalhe"] = (f"voltou no {pedido['marca']} com dado "
                                    "diferente do cadastro — resolva no pedido")
             else:
                 item["estado"] = "AGUARDANDO"
@@ -748,6 +825,31 @@ def _gravar(s: Session, solicitacao_id: int, passo: str, situacao: str,
          "u": usuario.id if usuario else None})
 
 
+def _passo_seguinte_feito(marcas: dict, dev: Optional[dict]) -> bool:
+    """A documentação já foi para a obra (pelo sistema ou marcado à mão), ou já
+    voltou assinada — então a contabilidade devolveu, por onde quer que tenha sido."""
+    if dev is not None:
+        return True
+    return any((marcas.get(c) or {}).get("situacao") == "FEITO" for c in ("ENCAMINHADA", "ASSINADA"))
+
+
+def retorno_por_fora(s: Session, sol: dict[str, Any], usuario: Optional[Usuario],
+                     motivo: str) -> bool:
+    """Dá o pedido de rescisão à contabilidade como devolvido (sem documento no
+    sistema) quando o processo já andou além dele — e a cobrança para. Devolve
+    se mudou alguma coisa."""
+    from app.apps.erp.core import contabilidade as svc_ct
+    pedido = _pedido_a_contabilidade(s, sol)
+    if not pedido or pedido["situacao"] not in ("ENVIADO", "COBRADO"):
+        return False
+    svc_ct.receber(s, int(pedido["id"]), usuario, documento_id=None, lido={},
+                   pelo_agente=usuario is None)
+    svc_ct._evento(s, int(pedido["id"]), "AVISO",
+                   f"retorno recebido por fora do sistema — {motivo}", {}, usuario,
+                   usuario is None)
+    return True
+
+
 def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
            usuario: Optional[Usuario]) -> dict[str, Any]:
     """Marca um passo: feito, dispensado, desfeito, ou o lançamento ligado.
@@ -777,6 +879,20 @@ def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
                   {"s": sol["id"], "p": passo})
         _evento(s, sol["id"], "PASSO_DESFEITO", {"passo": meta["rotulo"]}, usuario)
         return {"passo": passo, "estado": "desfeito"}
+
+    # ⚑ PEDIDO DE DEMISSÃO SEMPRE TEM A CARTA (25/11/2026). Ele: *"pedido de
+    # demissão tem que ter carta de pedido sempre, seja pelo painel, seja
+    # anexado."* As duas portas são a carta que a obra anexa ao pedido e o
+    # texto que a pessoa assina pelo portal (ou no papel, fotografado, pelo
+    # plano B do termo). Dar o passo por feito "por fora", ou dispensá-lo,
+    # deixaria a rescisão ir à contabilidade sem a carta — por isso aqui não.
+    forma_sol = str((sol.get("dados") or {}).get("forma_desligamento") or "").upper()
+    if (passo == "AVISO" and forma_sol == "PEDIDO_COLABORADOR"
+            and acao in ("feito", "nao_se_aplica")):
+        raise ErroValidacao(
+            "Pedido de demissão sempre tem a carta do colaborador. Anexe a "
+            "carta ao pedido, ou gere o documento para ele assinar pelo "
+            "portal (ou no papel, com a foto da folha assinada).")
 
     if acao == "nao_se_aplica":
         if len(obs) < 5:
@@ -834,6 +950,10 @@ def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
         _gravar(s, sol["id"], passo, "FEITO", usuario, observacao=obs)
         _evento(s, sol["id"], "PASSO_FEITO",
                 {"passo": meta["rotulo"], "observacao": obs}, usuario)
+        if passo in ("ENCAMINHADA", "ASSINADA"):
+            # A documentação já está com a obra: a contabilidade devolveu, e não
+            # se cobra mais dela (01/12/2026).
+            retorno_por_fora(s, sol, usuario, f"o DP marcou “{meta['rotulo']}”: {obs}"[:300])
         return {"passo": passo, "estado": "FEITO"}
 
     raise ErroValidacao("Ação desconhecida para o passo.")
@@ -852,19 +972,27 @@ def mandar_para_assinar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
     pedido = _pedido_a_contabilidade(s, sol)
     if _devolucao(s, sol, pedido) is not None:
         raise ErroValidacao("A documentação já foi mandada para a obra.")
-    enviado = None
-    if pedido:
+    # ⚑ OS ARQUIVOS SÃO ESCOLHIDOS PELO DP (30/11/2026). Ele: *"era para
+    # aparecer a lista dos arquivos aqui, eu selecionar o que é para mandar."*
+    # Sem escolha (chamada antiga), vale o documento do retorno, como antes.
+    from app.apps.erp.core.pessoal_solicitacoes import (
+        _documentos_escolhidos, avisar_quem_pediu_que_foi_para_a_obra)
+    escolhidos = _documentos_escolhidos(s, sol, dados)
+    enviado = escolhidos[0] if escolhidos else None
+    if not escolhidos and pedido and "documentos" not in dados:
         enviado = s.execute(text("SELECT documento_id FROM dp_pedidos WHERE id = :i"),
                             {"i": pedido["id"]}).scalar()
     if not enviado and not str(dados.get("sem_arquivo") or ""):
         raise ErroValidacao(
-            "A documentação rescisória ainda não voltou da contabilidade com o "
-            "arquivo. Espere o retorno — ou confirme que vai mandar o papel por "
-            "outro caminho.")
+            "Nenhum arquivo marcado — ou a documentação rescisória ainda não voltou "
+            "da contabilidade. Marque os arquivos que vão para a obra, ou confirme "
+            "que o papel vai por outro caminho.")
     r = svc_portal.abrir_devolucao(s, {
         "colaborador_id": sol["colaborador_id"],
         "obra_id": sol.get("obra_id"),
         "pedido_id": pedido["id"] if pedido else None,
+        "solicitacao_id": sol["id"],
+        "documentos_enviados": escolhidos,
         "documento_enviado_id": enviado,
         "documento_esperado": DOC_ASSINADA,
         "dias": dados.get("dias") or 5,
@@ -873,7 +1001,11 @@ def mandar_para_assinar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
                      "colaborador, colher as assinaturas e devolver pelo "
                      "portal.")}, usuario)
     _evento(s, sol["id"], "MANDADA_PARA_ASSINAR",
-            {"devolucao": r["numero"], "com_arquivo": bool(enviado)}, usuario)
+            {"devolucao": r["numero"], "com_arquivo": bool(enviado),
+             "arquivos": len(escolhidos) or (1 if enviado else 0)}, usuario)
+    if enviado:
+        r["avisou"] = avisar_quem_pediu_que_foi_para_a_obra(
+            s, sol["id"], r["numero"], len(escolhidos) or 1)
     # ⚑ O ASO DEMISSIONAL VAI JUNTO, como pendência própria (21/11/2026): a
     # obra devolve pelo portal e o agente cobra como as outras — mas o
     # desligamento não espera por ele.
@@ -930,6 +1062,8 @@ def validar_assinada(s: Session, sol: dict[str, Any], dados: dict[str, Any],
              "m": motivo[:500], "d": dev["id"]})
         _evento(s, sol["id"], "ASSINADA_RECUSADA",
                 {"devolucao": dev["numero"], "motivo": motivo}, usuario)
+        from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_voltou
+        avisar_quem_pediu_que_voltou(s, int(sol["id"]), dev["numero"], motivo)
         return {"validada": False}
     raise ErroValidacao("Diga se valida ou recusa.")
 

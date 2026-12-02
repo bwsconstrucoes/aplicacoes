@@ -1678,3 +1678,35 @@ def test_o_recebimento_grava_a_nota_e_o_financeiro_nao_pede_de_novo(base):
         svc_lanc.receber_e_lancar(s, u, pedido.id, _pacote(
             base, pedido, [(base["item_b"], 20)], valor="1000,00",
             parcelas=[{"vencimento": venc, "valor": "1000.00"}], **fin))
+
+
+def test_material_e_o_que_esta_em_3_1_com_nota_ou_sem(base):
+    """ "Já tem uma divisão do que é material: tudo que está dentro de 3 ·
+    Custos de obra => 3.1 Materiais aplicados" (02/12/2026). Lançar material
+    sem o número da nota virava "despesa sem nota" e escapava da trava."""
+    s, u = base["s"], base["u"]
+    cimento = s.scalars(select(Categoria).where(Categoria.codigo == "3.1.01")).first()
+    if cimento is None:
+        cimento = Categoria(codigo="3.1.01", descricao="Cimento", subgrupo_codigo="3.1")
+        s.add(cimento)
+    energia = Categoria(codigo="9.9.77", descricao="Energia elétrica de teste", subgrupo_codigo="9.9")
+    s.add(energia); s.flush()
+    sem_nota = _titulo_solto(base, "300.00", "SP-MAT-SEM-NOTA")
+    sem_nota.tipo = TipoTitulo.T14_EXCECAO_SEM_NOTA
+    sem_nota.categoria_id = cimento.id
+    luz = _titulo_solto(base, "300.00", "SP-ENERGIA")
+    luz.tipo = TipoTitulo.T9_CONCESSIONARIA
+    luz.categoria_id = energia.id
+    s.flush()
+    assert svc_fora.eh_material(s, sem_nota) is True
+    assert svc_fora.eh_material(s, luz) is False
+    with pytest.raises(svc_fora.PrecisaDoMotivo):          # cimento sem nota: trava
+        svc_fora.conferir(s, sem_nota, {}, u)
+    assert svc_fora.conferir(s, luz, {}, u) is False        # conta de energia: segue
+    # a conta de material numa linha do RATEIO também conta
+    misto = _titulo_solto(base, "300.00", "SP-MISTO")
+    misto.tipo = TipoTitulo.T2_SERVICO_NFSE
+    misto.categoria_id = energia.id
+    s.add(Rateio(titulo_id=misto.id, obra_id=base["obra_a"].id, valor=Decimal("300.00"),
+                 categoria_id=cimento.id)); s.flush()
+    assert svc_fora.eh_material(s, misto) is True

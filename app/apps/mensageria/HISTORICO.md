@@ -7,6 +7,98 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 01/12/2026 — O CONTRACHEQUE DO 13º NOS DOIS ROBÔS
+
+Ele: *"Quero que os robôs de contracheque (Telegram e WhatsApp) entreguem o
+contracheque do 13º."* Antes, o robô procurava `ano.mês.pdf` e recusava o mês
+13.
+
+**Os nomes na pasta** (a mesma: BWS DP › FOLHA DE PAGAMENTO › CONTRACHEQUES).
+Recomendação dada a ele, porque um nome só para cada coisa evita o robô
+adivinhar:
+- `2026.13.pdf`: o 13º num arquivo só (parcela única);
+- `2026.13-1.pdf` (1ª parcela, adiantamento) e `2026.13-2.pdf` (2ª): quando
+  saem separadas.
+
+Tolerância para o que ele descreveu ("`2026.13.pdf` = parcela única OU 2ª
+parcela"): com `13-1` na pasta e sem `13-2`, o `2026.13.pdf` vale como 2ª.
+
+**O que o robô faz** (`chatbot/decimo_terceiro.py`, comum aos dois):
+- **Pedido:** aceita "13/2026", "13º 2026", "décimo terceiro 2026",
+  "13-1/2026" e "adiantamento"/"2ª parcela" no texto. Sem ano: o ano
+  corrente; de janeiro a março, o anterior se o do corrente não existe. O
+  pedido do 13º é lido ANTES do mês, e pedido de mês nunca vira 13º.
+- **Menu:** "• `13/2026` — 13º salário" só quando o arquivo está na pasta, e só
+  de novembro a março. De abril a outubro o menu não consulta nada a mais.
+  Se o Dropbox não responder, a linha some e o menu do mês segue igual.
+- **Duas parcelas:** pergunta qual (1 ou 2). Com uma só na pasta, entrega
+  direto. Pediu a 2ª e ela não saiu: "A 2ª parcela do 13º de 2026 ainda não
+  está disponível."
+- **Textos:** arquivo `Contracheque_13º_salário_2026[_1ª_parcela]_NOME.pdf`,
+  legenda "📄 Contracheque 13º salário 2026 — Nome". Sem arquivo: "O
+  contracheque do 13º de 2026 ainda não está disponível." Dropbox fora do ar:
+  "Não consegui consultar a pasta…", e NÃO "não está disponível", para não
+  mentir.
+
+**Custo:** uma listagem da pasta no Dropbox por pedido de 13º (e no menu, só
+de novembro a março), guardada por 5 minutos. Mais um download, igual ao do
+mês.
+
+**O contracheque do mês não mudou:** `paystub.parsear_competencia`,
+`dropbox_client.baixar_pdf` e o recorte seguem iguais. O 13º tem funções
+próprias (`baixar_arquivo`, `listar_nomes`). O menu do mês só ganha a linha
+do 13º quando ela existe.
+
+### Pendente AGORA
+1. **O formato do PDF do 13º (item 5 dele):** o recorte ainda é o do mês, dois
+   contracheques por página, cortando ao meio. Ele vai mandar o arquivo para
+   conferir. Se o 13º vier com um por página, ou em outra posição, o recorte
+   precisa de ajuste. **Não foi verificado com arquivo real.**
+2. Publicar (espera o "pode").
+
+## 26/11/2026 (3) — (chat do DP) Tipo novo `erp.pedido_resolvido` (Telegram)
+
+Quando a solicitação ao DP fecha (pelo DP ou pelo agente), quem pediu recebe
+"✅ Pedido resolvido" pelo Telegram (`pessoal_solicitacoes.avisar_quem_pediu`).
+Nunca derruba o fechamento: falha no envio só vai para o log. Ver
+`erp/HISTORICO_PESSOAL.md`, 26/11/2026 (11).
+
+## 26/11/2026 (2) — (chat do DP) A janela antiga da ficha (`dlg-ficha`) saiu de `mensagens.html`
+
+O dono mandou apagar as fichas antigas ("é lixo"). `abrirFicha` agora só chama `abrirPessoa(id, "mensagens")`.
+
+## 26/11/2026 — (feito pelo chat do DP) O nome da pessoa abre o modal-ponte
+
+`templates/mensagens.html`, `abrirFicha`: abre `abrirPessoa(id, "mensagens")` (erp_base.html), o modal único da
+pessoa, já na aba Mensagens. Detalhe em `erp/HISTORICO_PESSOAL.md`, 26/11/2026 (4).
+
+## 25/11/2026 — o "55" repetido que vem do Make, e o nome de quem está sem DDD
+
+Dois casos que o dono trouxe da aba Enviadas.
+
+1. **Wyllyan "não recebe nada"**, mas o teste da ficha chegou no Telegram
+   dele. O aviso de SP CANCELADA, que vem do Make pelo `/telegram/enviar`,
+   chegou para `55555581984262674`: o 55 do país três vezes. Nenhuma busca
+   achava a pessoa, e o aviso caiu em "sem Telegram cadastrado". Quem repete
+   o 55 é o cenário do Make, que não se mexe (regra do dono). Do nosso lado:
+   `sem_55_repetido` no robô e na mensageria, ou seja, número com mais de 13
+   dígitos que começa com 55 perde os 55 da frente. O DDD 55 (RS) não se
+   confunde. Não deu para ver no banco quantas outras pessoas foram afetadas;
+   na aba Enviadas são as linhas "Envio externo" com número começando por
+   5555.
+2. **"Esse tem cadastro, mas não envia"**: o aviso de SP VALIDADA (ValidaSP)
+   sai para DOIS telefones, o do responsável e o do requerente. A cópia do
+   Anthonny chegou. A que falhou era para OUTRO número, (82) 99102-1992, sem
+   nome na tela. A aba Enviadas não dava nome a quem tem telefone SEM DDD no
+   cadastro, e agora dá (pelo final do número, de uma pessoa só).
+
+## 25/11/2026 — (feito pelo chat do Pessoal) Tipo novo `erp.acesso_portal`
+
+Uma linha em `core.py` (TIPOS): "Pedido de acesso ao portal", política
+TELEGRAM, aviso aos ADMIN quando alguém pede acesso ao Portal da Obra. Quem
+manda é `erp/core/auth/pedidos_de_portal.avisar_administradores`. Detalhe em
+`app/apps/erp/HISTORICO_PESSOAL.md`, 25/11 (2).
+
 ## ⚑ 23/11/2026 — O MANOEL PAROU DE RECEBER (telefone sem DDD), O BOTÃO QUE "NÃO APARECE" E O ID EDITÁVEL NA FICHA
 
 Quatro pedidos do dono numa mensagem só, todos feitos.
@@ -854,3 +946,12 @@ Isso se faz **em fases, cada uma segura sozinha, sem mexer em pasta**:
 - **Make quebrava JSON com aspas** na mensagem do `/telegram/enviar`.
   Conserto: a rota aceita formulário e upload, além de JSON, e destrava `\n`
   literal. Sem data.
+
+## 27/11/2026 — (chat do Financeiro) tipo novo `erp.contrato_assinatura`
+
+Política **WhatsApp**: leva o link do contrato de empreita e o código de 6
+dígitos para quem assina — o empreiteiro, que é de fora e não tem o Telegram
+do bot, e o colaborador que assina pela empresa. Decisão do dono: *"vai ser o
+WhatsApp mesmo. WhatsApp e e-mail"*. Quem manda é
+`app/apps/erp/core/titulos/contrato_assinatura.py`. Detalhe em
+`app/apps/erp/HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).

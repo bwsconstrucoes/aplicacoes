@@ -197,6 +197,25 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "conferir": ("nome", "cpf", "admissao", "data_saida"),
         "etapa_ao_concluir": "DESLIGADO",
     },
+    # ⚑ A SOLICITAÇÃO DIVERSA, EM TEXTO (26/11/2026). Ele: *"é algo que é
+    # muito raro de acontecer. Permitir que a solicitação diversa
+    # opcionalmente seja encaminhada à contabilidade com a demanda, textual
+    # mesmo (…) E o DP edita o cadastro da pessoa manualmente. E essa opção
+    # serve para outras possibilidades também que venham a surgir."* (O caso
+    # que puxou: reajuste só de salário, que não tem tipo próprio.) O e-mail
+    # leva o texto do pedido; o retorno é a resposta da contabilidade.
+    "DIVERSOS": {
+        "nome": "Solicitação diversa",
+        "explicacao": "o texto do pedido, para o que não tem modelo próprio",
+        "exige": ("nome", "cpf"),
+        # O que volta é o documento do que foi feito (no reajuste, a alteração
+        # contratual) — o mesmo das correções e cancelamentos, que também são
+        # texto. O DP pode concluir à mão se a resposta for só o e-mail.
+        "espera": "ALTERACAO-CONTRATO",
+        "prazo": 3, "cobrancas": 3, "intervalo": 3,
+        "conferir": ("nome", "cpf"),
+        "etapa_ao_concluir": "",
+    },
     "CANCELAMENTO_DESLIGAMENTO": {
         "nome": "Cancelamento de desligamento",
         "explicacao": "desfazer um desligamento já comunicado",
@@ -385,7 +404,7 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
         _linha("CPF", c.cpf),
         _linha("Data de nascimento", dia(c.data_nascimento)),
         _linha("PIS/NIS", c.pis),
-        _linha("CTPS", f"{c.ctps_numero or ''} série {c.ctps_serie or ''}".strip()),
+        _linha("CTPS", f"{c.ctps_numero} série {c.ctps_serie or ''}".strip() if c.ctps_numero else ""),
         _linha("Empresa de registro", empresa.razao_social if empresa else c.cnpj_admissao),
         _linha("Obra", f"{obra.codigo} — {obra.nome}" if obra else ""),
         _linha("Cargo", cargo.nome if cargo else ""),
@@ -395,16 +414,58 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
         _linha("Admissão", dia(admissao)),
     ]
     miolo: list[str] = []
+    extra: list[str] = []          # o que vem DEPOIS dos dados do colaborador
     if template == "ASSINATURA_CTPS":
+        # ⚑ 01/12/2026 — A ADMISSÃO VAI COM O CADASTRO COMPLETO. Ele: "nós
+        # precisamos colocar dados mais completos na admissão dos colaboradores.
+        # Tem que colocar o endereço, nome da mãe (…) Nome, RG, CPF, emissão,
+        # endereço. Pode mandar." Só sai o que está preenchido (`_linha` pula
+        # vazio), então nada de campo em branco no e-mail.
+        endereco = ", ".join(x for x in (
+            c.logradouro, c.numero_endereco, c.complemento, c.bairro,
+            f"{c.municipio or ''}{('/' + c.uf) if c.uf else ''}".strip("/"),
+            f"CEP {c.cep}" if c.cep else "") if x)
+        rg = " ".join(x for x in (
+            c.rg or "", f"— {c.rg_orgao}" if c.rg_orgao else "",
+            f"— emitido em {dia(c.rg_emissao)}" if c.rg_emissao else "") if x)
+        if c.rg_uf:
+            rg = rg.replace(f"— {c.rg_orgao}", f"— {c.rg_orgao}/{c.rg_uf}") if c.rg_orgao else f"{rg} /{c.rg_uf}"
+        ctps = " ".join(x for x in (
+            f"{c.ctps_numero or ''} série {c.ctps_serie or ''}".strip() if c.ctps_numero else "",
+            f"/{c.ctps_uf}" if c.ctps_uf else "",
+            f"— emitida em {dia(c.ctps_emissao)}" if c.ctps_emissao else "",
+            "(digital)" if c.ctps_digital else "") if x)
         miolo = [
             "Solicitamos o registro formal da admissão abaixo no eSocial.",
             "", _linha("Tipo de contrato", svc_pessoas.TIPO_CONTRATO_ROTULOS.get(
                 c.tipo_contrato or "", c.tipo_contrato or "")),
             _linha("Contrato de experiência", c.contrato_experiencia),
         ]
+        pessoais = [
+            _linha("Nome da mãe", c.nome_mae),
+            _linha("Nome do pai", c.nome_pai),
+            _linha("Sexo", c.sexo),
+            _linha("Estado civil", c.estado_civil),
+            _linha("Escolaridade", c.escolaridade),
+            _linha("Naturalidade", f"{c.naturalidade or ''}{('/' + c.naturalidade_uf) if c.naturalidade_uf else ''}".strip("/")),
+            _linha("RG", rg),
+            _linha("CTPS (detalhe)", ctps),
+            _linha("Primeiro emprego", "sim" if c.primeiro_emprego else ""),
+            _linha("Endereço", endereco),
+            _linha("Telefone", c.telefone),
+            _linha("E-mail", c.email),
+            _linha("Conta para pagamento", " ".join(x for x in (
+                f"banco {c.banco}" if c.banco else "", f"ag. {c.agencia}" if c.agencia else "",
+                f"conta {c.conta}" if c.conta else "",
+                f"— Pix ({c.pix_tipo or 'chave'}): {c.pix_chave}" if c.pix_chave else "") if x)),
+        ]
+        pessoais = [x for x in pessoais if x]
+        miolo = miolo[:1] + [""] + [x for x in miolo[1:] if x]
+        extra = (["", "--- Dados pessoais ---", *pessoais] if pessoais else [])
     elif template == "ALTERACAO_CARGO":
         miolo = ["Solicitamos a alteração de contrato abaixo.", "",
                  _linha("Cargo novo", d.get("cargo_novo") or (cargo.nome if cargo else "")),
+                 _linha("Convenção", d.get("convencao_nova") or (conv.nome if conv else "")),
                  _linha("Salário novo", d.get("salario_novo")),
                  _linha("A partir de", d.get("vigencia")),
                  _linha("Motivo", d.get("motivo"))]
@@ -510,6 +571,9 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
                  _linha("O que mudou (de → para)", d.get("o_que_mudou")),
                  "", "Por favor, confirme a ciência e o que for refeito "
                      "respondendo este e-mail."]
+    elif template == "DIVERSOS":
+        miolo = ["Solicitamos o que segue:", "", str(d.get("descricao") or ""),
+                 "", "Por favor, confirme o que for feito respondendo este e-mail."]
     elif template == "CANCELAMENTO_SOLICITACAO":
         miolo = ["Pedimos o CANCELAMENTO de um pedido já enviado a vocês: "
                  "nada dele deve ser processado.", "",
@@ -523,12 +587,14 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
     corpo = "\n".join([x for x in miolo if x is not None]
                       + ["", "--- Dados do colaborador ---"]
                       + [x for x in cabeca if x]
+                      + extra
                       + ["", _linha("Observação", d.get("observacao"))]
                       + ["", "Mensagem gerada pelo ERP da BWS Construções."])
     # O NÚMERO VAI NO ASSUNTO, ENTRE COLCHETES, e isto não é enfeite: é por ele
     # que a resposta da contabilidade é casada com o pedido quando o cliente de
-    # e-mail dela não devolve o In-Reply-To. Formato fixo `[CT-00001]`, porque
-    # quem vai procurar é uma expressão regular, não uma pessoa.
+    # e-mail dela não devolve o In-Reply-To. Formato fixo `[SDP-000001]` (ou
+    # `[CT-00001]`, sem solicitação), porque quem vai procurar é uma expressão
+    # regular, não uma pessoa.
     assunto = f"[{numero}] {regra['nome']} — {c.nome} ({c.cpf})"
     return assunto, "\n".join([l for l in corpo.split("\n")]).replace("\n\n\n", "\n\n")
 
@@ -547,6 +613,36 @@ def _evento(s: Session, pedido_id: int, tipo: str, texto_: str = "",
         {"p": pedido_id, "t": tipo, "x": texto_ or None,
          "d": json.dumps(dados or {}, ensure_ascii=False, default=str),
          "u": usuario.id if usuario else None, "a": pelo_agente})
+
+
+# ⚑ UM NÚMERO SÓ (26/11/2026). Ele: *"a tela única e número único, sim (…) como
+# é que ficariam os que já saíram da outra forma (…) você tem que manter o
+# casamento."* O e-mail que nasce de uma solicitação leva no assunto o número
+# DELA — `[SDP-000003]`, e `[SDP-000003/2]` para o segundo e-mail da mesma
+# solicitação (uma retificação, um cancelamento). O CT continua existindo por
+# dentro (é a chave do pedido), e os e-mails que já saíram com `[CT-00012]`
+# continuam casando: a caixa de entrada procura as duas marcas.
+MARCA_NO_ASSUNTO = re.compile(r"\[((?:SDP|CT)-\d{4,6}(?:/\d{1,2})?)\]")
+
+
+def marca_para_o_email(s: Session, solicitacao_id: Optional[int], numero_ct: str) -> str:
+    """A marca do assunto de um e-mail NOVO: o número da solicitação (com /2, /3
+    a partir do segundo e-mail dela) ou, sem solicitação, o CT."""
+    if not solicitacao_id:
+        return numero_ct
+    sdp = s.execute(text("SELECT numero FROM dp_solicitacoes WHERE id = :i"),
+                    {"i": solicitacao_id}).scalar()
+    if not sdp:
+        return numero_ct
+    ja = int(s.execute(text("SELECT count(*) FROM dp_pedidos WHERE solicitacao_id = :i"),
+                       {"i": solicitacao_id}).scalar() or 0)
+    return sdp if ja == 0 else f"{sdp}/{ja + 1}"
+
+
+def marca_do_pedido(p: dict[str, Any]) -> str:
+    """A marca que saiu no assunto deste pedido (SDP… ou o CT dos antigos)."""
+    m = MARCA_NO_ASSUNTO.search(p.get("assunto") or "")
+    return m.group(1) if m else (p.get("numero") or "")
 
 
 def abrir(s: Session, dados: dict[str, Any], usuario: Optional[Usuario],
@@ -590,7 +686,9 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Optional[Usuario],
     pedido = {k: v for k, v in (dados.get("dados") or {}).items()
               if v not in (None, "")}
     numero = proximo_numero(s)
-    assunto, corpo = montar_mensagem(s, template, c, pedido, numero=numero)
+    marca = marca_para_o_email(
+        s, int(dados["solicitacao_id"]) if dados.get("solicitacao_id") else None, numero)
+    assunto, corpo = montar_mensagem(s, template, c, pedido, numero=marca)
     linha = s.execute(text("""
         INSERT INTO dp_pedidos (numero, template, situacao, colaborador_id,
                                 solicitacao_id, empresa_id, assunto, corpo,
@@ -935,6 +1033,12 @@ def definir_enderecos(s: Session, texto: str,
     return enderecos
 
 
+def _data_br(v: Any) -> str:
+    """'2026-11-30' → '30/11/2026'. Vazio vira '—'."""
+    txt = str(v or "")[:10]
+    return f"{txt[8:10]}/{txt[5:7]}/{txt[0:4]}" if len(txt) == 10 else "—"
+
+
 def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
            pelo_agente: bool = False) -> dict[str, Any]:
     """Cobra o retorno. Conta a cobrança e respeita o teto do template.
@@ -977,10 +1081,10 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
     vez = p["cobrancas"] + 1
     corpo = (
         f"Prezados,\n\n"
-        f"Reiteramos o pedido {p['numero']} — {regra['nome']} — enviado "
-        f"em {p['criado_em'][:10].split('-')[::-1] and ''}"
-        f"{p['criado_em'][8:10]}/{p['criado_em'][5:7]}/{p['criado_em'][0:4]}, "
-        f"cujo prazo era {p['prazo'] or '—'}.\n\n"
+        f"Reiteramos o pedido {p['marca']} — {regra['nome']} — enviado "
+        f"em {p['criado_em'][8:10]}/{p['criado_em'][5:7]}/{p['criado_em'][0:4]}, "
+        # ⚑ 01/12/2026 — o prazo saía "2026-11-30"; a contabilidade lê dd/mm/aaaa.
+        f"cujo prazo era {_data_br(p['prazo'])}.\n\n"
         f"Ainda não recebemos o retorno esperado "
         f"({_rotulo_documento(s, regra['espera'])}).\n\n"
         f"Segue abaixo o pedido original.\n\n"
@@ -989,7 +1093,11 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
         s, empresa=empresa, para=p["para"] or endereco_padrao(s),
         assunto=f"[{vez}ª cobrança] {p['assunto']}", corpo=corpo,
         entidade_tipo="dp_pedido", entidade_id=pedido_id, usuario=usuario,
-        destinatario_tipo="contabilidade")
+        destinatario_tipo="contabilidade",
+        # ⚑ 01/12/2026 — a cobrança também fica na pasta de enviados da conta.
+        # Ele: "a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta
+        # enviadas (…) não tem essa cobrança." Só o primeiro envio guardava.
+        guardar_nos_enviados=True)
     if registro.situacao != "ENVIADO":
         _evento(s, pedido_id, "FALHA_ENVIO",
                 f"cobrança não saiu: {registro.erro}", {}, usuario, pelo_agente)
@@ -1003,7 +1111,8 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
     _evento(s, pedido_id, "COBRADO", f"{vez}ª cobrança enviada",
             {"vez": vez, "proximo_prazo": str(proximo)}, usuario, pelo_agente)
     s.flush()
-    return {"cobrou": True, "vez": vez, "proximo_prazo": str(proximo)}
+    return {"cobrou": True, "vez": vez, "proximo_prazo": str(proximo),
+            "copia_nos_enviados": getattr(registro, "copia_nos_enviados", None)}
 
 
 def _rotulo_documento(s: Session, codigo: str) -> str:
@@ -1105,14 +1214,47 @@ def receber(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
                atualizado_em = now() WHERE id = :id"""),
         {"sit": situacao, "doc": documento_id,
          "div": json.dumps(fora, ensure_ascii=False), "id": pedido_id})
+    # ⚑ 26/11/2026: "os dados batem" só quando os dados foram LIDOS do
+    # documento. Sem leitura (o retorno pela caixa de entrada), a frase era
+    # falsa — dizia que conferiu sem ter conferido.
     _evento(s, pedido_id, situacao,
-            ("o documento voltou e os dados batem com o cadastro" if not fora
+            ("o documento voltou — o conteúdo ainda não foi conferido pelo sistema"
+             if not lido else
+             "o documento voltou e os dados batem com o cadastro" if not fora
              else "o documento voltou com " + str(len(fora))
              + " dado(s) diferente(s) do cadastro"),
             {"conferido": bool(lido), "divergencias": fora}, usuario, pelo_agente)
     s.flush()
     return {"situacao": situacao, "divergencias": fora,
             "conferido": bool(lido)}
+
+
+def receber_arquivo(s: Session, pedido_id: int, *, conteudo: bytes, nome_arquivo: str,
+                    usuario: Optional[Usuario]) -> dict[str, Any]:
+    """O retorno que chegou POR FORA da caixa de entrada (26/11/2026).
+
+    Mesmo caminho do anexo que a caixa lê: arquiva na pessoa com o tipo que o
+    pedido espera e passa pela conferência do agente — que lê, compara e, se
+    bate e o tipo permite, conclui. Com a conferência desligada, só registra o
+    retorno, e a tela pede a conferência à mão.
+    """
+    from app.apps.erp.core import conferencia_retorno
+    from app.apps.erp.core.arquivo import service as svc_arq
+
+    p = ler(s, pedido_id)
+    if p["situacao"] in ("CONCLUIDO", "CANCELADO", "RASCUNHO"):
+        raise ErroValidacao(f"O pedido {p['numero']} está "
+                            f"{(p.get('situacao_rotulo') or p['situacao']).lower()} — "
+                            "não espera retorno.")
+    doc = svc_arq.arquivar(
+        s, conteudo, nome_arquivo,
+        tipo_codigo=p.get("documento_esperado") or "DOC-PESSOA-OUTRO",
+        colaborador_id=p["colaborador_id"],
+        referencia=(f"{p['numero']} — retorno da contabilidade — "
+                    f"{(nome_arquivo or '').rsplit('.', 1)[0][:60]}"),
+        origem="TELA", observacao="anexado pelo DP no pedido", usuario=usuario)
+    return conferencia_retorno.conferir_e_talvez_concluir(
+        s, pedido_id, doc.id, conteudo, nome_arquivo, usuario)
 
 
 def concluir(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
@@ -1236,6 +1378,10 @@ def ler(s: Session, pedido_id: int) -> dict[str, Any]:
     d = dict(linha)
     regra = TEMPLATES.get(d["template"], {})
     d["template_nome"] = regra.get("nome", d["template"])
+    # ⚑ NÚMERO ÚNICO (26/11/2026): o número que a contabilidade vê no assunto —
+    # o da solicitação (SDP-000003) para o que nasceu depois de 26/11, o CT
+    # para os antigos. É o que a tela mostra.
+    d["marca"] = marca_do_pedido(d)
     d["documento_esperado_nome"] = _rotulo_documento(
         s, d.get("documento_esperado") or "")
     d["criado_em"] = str(d["criado_em"])
@@ -1258,9 +1404,41 @@ def ler(s: Session, pedido_id: int) -> dict[str, Any]:
     # O que vai junto no e-mail (23/11/2026): a tela mostra antes de enviar.
     d["anexos"] = anexos_que_vao(s, d)
     d["anexos_extras"] = anexos_extras(d)
+    # 30/11/2026: cada anexo acrescentado pelo DP abre na janela para conferir.
+    for x in d["anexos_extras"]:
+        if x.get("documento_id"):
+            x["anexo_id"] = s.execute(text("SELECT anexo_id FROM documentos WHERE id = :i"),
+                                      {"i": int(x["documento_id"])}).scalar()
     d["situacao_rotulo"] = SITUACAO_ROTULOS.get(d["situacao"], d["situacao"])
     d["para_que_vai"] = list(d.get("para") or []) or list(endereco_padrao(s) or [])
+    d.update(o_que_voltou(s, pedido_id, d.get("numero") or ""))
     return d
+
+
+def o_que_voltou(s: Session, pedido_id: int, numero: str) -> dict[str, Any]:
+    """⚑ O QUE A CONTABILIDADE RESPONDEU, À VISTA NO PEDIDO (26/11/2026). O dono:
+    *"a gente clica (…) não vê o que é que a contabilidade respondeu, não vê o
+    que é que ela anexou. Então meio que perde o sentido eu ter que de novo lá
+    na caixa de entrada de e-mail, buscar a informação."* As respostas lidas
+    pela caixa (com o texto, desde a migração 129) e os documentos que vieram
+    nelas — que já ficam no Arquivo da pessoa."""
+    from app.apps.erp.core.comum.email_entrada import _tem_coluna_corpo
+    corpo = "corpo" if _tem_coluna_corpo(s) else "NULL AS corpo"
+    respostas = [dict(r) for r in s.execute(text(f"""
+        SELECT de, assunto, recebido_em, processado_em, situacao, anexos, {corpo}
+          FROM email_entrada_mensagens WHERE pedido_id = :p
+         ORDER BY processado_em DESC NULLS LAST, id DESC LIMIT 20"""),
+        {"p": pedido_id}).mappings().all()]
+    for r in respostas:
+        for k in ("recebido_em", "processado_em"):
+            r[k] = r[k].isoformat() if r.get(k) else None
+    docs = [dict(r) for r in s.execute(text("""
+        SELECT d.id, d.anexo_id, COALESCE(d.nome_original, d.nome_padronizado) AS nome,
+               d.nome_padronizado, t.nome AS tipo
+          FROM documentos d LEFT JOIN documento_tipos t ON t.codigo = d.tipo_codigo
+         WHERE d.referencia LIKE :ref ORDER BY d.id"""),
+        {"ref": f"{numero} — retorno%"}).mappings().all()] if numero else []
+    return {"respostas": respostas, "documentos_que_voltaram": docs}
 
 
 def listar(s: Session, *, situacao: str = "", atrasados: bool = False,
@@ -1293,6 +1471,8 @@ def listar(s: Session, *, situacao: str = "", atrasados: bool = False,
         par["obras"] = list(obra_ids)
     linhas = s.execute(text(f"""
         SELECT p.id, p.numero, p.template, p.situacao, p.prazo, p.cobrancas,
+               COALESCE(substring(p.assunto from '\\[((SDP|CT)-[0-9]{{4,6}}(/[0-9]{{1,2}})?)\\]'),
+                        p.numero) AS marca,
                p.criado_em, p.respondido_em, p.concluido_em,
                p.documento_esperado, p.divergencias,
                c.nome AS colaborador_nome, c.cpf AS colaborador_cpf,

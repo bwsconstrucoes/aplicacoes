@@ -251,6 +251,66 @@ que quatro arquivos pequenos e mutilados.
 `erp_base.html`, uma migração que mexe em tabela de outra área) é registrada no
 `HISTORICO.md` **além** do histórico da área.
 
+### ⚑ TELA QUE SERVE VÁRIAS ÁREAS: manda o ASSUNTO, não a tela (26/11/2026)
+
+Pergunta dele, e ela vale para o portal, para o diário e para tudo que vier:
+
+> *"Quando eu vou tratar, por exemplo, do portal, o portal normalmente envolve
+> tudo. Mas tem a parte do portal que trata do DP, tem a parte que trata do
+> financeiro, tem a parte do diário de obras (…) Se for do financeiro, eu trato
+> no chat financeiro. Se for do DP, eu trato no chat do DP (…) mesmo que o
+> assunto seja portal. Pode ser dessa forma? (…) Às vezes eu fico com receio de
+> misturar demais."*
+
+**PODE, E É ASSIM QUE SE FAZ.** A tela é uma vitrine; quem manda é de quem é o
+**assunto**. O código já nasceu assim: cada área do portal tem a sua lista de
+tipos, as suas regras e o seu arquivo de memória.
+
+| O assunto é | O chat é |
+|---|---|
+| pedido de férias, admissão, desligamento — mesmo abrindo pelo portal | **ERP · Pessoal e DP** |
+| pagamento de nota, boleto, reembolso — mesmo pelo portal | **ERP · Financeiro** |
+| pedir material, receber, lançar nota — mesmo pelo portal | **ERP · Suprimentos** |
+| diário de obra — mesmo sendo o portal que leva até ele | **ERP · Obras e Arquivo** |
+
+**A pergunta que resolve a dúvida não é "de quem é esta tela?" — é "de quem é
+este assunto?".**
+
+**Os números que sustentam isso** (10 dias até 26/11/2026): o `erp_portal.html`
+foi mexido **18 vezes**, por chats diferentes, quase todas de DP. Num único dia,
+quatro junções da `main` com três chats mexendo no portal ao mesmo tempo: **a
+tela se juntou sozinha nas quatro**. O que deu conflito foi o **histórico da
+área** — todo mundo escreve no topo do mesmo arquivo —, que é chato e inofensivo.
+
+**As duas exceções, e só elas:**
+
+1. **A MOLDURA da tela** (a ordem dos blocos do portal, quem entra, o que
+   aparece no alto, o manual) não é de área nenhuma: trate onde for mais
+   prático e registre em `HISTORICO.md`, além do histórico da área.
+2. **Mover um pedaço grande de código de lugar** dá conflito feio em qualquer
+   divisão. Avise na resposta antes de fazer.
+
+#### ⚠️ O QUE ESTA DIVISÃO DEIXA PASSAR, e é preciso dizer
+
+Com cada chat cuidando do seu pedaço, **ninguém cuida da tela inteira**. Cada um
+testa a sua área e vai embora.
+
+**A prova:** em 25/11/2026 a fila de pedidos de acesso ao portal ficou **um dia
+inteiro invisível** em Configurações › Operadores — uma linha de código no lugar
+errado, **sem erro nenhum na tela**. O chat que publicou conferiu a parte dele
+(a fila em Pessoal, que funcionava) e não abriu o outro lado. Quem descobriu foi
+o dono, tropeçando.
+
+⚠️ **Repare onde o defeito estava:** não no portal, e sim na tela de
+Configurações, que é a OUTRA ponta do mesmo caminho. Funcionalidade que
+atravessa duas telas precisa ser aberta nas duas antes de publicar — a divisão
+por assunto não dispensa isso.
+
+**Isso NÃO é motivo para desfazer a divisão** — juntar tudo num chat só traz de
+volta o problema de 18/11. O que compensa é barato: de vez em quando, num chat
+qualquer, **abrir a tela inteira e conferir se tudo responde**. É o tipo de
+buraco que só aparece olhando, e que teste nenhum pega.
+
 ### ⚠️ A emissão de NFS-e: a memória existe desde 21/09/2026 — e o risco continua
 
 Ela entrou na tabela **sem memória nenhuma**, e a primeira entrega do primeiro
@@ -394,6 +454,28 @@ O dono trocou o Start Command do Render no mesmo dia (os dois com 5000) e
 repetiu o teste com **10 aparelhos simulados: zero erros**. Se a memória subir, o
 caminho de volta é o texto com 1000 e 100, nos DOIS lugares.
 
+**30/11/2026 — `--threads` subiu de 4 para 6.** Decisão do dono depois de
+medir, e a medição é que importa: ele mandou a tela de **Saúde do sistema**, e
+ela mostrou que o tempo do ERP não está em CÁLCULO, está em **ESPERA** — IA
+lendo documento (4,9 s), Drive, caixa de e-mail (39,7 s), e um defeito de
+banco no Lançar (7,3 s). Thread que espera solta o processador para as outras,
+então mais threads ajudam de verdade nesse perfil — o que NÃO seria verdade se
+o gargalo fosse cálculo.
+
+⚠️ **Seis é o teto confortável, e o limite é o pool de conexões**: a engine
+abre `pool_size=5 + max_overflow=5` = **10 conexões**, e quem as consome são as
+threads da web MAIS a linha de trabalhos em segundo plano e o relógio. Com 6
+threads: 6 + 2 = 8 de 10. Passar de 6 sem subir o pool é pedir fila por
+conexão, que é mais lento do que a espera que se queria resolver.
+
+**O que NÃO se resolve com thread:** `--workers 1` continua valendo (estado em
+memória por processo), e com 1 worker o sistema usa **1 dos 2 núcleos** da
+máquina. Para usar o segundo é preciso ou um segundo SERVIÇO no Render (cada
+app no seu endereço, sem mexer em código) ou 2 workers (e aí tirar da memória
+a sessão do chatbot, a anti-repetição, o `_sps_em_andamento` do botão do
+Pipefy e os trabalhos do Análise de SPs). Decisão parada por escolha dele em
+30/11/2026.
+
 **A armadilha continua de pé, e é por isso que a nota fica:** o Start Command
 **sobrescreve o Procfile**. Como hoje os dois são iguais, mexer só no Procfile
 não teria efeito nenhum em produção, e ninguém perceberia. Ao mudar o comando,
@@ -479,6 +561,53 @@ outra coisa, então a produção não é alcançável por aqui. Sem a variável,
 pulados e a suíte segue. O GitHub Actions (`.github/workflows/testes.yml`) sobe
 esse banco sozinho a cada envio; no PC, `docker-compose.teste.yml` faz o mesmo.
 Regra de escopo nova ganha um caso ali, não só no dublê.
+
+#### ⚠️ NO CHAT DA NUVEM DÁ PARA RODAR ESSES TESTES — descoberto em 28/11/2026
+
+E isto não é detalhe de conforto: **é o buraco por onde passaram três
+publicações vermelhas seguidas na `main`** (27/11 18h39, 27/11 19h37 e 27/11
+23h52, de chats diferentes). Cada um rodou a suíte, viu verde, publicou — e os
+testes de banco, que ficam **PULADOS** sem a variável, só falaram no GitHub dez
+minutos depois, quando a conversa já tinha acabado. Como cada publicação herda
+o vermelho da anterior, ninguém consegue mais distinguir o que quebrou agora.
+
+A máquina do chat **não tem Docker**, então o `docker-compose.teste.yml` não
+serve. Mas o **Postgres 16 está instalado**, e dá para subir um banco
+descartável direto:
+
+```bash
+D=/tmp/pgteste && rm -rf $D && mkdir -p $D && chown postgres:postgres $D
+su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D -U erp --auth=trust --no-locale"
+su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D -l /tmp/pg.log \
+  -o '-p 5432 -c fsync=off -c synchronous_commit=off -c listen_addresses=localhost' start"
+su postgres -c "/usr/lib/postgresql/16/bin/createdb -p 5432 -U erp erp_teste"
+ERP_TEST_DATABASE_URL=postgresql://erp:erp@localhost:5432/erp_teste \
+  python -m pytest -rs -n auto --dist loadfile
+```
+
+**Antes de juntar na `main`, rode ASSIM** — é a única forma de ver aqui o mesmo
+que o GitHub vê.
+
+Dois detalhes que custaram tempo quando isto foi descoberto:
+
+1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
+   os PULADOS; as falhas saem como bloco de erro na seção `FAILURES`. Procure
+   por `^_____` ou pela própria seção, não por "FAILED".
+
+   ⚠️ **O JEITO QUE NÃO ERRA É O CÓDIGO DE SAÍDA: `RC=0` ou nada feito.** Esta
+   armadilha pegou de novo em 01/12/2026 — uma rodada com três falhas foi
+   contada como zero porque o contador procurava linhas "FAILED", e só não
+   virou "está verde, pode publicar" porque o `RC=1` estava impresso ao lado.
+   Conte falhas se quiser, mas **decida pelo RC**: ele não tem como mentir.
+2. **O registro do GitHub não serve para achar a falha.** Ao encerrar a rodada,
+   ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
+   limite do que a ferramenta devolve. O resultado dos testes fica enterrado
+   debaixo disso e **não dá para alcançar**. Rodar aqui é o caminho.
+3. **Três bibliotecas faltam nesta máquina** e não faltam no GitHub:
+   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`) e
+   `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
+   `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
+   essas na leitura — mas desconte com o nome na mão, não por suposição.
 
 ### 2. A aplicação sobe?
 

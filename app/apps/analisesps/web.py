@@ -267,6 +267,8 @@ TELAS = [
     # substituir (alimentação, transporte, diaristas, importação).
     ("folha",         "Folha PGT",     "analisesps.tela_folha"),
     ("bradesco",      "Bradesco",      "analisesps.tela_bradesco"),
+    # 24/11/2026: o DDA do Bradesco colado, cruzado com as SPs (ver `dda.py`).
+    ("dda",           "DDA",           "analisesps.tela_dda"),
     ("log",           "Log",           "analisesps.log"),
     ("configuracoes", "Configurações", "analisesps.configuracoes"),
 ]
@@ -1748,6 +1750,48 @@ def validar():
         return {"ok": False, "erro": "Senha de validação incorreta."}, 403
 
     return _gravar_alteracao(ids, "validacao", "Sim", "Validar")
+
+
+# CANCELAR SP PELO SISTEMA (26/11/2026) — ver `cancelar_sp.py`. A prévia lista o
+# que vai ser cancelado; a confirmação cria os cards no Pipefy (o Make termina).
+@bp.route("/api/cancelar-sp/previa", methods=["POST"])
+@exige_operador
+def cancelar_sp_previa():
+    from . import cancelar_sp
+    from .formatos import data_br, moeda
+    ids, erro = _ids_do_pedido(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    vista = cancelar_sp.previa(ids)
+    return {"ok": True, "vao": vista["vao"], "sps": [
+        {"id": s["id"], "achada": s["achada"], "credor": s.get("credor", ""),
+         "valor": moeda(s.get("valor")) if s.get("valor") is not None else "",
+         "vencimento": data_br(s["vencimento"]) if s.get("vencimento") else "",
+         "status": s.get("status", ""), "obra": s.get("obra", ""),
+         "agendado": s.get("agendado", ""),
+         "cancelada": bool(s.get("cancelada")), "bloqueio": s.get("bloqueio", ""),
+         "pedido": (f"já pedido em {s['pedido']['em']:%d/%m/%Y %H:%M}"
+                    + (f" por {s['pedido']['por']}" if s["pedido"]["por"] else ""))
+                   if s.get("pedido") and s["pedido"].get("em") else ""}
+        for s in vista["sps"]]}
+
+
+@bp.route("/api/cancelar-sp", methods=["POST"])
+@exige_operador
+def cancelar_sp_confirmar():
+    from . import cancelar_sp
+    ids, erro = _ids_do_pedido(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    try:
+        feito = cancelar_sp.pedir(ids, auth.nome_atual() or "",
+                                  auth.ROTULOS.get(auth.perfil_atual(), ""))
+    except cancelar_sp.ErroDoCancelamento as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001 — token ausente, Pipefy fora do ar
+        logger.exception("Cancelar SP: falhou o pedido ao Pipefy")
+        return {"ok": False, "erro": f"Não consegui falar com o Pipefy: {e}"}, 502
+    return {"ok": True, **feito}
 
 
 # ---------------------------------------------------------------------------
@@ -3824,6 +3868,32 @@ def folha_a_descontar_descontado():
     return {"ok": True}
 
 
+@bp.route("/folha/<int:folha_id>/ponto-anual", methods=["POST"])
+@exige_operador
+def folha_ponto_anual(folha_id: int):
+    """O relatório anual de presenças do Mobponto, para o rateio do 13º (27/11/2026) —
+    ver `ponto_anual.py`. O ano é o da folha."""
+    from . import folha_arquivo as fa, ponto_anual
+    folha = fa.abrir(folha_id)
+    if not folha:
+        return redirect(url_for("analisesps.tela_folha"))
+    arquivo = request.files.get("arquivo")
+    try:
+        conteudo = arquivo.read(ponto_anual.MAXIMO + 1) if arquivo else b""
+        pessoas = ponto_anual.ler(conteudo)
+        feito = ponto_anual.guardar(int(folha["ano"]), pessoas, auth.nome_atual() or "",
+                                    getattr(arquivo, "filename", "") or "")
+        meses = ", ".join(f"{m:02d}" for m in feito["por_mes"])
+        aviso = (f"Relatório anual de presenças importado: {feito['pessoas']} pessoas, "
+                 f"meses {meses}/{folha['ano']}. O rateio do 13º já usa os meses sem ponto.")
+    except ponto_anual.ErroDoRelatorioAnual as e:
+        aviso = f"Não consegui ler o relatório anual: {e}"
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório anual de presenças: falhou a importação")
+        aviso = f"Não consegui importar o relatório anual: {e}"
+    return redirect(url_for("analisesps.tela_folha_aberta", folha_id=folha_id, aviso=aviso))
+
+
 @bp.route("/folha/<int:folha_id>")
 @exige_consulta
 def tela_folha_aberta(folha_id: int):
@@ -3880,6 +3950,8 @@ def tela_folha_aberta(folha_id: int):
     return render_template(
         "analisesps_folha_aberta.html", aba="folha", subaba="importar",
         grupos=subtelas_agrupadas(), montado=montado, erro=erro,
+        recado=request.args.get("aviso") or None,
+        agrupamentos=fg.AGRUPAMENTOS,
         folha=montado.get("folha"), folhas=fa.listar(teto=24),
         criticas=fa.criticas(folha_id) if montado else None,
         filiais=fa.totais_por_filial(folha_id) if montado else [],
@@ -3911,6 +3983,8 @@ def _filtros_da_folha() -> dict:
     filtros = {"busca": request.args.get("q") or ""}
     for chave in fg.CHAVES_DE_FILTRO:
         filtros[chave] = [v for v in request.args.getlist(chave) if v]
+    # O agrupamento da lista (27/11/2026) — não é filtro: só arruma as linhas.
+    filtros["agrupar"] = request.args.get("agrupar") or ""
     return filtros
 
 
@@ -7131,7 +7205,7 @@ def lote_relatorio_completo_estado(chave: str):
                                      "sido renovado). Gere de novo."}, 404
     return {"ok": True, "pronto": t["pronto"], "erro": t["erro"], "etapa": t["etapa"],
             "feitos": t["feitos"], "total": t["total"], "nome": t["nome"],
-            "tamanho": t.get("tamanho") or 0,
+            "tamanho": t.get("tamanho") or 0, "aviso": t.get("aviso") or "",
             "arquivo": (url_for("analisesps.lote_relatorio_completo_arquivo", chave=chave)
                         if t["pronto"] else "")}
 
@@ -8654,12 +8728,15 @@ def enviar_comprovantes():
 
     arquivos = [a for a in request.files.getlist("arquivos")
                 if a and a.filename]
+    # Do LOTE (30/11/2026): o mesmo envio, com a volta para a tela do lote.
+    do_lote = request.form.get("voltar") == "lote"
+    volta = "analisesps.tela_lote" if do_lote else "analisesps.tela_comprovantes"
     if not arquivos:
-        return redirect(url_for("analisesps.tela_comprovantes",
+        return redirect(url_for(volta,
                                 aviso="Nenhum arquivo foi escolhido."))
     if len(arquivos) > comprovantes.MAXIMO_DE_ARQUIVOS:
         return redirect(url_for(
-            "analisesps.tela_comprovantes",
+            volta,
             aviso=f"São no máximo {comprovantes.MAXIMO_DE_ARQUIVOS} arquivos "
                   "por vez. Mande em duas levas."))
 
@@ -8683,11 +8760,12 @@ def enviar_comprovantes():
         # do que fingir que já está processando.
         tarefas.disparar("comprovantes", disparo=quem or "comprovantes")
 
-    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece aqui embaixo; "
-             "pode fechar a tela." if aceitos else "")
+    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece "
+             + ("na tela Comprovantes" if do_lote else "aqui embaixo")
+             + "; pode fechar a tela." if aceitos else "")
     if recusados:
         aviso = (aviso + " " if aviso else "") + " ".join(recusados)
-    return redirect(url_for("analisesps.tela_comprovantes", aviso=aviso))
+    return redirect(url_for(volta, aviso=aviso))
 
 
 @bp.route("/comprovantes/reenviar", methods=["POST"])
@@ -8785,6 +8863,73 @@ def estado_comprovantes():
                    "pendencias": l["pendencias"], "resolvidos": l["resolvidos"]}
                   for l in lotes],
     }
+
+
+@bp.route("/dda")
+@exige_consulta
+def tela_dda():
+    """O DDA do Bradesco colado, cruzado com as SPs (24/11/2026) — ver `dda.py`."""
+    from . import consultas, dda
+    base = consultas.base_carregada()
+    filtros = dda.filtros_da_tela(request.args)
+    lista, erro = None, None
+    try:
+        lista = dda.listar(filtros)
+    except Exception as e:  # noqa: BLE001 — migração 058 ainda não aplicada
+        logger.exception("DDA: não consegui montar a tela")
+        erro = str(e)
+    return render_template(
+        "analisesps_dda.html", aba="dda", base=base, lista=lista, filtros=filtros,
+        args_sem_situacao=[(k, v) for k, v in request.args.items(multi=True)
+                           if k not in ("situacao", "f", "aviso", "p")],
+        # a paginação leva todos os filtros e troca só a página
+        args_sem_pagina=[(k, v) for k, v in request.args.items(multi=True)
+                         if k not in ("p", "aviso")],
+        erro=erro, aviso=request.args.get("aviso") or None,
+        dda=dda, pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/dda/colar", methods=["POST"])
+@exige_operador
+def dda_colar():
+    from . import dda
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        lido = dda.ler(request.form.get("texto") or "")
+        feito = dda.guardar(lido, quem)
+    except dda.ErroDoDDA as e:
+        return redirect(url_for("analisesps.tela_dda", aviso=str(e)))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("DDA: falhou guardar a colagem")
+        return redirect(url_for("analisesps.tela_dda",
+                                aviso=f"Não consegui guardar a colagem: {e}"))
+    banco = lido.get("do_banco")
+    from .formatos import moeda
+    aviso = (f"{len(lido['boletos'])} boleto(s) lidos, R$ {moeda(lido['total'])} "
+             f"({feito['novos']} novo(s), {feito['ja_conhecidos']} já vistos antes). ")
+    if banco:
+        aviso += ("Confere com o total do banco." if lido["confere"] else
+                  f"⚠️ NÃO confere com o total do banco ({banco['boletos']} boletos, "
+                  f"R$ {moeda(banco['total'])}) — algum boleto pode não ter sido lido.")
+    if lido.get("nao_lidos"):
+        aviso += f" {lido['nao_lidos']} bloco(s) não puderam ser lidos."
+    return redirect(url_for("analisesps.tela_dda", aviso=aviso))
+
+
+@bp.route("/dda/<int:boleto_id>/vincular", methods=["POST"])
+@exige_operador
+def dda_vincular(boleto_id: int):
+    from . import dda
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        dda.vincular(boleto_id, request.form.get("sp") or "", quem)
+    except dda.ErroDoDDA as e:
+        return redirect(url_for("analisesps.tela_dda", aviso=str(e)))
+    volta = request.form.get("volta") or url_for("analisesps.tela_dda")
+    if not volta.startswith("/"):
+        volta = url_for("analisesps.tela_dda")
+    return redirect(volta)
 
 
 @bp.route("/bradesco", methods=["GET", "POST"])

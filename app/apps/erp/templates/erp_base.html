@@ -193,6 +193,36 @@
     <div id="enc-msg"></div>
   </div></dialog>
 {% endif %}
+{# ===================================================================
+   ⚑ O MODAL-PONTE DA PESSOA (26/11/2026) — `abrirPessoa(id, aba)`.
+
+   Pedido dele: *"todas as telas que têm relação com a pessoa, eu poder abrir
+   de um único local, e esse ambiente ser partilhado em todas as áreas (…)
+   Em resumo essa nova tela seria apenas uma ponte para as demais telas. Abre
+   um modal com todas as abas que podemos clicar que se relacionam com o
+   colaborador. Mas tudo abrindo dentro do mesmo modal."*
+
+   UM modal, o MESMO em toda tela do ERP e do ponto. No alto, quem é a pessoa;
+   embaixo, as abas — cada uma é a tela que já existe, embutida (sem menu).
+   Quais abas aparecem é o servidor que diz (`/erp/api/pessoa/<id>/ambiente`),
+   pela permissão de cada tela. Uma aba aberta fica carregada enquanto o modal
+   está aberto: voltar a ela não recarrega.
+   =================================================================== #}
+<dialog id="dlg-ambiente" style="width:97vw; max-width:1500px; height:94vh; max-height:94vh;
+        padding:0; overflow:hidden">
+  <div style="display:flex; flex-direction:column; height:100%">
+    <div class="dlg-topo" style="align-items:flex-start">
+      <div style="flex:1; min-width:0">
+        <h3 id="amb-nome" style="margin:0">—</h3>
+        <div id="amb-sub" style="font-size:13px; opacity:.85; margin-top:2px"></div>
+      </div>
+      <button class="topo-btn" type="button" onclick="els('dlg-ambiente').close()">Fechar</button>
+    </div>
+    <div id="amb-abas" style="display:flex; gap:4px; flex-wrap:wrap; padding:8px 12px 0;
+         border-bottom:1px solid var(--borda, #D5DCE8); background:var(--fundo, #F4F6FA)"></div>
+    <div id="amb-corpo" style="position:relative; flex:1; min-height:0; background:#fff"></div>
+  </div>
+</dialog>
 
 <div class="ia-painel" id="ia-painel" hidden role="dialog"
      aria-label="Assistente do ERP">
@@ -1157,12 +1187,59 @@ function aplicarBuscaEmListasLongas(raiz) {
   });
 }
 
+// ⚑ A MESMA REGRA PARA LISTA DE CAIXINHAS (24/11/2026). Ele, marcando as
+// obras de um operador: *"isso aí já é básico e já é para estar assim, nas
+// regras gerais do sistema (…) As obras não é pesquisável. Aí fica sem
+// condições."* A busca automática só olhava <select>; a lista de MARCAR
+// (`.filtro-opcoes`, várias escolhas) ficava de fora — e é justamente a de
+// obras, empresas e projetos do cadastro de operador. Agora toda lista de
+// caixinhas acima do limite ganha o campo, sozinha, nesta e na próxima tela.
+// Quem já monta busca própria (os filtros laterais) é respeitado: se há um
+// campo de busca logo antes ou dentro, não se cria outro. Exceção, como no
+// <select>: `data-sem-busca` no contêiner.
+function _semAcentoDaBusca(t){
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function aplicarBuscaEmCaixinhas(raiz) {
+  const alvos = [];
+  if (raiz && raiz.classList && raiz.classList.contains("filtro-opcoes")) alvos.push(raiz);
+  if (raiz && raiz.querySelectorAll) alvos.push(...raiz.querySelectorAll(".filtro-opcoes"));
+  alvos.forEach(cx => {
+    if (cx.dataset.temBusca || cx.hasAttribute("data-sem-busca")) return;
+    if (cx.children.length <= LIMITE_PARA_BUSCA) return;
+    const antes = cx.previousElementSibling;
+    if (cx.querySelector('input[type="search"]')
+        || (antes && antes.matches && antes.matches('input[type="search"]'))) return;
+    cx.dataset.temBusca = "1";
+    const campo = document.createElement("input");
+    campo.type = "search";
+    campo.placeholder = "digite para filtrar…";
+    campo.style.cssText = "width:100%; margin-bottom:4px; padding:7px 9px;" +
+      "border:1px solid var(--borda-forte); border-radius:8px; font-size:13px";
+    cx.parentNode.insertBefore(campo, cx);
+    campo.addEventListener("input", () => {
+      const q = _semAcentoDaBusca(campo.value.trim());
+      [...cx.children].forEach(item => {
+        // O que está MARCADO continua à vista: filtrar não pode esconder uma
+        // escolha já feita e deixar parecer que ela sumiu.
+        const marcado = !!item.querySelector("input[type=checkbox]:checked");
+        item.style.display = (!q || marcado || _semAcentoDaBusca(item.textContent).includes(q))
+          ? "" : "none";
+      });
+    });
+  });
+}
+
 // Observa a página inteira: as listas longas quase sempre nascem dentro de uma
 // caixa de diálogo montada na hora, depois que a tela já carregou.
 new MutationObserver(registros => {
   for (const r of registros) {
+    // A lista de caixinhas que já existia e recebeu os itens agora.
+    if (r.target && r.target.classList && r.target.classList.contains("filtro-opcoes"))
+      aplicarBuscaEmCaixinhas(r.target);
     for (const no of r.addedNodes) {
       if (no.nodeType !== 1) continue;
+      aplicarBuscaEmCaixinhas(no);
       if (no.tagName === "SELECT") { aplicarBuscaEmListasLongas(no.parentNode); }
       // O padrão mais comum do ERP: o <select> já está no HTML e as opções
       // chegam depois, por innerHTML. Aqui quem nasce é a <option>.
@@ -1191,6 +1268,7 @@ new MutationObserver(registros => {
 
 document.addEventListener("DOMContentLoaded", () => {
   aplicarBuscaEmListasLongas();
+  aplicarBuscaEmCaixinhas(document.body);
   aplicarMascaras();
   aportuguesarEscolhaDeArquivo();
   explicarCelulasCortadas();
@@ -1563,7 +1641,168 @@ function aviso(alvo, texto, tipo) {
 //
 // `FormData` fica de fora de propósito — nele o navegador monta o `boundary`
 // sozinho, e fixar o tipo à mão quebra o envio de arquivo.
+// ---------------------------------------------------------------------------
+// ⚑ O BOTÃO MOSTRA QUE ESTÁ TRABALHANDO (26/11/2026). Ele: *"Você clica no
+// botão e você fica na dúvida se está havendo algum processamento ou não (…)
+// eu clico ler agora e eu fico na dúvida se a leitura está acontecendo ou não,
+// porque a tela fica parada."* Vale para o ERP inteiro, num lugar só: toda
+// chamada ao servidor que nasce de um clique (até 1 s depois dele) desativa o
+// botão clicado, põe ⏳ nele e mostra "Processando…" no alto, até a resposta.
+// Resposta rápida (menos de 0,3 s) não pisca nada.
+// ---------------------------------------------------------------------------
+const OCUPADO = {botao: null, quando: 0, abertas: 0, timer: null};
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("button, .btn, a.link-btn");
+  if (b) { OCUPADO.botao = b; OCUPADO.quando = Date.now(); }
+}, true);
+let FAIXA_OCUPADO = null;
+function _faixaOcupado(mostrar){
+  let f = FAIXA_OCUPADO;
+  if (!f && mostrar) {
+    f = FAIXA_OCUPADO = document.createElement("div");
+    f.textContent = "⏳ Processando…";
+    f.style.cssText = "position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:2147483647;"
+      + "background:#10233F; color:#fff; padding:6px 14px; border-radius:999px; font:600 13px system-ui;"
+      + "box-shadow:0 4px 14px rgba(0,0,0,.25)";
+    document.body.appendChild(f);
+  }
+  if (f) f.style.display = mostrar ? "" : "none";
+  // A faixa também por cima de janela aberta (top layer): ela é posta dentro
+  // da última janela modal aberta, se houver.
+  const aberta = [...document.querySelectorAll("dialog[open]")].pop();
+  if (f && mostrar && aberta && f.parentElement !== aberta) aberta.appendChild(f);
+  if (f && mostrar && !aberta && f.parentElement !== document.body) document.body.appendChild(f);
+}
+function _comecouTrabalho(){
+  const b = (Date.now() - OCUPADO.quando < 1000) ? OCUPADO.botao : null;
+  OCUPADO.botao = null;
+  OCUPADO.abertas++;
+  clearTimeout(OCUPADO.timer);
+  OCUPADO.timer = setTimeout(() => { if (OCUPADO.abertas > 0) _faixaOcupado(true); }, 300);
+  if (b && b.tagName === "BUTTON" && !b.disabled && !b.dataset.ocupado) {
+    b.dataset.ocupado = "1";
+    b.disabled = true;
+    b.dataset.textoAntes = b.innerHTML;
+    setTimeout(() => { if (b.dataset.ocupado) b.innerHTML = "⏳ " + b.dataset.textoAntes; }, 300);
+    return b;
+  }
+  return null;
+}
+function _terminouTrabalho(b){
+  OCUPADO.abertas = Math.max(0, OCUPADO.abertas - 1);
+  if (!OCUPADO.abertas) { clearTimeout(OCUPADO.timer); _faixaOcupado(false); }
+  if (b && b.dataset.ocupado) {
+    if (b.dataset.textoAntes !== undefined) b.innerHTML = b.dataset.textoAntes;
+    delete b.dataset.ocupado; delete b.dataset.textoAntes;
+    b.disabled = false;
+  }
+}
+
+// ⚑ O DIÁRIO DO AGENTE (26/11/2026) — a tabela das ações que ele fez sozinho,
+// com ✔ Certo / ✘ Errado. Usada dentro da solicitação e na aba "Diário do
+// agente" de Contabilidade e agente (`agente_diario`).
+// Data e hora de um instante do servidor (que vem em UTC) no horário da obra.
+function quandoBR(iso){
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("pt-BR", {timeZone: "America/Fortaleza",
+      day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"})
+      .replace(",", "");
+  } catch(e){ return iso.slice(0, 16).replace("T", " "); }
+}
+
+function desenharAcoesDoAgente(acoes, comPedido){
+  const sel = a => a.revisao === "CERTO" ? `<span class="etiqueta verde">✔ certo</span>`
+    : a.revisao === "ERRADO" ? `<span class="etiqueta vermelho" title="${escapar(a.comentario || "")}">✘ errado</span>`
+    : `<button class="btn secundario" data-ag-certo="${a.id}">✔ Certo</button>
+       <button class="btn secundario" data-ag-errado="${a.id}">✘ Errado…</button>`;
+  return `<div class="tabela-rolagem"><table><tbody>${acoes.map(a => `<tr>
+    <td style="white-space:nowrap" class="dados">${quandoBR(a.criado_em)}</td>
+    ${comPedido ? `<td class="dados" style="white-space:nowrap">${a.solicitacao_id
+      ? `<a href="#" class="link-btn" data-ag-sol="${a.solicitacao_id}">${escapar(a.solicitacao_numero || "")}</a>`
+      : "—"}<br><small>${escapar(a.pessoa || "")}</small></td>` : ""}
+    <td><b>${escapar(a.acao_rotulo || a.acao)}</b><br><small class="desc">${escapar(a.texto || "")}</small>
+      ${a.revisao === "ERRADO" && a.comentario ? `<br><small><i>${escapar(a.comentario)}</i>
+        — ${escapar(a.revisado_por_nome || "")}</small>` : ""}</td>
+    <td style="white-space:nowrap">${sel(a)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function ligarRevisaoDoAgente(lugar, depois){
+  const revisar = async (id, revisao, comentario) => {
+    await api(`/erp/api/dp/agente/acoes/${id}/revisao`, {method: "POST",
+      body: JSON.stringify({revisao, comentario: comentario || ""})});
+    if (depois) depois();
+  };
+  lugar.querySelectorAll("[data-ag-certo]").forEach(b => b.addEventListener("click", () =>
+    revisar(b.dataset.agCerto, "CERTO").catch(e => alert(e.message))));
+  lugar.querySelectorAll("[data-ag-errado]").forEach(b => b.addEventListener("click", async () => {
+    const r = await perguntar({titulo: "O agente errou aqui", textoOk: "Marcar como errado",
+      aviso: "Diga o que estava errado e o que era para ter feito. É isto que vira o ajuste "
+           + "do agente — traga para o chat do DP para mudar a regra.",
+      campos: [{nome: "comentario", rotulo: "O que era para ter feito", tipo: "textarea"}]});
+    if (r) revisar(b.dataset.agErrado, "ERRADO", r.comentario).catch(e => alert(e.message));
+  }));
+}
+
+// ⚑ O QUE A CONTABILIDADE RESPONDEU (26/11/2026) — o texto de cada resposta
+// lida pela caixa e os documentos que vieram nelas, dentro do pedido. Usado
+// pela tela da Contabilidade e pelo pedido ao DP (`contabilidade.o_que_voltou`).
+// ⚑ O ARQUIVO ABRE NA JANELA, NÃO NOUTRA ABA (30/11/2026). Ele: *"esse
+// arquivo dos e-mails, o correto é que ele abra no modal."* Qualquer link com
+// `data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre aqui — por
+// cima da janela que estiver aberta. A janela nasce na hora, uma só.
+let _JANELA_DO_ARQUIVO = null;
+function verArquivoNaJanela(anexoId, nome){
+  if (!_JANELA_DO_ARQUIVO) {
+    _JANELA_DO_ARQUIVO = document.createElement("dialog");
+    _JANELA_DO_ARQUIVO.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DO_ARQUIVO);
+    _JANELA_DO_ARQUIVO.addEventListener("close", () => { _JANELA_DO_ARQUIVO.innerHTML = ""; });
+  }
+  const url = `/erp/anexo/${encodeURIComponent(anexoId)}`;
+  _JANELA_DO_ARQUIVO.innerHTML = `<div style="display:flex; flex-direction:column; height:100%">
+    <div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
+      <b style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapar(nome || "documento")}</b>
+      <a class="btn secundario" href="${url}" download="${escapar(nome || "documento")}">⬇ Baixar</a>
+      <button class="btn" type="button" data-fechar-arquivo="1">Fechar</button></div>
+    <iframe src="${url}" title="documento" style="flex:1; border:0; width:100%; background:#fff"></iframe>
+  </div>`;
+  _JANELA_DO_ARQUIVO.querySelector("[data-fechar-arquivo]").addEventListener("click",
+    () => _JANELA_DO_ARQUIVO.close());
+  _JANELA_DO_ARQUIVO.showModal();
+}
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-ver-anexo]");
+  if (!a) return;
+  ev.preventDefault();
+  verArquivoNaJanela(a.dataset.verAnexo, a.dataset.nome || a.textContent.trim());
+});
+
+function blocoDoQueVoltou(p){
+  const rs = p.respostas || [], ds = p.documentos_que_voltaram || [];
+  if (!rs.length && !ds.length) return "";
+  const quando = r => (r.recebido_em || r.processado_em || "").slice(0, 16).replace("T", " ");
+  return `<div style="margin-top:12px; border-left:4px solid var(--verde, #1C6B3C); padding:8px 12px;
+      background:#E8F6EE; border-radius:8px"><b>O que a contabilidade respondeu</b>
+    ${ds.length ? `<div style="margin-top:6px"><small>Documentos que vieram (já no Arquivo da pessoa):</small>
+      ${ds.map(d => `<div>📎 <a href="/erp/anexo/${d.anexo_id}" data-ver-anexo="${d.anexo_id}"
+          data-nome="${escapar(d.nome || "documento")}">${escapar(d.nome || d.tipo || "documento")}</a>
+        ${d.tipo ? `<small class="desc">· ${escapar(d.tipo)}</small>` : ""}</div>`).join("")}</div>` : ""}
+    ${rs.map(r => `<details style="margin-top:6px" ${rs.length === 1 ? "open" : ""}>
+      <summary><small>${escapar(quando(r))} · ${escapar(r.de || "")} · ${r.anexos || 0} anexo(s)</small></summary>
+      <div style="white-space:pre-wrap; font-size:13px; background:#fff; border-radius:6px; padding:8px;
+           max-height:240px; overflow:auto; margin-top:4px">${escapar(r.assunto || "")}\n\n${escapar(r.corpo || "(texto não guardado — resposta lida antes de 26/11/2026)")}</div>
+    </details>`).join("")}
+  </div>`;
+}
+
 async function api(url, opcoes) {
+  const botao = _comecouTrabalho();
+  try { return await _api(url, opcoes); }
+  finally { _terminouTrabalho(botao); }
+}
+
+async function _api(url, opcoes) {
   if (opcoes && typeof opcoes.body === "string") {
     const temTipo = Object.keys(opcoes.headers || {})
       .some(h => h.toLowerCase() === "content-type");
@@ -1950,7 +2189,7 @@ function blocoDeDatasDoDocumento(prefixo, g, d){
   const rotulo = d.rotulo_validade || "Vale até";
   const valor = d.campo_validade ? (d.valor_validade || "") : (g.validade || "");
   const emissao = d.emissao || g.emissao || "";
-  const falta = g.tipo_vence && !valor;
+  const falta = g.tipo_vence && !valor && !g.tipo_validade_padrao_meses;
   const faltaComp = g.tipo_por_competencia && !g.competencia;
   const extras = (d.extras || []).map(x => `
     <div class="campo"><label>${escapar(x.rotulo)}</label>
@@ -1977,9 +2216,11 @@ function blocoDeDatasDoDocumento(prefixo, g, d){
           <input id="${prefixo}-dt-emissao" type="date" value="${escapar(emissao)}"
             oninput="recalcularDiasDaVigencia('${prefixo}')"></div>
         ${extras}
-        ${g.tipo_vence ? `<div class="campo"><label>${escapar(rotulo)} *</label>
+        ${g.tipo_vence ? `<div class="campo"><label>${escapar(rotulo)}${g.tipo_validade_padrao_meses ? "" : " *"}</label>
           <input id="${prefixo}-dt-validade" type="date" value="${escapar(valor)}"
-            oninput="recalcularDiasDaVigencia('${prefixo}', true)"></div>` : ""}
+            oninput="recalcularDiasDaVigencia('${prefixo}', true)">
+          ${g.tipo_validade_padrao_meses ? `<div class="dica">O papel não traz vencimento: em branco, o sistema
+            conta ${g.tipo_validade_padrao_meses} meses a partir da emissão.</div>` : ""}</div>` : ""}
         ${g.tipo_vence && d.aceita_dias ? `<div class="campo">
           <label>ou prazo, em dias</label>
           <input id="${prefixo}-dt-dias" inputmode="numeric" placeholder="365"
@@ -2053,7 +2294,8 @@ function datasDoDocumento(prefixo, g, d){
   const validade = g.tipo_vence ? pegar(prefixo + "-dt-validade") : "";
   const comp = g.tipo_por_competencia ? pegar(prefixo + "-dt-comp") : "";
   const rotulo = (d.rotulo_validade || "Vale até").toLowerCase();
-  if (g.tipo_vence && !validade) {
+  // O ASO (26/11/2026): em branco, o sistema calcula — ver `datasDoDocumento`.
+  if (g.tipo_vence && !validade && !g.tipo_validade_padrao_meses) {
     return {ok: false, erro: `Informe ${rotulo} — está logo acima, em “Datas do `
             + `documento”. Dá para digitar a data ou o prazo em dias.`};
   }
@@ -2224,6 +2466,118 @@ function marcarCampoDigitado(entrada, attrMarca, campo){
   new MutationObserver(contar).observe(aside, {childList: true, subtree: true});
   contar();
 })();
+</script>
+<script>
+// ===========================================================================
+// O MODAL-PONTE DA PESSOA — ver o comentário no <dialog id="dlg-ambiente">.
+// `abrirPessoa(id)` abre na primeira aba; `abrirPessoa(id, "ponto", {aba:
+// "mes", competencia: "2026-11"})` abre numa aba e passa o recado à tela de
+// dentro. As telas de dentro conversam com o modal por mensagem:
+//   · "bws-pessoa"  {acao: "aba", aba, recarregar} — trocar de aba;
+//   · "bws-ficha"   {acao: "editar" | "documentos"} — a ficha do ponto pede o
+//     cadastro ou os documentos: viram abas daqui;
+//   · "bws-cadastro" {acao: "gravou"} — o cadastro mudou: o cabeçalho e as
+//     outras abas abertas são recarregados.
+// ===========================================================================
+const AMB = {id: null, abas: [], atual: null, quadros: {}, sujas: new Set()};
+
+async function abrirPessoa(id, aba, extra){
+  if (!id) return;
+  const dlg = els("dlg-ambiente");
+  if (AMB.id !== Number(id)) fecharQuadrosDaPessoa();
+  AMB.id = Number(id);
+  els("amb-nome").textContent = "Carregando…";
+  els("amb-sub").textContent = "";
+  if (!dlg.open) dlg.showModal();
+  let d;
+  try { d = await api(`/erp/api/pessoa/${AMB.id}/ambiente`); }
+  catch (e) {
+    els("amb-nome").textContent = "Não foi possível abrir a pessoa";
+    els("amb-sub").textContent = e.message || "";
+    els("amb-abas").innerHTML = ""; return;
+  }
+  pintarCabecaDoAmbiente(d.pessoa);
+  AMB.abas = d.abas || [];
+  els("amb-abas").innerHTML = AMB.abas.map(a => `<button type="button" data-amb="${a.chave}"
+      style="border:0; border-bottom:3px solid transparent; background:none; padding:8px 12px;
+             font:inherit; font-weight:600; cursor:pointer; color:var(--tinta, #10233F)">${escapar(a.rotulo)}</button>`).join("");
+  els("amb-abas").querySelectorAll("[data-amb]").forEach(b =>
+    b.addEventListener("click", () => mostrarAbaDoAmbiente(b.dataset.amb)));
+  if (!AMB.abas.length) {
+    els("amb-corpo").innerHTML = `<div class="aviso alerta" style="margin:16px">Nada desta pessoa está liberado para o seu perfil.</div>`;
+    return;
+  }
+  mostrarAbaDoAmbiente(AMB.abas.some(a => a.chave === aba) ? aba : AMB.abas[0].chave, extra);
+}
+
+function pintarCabecaDoAmbiente(p){
+  els("amb-nome").textContent = p.nome || "—";
+  els("amb-sub").textContent = [p.cpf ? "CPF " + p.cpf : "", p.cargo,
+    p.obra ? `${p.obra}${p.obra_nome ? " — " + p.obra_nome : ""}` : "",
+    p.vinculo, p.etapa || p.situacao].filter(Boolean).join(" · ");
+}
+
+function mostrarAbaDoAmbiente(chave, extra){
+  const a = AMB.abas.find(x => x.chave === chave);
+  if (!a) return;
+  AMB.atual = chave;
+  els("amb-abas").querySelectorAll("[data-amb]").forEach(b => {
+    const ativa = b.dataset.amb === chave;
+    b.style.borderBottomColor = ativa ? "var(--amarelo, #F4B942)" : "transparent";
+    b.style.background = ativa ? "#fff" : "none";
+  });
+  let q = AMB.quadros[chave];
+  const precisa = !q || AMB.sujas.has(chave) || (extra && Object.keys(extra).length);
+  if (!q) {
+    q = document.createElement("iframe");
+    q.title = a.rotulo;
+    q.style.cssText = "position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff";
+    els("amb-corpo").appendChild(q);
+    AMB.quadros[chave] = q;
+  }
+  if (precisa) {
+    const url = new URL(a.url, location.origin);
+    Object.entries(extra || {}).forEach(([k, v]) => { if (v != null && v !== "") url.searchParams.set(k, v); });
+    q.src = url.pathname + url.search;
+    AMB.sujas.delete(chave);
+  }
+  Object.entries(AMB.quadros).forEach(([k, f]) => f.style.display = k === chave ? "" : "none");
+}
+
+function fecharQuadrosDaPessoa(){
+  Object.values(AMB.quadros).forEach(f => f.remove());
+  AMB.quadros = {}; AMB.sujas = new Set(); AMB.atual = null;
+}
+
+els("dlg-ambiente").addEventListener("close", () => { fecharQuadrosDaPessoa(); AMB.id = null; });
+
+window.addEventListener("message", async ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || !els("dlg-ambiente").open) return;
+  const deDentro = Object.values(AMB.quadros).some(f => f.contentWindow === ev.source);
+  if (!deDentro) return;
+  if (d.tipo === "bws-pessoa" && d.acao === "aba") {
+    if (d.recarregar) AMB.sujas.add(d.aba);
+    mostrarAbaDoAmbiente(d.aba);
+  } else if (d.tipo === "bws-ficha" && (d.acao === "editar" || d.acao === "documentos")) {
+    mostrarAbaDoAmbiente(d.acao === "editar" ? "cadastro" : "documentos");
+  } else if (d.tipo === "bws-cadastro" && d.acao === "gravou") {
+    // O cadastro mudou: as outras abas abertas leem de novo quando voltarem.
+    Object.keys(AMB.quadros).forEach(k => { if (k !== AMB.atual) AMB.sujas.add(k); });
+    try { pintarCabecaDoAmbiente((await api(`/erp/api/pessoa/${AMB.id}/ambiente`)).pessoa); }
+    catch (e) { /* o cabeçalho fica como estava */ }
+  }
+});
+
+// Atalho de qualquer tela: um elemento com data-abrir-ambiente="ID" (e, se
+// quiser, data-ambiente-aba="ponto") abre o modal ao clicar. Nome próprio de
+// propósito: "data-pessoa" já é usado pelo ponto e pela tela de Uso.
+document.addEventListener("click", ev => {
+  const alvo = ev.target.closest && ev.target.closest("[data-abrir-ambiente]");
+  if (!alvo || !alvo.dataset.abrirAmbiente) return;
+  ev.preventDefault();
+  abrirPessoa(Number(alvo.dataset.abrirAmbiente), alvo.dataset.ambienteAba || undefined);
+});
 </script>
 {% block scripts %}{% endblock %}
 

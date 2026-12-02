@@ -69,7 +69,7 @@ def _titulo(cenario, n, *, status=StatusTitulo.APROVADO, valor="1000.00",
     s.add(t)
     s.flush()
     s.add(Parcela(titulo_id=t.id, numero=1,
-                  vencimento=vencimento or date(2026, 12, 1),
+                  vencimento=vencimento or (date.today() + timedelta(days=60)),
                   valor=Decimal(valor), status=StatusParcela.ABERTA))
     s.add(Rateio(titulo_id=t.id, obra_id=(obra or cenario["obra_a"]).id,
                  valor=Decimal(valor), percentual=Decimal("100")))
