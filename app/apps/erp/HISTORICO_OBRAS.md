@@ -33,11 +33,19 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**Falta publicar (24/11/2026):** o espelho da C. Diários — a aba corrigida,
-treze campos novos e a fase. Está no ramo `claude/oi-vjvrn8`, testado, **sem
-migração**, esperando o "pode" dele.
+**NADA FALTA PUBLICAR NESTA ÁREA (02/12/2026, 2ª leva).** Foi para a `main`:
+a tela do fiscal servida pela PRÓPRIA tela do diário em modo só-leitura (a
+inventada foi apagada), as duas bombas de calendário consertadas, e o resto da
+leva de 02/12. **Sem migração nova** — a 134 (`diario_links`) foi publicada
+antes e ele já apertou o botão. A `main` tinha andado com uma leva do Análise de
+SPs; foi trazida para o ramo, juntou sem conflito, e a suíte inteira com banco
+de verdade deu **13.518 passados, 272 pulados, zero falhas (RC=0)**.
 
-**⚠️ DEPOIS DE PUBLICAR, ELE PRECISA RODAR A IMPORTAÇÃO** em Importar ›
+**JÁ PUBLICADO, mas ainda esperando UMA AÇÃO DELE (de 24/11/2026):** o espelho
+da C. Diários — a aba corrigida, treze campos novos e a fase — está na `main` e
+no ar. O código não falta mais; o que falta é ele rodar a importação.
+
+**⚠️ ELE PRECISA RODAR A IMPORTAÇÃO** em Importar ›
 Cadastro das obras (C. Diários): apertar "Conferir sem gravar" — **não precisa
 baixar nada, a leitura é online** — e, se bater, "Completar o cadastro".
 **Nada muda sozinho.** Esperado: ~179 obras mudam de fase e **98 somem do
