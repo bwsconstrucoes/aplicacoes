@@ -365,7 +365,7 @@ def test_confirmar_que_continua_antes_do_ultimo_dia_e_recusado(mundo):
     assert _estado(r, "CONTINUIDADE") == "AGUARDANDO"
     with pytest.raises(ErroValidacao) as e:
         proc.confirmar_continuidade(mundo["s"], r, {
-            "continua": "1", "tipo_contrato": "AUTONOMO_RPA"}, mundo["dp"])
+            "continua": "1", "tipo_contrato": "AUTONOMO_RPA", "valor_diaria": "120"}, mundo["dp"])
     assert "ainda não chegou" in str(e.value)
 
 
@@ -470,7 +470,8 @@ def test_a_rescisao_pedida_DEPOIS_de_virar_prestador_usa_a_carteira(mundo):
     r = _desligamento(mundo, continua="Sim, continua como prestador de serviço",
                       saida=ultimo, ultimo=ultimo)
     proc.confirmar_continuidade(s, r, {"continua": "1",
-                                       "tipo_contrato": "AUTONOMO_RPA"},
+                                       "tipo_contrato": "AUTONOMO_RPA",
+                                       "valor_diaria": "120"},
                                 mundo["dp"])
     s.flush()
     ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO",
@@ -948,3 +949,17 @@ def test_o_papel_para_imprimir_tem_o_texto_e_as_linhas_de_assinatura(mundo):
     assert pdf.startswith(b"%PDF") and len(pdf) > 1000
     depois = termos.do_pedido(s, sid)
     assert depois["id"] == t_["id"] and depois["situacao"] == "ABERTO"
+
+
+def test_passar_a_prestador_exige_os_minimos_de_uma_vez(mundo):
+    """02/12/2026 — ele: *"pergunta o tipo de vínculo, mas não coloca como
+    obrigatório. Aí você coloca confirmar, pensa que resolveu e na verdade não
+    resolveu."* Sem tipo de contrato e sem valor, recusa dizendo os dois."""
+    s = mundo["s"]
+    ultimo = HOJE - dt.timedelta(days=1)
+    r = _desligamento(mundo, continua="Sim, continua como prestador de serviço",
+                      saida=ultimo, ultimo=ultimo)
+    with pytest.raises(ErroValidacao) as e:
+        proc.confirmar_continuidade(s, r, {"continua": "1"}, mundo["dp"])
+    assert "tipo de contrato" in str(e.value) and "valor da diária" in str(e.value)
+    assert _estado(r, "CONTINUIDADE") != "FEITO"

@@ -1180,6 +1180,17 @@ def confirmar_continuidade(s: Session, sol: dict[str, Any],
         raise ErroValidacao("Diga se a pessoa continua ou não.")
 
     if resposta == "1":
+        # ⚑ 02/12/2026: os mínimos para virar prestador, ditos de uma vez (o
+        # dono confirmou sem o tipo de contrato e achou que tinha resolvido).
+        falta = [r for c, r in (("tipo_contrato", "o tipo de contrato do prestador"),)
+                 if not str(dados.get(c) or "").strip()]
+        if not str(dados.get("inicio") or "").strip() and inicio_padrao_como_prestador(pedido) is None:
+            falta.insert(0, "o primeiro dia como prestador")
+        if not (str(dados.get("valor_diaria") or "").strip()
+                or str(dados.get("valor_mes") or "").strip()):
+            falta.append("o valor da diária ou o valor do mês")
+        if falta:
+            raise ErroValidacao("Para passar a prestador, preencha " + ", ".join(falta) + ".")
         padrao = inicio_padrao_como_prestador(pedido)
         inicio = dados.get("inicio") or (padrao.isoformat() if padrao else None)
         svc_pessoas.passar_a_prestador(s, int(cid), {

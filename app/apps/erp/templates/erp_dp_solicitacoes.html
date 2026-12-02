@@ -1024,18 +1024,31 @@ async function confirmarContinuidade(p){
          + "de saída. <b>Não</b>: vira um desligamento comum, com a data de saída "
          + "do pedido — e a pessoa sai do ponto no dia seguinte a ela.",
     textoOk: "Confirmar",
+    {# ⚑ 02/12/2026 — ele: "pergunta o tipo de vínculo, mas não coloca como
+       obrigatório. Aí você coloca confirmar, pensa que resolveu e na verdade
+       não resolveu (…) tem que colocar os campos mínimos obrigatórios." Com
+       "Sim", o primeiro dia, o tipo de contrato e um dos dois valores passam a
+       ser exigidos AQUI, antes de sair — o servidor recusava, mas o recado ficava
+       escondido atrás da janela. Com "Não", esses campos nem aparecem. #}
     campos: [
       {nome: "continua", rotulo: "Continua?", tipo: "select", obrigatorio: true,
-       largura: 3, opcoes: [{valor: "1", rotulo: "Sim, continua como prestador"},
+       largura: 3, opcoes: [{valor: "", rotulo: "escolha…"},
+                            {valor: "1", rotulo: "Sim, continua como prestador"},
                             {valor: "0", rotulo: "Não continua"}]},
       {nome: "inicio", rotulo: "Primeiro dia como prestador", tipo: "date",
        largura: 3, valor: passo.inicio_padrao || "",
-       dica: "o dia seguinte ao último dia de carteira — só vale se continua"},
+       mostrar_se: v => v.continua === "1", obrigatorio_se: v => v.continua === "1",
+       dica: "o dia seguinte ao último dia de carteira"},
       {nome: "tipo_contrato", rotulo: "Tipo de contrato do prestador",
        tipo: "select", largura: 3,
-       opcoes: [{valor: "", rotulo: "—"}].concat(passo.tipos_contrato || [])},
-      {nome: "valor_diaria", rotulo: "Valor da diária (se diarista)", largura: 3},
-      {nome: "valor_mes", rotulo: "Valor do mês (se mensalista)", largura: 3},
+       mostrar_se: v => v.continua === "1", obrigatorio_se: v => v.continua === "1",
+       opcoes: [{valor: "", rotulo: "escolha…"}].concat(passo.tipos_contrato || [])},
+      {nome: "valor_diaria", rotulo: "Valor da diária (se diarista)", largura: 3,
+       mostrar_se: v => v.continua === "1",
+       obrigatorio_se: v => v.continua === "1" && !(v.valor_mes || "").trim()},
+      {nome: "valor_mes", rotulo: "Valor do mês (se mensalista)", largura: 3,
+       mostrar_se: v => v.continua === "1",
+       obrigatorio_se: v => v.continua === "1" && !(v.valor_diaria || "").trim()},
       {nome: "observacao", rotulo: "Observação", tipo: "textarea", largura: 6,
        linhas: 2},
     ]});

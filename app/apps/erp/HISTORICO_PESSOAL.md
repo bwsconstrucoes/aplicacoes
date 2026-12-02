@@ -568,6 +568,19 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (8) — "Continua como prestador": os campos mínimos passam a ser obrigatórios
+
+Ele: *"pergunta o tipo de vínculo, mas não coloca como obrigatório. Aí você coloca confirmar, pensa que
+resolveu e na verdade não resolveu. Não fica ticado, mas gera dúvida."* O servidor já recusava sem o tipo
+de contrato, mas o recado ficava atrás da janela.
+
+- A janela "continua como prestador?" começa em "escolha…". Com **Sim**, aparecem e passam a ser exigidos
+  o primeiro dia como prestador, o tipo de contrato e **um** dos dois valores (diária ou mês). Com **Não**,
+  esses campos nem aparecem.
+- O servidor (`confirmar_continuidade`) diz tudo o que falta de uma vez: o tipo de contrato, o valor e o
+  primeiro dia (este só quando não há o padrão, o dia seguinte ao último de carteira).
+- Teste: `test_passar_a_prestador_exige_os_minimos_de_uma_vez`. Sem migração.
+
 ### 02/12/2026 (7) — Ponto: aviso na troca de escala (registrado em `ponto/HISTORICO.md`)
 
 A escala "Escritório 4 horas" seguia dando falta porque a troca valia "a partir de hoje", e os dias já batidos
