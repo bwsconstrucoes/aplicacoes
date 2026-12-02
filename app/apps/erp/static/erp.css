@@ -1412,3 +1412,18 @@ dialog.largo .dlg-corpo { max-height: 86vh; }
 .exigido { color: var(--vermelho); font-weight: 700; margin-left: 2px; }
 .legenda-exigido { font-size: 12px; color: var(--tinta-suave); margin: 6px 0 0; }
 .legenda-exigido .exigido { margin-left: 0; }
+
+/* ===========================================================================
+   CAMPO LIDO — o valor como DOCUMENTO, não como formulário cinza (02/12/2026)
+
+   Pedido do dono, sobre a tela de quem fiscaliza: *"as informações, na tela de
+   preenchimento, não estariam da forma que é apresentada hoje. Porque não
+   seriam mais campos, seriam já o diário meio que preenchido."*
+
+   O ganho não é só de quem é de fora: campo desabilitado é um convite que não
+   abre — a pessoa clica, não acontece nada, e a tela parece quebrada. Quem só
+   OLHA (perfil de leitura) ganha o mesmo.
+   =========================================================================== */
+.campo-lido { padding: 7px 0 2px; white-space: pre-wrap; line-height: 1.45;
+              border-bottom: 1px solid var(--borda); }
+.campo-lido.sem-valor { color: var(--tinta-suave); }

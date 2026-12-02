@@ -268,7 +268,13 @@ def test_o_conjunto_de_rotas_publicas_e_pequeno_e_conhecido():
         # Link inválido, vencido e revogado respondem com recados DIFERENTES —
         # aqui isso é deliberado e não vaza nada: os três dizem respeito ao
         # próprio link de quem está com ele na mão, não à existência de outros.
-        "erp.pagina_diario_fiscal", "erp.api_diario_fiscal_dados",
+        # ⚑ 02/12/2026: a rota `/dados` SAIU. Ela carregava o período inteiro
+        # com todas as fotos embutidas — medido num mês real: 427 idas ao
+        # banco, 2,35 s e 464 KB numa tacada. A tela do fiscal passou a ser a
+        # TELA DO DIÁRIO em modo fiscal, que pede um dia por vez (30 ms, 3 KB).
+        "erp.pagina_diario_fiscal", "erp.api_diario_fiscal_cabecalho",
+        "erp.api_diario_fiscal_dia", "erp.api_diario_fiscal_calendario",
+        "erp.api_diario_fiscal_foto",
         "erp.api_diario_fiscal_observacao",
         # 02/12/2026: a FOLHA IMPRESSA para quem tem o link. Ele: *"era
         # interessante que a gente pudesse visualizar o diário para impressão.

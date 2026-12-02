@@ -13,6 +13,25 @@
    serve nem para a obra nem para sustentar pedido de prazo. #}
 
 {% block filtros %}
+  {# ⚑ NO MODO FISCAL a obra é FIXA — quem tem o link tem uma obra e um
+     período. Escolher obra e filtrar fase não faz sentido para quem está de
+     fora, e mostrar o que não funciona é pior que não mostrar. O resto da
+     coluna (mês, CALENDÁRIO e imprimir) continua igual, que é o que o dono
+     pediu: *"com o calendário no sidebar do mesmo jeito, mostrando o período
+     que está liberado no link."*
+
+     Os campos de escolher obra continuam no HTML, ESCONDIDOS: o resto da tela
+     lê a obra do `f-obra`, e tirá-lo obrigaria a mexer em vinte lugares. #}
+  {% if modo_fiscal %}
+  <div class="filtros-cab"><h2>A obra</h2></div>
+  <div class="campo">
+    <div id="obra-escolhida" class="desc"></div>
+    <select id="f-obra" data-sem-busca style="display:none"></select>
+    <input type="search" id="f-obra-busca" style="display:none">
+    <div id="obras-achadas" style="display:none"></div>
+  </div>
+  <div class="cartao-dica" id="fiscal-acesso" style="margin-bottom:12px"></div>
+  {% else %}
   <div class="filtros-cab">
     <h2>Obra</h2>
   </div>
@@ -67,6 +86,7 @@
       <option value="1">Todas, inclusive as concluídas</option>
     </select>
   </div>
+  {% endif %}
   {# O MÊS, COM SETAS — e o dia se escolhe no calendário (13/11/2026).
 
      Ele: *"tem aqui um filtro de dia, sendo que embaixo a gente tem um mês
@@ -109,6 +129,9 @@
     <button class="filtro-cab" type="button"><span>Calendário</span><span class="seta">▾</span></button>
     <div class="filtro-cont"><div id="cal"></div></div>
   </div>
+  {# A BUSCA POR TEXTO não existe no modo fiscal: ela varre a obra inteira,
+     e o link vale por um PERÍODO. Oferecer e depois recusar seria pior. #}
+  {% if not modo_fiscal %}
   {# PROCURAR PELO QUE FOI ESCRITO (10/11/2026). Ele: *"eu quero localizar um
      diário através de alguma informação que eu relatei."* Fica no filtro
      lateral, junto com obra e dia, porque é um jeito de CHEGAR no dia — e não
@@ -121,9 +144,13 @@
       equipamentos e no que a fiscalização escreveu. Acento não atrapalha.</small>
   </div>
   <div id="achados"></div>
-  {# O QUADRO DO MÊS é a tela inicial — este botão é a volta para ela. #}
+  {% endif %}
+  {# O QUADRO DO MÊS é a tela inicial — este botão é a volta para ela.
+     Não existe para quem entra pelo link: é a visão de TODAS as obras. #}
+  {% if not modo_fiscal %}
   <button class="btn secundario" id="btn-pendencias" style="width:100%; margin-top:12px">
     ◀ Quadro do mês (todas as obras)</button>
+  {% endif %}
   {# IMPRIMIR. Abre a folha do dia em outra aba, no modelo que o CONTRATO
      exige. A escolha entre os três modelos fica na própria folha, para ele
      poder folhear os formatos sem voltar aqui. #}
@@ -155,11 +182,36 @@
 
 {% block scripts %}
 <script>
-const PODE_LANCAR = {{ 'true' if pode.lancar_diario else 'false' }};
+// ⚑ MODO FISCAL (02/12/2026) — A MESMA TELA, LIDA PELO LINK.
+//
+// O dono, depois de eu entregar DUAS telas inventadas para quem fiscaliza:
+// *"a gente já tem uma plataforma pronta, que na minha opinião era para ter
+// utilizado ela como referência. A única diferença é que as informações, na
+// tela de preenchimento, não estariam da forma que é apresentada hoje —
+// seriam já o diário meio que preenchido (…) e a caixa lá para registrar as
+// informações da fiscalização, com o calendário no sidebar do mesmo jeito,
+// mostrando o período que está liberado no link."*
+//
+// É exatamente isto. Três coisas mudam, e nada mais:
+//
+//   1. **PODE_LANCAR é falso**, então a tela já se desenha só de leitura — o
+//      mesmo caminho de quem só tem permissão de olhar. Zero código novo.
+//   2. **As chamadas trocam de porta** (`enderecoDaVez`): a tela continua
+//      pedindo "o dia" e "o calendário"; quem responde é a rota do link.
+//   3. **A obra é fixa** e os botões de escolher obra/quadro/imprimir-link
+//      não existem — quem tem o link tem UMA obra e UM período.
+//
+// E o ganho que o dono sentiu antes de eu medir: a tela carrega **um dia**.
+// A minha tela inventada carregava o período inteiro com as fotos embutidas —
+// num mês real, 427 idas ao banco, 2,35 s e 464 KB numa tacada.
+const MODO_FISCAL = {{ 'true' if modo_fiscal else 'false' }};
+const TOKEN_FISCAL = {{ (token or '') | tojson }};
+const FISCAL = {{ (fiscal or {}) | tojson }};
+const PODE_LANCAR = {{ 'false' if modo_fiscal else ('true' if pode.lancar_diario else 'false') }};
 // Quem pode mexer no CADASTRO da obra — é outra permissão, e é a que decide
 // se o atalho "preencher agora" aparece. A trava de verdade é o @permissao da
 // rota; isto só evita oferecer um botão que responderia 403.
-const PODE_CONFIGURAR = {{ 'true' if pode.configurar else 'false' }};
+const PODE_CONFIGURAR = {{ 'false' if modo_fiscal else ('true' if pode.configurar else 'false') }};
 let OBRAS = [], DIA = null, HOJE = new Date().toISOString().slice(0, 10);
 
 // ⚑ O QUE CADA COR DO CALENDÁRIO QUER DIZER (13/11/2026).
@@ -240,7 +292,61 @@ function irPara(d){
   carregar();
 }
 
+// ---------------------------------------------------------------------------
+// O ARRANQUE DE QUEM ENTRA PELO LINK
+//
+// Sem lista de obras (é uma), sem quadro do mês (é uma obra) e sem busca por
+// texto (ela varre a obra inteira, e o link vale um período). O que sobra é o
+// que o dono pediu: a obra no alto, o calendário do período no sidebar, o dia
+// preenchido no meio e a caixa da fiscalização embaixo.
+// ---------------------------------------------------------------------------
+async function iniciarComoFiscal(){
+  let c;
+  try {
+    c = await api(`/erp/fiscal/${encodeURIComponent(TOKEN_FISCAL)}/cabecalho`);
+  } catch(e){
+    els("painel").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`;
+    return;
+  }
+  OBRAS = [{id: c.obra.id, codigo: c.obra.codigo, nome: c.obra.nome,
+            fase: "", rotulo: c.obra.rotulo}];
+  els("f-obra").innerHTML = `<option value="${c.obra.id}"></option>`;
+  els("f-obra").value = String(c.obra.id);
+  els("obra-escolhida").innerHTML =
+    `<b>${escapar(c.obra.rotulo)}</b>`
+    + (c.obra.contrato ? `<br>Contrato ${escapar(c.obra.contrato)}` : "");
+  const topo = els("topo-fiscal");
+  if (topo) topo.textContent = `${c.fiscal_nome}`
+    + (c.fiscal_orgao ? ` · ${c.fiscal_orgao}` : "");
+  els("fiscal-acesso").innerHTML =
+    `Você pode <b>ler</b> o diário de <b>${dataBR(c.de)}</b> a
+     <b>${dataBR(c.ate)}</b> e <b>registrar a observação da fiscalização</b> de
+     cada dia. O relato da obra não é alterado por aqui.
+     <br>O link vale até ${dataBR((c.expira_em || "").slice(0, 10))}.`;
+
+  // ⚑ ABRE NUM DIA QUE TEM DIÁRIO. Abrir no primeiro dia do período levava a
+  // um domingo em branco — e tela que abre vazia parece quebrada. A ordem é:
+  // hoje (se estiver dentro e escrito), senão o primeiro dia ESCRITO, senão o
+  // começo do período.
+  const dia = (HOJE >= c.de && HOJE <= c.ate && HOJE === c.primeiro_escrito)
+    ? HOJE : (c.primeiro_escrito || c.de);
+  els("f-data").value = dia;
+  montarMesEAno(dia.slice(0, 7));
+  els("f-data").addEventListener("change", carregar);
+  els("btn-mes-antes").addEventListener("click", () => andarMes(-1));
+  els("btn-mes-depois").addEventListener("click", () => andarMes(1));
+  els("f-mes-nome").addEventListener("change", trocouOMes);
+  els("f-ano").addEventListener("change", trocouOMes);
+  els("btn-papel").addEventListener("click", () =>
+    window.open(`/erp/fiscal/${encodeURIComponent(TOKEN_FISCAL)}/papel`, "_blank"));
+  mostrarObraEscolhida();
+  await carregar();
+}
+
 async function iniciar(){
+  // ⚑ O ARRANQUE PELO LINK é o mesmo arranque, com a obra já escolhida e o
+  // dia já no período — nada da tela muda depois daqui.
+  if (MODO_FISCAL) return iniciarComoFiscal();
   els("f-data").value = HOJE;
   montarMesEAno(HOJE.slice(0, 7));
   try {
@@ -442,10 +548,14 @@ function _semAcento(texto){
 function mostrarObraEscolhida(){
   const id = els("f-obra").value;
   const o = OBRAS.find(x => String(x.id) === String(id));
-  els("obra-escolhida").innerHTML = o
-    ? `<b>${escapar(rotuloObra(o))}</b> · <button class="link-btn"
-        id="btn-trocar-obra">trocar</button>`
-    : "Nenhuma obra escolhida — o quadro abaixo mostra todas.";
+  // "trocar" não existe pelo link: há UMA obra, e um botão que leva a lugar
+  // nenhum é pior que botão nenhum.
+  els("obra-escolhida").innerHTML = !o
+    ? "Nenhuma obra escolhida — o quadro abaixo mostra todas."
+    : MODO_FISCAL
+      ? `<b>${escapar(rotuloObra(o))}</b>`
+      : `<b>${escapar(rotuloObra(o))}</b> · <button class="link-btn"
+          id="btn-trocar-obra">trocar</button>`;
   const trocar = els("btn-trocar-obra");
   if (trocar) trocar.addEventListener("click", voltarAoQuadro);
 }
@@ -503,6 +613,31 @@ function ligarBusca(){
   });
 }
 
+// ⚑ A PORTA DA VEZ. No ERP a tela fala com `/erp/api/diario/<obra>...`; pelo
+// link, com `/erp/fiscal/<token>/...`. O corpo das respostas é o MESMO — é o
+// que permite a tela inteira continuar sem saber por onde entrou.
+//
+// Fica num lugar só, e de propósito: espalhar `if (MODO_FISCAL)` pelas vinte
+// chamadas da tela seria pedir para a vigésima primeira esquecer.
+// A foto tem porta própria: ela é servida como ARQUIVO, não como JSON.
+function enderecoDaFoto(id){
+  return MODO_FISCAL
+    ? `/erp/fiscal/${encodeURIComponent(TOKEN_FISCAL)}/anexo/${id}`
+    : `/erp/anexo/${id}`;
+}
+
+function enderecoDaVez(caminho){
+  if (!MODO_FISCAL) return caminho;
+  const t = encodeURIComponent(TOKEN_FISCAL);
+  if (/\/erp\/api\/diario\/\d+\/calendario/.test(caminho))
+    return `/erp/fiscal/${t}/calendario` + (caminho.split("?")[1] ? "?" + caminho.split("?")[1] : "");
+  if (/\/erp\/api\/diario\/\d+\/fiscalizacao/.test(caminho))
+    return `/erp/fiscal/${t}/observacao`;
+  if (/\/erp\/api\/diario\/\d+(\?|$)/.test(caminho))
+    return `/erp/fiscal/${t}/dia` + (caminho.split("?")[1] ? "?" + caminho.split("?")[1] : "");
+  return caminho;
+}
+
 async function carregar(){
   const obra = els("f-obra").value, data = els("f-data").value || HOJE;
   if (!obra) { pintarQuadro(); return; }
@@ -511,7 +646,7 @@ async function carregar(){
   els("f-data").value = data;
   montarMesEAno(data.slice(0, 7));
   try {
-    DIA = await api(`/erp/api/diario/${obra}?data=${data}`);
+    DIA = await api(enderecoDaVez(`/erp/api/diario/${obra}?data=${data}`));
     pintar();
     pintarCalendario();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
@@ -561,7 +696,10 @@ function blocoDaObra(){
         ${celula("Responsável técnico", o.responsavel_tecnico)}
         ${celula("Registro profissional", o.crea || o.art_rrt)}
       </div>
-      ${faltaParaAssinar(o).length ? `<div class="aviso ${
+      {# ⚠️ ESTE AVISO É PARA A EQUIPE DA BWS, não para quem fiscaliza: ele
+         diz que o CADASTRO da obra está incompleto. Mostrá-lo a quem está de
+         fora é expor um problema interno a quem vai cobrar por ele. #}
+      ${!MODO_FISCAL && faltaParaAssinar(o).length ? `<div class="aviso ${
           PODE_CONFIGURAR ? "alerta" : ""}" style="margin-top:10px">
         <b>O papel vai sair sem assinatura identificada.</b> Falta no cadastro
         desta obra: ${escapar(faltaParaAssinar(o).join(", "))}.
@@ -830,6 +968,34 @@ function blocoDoMaterial(){
 // ---------------------------------------------------------------------------
 // O QUE A PESSOA ESCREVE
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SÓ LEITURA MOSTRA O DIÁRIO PREENCHIDO, não um formulário cinza
+//
+// ⚑ Pedido do dono em 02/12/2026, sobre a tela de quem fiscaliza: *"as
+// informações, na tela de preenchimento, não estariam da forma que é
+// apresentada hoje. Porque não seriam mais campos, seriam já o diário meio
+// que preenchido."*
+//
+// Ele tem razão e o ganho não é só do fiscal: campo desabilitado é um convite
+// que não abre — a pessoa clica, não acontece nada, e a tela parece quebrada.
+// Quem só OLHA o diário (perfil de leitura, dentro do ERP) ganha o mesmo.
+//
+// Vazio aparece como traço, e não some: num documento, o campo em branco é
+// informação — diz que ninguém preencheu.
+// ---------------------------------------------------------------------------
+// O rótulo do tempo ("Bom", "Chuvoso") em vez da chave crua ("BOM"). A lista
+// vem do servidor no mesmo pedido do dia, então não há segunda verdade.
+function rotuloDoTempo(valor){
+  const t = (DIA.tempos || []).find(x => x.valor === valor);
+  return t ? t.rotulo : "";
+}
+
+function lido(valor){
+  const v = (valor || "").toString().trim();
+  return `<div class="campo-lido${v ? "" : " sem-valor"}">${
+    v ? escapar(v) : "—"}</div>`;
+}
+
 function blocoDoRelato(){
   const d = DIA.diario, so_leitura = !PODE_LANCAR;
   const anterior = DIA.relato_anterior || {};
@@ -842,10 +1008,12 @@ function blocoDoRelato(){
       ${DIA.sugere_sem_expediente && !DIA.existe ? `<div class="aviso">
         <b>${escapar(DIA.motivo_sem_expediente)}.</b> Já vem marcado como
         “não houve expediente”. Se houve, desmarque e escreva o relato.</div>` : ""}
-      <label class="opcao" style="margin:8px 0">
-        <input type="checkbox" id="d-sem" ${d.sem_expediente ? "checked" : ""}
-               ${so_leitura ? "disabled" : ""}>
-        <span class="rotulo">Não houve expediente neste dia</span></label>
+      ${so_leitura
+        ? (d.sem_expediente ? `<div class="aviso" style="margin:8px 0">
+             <b>Não houve expediente neste dia.</b></div>` : "")
+        : `<label class="opcao" style="margin:8px 0">
+        <input type="checkbox" id="d-sem" ${d.sem_expediente ? "checked" : ""}>
+        <span class="rotulo">Não houve expediente neste dia</span></label>`}
       <div id="d-corpo" class="${d.sem_expediente ? "oculto" : ""}">
         <div class="form-grade">
           {# Os ids vão ESCRITOS aqui, e não só dentro do ajudante: a trava
@@ -857,11 +1025,13 @@ function blocoDoRelato(){
              Marcar na tela é o que evita a pessoa escrever tudo, apertar
              Gravar e só então descobrir o que faltava. #}
           <div class="campo"><label for="d-manha">Tempo pela manhã
-            <b class="exigido">*</b></label>
-            ${listaDeTempo("d-manha", d.tempo_manha, so_leitura)}</div>
+            ${so_leitura ? "" : `<b class="exigido">*</b>`}</label>
+            ${so_leitura ? lido(rotuloDoTempo(d.tempo_manha))
+              : listaDeTempo("d-manha", d.tempo_manha, so_leitura)}</div>
           <div class="campo"><label for="d-tarde">Tempo pela tarde
-            <b class="exigido">*</b></label>
-            ${listaDeTempo("d-tarde", d.tempo_tarde, so_leitura)}</div>
+            ${so_leitura ? "" : `<b class="exigido">*</b>`}</label>
+            ${so_leitura ? lido(rotuloDoTempo(d.tempo_tarde))
+              : listaDeTempo("d-tarde", d.tempo_tarde, so_leitura)}</div>
         </div>
         {# O HORÁRIO JÁ VEM ESCRITO, conforme o dia da semana (7 às 17, e 7 às
            16 na sexta). Pedido dele em 09/11/2026: *"como se fosse assim,
@@ -869,10 +1039,11 @@ function blocoDoRelato(){
            pessoa que estiver preenchendo o diário muda."* #}
         <div class="campo" style="margin-top:10px">
           <label for="d-horario">Horário de trabalho</label>
+          ${so_leitura ? lido(d.horario_trabalho) : `
           <input id="d-horario" name="horario" value="${escapar(d.horario_trabalho || "")}"
-                 ${so_leitura ? "disabled" : ""} placeholder="7:00 às 17:00">
+                 placeholder="7:00 às 17:00">
           <small class="desc">Já vem preenchido conforme o dia da semana.
-            Se o horário foi outro, basta trocar.</small></div>
+            Se o horário foi outro, basta trocar.</small>`}</div>
         {# ⚑ EM PORTUGUÊS, E NÃO O JSON CRU (24/11/2026). Até aqui esta
            linha despejava o objeto inteiro na tela — e nunca ninguém viu,
            porque a coluna jamais foi preenchida. Agora é preenchida, então
@@ -890,9 +1061,10 @@ function blocoDoRelato(){
             consultada em ${dataHoraBR(d.clima_medido.consultado_em)}.</small>
           </div>` : ""}
         <div class="campo" style="margin-top:10px">
-          <label for="d-relato">Relato diário <b class="exigido">*</b></label>
-          <textarea id="d-relato" rows="6" ${so_leitura ? "disabled" : ""}
-            placeholder="O que foi feito hoje.">${escapar(d.relato || "")}</textarea></div>
+          <label for="d-relato">Relato diário ${so_leitura ? "" : `<b class="exigido">*</b>`}</label>
+          ${so_leitura ? lido(d.relato) : `
+          <textarea id="d-relato" rows="6"
+            placeholder="O que foi feito hoje.">${escapar(d.relato || "")}</textarea>`}</div>
         ${anterior.relato && PODE_LANCAR ? `<button class="link-btn" id="btn-ontem">
           ↩ trazer o relato de ${dataBR(anterior.data)}</button>` : ""}
         ${PODE_LANCAR && !so_leitura ? `<button class="link-btn"
@@ -914,30 +1086,35 @@ function blocoDoRelato(){
            apagaria o passado de todo dia que fosse reaberto. #}
         <div class="campo" style="margin-top:10px">
           <label>Ocorrências</label>
-          <textarea id="d-ocorrencias" rows="3" ${so_leitura ? "disabled" : ""}
+          ${so_leitura ? lido(d.ocorrencias) : `
+          <textarea id="d-ocorrencias" rows="3"
             placeholder="Reunião, visita técnica, acidente, chuva que parou o serviço."
             >${escapar(d.ocorrencias || "")}</textarea>
           <small class="desc">O que saiu do normal. Dia comum fica em
-            branco.</small>
+            branco.</small>`}
           ${PODE_LANCAR && !so_leitura ? `<button class="link-btn"
             data-melhorar="ocorrencias">✨ melhorar o texto</button>` : ""}</div>
         <div class="campo" style="margin-top:10px">
           <label>Histórico dos serviços</label>
-          <textarea id="d-historico" rows="3" ${so_leitura ? "disabled" : ""}
+          ${so_leitura ? lido(d.historico) : `
+          <textarea id="d-historico" rows="3"
             placeholder="Como o serviço vem caminhando."
             >${escapar(d.historico || "")}</textarea>
           <small class="desc">O andamento, em poucas linhas. O modelo que a
             Prefeitura exige imprime isto num quadro separado; nos outros
-            modelos ele entra junto com o relato.</small>
+            modelos ele entra junto com o relato.</small>`}
           ${PODE_LANCAR && !so_leitura ? `<button class="link-btn"
             data-melhorar="historico">✨ melhorar o texto</button>` : ""}</div>
+        ${so_leitura ? `
+        <div class="campo" style="margin-top:10px">
+          <label>A fiscalização esteve na obra</label>
+          ${lido(d.fiscalizacao_esteve
+            ? (d.fiscalizacao_quem || "sim") : "não")}</div>` : `
         <label class="opcao" style="margin-top:8px">
-          <input type="checkbox" id="d-fisc" ${d.fiscalizacao_esteve ? "checked" : ""}
-                 ${so_leitura ? "disabled" : ""}>
+          <input type="checkbox" id="d-fisc" ${d.fiscalizacao_esteve ? "checked" : ""}>
           <span class="rotulo">A fiscalização esteve na obra hoje</span></label>
         <div class="campo"><label>Quem esteve</label>
-          <input id="d-fisc-quem" value="${escapar(d.fiscalizacao_quem || "")}"
-                 ${so_leitura ? "disabled" : ""}></div>
+          <input id="d-fisc-quem" value="${escapar(d.fiscalizacao_quem || "")}"></div>`}
       </div>
       ${PODE_LANCAR ? `<div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
         <button class="btn" id="btn-salvar">Gravar</button>
@@ -1015,7 +1192,7 @@ function blocoDasFotos(){
       <h3>Fotos do dia <small>${fotos.length} de ${teto}</small></h3>
       <p class="cartao-dica">Elas saem no diário impresso, numa
         <b>folha de anexo</b> depois da folha do dia — o formato do RDO não
-        muda. Ficam guardadas no Google Drive da empresa.
+        muda.${MODO_FISCAL ? "" : " Ficam guardadas no Google Drive da empresa."}
         <b>Foto com localização sai carimbada</b> com a data, a hora e a
         coordenada, por cima da imagem, sem tapar o que ela mostra.</p>
       ${!DIA.existe ? `<div class="cartao-dica">Pode mandar a foto agora: ela
@@ -1024,8 +1201,8 @@ function blocoDasFotos(){
         gravar.</div>` : ""}
       ${fotos.length ? `<div class="fotos-grade">${fotos.map(f => `
         <figure class="foto-item">
-          <a href="/erp/anexo/${f.id}" target="_blank" title="abrir a foto inteira">
-            <img src="/erp/anexo/${f.id}" alt="${escapar(f.legenda || f.nome)}"
+          <a href="${enderecoDaFoto(f.id)}" target="_blank" title="abrir a foto inteira">
+            <img src="${enderecoDaFoto(f.id)}" alt="${escapar(f.legenda || f.nome)}"
                  loading="lazy"></a>
           <figcaption>
             ${podeMexer && !fechado
@@ -1316,7 +1493,7 @@ async function registrarObservacao(){
   const texto = els("d-obs-fisc").value.trim();
   if (!texto) { aviso("mensagem", "Escreva a observação.", "erro"); return; }
   try {
-    await api(`/erp/api/diario/${els("f-obra").value}/fiscalizacao`,
+    await api(enderecoDaVez(`/erp/api/diario/${els("f-obra").value}/fiscalizacao`),
       {method: "POST", headers: {"Content-Type": "application/json"},
        body: JSON.stringify({data: els("f-data").value, observacao: texto})});
     aviso("mensagem", "Observação registrada.", "ok");
@@ -1727,8 +1904,8 @@ async function pintarCalendario(){
   const [ano, numero] = mes.split("-").map(Number);
   let c;
   try {
-    c = await api(`/erp/api/diario/${els("f-obra").value}/calendario`
-                  + `?ano=${ano}&mes=${numero}`);
+    c = await api(enderecoDaVez(`/erp/api/diario/${els("f-obra").value}/calendario`
+                  + `?ano=${ano}&mes=${numero}`));
   } catch(e){ return; }
   const nomes = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
   const escolhido = els("f-data").value;
