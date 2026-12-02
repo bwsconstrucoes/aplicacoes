@@ -458,15 +458,25 @@ def test_a_triagem_aponta_desligamento_de_quem_ja_saiu(sessao_real, dono, pessoa
     WhatsApp, e o pedido anda um dia por pergunta."""
     from app.apps.erp.core import pessoal_solicitacoes as sp
     from app.apps.erp.core.cadastros import pessoas as svc
-    svc.desligar(sessao_real, pessoa.id, {"data_saida": "2026-11-30",
-                                          "forma_desligamento": "AVISO_TRABALHADO"},
+    # ⚠️ DATAS RELATIVAS A HOJE, e isto é CONSERTO de 01/12/2026 — a lição já
+    # estava escrita na fixture `pessoa` logo acima e não foi seguida aqui.
+    #
+    # Era `data_saida: "2026-11-30"`, data fixa, enquanto a pessoa é admitida
+    # HOJE. Funcionou enquanto "hoje" foi novembro; no dia 1º de dezembro a
+    # saída passou a ser ANTES da entrada, e o banco recusou com razão
+    # (`colaborador_vinculos_check`: demissão >= admissão). Nada no código
+    # tinha mudado — só o calendário virou o mês.
+    saida = date.today()
+    svc.desligar(sessao_real, pessoa.id,
+                 {"data_saida": saida.isoformat(),
+                  "forma_desligamento": "AVISO_TRABALHADO"},
                  dono)
     p = sp.abrir(sessao_real, {
         "tipo": "DESLIGAMENTO", "colaborador_id": pessoa.id,
         "forma_desligamento": "Demissão com Aviso Trabalhado",
         # Obrigatório desde 15/11/2026 — a trava do bug do ponto.
         "continua_prestador": "Não, está saindo da empresa",
-        "aviso_previo": "2026-12-01"}, dono)
+        "aviso_previo": (saida + timedelta(days=1)).isoformat()}, dono)
     r = ag.triagem(sessao_real, p["id"])
     assert any("já está desligado" in x for x in r["incoerencias"])
 

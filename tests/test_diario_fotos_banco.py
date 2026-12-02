@@ -77,7 +77,7 @@ def obra(sessao_real):
 def dia(sessao_real, obra, dono):
     quando = _ontem()
     svc.salvar(sessao_real, obra, quando,
-               {"relato": "Concretagem da laje do bloco B."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem da laje do bloco B."}, dono)
     sessao_real.flush()
     return quando
 
@@ -174,7 +174,7 @@ def test_o_dia_aberto_por_uma_foto_continua_sendo_cobrado(sessao_real, obra, don
 def test_escrever_o_relato_tira_o_dia_da_cobranca(sessao_real, obra, dono):
     quando = date.today() - timedelta(days=5)
     fotos.anexar(sessao_real, obra, quando, _jpeg(), "primeira.jpg", usuario=dono)
-    svc.salvar(sessao_real, obra, quando, {"relato": "Fôrma da viga V3."}, dono)
+    svc.salvar(sessao_real, obra, quando, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Fôrma da viga V3."}, dono)
     sessao_real.flush()
 
     quadro = svc.quadro_do_mes(sessao_real, quando.year, quando.month,
@@ -218,7 +218,7 @@ def test_tirar_foto_de_outro_dia_nao_funciona(sessao_real, obra, dia, dono):
     """Os números dos anexos são sequenciais. Sem esta conferência, mandar um
     número qualquer apagaria a foto de outro dia — ou de outra obra."""
     outro = dia - timedelta(days=1)
-    svc.salvar(sessao_real, obra, outro, {"relato": "Outro dia."}, dono)
+    svc.salvar(sessao_real, obra, outro, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Outro dia."}, dono)
     sessao_real.flush()
     alheia = fotos.anexar(sessao_real, obra, outro, _jpeg(), "alheia.jpg",
                           usuario=dono)

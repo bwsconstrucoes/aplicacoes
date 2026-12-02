@@ -802,6 +802,27 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 01/12/2026 — Contar falhas pela linha "FAILED" mente; o código de saída não (atravessa áreas)
+
+Continuação direta da entrada de 28/11 logo abaixo, e pelo mesmo mecanismo:
+**a suíte estava vermelha e foi lida como verde.**
+
+A rodada tinha **três falhas** e o contador devolveu **zero**, porque procurava
+linhas começando com `FAILED` — e com `-rs` as falhas não saem assim, saem como
+bloco na seção `FAILURES`. Só não virou "está verde, pode publicar" porque o
+`RC=1` estava impresso ao lado.
+
+⚠️ **A regra que fica, e ela é de uma linha: decida pelo RC.** `RC=0` ou nada
+feito. Contar falhas serve para saber QUANTAS; para saber SE, só o código de
+saída, que não tem como mentir. Anotado em `CLAUDE.md` › "Antes de commitar".
+
+**As três falhas, para o registro:** uma era ação nova sem tipo de trabalho
+classificado (a trava do relatório de uso, funcionando); as outras duas eram
+**bombas de calendário já publicadas**, de outras áreas, que estouraram na
+virada do mês — ver `app/apps/ponto/HISTORICO.md` e `HISTORICO_PESSOAL.md`.
+São a quarta e a quinta desta família nesta base, e todas têm a mesma
+assinatura: **nada no código mudou; o tempo passou.**
+
 ### 28/11/2026 — A `main` ficou TRÊS publicações vermelha sem ninguém ver, e agora dá para rodar os testes de banco no chat (atravessa áreas)
 
 **O que aconteceu:** as rodadas do GitHub em `1982f5e0` (27/11 18h39, Análise de

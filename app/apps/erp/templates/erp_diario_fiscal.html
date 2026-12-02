@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diário de obra — fiscalização</title>
+{# ===========================================================================
+   A TELA DE QUEM FISCALIZA (01/12/2026)
+
+   O dono: *"a gente precisa disponibilizar para fiscalização o acesso ao
+   diário (…) de repente a gente gerava um link específico para aquele diário,
+   para aquele período daquela obra (…) Eu quero uma coisa realmente simples.
+   O máximo que ele vai colocar é uma informação da fiscalização."*
+
+   ⚑ SEM `erp_base.html`, DE PROPÓSITO. Quem abre aqui é de outro órgão: o
+   menu de 38 telas, a barra do ERP e o assistente não são dele e só
+   confundiriam. Esta folha é só o que ele precisa — e é também o que garante
+   que nada do ERP vaza pela moldura.
+
+   ⚑ E O ESTILO É PRÓPRIO, não o `erp.css`. Mesma razão: a folha tem de abrir
+   igual no celular de quem está na obra, sem depender de nada do sistema.
+   =========================================================================== #}
+<style>
+  :root { --tinta:#1b2430; --suave:#5b6b7c; --fio:#d8dee6; --fundo:#eef1f5;
+          --azul:#1b3a5c; --verde:#0f766e; --vermelho:#B3261E; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fundo); color:var(--tinta);
+         font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+         padding:0 0 40px; }
+  header { background:var(--azul); color:#fff; padding:14px 16px; }
+  header h1 { margin:0; font-size:17px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.9; }
+  .envoltorio { max-width:760px; margin:0 auto; padding:0 14px; }
+  .aviso { background:#fff8e1; border:1px solid #f0d58c; border-radius:10px;
+           padding:10px 12px; margin:14px 0; font-size:13.5px; }
+  .aviso.ruim { background:#fdecea; border-color:#f3b4ae; }
+  .dia { background:#fff; border:1px solid var(--fio); border-radius:12px;
+         margin:14px 0; overflow:hidden; }
+  .dia > header { background:#f6f8fa; color:var(--tinta); padding:10px 14px;
+                  border-bottom:1px solid var(--fio); }
+  .dia > header b { font-size:15px; }
+  .dia > header span { color:var(--suave); font-size:13px; }
+  .corpo { padding:12px 14px; }
+  .rotulo { font-size:11.5px; text-transform:uppercase; letter-spacing:.5px;
+            color:var(--suave); font-weight:700; margin:12px 0 3px; }
+  .rotulo:first-child { margin-top:0; }
+  .texto { white-space:pre-wrap; }
+  .vazio { color:var(--suave); font-style:italic; }
+  .tempos { display:flex; gap:18px; flex-wrap:wrap; }
+  .fotos { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+           gap:8px; margin-top:6px; }
+  .fotos figure { margin:0; }
+  .fotos img { width:100%; height:110px; object-fit:cover; border-radius:8px;
+               border:1px solid var(--fio); display:block; }
+  .fotos figcaption { font-size:11.5px; color:var(--suave); margin-top:3px; }
+  .caixa-fisc { border-top:2px solid var(--verde); background:#f3faf9;
+                padding:12px 14px; }
+  .caixa-fisc .rotulo { color:var(--verde); }
+  textarea { width:100%; min-height:90px; padding:9px 10px; font:inherit;
+             border:1px solid var(--fio); border-radius:8px; resize:vertical;
+             background:#fff; }
+  .btn { background:var(--verde); color:#fff; border:0; border-radius:999px;
+         padding:9px 18px; font:inherit; font-weight:600; cursor:pointer;
+         margin-top:8px; }
+  .btn[disabled] { opacity:.5; cursor:default; }
+  .guardado { font-size:12.5px; color:var(--suave); margin-top:6px; }
+  .recado { font-size:13px; margin-top:6px; }
+  .recado.ok { color:var(--verde); }
+  .recado.erro { color:var(--vermelho); }
+  .rodape { text-align:center; color:var(--suave); font-size:12px;
+            margin:24px 0 0; }
+  @media (max-width:560px) { .fotos img { height:130px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="envoltorio">
+    <h1 id="titulo">Diário de obra</h1>
+    <p id="sub">carregando…</p>
+  </div>
+</header>
+
+<div class="envoltorio">
+  <div id="topo"></div>
+  <div id="dias"></div>
+  <p class="rodape">BWS Construções · ERP</p>
+</div>
+
+<script>
+const TOKEN = {{ token | tojson }};
+const els = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dataBR = d => (d || "").split("-").reverse().join("/");
+
+function avisar(texto, ruim){
+  els("topo").innerHTML = `<div class="aviso ${ruim ? "ruim" : ""}">${texto}</div>`;
+}
+
+async function carregar(){
+  let r;
+  try {
+    r = await (await fetch(`/erp/fiscal/${encodeURIComponent(TOKEN)}/dados`)).json();
+  } catch(e){
+    avisar("Não foi possível abrir. Tente de novo em alguns instantes.", true);
+    return;
+  }
+  if (!r.ok){
+    els("sub").textContent = "";
+    avisar(esc(r.erro || "Este link não está disponível."), true);
+    return;
+  }
+  els("titulo").textContent = `Diário de obra — ${r.obra.rotulo || ""}`;
+  els("sub").textContent =
+    `${dataBR(r.de)} a ${dataBR(r.ate)}`
+    + (r.obra.contrato ? ` · Contrato ${r.obra.contrato}` : "");
+  avisar(`<b>${esc(r.fiscal_nome)}</b>${r.fiscal_orgao ? " · " + esc(r.fiscal_orgao) : ""},
+    este link vale até <b>${dataBR((r.expira_em || "").slice(0,10))}</b>.
+    Você pode <b>ler</b> o diário do período e <b>escrever a observação da
+    fiscalização</b> de cada dia. O relato da obra não é alterado por aqui.`);
+  els("dias").innerHTML = (r.dias || []).map(cartaoDoDia).join("")
+    || `<div class="aviso">Nenhum diário escrito neste período.</div>`;
+  ligar();
+}
+
+function campo(rotulo, valor){
+  return `<div class="rotulo">${rotulo}</div>
+    <div class="${valor ? "texto" : "vazio"}">${valor ? esc(valor) : "—"}</div>`;
+}
+
+function cartaoDoDia(d){
+  const fotos = (d.fotos || []).length
+    ? `<div class="rotulo">Registro fotográfico</div>
+       <div class="fotos">${d.fotos.map(f => `<figure>
+         <img src="${esc(f.dados)}" alt="">
+         <figcaption>${esc(f.legenda || "sem legenda")}</figcaption></figure>`).join("")}</div>`
+    : "";
+  const corpo = d.sem_expediente
+    ? `<div class="vazio">Não houve expediente neste dia.</div>`
+    : `<div class="rotulo">Condições do tempo</div>
+       <div class="tempos"><span>Manhã: <b>${esc(d.tempo_manha || "—")}</b></span>
+         <span>Tarde: <b>${esc(d.tempo_tarde || "—")}</b></span></div>
+       ${campo("Relato do dia", d.relato)}
+       ${d.efetivo_total ? `<div class="rotulo">Efetivo em obra</div>
+          <div>${d.efetivo_total} pessoa(s)</div>` : ""}
+       ${d.ocorrencias ? campo("Ocorrências", d.ocorrencias) : ""}
+       ${d.historico ? campo("Histórico", d.historico) : ""}
+       ${d.equipamentos ? campo("Equipamentos", d.equipamentos) : ""}
+       ${fotos}`;
+  return `<section class="dia" data-dia="${esc(d.data)}">
+    <header><b>${dataBR(d.data)}</b> <span>· ${esc(d.dia_da_semana)}</span>
+      ${d.situacao === "FECHADO" ? ` <span>· fechado pela obra</span>` : ""}</header>
+    <div class="corpo">${corpo}</div>
+    <div class="caixa-fisc">
+      <div class="rotulo">Observação da fiscalização</div>
+      <textarea data-obs="${esc(d.data)}"
+        placeholder="O que a fiscalização registra sobre este dia.">${esc(d.obs_fiscalizacao || "")}</textarea>
+      <button class="btn" data-guardar="${esc(d.data)}">Guardar a observação</button>
+      ${d.obs_fiscalizacao_por
+        ? `<div class="guardado">Última: ${esc(d.obs_fiscalizacao_por)}</div>` : ""}
+      <div class="recado" data-recado="${esc(d.data)}"></div>
+    </div>
+  </section>`;
+}
+
+function ligar(){
+  document.querySelectorAll("[data-guardar]").forEach(b =>
+    b.addEventListener("click", () => guardar(b.dataset.guardar, b)));
+}
+
+async function guardar(dia, botao){
+  const caixa = document.querySelector(`[data-obs="${dia}"]`);
+  const recado = document.querySelector(`[data-recado="${dia}"]`);
+  const texto = (caixa.value || "").trim();
+  if (!texto){
+    recado.className = "recado erro";
+    recado.textContent = "Escreva a observação antes de guardar.";
+    return;
+  }
+  botao.disabled = true;
+  recado.className = "recado";
+  recado.textContent = "Guardando…";
+  try {
+    const r = await (await fetch(`/erp/fiscal/${encodeURIComponent(TOKEN)}/observacao`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({data: dia, texto})})).json();
+    recado.className = r.ok ? "recado ok" : "recado erro";
+    recado.textContent = r.ok
+      ? "Guardado. A obra passa a ver esta observação."
+      : (r.erro || "Não foi possível guardar.");
+  } catch(e){
+    recado.className = "recado erro";
+    recado.textContent = "Não foi possível guardar. Tente de novo.";
+  }
+  botao.disabled = false;
+}
+
+carregar();
+</script>
+</body>
+</html>

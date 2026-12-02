@@ -3,9 +3,27 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário no fechamento
+
+O teste `test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` quebrava na
+**virada do mês**, e estava vermelho na `main` publicada.
+
+**A causa, que é sutil:** ele pegava "os dias úteis DESTE mês antes de hoje" e,
+não achando nenhum (dia 1º), caía nos últimos 12 dias úteis — todos do mês
+passado. Depois calculava a competência a partir de `d1` **sozinho**. No dia 1º
+de dezembro isso dava os dias 25, 26, 27 e 30 de NOVEMBRO, com a competência
+vindo de 26/11 — que, como a folha fecha dia 25, já pertence a DEZEMBRO. O
+teste media o fechamento de dezembro procurando dias de novembro: `KeyError`.
+
+**O conserto:** os dias passam a ser agrupados **por competência**, e a
+escolhida é a mais recente que tenha quatro. Conferido em **731 dias seguidos**
+(dois anos), um por um: os quatro dias escolhidos são sempre da mesma
+competência.
+
+⚑ Nada no código do ponto tinha mudado. Quem quebrou foi o calendário.
 ## 01/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) Fechamento parcial, automático todo dia N e liberação de 30 minutos
 
-**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. O dono LIGOU o fechamento automático e FECHOU a compensação pela tela no mesmo dia (01/12/2026). ⚠️ Para o chat do Ponto: `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` falha na `main` em 01/12/2026 (KeyError 'PG-A') — depende do dia em que roda, como o do agente dependia (o deste foi corrigido para usar o dia útil mais recente: pedido de ajuste com mais de 7 dias é "atenção" pela regra). Com o automático ligado, outubro e os meses antes dele já contam como fechados; novembro fecha sozinho em 10/12.
+**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. O dono LIGOU o fechamento automático e FECHOU a compensação pela tela no mesmo dia (01/12/2026). ⚠️ ~~Para o chat do Ponto: `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` falha na `main` em 01/12/2026 (KeyError 'PG-A')~~ **CONSERTADO no mesmo dia pelo chat de Obras — ver a entrada logo acima.** Era bomba de calendário; depende do dia em que roda, como o do agente dependia (o deste foi corrigido para usar o dia útil mais recente: pedido de ajuste com mais de 7 dias é "atenção" pela regra). Com o automático ligado, outubro e os meses antes dele já contam como fechados; novembro fecha sozinho em 10/12.
 
 O dono: *"vou fechar a folha e ela vai gerar extra. Se eu permitir lançar
 compensação usando um dia que já paguei extra o colaborador vai receber a

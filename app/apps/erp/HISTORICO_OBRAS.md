@@ -72,6 +72,210 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 01/12/2026 — O link do diário para a fiscalização
+
+**O pedido dele:** *"A gente precisa disponibilizar para fiscalização o acesso
+ao diário para eles visualizarem o diário e poderem adicionar os comentários
+da fiscalização (…) um link específico para aquele diário, para aquele período
+daquela obra (…) aquele link ele teria um prazo de validade."*
+
+**A escolha entre link e conta, e ela foi dele:** *"Era interessante eu acho
+que só o link mesmo com prazo. Gerar link do diário com prazo. Acabou (…)
+Vamos só com link; mais código, mais coisa, fica muita coisa. Eu quero uma
+coisa realmente simples (…) expira em, por padrão, 15 dias da geração do
+link."*
+
+#### Por que link e não conta
+
+O fiscal é de outro órgão e rotaciona. Conta significa criar, senha esquecida
+e remover quando ele sai — a BWS viraria o suporte de informática da
+prefeitura. E conta entra no ERP; o link abre **uma obra, um período, ler e
+comentar**.
+
+**O padrão já existia na casa:** a assinatura do contrato de empreita
+(27/11/2026) manda link para o empreiteiro, que é de fora e não tem login.
+Daí vieram o token aleatório, o resumo SHA-256 no lugar do token e o teto por
+endereço de internet. O que NÃO veio foi o código de 6 dígitos — ver abaixo.
+
+#### O que o link faz, e a porta é estreita de propósito
+
+| Quem tem o link | |
+|---|---|
+| **lê** | o diário dos dias daquele período, daquela obra, com as fotos |
+| **escreve** | a observação da fiscalização de cada um desses dias |
+| **não alcança** | mais nada do ERP |
+
+A conferência é no `core/diario_fiscal.py`, **nunca na tela**: campo escondido
+se mostra com o navegador. Há teste batendo na rota pública com `relato`,
+`sem_expediente` e `tempo_manha` no corpo — e o diário da obra não muda.
+
+**Diário FECHADO continua aceitando a observação**, a pedido dele: *"a gente
+fecha para a empresa, mas a fiscalização poder ainda colocar essa
+informação."* O fechamento é da obra sobre o relato da obra; a fiscalização
+costuma visitar depois. A função `observar_como_fiscalizacao` já era assim
+desde que nasceu — o link só a alcançou.
+
+#### ⚠️ O QUE O LINK NÃO PROVA, e ele decidiu sabendo
+
+**Sem código de confirmação, quem abre é quem tem o endereço** — e endereço se
+repassa num grupo de WhatsApp. Eu propus o código de 6 dígitos (o mesmo da
+assinatura do contrato) e ele recusou, com razão de uso: *"o máximo que ele vai
+colocar é uma informação da fiscalização"*.
+
+**O que segura, no lugar disso, é a atribuição vir de FORA:**
+
+1. o link nasce **nominal** — quem gera diz para QUEM está gerando (campo
+   obrigatório, e a tela explica por quê);
+2. a observação é gravada com esse nome, não com "fiscalização";
+3. ficam registrados quem gerou, quando, quantas aberturas, a última e o
+   endereço de internet de cada acesso.
+
+**O caminho de volta está desenhado:** ligar o código de 6 dígitos é
+acrescentar duas rotas e reusar o módulo da assinatura — nada do que está aqui
+precisaria ser refeito. Fica anotado para o dia em que um órgão exigir.
+
+#### Os números e os limites
+
+| | |
+|---|---|
+| Prazo padrão | **15 dias** da geração (pedido dele) |
+| Prazo máximo | 180 dias — link que vale um ano não é link, é conta sem senha |
+| Período por link | 92 dias, o mesmo teto do diário impresso |
+| Custo de abrir | uma consulta para achar o link + as do período. **Zero** ida à internet, **zero** leitura de planilha |
+
+**O token não fica guardado** — só o resumo SHA-256. Quem tiver o banco não
+tem os links, e quem perder o link gera outro (mais barato que poder
+recuperá-lo). A tela diz isso ao mostrar o link, porque ele aparece uma vez só.
+
+#### Onde está
+
+| | |
+|---|---|
+| migração | `134_link_do_diario_para_a_fiscalizacao.sql` — tabela `diario_links` |
+| regra | `core/diario_fiscal.py` |
+| rotas de dentro | gerar e listar (`/erp/api/diario/<obra>/links`), revogar — exigem `lancar_diario` **e** a obra no escopo: quem só OLHA o diário não distribui acesso a ele |
+| rotas de fora | `/erp/fiscal/<token>` e duas de apoio, públicas com o motivo escrito |
+| tela do fiscal | `erp_diario_fiscal.html` — **sem `erp_base.html` e sem `erp.css`**, de propósito: quem abre é de outro órgão, e o menu de 38 telas não é dele |
+| tela de dentro | botão "Link para a fiscalização" na coluna do diário, ao lado do Imprimir — é a mesma decisão: o que eu faço com o diário deste período |
+
+**Travado em `tests/test_diario_link_da_fiscalizacao_banco.py`** (14 casos).
+
+#### O que ficou de fora, para não parecer pronto
+
+1. **Não existe aceite da fiscalização.** O sistema guarda a observação dela,
+   não uma concordância com o diário. Aceite é assinatura, e o caminho para
+   isso existe (o da assinatura do contrato) — não foi pedido.
+2. **O link não é enviado pelo sistema.** Ele é copiado da tela e mandado por
+   quem gerou, por WhatsApp ou e-mail. Mandar sozinho exigiria cadastrar
+   telefone e e-mail do fiscal, e ele não pediu isso.
+3. ~~A lista de links tem rota mas ainda não tem tela.~~ **FEITA no mesmo dia,
+   a pedido dele.** Ver abaixo.
+
+#### A tela de ver e revogar (01/12/2026, no mesmo dia)
+
+⚑ **UMA PORTA SÓ**, e isso é regra da casa desde 17/09/2026: o botão "Link
+para a fiscalização" **não abre o formulário de gerar** — abre o ESTADO DOS
+LINKS daquela obra, e o "gerar um link novo" fica dentro. Dois botões lado a
+lado obrigariam a pessoa a escolher um caminho antes de saber a diferença
+entre eles, que foi exatamente a queixa dele sobre o cadastro de empresa.
+
+E há um motivo de uso além da regra: **antes de gerar o terceiro link para o
+mesmo fiscal, é bom ver que os outros dois já existem.**
+
+A lista traz, por link: para quem (e o órgão), o período, a situação com a
+data, quantas **aberturas** e quando foi a última. **Revogado e vencido ficam
+na lista** de propósito — sumir com eles apagaria o registro de quem teve
+acesso a quê, que é metade do valor de guardar isto.
+
+Revogar pede confirmação e **não tem volta**, e a janela diz isso: quem
+revogou por engano gera outro link; o que não dá é ressuscitar um endereço que
+já foi cancelado.
+
+⚠️ **UM DEFEITO ACHADO OLHANDO A TELA PRONTA, e ele é do tipo que teste não
+pega:** o link revogado mostrava *"venceu em 16/12/2026"* — uma data no
+**futuro**. A tela usava o prazo para os dois casos, e revogado não venceu:
+foi cancelado. São duas datas diferentes e contam histórias diferentes. O
+servidor passou a devolver `revogado_em` e a tela escolhe qual mostrar.
+
+**Exercitada no navegador de verdade**, do login ao fim: abrir a lista com os
+três estados, clicar em revogar, confirmar, e ver a linha virar "revogado ·
+cancelado em 01/12/2026" com o botão sumindo.
+
+### 30/11/2026 (3) — Três achados dele na tela do diário, numa tacada
+
+Tudo encontrado pelo dono usando o sistema, e os três têm a mesma assinatura:
+**a tela oferecia o que o servidor depois recusava**, ou mostrava o que não
+devia.
+
+#### a) A folha de fotos saía esticada na tela
+
+Ele: *"a página com fotos ficou completamente esticada. Ela não respeitou uma
+página normal (…) ficou só as fotos esticadas, ocupando a tela toda de uma
+ponta a outra."*
+
+A causa, medida com navegador de verdade: o bloco `@media screen` do
+`erp_diario_papel.html` desenhava a **página branca de A4 só para `.folha`**, e
+o anexo fotográfico usa `.anexo-foto`. Medido antes: folha **794 px**, fundo
+branco, centralizada; anexo **1172 px**, fundo transparente, colado na borda.
+Depois: as duas idênticas.
+
+⚑ **SÓ A TELA ESTAVA ERRADA.** Na impressão o anexo sempre respeitou a página
+(`@page A4 portrait` mais `page-break-before`) — o PDF saía certo enquanto a
+tela mentia. Isso NÃO torna o defeito pequeno: é pela tela que alguém decide se
+pode mandar o documento, e tela que parece quebrada é documento não enviado.
+
+As duas classes agora compartilham a regra, para folha nova nascer com página.
+
+#### b) Tempo passou a ser exigido junto com o relato
+
+Ele: *"o tempo, eu acho que deveria ser obrigatório para gravar, o tempo e o
+relato (…) sem eles não grava."* Tem razão de sobra no RDO: **o tempo é o que
+sustenta pleito de prazo por chuva**. Diário sem tempo não serve para a única
+coisa que ninguém consegue provar depois.
+
+A exceção é a mesma do relato: **dia sem expediente** não tem tempo a informar.
+E a conferência olha o que JÁ ESTÁ GRAVADO, não só o que veio no pedido — sem
+isso, corrigir uma vírgula exigiria redigitar o dia.
+
+Na tela, **asterisco vermelho** nos três campos e uma legenda ao lado do
+Gravar. O asterisco é o aviso ANTES do erro: sem ele a pessoa escreve tudo,
+aperta Gravar e só então descobre o que faltava. A marca (`.exigido`) foi para
+o `erp.css`, não para a tela do diário — formato de campo é do estilo comum.
+
+⚠️ **O QUE ISSO CUSTA, dito para ninguém se assustar:** diário ANTIGO importado
+da planilha sem tempo só volta a ser gravável preenchendo o tempo. Nada se
+perde — a regra vale na gravação, não no que está guardado —, mas quem for
+corrigir um antigo vai ter de dizer o tempo. **E o tamanho disso foi medido
+sem querer: 76 chamadas da suíte gravavam diário sem tempo.** Era o normal.
+
+#### c) "Fechar o dia" aparecia num dia que ninguém escreveu
+
+Ele: *"uma pessoa estava tentando fechar o dia de um diário que não tinha sido
+feita a gravação inicial (…) o botão fechar o dia não era nem para aparecer.
+Porque senão dá esse conflito."*
+
+⚑ **E a causa é uma funcionalidade dele mesmo.** A tela pedia só que o dia
+EXISTISSE (`DIA.existe`) — e desde 26/11/2026 a **FOTO cria o dia**, de
+propósito, para quem fotografa na obra antes de escrever (`comecar_o_dia`).
+Então: anexa foto → o dia existe → o botão aparece → fechar bate na recusa do
+servidor ("não dá para fechar um dia sem relato"). O servidor estava certo; a
+tela é que oferecia o que não dava.
+
+Agora a tela faz a mesma conta do servidor: dia sem expediente fecha; com
+expediente, precisa de relato.
+
+#### E uma bomba-relógio desarmada de passagem
+
+`test_o_quadro_nao_cobra_diario_fora_do_prazo_da_obra` quebrava **todo dia 1º e
+2 de cada mês**: ele cria uma obra que "começou há dois dias" e exigia uma
+célula "fora" no quadro — mas nos dias 1 e 2 esse início cai no mês ANTERIOR, e
+aí todo dia do mês está dentro do prazo. Provado pré-existente rodando contra a
+`main` publicada. É a quarta bomba de calendário encontrada nesta base.
+
+**Travado em `tests/test_diario_exigencias_banco.py`** (9 casos), que inclui o
+caminho da foto reproduzido pela raiz. Toda a bateria do diário: **461 testes,
+zero falhas**.
+
 ### 30/11/2026 — (achado pelo dono) O diário oferecia obras que ele mesmo recusava
 
 **O que ele viu:** uma pessoa com perfil de diário de obra não conseguia
