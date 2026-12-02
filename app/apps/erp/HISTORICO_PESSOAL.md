@@ -568,6 +568,11 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (7) — Ponto: aviso na troca de escala (registrado em `ponto/HISTORICO.md`)
+
+A escala "Escritório 4 horas" seguia dando falta porque a troca valia "a partir de hoje", e os dias já batidos
+ficavam pela escala antiga. A troca agora avisa e oferece valer desde o começo do período em aberto.
+
 ### 02/12/2026 (6) — Responder a contabilidade de dentro da SDP; o agente não cobra quando a vez é nossa; filtro de situação; "Mandar para a obra" sem o campo estranho
 
 **Publicado em 02/12/2026.** Sem migração.

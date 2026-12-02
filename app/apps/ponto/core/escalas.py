@@ -677,3 +677,47 @@ def aplicar_em_lote(conn: Connection, colaboradores: list[int], escala_id: int, 
         if tiradas:
             realinhar_dias(conn, cid, inicio)
     return len(ids)
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O AVISO NA TROCA DE ESCALA (02/12/2026). O dono pôs a escala "Escritório 4
+# horas" em quem bate só entrada e saída, e o ponto continuou dando falta: a
+# janela traz "Vale a partir de" = HOJE, e os dias já batidos do período em
+# aberto seguiam pela escala antiga (8 h, 4 batidas). Pedido dele: "pode fazer o
+# aviso na troca de escala". Esta conta diz, antes de gravar, desde quando o
+# período está aberto e quantos dias já batidos ficariam pela escala antiga.
+# Uma consulta só, para todas as pessoas da troca.
+# ---------------------------------------------------------------------------
+def inicio_do_aberto(conn: Connection, hoje: Optional[dt.date] = None) -> dt.date:
+    """O primeiro dia ainda aberto: o começo da folha mais antiga não fechada
+    (a de novembro, 26/10 a 25/11, fica aberta até fechar), sem passar do corte
+    parcial."""
+    from . import competencias
+    hoje = hoje or horario.hoje()
+    inicio = competencias.periodo_da_folha(conn, competencias.competencia_do_dia(conn, hoje))[0]
+    for _ in range(3):              # no máximo três folhas para trás
+        antes = inicio - dt.timedelta(days=1)
+        if competencias.esta_fechada(conn, antes):
+            break
+        inicio = competencias.periodo_da_folha(conn, competencias.competencia_do_dia(conn, antes))[0]
+    while inicio < hoje and competencias.esta_fechada(conn, inicio):
+        inicio += dt.timedelta(days=1)
+    return inicio
+
+
+def dias_que_ficam_na_antiga(conn: Connection, ids: list[int], vigencia) -> dict:
+    """Quantos dias já batidos, entre o começo do período aberto e a véspera da
+    vigência escolhida, continuariam julgados pela escala antiga."""
+    desde = vigencia if isinstance(vigencia, dt.date) else dt.date.fromisoformat(str(vigencia)[:10])
+    inicio = inicio_do_aberto(conn)
+    if not ids or desde <= inicio:
+        return {"inicio_aberto": inicio.isoformat(), "dias": 0, "pessoas": 0}
+    l = db.um(conn, """
+        SELECT count(DISTINCT (colaborador_id, data_referencia)) AS dias,
+               count(DISTINCT colaborador_id) AS pessoas
+          FROM ponto.marcacoes
+         WHERE colaborador_id = ANY(:ids) AND status <> 'REJEITADA'
+           AND data_referencia >= :i AND data_referencia < :d""",
+        ids=[int(x) for x in ids], i=inicio, d=desde) or {}
+    return {"inicio_aberto": inicio.isoformat(), "dias": int(l.get("dias") or 0),
+            "pessoas": int(l.get("pessoas") or 0)}
