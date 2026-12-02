@@ -839,6 +839,8 @@ TIPOS: dict[str, dict[str, Any]] = {
                        "maternidade — o DP comunica à contabilidade"),
         "exige_pessoa": True, "executa": "registrar_afastamento",
         "so_vinculo": "CTPS",
+        # Afastar quem já está afastado não existe (02/12/2026).
+        "so_situacao": ("ATIVO",),
         "campos": ("afastamento_natureza", "afast_inicio", "afast_previsao",
                    "observacao"),
         "obrigatorios": ("afast_inicio",),
@@ -850,6 +852,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "explicacao": "a pessoa voltou — o DP registra e comunica à contabilidade",
         "exige_pessoa": True, "executa": "registrar_retorno",
         "so_vinculo": "CTPS",
+        # ⚑ 02/12/2026 — ele: *"coloco o CPF dele ou o nome, ele não
+        # reconhece (…) está dentro da etapa afastado."* A busca do pedido só
+        # oferecia quem está ATIVO, e o afastado tem a situação AFASTADO —
+        # justamente o único que pode voltar sumia. Aqui a busca oferece SÓ
+        # os afastados (ver `so_situacao` em `portal.procurar_pessoas`).
+        "so_situacao": ("AFASTADO",),
         "campos": ("retorno_data", "observacao"),
         "obrigatorios": ("retorno_data",),
         "campos_do_dp": (),

@@ -1200,7 +1200,8 @@ def pessoas_ao_alcance(s: Session, usuario: Optional[Usuario]) -> list[dict[str,
         return [{"id": eu["colaborador_id"], "nome": eu["nome"]}]
     linhas = s.execute(text("""
         SELECT id, nome FROM colaboradores
-         WHERE (:todas OR obra_id = ANY(:obras)) AND situacao = 'ATIVO'
+         WHERE (:todas OR obra_id = ANY(:obras))
+           AND upper(COALESCE(situacao, 'ATIVO')) IN ('ATIVO', 'AFASTADO')
          ORDER BY nome LIMIT 500"""),
         {"obras": obras or [], "todas": obras is None}).mappings().all()
     return [{"id": l["id"], "nome": l["nome"]} for l in linhas]
@@ -1260,9 +1261,27 @@ def vinculo_do_tipo(chave: str) -> str:
     return str(regra.get("so_vinculo") or "")
 
 
+# ⚑ QUEM ESTÁ AFASTADO CONTINUA SENDO GENTE DA EMPRESA (02/12/2026). A busca
+# oferecia só a situação ATIVO, e o afastado (situação AFASTADO) sumia de todo
+# pedido — inclusive do Retorno de Afastamento, que só existe para ele. O
+# padrão passa a ser ativo OU afastado; o tipo que vale só para um dos dois
+# declara `so_situacao` em `pessoal_solicitacoes.TIPOS`.
+SITUACOES_DA_BUSCA = ("ATIVO", "AFASTADO")
+
+
+def situacoes_do_tipo(chave: str) -> tuple[str, ...]:
+    """As situações que a busca do pedido oferece — lidas da regra do tipo,
+    no servidor, pelo mesmo motivo de `vinculo_do_tipo`."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    regra = svc_sp.TIPOS.get(str(chave or "").strip().upper()) or {}
+    return tuple(regra.get("so_situacao") or SITUACOES_DA_BUSCA)
+
+
 def procurar_pessoas(s: Session, usuario: Optional[Usuario],
                      termo: str, *, so_vinculo: str = "",
-                     desligados: bool = False) -> list[dict[str, Any]]:
+                     desligados: bool = False,
+                     situacoes: tuple[str, ...] = SITUACOES_DA_BUSCA
+                     ) -> list[dict[str, Any]]:
     """Quem bate com o que foi digitado, dentro do alcance de quem procura.
 
     `so_vinculo`: restringe ao vínculo pedido pelo TIPO de solicitação — ver
@@ -1308,7 +1327,7 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
           LEFT JOIN cargos  g ON g.id = c.cargo_id
           LEFT JOIN funcoes f ON f.id = c.funcao_id
          WHERE (:todas OR c.obra_id = ANY(:obras))
-           AND c.situacao = :situacao
+           AND upper(COALESCE(c.situacao, 'ATIVO')) = ANY(:situacoes)
            AND (:vinculo = '' OR upper(COALESCE(c.vinculo, 'CTPS')) = :vinculo)
            AND (translate(lower(c.nome),
                           'áàâãäéèêëíìîïóòôõöúùûüç',
@@ -1323,7 +1342,7 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
          # "José", que é como se digita no celular, com pressa.
          "nome": "%" + _sem_acento(procurado) + "%", "digitos": so_digito,
          "vinculo": alvo,
-         "situacao": "DESLIGADO" if desligados else "ATIVO",
+         "situacoes": ["DESLIGADO"] if desligados else list(situacoes),
          "teto": TETO_DA_BUSCA_DE_PESSOA}).mappings().all()
     return [{"id": l["id"], "nome": l["nome"], "cargo": l["cargo"],
              "cargo_id": l["cargo_id"], "vinculo": l["vinculo"],

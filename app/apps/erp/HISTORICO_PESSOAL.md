@@ -568,6 +568,24 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (3) — Retorno de Afastamento não achava o afastado; a "página com a foto" explica que depende da resposta
+
+- **A busca de pessoa do pedido só oferecia situação ATIVO**, e o afastado tem situação AFASTADO
+  (`SITUACAO_DA_ETAPA`). Ele: *"coloco o CPF dele ou o nome, ele não reconhece (…) está dentro da etapa
+  afastado."* Por isso o afastado sumia de todos os pedidos, inclusive do Retorno de Afastamento, que só
+  existe para ele. Agora a busca oferece ativo ou afastado (`portal.SITUACOES_DA_BUSCA`). O tipo que vale
+  só para um dos dois declara `so_situacao`: o Retorno só oferece afastados, e a Comunicação de
+  Afastamento só oferece ativos. A regra é conferida no servidor (`situacoes_do_tipo`), igual ao
+  `so_vinculo`. Teste: `test_o_retorno_de_afastamento_acha_quem_esta_afastado`.
+- **Assinar Carteira: "continua aparecendo CTPS, página com foto".** A regra funcionava: respondendo
+  "Digital", a linha sai (conferido na tela). O problema era a ordem. A lista de documentos fica no alto
+  e a pergunta "A carteira de trabalho é…" fica mais abaixo; sem a resposta, a linha parecia obrigatória
+  para todos. Agora, enquanto não há resposta, a linha diz: "só se a carteira for de papel — responda
+  abaixo; sendo digital, esta linha sai".
+- **"Já trabalhou conosco?" na Admissão de Colaborador:** ele achou que eu tinha mexido. Não mexi: o
+  bloco é de 19/11/2026, a pedido dele, para readmitir sem mandar os documentos de novo. Ele agora acha
+  desnecessário, porque o CPF dos documentos já identifica quem volta. Perguntei se tira.
+
 ### 02/12/2026 (2) — "Assinar Carteira de Prestador" e o filtro "Sem ID Fortes"
 
 - **Nome do pedido.** "Admissão de Prestador de Serviço" virou **"Assinar

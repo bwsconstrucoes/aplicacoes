@@ -1571,7 +1571,13 @@ function pintarPapeis(t){
     return `<div class="papel ${tem ? "tem" : ""}">
       <span class="marca">${tem ? "✓" : "○"}</span>
       <div class="papel-corpo"><b>${esc(ROTULO_PAPEL[c] || c)}</b>
-        <small>${tem ? "em " + esc(tem.nome) : "ainda não veio"}</small></div>
+        <small>${tem ? "em " + esc(tem.nome)
+          {# 02/12/2026 — ele: "continua aparecendo CTPS, página com foto". A
+             página só sai quando se responde "Digital", e a pergunta fica mais
+             abaixo: sem a resposta, a linha parecia obrigatória para todos. #}
+          : (c === "CTPS-FOTO" && els("p-ctps_digital") && !els("p-ctps_digital").value)
+            ? "só se a carteira for de papel — responda “A carteira de trabalho é…” abaixo; sendo digital, esta linha sai"
+            : "ainda não veio"}</small></div>
     </div>`;
   }).join("") + aso
     : (READMITIDO || (CPF_JA_EXISTE && CPF_JA_EXISTE.situacao === "desligado")
