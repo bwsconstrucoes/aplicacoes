@@ -212,12 +212,17 @@ def justificadas(conn: Connection, quem: Quem, pessoas: list[dict], inicio: dt.d
     linhas = []
     for o in db.todos(conn, ocorrencias._SQL + """
          WHERE oc.colaborador_id = ANY(:ids) AND oc.status = 'APROVADA' AND oc.tipo = ANY(:tipos)
-           AND oc.data_fim >= :i AND oc.data_inicio <= :f
+           AND ((oc.data_fim >= :i AND oc.data_inicio <= :f)
+                -- 02/12/2026: a compensação cujo DIA TRABALHADO cai no período entra mesmo com a folga
+                -- fora dele. É esse o dia que poderia virar extra pago a mais (pedido do dono).
+                OR (oc.tipo = 'COMPENSACAO' AND oc.dia_trabalhado BETWEEN :i AND :f))
          ORDER BY oc.data_inicio, c.nome""", ids=ids, tipos=quer, i=inicio, f=fim):
         j = ocorrencias._para_json(o, quem)
         p = por_id[int(o["colaborador_id"])]
         linhas.append({**_base(p), "pedido_id": j["id"], "tipo": j["tipo"], "rotulo": j["rotulo"],
                        "de": j["data_inicio"], "ate": j["data_fim"],
+                       # 02/12/2026: o dia trabalhado da compensação (ou o das horas a mais), ao lado da folga
+                       "trabalhado": j.get("dia_trabalhado") if o["tipo"] == "COMPENSACAO" else None,
                        # a declaração que abonou só o período (ou nada) não abona dia: abona horas
                        "dias": (0 if o.get("subtipo") in ("DECL_PERIODO", "DECL_HORAS", "DECL_NADA", "DECLARACAO")
                                 or (o["tipo"], o.get("subtipo")) in nao_abonam

@@ -568,6 +568,30 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (2) — "Assinar Carteira de Prestador" e o filtro "Sem ID Fortes"
+
+- **Nome do pedido.** "Admissão de Prestador de Serviço" virou **"Assinar
+  Carteira de Prestador"** (nome dele). O nome do Pipe dava a entender
+  "admitir alguém como prestador", que é a Admissão de Colaborador com vínculo
+  prestador. Só o texto muda: o código continua `ADMISSAO_PRESTADOR`, e os
+  pedidos antigos aparecem com o nome novo. Manual do portal acompanhou.
+- **Os tipos de admissão, combinados com ele:** Admissão de Colaborador (o
+  formulário pergunta o vínculo, CLT ou prestador; se o CPF é de alguém
+  desligado, vira readmissão sozinho, desde 15/11), Assinar Carteira de
+  Prestador (quem já é prestador passa à CLT). Readmissão não é tipo à parte
+  (`oculto`).
+- **Documentos do Assinar Carteira:** ele confirmou que identidade, CPF e
+  comprovante já são exigidos na Admissão de Colaborador (os dois vínculos),
+  então não se exigem de novo. Ressalva dita a ele: prestador que entrou antes
+  do ERP (vindo do Pipefy) pode não ter esses papéis no Arquivo.
+- **Colaboradores › "O que está pendente" › Sem ID Fortes** (só na tela; não
+  mexe em servidor).
+- **Ponto › Relatórios › Ausências justificadas** ganhou o dia trabalhado da
+  compensação e passou a incluir a compensação pelo dia trabalhado (registrado
+  em `ponto/HISTORICO.md`).
+
+**Publicado em 02/12/2026.** Sem migração.
+
 ### 02/12/2026 — CTPS digital: sem a "página com a foto"
 
 **Publicado em 02/12/2026.** Sem migração.

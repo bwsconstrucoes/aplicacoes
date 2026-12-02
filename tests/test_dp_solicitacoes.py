@@ -148,7 +148,9 @@ def test_os_rotulos_sao_os_do_pipe_e_nao_os_meus():
     """Ele: *"por que não está usando o termo que está no Pipe? Por que está
     querendo inventar a roda de novo?"* A fonte é DE_PARA_PIPEFY_DP.md."""
     nomes = {d["nome"] for d in svc.TIPOS.values()}
-    assert "Admissão de Prestador de Serviço" in nomes
+    # ⚑ 02/12/2026: renomeado pelo dono ("Admissão de Prestador de Serviço"
+    # confundia com admitir alguém como prestador).
+    assert "Assinar Carteira de Prestador" in nomes
     assert "Prestador que passa a ter carteira" not in nomes   # inventado
     assert "Desligamento de Prestador de Serviço" in nomes
     # ⚑ ESTE RÓTULO SAIU DO PIPE EM 17/11/2026, e foi O DONO quem mandou:

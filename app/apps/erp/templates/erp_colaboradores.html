@@ -61,6 +61,11 @@
         <span class="rotulo">Ativo sem obra</span></label>
       <label class="opcao"><input type="checkbox" id="f-sem-pagamento">
         <span class="rotulo">Sem forma de pagamento</span></label>
+      {# 02/12/2026 — ele: "um filtro sem ID Fortes, isso é importante." É pelo
+         código no Fortes que o Análise de SPs liga a pessoa à folha; com
+         "Situação: Ativos", sobra quem ainda precisa dele. #}
+      <label class="opcao"><input type="checkbox" id="f-sem-fortes">
+        <span class="rotulo">Sem ID Fortes</span></label>
     </div>
   </div>
 
@@ -784,6 +789,7 @@ function desenhar(){
     if (els("f-devolucao").checked && !c.devolucoes_abertas) return false;
     if (els("f-sem-obra").checked && (c.obra_id || c.situacao !== "ATIVO")) return false;
     if (els("f-sem-pagamento").checked && c.tem_pagamento) return false;
+    if (els("f-sem-fortes").checked && String(c.id_fortes||"").trim()) return false;
     return true;
   };
   const semEtapa = COL.filter(passaNosOutros);
@@ -3500,7 +3506,7 @@ document.querySelectorAll("input[name=sit]").forEach(i =>
 document.querySelectorAll("input[name=pag]").forEach(i =>
   i.addEventListener("change", desenhar));
 ["f-falta-dado", "f-falta-papel", "f-pedido", "f-devolucao", "f-sem-obra",
- "f-sem-pagamento"].forEach(i => els(i).addEventListener("change", desenhar));
+ "f-sem-pagamento", "f-sem-fortes"].forEach(i => els(i).addEventListener("change", desenhar));
 document.querySelectorAll("input[name=vinc]").forEach(i =>
   i.addEventListener("change", desenhar));
 
@@ -3519,7 +3525,7 @@ els("btn-limpar").addEventListener("click", () => {
   const semPag = document.querySelector("input[name=pag][value='']");
   if (semPag) semPag.checked = true;
   ["f-falta-dado", "f-falta-papel", "f-pedido", "f-devolucao", "f-sem-obra",
-   "f-sem-pagamento"].forEach(i => els(i).checked = false);
+   "f-sem-pagamento", "f-sem-fortes"].forEach(i => els(i).checked = false);
   document.querySelector("input[name=sit][value=ATIVO]").checked = true;
   document.querySelector("input[name=vinc][value='']").checked = true;
   const t = document.querySelector("input[name=etapa][value='']");

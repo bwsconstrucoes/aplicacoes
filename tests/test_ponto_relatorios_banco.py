@@ -122,3 +122,28 @@ def test_dp_abre_o_espelho_e_as_sugestoes_pelo_pedido_de_desligamento(app, mundo
     assert pagina.status_code == 200
     assert como(app, mundo["fin"]).get(
         f"/erp/api/dp/solicitacoes/{sid}/sugestoes").status_code in (302, 403, 404)
+
+
+def test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias(app, mundo):
+    """02/12/2026 — o dono: a lista de compensações do mês tem de mostrar o DIA TRABALHADO, e incluir
+    a compensação cujo dia trabalhado cai no mês mesmo com a folga fora dele (é esse o dia que poderia
+    virar extra pago a mais). Datas relativas a hoje (regra do CLAUDE.md)."""
+    import datetime as dt
+    from app.apps.ponto import db
+    seg = _segunda_passada()
+    trabalhou = seg                                   # no período
+    folga = seg + dt.timedelta(days=40)               # fora do período
+    with db.conexao() as conn:
+        db.executar(conn, """
+            INSERT INTO ponto.ocorrencias (colaborador_id, tipo, data_inicio, data_fim, dia_trabalhado,
+                                           descricao, status, origem, solicitado_por)
+            VALUES (:c, 'COMPENSACAO', :f, :f, :t, 'teste', 'APROVADA', 'GESTAO', 'teste')""",
+                    c=mundo["joao"], f=folga, t=trabalhou)
+    dp = como(app, mundo["dp"])
+    j = _rel(dp, "justificadas", seg, dia_util(seg, 1))
+    comp = [l for l in j["linhas"] if l["tipo"] == "COMPENSACAO"]
+    assert len(comp) == 1 and comp[0]["trabalhado"] == trabalhou.isoformat()
+    assert comp[0]["de"] == folga.isoformat() and comp[0]["dias"] == 0      # a folga não cai no período
+    # no período da folga ela também aparece, com o dia trabalhado ao lado
+    j2 = _rel(dp, "justificadas", folga, folga)
+    assert [l["trabalhado"] for l in j2["linhas"] if l["tipo"] == "COMPENSACAO"] == [trabalhou.isoformat()]

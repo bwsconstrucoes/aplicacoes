@@ -3,6 +3,17 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 02/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A lista de compensações do mês mostra o dia trabalhado
+
+O dono queria listar quem tem compensação num mês, por causa do risco de pagar como extra um dia que já foi
+compensado. O lugar já existia: **Relatórios › Ausências justificadas**, tipo "Compensação". Mudaram duas coisas:
+
+- **Coluna "Dia trabalhado (compensação)"** ao lado da folga (De/Até). Ela só aparece quando há compensação na lista.
+- **Entra também a compensação cujo DIA TRABALHADO cai no período**, mesmo com a folga fora dele. Exemplo:
+  trabalhou em novembro para folgar em dezembro, e aparece no relatório de novembro. "Dias no período" fica 0,
+  porque nenhum dia abonado cai ali (`core/relatorios.justificadas`).
+- Teste: `test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias`. Sem migração.
+
 ## 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário no fechamento
 
 O teste `test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` quebrava na

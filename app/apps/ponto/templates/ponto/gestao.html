@@ -6564,6 +6564,9 @@ function rlColunas() {
     ? [["Tipo", l => l.rotulo], ["Pedidos", l => l.pedidos, "num"], ["Dias no período", l => l.dias, "num"],
        ["Horas abonadas (declaração)", l => hmCelula(l.horas), "num"], ["Pessoas", l => l.pessoas, "num"]]
     : [...pessoa, ["Tipo", l => l.rotulo], ["De", l => dataBR(l.de), "dados"], ["Até", l => dataBR(l.ate), "dados"],
+       // 02/12/2026: o dia trabalhado da compensação — a coluna só aparece quando há compensação na lista
+       ...((RL.linhas || []).some(l => l.trabalhado)
+           ? [["Dia trabalhado (compensação)", l => l.trabalhado ? dataBR(l.trabalhado) : "", "dados"]] : []),
        ["Dias no período", l => l.dias, "num"], ["Horas abonadas", l => hmCelula(l.horas), "num"],
        ["Horário", l => l.periodo || ""], ...(PODE_DP ? [["CID", l => l.cid || ""]] : []),
        ["Lançado por", l => l.lancado_por || ""], ["Aprovado por", l => l.aprovado_por || ""]];

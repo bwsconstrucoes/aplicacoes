@@ -296,9 +296,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "checklist": (),
     },
     "ADMISSAO_PRESTADOR": {
-        # Pipe: "Admissão de Prestador de Serviço". Eu tinha chamado de
-        # "Prestador que passa a ter carteira" — inventado.
-        "nome": "Admissão de Prestador de Serviço",
+        # Pipe: "Admissão de Prestador de Serviço". ⚑ RENOMEADO PELO DONO EM
+        # 02/12/2026: *"assinar carteira de prestador (…) textualmente fica
+        # melhor"*. O nome do Pipe dava a entender "admitir alguém como
+        # prestador" — que é a Admissão de Colaborador com vínculo prestador.
+        # O CÓDIGO continua ADMISSAO_PRESTADOR (há pedidos gravados com ele).
+        "nome": "Assinar Carteira de Prestador",
         "explicacao": "o prestador passa a ter registro em carteira",
         "exige_pessoa": True, "executa": "trocar_vinculo",
         # ⚑ A BUSCA SÓ OFERECE PRESTADOR (17/11/2026). Ele: *"na admissão de
