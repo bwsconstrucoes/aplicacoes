@@ -570,6 +570,8 @@ IA.
 ---
 ### 02/12/2026 (6) — Responder a contabilidade de dentro da SDP; o agente não cobra quando a vez é nossa; filtro de situação; "Mandar para a obra" sem o campo estranho
 
+**Publicado em 02/12/2026.** Sem migração.
+
 - **Responder pelo ERP** (`contabilidade.responder`, ação `responder_email`). Ele: *"esse e-mail que
   ela solicitou dúvida, eu queria responder ele a partir da plataforma (…) tem que estar gravada
   dentre os e-mails enviados, sair da mesma forma que sai um e-mail tradicional, e ela responderia
@@ -599,6 +601,8 @@ IA.
 
 ### 02/12/2026 (5) — A SDP abre por cima da Contabilidade, sem sair da tela
 
+**Publicado em 02/12/2026.** Sem migração.
+
 Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de solicitações
 (…) quando deveria abrir o modal com a SDP aqui dentro mesmo."*
 
@@ -610,6 +614,8 @@ Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a 
   mostre o número de uma SDP pode ganhar o mesmo comportamento com `data-abrir-sdp="<id>"`.
 
 ### 02/12/2026 (4) — Desligamento: o aviso prévio corre em paralelo com a rescisão; papel para imprimir; "lembrar a obra"
+
+**Publicado em 02/12/2026.** Sem migração.
 
 Pedido dele, num caso real de aviso esperando assinatura:
 
@@ -645,6 +651,8 @@ Pedido dele, num caso real de aviso esperando assinatura:
   `test_o_papel_para_imprimir_...`. Sem migração.
 
 ### 02/12/2026 (3) — Retorno de Afastamento não achava o afastado; a "página com a foto" explica que depende da resposta
+
+**Publicado em 02/12/2026.** Sem migração.
 
 - **A busca de pessoa do pedido só oferecia situação ATIVO**, e o afastado tem situação AFASTADO
   (`SITUACAO_DA_ETAPA`). Ele: *"coloco o CPF dele ou o nome, ele não reconhece (…) está dentro da etapa
