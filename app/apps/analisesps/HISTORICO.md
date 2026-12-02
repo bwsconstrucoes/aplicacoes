@@ -12312,6 +12312,9 @@ somente Solicitações de uma conta especifica"*.
   "Copiar para o chat": o comprovante, o link dele (Drive) e as linhas, em tabela.
 - Nada da BaixaBradesco foi alterado (só a função de leitura dela é usada).
 - Testes em `test_analisesps_comprovantes_gestao_banco.py`.
+- **Publicada em 02/12/2026** (sem migração; suíte inteira verde, RC=0). Falta o dono
+  conferir com dado real: a cópia do PDF inteiro subindo ao Drive e as colunas da aba do
+  robô na janela "Por que não baixou?".
 
 #### Leva 294 — Comprovantes: o status da SP ao lado do número, e a baixa SÓ NA PLANILHA (01/12/2026)
 
