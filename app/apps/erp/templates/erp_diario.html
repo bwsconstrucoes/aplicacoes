@@ -1173,33 +1173,12 @@ function blocoDoRelato(){
 // anexo, que confere permissão e escopo. Seis fotos embutidas fariam a
 // abertura do dia baixar vários megabytes antes de desenhar qualquer coisa.
 // ---------------------------------------------------------------------------
-function blocoDasFotos(){
-  const fotos = DIA.fotos || [], teto = DIA.fotos_teto || 6;
-  const podeMexer = PODE_LANCAR && DIA.existe;
-  {# ⚑ ANEXAR NÃO DEPENDE MAIS DE O DIA ESTAR GRAVADO (26/11/2026). Ele: *"se
-     a pessoa quiser colocar uma foto na hora, no dia, e alimentar
-     imediatamente, ela vai abrir o dia, adicionar a foto. E depois vai fazer o
-     relato, concluir o diário. E da forma que tá, não tá assim."*
-
-     Quem está na obra fotografa primeiro e escreve depois. A foto agora CRIA o
-     dia (`diario_fotos.anexar`), e o dia nasce **começado** — continua
-     vermelho no quadro até alguém escrever o relato. Legendar e tirar foto
-     seguem presos a `podeMexer`: não se legenda o que ainda não existe. #}
-  const podeAnexar = PODE_LANCAR;
-  const fechado = (DIA.diario.situacao === "FECHADO");
-  return `
-    <div class="cartao">
-      <h3>Fotos do dia <small>${fotos.length} de ${teto}</small></h3>
-      <p class="cartao-dica">Elas saem no diário impresso, numa
-        <b>folha de anexo</b> depois da folha do dia — o formato do RDO não
-        muda.${MODO_FISCAL ? "" : " Ficam guardadas no Google Drive da empresa."}
-        <b>Foto com localização sai carimbada</b> com a data, a hora e a
-        coordenada, por cima da imagem, sem tapar o que ela mostra.</p>
-      ${!DIA.existe ? `<div class="cartao-dica">Pode mandar a foto agora: ela
-        <b>abre este dia</b> sozinha. O dia fica <b>começado</b> e continua
-        aparecendo como pendente no quadro do mês até você escrever o relato e
-        gravar.</div>` : ""}
-      ${fotos.length ? `<div class="fotos-grade">${fotos.map(f => `
+// ⚑ A GALERIA FICA NUM AJUDANTE (02/12/2026): a tela da fiscalização mostra
+// as mesmas fotos DENTRO do bloco único do diário, e duas cópias do mesmo
+// desenho divergiriam no primeiro ajuste.
+function galeriaDeFotos(fotos, podeMexer, fechado){
+  if (!fotos.length) return "";
+  return `<div class="fotos-grade">${fotos.map(f => `
         <figure class="foto-item">
           <a href="${enderecoDaFoto(f.id)}" target="_blank" title="abrir a foto inteira">
             <img src="${enderecoDaFoto(f.id)}" alt="${escapar(f.legenda || f.nome)}"
@@ -1234,7 +1213,36 @@ function blocoDasFotos(){
                 ? `<button class="link-btn" data-tira-foto="${f.id}">tirar</button>` : ""}
             </div>
           </figcaption>
-        </figure>`).join("")}</div>` : ""}
+        </figure>`).join("")}</div>`;
+}
+
+function blocoDasFotos(){
+  const fotos = DIA.fotos || [], teto = DIA.fotos_teto || 6;
+  const podeMexer = PODE_LANCAR && DIA.existe;
+  {# ⚑ ANEXAR NÃO DEPENDE MAIS DE O DIA ESTAR GRAVADO (26/11/2026). Ele: *"se
+     a pessoa quiser colocar uma foto na hora, no dia, e alimentar
+     imediatamente, ela vai abrir o dia, adicionar a foto. E depois vai fazer o
+     relato, concluir o diário. E da forma que tá, não tá assim."*
+
+     Quem está na obra fotografa primeiro e escreve depois. A foto agora CRIA o
+     dia (`diario_fotos.anexar`), e o dia nasce **começado** — continua
+     vermelho no quadro até alguém escrever o relato. Legendar e tirar foto
+     seguem presos a `podeMexer`: não se legenda o que ainda não existe. #}
+  const podeAnexar = PODE_LANCAR;
+  const fechado = (DIA.diario.situacao === "FECHADO");
+  return `
+    <div class="cartao">
+      <h3>Fotos do dia <small>${fotos.length} de ${teto}</small></h3>
+      <p class="cartao-dica">Elas saem no diário impresso, numa
+        <b>folha de anexo</b> depois da folha do dia — o formato do RDO não
+        muda.${MODO_FISCAL ? "" : " Ficam guardadas no Google Drive da empresa."}
+        <b>Foto com localização sai carimbada</b> com a data, a hora e a
+        coordenada, por cima da imagem, sem tapar o que ela mostra.</p>
+      ${!DIA.existe ? `<div class="cartao-dica">Pode mandar a foto agora: ela
+        <b>abre este dia</b> sozinha. O dia fica <b>começado</b> e continua
+        aparecendo como pendente no quadro do mês até você escrever o relato e
+        gravar.</div>` : ""}
+      ${galeriaDeFotos(fotos, podeMexer, fechado)}
       ${podeAnexar && fotos.length < teto ? `
         <div class="campo" style="margin-top:10px">
           <label for="d-foto">${DIA.existe ? "Acrescentar foto"
@@ -1344,6 +1352,158 @@ function listaDeTempo(id, valor, travado){
         >${escapar(t.rotulo)}</option>`).join("")}</select>`;
 }
 
+{# ===========================================================================
+   O DIÁRIO COMO DOCUMENTO — UM BLOCO SÓ (02/12/2026, 3ª volta)
+
+   Pedido do dono, depois de ver a tela do fiscal já reusando a tela do
+   diário: *"existem vários blocos na tela (…) o que eu queria? Que tivesse
+   mais com cara de diário final (…) é como se a gente fosse condensar,
+   colocando as informações todas num bloco só, como se fosse o bloco do dia
+   (…) o cabeçalho com os dados da obra mais resumido também, conforme similar
+   ao que aparece no diário impresso, dando destaque apenas ao bloco do
+   registro da fiscalização como já está. (…) tirar as cores."*
+
+   ⚑ É A ORDEM DO PAPEL, e de propósito: identificação curta em cima
+   (`erp_diario_papel_bws.html` › `.topo`), depois UMA caixa com o que a
+   contratada anotou — relato, histórico, equipamentos, ocorrências, material
+   e efetivo —, e por último a caixa da fiscalização, que continua separada e
+   em destaque porque tem outro dono.
+
+   ⚑ POR QUE NÃO SERVE PARA QUEM ESCREVE: aqui não há campo nenhum. Quem
+   lança precisa dos blocos separados, com botão em cada um (acrescentar
+   equipamento, acrescentar quem não bate ponto, repetir o dia). Condensar a
+   tela de lançamento esconderia esses botões — por isso este bloco é só do
+   modo de leitura, e os outros sete continuam valendo.
+   =========================================================================== #}
+function parteDoDoc(titulo, conteudo){
+  if (!conteudo) return "";
+  return `<div class="parte-doc"><span>${escapar(titulo)}</span>${conteudo}</div>`;
+}
+
+function textoDoDoc(valor){
+  const v = (valor || "").toString().trim();
+  return v ? `<div class="texto-doc">${escapar(v)}</div>` : "";
+}
+
+function blocoDoDiarioComoDocumento(){
+  const o = DIA.obra, d = DIA.diario, p = o.prazo || {};
+  const e = DIA.efetivo || {};
+  const extras = d.extras || [], vindos = d.efetivo_importado || [];
+  const somaVindos = DIA.efetivo_importado_conta !== false && vindos.length > 0;
+  const total = (e.total || 0)
+    + extras.reduce((s, x) => s + (x.quantidade || 0), 0)
+    + (somaVindos ? vindos.reduce((s, x) => s + (x.quantidade || 0), 0) : 0);
+  const equip = d.equipamentos_lista || [];
+  const material = DIA.material || [];
+
+  const celDoc = (rotulo, valor) =>
+    `<div><span>${escapar(rotulo)}</span><b>${escapar(valor || "—")}</b></div>`;
+
+  // O PRAZO NA FORMA DO PAPEL ("decorrido" e "restante"). Obra sem término
+  // no cadastro mostra só o decorrido — melhor que não mostrar nada, que é o
+  // que acontecia: o papel imprime o decorrido mesmo sem o total.
+  const prazoTexto = p.total
+    ? `${p.decorridos} de ${p.total} dias` + (p.faltam === null ? ""
+        : (p.faltam < 0 ? ` · ${Math.abs(p.faltam)} além do prazo`
+                        : ` · faltam ${p.faltam}`))
+    : (p.decorridos ? `${p.decorridos} dias decorridos` : "");
+
+  // O EFETIVO RESUMIDO, como no papel: a frase e a contagem por função.
+  // A lista com nome e hora fica recolhida — ela é a prova, não a leitura.
+  const efetivoResumo = total || e.resumo || e.indisponivel ? `
+    ${e.resumo ? `<div>${escapar(e.resumo)}</div>`
+      : (total ? `<div>Equipe composta por <b>${total}</b>
+          colaborador(es).</div>` : "")}
+    ${(e.por_funcao || []).length ? `<div class="colunas-doc">${
+      e.por_funcao.map(f => `<div>${String(f.quantidade).padStart(2, "0")} —
+        ${escapar((f.funcao || "").toUpperCase())}</div>`).join("")}</div>` : ""}
+    ${vindos.length ? `<div class="colunas-doc">${
+      vindos.map(f => `<div>${String(f.quantidade).padStart(2, "0")} —
+        ${escapar((f.funcao || "").toUpperCase())}${
+        somaVindos ? "" : " <small>(não entra na conta)</small>"}</div>`).join("")}</div>` : ""}
+    ${extras.length ? `<div class="colunas-doc">${
+      extras.map(x => `<div>${String(x.quantidade).padStart(2, "0")} —
+        ${escapar((x.descricao || "").toUpperCase())}${
+        x.empresa ? ` <small>(${escapar(x.empresa)})</small>` : ""}</div>`).join("")}</div>` : ""}
+    {# ⚑ O RECADO DO PONTO NÃO VAI PARA QUEM FISCALIZA: "o ponto não
+       respondeu, o efetivo pode ser acrescentado à mão" é instrução para a
+       equipe da BWS. Num documento que o órgão lê, isso é defeito interno
+       nosso aparecendo como se fosse informação da obra. #}
+    ${e.indisponivel && !MODO_FISCAL
+      ? `<div class="desc">${escapar(e.indisponivel)}</div>` : ""}
+    ${(e.pessoas || []).length ? recolhivel(
+      `Ver nome e horário de quem esteve (${e.pessoas.length})`,
+      `<div class="tabela-wrap" style="margin-top:6px"><table>
+        <thead><tr><th>Nome</th><th>Função</th>
+          <th class="direita">Horário</th></tr></thead>
+        <tbody>${e.pessoas.map(x => `<tr>
+          <td><b>${escapar(x.nome)}</b></td>
+          <td>${escapar(x.funcao && x.funcao !== "—" ? x.funcao : "—")}</td>
+          <td class="direita dados">${escapar(x.entrada || "—")}${
+            x.saida ? " – " + escapar(x.saida) : ""}</td></tr>`).join("")}
+        </tbody></table></div>`) : ""}` : "";
+
+  return `
+    <div class="cartao documento">
+      <div class="cabeca-doc">
+        <h3>Diário de obra <small>${escapar(diaPorExtenso(DIA.data))}</small></h3>
+        ${d.situacao === "FECHADO"
+          ? `<span class="etiqueta verde">fechado em ${momentoBR(d.fechado_em)}</span>`
+          : (DIA.existe ? `<span class="etiqueta">em preenchimento</span>`
+                        : `<span class="etiqueta">sem registro neste dia</span>`)}
+      </div>
+
+      {# A IDENTIFICAÇÃO CURTA, igual à do papel: obra, endereço, contrato,
+         empresa, OS, prazo, tempo e horário. Sem barra de progresso e sem
+         cartão azul — num documento isso é enfeite. #}
+      <div class="ficha-doc">
+        ${celDoc("Obra", rotuloObra(o))}
+        ${celDoc("Endereço", o.endereco)}
+        ${celDoc("Contrato nº", o.contrato)}
+        ${celDoc("Empresa (contratada)", o.empresa_razao || o.empresa)}
+        ${celDoc("Ordem de serviço", o.ordem_servico || dataBR(o.data_ordem_servico))}
+        ${prazoTexto ? celDoc("Prazo", prazoTexto) : ""}
+        ${celDoc("Tempo — manhã", rotuloDoTempo(d.tempo_manha))}
+        ${celDoc("Tempo — tarde", rotuloDoTempo(d.tempo_tarde))}
+        ${celDoc("Horário de trabalho", d.horario_trabalho)}
+      </div>
+      ${o.objeto ? `<p class="desc" style="margin-top:8px"><b>Objeto:</b>
+        ${escapar(o.objeto)}</p>` : ""}
+
+      ${!DIA.existe ? `<div class="vazio" style="margin-top:12px">A obra ainda
+        não escreveu o diário deste dia.</div>`
+       : (d.sem_expediente ? `<div class="aviso" style="margin-top:12px">
+            <b>Não houve expediente neste dia.</b></div>`
+       : `
+      <div class="corpo-doc">
+        <h4>Anotações da contratada</h4>
+        ${parteDoDoc("Relato diário", textoDoDoc(d.relato)
+          || `<div class="texto-doc sem-valor">—</div>`)}
+        ${parteDoDoc("Histórico dos serviços", textoDoDoc(d.historico))}
+        ${parteDoDoc("Equipamentos em obra", equip.length ? `<div class="colunas-doc">${
+          equip.map(q => `<div>${String(q.quantidade).padStart(2, "0")} —
+            ${escapar((q.descricao || "").toUpperCase())}${
+            q.observacao ? ` <small>(${escapar(q.observacao)})</small>` : ""}</div>`
+          ).join("")}</div>` : textoDoDoc(d.equipamentos))}
+        ${parteDoDoc("Ocorrências", (d.fiscalizacao_esteve
+            ? `<div class="texto-doc"><b>A fiscalização esteve na obra.</b>${
+                d.fiscalizacao_quem ? " " + escapar(d.fiscalizacao_quem) : ""}</div>`
+            : "") + textoDoDoc(d.ocorrencias))}
+        ${parteDoDoc("Material recebido", material.length
+          ? `<div class="tabela-wrap"><table><tbody>${material.map(x => `<tr>
+              <td><b>${escapar(x.item)}</b>${x.fornecedor
+                ? `<br><small class="desc">${escapar(x.fornecedor)}${
+                   x.nota ? " · NF " + escapar(x.nota) : ""}</small>` : ""}</td>
+              <td class="direita dados">${escapar(x.quantidade)}
+                ${escapar(x.unidade || "")}</td></tr>`).join("")}
+            </tbody></table></div>` : "")}
+        ${parteDoDoc("Equipe técnica / produção", efetivoResumo)}
+      </div>`)}
+      ${parteDoDoc("Registro fotográfico",
+        galeriaDeFotos(DIA.fotos || [], false, true))}
+    </div>`;
+}
+
 function blocoDaFiscalizacao(){
   const d = DIA.diario;
   return `
@@ -1393,7 +1553,10 @@ function pintar(){
   // Então, na tela estreita, o RELATO vem primeiro e o que é leitura (a ficha
   // da obra, o efetivo) desce e vem fechado. No computador nada muda: lá a
   // tela é larga e a visão de gestão cabe junto.
-  els("painel").innerHTML = estreita()
+  // ⚑ NO MODO FISCAL É UM BLOCO SÓ (02/12/2026) — ver `blocoDoDiarioComoDocumento`.
+  els("painel").innerHTML = MODO_FISCAL
+    ? blocoDoDiarioComoDocumento() + blocoDaFiscalizacao()
+    : estreita()
     ? blocoDoRelato() + blocoDasFotos() + blocoDosEquipamentos()
       + blocoDaFiscalizacao() + blocoDaObra() + blocoDoEfetivo()
       + blocoDoMaterial()
