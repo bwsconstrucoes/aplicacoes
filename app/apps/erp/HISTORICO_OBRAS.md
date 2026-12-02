@@ -72,6 +72,61 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 02/12/2026 — A tela do fiscal refeita no padrão da casa, e o porquê de ela ter nascido errada
+
+**Ele abriu o link de um mês e cortou:**
+
+> *"Não tá legal a apresentação do diário. Diário é diário. Eu fiz link de um
+> mês e fica tudo junto, um abaixo do outro. **Não precisa ter construído tudo
+> novo.** Acho que deve aparecer um sidebar, pode ser inclusive igual, com as
+> informações da obra, os dias lançados e tudo mais. Além disso todas as
+> informações do diário que estão preenchidas: cabeçalho, tempo, relato, equipe
+> etc. (…) E você alterou as cores. Aqui tá verde, isso não é o nosso padrão."*
+
+⚑ **A CAUSA, e ela é a mesma das três queixas:** eu tratei "tela para quem é de
+fora" como **tela nova**, e inventei paleta, estrutura e formato. Nada disso
+precisava existir — o ERP já tem os três. A regra "um cadastro, uma porta" tem
+uma irmã que não estava escrita e agora está: **tela nova não inventa aparência;
+veste a do sistema.**
+
+| O que eu tinha feito | O que vale |
+|---|---|
+| paleta própria (verde `#0f766e`) | **`erp.css`**, com o azul da casa. A paleta vem de graça |
+| um rolo com o mês inteiro, um dia embaixo do outro | **`.corpo` + `.filtros` + `.principal`**, a mesma estrutura do ERP: a esquerda lista os dias, a direita mostra UM |
+| um resumo do dia | **o dia inteiro**: tempo, horário, efetivo, equipe por função, relato, ocorrências, histórico, equipamentos e se a fiscalização esteve |
+| sem fotos | **fotos na tela**, e clicar abre grande |
+| sem impressão | **"Imprimir / salvar em PDF"**, abrindo a MESMA folha que a obra imprime |
+| "Guardar a observação" | **"Registrar observação"** — o mesmo rótulo de dentro do diário |
+
+**A folha impressa é a mesma, e isso é decisão, não preguiça:** `/erp/fiscal/
+<token>/papel` chama o mesmo `relatorio` e o mesmo modelo do contrato da obra.
+Desenhar uma segunda folha "do fiscal" criaria dois documentos com o mesmo
+nome, e no dia em que divergissem ninguém saberia qual vale. Ela respeita prazo
+e revogação como as outras portas — link revogado responde 403.
+
+**O que continua sem `erp_base.html`**, e continua de propósito: quem abre é de
+outro órgão. O menu de 38 telas, o assistente e a barra do ERP não são dele. As
+duas regras que o base dava (`.desc` e `.cartao h3`) moram na própria tela — são
+duas linhas; puxar o base inteiro traria o ERP para dentro da porta estreita.
+
+⚠️ **DUAS ARMADILHAS ACHADAS OLHANDO, que teste nenhum pegaria:**
+
+1. **`url_for('static', …)` dá 404** — a folha de estilo mora no blueprint do
+   ERP, então é `url_for('erp.static', …)`. A tela abria sem estilo nenhum.
+2. **A classe `.vazio` já existe no `erp.css`** e é o ESTADO VAZIO de uma tela
+   inteira: centralizado, com 40 px de altura. Usada como "campo sem valor",
+   esticou a célula do efetivo para **140 px** com um tracinho no meio. Medido
+   no navegador, não adivinhado. Renomeada para `.sem-valor`.
+
+**A lista traz os dias LANÇADOS** (as palavras dele: *"os dias lançados"*) — o
+mesmo recorte do papel. Cada dia tem uma marca: azul escrito, verde fechado
+pela obra, âmbar você já registrou.
+
+**Travado em `tests/test_diario_link_da_fiscalizacao_banco.py`** (21 casos, mais
+5 novos nesta leva). **Exercitada no navegador de ponta a ponta:** abrir, trocar
+de dia, ver as três fotos, ampliar uma, registrar a observação e ver a marca do
+dia virar âmbar na lista.
+
 ### 01/12/2026 — O link do diário para a fiscalização
 
 **O pedido dele:** *"A gente precisa disponibilizar para fiscalização o acesso
