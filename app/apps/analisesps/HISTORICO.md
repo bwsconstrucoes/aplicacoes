@@ -12312,6 +12312,9 @@ somente Solicitações de uma conta especifica"*.
 - O botão "Baixar de novo os marcados" virou "Baixa completa nos marcados".
 - Testes: `test_analisesps_comprovantes_gestao_banco.py` (selo por status, a lista e a
   contagem, só planilha recusa o que o Omie não confirmou, opções enviadas ao robô, a tela).
+- **Levas 293 e 294 publicadas em 02/12/2026** (sem migração). Na suíte, só
+  `test_paginacao_banco::test_todos_os_quadrinhos_saem_da_mesma_conta` (ERP, "vencido e
+  ainda aberto" — depende da data), que falha igual na `main` pura.
 
 #### Leva 293 — A sincronização passa a conferir vencimento, conta, forma e valor (01/12/2026)
 
