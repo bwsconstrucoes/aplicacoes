@@ -41,7 +41,8 @@ quanto ✅ — o que não pode existir é vão que ninguém mapeou.
 
 | O que o Pipefy tem | Onde está no ERP |
 |---|---|
-| Admissão de Prestador de Serviço | ✅ `ADMISSAO_PRESTADOR` |
+| Admissão de Prestador de Serviço | ✅ `ADMISSAO_PRESTADOR` — no ERP chama-se **Assinar Carteira de Prestador** desde 02/12/2026 |
+| Assinar Carteira de Prestador | ✅ `ADMISSAO_PRESTADOR` — o nome que ele pediu em 02/12/2026: o prestador que passa à carteira |
 | Cadastro de Colaborador | ✅ `CADASTRO` — no ERP chama-se **Admissão de Colaborador** desde 19/11/2026 |
 | Admissão de Colaborador | ✅ `CADASTRO` — o nome que ele pediu em 19/11/2026: cobre quem nunca trabalhou conosco e quem volta (readmissão) |
 | Readmissão de Colaborador | ✅ `READMISSAO` |
