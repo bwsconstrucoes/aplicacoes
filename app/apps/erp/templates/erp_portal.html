@@ -650,6 +650,7 @@ async function devolver(id, botao){
 // é regra de negócio e vive no `pessoal_solicitacoes.py`. Duplicar aqui faria
 // o portal e a tela do DP divergirem no primeiro ajuste.
 const ROTULO = {
+  ctps_digital: "A carteira de trabalho é…",
   nome_mae: "Nome da mãe", rg: "Nº do RG", rg_emissao: "Data de emissão do RG",
   rg_orgao: "Órgão emissor do RG", rg_uf: "Estado que emitiu o RG",
   complemento: "Complemento",
@@ -736,6 +737,7 @@ const ROTULO = {
 // e "pode" para a mesma resposta.
 const SIM_NAO = {
   salario_familia: ["Sim, pedir", "Não pedir"],
+  ctps_digital: ["Digital (aplicativo Carteira de Trabalho)", "De papel"],
   dependente_ir: ["Sim, conta", "Não conta"],
   conceder: ["Conceder", "Cancelar"],
   // ⚑ 15/11/2026. O desconto do vale-transporte, e a pergunta que fecha o
@@ -1496,10 +1498,12 @@ function papeisExigidos(t){
   // servidor (`documentos_se`), para a tela não prometer menos do que ele vai
   // exigir no envio.
   const vinculo = els("p-tipo_documentacao") ? els("p-tipo_documentacao").value : "";
-  if (vinculo === "CTPS")
-    ["CTPS-FOTO", "CTPS-INFORMACOES"].forEach(c => {
-      if (!base.includes(c)) base.push(c);
-    });
+  if (vinculo === "CTPS" && !base.includes("CTPS-INFORMACOES")) base.push("CTPS-INFORMACOES");
+  {# ⚑ 02/12/2026 — a CTPS digital não tem a página com a foto: ela só é
+     pedida quando a carteira é de papel (`documentos_se` do servidor). #}
+  const digital = els("p-ctps_digital") ? els("p-ctps_digital").value : "";
+  if (digital !== "1" && base.includes("CTPS-INFORMACOES") && !base.includes("CTPS-FOTO"))
+    base.unshift("CTPS-FOTO");
   return base;
 }
 
@@ -1508,7 +1512,7 @@ const ROTULO_PAPEL = {
   "CPF-DOC": "CPF (vale o que está na CNH ou no RG novo)",
   "COMPROVANTE-ENDERECO-PESSOA": "Comprovante de endereço",
   "CTPS-FOTO": "CTPS — página com a foto",
-  "CTPS-INFORMACOES": "CTPS — página com as informações",
+  "CTPS-INFORMACOES": "CTPS — página com as informações (na digital: o PDF ou print do aplicativo)",
   "DOC-DEPENDENTE": "Documento do dependente (certidão ou RG)",
   "ASO": "ASO admissional (exame médico)",
   "OUTRO": "Outro documento",

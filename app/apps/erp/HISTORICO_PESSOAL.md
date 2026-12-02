@@ -552,6 +552,20 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 — CTPS digital: sem a "página com a foto"
+
+Ele: *"tá exigindo CTPS página com foto, mas como a maioria das CTPS são
+digital, essa página não existe."* Valia nos dois pedidos: Admissão de
+Colaborador (vínculo CTPS) e Admissão de Prestador de Serviço (prestador que
+passa à carteira).
+
+- Pergunta nova **"A carteira de trabalho é…"** (Digital / De papel), campo
+  `ctps_digital`. Digital: só "CTPS — página com as informações (na digital:
+  o PDF ou print do aplicativo)". De papel **ou sem resposta**: as duas
+  páginas, como antes — pedido sem a resposta não trava nem muda
+  (`exigencias`). A resposta vai para o cadastro (`ctps_digital`).
+- A mesma regra na tela do portal (`papeisExigidos`).
+
 ### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
 
 **Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.

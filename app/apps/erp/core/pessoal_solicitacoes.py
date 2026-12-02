@@ -326,7 +326,7 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚑ 19/11/2026: virar CTPS é ENTRAR no eSocial e no SomaPay — então
         # os mesmos dados da admissão (`OBRIGATORIOS_DA_PESSOA`). O prestador
         # já tem ficha: o que ela tiver não se pergunta; só o que faltar.
-        "campos": ("num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
+        "campos": ("ctps_digital", "num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
                    "salario_familia", "observacao"),
         # ⚑ O PIS NÃO É OBRIGATÓRIO (19/11/2026). Ele: *"pode fazer a leitura,
         # se encontrar, mas não tornar item obrigatório, porque o cadastro
@@ -340,7 +340,11 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚑ 25/11/2026: a ADMISSÃO na carteira é do DP (ver "CADASTRO").
         "campos_do_dp": ("admissao", "cargo_id", "salario", "matricula",
                          "convencao_id"),
-        "documentos": ("CTPS-FOTO", "CTPS-INFORMACOES"),
+        # ⚑ 02/12/2026 — A CTPS DIGITAL NÃO TEM "PÁGINA COM A FOTO". Ele: *"como
+        # a maioria das CTPS são digital, essa página não existe."* Pergunta-se
+        # se a carteira é digital: sendo, vai só o PDF/print do aplicativo
+        # (CTPS-INFORMACOES); sendo de papel, as duas páginas, como antes.
+        "documentos": ("CTPS-INFORMACOES",),
         # Mesma regra do cadastro: o número sai da foto da carteira que este
         # pedido JÁ exige. Ninguém transcreve onze dígitos à mão.
         "vem_do_documento": {"num_ctps": "CTPS-INFORMACOES",
@@ -546,7 +550,7 @@ TIPOS: dict[str, dict[str, Any]] = {
                    "telefone", "pix_tipo", "pix_chave",
                    "tipo_documentacao", "tipo_contrato",
                    "razao_social_pj", "cnpj_pj", "empresa_id",
-                   "num_ctps", "num_pis",
+                   "ctps_digital", "num_ctps", "num_pis",
                    "data_inicio", "cargo_pleiteado_id",
                    "pagamento", "valor_diaria", "valor_mes",
                    "categoria_alimentacao", "aux_alimentacao",
@@ -644,7 +648,7 @@ TIPOS: dict[str, dict[str, Any]] = {
             # de serviço, oculta o número da CTPS e oculta o número do PIS,
             # porque essa informação não precisa."* A leitura ainda os grava,
             # se achar — oculto não é apagado.
-            "PRESTADOR": ("num_ctps", "num_pis")},
+            "PRESTADOR": ("ctps_digital", "num_ctps", "num_pis")},
             # 26/11/2026: autônomo mensalista é mensalista por definição.
             "tipo_contrato": {"AUTONOMO_MENSALISTA": ("pagamento",)},
             "pagamento": {"DIARISTA": ("valor_mes",)}},
@@ -755,8 +759,9 @@ TIPOS: dict[str, dict[str, Any]] = {
         # dívida que se paga depois; é dívida que ninguém paga.
         "documentos": ("DOC-IDENTIDADE", "CPF-DOC",
                        "COMPROVANTE-ENDERECO-PESSOA"),
-        "documentos_se": {"tipo_documentacao": {
-            "CTPS": ("CTPS-FOTO", "CTPS-INFORMACOES")}},
+        # ⚑ 02/12/2026: carteira digital não tem a página com a foto — ver
+        # "ADMISSAO_PRESTADOR". De papel, as duas páginas.
+        "documentos_se": {"tipo_documentacao": {"CTPS": ("CTPS-INFORMACOES",)}},
         "checklist": ("Conferir se a documentação veio completa",
                       "Conferir os dados contra os documentos",
                       "Conferir o que falta para admitir"),
@@ -969,6 +974,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "continua_prestador": ("Não, está saindo da empresa",
                            "Sim, continua como prestador de serviço"),
     "salario_familia": ("Sim", "Não"),
+    "ctps_digital": ("Digital (aplicativo Carteira de Trabalho)", "De papel"),
     "abono_pecuniario": ("Sim", "Não"),
     "adiantamento_13": ("Sim", "Não"),
     "reducao_jornada": ("2 horas a menos por dia", "7 dias corridos de folga no fim",
@@ -1095,6 +1101,7 @@ DO_PIPE_PARA_O_CODIGO: dict[str, dict[str, str]] = {
     "parentesco": {"Filho": "FILHO", "Cônjuge": "CONJUGE"},
     "pagamento": {"Diarista": "DIARISTA", "Mensalista": "MENSALISTA"},
     "salario_familia": {"Sim": "1", "Não": "0"},
+    "ctps_digital": {"Digital (aplicativo Carteira de Trabalho)": "1", "De papel": "0"},
     "abono_pecuniario": {"Sim": "1", "Não": "0"},
     "adiantamento_13": {"Sim": "1", "Não": "0"},
     "conceder": {"Sim": "1", "Não": "0"},
@@ -1112,7 +1119,7 @@ ROTULOS_DE_DOCUMENTO = {
     "CPF-DOC": "CPF",
     "COMPROVANTE-ENDERECO-PESSOA": "comprovante de endereço",
     "CTPS-FOTO": "CTPS (página com a foto)",
-    "CTPS-INFORMACOES": "CTPS (página com as informações)",
+    "CTPS-INFORMACOES": "CTPS (página com as informações — ou o PDF/print da CTPS digital)",
     "DOC-DEPENDENTE": "documento do dependente (certidão ou RG)",
     "ASO": "ASO (exame médico)",
 }
@@ -1542,6 +1549,10 @@ def exigencias(tipo: str, pedido: Optional[dict[str, Any]] = None,
         campos = tuple(c for c in campos if not str(ja_tem.get(c) or "").strip())
     papeis = tuple(regra.get("documentos", ())) + _condicionais(
         regra, "documentos_se", p)
+    # ⚑ 02/12/2026 — a página com a foto só sai quando a carteira é DIGITAL
+    # (ela não existe lá). Sem resposta, vale o de sempre: as duas páginas.
+    if "CTPS-INFORMACOES" in papeis and str(p.get("ctps_digital") or "") != "1":
+        papeis = ("CTPS-FOTO",) + papeis
     return {
         "campos": list(dict.fromkeys(campos)),
         "documentos": [{"codigo": c, "rotulo": ROTULOS_DE_DOCUMENTO.get(c, c)}
@@ -1619,6 +1630,7 @@ ROTULOS: dict[str, str] = {
     "num_ctps": "Nº CTPS",
     "num_pis": "Nº PIS",
     "salario_familia": "Solicitar Salário Família?",
+    "ctps_digital": "A carteira de trabalho é…",
     "nome": "Nome do Colaborador",
     "cpf": "CPF do Colaborador",
     "parentesco": "Parentesco",
@@ -2605,6 +2617,8 @@ def para_o_cadastro(pedido: dict[str, Any]) -> dict[str, Any]:
         d["cargo_id"] = d["cargo_pleiteado_id"]
     if d.get("num_ctps"):
         d["ctps_numero"] = d["num_ctps"]
+    if str(d.get("ctps_digital") or "") in ("1", "0"):
+        d["ctps_digital"] = d["ctps_digital"] == "1"   # 02/12/2026: vai para o cadastro
     # O PIS não é obrigatório (19/11/2026); um PIS que não passa na conta dos
     # dígitos (leitura torta, digitação) não pode travar a admissão — ele
     # fica no pedido para o DP ver, e não entra no cadastro.
@@ -2754,7 +2768,7 @@ def _formatar(campo: str, valor: Any, s: Session) -> str:
 CAMPOS_DE_DINHEIRO = {"valor_diaria", "valor_mes", "aux_alimentacao",
                       "aux_transporte", "salario", "valor_total", "valor",
                       "valor_parcela", "valor_gratificacao"}
-SIM_NAO_DOS_CAMPOS = {"abono_pecuniario", "adiantamento_13",
+SIM_NAO_DOS_CAMPOS = {"abono_pecuniario", "adiantamento_13", "ctps_digital",
                       "continua_prestador", "salario_familia", "conceder",
                       "descontar_vt", "dependente_ir"}
 
