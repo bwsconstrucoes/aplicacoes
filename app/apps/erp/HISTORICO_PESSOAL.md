@@ -568,6 +568,23 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (10) — Saiu o "Já trabalhou conosco?": quem já trabalhou aqui aparece nos próprios campos Nome e CPF
+
+Ele: *"pode tirar o 'Já trabalhou conosco?' (…) na parte do CPF, na hora de digitar o CPF também, aí ou o
+nome, ele já relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."*
+
+- O bloco à parte saiu da Admissão de Colaborador. A procura foi para os campos do próprio formulário
+  (`ligarReadmissao`, no `erp_portal.html`):
+  - com 3 letras no **Nome**, ou de 3 a 10 números no **CPF**, aparecem embaixo do campo as pessoas
+    **desligadas** que batem, com o CPF inteiro para conferir;
+  - tocar numa delas faz a admissão seguir como readmissão, igual a antes: o nome vira o do cadastro, o
+    pedaço de CPF digitado sai, e os campos que o cadastro já tem somem com "já está no cadastro";
+  - com o CPF inteiro continua valendo a crítica do CPF (ativo barra; desligado vira readmissão).
+- O nome é **sugestão, nunca decisão**: homônimo existe, por isso a escolha é de quem preenche, com o CPF à
+  vista. A regra de 15/11 ("o nome não é procurado") muda só nisso: o nome passa a sugerir, mas quem decide
+  é a pessoa.
+- Manual do portal atualizado. Sem mudança no servidor, sem migração.
+
 ### 02/12/2026 (9) — Portal: quem bateu ponto na obra nos últimos 30 dias também aparece para o administrativo dela
 
 **Publicado em 02/12/2026**, junto com (7) e (8). Sem migração.

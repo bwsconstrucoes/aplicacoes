@@ -1450,21 +1450,12 @@ function recalcularPapeis(){
 function blocoDosPapeis(t){
   PAPEIS = {}; ARQUIVOS = []; READMITIDO = null; LIDOS = {};
   if (!(t.documentos || []).length) return "";
-  {# ⚑ "JÁ TRABALHOU CONOSCO?" vem ANTES dos documentos (19/11/2026). Ele:
-     *"se não tiver documento, eu queria poder pesquisar o nome da pessoa (…)
-     e só selecionar sem ter a necessidade de incluir de novos documentos."*
-     Só na admissão: é o único pedido que cria (ou recria) a ficha. #}
-  const readmissao = t.chave === "CADASTRO" ? `
-    <div class="papeis" id="p-voltou">
-      <b>Já trabalhou conosco?</b>
-      <p class="ajuda">Procure pelo nome ou pelo CPF. Achando, é só escolher: o
-        cadastro dele já existe, os documentos não precisam ser mandados de
-        novo, e você só completa o que faltar.</p>
-      <input id="p-voltou-busca" type="search" autocomplete="off"
-             placeholder="nome ou CPF de quem já trabalhou aqui">
-      <div id="p-voltou-achados" class="achados-pessoa"></div>
-      <div id="p-voltou-escolhido" class="pessoa-escolhida oculto"></div>
-    </div>` : "";
+  {# ⚑ "JÁ TRABALHOU CONOSCO?" SAIU EM 02/12/2026. Ele: *"pode tirar (…) na
+     parte do CPF, na hora de digitar o CPF também, aí ou o nome, ele já
+     relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."* A
+     busca de quem já trabalhou aqui passou para os próprios campos Nome e CPF
+     (`ligarReadmissao`). #}
+  const readmissao = "";
   {# ⚑ UMA ÁREA SÓ, DE ARRASTAR VÁRIOS ARQUIVOS (19/11/2026). Ele: *"esse
      campo deveria ser um campo onde você pode jogar o documento dentro (…) e
      eu preciso poder colocar mais de um documento. (…) a pessoa coloca o RG e
@@ -1726,35 +1717,55 @@ async function acharOFuncionario(t, campos){
 // "JÁ TRABALHOU CONOSCO?" — procurar o desligado e escolher
 // ---------------------------------------------------------------------------
 function ligarReadmissao(t){
-  const caixa = els("p-voltou-busca");
-  if (!caixa) return;
-  let timer = null, pedido = 0;
-  caixa.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const termo = caixa.value.trim(), onde = els("p-voltou-achados");
-      if (termo.length < 3) { onde.innerHTML = ""; return; }
-      const meu = ++pedido;
-      let d;
-      try {
-        const r = await fetch("/erp/portal/api/pessoas?desligados=1&tipo=CADASTRO&q="
-                              + encodeURIComponent(termo));
-        d = await r.json();
-      } catch(e) { return; }
-      if (meu !== pedido) return;
-      const achados = (d && d.pessoas) || [];
-      onde.innerHTML = achados.length ? achados.map(p => `
-        <button type="button" class="achado-pessoa" data-voltou="${p.id}">
-          <b>${esc(p.nome)}</b>
-          <small>${esc(p.cargo || "sem cargo")}${p.cpf ? " · CPF " + esc(p.cpf) : ""}
-            · já saiu</small></button>`).join("")
-        : `<div class="ajuda">Ninguém desligado com esse nome ou CPF. Se a
-            pessoa nunca trabalhou aqui, siga com os documentos abaixo.</div>`;
-      const porId = {};
-      achados.forEach(p => { porId[String(p.id)] = p; });
-      onde.querySelectorAll("[data-voltou]").forEach(b =>
-        b.addEventListener("click", () => escolherQuemVoltou(t, porId[b.dataset.voltou])));
-    }, 350);
+  {# ⚑ 02/12/2026: a procura de quem JÁ TRABALHOU AQUI mora nos campos Nome e
+     CPF do próprio formulário (antes era um bloco à parte, "Já trabalhou
+     conosco?"). Digitando 3 letras do nome, ou 3 a 10 números do CPF, aparecem
+     embaixo as pessoas desligadas que batem; escolher uma faz a admissão seguir
+     como readmissão. Com o CPF inteiro, quem responde é a crítica do CPF
+     (`ligarCriticaDoCPF`). Nome é SUGESTÃO, nunca decisão: homônimo existe, e
+     por isso a lista mostra o CPF inteiro para conferir. #}
+  if (t.chave !== "CADASTRO") return;
+  const escolhido = document.createElement("div");
+  escolhido.id = "p-voltou-escolhido"; escolhido.className = "pessoa-escolhida oculto";
+  const ancora = els("p-nome") || els("p-cpf");
+  if (!ancora) return;
+  ancora.parentElement.appendChild(escolhido);
+  [["p-nome", v => v.trim().length >= 3 ? v.trim() : ""],
+   ["p-cpf", v => { const d = v.replace(/\D/g, ""); return d.length >= 3 && d.length < 11 ? d : ""; }]]
+  .forEach(([id, termoDe]) => {
+    const campo = els(id);
+    if (!campo) return;
+    const onde = document.createElement("div");
+    onde.className = "achados-pessoa"; onde.id = id + "-achados";
+    campo.parentElement.appendChild(onde);
+    let timer = null, pedido = 0;
+    campo.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const termo = READMITIDO ? "" : termoDe(campo.value || "");
+        if (!termo) { onde.innerHTML = ""; return; }
+        const meu = ++pedido;
+        let d;
+        try {
+          const r = await fetch("/erp/portal/api/pessoas?desligados=1&tipo=CADASTRO&q="
+                                + encodeURIComponent(termo));
+          d = await r.json();
+        } catch(e) { return; }
+        if (meu !== pedido) return;
+        const achados = (d && d.pessoas) || [];
+        onde.innerHTML = achados.length ? `<small class="ajuda">Já trabalhou aqui? Se for
+            uma destas pessoas, toque nela — a admissão segue como readmissão:</small>`
+          + achados.map(p => `
+          <button type="button" class="achado-pessoa" data-voltou="${p.id}">
+            <b>${esc(p.nome)}</b>
+            <small>${esc(p.cargo || "sem cargo")}${p.cpf ? " · CPF " + esc(p.cpf) : ""}
+              · já saiu</small></button>`).join("") : "";
+        const porId = {};
+        achados.forEach(p => { porId[String(p.id)] = p; });
+        onde.querySelectorAll("[data-voltou]").forEach(b =>
+          b.addEventListener("click", () => escolherQuemVoltou(t, porId[b.dataset.voltou])));
+      }, 350);
+    });
   });
 }
 
@@ -1763,8 +1774,7 @@ function escolherQuemVoltou(t, p){
   // Nome e CPF saem do cadastro dele: o CPF nem desce inteiro para cá.
   READMITIDO = {id: p.id, nome: p.nome,
                 tem: Object.keys(p.cadastro || {}).concat(["cpf"])};
-  els("p-voltou-achados").innerHTML = "";
-  els("p-voltou-busca").value = "";
+  document.querySelectorAll(".achados-pessoa").forEach(x => { if (x.id.endsWith("-achados")) x.innerHTML = ""; });
   const caixa = els("p-voltou-escolhido");
   caixa.className = "pessoa-escolhida";
   {# ⚑ O AVISO QUE ELE PEDIU (19/11/2026): *"informar que esse colaborador, o
@@ -1780,8 +1790,16 @@ function escolherQuemVoltou(t, p){
     READMITIDO = null; caixa.className = "pessoa-escolhida oculto";
     marcarOQueOCadastroTem(t, []); pintarPapeis(t); conferirOQueFalta(t);
   });
+  {# 02/12/2026: a busca agora é no próprio campo — o que foi digitado pela
+     metade (um pedaço do nome, uns números do CPF) dá lugar ao cadastro. #}
   const nome = els("p-nome");
-  if (nome && !nome.value) nome.value = p.nome;
+  if (nome) nome.value = p.nome;
+  const cpf = els("p-cpf");
+  if (cpf && (cpf.value || "").replace(/\D/g, "").length !== 11) {
+    cpf.value = "";
+    const rec = els("pd-cpf-critica");
+    if (rec) rec.textContent = "";
+  }
   marcarOQueOCadastroTem(t, READMITIDO.tem);
   pintarPapeis(t); conferirOQueFalta(t);
 }
