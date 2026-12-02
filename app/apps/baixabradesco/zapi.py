@@ -157,6 +157,22 @@ def send_messages_batch(auth: dict, messages: List[Dict[str, Any]]) -> List[dict
     return results
 
 
+def texto_informacao_de_pagamento(*, sp, data_pagamento, solicitante, centro_custo, descricao,
+                                   forma_pagamento) -> str:
+    """O texto "Informação de Pagamento" — UM lugar só. Usado pela baixa (para
+    o responsável e para a cópia da obra) e pelo "Enviar ao grupo" do registro
+    pago no Análise de SPs (02/12/2026), para os três dizerem a mesma coisa."""
+    return (
+        f'*Informação de Pagamento*\n\n'
+        f'*Nº da SP:* {sp}\n'
+        f'Data do Pagamento: {data_pagamento}\n'
+        f'Solicitante: {solicitante}\n'
+        f'Centro de Custo: {centro_custo}\n'
+        f'Descrição: {(descricao or "")[:255]}\n'
+        f'Forma de Pagamento: {forma_pagamento}'
+    )
+
+
 def dados_do_pagamento(plan) -> Dict[str, Any]:
     """O texto "Informação de Pagamento", o link do PDF e os centros de custo
     de uma SP baixada. Separado em 02/12/2026 para a cópia do comprovante
@@ -174,22 +190,26 @@ def dados_do_pagamento(plan) -> Dict[str, Any]:
             # Remove brackets do Pipefy: ["Valor"] → Valor
             cc = cc.strip('[]"\'')
             ccs.append(cc)
-    centro_custo_str = ' - '.join(ccs) if ccs else ''
+    sp = getattr(plan.match, 'sp', None)
+    centro_custo_str = ' - '.join(ccs) if ccs else (getattr(sp, 'centro_custo', '') or '')
 
-    descricao = get_field_value(card_info, 'Descrição da Despesa') or ''
+    descricao = get_field_value(card_info, 'Descrição da Despesa') or getattr(sp, 'descricao', '') or ''
     descricao = descricao[:255]
 
-    mensagem = (
-        f'*Informação de Pagamento*\n\n'
-        f'*Nº da SP:* {plan.match.id}\n'
-        f'Data do Pagamento: {rec.data_pagamento}\n'
-        f'Solicitante: {_strip_brackets(resp_field)}\n'
-        f'Centro de Custo: {centro_custo_str}\n'
-        f'Descrição: {descricao}\n'
-        f'Forma de Pagamento: {rec.forma_pagamento or rec.tipo_comprovante}'
-    )
+    # Os centros para achar a OBRA da cópia (02/12/2026): os do card do Pipefy
+    # E o da SPsBD — o código da obra, como o Análise de SPs usa. Na baixa "só
+    # na planilha" o card nem é lido, e sem a SPsBD a cópia ficaria sem obra.
+    centros = list(ccs)
+    cc_planilha = (getattr(sp, 'centro_custo', '') or '').strip()
+    if cc_planilha and cc_planilha not in centros:
+        centros.append(cc_planilha)
+
+    mensagem = texto_informacao_de_pagamento(
+        sp=plan.match.id, data_pagamento=rec.data_pagamento, solicitante=_strip_brackets(resp_field),
+        centro_custo=centro_custo_str, descricao=descricao,
+        forma_pagamento=rec.forma_pagamento or rec.tipo_comprovante)
     link = rec.drive_link.replace('?dl=0', '?dl=1').replace('&dl=0', '&dl=1') if rec.drive_link else ''
-    return {'mensagem': mensagem, 'link': link, 'centros': ccs}
+    return {'mensagem': mensagem, 'link': link, 'centros': centros}
 
 
 def build_whatsapp_messages(plan, payload: dict) -> List[Dict[str, Any]]:

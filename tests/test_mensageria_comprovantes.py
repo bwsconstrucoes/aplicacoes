@@ -123,3 +123,41 @@ def test_os_grupos_sem_z_api_explica(monkeypatch):
     monkeypatch.setattr(n, "whatsapp_configurado", lambda: False)
     with pytest.raises(ValueError, match="não está configurado"):
         comprovantes.grupos_do_whatsapp()
+
+
+
+def test_a_copia_acha_a_obra_pela_spsbd_quando_o_card_nao_foi_lido(monkeypatch):
+    """Baixa "só na planilha" (Análise de SPs): o card do Pipefy nem é lido.
+    O centro de custo vem da SPsBD."""
+    from app.apps.baixabradesco.models import SpRecord
+    chamadas = []
+    monkeypatch.setattr(comprovantes, "encaminhar", lambda **kw: chamadas.append(kw))
+    plano = ExecutionPlan(receipt=ExtractedReceipt(filename="x.pdf", data_pagamento="02/12/2026"),
+                          match=MatchResult(status="localizado", id="1483033813",
+                                            sp=SpRecord(row_number=2, id="1483033813", centro_custo="ESCALFREDAO",
+                                                        descricao="SERVIÇO MECÂNICO")))
+    bb_core._copiar_comprovante_para_a_obra(plano)
+    assert chamadas[0]["centros"] == ["ESCALFREDAO"]
+    assert "Centro de Custo: ESCALFREDAO" in chamadas[0]["mensagem"]
+    assert "Descrição: SERVIÇO MECÂNICO" in chamadas[0]["mensagem"]
+
+
+def test_a_copia_sai_mesmo_com_o_whatsapp_da_baixa_desligado(monkeypatch):
+    """O caso do dono em 02/12: a tela de Comprovantes do Análise de SPs manda
+    `enviar_whatsapp: False`, e a cópia não saía."""
+    chamadas = []
+    monkeypatch.setattr(bb_core, "_copiar_comprovante_para_a_obra", lambda plan: chamadas.append(plan.match.id))
+    monkeypatch.setattr(bb_core, "_executar_sequencia_omie", lambda plan, payload: [])
+    plano = _plano()
+    plano.pode_executar = True
+    bb_core._executar_em_fases([plano], {}, {}, None, executar_omie=False, atualizar_spsbd=False,
+                               atualizar_pipefy=False, enviar_whatsapp=False)
+    assert chamadas == ["1483033813"]
+
+
+def test_o_texto_padrao_e_um_so():
+    t = bb_zapi.texto_informacao_de_pagamento(sp="9", data_pagamento="02/12/2026", solicitante="FULANO",
+                                              centro_custo="ESCALFREDAO", descricao="X" * 300,
+                                              forma_pagamento="PIX")
+    assert t.startswith("*Informação de Pagamento*\n\n*Nº da SP:* 9\n")
+    assert "Descrição: " + "X" * 255 + "\n" in t

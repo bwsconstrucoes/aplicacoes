@@ -122,6 +122,9 @@ def test_do_centro_de_custo_a_obra(conn, cena):
     _obra(conn, "CRECHE02", "Creche Municipal do Centro Sul")
     assert cp.obras_dos_centros(conn, ["Municipal do Centro"]) == []                 # casa com duas: nenhuma
     assert cp.obras_dos_centros(conn, ["ADM", ""]) == []
+    # a célula da SPsBD com várias obras (o separador do Análise de SPs)
+    assert cp.obras_dos_centros(conn, ["ESCALFREDAO, CRECHE01"]) == [cena["alfredao"], cena["creche"]]
+    assert cp.obras_dos_centros(conn, ["escalfredao/creche01"]) == [cena["alfredao"], cena["creche"]]
 
 
 def test_a_copia_vai_para_quem_acompanha_a_obra_e_so_para_ele(conn, cena, envios):
@@ -221,3 +224,31 @@ def test_remover(conn, cena):
     assert cp.listar(conn) == []
     with pytest.raises(LookupError):
         cp.remover(conn, d["id"])
+
+
+# ---------------------------------------------------------------------------
+# "Enviar ao grupo" do registro pago (para o Análise de SPs chamar)
+# ---------------------------------------------------------------------------
+def test_quem_recebe_diz_se_o_botao_aparece(conn, cena):
+    assert cp.quem_recebe(["ESCALFREDAO"]) == []
+    cp.salvar(conn, {"tipo": "GRUPO", "nome": "Grupo Alfredão", "destino": "120363012345678901-group",
+                     "obras": [cena["alfredao"]]})
+    assert [d["nome"] for d in cp.quem_recebe(["ESCALFREDAO"])] == ["Grupo Alfredão"]
+    assert cp.quem_recebe(["CRECHE01"]) == []
+
+
+def test_enviar_agora_manda_mesmo_quem_ja_recebeu(conn, cena, envios):
+    cp.salvar(conn, {"tipo": "GRUPO", "nome": "G", "destino": "120363012345678901-group",
+                     "obras": [cena["alfredao"]]})
+    cp._encaminhar_agora(sp="9", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u")
+    r = cp.enviar_agora(sp="9", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u", por="Marcelo")
+    assert len(envios) == 2
+    assert r["destinos"] == [{"nome": "G", "status": "ENVIADO", "detalhe": "ok"}]
+    assert "Marcelo" in conn.execute(text("SELECT detalhe FROM mensageria.comprovante_copias")).scalar()
+
+
+def test_enviar_agora_sem_destinatario_nao_manda_nada(conn, cena, envios):
+    r = cp.enviar_agora(sp="9", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u")
+    assert r["destinos"] == [] and envios == []
+    with pytest.raises(ValueError, match="SP"):
+        cp.enviar_agora(sp="", centros=["ESCALFREDAO"], mensagem="m")

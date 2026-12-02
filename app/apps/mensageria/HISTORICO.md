@@ -7,6 +7,35 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 02/12/2026 (tarde) — a cópia NÃO SAÍA pela tela de Comprovantes do Análise de SPs; e o "Enviar ao grupo"
+
+**O defeito, achado pelo dono no primeiro uso:** grupo cadastrado, teste
+chegou, comprovante baixado e pago, e nenhuma cópia, nem registro dela em
+Enviadas. **Ele suspeitou do nome da obra (ERP com nome + objeto, Análise de SPs
+só com o código). Não era isso.** A tela de Comprovantes do Análise de SPs
+manda a baixa com `enviar_whatsapp: False` (de propósito: não manda mensagem a
+fornecedor). E a cópia estava pendurada DENTRO da fase do WhatsApp, então não
+rodava. Sem rodar, não registrava nada, e por isso Enviadas estava vazia.
+
+**Conserto:**
+- A cópia virou a **fase 6** da baixa: roda para toda SP confirmada, com
+  qualquer valor de `enviar_whatsapp`.
+- **A obra também vem do centro de custo da SPsBD** (o código, como o Análise
+  de SPs usa), além do card do Pipefy. Na baixa "só na planilha" o card nem é
+  lido. A célula da SPsBD pode ter várias obras ("A, B", ";" ou "/"), e o
+  separador é o mesmo do Análise de SPs.
+- A descrição da mensagem cai para a da SPsBD quando o card não foi lido.
+
+**"Enviar ao grupo" a partir do registro pago** (pedido dele, mesmo dia). O
+BOTÃO é do Análise de SPs, e o dono leva a instrução ao chat dele. O ENVIO é
+daqui:
+- `comprovantes.quem_recebe(centros)`: com a lista vazia, o botão não aparece;
+- `comprovantes.enviar_agora(sp=, centros=, mensagem=, arquivo_url=, por=)`:
+  manda já, inclusive para quem já recebeu, e devolve o resultado por
+  destinatário;
+- o texto vem de `baixabradesco.zapi.texto_informacao_de_pagamento(...)`, um
+  lugar só para a baixa, a cópia e o botão.
+
 ## 02/12/2026 — ENCAMINHAR COMPROVANTES: a cópia do comprovante para quem acompanha a obra (migração 135)
 
 Ele: *"para algumas obras específicas, eu gostaria de que toda vida que fosse
