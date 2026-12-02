@@ -318,3 +318,84 @@ def test_a_TELA_mostra_o_selo_e_os_dois_botoes(lotes, app, monkeypatch):  # noqa
     um, _ = lotes
     r = cliente.post("/analisesps/comprovantes/reenviar?modo=planilha", data={"so": f"{um}:1"})
     assert r.status_code == 302 and "S%C3%93+NA+PLANILHA" in r.headers["Location"]
+
+
+# --- 02/12/2026: a página baixada fica guardada, abre na janela, e o que a planilha
+# tem para baixar ------------------------------------------------------------------
+def _drive_falso(monkeypatch, guardado):
+    from app.apps.analisesps import beevale, drive
+    monkeypatch.setattr(beevale, "pasta_do_drive", lambda: ("PASTA", "tela"))
+    monkeypatch.setattr(drive, "pasta_filha", lambda pasta, nome: nome)
+    def subir(conteudo, nome, pasta, **k):
+        guardado[nome] = conteudo
+        return {"id": "INTEIRO", "link": "https://drive.google.com/uc?export=download&id=INTEIRO"}
+    monkeypatch.setattr(drive, "subir_arquivo", subir)
+    monkeypatch.setattr(drive, "baixar_arquivo", lambda arquivo_id: next(iter(guardado.values())))
+
+
+def test_o_PDF_INTEIRO_fica_no_Drive_e_a_pagina_BAIXADA_pode_ser_refeita(lotes, monkeypatch):
+    """O dono: *"eu não consigo selecionar ele para poder baixar na planilha"* — a
+    página baixada saía do servidor e não ficava em lugar nenhum."""
+    from app.apps.analisesps import comprovantes as cp
+    guardado = {}
+    _drive_falso(monkeypatch, guardado)
+    _status("1400000001", "Pagar", "Agendado")
+    um, _ = lotes
+    link = cp.guardar_inteiro_no_drive(um)
+    assert link and len(guardado) == 1 and "Comprovantes enviados" not in next(iter(guardado))
+    assert cp.guardar_inteiro_no_drive(um) == link and len(guardado) == 1, "uma vez só"
+    os.remove(os.path.join(cp.PASTA, f"lote-{um}.pdf"))
+    item = {(i["lote_id"], i["pagina"]): i for i in cp.listar(_filtro())["itens"]}[(um, 1)]
+    assert item["tem_pagina"] and item["pode_so_planilha"]
+    assert cp.pagina_para_ver(um, 1).startswith(b"%PDF")
+    feito = cp.reenviar([(um, 1)], "marcelo", "MARCELO", so_planilha=True)
+    assert feito["paginas"] == 1
+
+
+def test_a_copia_das_paginas_nao_apaga_o_INTEIRO(lotes, monkeypatch):
+    from app.apps.analisesps import comprovantes as cp
+    um, _ = lotes
+    cp._gravar_drive_do_lote(um, {"inteiro": "https://drive.google.com/uc?id=X"})
+    cp._gravar_drive_do_lote(um, {2: "https://drive.google.com/uc?id=P2"})
+    assert cp.inteiro_no_drive(um).endswith("id=X") and cp.paginas_no_drive(um) == {
+        2: "https://drive.google.com/uc?id=P2"}
+
+
+def test_PENDENTES_montar_candidatos_e_o_texto_do_chat():
+    from app.apps.analisesps import pendentes_da_baixa as pend
+    linhas = pend.montar([
+        ["ID", "Nome do Credor", "CPF/CNPJ", "Valor Total", "Vencim.", "Tipo de Pagamento",
+         "Agendado", "Conta Pagamento"],
+        ["1400000001", "FULANO DE TAL LTDA", "12.345.678/0001-90", "R$ 100,00", "30/11/2026",
+         "Boleto", "Agendado", "50024-0"],
+        ["1400000002", "OUTRA EMPRESA", "", "R$ 250,00", "01/12/2026", "PIX", "Agendar"],
+        ["", "linha vazia"]])
+    assert [l["sp"] for l in linhas] == ["1400000001", "1400000002"]
+    assert linhas[1]["conta"] == "" and linhas[0]["codigo_barras"] == ""
+    por_valor = pend.candidatos(linhas, valor="100,00", nome="CICLANO")
+    assert [l["sp"] for l in por_valor] == ["1400000001"] and por_valor[0]["mesmo_valor"]
+    por_nome = pend.candidatos(linhas, valor="1,00", nome="Fulano da Silva")
+    assert [l["sp"] for l in por_nome] == ["1400000001"] and "fulano" in por_nome[0]["porque"]
+    texto = pend.texto_para_o_chat({"arquivo": "x.pdf", "pagina": 2, "valor": "100,00",
+                                    "link": "https://drive/x"}, por_valor)
+    assert "COMPROVANTE QUE NÃO BAIXOU" in texto and "https://drive/x" in texto
+    assert "1400000001\tFULANO DE TAL LTDA" in texto
+
+
+def test_a_JANELA_dos_pendentes_traz_o_comprovante_e_os_candidatos(lotes, app, monkeypatch):  # noqa: F811
+    from app.apps.analisesps import pendentes_da_baixa as pend
+    from tests.test_analisesps_telas import _como_mestre
+    monkeypatch.setattr(pend, "ler", lambda: [
+        {"sp": "1400000077", "credor": "CICLANO DA SILVA ME", "documento": "", "valor": "250,00",
+         "vencimento": "", "forma": "PIX", "agendado": "Agendado", "conta": "",
+         "codigo_barras": "", "info_pgt": "", "descricao": ""}])
+    um, _ = lotes
+    cliente = _como_mestre(app)
+    html = cliente.get(f"/analisesps/comprovantes/pendentes?lote={um}&pagina=2").get_data(as_text=True)
+    assert "O comprovante" in html and "1400000077" in html and "mesmo valor" in html
+    assert "Copiar para o chat" in html
+    tela = cliente.get("/analisesps/comprovantes?f=1").get_data(as_text=True)
+    assert "Por que não baixou?" in tela and "Pendentes de baixa na planilha" in tela
+    assert f'data-previa="/analisesps/comprovantes/{um}/pagina/2"' in tela, \
+        "o nome do arquivo abre a página na janela"
+    assert "Ver só as páginas deste envio" not in tela, "o link do arquivo não filtra mais por envio"

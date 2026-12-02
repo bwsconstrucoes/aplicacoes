@@ -898,6 +898,7 @@ def processar_um(lote_id: int, anotar=None) -> dict:
         _encerrar_aguardando(lote_id, "O envio parou antes de chegar a esta página: "
                              + (explicar_erro(str(e)) or str(e))[:300])
         guardar_paginas_no_drive(lote_id, conteudo)
+        guardar_inteiro_no_drive(lote_id, conteudo)
         return {"ok": False, "erro": str(e), "levas_feitas": feitas}
 
     with conexao() as conn:
@@ -908,8 +909,10 @@ def processar_um(lote_id: int, anotar=None) -> dict:
     if _encerrar_aguardando(lote_id, "O robô não devolveu resultado para esta página. "
                             "Use \"Baixar de novo\"."):
         contagem[ERRO] = contagem.get(ERRO, 0) + 1
-    # O que não baixou vai para o Drive ANTES de o PDF poder sair do disco.
+    # O que não baixou vai para o Drive ANTES de o PDF poder sair do disco — e o PDF
+    # inteiro também (02/12/2026), para a página baixada poder ser vista e refeita.
     guardar_paginas_no_drive(lote_id, conteudo)
+    guardar_inteiro_no_drive(lote_id, conteudo)
     # Só sai do disco quando não sobrou nada a refazer.
     if not any(contagem.get(s) for s in PEDEM_NOVA_TENTATIVA):
         _apagar_arquivo(caminho)
@@ -1241,6 +1244,88 @@ def paginas_no_drive(lote_id: int) -> dict:
     return {int(k): v for k, v in (dado or {}).items() if str(k).isdigit() and v}
 
 
+# ---------------------------------------------------------------------------
+# O PDF INTEIRO DE CADA ENVIO, NO DRIVE (02/12/2026)
+#
+# O dono, com um comprovante baixado no Omie e não na planilha: *"eu não consigo
+# selecionar ele para poder baixar na planilha (…) não tem botão nenhum"*. A página
+# BAIXADA não ficava em lugar nenhum: o PDF sai do servidor assim que nada pede nova
+# tentativa (e o Render apaga o disco a cada reinício), e o Drive só recebia as
+# páginas que NÃO baixaram. Agora cada envio deixa UMA cópia do PDF inteiro no Drive
+# (uma subida por envio, não uma por página): qualquer página dele pode ser vista e
+# mandada de novo — inclusive a baixa só na planilha.
+# ---------------------------------------------------------------------------
+PASTA_DOS_ENVIOS_NO_DRIVE = "Comprovantes enviados"
+
+
+def _drive_do_lote(lote_id: int) -> dict:
+    """O que está guardado no Drive deste envio, cru: `{"1": link, …, "inteiro": link}`."""
+    import json
+    from .db import consultar_um
+    try:
+        linha = consultar_um("SELECT paginas_no_drive FROM analisesps.comprovantes_lote "
+                             " WHERE id = ?", (int(lote_id),))
+        return json.loads(linha[0]) if linha and linha[0] else {}
+    except Exception:  # noqa: BLE001 — migração 057 ainda não aplicada
+        return {}
+
+
+def _gravar_drive_do_lote(lote_id: int, mudancas: dict) -> None:
+    """Junta `mudancas` ao que já está guardado — as páginas e o inteiro convivem."""
+    import json
+    from .db import conexao
+    atual = _drive_do_lote(lote_id)
+    atual.update({str(k): v for k, v in mudancas.items()})
+    with conexao() as conn:
+        conn.execute("UPDATE analisesps.comprovantes_lote SET paginas_no_drive = ? "
+                     " WHERE id = ?", (json.dumps(atual), int(lote_id)))
+        conn.commit()
+
+
+def inteiro_no_drive(lote_id: int) -> str:
+    return str(_drive_do_lote(lote_id).get("inteiro") or "")
+
+
+def guardar_inteiro_no_drive(lote_id: int, conteudo: bytes | None = None) -> str:
+    """Sobe o PDF inteiro do envio ao Drive, uma vez. Devolve o link ('' se não deu).
+    Nunca levanta erro: a baixa já terminou, isto é a garantia de poder refazer."""
+    from .db import consultar_um
+    try:
+        ja = inteiro_no_drive(lote_id)
+        if ja:
+            return ja
+        lote = consultar_um("SELECT arquivo, caminho, recebido_em "
+                            "  FROM analisesps.comprovantes_lote WHERE id = ?",
+                            (int(lote_id),))
+        if not lote:
+            return ""
+        if conteudo is None:
+            with open(lote[1], "rb") as arquivo:
+                conteudo = arquivo.read()
+        from . import drive
+        from .beevale import pasta_do_drive
+        pasta, _ = pasta_do_drive()
+        if not pasta:
+            return ""
+        destino = drive.pasta_filha(pasta, PASTA_DOS_ENVIOS_NO_DRIVE)
+        quando = lote[2].strftime("%Y-%m-%d") if hasattr(lote[2], "strftime") else ""
+        base = os.path.splitext(os.path.basename(lote[0] or f"lote {lote_id}"))[0][:80]
+        subido = drive.subir_arquivo(conteudo, f"{quando} - {base} - lote {lote_id}.pdf",
+                                     destino, mime="application/pdf")
+        _gravar_drive_do_lote(lote_id, {"inteiro": subido["link"]})
+        return subido["link"]
+    except Exception:  # noqa: BLE001
+        logger.exception("Comprovantes: o PDF inteiro do lote %s não subiu ao Drive", lote_id)
+        return ""
+
+
+def pagina_para_ver(lote_id: int, pagina: int) -> bytes:
+    """A página, de onde ela estiver: o servidor, a cópia da página no Drive, ou o
+    PDF inteiro no Drive."""
+    return _bytes_da_pagina(lote_id, pagina, paginas_no_drive(lote_id),
+                            inteiro_no_drive(lote_id))
+
+
 def recortar_pagina(conteudo: bytes, pagina: int) -> bytes:
     """A página `pagina` (1, 2, …) do PDF, sozinha num PDF."""
     from pypdf import PdfReader, PdfWriter
@@ -1304,12 +1389,9 @@ def guardar_paginas_no_drive(lote_id: int, conteudo: bytes | None = None) -> dic
             continue
         ja[pagina] = subido["link"]
         saida["guardadas"] += 1
-        # Grava a cada página: se cair no meio, a próxima vez não reenvia.
-        with conexao() as conn:
-            conn.execute("UPDATE analisesps.comprovantes_lote SET paginas_no_drive = ? "
-                         " WHERE id = ?", (json.dumps({str(k): v for k, v in ja.items()}),
-                                           int(lote_id)))
-            conn.commit()
+        # Grava a cada página: se cair no meio, a próxima vez não reenvia. Junta ao
+        # que já está lá (o PDF inteiro, 02/12/2026).
+        _gravar_drive_do_lote(lote_id, {pagina: subido["link"]})
     if saida["guardadas"]:
         logger.info("Comprovantes: lote %s — %d página(s) não baixada(s) guardada(s) no Drive.",
                     lote_id, saida["guardadas"])
@@ -1493,7 +1575,8 @@ def listar(f: dict) -> dict:
         # planilha, ou a baixa inteira.
         sem_planilha = (l[2] in (BAIXADO, DUPLICADO) and bool(l[3]) and bool(status_sp)
                         and status_sp not in ("Pago", "Cancelado"))
-        tem_pagina = bool(l[1] and (no_disco[l[0]] or drive_.get(str(l[1]))))
+        tem_pagina = bool(l[1] and (no_disco[l[0]] or drive_.get(str(l[1]))
+                                    or drive_.get("inteiro")))
         itens.append({
             "lote_id": l[0], "pagina": l[1], "situacao": l[2],
             "rotulo": ROTULOS.get(l[2], l[2]), "sp_id": l[3], "valor": l[4],
@@ -1513,6 +1596,8 @@ def listar(f: dict) -> dict:
             "link_arquivado": arquivado if l[2] in (BAIXADO, DUPLICADO) else "",
             "link_drive": drive_.get(str(l[1]) if l[1] is not None else "", ""),
             "no_servidor": bool(l[1] and no_disco[l[0]]),
+            # A página pode ser vista e mandada de novo (servidor ou Drive).
+            "tem_pagina": tem_pagina,
         })
     return {"itens": itens, "mais": len(linhas) > TETO_DA_LISTA,
             "contagem": [(s, ROTULOS[s], int(contagem.get(s, 0))) for s in ORDEM],
@@ -1538,17 +1623,25 @@ MAXIMO_NO_REENVIO = 50
 _ID_DO_DRIVE = re.compile(r"[?&]id=([\w-]+)|/d/([\w-]+)")
 
 
-def _bytes_da_pagina(lote_id: int, pagina: int, no_drive: dict) -> bytes:
+def _bytes_da_pagina(lote_id: int, pagina: int, no_drive: dict, inteiro: str = "",
+                     guardados: dict | None = None) -> bytes:
+    """A página: do servidor; da cópia dela no Drive; ou recortada do PDF inteiro no
+    Drive (`guardados` evita baixar o mesmo PDF inteiro duas vezes num reenvio)."""
     caminho = os.path.join(PASTA, f"lote-{int(lote_id)}.pdf")
     if os.path.exists(caminho):
         with open(caminho, "rb") as arquivo:
             return recortar_pagina(arquivo.read(), int(pagina))
-    link = no_drive.get(int(pagina))
-    achado = _ID_DO_DRIVE.search(link or "")
+    from . import drive
+    achado = _ID_DO_DRIVE.search(no_drive.get(int(pagina)) or "")
+    if achado:
+        return drive.baixar_arquivo(next(g for g in achado.groups() if g))
+    achado = _ID_DO_DRIVE.search(inteiro or "")
     if not achado:
         raise ErroDeComprovante("a página não está mais no servidor nem no Drive")
-    from . import drive
-    return drive.baixar_arquivo(next(g for g in achado.groups() if g))
+    guardados = guardados if guardados is not None else {}
+    if lote_id not in guardados:
+        guardados[lote_id] = drive.baixar_arquivo(next(g for g in achado.groups() if g))
+    return recortar_pagina(guardados[lote_id], int(pagina))
 
 
 def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False) -> dict:
@@ -1582,6 +1675,7 @@ def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False) -> dict
                             "não confirmou esta baixa — só na planilha não vale para ela")
         pedidas = [x for x in pedidas if x in confirmadas]
     drive_por_lote: dict = {}
+    inteiros: dict = {}
     for lote_id, pagina in pedidas:
         if lote_id not in nomes:
             faltaram.append(f"envio {lote_id}: não existe mais")
@@ -1589,7 +1683,8 @@ def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False) -> dict
         if lote_id not in drive_por_lote:
             drive_por_lote[lote_id] = paginas_no_drive(lote_id)
         try:
-            pedaco = _bytes_da_pagina(lote_id, pagina, drive_por_lote[lote_id])
+            pedaco = _bytes_da_pagina(lote_id, pagina, drive_por_lote[lote_id],
+                                      inteiro_no_drive(lote_id), inteiros)
             for folha in PdfReader(io.BytesIO(pedaco)).pages:
                 escritor.add_page(folha)
             entraram.append((lote_id, pagina))

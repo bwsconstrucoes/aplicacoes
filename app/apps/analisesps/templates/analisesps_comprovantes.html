@@ -95,7 +95,11 @@
 <div class="cartao">
   <h2>Comprovante a comprovante
     <small>{{ lista.total }} no filtro{% if filtros.lote %} · só o envio {{ filtros.lote }}
-      (<a href="{{ url_for('analisesps.tela_comprovantes') }}">todos</a>){% endif %}</small></h2>
+      (<a href="{{ url_for('analisesps.tela_comprovantes') }}">todos</a>){% endif %}</small>
+    {# O QUE A PLANILHA TEM PARA BAIXAR (02/12/2026) — a aba que o robô lê, numa janela. #}
+    <a class="btn secundario btn-pequeno" style="float:right" href="{{ url_for('analisesps.comprovantes_pendentes') }}"
+       data-pendentes="{{ url_for('analisesps.comprovantes_pendentes') }}"
+       title="As SPs que a planilha tem para baixar (Agendar, Agendado e Falha) — o que o robô procura">Pendentes de baixa na planilha</a></h2>
   <div class="kpis kpis-comprovantes">
     {% for chave, rotulo, quantos in lista.contagem %}
       {% set ativo = chave in filtros.situacoes %}
@@ -142,8 +146,12 @@
             data-so-planilha="{{ '1' if i.pode_so_planilha else '' }}"
             aria-label="Marcar a página {{ i.pagina }} para baixar de novo">{% endif %}</td>{% endif %}
         <td>{{ i.recebido_em|momento_br }}<br><span class="cartao-dica">{{ i.quem or '—' }}</span></td>
-        <td><a href="{{ url_for('analisesps.tela_comprovantes', f=1, lote=i.lote_id, de='') }}"
-               title="Ver só as páginas deste envio">{{ i.arquivo }}</a>
+        {# O NOME DO ARQUIVO ABRE A PÁGINA (02/12/2026). Levava à lista filtrada por
+           envio, e o dono: *"achei totalmente sem razão de ser"*. #}
+        <td>{% if i.tem_pagina %}<a href="{{ url_for('analisesps.pagina_do_comprovante', lote_id=i.lote_id, pagina=i.pagina) }}"
+               data-previa="{{ url_for('analisesps.pagina_do_comprovante', lote_id=i.lote_id, pagina=i.pagina) }}"
+               data-titulo="{{ i.arquivo }} — pág. {{ i.pagina }}" title="Ver esta página">{{ i.arquivo }}</a>
+          {% else %}{{ i.arquivo }}{% endif %}
           <span class="cartao-dica">pág. {{ i.pagina or '—' }}</span></td>
         <td>{% if i.situacao == 'AGUARDANDO' %}<span class="etiqueta">{{ i.rotulo }}</span>
             <br><span class="cartao-dica">{{ i.andamento }}</span>
@@ -157,12 +165,18 @@
         <td>{{ i.valor or '—' }}</td>
         <td>{{ i.recebedor or '—' }}</td>
         <td class="sem-quebra">
+          {# ABREM NA JANELA, sem baixar (02/12/2026) — a mesma janela de ver anexo da
+             ficha; dela dá para baixar ou abrir em outra aba. #}
           {% if i.link_arquivado %}<a href="{{ i.link_arquivado }}" target="_blank" rel="noopener"
+              data-previa="{{ i.link_arquivado }}" data-titulo="Comprovante da SP {{ i.sp_id }}"
               title="O comprovante arquivado na SP">ver comprovante</a>
           {% elif i.link_drive %}<a href="{{ i.link_drive }}" target="_blank" rel="noopener"
+              data-previa="{{ i.link_drive }}" data-titulo="{{ i.arquivo }} — pág. {{ i.pagina }}"
               title="Cópia desta página no Drive (pasta Comprovantes não baixados)">ver no Drive</a>
-          {% elif i.no_servidor %}<a href="{{ url_for('analisesps.pagina_do_comprovante', lote_id=i.lote_id, pagina=i.pagina) }}"
-              target="_blank" rel="noopener" title="A página, enquanto o PDF ainda está no servidor">ver a página</a>
+          {% elif i.tem_pagina %}<a href="{{ url_for('analisesps.pagina_do_comprovante', lote_id=i.lote_id, pagina=i.pagina) }}"
+              target="_blank" rel="noopener"
+              data-previa="{{ url_for('analisesps.pagina_do_comprovante', lote_id=i.lote_id, pagina=i.pagina) }}"
+              data-titulo="{{ i.arquivo }} — pág. {{ i.pagina }}" title="Ver esta página">ver a página</a>
           {% else %}<span class="cartao-dica">—</span>{% endif %}
           {% if pode_operar and i.pode_reenviar %}<br><button type="submit" class="btn secundario btn-pequeno"
               name="so" value="{{ i.lote_id }}:{{ i.pagina }}"
@@ -170,7 +184,15 @@
           {% if pode_operar and i.pode_so_planilha %}<br><button type="submit" class="btn secundario btn-pequeno"
               name="so" value="{{ i.lote_id }}:{{ i.pagina }}" formaction="{{ url_for('analisesps.reenviar_comprovantes', modo='planilha') }}"
               title="Marca Pago na planilha (data, comprovante e conta), sem chamar o Omie nem mexer no card">Baixa só na planilha</button>{% endif %}</td>
-        <td>{% if i.motivo_explicado %}{{ i.motivo_explicado }}
+        <td>{% if i.omie_sem_planilha and not i.tem_pagina %}<div class="aviso atencao" style="margin:0 0 6px; padding:6px 8px">
+              A página deste envio não ficou guardada (só os envios a partir de 02/12/2026 guardam).
+              Para concluir: solte o PDF original de novo em <b>Mandar para a baixa</b> — o Omie já
+              baixado é reconhecido e a planilha é concluída.</div>{% endif %}
+          {% if i.pede_acao or i.omie_sem_planilha %}<a class="btn secundario btn-pequeno" style="margin-bottom:4px"
+              href="{{ url_for('analisesps.comprovantes_pendentes', lote=i.lote_id, pagina=i.pagina) }}"
+              data-pendentes="{{ url_for('analisesps.comprovantes_pendentes', lote=i.lote_id, pagina=i.pagina) }}"
+              title="O que a planilha tem para baixar com o mesmo valor ou nome — e o texto para colar no chat">Por que não baixou?</a><br>{% endif %}
+          {% if i.motivo_explicado %}{{ i.motivo_explicado }}
             <details><summary class="cartao-dica">Detalhe técnico</summary><small>{{ i.motivo }}</small></details>
           {% else %}{{ i.motivo or '' }}{% endif %}
           {% if i.conversa_omie %}<details class="conversa-omie">
@@ -311,12 +333,56 @@
   .lateral-comprovantes .solta { padding:18px 10px; text-align:center; }
   .lateral-comprovantes #btn-enviar { width:100%; }
   .filtro-opcoes .contagem { margin-left:auto; color:var(--tinta-suave); font-size:12px; }
+  .dialogo-pendentes { width:min(1200px, 96vw); max-height:90vh; padding:14px; }
+  .pendentes-tabela td { white-space:nowrap; font-size:12.5px; }
 </style>
 {% endblock %}
 
 {% block scripts %}
 {# O número da SP abre a ficha aqui, como nas outras telas. #}
 {% include "analisesps_ficha_modal.html" %}
+<script>
+// PENDENTES DE BAIXA NA PLANILHA (02/12/2026): a janela vem pronta do servidor.
+(() => {
+  let dlg = null;
+  document.addEventListener("click", async e => {
+    const a = e.target.closest("a[data-pendentes]");
+    if (!a || e.ctrlKey || e.metaKey || e.button !== 0) return;
+    e.preventDefault();
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.className = "dialogo dialogo-pendentes";
+      document.body.appendChild(dlg);
+      dlg.addEventListener("click", ev => {
+        if (ev.target === dlg || ev.target.closest(".pendentes-fechar")) dlg.close();
+        const b = ev.target.closest("[data-copiar]");
+        if (b) {
+          const texto = (document.getElementById(b.dataset.copiar) || {}).value || "";
+          const antes = b.textContent;
+          const feito = () => { b.textContent = "Copiado ✓"; setTimeout(() => { b.textContent = antes; }, 1800); };
+          if (navigator.clipboard) navigator.clipboard.writeText(texto).then(feito, () => prompt("Copie:", texto));
+          else prompt("Copie:", texto);
+        }
+      });
+      dlg.addEventListener("input", ev => {
+        if (!ev.target.classList.contains("pendentes-busca")) return;
+        const termo = ev.target.value.trim().toLowerCase();
+        dlg.querySelectorAll(".pendentes-todas tbody tr").forEach(tr => {
+          tr.hidden = termo && !tr.textContent.toLowerCase().includes(termo);
+        });
+      });
+    }
+    dlg.innerHTML = '<p class="cartao-dica" style="padding:20px">Lendo a planilha…</p>';
+    if (!dlg.open) dlg.showModal();
+    try {
+      const r = await fetch(a.dataset.pendentes, {headers: {"Accept": "text/html"}});
+      dlg.innerHTML = await r.text();
+    } catch (err) {
+      dlg.innerHTML = '<p class="aviso atencao" style="margin:20px">Não consegui abrir: ' + err + '</p>';
+    }
+  });
+})();
+</script>
 <script>
 (() => {
   const marcas = Array.from(document.querySelectorAll(".marca-reenviar"));
