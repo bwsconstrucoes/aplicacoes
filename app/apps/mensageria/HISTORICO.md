@@ -72,7 +72,8 @@ chamada protegida depois do envio ao responsável). Migração 135 (sequência
 comum do ERP).
 
 ### Pendente AGORA
-1. Publicar, e apertar **"Aplicar atualizações do banco"** (135) no mesmo momento.
+1. ✔ Publicado em 02/12/2026 (~13h35 UTC), depois da publicação do chat do DP,
+   como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
 2. Cadastrar os grupos e usar **testar** em cada um.
 3. Ele aumentar o teto do WhatsApp (Tipos e canais).
 4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
