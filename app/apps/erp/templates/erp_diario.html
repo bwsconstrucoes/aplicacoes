@@ -129,6 +129,18 @@
      poder folhear os formatos sem voltar aqui. #}
   <button class="btn secundario" id="btn-papel" style="width:100%; margin-top:8px">
     Imprimir / salvar em PDF</button>
+  {# ⚑ O LINK PARA A FISCALIZAÇÃO (01/12/2026). Ele: *"a gente precisa
+     disponibilizar para fiscalização o acesso ao diário (…) um link
+     específico para aquele diário, para aquele período daquela obra (…)
+     aquele link ele teria um prazo de validade."*
+
+     Fica ao lado do Imprimir porque é a mesma decisão: o que eu faço com o
+     diário deste período. Só para quem lança — quem só olha não distribui
+     acesso. #}
+  {% if pode.lancar_diario %}
+  <button class="btn secundario" id="btn-link-fiscal" style="width:100%; margin-top:8px">
+    Link para a fiscalização</button>
+  {% endif %}
 {% endblock %}
 
 {% block conteudo %}
@@ -264,6 +276,8 @@ async function iniciar(){
   ligarBusca();
   ligarBuscaDeObra();
   els("btn-papel").addEventListener("click", imprimir);
+  const bLink = els("btn-link-fiscal");
+  if (bLink) bLink.addEventListener("click", linkDaFiscalizacao);
   if (!OBRAS.length) {
     els("painel").innerHTML = `<div class="vazio">Nenhuma obra ao seu alcance.</div>`;
     return;
@@ -838,9 +852,15 @@ function blocoDoRelato(){
              das telas confere que todo `els("x")` tem um `id="x"` em algum
              lugar da página, e id montado dentro de função some da conferência.
              Quem monta o <select> é `listaDeTempo`, que recebe o id pronto. #}
-          <div class="campo"><label for="d-manha">Tempo pela manhã</label>
+          {# ⚑ O ASTERISCO É O AVISO ANTES DO ERRO (30/11/2026). Tempo e
+             relato passaram a ser exigidos para gravar — ver `diario.salvar`.
+             Marcar na tela é o que evita a pessoa escrever tudo, apertar
+             Gravar e só então descobrir o que faltava. #}
+          <div class="campo"><label for="d-manha">Tempo pela manhã
+            <b class="exigido">*</b></label>
             ${listaDeTempo("d-manha", d.tempo_manha, so_leitura)}</div>
-          <div class="campo"><label for="d-tarde">Tempo pela tarde</label>
+          <div class="campo"><label for="d-tarde">Tempo pela tarde
+            <b class="exigido">*</b></label>
             ${listaDeTempo("d-tarde", d.tempo_tarde, so_leitura)}</div>
         </div>
         {# O HORÁRIO JÁ VEM ESCRITO, conforme o dia da semana (7 às 17, e 7 às
@@ -870,7 +890,7 @@ function blocoDoRelato(){
             consultada em ${dataHoraBR(d.clima_medido.consultado_em)}.</small>
           </div>` : ""}
         <div class="campo" style="margin-top:10px">
-          <label>Relato diário</label>
+          <label for="d-relato">Relato diário <b class="exigido">*</b></label>
           <textarea id="d-relato" rows="6" ${so_leitura ? "disabled" : ""}
             placeholder="O que foi feito hoje.">${escapar(d.relato || "")}</textarea></div>
         ${anterior.relato && PODE_LANCAR ? `<button class="link-btn" id="btn-ontem">
@@ -921,7 +941,24 @@ function blocoDoRelato(){
       </div>
       ${PODE_LANCAR ? `<div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
         <button class="btn" id="btn-salvar">Gravar</button>
+        {# ⚑ "FECHAR O DIA" SÓ DEPOIS DE O DIA ESTAR ESCRITO (30/11/2026).
+
+           O dono encontrou o conflito: *"uma pessoa estava tentando fechar o
+           dia de um diário que não tinha sido feita a gravação inicial (…)
+           quando não tiver sido ainda gravado nada, o botão fechar o dia não
+           era nem para aparecer."*
+
+           `DIA.existe` NÃO BASTA, e o motivo é uma funcionalidade dele mesmo:
+           desde 26/11 a FOTO cria o dia ("comecei"), para quem fotografa na
+           obra antes de escrever. Aí o dia existia, o botão aparecia, e fechar
+           batia na recusa do servidor — "não dá para fechar um dia sem
+           relato". Botão que só serve para levar a um erro não devia estar na
+           tela.
+
+           A conta é a mesma do servidor (`diario.fechar`): dia sem expediente
+           pode fechar; com expediente, precisa de relato. #}
         ${DIA.existe && d.situacao === "ABERTO"
+          && (d.sem_expediente || (d.relato || "").trim())
           ? `<button class="btn secundario" id="btn-fechar">Fechar o dia</button>` : ""}
         {# ⚑ REPETIR O DIA (14/11/2026). Ele: *"digamos que eu queira replicar
            um determinado relato para vários dias (…) esse dia aqui foi igual
@@ -932,7 +969,10 @@ function blocoDoRelato(){
              em outros dias</button>` : ""}
         ${d.situacao === "FECHADO"
           ? `<span class="etiqueta verde">fechado em ${momentoBR(d.fechado_em)}</span>` : ""}
-      </div>` : ""}
+      </div>
+      <p class="legenda-exigido"><b class="exigido">*</b>
+        tempo e relato são obrigatórios para gravar. Dia sem trabalho: marque
+        <b>não houve expediente</b> lá em cima.</p>` : ""}
       ${d.situacao === "FECHADO" ? `<p class="cartao-dica">Diário fechado é
         documento: corrigir daqui em diante pede o motivo, e fica registrado o
         que mudou.</p>` : ""}
@@ -1753,6 +1793,176 @@ async function imprimir(){
   if (r.ate < r.de) { aviso("mensagem", "A data final é anterior à inicial.", "erro"); return; }
   window.open(`/erp/obras/diario/papel/${obra}?de=${r.de}&ate=${r.ate}`
               + (r.todos === "1" ? "&todos=1" : ""), "_blank");
+}
+
+// ---------------------------------------------------------------------------
+// O LINK PARA A FISCALIZAÇÃO (01/12/2026)
+//
+// Ele: *"gerar link do diário com prazo. Acabou (…) eu quero uma coisa
+// realmente simples."* Então: o período (já preenchido com o mês da tela), o
+// nome de quem vai receber, e o prazo em dias. Nada mais.
+//
+// ⚑ O NOME NÃO É BUROCRACIA. Sem código de confirmação, é o nome do link que
+// diz QUEM escreveu a observação — ele é gravado junto. Link anônimo que foi
+// repassado faria o bloco da fiscalização não valer nada, e é justamente a
+// parte que a obra não controla que dá valor ao diário inteiro.
+// ---------------------------------------------------------------------------
+// ⚑ UMA PORTA SÓ, e é regra da casa: o botão não abre o formulário de gerar —
+// abre o ESTADO DOS LINKS daquela obra, e o "gerar um novo" fica dentro. Dois
+// botões lado a lado ("gerar" e "ver os links") obrigariam a pessoa a escolher
+// um caminho antes de saber a diferença entre eles, que foi exatamente a
+// queixa dele sobre o cadastro de empresa em 17/09/2026.
+//
+// E tem um motivo de uso além da regra: antes de gerar o terceiro link para o
+// mesmo fiscal, é bom ver que os outros dois já existem.
+async function linkDaFiscalizacao(){
+  const obra = els("f-obra").value;
+  if (!obra) { aviso("mensagem", "Escolha a obra primeiro.", "erro"); return; }
+  await painelDosLinks(obra);
+}
+
+async function painelDosLinks(obra){
+  els("dlg-titulo").textContent = "Links da fiscalização";
+  els("dlg-corpo").innerHTML = `<div class="cartao-dica">Carregando…</div>`;
+  els("dlg").showModal();
+  let d;
+  try { d = await api(`/erp/api/diario/${obra}/links`); }
+  catch(e){ els("dlg-corpo").innerHTML =
+    `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+
+  const links = d.links || [];
+  const vivos = links.filter(l => l.situacao === "válido").length;
+  els("dlg-corpo").innerHTML = `
+    <div class="cartao-dica">Quem recebe um link vê o diário <b>daquele
+      período</b> e escreve a observação da fiscalização de cada dia. O relato
+      da obra ele não altera.</div>
+    <button class="btn" id="lk-novo" style="margin:12px 0">
+      Gerar um link novo</button>
+    ${links.length ? `
+      <p class="desc">${vivos} válido(s) de ${links.length} gerado(s).</p>
+      <div class="tabela-wrap"><table><thead><tr>
+        <th>Para quem</th><th>Período</th><th>Situação</th>
+        <th class="direita">Aberturas</th><th></th>
+      </tr></thead><tbody>${links.map(linhaDoLink).join("")}</tbody></table></div>`
+      : `<p class="desc">Nenhum link gerado para esta obra ainda.</p>`}`;
+  els("lk-novo").addEventListener("click", () => gerarLinkNovo(obra));
+  document.querySelectorAll("[data-revogar]").forEach(b =>
+    b.addEventListener("click", () => revogarLink(+b.dataset.revogar, obra)));
+}
+
+// A COR DIZ O ESTADO antes de a pessoa ler: válido é verde, o resto é cinza.
+// Revogado e vencido ficam na lista de propósito — sumir com eles apagaria o
+// registro de quem teve acesso a quê, que é metade do valor de guardar isto.
+function linhaDoLink(l){
+  const valido = l.situacao === "válido";
+  // Revogado é VERMELHO porque alguém o cancelou — é ação da casa, e quem olha
+  // precisa distinguir isso de um link que simplesmente chegou ao fim do
+  // prazo, que é neutro.
+  const etiqueta = valido ? "verde"
+                 : (l.situacao === "revogado" ? "vermelha" : "");
+  return `<tr>
+    <td><b>${escapar(l.fiscal_nome)}</b>${l.fiscal_orgao
+          ? `<br><small class="desc">${escapar(l.fiscal_orgao)}</small>` : ""}</td>
+    <td>${dataBR(l.de)}<br><small class="desc">a ${dataBR(l.ate)}</small></td>
+    <td><span class="etiqueta ${etiqueta}">${escapar(l.situacao)}</span>
+      <br><small class="desc">${valido
+        ? "até " + dataBR((l.expira_em || "").slice(0,10))
+        : l.revogado_em
+          ? "cancelado em " + dataBR((l.revogado_em || "").slice(0,10))
+          : "venceu em " + dataBR((l.expira_em || "").slice(0,10))}</small></td>
+    <td class="direita">${l.aberturas}${l.ultimo_acesso
+      ? `<br><small class="desc">${dataHoraBR(l.ultimo_acesso)}</small>` : ""}</td>
+    <td class="direita">${valido
+      ? `<button class="link-btn" data-revogar="${l.id}">revogar</button>` : ""}</td>
+  </tr>`;
+}
+
+// ⚠️ REVOGAR NÃO TEM VOLTA, e a janela diz isso. Quem revogou por engano gera
+// outro link — o que não dá é ressuscitar um endereço que já foi cancelado.
+async function revogarLink(id, obra){
+  const r = await perguntar({
+    titulo: "Revogar este link",
+    aviso: "O link para de funcionar na hora, para quem quer que o tenha "
+         + "recebido ou repassado. Não tem volta: se precisar de novo, gere "
+         + "outro link.",
+    campos: [], textoOk: "Revogar"});
+  if (!r) return;
+  try {
+    await api(`/erp/api/diario/links/${id}/revogar`, {method: "POST"});
+    await painelDosLinks(obra);
+    aviso("mensagem", "Link revogado.", "ok");
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+async function gerarLinkNovo(obra){
+  let d;
+  try { d = await api(`/erp/api/diario/${obra}/links`); }
+  catch(e){ aviso("mensagem", e.message, "erro"); return; }
+
+  const [ano, numero] = (els("f-mes").value || mesDoDia()).split("-").map(Number);
+  const dois = n => String(n).padStart(2, "0");
+  const ultimo = new Date(ano, numero, 0).getDate();
+  const r = await perguntar({
+    titulo: "Link do diário para a fiscalização",
+    textoOk: "Gerar o link",
+    aviso: "Quem receber o link vê o diário deste período e escreve a "
+         + "observação da fiscalização de cada dia — e só isso. O relato da "
+         + "obra ele não altera, e o diário fechado continua aceitando a "
+         + "observação dele.",
+    campos: [
+      {nome: "fiscal_nome", rotulo: "Para quem é o link", largura: 6,
+       obrigatorio: true, exemplo: "ex.: João da Silva",
+       dica: "O nome vai junto na observação que ele escrever — é ele que "
+           + "diz quem falou."},
+      {nome: "fiscal_orgao", rotulo: "Órgão (opcional)", largura: 6,
+       exemplo: "ex.: Prefeitura do Recife"},
+      {nome: "de", rotulo: "De", tipo: "date", largura: 3, obrigatorio: true,
+       valor: `${ano}-${dois(numero)}-01`},
+      {nome: "ate", rotulo: "Até", tipo: "date", largura: 3, obrigatorio: true,
+       valor: `${ano}-${dois(numero)}-${dois(ultimo)}`},
+      {nome: "dias", rotulo: "O link vale por (dias)", tipo: "number",
+       largura: 3, valor: String(d.dias_padrao || 15),
+       dica: "Depois disso ele para de funcionar sozinho."},
+    ]});
+  if (!r) return;
+  try {
+    const novo = await api(`/erp/api/diario/${obra}/links`,
+      {method: "POST", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify({fiscal_nome: r.fiscal_nome,
+                             fiscal_orgao: r.fiscal_orgao,
+                             de: r.de, ate: r.ate, dias: +r.dias || undefined})});
+    await mostrarOLink(novo, obra);
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+// ⚑ O LINK APARECE UMA VEZ SÓ, e a tela diz isso. O banco guarda só o resumo
+// dele — quem perder gera outro, que é mais barato que poder recuperá-lo.
+async function mostrarOLink(novo, obra){
+  els("dlg-titulo").textContent = "Link gerado";
+  els("dlg-corpo").innerHTML = `
+    <div class="cartao-dica"><b>Copie agora.</b> Por segurança o sistema não
+      guarda o endereço — ele aparece esta única vez. Se perder, é só gerar
+      outro.</div>
+    <div class="campo" style="margin-top:10px">
+      <label>Link para ${escapar(novo.fiscal_nome)}</label>
+      <input id="lk-url" readonly value="${escapar(novo.url)}"
+             onclick="this.select()" data-sem-mascara></div>
+    <button class="btn" id="lk-copiar">Copiar o link</button>
+    <p class="desc" style="margin-top:10px">Vale até
+      <b>${dataBR((novo.expira_em || "").slice(0,10))}</b>
+      (${novo.dias} dias). Depois disso ele para de funcionar sozinho.</p>
+    <div id="lk-copiado" style="margin-top:6px"></div>
+    <button class="btn secundario" id="lk-voltar" style="margin-top:12px">
+      ◀ Voltar para a lista de links</button>`;
+  els("dlg").showModal();
+  els("lk-voltar").addEventListener("click", () => painelDosLinks(obra));
+  els("lk-copiar").addEventListener("click", async () => {
+    const campo = els("lk-url");
+    campo.select();
+    try { await navigator.clipboard.writeText(campo.value); }
+    catch(e){ document.execCommand("copy"); }
+    aviso("lk-copiado", "Copiado. Agora é só mandar para a fiscalização.", "ok");
+  });
 }
 
 async function abrirPendencias(){

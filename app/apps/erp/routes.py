@@ -14179,6 +14179,163 @@ def api_diario_fiscalizacao(obra_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+# ---------------------------------------------------------------------------
+# O LINK DO DIÁRIO PARA A FISCALIZAÇÃO (01/12/2026)
+#
+# Duas rotas de DENTRO (gerar e revogar, por quem cuida do diário) e três de
+# FORA (a tela do fiscal, os dados e a observação). As de fora são públicas
+# com o motivo escrito — ver `permissao_publica` — porque quem fiscaliza é de
+# outro órgão e não tem login. A porta é estreita e a conferência é no
+# `core/diario_fiscal.py`, nunca na tela.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/api/diario/<int:obra_id>/links", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_links(obra_id: int):
+    """Os links da obra: lista (GET) e geração (POST).
+
+    Exige `lancar_diario` — quem só OLHA o diário não distribui acesso a ele.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            if request.method == "GET":
+                return jsonify({"ok": True,
+                                "links": svc.listar_da_obra(s, obra_id),
+                                "dias_padrao": svc.DIAS_PADRAO})
+            d = request.get_json(silent=True) or {}
+            r = svc.gerar(s, obra_id,
+                          _dia_do_pedido(d.get("de")),
+                          _dia_do_pedido(d.get("ate") or d.get("de")),
+                          fiscal_nome=d.get("fiscal_nome") or "",
+                          fiscal_orgao=d.get("fiscal_orgao") or "",
+                          dias=d.get("dias"), usuario=usuario)
+            s.commit()
+            # O endereço completo, montado aqui: é a única vez que o token
+            # existe fora do navegador de quem gerou.
+            return jsonify({"ok": True, **r,
+                            "url": _url_publica().rstrip("/")
+                                   + url_for("erp.pagina_diario_fiscal",
+                                             token=r["token"])})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha nos links do diário da obra %s", obra_id)
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/diario/links/<int:link_id>/revogar", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_link_revogar(link_id: int):
+    from sqlalchemy import text as _sql
+
+    from app.apps.erp.core import diario_fiscal as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            obra = s.execute(_sql(
+                "SELECT obra_id FROM diario_links WHERE id = :i"),
+                {"i": link_id}).scalar()
+            if obra is None:
+                raise ErroNaoEncontrado("Link não encontrado.")
+            # O escopo é o da OBRA do link: quem não alcança a obra não
+            # revoga o acesso dela.
+            exigir_obra_no_escopo(s, _usuario_logado(s), int(obra))
+            r = svc.revogar(s, link_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao revogar o link %s", link_id)
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/fiscal/<token>")
+@permissao_publica("quem fiscaliza a obra é de outro órgão e não tem login — "
+                   "o token do link abre UMA obra, UM período, ler e comentar")
+def pagina_diario_fiscal(token: str):
+    return render_template("erp_diario_fiscal.html", token=token)
+
+
+@bp.route("/erp/fiscal/<token>/dados")
+@permissao_publica("o diário do período para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_dados(token: str):
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-abrir", 120):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    try:
+        with get_session() as s:
+            r = svc.abrir(s, token, ip=_ip_de_quem_pediu())
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/papel")
+@permissao_publica("a folha impressa do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def pagina_diario_fiscal_papel(token: str):
+    """A MESMA folha que a obra imprime, para quem fiscaliza.
+
+    Pedido dele em 02/12/2026: *"era interessante que a gente pudesse
+    visualizar o diário para impressão. De repente a fiscalização quer ver
+    (…) gerar a impressão, imprimir, aí do mesmo jeito que aparece no outro,
+    mesma situação."*
+
+    Usa o `erp_diario_papel.html`, sem nenhuma versão paralela: duas folhas
+    com o mesmo nome divergiriam no primeiro ajuste, e ninguém saberia qual
+    vale. O modelo sai do cadastro da obra, como sempre — o `?modelo=` da
+    barra continua servindo só para espiar os três.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-papel", 60):
+        return "Muitas tentativas. Espere um pouco.", 429
+    try:
+        with get_session() as s:
+            r = svc.papel(s, token)
+            if request.args.get("modelo"):
+                r["modelo"] = request.args.get("modelo")
+            s.commit()
+    except ErroValidacao as e:
+        return render_template("erp_diario_fiscal.html", token=token,
+                               recusa=str(e)), 403
+    return render_template("erp_diario_papel.html", r=r)
+
+
+@bp.route("/erp/fiscal/<token>/observacao", methods=["POST"])
+@permissao_publica("a observação da fiscalização, de quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_observacao(token: str):
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-observar", 120):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = svc.observar(s, token, _dia_do_pedido(d.get("data")),
+                             d.get("texto") or "", ip=_ip_de_quem_pediu())
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+def _ip_de_quem_pediu() -> str:
+    return (request.headers.get("X-Forwarded-For")
+            or request.remote_addr or "").split(",")[0].strip()
+
+
 @bp.route("/erp/api/diario/<int:obra_id>/extras", methods=["POST"])
 @login_obrigatorio
 @permissao("lancar_diario")

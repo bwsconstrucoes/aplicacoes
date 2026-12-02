@@ -414,7 +414,27 @@ def carga_inicial(anotar=None, retomar_de: int = 0) -> int:
 # perto do estrago: status errado na tela de pagamentos faz pagar de novo o que
 # já foi pago. Cada coluna acrescentada aqui é mais uma leitura — por isso a
 # lista tem só o que decide dinheiro, e não a planilha inteira.
-COLUNAS_CONFERIDAS = ["status_pgt"]
+# ⚠️ 01/12/2026 — VENCIMENTO, CONTA, FORMA E VALOR ENTRARAM. O dono, filtrando os
+# boletos a pagar de uma conta: *"surgiram 2 registros que venceram (…) e já estavam
+# lançados (…) de vez em quando não aparece o boleto que era para aparecer"*. É o mesmo
+# buraco de 11/09, nas colunas que o filtro do dia usa: o Make/script muda o vencimento,
+# a conta ou a forma, o `onEdit` não carimba, e a base fica com o valor velho até outra
+# coisa mexer na linha. As colunas são lidas num pedido só (`_ler_colunas`).
+COLUNAS_CONFERIDAS = ["status_pgt", "vencimento", "conta", "forma_pagamento", "valor"]
+
+
+def _ler_colunas(aba, chaves: list) -> dict:
+    """Várias colunas inteiras da aba num pedido só ao Google (01/12/2026; antes era um
+    pedido por coluna). Devolve `{chave: [valores da coluna, desde a linha 1]}`, como
+    o `col_values` — o Google corta as células vazias do fim, e quem lê já trata a
+    coluna curta."""
+    faixas = [f"{colunas.COLS[c].letra}:{colunas.COLS[c].letra}" for c in chaves]
+    blocos = com_retry(lambda: aba.batch_get(faixas, major_dimension="COLUMNS"))
+    saida = {}
+    for chave, bloco in zip(chaves, blocos):
+        coluna = bloco[0] if bloco else []
+        saida[chave] = [str(v) if v is not None else "" for v in coluna]
+    return saida
 
 # O carimbo se repete: um script que grava 800 linhas de uma vez carimba todas
 # com O MESMO SEGUNDO (visto na planilha: 58 linhas com "2026-09-04 16:05:23").
@@ -459,12 +479,12 @@ def sincronizar_delta(anotar=None) -> dict:
     aba = _aba_sps()
 
     anotar("conferindo o que mudou na planilha")
-    coluna_ids = com_retry(lambda: aba.col_values(colunas.COLS["id"].idx + 1))
-    coluna_marcas = com_retry(
-        lambda: aba.col_values(colunas.COLS[colunas.CHAVE_CARIMBO].idx + 1))
-    conferidas = {
-        chave: com_retry(lambda c=chave: aba.col_values(colunas.COLS[c].idx + 1))
-        for chave in COLUNAS_CONFERIDAS if chave in colunas.COLS}
+    chaves = ["id", colunas.CHAVE_CARIMBO] + [
+        c for c in COLUNAS_CONFERIDAS if c in colunas.COLS]
+    lidas = _ler_colunas(aba, chaves)
+    coluna_ids = lidas.pop("id")
+    coluna_marcas = lidas.pop(colunas.CHAVE_CARIMBO)
+    conferidas = lidas
 
     with conexao() as conn:
         ultimo = _meta_ler(conn, "ultimo_carimbo", "")

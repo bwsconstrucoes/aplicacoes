@@ -173,6 +173,22 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário na triagem de desligamento
+
+`test_a_triagem_aponta_desligamento_de_quem_ja_saiu` quebrava na virada do mês,
+e estava vermelho na `main` publicada: ele desligava a pessoa em **30/11/2026**,
+data fixa no código, enquanto a fixture a admite **hoje**. No dia 1º de dezembro
+a saída passou a ser anterior à entrada e o banco recusou, com razão
+(`colaborador_vinculos_check`: demissão >= admissão).
+
+As datas passaram a ser relativas a hoje.
+
+⚑ **E a lição já estava escrita três linhas acima, na própria fixture:** *"data
+fixa em teste é bomba-relógio: ela não falha quando o código erra, falha quando
+o tempo passa, e o estrago aparece justamente no dia de publicar."* Foi escrita
+em 07/11/2026, pelo mesmo motivo, e não foi seguida no teste logo abaixo. É a
+quinta desta família nesta base.
+
 ### 27/11/2026 (4) — SEM PERFIL, SEM ACESSO A NADA: a ponte do cargo caiu
 
 **Ele leu a ressalva que eu tinha deixado e chamou pelo nome:** *"me parece uma

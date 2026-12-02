@@ -1396,3 +1396,19 @@ dialog.largo .dlg-corpo { max-height: 86vh; }
   .mod-linha > div { flex: 1 1 100%; }
   .nivel3 label span { padding: 6px 8px; }
 }
+
+/* ===========================================================================
+   CAMPO EXIGIDO — o asterisco (30/11/2026)
+
+   Nasceu no diário, a pedido do dono: tempo e relato passaram a ser exigidos
+   para gravar, e marcar isso na tela é o que evita a pessoa escrever tudo,
+   apertar Gravar e só então descobrir o que faltava.
+
+   Fica no `erp.css` e não na tela do diário de propósito: é formato de campo,
+   e formato de campo é do estilo comum — qualquer tela que precise marcar um
+   campo como exigido usa `<b class="exigido">*</b>` no rótulo e a legenda
+   `<p class="legenda-exigido">` perto do botão de gravar.
+   =========================================================================== */
+.exigido { color: var(--vermelho); font-weight: 700; margin-left: 2px; }
+.legenda-exigido { font-size: 12px; color: var(--tinta-suave); margin: 6px 0 0; }
+.legenda-exigido .exigido { margin-left: 0; }

@@ -1890,6 +1890,22 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 - "O que a fiscalização observou?"
 - "Que material chegou na obra naquele dia?" — vem de Suprimentos.
 - "Quem corrigiu o diário depois de fechado, e por quê?"
+- "Quais links de diário estão abertos para a fiscalização agora?" — e para
+  quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
+  com o link do diário (`diario_links`).
+- "A fiscalização já abriu o link que eu mandei?" — fica gravado quantas
+  aberturas, quando foi a última e de que endereço de internet. ⚠️ **Isso diz
+  que o LINK foi aberto, não QUEM o abriu**: sem código de confirmação, quem
+  abre é quem tem o endereço, e endereço se repassa. A resposta deve dizer
+  isso, nunca afirmar que a pessoa do link entrou.
+- "Quem escreveu esta observação da fiscalização?" — o nome vem do link, dito
+  por quem o gerou, e não de um login. Mesma ressalva acima.
+- "Que links venceram sem ninguém abrir?" — é a pergunta que mostra link que
+  não chegou ao destino.
+- ⚠️ **AINDA NÃO SE RESPONDE:** "a fiscalização concordou com o diário?" — o
+  sistema guarda a observação dela, não um aceite. Aceite da fiscalização é
+  assinatura no papel, e isso seria outra funcionalidade (o caminho existe: é
+  o mesmo da assinatura do contrato de empreita).
 - "Que equipamento estava na obra naquele dia?" — **passou a ser uma LISTA em
   10/11/2026** (migrações 097 e 098): descrição, quantidade, observação e o
   **laço com o cadastro de insumos** (os marcados como locáveis). O campo de

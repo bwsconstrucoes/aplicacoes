@@ -593,6 +593,12 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
    os PULADOS; as falhas saem como bloco de erro na seção `FAILURES`. Procure
    por `^_____` ou pela própria seção, não por "FAILED".
+
+   ⚠️ **O JEITO QUE NÃO ERRA É O CÓDIGO DE SAÍDA: `RC=0` ou nada feito.** Esta
+   armadilha pegou de novo em 01/12/2026 — uma rodada com três falhas foi
+   contada como zero porque o contador procurava linhas "FAILED", e só não
+   virou "está verde, pode publicar" porque o `RC=1` estava impresso ao lado.
+   Conte falhas se quiser, mas **decida pelo RC**: ele não tem como mentir.
 2. **O registro do GitHub não serve para achar a falha.** Ao encerrar a rodada,
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
@@ -602,6 +608,33 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
    `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
    essas na leitura — mas desconte com o nome na mão, não por suposição.
+
+### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
+
+Não é azar: é o mesmo erro repetido em seis arquivos diferentes, por chats
+diferentes, ao longo de meses. Todas têm a mesma assinatura — **nada no código
+mudou; o tempo passou** — e todas aparecem no pior momento, que é o dia de
+publicar.
+
+| O que o teste fazia | Quando estourou |
+|---|---|
+| vencimento padrão `date(2026, 12, 1)` | virou passado no dia 02/12, e 40 títulos "aprovados" contaram como atrasados |
+| desligar em `"2026-11-30"` com admissão hoje | no dia 1º a saída ficou antes da entrada |
+| "dias úteis deste mês antes de hoje" | no dia 1º não existe nenhum |
+| obra que "começou há dois dias" | no dia 1º o início cai no mês anterior |
+| admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
+| "o diário de ontem" perto da virada | mês errado |
+
+**A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
+`date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o
+passado. Data fixa só quando o teste for JUSTAMENTE sobre aquela data (um
+feriado, uma regra que mudou numa data) — e aí com um comentário dizendo por
+quê.
+
+⚑ **E o motivo de isto estar aqui e não só num arquivo de teste:** a lição já
+estava escrita, em português claro, dentro de uma fixture — e o teste três
+linhas abaixo usava data fixa mesmo assim. Lição que mora onde só quem já
+conhece o problema vai ler não impede nada.
 
 ### 2. A aplicação sobe?
 
