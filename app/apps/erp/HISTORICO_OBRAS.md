@@ -80,6 +80,67 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 02/12/2026 (4) — A foto do anexo nunca mais é cortada, e a folha cede antes dela
+
+Ele, imprimindo um diário com fotos:
+
+> *"A foto está saindo cortada. A gente não pode cortar a foto (…) as
+> informações de geolocalização não aparecem, a própria foto não aparece por
+> completo."*
+
+**A causa:** a foto era esticada até ENCHER o quadro, e o que sobrava era
+jogado fora (`object-fit: cover`). Como o carimbo da geolocalização é uma
+tarja no PÉ da imagem, ele era sempre o primeiro a morrer. Medido em folha A4
+de verdade:
+
+| Fotos na folha | Foto em pé | Foto deitada |
+|---|---|---|
+| 1 ou 2 | perdia **57%** da altura — carimbo inteiro | perdia 24% da largura |
+| 3 ou 4 | perdia 12% — parte do carimbo | perdia **36%** da largura — o nome da obra e parte da coordenada |
+| 5 ou 6 | perdia **42%** — carimbo inteiro | perdia 2% |
+
+**A SEGUNDA medição é a que mais vale guardar**, porque ela desmancha a
+intuição: o que define o tamanho impresso de uma foto **não é o formato dela
+— é quantas FILEIRAS a folha tem**. A foto em pé é limitada pela ALTURA da
+fileira, não pela largura; por isso ela sai do mesmo tamanho numa folha de 2
+e numa de 4 (8,3 × 11,1 cm), e só despenca na de 6 (5,2 × 7,0 cm). A deitada
+é igual em 4 e em 6.
+
+⚑ **O que isso derruba:** eu havia proposto AGRUPAR as fotos por formato (as
+em pé numa folha, as deitadas em outra) e avisado que a ordem poderia se
+perder. **A pergunta dele foi o que obrigou a conta certa** — *"e se tiver uma
+foto em pé e uma deitada, o que acontece?"*. Não precisa agrupar nada: as duas
+cabem na mesma folha, inteiras e grandes. **A ordem das fotos nunca muda**, e
+não deve mudar: a sequência conta a história do dia.
+
+**A regra escolhida por ele** — *"faz assim, mais folha e foto maior"* — está
+em `core/diario_fotos.folhas_do_anexo`, com a tabela da medição no docstring:
+
+- folha que tem **ao menos uma foto em pé** para em **4**;
+- folha só de **fotos deitadas** vai até **6**;
+- 1 ou 2 fotos continuam saindo grandes, uma por fileira.
+
+Seis fotos misturadas, que antes saíam numa folha só com as em pé do tamanho
+de foto de carteira, agora saem em duas folhas com 11,1 cm de altura.
+
+**O formato de cada foto sai de graça:** a imagem já é aberta para ser
+encolhida (`_menor`), e é lá que se lê se ela está em pé. Foto que não abriu
+conta como em pé — o lado seguro, porque supor "deitada" poria seis numa
+folha e encolheria uma foto que ninguém conferiu.
+
+**Como foi conferido:** folha impressa de verdade, com seis fotos (três em pé
+e três deitadas, alternadas), aberta no navegador pela rota do link do fiscal.
+Duas folhas de anexo (4 e 2), numeração de 1 a 6 na ordem, **nenhuma foto
+cortada**, e os tamanhos batendo com a medição: 83,2 × 110,9 mm em pé,
+93,9 × 70,4 mm deitada, 147,8 × 110,9 mm na folha de duas. Mais 10 testes
+novos em `tests/test_diario_folhas_do_anexo.py`.
+
+⚠️ **Mexeu em `core/diario.py` e nos modelos de papel** — o anexo é o mesmo
+nos três modelos (BWS, BWS ampliado e o do órgão), então a mudança vale para
+os três.
+
+---
+
 ### 02/12/2026 (3) — A tela do fiscal virou UM bloco, com cara de documento
 
 Pedido dele depois de ver a tela já reusando o diário:
