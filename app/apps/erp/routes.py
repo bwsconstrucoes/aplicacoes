@@ -14263,23 +14263,108 @@ def api_diario_link_revogar(link_id: int):
 @permissao_publica("quem fiscaliza a obra é de outro órgão e não tem login — "
                    "o token do link abre UMA obra, UM período, ler e comentar")
 def pagina_diario_fiscal(token: str):
-    return render_template("erp_diario_fiscal.html", token=token)
+    """A TELA DO DIÁRIO, em modo fiscal. Não existe tela própria.
+
+    ⚑ ISTO É CONSERTO DE DESENHO (02/12/2026), e foi preciso ele dizer duas
+    vezes. Eu entreguei duas telas inventadas antes de entender o pedido:
+
+    > *"A gente já tem uma plataforma pronta, que na minha opinião era para ter
+    > utilizado ela como referência. A única diferença é que as informações, na
+    > tela de preenchimento, não estariam da forma que é apresentada hoje —
+    > seriam já o diário meio que preenchido (…) e a caixa lá para registrar as
+    > informações da fiscalização, com o calendário no sidebar do mesmo jeito,
+    > mostrando o período que está liberado no link."*
+
+    O que `modo_fiscal` faz, e é só isso: tira o menu do ERP da moldura, zera
+    as permissões de escrita (a tela já sabe se desenhar só de leitura) e
+    manda as chamadas para as rotas do token. A tela é a mesma, o calendário é
+    o mesmo, o diário é o mesmo.
+    """
+    return render_template("erp_diario.html", token=token, modo_fiscal=True,
+                           # a tela lê `pode.*`; em modo fiscal tudo é falso,
+                           # e o Jinja já resolve isso antes de chegar lá
+                           pode={}, modulo=None, aba_ativa="diario",
+                           modulos=[], migracoes_pendentes=[])
 
 
-@bp.route("/erp/fiscal/<token>/dados")
-@permissao_publica("o diário do período para quem tem o link — "
-                   "ver pagina_diario_fiscal")
-def api_diario_fiscal_dados(token: str):
+@bp.route("/erp/fiscal/<token>/cabecalho")
+@permissao_publica("a obra e o período do link — ver pagina_diario_fiscal")
+def api_diario_fiscal_cabecalho(token: str):
     from app.apps.erp.core import diario_fiscal as svc
     if not _dentro_do_teto("fiscal-abrir", 120):
         return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
     try:
         with get_session() as s:
-            r = svc.abrir(s, token, ip=_ip_de_quem_pediu())
+            r = svc.cabecalho_do_link(s, token)
+            # A ABERTURA SE CONTA AQUI, e só aqui: é o primeiro pedido da
+            # tela. Contar em cada dia mediria cliques no calendário, não
+            # visitas — e o número vira enfeite.
+            svc.registrar_abertura(s, token, ip=_ip_de_quem_pediu())
             s.commit()
             return jsonify({"ok": True, **r})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/dia")
+@permissao_publica("UM dia do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_dia(token: str):
+    """O mesmo corpo de `/erp/api/diario/<obra>?data=`, pelo link.
+
+    ⚑ É O QUE DEIXA O FISCAL USAR A TELA DO DIÁRIO, e não uma tela inventada:
+    a tela pede um dia, esta rota devolve um dia, no mesmo formato.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-dia", 300):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    try:
+        with get_session() as s:
+            r = svc.dia(s, token, _dia_do_pedido(request.args.get("data")))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/calendario")
+@permissao_publica("o calendário do mês para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_calendario(token: str):
+    from datetime import date as _date
+
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-dia", 300):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    hoje = _date.today()
+    try:
+        with get_session() as s:
+            r = svc.calendario(s, token,
+                               request.args.get("ano", type=int) or hoje.year,
+                               request.args.get("mes", type=int) or hoje.month)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/anexo/<int:anexo_id>")
+@permissao_publica("a foto do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal; a conferência de que a foto é "
+                   "DAQUELE diário, naquele período, está em diario_fiscal.foto")
+def api_diario_fiscal_foto(token: str, anexo_id: int):
+    from flask import Response
+
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-foto", 600):
+        return "Muitas tentativas. Espere um pouco.", 429
+    try:
+        with get_session() as s:
+            dados, mime, nome = svc.foto(s, token, anexo_id)
+        return Response(dados, mimetype=mime,
+                        headers={"Content-Disposition": f'inline; filename="{nome}"'})
+    except ErroValidacao as e:
+        return str(e), 403
 
 
 @bp.route("/erp/fiscal/<token>/papel")
@@ -14308,8 +14393,10 @@ def pagina_diario_fiscal_papel(token: str):
                 r["modelo"] = request.args.get("modelo")
             s.commit()
     except ErroValidacao as e:
-        return render_template("erp_diario_fiscal.html", token=token,
-                               recusa=str(e)), 403
+        # Recusa em TEXTO: esta rota devolve uma folha para imprimir, não uma
+        # tela. Mandar a tela do diário aqui faria o fiscal achar que clicou
+        # no lugar errado.
+        return str(e), 403
     return render_template("erp_diario_papel.html", r=r)
 
 
@@ -14323,8 +14410,12 @@ def api_diario_fiscal_observacao(token: str):
     d = request.get_json(silent=True) or {}
     try:
         with get_session() as s:
+            # `observacao` é o nome que a TELA DO DIÁRIO manda (ela não sabe
+            # por qual porta entrou); `texto` é o nome curto da rota. Aceitar
+            # os dois é o que deixa a mesma tela servir aos dois caminhos.
             r = svc.observar(s, token, _dia_do_pedido(d.get("data")),
-                             d.get("texto") or "", ip=_ip_de_quem_pediu())
+                             d.get("texto") or d.get("observacao") or "",
+                             ip=_ip_de_quem_pediu())
             s.commit()
             return jsonify({"ok": True, **r})
     except ErroValidacao as e:

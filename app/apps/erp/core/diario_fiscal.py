@@ -220,81 +220,130 @@ def _link_valido(s: Session, token: str) -> dict[str, Any]:
     return dict(linha)
 
 
-def abrir(s: Session, token: str, *, ip: str = "") -> dict[str, Any]:
-    """O período inteiro do diário, para LER, mais o campo da fiscalização.
+def registrar_abertura(s: Session, token: str, *, ip: str = "") -> None:
+    """Marca que alguém abriu o link: quantas vezes, quando e de onde.
 
-    Registra a abertura: quantas vezes, quando e de onde. É o que sobra de
-    rastro num acesso sem login, e é por isso que ele é guardado.
+    É o que sobra de rastro num acesso sem login, e por isso é guardado. Mora
+    aqui, e não dentro de `dia()`, porque trocar de dia no calendário não é
+    uma abertura nova — senão o contador mediria cliques, não visitas.
     """
-    from app.apps.erp.core import diario as svc
-
     link = _link_valido(s, token)
     s.execute(text("""
         UPDATE diario_links
            SET aberturas = aberturas + 1, ultimo_acesso = now(), ultimo_ip = :ip
          WHERE id = :i"""), {"i": link["id"], "ip": (ip or "")[:60] or None})
-    relatorio = svc.relatorio(s, link["obra_id"], link["de"], link["ate"],
-                              so_escritos=True)
     s.flush()
+
+
+def dia(s: Session, token: str, quando: date) -> dict[str, Any]:
+    """UM dia, exatamente como a tela do diário o recebe.
+
+    ⚑ POR QUE UM DIA E NÃO O PERÍODO (02/12/2026, e é conserto de desenho).
+
+    A primeira tela do fiscal carregava o período INTEIRO de uma vez, com
+    todas as fotos embutidas, porque mostrava tudo empilhado numa página só.
+    Medido num mês real com 86 fotos: **427 idas ao banco, 2,35 segundos e
+    464 KB** numa tacada — e com foto de celular de verdade seriam megabytes.
+    O dono sentiu antes de eu medir: *"está bem lento o carregamento."*
+
+    A tela do diário que já existe nunca teve esse problema porque carrega
+    **um dia**. Esta função é o que deixa o fiscal usar a MESMA tela: devolve
+    o mesmo que `/erp/api/diario/<obra>?data=`, recortado pelo período do
+    link.
+    """
+    from app.apps.erp.core import diario as svc
+
+    link = _link_valido(s, token)
+    if not (link["de"] <= quando <= link["ate"]):
+        raise ErroValidacao("Este dia está fora do período do link.")
+    return svc.abrir_dia(s, link["obra_id"], quando)
+
+
+def calendario(s: Session, token: str, ano: int, mes: int) -> dict[str, Any]:
+    """O calendário do mês, com os dias de FORA do link marcados.
+
+    O dono: *"com o calendário no sidebar do mesmo jeito, mostrando o período
+    que está liberado no link."* É o mesmo calendário da tela do diário; o que
+    se acrescenta é dizer quais dias o link alcança — senão o fiscal clica num
+    dia de outro mês e leva uma recusa sem entender por quê.
+    """
+    from app.apps.erp.core import diario as svc
+
+    link = _link_valido(s, token)
+    if not 1 <= mes <= 12:
+        raise ErroValidacao("Mês inválido.")
+    r = svc.calendario(s, link["obra_id"], ano, mes)
+    r["liberado_de"] = str(link["de"])
+    r["liberado_ate"] = str(link["ate"])
+    return r
+
+
+def cabecalho_do_link(s: Session, token: str) -> dict[str, Any]:
+    """O que a tela precisa saber ANTES de pedir qualquer dia.
+
+    A obra, o período liberado, para quem o link foi gerado e até quando ele
+    vale. Nada de diário aqui — é o cartão de visita da tela, e custa uma
+    consulta.
+    """
+    from app.apps.erp.core import diario as svc
+
+    link = _link_valido(s, token)
+    cab = svc.cabecalho(s, link["obra_id"], link["de"])
     return {
-        "obra": relatorio["obra"],
+        "obra": {"id": cab["obra_id"], "codigo": cab["codigo"],
+                 "nome": cab["nome"], "rotulo": cab["rotulo"],
+                 "contrato": cab["contrato"], "objeto": cab["objeto"]},
         "de": str(link["de"]), "ate": str(link["ate"]),
         "fiscal_nome": link["fiscal_nome"],
         "fiscal_orgao": link["fiscal_orgao"] or "",
         "expira_em": link["expira_em"].isoformat(),
-        "dias": [_dia_para_o_fiscal(p) for p in relatorio["paginas"]],
+        # ⚑ O PRIMEIRO DIA ESCRITO do período, para a tela não abrir num
+        # domingo em branco — tela que abre vazia parece quebrada. Uma
+        # consulta, e ela evita o fiscal achar que o link veio errado.
+        "primeiro_escrito": _primeiro_dia_escrito(s, link),
     }
 
 
-def _dia_para_o_fiscal(p: dict[str, Any]) -> dict[str, Any]:
-    """O dia como a fiscalização precisa ver — e NADA do que ela não precisa.
+def _primeiro_dia_escrito(s: Session, link: dict[str, Any]) -> Optional[str]:
+    d = s.execute(text(
+        "SELECT min(data) FROM diarios_obra "
+        " WHERE obra_id = :o AND data BETWEEN :de AND :ate"),
+        {"o": link["obra_id"], "de": link["de"], "ate": link["ate"]}).scalar()
+    return str(d) if d else None
 
-    ⚑ TUDO O QUE ESTÁ PREENCHIDO NO DIÁRIO (02/12/2026), a pedido do dono:
-    *"todas as informações do Diário que estão preenchidas, cabeçalho, tempo,
-    relato, equipe e etc."* A primeira versão mostrava um resumo, e resumo de
-    documento é documento pela metade — quem fiscaliza precisa do dia inteiro
-    para assinar embaixo.
 
-    Montado campo a campo mesmo assim, e de propósito: devolver a página crua
-    do relatório mandaria para fora o que não é do fiscal (o custo dos
-    equipamentos, por exemplo, se um dia entrar ali). Lista fechada não tem
-    esse risco, e o preço é lembrar de acrescentar aqui quando o diário ganhar
-    campo novo.
+def foto(s: Session, token: str, anexo_id: int) -> Any:
+    """A FOTO do diário, para quem tem o link — e só a dele.
+
+    ⚑ A CONFERÊNCIA É A PARTE QUE IMPORTA, e ela é estreita de propósito: o
+    anexo tem de ser uma FOTO DE DIÁRIO (`entidade_tipo`), de um diário DAQUELA
+    obra, em um dia DENTRO do período do link. Qualquer das três falhando, é
+    "não encontrado" — nunca "sem permissão", que confirmaria a existência do
+    número.
+
+    Sem isto, o link seria uma porta para o arquivo inteiro do ERP: bastaria
+    trocar o número na barra de endereço. O mesmo motivo pelo qual o endereço
+    do Drive nunca sai do servidor.
     """
-    efetivo = p.get("efetivo") or {}
-    return {
-        "data": str(p.get("data") or ""),
-        "dia_da_semana": p.get("dia_da_semana") or "",
-        "folha": p.get("folha") or 0,
-        "existe": bool(p.get("existe")),
-        "sem_expediente": bool(p.get("sem_expediente")),
-        "tempo_manha": p.get("tempo_manha") or "",
-        "tempo_tarde": p.get("tempo_tarde") or "",
-        "relato": p.get("relato") or "",
-        "ocorrencias": p.get("ocorrencias") or "",
-        "historico": p.get("historico") or "",
-        "horario_trabalho": p.get("horario_trabalho") or "",
-        "equipamentos": p.get("equipamentos") or "",
-        "equipamentos_resumo": p.get("equipamentos_resumo") or "",
-        # A EQUIPE: função e quantidade, próprio e terceirizado separados —
-        # é como sai no papel, e quem lê o RDO precisa distinguir os dois.
-        # ⚑ CONTAGEM, NUNCA OS NOMES: decisão antiga e boa prática, porque o
-        # RDO circula fora da empresa.
-        "efetivo_total": efetivo.get("total") or 0,
-        "efetivo_proprio": efetivo.get("total_proprio") or 0,
-        "efetivo_terceirizado": efetivo.get("total_terceirizado") or 0,
-        "efetivo_linhas": efetivo.get("linhas") or [],
-        "fiscalizacao_esteve": bool(p.get("fiscalizacao_esteve")),
-        "fiscalizacao_quem": p.get("fiscalizacao_quem") or "",
-        "prazo": p.get("prazo") or {},
-        "situacao": p.get("situacao") or "",
-        "obs_fiscalizacao": p.get("obs_fiscalizacao") or "",
-        "obs_fiscalizacao_por": p.get("obs_fiscalizacao_por") or "",
-        "fotos": [{"dados": f.get("dados"), "legenda": f.get("legenda") or "",
-                   "local": f.get("local") or "",
-                   "tem_local": bool(f.get("tem_local"))}
-                  for f in (p.get("fotos") or [])],
-    }
+    from app.apps.erp.core.diario_fotos import TIPO
+    from app.apps.erp.core.documentos.armazenamento import conteudo_de, obter
+
+    link = _link_valido(s, token)
+    ok = s.execute(text("""
+        SELECT 1
+          FROM anexos a
+          JOIN diarios_obra d ON d.id = a.entidade_id
+         WHERE a.id = :a AND a.entidade_tipo = :t
+           AND d.obra_id = :o AND d.data BETWEEN :de AND :ate"""),
+        {"a": anexo_id, "t": TIPO, "o": link["obra_id"],
+         "de": link["de"], "ate": link["ate"]}).scalar()
+    if not ok:
+        raise ErroNaoEncontrado("Foto não encontrada.")
+    anexo = obter(s, anexo_id)
+    dados = conteudo_de(s, anexo)
+    if not dados:
+        raise ErroNaoEncontrado("Foto não encontrada.")
+    return dados, (anexo.mime_type or "image/jpeg"), anexo.nome_arquivo
 
 
 def papel(s: Session, token: str) -> dict[str, Any]:

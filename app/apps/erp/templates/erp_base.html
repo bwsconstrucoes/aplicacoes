@@ -51,6 +51,33 @@
 </style>
 </head>
 <body{% if embutido %} class="embutido"{% endif %}>
+{# ⚑ MODO FISCAL (02/12/2026): a MESMA moldura, sem o menu do ERP.
+
+   O dono, depois de eu entregar DUAS telas inventadas para quem fiscaliza:
+   *"a gente já tem uma plataforma pronta, que na minha opinião era para ter
+   utilizado ela como referência (…) a caixa lá para registrar as informações
+   da fiscalização, com o calendário no sidebar do mesmo jeito."*
+
+   Ele tem razão, e o guard é tudo o que falta para a tela do diário servir
+   aos dois: quem entra pelo link é de outro órgão, então o menu de 38 telas,
+   o botão de Sair, o Portal e o assistente não são dele. O RESTO do base —
+   a estrutura, a gaveta de filtros no celular, `api()`, `perguntar()`,
+   `aviso()`, as máscaras — vale igual, e é justamente o que não precisava ser
+   reescrito. #}
+{% if modo_fiscal %}
+<header class="topo">
+  <div class="topo-marca" style="cursor:default">
+    <div class="topo-brasao">BWS</div>
+    <div>
+      <div class="topo-titulo">Diário de obra</div>
+      <div class="topo-sub">Fiscalização</div>
+    </div>
+  </div>
+  <div class="topo-direita">
+    <span class="topo-meta" id="topo-fiscal"></span>
+  </div>
+</header>
+{% else %}
 <header class="topo">
   <a class="topo-marca" href="{{ url_for('erp.pagina_inicio') }}"
      style="text-decoration:none; color:inherit" title="Trocar de módulo">
@@ -116,8 +143,9 @@
     <a class="topo-btn" href="{{ url_for('erp.sair') }}">Sair</a>
   </div>
 </header>
+{% endif %}
 
-{% if migracoes_pendentes %}
+{% if migracoes_pendentes and not modo_fiscal %}
 <div class="aviso-migracoes" style="background:#B3261E; color:#fff; padding:10px 16px; font-size:13.5px;
             display:flex; gap:12px; align-items:center; flex-wrap:wrap">
   <b>Banco desatualizado</b>
@@ -153,8 +181,10 @@
    as mesmas permissões e o mesmo escopo por obra. Não existe um segundo
    caminho até o número — existe uma porta a mais para o mesmo caminho.
    =================================================================== #}
+{% if not modo_fiscal %}
 <button type="button" class="ia-botao" id="ia-botao" title="Perguntar ao sistema"
         aria-label="Perguntar ao sistema">💬</button>
+{% endif %}
 
 {# ===================================================================
    ENCAMINHAR INFORMAÇÃO (12/09/2026)

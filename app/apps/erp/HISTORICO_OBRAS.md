@@ -33,11 +33,19 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**Falta publicar (24/11/2026):** o espelho da C. Diários — a aba corrigida,
-treze campos novos e a fase. Está no ramo `claude/oi-vjvrn8`, testado, **sem
-migração**, esperando o "pode" dele.
+**NADA FALTA PUBLICAR NESTA ÁREA (02/12/2026, 2ª leva).** Foi para a `main`:
+a tela do fiscal servida pela PRÓPRIA tela do diário em modo só-leitura (a
+inventada foi apagada), as duas bombas de calendário consertadas, e o resto da
+leva de 02/12. **Sem migração nova** — a 134 (`diario_links`) foi publicada
+antes e ele já apertou o botão. A `main` tinha andado com uma leva do Análise de
+SPs; foi trazida para o ramo, juntou sem conflito, e a suíte inteira com banco
+de verdade deu **13.518 passados, 272 pulados, zero falhas (RC=0)**.
 
-**⚠️ DEPOIS DE PUBLICAR, ELE PRECISA RODAR A IMPORTAÇÃO** em Importar ›
+**JÁ PUBLICADO, mas ainda esperando UMA AÇÃO DELE (de 24/11/2026):** o espelho
+da C. Diários — a aba corrigida, treze campos novos e a fase — está na `main` e
+no ar. O código não falta mais; o que falta é ele rodar a importação.
+
+**⚠️ ELE PRECISA RODAR A IMPORTAÇÃO** em Importar ›
 Cadastro das obras (C. Diários): apertar "Conferir sem gravar" — **não precisa
 baixar nada, a leitura é online** — e, se bater, "Completar o cadastro".
 **Nada muda sozinho.** Esperado: ~179 obras mudam de fase e **98 somem do
@@ -71,6 +79,98 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 ---
 
 ## Decisões desta área
+
+### 02/12/2026 (2) — A tela do fiscal É a tela do diário. Eu inventei duas antes de entender
+
+**Ele teve de dizer TRÊS vezes**, e as três estão aqui porque o erro é meu e é
+de um tipo que se repete:
+
+> 1ª: *"Não precisa ter construído tudo novo."*
+> 2ª: *"Diário é diário (…) deve aparecer um sidebar, pode ser inclusive igual."*
+> 3ª: *"Eu ainda não entendi porque que você inventou tanta moda. A gente já
+> tem uma plataforma pronta, que na minha opinião era para ter utilizado ela
+> como referência. A única diferença é que as informações, na tela de
+> preenchimento, não estariam da forma que é apresentada hoje — não seriam
+> mais campos, seriam já o diário meio que preenchido. E a caixa lá para
+> registrar as informações da fiscalização, com o calendário no sidebar do
+> mesmo jeito, mostrando o período que está liberado no link. Aí você cria uma
+> situação diferente e que está lento de carregar."*
+
+⚑ **O MECANISMO DO ERRO, escrito para não voltar:** na primeira vez eu tratei
+"tela para quem é de fora" como **tela nova**. Na segunda, corrigi as CORES e a
+ESTRUTURA — e continuei escrevendo uma tela nova, só que parecida. Reusar não é
+imitar: é **servir a mesma tela**.
+
+A pergunta que teria evitado as duas voltas: *"isto que eu vou escrever já
+existe no sistema?"* O diário com calendário no sidebar existia desde sempre.
+
+#### Como ficou: `modo_fiscal`, e só isso
+
+A rota `/erp/fiscal/<token>` **renderiza `erp_diario.html`**. Não existe tela
+do fiscal. Três coisas mudam:
+
+| | |
+|---|---|
+| **A moldura** | `erp_base.html` esconde o menu, o Sair, o Portal e o assistente quando `modo_fiscal`. O resto do base — estrutura, gaveta no celular, `api()`, `perguntar()`, as máscaras — vale igual |
+| **As permissões** | `PODE_LANCAR` é falso, então a tela **já sabe** se desenhar só de leitura. Zero código novo para isso |
+| **As portas** | `enderecoDaVez()` troca `/erp/api/diario/<obra>...` por `/erp/fiscal/<token>/...`. **Fica num lugar só**, de propósito: espalhar `if (MODO_FISCAL)` pelas vinte chamadas seria pedir para a vigésima primeira esquecer |
+
+Somem do sidebar: escolher obra (é uma), o quadro do mês (é uma obra) e a
+busca por texto (varre a obra inteira, e o link vale um período). **Fica o
+calendário**, que era o pedido.
+
+#### ⚑ SÓ LEITURA PASSOU A MOSTRAR O DIÁRIO PREENCHIDO
+
+*"Não seriam mais campos, seriam já o diário meio que preenchido."* Virou um
+ajudante (`lido()`) e uma classe (`.campo-lido`, no `erp.css`).
+
+**O ganho não é só do fiscal**, e é por isso que a mudança é na tela e não num
+modo: campo desabilitado é um convite que não abre — a pessoa clica, não
+acontece nada, e a tela parece quebrada. **Quem só OLHA o diário dentro do ERP
+ganha o mesmo.** Campo vazio aparece como traço: num documento, o branco é
+informação.
+
+Saíram da vista de quem é de fora, também: o aviso "o papel vai sair sem
+assinatura identificada" (é cobrança do CADASTRO, interna), as dicas de
+preenchimento e a menção ao Google Drive.
+
+#### A LENTIDÃO — ele sentiu antes de eu medir
+
+A tela inventada carregava **o período inteiro de uma vez, com todas as fotos
+embutidas em base64**, porque mostrava tudo empilhado numa página. Medido num
+mês real com 86 fotos:
+
+| | Tela inventada | Tela do diário |
+|---|---|---|
+| idas ao banco | **427** | 17 por dia |
+| tempo | **2,35 s** | **30 ms** |
+| tamanho | **464 KB** | **3 KB** |
+
+E eram fotos de teste; com foto de celular de verdade seriam megabytes. **A
+causa era o desenho, não o código:** a tela do diário nunca teve esse problema
+porque sempre carregou um dia.
+
+A rota `/erp/fiscal/<token>/dados` foi **removida** — deixá-la seria manter a
+porta lenta aberta.
+
+#### A porta nova de maior risco: a FOTO
+
+A foto é servida como arquivo, por número (`/erp/fiscal/<token>/anexo/<id>`).
+Sem conferência, bastaria trocar o número no endereço para o link virar porta
+para o arquivo inteiro do ERP. São **três perguntas, e as três têm de bater**:
+é foto de DIÁRIO, de um diário DAQUELA obra, num dia DENTRO do período. Falhou
+uma, é "não encontrado" — nunca "sem permissão", que confirmaria o número.
+Travado em teste, inclusive com um anexo que não é foto de diário.
+
+#### O que foi exercitado no navegador
+
+Abrir pelo link, trocar de dia **pelo calendário**, ver as 4 fotos carregarem
+de verdade, registrar a observação, e um dia fora do período sendo recusado
+com recado em português. Zero campos editáveis na tela, 7 campos lidos.
+
+⚠️ **Arquivos compartilhados mexidos:** `erp_base.html` (o guard da moldura),
+`erp_diario.html`, `routes.py` e `erp.css`. É a maior superfície compartilhada
+que este chat tocou — vale não rodar outro chat nesses arquivos na mesma hora.
 
 ### 02/12/2026 — A tela do fiscal refeita no padrão da casa, e o porquê de ela ter nascido errada
 

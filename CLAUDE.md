@@ -830,6 +830,38 @@ que abre a tela e precisa escolher entre caminhos sem saber a diferença.
 E quando a antiga fica, a tela tem de dizer **para que serve cada uma**, em
 português, sem obrigar ninguém a descobrir pela tentativa.
 
+### ⚑ REUSAR NÃO É IMITAR — e eu precisei que ele dissesse três vezes
+
+Em 02/12/2026, ao fazer a tela que a FISCALIZAÇÃO abre pelo link, entreguei
+**duas telas inventadas** antes de entender o pedido. Ele disse:
+
+> 1ª: *"Não precisa ter construído tudo novo."*
+> 2ª: *"Diário é diário (…) deve aparecer um sidebar, pode ser inclusive igual."*
+> 3ª: *"Eu ainda não entendi porque que você inventou tanta moda. A gente já
+> tem uma plataforma pronta, que na minha opinião era para ter utilizado ela
+> como referência."*
+
+**O mecanismo do erro, que é o que interessa:** na primeira vez tratei "tela
+para quem é de fora" como tela NOVA. Na segunda, corrigi as CORES e a
+ESTRUTURA — e continuei escrevendo uma tela nova, só que parecida. **Imitar a
+aparência parece reuso e não é.** Reusar é servir A MESMA TELA, com um modo.
+
+O conserto final foram três coisas, e nenhuma delas é uma tela: um guard na
+moldura (`modo_fiscal` esconde o menu), as permissões em falso (a tela já sabe
+se desenhar só de leitura) e **um** lugar que troca o endereço das chamadas.
+
+**E a conta que isso custou**, porque o desenho errado sempre cobra: a tela
+inventada carregava o período inteiro com as fotos embutidas — **427 idas ao
+banco, 2,35 s e 464 KB** num mês. A tela de verdade pede um dia: **30 ms e
+3 KB**. Ele sentiu antes de eu medir: *"está bem lento o carregamento."*
+
+**A pergunta que evita isto, antes de escrever a primeira linha de uma tela:**
+
+> Isto que eu vou escrever já existe no sistema? Se existe, o que falta é um
+> MODO, não uma tela.
+
+---
+
 **⚠️ Mas "a antiga sai" NÃO é autorização para apagar.** No mesmo dia, ao ver
 que eu ia tirar o botão antigo, ele cortou: *"eu não pedi pra tirar."* Tirar
 funcionalidade é mudança com risco — pode ser o caminho que alguém usa, ou o
