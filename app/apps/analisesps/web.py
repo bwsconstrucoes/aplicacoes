@@ -8782,8 +8782,12 @@ def reenviar_comprovantes():
         if lote.isdigit() and pagina.isdigit():
             pares.append((int(lote), int(pagina)))
     quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    # As duas baixas (01/12/2026): a completa (Omie, planilha e card) e a SÓ NA
+    # PLANILHA, para o que o Omie já baixou e a planilha não.
+    so_planilha = (request.form.get("modo") or request.args.get("modo")) == "planilha"
     try:
-        feito = comprovantes.reenviar(pares, auth.pessoa_atual(), quem)
+        feito = comprovantes.reenviar(pares, auth.pessoa_atual(), quem,
+                                      so_planilha=so_planilha)
     except comprovantes.ErroDeComprovante as e:
         return redirect(url_for("analisesps.tela_comprovantes", aviso=str(e)))
     except Exception as e:  # noqa: BLE001
@@ -8791,8 +8795,9 @@ def reenviar_comprovantes():
         return redirect(url_for("analisesps.tela_comprovantes",
                                 aviso=f"Não consegui mandar de novo: {e}"))
     tarefas.disparar("comprovantes", disparo=quem or "reenviar")
-    aviso = (f"{feito['paginas']} comprovante(s) mandado(s) de novo para a baixa, no envio "
-             f"{feito['lote']}. O resultado aparece aqui; pode fechar a tela.")
+    aviso = (f"{feito['paginas']} comprovante(s) mandado(s) "
+             + ("para a baixa SÓ NA PLANILHA" if so_planilha else "de novo para a baixa")
+             + f", no envio {feito['lote']}. O resultado aparece aqui; pode fechar a tela.")
     if feito["faltaram"]:
         aviso += " Ficaram de fora: " + "; ".join(feito["faltaram"]) + "."
     return redirect(url_for("analisesps.tela_comprovantes", aviso=aviso))
