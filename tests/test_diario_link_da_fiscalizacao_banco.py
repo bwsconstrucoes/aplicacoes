@@ -166,6 +166,84 @@ def test_o_fiscal_nao_mexe_no_relato_da_obra(cena, sessao_real, app_real):
     assert dia["obs_fiscalizacao"] == "Visita realizada."
 
 
+def test_o_dia_chega_inteiro_para_quem_fiscaliza(cena, sessao_real):
+    """⚑ TUDO O QUE ESTÁ PREENCHIDO (02/12/2026), a pedido do dono.
+
+    A primeira versão mandava um resumo, e ele cortou: *"todas as informações
+    do Diário que estão preenchidas, cabeçalho, tempo, relato, equipe e
+    etc."* Resumo de documento é documento pela metade — quem fiscaliza
+    precisa do dia inteiro para assinar embaixo.
+    """
+    from app.apps.erp.core import diario as svc, diario_fiscal as fiscal
+
+    svc.salvar(sessao_real, cena["obra"], DIA, {
+        "tempo_manha": "BOM", "tempo_tarde": "CHUVOSO",
+        "relato": "Concretagem da laje do bloco A.",
+        "ocorrencias": "Paralisação por chuva das 14h às 17h.",
+        "historico": "Estrutura concluída até o 2º pavimento.",
+        "horario_trabalho": "7:00 às 17:00",
+        "fiscalizacao_esteve": True, "fiscalizacao_quem": "Eng. Ana"}, None)
+    r = _gerar(sessao_real, cena)
+    dia = next(d for d in fiscal.abrir(sessao_real, r["token"])["dias"]
+               if d["data"] == str(DIA))
+    for campo in ("tempo_manha", "tempo_tarde", "relato", "ocorrencias",
+                  "historico", "horario_trabalho", "fiscalizacao_quem"):
+        assert dia[campo], f"o campo {campo} não chegou à tela do fiscal"
+    assert dia["fiscalizacao_esteve"] is True
+    # a equipe vem como CONTAGEM por função, nunca com os nomes — o RDO
+    # circula fora da empresa
+    assert "efetivo_linhas" in dia and "efetivo_total" in dia
+    assert not any("nome" in str(l).lower() for l in dia["efetivo_linhas"])
+
+
+def test_as_fotos_do_dia_chegam_ao_fiscal(cena, sessao_real):
+    """*"Visualizar as fotos também."* Embutidas, como no papel."""
+    import io as _io
+
+    from PIL import Image
+
+    from app.apps.erp.core import diario_fotos as fotos, diario_fiscal as fiscal
+
+    buf = _io.BytesIO()
+    Image.new("RGB", (60, 45), (120, 140, 160)).save(buf, format="JPEG")
+    fotos.anexar(sessao_real, cena["obra"], DIA, buf.getvalue(), "laje.jpg",
+                 legenda="Laje do bloco A", usuario=None)
+    r = _gerar(sessao_real, cena)
+    dia = next(d for d in fiscal.abrir(sessao_real, r["token"])["dias"]
+               if d["data"] == str(DIA))
+    assert len(dia["fotos"]) == 1
+    assert dia["fotos"][0]["legenda"] == "Laje do bloco A"
+    assert str(dia["fotos"][0]["dados"]).startswith("data:image/"), (
+        "a foto precisa vir embutida: um endereço dependeria de sessão, que "
+        "quem tem o link não tem")
+
+
+def test_a_folha_impressa_e_a_mesma_da_obra(cena, sessao_real, app_real):
+    """*"Do mesmo jeito que aparece no outro, mesma situação."*
+
+    Não existe uma segunda folha "do fiscal": é o mesmo `relatorio` e o mesmo
+    modelo. Duas folhas com o mesmo nome divergiriam no primeiro ajuste.
+    """
+    r = _gerar(sessao_real, cena)
+    sessao_real.commit()
+    resposta = app_real.test_client().get(f"/erp/fiscal/{r['token']}/papel")
+    assert resposta.status_code == 200
+    folha = resposta.get_data(as_text=True)
+    assert "DIÁRIO DE OBRA" in folha
+    assert "Imprimir / salvar em PDF" in folha, "sumiu o botão de imprimir"
+
+
+def test_a_folha_impressa_respeita_prazo_e_revogacao(cena, sessao_real, app_real):
+    """A folha é uma porta como as outras — não pode ser a frouxa."""
+    from app.apps.erp.core import diario_fiscal as svc
+
+    r = _gerar(sessao_real, cena)
+    svc.revogar(sessao_real, r["id"], None)
+    sessao_real.commit()
+    resposta = app_real.test_client().get(f"/erp/fiscal/{r['token']}/papel")
+    assert resposta.status_code == 403
+
+
 def test_dia_fora_do_periodo_nao_aceita(cena, sessao_real):
     """Link de novembro não comenta outubro."""
     from app.apps.erp.core import diario_fiscal as svc

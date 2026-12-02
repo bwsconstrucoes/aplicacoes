@@ -249,14 +249,24 @@ def abrir(s: Session, token: str, *, ip: str = "") -> dict[str, Any]:
 def _dia_para_o_fiscal(p: dict[str, Any]) -> dict[str, Any]:
     """O dia como a fiscalização precisa ver — e NADA do que ela não precisa.
 
-    Montado campo a campo de propósito: devolver a página inteira do relatório
-    mandaria para fora coisas que não são do fiscal (o custo dos equipamentos,
-    por exemplo, se um dia ele entrar ali). Lista fechada não tem esse risco.
+    ⚑ TUDO O QUE ESTÁ PREENCHIDO NO DIÁRIO (02/12/2026), a pedido do dono:
+    *"todas as informações do Diário que estão preenchidas, cabeçalho, tempo,
+    relato, equipe e etc."* A primeira versão mostrava um resumo, e resumo de
+    documento é documento pela metade — quem fiscaliza precisa do dia inteiro
+    para assinar embaixo.
+
+    Montado campo a campo mesmo assim, e de propósito: devolver a página crua
+    do relatório mandaria para fora o que não é do fiscal (o custo dos
+    equipamentos, por exemplo, se um dia entrar ali). Lista fechada não tem
+    esse risco, e o preço é lembrar de acrescentar aqui quando o diário ganhar
+    campo novo.
     """
     efetivo = p.get("efetivo") or {}
     return {
         "data": str(p.get("data") or ""),
         "dia_da_semana": p.get("dia_da_semana") or "",
+        "folha": p.get("folha") or 0,
+        "existe": bool(p.get("existe")),
         "sem_expediente": bool(p.get("sem_expediente")),
         "tempo_manha": p.get("tempo_manha") or "",
         "tempo_tarde": p.get("tempo_tarde") or "",
@@ -265,14 +275,41 @@ def _dia_para_o_fiscal(p: dict[str, Any]) -> dict[str, Any]:
         "historico": p.get("historico") or "",
         "horario_trabalho": p.get("horario_trabalho") or "",
         "equipamentos": p.get("equipamentos") or "",
+        "equipamentos_resumo": p.get("equipamentos_resumo") or "",
+        # A EQUIPE: função e quantidade, próprio e terceirizado separados —
+        # é como sai no papel, e quem lê o RDO precisa distinguir os dois.
+        # ⚑ CONTAGEM, NUNCA OS NOMES: decisão antiga e boa prática, porque o
+        # RDO circula fora da empresa.
         "efetivo_total": efetivo.get("total") or 0,
+        "efetivo_proprio": efetivo.get("total_proprio") or 0,
+        "efetivo_terceirizado": efetivo.get("total_terceirizado") or 0,
         "efetivo_linhas": efetivo.get("linhas") or [],
+        "fiscalizacao_esteve": bool(p.get("fiscalizacao_esteve")),
+        "fiscalizacao_quem": p.get("fiscalizacao_quem") or "",
+        "prazo": p.get("prazo") or {},
         "situacao": p.get("situacao") or "",
         "obs_fiscalizacao": p.get("obs_fiscalizacao") or "",
         "obs_fiscalizacao_por": p.get("obs_fiscalizacao_por") or "",
-        "fotos": [{"dados": f.get("dados"), "legenda": f.get("legenda") or ""}
+        "fotos": [{"dados": f.get("dados"), "legenda": f.get("legenda") or "",
+                   "local": f.get("local") or "",
+                   "tem_local": bool(f.get("tem_local"))}
                   for f in (p.get("fotos") or [])],
     }
+
+
+def papel(s: Session, token: str) -> dict[str, Any]:
+    """O relatório do período, para a FOLHA IMPRESSA de quem tem o link.
+
+    ⚑ É O MESMO `relatorio` DA CASA, e isso é o ponto: o fiscal imprime
+    exatamente o papel que a obra imprime, no modelo que o contrato exige.
+    Desenhar uma segunda folha "para o fiscal" criaria dois documentos com o
+    mesmo nome, e no dia em que divergissem ninguém saberia qual vale.
+    """
+    from app.apps.erp.core import diario as svc
+
+    link = _link_valido(s, token)
+    return svc.relatorio(s, link["obra_id"], link["de"], link["ate"],
+                         so_escritos=True)
 
 
 def observar(s: Session, token: str, dia: date, texto: str, *,

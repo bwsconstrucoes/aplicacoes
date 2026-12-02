@@ -14282,6 +14282,37 @@ def api_diario_fiscal_dados(token: str):
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+@bp.route("/erp/fiscal/<token>/papel")
+@permissao_publica("a folha impressa do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def pagina_diario_fiscal_papel(token: str):
+    """A MESMA folha que a obra imprime, para quem fiscaliza.
+
+    Pedido dele em 02/12/2026: *"era interessante que a gente pudesse
+    visualizar o diário para impressão. De repente a fiscalização quer ver
+    (…) gerar a impressão, imprimir, aí do mesmo jeito que aparece no outro,
+    mesma situação."*
+
+    Usa o `erp_diario_papel.html`, sem nenhuma versão paralela: duas folhas
+    com o mesmo nome divergiriam no primeiro ajuste, e ninguém saberia qual
+    vale. O modelo sai do cadastro da obra, como sempre — o `?modelo=` da
+    barra continua servindo só para espiar os três.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-papel", 60):
+        return "Muitas tentativas. Espere um pouco.", 429
+    try:
+        with get_session() as s:
+            r = svc.papel(s, token)
+            if request.args.get("modelo"):
+                r["modelo"] = request.args.get("modelo")
+            s.commit()
+    except ErroValidacao as e:
+        return render_template("erp_diario_fiscal.html", token=token,
+                               recusa=str(e)), 403
+    return render_template("erp_diario_papel.html", r=r)
+
+
 @bp.route("/erp/fiscal/<token>/observacao", methods=["POST"])
 @permissao_publica("a observação da fiscalização, de quem tem o link — "
                    "ver pagina_diario_fiscal")

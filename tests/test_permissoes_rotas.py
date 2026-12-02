@@ -269,7 +269,13 @@ def test_o_conjunto_de_rotas_publicas_e_pequeno_e_conhecido():
         # aqui isso é deliberado e não vaza nada: os três dizem respeito ao
         # próprio link de quem está com ele na mão, não à existência de outros.
         "erp.pagina_diario_fiscal", "erp.api_diario_fiscal_dados",
-        "erp.api_diario_fiscal_observacao"}
+        "erp.api_diario_fiscal_observacao",
+        # 02/12/2026: a FOLHA IMPRESSA para quem tem o link. Ele: *"era
+        # interessante que a gente pudesse visualizar o diário para impressão.
+        # De repente a fiscalização quer ver (…) gerar a impressão."* É o
+        # mesmo `relatorio` e o mesmo modelo que a obra imprime — não existe
+        # uma segunda folha "do fiscal" —, recortado pelo período do link.
+        "erp.pagina_diario_fiscal_papel"}
 
 
 def test_o_manual_do_portal_exige_login(app):

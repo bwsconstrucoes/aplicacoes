@@ -609,6 +609,33 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
    essas na leitura — mas desconte com o nome na mão, não por suposição.
 
+### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
+
+Não é azar: é o mesmo erro repetido em seis arquivos diferentes, por chats
+diferentes, ao longo de meses. Todas têm a mesma assinatura — **nada no código
+mudou; o tempo passou** — e todas aparecem no pior momento, que é o dia de
+publicar.
+
+| O que o teste fazia | Quando estourou |
+|---|---|
+| vencimento padrão `date(2026, 12, 1)` | virou passado no dia 02/12, e 40 títulos "aprovados" contaram como atrasados |
+| desligar em `"2026-11-30"` com admissão hoje | no dia 1º a saída ficou antes da entrada |
+| "dias úteis deste mês antes de hoje" | no dia 1º não existe nenhum |
+| obra que "começou há dois dias" | no dia 1º o início cai no mês anterior |
+| admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
+| "o diário de ontem" perto da virada | mês errado |
+
+**A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
+`date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o
+passado. Data fixa só quando o teste for JUSTAMENTE sobre aquela data (um
+feriado, uma regra que mudou numa data) — e aí com um comentário dizendo por
+quê.
+
+⚑ **E o motivo de isto estar aqui e não só num arquivo de teste:** a lição já
+estava escrita, em português claro, dentro de uma fixture — e o teste três
+linhas abaixo usava data fixa mesmo assim. Lição que mora onde só quem já
+conhece o problema vai ler não impede nada.
+
 ### 2. A aplicação sobe?
 
 `python app/main.py` (porta 5000 por padrão). Uma importação quebrada em
