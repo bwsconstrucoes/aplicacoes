@@ -499,19 +499,24 @@ def carimbar(conteudo: bytes, *, quando, latitude, longitude,
         return conteudo
 
 
-def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str]:
+def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str, Optional[bool]]:
     """Encolhe a foto para caber num relatório de 90 dias.
 
     Falhando a redução, devolve a original: foto grande num PDF grande é pior
     que nada? Não — é melhor que folha em branco. Quem decide isso aqui é o
     bom senso de quem vai ter de explicar um anexo fotográfico vazio.
     """
+    em_pe: Optional[bool] = None
     try:
         import io as _io
 
         from PIL import Image
         im = Image.open(_io.BytesIO(conteudo))
         im.load()
+        # ⚑ O FORMATO SAI DAQUI DE GRAÇA (02/12/2026): a imagem já está
+        # aberta para ser encolhida. Pedi-lo depois custaria abrir tudo de
+        # novo — numa folha de 90 dias, centenas de vezes.
+        em_pe = im.height > im.width
         if im.mode not in ("RGB", "L"):
             im = im.convert("RGB")
         if max(im.size) > LADO_NO_PAPEL:
@@ -523,10 +528,50 @@ def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str]:
         im.save(saida, format="JPEG", quality=QUALIDADE_NO_PAPEL, optimize=True)
         menor = saida.getvalue()
         if menor and len(menor) < len(conteudo):
-            return menor, "image/jpeg"
+            return menor, "image/jpeg", em_pe
     except Exception as e:                              # noqa: BLE001
         logger.warning("ERP/diário: não consegui encolher a foto (%s)", e)
-    return conteudo, mime
+    return conteudo, mime, em_pe
+
+
+def folhas_do_anexo(fotos: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Reparte as fotos em folhas SEM encolher as que estão em pé.
+
+    ⚑ A MEDIÇÃO QUE DECIDIU ISTO (02/12/2026), feita em folha A4 de verdade.
+    O que define o tamanho impresso de uma foto não é o formato dela — é
+    **quantas fileiras** a folha tem:
+
+    | fotos na folha | em pé sai com | deitada sai com |
+    |---|---|---|
+    | 1 ou 2 (uma por fileira) | 8,3 × 11,1 cm | 14,7 × 11,1 cm |
+    | 3 ou 4 (duas colunas)    | 8,3 × 11,1 cm |  9,4 × 7,1 cm  |
+    | 5 ou 6 (três fileiras)   | **5,2 × 7,0 cm** | 9,3 × 7,0 cm |
+
+    A foto em pé NÃO muda de tamanho entre 2 e 4 por folha: ela é limitada
+    pela altura da fileira, não pela largura. Ela só encolhe quando a folha
+    vai para três fileiras — e aí cai para tamanho de foto de carteira.
+
+    Daí a regra, escolhida pelo dono: *"mais folha e foto maior"*. Folha que
+    tem ao menos uma foto em pé para em 4; folha só de fotos deitadas vai até
+    6, porque nelas a terceira fileira quase não custa tamanho.
+
+    ⚑ A ORDEM NUNCA MUDA. Agrupar por formato deixaria a foto 5 sair antes da
+    3, e a sequência das fotos conta a história do dia. Misturado na mesma
+    folha está certo: ninguém é cortado de qualquer jeito.
+    """
+    folhas: list[list[dict[str, Any]]] = []
+    i = 0
+    while i < len(fotos):
+        resto = len(fotos) - i
+        if resto <= 2:
+            quantas = resto
+        elif resto >= 5 and not any(f.get("em_pe") for f in fotos[i:i + 6]):
+            quantas = 6
+        else:
+            quantas = 4
+        folhas.append(fotos[i:i + quantas])
+        i += quantas
+    return folhas
 
 
 def para_o_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:
@@ -553,7 +598,7 @@ def para_o_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:
             dados = armazenamento.conteudo_de(s, anexo)
             if not dados:
                 continue
-            menor, mime = _menor(dados, linha["mime"])
+            menor, mime, em_pe = _menor(dados, linha["mime"])
             saida.append({
                 "legenda": linha["legenda"],
                 "nome": linha["nome"],
@@ -565,6 +610,10 @@ def para_o_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:
                 "local_rotulo": linha["local_rotulo"],
                 "precisao_m": linha["precisao_m"],
                 "tem_local": linha["latitude"] is not None,
+                # Formato da foto: decide quantas cabem na folha sem
+                # encolher as em pé. `None` quando a imagem não abriu —
+                # e aí ela conta como em pé, que é o lado seguro.
+                "em_pe": em_pe is not False,
                 "dados": f"data:{mime};base64," + base64.b64encode(menor).decode(),
             })
         except Exception as e:                          # noqa: BLE001

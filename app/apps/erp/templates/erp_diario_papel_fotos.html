@@ -16,17 +16,21 @@
    =========================================================================== #}
 {% import "erp_diario_papel_macros.html" as m %}
 
-{# Quantas cabem por folha é decidido pela QUANTIDADE — nunca por
-   configuração. Uma ou duas saem grandes; três ou quatro em duas colunas;
-   cinco ou seis em duas colunas e três linhas. #}
-{% set por_folha = 2 if p.fotos | length <= 2 else (4 if p.fotos | length <= 4 else 6) %}
-{% set folhas = (p.fotos | length + por_folha - 1) // por_folha %}
+{# ⚑ QUEM REPARTE AS FOLHAS É A REGRA, não esta tela (02/12/2026):
+   `diario_fotos.folhas_do_anexo`. Lá está a medição que decidiu o número —
+   folha com foto EM PÉ para em 4, folha só de deitadas vai até 6, porque é a
+   terceira fileira que encolhe a foto em pé para tamanho de carteira.
 
-{% for bloco in p.fotos | batch(por_folha) %}
+   A ORDEM DAS FOTOS NUNCA MUDA: em pé e deitada dividem a mesma folha. #}
+{% set grupos = p.folhas_fotos %}
+{% set folhas = grupos | length %}
+
+{% for bloco in grupos %}
 {# A folha de fora guardada numa variável: `loop.parent` não existe em todas
    as versões do Jinja, e a numeração da foto precisa saber em que folha está
    (foto 5 e 6 na segunda folha continuam sendo 5 e 6, não 1 e 2). #}
 {% set n_folha = loop.index0 %}
+{% set antes = grupos[:loop.index0] | map('length') | sum %}
 <div class="anexo-foto">
   <div class="cab-anexo">
     <i class="logo {{ 'logo-contratante' if r.logos.contratante and r.modelo == 'orgao'
@@ -43,12 +47,13 @@
     </div>
   </div>
   <div class="titulo-anexo">Serviços executados — registro fotográfico</div>
-  <div class="fotos-papel de{{ bloco | length if bloco | length in (1, 2) else por_folha }}">
+  <div class="fotos-papel de{{ bloco | length if bloco | length <= 2
+                                else (4 if bloco | length <= 4 else 6) }}">
     {% for f in bloco %}
     <figure class="foto-papel">
       <div class="quadro-foto"><img src="{{ f.dados }}" alt=""></div>
       <figcaption class="legenda-foto">
-        <b>Foto {{ loop.index0 + 1 + (n_folha * por_folha) }}</b>
+        <b>Foto {{ loop.index0 + 1 + antes }}</b>
         {{ f.legenda or "sem legenda" }}
         {# ⚑ O LOCAL EM TEXTO, além do carimbo que já está dentro da imagem
            (24/11/2026). O carimbo prova; o texto se lê e se COPIA de um PDF,
