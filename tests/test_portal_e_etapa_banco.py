@@ -197,3 +197,4 @@ def test_toda_etapa_tem_situacao(cena):
     for etapa in svc.ETAPAS:
         assert etapa in svc.SITUACAO_DA_ETAPA, etapa
         assert svc.SITUACAO_DA_ETAPA[etapa] in ("ATIVO", "AFASTADO", "DESLIGADO")
+

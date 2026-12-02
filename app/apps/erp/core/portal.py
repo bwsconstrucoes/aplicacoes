@@ -392,6 +392,36 @@ def pode_pedir_por_outros(s: Session, eu: dict[str, Any]) -> bool:
         eu["usuario"], "editar_colaboradores")
 
 
+# ⚑ QUEM PASSOU PELA OBRA NOS ÚLTIMOS 30 DIAS TAMBÉM É DELA (02/12/2026). O
+# caso: a pessoa bateu dois dias numa obra e o resto do mês noutra; no dia 1º a
+# obra de cadastro mudou sozinha (`obra_do_mes`), e o administrativo da
+# primeira não a achava mais no portal — e ainda tinha o que pedir sobre
+# aqueles dias. Decisão dele: "pode fazer a 2 com 30 dias". Por até 30 dias as
+# duas obras alcançam a pessoa. Sem o ponto no banco, vale só o cadastro.
+DIAS_DE_PASSAGEM = 30
+_ponto: dict[str, bool] = {}
+
+
+def _tem_ponto(s: Session) -> bool:
+    if "existe" not in _ponto:
+        _ponto["existe"] = s.execute(text(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'ponto' "
+            "AND table_name = 'marcacoes'")).first() is not None
+    return _ponto["existe"]
+
+
+def _da_obra_sql(s: Session, alias: str = "c") -> str:
+    """A pessoa é das obras `:obras` pelo cadastro OU por ter batido ponto
+    numa delas nos últimos `DIAS_DE_PASSAGEM` dias."""
+    base = f"{alias}.obra_id = ANY(:obras)"
+    if not _tem_ponto(s):
+        return f"({base})"
+    return (f"({base} OR EXISTS (SELECT 1 FROM ponto.marcacoes m_ "
+            f"WHERE m_.colaborador_id = {alias}.id AND m_.obra_id = ANY(:obras) "
+            f"AND m_.status <> 'REJEITADA' "
+            f"AND m_.data_referencia >= CURRENT_DATE - {DIAS_DE_PASSAGEM}))")
+
+
 def _pode_pela_pessoa(s: Session, eu: dict[str, Any],
                       colaborador_id: Optional[int]) -> None:
     """Posso abrir pedido POR esta pessoa?
@@ -416,7 +446,12 @@ def _pode_pela_pessoa(s: Session, eu: dict[str, Any],
     # proibiria justamente quem pode tudo.
     if alcance is not None and (outro.obra_id is None
                                 or int(outro.obra_id) not in set(alcance)):
-        raise ErroNaoEncontrado("Pessoa não encontrada.")
+        # 02/12/2026: quem bateu ponto numa obra dele nos últimos 30 dias
+        # também vale (a mesma régua da busca, `_da_obra_sql`).
+        if not alcance or s.execute(text(
+                f"SELECT 1 FROM colaboradores c WHERE c.id = :i AND {_da_obra_sql(s)}"),
+                {"i": outro.id, "obras": list(alcance)}).first() is None:
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
 
 
 # ---------------------------------------------------------------------------
@@ -1198,9 +1233,9 @@ def pessoas_ao_alcance(s: Session, usuario: Optional[Usuario]) -> list[dict[str,
     obras = obras_que_alcanca(s, eu)
     if obras is not None and not obras:
         return [{"id": eu["colaborador_id"], "nome": eu["nome"]}]
-    linhas = s.execute(text("""
+    linhas = s.execute(text(f"""
         SELECT id, nome FROM colaboradores
-         WHERE (:todas OR obra_id = ANY(:obras))
+         WHERE (:todas OR {_da_obra_sql(s, "colaboradores")})
            AND upper(COALESCE(situacao, 'ATIVO')) IN ('ATIVO', 'AFASTADO')
          ORDER BY nome LIMIT 500"""),
         {"obras": obras or [], "todas": obras is None}).mappings().all()
@@ -1326,7 +1361,7 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
           FROM colaboradores c
           LEFT JOIN cargos  g ON g.id = c.cargo_id
           LEFT JOIN funcoes f ON f.id = c.funcao_id
-         WHERE (:todas OR c.obra_id = ANY(:obras))
+         WHERE (:todas OR {_da_obra_sql(s) if not desligados else "c.obra_id = ANY(:obras)"})
            AND upper(COALESCE(c.situacao, 'ATIVO')) = ANY(:situacoes)
            AND (:vinculo = '' OR upper(COALESCE(c.vinculo, 'CTPS')) = :vinculo)
            AND (translate(lower(c.nome),

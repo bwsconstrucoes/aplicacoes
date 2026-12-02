@@ -568,7 +568,25 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (9) — Portal: quem bateu ponto na obra nos últimos 30 dias também aparece para o administrativo dela
+
+**Publicado em 02/12/2026**, junto com (7) e (8). Sem migração.
+
+O caso: a pessoa bateu dois dias numa obra (23 e 24/11) e o resto do mês noutra. No dia 01/12 a obra de
+cadastro mudou sozinha (`obra_do_mes`: a obra com mais dias no mês anterior), e o administrativo da primeira
+obra não achava mais a pessoa no portal, embora ainda tivesse o que pedir sobre aqueles dias. A busca olhava
+só a obra de cadastro. Decisão dele: *"pode fazer a 2 com 30 dias"*.
+
+- `portal._da_obra_sql`: a pessoa é da obra pelo cadastro **ou** por ter batida válida nela nos últimos
+  `DIAS_DE_PASSAGEM` = 30 dias. Vale na busca do pedido (`procurar_pessoas`), na lista de quem se alcança
+  (`pessoas_ao_alcance`) e na conferência do envio (`_pode_pela_pessoa`), para a tela e o servidor
+  concordarem. A busca de desligados (readmissão) continua como era.
+- Custo aceito: por até 30 dias, duas obras conseguem abrir pedido para a mesma pessoa.
+- Teste: `tests/test_portal_passagem_pela_obra_banco.py`.
+
 ### 02/12/2026 (8) — "Continua como prestador": os campos mínimos passam a ser obrigatórios
+
+**Publicado em 02/12/2026.** Sem migração.
 
 Ele: *"pergunta o tipo de vínculo, mas não coloca como obrigatório. Aí você coloca confirmar, pensa que
 resolveu e na verdade não resolveu. Não fica ticado, mas gera dúvida."* O servidor já recusava sem o tipo
@@ -582,6 +600,8 @@ de contrato, mas o recado ficava atrás da janela.
 - Teste: `test_passar_a_prestador_exige_os_minimos_de_uma_vez`. Sem migração.
 
 ### 02/12/2026 (7) — Ponto: aviso na troca de escala (registrado em `ponto/HISTORICO.md`)
+
+**Publicado em 02/12/2026.** Sem migração.
 
 A escala "Escritório 4 horas" seguia dando falta porque a troca valia "a partir de hoje", e os dias já batidos
 ficavam pela escala antiga. A troca agora avisa e oferece valer desde o começo do período em aberto.
