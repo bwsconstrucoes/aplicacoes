@@ -586,6 +586,11 @@ IA.
   do ERP (vindo do Pipefy) pode não ter esses papéis no Arquivo.
 - **Colaboradores › "O que está pendente" › Sem ID Fortes** (só na tela; não
   mexe em servidor).
+- **Ponto › Relatórios › Ausências justificadas** ganhou o dia trabalhado da
+  compensação e passou a incluir a compensação pelo dia trabalhado (registrado
+  em `ponto/HISTORICO.md`).
+
+**Publicado em 02/12/2026.** Sem migração.
 
 ### 02/12/2026 — CTPS digital: sem a "página com a foto"
 
