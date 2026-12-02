@@ -568,6 +568,35 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 02/12/2026 (6) — Responder a contabilidade de dentro da SDP; o agente não cobra quando a vez é nossa; filtro de situação; "Mandar para a obra" sem o campo estranho
+
+- **Responder pelo ERP** (`contabilidade.responder`, ação `responder_email`). Ele: *"esse e-mail que
+  ela solicitou dúvida, eu queria responder ele a partir da plataforma (…) tem que estar gravada
+  dentre os e-mails enviados, sair da mesma forma que sai um e-mail tradicional, e ela responderia
+  aqui nele de novo."*
+  - Cada mensagem que chegou, na "conversa com a contabilidade" da SDP, ganhou **Responder…**: texto e
+    um anexo opcional.
+  - A resposta sai pela conta do DP, para quem mandou, com "Re:" e o número no assunto, e com
+    In-Reply-To/References apontando para a mensagem dela, para o leitor de e-mail juntar na mesma
+    conversa (`email.enviar(em_resposta_a=…)`). A mensagem dela vai citada embaixo.
+  - A resposta fica na pasta Enviados e na conversa da SDP. O prazo do pedido recomeça.
+- **O agente não cobra quando a vez é nossa** (`contabilidade.a_vez_e_nossa`, filtro em
+  `agente_dp.rodar_cobranca`). Se a última mensagem da conversa é dela (uma dúvida), cobrar é
+  indevido: foi o caso que ele viu. A SDP mostra o aviso "a contabilidade escreveu por último — a vez é
+  nossa".
+- **Filtro de situação em Solicitações.** "Só as abertas" trazia abertas e em andamento juntas, e
+  "Desligamentos em andamento" pegava QUALQUER pedido em andamento (admissão inclusive), apesar do
+  nome. Agora as opções são:
+  - Abertas e em andamento (o padrão: a fila de trabalho);
+  - Abertas (ainda não atendidas);
+  - Em andamento;
+  - Todas, Atendidas, Recusadas e Canceladas, como antes.
+- **"Mandar para a obra assinar…"** perdeu o campo "Sem arquivo marcado: não mandar / mandar assim
+  mesmo". Ele: *"a gente marca o que quer e envia."* Só se nada for marcado a tela pergunta uma vez,
+  na hora.
+- Teste: `test_responder_a_contabilidade_de_dentro_da_sdp`. Sem migração. Arquivo compartilhado:
+  `core/comum/email.py` (parâmetro novo, opcional).
+
 ### 02/12/2026 (5) — A SDP abre por cima da Contabilidade, sem sair da tela
 
 Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de solicitações

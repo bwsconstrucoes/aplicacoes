@@ -1149,6 +1149,93 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
             "copia_nos_enviados": getattr(registro, "copia_nos_enviados", None)}
 
 
+# ---------------------------------------------------------------------------
+# ⚑ RESPONDER A CONTABILIDADE DE DENTRO DA SDP (02/12/2026). Ele: *"esse e-mail
+# que ela solicitou dúvida, eu queria responder ele a partir da plataforma (…)
+# essa minha resposta tem que estar gravada dentre os e-mails enviados, sair
+# da mesma forma que sai um e-mail tradicional, e ela responderia aqui nele de
+# novo."* Sai pela conta do DP (a mesma do pedido), como resposta à mensagem
+# dela (In-Reply-To/References), com o número no assunto, cópia nos Enviados,
+# e fica na conversa da SDP. O prazo do pedido recomeça: a vez volta a ser dela.
+# ---------------------------------------------------------------------------
+def responder(s: Session, pedido_id: int, entrada_id: int, texto_: str,
+              usuario: Optional[Usuario], *,
+              anexos: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    from email.utils import parseaddr
+    from app.apps.erp.core.comum.auditoria import ErroNaoEncontrado
+    from app.apps.erp.core.comum import email as svc_email, email_sistema
+    from app.apps.erp.db.models.cadastros import Empresa
+    texto_ = str(texto_ or "").strip()
+    if not texto_:
+        raise ErroValidacao("Escreva a resposta.")
+    p = ler(s, pedido_id)
+    m = s.execute(text("""
+        SELECT id, message_id, de, assunto, recebido_em, processado_em,
+               COALESCE(corpo, '') AS corpo
+          FROM email_entrada_mensagens WHERE id = :i AND pedido_id = :p"""),
+        {"i": entrada_id, "p": pedido_id}).mappings().first()
+    if m is None:
+        raise ErroNaoEncontrado("E-mail não encontrado.")
+    destino = parseaddr(m["de"] or "")[1]
+    if not destino:
+        raise ErroValidacao("Não sei o endereço de quem mandou este e-mail.")
+    empresa = email_sistema.conta(s, "DP")
+    if empresa is None:
+        empresa = (s.get(Empresa, p["empresa_id"]) if p["empresa_id"]
+                   else svc_email.conta_de_envio(s, None))
+    if empresa is None:
+        raise ErroValidacao("Não há conta de e-mail para responder. Configure o "
+                            "e-mail do DP em Pessoal › Contabilidade.")
+    assunto = str(m["assunto"] or p["assunto"] or "").strip()
+    if not assunto.lower().startswith(("re:", "res:")):
+        assunto = f"Re: {assunto}"
+    # O número no assunto é o que casa a próxima resposta dela com o pedido.
+    if p.get("marca") and f"[{p['marca']}]" not in assunto:
+        assunto = f"{assunto} [{p['marca']}]"
+    quando = m["recebido_em"] or m["processado_em"]
+    citado = "\n".join("> " + l for l in (m["corpo"] or "").splitlines())
+    corpo = (texto_ + "\n\n"
+             + (f"Em {quando:%d/%m/%Y %H:%M}, " if quando else "")
+             + f"{m['de']} escreveu:\n{citado}")
+    registro = svc_email.enviar(
+        s, empresa=empresa, para=[destino], assunto=assunto, corpo=corpo,
+        entidade_tipo="dp_pedido", entidade_id=pedido_id, usuario=usuario,
+        destinatario_tipo="contabilidade", anexos=anexos or [],
+        guardar_nos_enviados=True, em_resposta_a=m["message_id"])
+    if registro.situacao != "ENVIADO":
+        _evento(s, pedido_id, "FALHA_ENVIO", registro.erro or "a resposta não saiu",
+                {"para": [destino]}, usuario)
+        s.flush()
+        return {"enviado": False, "erro": registro.erro}
+    regra = TEMPLATES[p["template"]]
+    prazo = dias_uteis_depois(date.today(), max(1, regra["prazo"]))
+    if p["situacao"] in ESPERANDO:
+        s.execute(text("UPDATE dp_pedidos SET prazo = :pz, atualizado_em = now() "
+                       "WHERE id = :i"), {"pz": prazo, "i": pedido_id})
+    _evento(s, pedido_id, "RESPONDEMOS",
+            f"respondemos o e-mail de {m['de']} pelo ERP"
+            + (f"; prazo recomeça: {prazo:%d/%m/%Y}" if p["situacao"] in ESPERANDO else ""),
+            {"para": [destino]}, usuario)
+    s.flush()
+    return {"enviado": True, "erro": None,
+            "copia_nos_enviados": getattr(registro, "copia_nos_enviados", None)}
+
+
+def a_vez_e_nossa(s: Session, pedido_id: int) -> bool:
+    """A última mensagem da conversa é DELA (uma dúvida, um pedido de dado)?
+    Então quem deve a resposta somos nós, e cobrar seria indevido (02/12/2026:
+    o agente cobrou enquanto o DP ainda ia responder a dúvida dela)."""
+    linha = s.execute(text("""
+        SELECT
+          (SELECT max(COALESCE(recebido_em, processado_em))
+             FROM email_entrada_mensagens WHERE pedido_id = :p) AS chegou,
+          (SELECT max(criado_em) FROM envios_email
+            WHERE entidade_tipo = 'dp_pedido' AND entidade_id = :p
+              AND situacao = 'ENVIADO') AS saiu"""), {"p": pedido_id}).mappings().first()
+    return bool(linha and linha["chegou"] and
+                (linha["saiu"] is None or linha["chegou"] > linha["saiu"]))
+
+
 def _rotulo_documento(s: Session, codigo: str) -> str:
     nome = s.execute(text("SELECT nome FROM documento_tipos WHERE codigo = :c"),
                      {"c": codigo}).scalar()

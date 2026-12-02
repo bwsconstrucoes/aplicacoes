@@ -3894,7 +3894,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
         from app.apps.erp.core.comum import email_entrada
         com_corpo = email_entrada._tem_coluna_corpo(s)
         for l in s.execute(text(f"""
-            SELECT m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
+            SELECT m.id, m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
                    m.devolucao_id, m.anexos, m.arquivados,
                    {"m.corpo" if com_corpo else "NULL AS corpo"}
               FROM email_entrada_mensagens m
@@ -3903,6 +3903,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
             q = l["recebido_em"] or l["processado_em"]
             conversa.append({
                 "sentido": "CHEGOU", "quando": q.isoformat() if q else None,
+                "entrada_id": l["id"],
                 "pedido_id": l["pedido_id"], "devolucao_id": l["devolucao_id"],
                 "quem": l["de"] or "", "assunto": l["assunto"] or "",
                 "corpo": l["corpo"] or "", "anexos_qtd": int(l["anexos"] or 0),

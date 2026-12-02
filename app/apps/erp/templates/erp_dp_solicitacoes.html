@@ -20,12 +20,20 @@
     <button class="filtro-cab" type="button"><span>Situação</span>
       <span class="seta">▾</span></button>
     <div class="filtro-cont">
+      {# ⚑ 02/12/2026 — ele: "quando eu coloco só as abertas, aparece aberta e as
+         que estão em andamento. Aberta a gente entende que é as que não teve
+         ação nenhuma (…) Desligamento em andamento (…) está misturando." O
+         rótulo dizia "desligamentos", mas o filtro pegava TODO pedido em
+         andamento (admissão inclusive). Agora: as duas juntas (o padrão, que é a
+         fila de trabalho), só as abertas (ninguém mexeu) e só as em andamento. #}
       <label class="opcao"><input type="radio" name="sit" value="ABERTAS" checked>
-        <span class="rotulo">Só as abertas</span></label>
+        <span class="rotulo">Abertas e em andamento</span></label>
+      <label class="opcao"><input type="radio" name="sit" value="SO_ABERTAS">
+        <span class="rotulo">Abertas (ainda não atendidas)</span></label>
+      <label class="opcao"><input type="radio" name="sit" value="EM_ANDAMENTO">
+        <span class="rotulo">Em andamento</span></label>
       <label class="opcao"><input type="radio" name="sit" value="">
         <span class="rotulo">Todas</span></label>
-      <label class="opcao"><input type="radio" name="sit" value="EM_ANDAMENTO">
-        <span class="rotulo">Desligamentos em andamento</span></label>
       <label class="opcao"><input type="radio" name="sit" value="ATENDIDA">
         <span class="rotulo">Atendidas</span></label>
       <label class="opcao"><input type="radio" name="sit" value="RECUSADA">
@@ -234,7 +242,7 @@ async function carregar(){
   const sit = situacaoEscolhida();
   // "Atendidas", "Recusadas" e "Canceladas" vêm da lista inteira e são
   // recortadas aqui — a API só conhece "abertas" e "todas".
-  if (sit === "ABERTAS") q.set("situacao", "ABERTAS");
+  if (["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit)) q.set("situacao", "ABERTAS");
   try { DADOS = await api(`/erp/api/dp/solicitacoes?${q}`); }
   catch(e){ aviso("mensagem", e.message, "erro"); return; }
   montarFiltrosLaterais();
@@ -285,7 +293,8 @@ function visiveis(){
     if (b && !`${x.numero} ${x.pessoa||""} ${x.obra||""} ${x.tipo_rotulo}`
               .toLowerCase().includes(b)) return false;
     if (sit === "ABERTAS" && !ABERTAS.includes(x.situacao)) return false;
-    if (sit && sit !== "ABERTAS" && x.situacao !== sit) return false;
+    if (sit === "SO_ABERTAS" && !["ABERTA", "EM_ANALISE"].includes(x.situacao)) return false;
+    if (sit && !["ABERTAS", "SO_ABERTAS"].includes(sit) && x.situacao !== sit) return false;
     if (tipos.size && !tipos.has(x.tipo)) return false;
     if (obra && x.obra !== obra) return false;
     if (quem && x.solicitante !== quem) return false;
@@ -830,12 +839,17 @@ async function janelaParaAObra(p, {titulo, explicacao, rescisao}){
     {nome: "o_que", rotulo: "Recado para a obra (opcional)", tipo: "textarea",
      largura: 6, linhas: 2},
   ];
-  if (rescisao) campos.push({nome: "sem_arquivo", tipo: "select", largura: 6,
-    rotulo: "Sem arquivo marcado",
-    opcoes: [{valor: "", rotulo: "não mandar sem arquivo"},
-             {valor: "1", rotulo: "mandar assim mesmo (o papel vai por outro caminho)"}]});
+  {# ⚑ 02/12/2026 — ele: "tem um campo aqui sem arquivo marcado (…) não mandar
+     sem arquivo, mandar assim mesmo. Eu acho que isso aqui é desnecessário, a
+     gente marca o que quer e envia." O campo saiu: marca e envia. Só no caso
+     raro de nada marcado a tela pergunta uma vez, na hora. #}
   const r = await perguntar({titulo, aviso: explicacao, textoOk: "Mandar para a obra", campos});
   if (!r) return;
+  if (rescisao && !(r.documentos || []).length) {
+    if (!confirm("Nenhum arquivo marcado. Mandar para a obra mesmo assim "
+        + "(o papel vai por outro caminho)?")) return;
+    r.sem_arquivo = "1";
+  }
   if (rescisao) { acao("assinar", r); return; }
   try {
     const x = await api(`/erp/api/dp/solicitacoes/${p.id}/para_obra`,
@@ -852,7 +866,15 @@ async function janelaParaAObra(p, {titulo, explicacao, rescisao}){
 function blocoDaConversa(p){
   const l = p.conversa || [];
   if (!l.length) return "";
+  {# ⚑ 02/12/2026: quando a última mensagem é DELA, a vez é nossa — e o agente
+     não cobra enquanto isso (`contabilidade.a_vez_e_nossa`). #}
+  const ultima = l[l.length - 1];
+  const vezNossa = ultima.sentido === "CHEGOU" && ultima.entrada_id;
   return `<h4>A conversa com a contabilidade (${l.length})</h4>
+    ${vezNossa ? `<p class="cartao-dica" style="border-left:4px solid var(--amarelo, #F4B942)">
+      <b>A contabilidade escreveu por último — a vez é nossa.</b> O agente não cobra enquanto
+      não respondermos. Responda pelo botão <b>Responder</b> na mensagem dela: sai pela conta
+      do DP, fica nos Enviados e a resposta dela volta para cá.</p>` : ""}
     <div class="tabela-rolagem" style="max-height:360px"><table><tbody>${l.map(m => `<tr>
       <td style="white-space:nowrap" class="dados">${m.sentido === "SAIU" ? "⬆ saiu" : "⬇ chegou"}<br>
         <small>${quandoBR(m.quando)}</small></td>
@@ -863,7 +885,10 @@ function blocoDaConversa(p){
           m.anexos_qtd ? ` · 📎 ${m.anexos_qtd} anexo(s)${m.arquivados ? `, ${m.arquivados} guardado(s) na pessoa` : ""}` : ""}</small></summary>
         <div class="cartao-dica" style="white-space:pre-wrap; max-height:260px; overflow:auto; margin-top:6px">${
           escapar(m.corpo || (m.sentido === "CHEGOU" ? "(o texto desta resposta não foi guardado — chegou antes de 26/11/2026)" : ""))}</div>
-      </details></td></tr>`).join("")}</tbody></table></div>`;
+      </details>
+      ${m.sentido === "CHEGOU" && m.entrada_id && m.pedido_id && PODE_ATENDER
+        ? `<button class="btn secundario" type="button" style="margin-top:4px"
+             data-responder-email="${m.entrada_id}">Responder…</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 {# ⚑ O QUE O AGENTE FEZ NESTA SOLICITAÇÃO (26/11/2026), com ✔ Certo / ✘ Errado.
@@ -914,6 +939,7 @@ function ligarBotoesDoProcesso(p){
       acao("termo", {});
   });
   um("[data-pr-papel]", b => anexarPapel(b.dataset.prPapel, b.dataset.id));
+  um("[data-responder-email]", b => responderEmail(+b.dataset.responderEmail));
   um("[data-pr-termo-ok]", b => {
     if (confirm("Você abriu o documento e confere que está certo e assinado?"))
       acao("termo_validar", {termo_id: +b.dataset.prTermoOk, aceitar: true});
@@ -1299,6 +1325,31 @@ function verPontoDaPessoa(id, competencia){
 }
 
 {# O papel assinado que chegou ao escritório (plano B, 23/11/2026). #}
+{# ⚑ RESPONDER A CONTABILIDADE DAQUI (02/12/2026) — `contabilidade.responder`.
+   Ele: *"o ambiente de tratar as informações ficaria um só. A gente não ficava
+   em e-mail e na plataforma ao mesmo tempo."* #}
+async function responderEmail(entradaId){
+  const m = (ABERTA.conversa || []).find(x => x.entrada_id === entradaId) || {};
+  const r = await perguntar({titulo: "Responder à contabilidade",
+    aviso: `Para <b>${escapar(m.quem || "")}</b> — ${escapar(m.assunto || "")}.<br>
+      Sai pela conta do DP como resposta a este e-mail (com a mensagem dela citada embaixo),
+      fica na pasta Enviados e na conversa desta solicitação. O prazo dela recomeça.`,
+    textoOk: "Enviar a resposta",
+    campos: [{nome: "texto", rotulo: "Sua resposta", tipo: "textarea", obrigatorio: true,
+              largura: 6, linhas: 7},
+             {nome: "arquivo", rotulo: "Anexo (opcional)", tipo: "arquivo", largura: 6}]});
+  if (!r) return;
+  const fd = new FormData();
+  fd.append("entrada_id", entradaId);
+  fd.append("texto", r.texto || "");
+  if (r.arquivo) fd.append("arquivo", r.arquivo);
+  try {
+    const x = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/responder_email`,
+      {method: "POST", body: fd});
+    ABERTA = x.solicitacao; pintarPedido();
+  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+}
+
 function anexarPapel(caminho, id){
   const ent = document.createElement("input");
   ent.type = "file";
