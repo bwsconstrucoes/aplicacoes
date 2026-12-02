@@ -80,6 +80,56 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 02/12/2026 (3) — A tela do fiscal virou UM bloco, com cara de documento
+
+Pedido dele depois de ver a tela já reusando o diário:
+
+> *"Existem vários blocos na tela (…) o que eu queria? Que tivesse mais com
+> cara de diário final (…) é como se a gente fosse condensar, colocando as
+> informações todas num bloco só, como se fosse o bloco do dia (…) o cabeçalho
+> com os dados da obra mais resumido também, conforme similar ao que aparece
+> no diário impresso, dando destaque apenas ao bloco do registro da
+> fiscalização como já está (…) tirar as cores."*
+
+**O que mudou:** no modo fiscal a tela monta **dois cartões** em vez de sete —
+o diário inteiro como documento e, embaixo, a caixa da fiscalização. A ordem
+dentro do bloco é a do papel (`erp_diario_papel_bws.html`): identificação
+curta, depois relato, histórico, equipamentos, ocorrências, material e
+efetivo. O efetivo sai resumido como no papel ("equipe composta por 22" mais a
+contagem por função em duas colunas); nome e horário ficam recolhidos.
+
+**Por que o modo de LANÇAMENTO continua com sete blocos:** é neles que moram
+os botões (acrescentar equipamento, acrescentar quem não bate ponto, repetir o
+dia). Condensar a tela de quem escreve esconderia esses botões.
+
+**Sem cor é regra, não falta de capricho:** num documento a cor é hierarquia.
+O azul de "preenchido pelo sistema" e o âmbar da fiscalização servem a quem
+DIGITA — dizem onde se escreve e onde não. Quem lê o diário pronto não digita
+em lugar nenhum, então a única cor que sobra é a da fiscalização, que tem
+outro dono. Tirar as outras é o que faz a dela significar alguma coisa.
+
+**Dois defeitos achados OLHANDO a tela, não lendo o código:**
+
+1. A ficha de identificação usa `auto-fit`, e com isso a última linha quase
+   nunca fecha — o vão de 1px entre células virava uma **faixa cinza vazia**
+   atravessando a ficha. O fio passou a ir em cada célula.
+2. O recado *"o ponto não respondeu, o efetivo pode ser acrescentado à mão"*
+   estava aparecendo **para quem fiscaliza**. É instrução interna da BWS: num
+   documento que o órgão lê, isso é defeito nosso vestido de informação da
+   obra. Some no modo fiscal.
+
+**Também:** o prazo agora aparece em obra sem data de término no cadastro (só
+o decorrido), como o papel já fazia.
+
+**Como foi conferido:** banco descartável semeado com obra, diário completo e
+link; página aberta no navegador em 1280px e em 390px (celular) — dois
+cartões, sem erro de JavaScript nem resposta 4xx. Testes de diário, telas e
+assistente com banco de verdade: RC=0.
+
+⚠️ **Mexeu em `templates/erp_diario.html` e `static/erp.css`** (compartilhados).
+
+---
+
 ### 02/12/2026 (2) — A tela do fiscal É a tela do diário. Eu inventei duas antes de entender
 
 **Ele teve de dizer TRÊS vezes**, e as três estão aqui porque o erro é meu e é
