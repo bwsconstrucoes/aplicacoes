@@ -643,8 +643,16 @@ function blocoDoProcesso(p){
     if (x.termo_a_validar)
       b.push(`<button class="btn" data-pr-termo-ok="${x.termo.id}">Validar</button>
         <button class="btn secundario" data-pr-termo-nao="${x.termo.id}">Devolver à obra…</button>`);
+    {# ⚑ 02/12/2026 — ele: "cliquei aqui sem querer gerar de novo, eu não sei
+       o que isso faz (…) no máximo é alertar a pessoa novamente, não precisa
+       gerar outro." O botão de todo dia passa a ser LEMBRAR a obra (o mesmo
+       documento, o mesmo número); refazer o documento fica para quando a data
+       ou a forma mudou, e pergunta antes. E o PDF para imprimir. #}
+    if (x.termo && x.termo.situacao === "ABERTO")
+      b.push(`<a class="link-btn" target="_blank" href="/erp/api/dp/termos/${x.termo.id}/imprimir">baixar ${escapar(x.termo.numero)} para imprimir</a>`);
     if (x.termo && x.estado === "AGUARDANDO")
-      b.push(`<button class="link-btn" data-pr-termo="1">gerar de novo</button>`);
+      b.push(`<button class="link-btn" data-pr-lembrar="1">lembrar a obra</button>
+        <button class="link-btn" data-pr-termo-refazer="1">refazer o documento…</button>`);
     {# ⚑ O PLANO B (23/11/2026): o papel assinado chegou ao escritório — a
        obra sem internet, a pessoa que assinou à mão. O DP anexa e o processo
        segue igual ao do portal. #}
@@ -732,7 +740,7 @@ function blocoDoProcesso(p){
           `<br>${a.ok === true ? "✔" : a.ok === false ? "⚠️" : "•"} ${escapar(a.texto)}`).join("") : ""}
         ${x.observacao ? `<br><i>${escapar(x.observacao)}</i>` : ""}
         ${x.por ? `<br>${escapar(x.por)}${x.em ? " · " + dataBR(x.em.slice(0, 10)) : ""}` : ""}</small></td>
-      <td style="white-space:nowrap">${botoes(x)}</td></tr>`).join("")}</tbody></table>
+      <td style="min-width:220px">${botoes(x)}</td></tr>`).join("")}</tbody></table>
     ${vivo && !deslig && !admissao && (p.emails_contabilidade || []).every(e => ["RASCUNHO", "CANCELADO"].includes(e.situacao))
       ? `<div style="margin-top:10px"><button class="link-btn" type="button" id="pr-sem-contab"
           title="Nenhum e-mail deste pedido saiu. Fecha como atendido, com o motivo, e cancela o e-mail montado.">fechar sem mandar à contabilidade…</button></div>` : ""}
@@ -898,6 +906,13 @@ function ligarBotoesDoProcesso(p){
   });
   um("[data-pr-pedido]", b => verPedidoContabil(+b.dataset.prPedido));
   um("[data-pr-termo]", () => acao("termo", {}));
+  um("[data-pr-lembrar]", () => acao("lembrar_termo", {}));
+  um("[data-pr-termo-refazer]", () => {
+    if (confirm("Refazer o documento CANCELA o que está com a obra e cria outro, "
+        + "com número novo — use só se a data de saída ou a forma do desligamento "
+        + "mudou. Para só avisar a obra de novo, use “lembrar a obra”.\n\nRefazer mesmo assim?"))
+      acao("termo", {});
+  });
   um("[data-pr-papel]", b => anexarPapel(b.dataset.prPapel, b.dataset.id));
   um("[data-pr-termo-ok]", b => {
     if (confirm("Você abriu o documento e confere que está certo e assinado?"))

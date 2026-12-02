@@ -3300,8 +3300,14 @@ def depois_de_atender(s: Session, sol: dict[str, Any],
                 {"texto": f"o documento para assinar não foi gerado: {e}"}, usuario)
     if agente_dp.modo(s, "despacho") == "DESLIGADA":
         return
-    if tipo in ("DESLIGAMENTO", "DESCONTO_EM_FOLHA"):
-        return          # esperam a assinatura; montam quando ela voltar
+    if tipo == "DESCONTO_EM_FOLHA":
+        return          # espera a assinatura; monta quando ela voltar
+    # 02/12/2026: o desligamento com AVISO PRÉVIO não espera mais a assinatura
+    # para montar a rescisão (corre em paralelo); o pedido de demissão espera a
+    # carta (`desligamento_processo.aviso_corre_em_paralelo`).
+    if tipo == "DESLIGAMENTO" and not svc_processo.aviso_corre_em_paralelo(
+            (sol.get("dados") or {}).get("forma_desligamento")):
+        return
     if not (svc_contabil.e_processo(tipo) or svc_admissao.e_processo(tipo)):
         return
     # A diversa só vai se o DP escolheu "Sim" e há pessoa ligada (26/11/2026).
@@ -3420,6 +3426,14 @@ def termo_voltou(s: Session, termo_id: int, usuario: Optional[Usuario]) -> None:
             _evento(s, sol["id"], "ATENDIDA",
                     {"texto": "a pessoa assinou o aviso de férias"}, usuario)
         return
+    if termos.concluido(t_) and sol and sol["tipo"] == "DESLIGAMENTO":
+        # 02/12/2026: a rescisão pode ter ido antes (o aviso corre em
+        # paralelo) — o aviso assinado segue num complemento.
+        comp = svc_processo.complemento_do_aviso(s, int(sol["id"]), usuario)
+        if comp:
+            _evento(s, sol["id"], "AVISO",
+                    {"texto": f"o aviso assinado vai à contabilidade em "
+                              f"{comp['numero']} — confira e envie"}, usuario)
     if termos.concluido(t_) and agente_dp.modo(s, "despacho") != "DESLIGADA":
         despachar(s, int(t_["solicitacao_id"]), usuario)
 

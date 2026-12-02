@@ -157,6 +157,19 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "conferir": ("nome", "cpf"),
         "etapa_ao_concluir": "",
     },
+    # ⚑ 02/12/2026: o aviso prévio que voltou assinado DEPOIS de a rescisão
+    # ter ido (ver `desligamento_processo.aviso_corre_em_paralelo`). É um
+    # complemento: não espera resposta — fecha ao sair (`sem_retorno`).
+    "AVISO_ASSINADO": {
+        "nome": "Aviso prévio assinado (complemento da rescisão)",
+        "explicacao": "o aviso assinado, que seguiu depois do pedido de rescisão",
+        "exige": ("nome", "cpf"),
+        "espera": "AVISO-PREVIO",
+        "prazo": 1, "cobrancas": 0, "intervalo": 1,
+        "conferir": ("nome", "cpf"),
+        "etapa_ao_concluir": "",
+        "sem_retorno": True,
+    },
     "CANCELAMENTO_SOLICITACAO": {
         "nome": "Cancelamento de pedido já enviado",
         "explicacao": "desfazer um pedido que a contabilidade já recebeu",
@@ -571,6 +584,11 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
                  _linha("O que mudou (de → para)", d.get("o_que_mudou")),
                  "", "Por favor, confirme a ciência e o que for refeito "
                      "respondendo este e-mail."]
+    elif template == "AVISO_ASSINADO":
+        miolo = ["Segue anexo o aviso prévio assinado pelo colaborador, que "
+                 "ficou de seguir depois do pedido de rescisão.", "",
+                 _linha("Pedido de rescisão", d.get("pedido_original")),
+                 _linha("Aviso prévio assinado", d.get("aviso_assinado"))]
     elif template == "DIVERSOS":
         miolo = ["Solicitamos o que segue:", "", str(d.get("descricao") or ""),
                  "", "Por favor, confirme o que for feito respondendo este e-mail."]
@@ -583,6 +601,9 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
     if template == "DESLIGAMENTO" and d.get("aviso_assinado"):
         miolo.append(_linha("Aviso prévio assinado", d.get("aviso_assinado")
                             + " (segue anexo)"))
+    elif template == "DESLIGAMENTO" and d.get("aviso_em_coleta"):
+        # 02/12/2026: a rescisão sai enquanto a obra colhe a assinatura.
+        miolo.append(_linha("Aviso prévio", d.get("aviso_em_coleta")))
 
     corpo = "\n".join([x for x in miolo if x is not None]
                       + ["", "--- Dados do colaborador ---"]
@@ -668,13 +689,20 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Optional[Usuario],
     # assinado, datado."*
     if template == "DESLIGAMENTO" and dados.get("solicitacao_id"):
         from app.apps.erp.core import desligamento_processo as svc_desl
-        motivo_ = svc_desl.aviso_pendente(s, int(dados["solicitacao_id"]))
+        # 02/12/2026: o AVISO PRÉVIO corre em paralelo (a rescisão sai dizendo
+        # que ele segue); o pedido de demissão continua esperando a carta.
+        em_coleta = svc_desl.aviso_em_coleta(s, int(dados["solicitacao_id"]))
+        motivo_ = "" if em_coleta else svc_desl.aviso_pendente(
+            s, int(dados["solicitacao_id"]))
         if motivo_:
             raise ErroValidacao(motivo_)
         assinado = svc_desl.aviso_assinado(s, int(dados["solicitacao_id"]))
         if assinado:
             dados = {**dados, "dados": {**(dados.get("dados") or {}),
                                         "aviso_assinado": assinado}}
+        elif em_coleta:
+            dados = {**dados, "dados": {**(dados.get("dados") or {}),
+                                        "aviso_em_coleta": em_coleta}}
     falta = o_que_falta_para_pedir(s, template, c, dados.get("dados") or {})
     if falta:
         # RECUSA ANTES DE SAIR PELA METADE. É a economia da rotina R3 do
@@ -941,9 +969,15 @@ def enviar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
              "mid": registro.message_id})
         _evento(s, pedido_id, "ENVIADO",
                 f"e-mail enviado de {de} para {', '.join(destinos)}; "
-                f"retorno esperado até {prazo:%d/%m/%Y}"
+                + ("complemento — não espera resposta" if regra.get("sem_retorno")
+                   else f"retorno esperado até {prazo:%d/%m/%Y}")
                 + (f" ({copia})" if copia else ""),
                 {"para": destinos, "de": de, "prazo": str(prazo)}, usuario, pelo_agente)
+        if regra.get("sem_retorno"):
+            # 02/12/2026: o complemento (o aviso assinado que seguiu depois)
+            # não tem o que esperar de volta — fecha ao sair.
+            s.execute(text("UPDATE dp_pedidos SET situacao = 'CONCLUIDO', "
+                           "atualizado_em = now() WHERE id = :id"), {"id": pedido_id})
     else:
         _evento(s, pedido_id, "FALHA_ENVIO", registro.erro or "não saiu",
                 {"para": destinos}, usuario, pelo_agente)

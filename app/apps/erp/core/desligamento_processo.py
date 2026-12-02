@@ -520,6 +520,81 @@ def _registrar_carta(s: Session, sol: dict[str, Any], documento_id: int,
     return r
 
 
+# ⚑ O AVISO PRÉVIO CORRE EM PARALELO COM A CONTABILIDADE (02/12/2026). Ele:
+# *"a assinatura do aviso prévio está como a segunda etapa (…) ela está
+# bloqueando a montagem do pedido à contabilidade. Mas é algo que a gente
+# precisa correr em paralelo. Porque enquanto a gente aguarda a assinatura do
+# aviso, a gente já poder mandar um e-mail à contabilidade solicitando a
+# rescisão."* Muda a decisão de 20/11 ("já com o aviso assinado") só para o
+# AVISO PRÉVIO: o e-mail da rescisão diz que o aviso segue assinado em seguida,
+# e quando ele volta o sistema monta o complemento (`complemento_do_aviso`).
+# O PEDIDO DE DEMISSÃO continua esperando a carta (25/11/2026: sem a carta não
+# há pedido de demissão).
+SO_DEPOIS_DE_ASSINADO = ("PEDIDO_COLABORADOR",)
+
+
+def aviso_corre_em_paralelo(forma: str) -> bool:
+    return str(forma or "").upper() not in SO_DEPOIS_DE_ASSINADO
+
+
+def aviso_em_coleta(s: Session, solicitacao_id: int) -> str:
+    """A linha do e-mail da rescisão quando o aviso ainda está com a obra; ""
+    quando não há aviso, ou quando ele já voltou."""
+    sol = s.execute(text("SELECT tipo, dados FROM dp_solicitacoes WHERE id = :i"),
+                    {"i": solicitacao_id}).mappings().first()
+    if sol is None or sol["tipo"] != "DESLIGAMENTO":
+        return ""
+    forma = str((sol["dados"] or {}).get("forma_desligamento") or "").upper()
+    if not precisa_de_aviso(forma) or not aviso_corre_em_paralelo(forma):
+        return ""
+    if not aviso_pendente(s, solicitacao_id):
+        return ""
+    from app.apps.erp.core import termos
+    t = termos.do_pedido(s, solicitacao_id) if termos.tem_tabela(s) else None
+    return ("está com a obra para a assinatura do colaborador"
+            + (f" ({t['numero']})" if t else "")
+            + " — segue assinado em seguida, neste mesmo assunto")
+
+
+def complemento_do_aviso(s: Session, solicitacao_id: int,
+                         usuario: Optional[Usuario]) -> Optional[dict[str, Any]]:
+    """O aviso voltou assinado DEPOIS de a rescisão ter ido: monta o e-mail que
+    o leva (rascunho, para o DP ler e enviar). Se a rescisão ainda é rascunho,
+    não precisa — o aviso assinado vai anexo nela (`_documentos_assinados`),
+    e a linha do corpo é trocada aqui. Não monta duas vezes."""
+    from app.apps.erp.core import contabilidade as svc_ct, termos
+    sol = s.execute(text("SELECT * FROM dp_solicitacoes WHERE id = :i"),
+                    {"i": solicitacao_id}).mappings().first()
+    if sol is None or sol["tipo"] != "DESLIGAMENTO" or not sol["colaborador_id"]:
+        return None
+    if not termos.concluido(termos.do_pedido(s, solicitacao_id)):
+        return None
+    ped = _pedido_a_contabilidade(s, dict(sol))
+    if ped is None:
+        return None
+    assinado = aviso_assinado(s, solicitacao_id)
+    if ped["situacao"] == "RASCUNHO":
+        corpo = s.execute(text("SELECT corpo FROM dp_pedidos WHERE id = :i"),
+                          {"i": ped["id"]}).scalar() or ""
+        linhas = [f"Aviso prévio assinado: {assinado} (segue anexo)"
+                  if l.startswith("Aviso prévio: ") else l
+                  for l in corpo.split("\n")]
+        s.execute(text("UPDATE dp_pedidos SET corpo = :c, atualizado_em = now() "
+                       "WHERE id = :i"), {"c": "\n".join(linhas), "i": ped["id"]})
+        return None
+    ja = s.execute(text("""
+        SELECT 1 FROM dp_pedidos WHERE solicitacao_id = :s
+           AND template = 'AVISO_ASSINADO' AND situacao <> 'CANCELADO'"""),
+        {"s": solicitacao_id}).first()
+    if ja is not None:
+        return None
+    return svc_ct.abrir(s, {
+        "template": "AVISO_ASSINADO", "colaborador_id": sol["colaborador_id"],
+        "solicitacao_id": solicitacao_id,
+        "dados": {"pedido_original": ped["marca"], "aviso_assinado": assinado}},
+        usuario)
+
+
 def aviso_pendente(s: Session, solicitacao_id: int) -> str:
     """O motivo de a rescisão ainda não poder ir à contabilidade, ou ""."""
     sol = s.execute(text("SELECT id, tipo, situacao, colaborador_id, dados, "
