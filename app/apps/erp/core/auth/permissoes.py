@@ -119,6 +119,30 @@ PERMISSOES: dict[str, set[PerfilUsuario]] = {
                             P.GESTOR_OBRA, P.SUPERVISOR_OBRA, P.APROVADOR},
     "configurar":      {P.ADMIN},
     "gerir_usuarios":  {P.ADMIN},
+    # ⚑ LIBERAR O ACESSO AO PORTAL É AÇÃO PRÓPRIA desde 18/11/2026, por decisão
+    # dele: *"libera o DP também."*
+    #
+    # POR QUE NÃO DEI `gerir_usuarios` AO DP, que seria uma linha mais curta:
+    # essa ação abre a tela de operadores INTEIRA — criar operador com qualquer
+    # perfil, inclusive ADMIN, marcar exceção de alçada de qualquer um, mexer
+    # no acesso do financeiro. Ele pediu para o DP resolver UMA fila, não para
+    # o DP virar administrador do sistema.
+    #
+    # O que esta ação libera, e só isso: ver a fila de quem pediu acesso pelo
+    # ponto, liberar (o acesso nasce SEMPRE administrativo de obra, preso à
+    # obra em que a pessoa bate ponto) e recusar com motivo.
+    #
+    # ⚠️ A rota IGNORA o perfil que vier do navegador quando quem decide não
+    # tem `gerir_usuarios` — senão o DP poderia pedir "perfil ADMIN" na mão e
+    # criar um administrador por uma fila de obra. Há teste disso.
+    # ⚑ 25/11/2026: LIBERAR É SÓ DO ADMINISTRADOR. Ele: *"o portal não é só
+    # para o DP (…) quem é para fazer a liberação tem que ter acesso à parte
+    # de operadores (…) dizer o tipo de pessoa, o tipo de obra (…) isso não é
+    # o DP quem vai fazer."* E o DP continua VENDO a fila — *"é bom que ele
+    # visualize (…) ele só não vai ter o botão (…) pode avisar um
+    # administrador"* —, por `ver_pedidos_de_acesso`, abaixo.
+    "liberar_acesso_portal": {P.ADMIN},
+    "ver_pedidos_de_acesso": {P.ADMIN, P.DEPARTAMENTO_PESSOAL},
     # Uso do sistema por pessoa. DELIBERADAMENTE estreita: ver o que os OUTROS
     # fizeram é informação de gestão de gente, não de operação. Ver a PRÓPRIA
     # semana não passa por aqui — é `ver_erp`, e a rota nem aceita o número de
@@ -128,11 +152,38 @@ PERMISSOES: dict[str, set[PerfilUsuario]] = {
                         P.SUPERVISOR_OBRA, P.PARCEIRO},
     # Pessoal: o DP revisa a despesa com colaborador depois do supervisor,
     # porque só ele conhece o cadastro e sabe se a verba é devida
+    # ⚑ 26/11/2026 — ABRIR A PESSOA no modal-ponte (o "ambiente da pessoa").
+    # Quem vê o pessoal OU o ponto abre; o que aparece dentro (cada aba) segue
+    # a permissão de cada tela. Ver `ACOES_IMPLICADAS`.
+    "abrir_pessoa":    {P.ADMIN},
     "ver_pessoal":     {P.ADMIN, P.DIRETOR_FINANCEIRO, P.FINANCEIRO, P.GESTOR_OBRA,
                         P.SUPERVISOR_OBRA, P.ADMINISTRATIVO_OBRA, P.DEPARTAMENTO_PESSOAL, P.PARCEIRO},
     "lancar_dc":       {P.ADMIN, P.DIRETOR_FINANCEIRO, P.FINANCEIRO, P.GESTOR_OBRA,
                         P.SUPERVISOR_OBRA, P.ADMINISTRATIVO_OBRA, P.DEPARTAMENTO_PESSOAL},
     "editar_colaboradores": {P.ADMIN, P.DIRETOR_FINANCEIRO, P.DEPARTAMENTO_PESSOAL},
+    # ⚑ VER A REMUNERAÇÃO É AÇÃO PRÓPRIA desde 17/11/2026, e ela existe por um
+    # pedido dele, ao decidir liberar o ERP para o administrativo de obra:
+    #
+    #   *"Eles não são DP, eles são administrativos de obra. Então eles vão
+    #    visualizar PARCIAL as informações. (…) não é para ter acesso à
+    #    documentação dos colaboradores, é para ter um acesso mais restrito."*
+    #   *"Visão restrita é os dados básicos mesmo. (…) saber se tem algum dado
+    #    tipo demissional, aviso prévio, data de saída, se já botou o telefone,
+    #    em que etapa está."*
+    #
+    # ⚠️ ANTES DISTO, QUEM ABRIA A TELA DE PESSOAL VIA TUDO: salário, valor de
+    # diária, auxílios, PIS, chave Pix. `ver_pessoal` era uma porta só, e o
+    # administrativo de obra a tinha. Era o achado que travava a liberação.
+    #
+    # A separação é entre DUAS perguntas diferentes:
+    #   `ver_pessoal`     — posso abrir a tela e ver QUEM trabalha aqui?
+    #   `ver_remuneracao` — posso ver QUANTO essa pessoa recebe e como?
+    #
+    # A lista é a de `ver_pessoal` MENOS o administrativo de obra. Nenhum
+    # outro perfil perde nada: mexer no alcance de quem já trabalha com isso
+    # não foi pedido, e tirar acesso sem pedir quebra o trabalho de alguém.
+    "ver_remuneracao": {P.ADMIN, P.DIRETOR_FINANCEIRO, P.FINANCEIRO, P.GESTOR_OBRA,
+                        P.SUPERVISOR_OBRA, P.DEPARTAMENTO_PESSOAL, P.PARCEIRO},
     # ⚑ "ESTE CPF JÁ TEM CADASTRO?" — AÇÃO PRÓPRIA (15/11/2026).
     #
     # A conferência é usada por DOIS caminhos com pesos diferentes: o DP
@@ -174,6 +225,26 @@ PERMISSOES: dict[str, set[PerfilUsuario]] = {
                              P.SUPERVISOR_OBRA, P.ADMINISTRATIVO_OBRA},
     "comprar":             {P.ADMIN, P.DIRETOR_FINANCEIRO},
     "autorizar_pedido":    {P.ADMIN, P.DIRETOR_FINANCEIRO},
+    # ⚑ LIBERAR A SOLICITAÇÃO PARA COMPRA (22/11/2026). O ok da engenharia:
+    # o pedido do administrativo de obra não chega ao comprador como
+    # comprável sem ele. O administrativo fica de fora DE PROPÓSITO.
+    "liberar_solicitacao": {P.ADMIN, P.DIRETOR_FINANCEIRO, P.GESTOR_OBRA,
+                            P.SUPERVISOR_OBRA},
+    # ⚑ AUTORIZAR MATERIAL COMPRADO SEM PEDIDO (21/11/2026). Ação própria: é a
+    # ciência de que uma compra não passou pelo suprimento, e libera o
+    # lançamento para o financeiro. Quem autoriza pedido ganha de graça.
+    # ⚑ 22/11/2026 — entraram gestor e supervisor de obra. O dono: "quem é
+    # responsável pelo setor, a engenharia, tem que estar ciente de que foi
+    # feita uma compra (...) tem que ser dado ciência por alguém."
+    "autorizar_compra_fora_do_fluxo": {P.ADMIN, P.DIRETOR_FINANCEIRO, P.GESTOR_OBRA,
+                                       P.SUPERVISOR_OBRA},
+    # ⚑ RECEBER MATERIAL (20/11/2026). Quem confere o que desceu do caminhão é
+    # a OBRA — e até aqui o recebimento morava dentro da tela de Pedidos, que
+    # só comprador e diretor abrem. A regra existia; a obra não tinha porta.
+    # Ação própria, e não `ver_suprimentos`: registrar recebimento muda o saldo
+    # do pedido e é o que diz ao financeiro que há conta a caminho.
+    "receber_material":    {P.ADMIN, P.DIRETOR_FINANCEIRO, P.GESTOR_OBRA,
+                            P.SUPERVISOR_OBRA, P.ADMINISTRATIVO_OBRA},
     "administrar_insumos": {P.ADMIN, P.DIRETOR_FINANCEIRO},
     "administrar_fornecedores": {P.ADMIN, P.DIRETOR_FINANCEIRO},
     # A fila de pedidos serve a DOIS papéis: quem compra acompanha o que fechou,
@@ -192,8 +263,17 @@ PERMISSOES: dict[str, set[PerfilUsuario]] = {
     # quê NÃO é esta ação, é o SIGILO do tipo (aberto, restrito, pessoal) e o
     # escopo por obra: folha de pagamento e documento de sócio não aparecem
     # para quem não é do financeiro ou do DP, mesmo com esta ação marcada.
+    # ⚑ O ADMINISTRATIVO DE OBRA SAIU DAQUI em 17/11/2026, e ele foi direto ao
+    # ponto quando perguntei: *"Tirar o arquivo desse perfil, sim. Visualizar
+    # os arquivos da documentação da pessoa, não."*
+    #
+    # ⚠️ ELE PERDE O ARQUIVO INTEIRO, não só os documentos de pessoa — foi dito
+    # e confirmado antes de mexer. O Arquivo é um lugar só, com documento de
+    # obra, de empresa, de contrato e de colaborador juntos; não havia como
+    # tirar uma gaveta e deixar as outras sem inventar um recorte novo que
+    # ninguém pediu.
     "ver_arquivo":     {P.ADMIN, P.DIRETOR_FINANCEIRO, P.FINANCEIRO, P.GESTOR_OBRA,
-                        P.SUPERVISOR_OBRA, P.ADMINISTRATIVO_OBRA,
+                        P.SUPERVISOR_OBRA,
                         P.DEPARTAMENTO_PESSOAL, P.APROVADOR, P.CONSULTA, P.PARCEIRO},
     "arquivar":        {P.ADMIN, P.DIRETOR_FINANCEIRO, P.FINANCEIRO,
                         P.DEPARTAMENTO_PESSOAL, P.GESTOR_OBRA},
@@ -310,6 +390,10 @@ PERMISSOES: dict[str, set[PerfilUsuario]] = {
 # verdade sobre quem entra.
 ACOES_IMPLICADAS: dict[str, tuple[str, ...]] = {
     "ver_pedidos_compra": ("comprar", "autorizar_pedido"),
+    # O comprador também registra recebimento: é ele quem fecha o ciclo quando
+    # a obra não lançou.
+    "receber_material": ("comprar",),
+    "autorizar_compra_fora_do_fluxo": ("autorizar_pedido",),
     # Quem compra enxerga as notas e cruza: é ele que sabe de que pedido cada
     # nota é, e o dono deixou em aberto quem confere — a resposta prática é
     # "os dois, na mesma tela", porque a nota tem uma ponta em cada mundo.
@@ -334,7 +418,52 @@ ACOES_IMPLICADAS: dict[str, tuple[str, ...]] = {
     # Quem cadastra colaborador e quem abre pedido ao DP precisam da MESMA
     # resposta: "este CPF já existe?". Ver o comentário da ação, acima.
     "conferir_cpf_colaborador": ("editar_colaboradores", "solicitar_dp"),
+    # Quem gere operadores resolve a fila do portal — é o mesmo assunto, e sem
+    # esta linha quem administra o sistema perderia uma fila que já enxergava.
+    "liberar_acesso_portal": ("gerir_usuarios",),
+    # Quem libera também vê a fila.
+    "ver_pedidos_de_acesso": ("liberar_acesso_portal", "gerir_usuarios"),
+    "abrir_pessoa": ("ver_pessoal", "ver_ponto"),
 }
+
+
+def _implicacoes_das_secoes() -> dict[str, tuple[str, ...]]:
+    """QUEM TEM O TRABALHO DA TELA ABRE A TELA — tirado do próprio catálogo.
+
+    ⚑ O DEFEITO QUE ISTO CONSERTA (27/11/2026). O dono: *"to achando que essa
+    lista do que pode fazer não condiz muito com a realidade"*, e depois
+    *"pelo que to vendo tem que revisar tudo"*. Ele estava certo, e a conta
+    mostrou onde: **8 telas não abriam para quem tinha justamente o trabalho
+    delas, por 17 marcações diferentes.** Quem podia "Cadastrar e editar
+    colaboradores" não abria Pessoal; quem podia "Fechar e reabrir o mês do
+    ponto" não abria o Ponto. A tela de cadastro prometia o verbo e fechava a
+    porta — sem erro nenhum, só uma área que não existe no menu.
+
+    O PERFIL CADASTRADO nunca teve esse furo: `secoes.acoes_do_nivel` já dá o
+    "só olhar" junto com o "olhar e mexer", de propósito (*"perfil que mexe e
+    não enxerga abriria a tela vazia"*). O furo estava nos outros DOIS caminhos
+    que concedem ação — o cargo em código e a marcação por pessoa (migração
+    032) —, que entregam ação solta, sem passar pela seção.
+
+    Por isso a lista nasce do CATÁLOGO, e não da mão: toda ação do "olhar e
+    mexer" de uma seção passa a implicar o "só olhar" da mesma seção. Seção
+    nova entra já certa, sem ninguém lembrar de acrescentar linha aqui — que é
+    exatamente como as 17 ficaram de fora.
+    """
+    from app.apps.erp.core.auth import secoes as cat
+
+    derivadas: dict[str, set[str]] = {}
+    for secao in cat.SECOES:
+        for porta in secao["ler"]:
+            for verbo in secao["editar"]:
+                derivadas.setdefault(porta, set()).add(verbo)
+    saida = {acao: set(outras) for acao, outras in ACOES_IMPLICADAS.items()}
+    for porta, verbos in derivadas.items():
+        saida.setdefault(porta, set()).update(verbos)
+    return {acao: tuple(sorted(outras)) for acao, outras in saida.items()}
+
+
+ACOES_IMPLICADAS = _implicacoes_das_secoes()
 
 # Nome de cada ação em português, para a tela de cadastro do operador. Quem
 # marca a caixinha não é programador: "pagar" precisa dizer o que libera.
@@ -355,6 +484,9 @@ ACAO_ROTULOS = {
     "ver_dados_pagamento":  "Ver dados bancários e chave Pix",
     "configurar":           "Abrir Configurações",
     "gerir_usuarios":       "Cadastrar e editar operadores",
+    "liberar_acesso_portal": "Liberar acesso ao portal a quem pediu pelo ponto",
+    "ver_pedidos_de_acesso": "Ver quem pediu acesso ao portal (sem liberar)",
+    "abrir_pessoa": "Abrir a ficha da pessoa (o que aparece segue cada área)",
     "ver_uso_da_equipe":    "Ver o trabalho da equipe no sistema",
     "ver_relatorios":       "Ver relatórios",
     "ver_titulos":          "Ver a lista de solicitações de pagamento",
@@ -362,17 +494,21 @@ ACAO_ROTULOS = {
     "ver_empreitas":        "Ver as empreitas",
     "ver_obras":            "Ver o painel de obras",
     "ver_locacoes":         "Ver as locações de equipamento",
-    "ver_pessoal":          "Ver despesas de colaborador",
+    "ver_pessoal":          "Abrir as telas de Pessoal (colaboradores, despesas, contabilidade)",
+    "ver_remuneracao":      "Ver salário, diária e dados de pagamento",
     "lancar_dc":            "Lançar despesa de colaborador",
     "editar_colaboradores": "Cadastrar e editar colaboradores",
     "conferir_cpf_colaborador": "Conferir se um CPF já tem cadastro",
-    "solicitar_dp":         "Abrir solicitação ao DP",
+    "solicitar_dp":         "Abrir solicitação ao DP e ver a fila e as férias",
     "atender_dp":           "Atender solicitação do DP",
     "pedir_contabilidade":  "Pedir à contabilidade e cobrar o retorno",
     "ver_suprimentos":      "Ver as telas de Suprimentos",
     "solicitar_suprimento": "Pedir material para a obra",
     "comprar":              "Cotar e fechar pedido de compra",
     "autorizar_pedido":     "Autorizar pedido de compra",
+    "liberar_solicitacao":  "Liberar para compra o material pedido pela obra",
+    "receber_material":     "Registrar o material que chegou na obra",
+    "autorizar_compra_fora_do_fluxo": "Autorizar material comprado sem pedido de compra",
     "administrar_insumos":  "Cadastrar e corrigir insumos",
     "administrar_fornecedores": "Cadastrar e corrigir fornecedores",
     "ver_pedidos_compra":   "Ver a fila de pedidos de compra",
@@ -483,9 +619,11 @@ def acoes_do_perfil_no_banco(s: Session, usuario_id: int) -> Optional[set[str]]:
     Perfil principal (`usuarios.perfil_id`, migração 065) **mais** os perfis
     acrescentados (`usuario_perfis`, migração 095).
 
-    Devolve `None` quando não há o que ler — a tabela ainda não existe, ou a
-    pessoa não foi apontada para perfil nenhum. `None` quer dizer "não sei", e
-    aí vale a tabela em código, que é o comportamento de antes. Isso é o que
+    Devolve `None` quando não há o que ler — a tabela ainda não existe, ou nem
+    a pessoa foi encontrada. `None` quer dizer "não sei", e aí vale a tabela em
+    código, que é o comportamento de antes. ⚑ Desde 27/11/2026 **"não tem
+    perfil" NÃO é mais "não sei"**: é conjunto vazio, e a pessoa não entra em
+    lugar nenhum — ver `_marcacoes_do_perfil_principal`. Isso é o que
     mantém o ERP de pé na janela entre a publicação e o aperto do botão que
     aplica a migração — a armadilha conhecida deste repositório.
 
@@ -512,22 +650,44 @@ def acoes_do_perfil_no_banco(s: Session, usuario_id: int) -> Optional[set[str]]:
 
 def _marcacoes_do_perfil_principal(s: Session,
                                    usuario_id: int) -> Optional[dict[str, str]]:
-    """As seções do perfil principal. `None` = não sei (vale o cargo antigo)."""
+    """As seções do perfil principal.
+
+    Três respostas diferentes, e a diferença entre elas é o coração da regra:
+
+      · `None`   — **não sei**: a consulta não rodou (a migração 065 ainda não
+        foi aplicada) ou nem a pessoa foi encontrada. Só aí vale o cargo
+        antigo, e é o que segura o ERP de pé na janela entre publicar e
+        apertar o botão do banco.
+      · `{}`     — **a pessoa não tem perfil**, ou tem um perfil que não marca
+        nada. Isso é resposta, não dúvida: ela não entra em lugar nenhum.
+      · o dicionário — as seções marcadas.
+
+    ⚑ ATÉ 27/11/2026, "sem perfil" caía no cargo, e o dono chamou isso pelo
+    nome: *"me parece uma gambiarra."* A regra dele é outra, e é simples:
+    *"se o cara não fez o cadastramento, ponto final, ele não tem absolutamente
+    acesso a nada, ele é apenas um colaborador cadastrado. Ele só iria ter a
+    possibilidade de ser liberado a acessar alguma coisa no momento que ele
+    solicitasse o acesso e fosse liberado e definido um perfil."*
+
+    Por isso a consulta traz o `perfil_id` junto: é ele que separa "não tem
+    perfil" (a pessoa existe, a linha vem, o perfil é nulo) de "não sei"
+    (nenhuma linha veio).
+    """
     from sqlalchemy import text as _text
 
     try:
         linhas = s.execute(_text(
-            "SELECT ps.secao, ps.nivel "
+            "SELECT u.perfil_id, ps.secao, ps.nivel "
             "  FROM usuarios u "
-            "  JOIN perfis p ON p.id = u.perfil_id AND p.ativo "
+            "  LEFT JOIN perfis p ON p.id = u.perfil_id AND p.ativo "
             "  LEFT JOIN perfil_secoes ps ON ps.perfil_id = p.id "
             " WHERE u.id = :i"), {"i": usuario_id}).all()
     except Exception:
         return None          # migração 065 ainda não aplicada
     if not linhas:
-        return None          # sem perfil cadastrado: vale o cargo antigo
+        return None          # nem a pessoa foi encontrada: não sei
     try:
-        return {linha[0]: linha[1] for linha in linhas if linha[0]}
+        return {linha[1]: linha[2] for linha in linhas if linha[1]}
     except (TypeError, IndexError, ValueError):
         # Resposta com formato inesperado (a sessão dublada dos testes é um
         # caso). "Não sei" é a resposta honesta, e ela cai no cargo antigo.
@@ -563,6 +723,92 @@ def _marcacoes_dos_perfis_acrescentados(s: Session,
                                if linha and linha[0]])
     except (TypeError, IndexError, ValueError):
         return {}
+
+
+def acoes_e_portal(s: Session, usuario_id: int,
+                   cargo: Any) -> tuple[Optional[set[str]], bool]:
+    """As ações do perfil E se a pessoa entra pelo portal, NUMA LEITURA SÓ.
+
+    ⚑ Existe por conta: a guarda roda antes de TODA rota, e as duas perguntas
+    saem das MESMAS duas consultas (o perfil principal e os perfis somados).
+    Perguntadas separado, seriam **duas idas ao banco a mais por página** —
+    numa tela que já faz várias, e multiplicado por todo mundo que usa o
+    sistema o dia inteiro.
+    """
+    from app.apps.erp.core.auth import secoes as cat
+
+    marcacoes = _marcacoes_do_perfil_principal(s, usuario_id)
+    extras = _marcacoes_dos_perfis_acrescentados(s, usuario_id)
+    if marcacoes is None and not extras:
+        # NÃO SEI: a tabela ainda não existe, ou a pessoa não foi encontrada.
+        # Só neste caso o cargo antigo responde — não é regra de negócio, é a
+        # rede que impede o ERP de cair enquanto o banco está atrás do código.
+        return None, so_portal(cargo)
+    todas = _somar_niveis(marcacoes or {}, extras)
+    abertas = {secao for secao, nivel in todas.items() if nivel != cat.NADA}
+    if not abertas:
+        # SEM PERFIL: não entra em lugar nenhum — nem no portal. Regra dele,
+        # 27/11/2026: *"se o cara não fez o cadastramento, ponto final, ele não
+        # tem absolutamente acesso a nada, ele é apenas um colaborador
+        # cadastrado."* O ADMIN continua alcançando as telas que consertam o
+        # sistema (`PROTEGIDAS_DO_ADMIN`), senão a última pessoa capaz de
+        # destrancar ficaria trancada do lado de fora.
+        return set(), False
+    return cat.acoes_do_perfil(todas), _perfil_entra_pelo_portal(s, usuario_id)
+
+
+def _perfil_entra_pelo_portal(s: Session, usuario_id: int) -> bool:
+    """A marcação "entra pelo portal" do perfil principal (migração 130).
+
+    ⚑ É UMA MARCAÇÃO, E NÃO UMA CONTA, e isso custou uma tentativa errada. A
+    primeira versão deduzia: "entra pelo portal quem não abre nada além do
+    diário". O próprio portal mostra por que não serve — ele lista
+    colaboradores e abre solicitação ao DP, então quem trabalha na obra
+    PRECISA dessas permissões para usá-lo, e pela dedução deixaria de ser "da
+    obra" justamente por ter o que precisa para trabalhar.
+
+    Portal e telas de dentro são duas PORTAS para as mesmas permissões. Qual
+    porta a pessoa usa é decisão de quem monta o perfil.
+
+    Enquanto a migração 130 não roda, a coluna não existe: responde "não", e
+    aí quem é da obra entra pelas telas de dentro até o botão ser apertado.
+    """
+    from sqlalchemy import text as _text
+
+    try:
+        return bool(s.execute(_text(
+            "SELECT COALESCE(p.entra_pelo_portal, false) "
+            "  FROM usuarios u JOIN perfis p ON p.id = u.perfil_id AND p.ativo "
+            " WHERE u.id = :i"), {"i": usuario_id}).scalar())
+    except Exception:
+        return False
+
+
+def entra_pelo_portal(s: Session, usuario_id: int, cargo: Any) -> bool:
+    """Esta pessoa entra pelo PORTAL em vez das telas de dentro do ERP?
+
+    ⚑ QUEM DECIDE É O PERFIL, NÃO O CARGO (27/11/2026). Pedido dele, com todas
+    as letras: *"o cargo base não deveria influenciar em nada. quem deve mandar
+    é o perfil."*
+
+    E o prejuízo que motivou: uma pessoa do DP era levada ao portal toda vez
+    que entrava, e o motivo era o **cargo base** do cadastro dela — não o
+    perfil de acesso, que abria meio sistema. Nenhuma tela dizia isso; foi
+    preciso ler código para descobrir.
+
+    A regra, e ela tem três ramos (ver `acoes_e_portal`, que é quem decide):
+
+      · **perfil que abre só o diário** → entra pelo portal. É o que "ser da
+        obra" quer dizer agora.
+      · **perfil que abre telas de escritório** → entra pelo ERP.
+      · **sem perfil nenhum** → **não entra em lugar nenhum**, nem no portal.
+        Era aqui que o cargo respondia até 27/11/2026, e o dono chamou isso de
+        gambiarra, com razão.
+
+    O cargo só responde quando a pergunta não pode ser respondida: a tabela de
+    perfis não existe ainda, ou a pessoa não foi encontrada.
+    """
+    return acoes_e_portal(s, usuario_id, cargo)[1]
 
 
 def _somar_niveis(*conjuntos: dict[str, str]) -> dict[str, str]:
@@ -729,7 +975,20 @@ def _obras_designadas(s: Session, usuario: Usuario) -> list[int]:
             " WHERE (o.projeto_id IS NOT NULL AND o.projeto_id IN ("
             "         SELECT projeto_id FROM usuario_projetos WHERE usuario_id = :u))"
             "    OR (o.empresa_id IS NOT NULL AND o.empresa_id IN ("
-            "         SELECT empresa_id FROM usuario_empresas WHERE usuario_id = :u))"),
+            "         SELECT empresa_id FROM usuario_empresas WHERE usuario_id = :u))"
+            # ⚑ A OBRA ONDE A PESSOA BATE PONTO (23/11/2026). Ele: *"o ideal
+            # era isso ser feito de forma dinâmica em relação às obras. A obra
+            # que aquela pessoa está batendo ponto, ele já teria acesso."* A
+            # obra atual (`colaborador_obra_atual`, recalculada todo dia pela
+            # rodada do agente) do cadastro LIGADO a este operador soma-se às
+            # marcadas — mudou de obra no ponto, o alcance muda junto, sem
+            # ninguém mexer no operador; as marcadas à mão continuam. Mesma
+            # consulta, nenhuma ida a mais ao banco.
+            "    OR o.id IN ("
+            "         SELECT a.obra_id FROM colaborador_obra_atual a"
+            "           JOIN colaboradores c ON c.id = a.colaborador_id"
+            "          WHERE c.usuario_id = :u AND a.obra_id IS NOT NULL"
+            "            AND UPPER(COALESCE(c.situacao, '')) <> 'DESLIGADO')"),
             {"u": usuario.id}).all()
     except Exception:
         # Migração 066 ainda não aplicada: vale só o que está marcado obra a
@@ -785,6 +1044,42 @@ def ve_todas_as_obras(usuario: Usuario) -> bool:
     return usuario.perfil in VE_TUDO
 
 
+# ---------------------------------------------------------------------------
+# QUEM É DA OBRA SÓ TEM O PORTAL (24/11/2026)
+#
+# Decisão dele, com as palavras dele: *"tanto a parte do financeiro, pessoal,
+# ponto, suprimento, tudo, quem acessa é o pessoal do escritório (…) o que é
+# que o pessoal da obra tem acesso? Eles têm acesso ao portal. E o portal é o
+# caminho que eles têm para poder fazer solicitações e acompanhar as
+# solicitações. Isso em tudo."* E o diário: *"é só para eles lançarem (…)
+# olhar somente a obra deles e pode visualizar no calendário."*
+#
+# ⚑ 27/11/2026 — "SER DA OBRA" DEIXOU DE SER UM CARGO. A decisão acima vale
+# igual; o que mudou é quem responde "esta pessoa é da obra?". Era este cargo;
+# agora é uma MARCAÇÃO no perfil dela ("esta gente trabalha na obra: entra
+# pelo portal", migração 130) — ver `entra_pelo_portal`. Pedido dele: *"o
+# cargo base não deveria influenciar em nada. quem deve mandar é o perfil."*
+#
+# A lista abaixo sobrou para um caso só: quando NÃO DÁ PARA SABER qual é o
+# perfil (a tabela ainda não existe, ou a pessoa não foi encontrada). Não a
+# use para decidir acesso em código novo.
+#
+# E a segunda consequência de 24/11 — abrir uma obra é só das obras da pessoa —
+# virou regra de todo mundo, não só de quem é da obra: ver `pode_ver_obra`.
+# ---------------------------------------------------------------------------
+PERFIS_SO_PORTAL = (P.ADMINISTRATIVO_OBRA,)
+
+
+def so_portal(perfil: Any) -> bool:
+    """Este perfil é de quem trabalha na obra — só o portal?"""
+    if perfil is None:
+        return False
+    try:
+        return P(getattr(perfil, "value", perfil)) in PERFIS_SO_PORTAL
+    except ValueError:
+        return False
+
+
 def obras_do_usuario(s: Session, usuario: Usuario) -> Optional[list[int]]:
     """IDs das obras que o usuário enxerga. None = todas."""
     if ve_todas_as_obras(usuario):
@@ -792,6 +1087,30 @@ def obras_do_usuario(s: Session, usuario: Usuario) -> Optional[list[int]]:
     if _ve_por_obra(usuario):
         return _obras_designadas(s, usuario)
     return None          # filtra por autoria, não por obra
+
+
+def obras_no_pessoal(s: Session, usuario: Usuario) -> Optional[list[int]]:
+    """As obras que esta pessoa alcança NO PESSOAL (24/11/2026). None = todas.
+
+    ⚑ POR QUE EXISTE. As telas do Pessoal (colaboradores, solicitações, férias,
+    pedidos à contabilidade, o portal) usavam `obras_do_usuario`, que devolve
+    "sem filtro" para quem enxerga por AUTORIA. Colaborador e solicitação não
+    têm "quem lançou" que sirva de recorte — e o administrativo de obra,
+    liberado pelo portal, via a fila e a equipe da EMPRESA INTEIRA. Ele: *"estão
+    vendo (…) as solicitações do DP (…) 2 desligamentos (…) que ele não tem
+    nada a ver."*
+
+    E o mesmo "sem filtro" era o que deixava o DP ver tudo — ele também está
+    em autoria. Trocar só por `obras_de_registro_sem_autor` cortaria o DP.
+    Daí a regra própria do Pessoal:
+
+      · enxerga todas as obras (cadastro) OU atende o DP (`atender_dp`) → TODAS;
+      · qualquer outro → as obras dele (marcadas, projeto, empresa e a obra
+        onde bate ponto), e nenhuma se não tiver nenhuma — o padrão NEGAR.
+    """
+    if ve_todas_as_obras(usuario) or pode_com_banco(s, usuario, "atender_dp"):
+        return None
+    return _obras_designadas(s, usuario)
 
 
 def obras_de_registro_sem_autor(s: Session, usuario: Usuario) -> Optional[list[int]]:
@@ -927,7 +1246,22 @@ def exigir_titulo_no_escopo(s: Session, usuario: Usuario, titulo_id: int) -> Non
 
 
 def pode_ver_obra(s: Session, usuario: Usuario, obra_id: int) -> bool:
-    obras = obras_do_usuario(s, usuario)
+    """A OBRA NÃO TEM AUTOR, então o único recorte possível é a própria obra.
+
+    ⚑ DEIXOU DE PERGUNTAR O CARGO EM 27/11/2026. Antes: "quem é da obra abre só
+    as obras dele" — e "ser da obra" era o cargo `ADMINISTRATIVO_OBRA`
+    (24/11/2026). Com o cargo fora da decisão, a pergunta certa é outra, e é a
+    mesma que `obras_de_registro_sem_autor` já responde há meses: **registro
+    sem autor só se recorta por obra**.
+
+    O efeito disso vai além de quem é da obra, e é um aperto: quem enxerga
+    "só os próprios lançamentos" passava por aqui com `obras_do_usuario`, que
+    devolve `None` (sem filtro) justamente porque o filtro dele é a AUTORIA —
+    e obra não tem autor. Na prática, essa pessoa abria o detalhe de
+    **qualquer obra da empresa**. Agora abre só as obras marcadas no cadastro
+    dela; sem obra marcada, nenhuma — que é o padrão NEGAR do ERP.
+    """
+    obras = obras_de_registro_sem_autor(s, usuario)
     if obras is None:
         return True                      # perfil que enxerga todas as obras
     return int(obra_id) in set(obras)
@@ -1119,9 +1453,11 @@ def exigir_colaborador_no_escopo(s: Session, usuario: Usuario,
     c = s.get(Colaborador, colaborador_id)
     if c is None:
         raise ErroNaoEncontrado("Colaborador não encontrado.")
-    try:
-        exigir_obra_no_escopo(s, usuario, c.obra_id)
-    except ErroNaoEncontrado:
+    # ⚑ 24/11/2026: SEM AUTORIA. Colaborador não tem "quem lançou"; com
+    # `exigir_obra_no_escopo`, quem enxerga por autoria (o administrativo de
+    # obra liberado pelo portal) abria a ficha de QUALQUER pessoa.
+    obras = obras_no_pessoal(s, usuario)
+    if obras is not None and (c.obra_id is None or int(c.obra_id) not in set(obras)):
         raise ErroNaoEncontrado("Colaborador não encontrado.")
 
 
@@ -1205,7 +1541,8 @@ def exigir_pedido_contabilidade_no_escopo(s: Session, usuario: Usuario,
     obra_id, aberto_por = linha[0], linha[1]
     if usuario is not None and aberto_por == usuario.id:
         return
-    alcance = obras_do_usuario(s, usuario)
+    # 24/11/2026: a regra do Pessoal (ver `obras_no_pessoal`).
+    alcance = obras_no_pessoal(s, usuario)
     if alcance is None:
         return
     if obra_id is None or int(obra_id) not in set(alcance):
@@ -1234,7 +1571,8 @@ def exigir_solicitacao_dp_no_escopo(s: Session, usuario: Usuario,
     obra_id, solicitante_id = linha[0], linha[1]
     if usuario is not None and solicitante_id == usuario.id:
         return                      # quem abriu acompanha sempre
-    alcance = obras_do_usuario(s, usuario)
+    # 24/11/2026: a regra do Pessoal (ver `obras_no_pessoal`).
+    alcance = obras_no_pessoal(s, usuario)
     if alcance is None:
         return                      # enxerga todas as obras
     if obra_id is None or int(obra_id) not in set(alcance):

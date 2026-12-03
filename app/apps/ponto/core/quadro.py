@@ -176,12 +176,14 @@ def _linha(p: dict, d: dict, etiquetas: set[str], marcas: list[dict]) -> dict:
                      "fora_da_cerca": b.get("fora_da_cerca"), "distancia_metros": b.get("distancia_metros"),
                      "motivo_analise": b.get("motivo_analise"), "registrado_por": b.get("registrado_por"),
                      "recebida_em": b.get("recebida_em"), "fora_do_previsto": i in sobrando,
+                     "desconsiderada": b.get("desconsiderada"),
                      "tem_foto": bool(b.get("tem_foto"))}
                     for i, b in enumerate(d["batidas"])],
         "previstas": d.get("previstas") or [], "faltando": d.get("faltando") or [],
         "pre_assinalado": d.get("pre_assinalado") or [],
         "so_entrada_e_saida": bool(d.get("so_entrada_e_saida")),       # o vigia: sem intervalo (04/11/2026)
         "ocorrencia": (d.get("ocorrencia") or {}).get("rotulo"),
+        "ocorrencia_id": (d.get("ocorrencia") or {}).get("id"),       # o clique abre o pedido (30/11/2026)
         "pendentes": [{"id": x["id"], "tipo": x["tipo"], "status": x["status"], "rotulo": x["rotulo"],
                        "hora": x.get("hora")} for x in d.get("pendentes") or []],
         "em_analise": d.get("em_analise") or 0, "alertas": d.get("_alertas") or [],
@@ -404,6 +406,19 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
             raise ErroDeValidacao("hora no formato HH:MM", campo="hora")
     _conferir_itens(itens)
 
+    def o_intervalo(conn, pessoa, d, dia):
+        # A SAÍDA E A VOLTA DO ALMOÇO DE UMA VEZ (01/12/2026, o dono: "no Quadro, em incluir batida, precisa permitir
+        # bater saída e volta do intervalo"): entram as do intervalo que faltam pela escala de cada um — uma ou as duas —
+        # nos horários da escala (a pré-assinalação do intervalo, CLT art. 74 §2º).
+        if not d["batidas"]:
+            raise ErroDeValidacao("neste dia não há nenhuma batida — use “lançar o dia inteiro” ou abone a falta")
+        faltam = [f for f in d["faltando"] if f["rotulo"] in ROTULOS_DO_INTERVALO]
+        if not faltam:
+            raise ErroDeValidacao("pela escala, neste dia não falta batida do intervalo")
+        feitas = [_ajuste_em_lote(conn, quem, pessoa, d, dia, int(f["minuto"]), motivo) for f in faltam]
+        return {"hora": " · ".join(x["hora"] for x in feitas), "batidas": len(feitas),
+                "aprovado": all(x["aprovado"] for x in feitas), "status": feitas[-1]["status"]}
+
     def uma_batida(conn, pessoa, d, dia):
         if not d["batidas"]:
             # Sem batida nenhuma: uma batida só inventaria meio dia. O dia inteiro
@@ -428,7 +443,65 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
         return {"hora": " · ".join(x["hora"] for x in feitas), "batidas": len(feitas),
                 "aprovado": all(x["aprovado"] for x in feitas), "status": feitas[-1]["status"]}
 
+    if acao == "batida" and rotulo.upper() == INTERVALO:
+        if hora:
+            raise ErroDeValidacao("a saída e a volta do intervalo entram pelos horários da escala de cada um — deixe "
+                                  "a hora em branco (para um horário só, inclua uma batida de cada vez)", campo="hora")
+        return _cada_item(quem, itens, o_intervalo)
     return _cada_item(quem, itens, uma_batida if acao == "batida" else o_dia_inteiro)
+
+
+# INCLUIR AS BATIDAS QUE FALTAM, ESCOLHIDAS UMA A UMA (01/12/2026, o dono, no calendário do fechamento: "eu queria
+# poder marcar esses que estão em laranja (…) abrir um modal listando cada pessoa, cada data que eu selecionei (…) a
+# batida que está faltando (…) você sugere a da escala (…) já vem pré-marcado, eu poder desmarcar quem eu não quero
+# alterar (…) e aplico tudo de uma vez"). Primeiro `faltando_dos_itens` diz, por pessoa e dia, o que foi batido e o
+# que falta (com o horário da escala); depois `incluir_escolhidas` inclui exatamente as batidas que ficaram marcadas,
+# na hora que ficou no quadro — o mesmo ajuste da gestão, aprovado na hora, com as travas de sempre.
+def faltando_dos_itens(quem: Quem, itens: list[dict]) -> list[dict]:
+    _conferir_itens(itens)
+
+    def ler(conn, pessoa, d, dia):
+        return {"dia_semana": d.get("dia_semana"), "situacao": d.get("situacao"), "debito": d.get("debito") or 0,
+                "batidas": [{"hora": b["hora"], "desconsiderada": bool(b.get("desconsiderada")),
+                             "status": b.get("status")} for b in d.get("batidas") or []],
+                "faltando": [{"rotulo": f["rotulo"], "hora": f["sugestao"], "minuto": f["minuto"]}
+                             for f in d.get("faltando") or []],
+                "pendentes": [x.get("rotulo") for x in d.get("pendentes") or []]}
+    return _cada_item(quem, itens, ler)
+
+
+def incluir_escolhidas(quem: Quem, itens: list[dict], *, motivo: str) -> list[dict]:
+    """`itens`: [{colaborador_id, data, batidas: [{rotulo, hora "HH:MM"}]}] — cada batida vira um ajuste da gestão."""
+    motivo = _motivo_do_lote(motivo)
+    _conferir_itens(itens)
+    saida = []
+    for it in itens:
+        pedidas = [x for x in (it.get("batidas") or []) if isinstance(x, dict) and x.get("hora")]
+
+        def fazer(conn, pessoa, d, dia, pedidas=pedidas):
+            if not pedidas:
+                raise ErroDeValidacao("nenhuma batida marcada neste dia")
+            # o dia sem batida nenhuma também: aqui quem lança escolheu cada batida, uma a uma (o dono, 01/12/2026:
+            # "permitir selecionar qualquer dia")
+            previsto = {f["rotulo"]: int(f["minuto"]) for f in d.get("faltando") or []}
+            feitas = []
+            for x in pedidas:
+                try:
+                    minuto = _minuto_de(x["hora"])
+                    assert 0 <= minuto < 1440
+                except (ValueError, AssertionError, TypeError):
+                    raise ErroDeValidacao(f"hora ilegível: {x.get('hora')!r} (use HH:MM)", campo="hora") from None
+                if previsto.get(x.get("rotulo"), 0) >= 1440 and minuto < 720:
+                    minuto += 1440                  # a saída do vigia é na madrugada do dia seguinte
+                feitas.append(_ajuste_em_lote(conn, quem, pessoa, d, dia, minuto, motivo))
+            return {"hora": " · ".join(f["hora"] for f in feitas), "batidas": len(feitas),
+                    "aprovado": all(f["aprovado"] for f in feitas), "status": feitas[-1]["status"]}
+        saida += _cada_item(quem, [it], fazer)
+    return saida
+
+
+INTERVALO = "INTERVALO"
+ROTULOS_DO_INTERVALO = ("Saída para o intervalo", "Volta do intervalo")
 
 
 def abonar_em_lote(quem: Quem, itens: list[dict], *, motivo: str, subtipo: str = "") -> list[dict]:
@@ -483,6 +556,128 @@ def compensar_horas_em_lote(quem: Quem, itens: list[dict], *, dia_das_horas_a_ma
         return {"status": o["status"], "aprovado": o["status"] == "APROVADA", "pedido_id": o["id"]}
 
     return _cada_item(quem, itens, compensar)
+
+
+# ---------------------------------------------------------------------------
+# O RECESSO EM LOTE (22/11/2026, o dono: "pode criar uma tela para o DP lançar o recesso em lote"). As pessoas
+# marcadas folgam nos dias do recesso e pagam cada dia trabalhando noutro (o sábado), hora por hora: uma compensação
+# de dia por pessoa e por par, aprovada na hora pelo DP. É o mesmo pedido que o DP lançaria à mão, um a um — com
+# a folga paga DEPOIS (espelho.paga_depois), o sábado não cumprido vira falta NELE, e a folha de cada mês leva a
+# observação. Antes de gravar, a prévia: o que entra e o que fica de fora, com o porquê.
+# ---------------------------------------------------------------------------
+MAX_PARES_DO_RECESSO = 10
+MAX_PESSOAS_POR_CHAMADA = 40
+
+
+def _pares_do_recesso(pares) -> list[tuple[dt.date, dt.date]]:
+    saida = []
+    for i, par in enumerate(pares or [], start=1):
+        if not isinstance(par, dict) or not (par.get("folga") or par.get("pagar")):
+            continue
+        if not par.get("folga") or not par.get("pagar"):
+            raise ErroDeValidacao(f"par {i}: diga o dia da folga e o dia de pagar", campo="pares")
+        folga, pagar = _data(par["folga"], f"folga do par {i}"), _data(par["pagar"], f"dia de pagar do par {i}")
+        if folga == pagar:
+            raise ErroDeValidacao(f"par {i}: a folga e o dia de pagar são o mesmo dia", campo="pares")
+        saida.append((folga, pagar))
+    if not saida:
+        raise ErroDeValidacao("diga ao menos um dia de folga e o dia em que ele é pago", campo="pares")
+    if len(saida) > MAX_PARES_DO_RECESSO:
+        raise ErroDeValidacao(f"no máximo {MAX_PARES_DO_RECESSO} dias de folga por vez", campo="pares")
+    folgas, pagamentos = [f for f, _ in saida], [p for _, p in saida]
+    if len(set(folgas)) != len(folgas):
+        raise ErroDeValidacao("o mesmo dia de folga está em dois pares", campo="pares")
+    if len(set(pagamentos)) != len(pagamentos):
+        # hora por hora: um sábado de 9h paga um dia de 9h — dois dias de folga no mesmo sábado ficariam devendo
+        raise ErroDeValidacao("cada dia de pagar serve a uma folga só (hora por hora)", campo="pares")
+    if set(folgas) & set(pagamentos):
+        raise ErroDeValidacao("um dia não pode ser folga e dia de pagar ao mesmo tempo", campo="pares")
+    return sorted(saida)
+
+
+def _hm_curto(m: int) -> str:
+    return f"{int(m) // 60}h{int(m) % 60:02d}"
+
+
+def _conferir_par(conn: Connection, cid: int, folga: dt.date, pagar: dt.date) -> dict:
+    """Um par de uma pessoa, sem gravar: entra? por que não? o que avisar?"""
+    from . import competencias
+    linha = {"folga": folga.isoformat(), "pagar": pagar.isoformat()}
+    d = espelho.montar(conn, cid, folga, folga)["dias"][0]
+    if d["situacao"] == "FORA_DO_CONTRATO":
+        return {**linha, "ok": False, "erro": "fora do contrato nesse dia"}
+    if d.get("feriado"):
+        return {**linha, "ok": False, "erro": f"feriado ({d['feriado']}) — não há o que compensar"}
+    vigencias = escalas.EscalasDaPessoa(conn, cid)
+    escala, _ = vigencias.no_dia(folga)
+    previsto = sum(max(0, s - e) for e, s in escala.periodos(folga)) if escala is not None else 0
+    if not previsto:
+        return {**linha, "ok": False, "erro": "não é dia de trabalho na escala dele — não há o que compensar"}
+    for dia in (folga, pagar):
+        if competencias.esta_fechada(conn, dia):
+            return {**linha, "ok": False, "erro": f"o mês de {dia:%m/%Y} está fechado"}
+    ja = db.um(conn, """SELECT id, tipo FROM ponto.ocorrencias
+                         WHERE colaborador_id = :c AND status NOT IN ('NEGADA', 'CANCELADA') AND tipo <> 'AJUSTE_BATIDA'
+                           AND data_fim >= :d AND data_inicio <= :d LIMIT 1""", c=cid, d=folga)
+    if ja:
+        return {**linha, "ok": False, "erro": f"já existe um pedido nesse dia (nº {ja['id']})"}
+    avisos = []
+    if d.get("batidas"):
+        avisos.append("já tem batida no dia da folga — as horas trabalhadas nele contam à parte")
+    e_pagar, _ = vigencias.no_dia(pagar)
+    if e_pagar is not None and any(True for _ in e_pagar.periodos(pagar)):
+        avisos.append(f"{pagar:%d/%m} já é dia de trabalho na escala dele — só paga o que passar da escala")
+    return {**linha, "ok": True, "previsto": previsto,
+            "nota": f"folga de {_hm_curto(previsto)}; o dia de pagar precisa render {_hm_curto(previsto)}",
+            "avisos": avisos}
+
+
+def recesso_em_lote(quem: Quem, colaborador_ids: list, pares, *, motivo: str = "", simular: bool = True) -> dict:
+    """As pessoas × os pares (folga, dia de pagar). `simular`: só a prévia. Cada pessoa na sua transação — uma recusa
+    não desfaz as outras; cada par é um pedido (o sábado não cumprido vira UMA falta, a dele)."""
+    from . import ocorrencias
+    if not quem.dp:
+        raise ErroDeValidacao("o recesso em lote é lançado pelo DP", campo="tipo")
+    lista = _pares_do_recesso(pares)
+    try:
+        ids = list(dict.fromkeys(int(x) for x in colaborador_ids or []))
+    except (TypeError, ValueError):
+        raise ErroDeValidacao("lista de pessoas ilegível", campo="pessoas") from None
+    if not ids:
+        raise ErroDeValidacao("marque ao menos uma pessoa", campo="pessoas")
+    if len(ids) > MAX_PESSOAS_POR_CHAMADA:
+        raise ErroDeValidacao(f"no máximo {MAX_PESSOAS_POR_CHAMADA} pessoas por vez", campo="pessoas")
+    motivo = str(motivo or "").strip()
+    pessoas = []
+    for cid in ids:
+        p = {"colaborador_id": cid, "pares": []}
+        try:
+            with db.conexao() as conn:
+                pessoa = ocorrencias.exigir_pessoa_no_alcance(conn, quem, cid)
+                p["nome"] = pessoa["nome"]
+                for folga, pagar in lista:
+                    r = _conferir_par(conn, cid, folga, pagar)
+                    if r["ok"] and not simular:
+                        try:
+                            o = ocorrencias.criar(conn, quem, {
+                                "tipo": "COMPENSACAO", "colaborador_id": cid, "data_inicio": folga.isoformat(),
+                                "data_fim": folga.isoformat(), "dia_trabalhado": pagar.isoformat(), "aprovar_ja": True,
+                                "descricao": (f"Recesso: {motivo}" if motivo else "Recesso")
+                                             + f" — folga em {folga:%d/%m/%Y}, paga com o trabalho em {pagar:%d/%m/%Y}"},
+                                origem="GESTAO")
+                            r.update(pedido_id=o["id"], aprovado=o["status"] == "APROVADA")
+                        except ErroDeValidacao as e:
+                            r.update(ok=False, erro=str(e))
+                    p["pares"].append(r)
+        except NaoEncontrado as e:
+            p.update(nome=p.get("nome") or f"pessoa nº {cid}", erro=str(e))
+        pessoas.append(p)
+    entram = sum(1 for p in pessoas for r in p["pares"] if r["ok"])
+    return {"simulado": simular, "pares": [{"folga": f.isoformat(), "pagar": g.isoformat()} for f, g in lista],
+            "pessoas": pessoas, "entram": entram,
+            "ficam_de_fora": sum(1 for p in pessoas for r in p["pares"] if not r["ok"])
+                             + sum(len(lista) for p in pessoas if p.get("erro")),
+            "aprovadas": sum(1 for p in pessoas for r in p["pares"] if r.get("aprovado"))}
 
 
 # ---------------------------------------------------------------------------

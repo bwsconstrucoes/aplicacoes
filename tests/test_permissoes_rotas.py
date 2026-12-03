@@ -91,9 +91,19 @@ def test_rota_que_recebe_id_e_aberta_a_perfil_restrito_precisa_checar_escopo():
                     return True
         return False
 
+    # ⚑ A ÚNICA DISPENSA, e ela é escrita aqui para ser discutida na revisão:
+    # `manual_portal_tela` recebe o NOME DE UM ARQUIVO do manual, não o número
+    # de um registro de ninguém. Não há "registro dele" a conferir — as telas
+    # são as mesmas para todo mundo, de um banco de teste, com nomes
+    # inventados. O que ela faz no lugar do escopo é conferir o nome contra a
+    # lista do que existe na pasta, e responder 404 fora dela.
+    SEM_REGISTRO_A_RECORTAR = {"manual_portal_tela"}
+
     sem_escopo = []
     for no in ast.walk(ast.parse(fonte)):
         if not isinstance(no, ast.FunctionDef):
+            continue
+        if no.name in SEM_REGISTRO_A_RECORTAR:
             continue
         mapa = routes._REGISTRO_PERMISSOES.get(f"erp.{no.name}")
         if not mapa or not (set(mapa.values()) & AMPLAS):
@@ -198,13 +208,122 @@ def test_o_conjunto_de_rotas_publicas_e_pequeno_e_conhecido():
     e com prazo de sete dias. Ela não lista nada, não aceita e-mail como
     entrada e não diz se um token existe: o erro é o mesmo para inexistente,
     usado e vencido.
+
+    **AS TRÊS ÚLTIMAS ENTRARAM EM 18/11/2026: criar o próprio acesso.** Ele
+    encontrou o buraco tentando orientar a equipe — quem recebia o link do
+    portal sem ter conta batia na tela de entrada sem saída, e a alternativa
+    era pedir pelo aplicativo do PONTO: *"qual o sentido que tem de uma pessoa
+    que vai lançar um diário ter que ir lá no aplicativo do ponto?"*
+
+    Elas são públicas pelo mesmo motivo das outras: quem não tem conta não
+    pode entrar para pedir uma. O que as protege, em quatro camadas:
+
+      · o código vai para o telefone **do cadastro**, nunca para o digitado —
+        o que a pessoa digita é prova, não endereço;
+      · a resposta é **idêntica** exista o CPF ou não, bata o telefone ou não,
+        então a tela não serve para descobrir quem está na base;
+      · teto de três códigos por hora **por pessoa** e cinco tentativas por
+        código, para seis dígitos não caírem na força bruta;
+      · e, no fim, **elas não criam acesso nenhum**: só põem o pedido na fila,
+        onde gente aprova. Decisão dele no mesmo dia: *"ainda assim precisa
+        ser validado por alguém no sistema."*
     """
     assert set(routes._ENDPOINTS_PUBLICOS) == {
         "erp.pagina_login", "erp.sair", "erp.health", "erp.api_agente_rodar",
         "erp.api_comprovantes_lote", "erp.manifesto_pwa", "erp.service_worker",
         "erp.pagina_primeiro_acesso", "erp.pagina_esqueci_a_senha",
         "erp.api_portal_pessoas", "erp.api_portal_ler_documento",
-        "erp.api_portal_conferir_cpf"}
+        # 19/11/2026: a leitura de VÁRIOS papéis numa chamada só (admissão).
+        "erp.api_portal_ler_documentos",
+        "erp.api_portal_conferir_cpf",
+        "erp.pagina_primeiro_acesso_portal",
+        "erp.api_primeiro_acesso_codigo", "erp.api_primeiro_acesso_concluir",
+        # 27/11/2026: a ASSINATURA DO CONTRATO DE EMPREITA por quem é de fora.
+        # O empreiteiro não tem login nem deve ter. O que protege: o TOKEN do
+        # link (24 bytes sorteados, guardado só como resumo, trocado a cada
+        # reenvio), o código de 6 dígitos no telefone/e-mail do cadastro (15
+        # minutos, cinco tentativas, cinco códigos por hora), o CPF/CNPJ
+        # conferido e o teto por IP. Link inválido e vencido respondem igual.
+        "erp.pagina_assinar_contrato", "erp.api_assinar_dados",
+        "erp.api_assinar_codigo", "erp.api_assinar", "erp.api_assinar_pdf",
+        # 01/12/2026: o LINK DO DIÁRIO PARA A FISCALIZAÇÃO. Quem fiscaliza a
+        # obra é de outro órgão, rotaciona, e não deve ter conta no ERP — o
+        # dono, pesando as duas formas: *"só o link mesmo com prazo. Gerar
+        # link do diário com prazo. Acabou."*
+        #
+        # ⚠️ ESTAS TRÊS SÃO MAIS ABERTAS QUE AS DA ASSINATURA, E DE PROPÓSITO:
+        # não há código de 6 dígitos. Ele recusou — *"mais código, mais coisa,
+        # fica muita coisa"* —, então **quem tem o endereço entra**. O que
+        # torna isso aceitável é o tamanho da porta, não a força da tranca:
+        #
+        #   · o token é de 24 bytes sorteados e guardado só como resumo;
+        #   · o link vale um PERÍODO de UMA obra, e expira (15 dias, padrão);
+        #   · quem entra LÊ o diário desse período e escreve a observação da
+        #     fiscalização — e nada mais. Mandar `relato` na mesma chamada não
+        #     muda o relato, e há teste batendo na rota para provar;
+        #   · dá para revogar na hora, pela tela do diário;
+        #   · fica registrado quem gerou, para quem, quantas aberturas, quando
+        #     e de que endereço de internet.
+        #
+        # Link inválido, vencido e revogado respondem com recados DIFERENTES —
+        # aqui isso é deliberado e não vaza nada: os três dizem respeito ao
+        # próprio link de quem está com ele na mão, não à existência de outros.
+        # ⚑ 02/12/2026: a rota `/dados` SAIU. Ela carregava o período inteiro
+        # com todas as fotos embutidas — medido num mês real: 427 idas ao
+        # banco, 2,35 s e 464 KB numa tacada. A tela do fiscal passou a ser a
+        # TELA DO DIÁRIO em modo fiscal, que pede um dia por vez (30 ms, 3 KB).
+        "erp.pagina_diario_fiscal", "erp.api_diario_fiscal_cabecalho",
+        "erp.api_diario_fiscal_dia", "erp.api_diario_fiscal_calendario",
+        "erp.api_diario_fiscal_foto",
+        "erp.api_diario_fiscal_observacao",
+        # 02/12/2026: a FOLHA IMPRESSA para quem tem o link. Ele: *"era
+        # interessante que a gente pudesse visualizar o diário para impressão.
+        # De repente a fiscalização quer ver (…) gerar a impressão."* É o
+        # mesmo `relatorio` e o mesmo modelo que a obra imprime — não existe
+        # uma segunda folha "do fiscal" —, recortado pelo período do link.
+        "erp.pagina_diario_fiscal_papel"}
+
+
+def test_o_manual_do_portal_exige_login(app):
+    """O MANUAL NÃO É PÚBLICO — decisão dele em 25/11/2026.
+
+    Ele nasceu público, no mesmo desenho do manual do ponto. No mesmo dia, ao
+    procurar o link, o dono mudou a regra: *"eu acho que o ideal é na tela
+    depois do login (…) porque não fica exposto esse manual. Só para quem tem
+    acesso."*
+
+    O manual do PONTO continua público, e não é incoerência: lá o manual
+    ensina o PRIMEIRO acesso de quem ainda não tem senha, então não há login a
+    exigir. Aqui o manual descreve como a empresa trabalha por dentro — quem
+    pede o quê, quem assina, quem libera —, e o acesso já existe.
+
+    ⚠️ **A trava de verdade não é este teste: é a PASTA.** O manual mora em
+    `app/apps/erp/manual_portal/`, e não em `static/`, porque o `static/` do
+    blueprint é servido pelo Flask sem passar por login. Enquanto esteve lá,
+    `/erp/static/manual_portal/index.html` respondia a qualquer um — e o
+    login destas rotas seria encenação. Há teste disso logo abaixo.
+    """
+    from app.apps.erp import routes
+
+    for endpoint in ("erp.pagina_manual_portal",
+                     "erp.pagina_manual_portal_sem_barra",
+                     "erp.manual_portal_tela", "erp.manual_portal_pdf"):
+        assert endpoint not in routes._ENDPOINTS_PUBLICOS, (
+            f"{endpoint} voltou a ser pública — o manual ficaria aberto na "
+            "internet. Foi decisão do dono que ele exige login.")
+
+
+def test_o_manual_do_portal_nao_mora_no_static(app):
+    """Guardá-lo em `static/` o abre de novo, por outro endereço e em
+    silêncio: nenhum teste de permissão olha para o `static/` do blueprint,
+    porque é lá que moram o CSS e os ícones, que são públicos de propósito."""
+    from pathlib import Path
+
+    estatico = (Path(__file__).resolve().parents[1]
+                / "app" / "apps" / "erp" / "static" / "manual_portal")
+    assert not estatico.exists(), (
+        "o manual do portal voltou para `static/`, que o Flask serve em "
+        "/erp/static/... sem login. Ele mora em `app/apps/erp/manual_portal/`.")
 
 
 def test_o_portal_mudou_de_dono_e_nao_de_endereco(app):

@@ -1301,8 +1301,22 @@ class AbaFalsa:
         return [(l[numero - 1] if numero - 1 < len(l) else "")
                 for l in self.linhas]
 
-    def batch_get(self, faixas):
+    def batch_get(self, faixas, major_dimension=None):
         import re
+        if major_dimension == "COLUMNS":
+            self.leituras_de_colunas = getattr(self, "leituras_de_colunas", 0) + 1
+            # Colunas inteiras ("A:A"), num pedido só — a conferência do delta
+            # (01/12/2026). Uma coluna vazia vem sem nada, como no Google.
+            from app.apps.analisesps import colunas
+            letras = {c.letra: c.idx for c in colunas._DEFS}
+            saida = []
+            for faixa in faixas:
+                idx = letras[faixa.split(":")[0]]
+                coluna = [(l[idx] if idx < len(l) else "") for l in self.linhas]
+                while coluna and coluna[-1] == "":
+                    coluna.pop()
+                saida.append([coluna] if coluna else [])
+            return saida
         self.faixas_pedidas.extend(faixas)
         saida = []
         for faixa in faixas:
@@ -1401,6 +1415,50 @@ def test_a_conferencia_nao_relê_a_planilha_inteira(banco_analisesps, monkeypatc
         f"trouxe {len(aba.faixas_pedidas)} linhas; só uma mudou")
     assert _status_no_banco("7") == "Pago"
     assert _status_no_banco("8") == "Pagar"
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("coluna, antes, depois", [
+    ("vencimento", "15/12/2026", "30/11/2026"),
+    ("conta", "BB 1234", "ITAU 5678"),
+    ("forma_pagamento", "PIX", "Boleto"),
+    ("valor", "1.000,00", "1.250,00"),
+])
+def test_VENCIMENTO_CONTA_FORMA_e_VALOR_mudados_sem_carimbo_sao_alcancados(
+        banco_analisesps, monkeypatch, coluna, antes, depois):
+    """01/12/2026, o dono: *"surgiram 2 registros que venceram (…) e já estavam
+    lançados (…) de vez em quando não aparece o boleto que era para aparecer"*. O
+    script muda a coluna que o filtro do dia usa e não carimba: a base ficava com o
+    valor velho até outra coisa mexer na linha."""
+    from app.apps.analisesps import colunas
+    from app.apps.analisesps.db import consultar_um
+    semear([sp("1", status_pgt="Pagar", carimbo="2026-09-04 16:05:23", **{coluna: antes})])
+    _marca_dagua_em("2026-09-10 10:00:00")
+    linha = _linha_da_planilha("1", "Pagar", "2026-09-04 16:05:23")
+    linha[colunas.COLS[coluna].idx] = depois
+
+    resultado, aba = _sincronizar(monkeypatch, [linha])
+
+    assert consultar_um(f'SELECT "{coluna}" FROM analisesps.sps WHERE id = ?', ("1",))[0] == depois
+    assert resultado["sem_carimbo"] == 1
+    assert aba.leituras_de_colunas == 1, "as colunas da conferência vão num pedido só"
+
+
+@pytest.mark.banco
+def test_nada_mudou_nada_e_relido_com_as_colunas_novas(banco_analisesps, monkeypatch):
+    """Com os mesmos valores na base e na planilha, nenhuma linha volta — senão a
+    sincronização de 5 em 5 minutos viraria a carga inteira."""
+    from app.apps.analisesps import colunas
+    campos = {"vencimento": "30/11/2026", "conta": "BB 1234",
+              "forma_pagamento": "Boleto", "valor": "1.250,00"}
+    semear([sp("1", status_pgt="Pagar", carimbo="2026-09-04 16:05:23", **campos)])
+    _marca_dagua_em("2026-09-10 10:00:00")
+    linha = _linha_da_planilha("1", "Pagar", "2026-09-04 16:05:23")
+    for chave, valor in campos.items():
+        linha[colunas.COLS[chave].idx] = valor
+
+    resultado, aba = _sincronizar(monkeypatch, [linha])
+    assert resultado["alteradas"] == 0 and aba.faixas_pedidas == []
 
 
 @pytest.mark.banco
@@ -1600,9 +1658,12 @@ def test_cada_leva_e_gravada_NA_HORA_e_nao_no_fim(banco_analisesps, monkeypatch,
 
     def responder(pedaco, nome):
         # No meio da segunda leva, olha o banco: a primeira já tem de estar lá.
+        # (21/11/2026: cada página já nasce "aguardando" no envio; conta-se o
+        # RESULTADO — e uma leva gravada leva as dez páginas dela.)
         vistos.append(consultar_um(
             "SELECT count(*) FROM analisesps.comprovantes_item "
-            " WHERE lote_id = (SELECT max(id) FROM analisesps.comprovantes_lote)")[0])
+            " WHERE lote_id = (SELECT max(id) FROM analisesps.comprovantes_lote) "
+            "   AND situacao <> 'AGUARDANDO'")[0])
         return {"planos": [{"match": {"status": "localizado"},
                             "pode_executar": True, "receipt": {"page": 1}}]}
 
@@ -1610,7 +1671,7 @@ def test_cada_leva_e_gravada_NA_HORA_e_nao_no_fim(banco_analisesps, monkeypatch,
     lote_id = comprovantes.guardar(_pdf(25), "x.pdf", "p", "P")
     comprovantes.processar_um(lote_id)
 
-    assert vistos == [0, 1, 2], (
+    assert vistos == [0, 10, 20], (
         f"as levas não foram gravadas uma a uma: {vistos}")
 
 
@@ -1626,7 +1687,7 @@ def test_o_PDF_sai_do_disco_quando_o_lote_termina(banco_analisesps, monkeypatch,
     from app.apps.analisesps.db import consultar_um
 
     monkeypatch.setattr(comprovantes, "PASTA", str(tmp_path))
-    monkeypatch.setattr(comprovantes, "_mandar_ao_robo", _robo_falso(1))
+    monkeypatch.setattr(comprovantes, "_mandar_ao_robo", _robo_falso(2))
     lote_id = comprovantes.guardar(_pdf(2), "x.pdf", "p", "P")
     caminho = consultar_um(
         "SELECT caminho FROM analisesps.comprovantes_lote WHERE id = ?",
@@ -1661,8 +1722,11 @@ def test_falha_no_meio_marca_o_lote_e_guarda_o_que_ja_tinha_saido(
     lote = comprovantes.historico()[0]
     assert lote["situacao"] == "FALHOU"
     assert "Omie" in lote["erro"]
-    assert len(comprovantes.itens_do_lote(lote_id)) == 1, (
-        "a leva que deu certo antes da falha se perdeu")
+    por = {i["pagina"]: i["motivo"] for i in comprovantes.itens_do_lote(lote_id)}
+    assert len(por) == 25, "cada página continua na lista, uma vez só"
+    assert "parou antes" not in por[1], "a leva que deu certo antes da falha se perdeu"
+    assert all("parou antes" in por[n] for n in range(11, 26)), (
+        "o que ficou para trás não pode ficar 'aguardando' para sempre")
 
 
 @pytest.mark.banco
@@ -6786,6 +6850,7 @@ def test_reprocessar_APAGA_as_linhas_velhas_e_nao_duplica_a_tela(
     monkeypatch.setattr(comprovantes, "PASTA", str(tmp_path))
     lote_id = comprovantes.guardar(_pdf(2), "duas.pdf", "p", "P")
     with conexao() as conn:
+        conn.execute("DELETE FROM analisesps.comprovantes_item WHERE lote_id = ?", (lote_id,))
         comprovantes._gravar_itens(conn, lote_id, [
             {"pagina": 1, "situacao": "BAIXADO", "sp_id": "111"},
             {"pagina": 2, "situacao": "NAO_LOCALIZADO", "motivo": "sem SP"}])
@@ -6798,8 +6863,12 @@ def test_reprocessar_APAGA_as_linhas_velhas_e_nao_duplica_a_tela(
     comprovantes.reprocessar_lote(lote_id)
 
     assert consultar_um("SELECT count(*) FROM analisesps.comprovantes_item "
-                        " WHERE lote_id = ?", (lote_id,))[0] == 0, (
+                        " WHERE lote_id = ? AND situacao <> 'AGUARDANDO'",
+                        (lote_id,))[0] == 0, (
         "as linhas velhas ficaram; a tela mostraria cada página duas vezes")
+    # E as páginas voltam a aparecer como "aguardando a baixa" (21/11/2026).
+    assert consultar_um("SELECT count(*) FROM analisesps.comprovantes_item "
+                        " WHERE lote_id = ?", (lote_id,))[0] == 2
 
 
 @pytest.mark.banco
@@ -7502,6 +7571,7 @@ def test_o_DESEMPATE_reenvia_juntos_e_grava_o_resultado(banco_analisesps, monkey
     a = comprovantes.guardar(_pdf(1), "sicredi_1.pdf", "p", "P")
     b = comprovantes.guardar(_pdf(1), "sicredi_2.pdf", "p", "P")
     with conexao() as conn:
+        conn.execute("DELETE FROM analisesps.comprovantes_item WHERE situacao = 'AGUARDANDO'")
         for lote in (a, b):
             conn.execute("INSERT INTO analisesps.comprovantes_item (lote_id, pagina, "
                          " situacao, valor, motivo) VALUES (?, 1, 'PENDENTE_VALIDACAO', "

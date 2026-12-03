@@ -128,9 +128,48 @@ def _tem_tipo_contrato(conn: Connection) -> bool:
                              AND table_name = 'colaboradores'
                              AND column_name = 'tipo_contrato'""") is not None
 
-_DO_ERP = {"nome": "c.nome", "obra_id": "c.obra_id", "situacao": "c.situacao",
+# ⚑ A SITUAÇÃO PELA BASE DO ERP PERGUNTA A DATA, NÃO SÓ A CAIXINHA (17/11/2026)
+#
+# Ele, no dia em que a base do ponto virou o cadastro do ERP: *"pessoas que
+# estavam com último dia trabalhado mesmo depois de hoje e estavam na fase
+# Solicitações DP, quando ativei o cadastro do ERP foram considerados
+# desligados."*
+#
+# Era verdade, e o estrago é dos piores: **quem cumpre aviso prévio parou de
+# conseguir bater ponto**. Essa gente trabalha, e a jornada dela é registro
+# legal do REP-P — não pode ter buraco.
+#
+# A causa estava no ERP, que gravava "DESLIGADO" ao ver que EXISTIA data de
+# saída, sem olhar se ela havia chegado (consertado em
+# `erp/core/cadastros/pessoas.py`, `ja_saiu`). Mas o ponto tinha a sua parte:
+# com a planilha como base ele PERGUNTAVA a data (`r.data_saida < hoje`, logo
+# abaixo em `registro.trechos_sql`) e com o ERP ele apenas **acreditava na
+# caixinha**. Duas bases respondendo diferente à mesma pergunta.
+#
+# Agora as duas perguntam igual. Isso tem três efeitos que valem mais que o
+# conserto em si:
+#   · quem está em aviso prévio volta a bater **hoje**, sem mexer em dado;
+#   · no dia da saída a pessoa sai do ponto **sozinha** — ninguém precisa
+#     apertar nada, e nenhuma rotina precisa rodar na hora certa;
+#   · o bloqueio automático do celular (`desligamentos.py`) passa a cair no dia
+#     certo, nem antes nem depois.
+#
+# ⚠️ A régua é `<` hoje, igual à da planilha, e é de propósito: **a pessoa
+# trabalha o último dia**. Saída marcada para hoje bate ponto hoje.
+#
+# ⚑ O ÚLTIMO DIA TRABALHADO (30/11/2026): o fim do TRABALHO é o último dia trabalhado do cadastro (`ultimo_dia`),
+# quando ele vem antes da data de saída. A data de saída do aviso projeta os dias indenizados (o proporcional, e
+# os 7 dias de folga no fim do aviso, CLT art. 488) — dias em que ninguém trabalha, e que o ponto contava como falta.
+# `LEAST` ignora o nulo: sem último dia, vale a saída, como antes.
+_FIM_DO_TRABALHO = "LEAST(c.demissao, c.ultimo_dia)"
+_SITUACAO_DO_ERP = f"""CASE
+    WHEN {_FIM_DO_TRABALHO} IS NOT NULL AND {_FIM_DO_TRABALHO} < CURRENT_DATE THEN 'DESLIGADO'
+    WHEN c.situacao = 'DESLIGADO' AND c.demissao IS NOT NULL THEN 'ATIVO'
+    ELSE c.situacao END"""
+
+_DO_ERP = {"nome": "c.nome", "obra_id": "c.obra_id", "situacao": _SITUACAO_DO_ERP,
            "admissao": "LEAST(c.data_inicio, c.admissao)",
-           "demissao": "c.demissao", "telefone": "c.telefone",
+           "demissao": _FIM_DO_TRABALHO, "telefone": "c.telefone",
            "funcao": "f.nome", "no_registro": "NULL::boolean", "fase": "NULL::text", "join": "",
            "nao_bate": None, "tipo_cadastro": "c.tipo_contrato"}
 _SEM_EXCECAO = ("FALSE AS bate_por_excecao, NULL::text AS excecao_motivo, NULL::text AS excecao_por, "
@@ -155,6 +194,14 @@ def _trechos_colaborador(conn: Connection) -> dict:
         # com ele mesmo: "ele tá bloqueando pq meu cadastro é de Prolabore"). Só a pessoa de teste; as horas
         # continuam fora das contas de CTPS (`relatorios.conta_horas`).
         trechos["nao_bate"] = f"CASE WHEN COALESCE(pc.ensaio, FALSE) THEN NULL::text ELSE ({trechos['nao_bate']}) END"
+    # O VÍNCULO NA BASE ERP (25/11/2026, o dono: "só aparece falta de 8 pessoas (…) horas extras, pouquíssimas").
+    # Com a planilha, o "Tipo" vinha "CTPS"; com o cadastro do ERP como base (desde 17/11), vinha o TIPO DE CONTRATO
+    # ("CLT_INDETERMINADO"…) — e `relatorios.conta_horas`, que só aceitava "CTPS", tirava todo mundo de carteira dos
+    # relatórios e do fechamento. Agora vem o VÍNCULO do cadastro (CTPS / PRESTADOR) e, sem ele, o tipo de contrato.
+    if trechos.get("tipo_cadastro") == "c.tipo_contrato" and _tem_tipo_contrato(conn) and db.um(
+            conn, """SELECT 1 AS x FROM information_schema.columns WHERE table_schema = 'public'
+                      AND table_name = 'colaboradores' AND column_name = 'vinculo'"""):
+        trechos["tipo_cadastro"] = "COALESCE(NULLIF(btrim(c.vinculo), ''), NULLIF(btrim(c.tipo_contrato), ''))"
     # O que a planilha diz, mesmo quando uma exceção passa por cima — a janela da pessoa mostra os dois.
     trechos["nao_bate_planilha"] = trechos["nao_bate"]
     # BATE PONTO POR EXCEÇÃO (31/10/2026, migração 025; o dono: "são exatamente as regras da planilha que eu quero
@@ -243,6 +290,15 @@ def colaborador_por_cpf(conn: Connection, cpf: str) -> Optional[dict]:
                  cpf=somente_digitos(cpf), jornada_padrao=JORNADA_PADRAO)
 
 
+def colaboradores_por_ids(conn: Connection, ids) -> dict[int, dict]:
+    """Várias pessoas numa consulta só (24/11/2026: a lista sem internet do aparelho fazia uma por pessoa)."""
+    ids = sorted({int(i) for i in ids or []})
+    if not ids:
+        return {}
+    return {int(p["id"]): p for p in db.todos(conn, _sql_colaborador(conn) + " WHERE c.id = ANY(:ids)",
+                                              ids=ids, jornada_padrao=JORNADA_PADRAO)}
+
+
 def colaborador_por_id(conn: Connection, colaborador_id: int) -> Optional[dict]:
     return db.um(conn, _sql_colaborador(conn) + " WHERE c.id = :id",
                  id=colaborador_id, jornada_padrao=JORNADA_PADRAO)
@@ -258,6 +314,36 @@ def obras_da_pessoa(conn: Connection, colaborador_id: int) -> set[int]:
     if p and p.get("obra_id"):
         obras.add(int(p["obra_id"]))
     return obras
+
+
+def obras_de_varias_pessoas(conn: Connection,
+                            ids: list[int]) -> dict[int, set[int]]:
+    """O mesmo que `obras_da_pessoa`, para MUITA gente, em duas consultas.
+
+    ⚑ POR QUE EXISTE (30/11/2026). `obras_da_pessoa` custa DUAS idas ao banco
+    por pessoa, e a tela de validações do ponto a chamava dentro de um laço de
+    até mil ocorrências — até **2.000 consultas numa abertura de tela**. Na
+    tela de Saúde que o dono mandou, essa rota aparecia com **14,8 segundos de
+    média** e 49 s no pior caso: a segunda que mais consumia o sistema.
+
+    Com 4 pistas (1 worker × 4 threads), uma abertura dessas segurava uma
+    delas por quinze segundos — e é por isso que o financeiro travava quando o
+    DP ia conferir o ponto.
+    """
+    ids = [int(i) for i in dict.fromkeys(ids) if i]
+    if not ids:
+        return {}
+    saida: dict[int, set[int]] = {i: set() for i in ids}
+    for l in db.todos(conn, """
+            SELECT colaborador_id, obra_id FROM ponto.colaborador_obras
+             WHERE colaborador_id = ANY(:ids)
+        """, ids=ids):
+        saida.setdefault(int(l["colaborador_id"]), set()).add(int(l["obra_id"]))
+    for l in db.todos(conn, _sql_colaborador(conn) + " WHERE c.id = ANY(:ids)",
+                      ids=ids, jornada_padrao=JORNADA_PADRAO):
+        if l.get("obra_id"):
+            saida.setdefault(int(l["id"]), set()).add(int(l["obra_id"]))
+    return saida
 
 
 def funcoes_de(conn: Connection, ids: list[int]) -> dict[int, str]:

@@ -28,7 +28,7 @@ from flask import jsonify, render_template_string, request
 from app.apps.erp import routes as R
 from app.apps.erp.routes import bp, login_obrigatorio, permissao
 
-from . import core, db, painel, telegram_cadastro as tc
+from . import comprovantes, core, db, painel, telegram_cadastro as tc
 
 logger = logging.getLogger("mensageria.gestao")
 
@@ -37,6 +37,18 @@ ABAS = [
     ("msg_tipos", "Tipos e canais", "erp.mensagens_pagina_tipos"),
     ("msg_envios", "Enviadas", "erp.mensagens_pagina_envios"),
     ("msg_telegram", "Cadastro do Telegram", "erp.mensagens_pagina_telegram"),
+    # ⚑ ABA NOVA EM 17/11/2026, e ela existe para DESENTULHAR a anterior. Ele,
+    # olhando o "Cadastro do Telegram": *"a tela, eu estou achando que está
+    # meio poluída, porque está misturando o cadastro com o convite pelo
+    # WhatsApp. Aí tem a migração da planilha, está meio bagunçado."*
+    #
+    # Tinha razão: numa página só havia a GESTÃO das pessoas (quem recebe, quem
+    # não, quem está com problema) e a CONFIGURAÇÃO do convite (automático,
+    # intervalos, texto) mais a migração da planilha — que se mexe uma vez na
+    # vida. Coisa de todo dia e coisa de uma vez não dividem página.
+    ("msg_convite", "Convite e migração", "erp.mensagens_pagina_convite"),
+    # 02/12/2026 — a cópia do comprovante para quem acompanha a obra
+    ("msg_comprovantes", "Encaminhar comprovantes", "erp.mensagens_pagina_comprovantes"),
 ]
 MODULO = {
     "chave": "mensagens", "nome": "Mensagens", "sigla": "MSG",
@@ -134,8 +146,10 @@ def mensagens_api_tipos():
         res = core.resumo(conn)
     for t in tipos:
         t["atualizado_em"] = t["atualizado_em"].isoformat() if t.get("atualizado_em") else ""
+    with db.conexao() as conn:
+        bloqueia = core.bloqueia_desligados(conn)
     return jsonify({"ok": True, "tipos": tipos, "politicas": core.POLITICAS, "resumo": res,
-                    "credenciais": _credenciais()})
+                    "credenciais": _credenciais(), "bloquear_desligados": bloqueia})
 
 
 @bp.route("/erp/api/mensagens/politica", methods=["POST"])
@@ -159,6 +173,11 @@ def mensagens_api_politica():
 def mensagens_api_parametros():
     d, quem = _corpo(), _quem()
     with db.conexao() as conn:
+        if "bloquear_desligados" in d:
+            liga = d["bloquear_desligados"] in (True, 1, "1", "true", "sim")
+            core.gravar_parametro(conn, core.BLOQUEAR_DESLIGADOS, "1" if liga else "0", quem)
+            logger.info("Mensagens: bloqueio de desligados %s por %s",
+                        "LIGADO" if liga else "DESLIGADO", quem)
         if "whatsapp_ligado" in d:
             ligado = d["whatsapp_ligado"] in (True, 1, "1", "true", "sim")
             core.gravar_parametro(conn, core.WHATSAPP_LIGADO, "1" if ligado else "", quem)
@@ -177,17 +196,66 @@ def mensagens_api_parametros():
 @permissao("ver_mensagens")
 @_api
 def mensagens_api_enviadas():
+    from .painel import envios_com_pessoa
     a = request.args
     with db.conexao() as conn:
-        linhas = core.listar_envios(conn, tipo=core.normalizar_chave(a.get("tipo", "")),
-                                    canal=(a.get("canal") or "").strip().lower()[:20],
-                                    status=(a.get("status") or "").strip().upper()[:20],
-                                    busca=(a.get("busca") or "")[:60],
-                                    dias=int(a.get("dias") or 7), limite=int(a.get("limite") or 300))
+        linhas = envios_com_pessoa(conn, tipo=core.normalizar_chave(a.get("tipo", "")),
+                                   canal=(a.get("canal") or "").strip().lower()[:20],
+                                   status=(a.get("status") or "").strip().upper()[:20],
+                                   busca=(a.get("busca") or "")[:60],
+                                   dias=int(a.get("dias") or 7), limite=int(a.get("limite") or 300))
     for l in linhas:
         l["criado_em"] = l["criado_em"].isoformat() if l.get("criado_em") else ""
         l["tipo_nome"] = core.nome_do_tipo(l["tipo"])
     return jsonify({"ok": True, "envios": linhas, "retencao_dias": core.RETENCAO_DIAS})
+
+
+# ---------------------------------------------------------------------------
+# O TESTE ACEITA TELEFONE **OU** ID DO TELEGRAM (17/11/2026)
+#
+# Pedido dele: *"quando eu boto o Telegram, o canal, fica até incompatível a
+# digitação do ID. (…) Eu gostaria de poder botar também o ID. Tipo assim, você
+# botar o ID ou o telefone, porque fica mais uma opção, mais direta de teste."*
+#
+# Ele tinha acabado de ganhar a coluna do ID na lista de cadastros — então o
+# caminho natural é copiar o ID de lá e colar aqui. Antes o campo só aceitava
+# telefone, e a máscara de telefone ainda atrapalhava a digitação do número.
+#
+# ⚑ COMO O SISTEMA SABE QUAL É QUAL, sem adivinhar: um ID do Telegram tem 9 ou
+# 10 dígitos e um telefone brasileiro com DDD tem 10 ou 11 — eles SE SOBREPÕEM,
+# então contar dígitos erraria. Em vez disso o sistema PROCURA o valor entre os
+# IDs já cadastrados: achou, é ID; não achou, é telefone. E a resposta diz qual
+# dos dois ele usou, para ele ver na hora se a leitura foi a esperada.
+# ---------------------------------------------------------------------------
+def _destino_do_teste(canal: str, bruto: str) -> tuple[str, str, str]:
+    """Devolve (tipo, valor, como_aparece). `tipo` é "chat" ou "telefone"."""
+    valor = re.sub(r"[^\d-]", "", str(bruto or ""))
+    digitos = re.sub(r"\D", "", valor)
+    if not digitos:
+        raise ValueError("informe o telefone com DDD"
+                         + (" ou o ID do Telegram" if canal == "telegram" else ""))
+    # ⚑ O ID SÓ VALE PARA O TELEGRAM. No WhatsApp um ID de Telegram não quer
+    # dizer nada, e aceitá-lo ali mandaria mensagem para um número inventado.
+    if canal == "telegram":
+        with db.conexao() as conn:
+            achado = db.um(conn, """SELECT chat_id, nome, telefone
+                                      FROM mensageria.telegram_cadastros
+                                     WHERE chat_id = :c AND ativo""", c=valor)
+        if achado:
+            quem = (achado["nome"] or "").strip()
+            return "chat", valor, f"ID {valor}" + (f" ({quem})" if quem else "")
+        # Grupo do Telegram tem ID negativo, e não existe telefone negativo:
+        # aqui não há ambiguidade nenhuma.
+        if valor.startswith("-"):
+            return "chat", valor, f"ID {valor}"
+    if len(digitos) < 10:
+        raise ValueError(
+            "informe o telefone com DDD"
+            + (" — ou um ID do Telegram que já esteja cadastrado "
+               "(a aba Cadastro do Telegram mostra os IDs)"
+               if canal == "telegram" else ""))
+    tel = digitos if digitos.startswith("55") else "55" + digitos
+    return "telefone", tel, f"telefone {tel}"
 
 
 @bp.route("/erp/api/mensagens/teste", methods=["POST"])
@@ -195,18 +263,17 @@ def mensagens_api_enviadas():
 @permissao("configurar_mensagens")
 @_api
 def mensagens_api_teste():
-    """Uma mensagem de teste para um telefone, pelo canal escolhido. Passa pela
-    chave geral do WhatsApp e pelo teto; fica no registro como "mensageria.teste"."""
+    """Uma mensagem de teste, pelo canal escolhido, para um telefone ou — no
+    Telegram — para um ID já cadastrado. Passa pela chave geral do WhatsApp e
+    pelo teto; fica no registro como "mensageria.teste"."""
     from app.apps import notificador
     d = _corpo()
     canal = str(d.get("canal") or "").strip().lower()
-    telefone = re.sub(r"\D", "", str(d.get("telefone") or ""))
     if canal not in ("telegram", "whatsapp"):
         raise ValueError("escolha o canal: telegram ou whatsapp")
-    if len(telefone) < 10:
-        raise ValueError("informe o telefone com DDD")
-    if not telefone.startswith("55"):
-        telefone = "55" + telefone
+    # `destino` é o nome novo; `telefone` continua aceito para não quebrar quem
+    # já chamava esta rota.
+    tipo, valor, como = _destino_do_teste(canal, d.get("destino") or d.get("telefone"))
     texto = f"✅ Teste da Mensageria do ERP BWS, pedido por {_quem() or 'um administrador'}."
     if canal == "whatsapp":
         with db.conexao() as conn:
@@ -215,18 +282,25 @@ def mensagens_api_teste():
             cabe, motivo = core.cabe_no_teto(conn)
         if not cabe:
             raise ValueError(motivo)
-        r = notificador._wa_enviar_texto(telefone, texto)
+        r = notificador._wa_enviar_texto(valor, texto)
         status = "ENVIADO" if r.get("ok") else "FALHOU"
+    elif tipo == "chat":
+        r = notificador._tg_notificar(chat_id=valor, mensagem=texto)
+        status = notificador._status_tg(r)
     else:
-        r = notificador._tg_notificar(telefone=telefone, mensagem=texto)
+        r = notificador._tg_notificar(telefone=valor, mensagem=texto)
         status = notificador._status_tg(r)
     with db.conexao() as conn:
-        core.registrar(conn, tipo="mensageria.teste", canal=canal, destinatario=telefone, cpf="",
+        core.registrar(conn, tipo="mensageria.teste", canal=canal, destinatario=valor, cpf="",
                        texto=texto, nome_arquivo="", status=status,
                        detalhe=str(r.get("detalhe") or r.get("erro") or ""), origem="tela Mensagens")
     if not r.get("ok"):
-        return jsonify({"ok": False, "erro": f"não saiu: {r.get('detalhe') or r.get('erro') or r}"}), 502
-    return jsonify({"ok": True, "status": status})
+        return jsonify({"ok": False,
+                        "erro": f"não saiu para o {como}: "
+                                f"{r.get('detalhe') or r.get('erro') or r}"}), 502
+    # ⚑ A RESPOSTA DIZ PARA ONDE FOI. Sem isso, "enviado" não responde a
+    # pergunta que o teste existe para responder.
+    return jsonify({"ok": True, "status": status, "destino": como, "tipo": tipo})
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +311,15 @@ def mensagens_api_teste():
 @permissao("ver_mensagens")
 def mensagens_pagina_telegram():
     return _pagina("msg_telegram")
+
+
+@bp.route("/erp/mensagens/convite")
+@login_obrigatorio
+@permissao("ver_mensagens")
+def mensagens_pagina_convite():
+    """O convite pelo WhatsApp e a migração da planilha — o que se configura
+    uma vez, fora da tela de gestão de todo dia (17/11/2026)."""
+    return _pagina("msg_convite")
 
 
 def _iso(v):
@@ -426,5 +509,126 @@ def mensagens_api_pessoa(colaborador_id: int):
         m["texto"] = (m.get("texto") or "")[:200]
     return jsonify({"ok": True, **d})
 
+
+
+# O ID do Telegram da pessoa, editável pela ficha (23/11/2026). Duas passadas:
+# a primeira confere no Telegram e devolve de quem é a conta; a segunda, com
+# "confirmar", grava. Quem mexe é quem configura as mensagens — é a mesma
+# alçada do "desligar" da aba Cadastro do Telegram.
+@bp.route("/erp/api/mensagens/pessoa/<int:colaborador_id>/telegram", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_pessoa_telegram(colaborador_id: int):
+    d = _corpo()
+    with db.conexao() as conn:
+        try:
+            r = tc.trocar_telegram_da_pessoa(conn, colaborador_id, str(d.get("chat_id") or ""),
+                                             por=_quem(), confirmar=bool(d.get("confirmar")))
+        except LookupError:
+            return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    return jsonify({"ok": True, **r})
+
+
+# ---------------------------------------------------------------------------
+# ENCAMINHAR COMPROVANTES (02/12/2026) — quem recebe a cópia do comprovante de
+# quais obras. A regra mora em `comprovantes.py`; aqui só a tela.
+# ---------------------------------------------------------------------------
+COMPROVANTES_ATRASADO = ("O encaminhamento de comprovantes ainda não está instalado no banco. Um "
+                         "administrador precisa abrir Configurações › Manutenção do banco e apertar "
+                         "“Aplicar atualizações do banco” (atualização 135).")
+
+
+@bp.route("/erp/mensagens/comprovantes")
+@login_obrigatorio
+@permissao("ver_mensagens")
+def mensagens_pagina_comprovantes():
+    return _pagina("msg_comprovantes")
+
+
+@bp.route("/erp/api/mensagens/comprovantes")
+@login_obrigatorio
+@permissao("ver_mensagens")
+@_api
+def mensagens_api_comprovantes():
+    obra = request.args.get("obra")
+    with db.conexao() as conn:
+        if not comprovantes.instalado(conn):
+            return jsonify({"ok": True, "banco_atrasado": True, "erro": COMPROVANTES_ATRASADO})
+        linhas = comprovantes.listar(conn, obra_id=int(obra) if obra and obra.isdigit() else None)
+        escolhidas = {i for l in comprovantes.listar(conn) for i in l["obras"]}
+        obras = db.todos(conn, """SELECT id, codigo, nome, status FROM public.obras
+                                   WHERE status = 'ATIVA' OR id = ANY(:e) ORDER BY codigo""", e=list(escolhidas))
+        politica = core.politica_do_tipo(conn, comprovantes.TIPO)
+        wa_ligado = core.whatsapp_ligado(conn)
+    from app.apps.erp.core.comum.rotulos import rotulo_da_obra
+    for l in linhas:
+        for k in ("criado_em", "atualizado_em", "ultima_copia"):
+            l[k] = _iso(l.get(k))
+    return jsonify({"ok": True, "destinos": linhas, "politica": politica, "whatsapp_ligado": wa_ligado,
+                    "obras": [{"id": o["id"], "rotulo": rotulo_da_obra(o["codigo"], o["nome"]),
+                               "ativa": o["status"] == "ATIVA"} for o in obras]})
+
+
+@bp.route("/erp/api/mensagens/comprovantes", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_salvar():
+    with db.conexao() as conn:
+        if not comprovantes.instalado(conn):
+            raise ValueError(COMPROVANTES_ATRASADO)
+        try:
+            d = comprovantes.salvar(conn, _corpo(), _quem())
+        except LookupError:
+            return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    for k in ("criado_em", "atualizado_em", "ultima_copia"):
+        d[k] = _iso(d.get(k))
+    return jsonify({"ok": True, "destino": d})
+
+
+@bp.route("/erp/api/mensagens/comprovantes/remover", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_remover():
+    try:
+        ident = int(_corpo().get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    with db.conexao() as conn:
+        try:
+            comprovantes.remover(conn, ident, _quem())
+        except LookupError:
+            return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/comprovantes/grupos")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_grupos():
+    """Os grupos do WhatsApp em que o número da BWS está, com o ID — para não
+    precisar descobrir o ID por fora (02/12/2026)."""
+    return jsonify({"ok": True, "grupos": comprovantes.grupos_do_whatsapp()})
+
+
+@bp.route("/erp/api/mensagens/comprovantes/teste", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_comprovantes_teste():
+    """Manda uma mensagem de teste a UM destinatário, pelo mesmo caminho da
+    cópia — é o jeito de saber, antes do primeiro comprovante, se o ID do grupo
+    está certo e se o número da BWS está no grupo."""
+    try:
+        ident = int(_corpo().get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    r = comprovantes.testar(ident, _quem())
+    if r is None:
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    return jsonify({"ok": True, **r})
 
 _registrar_no_menu()

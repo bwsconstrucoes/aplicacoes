@@ -1,0 +1,1167 @@
+# HISTÓRICO — ERP · Obras e Arquivo
+
+Memória **desta área**. O chat é descartável; isto não.
+
+⚑ **ESTE ARQUIVO NASCEU EM 18/11/2026**, quando o dono dividiu o chat do ERP em
+quatro. O pedido dele, com as palavras dele:
+
+> *"Talvez assim separar mais: a parte de pessoal eu trato no chat, a parte de
+> suprimento eu trato no outro chat, porque assim uma coisa que eu vejo numa
+> área eu jogo lá, e a outra coisa que eu vejo na outra área eu jogo no outro
+> chat. Eu acho que tem como evoluir mais rápido dessa forma."*
+
+⚠️ **O PASSADO DESTA ÁREA NÃO ESTÁ AQUI — está em `HISTORICO.md`**, que até
+18/11/2026 guardava o ERP inteiro (12 mil linhas). Ele **não foi quebrado**, de
+propósito: repartir doze mil linhas de memória por adivinhação perderia
+contexto, e perder memória é o pior estrago possível neste repositório. Então:
+
+- **procurar o passado** → `HISTORICO.md`, buscando por "obra", "contrato", "diário", "arquivo", "documento", "agenda", "acompanhamento"
+- **escrever o novo** → aqui
+
+**Leitura desta área, além do `HISTORICO.md`:** `GESTAO_DOCUMENTOS.md`,
+`ACOMPANHAMENTO.md`, `CRONOGRAMA.md`.
+
+---
+
+## Onde o trabalho está
+
+Cadastro de obra (contrato, matrícula CNO, ART, OS), diário de obra,
+o Arquivo (catálogo de documentos, validade, sigilo), agenda e
+acompanhamento de processos.
+
+---
+
+## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
+
+**NADA FALTA PUBLICAR NESTA ÁREA (03/12/2026).** A última leva foi para a
+`main`: o **bloco único com cara de documento** na tela da fiscalização e a
+**foto do anexo que nunca mais é cortada**, com a regra nova de quantas cabem
+por folha. **Sem migração nova** — a 134 (`diario_links`) foi publicada antes e
+ele já apertou o botão; a **135 é da mensageria**, não desta área. A `main`
+tinha andado duas vezes (Análise de SPs e mensageria); as duas vieram para o
+ramo sem conflito, e a suíte inteira com banco de verdade deu **13.611
+passados, 274 pulados, zero falhas (RC=0)**.
+
+**JÁ PUBLICADO, mas ainda esperando UMA AÇÃO DELE (de 24/11/2026):** o espelho
+da C. Diários — a aba corrigida, treze campos novos e a fase — está na `main` e
+no ar. O código não falta mais; o que falta é ele rodar a importação.
+
+**⚠️ ELE PRECISA RODAR A IMPORTAÇÃO** em Importar ›
+Cadastro das obras (C. Diários): apertar "Conferir sem gravar" — **não precisa
+baixar nada, a leitura é online** — e, se bater, "Completar o cadastro".
+**Nada muda sozinho.** Esperado: ~179 obras mudam de fase e **98 somem do
+diário**.
+
+Publicado e no ar: o filtro de fase no diário (19/11) e, de 24/11, a mudança
+de fase como função de serviço (`core/cadastros/obras.mudar_fase`).
+
+**Dito a ele e ainda não decidido:**
+
+- **Ele vai enxugar as fases.** Palavras dele, em 19/11: *"depois eu vou dar
+  até uma enxugada nessas fases."* Quando isso vier, mexe em `FASES_OBRA` e em
+  `FASES_ENCERRADAS`, em `core/cadastros/obras.py`, e na lista repetida dentro
+  do `erp_diario.html` (`FASES_FORA`) — os três juntos.
+- **A mesma régua vale para outras telas?** O filtro de fase hoje é só do
+  diário. A caixinha de obra do **pedido ao DP** (`portal.py`,
+  `obras_para_escolher`) e a tela de **Obras** continuam mostrando tudo. Para
+  o pedido ao DP isso parece certo (desligar alguém de obra que acabou é caso
+  real), mas é decisão dele.
+- **Ineficiência relatada, não consertada:** o painel "onde está faltando
+  diário" faz **uma consulta ao banco por obra**, mais uma — com 80 obras são
+  81 idas. O quadro do mês, ao lado, já resolve a mesma conta em uma consulta
+  só. Esconder as concluídas cortou o número, mas a forma continua errada.
+
+O que estava pendente antes da divisão dos chats está em `HISTORICO.md`, na
+seção "PENDENTE AGORA".
+
+⚠️ **Perguntar ao dono** se o que está escrito lá já aconteceu — o estado do
+mundo muda entre uma sessão e outra, e ele é a única fonte disso.
+
+---
+
+## Decisões desta área
+
+### 02/12/2026 (4) — A foto do anexo nunca mais é cortada, e a folha cede antes dela
+
+Ele, imprimindo um diário com fotos:
+
+> *"A foto está saindo cortada. A gente não pode cortar a foto (…) as
+> informações de geolocalização não aparecem, a própria foto não aparece por
+> completo."*
+
+**A causa:** a foto era esticada até ENCHER o quadro, e o que sobrava era
+jogado fora (`object-fit: cover`). Como o carimbo da geolocalização é uma
+tarja no PÉ da imagem, ele era sempre o primeiro a morrer. Medido em folha A4
+de verdade:
+
+| Fotos na folha | Foto em pé | Foto deitada |
+|---|---|---|
+| 1 ou 2 | perdia **57%** da altura — carimbo inteiro | perdia 24% da largura |
+| 3 ou 4 | perdia 12% — parte do carimbo | perdia **36%** da largura — o nome da obra e parte da coordenada |
+| 5 ou 6 | perdia **42%** — carimbo inteiro | perdia 2% |
+
+**A SEGUNDA medição é a que mais vale guardar**, porque ela desmancha a
+intuição: o que define o tamanho impresso de uma foto **não é o formato dela
+— é quantas FILEIRAS a folha tem**. A foto em pé é limitada pela ALTURA da
+fileira, não pela largura; por isso ela sai do mesmo tamanho numa folha de 2
+e numa de 4 (8,3 × 11,1 cm), e só despenca na de 6 (5,2 × 7,0 cm). A deitada
+é igual em 4 e em 6.
+
+⚑ **O que isso derruba:** eu havia proposto AGRUPAR as fotos por formato (as
+em pé numa folha, as deitadas em outra) e avisado que a ordem poderia se
+perder. **A pergunta dele foi o que obrigou a conta certa** — *"e se tiver uma
+foto em pé e uma deitada, o que acontece?"*. Não precisa agrupar nada: as duas
+cabem na mesma folha, inteiras e grandes. **A ordem das fotos nunca muda**, e
+não deve mudar: a sequência conta a história do dia.
+
+**A regra escolhida por ele** — *"faz assim, mais folha e foto maior"* — está
+em `core/diario_fotos.folhas_do_anexo`, com a tabela da medição no docstring:
+
+- folha que tem **ao menos uma foto em pé** para em **4**;
+- folha só de **fotos deitadas** vai até **6**;
+- 1 ou 2 fotos continuam saindo grandes, uma por fileira.
+
+Seis fotos misturadas, que antes saíam numa folha só com as em pé do tamanho
+de foto de carteira, agora saem em duas folhas com 11,1 cm de altura.
+
+**O formato de cada foto sai de graça:** a imagem já é aberta para ser
+encolhida (`_menor`), e é lá que se lê se ela está em pé. Foto que não abriu
+conta como em pé — o lado seguro, porque supor "deitada" poria seis numa
+folha e encolheria uma foto que ninguém conferiu.
+
+**Como foi conferido:** folha impressa de verdade, com seis fotos (três em pé
+e três deitadas, alternadas), aberta no navegador pela rota do link do fiscal.
+Duas folhas de anexo (4 e 2), numeração de 1 a 6 na ordem, **nenhuma foto
+cortada**, e os tamanhos batendo com a medição: 83,2 × 110,9 mm em pé,
+93,9 × 70,4 mm deitada, 147,8 × 110,9 mm na folha de duas. Mais 10 testes
+novos em `tests/test_diario_folhas_do_anexo.py`.
+
+⚠️ **Mexeu em `core/diario.py` e nos modelos de papel** — o anexo é o mesmo
+nos três modelos (BWS, BWS ampliado e o do órgão), então a mudança vale para
+os três.
+
+---
+
+### 02/12/2026 (3) — A tela do fiscal virou UM bloco, com cara de documento
+
+Pedido dele depois de ver a tela já reusando o diário:
+
+> *"Existem vários blocos na tela (…) o que eu queria? Que tivesse mais com
+> cara de diário final (…) é como se a gente fosse condensar, colocando as
+> informações todas num bloco só, como se fosse o bloco do dia (…) o cabeçalho
+> com os dados da obra mais resumido também, conforme similar ao que aparece
+> no diário impresso, dando destaque apenas ao bloco do registro da
+> fiscalização como já está (…) tirar as cores."*
+
+**O que mudou:** no modo fiscal a tela monta **dois cartões** em vez de sete —
+o diário inteiro como documento e, embaixo, a caixa da fiscalização. A ordem
+dentro do bloco é a do papel (`erp_diario_papel_bws.html`): identificação
+curta, depois relato, histórico, equipamentos, ocorrências, material e
+efetivo. O efetivo sai resumido como no papel ("equipe composta por 22" mais a
+contagem por função em duas colunas); nome e horário ficam recolhidos.
+
+**Por que o modo de LANÇAMENTO continua com sete blocos:** é neles que moram
+os botões (acrescentar equipamento, acrescentar quem não bate ponto, repetir o
+dia). Condensar a tela de quem escreve esconderia esses botões.
+
+**Sem cor é regra, não falta de capricho:** num documento a cor é hierarquia.
+O azul de "preenchido pelo sistema" e o âmbar da fiscalização servem a quem
+DIGITA — dizem onde se escreve e onde não. Quem lê o diário pronto não digita
+em lugar nenhum, então a única cor que sobra é a da fiscalização, que tem
+outro dono. Tirar as outras é o que faz a dela significar alguma coisa.
+
+**Dois defeitos achados OLHANDO a tela, não lendo o código:**
+
+1. A ficha de identificação usa `auto-fit`, e com isso a última linha quase
+   nunca fecha — o vão de 1px entre células virava uma **faixa cinza vazia**
+   atravessando a ficha. O fio passou a ir em cada célula.
+2. O recado *"o ponto não respondeu, o efetivo pode ser acrescentado à mão"*
+   estava aparecendo **para quem fiscaliza**. É instrução interna da BWS: num
+   documento que o órgão lê, isso é defeito nosso vestido de informação da
+   obra. Some no modo fiscal.
+
+**Também:** o prazo agora aparece em obra sem data de término no cadastro (só
+o decorrido), como o papel já fazia.
+
+**Como foi conferido:** banco descartável semeado com obra, diário completo e
+link; página aberta no navegador em 1280px e em 390px (celular) — dois
+cartões, sem erro de JavaScript nem resposta 4xx. Testes de diário, telas e
+assistente com banco de verdade: RC=0.
+
+⚠️ **Mexeu em `templates/erp_diario.html` e `static/erp.css`** (compartilhados).
+
+---
+
+### 02/12/2026 (2) — A tela do fiscal É a tela do diário. Eu inventei duas antes de entender
+
+**Ele teve de dizer TRÊS vezes**, e as três estão aqui porque o erro é meu e é
+de um tipo que se repete:
+
+> 1ª: *"Não precisa ter construído tudo novo."*
+> 2ª: *"Diário é diário (…) deve aparecer um sidebar, pode ser inclusive igual."*
+> 3ª: *"Eu ainda não entendi porque que você inventou tanta moda. A gente já
+> tem uma plataforma pronta, que na minha opinião era para ter utilizado ela
+> como referência. A única diferença é que as informações, na tela de
+> preenchimento, não estariam da forma que é apresentada hoje — não seriam
+> mais campos, seriam já o diário meio que preenchido. E a caixa lá para
+> registrar as informações da fiscalização, com o calendário no sidebar do
+> mesmo jeito, mostrando o período que está liberado no link. Aí você cria uma
+> situação diferente e que está lento de carregar."*
+
+⚑ **O MECANISMO DO ERRO, escrito para não voltar:** na primeira vez eu tratei
+"tela para quem é de fora" como **tela nova**. Na segunda, corrigi as CORES e a
+ESTRUTURA — e continuei escrevendo uma tela nova, só que parecida. Reusar não é
+imitar: é **servir a mesma tela**.
+
+A pergunta que teria evitado as duas voltas: *"isto que eu vou escrever já
+existe no sistema?"* O diário com calendário no sidebar existia desde sempre.
+
+#### Como ficou: `modo_fiscal`, e só isso
+
+A rota `/erp/fiscal/<token>` **renderiza `erp_diario.html`**. Não existe tela
+do fiscal. Três coisas mudam:
+
+| | |
+|---|---|
+| **A moldura** | `erp_base.html` esconde o menu, o Sair, o Portal e o assistente quando `modo_fiscal`. O resto do base — estrutura, gaveta no celular, `api()`, `perguntar()`, as máscaras — vale igual |
+| **As permissões** | `PODE_LANCAR` é falso, então a tela **já sabe** se desenhar só de leitura. Zero código novo para isso |
+| **As portas** | `enderecoDaVez()` troca `/erp/api/diario/<obra>...` por `/erp/fiscal/<token>/...`. **Fica num lugar só**, de propósito: espalhar `if (MODO_FISCAL)` pelas vinte chamadas seria pedir para a vigésima primeira esquecer |
+
+Somem do sidebar: escolher obra (é uma), o quadro do mês (é uma obra) e a
+busca por texto (varre a obra inteira, e o link vale um período). **Fica o
+calendário**, que era o pedido.
+
+#### ⚑ SÓ LEITURA PASSOU A MOSTRAR O DIÁRIO PREENCHIDO
+
+*"Não seriam mais campos, seriam já o diário meio que preenchido."* Virou um
+ajudante (`lido()`) e uma classe (`.campo-lido`, no `erp.css`).
+
+**O ganho não é só do fiscal**, e é por isso que a mudança é na tela e não num
+modo: campo desabilitado é um convite que não abre — a pessoa clica, não
+acontece nada, e a tela parece quebrada. **Quem só OLHA o diário dentro do ERP
+ganha o mesmo.** Campo vazio aparece como traço: num documento, o branco é
+informação.
+
+Saíram da vista de quem é de fora, também: o aviso "o papel vai sair sem
+assinatura identificada" (é cobrança do CADASTRO, interna), as dicas de
+preenchimento e a menção ao Google Drive.
+
+#### A LENTIDÃO — ele sentiu antes de eu medir
+
+A tela inventada carregava **o período inteiro de uma vez, com todas as fotos
+embutidas em base64**, porque mostrava tudo empilhado numa página. Medido num
+mês real com 86 fotos:
+
+| | Tela inventada | Tela do diário |
+|---|---|---|
+| idas ao banco | **427** | 17 por dia |
+| tempo | **2,35 s** | **30 ms** |
+| tamanho | **464 KB** | **3 KB** |
+
+E eram fotos de teste; com foto de celular de verdade seriam megabytes. **A
+causa era o desenho, não o código:** a tela do diário nunca teve esse problema
+porque sempre carregou um dia.
+
+A rota `/erp/fiscal/<token>/dados` foi **removida** — deixá-la seria manter a
+porta lenta aberta.
+
+#### A porta nova de maior risco: a FOTO
+
+A foto é servida como arquivo, por número (`/erp/fiscal/<token>/anexo/<id>`).
+Sem conferência, bastaria trocar o número no endereço para o link virar porta
+para o arquivo inteiro do ERP. São **três perguntas, e as três têm de bater**:
+é foto de DIÁRIO, de um diário DAQUELA obra, num dia DENTRO do período. Falhou
+uma, é "não encontrado" — nunca "sem permissão", que confirmaria o número.
+Travado em teste, inclusive com um anexo que não é foto de diário.
+
+#### O que foi exercitado no navegador
+
+Abrir pelo link, trocar de dia **pelo calendário**, ver as 4 fotos carregarem
+de verdade, registrar a observação, e um dia fora do período sendo recusado
+com recado em português. Zero campos editáveis na tela, 7 campos lidos.
+
+⚠️ **Arquivos compartilhados mexidos:** `erp_base.html` (o guard da moldura),
+`erp_diario.html`, `routes.py` e `erp.css`. É a maior superfície compartilhada
+que este chat tocou — vale não rodar outro chat nesses arquivos na mesma hora.
+
+### 02/12/2026 — A tela do fiscal refeita no padrão da casa, e o porquê de ela ter nascido errada
+
+**Ele abriu o link de um mês e cortou:**
+
+> *"Não tá legal a apresentação do diário. Diário é diário. Eu fiz link de um
+> mês e fica tudo junto, um abaixo do outro. **Não precisa ter construído tudo
+> novo.** Acho que deve aparecer um sidebar, pode ser inclusive igual, com as
+> informações da obra, os dias lançados e tudo mais. Além disso todas as
+> informações do diário que estão preenchidas: cabeçalho, tempo, relato, equipe
+> etc. (…) E você alterou as cores. Aqui tá verde, isso não é o nosso padrão."*
+
+⚑ **A CAUSA, e ela é a mesma das três queixas:** eu tratei "tela para quem é de
+fora" como **tela nova**, e inventei paleta, estrutura e formato. Nada disso
+precisava existir — o ERP já tem os três. A regra "um cadastro, uma porta" tem
+uma irmã que não estava escrita e agora está: **tela nova não inventa aparência;
+veste a do sistema.**
+
+| O que eu tinha feito | O que vale |
+|---|---|
+| paleta própria (verde `#0f766e`) | **`erp.css`**, com o azul da casa. A paleta vem de graça |
+| um rolo com o mês inteiro, um dia embaixo do outro | **`.corpo` + `.filtros` + `.principal`**, a mesma estrutura do ERP: a esquerda lista os dias, a direita mostra UM |
+| um resumo do dia | **o dia inteiro**: tempo, horário, efetivo, equipe por função, relato, ocorrências, histórico, equipamentos e se a fiscalização esteve |
+| sem fotos | **fotos na tela**, e clicar abre grande |
+| sem impressão | **"Imprimir / salvar em PDF"**, abrindo a MESMA folha que a obra imprime |
+| "Guardar a observação" | **"Registrar observação"** — o mesmo rótulo de dentro do diário |
+
+**A folha impressa é a mesma, e isso é decisão, não preguiça:** `/erp/fiscal/
+<token>/papel` chama o mesmo `relatorio` e o mesmo modelo do contrato da obra.
+Desenhar uma segunda folha "do fiscal" criaria dois documentos com o mesmo
+nome, e no dia em que divergissem ninguém saberia qual vale. Ela respeita prazo
+e revogação como as outras portas — link revogado responde 403.
+
+**O que continua sem `erp_base.html`**, e continua de propósito: quem abre é de
+outro órgão. O menu de 38 telas, o assistente e a barra do ERP não são dele. As
+duas regras que o base dava (`.desc` e `.cartao h3`) moram na própria tela — são
+duas linhas; puxar o base inteiro traria o ERP para dentro da porta estreita.
+
+⚠️ **DUAS ARMADILHAS ACHADAS OLHANDO, que teste nenhum pegaria:**
+
+1. **`url_for('static', …)` dá 404** — a folha de estilo mora no blueprint do
+   ERP, então é `url_for('erp.static', …)`. A tela abria sem estilo nenhum.
+2. **A classe `.vazio` já existe no `erp.css`** e é o ESTADO VAZIO de uma tela
+   inteira: centralizado, com 40 px de altura. Usada como "campo sem valor",
+   esticou a célula do efetivo para **140 px** com um tracinho no meio. Medido
+   no navegador, não adivinhado. Renomeada para `.sem-valor`.
+
+**A lista traz os dias LANÇADOS** (as palavras dele: *"os dias lançados"*) — o
+mesmo recorte do papel. Cada dia tem uma marca: azul escrito, verde fechado
+pela obra, âmbar você já registrou.
+
+**Travado em `tests/test_diario_link_da_fiscalizacao_banco.py`** (21 casos, mais
+5 novos nesta leva). **Exercitada no navegador de ponta a ponta:** abrir, trocar
+de dia, ver as três fotos, ampliar uma, registrar a observação e ver a marca do
+dia virar âmbar na lista.
+
+### 01/12/2026 — O link do diário para a fiscalização
+
+**O pedido dele:** *"A gente precisa disponibilizar para fiscalização o acesso
+ao diário para eles visualizarem o diário e poderem adicionar os comentários
+da fiscalização (…) um link específico para aquele diário, para aquele período
+daquela obra (…) aquele link ele teria um prazo de validade."*
+
+**A escolha entre link e conta, e ela foi dele:** *"Era interessante eu acho
+que só o link mesmo com prazo. Gerar link do diário com prazo. Acabou (…)
+Vamos só com link; mais código, mais coisa, fica muita coisa. Eu quero uma
+coisa realmente simples (…) expira em, por padrão, 15 dias da geração do
+link."*
+
+#### Por que link e não conta
+
+O fiscal é de outro órgão e rotaciona. Conta significa criar, senha esquecida
+e remover quando ele sai — a BWS viraria o suporte de informática da
+prefeitura. E conta entra no ERP; o link abre **uma obra, um período, ler e
+comentar**.
+
+**O padrão já existia na casa:** a assinatura do contrato de empreita
+(27/11/2026) manda link para o empreiteiro, que é de fora e não tem login.
+Daí vieram o token aleatório, o resumo SHA-256 no lugar do token e o teto por
+endereço de internet. O que NÃO veio foi o código de 6 dígitos — ver abaixo.
+
+#### O que o link faz, e a porta é estreita de propósito
+
+| Quem tem o link | |
+|---|---|
+| **lê** | o diário dos dias daquele período, daquela obra, com as fotos |
+| **escreve** | a observação da fiscalização de cada um desses dias |
+| **não alcança** | mais nada do ERP |
+
+A conferência é no `core/diario_fiscal.py`, **nunca na tela**: campo escondido
+se mostra com o navegador. Há teste batendo na rota pública com `relato`,
+`sem_expediente` e `tempo_manha` no corpo — e o diário da obra não muda.
+
+**Diário FECHADO continua aceitando a observação**, a pedido dele: *"a gente
+fecha para a empresa, mas a fiscalização poder ainda colocar essa
+informação."* O fechamento é da obra sobre o relato da obra; a fiscalização
+costuma visitar depois. A função `observar_como_fiscalizacao` já era assim
+desde que nasceu — o link só a alcançou.
+
+#### ⚠️ O QUE O LINK NÃO PROVA, e ele decidiu sabendo
+
+**Sem código de confirmação, quem abre é quem tem o endereço** — e endereço se
+repassa num grupo de WhatsApp. Eu propus o código de 6 dígitos (o mesmo da
+assinatura do contrato) e ele recusou, com razão de uso: *"o máximo que ele vai
+colocar é uma informação da fiscalização"*.
+
+**O que segura, no lugar disso, é a atribuição vir de FORA:**
+
+1. o link nasce **nominal** — quem gera diz para QUEM está gerando (campo
+   obrigatório, e a tela explica por quê);
+2. a observação é gravada com esse nome, não com "fiscalização";
+3. ficam registrados quem gerou, quando, quantas aberturas, a última e o
+   endereço de internet de cada acesso.
+
+**O caminho de volta está desenhado:** ligar o código de 6 dígitos é
+acrescentar duas rotas e reusar o módulo da assinatura — nada do que está aqui
+precisaria ser refeito. Fica anotado para o dia em que um órgão exigir.
+
+#### Os números e os limites
+
+| | |
+|---|---|
+| Prazo padrão | **15 dias** da geração (pedido dele) |
+| Prazo máximo | 180 dias — link que vale um ano não é link, é conta sem senha |
+| Período por link | 92 dias, o mesmo teto do diário impresso |
+| Custo de abrir | uma consulta para achar o link + as do período. **Zero** ida à internet, **zero** leitura de planilha |
+
+**O token não fica guardado** — só o resumo SHA-256. Quem tiver o banco não
+tem os links, e quem perder o link gera outro (mais barato que poder
+recuperá-lo). A tela diz isso ao mostrar o link, porque ele aparece uma vez só.
+
+#### Onde está
+
+| | |
+|---|---|
+| migração | `134_link_do_diario_para_a_fiscalizacao.sql` — tabela `diario_links` |
+| regra | `core/diario_fiscal.py` |
+| rotas de dentro | gerar e listar (`/erp/api/diario/<obra>/links`), revogar — exigem `lancar_diario` **e** a obra no escopo: quem só OLHA o diário não distribui acesso a ele |
+| rotas de fora | `/erp/fiscal/<token>` e duas de apoio, públicas com o motivo escrito |
+| tela do fiscal | `erp_diario_fiscal.html` — **sem `erp_base.html` e sem `erp.css`**, de propósito: quem abre é de outro órgão, e o menu de 38 telas não é dele |
+| tela de dentro | botão "Link para a fiscalização" na coluna do diário, ao lado do Imprimir — é a mesma decisão: o que eu faço com o diário deste período |
+
+**Travado em `tests/test_diario_link_da_fiscalizacao_banco.py`** (14 casos).
+
+#### O que ficou de fora, para não parecer pronto
+
+1. **Não existe aceite da fiscalização.** O sistema guarda a observação dela,
+   não uma concordância com o diário. Aceite é assinatura, e o caminho para
+   isso existe (o da assinatura do contrato) — não foi pedido.
+2. **O link não é enviado pelo sistema.** Ele é copiado da tela e mandado por
+   quem gerou, por WhatsApp ou e-mail. Mandar sozinho exigiria cadastrar
+   telefone e e-mail do fiscal, e ele não pediu isso.
+3. ~~A lista de links tem rota mas ainda não tem tela.~~ **FEITA no mesmo dia,
+   a pedido dele.** Ver abaixo.
+
+#### A tela de ver e revogar (01/12/2026, no mesmo dia)
+
+⚑ **UMA PORTA SÓ**, e isso é regra da casa desde 17/09/2026: o botão "Link
+para a fiscalização" **não abre o formulário de gerar** — abre o ESTADO DOS
+LINKS daquela obra, e o "gerar um link novo" fica dentro. Dois botões lado a
+lado obrigariam a pessoa a escolher um caminho antes de saber a diferença
+entre eles, que foi exatamente a queixa dele sobre o cadastro de empresa.
+
+E há um motivo de uso além da regra: **antes de gerar o terceiro link para o
+mesmo fiscal, é bom ver que os outros dois já existem.**
+
+A lista traz, por link: para quem (e o órgão), o período, a situação com a
+data, quantas **aberturas** e quando foi a última. **Revogado e vencido ficam
+na lista** de propósito — sumir com eles apagaria o registro de quem teve
+acesso a quê, que é metade do valor de guardar isto.
+
+Revogar pede confirmação e **não tem volta**, e a janela diz isso: quem
+revogou por engano gera outro link; o que não dá é ressuscitar um endereço que
+já foi cancelado.
+
+⚠️ **UM DEFEITO ACHADO OLHANDO A TELA PRONTA, e ele é do tipo que teste não
+pega:** o link revogado mostrava *"venceu em 16/12/2026"* — uma data no
+**futuro**. A tela usava o prazo para os dois casos, e revogado não venceu:
+foi cancelado. São duas datas diferentes e contam histórias diferentes. O
+servidor passou a devolver `revogado_em` e a tela escolhe qual mostrar.
+
+**Exercitada no navegador de verdade**, do login ao fim: abrir a lista com os
+três estados, clicar em revogar, confirmar, e ver a linha virar "revogado ·
+cancelado em 01/12/2026" com o botão sumindo.
+
+### 30/11/2026 (3) — Três achados dele na tela do diário, numa tacada
+
+Tudo encontrado pelo dono usando o sistema, e os três têm a mesma assinatura:
+**a tela oferecia o que o servidor depois recusava**, ou mostrava o que não
+devia.
+
+#### a) A folha de fotos saía esticada na tela
+
+Ele: *"a página com fotos ficou completamente esticada. Ela não respeitou uma
+página normal (…) ficou só as fotos esticadas, ocupando a tela toda de uma
+ponta a outra."*
+
+A causa, medida com navegador de verdade: o bloco `@media screen` do
+`erp_diario_papel.html` desenhava a **página branca de A4 só para `.folha`**, e
+o anexo fotográfico usa `.anexo-foto`. Medido antes: folha **794 px**, fundo
+branco, centralizada; anexo **1172 px**, fundo transparente, colado na borda.
+Depois: as duas idênticas.
+
+⚑ **SÓ A TELA ESTAVA ERRADA.** Na impressão o anexo sempre respeitou a página
+(`@page A4 portrait` mais `page-break-before`) — o PDF saía certo enquanto a
+tela mentia. Isso NÃO torna o defeito pequeno: é pela tela que alguém decide se
+pode mandar o documento, e tela que parece quebrada é documento não enviado.
+
+As duas classes agora compartilham a regra, para folha nova nascer com página.
+
+#### b) Tempo passou a ser exigido junto com o relato
+
+Ele: *"o tempo, eu acho que deveria ser obrigatório para gravar, o tempo e o
+relato (…) sem eles não grava."* Tem razão de sobra no RDO: **o tempo é o que
+sustenta pleito de prazo por chuva**. Diário sem tempo não serve para a única
+coisa que ninguém consegue provar depois.
+
+A exceção é a mesma do relato: **dia sem expediente** não tem tempo a informar.
+E a conferência olha o que JÁ ESTÁ GRAVADO, não só o que veio no pedido — sem
+isso, corrigir uma vírgula exigiria redigitar o dia.
+
+Na tela, **asterisco vermelho** nos três campos e uma legenda ao lado do
+Gravar. O asterisco é o aviso ANTES do erro: sem ele a pessoa escreve tudo,
+aperta Gravar e só então descobre o que faltava. A marca (`.exigido`) foi para
+o `erp.css`, não para a tela do diário — formato de campo é do estilo comum.
+
+⚠️ **O QUE ISSO CUSTA, dito para ninguém se assustar:** diário ANTIGO importado
+da planilha sem tempo só volta a ser gravável preenchendo o tempo. Nada se
+perde — a regra vale na gravação, não no que está guardado —, mas quem for
+corrigir um antigo vai ter de dizer o tempo. **E o tamanho disso foi medido
+sem querer: 76 chamadas da suíte gravavam diário sem tempo.** Era o normal.
+
+#### c) "Fechar o dia" aparecia num dia que ninguém escreveu
+
+Ele: *"uma pessoa estava tentando fechar o dia de um diário que não tinha sido
+feita a gravação inicial (…) o botão fechar o dia não era nem para aparecer.
+Porque senão dá esse conflito."*
+
+⚑ **E a causa é uma funcionalidade dele mesmo.** A tela pedia só que o dia
+EXISTISSE (`DIA.existe`) — e desde 26/11/2026 a **FOTO cria o dia**, de
+propósito, para quem fotografa na obra antes de escrever (`comecar_o_dia`).
+Então: anexa foto → o dia existe → o botão aparece → fechar bate na recusa do
+servidor ("não dá para fechar um dia sem relato"). O servidor estava certo; a
+tela é que oferecia o que não dava.
+
+Agora a tela faz a mesma conta do servidor: dia sem expediente fecha; com
+expediente, precisa de relato.
+
+#### E uma bomba-relógio desarmada de passagem
+
+`test_o_quadro_nao_cobra_diario_fora_do_prazo_da_obra` quebrava **todo dia 1º e
+2 de cada mês**: ele cria uma obra que "começou há dois dias" e exigia uma
+célula "fora" no quadro — mas nos dias 1 e 2 esse início cai no mês ANTERIOR, e
+aí todo dia do mês está dentro do prazo. Provado pré-existente rodando contra a
+`main` publicada. É a quarta bomba de calendário encontrada nesta base.
+
+**Travado em `tests/test_diario_exigencias_banco.py`** (9 casos), que inclui o
+caminho da foto reproduzido pela raiz. Toda a bateria do diário: **461 testes,
+zero falhas**.
+
+### 30/11/2026 — (achado pelo dono) O diário oferecia obras que ele mesmo recusava
+
+**O que ele viu:** uma pessoa com perfil de diário de obra não conseguia
+imprimir o diário; ele testou como administrador e funcionava. O recado que
+apareceu: **"Obra não encontrada"**.
+
+**NÃO ERA PERMISSÃO**, e isso foi medido antes de mexer em nada: com um perfil
+que só tem a seção "Diário de obra", a folha de impressão responde
+**exatamente igual** à tela do dia, em todas as combinações testadas (seção em
+LER e em EDITAR, com e sem a caixa "entra pelo portal", com e sem obra
+marcada). Perfil nenhum abre uma e fecha a outra.
+
+**Era ESCOPO DE OBRA, e o diário tinha QUATRO portas largas** — a que ele
+tropeçou e três que foram achadas varrendo as outras:
+
+1. **A caixa de escolher obra oferecia o que o diário recusava.** A lista vem
+   de `/erp/api/obras`, que é larga **de propósito** desde 11/09/2026: ela
+   alimenta cinco telas e em quatro delas serve para escolher onde ARQUIVAR
+   documento — fechá-la deixaria o lançador sem conseguir arquivar nada. Mas
+   abrir o dia e imprimir exigem outra coisa: as obras marcadas no cadastro da
+   pessoa. Medido num caso real: a caixa oferecia **2 obras e o diário aceitava
+   0**. A pessoa escolhia, clicava, e levava "Obra não encontrada" — que não
+   explica nada a quem está na frente da tela.
+
+2. **O quadro do mês e as pendências mostravam a empresa inteira** — e isto
+   é brecha, não incômodo. Os dois usavam `obras_do_usuario`, que devolve
+   `None` (= "sem filtro de obra") para quem o cadastro marca como "só o que
+   eu lancei". Resultado: essa pessoa via o estado do diário, e a cobrança de
+   diário atrasado, de **todas as obras da BWS**. O docstring do quadro até
+   dizia "⚑ RESPEITA O ESCOPO" — e não respeitava.
+
+3. **A BUSCA POR TEXTO, e esta é a pior das quatro.** Mesmo defeito, só que
+   esta rota não devolve o ESTADO do dia: devolve o que foi **ESCRITO**.
+   Procurar por "acidente", "atraso", "embargo" ou pelo nome de um fiscal
+   varria o relato, as ocorrências, o histórico e a observação da fiscalização
+   de todas as obras da empresa. Ninguém reclamou porque ninguém sabia que
+   dava.
+
+**A causa de fundo é a mesma de duas outras vezes:** diário é registro **sem
+autor** (quem escreve o dia não é dono do dia), então autoria não serve de
+recorte e o único possível é a obra. É a armadilha das Locações (11/09/2026) e
+do detalhe da obra (27/11/2026), no terceiro lugar.
+
+**O conserto, em três pontas:**
+
+| Onde | O que mudou |
+|---|---|
+| `routes.py` › `api_diario_quadro` | `obras_do_usuario` → `obras_de_registro_sem_autor` |
+| `routes.py` › `api_diario_pendencias` | o mesmo |
+| `routes.py` › `api_diario_procurar` | o mesmo — a busca por texto |
+| `routes.py` › `api_listar_obras` | passou a dizer, por obra, `no_meu_alcance` — mesmo cálculo que os números já faziam, zero consulta nova. **A lista continua larga**: quem arquiva documento não perdeu nada |
+| `erp_diario.html` | a caixa filtra por `no_meu_alcance`, e **lista vazia diz por quê**: "Nenhuma obra liberada para você — precisa marcar a sua obra no seu cadastro, em Configurações › Operadores" |
+
+Antes, a caixa vazia não existia: a pessoa escolhia e o erro vinha depois.
+
+**Travado em `tests/test_diario_so_as_obras_da_pessoa_banco.py`** (11 casos,
+banco de verdade). Rodado contra o código publicado: **4 dos 11 falham** — as
+quatro portas acima. Os outros 7 passam nos dois, que é a prova de que o
+perfil nunca foi o problema.
+
+⚠️ **Uma porta larga FICOU larga, de propósito:** `/erp/api/arquivo/donos`, a
+lista de onde se escolhe onde ARQUIVAR documento. Ela devolve só código e nome
+da obra — a identificação, que é a parte deliberadamente aberta desde
+11/09/2026 —, e fechá-la deixaria quem arquiva sem conseguir arquivar. Foi
+conferida e deixada como está.
+
+⚠️ **O QUE ISTO NÃO CONSERTA, e é o que destrava a pessoa dele hoje:** se a
+obra não está marcada no cadastro do operador, ele continua sem alcançar o
+diário — só que agora a tela diz isso em vez de dar erro. Marcar é em
+**Configurações › Operadores › a pessoa › obras** (ou marcar "enxerga: tudo das
+obras designadas"). O sistema não pode adivinhar de quem é qual obra.
+
+### 30/11/2026 (2) — "Material recebido" nunca mostrou nada, por uma palavra
+
+Achado de passagem no teste acima, consertado no mesmo dia com o "pode" dele.
+
+Em `core/diario.py` (`material_recebido`) a consulta pedia `insumos.nome`, e a
+coluna é `insumos.descricao` — **nunca existiu coluna `nome` nessa tabela**. O
+erro era engolido por `_consulta_opcional`, então o bloco **"Material
+recebido" saía vazio todo dia, em toda obra**, desde que existe. **Sem erro
+nenhum na tela.**
+
+⚑ **E A FOLHA IMPRESSA MOSTRA SIM — nos TRÊS modelos.** Fica escrito com
+ênfase porque eu errei isto duas vezes no mesmo dia, e a segunda vez foi pior
+que a primeira: ao responder a pergunta dele *"precisarei fazer algo em
+relação aos diários?"*, procurei "material" **só no `erp_diario_papel.html`**
+(a moldura), não achei, e disse a ele que a folha não tinha o quadro. Os três
+modelos vivem em arquivos **incluídos** — `_bws`, `_orgao` e `_completo` — e
+**os três têm o quadro**. A afirmação original estava certa; a "correção",
+errada. Corrigido aqui no mesmo dia.
+
+⚠️ **A CONSEQUÊNCIA, que é o que o dono precisava saber:** reimprimir o diário
+de um dia passado em que houve entrega lançada em Suprimentos passa a sair com
+um quadro **"Material recebido"** que a via já assinada pela fiscalização não
+tem. A folha de hoje em diante é a certa — é a via antiga que estava
+incompleta. Se isso for problema com algum órgão, é decisão dele; o sistema
+não guarda cópia do que foi impresso, a folha é sempre montada na hora.
+
+**A LIÇÃO, e ela vale para qualquer tela com modelos incluídos:** ler o
+modelo não prova o que sai na folha. **Montar o dado e imprimir, prova.** É o
+que faz `tests/test_diario_material_na_folha_banco.py`: monta a corrente
+inteira de Suprimentos (insumo, fornecedor, solicitação, item, pedido
+autorizado, recebimento com nota) e exige o item nas três folhas.
+
+⚑ **O QUE ESCONDEU O DEFEITO ERA UMA PROTEÇÃO CERTA, e é essa a parte que
+interessa para o futuro.** `_consulta_opcional` engole a falha de propósito:
+o diário lê de Suprimentos e do ponto, e esses podem não ter sido usados neste
+banco — derrubar a tela do diário porque Suprimentos está vazio seria pior.
+Só que ela não distinguia dois casos que não têm nada a ver um com o outro:
+
+| A consulta falhou porque | É |
+|---|---|
+| a tabela ou o schema não existe | o caso que a proteção cobre. Segue engolido, e está certo |
+| nome de coluna errado, função inexistente, erro de sintaxe | **defeito de código** — entrega um bloco que nunca mostra nada e não avisa ninguém |
+
+**Travado em `tests/test_diario_consultas_opcionais_banco.py`**, que abre um
+dia de diário e exige que NENHUMA consulta protegida tenha falhado por coluna
+inexistente. Tabela ausente continua tolerada. Contra o código publicado, os
+dois casos falham.
+
+⚠️ **Vale para quem escrever consulta protegida daqui em diante**, no diário ou
+em qualquer outro lugar: proteção contra "o módulo vizinho não foi usado" não
+pode virar proteção contra erro de digitação. Se o `except` é largo, alguém
+precisa conferir que a consulta está certa — e esse alguém é um teste.
+
+### 26/11/2026 (2) — No celular, o diário abre com os filtros à mostra
+
+Ele tinha deixado a dúvida em aberto de manhã (*"na hora que abre, ele abre no
+quadro do mês. Aí eu tenho que clicar em filtros para poder pesquisar para o
+específico (…) eu não sei se essa seria a melhor tela"*) e decidiu à tarde:
+
+> *"Quando abrir no celular, eu acho melhor o quadro do filtro."*
+
+**O que mudou:** no telefone (até 720 px), a tela abre com a **gaveta de
+filtros aberta** — e a primeira coisa à mão é *"Qual obra"*. Quem abre o diário
+no celular quase sempre vem fazer **um dia de uma obra**, não olhar o panorama;
+com a gaveta fechada, chegar na obra custava um toque escondido atrás de um
+botão flutuante.
+
+**O quadro do mês NÃO saiu de baixo.** Ele continua sendo a tela; a gaveta é uma
+camada por cima, e tocar fora dela fecha e revela o panorama. **Trocar a porta
+de entrada seria decisão maior, e ele não pediu isso** — ele pediu o filtro à
+mão, não o quadro fora do caminho.
+
+**Duas condições, e as duas têm teste:** só no celular (no computador a coluna
+de filtros já está sempre à vista — a gaveta nem existe acima de 720 px) e só
+quando **nenhuma obra está escolhida** (quem chegou com obra já sabia aonde ia).
+
+**Decisão minha, dita para ele poder derrubar:** o campo *"Qual obra"* **não
+recebe o cursor sozinho**. Receber abriria o teclado do celular por cima de
+tudo, toda vez que a tela abre — inclusive para quem só queria olhar o quadro.
+Se ele preferir o teclado já aberto, é uma linha.
+
+**Arquivo mexido:** `templates/erp_diario.html`. A gaveta em si é do
+`erp_base.html` e **não foi tocada** — a tela só liga a classe que já existe.
+Sem migração.
+
+---
+
+### 26/11/2026 — A foto abre o dia; o quadro cabe no celular; a obra se clica
+
+**Três coisas que ele viu usando, no telefone**, e as três viraram conserto:
+
+> *"Eu não consigo adicionar uma foto. (…) Por que eu não adiciono a foto e
+> automaticamente aquela foto já grava? (…) Se a pessoa quiser colocar uma foto
+> na hora, no dia, e alimentar imediatamente, ela vai abrir o dia, adicionar a
+> foto. E depois vai fazer o relato, concluir o diário. E da forma que tá, não
+> tá assim."*
+>
+> *"Na hora que abre, ele abre no quadro do mês (…) não é boa a visualização no
+> mês. Aliás, no celular. A tela ficou um pouquinho maior do que deveria."*
+>
+> *"A gente deveria poder clicar na obra do quadro do mês e já ir para a obra.
+> Que tal? A gente já vai para o mês mais recente daquela obra. Facilita."*
+
+#### 1. A FOTO ABRE O DIA — e o dia nasce **começado**
+
+Anexar foto num dia sem diário era **recusado** ("grave o diário primeiro").
+Ele está certo: quem está na obra **fotografa primeiro e escreve depois**.
+Exigir o relato antes da foto obriga a pessoa a inventar um texto só para poder
+guardar a imagem — ou a guardar a foto no celular e esquecer.
+
+⚠️ **E AQUI ESTAVA O PERIGO, que não era óbvio:** se a foto criasse um diário
+vazio, o dia deixaria de ser cobrado. O quadro mostraria preenchido, a
+pendência sumiria, e **ninguém teria escrito o relato**. É exatamente o buraco
+que a regra "dia com expediente precisa de relato" existe para tapar.
+
+**A saída foi um estado novo, "COMEÇADO"** (`diario.estado_do_dia`): o dia
+existe, aparece em **âmbar** no quadro e no calendário, e **continua contando**
+como dia devendo diário — no quadro, no calendário e nas pendências por obra.
+A foto adianta o trabalho; não o conclui. Escrever o relato é que fecha.
+
+- Quem cria o dia assim é só o **anexar** (`diario_fotos._diario(comecar=True)`).
+  Legendar e tirar foto continuam exigindo o dia — não se legenda o que não
+  existe, e criar um dia para remover uma foto inexistente seria absurdo.
+- **A recusa vem antes de criar:** arquivo vazio ou que não é imagem é barrado
+  primeiro. Senão, um envio recusado deixaria um diário vazio para trás — que
+  passaria a ser cobrado.
+- O **Gravar continua exigindo relato**. `comecar_o_dia` não é atalho para o
+  `salvar`: lá a pessoa diz "terminei", aqui diz "comecei".
+
+#### 2. O QUADRO DO MÊS CABE NO CELULAR
+
+A conta explica o que ele sentiu: a coluna da obra pedia 150–190 px e cada dia,
+22 px. Um mês de 31 dias dava **~680 px numa tela de 368 px úteis** — apareciam
+**7 dias**, e o resto só rolando uma faixa estreita. Quem abria no telefone via
+a primeira semana e achava que era isso.
+
+Agora, abaixo de 640 px: a coluna da obra mostra só o **código** (o nome
+inteiro fica no toque e no `title`), o número de dias em falta por obra sai da
+linha (ele já está somado no alto do cartão) e o dia vira uma barrinha de 8 px.
+**O mês inteiro cabe.** Conferido no navegador a 400 px: 30 de 30 dias à vista.
+
+#### 3. O NOME DA OBRA ABRE A OBRA
+
+Clicar num quadradinho já levava ao DIA. Faltava o caminho de quem quer a
+**obra**: agora o nome é botão e leva ao mês do **último diário** dela
+(`ultimo_diario`, uma consulta a mais para o quadro inteiro — não uma por
+obra). Obra sem diário nenhum fica no mês que está à vista.
+
+No celular, esse botão é o alvo grande da linha: os quadradinhos de um mês
+inteiro cabem, mas são finos demais para o dedo. A pessoa toca na obra e cai no
+calendário, onde os dias têm tamanho de dedo.
+
+⚠️ **Um defeito nasceu aqui e só apareceu no navegador:** o botão herdava o
+espaçamento do `.link-btn`, ficava mais alto que a linha de 18 px do celular e
+**transbordava por cima da linha de baixo** — a obra de cima ficava impossível
+de clicar, porque o botão da obra seguinte recebia o toque. Pego dirigindo a
+tela, não pelos testes.
+
+#### O que ficou de fora, e por quê
+
+Ele também perguntou: *"na hora que abre, ele abre no quadro do mês (…) eu não
+sei se essa seria a melhor tela (…) aí eu tenho que clicar em filtros para
+poder pesquisar para o específico."* **Não mexi na tela de abertura** — é
+decisão dele qual deve ser, e trocar a porta de entrada do diário por conta
+própria seria grande demais para uma dúvida em voz alta. Está perguntado na
+resposta.
+
+**Arquivos mexidos:** `core/diario.py`, `core/diario_fotos.py`,
+`templates/erp_diario.html` e `static/erp.css` (**folha compartilhada** — as
+regras novas são todas dentro de `.quadro-mes` e `.cal-dia`, mas quem mexer no
+CSS em outro chat precisa saber). **Sem migração de banco.**
+
+---
+
+### 24/11/2026 — A foto do diário sabe onde foi tirada; e o clima saiu da gaveta
+
+**Ele, cobrando o que tinha sido prometido e não feito:**
+
+> *"Você disse que ia trazer baseado no registro do tempo, né? (…) E eu não vi
+> em canto nenhum no diário. Isso aqui ficou feito?"*
+
+Não tinha ficado. A coluna `clima_medido` nasceu na migração 092 em
+08/11/2026, com a decisão dele (*"a chuva da estação meteorológica entra — eu
+acho que é interessante sim colocar"*), e o próprio `HISTORICO.md` registrava:
+*"falta ligar o serviço, que é dependência nova e ainda não entrou."* Ficou
+**dezesseis dias** só como lugar vazio. Agora foi ligado.
+
+#### ⚠️ O DEFEITO DE BASE DAS FOTOS, que ninguém tinha visto
+
+Para caber no PDF, a foto era reduzida e **regravada** — e regravar **apaga o
+EXIF**, que é onde o celular grava a hora e o GPS. Ou seja: **a informação
+chegava e era destruída no envio**, desde 14/11. Não era "falta fazer": era
+coisa sendo jogada fora todo dia.
+
+**O conserto é a ORDEM**, e é o que o teste `test_o_local_sobrevive_ao_envio`
+guarda: **ler → carimbar → guardar**. Invertida, a leitura acontece depois da
+recompressão e não acha nada.
+
+#### Os cinco itens que ele mandou fazer
+
+1. **Ler o que a foto traz dentro** (hora e GPS), antes de qualquer redução.
+2. **Pedir a posição ao aparelho** no envio, como REFORÇO.
+3. **Mostrar o local na legenda**, na tela e no papel.
+4. **Carimbar na imagem.**
+5. **Ligar o clima** pela coordenada da obra.
+
+#### ⚑ A FOTO SEMPRE GANHA DO APARELHO, e é a decisão mais importante daqui
+
+O local honesto é **onde a foto foi tirada**, que está gravado dentro dela —
+não onde está quem envia. Foto da galeria mandada três dias depois tem o local
+certo dentro; a posição do celular naquele instante seria a do escritório.
+
+Por isso a procedência viaja junto e aparece escrita:
+
+- **"local gravado pela câmera"** (EXIF) — prova onde a foto foi tirada;
+- **"local informado pelo aparelho no envio"** — prova onde estava quem
+  enviou, que é outra coisa;
+- **sem local** — e aí **não se carimba**.
+
+⚠️ **Carimbo em foto sem local seria o sistema AFIRMANDO o que não sabe**, num
+papel que a fiscalização assina. Foto sem localização entra igual, sem
+carimbo, e a tela diz por quê.
+
+#### O carimbo: véu, não tarja
+
+A primeira maquete foi uma tarja preta embaixo. Ele corrigiu:
+
+> *"O carimbo ele fica sobre a foto, mas ele não apaga os dados da foto. Ele
+> fica como se fosse uma… não é uma marca d'água, porque a marca d'água
+> normalmente ela é meio transparente, mas é como se fosse uma marca d'água
+> viva sobre a imagem. Pelo menos é assim que as pessoas têm feito aqui
+> quando eles tiram uma foto."*
+
+Então: véu escuro de pouca opacidade e texto cheio com contorno por cima. O
+que estava na foto continua visível. **O teste `test_o_carimbo_nao_apaga_a_foto`
+prova isso objetivamente**: conta as cores na faixa do carimbo — tarja sólida
+teria uma só.
+
+#### O clima
+
+Open-Meteo: gratuito, **sem cadastro nem chave** (chave seria mais um segredo
+para guardar e renovar, contra a regra da casa). **Não é dependência nova de
+código** — usa o `requests`, que já existe. ⚠️ **É host novo de saída**:
+`archive-api.open-meteo.com`.
+
+- **uma consulta por obra e por dia, UMA VEZ NA VIDA** — medido, fica
+  guardado e não se pergunta de novo;
+- **não mede o futuro** (previsão não é prova) nem **obra sem coordenada**
+  (chutar pelo município poria a medição a quilômetros do canteiro);
+- **não substitui o tempo informado pela obra** — são duas colunas, e quando
+  divergem isso é informação, não erro;
+- **nunca derruba a tela**: serviço fora do ar vira "não mediu".
+
+⚑ **A coordenada da obra veio da C. Diários**, na importação publicada no
+mesmo dia. A peça que faltava para o clima entrou por outro caminho.
+
+**Na tela o clima agora se lê em português.** Antes a linha despejava o JSON
+cru — e ninguém nunca viu, porque a coluna jamais foi preenchida.
+
+**Migração 127.** Arquivo compartilhado mexido: `routes.py`.
+
+---
+
+
+### 24/11/2026 (fim do dia) — A planilha se lê ONLINE; download era trabalho à toa
+
+**Ele, e é a terceira correção de rumo do mesmo dia:**
+
+> *"Pra que eu vou fazer download de planilha se a planilha é online? Qual o
+> sentido de eu ficar fazendo download para fazer importação? Por que tu não
+> atualiza direto a planilha que está online?"*
+
+**Razão nenhuma.** E o pior: **a emissão de NFS-e já lia ESTA MESMA planilha
+ao vivo há meses** (`app/apps/emissaonf/cdiarios.py`), e a importação de
+pessoas do DP também (`planilha_dp.carregar`, desde 16/11). Só esta pedia
+arquivo. Terceiro lugar lendo a mesma planilha, e o único que obrigava
+trabalho manual.
+
+**Agora:** o botão "Conferir" lê a aba C. Diários direto do Google. Sem
+baixar, sem subir. Uma leitura por importação — não uma por obra — com a
+credencial que o monorepo já usa (`GOOGLE_CREDENTIALS_BASE64`), na cota
+dividida com o painel, o Análise de SPs e a emissão de nota.
+
+**O arquivo .xlsx ficou**, dobrado atrás de *"Google fora do ar? Mandar o
+arquivo à mão"*, e a tela diz para que serve. Não é gosto: sem ele, uma pane
+no Google ou uma credencial vencida deixariam o cadastro das obras sem
+nenhum caminho. Escolhido um arquivo, ele manda — quem abriu aquela gaveta
+fez por um motivo.
+
+**Duas decisões que valem mais que o código:**
+
+1. **A RÉGUA É UMA SÓ.** Entender o cabeçalho, casar coluna, ler data, partir
+   coordenada e traduzir a fase mora em `_entender()`, e as duas fontes
+   passam por ela. Há teste provando que online e arquivo devolvem
+   **exatamente** a mesma coisa — duas leituras divergiriam no primeiro
+   ajuste e ninguém perceberia até um campo entrar errado.
+2. **O ERRO VOLTA POR EXTENSO PARA A TELA.** É a lição de 17/11/2026, que já
+   custou uma rodada dele (*"Meu, não tá funcionando. Você precisa me mostrar
+   o que tá acontecendo"*): credencial faltando, planilha renomeada, aba
+   trocada — tudo isso viraria "não aconteceu nada" se ficasse só no log.
+   Verificado na tela, sem credencial: aparece a frase inteira dizendo que a
+   `GOOGLE_CREDENTIALS_BASE64` não está definida.
+
+**O id da planilha** fica em `PLANILHA_ID`, com a variável
+`ERP_CDIARIOS_SHEET_ID` para trocar sem mexer no código. É a mesma planilha
+que a emissão de NFS-e abre.
+
+⚠️ **Conferir e gravar são duas leituras.** Lendo online, a planilha pode
+mudar entre uma e outra — por isso gravar relê, e o relatório que volta é o
+do que foi gravado de verdade, não o da conferência.
+
+---
+
+### 24/11/2026 (tarde) — A C. Diários passa a ser espelhada, e a aba estava errada
+
+**⚠️ O DEFEITO DE RAIZ, e ele é maior que a fase:** a aba da planilha se chama
+**"C. Diários"**. A leitura aqui só aceitava **"Centro de Custo"** e, não
+achando, **caía na PRIMEIRA aba do arquivo** — que no arquivo inteiro baixado
+do Google é `ClientesOmie`. A importação lia a planilha errada, não casava
+obra nenhuma e devolvia "nenhuma obra encontrada" sem ninguém entender por
+quê. **É isto que deixou o cadastro das obras pela metade.**
+
+A emissão de NFS-e lê a MESMA planilha e já tolerava os dois nomes há meses
+(`app/apps/emissaonf/worker.py`, `ABA_CDIARIOS`). Dois lugares lendo a mesma
+planilha com régua diferente, e o errado era o novo.
+
+**Agora RECUSA em vez de adivinhar:** não achando a aba, a leitura para e diz
+quais abas viu. Cair na primeira é ler a planilha errada calado.
+
+#### O que a planilha tem e o ERP ignorava
+
+Conferido na planilha de verdade (183 obras, 40 colunas, lida em 24/11/2026).
+**Cinco campos estavam escritos no código como "nenhuma planilha traz"** —
+responsável técnico, ART, ordem de serviço, início e término. Essa frase vinha
+da planilha de DIÁRIOS (a de 1.427 linhas), onde vêm vazios mesmo, e nunca
+tinha sido conferida contra a C. Diários. **São justamente os que fazem o
+quadro de prazo do diário aparecer.**
+
+Passaram a entrar: **fase**, endereço da obra, início, término, ordem de
+serviço, responsável técnico, fiscalização, início e fim de vigência, ART,
+órgão resumido, data base de reajuste e coordenadas. Sobraram só **CREA** e
+**data da ordem de serviço** como digitados no cadastro.
+
+#### A fase: os oito valores, contados
+
+`Status da Obra` (coluna V), preenchida em 183 de 183:
+
+| Na planilha | No ERP | Obras |
+|---|---|---|
+| Em Execução | EM_EXECUCAO | 80 |
+| Concluída | CONCLUIDA | 50 |
+| Acervo Técnico | ACERVO_TECNICO | 31 |
+| Concluída com Dívida | CONCLUIDA_COM_DIVIDA | 14 |
+| Distratada | DISTRATADA | 3 |
+| Criação Centros | CRIACAO | 3 |
+| Aguardando O.S | AGUARDANDO_OS | 1 |
+| Especial | CONCLUIDA | 1 |
+
+**"Especial" vira Concluída** — decisão dele no mesmo dia, depois de ver a
+pergunta na tela: *"Especial tratar como obra Concluída tb, que não aparece
+mais diário."* É 1 obra, e o que ele quer é que ela saia do diário.
+
+⚠️ **A trava continua de pé para valor NOVO**: status que ninguém mapeou não
+vira fase nenhuma — a obra fica com a que tem e o relatório pede a tradução.
+Chutar mexeria no que aparece no diário.
+
+⚑ **O histórico de fase guarda o texto da planilha** ("C. Diários: Especial").
+Seis meses depois, *"por que esta obra está Concluída?"* se responde abrindo
+o histórico dela.
+
+⚠️ **Três fases do ERP nunca vêm daqui**: Paralisada, Recebimento provisório e
+Recebimento definitivo não existem na planilha. Quem usar essas marca na mão.
+
+⚑ **98 das 183 obras estão em fase de conclusão** (concluída, com dívida,
+acervo técnico, distratada). É o que o filtro do diário de 19/11 vai esconder
+assim que isto rodar.
+
+#### Espelhar virou o padrão
+
+> *"Os dados reais e atualizados estão lá (…) qualquer outro dado ele deve ser
+> atualizado para o ERP, porque de repente tem alguma coisa que a gente mudou,
+> porque estava mal escrito, porque precisou alterar o endereço (…) lá o
+> trabalho manual já foi feito lá. Eu quero só replicar ele pro ERP. Porque
+> senão o ERP vai nascer desatualizado."*
+
+A caixinha "trocar o que já está preenchido" **nasce marcada** e se chama
+**"Espelhar a planilha"**. Era o contrário: a regra 2 deste importador dizia
+que o ERP vence a planilha, escrita quando se supunha que o ERP já era a
+fonte. **O código da obra nunca é trocado** — é por ele que a obra é achada.
+
+⚠️ **Isto se inverte quando o Pipefy sair.** O ERP passa a ser a fonte e esta
+importação deixa de existir. É ferramenta de transição, com data para morrer.
+
+#### Três decisões de implementação
+
+1. **A FASE NÃO É UM UPDATE SOLTO.** Passa por `obras.mudar_fase`, que guarda
+   histórico, trilha de auditoria e as datas de conclusão e recebimento.
+   Escrita junto dos outros campos, perderia tudo isso em 183 obras de uma vez.
+2. **Fase que já está certa não vira registro.** Rodar a sincronização duas
+   vezes não pode encher o histórico de fase de toda obra com uma mudança que
+   não houve.
+3. **A fase tem bloco próprio no relatório**, com o rótulo em português. É ela
+   que decide o que aparece no diário; misturada numa lista de campos, "179
+   obras mudam de fase" passaria sem ninguém ver.
+
+**Respondido por ele no mesmo dia:** "Especial" é Concluída.
+
+---
+
+### 24/11/2026 — A fase nunca veio nas importações; o caminho é sincronizar
+
+**Ele, e a pergunta é o diagnóstico:** *"quando importei as obras pro sistema,
+o sistema não copiou as informações de fase, e estão todas desatualizadas.
+Essa importação deve ter sido da planilha C. Diários, como fazer pra
+atualizar?"*
+
+**Conferido: nenhuma das duas importações de obra traz fase.**
+
+- o CSV de obras (`core/importadores/planilhas.py`) lê
+  `codigo, nome, cno, municipio, uf, codigo_omie_depto` — e só;
+- a C. Diários (`core/importadores/obras_cdiarios.py`) traz contrato, objeto,
+  município, UF, CNO, cliente, CNPJ, valor, ISS e tributação. **A coluna da
+  fase existe na planilha e o importador nunca olhou para ela.**
+
+Toda obra nasceu no **padrão da coluna no banco, `CRIACAO`** — "Criação /
+cadastro" — e lá ficou.
+
+⚠️ **Isso também explica por que o filtro de 19/11 não escondeu nada:**
+CRIACAO é uma das quatro fases "em andamento". Enquanto as fases não forem
+acertadas, o diário continua mostrando todas as obras — os dois assuntos são
+o mesmo.
+
+#### ⚠️ UMA TELA FOI FEITA E DESFEITA NO MESMO DIA — e o motivo fica escrito
+
+A primeira entrega foi um botão "Acertar as fases" na tela de Obras, para
+escolher a fase de cada obra na mão e gravar em lote. **Ele desfez, em duas
+cobranças:**
+
+> *"Eu havia feito apenas uma pergunta."*
+
+> *"Eu acho que a tela que você fez é desnecessária. Quando eu falo em
+> sincronizar, isso só vai acontecer enquanto o ERP não está definitivo, uma
+> vez que ainda estamos atualizando via pipe."*
+
+E depois, fechando o desenho:
+
+> *"Não é o Pipefy que entrega. O Pipefy sincroniza com a planilha C.
+> Diários, e lá temos todos os dados das obras atualizados. Inclusive as
+> fases."*
+
+**Os dois erros, para não repetir:**
+
+1. **Pergunta não é pedido.** Ele perguntou "como fazer pra atualizar?" e
+   recebeu uma funcionalidade. A resposta certa era a conta — "a fase está na
+   planilha, o importador não a lê, dá para ler" — e esperar.
+2. **Trabalho na mão quando existe fonte.** Oitenta caixinhas para escolher à
+   mão um dado que já está atualizado numa planilha, automaticamente, é a
+   ineficiência óbvia que ele cobra desde 17/11. A pergunta que faltou:
+   *de onde esse dado vem hoje?*
+
+**O que FICOU da tela desfeita, e é bom que tenha ficado:** `mudar_fase` saiu
+do `routes.py` para `core/cadastros/obras.py`, com teste. Quem trouxer a fase
+de fora chama a mesma função, e o histórico de fase, a trilha de auditoria e
+as datas automáticas saem iguais venha de onde vier.
+
+**Dois cuidados achados ali que valem para a sincronização**, e os testes
+guardam os dois:
+
+- **regravar a fase que já está lá não faz nada.** Sem isso, cada rodada da
+  sincronização escreveria no histórico de fases de TODA obra uma mudança que
+  não houve — e esse histórico é documento;
+- **data de conclusão não se reescreve.** Só é preenchida quando está vazia.
+  Obra que acabou ano passado não pode receber a data de hoje porque a
+  sincronização passou por ela. É o estrago mais silencioso dessa área.
+
+#### O desenho combinado (ainda não construído)
+
+A fase passa a vir da **C. Diários**, pelo importador que já existe. É
+**ferramenta de transição, com data para morrer**: ele foi explícito que a
+sincronização vale *"enquanto o ERP não está definitivo"*, porque a equipe
+ainda move card no Pipefy e o Pipefy alimenta a planilha. Quando o Pipefy
+sair, a fase passa a viver no ERP e esta leitura é desligada.
+
+⚠️ **A fase é a ÚNICA coisa em que a planilha ganha do ERP.** Para todo o
+resto, o importador não sobrescreve o que já está preenchido (regra 2 do
+`obras_cdiarios.py`). Para a fase é o contrário, de propósito — senão a
+segunda rodada não faz nada.
+
+**Pendente:** o nome exato da coluna e os valores que ela usa. O mapa entre o
+que a planilha escreve e as dez fases do ERP é onde isto erra em silêncio, e
+é informação que só ele tem. Perguntado em 24/11/2026.
+
+---
+
+### 19/11/2026 — O diário esconde obra em fase de conclusão (e não proíbe)
+
+**O defeito, e ele é dos que passam despercebidos por meses:** o diário dizia,
+na própria tela, que obra concluída não aparecia. **Era mentira pela metade.**
+O filtro era só `status <> 'ENCERRADA'` e **a fase era ignorada** — e ninguém
+encerra o cadastro de uma obra no mesmo dia em que ela acaba na prática. Então
+obra marcada "Concluída", "Recebimento definitivo" ou "Distratada" continuava
+no quadro do mês, acumulando dias vermelhos que ninguém ia preencher.
+
+**O que ele pediu, com as palavras dele:**
+
+> *"As fases iniciais da obra, que são as fases que tem sentido você lançar
+> diário (…) criação/cadastro, aguardando a ordem de serviço, em execução, ou
+> paralisada. Daí em diante, as demais fases são todas fases associadas à
+> conclusão da obra. (…) Não tem sentido eu fazer diário de uma obra que está
+> concluída, (…) concluída com dívida, (…) aguardando recebimento provisório
+> ou recebimento definitivo, (…) acervo técnico, ou que foi destratado."*
+
+**E a forma, que é a parte importante:**
+
+> *"Eu não digo nem que proíba a confecção do diário, mas que pelo menos a
+> exibição não fique na tela inicial. (…) A tela inicial exibe só as obras
+> ativas. As obras concluídas ficam ocultas. Aí eu altero o filtro e visualizo
+> todas, se eu quiser. Porque senão fica aquela lista imensa de obras que
+> deveriam estar concluídas."*
+
+**O que foi feito:** a tela do diário ganhou o filtro **"Quais obras"**, com
+duas opções — *Só as obras em andamento* (o padrão) e *Todas, inclusive as
+concluídas*. Ele vale ao mesmo tempo para o quadro do mês, para a caixinha de
+escolher obra, para a busca por digitação e para o painel de pendências.
+
+**ESCONDE, NÃO PROÍBE, e isso é decisão registrada:** lançar diário em obra
+concluída continua permitido. Quem tem diário atrasado de obra que já acabou
+troca o filtro e chega nela. Há teste cobrando isso, para ninguém "melhorar"
+a regra depois e virar trava sem ele pedir.
+
+**Onde a régua mora:** `FASES_ENCERRADAS`, em `core/cadastros/obras.py` — a
+mesma lista que o assistente já usava. ⚠️ Ela está **repetida** dentro do
+`erp_diario.html` (`FASES_FORA`), porque a lista de obras que a tela já tem em
+mãos traz a fase de cada uma, e buscar a régua no servidor seria uma ida de
+rede só para isso. Os dois nomes são parecidos de propósito: **fase nova muda
+nos dois lugares.** Há um teste que trava a composição da lista, então
+acrescentar uma fase ao sistema obriga alguém a decidir de que lado ela fica.
+
+**O que ficou de fora, de propósito:** a tela de Obras, o Arquivo, a Agenda,
+os Contratos e a caixinha de obra do pedido ao DP continuam mostrando tudo.
+São listas em que obra concluída ainda faz sentido.
+
+**Não mexeu em arquivo compartilhado além do `routes.py`** (duas rotas do
+diário).
+
+---
+
+## Incidentes
+
+(vazio)

@@ -636,11 +636,13 @@ def test_o_link_escrito_na_descricao_fica_clicavel(app_ficha, monkeypatch):
 
 
 def test_cancelar_sp_nao_e_botao_vermelho(app_ficha):
-    """Ele só ABRE o formulário do Pipefy — não cancela nada por si. Em
-    vermelho puxava o olho para si toda vez que a ficha abria."""
+    """Ele só ABRE a janela de confirmação — não cancela nada por si. Em
+    vermelho puxava o olho para si toda vez que a ficha abria. (O vermelho fica
+    no "Confirmar o cancelamento" da janela, que é o passo sem volta.)"""
     html = como(app_ficha, SENHA_OPERADOR).get(
         "/analisesps/sp/1234567890").get_data(as_text=True)
-    trecho = html[html.index("Cancelar%20SP") - 400:html.index("Cancelar SP")]
+    i = html.index('data-cancelar-sp="1234567890"')
+    trecho = html[html.rindex("<button", 0, i):html.index("</button>", i)]
     assert "perigo" not in trecho
 
 
@@ -2958,11 +2960,15 @@ def test_cancelar_na_ficha_e_o_pedido_no_pipefy_como_no_streamlit(app_ficha):
     Na conversão virou um botão que gravava "Cancelado" na planilha — mesma
     palavra, outra ação, e sem volta pelo caminho errado: quem pedia o
     cancelamento da SP acabava só marcando a planilha, e o card seguia vivo
-    lá. Voltou a ser o formulário; e a tela diz, onde os botões estão, que
-    daqui não se mexe no Pipefy."""
+    lá. Voltou a ser o pedido no Pipefy; e a tela diz, onde os botões estão, que
+    os botões de status não mexem no Pipefy.
+
+    26/11/2026: o pedido deixou de ser o formulário público preenchido à mão — o
+    botão abre a janela de confirmação e o sistema cria o card (`cancelar_sp.py`)."""
     html = como(app_ficha, SENHA_OPERADOR).get(
         "/analisesps/sp/1234567890").get_data(as_text=True)
-    assert "app.pipefy.com/public/form/" in html, "sumiu o pedido de cancelamento"
+    assert 'data-cancelar-sp="1234567890"' in html, "sumiu o pedido de cancelamento"
+    assert "/analisesps/api/cancelar-sp" in html
     assert 'data-valor="Cancelado"' not in html, (
         "voltou o botão que grava Cancelado na planilha chamando-se Cancelar")
     assert "O Pipefy não é" in html and "alterado por aqui" in html
@@ -4113,10 +4119,11 @@ def test_agir_sobre_a_selecao_apaga_a_memoria_dela():
     from pathlib import Path
     js = Path("app/apps/analisesps/static/analisesps.js").read_text(encoding="utf-8")
     assert "function selecaoConsumida()" in js
-    # As seis ações que ALTERAM alguma coisa têm de chamar (a quinta, de
+    # As sete ações que ALTERAM alguma coisa têm de chamar (a quinta, de
     # 08/10/2026, é o "Marcar Pago" do modal Consultar Omie; a sexta, de
-    # 24/10/2026, o "Mover para novo lote").
-    assert js.count("selecaoConsumida();") == 6, (
+    # 24/10/2026, o "Mover para novo lote"; a sétima, de 26/11/2026, o
+    # "Cancelar SP").
+    assert js.count("selecaoConsumida();") == 7, (
         "cada ação que altera precisa apagar a memória da seleção")
 
 
@@ -5545,6 +5552,11 @@ def test_a_folha_que_fecha_nao_grita(app, monkeypatch):
         "pessoas": 10, "total": Decimal("1000.00"),
         "importado_em": None, "importado_por": "", "fecha": True,
         "lista_de_avisos": []}])
+    # ⚠️ AS PENDÊNCIAS DA FOLHA TAMBÉM SÃO DUBLADAS (27/11/2026): sem isto o teste
+    # ia ao banco de teste, e uma folha nº 1 deixada por um teste anterior no mesmo
+    # processo aparecia com pendências que não eram dele.
+    monkeypatch.setattr(fa, "criticas", lambda folha_id: {
+        "pendentes": [], "sairam": [], "saindo": []})
     # ⚠️ `?lista=1` PORQUE A ABA MUDOU DE DESTINO em 29/09/2026: com folha
     # importada, "/folha/importar" manda direto para a última folha aberta. Esta
     # tela continua sendo a estante (soltar arquivo, apagar o que veio errado), e
@@ -7220,7 +7232,7 @@ def test_o_aviso_do_cadastro_LEVA_A_DATA_da_carga(app, monkeypatch):
     # entendi essa pergunta"*. A data já está na frase de cima; o que faltava era
     # dizer o que FAZER.
     assert "não é o estado" not in html
-    assert "Corrija na planilha de colaboradores" in html
+    assert "Corrija no cadastro do ERP" in html
     assert "Atualizar cadastro" in html
 
 
@@ -7326,6 +7338,31 @@ def test_a_tela_do_ponto_MOSTRA_a_ultima_tentativa_que_falhou(app, monkeypatch):
     assert "HTTP 401" in html
     assert "credenciais do Mobponto estão sendo recusadas" in html, (
         "o recado tem de dizer o que fazer com um 401, não só mostrar o erro")
+
+
+def test_a_LISTA_VAZIA_do_Mobponto_nao_e_culpa_da_credencial(app, monkeypatch):
+    """27/11/2026: *"não estou conseguindo baixar o ponto por falta de credencial"* —
+    a tela dizia "401 ou 403: credenciais recusadas" em TODA falha, inclusive quando o
+    Mobponto aceitou a credencial e devolveu a lista vazia (01/2026)."""
+    import datetime as dt
+
+    from app.apps.analisesps import ponto as _ponto, tarefas
+
+    monkeypatch.setattr(_ponto, "_pronto", lambda: True)
+    monkeypatch.setattr(_ponto, "configurado", lambda: True)
+    monkeypatch.setattr(_ponto, "cargas", lambda *a, **k: [])
+    monkeypatch.setattr(tarefas, "estado", lambda pista="geral": {
+        "rodando": False, "detalhe": None, "interrompida": None})
+    monkeypatch.setattr(tarefas, "ultima_do_tipo", lambda tipo: {
+        "tipo": "ponto", "disparo": "MARCELO",
+        "inicio": dt.datetime(2026, 11, 27, 9, 0),
+        "fim": dt.datetime(2026, 11, 27, 9, 11), "ok": False,
+        "mensagem": "o Mobponto não retornou colaboradores para 01/2026. Verifique se a "
+                    "competência está correta e se há ponto lançado nela.",
+        "linhas": 0, "visto_em": None, "em_andamento": False})
+    html = _como_mestre(app).get("/analisesps/folha/ponto").get_data(as_text=True)
+    assert "não retornou colaboradores" in html
+    assert "credenciais do Mobponto estão sendo recusadas" not in html
 
 
 def test_a_tela_do_ponto_mostra_a_ultima_que_DEU_CERTO_mas_veio_vazia(
@@ -8664,3 +8701,77 @@ def test_o_botao_ATUALIZAR_C_DIARIOS_rele_so_a_aba(app, monkeypatch):
         "contas": 0, "obras": 0, "avisos": ['não achei a aba "C. Diários"']})
     r = cliente.post("/analisesps/api/c-diarios/atualizar").get_json()
     assert not r["ok"] and "C. Diários" in r["erro"]
+
+
+def test_ARQUIVOS_GERADOS_filtram_por_pagamento_verba_e_data(app, monkeypatch):
+    """18/11/2026: *"não consegue fazer filtro nessa tela (…) por tipo, por data (…)
+    a competência, o tipo da verba"*."""
+    import datetime as dt
+    from decimal import Decimal as D
+    from app.apps.analisesps import folha_pagamento as fpg
+
+    def arquivo(i, tipo, verbas, rotulo, dia, destino):
+        return {"id": i, "ano": 2026, "mes": 11, "tipo": tipo, "destino": destino,
+                "rotulo_destino": destino, "verbas": verbas, "rotulo_verbas": rotulo,
+                "conta": "" if destino == "analise" else "50024", "nome": f"{i}.xlsx",
+                "pessoas": 1, "total": D("10.00"), "link": "", "card_pipefy": "",
+                "link_card": "", "avisos": "", "criado_por": "M", "drive_id": "",
+                "criado_em": dt.datetime(2026, 11, dia, 12, tzinfo=dt.timezone.utc),
+                "competencia": "11/2026"}
+    _preparar_pagamento(monkeypatch, log=[
+        arquivo(4, "fim_de_mes", "viasp", "Pagamento via SP", 17, "analise"),
+        arquivo(3, "fim_de_mes", "viasp", "Pagamento via SP", 17, "viasp"),
+        arquivo(2, "quinzena", "diaria", "Diárias", 10, "analise"),
+        arquivo(1, "quinzena", "diaria", "Diárias", 10, "beevale")])
+    monkeypatch.setattr(fpg, "opcoes_do_filtro", lambda: {
+        "competencias": ["2026-11"], "tipos": fpg.ROTULO_DO_PAGAMENTO,
+        "verbas": ["Diárias", "Pagamento via SP"]})
+    cliente = _como_mestre(app)
+    tudo = cliente.get("/analisesps/folha/pagamento").get_data(as_text=True)
+    assert "2 geração(ões)" in tudo and 'name="verba"' in tudo
+    so_sp = cliente.get("/analisesps/folha/pagamento?verba=Pagamento+via+SP").get_data(as_text=True)
+    assert "1 geração(ões) no filtro" in so_sp
+    quinzena = cliente.get("/analisesps/folha/pagamento?tipo=quinzena&de=2026-11-09&ate=2026-11-10")
+    assert "1 geração(ões) no filtro" in quinzena.get_data(as_text=True)
+    nada = cliente.get("/analisesps/folha/pagamento?de=2026-11-18").get_data(as_text=True)
+    assert "0 geração(ões) no filtro" in nada
+
+
+def test_o_registro_do_arquivo_guarda_TODAS_as_SPs_e_nao_so_cinco():
+    """18/11/2026: *"não estão sendo exibidas todas as SPs. Só uma parte"* — o
+    registro cortava em 60 caracteres (cinco números)."""
+    from app.apps.analisesps import folha_cards as fcd
+    sps = [{"id": str(1400000000 + i)} for i in range(30)]
+    assert fcd._ids_que_cabem(sps).split(",") == [s["id"] for s in sps]
+
+
+def test_a_FAIXA_do_lote_tem_os_botoes_e_o_campo_de_SOLTAR_comprovantes(app_lote):
+    """30/11/2026: o título, os botões e o campo de soltar comprovantes numa linha só;
+    o texto explicativo saiu da tela; o envio é o da tela Comprovantes e volta ao lote."""
+    html = como(app_lote, SENHA_OPERADOR).get("/analisesps/lote").get_data(as_text=True)
+    inicio = html.index('class="faixa-lote"')
+    faixa = html[inicio:html.index("<style>", inicio)]
+    for texto in ("SP(s) reconhecida(s)", "Relatório completo (para a parceria)",
+                  "Exportar o lote", "Lote em Excel", "Solte os comprovantes aqui",
+                  'name="voltar" value="lote"', "/analisesps/comprovantes/enviar",
+                  "Mandar para a baixa"):
+        assert texto in faixa, texto
+    assert '<span class="cartao-dica" style="margin-left:10px">' not in html
+
+
+def test_quem_so_CONSULTA_nao_ve_o_campo_de_soltar_no_lote(app_lote):
+    html = como(app_lote, SENHA_CONSULTA).get("/analisesps/lote").get_data(as_text=True)
+    assert "Solte os comprovantes aqui" not in html
+
+
+def test_mandar_para_a_baixa_PELO_LOTE_volta_ao_lote(app_lote, monkeypatch):
+    import io
+    from app.apps.analisesps import comprovantes, tarefas
+    guardados = []
+    monkeypatch.setattr(comprovantes, "guardar", lambda *a, **k: guardados.append(a[1]))
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: None)
+    r = como(app_lote, SENHA_OPERADOR).post(
+        "/analisesps/comprovantes/enviar", content_type="multipart/form-data",
+        data={"voltar": "lote", "arquivos": (io.BytesIO(b"%PDF-1.4"), "c.pdf")})
+    assert r.status_code == 302 and "/analisesps/lote" in r.headers["Location"]
+    assert guardados == ["c.pdf"] and "Comprovantes" in r.headers["Location"]

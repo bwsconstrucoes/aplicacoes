@@ -57,3 +57,93 @@ def test_faltas_extras_e_justificadas(app, mundo):
                                                       "ate": "2026-06-30"}).status_code == 400
     assert dp.post("/erp/api/ponto/relatorios", json={"tipo": "xyz", "de": seg.isoformat()}).status_code == 400
     assert dp.get("/erp/ponto/relatorios").status_code == 200
+
+
+def test_faltas_sugeridas_no_desligamento_vem_do_espelho(app, mundo):
+    """23/11/2026: a janela de atendimento do desligamento sugere as faltas do
+    ponto, do dia seguinte ao corte até o último dia — a mesma conta do espelho.
+
+    ⚠️ 30/11/2026, E O CONSERTO É DO OUTRO CHAT, não meu. Este teste quebrou
+    sozinho pelo calendário, e eu tinha consertado encurtando a janela para
+    dois dias. A solução do chat do ponto é melhor e ficou esta: conferir o
+    CONTRATO da função contra o próprio espelho, em vez de repetir a conta
+    dela. O defeito do meu jeito é que ele fugia do caso real — a Maria do
+    `mundo` falta em todo dia de trabalho desde o corte, e é isso que a função
+    tem de devolver.
+    """
+    import datetime as dt
+    from app.apps.erp.core import dp_analise
+    seg = _segunda_passada()
+    ter = dia_util(seg, 1)
+    r = dp_analise.faltas_no_ponto(mundo["maria"], ter, hoje=ter + dt.timedelta(days=1))
+    assert r["disponivel"], r
+    inicio = dt.date.fromisoformat(r["inicio"])
+    assert inicio == dp_analise.inicio_das_faltas(ter, r["corte"]) and r["fim"] == ter.isoformat()
+    # O contrato é o da função: as faltas inteiras do espelho, do dia seguinte
+    # ao corte até o último dia — conferido pelo espelho, não pela própria
+    # função.
+    from app.apps.ponto import db
+    from app.apps.ponto.core import espelho
+    with db.conexao() as conn:
+        esp = espelho.montar(conn, mundo["maria"], inicio, ter)
+    esperadas = [d["data"] for d in esp["dias"] if d["situacao"] == "FALTA" and not d.get("ocorrencia")]
+    assert seg.isoformat() in esperadas and ter.isoformat() in esperadas
+    assert r["dias"] == esperadas and r["integrais"] == len(esperadas)
+    assert all(dt.date.fromisoformat(d).weekday() < 5 for d in r["dias"])        # fim de semana não é falta
+    assert r["parcial_ate_hoje"] is False
+
+
+def test_dp_abre_o_espelho_e_as_sugestoes_pelo_pedido_de_desligamento(app, mundo):
+    """23/11/2026: a janela de Atender traz as sugestões e abre a ficha única
+    do ponto no mês das faltas; quem não é DP não vê as sugestões."""
+    import datetime as dt
+    from app.apps.erp.core import pessoal_solicitacoes as svc
+    from app.apps.erp.db.database import get_session
+    from app.apps.erp.db.models.cadastros import Usuario
+    seg = _segunda_passada()
+    ter = dia_util(seg, 1)
+    with get_session() as s:
+        p = svc.abrir(s, {"tipo": "DESLIGAMENTO", "colaborador_id": mundo["maria"],
+                          "forma_desligamento": "Demissão com Aviso Indenizado",
+                          "aviso_previo": ter.isoformat(),
+                          "continua_prestador": "Não, está saindo da empresa"},
+                      s.get(Usuario, mundo["dp"]))
+        sid = p["id"]
+        s.commit()
+    dp = como(app, mundo["dp"])
+    r = dp.get(f"/erp/api/dp/solicitacoes/{sid}/sugestoes")
+    assert r.status_code == 200, r.get_json()
+    j = r.get_json()
+    assert j["valores"]["ultimo_dia"] == ter.isoformat()
+    per = j["periodo_faltas"]
+    assert per["ate"] == ter.isoformat()
+    # a janela abre a FICHA ÚNICA do ponto no espelho do mês (não um arquivo)
+    pagina = dp.get(f"/erp/ponto/pessoa/{mundo['maria']}?aba=mes&competencia={per['ate'][:7]}")
+    assert pagina.status_code == 200
+    assert como(app, mundo["fin"]).get(
+        f"/erp/api/dp/solicitacoes/{sid}/sugestoes").status_code in (302, 403, 404)
+
+
+def test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias(app, mundo):
+    """02/12/2026 — o dono: a lista de compensações do mês tem de mostrar o DIA TRABALHADO, e incluir
+    a compensação cujo dia trabalhado cai no mês mesmo com a folga fora dele (é esse o dia que poderia
+    virar extra pago a mais). Datas relativas a hoje (regra do CLAUDE.md)."""
+    import datetime as dt
+    from app.apps.ponto import db
+    seg = _segunda_passada()
+    trabalhou = seg                                   # no período
+    folga = seg + dt.timedelta(days=40)               # fora do período
+    with db.conexao() as conn:
+        db.executar(conn, """
+            INSERT INTO ponto.ocorrencias (colaborador_id, tipo, data_inicio, data_fim, dia_trabalhado,
+                                           descricao, status, origem, solicitado_por)
+            VALUES (:c, 'COMPENSACAO', :f, :f, :t, 'teste', 'APROVADA', 'GESTAO', 'teste')""",
+                    c=mundo["joao"], f=folga, t=trabalhou)
+    dp = como(app, mundo["dp"])
+    j = _rel(dp, "justificadas", seg, dia_util(seg, 1))
+    comp = [l for l in j["linhas"] if l["tipo"] == "COMPENSACAO"]
+    assert len(comp) == 1 and comp[0]["trabalhado"] == trabalhou.isoformat()
+    assert comp[0]["de"] == folga.isoformat() and comp[0]["dias"] == 0      # a folga não cai no período
+    # no período da folga ela também aparece, com o dia trabalhado ao lado
+    j2 = _rel(dp, "justificadas", folga, folga)
+    assert [l["trabalhado"] for l in j2["linhas"] if l["tipo"] == "COMPENSACAO"] == [trabalhou.isoformat()]

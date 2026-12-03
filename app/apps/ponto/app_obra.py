@@ -103,6 +103,12 @@ def app_api_inicio():
         from .core import termo
         termo_pendente = bool(p) and bool(p.get("ativo_no_ponto")) and termo.disponivel(conn) and \
             termo.situacao_de(conn, [int(p["id"])])[int(p["id"])]["situacao"] == "FALTA"
+        # O ACESSO AO PORTAL (17/11/2026, core/portal_do_erp.py): o menu mostra
+        # "Pedir acesso ao portal" para quem ainda não tem, e o andamento para
+        # quem já pediu. NUNCA DERRUBA: sem a migração 108, vem
+        # `disponivel: False` e a opção simplesmente não aparece.
+        from .core import portal_do_erp
+        portal = portal_do_erp.meu_estado(conn, p) if p else {"disponivel": False}
     # No ponto da obra, "você entrou como" é o papel DA PESSOA aqui — não o do
     # aparelho (10/10/2026: a tela dizia "você entrou como ponto da obra").
     papel_aqui = None
@@ -124,7 +130,7 @@ def app_api_inicio():
               "qr_por_cpf": bool(da_obra), "meu_qr": bool(p) and not da_obra and bool(p.get("ativo_no_ponto")),
               # o ranking da equipe de quem responde por um ponto da obra (17/10/2026)
               "qualidade_equipe": responde_por_equipe},
-        alcance=_alcance_json(alc), negativas=avisos_de_negativa)
+        alcance=_alcance_json(alc), negativas=avisos_de_negativa, portal=portal)
 
 
 @bp.route("/app/api/ranking")
@@ -342,7 +348,7 @@ def app_api_obra_buscar_nome():
     Cada pessoa vem com uma ESCOLHA assinada, deste aparelho, que serve para bater ou
     para consultar."""
     import base64
-    from .core import busca_nome, mosaico, qr
+    from .core import busca_nome, qr
     d = _corpo()
     with db.conexao() as conn:
         ctx = _contexto(conn)
@@ -354,13 +360,13 @@ def app_api_obra_buscar_nome():
         if not todas and ctx.alcance.vazio:
             raise Recusada(ctx.alcance.sem_alcance or "a busca vale na obra em que o aparelho está")
         r = busca_nome.buscar(conn, ctx.alcance, d.get("nome"), todas=todas)
+        # as fotos de uma vez, em paralelo (24/11/2026: uma a uma, do Drive, a busca levava 3,6 a 4,5 s)
+        from .core import fotos as _fotos
+        minis = _fotos.miniaturas(conn, [p.get("foto_cadastral_id") for p in r["pessoas"]])
         pessoas = []
         for p in r["pessoas"]:
-            foto = None
-            try:
-                foto = "data:image/jpeg;base64," + base64.b64encode(mosaico.foto_cadastral(conn, int(p["id"]))).decode()
-            except Exception:  # noqa: BLE001 — sem foto de cadastro (ou o Drive fora): vai só o nome
-                foto = None
+            mini = minis.get(int(p["foto_cadastral_id"])) if p.get("foto_cadastral_id") else None
+            foto = "data:image/jpeg;base64," + base64.b64encode(mini).decode() if mini else None
             pessoas.append({"nome": busca_nome.nome_curto(p["nome"]), "funcao": p.get("funcao"),
                             "obra": p.get("obra_codigo"), "foto": foto,
                             "escolha": qr.emitir_escolha(int(p["id"]), int(ctx.aparelho["id"]))})
@@ -450,7 +456,8 @@ def app_api_assinatura_folha(colaborador_id: int):
                dias=[{k: d.get(k) for k in ("data", "dia_semana", "situacao", "previsto", "trabalhado", "extra", "debito")}
                      | {"batidas": [b["hora"] + (" (aj)" if b["status"] == "AJUSTADA" else "") for b in d["batidas"]
                                     if b["status"] != "REJEITADA"],
-                        "ocorrencia": (d.get("ocorrencia") or {}).get("rotulo")} for d in esp["dias"]])
+                        "ocorrencia": (d.get("ocorrencia") or {}).get("rotulo")} for d in esp["dias"]],
+               compensacoes=esp.get("compensacoes") or [])
 
 
 @bp.route("/app/api/assinaturas/<int:colaborador_id>", methods=["POST"])

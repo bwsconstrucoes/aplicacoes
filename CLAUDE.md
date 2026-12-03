@@ -178,7 +178,10 @@ depender do Claude Code no PC. Cada chat nasce de uma cópia limpa da `main` e
 
 | Área | Pasta | Leia ANTES de mexer | Registre o estado em |
 |---|---|---|---|
-| ERP financeiro | `app/apps/erp/` | `ROTEIRO.md`, `HISTORICO.md`, `DESLIGAR_A_PLANILHA.md`, `CONTEXTO.md` §2.1 e §3.8–3.11 | `HISTORICO.md` e `ROTEIRO.md` |
+| **ERP · Pessoal e DP** | `app/apps/erp/` | `HISTORICO_PESSOAL.md`, `HISTORICO.md` (o passado), `ROTEIRO.md`, `CADASTRO_DE_PESSOAS.md`, `MANUAL_DP.md`, `AGENTE_DP.md`, `PLACAR_DO_DP.md`, `DESLIGAR_A_PLANILHA.md`, `PERGUNTAS.md` | `HISTORICO_PESSOAL.md` e `ROTEIRO.md` |
+| **ERP · Suprimentos** | `app/apps/erp/` | `HISTORICO_SUPRIMENTOS.md`, `HISTORICO.md` (o passado), `SUPRIMENTOS.md`, `HOMOLOGACAO_SUPRIMENTOS.md`, `ENTRADAS.md` | `HISTORICO_SUPRIMENTOS.md` |
+| **ERP · Financeiro** | `app/apps/erp/` | `HISTORICO_FINANCEIRO.md`, `HISTORICO.md` (o passado), `ROTEIRO.md`, `MEDICOES_E_NOTAS.md`, `NOTAS_FISCAIS.md`, `CONTEXTO.md` §2.1 e §3.8–3.11 | `HISTORICO_FINANCEIRO.md` |
+| **ERP · Obras e Arquivo** | `app/apps/erp/` | `HISTORICO_OBRAS.md`, `HISTORICO.md` (o passado), `GESTAO_DOCUMENTOS.md`, `ACOMPANHAMENTO.md`, `CRONOGRAMA.md` | `HISTORICO_OBRAS.md` |
 | Painel OMIE | `app/apps/painel/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
 | Análise de SPs | `app/apps/analisesps/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
 | BaixaBradesco (baixa de comprovantes) | `app/apps/baixabradesco/` | `README.md`, `HISTORICO.md`, `CONTEXTO.md` §5.9 e §9 | `HISTORICO.md` |
@@ -191,6 +194,122 @@ depender do Claude Code no PC. Cada chat nasce de uma cópia limpa da `main` e
 **Ao começar** uma sessão numa área: ler os arquivos da linha, conferir a
 seção "Pendente AGORA" e **perguntar ao dono** se aquilo já aconteceu — o
 estado do mundo pode ter mudado desde que o arquivo foi escrito.
+
+### ⚑ O ERP VIROU QUATRO ÁREAS EM 18/11/2026 — e as outras oito não mudaram
+
+Pedido dele, com as palavras dele:
+
+> *"Talvez assim separar mais: a parte de pessoal eu trato no chat, a parte de
+> suprimento eu trato no outro chat, porque assim uma coisa que eu vejo numa
+> área eu jogo lá, e a outra coisa que eu vejo na outra área eu jogo no outro
+> chat. Eu acho que tem como evoluir mais rápido dessa forma."*
+
+**O QUE ELE ESTAVA SENTINDO, e os números dão razão a ele:** o "chat do ERP"
+cobria contas a pagar, pessoal, suprimentos, empreitas, locações, obras,
+arquivo, agenda, portal e o agente. O `routes.py` tem **14 mil linhas**; o
+`HISTORICO.md`, **12 mil**. Um chat que leu o suprimento para depois mexer no
+DP gastou memória em código que não vai usar — e isso é parte da
+superficialidade que ele cobrou em 18/11 de manhã.
+
+**O ganho maior é o que ele disse: ele para de ser o roteador.** Vê uma coisa do
+DP, joga no chat do DP. E as áreas andam ao mesmo tempo, em vez de uma esperar
+a outra.
+
+**O PONTO E A MENSAGERIA NÃO MUDARAM**, e nem as outras seis: são aplicações
+próprias, com pasta e memória próprias, já do tamanho certo. A divisão é só do
+ERP, que era um chat fazendo o trabalho de quatro.
+
+#### ⚠️ O RISCO DA DIVISÃO, e o que o compensa
+
+Quatro chats mexem nos **mesmos arquivos compartilhados**: `routes.py` (tem rota
+de todas as áreas), `templates/erp_base.html` (as máscaras de campo e os
+diálogos), `core/auth/permissoes.py`, `core/auth/secoes.py`, `tests/conftest.py`,
+e as migrações (a sequência é uma só). Dois chats editando o mesmo arquivo ao
+mesmo tempo dá conflito na junção e, no pior caso, um publica por cima do outro.
+
+**O que protege:**
+
+1. **Ao mexer num arquivo compartilhado, DIZER ISSO na resposta.** Não é
+   formalidade: é o que deixa o dono não rodar dois chats no mesmo arquivo na
+   mesma hora. A maioria do trabalho fica dentro da área e não encosta neles.
+2. **Migração nova: conferir o número mais alto no disco ANTES de criar.** Dois
+   chats criando `112_` no mesmo dia é o conflito mais provável de todos.
+3. **Publicar continua sendo um de cada vez**, trazendo a `main` antes e rodando
+   a suíte inteira. O GitHub Actions confere a cada envio, com banco de verdade.
+
+#### O histórico: o passado ficou junto, de propósito
+
+O `HISTORICO.md` **não foi quebrado**. Ele guarda o ERP inteiro até 18/11/2026 e
+continua sendo onde se PROCURA o passado de qualquer área. O que mudou é onde se
+ESCREVE: cada área escreve no `HISTORICO_<ÁREA>.md` dela.
+
+Repartir doze mil linhas por adivinhação perderia contexto, e perder memória é o
+pior estrago possível neste repositório — vale mais um arquivo grande e íntegro
+que quatro arquivos pequenos e mutilados.
+
+**Mudança que atravessa DUAS áreas do ERP** (a tabela de permissões, o
+`erp_base.html`, uma migração que mexe em tabela de outra área) é registrada no
+`HISTORICO.md` **além** do histórico da área.
+
+### ⚑ TELA QUE SERVE VÁRIAS ÁREAS: manda o ASSUNTO, não a tela (26/11/2026)
+
+Pergunta dele, e ela vale para o portal, para o diário e para tudo que vier:
+
+> *"Quando eu vou tratar, por exemplo, do portal, o portal normalmente envolve
+> tudo. Mas tem a parte do portal que trata do DP, tem a parte que trata do
+> financeiro, tem a parte do diário de obras (…) Se for do financeiro, eu trato
+> no chat financeiro. Se for do DP, eu trato no chat do DP (…) mesmo que o
+> assunto seja portal. Pode ser dessa forma? (…) Às vezes eu fico com receio de
+> misturar demais."*
+
+**PODE, E É ASSIM QUE SE FAZ.** A tela é uma vitrine; quem manda é de quem é o
+**assunto**. O código já nasceu assim: cada área do portal tem a sua lista de
+tipos, as suas regras e o seu arquivo de memória.
+
+| O assunto é | O chat é |
+|---|---|
+| pedido de férias, admissão, desligamento — mesmo abrindo pelo portal | **ERP · Pessoal e DP** |
+| pagamento de nota, boleto, reembolso — mesmo pelo portal | **ERP · Financeiro** |
+| pedir material, receber, lançar nota — mesmo pelo portal | **ERP · Suprimentos** |
+| diário de obra — mesmo sendo o portal que leva até ele | **ERP · Obras e Arquivo** |
+
+**A pergunta que resolve a dúvida não é "de quem é esta tela?" — é "de quem é
+este assunto?".**
+
+**Os números que sustentam isso** (10 dias até 26/11/2026): o `erp_portal.html`
+foi mexido **18 vezes**, por chats diferentes, quase todas de DP. Num único dia,
+quatro junções da `main` com três chats mexendo no portal ao mesmo tempo: **a
+tela se juntou sozinha nas quatro**. O que deu conflito foi o **histórico da
+área** — todo mundo escreve no topo do mesmo arquivo —, que é chato e inofensivo.
+
+**As duas exceções, e só elas:**
+
+1. **A MOLDURA da tela** (a ordem dos blocos do portal, quem entra, o que
+   aparece no alto, o manual) não é de área nenhuma: trate onde for mais
+   prático e registre em `HISTORICO.md`, além do histórico da área.
+2. **Mover um pedaço grande de código de lugar** dá conflito feio em qualquer
+   divisão. Avise na resposta antes de fazer.
+
+#### ⚠️ O QUE ESTA DIVISÃO DEIXA PASSAR, e é preciso dizer
+
+Com cada chat cuidando do seu pedaço, **ninguém cuida da tela inteira**. Cada um
+testa a sua área e vai embora.
+
+**A prova:** em 25/11/2026 a fila de pedidos de acesso ao portal ficou **um dia
+inteiro invisível** em Configurações › Operadores — uma linha de código no lugar
+errado, **sem erro nenhum na tela**. O chat que publicou conferiu a parte dele
+(a fila em Pessoal, que funcionava) e não abriu o outro lado. Quem descobriu foi
+o dono, tropeçando.
+
+⚠️ **Repare onde o defeito estava:** não no portal, e sim na tela de
+Configurações, que é a OUTRA ponta do mesmo caminho. Funcionalidade que
+atravessa duas telas precisa ser aberta nas duas antes de publicar — a divisão
+por assunto não dispensa isso.
+
+**Isso NÃO é motivo para desfazer a divisão** — juntar tudo num chat só traz de
+volta o problema de 18/11. O que compensa é barato: de vez em quando, num chat
+qualquer, **abrir a tela inteira e conferir se tudo responde**. É o tipo de
+buraco que só aparece olhando, e que teste nenhum pega.
 
 ### ⚠️ A emissão de NFS-e: a memória existe desde 21/09/2026 — e o risco continua
 
@@ -254,8 +373,10 @@ histórico **perdeu** o que aprendeu — o chat não é memória, o repositório
 
 **Mensagem de abertura** que o dono usa num chat novo (basta trocar a área):
 
-> Trabalhe na área **[ERP / Painel OMIE / Análise de SPs / BaixaBradesco /
-> Emissão de NFS-e / Ponto eletrônico / Mensageria / AtualizaSPBotão]** deste repositório.
+> Trabalhe na área **[ERP · Pessoal e DP / ERP · Suprimentos / ERP ·
+> Financeiro / ERP · Obras e Arquivo / Painel OMIE / Análise de SPs /
+> BaixaBradesco / Emissão de NFS-e / Ponto eletrônico / Mensageria /
+> ValidaSP / AtualizaSPBotão]** deste repositório.
 > Leia o `CLAUDE.md` e os arquivos da área indicados nele, me diga em que pé o
 > trabalho está e o que consta como pendente, e confirme comigo antes de
 > começar. Não mexa nas outras áreas. Trabalhe no seu ramo e me pergunte antes
@@ -332,6 +453,28 @@ de erro). Com 1000, a renovação cairia uma vez por manhã no pico das batidas.
 O dono trocou o Start Command do Render no mesmo dia (os dois com 5000) e
 repetiu o teste com **10 aparelhos simulados: zero erros**. Se a memória subir, o
 caminho de volta é o texto com 1000 e 100, nos DOIS lugares.
+
+**30/11/2026 — `--threads` subiu de 4 para 6.** Decisão do dono depois de
+medir, e a medição é que importa: ele mandou a tela de **Saúde do sistema**, e
+ela mostrou que o tempo do ERP não está em CÁLCULO, está em **ESPERA** — IA
+lendo documento (4,9 s), Drive, caixa de e-mail (39,7 s), e um defeito de
+banco no Lançar (7,3 s). Thread que espera solta o processador para as outras,
+então mais threads ajudam de verdade nesse perfil — o que NÃO seria verdade se
+o gargalo fosse cálculo.
+
+⚠️ **Seis é o teto confortável, e o limite é o pool de conexões**: a engine
+abre `pool_size=5 + max_overflow=5` = **10 conexões**, e quem as consome são as
+threads da web MAIS a linha de trabalhos em segundo plano e o relógio. Com 6
+threads: 6 + 2 = 8 de 10. Passar de 6 sem subir o pool é pedir fila por
+conexão, que é mais lento do que a espera que se queria resolver.
+
+**O que NÃO se resolve com thread:** `--workers 1` continua valendo (estado em
+memória por processo), e com 1 worker o sistema usa **1 dos 2 núcleos** da
+máquina. Para usar o segundo é preciso ou um segundo SERVIÇO no Render (cada
+app no seu endereço, sem mexer em código) ou 2 workers (e aí tirar da memória
+a sessão do chatbot, a anti-repetição, o `_sps_em_andamento` do botão do
+Pipefy e os trabalhos do Análise de SPs). Decisão parada por escolha dele em
+30/11/2026.
 
 **A armadilha continua de pé, e é por isso que a nota fica:** o Start Command
 **sobrescreve o Procfile**. Como hoje os dois são iguais, mexer só no Procfile
@@ -418,6 +561,80 @@ outra coisa, então a produção não é alcançável por aqui. Sem a variável,
 pulados e a suíte segue. O GitHub Actions (`.github/workflows/testes.yml`) sobe
 esse banco sozinho a cada envio; no PC, `docker-compose.teste.yml` faz o mesmo.
 Regra de escopo nova ganha um caso ali, não só no dublê.
+
+#### ⚠️ NO CHAT DA NUVEM DÁ PARA RODAR ESSES TESTES — descoberto em 28/11/2026
+
+E isto não é detalhe de conforto: **é o buraco por onde passaram três
+publicações vermelhas seguidas na `main`** (27/11 18h39, 27/11 19h37 e 27/11
+23h52, de chats diferentes). Cada um rodou a suíte, viu verde, publicou — e os
+testes de banco, que ficam **PULADOS** sem a variável, só falaram no GitHub dez
+minutos depois, quando a conversa já tinha acabado. Como cada publicação herda
+o vermelho da anterior, ninguém consegue mais distinguir o que quebrou agora.
+
+A máquina do chat **não tem Docker**, então o `docker-compose.teste.yml` não
+serve. Mas o **Postgres 16 está instalado**, e dá para subir um banco
+descartável direto:
+
+```bash
+D=/tmp/pgteste && rm -rf $D && mkdir -p $D && chown postgres:postgres $D
+su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D -U erp --auth=trust --no-locale"
+su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D -l /tmp/pg.log \
+  -o '-p 5432 -c fsync=off -c synchronous_commit=off -c listen_addresses=localhost' start"
+su postgres -c "/usr/lib/postgresql/16/bin/createdb -p 5432 -U erp erp_teste"
+ERP_TEST_DATABASE_URL=postgresql://erp:erp@localhost:5432/erp_teste \
+  python -m pytest -rs -n auto --dist loadfile
+```
+
+**Antes de juntar na `main`, rode ASSIM** — é a única forma de ver aqui o mesmo
+que o GitHub vê.
+
+Dois detalhes que custaram tempo quando isto foi descoberto:
+
+1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
+   os PULADOS; as falhas saem como bloco de erro na seção `FAILURES`. Procure
+   por `^_____` ou pela própria seção, não por "FAILED".
+
+   ⚠️ **O JEITO QUE NÃO ERRA É O CÓDIGO DE SAÍDA: `RC=0` ou nada feito.** Esta
+   armadilha pegou de novo em 01/12/2026 — uma rodada com três falhas foi
+   contada como zero porque o contador procurava linhas "FAILED", e só não
+   virou "está verde, pode publicar" porque o `RC=1` estava impresso ao lado.
+   Conte falhas se quiser, mas **decida pelo RC**: ele não tem como mentir.
+2. **O registro do GitHub não serve para achar a falha.** Ao encerrar a rodada,
+   ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
+   limite do que a ferramenta devolve. O resultado dos testes fica enterrado
+   debaixo disso e **não dá para alcançar**. Rodar aqui é o caminho.
+3. **Três bibliotecas faltam nesta máquina** e não faltam no GitHub:
+   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`) e
+   `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
+   `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
+   essas na leitura — mas desconte com o nome na mão, não por suposição.
+
+### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
+
+Não é azar: é o mesmo erro repetido em seis arquivos diferentes, por chats
+diferentes, ao longo de meses. Todas têm a mesma assinatura — **nada no código
+mudou; o tempo passou** — e todas aparecem no pior momento, que é o dia de
+publicar.
+
+| O que o teste fazia | Quando estourou |
+|---|---|
+| vencimento padrão `date(2026, 12, 1)` | virou passado no dia 02/12, e 40 títulos "aprovados" contaram como atrasados |
+| desligar em `"2026-11-30"` com admissão hoje | no dia 1º a saída ficou antes da entrada |
+| "dias úteis deste mês antes de hoje" | no dia 1º não existe nenhum |
+| obra que "começou há dois dias" | no dia 1º o início cai no mês anterior |
+| admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
+| "o diário de ontem" perto da virada | mês errado |
+
+**A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
+`date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o
+passado. Data fixa só quando o teste for JUSTAMENTE sobre aquela data (um
+feriado, uma regra que mudou numa data) — e aí com um comentário dizendo por
+quê.
+
+⚑ **E o motivo de isto estar aqui e não só num arquivo de teste:** a lição já
+estava escrita, em português claro, dentro de uma fixture — e o teste três
+linhas abaixo usava data fixa mesmo assim. Lição que mora onde só quem já
+conhece o problema vai ler não impede nada.
 
 ### 2. A aplicação sobe?
 
@@ -612,6 +829,38 @@ que abre a tela e precisa escolher entre caminhos sem saber a diferença.
 
 E quando a antiga fica, a tela tem de dizer **para que serve cada uma**, em
 português, sem obrigar ninguém a descobrir pela tentativa.
+
+### ⚑ REUSAR NÃO É IMITAR — e eu precisei que ele dissesse três vezes
+
+Em 02/12/2026, ao fazer a tela que a FISCALIZAÇÃO abre pelo link, entreguei
+**duas telas inventadas** antes de entender o pedido. Ele disse:
+
+> 1ª: *"Não precisa ter construído tudo novo."*
+> 2ª: *"Diário é diário (…) deve aparecer um sidebar, pode ser inclusive igual."*
+> 3ª: *"Eu ainda não entendi porque que você inventou tanta moda. A gente já
+> tem uma plataforma pronta, que na minha opinião era para ter utilizado ela
+> como referência."*
+
+**O mecanismo do erro, que é o que interessa:** na primeira vez tratei "tela
+para quem é de fora" como tela NOVA. Na segunda, corrigi as CORES e a
+ESTRUTURA — e continuei escrevendo uma tela nova, só que parecida. **Imitar a
+aparência parece reuso e não é.** Reusar é servir A MESMA TELA, com um modo.
+
+O conserto final foram três coisas, e nenhuma delas é uma tela: um guard na
+moldura (`modo_fiscal` esconde o menu), as permissões em falso (a tela já sabe
+se desenhar só de leitura) e **um** lugar que troca o endereço das chamadas.
+
+**E a conta que isso custou**, porque o desenho errado sempre cobra: a tela
+inventada carregava o período inteiro com as fotos embutidas — **427 idas ao
+banco, 2,35 s e 464 KB** num mês. A tela de verdade pede um dia: **30 ms e
+3 KB**. Ele sentiu antes de eu medir: *"está bem lento o carregamento."*
+
+**A pergunta que evita isto, antes de escrever a primeira linha de uma tela:**
+
+> Isto que eu vou escrever já existe no sistema? Se existe, o que falta é um
+> MODO, não uma tela.
+
+---
 
 **⚠️ Mas "a antiga sai" NÃO é autorização para apagar.** No mesmo dia, ao ver
 que eu ia tirar o botão antigo, ele cortou: *"eu não pedi pra tirar."* Tirar

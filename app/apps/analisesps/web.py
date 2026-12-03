@@ -267,6 +267,8 @@ TELAS = [
     # substituir (alimentação, transporte, diaristas, importação).
     ("folha",         "Folha PGT",     "analisesps.tela_folha"),
     ("bradesco",      "Bradesco",      "analisesps.tela_bradesco"),
+    # 24/11/2026: o DDA do Bradesco colado, cruzado com as SPs (ver `dda.py`).
+    ("dda",           "DDA",           "analisesps.tela_dda"),
     ("log",           "Log",           "analisesps.log"),
     ("configuracoes", "Configurações", "analisesps.configuracoes"),
 ]
@@ -1748,6 +1750,48 @@ def validar():
         return {"ok": False, "erro": "Senha de validação incorreta."}, 403
 
     return _gravar_alteracao(ids, "validacao", "Sim", "Validar")
+
+
+# CANCELAR SP PELO SISTEMA (26/11/2026) — ver `cancelar_sp.py`. A prévia lista o
+# que vai ser cancelado; a confirmação cria os cards no Pipefy (o Make termina).
+@bp.route("/api/cancelar-sp/previa", methods=["POST"])
+@exige_operador
+def cancelar_sp_previa():
+    from . import cancelar_sp
+    from .formatos import data_br, moeda
+    ids, erro = _ids_do_pedido(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    vista = cancelar_sp.previa(ids)
+    return {"ok": True, "vao": vista["vao"], "sps": [
+        {"id": s["id"], "achada": s["achada"], "credor": s.get("credor", ""),
+         "valor": moeda(s.get("valor")) if s.get("valor") is not None else "",
+         "vencimento": data_br(s["vencimento"]) if s.get("vencimento") else "",
+         "status": s.get("status", ""), "obra": s.get("obra", ""),
+         "agendado": s.get("agendado", ""),
+         "cancelada": bool(s.get("cancelada")), "bloqueio": s.get("bloqueio", ""),
+         "pedido": (f"já pedido em {s['pedido']['em']:%d/%m/%Y %H:%M}"
+                    + (f" por {s['pedido']['por']}" if s["pedido"]["por"] else ""))
+                   if s.get("pedido") and s["pedido"].get("em") else ""}
+        for s in vista["sps"]]}
+
+
+@bp.route("/api/cancelar-sp", methods=["POST"])
+@exige_operador
+def cancelar_sp_confirmar():
+    from . import cancelar_sp
+    ids, erro = _ids_do_pedido(request.get_json(silent=True) or {})
+    if erro:
+        return erro
+    try:
+        feito = cancelar_sp.pedir(ids, auth.nome_atual() or "",
+                                  auth.ROTULOS.get(auth.perfil_atual(), ""))
+    except cancelar_sp.ErroDoCancelamento as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001 — token ausente, Pipefy fora do ar
+        logger.exception("Cancelar SP: falhou o pedido ao Pipefy")
+        return {"ok": False, "erro": f"Não consegui falar com o Pipefy: {e}"}, 502
+    return {"ok": True, **feito}
 
 
 # ---------------------------------------------------------------------------
@@ -3824,6 +3868,32 @@ def folha_a_descontar_descontado():
     return {"ok": True}
 
 
+@bp.route("/folha/<int:folha_id>/ponto-anual", methods=["POST"])
+@exige_operador
+def folha_ponto_anual(folha_id: int):
+    """O relatório anual de presenças do Mobponto, para o rateio do 13º (27/11/2026) —
+    ver `ponto_anual.py`. O ano é o da folha."""
+    from . import folha_arquivo as fa, ponto_anual
+    folha = fa.abrir(folha_id)
+    if not folha:
+        return redirect(url_for("analisesps.tela_folha"))
+    arquivo = request.files.get("arquivo")
+    try:
+        conteudo = arquivo.read(ponto_anual.MAXIMO + 1) if arquivo else b""
+        pessoas = ponto_anual.ler(conteudo)
+        feito = ponto_anual.guardar(int(folha["ano"]), pessoas, auth.nome_atual() or "",
+                                    getattr(arquivo, "filename", "") or "")
+        meses = ", ".join(f"{m:02d}" for m in feito["por_mes"])
+        aviso = (f"Relatório anual de presenças importado: {feito['pessoas']} pessoas, "
+                 f"meses {meses}/{folha['ano']}. O rateio do 13º já usa os meses sem ponto.")
+    except ponto_anual.ErroDoRelatorioAnual as e:
+        aviso = f"Não consegui ler o relatório anual: {e}"
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório anual de presenças: falhou a importação")
+        aviso = f"Não consegui importar o relatório anual: {e}"
+    return redirect(url_for("analisesps.tela_folha_aberta", folha_id=folha_id, aviso=aviso))
+
+
 @bp.route("/folha/<int:folha_id>")
 @exige_consulta
 def tela_folha_aberta(folha_id: int):
@@ -3880,6 +3950,8 @@ def tela_folha_aberta(folha_id: int):
     return render_template(
         "analisesps_folha_aberta.html", aba="folha", subaba="importar",
         grupos=subtelas_agrupadas(), montado=montado, erro=erro,
+        recado=request.args.get("aviso") or None,
+        agrupamentos=fg.AGRUPAMENTOS,
         folha=montado.get("folha"), folhas=fa.listar(teto=24),
         criticas=fa.criticas(folha_id) if montado else None,
         filiais=fa.totais_por_filial(folha_id) if montado else [],
@@ -3911,6 +3983,8 @@ def _filtros_da_folha() -> dict:
     filtros = {"busca": request.args.get("q") or ""}
     for chave in fg.CHAVES_DE_FILTRO:
         filtros[chave] = [v for v in request.args.getlist(chave) if v]
+    # O agrupamento da lista (27/11/2026) — não é filtro: só arruma as linhas.
+    filtros["agrupar"] = request.args.get("agrupar") or ""
     return filtros
 
 
@@ -6072,8 +6146,11 @@ def tela_folha_pagamento():
 
     pronto = fpg._pronto()
     registro, erro = [], None
+    filtro = fpg.filtro_das_rodadas(request.args)
+    opcoes = fpg.opcoes_do_filtro()
     try:
-        registro = fpg.rodadas(teto=400)
+        registro = fpg.filtrar_rodadas(fpg.rodadas(teto=400, competencia=filtro["competencia"]),
+                                       filtro)
         fpg.situacao_das_sps(registro)
     except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
         logger.exception("Folha: não consegui montar a tela de pagamento")
@@ -6082,6 +6159,7 @@ def tela_folha_pagamento():
     return render_template(
         "analisesps_folha_pagamento.html", aba="folha", subaba="pagamento",
         grupos=subtelas_agrupadas(), pronto=pronto, rodadas=registro,
+        filtro=filtro, filtro_opcoes=opcoes,
         destaque=request.args.get("rodada") or "",
         erro=erro,
         pode_operar=auth.e_mestre(),   # ver é da folha; agir é do mestre (07/10/2026)
@@ -7127,7 +7205,7 @@ def lote_relatorio_completo_estado(chave: str):
                                      "sido renovado). Gere de novo."}, 404
     return {"ok": True, "pronto": t["pronto"], "erro": t["erro"], "etapa": t["etapa"],
             "feitos": t["feitos"], "total": t["total"], "nome": t["nome"],
-            "tamanho": t.get("tamanho") or 0,
+            "tamanho": t.get("tamanho") or 0, "aviso": t.get("aviso") or "",
             "arquivo": (url_for("analisesps.lote_relatorio_completo_arquivo", chave=chave)
                         if t["pronto"] else "")}
 
@@ -8582,10 +8660,12 @@ def tela_comprovantes():
         return render_template("analisesps_vazio.html", base=base,
                                pode_operar=auth.pode_operar())
 
+    # A LISTA COM FILTROS (18/11/2026) substitui a tabela de páginas dentro de cada
+    # envio: eram 15 consultas (uma por envio) a cada abertura da tela; agora são 3.
+    filtros = comprovantes.filtros_da_tela(request.args)
     try:
         historico = comprovantes.historico()
-        for lote in historico:
-            lote["itens"] = comprovantes.itens_do_lote(lote["id"])
+        lista = comprovantes.listar(filtros)
     except Exception as e:  # noqa: BLE001 — migração 006 ainda não aplicada
         logger.exception("Análise de SPs: falhou ler o histórico de comprovantes")
         historico = []
@@ -8605,6 +8685,7 @@ def tela_comprovantes():
     return render_template(
         "analisesps_comprovantes.html", aba="comprovantes", base=base,
         historico=historico, andamento=tarefas.estado("comprovantes"),
+        lista=lista, filtros=filtros, dias_padrao=comprovantes.DIAS_PADRAO,
         por_leva=comprovantes.POR_LEVA,
         maximo_mb=comprovantes.MAXIMO_POR_ARQUIVO // (1024 * 1024),
         maximo_arquivos=comprovantes.MAXIMO_DE_ARQUIVOS,
@@ -8612,6 +8693,72 @@ def tela_comprovantes():
         pode_operar=auth.pode_operar(),
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
         nome=auth.nome_atual())
+
+
+@bp.route("/comprovantes/<int:lote_id>/pagina/<int:pagina>")
+@exige_consulta
+def pagina_do_comprovante(lote_id: int, pagina: int):
+    """Uma página do PDF de um envio (18/11/2026) — do servidor ou, desde 02/12/2026,
+    do Drive (a cópia da página ou o PDF inteiro do envio). Abre na janela de ver."""
+    from flask import Response
+
+    from . import comprovantes
+    try:
+        conteudo = comprovantes.pagina_para_ver(lote_id, pagina)
+    except comprovantes.ErroDeComprovante as e:
+        return render_template("analisesps_erro.html", titulo="Página não encontrada",
+                               mensagem=str(e)), 404
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Comprovantes: falhou abrir a página %s do lote %s", pagina, lote_id)
+        return render_template("analisesps_erro.html", titulo="Não consegui abrir a página",
+                               mensagem=str(e)), 500
+    return Response(conteudo, mimetype="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="comprovante-{lote_id}-pag-{pagina}.pdf"'})
+
+
+@bp.route("/comprovantes/pendentes")
+@exige_consulta
+def comprovantes_pendentes():
+    """O que a planilha tem PENDENTE DE BAIXA — a aba que o robô lê —, numa janela
+    (02/12/2026). Com `lote` e `pagina`, os candidatos daquele comprovante no alto e
+    o texto para colar no chat. Ver `pendentes_da_baixa`."""
+    from . import comprovantes, pendentes_da_baixa as pend
+    from .db import consultar_um
+
+    comprovante = None
+    lote, pagina = request.args.get("lote", ""), request.args.get("pagina", "")
+    if lote.isdigit() and pagina.isdigit():
+        linha = consultar_um(
+            "SELECT i.situacao, i.sp_id, i.valor, i.recebedor, i.motivo, l.arquivo "
+            "  FROM analisesps.comprovantes_item i "
+            "  JOIN analisesps.comprovantes_lote l ON l.id = i.lote_id "
+            " WHERE i.lote_id = ? AND i.pagina = ? LIMIT 1", (int(lote), int(pagina)))
+        if linha:
+            no_drive = comprovantes.paginas_no_drive(int(lote))
+            inteiro = comprovantes.inteiro_no_drive(int(lote))
+            link = (no_drive.get(int(pagina))
+                    or (f"{inteiro} (página {pagina} do PDF)" if inteiro else "")
+                    or url_for("analisesps.pagina_do_comprovante", lote_id=int(lote),
+                               pagina=int(pagina), _external=True))
+            comprovante = {"lote_id": int(lote), "pagina": int(pagina),
+                           "situacao": linha[0],
+                           "rotulo": comprovantes.ROTULOS.get(linha[0], linha[0]),
+                           "sp_id": linha[1], "valor": linha[2], "recebedor": linha[3],
+                           "motivo": linha[4], "arquivo": linha[5], "link": link}
+    erro = ""
+    try:
+        linhas = pend.ler()
+    except Exception as e:  # noqa: BLE001 — a janela diz o que houve
+        logger.exception("Comprovantes: não consegui ler a aba de pendentes do robô")
+        linhas, erro = [], str(e)[:300]
+    candidatos = (pend.candidatos(linhas, comprovante["valor"], comprovante["recebedor"])
+                  if comprovante else [])
+    return render_template(
+        "_comprovantes_pendentes.html", comprovante=comprovante, linhas=linhas,
+        candidatos=candidatos, erro=erro, colunas=pend.COLUNAS, rotulos=pend.ROTULOS,
+        texto_candidatos=(pend.texto_para_o_chat(comprovante, candidatos)
+                          if comprovante else ""),
+        texto_todas=pend.texto_para_o_chat(None, linhas))
 
 
 @bp.route("/comprovantes/enviar", methods=["POST"])
@@ -8627,12 +8774,15 @@ def enviar_comprovantes():
 
     arquivos = [a for a in request.files.getlist("arquivos")
                 if a and a.filename]
+    # Do LOTE (30/11/2026): o mesmo envio, com a volta para a tela do lote.
+    do_lote = request.form.get("voltar") == "lote"
+    volta = "analisesps.tela_lote" if do_lote else "analisesps.tela_comprovantes"
     if not arquivos:
-        return redirect(url_for("analisesps.tela_comprovantes",
+        return redirect(url_for(volta,
                                 aviso="Nenhum arquivo foi escolhido."))
     if len(arquivos) > comprovantes.MAXIMO_DE_ARQUIVOS:
         return redirect(url_for(
-            "analisesps.tela_comprovantes",
+            volta,
             aviso=f"São no máximo {comprovantes.MAXIMO_DE_ARQUIVOS} arquivos "
                   "por vez. Mande em duas levas."))
 
@@ -8656,10 +8806,46 @@ def enviar_comprovantes():
         # do que fingir que já está processando.
         tarefas.disparar("comprovantes", disparo=quem or "comprovantes")
 
-    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece aqui embaixo; "
-             "pode fechar a tela." if aceitos else "")
+    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece "
+             + ("na tela Comprovantes" if do_lote else "aqui embaixo")
+             + "; pode fechar a tela." if aceitos else "")
     if recusados:
         aviso = (aviso + " " if aviso else "") + " ".join(recusados)
+    return redirect(url_for(volta, aviso=aviso))
+
+
+@bp.route("/comprovantes/reenviar", methods=["POST"])
+@exige_operador
+def reenviar_comprovantes():
+    """Manda de novo para a baixa as páginas marcadas (ou a de um botão), num envio
+    novo (19/11/2026) — ver `comprovantes.reenviar`."""
+    from . import comprovantes, tarefas
+
+    marcadas = [request.form["so"]] if request.form.get("so") else request.form.getlist("pagina")
+    pares = []
+    for valor in marcadas:
+        lote, _, pagina = str(valor).partition(":")
+        if lote.isdigit() and pagina.isdigit():
+            pares.append((int(lote), int(pagina)))
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    # As duas baixas (01/12/2026): a completa (Omie, planilha e card) e a SÓ NA
+    # PLANILHA, para o que o Omie já baixou e a planilha não.
+    so_planilha = (request.form.get("modo") or request.args.get("modo")) == "planilha"
+    try:
+        feito = comprovantes.reenviar(pares, auth.pessoa_atual(), quem,
+                                      so_planilha=so_planilha)
+    except comprovantes.ErroDeComprovante as e:
+        return redirect(url_for("analisesps.tela_comprovantes", aviso=str(e)))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Comprovantes: falhou mandar de novo")
+        return redirect(url_for("analisesps.tela_comprovantes",
+                                aviso=f"Não consegui mandar de novo: {e}"))
+    tarefas.disparar("comprovantes", disparo=quem or "reenviar")
+    aviso = (f"{feito['paginas']} comprovante(s) mandado(s) "
+             + ("para a baixa SÓ NA PLANILHA" if so_planilha else "de novo para a baixa")
+             + f", no envio {feito['lote']}. O resultado aparece aqui; pode fechar a tela.")
+    if feito["faltaram"]:
+        aviso += " Ficaram de fora: " + "; ".join(feito["faltaram"]) + "."
     return redirect(url_for("analisesps.tela_comprovantes", aviso=aviso))
 
 
@@ -8728,6 +8914,73 @@ def estado_comprovantes():
                    "pendencias": l["pendencias"], "resolvidos": l["resolvidos"]}
                   for l in lotes],
     }
+
+
+@bp.route("/dda")
+@exige_consulta
+def tela_dda():
+    """O DDA do Bradesco colado, cruzado com as SPs (24/11/2026) — ver `dda.py`."""
+    from . import consultas, dda
+    base = consultas.base_carregada()
+    filtros = dda.filtros_da_tela(request.args)
+    lista, erro = None, None
+    try:
+        lista = dda.listar(filtros)
+    except Exception as e:  # noqa: BLE001 — migração 058 ainda não aplicada
+        logger.exception("DDA: não consegui montar a tela")
+        erro = str(e)
+    return render_template(
+        "analisesps_dda.html", aba="dda", base=base, lista=lista, filtros=filtros,
+        args_sem_situacao=[(k, v) for k, v in request.args.items(multi=True)
+                           if k not in ("situacao", "f", "aviso", "p")],
+        # a paginação leva todos os filtros e troca só a página
+        args_sem_pagina=[(k, v) for k, v in request.args.items(multi=True)
+                         if k not in ("p", "aviso")],
+        erro=erro, aviso=request.args.get("aviso") or None,
+        dda=dda, pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/dda/colar", methods=["POST"])
+@exige_operador
+def dda_colar():
+    from . import dda
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        lido = dda.ler(request.form.get("texto") or "")
+        feito = dda.guardar(lido, quem)
+    except dda.ErroDoDDA as e:
+        return redirect(url_for("analisesps.tela_dda", aviso=str(e)))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("DDA: falhou guardar a colagem")
+        return redirect(url_for("analisesps.tela_dda",
+                                aviso=f"Não consegui guardar a colagem: {e}"))
+    banco = lido.get("do_banco")
+    from .formatos import moeda
+    aviso = (f"{len(lido['boletos'])} boleto(s) lidos, R$ {moeda(lido['total'])} "
+             f"({feito['novos']} novo(s), {feito['ja_conhecidos']} já vistos antes). ")
+    if banco:
+        aviso += ("Confere com o total do banco." if lido["confere"] else
+                  f"⚠️ NÃO confere com o total do banco ({banco['boletos']} boletos, "
+                  f"R$ {moeda(banco['total'])}) — algum boleto pode não ter sido lido.")
+    if lido.get("nao_lidos"):
+        aviso += f" {lido['nao_lidos']} bloco(s) não puderam ser lidos."
+    return redirect(url_for("analisesps.tela_dda", aviso=aviso))
+
+
+@bp.route("/dda/<int:boleto_id>/vincular", methods=["POST"])
+@exige_operador
+def dda_vincular(boleto_id: int):
+    from . import dda
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        dda.vincular(boleto_id, request.form.get("sp") or "", quem)
+    except dda.ErroDoDDA as e:
+        return redirect(url_for("analisesps.tela_dda", aviso=str(e)))
+    volta = request.form.get("volta") or url_for("analisesps.tela_dda")
+    if not volta.startswith("/"):
+        volta = url_for("analisesps.tela_dda")
+    return redirect(volta)
 
 
 @bp.route("/bradesco", methods=["GET", "POST"])

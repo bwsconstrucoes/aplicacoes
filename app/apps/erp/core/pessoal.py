@@ -146,7 +146,11 @@ def salvar_colaborador(s: Session, dados: dict[str, Any], usuario: Usuario) -> C
     for campo in ("admissao", "demissao"):
         if campo in dados:
             setattr(c, campo, _data(dados[campo], campo))
-    if c.demissao and c.situacao == "ATIVO":
+    # Só depois que a data CHEGA — ver `cadastros.pessoas.ja_saiu`. Saída
+    # marcada para o futuro é aviso prévio: a pessoa trabalha, bate ponto e
+    # entra na folha (conserto de 17/11/2026).
+    from app.apps.erp.core.cadastros.pessoas import ja_saiu
+    if ja_saiu(c.demissao) and c.situacao == "ATIVO":
         c.situacao = "DESLIGADO"
     s.flush()
     registrar_evento(s, "colaborador", c.id, "CRIADO" if novo else "ALTERADO",
@@ -253,12 +257,12 @@ def listar_colaboradores(s: Session, obra_id: Optional[int] = None,
     Colaborador SEM obra é do escritório, e não aparece para quem responde por
     uma obra: o escritório não é a frente dele.
     """
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_no_pessoal
 
     stmt = select(Colaborador).options(
         selectinload(Colaborador.cargo), selectinload(Colaborador.obra))
     if usuario is not None:
-        permitidas = obras_do_usuario(s, usuario)
+        permitidas = obras_no_pessoal(s, usuario)  # 24/11/2026: a regra do Pessoal
         if permitidas is not None:
             if not permitidas:
                 return []
@@ -275,8 +279,10 @@ def listar_colaboradores(s: Session, obra_id: Optional[int] = None,
     (cargos, convencoes, faltando_papel, pedidos, devolucoes,
      empresas) = _apoio_da_lista(s, [c.id for c in pessoas], pessoas)
 
-    return [{
+    linhas = [{
         "id": c.id, "nome": c.nome, "cpf": c.cpf, "matricula": c.matricula,
+        # 01/12/2026: para a busca da lista achar pelo código no Fortes.
+        "id_fortes": c.id_fortes or "",
         # `funcao`/`funcao_id` continuam no JSON com o nome antigo porque o
         # ponto e as telas já os leem assim — mas o que vai neles é o CARGO
         # (migração 105).
@@ -339,6 +345,64 @@ def listar_colaboradores(s: Session, obra_id: Optional[int] = None,
         "pedidos_abertos": pedidos.get(c.id, 0),
         "devolucoes_abertas": devolucoes.get(c.id, 0),
     } for c in pessoas]
+    return _sem_remuneracao(linhas, usuario)
+
+
+# ===========================================================================
+# A VISÃO RESTRITA — o administrativo de obra vê QUEM, não QUANTO
+#
+# ⚑ 17/11/2026, ao decidir liberar o ERP para o administrativo de obra:
+#
+#   *"Eles não são DP, eles são administrativos de obra. Então eles vão
+#    visualizar PARCIAL as informações."*
+#   *"Visão restrita é os dados básicos mesmo. Acho que até saber se tem algum
+#    dado tipo demissional, aviso prévio, data de saída. Se já botou o
+#    telefone, em que etapa da fase está."*
+#
+# ⚠️ ONDE ISTO TEM DE ACONTECER, e por que não é na tela: o corte é feito no
+# SERVIDOR, antes de os dados saírem. Esconder na tela deixaria o valor
+# viajando no JSON — e quem abre a ferramenta do navegador lê o salário de
+# todo mundo da obra. Tela que esconde não é permissão, é fantasia.
+#
+# O que o administrativo de obra CONTINUA vendo (a lista dele, confirmada):
+# nome, CPF, telefone, cargo, obra, empresa, vínculo e tipo de contrato,
+# situação, ETAPA do cadastro, admissão, e os demissionais — aviso prévio,
+# último dia e data de saída. Mais "o que falta" nesse cadastro, que é o que
+# o faz cobrar a pessoa.
+#
+# O que SAI: remuneração (salário, diária, valor do mês, auxílios,
+# gratificação), dados de pagamento (chave Pix, banco, agência, conta) e
+# documento pessoal (PIS, CTPS, RG, nome do pai e da mãe).
+# ===========================================================================
+SO_COM_REMUNERACAO = (
+    "salario", "valor_diaria", "valor_mes", "aux_alimentacao", "aux_transporte",
+    "valor_gratificacao", "pix_chave", "pix_tipo", "banco", "agencia", "conta",
+    "pis", "ctps_numero", "ctps_serie", "rg", "nome_mae", "nome_pai",
+    "razao_social_pj", "cnpj_pj",
+)
+
+
+def _sem_remuneracao(linhas: list[dict[str, Any]],
+                     usuario: Optional[Usuario]) -> list[dict[str, Any]]:
+    """Tira da resposta o que só quem tem `ver_remuneracao` pode ver.
+
+    `usuario=None` é chamada interna (folha, relatório, agente): não há quem
+    restringir, e restringir aqui esconderia dado de quem está calculando.
+    """
+    if usuario is None:
+        return linhas
+    from app.apps.erp.core.auth.permissoes import pode
+    if pode(usuario, "ver_remuneracao"):
+        return linhas
+    sem = []
+    for linha in linhas:
+        copia = {k: v for k, v in linha.items() if k not in SO_COM_REMUNERACAO}
+        # "tem_pagamento" FICA: é sim/não, não é o dado. O administrativo
+        # precisa saber que falta chave Pix para cobrar a pessoa — sem ver
+        # qual é a chave.
+        copia["sem_remuneracao"] = True
+        sem.append(copia)
+    return sem
 
 
 # ---------------------------------------------------------------------------
@@ -818,7 +882,13 @@ def historico(s: Session, colaborador_id: int, meses: int = 24) -> dict[str, Any
                         "obra": c.obra.codigo if c.obra else None,
                         "situacao": c.situacao,
                         "admissao": c.admissao.isoformat() if c.admissao else None,
-                        "demissao": c.demissao.isoformat() if c.demissao else None},
+                        "demissao": c.demissao.isoformat() if c.demissao else None,
+                        # ⚑ O ACESSO AO SISTEMA (24/11/2026): é por ele que a
+                        # ficha sabe se mostra o cadastro de operador na aba
+                        # Operador ou o recado de "ainda não entra no
+                        # sistema". Sem isto a aba acha que ninguém tem
+                        # acesso — foi o que aconteceu ao dirigir a tela.
+                        "usuario_id": getattr(c, "usuario_id", None)},
         "lancamentos": linhas, "total": round(total, 2),
         "ultimos_12_meses": round(ultimos_12, 2),
         "por_verba": sorted(({"verba": k, "valor": round(v, 2)}

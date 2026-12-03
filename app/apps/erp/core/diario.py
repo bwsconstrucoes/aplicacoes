@@ -55,6 +55,7 @@ from typing import Any, Optional
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.apps.erp.core.cadastros.obras import FASES_ENCERRADAS
 from app.apps.erp.core.comum.rotulos import rotulo_da_obra  # noqa: F401
 from app.apps.erp.core.comum.auditoria import (
     ErroNaoEncontrado, ErroValidacao, registrar_evento,
@@ -595,8 +596,19 @@ def material_recebido(s: Session, obra_id: int, dia: date) -> list[dict[str, Any
     Protegida pelo mesmo motivo do efetivo: Suprimentos pode não ter sido
     usado ainda neste banco.
     """
+    # ⚠️ `insumos.descricao`, NÃO `insumos.nome` — e esta palavra custou meses
+    # de bloco vazio. A tabela nunca teve coluna `nome`; o erro era engolido
+    # por `_consulta_opcional` (protegida de propósito, porque Suprimentos
+    # pode não ter sido usado neste banco), então o bloco "Material recebido"
+    # saía vazio TODO DIA, em TODA obra, inclusive no papel que vai para a
+    # fiscalização — sem erro nenhum na tela. Achado em 30/11/2026, de
+    # passagem, lendo o registro de um teste.
+    #
+    # A lição está travada em `tests/test_diario_consultas_opcionais_banco.py`:
+    # consulta protegida pode falhar por tabela que não existe; nome de coluna
+    # errado é defeito e tem de aparecer.
     linhas = _consulta_opcional(s, """
-            SELECT COALESCE(i.nome, si.especificacao, '—') AS item,
+            SELECT COALESCE(i.descricao, si.especificacao, '—') AS item,
                    ri.quantidade, si.unidade,
                    r.nota_numero, f.razao_social AS fornecedor
               FROM recebimentos r
@@ -866,15 +878,38 @@ def salvar(s: Session, obra_id: int, dia: date, dados: dict[str, Any],
         else:
             limpo[campo] = str(valor or "").strip() or None
 
-    # DIA COM EXPEDIENTE PRECISA DE RELATO. Sem isso o diário vira linha vazia
-    # que conta como "preenchido" no calendário — e aí a pendência some sem o
-    # trabalho ter sido feito.
+    # DIA COM EXPEDIENTE PRECISA DE RELATO **E DE TEMPO**. Sem isso o diário
+    # vira linha vazia que conta como "preenchido" no calendário — e aí a
+    # pendência some sem o trabalho ter sido feito.
+    #
+    # ⚑ O TEMPO ENTROU NA EXIGÊNCIA EM 30/11/2026, a pedido do dono: *"o
+    # tempo, eu acho que deveria ser obrigatório para gravar o tempo e o
+    # relato (…) sem eles não grava."* E ele tem razão de sobra no RDO: o
+    # tempo é o que sustenta pleito de prazo por chuva. Diário sem tempo é
+    # diário que não serve para a única coisa que ninguém consegue provar
+    # depois.
+    #
+    # ⚠️ O QUE ISSO CUSTA, e está dito para ninguém se assustar: diário ANTIGO
+    # importado da planilha sem tempo só volta a ser gravável preenchendo o
+    # tempo. A regra vale na gravação, não no que já está guardado — ninguém
+    # perde diário, mas quem for corrigir um antigo vai ter de dizer o tempo.
+    #
+    # A exceção é a mesma do relato, e tem de ser: dia SEM EXPEDIENTE não tem
+    # tempo de trabalho para informar.
     if not limpo.get("sem_expediente", linha["sem_expediente"] if linha else False):
         relato = limpo.get("relato", linha["relato"] if linha else None)
         if not (relato or "").strip():
             raise ErroValidacao(
                 "Escreva o relato do dia. Se não houve expediente, marque "
                 "“não houve expediente” — aí o relato não é exigido.")
+        faltando = [rotulo for campo, rotulo in
+                    (("tempo_manha", "pela manhã"), ("tempo_tarde", "pela tarde"))
+                    if not (limpo.get(campo, linha[campo] if linha else None) or "")]
+        if faltando:
+            raise ErroValidacao(
+                "Informe o tempo " + " e ".join(faltando) + ". Se não houve "
+                "expediente, marque “não houve expediente” — aí o tempo não é "
+                "exigido.")
 
     if linha is None:
         novo = s.execute(text("""
@@ -964,7 +999,8 @@ def fechar(s: Session, obra_id: int, dia: date,
 # 7. O BLOCO DA FISCALIZAÇÃO — e é só ele que a fiscalização escreve
 # ---------------------------------------------------------------------------
 def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: str,
-                               usuario: Optional[Usuario]) -> dict[str, Any]:
+                               usuario: Optional[Usuario],
+                               *, por: str = "") -> dict[str, Any]:
     """A fiscalização escreve a observação dela. E NADA MAIS.
 
     Esta função é a outra metade da regra: `salvar` não deixa a obra escrever
@@ -981,7 +1017,10 @@ def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: s
     obs = (texto_obs or "").strip()
     if not obs:
         raise ErroValidacao("Escreva a observação.")
-    quem = (usuario.nome if usuario else "") or "fiscalização"
+    # ⚑ `por` É PARA QUEM ENTRA PELO LINK (01/12/2026), que não tem usuário.
+    # O nome vem do link, que nasce nominal — é dele que sai a atribuição da
+    # observação quando não há login. Ver `diario_fiscal.py`.
+    quem = (por or "").strip() or (usuario.nome if usuario else "") or "fiscalização"
     s.execute(text("""
         UPDATE diarios_obra
            SET obs_fiscalizacao = :t, obs_fiscalizacao_por = :q,
@@ -1240,6 +1279,74 @@ def repetir_equipamentos_de_ontem(s: Session, obra_id: int,
 # grita sempre não avisa nunca. Mas um sábado em que GENTE BATEU PONTO vira
 # pendência, porque ali houve obra.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# O ESTADO DE UM DIA, NUM LUGAR SÓ (26/11/2026)
+#
+# ⚑ NASCEU COM O "COMEÇADO", e o motivo é o pedido dele: *"por que eu não
+# adiciono a foto e automaticamente aquela foto já grava? (…) aquele diário já
+# aparece, já começa a ficar parcialmente preenchido."*
+#
+# Anexar foto passou a CRIAR o dia (ver `comecar_o_dia`). Isso abriu um buraco
+# perigoso: um dia que existe mas não tem relato contaria como preenchido no
+# quadro, e a cobrança sumiria sem o trabalho ter sido feito — exatamente o que
+# a regra "dia com expediente precisa de relato" existe para impedir.
+#
+# Por isso o estado novo: o dia aparece no quadro como **começado**, e
+# **continua contando como pendente**. A foto adianta o trabalho; ela não o
+# conclui.
+#
+# Os três lugares que desenham dia (o calendário da obra, o quadro do mês e a
+# contagem de pendências) chamam esta função. Três cópias da mesma regra
+# divergiriam no primeiro ajuste.
+# ---------------------------------------------------------------------------
+def estado_do_dia(linha: Any) -> str:
+    """"sem_expediente", "fechado", "comecado" ou "aberto"."""
+    if linha["sem_expediente"]:
+        return "sem_expediente"
+    if not (linha.get("relato") or "").strip():
+        return "comecado"
+    return "fechado" if linha["situacao"] == "FECHADO" else "aberto"
+
+
+# Começado ainda é dia devendo diário: conta na cobrança.
+ESTADOS_QUE_FALTAM = ("falta", "comecado")
+
+
+def comecar_o_dia(s: Session, obra_id: int, dia: date,
+                  usuario: Optional[Any] = None) -> dict[str, Any]:
+    """Cria o diário do dia VAZIO, para algo poder se pendurar nele.
+
+    ⚑ Pedido dele em 26/11/2026: *"se a pessoa quiser colocar uma foto na
+    hora, no dia, e alimentar imediatamente, ela vai abrir o dia, adicionar a
+    foto. E depois vai fazer o relato, concluir o diário."*
+
+    ⚠️ ESTE É O ÚNICO CAMINHO QUE CRIA DIÁRIO SEM RELATO, e ele não é um atalho
+    para o `salvar`: quem aperta **Gravar** continua tendo de escrever o relato
+    (ou marcar "não houve expediente"). A diferença é que aqui ninguém está
+    dizendo "terminei" — está dizendo "comecei". O dia nasce em `estado_do_dia`
+    como **começado** e segue cobrado no quadro.
+
+    Devolve a linha do dia. Se já existe, não mexe em nada.
+    """
+    cabecalho(s, obra_id, dia)                 # 404 se a obra não existe
+    linha = _linha(s, obra_id, dia)
+    if linha is not None:
+        return linha
+    novo = s.execute(text("""
+        INSERT INTO diarios_obra (obra_id, data, criado_por)
+        VALUES (:o, :d, :u) RETURNING id"""),
+        {"o": obra_id, "d": dia,
+         "u": usuario.id if usuario else None}).scalar()
+    # A mesma entidade e a mesma ordem de argumentos do resto do diário —
+    # "diario_obra", o id da linha, e o usuário POR ÚLTIMO.
+    registrar_evento(s, "diario_obra", novo, "COMECADO",
+                     {"obra_id": obra_id, "data": str(dia),
+                      "como": "aberto por uma foto, ainda sem relato"},
+                     usuario.id if usuario else None)
+    s.flush()
+    return _linha(s, obra_id, dia)
+
+
 def calendario(s: Session, obra_id: int, ano: int, mes: int) -> dict[str, Any]:
     """Dia a dia do mês: o que tem diário, o que falta, o que não era para ter."""
     import calendar as _cal
@@ -1283,8 +1390,10 @@ def calendario(s: Session, obra_id: int, ano: int, mes: int) -> dict[str, Any]:
         descanso = (d.weekday() >= 5 or feriado is not None) and d not in com_ponto
 
         if linha is not None:
-            estado = ("sem_expediente" if linha["sem_expediente"]
-                      else ("fechado" if linha["situacao"] == "FECHADO" else "aberto"))
+            estado = estado_do_dia(linha)
+            # Começado conta como pendente: a foto adiantou, não concluiu.
+            if estado == "comecado":
+                faltam += 1
         elif fora:
             estado = "fora"
         elif descanso:
@@ -1322,17 +1431,37 @@ def calendario(s: Session, obra_id: int, ano: int, mes: int) -> dict[str, Any]:
 # que é exatamente o caminho de quem vai preencher.
 #
 # ⚑ OBRA CONCLUÍDA NÃO ENTRA: *"concluído, não tem mais diário, aí fica
-# poluída essa tela."* O filtro é `status <> 'ENCERRADA'`, o mesmo de sempre —
-# obra que continua aparecendo é obra que segue marcada como ATIVA no
-# cadastro, e isso se resolve lá, não aqui.
+# poluída essa tela."*
+#
+# ⚠️ ATÉ 19/11/2026 ISSO ERA MENTIRA PELA METADE, e ele achou: o filtro era só
+# `status <> 'ENCERRADA'`, e **a fase era ignorada**. Obra marcada "Concluída",
+# "Recebimento definitivo" ou "Distratada" continuava no quadro, porque o
+# status dela seguia ATIVA — ninguém encerra obra no cadastro no mesmo dia em
+# que ela acaba na prática.
+#
+# Ele, com as palavras dele: *"as fases iniciais da obra, que são as fases que
+# tem sentido você lançar diário (…) criação/cadastro, aguardando a ordem de
+# serviço, em execução, ou paralisada. Daí em diante, as demais fases são
+# todas fases associadas à conclusão da obra. (…) Eu não digo nem que proíba a
+# confecção do diário, mas que pelo menos a exibição não fique na tela
+# inicial."*
+#
+# Por isso ESCONDE, não proíbe: `incluir_encerradas=True` traz tudo de volta,
+# e a tela oferece isso num filtro. Quem precisa lançar o diário atrasado de
+# uma obra que já acabou continua conseguindo.
 #
 # ⚑ UMA CONSULTA POR COISA, NUNCA UMA POR DIA. Com 15 obras e 30 dias são 450
 # células: pedir o estado de cada uma ao banco seriam 450 idas, e a tela
 # demoraria mais que o mês inteiro de trabalho que ela mostra.
 # ---------------------------------------------------------------------------
 def quadro_do_mes(s: Session, ano: int, mes: int, *,
-                  obra_ids: Optional[list[int]] = None) -> dict[str, Any]:
-    """Todas as obras do mês, dia a dia, com o estado de cada dia."""
+                  obra_ids: Optional[list[int]] = None,
+                  incluir_encerradas: bool = False) -> dict[str, Any]:
+    """Todas as obras do mês, dia a dia, com o estado de cada dia.
+
+    `incluir_encerradas` traz também as obras em fase de conclusão — é o
+    "mostrar todas" do filtro da tela.
+    """
     import calendar as _cal
 
     if not 1 <= mes <= 12:
@@ -1345,23 +1474,37 @@ def quadro_do_mes(s: Session, ano: int, mes: int, *,
         SELECT id, codigo, nome, data_inicio, data_termino
           FROM obras
          WHERE status <> 'ENCERRADA'
+           AND (:todas_fases OR coalesce(fase, '') <> ALL(:encerradas))
            AND (:todas OR id = ANY(:obras))
          ORDER BY codigo"""),
-        {"obras": obra_ids or [], "todas": obra_ids is None}).mappings().all()
+        {"obras": obra_ids or [], "todas": obra_ids is None,
+         "todas_fases": incluir_encerradas,
+         "encerradas": list(FASES_ENCERRADAS)}).mappings().all()
     if not obras:
         return {"ano": ano, "mes": mes, "dias": [], "obras": [],
                 "faltam": 0, "hoje": str(hoje)}
 
     ids = [o["id"] for o in obras]
     escritos: dict[tuple[int, date], str] = {}
+    # ⚑ O RELATO VEM JUNTO desde 26/11/2026: é ele que separa o dia ESCRITO do
+    # dia só COMEÇADO (criado por uma foto, ainda sem relato). Sem ele, o dia
+    # começado contaria como pronto e sumiria da cobrança.
     for l in s.execute(text("""
-        SELECT obra_id, data, situacao, sem_expediente
+        SELECT obra_id, data, situacao, sem_expediente, relato
           FROM diarios_obra
          WHERE obra_id = ANY(:o) AND data BETWEEN :i AND :f"""),
         {"o": ids, "i": primeiro_dia, "f": ultimo_dia}).mappings().all():
-        escritos[(l["obra_id"], l["data"])] = (
-            "sem_expediente" if l["sem_expediente"]
-            else ("fechado" if l["situacao"] == "FECHADO" else "aberto"))
+        escritos[(l["obra_id"], l["data"])] = estado_do_dia(l)
+
+    # ⚑ O ÚLTIMO DIÁRIO DE CADA OBRA (26/11/2026), para a tela poder levar a
+    # pessoa ao mês certo quando ela clica no NOME da obra. Ele: *"a gente
+    # deveria poder clicar na obra do quadro do mês e já ir para a obra. (…)
+    # A gente já vai para o mês mais recente daquela obra."*
+    # UMA consulta para todas as obras, não uma por obra.
+    ultimo_de = {l["obra_id"]: str(l["ultimo"]) for l in s.execute(text("""
+        SELECT obra_id, max(data) AS ultimo FROM diarios_obra
+         WHERE obra_id = ANY(:o) GROUP BY obra_id"""),
+        {"o": ids}).mappings().all()}
 
     # O ponto diz quais sábados e feriados tiveram trabalho — sem isso, um
     # sábado trabalhado apareceria como descanso e a falta sumiria do quadro.
@@ -1398,12 +1541,14 @@ def quadro_do_mes(s: Session, ano: int, mes: int, *,
                     estado = "descanso"
                 else:
                     estado = "falta"
-                    faltam += 1
+            if estado in ESTADOS_QUE_FALTAM:
+                faltam += 1
             celulas.append(estado)
         faltam_total += faltam
         linhas.append({
             "obra_id": o["id"], "codigo": o["codigo"], "nome": o["nome"],
             "rotulo": rotulo_da_obra(o["codigo"], o["nome"]),
+            "ultimo_diario": ultimo_de.get(o["id"]),
             "celulas": celulas, "faltam": faltam})
 
     return {"ano": ano, "mes": mes, "dias": dias, "obras": linhas,
@@ -1412,11 +1557,15 @@ def quadro_do_mes(s: Session, ano: int, mes: int, *,
 
 def pendencias_por_obra(s: Session, ate: Optional[date] = None, *,
                         obra_ids: Optional[list[int]] = None,
-                        dias: int = 30) -> list[dict[str, Any]]:
+                        dias: int = 30,
+                        incluir_encerradas: bool = False) -> list[dict[str, Any]]:
     """Quantos dias cada obra deve de diário nos últimos N dias.
 
     É a visão de quem olha TODAS as obras — o painel que diz onde correr. O
     calendário mostra uma obra por vez; este diz por onde começar.
+
+    Obra em fase de conclusão fica de fora, pelo mesmo motivo do quadro: ela
+    não deve diário nenhum, e cobrar isso é cobrança falsa.
     """
     ate = ate or date.today()
     de = ate - timedelta(days=dias)
@@ -1426,11 +1575,14 @@ def pendencias_por_obra(s: Session, ate: Optional[date] = None, *,
           FROM obras o
           LEFT JOIN diarios_obra d ON d.obra_id = o.id AND d.data BETWEEN :de AND :ate
          WHERE o.status <> 'ENCERRADA'
+           AND (:todas_fases OR coalesce(o.fase, '') <> ALL(:encerradas))
            AND (:todas OR o.id = ANY(:obras))
          GROUP BY o.id, o.codigo, o.nome
          ORDER BY o.codigo"""),
         {"de": de, "ate": ate,
-         "obras": obra_ids or [], "todas": obra_ids is None}).mappings().all()
+         "obras": obra_ids or [], "todas": obra_ids is None,
+         "todas_fases": incluir_encerradas,
+         "encerradas": list(FASES_ENCERRADAS)}).mappings().all()
 
     saida = []
     for l in linhas:
@@ -1440,10 +1592,15 @@ def pendencias_por_obra(s: Session, ate: Optional[date] = None, *,
             if d.weekday() >= 5:
                 continue
             cal_faltas += 1
+        # ⚑ DIA COMEÇADO NÃO CONTA COMO ESCRITO (26/11/2026): a foto cria o
+        # dia, e se ele entrasse nesta conta a obra apareceria em dia sem
+        # ninguém ter escrito o relato. Só conta quem tem relato ou está
+        # marcado como sem expediente.
         escritos = s.execute(text("""
             SELECT count(*) FROM diarios_obra
              WHERE obra_id = :o AND data BETWEEN :de AND :ate
-               AND EXTRACT(ISODOW FROM data) < 6"""),
+               AND EXTRACT(ISODOW FROM data) < 6
+               AND (sem_expediente OR btrim(coalesce(relato, '')) <> '')"""),
             {"o": l["id"], "de": de, "ate": ate}).scalar() or 0
         saida.append({
             "obra_id": l["id"], "codigo": l["codigo"], "nome": l["nome"],
@@ -1533,6 +1690,8 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
                 SELECT descricao, quantidade, observacao
                   FROM diario_equipamentos WHERE diario_id = :i ORDER BY id""",
                 i=linha["id"]) or [])]
+        fotos_do_dia = (_fotos_do_papel(s, linha["id"])
+                        if linha is not None else [])
         paginas.append({
             # "FOLHA 1/1", que o modelo do órgão imprime. Contada aqui, e não
             # na folha de estilo: o número da folha dentro do laço do template
@@ -1573,7 +1732,11 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
             # layout que a gente já trabalhou."* Por isso as fotos vêm na
             # página, mas o modelo as desenha DEPOIS da folha do dia, em
             # folha própria — os três quadros da folha continuam intocados.
-            "fotos": (_fotos_do_papel(s, linha["id"]) if linha is not None else []),
+            "fotos": fotos_do_dia,
+            # As folhas do anexo já repartidas pela regra — ver
+            # `diario_fotos.folhas_do_anexo`. O modelo não decide quantas
+            # cabem: quem decide é a medição que está lá.
+            "folhas_fotos": _folhas_do_anexo(fotos_do_dia),
             "material": material_recebido(s, obra_id, dia),
             "correcoes": _correcoes(s, linha["id"]) if linha else [],
         })
@@ -1837,6 +2000,12 @@ def importado_conta(efetivo: dict[str, Any],
     existe e conta inteira, como sempre contou.
     """
     return not bool(efetivo.get("por_funcao")) and bool(importado)
+
+
+def _folhas_do_anexo(fotos: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """As folhas do anexo fotográfico, já repartidas pela regra."""
+    from app.apps.erp.core import diario_fotos as svc_fotos
+    return svc_fotos.folhas_do_anexo(fotos)
 
 
 def _fotos_do_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:

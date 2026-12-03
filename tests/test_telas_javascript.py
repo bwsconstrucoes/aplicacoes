@@ -43,8 +43,37 @@ DO_NAVEGADOR = {
 }
 
 
+def _com_includes(caminho: Path, vistos=None) -> str:
+    """O texto da tela COM o dos `{% include %}` dela dentro.
+
+    ⚑ NASCEU EM 24/11/2026, quando o formulário do operador saiu do
+    `erp_config.html` para um arquivo próprio (`erp_operador_form.html`),
+    porque a ficha do colaborador passou a usar o MESMO formulário. Sem isto,
+    toda vigia deste arquivo acusava "chama `formOperador`, que não existe" —
+    e a saída fácil seria copiar o formulário nas duas telas, que é
+    exatamente o que não se quer.
+
+    Segue include dentro de include, e não entra em laço: arquivo já visto
+    não se abre de novo.
+    """
+    vistos = vistos if vistos is not None else set()
+    if caminho in vistos or not caminho.exists():
+        return ""
+    vistos.add(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    # ⚠️ A TROCA É NO LUGAR, não no fim do arquivo: o `{% include %}` do
+    # formulário do operador fica DENTRO de um `<script>`, e o Jinja o
+    # resolve ali. Jogando o conteúdo no fim, ele cairia fora de qualquer
+    # bloco de script e as vigias não o enxergariam.
+    def _trocar(m):
+        return _com_includes(TEMPLATES / m.group(1), vistos)
+
+    return re.sub(r'\{%\s*include\s+"([^"]+)"\s*%\}', _trocar, texto)
+
+
 def _blocos(caminho: Path) -> list[str]:
-    return re.findall(r"<script>(.*?)</script>", caminho.read_text(encoding="utf-8"), re.S)
+    return re.findall(r"<script>(.*?)</script>", _com_includes(caminho), re.S)
 
 
 def _sem_jinja(texto: str) -> str:
@@ -244,7 +273,7 @@ def _ids_pedidos(codigo: str) -> set[str]:
 
 @pytest.mark.parametrize("tela", TELAS + [BASE], ids=lambda p: p.name)
 def test_a_tela_nao_procura_elemento_que_nao_existe(tela: Path):
-    texto = tela.read_text(encoding="utf-8")
+    texto = _com_includes(tela)        # com o dos includes dentro
     # AQUI o código vai CRU, sem passar por `_so_codigo`: o id que interessa
     # mora dentro das aspas de `els("...")`, e é justamente o conteúdo das
     # aspas que aquela função joga fora.
@@ -300,7 +329,7 @@ def test_a_tela_nao_procura_elemento_que_nao_existe(tela: Path):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("tela", TELAS + SOLTAS, ids=lambda p: p.name)
 def test_a_tela_que_tem_janela_sabe_abrir_a_janela(tela: Path):
-    texto = tela.read_text(encoding="utf-8")
+    texto = _com_includes(tela)        # com o dos includes dentro
     codigo = "\n".join(_blocos(tela))
     if "<dialog" not in texto:
         return
@@ -357,7 +386,7 @@ def test_quem_preenche_a_janela_tambem_a_abre(tela: Path):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("tela", TELAS + SOLTAS, ids=lambda p: p.name)
 def test_a_tela_que_fala_em_jogar_documento_tem_onde_jogar(tela: Path):
-    texto = tela.read_text(encoding="utf-8")
+    texto = _com_includes(tela)        # com o dos includes dentro
     if not re.search(r"[Jj]ogue o documento|[Jj]ogue aqui|arraste o documento",
                      texto):
         return
@@ -387,7 +416,7 @@ def test_a_tela_que_fala_em_jogar_documento_tem_onde_jogar(tela: Path):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("tela", TELAS + SOLTAS + [BASE], ids=lambda p: p.name)
 def test_a_folha_de_estilo_do_erp_vem_do_blueprint_do_erp(tela: Path):
-    texto = tela.read_text(encoding="utf-8")
+    texto = _com_includes(tela)        # com o dos includes dentro
     errados = re.findall(r"url_for\(\s*'static'\s*,\s*filename\s*=\s*'([^']+)'",
                          texto)
     errados += re.findall(r'url_for\(\s*"static"\s*,\s*filename\s*=\s*"([^"]+)"',
@@ -458,3 +487,118 @@ def test_campo_de_momento_nao_vai_para_o_ajudante_de_data(tela: Path):
         f"{tela.name} passa {errados} para `dataBR`, e o nome diz que é "
         f"TIMESTAMP. `dataBR` parte no hífen e inverte: com hora junto, sai "
         f"\"08 17:50:45+00:00/11/2026\" na tela. Use `momentoBR`.")
+
+
+# ---------------------------------------------------------------------------
+# ⚑ RECADO NÃO PODE SAIR ATRÁS DA JANELA ABERTA (17/11/2026)
+#
+# Achado dirigindo a tela: a trava de "concluído" recusou certo, com o recado
+# certo — e o recado NÃO APARECEU. Era escrito em `#mensagem`, que fica na
+# lista, atrás da janela do cadastro; e no cadastro aberto dentro do ponto a
+# lista não é nem desenhada, então ia para um elemento invisível.
+#
+# Para quem usa, é o pior desfecho possível: aperta o botão, nada acontece,
+# nenhum erro na tela. Parece sistema quebrado, e é trava funcionando.
+#
+# Esta varredura recusa a reincidência: função que roda com a janela do
+# cadastro aberta escreve com `recado(...)`, que escolhe o lugar certo.
+# ---------------------------------------------------------------------------
+FUNCOES_QUE_RODAM_COM_A_JANELA_ABERTA = (
+    "abrirMudancaDeEtapa", "concluirAConferencia", "abrirFichaCompleta",
+)
+
+
+def test_recado_de_quem_roda_com_a_janela_aberta_vai_para_dentro_dela():
+    import re
+    from pathlib import Path
+
+    tela = (Path(__file__).resolve().parents[1] / "app" / "apps" / "erp"
+            / "templates" / "erp_colaboradores.html").read_text(encoding="utf-8")
+    assert "function recado(" in tela, (
+        "o ajudante `recado()` sumiu — ele é quem põe o recado dentro da "
+        "janela aberta em vez de atrás dela")
+
+    ruins = []
+    for nome in FUNCOES_QUE_RODAM_COM_A_JANELA_ABERTA:
+        # o corpo da função até a próxima declaração no mesmo nível
+        m = re.search(rf"(async )?function {nome}\s*\(.*?\n\}}\n", tela, re.S)
+        if not m:
+            ruins.append(f"{nome}: função não encontrada (renomeada?)")
+            continue
+        if 'aviso("mensagem"' in m.group(0):
+            ruins.append(f'{nome}: escreve em "mensagem", que fica atrás da janela')
+
+    assert ruins == [], (
+        "\n  ".join(ruins)
+        + "\n  Use `recado(texto, tipo)`: com a janela aberta o recado vai "
+        "para dentro dela; sem janela, vai para a lista.")
+
+
+# ---------------------------------------------------------------------------
+# ⚑ A TELA DE TRÁS NÃO FECHA PARA ABRIR A DA FRENTE (18/11/2026)
+#
+# Ele reclamou DUAS VEZES:
+#
+#   *"Já havia combinado que eu não estou conseguindo navegar no cadastro do
+#    colaborador. Se eu entro na tela principal do cadastro e clico no botão
+#    Editar o cadastro completo, a tela principal fecha e não consigo voltar
+#    pra ela. Não pode fechar a tela principal pra abrir o modal seguinte."*
+#
+# Na primeira vez eu consertei o caminho ERRADO (a ficha do ERP, com
+# `VOLTAR_PARA_FICHA`). O caminho que ele usa é a janela da pessoa que vem do
+# ponto, e o código a FECHAVA de propósito antes de abrir o formulário —
+# fechada, ela não volta por nada.
+#
+# Duas janelas modais empilham: a nova nasce por cima e fechá-la revela a de
+# trás. Esta varredura recusa o `close()` voltar.
+# ---------------------------------------------------------------------------
+def test_a_janela_da_pessoa_nao_e_fechada_para_abrir_o_formulario():
+    """Ele reclamou duas vezes (17 e 18/11/2026) que abrir o cadastro fechava a
+    janela da pessoa. Desde 26/11/2026 a janela é o modal-ponte (erp_base.html):
+    pedir o cadastro ou os documentos TROCA DE ABA — nunca fecha o modal."""
+    import re
+    from pathlib import Path
+
+    base = (Path(__file__).resolve().parents[1] / "app" / "apps" / "erp"
+            / "templates" / "erp_base.html").read_text(encoding="utf-8")
+    m = re.search(r'd\.tipo === "bws-ficha".*?\n  \}', base, re.S)
+    assert m, "o modal-ponte não atende mais o 'bws-ficha' — renomeado?"
+    corpo = m.group(0)
+    assert "mostrarAbaDoAmbiente" in corpo
+    assert 'els("dlg-ambiente").close()' not in corpo
+    colab = (Path(__file__).resolve().parents[1] / "app" / "apps" / "erp"
+             / "templates" / "erp_colaboradores.html").read_text(encoding="utf-8")
+    assert 'id="dlg-unica"' not in colab, "a ficha antiga do ponto voltou"
+
+
+# ---------------------------------------------------------------------------
+# O FORMULÁRIO QUE DUAS TELAS COMPARTILHAM (24/11/2026)
+#
+# Ele pediu a aba Operador dentro da ficha do colaborador. Em vez de copiar o
+# formulário da tela de Configurações, ele saiu para `erp_operador_form.html`
+# e as duas telas incluem o MESMO arquivo.
+#
+# ⚠️ ESTE TESTE EXISTE PARA QUE A CÓPIA NÃO VOLTE. O caminho fácil, no dia em
+# que alguém precisar mexer, é colar o formulário de novo numa das telas — e
+# aí elas divergem em silêncio, que é a regra dele de 17/11 ("um cadastro,
+# uma porta") sendo quebrada.
+# ---------------------------------------------------------------------------
+def test_o_formulario_do_operador_mora_num_lugar_so():
+    partial = TEMPLATES / "erp_operador_form.html"
+    assert partial.exists(), "o formulário compartilhado do operador sumiu"
+    assert "function formOperador" in partial.read_text(encoding="utf-8")
+
+    donos = [p for p in TEMPLATES.glob("erp_*.html")
+             if p != partial
+             and re.search(r"^function formOperador", p.read_text(encoding="utf-8"),
+                           re.M)]
+    assert not donos, (
+        f"{[p.name for p in donos]} declara(m) `formOperador` por conta "
+        f"própria. Ele mora em erp_operador_form.html, e as telas o INCLUEM — "
+        f"duas cópias divergem no primeiro ajuste.")
+
+    usam = [p.name for p in TEMPLATES.glob("erp_*.html")
+            if 'include "erp_operador_form.html"' in p.read_text(encoding="utf-8")]
+    assert set(usam) >= {"erp_config.html", "erp_colaboradores.html"}, (
+        f"esperava Configurações e Colaboradores usando o formulário "
+        f"compartilhado; achei {usam}")

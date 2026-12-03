@@ -367,8 +367,66 @@ def equalizar_fornecedores(s: Session, parametros: dict[str, Any],
     }
 
 
+# ---------------------------------------------------------------------------
+# A rodada diária do agente de DP (20/11/2026)
+# ---------------------------------------------------------------------------
+def agente_dp_dia(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
+    """Roda o que está ligado no agente de DP — o mesmo que o botão da tela.
+    Fora da requisição: a leitura da caixa de e-mail pode demorar, e quem
+    abriu o ERP de manhã não pode esperar por ela."""
+    from app.apps.erp.core import agente_dp, obra_atual
+    # A obra atual vem ANTES: o vigia usa ela para avisar da transferência, e
+    # os avisos do portal (férias, experiência) chegam a quem cuida da obra
+    # onde a pessoa está batendo ponto de verdade.
+    obra = obra_atual.atualizar(s)
+    # A OBRA DO MÊS (20/11/2026): no começo do mês, a obra de cadastro passa
+    # sozinha a ser a obra em que a pessoa mais trabalhou no mês que acabou.
+    from app.apps.erp.core import obra_do_mes
+    obra["obra_do_mes"] = obra_do_mes.se_preciso(s)
+    # Passada a experiência, o contrato vira indeterminado sozinho (20/11/2026).
+    from app.apps.erp.core import pessoal_experiencia
+    obra["contratos_indeterminados"] = pessoal_experiencia.virar_indeterminado(s)
+    s.commit()
+    from app.apps.erp.core import ponte_do_ponto
+    ponte = ponte_do_ponto.trazer(s)
+    s.commit()
+    feito = agente_dp.rodar(s, None)
+    s.commit()
+    return {"obra_atual": obra, "ponte_do_ponto": ponte, "vigia": feito.get("vigia"),
+            "ligadas": feito.get("rotinas_ligadas")}
+
+
+def agente_dp_caixa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
+    """A leitura da caixa do DP, de hora em hora nos dias úteis, fora das
+    batidas do ponto (26/11/2026). Lê só o que é novo, casa com o pedido e,
+    no anexo que volta, o agente confere e conclui (`conferencia_retorno`)."""
+    from app.apps.erp.core import agente_dp
+    r = agente_dp.rodar_caixa(s, None)
+    s.commit()
+    return {k: v for k, v in r.items() if k != "mensagens"}
+
+
+def agente_ponto_ajustes(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
+    """O agente aprova os ajustes de batida CRÍVEIS (01/12/2026) — ver
+    `ponto/core/agente_ajustes.py`. "Só sugere" anota no diário sem aprovar."""
+    from app.apps.erp.core import agente_dp
+    from app.apps.ponto import db as ponto_db
+    from app.apps.ponto.core import agente_ajustes
+    m = agente_dp.modo(s, "ajuste_crivel")
+    if m == "DESLIGADA":
+        return {"desligada": True}
+    with ponto_db.conexao() as conn:
+        r = agente_ajustes.aprovar_criveis(conn, so_sugerir=(m == "SUGERE"))
+    return {k: v for k, v in r.items() if k != "itens"}
+
+
 def registrar_todos() -> None:
     """Liga os executores à fila. Chamado uma vez, no import das rotas."""
+    tarefas.registrar("agente_dp_dia", agente_dp_dia)
+    tarefas.registrar("agente_dp_caixa", agente_dp_caixa)
+    tarefas.registrar("agente_ponto_ajustes", agente_ponto_ajustes)
+    from app.apps.erp.core import agente_dp
+    tarefas.registrar_relogio(agente_dp.tique_do_relogio)
     tarefas.registrar("importar_pipefy", importar_pipefy)
     tarefas.registrar("importar_cadastro_pipefy", importar_cadastro_pipefy)
     tarefas.registrar("importar_cadastro_planilha", importar_cadastro_planilha)

@@ -3,6 +3,423 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 02/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) O aviso na troca de escala
+
+O caso: a escala "Escritório 4 horas" (8h às 12h, um período só) foi dada a quem bate só entrada e saída, e o
+ponto continuou dando falta. A escala estava certa: reproduzida no teste, o dia sai "Normal". A causa era a
+janela da troca, que traz **"Vale a partir de" = hoje**. Os dias já batidos do período em aberto seguiam pela
+escala antiga (8 h, 4 batidas) e viravam falta parcial e batida faltando. Pedido dele: *"pode fazer o aviso na
+troca de escala"*.
+
+- Antes de gravar a troca, na janela da pessoa e na troca em lote (Configuração › Escalas), o servidor conta os
+  dias já batidos entre o começo do período em aberto e a véspera da data escolhida
+  (`escalas.dias_que_ficam_na_antiga`, rota `POST /erp/api/ponto/escalas/conferir-troca`, só leitura, uma
+  consulta). Se houver, a tela pergunta se a escala nova vale **desde o começo do período em aberto** (o padrão
+  oferecido, que recalcula esses dias) ou mantém a data escolhida.
+- "Começo do período em aberto" (`escalas.inicio_do_aberto`): o começo da folha mais antiga ainda não fechada
+  (26 a 25), sem passar do corte parcial. Hoje, com novembro aberto até 10/12, é 26/10, ou o dia seguinte ao
+  corte, se houver.
+- Teste: `test_a_troca_de_escala_avisa_os_dias_que_ficam_na_antiga`. Sem migração.
+
+## 02/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A lista de compensações do mês mostra o dia trabalhado
+
+O dono queria listar quem tem compensação num mês, por causa do risco de pagar como extra um dia que já foi
+compensado. O lugar já existia: **Relatórios › Ausências justificadas**, tipo "Compensação". Mudaram duas coisas:
+
+- **Coluna "Dia trabalhado (compensação)"** ao lado da folga (De/Até). Ela só aparece quando há compensação na lista.
+- **Entra também a compensação cujo DIA TRABALHADO cai no período**, mesmo com a folga fora dele. Exemplo:
+  trabalhou em novembro para folgar em dezembro, e aparece no relatório de novembro. "Dias no período" fica 0,
+  porque nenhum dia abonado cai ali (`core/relatorios.justificadas`).
+- Teste: `test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias`. Sem migração.
+
+## 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário no fechamento
+
+O teste `test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` quebrava na
+**virada do mês**, e estava vermelho na `main` publicada.
+
+**A causa, que é sutil:** ele pegava "os dias úteis DESTE mês antes de hoje" e,
+não achando nenhum (dia 1º), caía nos últimos 12 dias úteis — todos do mês
+passado. Depois calculava a competência a partir de `d1` **sozinho**. No dia 1º
+de dezembro isso dava os dias 25, 26, 27 e 30 de NOVEMBRO, com a competência
+vindo de 26/11 — que, como a folha fecha dia 25, já pertence a DEZEMBRO. O
+teste media o fechamento de dezembro procurando dias de novembro: `KeyError`.
+
+**O conserto:** os dias passam a ser agrupados **por competência**, e a
+escolhida é a mais recente que tenha quatro. Conferido em **731 dias seguidos**
+(dois anos), um por um: os quatro dias escolhidos são sempre da mesma
+competência.
+
+⚑ Nada no código do ponto tinha mudado. Quem quebrou foi o calendário.
+## 01/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) Fechamento parcial, automático todo dia N e liberação de 30 minutos
+
+**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. O dono LIGOU o fechamento automático e FECHOU a compensação pela tela no mesmo dia (01/12/2026). ⚠️ ~~Para o chat do Ponto: `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` falha na `main` em 01/12/2026 (KeyError 'PG-A')~~ **CONSERTADO no mesmo dia pelo chat de Obras — ver a entrada logo acima.** Era bomba de calendário; depende do dia em que roda, como o do agente dependia (o deste foi corrigido para usar o dia útil mais recente: pedido de ajuste com mais de 7 dias é "atenção" pela regra). Com o automático ligado, outubro e os meses antes dele já contam como fechados; novembro fecha sozinho em 10/12.
+
+O dono: *"vou fechar a folha e ela vai gerar extra. Se eu permitir lançar
+compensação usando um dia que já paguei extra o colaborador vai receber a
+mais."* E a decisão: *"prefiro pontualmente poder fazer esse fechamento
+parcial. E queria ainda que o fechamento da folha fosse automático. Todo dia
+10 fossem bloqueados novos ajustes, e se caso necessário, que o sistema
+permitisse abrir pelo administrador e que o mesmo fechasse automaticamente em
+30 minutos."*
+
+Tudo em `core/competencias.py`, em cima do `exigir_aberta` que TODO lançamento
+já chamava (pedido, ajuste, compensação — olha folga E dia trabalhado —,
+decisão de batida em análise, banco de horas, HE negada, mosaico):
+- **Fechamento parcial** ("Fechado até DD/MM"): trava todo dia até a data; o
+  resto do mês segue aberto. Voltar a data para trás exige motivo.
+- **Automático** (dia N, 1 a 28): a partir do dia N, o mês anterior (e os de
+  antes) está fechado sem ninguém apertar nada — é conta, não rotina. Mês
+  reaberto à mão (com motivo) não volta a fechar sozinho. **Nasce DESLIGADO no
+  código** de propósito: ligado por padrão, todo teste com data fixa de um mês
+  passado quebraria com o tempo. Liga-se na tela.
+- **Liberação** (só `configurar`, o administrador): abre TUDO (meses e o
+  parcial) por 30 minutos, com motivo; passado o prazo, fecha sozinho (compara
+  a hora). "fechar agora" encerra antes.
+- Sem migração: `ponto.parametros` (`fechamento.corte_ate`,
+  `fechamento.dia_automatico`, `fechamento.liberado`, `fechamento.historico` —
+  as 50 últimas mudanças, com quem e motivo).
+- Tela: Configuração › Jornada e feriados › Fechamento do mês. Rotas
+  `/erp/api/ponto/travas…` (o `/fechamento` já era o arquivo da folha).
+- Teste: `tests/test_ponto_fechamento_parcial_banco.py`.
+- ⚠️ Compensação aprovada ANTES do fechamento continua valendo: a trava é
+  para o que entra depois.
+- **A trava SÓ DA COMPENSAÇÃO** (mesmo dia, ele: *"eu fui bem claro. preciso
+  fechar compensação"*): "Compensação fechada até DD/MM" — nenhuma
+  compensação (de dia ou de horas) usa um dia até a data, nem como folga nem
+  como o dia trabalhado; vale ao PEDIR e ao APROVAR (`ocorrencias.criar` e
+  `decidir`). Ajuste, atestado e o resto seguem abertos. A liberação de 30
+  minutos também a abre. Rota `/erp/api/ponto/travas/compensacao`.
+
+## 01/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) O agente aprova o ajuste CRÍVEL; o filtro do histórico das Validações funciona
+
+**1. O agente aprova sozinho o ajuste de batida crível.** O dono: *"os ajustes
+críveis a gente pode deixar já pelo agente e marcar que o agente fez (…) Eles
+são críveis, já atende todas as regras (…) por mim tá ok."*
+- A regra é a MESMA de 28/10 (`core/credibilidade.py`), sem mudança. Os
+  críveis da fila de Validações são aprovados em todas as etapas pelo
+  `core/agente_ajustes.py`, assinando "Agente (ajuste crível)" (aparece em
+  "Quem decidiu" no histórico) e anotando no Diário do agente do ERP
+  (`dp_agente_acoes`, ação APROVOU_AJUSTE), onde alguém marca ✔/✘.
+- **Quando:** o relógio do ERP, nos mesmos horários da caixa do DP — dias
+  úteis, 8h30, 9h30, 10h30, 11h30, 14h30, 15h30, 18h30, fora das batidas — e
+  no botão "Rodar o agente agora". Liga/desliga em ERP › Contabilidade e
+  agente › rotinas ("Aprovador de ajuste de batida crível"); **nasce em FAZ**
+  por decisão dele. Em "Sugere", só anota "eu aprovaria".
+- Não mexe em batida: aprova o PEDIDO. Mês fechado é recusado pelo `decidir`
+  e o pedido fica na fila.
+- Teste: `tests/test_ponto_agente_ajustes_banco.py` (o crível aprovado com o
+  nome do agente, o dia inteiro fica para gente, rodar de novo não faz nada,
+  "sugere" não aprova).
+
+**2. "Já decididos (histórico)" e a barra lateral.** O dono: *"esse botão
+deveria afetar o sidebar para permitir as filtragens, mas não funciona."* As
+caixinhas "O quê" redesenhavam só a lista de pendentes, e o filtro de
+funcionários não ia ao servidor no histórico. Agora: "O quê" conta e filtra o
+próprio histórico (aparece Compensação, Férias… mesmo sem pendente), os
+filtros de funcionários valem (rota `/validacoes/decididos` aplica o mesmo
+`filtro_pessoas`), "Confiança", "Motivo" e "Só o que eu valido" se escondem
+no histórico, e o endereço guarda `visao=decididos`.
+
+⚠️ **Testes que falham perto da meia-noite UTC (21h–24h daqui), antes e depois
+desta mudança:** `test_ponto_validacoes_historico_banco`, `test_ponto_termo_banco`,
+dois de `test_ponto_central_assinaturas_banco`, um de `test_diario_de_obra` e um
+de `test_contabilidade_e_agente` — misturam a data de Londres com a daqui. Não
+corrigi (não é desta área); vale um chat olhar.
+
+## 30/11/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A tela de validações parou de perguntar as obras de cada pessoa
+
+**Como apareceu.** O dono: *"eu continuo achando aqui muito lento o sistema
+como um todo. E principalmente nessas horas que começa a bater o ponto (…) 400
+a 500 pessoas batendo ponto. O financeiro trabalhando aí nas solicitações."*
+Ele mandou a tela de **Configurações › Saúde do sistema**, e ela respondeu
+melhor que qualquer palpite:
+
+```
+erp.ponto_api_validacoes      51 chamadas   14.768 ms de média   753,20 s de pista
+```
+
+⚠️ **E o que NÃO estava lento: a batida.** `ponto_api_marcar` não aparece nem
+entre as 25 piores; a foto da batida (`ponto_api_foto_cadastral`) custa **74
+ms**. O que travava na hora do ponto era a tela de VALIDAÇÕES, que é do DP —
+não o aparelho na obra. Vale registrar porque a suspeita natural era a
+contrária, e ela estava errada.
+
+**A causa.** `ocorrencias.listar` chamava `cadastros.obras_da_pessoa` dentro do
+laço, uma vez por ocorrência, para decidir se a pessoa está no alcance de quem
+olha. `obras_da_pessoa` custa **duas** consultas. Com até mil ocorrências na
+tela, eram até **2.000 idas ao banco por abertura**.
+
+**O conserto.** `cadastros.obras_de_varias_pessoas(conn, ids)` — **2 consultas
+para todo mundo**, e `listar` materializa as linhas antes e carrega o mapa de
+alcance de uma vez. `pessoa_no_alcance` e `_pode_na_etapa` passaram a aceitar
+`alcance=None` (quando vem o mapa, não perguntam nada).
+
+Travado em `tests/test_telas_pesadas_banco.py`, que conta as consultas a
+`colaborador_obras` e exige **1**. Contar consulta é o jeito honesto: tempo
+depende da máquina, e o defeito volta calado quando a base cresce.
+
+**O que ficou de fora:** não foi medido em produção depois da publicação. A
+conferência é reabrir Saúde do sistema em um ou dois dias e ver se os 14,8 s
+caíram.
+
+## 26/11/2026 — (feito pelo chat do DP, a pedido do dono) A pessoa abre no modal-ponte do ERP
+
+`gestao.html`: `abrirPessoaPainel` passa a abrir `abrirPessoa` (erp_base.html) — o mesmo modal de Pessoal, com o
+ponto como uma das abas, na sub-aba pedida (`?aba=`, `?competencia=`, e agora `?data=`). Dentro da ficha sozinha
+(`/erp/ponto/pessoa/<id>`) e com a janela já aberta, segue como era. `?area=ponto` mostra só as abas do ponto (+
+"Documentos assinados"), sem nome nem "Fechar". E os botões do ponto no alto da ficha (ajustar, compensação,
+atestado…) só aparecem na ÁREA do ponto — o dono: *"a parte superior dela acaba misturando o que é do ponto"*.
+Detalhe em `erp/HISTORICO_PESSOAL.md`, 26/11/2026 (4).
+
+## 25/11/2026 — (feito pelo chat do DP) Recusa de assinatura: testemunhas com CPF e assinatura; onde a recusa não vale
+
+Pedido do dono: *"faz as testemunhas assinarem na tela com CPF."* A regra mora
+em `erp/core/termos.registrar_recusa`, que esta central de assinaturas
+(`app_documentos.py`, ação `recusa`) também chama:
+- cada uma das duas testemunhas manda `nome`, `cpf` (válido) e `assinatura`
+  (PNG em data URL, como a da pessoa); CPFs diferentes, e nenhum igual ao de
+  quem recusou. Só o nome, como era, agora volta 400 com "CPF";
+- no **pedido de demissão** e na **autorização de desconto** a recusa é
+  recusada (`termos.TIPOS_SEM_RECUSA`): são a vontade da própria pessoa.
+Na tela `templates/ponto/app.html` (documentos da equipe › "Recusou"), cada
+testemunha ganhou CPF e um quadro (`quadroDeAssinatura`). O teste
+`tests/test_ponto_central_assinaturas_banco.py` foi ajustado para mandar CPF e
+assinatura. Tela não vista num celular.
+
+## 23/11/2026 — (feito pelo chat do DP) A ficha da pessoa aceita `?aba=` e `?competencia=`
+
+Uma linha em `templates/ponto/gestao.html` (bloco `ponto_ficha`): a ficha
+única aberta sozinha (`/erp/ponto/pessoa/<id>`) passou a aceitar `?aba=mes` e
+`?competencia=AAAA-MM`. Sem os parâmetros, abre como antes. Quem usa: a janela
+de Atender o desligamento, no ERP, mostra o espelho do mês das faltas por cima
+dela (pedido do dono: *"abrir outro modal com o ponto da pessoa, da mesma
+forma que a gente vê o ponto lá dentro de ponto"*). Detalhe em
+`app/apps/erp/HISTORICO_PESSOAL.md`, 23/11/2026.
+
+## 21/11/2026 — Teste do alerta de batida que quebrava no dia seguinte a feriado
+
+`tests/test_ponto_qr_banco.py::test_o_alerta_diz_qual_batida_faltou_e_mostra_a_foto_escura`
+falhou em 21/11/2026 também na `main`: ele usava "ontem, dia de semana", e
+ontem foi 20/11 — Consciência Negra, feriado nacional na base. Em feriado a
+escala não prevê batida, e o alerta não diz "qual faltou". **Era defeito do
+teste, não do alerta.** Consertado em duas sessões ao mesmo tempo; ficou a
+versão que usa o calendário de feriados do próprio ponto (`feriados.Calendario`,
+por obra). Só o teste mudou.
+
+## ⚑ 17/11/2026 — A FICHA ÚNICA VIROU "AMBIENTE DA PESSOA", COM TRÊS ÁREAS (feito pelo chat do ERP/DP)
+
+⚠️ **Mexi nesta tela vindo de outra área.** Um arquivo: `gestao.html` — a
+fileira de abas da ficha da pessoa e o estilo dela.
+
+**O desenho é dele, e vale ler nas palavras dele:**
+
+> *"Imagina que eu cliquei no colaborador. Lá em cima fica o nome dela e ali
+> tem uma espécie de botão que direciona para a parte do ponto. Tipo assim, tem
+> o cadastro pessoal, aí tem a outra, aí eu clico ponto. Aí quando eu clico
+> ponto, abre toda a parte do ponto, as configurações, como se fosse a tela
+> abrindo lá do ponto. E quando eu clico de novo no cadastro pessoal, abre as
+> telas relacionadas ao cadastro. (…) A parte de mensagens a gente tem como
+> colocar dentro também. (…) Porque às vezes eu estou olhando uma determinada
+> pessoa e eu não preciso sair para ir para outra tela, para pesquisar o nome
+> dela de novo."*
+
+**O problema que isso resolve:** a ficha tinha **nove abas numa fileira só**, e
+elas não diziam o que pertencia a quê — "Cadastro" e "Configuração do ponto"
+ficavam lado a lado sendo coisas de mundos diferentes.
+
+**Agora são dois níveis:** a fileira de cima diz o ASSUNTO —
+**👤 Cadastro pessoal · 🕐 Ponto · 💬 Mensagens** — e a de baixo, o que ver
+dentro dele:
+
+| Área | Abas |
+|---|---|
+| 👤 Cadastro pessoal | Cadastro · Pagamentos |
+| 🕐 Ponto | Dia · Espelho do mês · Pedidos · Aparelhos · Configuração do ponto · Conferência do rosto |
+| 💬 Mensagens | Telegram e mensagens |
+
+**⚠️ NADA MUDOU do que cada painel faz nem de permissão.** A mesma aba continua
+aparecendo para quem já a enxergava, e área sem aba nenhuma não aparece (quem
+não vê pessoal não ganha uma área vazia). Trocar de área cai na primeira aba
+dela. O que mudou é o agrupamento.
+
+Conferido no navegador: as três áreas, a troca entre elas e a volta, sem erro
+de JavaScript.
+
+---
+
+## ⚠️ 17/11/2026 — QUEM CUMPRE AVISO PRÉVIO VOLTOU A BATER PONTO (feito pelo chat do ERP/DP)
+
+**Leia isto se a base de pessoas do ponto estiver no cadastro do ERP.**
+
+Horas depois de a base virar o ERP, ele viu: *"pessoas que estavam com último
+dia trabalhado mesmo depois de hoje e estavam na fase Solicitações DP, quando
+ativei o cadastro do ERP foram considerados desligados."*
+
+**Gente cumprindo aviso prévio parou de conseguir bater ponto** — e a jornada
+dela é registro legal do REP-P, que não pode ter buraco.
+
+**A parte que era DESTE módulo:** o ponto tinha duas respostas para a mesma
+pergunta. Com a planilha como base ele **perguntava a data**
+(`r.data_saida < hoje`, em `registro.trechos_sql`); com o cadastro do ERP ele
+apenas **lia `c.situacao`**. O ERP havia gravado "DESLIGADO" ao ver que existia
+data de saída, sem olhar se ela tinha chegado (consertado lá, em
+`erp/core/cadastros/pessoas.py` › `ja_saiu`), e o ponto acreditou.
+
+**O que mudou aqui:** `_SITUACAO_DO_ERP`, em `core/cadastros.py` — a base ERP
+passa a perguntar a data, igual à planilha. Três efeitos:
+
+- quem está em aviso prévio **volta a bater hoje, sem mexer em dado nenhum**;
+- no dia da saída a pessoa sai do ponto **sozinha** — ninguém aperta nada, e
+  nenhuma rotina precisa rodar na hora certa;
+- o bloqueio automático do celular (`desligamentos.py`) passa a cair no dia
+  certo, nem antes nem depois. A régua é a MESMA das duas bases: `<` hoje,
+  porque **a pessoa trabalha o último dia**.
+
+⚠️ **O CASE também desfaz a caixinha errada na leitura:** quem está marcado
+DESLIGADO mas tem data de saída de hoje ou depois é lido como ATIVO. Isso
+existe porque o dado errado está gravado em produção; a migração 109 do ERP
+arruma a coluna. As duas coisas são necessárias — o ERP lê a mesma coluna nas
+listas do Pessoal e na folha, e lá não há CASE nenhum.
+
+**Teste com Postgres de verdade:** `tests/test_aviso_previo_no_ponto_banco.py`
+— quatro casos (aviso prévio, último dia hoje, saiu ontem, sem data), com a
+caixinha errada de propósito.
+
+---
+
+## ⚑ 17/11/2026 — O CADASTRO DO ERP ABRE DENTRO DA FICHA DO PONTO (feito pelo chat do ERP/DP)
+
+**O que mudou nesta tela:** na ficha da pessoa, aba **Cadastro**, o botão
+"✏️ Editar o cadastro completo" **não abre mais outra aba** na tela de Pessoal.
+Abre uma janela em cima desta, com o **mesmo** formulário do ERP.
+
+Pedido do dono: *"quando estou vendo o pessoal pelo ponto e coloco pra abrir o
+cadastro ele remete pra página de pessoal, quando deveria apenas abrir o modal
+correspondente sem necessidade de ir pra outro lado. Os dados de cada um tem
+que estar de fácil acesso e todos correlacionados."*
+
+**Como funciona, e o que NÃO mudou:**
+
+- A janela mostra `/erp/colaboradores/cadastro/<id>` — rota nova no ERP que
+  serve a tela de Colaboradores em **modo embutido**: sem cabeçalho, sem filtro
+  lateral e **sem carregar a lista**. São **3** chamadas de rede (obras, funções
+  e opções do cadastro) contra as 5 da tela inteira.
+- **Gravou lá dentro, a ficha do ponto se atualiza sozinha** (só o painel da
+  pessoa, não a tela toda). Fechou por dentro, a janela de fora fecha.
+- **Dentro da tela de Colaboradores nada mudou:** quando a ficha do ponto está
+  aparecendo DENTRO dela (iframe), o botão continua pedindo a ELA que abra o
+  formulário — ela é a dona do formulário. Caminho antigo, intacto.
+- **Os DOCUMENTOS continuam abrindo em outra aba.** Ler e arquivar papel é
+  trabalho da tela de Pessoal, e aquela janela ainda não sabe aparecer sozinha.
+  Quando souber, cai no mesmo caminho.
+- Fora do alcance de quem abre, a janela responde **"Esta pessoa não está entre
+  as que você acompanha"** — em português, não o JSON técnico que uma API
+  devolveria.
+
+**⚠️ Dívida anotada, não paga:** esta tela já tinha o próprio jeito de aparecer
+"embutida" (o estilo de `.corpo.embutido`, de 13/11), e o ERP ganhou agora um
+segundo (`body.embutido`, em `erp_base.html`). São dois jeitos de dizer a mesma
+coisa. **Não unifiquei** — mexer nesta tela além do pedido não estava
+autorizado. A nota está nos dois lugares do código.
+
+---
+
+## ⚑ 17/11/2026 — TROCAR A BASE DO PONTO ERA DECISÃO NO ESCURO (feito pelo chat do ERP/DP)
+
+**O dono trocou a base do ponto para o cadastro do ERP** (Ponto › Configuração ›
+Geral › "Base de pessoas do ponto") e perguntou, olhando os números do cartão:
+
+> *"Esses são os KPIs, tudo certo né?"*
+
+Com estes números na tela: 616 ativos de 3.667 linhas · 11 afastados · **20 não
+batem pela planilha** · **0 faltam no ERP** · 0 só no ERP · **40 sem obra
+reconhecida**.
+
+**NÃO ESTAVA TUDO CERTO, e a causa é de desenho:** os seis números do cartão são
+**todos calculados sobre a PLANILHA**. Eles descrevem a base que se está
+DEIXANDO, não a que se está PEGANDO. Quem troca a chave olhando só para eles
+troca no escuro.
+
+**O número que mais importa era justamente o enganoso.** "Não batem pela
+planilha: 20" (PJ, pró-labore e a obra ESCRUSSAS) é regra **da planilha**.
+Passando para o ERP, quem não bate sai do **tipo de contrato do cadastro** — a
+mudança de 16/11, logo abaixo nesta memória. **A tela não mostrava o número
+equivalente.** Se o tipo de contrato estiver em branco ou errado, PJ e
+pró-labore **começam a bater ponto**; e batida é registro legal do REP-P,
+encadeada por hash, que não se apaga como se corrige um cadastro.
+
+**E havia um caso que NENHUM dos seis contava:** quem está **ativo na planilha e
+DESLIGADO no ERP**. Essa pessoa simplesmente **para de conseguir bater** no dia
+da virada, e ninguém saberia antes de ela reclamar.
+
+### As três contas que o cartão passou a mostrar (`registro.pelo_erp`)
+
+| Conta | Para que serve |
+|---|---|
+| **Não batem pelo ERP** | comparar com o número da planilha. Vem **menor**? falta tipo de contrato em quem não devia bater. A tela mostra os dois lado a lado e avisa em vermelho quando diferem |
+| **Ativos sem obra no ERP** | "faltam no ERP = 0" garante que a PESSOA existe, não que ela tem OBRA. Sem obra, a batida acontece e cai em conferência, sem cerca |
+| **Ativos na planilha, desligados no ERP** | estes param de bater se a base for o ERP |
+
+**⚑ REUSA `cadastros._nao_bate_do_erp()`, não reimplementa.** É a MESMA regra que
+decide a batida de verdade. Duas cópias divergiriam, e aí a tela diria "pode
+virar" sobre uma conta diferente da que vale na hora de bater.
+
+**Achado por teste, e vale saber:** quando a cópia da planilha não existe no
+banco, `retrato()` devolvia antes de calcular — então as contas do ERP ficavam
+de fora **exatamente quando são a única fonte de informação** (sem cópia, a base
+É o ERP). Agora vão nos dois caminhos. E a terceira conta devolve `None`, não
+zero, sem a planilha para comparar: zero afirmaria "não há ninguém nessa
+situação", o que não se pode dizer sem ter com o que comparar.
+
+**⚠️ Pendente do dono:** ele trocou a base para o ERP **durante a manhã, com o
+pessoal batendo**. Recomendei voltar para a planilha até conferir as três contas
+— a troca é um clique, e a cópia da planilha estava fresca (12:02 do mesmo dia).
+Quem pegar esta área: conferir em que base o ponto está antes de qualquer coisa.
+
+## 17/11/2026 — PEDIR ACESSO AO PORTAL pelo "Meu ponto" (feito pelo chat do ERP/DP)
+
+⚠️ **Mexi no ponto vindo de outra área.** Arquivos novos/tocados:
+`core/portal_do_erp.py` (novo), `app_colaborador.py` (rota
+`POST /ponto/app/api/portal/pedir` e o estado em `/app/api/eu`),
+`app_obra.py` (o estado em `/app/api/inicio`) e `templates/ponto/app.html`
+(a opção do menu e o diálogo do e-mail).
+
+**Desenho do dono:** *"que tal a partir do ponto eu requerer a liberação do
+acesso ao portal? (…) Ela já tem o cadastro no ponto, e lá pelo ponto ela vai
+informar o e-mail dela, na hora que ela pediu acesso ao portal."*
+
+**O problema.** O acesso ao ERP/portal só nasce com e-mail, e o e-mail da
+gente de obra o sistema **não tem** — ninguém pede e-mail para contratar. O DP
+não tem como adivinhar, então o acesso não nascia. Quem sabe o e-mail é a
+pessoa; e o ponto é o único lugar onde ela já está autenticada de verdade (CPF
++ PIN, com bloqueio por tentativa).
+
+**O que o ponto faz, e o que NÃO faz.** Faz: mostra "Pedir acesso ao portal"
+no menu do celular, pede o e-mail e coloca o pedido na fila, com a obra em que
+a pessoa **bate ponto** (`cadastros.obra_pelo_ponto`, 60 dias; na falta, a do
+cadastro). Mostra o andamento ("esperando a liberação", ou o motivo da recusa),
+e, quando liberado, o atalho para `/erp/portal`. **NÃO faz:** criar usuário do
+ERP, escolher perfil ou mandar convite. A decisão é do ERP, por quem tem
+`gerir_usuarios`, pela porta que já existia.
+
+**⚑ Só no CELULAR DA PESSOA, nunca no aparelho da obra.** No tablet quem está
+na frente da tela é qualquer um da equipe: e-mail digitado ali é e-mail que não
+se sabe de quem.
+
+**A fila mora no ERP** (`public.portal_pedidos_de_acesso`, migração **108 do
+ERP**) e a regra dela em `app/apps/erp/core/auth/pedidos_de_portal.py`. Aqui
+não há SQL dessa tabela, de propósito — duas cópias da mesma regra divergem.
+
+**⚠️ DEPENDE DO BOTÃO DO ERP, não do do ponto.** Enquanto a migração 108 não
+for aplicada ("Aplicar atualizações do banco", nas Configurações do ERP), o
+estado vem `disponivel: false` e **a opção nem aparece no menu**. Ninguém vê
+erro — só não vê o recurso. Foi escolha: errar para o lado de esconder.
+
+**Testes:** `tests/test_ponto_pede_acesso_ao_portal_banco.py` (8 casos, banco
+de verdade) — cobre o pedido pelo celular, a obra vir do ponto e não do
+cadastro, o andamento na tela, o DP ver e não liberar, sem PIN não pedir, e a
+obra sugerida no pedido do portal.
+
 ## 16/11/2026 — quem não bate ponto passa a sair do TIPO DE CONTRATO (feito pelo chat do ERP/DP)
 
 ⚠️ **Mexi em `core/cadastros.py` vindo de outra área.** Está escrito aqui porque
@@ -106,6 +523,826 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 (Administrador, Diretor financeiro, DP). O conteúdo é o bloco `mensagensDaPessoa` do `erp_base.html` — o mesmo
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
+
+## 01/12/2026 (12) — As somas por pessoa também NA TELA do fechamento — SEM MIGRAÇÃO
+
+O dono: *"no relatório de HE quebradas (…) uma aba com o somatório dos minutos por pessoa, categorizado por tipo de
+hora extra (…) somar todos os minutos de 70% de uma pessoa"* — e, depois de gerar: *"não tá assim"*. O Excel já abria
+pela aba "HE quebradas - total" (publicado às 00h14), mas a TELA só tinha a lista dia a dia. Agora a tela do
+fechamento tem as visões **"HE quebradas · total por pessoa"** (por pessoa e tipo de hora extra: minutos somados, em
+horas e os dias) e **"Mês anterior · faltas por pessoa"**; o "Só esta aba (Excel)" delas baixa o Excel da parte de
+origem, que já abre pela soma. O fechamento passou a devolver `cor_extras_quebradas_total` e `ant_faltas_por_pessoa`.
+
+## 01/12/2026 (11) — A folga não se paga com um dia normal de trabalho; cancelar a compensação pelo pedido — SEM MIGRAÇÃO
+
+O dono, num espelho: folga de **22/10 (quinta)** "paga" com **29/10 (quinta)**, dia normal de 9h. Em 29/10 a pessoa
+trabalhou 9h01 e o dia apareceu como *"Compensação incompleta — cobriu 0h01 das 9h00; faltam 8h59"* e **falta
+parcial de 8h59**. *"Como é que se compensa um dia de escala normal? Não tem como, né? O sistema já deveria impedir"* e
+*"tá dizendo que não cobriu tudo porque ele esperou a soma das horas dos dois dias?"* — sim: a folga se paga com as
+horas ACIMA da jornada do dia de pagar; num dia normal, ele teria de trabalhar 18 h.
+
+- **A trava** (`ocorrencias.exigir_dia_de_pagar_livre`, na criação — depois da trava da compensação — e na aprovação):
+  recusa a compensação de dia cujo dia de pagar prevê, pela escala, tanto ou mais que o dia de folga ("é dia de
+  trabalho normal pela escala (9h00): as horas desse dia já são devidas…"). O sábado de meio expediente ainda paga
+  uma folga de dia inteiro. **Fora da trava:** a compensação de horas, a permuta e a escala 12x36 (o ciclo automático
+  sai das batidas — a noite trabalhada no lugar do colega aparece como "dele" até a compensação existir).
+- **O que já está lançado assim:** no pedido (🔎 da "Compensação"), o DP tem agora **"Cancelar a compensação…"**
+  (antes só pela central de assinaturas): a folga volta a ser julgada e o termo cai junto; depois, o acerto certo.
+- Três testes antigos usavam dia normal como dia de pagar (e um, a troca de vigia sem a escala 12x36): ajustados.
+  Teste novo: `test_a_folga_nao_se_paga_com_um_dia_normal_de_trabalho`.
+- **Ficou de fora:** procurar as compensações JÁ aprovadas com dia de pagar normal — o alerta "Compensação incompleta"
+  mostra cada uma; não há lista própria.
+
+## 01/12/2026 (10) — "Ant - Faltas por pessoa": a quantidade de faltas do mês anterior por pessoa — SEM MIGRAÇÃO
+
+O dono: *"preciso que o relatório de faltas do mês anterior tenha uma aba com a qtd de faltas por pessoa"*. O Excel
+"Mês anterior · faltas" (e o relatório geral, antes da lista) ganha a aba **"Ant - Faltas por pessoa"**: faltas
+integrais, faltas parciais (os atrasos e saídas entram nas parciais, como na lista), o total de faltas, as horas de
+cada e o total (hh:mm e decimal), os dias, e o total no pé. `fechamento.faltas_por_pessoa`. Teste:
+`test_as_faltas_do_mes_anterior_contadas_por_pessoa`.
+
+## 01/12/2026 (9) — "Corrigir o abono" da declaração de comparecimento já aprovada — SEM MIGRAÇÃO
+
+O dono, num dia com "Declaração de comparecimento — abonado só o período" e 2h27 de falta parcial: *"como corrijo
+esse abono? foi feito só de algumas horas e deveria ser o dia todo"*. O caminho de abonar o resto pelo Quadro foi
+tentado e recusado — *"já existe um pedido para esses dias (nº 5687)"*: a própria declaração ocupa o dia.
+
+- **No pedido** (o 🔎 do espelho, ou Validações), para o DP, quando é declaração APROVADA: **"Corrigir o abono…"** —
+  o que falta no dia (recomendado), o dia todo, só o período, uma quantidade de horas ou nada, com motivo.
+- **"O que falta no dia"** vira "uma quantidade de horas" = o que a declaração abona hoje (a mesma conta do espelho,
+  `espelho._abono_da_declaracao`) + o débito que sobrou: o dia zera sem que o trabalhado vire extra. O "dia todo"
+  abona as horas previstas inteiras (o dia vira ABONADO) — com parte trabalhada, é a escolha errada.
+- A troca fica em `ocorrencia_alteracoes` (campo "abono": de, para, quem, quando, motivo) e aparece no pedido como
+  "Abono corrigido pelo DP". Mês fechado não muda (`exigir_aberta`).
+- `ocorrencias.corrigir_abono_da_declaracao`; rota `POST /erp/api/ponto/ocorrencias/<id>/corrigir-abono`
+  (aprovar_afastamento). Teste: `test_corrigir_o_abono_da_declaracao_ja_aprovada`.
+
+## 01/12/2026 — DECIDIDO: a folha ASSINADA continua a do mês do calendário (1º ao último dia)
+
+Perguntado se a folha que a pessoa assina passaria a ser a do período da folha (26 a 25), o dono: *"a assinatura da
+folha é a do mês"*. Fica como está: o espelho do mês e a folha assinada vão do dia 1º ao último dia; só o FECHAMENTO
+(a trava) segue a folha, do 26 ao 25. **Efeito conhecido:** a folha de novembro aparece para assinar quando a
+competência 11 fecha (26/10 a 25/11; sozinha no dia 10/12), mas os dias 26 a 30/11 são da competência 12 e seguem
+abertos até ela fechar — um ajuste neles depois da assinatura muda a folha (o lacre acusa e a pessoa assina de novo).
+Se virar problema, a saída é só mostrar a folha para assinar quando as duas competências estiverem fechadas.
+
+## 01/12/2026, 09h48 (Fortaleza) — PUBLICADO (5) a (8) (com o "pode" do dono; `main` em `80c506b0`) — SEM MIGRAÇÃO
+
+Qual batida do almoço faltou (a melhor combinação), o mês fechado do dia 26 ao 25, a saída e a volta do intervalo de
+uma vez no Quadro, e o quadro de incluir as batidas escolhidas a partir do calendário do fechamento. Suíte: só os
+testes que dependem da data (os mesmos da `main` antes desta leva). **Pendente com o dono:** a folha assinada passa a
+ser do 26 ao 25? (hoje é do dia 1º ao fim do mês). **Aviso dado:** quem lançou em lote a "volta do intervalo" antes
+desta publicação, nos dias com a batida perto das 13h, deve conferir (pode ter criado almoço de minutos).
+
+## 01/12/2026 (8) — No calendário do fechamento: marcar os dias e incluir as batidas que faltam, escolhendo uma a uma — SEM MIGRAÇÃO
+
+O dono: *"eu queria poder marcar esses que estão em laranja (…) e na hora que eu botar para incluir batidas, abrir um
+modal listando cada pessoa, cada data que eu selecionei (…) a batida que está faltando (…) você sugere a da escala
+(…) já vem pré-marcado, eu poder desmarcar quem eu não quero alterar (…) e aplico tudo de uma vez"*; e, em seguida:
+*"permitir selecionar qualquer dia. Mas o laranja é o indicador principal de que é um esquecimento"*.
+
+- **No calendário** (Relatórios › Fechamento › Horas extras por obra): um clique em qualquer dia marca em azul para
+  incluir batida; no dia de hora extra, cujo clique já marca para negar, é **Shift + clique**. "marcar todos os
+  laranja" marca de uma vez os prováveis esquecimentos. Dois cliques continuam abrindo o espelho.
+- **"➕ Incluir as batidas que faltam…"** abre o quadro: por pessoa e dia, as batidas do dia (com "⏱️ ímpar"), cada
+  batida que falta com caixinha marcada e o horário da escala editável, e "outra batida" (um horário a mais, livre).
+  Desmarca-se a pessoa, ou a batida; o motivo vem preenchido e é editável. "Incluir N batidas" lança tudo, de 40 em
+  40, e monta o fechamento de novo (sem o guardado de 2 min).
+- **Rotas:** `POST /erp/api/ponto/quadro/faltando` (o que foi batido e o que falta, só leitura) e
+  `POST /erp/api/ponto/quadro/incluir-escolhidas` (cada batida = ajuste da gestão aprovado na hora, `tratar_ponto`, no
+  alcance; um dia por transação — uma batida recusada no dia recusa o dia, com o porquê, e não mexe nos outros).
+  O dia sem batida nenhuma também aceita (quem lança escolheu batida a batida).
+- **As travas de sempre** valem: mês fechado, horário colado em batida que já existe, pedido repetido. No teste no
+  navegador, uma hora digitada a 11 min de uma batida existente foi recusada com o porquê — é o comportamento certo.
+- Testes: `test_incluir_as_batidas_escolhidas_no_quadro_do_calendario`; conferido no navegador (marcar, o quadro, a
+  inclusão e o fechamento remontado).
+
+## 01/12/2026 (7) — No Quadro, "Incluir uma batida": a saída E a volta do intervalo de uma vez — SEM MIGRAÇÃO
+
+O dono: *"no Quadro, em incluir batida, precisa permitir bater saída e volta do intervalo"*. A lista de "qual batida"
+ganha, no alto, **"Saída e volta do intervalo (as que faltam, pela escala)"**: para cada linha marcada entram as do
+almoço que faltam pela escala da pessoa — as duas, ou só a que falta —, nos horários da escala (a pré-assinalação do
+intervalo, CLT art. 74 §2º). Com hora digitada é recusado (para um horário só, uma batida de cada vez). As travas de
+sempre valem (mês fechado, horário que já tem batida). `quadro.incluir_em_lote` com `rotulo="INTERVALO"`. Teste:
+`test_incluir_a_saida_e_a_volta_do_intervalo_de_uma_vez`.
+
+Também nesta leva: o `_dia_de_corte` da competência lê o parâmetro pelo `_param` (que pergunta antes se a tabela
+existe) — a primeira versão usava `fechamento.dia_de_corte` e, num banco sem parâmetros, a consulta falhava e
+estragava a transação de quem chamou (a homologação acusou 500 em `/competencias` e `/assinaturas-central`).
+
+## 01/12/2026 (6) — O mês fechado é o da FOLHA: do dia 26 ao 25 — SEM MIGRAÇÃO (mexe na trava feita pelo chat do DP)
+
+O dono: *"em relação ao fechamento do mês precisamos fechar os períodos conforme fechamento da folha. Sempre do 26 ao
+25. Se fecho novembro, 11/2026, estou fechando do dia 26/10 ao 25/11"*. Antes, fechar 11/2026 travava de 01 a 30/11,
+enquanto o fechamento da folha (`core/fechamento.py`) já ia do 26 ao 25: os dias 26 a 31/10 ficavam abertos depois
+de pagos e os dias 26 a 30/11 travavam antes da hora.
+
+- `competencias.competencia_do_dia(conn, dia)`: o dia depois do dia de corte (o MESMO do fechamento,
+  `fechamento.dia_de_corte`, 25 por padrão) é da folha do mês seguinte; "AAAA-MM" é a própria competência.
+  `situacao` (e por ela `esta_fechada` e `exigir_aberta`) passou a usar isso — toda trava por dia segue a folha.
+- `periodo_da_folha(conn, comp)` → (26 do mês anterior, 25 do mês); a lista de Configuração › Fechamento do mês mostra
+  o período ao lado de cada mês, e o "Fechar" diz os dias que travam. A mensagem de recusa: "o mês 11/2026 está
+  fechado (a folha de 26/10 a 25/11)".
+- **O fechamento automático** (do chat do DP, de hoje): a folha de um mês fecha sozinha no dia N do mês SEGUINTE (a
+  de novembro, 26/10 a 25/11, no dia 10/12) — a mesma data de antes para novembro, agora por fórmula
+  (`_fechado_sozinho`). A lista começa pela folha em andamento (depois do dia 25, a do mês seguinte).
+- **Não mudou:** o espelho do mês e a folha assinada continuam do dia 1º ao último dia do mês (calendário). Fica a
+  pergunta ao dono se a folha assinada deve passar a ser a do 26 ao 25. Até lá, o selo "mês fechado" do espelho do
+  calendário vale pelo mês da folha — os dias 26 a 30 de um espelho podem estar abertos com o selo fechado; a trava
+  de cada dia é a certa (é ela que recusa).
+- **Arquivo compartilhado com o DP:** `core/competencias.py` foi mexido hoje pelos dois chats; esta mudança está
+  registrada também em `app/apps/erp/HISTORICO_PESSOAL.md`.
+- Testes: `test_o_mes_da_folha_vai_do_26_ao_25`, `test_fechar_novembro_trava_de_26_10_a_25_11`.
+
+## 01/12/2026 (5) — Qual batida do almoço faltou: a melhor combinação, a mesma do cálculo — SEM MIGRAÇÃO
+
+O dono, no Quadro filtrado por "Falta a batida", com uma lista de casos: *"tem vários que não identifica
+corretamente de qual ponto se trata, se volta ou saída"*. Exemplos: 07:15 13:14 16:51, 06:57 12:56 16:46, 06:58
+12:57 16:59 — todos diziam "falta a Volta do intervalo 13:00", e o batido perto das 13h ERA a volta; faltou a saída.
+
+- **A causa:** `ajustes.faltantes` casava guloso, na ordem da escala: a "saída para o intervalo" (12:00) pegava a
+  batida mais perto dela (12:57, a 57 min — dentro das 2 h de tolerância do casamento) e a volta (13:00) ficava sem
+  nada. O cálculo das horas (`apuracao.pares_comprovados`) já fazia a escolha certa (a combinação que deixa o dia
+  inteiro mais perto da escala), então **o desconto caía na manhã e a sugestão dizia "volta"** — e o "Falta parcial
+  (tarde)" de hoje herdava o erro.
+- **A correção:** com menos batidas que horários previstos, `faltantes` usa a MESMA combinação de
+  `pares_comprovados`; uma batida que, mesmo na melhor combinação, fica a mais de 2 h do horário não o cobre. Com
+  batidas a mais (ou o dia completo), nada muda.
+- **Onde aparece:** tudo que lê o "faltando" do espelho — o Quadro e o filtro "Falta a batida", o "Incluir uma
+  batida" em lote, o "Ponto da minha equipe", o "corrigir este dia" do aplicativo e a falta parcial (manhã/tarde).
+- **O perigo que isto evitou:** o ajuste em lote da "volta 13:00" nesses dias criaria um almoço de 3 minutos (12:57
+  → 13:00) e deixaria a saída das 12h sem batida. **Quem já lançou ajuste em lote da volta** nesses casos deve
+  conferir os dias.
+- Teste: `test_qual_batida_do_almoco_faltou_pela_melhor_combinacao`, com os casos do dono.
+
+## 01/12/2026, 00h14 (Fortaleza) — PUBLICADO (4) (com o "pode" do dono; `main` em `822dc9ad`) — SEM MIGRAÇÃO
+
+A hora extra dia a dia no .ps e as horas quebradas somadas por pessoa. **A suíte na publicação:** falham 8 testes,
+TODOS iguais na `main` sem esta mudança (conferido numa cópia da `main` à parte) — dependem da data e quebram na
+virada do dia / no primeiro dia do mês: `test_diario_de_obra`, `test_contabilidade_e_agente` (outras áreas),
+`test_ponto_agente_ajustes_banco` (2, veio da `main` nesta noite, de outro chat), `test_ponto_papeis_banco`,
+`test_ponto_sem_internet_banco`, `test_ponto_espelho_app_banco` (os três batem "30 min atrás" — caiu no mês passado —
+e conferem "este mês") e `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca…` (escolhe os dias pelo mês
+de hoje). **Pendente:** deixar esses testes à prova da data (os do ponto aqui; os outros, nos chats das áreas).
+
+## 01/12/2026 (4) — A hora extra vai ao .ps com o DIA CERTO; as horas quebradas somadas por pessoa — SEM MIGRAÇÃO
+
+O dono, no relatório "HE integrais" e "HE quebradas": *"a coluna data no arquivo está saindo sempre a mesma, dia
+25/11"*. Era a decisão de 29/10 (o total do período, com a data do dia 25 — *"basta que seja tantas horas a tantos por
+cento"*). Explicada a origem, ele decidiu: *"quero então o dia correto (…) quero que tenha a data correta no
+relatório"*. **Revista a decisão de 29/10:**
+
+- **A hora extra do mês corrente vai ao .ps dia a dia** (`montar(por_dia=True)`, que já existia; a rota passou a
+  usar dia a dia por padrão — só `"por_dia": false` volta ao total). O relatório "HE integrais" e o .ps têm a mesma
+  data: o dia em que a hora foi feita. A coluna "Total do período" virou "Total do dia".
+- **Efeito que o dono precisa saber:** cada dia separa as suas horas inteiras dos seus minutos. 0h46 num dia e 0h50
+  noutro dão 0 hora inteira no .ps e 96 minutos nas quebradas (antes: 1 hora no .ps e 36 min). Por isso:
+- **"HE quebradas - total"** — a aba PRINCIPAL do relatório de horas quebradas (*"que some os minutos por pessoa (…) se
+  uma pessoa tem 2 minutos e 5 minutos no dia e 3 no outro, eu quero que some"*): uma linha por pessoa e percentual
+  (50% e 100% são eventos diferentes no Fortes), com os minutos somados, em horas, em decimal e os dias que somam; o
+  total no pé. A aba dia a dia continua, como "HE quebradas - por dia". `fechamento.quebradas_por_pessoa`.
+- **A confirmar com a contabilidade:** o Fortes recebendo várias linhas do mesmo evento no mês, uma por dia (o .ps de
+  faltas já ia assim, um dia por linha).
+- O mês anterior (faltas e horas extras em planilha) não mudou — o dono: *"tá tudo certo"*.
+
+## 30/11/2026, 23h28 (Fortaleza) — PUBLICADO: (1), (2) e (3) de 01/12 (com o "pode" do dono; `main` em `60f10c81`) — SEM MIGRAÇÃO
+
+A falta parcial com o período e a provável batida esquecida (agora na Conferência), a letra M/T/N e a moldura no
+calendário, o quadrinho do dia, e o vigia da noite que faz plantão de dia. **Falta o dono:** apertar "🔄 Refazer o dia
+das batidas de todos os vigias" (Ponto › Pessoas) para a regra nova valer nas batidas já gravadas (o caso de 7–8/11).
+**A suíte, publicada às 23h28 de Fortaleza (já 1º/12 no relógio universal):** três testes antigos falham só das 21h à
+meia-noite de Fortaleza, por compararem o relógio UTC da máquina com o dia de Fortaleza — `test_diario_de_obra`
+(quadro do diário), `test_contabilidade_e_agente` (triagem de desligamento) e
+`test_ponto_central_assinaturas_banco::test_a_pessoa_assina_a_propria_folha_do_mes_fechado` (o `_dia_do_mes_passado`
+de `test_ponto_assinatura_folha_banco` usa `date.today()`). Não são defeito do sistema; passam fora dessa janela, e
+passaram com o relógio da máquina em Fortaleza. Três outros do ponto com o mesmo vício foram corrigidos (usam
+`horario.hoje()`). Ficou para outro dia: trocar o `date.today()` desses testes — dois são de outras áreas.
+
+## 01/12/2026 (3) — A provável batida esquecida sai do desconto e vai para a Conferência — SEM MIGRAÇÃO
+
+O dono: *"o provável esquecimento pode ir pra conferência e que seja melhor descrito no relatório"*. A falta parcial
+com número ÍMPAR de batidas não entra mais sozinha nas listas de faltas do fechamento (nem no abatimento da
+compensação no mês): vai para a aba **Conferência**, com tipo `BATIDA_ESQUECIDA` e o aviso completo — o dia, o que foi
+batido, o que faltou bater, quanto seria descontado e o que fazer ("trabalhou: peça o ajuste; faltou de verdade:
+marque «Descontar também as prováveis batidas esquecidas» e monte de novo"). O quadro "Para conferir" diz quantas são.
+A escolha é guardada como as outras (`fechamento.descontar_esquecidas`, parâmetro `fechamento.descontar_esquecidas`,
+padrão **desligado**). Ligada, entra no desconto marcada "conferido e descontado". No relatório de Faltas (que não é o
+fechamento) a coluna Atenção descreve o caso (`descricao_da_esquecida`). Quem tem banco de horas não muda: a falta
+parcial dele vai para o banco, como antes. Teste: `test_a_provavel_batida_esquecida_vai_para_a_conferencia`.
+
+## 01/12/2026 (2) — O vigia da noite que fez plantão de dia: a véspera já fechada não recebe a manhã — SEM MIGRAÇÃO
+
+O dono, no espelho de um vigia 12x36 da noite (ESCGUARUJA): batidas **07:00 e 18:57 do dia 7/11, 07:02 e 18:57 do dia
+8/11**. O sistema mostrava o dia 7 com 07:00 18:57 07:02, "falta parcial" de 10h03 e "batida faltando", e o dia 8 com
+só 18:57 ("descanso · batida faltando"). *"A interpretação deveria ser outra, não?"* Devia: a leitura que fecha todos os
+pares sem faltar batida nenhuma é a de **dois plantões de dia** (07:00–18:57 e 07:02–18:57).
+
+- **A causa:** para quem é da noite, toda batida antes das 10h ia para a véspera como saída da noite — mesmo com a
+  véspera já fechada (entrada e saída batidas). A regra de 30/11 (a véspera de folga) cobria o 07:00 do dia 7; o 07:02
+  do dia 8 não tinha regra.
+- **A regra nova** (`escalas._vespera_fechou_de_dia`, aplicada por fora da regra da noite em `_dia_de_trabalho`): a
+  batida da manhã só vai para a véspera se a véspera está aberta. Se a véspera tem número PAR de batidas (o toque duplo
+  conta uma) e a última foi no PRÓPRIO dia antes das 20h — um plantão de dia fechado —, a manhã começa o dia novo. A
+  batida no meio da noite (02:00, já no dia seguinte) não fecha a véspera; a noite de sempre (só a entrada às 18:57)
+  continua recebendo a saída da manhã. Custo: uma consulta a mais só quando a batida iria para a véspera.
+- **Com a leitura certa:** o dia 7 fica cumprido (11h57 dos 12h previstos, 3 min de saída antes); o dia 8, folga do
+  ciclo e domingo, vira 11h55 de trabalho em descanso — extra a 100%, ou troca de plantão/permuta, que é decisão do DP.
+- **O que já está gravado** muda pelo "🔄 Refazer o dia das batidas" (o da pessoa, ou o de todos os vigias).
+- Teste: `test_os_dois_plantoes_de_dia_do_vigia_da_noite`.
+
+## 01/12/2026 — O fechamento lê melhor a falta parcial; o quadrinho do dia no calendário — SEM MIGRAÇÃO (ainda no ramo)
+
+Três pedidos do dono, olhando o relatório de faltas parciais e o calendário do fechamento:
+
+1. **"Falta parcial (manhã)" ou "(tarde)".** *"Falta parcial 4h06 07:01 11:54 — gostaria de ter a informação Falta
+   parcial (manhã) ou (tarde)."* O nome diz o período da escala que ficou sem uma das pontas batidas (começa antes do
+   meio-dia = manhã; antes das 18h = tarde; depois = noite; todos = "dia todo"). `fechamento.detalhe_da_parcial`, puro;
+   vale no fechamento (tela, Excel, o resumo do WhatsApp) e no relatório de Faltas (`relatorios.faltas`).
+2. **O provável esquecimento em destaque.** *"5h06 11:52 13:02 16:54 / 3h09 07:01 11:51 15:52 — existe uma grande
+   chance dessa pessoa não ter faltado e apenas ter sido esquecido."* O critério: **número ÍMPAR de batidas** (as
+   riscadas e as rejeitadas não contam) — uma entrada sem saída não acontece de verdade, a pessoa esteve lá. Com número
+   par (07:01 11:54) pode ser meia falta de verdade: só o período, sem destaque. Na tela, a linha fica laranja com
+   "⏱️ provável batida esquecida"; no Excel, coluna "Atenção"; nos quadros do alto, quantos são.
+3. **No calendário, sem mexer no tamanho.** A letra pequena no alto do "-5h00" (M / T / N), como o ✎ do ajuste, e a
+   moldura laranja por dentro da célula no provável esquecimento. Na impressão, a letra e um sublinhado tracejado.
+4. **O quadrinho do dia ao pousar o mouse** (o dono viu o exemplo: *"pode colocar a escala também"*). A escala do
+   dia, as batidas (✎ ajuste, ⏳ análise, riscada, 📍 outra obra), o trabalhado e o resultado (extra com o percentual,
+   falta parcial com o período), o aviso do esquecimento, a justificativa, o pedido esperando ou negado e os alertas.
+   `core/dia_resumido.py` + rota `GET /erp/api/ponto/pessoas/<id>/dias-resumidos?de&ate` (ver_ponto, no alcance,
+   até 62 dias). **O custo, contado:** uma ida por PESSOA, na primeira vez que o mouse passa nela (um espelho do
+   período + as negativas + a regra da hora extra: 4 a 6 consultas ao banco), guardada na tela; o relatório não
+   engorda. Só no computador (no celular não existe "pousar").
+
+Testes: `test_a_falta_parcial_diz_o_periodo_e_a_batida_esquecida`, `test_o_resumo_do_dia_para_o_quadrinho`,
+`test_o_quadrinho_le_os_dias_da_pessoa`; dois testes antigos mudaram o nome esperado ("Falta parcial (tarde)").
+Conferido no navegador: a letra T, a moldura só no dia de batida ímpar, o quadrinho com escala e batidas, a linha
+laranja na lista, as linhas com a mesma altura de antes.
+
+## 30/11/2026 — PUBLICADO (10) e (11) (com o "pode" do dono; `main` em `f962b39c`; suíte inteira sem falhas) — SEM MIGRAÇÃO
+
+O botão "Refazer o dia das batidas de todos os vigias" e o alerta "Tentou bater por celular não liberado".
+**Falta o dono:** apertar o botão novo uma vez (Ponto › Pessoas) — resolve o vigia de 20–22/11 junto com os outros.
+Na mesma conversa, a pedido dele, uma imagem de passo a passo para o grupo do WhatsApp (corrigir o ponto da equipe
+antes do fechamento: 🏆 Ponto da minha equipe › a pessoa › "Abrir o ponto e corrigir" › "Esqueceu de bater"), feita
+com as telas do manual — não entrou no repositório.
+
+## 30/11/2026 (11) — Alerta "Tentou bater por celular não liberado" — SEM MIGRAÇÃO (ainda no ramo)
+
+O dono colou do registro do servidor `batida RECUSADA — aparelho pendente (… cpf ***470, obra AREVENTUROSA)` e
+perguntou: *"essas recusas foram ignoradas? Alguma coisa fica gravada em algum canto?"* Ficava gravada
+(`ponto.recusas`: motivo, aparelho, CPF, obra, hora, onde o celular estava), mas **ninguém era avisado**: só a recusa
+fora da área, o QR antigo e o CPF errado no tablet viravam alerta. A pessoa batia achando que valeu e aparecia com
+batida faltando. Agora: alerta `BATIDA_RECUSADA_APARELHO` (Atenção), por pessoa e dia, com quantas tentativas, o
+motivo e o código do aparelho (o mesmo que a tela do celular mostra), e o atalho "ver os aparelhos". Vale para
+aparelho pendente, bloqueado, vencido ou desconhecido. Teste: `test_a_batida_pelo_celular_nao_liberado_vira_alerta`.
+
+- **Achado ao testar:** a recusa "aparelho pendente" só chega a quem JÁ está liberado para bater no celular — quem
+  não está é recusado antes ("o seu ponto é batido no aparelho da obra"). Ou seja, a do dono é de alguém que já teve
+  celular aprovado (a aprovação do celular pessoal cadastra a exceção), e o caso mais provável é o celular que "virou
+  novo" (dados do navegador apagados, aplicativo reinstalado, outro navegador).
+- **O que o dono perguntou e a resposta:** aprovar o celular novo como pessoal, em nome da pessoa, **bloqueia o antigo
+  sozinho** (`dispositivos.aprovar`, "um celular pessoal por pessoa", desde 06/10/2026) — não ficam dois valendo.
+- **Não explicado:** com o aparelho pendente, a tela do aplicativo desabilita o botão de bater; a tentativa chegou ao
+  servidor mesmo assim (a tela aberta desde antes, ou outro caminho). O servidor recusou — não é brecha —, mas o
+  porquê não foi achado sem ver os dados da produção. O alerta novo vai mostrar se é frequente.
+
+## 30/11/2026 (10) — "Refazer o dia das batidas" de TODOS os vigias de uma vez — SEM MIGRAÇÃO (ainda no ramo)
+
+O dono, sobre o botão da ficha: *"e se tiverem vários vigias da mesma forma, preciso fazer de um em um?"* Não precisa
+mais: **Ponto › Pessoas › "🔄 Refazer o dia das batidas de todos os vigias…"** (só o DP — ação `aprovar_afastamento`;
+rota `POST /erp/api/ponto/realinhar-noite`). É o mesmo `escalas.realinhar_dias` da ficha, para cada pessoa:
+últimos 62 dias, só o dia de referência muda (hora, obra e registro ficam — Portaria 671), mês fechado intocado,
+só quem está no alcance de quem aperta. A resposta diz quantas batidas mudaram e de quem.
+
+- **Quem entra** (`escalas.quem_trabalha_de_noite`): quem bateu ponto no período E é vigia (jornada ou função) OU teve,
+  no período, escala com turno que passa da meia-noite (12x36 da noite, ou semanal com alguma noite) OU, sem escala
+  própria, é julgado por uma escala padrão da noite. Quem trabalha de dia **nem é lido**: a regra da véspera não
+  muda o dia dessas batidas, e ler todo mundo multiplicaria as idas ao banco sem efeito.
+- **O custo, contado:** só a batida da manhã gasta consulta (de 3 a 6 cada — véspera de folga, plantão dobrado,
+  véspera aberta); a da tarde e da noite, nenhuma. Um vigia 12x36 em 62 dias ≈ 31 manhãs ≈ 150 consultas; 20
+  vigias ≈ 3 mil consultas ao banco do próprio servidor — segundos, não minutos. Nada vai à internet (Google, Pipefy).
+- Teste: `test_refazer_o_dia_de_todos_os_vigias_de_uma_vez` (o caso de 20–22/11 gravado do jeito antigo volta ao dia
+  certo; quem é de dia fica de fora; o supervisor não alcança a rota nem vê o botão); conferido no navegador.
+- O botão da ficha continua (para uma pessoa só, e para quem não é vigia mas teve a escala trocada).
+
+## 30/11/2026 — PUBLICADO (com o "pode" do dono; `main` em `578528b9`; suíte inteira sem falhas) — SEM MIGRAÇÃO
+
+Foram juntos: (3) o manual com o banco de horas; (4) o almoço curto; (5) o pedido completo a um clique e o histórico
+das Validações; (6) o banco de horas na ficha e no espelho; (7) o plantão do dia do vigia e a brecha do sem foto;
+(8) a batida a mais; (9) a redução do aviso prévio e o último dia trabalhado.
+**Falta o dono:** na ficha do vigia do caso de 20–22/11, Espelho do mês › "🔄 Refazer o dia das batidas", uma vez.
+
+## 30/11/2026 (9) — A redução do aviso prévio trabalhado no ponto; o ponto para no último dia trabalhado
+
+O dono: *"quando a gente dá o aviso de alguém, tem que optar por redução de jornada, 2 horas, ou falta de 7 dias
+corridos ao final (…) a folha de ponto tem que saber interpretar (…) para não considerar as 2 horas que ela saiu mais
+cedo como falta parcial (…) nem essas últimas 7 faltas"*. A escolha JÁ EXISTIA no pedido de desligamento do ERP
+(`dp_solicitacoes.dados.reducao_jornada`, o DP preenche no atendimento; vai no texto do aviso) — o ponto não lia.
+- **O ponto lê** (`core/aviso_previo.py`, lido no `Lote` e no espelho de uma pessoa): do pedido de desligamento mais
+  recente, não cancelado nem recusado, de AVISO TRABALHADO. DUAS_HORAS: em cada dia de trabalho do aviso (do dia
+  seguinte ao aviso até o 30º dia — Súmula 380), até 2 h abonadas: sair 2 h mais cedo não dá débito nem "saída
+  antecipada". SETE_DIAS: os 7 últimos dias corridos do aviso abonados. O dia diz por quê ("Aviso prévio — 2 horas
+  a menos por dia (CLT art. 488)"). Quem trabalha o dia inteiro na redução NÃO ganha extra por isso (decisão minha:
+  é direito da pessoa; se trabalhou, o DP decide se paga).
+- **O fim do trabalho no ponto passou a ser o ÚLTIMO DIA TRABALHADO** (`cadastros._FIM_DO_TRABALHO` =
+  `LEAST(c.demissao, c.ultimo_dia)`): a data de saída do aviso PROJETA os dias indenizados (o proporcional da Lei
+  12.506 e os 7 dias), e o ponto contava esses dias como falta. Sem último dia no cadastro, vale a saída (como antes).
+  Depois do último dia trabalhado, a pessoa sai do ponto (não bate).
+- **No ERP (área do DP — registrado também em `HISTORICO_PESSOAL.md`):** com SETE_DIAS, a sugestão do último dia no
+  atendimento é o 30º dia MENOS 7 (`dp_analise.sugestoes_do_desligamento`), e o texto do aviso diz até quando vai o
+  aviso e qual é o último dia de trabalho (`desligamento_processo`).
+- Testes: `tests/test_ponto_aviso_previo_banco.py` e um caso novo em `tests/test_dp_analise.py`. SEM MIGRAÇÃO.
+
+## 30/11/2026 (8) — A batida a mais sai sozinha, e aparece riscada
+
+O dono, em três dias com 5 batidas (06:54 12:02 13:00 16:19 17:01; 07:01 11:55 13:01 15:20 18:12; 06:40 12:00 12:41
+12:58 17:15), todos virando "falta parcial · batida faltando" com horas a menos: *"o que eu gostaria que o sistema
+fizesse de forma automática e de alguma forma ilustrar a batida que está sendo desconsiderada (…) cuidado só nas
+situações que geram extra, quando a batida dupla for na saída, vamos considerar a mais tarde"*.
+- **A regra** (`apuracao.sem_a_batida_a_mais`): com UMA batida além das previstas (5 numa escala de 4; vale para
+  escalas com intervalo), a primeira entrada e a ÚLTIMA saída ficam sempre; das do meio, sai a que deixa o dia mais
+  perto da escala. Nos três casos saem 16:19, 15:20 e 12:41; com a saída dupla (17:00 e 17:30), sai a 17:00 e vale a
+  mais tarde. Com DUAS ou mais a mais, nada muda (precisa de gente olhando). Aviso do dia "Batida a mais"
+  (INFO; também no resumo da equipe).
+- **O desenho:** toda batida que o cálculo não usa — a repetida, a do meio da noite e a a mais — vai riscada no
+  espelho e no Quadro, com o porquê no passar do mouse (`Dia.desconsideradas` → `batidas[].desconsiderada`). Nada se
+  apaga (Portaria 671); é só o cálculo.
+- ⚠️ Mudou um teste de 29/10 que esperava o contrário (07:00 11:00 12:00 17:00 17:30 = 9h00 sem extra): agora 9h30,
+  30 min de extra, pela regra dele da saída dupla.
+- Testes em `test_ponto_apuracao.py`; tela conferida no navegador. SEM MIGRAÇÃO.
+
+## 30/11/2026 (7) — O plantão do dia na folga do vigia; a brecha do "bater sem foto" fechada
+
+**O vigia** (12x36, noite das 18h às 6h): trabalhou a noite de 20/11 (15:59 → 06:01), folgou o 21 e, no 22, *"tirou
+um plantão diurno e emendou com o plantão normal noturno"*: 06:00, 17:43, 18:04 e 06:00 do 23. O sistema pôs o 06:00
+do dia 22 no dia 21 (Descanso, batida faltando), e no 22 o 18:04 virou "batida no meio do turno". Duas causas:
+- **Toda batida antes das 10h ia para a véspera**, no vigia e na escala da noite, mesmo com a véspera sem batida
+  nenhuma (folga). Agora (`escalas._vespera_de_folga`): a véspera SEM batida e DE FOLGA — na semanal, sem horário
+  naquele dia; no 12x36, com a noite anterior a ela trabalhada (no 12x36 não há duas noites seguidas) — faz a batida
+  da manhã começar o dia. A noite de trabalho com a entrada esquecida continua levando a saída da manhã para ela.
+- **A batida no meio da noite** (30/10) jogava fora tudo entre a primeira e a última. Agora
+  (`apuracao.sem_batidas_no_meio_da_noite`): se a primeira batida é 4 h ou mais antes do começo da noite, são dois
+  turnos — o plantão do dia e a noite —, e a saída e a volta entre eles contam (no caso: 11h43 + 11h56).
+- **O que já estava gravado:** a regra vale para as batidas novas. Para as antigas, o DP tem **"🔄 Refazer o dia das
+  batidas"** no Espelho do mês da ficha (últimos 62 dias; mês fechado não muda; só o dia de referência —
+  `escalas.realinhar_dias`, rota `/erp/api/ponto/pessoas/<id>/realinhar`). **Para o vigia do caso, apertar uma vez.**
+- Manual (parte 9): "Fiz um plantão de dia na minha folga e emendei com a minha noite".
+
+**A brecha** (o dono: *"tem uma pessoa que curiosamente bate ponto sem foto (…) tem alguma brecha?"* — tinha: no
+celular próprio, o link "A câmera não abre? Bater sem foto" ficava sempre ao lado do botão, e a batida VALIA na hora,
+só com um alerta). Com o "ok" dele: o link só aparece depois de **3 tentativas** de foto que não deram certo (como na
+ronda, 17/11), e a batida do celular sem foto vai para a **conferência** (`MOTIVO_SEM_FOTO_NO_CELULAR`; categoria
+"Sem foto no celular" nas Validações). A espera da câmera tem prazo (90 s), para o botão não ficar preso. Manual
+(parte 4) atualizado. O teste do celular que batia sem foto e esperava "válida" mudou para a regra nova.
+Onde ver quando foi (dito ao dono): Alertas › "Batida sem foto" com a pessoa; ou o espelho, clicando na batida.
+
+## 30/11/2026 (6) — O banco de horas na ficha e no espelho da pessoa
+
+O dono: *"no espelho do mês de uma pessoa que está cadastrada com banco de horas (…) ninguém tem informação nenhuma de
+que essa pessoa opta por banco (…) gera dúvida quando você vê extra e débito (…) onde é que eu acompanho o banco de
+hora individual? (…) tem que estar atrelado à pessoa, dentro da aba ponto"*. O acompanhamento individual existia só em
+Ponto › Banco de horas (clicando no nome) — ninguém achava.
+- **A ficha, área Ponto:** aba nova **"🏦 Banco de horas"** (só para quem tem banco ou compensação no mês): o regime e
+  as regras em uma frase, o acordo pendente, o saldo até ontem, o que vence, mês a mês, os lançamentos e **"Lançar à
+  mão"** (DP). E no alto da ficha, a etiqueta "🏦 Banco de 12 meses…", que leva à aba.
+- **O espelho do mês** (ficha e aba Espelho): o aviso "🏦 Banco de 12 meses: a extra e o débito abaixo não vão para a
+  folha: vão para o banco (…) este mês põe +Xh; saldo até ontem…", e os números "Extra → banco", "Débito → banco",
+  "Este mês no banco" e "Saldo do banco". Os de "→ banco" contam só desde o início do banco e sem a falta do dia
+  inteiro (na 1ª versão o débito vinha do resumo do mês — com as faltas — e dava 117 h contra +5 h no banco; achado no
+  navegador). Compensação no mês: o aviso e a "Sobra do mês".
+- Servidor: `banco.conta_do_dia` (a regra do dia, usada também pelo saldo) e `banco.no_espelho`; o espelho
+  (`/erp/api/ponto/espelho/<id>`) leva `banco`. Testes em `test_ponto_banco_horas_buracos_banco.py`.
+
+## 30/11/2026 (5) — O pedido completo a um clique do espelho; o histórico nas Validações
+
+O dono, num dia com "Falta parcial · batida faltando · Entrada 07:30" e "Declaração de comparecimento — abonado só o
+período": *"a partir do espelho do ponto, a gente poder clicar e já visualizar com facilidade que documento é aquele
+e o que é que foi pedido exatamente (…) o que foi validado eu não consigo mais ver"*.
+- **O clique:** no espelho (ficha e aba Espelho) a etiqueta do atestado, da licença, do abono, da declaração e da
+  compensação virou botão (🔎) que abre a janela do pedido; no Quadro também (`quadro` manda `ocorrencia_id`).
+- **A janela do pedido** (`htmlDoPedido` + `detalheDoPedido`): os dias; a hora pedida no ajuste; os dois dias da
+  compensação; na declaração, o horário dela e **o que foi abonado** ("só o período — das 07:30 às 09:33 (2h03); o
+  resto do dia é julgado pelas batidas", o dia todo, N horas, nada); médico/CRM/CID; o que a leitura automática achou;
+  e o documento com a imagem já na janela (PDF: o botão). `abono_minutos` passou a ir no JSON do pedido.
+- **O histórico:** Validações ganhou "⏳ Esperando decisão | 📜 Já decididos (histórico)" (também `?visao=decididos`):
+  pedidos aprovados, negados e cancelados e batidas validadas/rejeitadas, pela data da DECISÃO (sem datas, os últimos
+  30 dias; até 186), com quem decidiu e por quê; usa os filtros do lado (pessoa, período, obra, tipo); clique abre
+  tudo. Rota `/erp/api/ponto/validacoes/decididos` (`validacoes.decididos`, `ocorrencias.listar_decididos`), no
+  alcance de quem olha.
+- De passagem: a declaração NEGADA aparecia como "falta decidir o abono" — agora "Declaração de comparecimento".
+- **O caso dele (explicado, sem mudança):** batidas 12:02, 13:00, 17:03 — falta a ENTRADA da manhã. A declaração
+  abonou só o período dela; o resto da manhã sem batida ficou falta (2h27). Se a pessoa voltou ao trabalho depois da
+  consulta e esqueceu de bater, o certo é o ajuste da entrada com a HORA EM QUE CHEGOU — o "07:30" do aviso é a hora
+  da escala, não a sugestão certa nesse caso.
+- Testes: `tests/test_ponto_validacoes_historico_banco.py`. Telas conferidas no navegador. SEM MIGRAÇÃO.
+
+## 30/11/2026 (4) — O almoço de 5 minutos deixou de ser "batida repetida"
+
+O dono: *"um ponto batido em menos de 10 minutos, só que a pessoa praticamente não tirou o almoço (…) está considerando
+batida repetida"*. 07:00, 12:00, 12:05, 17:00 perdia o 12:05 (duas batidas a menos de 10 min = uma só, desde 13/10) e
+o dia virava "batida faltando". Agora a POSIÇÃO decide (`apuracao.sem_repetidas`): com número PAR de batidas, a
+diferença curta entre a saída de um par e a entrada do seguinte é INTERVALO — as duas contam, o dia fica com as horas
+trabalhadas (no exemplo, 55 min a mais) e o aviso "intervalo curto" acende para o DP. A diferença curta dentro de um
+par (o toque duplo na entrada) continua repetida. ⚠️ O caso que fica igual a um almoço curto: bateu a saída do almoço
+duas vezes E esqueceu a volta — agora conta como intervalo de poucos minutos (antes, "batida faltando"); o aviso de
+intervalo curto é o que mostra ao DP. Manual: uma linha na parte 3. Testes em `test_ponto_apuracao.py`.
+
+## 30/11/2026 (3) — O manual do colaborador com o banco de horas
+
+O dono: *"atualiza o manual do ponto com o banco de horas"*. Na parte 5 (Pedidos), um passo novo "Banco de horas (só
+para quem tem)": onde ver o saldo (Meu ponto › Hoje), o que vai e o que não vai para o banco (domingo e feriado na
+folha; a falta do dia inteiro continua falta), como pedir a folga do banco, o vencimento pago como hora extra e o
+acerto na rescisão. Duas dúvidas novas. Duas telas novas (44 e 45), com o navegador em português (a primeira foto
+saiu com a data "mm/dd/yyyy": o Chromium usa o idioma do sistema, não o da página — `--lang=pt-BR`). PDF com 38
+páginas. Só o manual; SEM MIGRAÇÃO.
+
+## 30/11/2026 (2) — BANCO DE HORAS: o acordo deixa de travar, e os quatro buracos fechados
+
+O dono vai pôr no banco **só algumas pessoas do administrativo, provavelmente no de 12 meses**. Pediu: *"não quero
+que você torne obrigatório o termo. Cobre ele, mas não deixe obrigatório (…) fica pendente no cadastro"* e *"essa
+parte dos buracos, você corrige também"*.
+- **O acordo:** dá para salvar o banco de 6 ou 12 meses sem ele (a data de início continua obrigatória). Fica
+  "⚠ acordo pendente" na ficha, na lista do Banco de horas (e na janela de cada um), na Conferência do fechamento e
+  num alerta por pessoa ("Banco de horas sem o acordo assinado"), até ser anexado em Pessoas › Banco de horas.
+  ⚠️ Dito ao dono: o de **12 meses**, pela lei, é por acordo ou convenção **COLETIVA** (com o sindicato); a
+  assinatura individual sustenta só o de 6.
+- **Buraco 1 — compensação no mês:** a sobra sumia (a pessoa saía do fechamento e o saldo zerava no mês seguinte).
+  Agora, no fechamento, as horas a menos (atraso, saída antes, falta parcial) saem das extras do MESMO pedaço do mês
+  (26–31 e 1–25 são meses diferentes); o que sobra de extra é pago, o que sobra devendo é descontado. A "folga do
+  banco" ficou só para o banco de verdade (6/12).
+- **Buraco 2 — vencido e pagamento:** o crédito que vence sem uso vira sozinho um PAGAMENTO no banco no dia seguinte
+  ao vencimento (rodada dos alertas; alerta "crédito vencido — vai para a folha"). Todo PAGAMENTO do banco vai ao
+  fechamento como hora extra de dia útil (o percentual da obra) e todo DESCONTO como hora descontada. O sinal do
+  lançamento vem do tipo (pagamento e folga tiram; desconto põe) — antes dependia do DP lembrar do menos.
+  O saldo passou a contar o "primeiro que entra, primeiro que sai" por DATA (`creditos_que_sobram`): antes o
+  pagamento entrava no resultado do mês dele e podia comer a extra nova em vez do crédito vencido — e o vencido
+  seria pago de novo todo dia.
+- **Buraco 3 — quem sai:** alerta "vai sair com saldo no banco" (urgente) para quem tem data de saída e saldo; e a
+  Conferência do fechamento diz o saldo de quem sai no período, para pagar ou descontar na rescisão.
+- **Buraco 4 — domingo e feriado:** não entram mais no banco; a hora extra desses dias vai para a folha com o
+  percentual do dia (feriado compensado da 12x36 é dia comum). **Decisão minha, dita ao dono para trocar** se a
+  convenção mandar creditar em dobro.
+- **A falta do dia inteiro continua falta** (desconto em folha), também para quem tem banco — perguntado pelo dono, que
+  preferiu: *"melhor lançar folga do banco"*. Por isso o DP ganhou **"Folga do banco de horas"** em Lançar afastamento
+  (ficha da pessoa e espelho), só para quem tem banco de 6/12 meses, já aprovada: abona o dia e tira as horas do
+  banco. Antes só existia pelo aplicativo (a pessoa, o administrativo ou o aparelho da obra).
+- Testes: `tests/test_ponto_banco_horas_buracos_banco.py` (as regras puras; a compensação no mês no fechamento; o
+  domingo na folha; o pagamento e o desconto no fechamento; o vencido pago uma vez; o alerta de quem sai) e o de
+  `test_ponto_gestao_banco.py` que exigia o acordo (agora cobra). Telas conferidas no navegador. SEM MIGRAÇÃO.
+  **Publicado em 30/11/2026** (com o "pode" do dono, junto com a folga do banco pelo DP; `main` em `98c49b3f`).
+
+## 30/11/2026 — O aviso da BaixaBradesco: os 3 testes do ponto "vermelhos" na main
+
+O chat da BaixaBradesco avisou (por mensagem agendada) três falhas da área do ponto no commit `225bf067`.
+Reproduzido aqui, banco limpo, suíte inteira em paralelo:
+- `test_faltas_sugeridas_no_desligamento_vem_do_espelho` (escrito em 23/11 pelo chat do DP): **o teste estava
+  errado**. Esperava só a segunda e a terça, mas a Maria do `mundo` tem escala desde 60 dias antes e nunca bate — o
+  certo (e o que a função faz) é sugerir TODA falta desde o dia seguinte ao corte. Nunca tinha rodado: é de banco, e é
+  pulado onde não há Postgres. Corrigido para conferir contra o espelho, não contra a própria função.
+- Os dois de `test_ponto_registro_banco.py` **passam aqui**, sozinhos e em paralelo. O texto que voltou lá ("cópia do
+  Registro atualizada em 2026-11-28…") mostra uma cópia do cadastro que sobrou no banco de teste DAQUELE chat — o
+  banco limpo não tem. Nada mudado.
+- **De passagem, de outra área (Financeiro), só relatado:** `test_relatorios_especie_banco.py::test_fluxo_*` falham
+  do dia 29 ao 31: o teste põe o vencimento no dia 28 e o fluxo começa na semana corrente — em 30/11 (segunda) o dia
+  28 ficou fora. É o teste, não o relatório.
+
+## 25/11/2026 (4) — O calendário do fechamento: dia da semana, feriado, CLT/Prestador, a empresa primeiro, o ✎ do ajuste
+
+O dono, olhando o calendário (Relatórios › Fechamento › Horas extras por obra): cor no feriado; a inicial do dia da
+semana; "função - CLT" ou "função - Prestador"; com uma empresa escolhida, *"lista primeiro as obras dessa empresa
+(…) ao final, ele faz o complemento"*; e *"os dias que o ponto dele foi corrigido (…) não aparece como se tivesse
+sido trabalhado"*.
+- **Cabeçalho:** dia / mês / inicial (S T Q Q S S D). Sábado e domingo continuam cinza; **feriado em laranja**, com o
+  nome no passar do mouse — o feriado vence o cinza. O nacional vale em toda obra (`feriados_nacionais`, lido da
+  tabela); o estadual, o municipal e o da obra só na obra em que a pessoa estava naquele dia (`feriados_por_obra`,
+  tirado do próprio espelho). Na primeira versão o feriado de UMA obra pintava todas (a "interseção" das obras de
+  um calendário com uma obra só é ela mesma) — achado no navegador e trocado pela lista dos nacionais.
+- **"Pedreiro - CLT" / "Pedreiro - Prestador"** embaixo do nome (tela, impressão e Excel).
+- **A empresa primeiro:** com a empresa escolhida, as obras de OUTRA empresa (`obras.empresa_id`) vão para o fim,
+  sob "Funcionários da X que também trabalharam em obras de outras empresas", cada uma com o nome da empresa dela. A
+  obra sem empresa no cadastro fica em cima (não dá para dizer que é de outra). Sem empresa escolhida, nada muda.
+  **Decidido pelo dono em 30/11/2026: fica assim.** "A empresa X" = as pessoas cujo CADASTRO é da X; quem é de outra
+  empresa e trabalhou numa obra da X não entra nesse recorte (ele entra na folha da empresa dele). Perguntado e
+  respondido: "deixa como está" — não oferecer de novo a visão "pelas obras".
+- **O dia corrigido — NÃO reproduzido.** No teste, o ajuste aprovado do dia inteiro aparece com ✓ na obra do pedido.
+  Hipótese mais provável: a obra do ajuste é outra (a do cadastro, por exemplo), e o dia foi para o calendário
+  DAQUELA obra — o que ele vê é a linha da obra de costume com o dia em branco. **Feito para enxergar:** o dia com
+  batida incluída por ajuste ganha um **✎** (tela, impressão; `*` no Excel), e cada item do fechamento leva
+  `ajustado`. **Pedido ao dono:** o nome e um dia, para conferir.
+- Testes: `tests/test_ponto_fechamento_calendario_banco.py` (a ordem por empresa, o vínculo, o feriado no Excel, o
+  domingo cinza, o ✎; com banco: o ajuste marcado, o feriado da obra que não vaza, a empresa de cada obra). Tela e
+  impressão conferidas no navegador. SEM MIGRAÇÃO. **Publicado em 25/11/2026** (com o "pode" do dono; `main` em
+  `927a15ac`; suíte inteira passando depois de trazer a `main`).
+- **Ambiente de teste:** a suíte em paralelo estourou "out of shared memory" no Postgres local deste chat
+  (`max_locks_per_transaction`); subido para 1024. Não é do código.
+
+## 25/11/2026 (3) — O manual do colaborador atualizado (o que mudou desde 06/11)
+
+O dono: *"algo à atualizar no manual do ponto?"* Sim: o manual (`static/manual/`) era de 06/11 e não falava de nada
+que a pessoa passou a ver depois. **Entrou:**
+- **Parte 2:** os avisos do alto da tela ("📄 Você tem N documentos para assinar", "✍️ Falta assinar o termo do
+  ponto"); "Documentos para assinar" (o que pode aparecer, como assinar com o PIN e o dedo, perguntar antes); "A minha
+  folha de ponto do mês" (conferir, as observações de compensação, prazo dia 20, não assinar com erro); o termo do
+  ponto; "Pedir acesso ao portal".
+- **Parte 5:** "Folgar agora e pagar depois" — um pedido por folga, a folga abonada, a falta no dia de pagar com o
+  motivo, as observações na folha e o termo de acordo de compensação.
+- **Parte 8** (virou "Ponto da minha equipe e as assinaturas"): os documentos da equipe (assinar aqui, no papel com
+  foto, recusa com duas testemunhas; o DP pode devolver) e o termo do ponto conduzido (foto no lugar do PIN).
+- **Parte 9:** a ronda sem foto depois de 3 tentativas. **Partes 10–12:** regras, 6 mensagens e 4 dúvidas novas.
+- **9 telas novas** (35 a 43), do aplicativo de verdade num banco de teste, pela receita de 31/10. **O PDF:** 37
+  páginas (eram 31). A capa passou de uma página na primeira tentativa (o PDF saiu com a página 2 em branco):
+  encurtado o parágrafo de abertura e o título da parte 8 no sumário.
+- **Fora:** a tela da ronda não foi fotografada (precisa de uma ronda aberta); o texto descreve.
+**Publicado em 25/11/2026** (com o "pode" do dono, junto com o calendário abaixo; `main` em `927a15ac`) — SEM MIGRAÇÃO.
+
+## 25/11/2026 (2) — A tolerância do fechamento destravada; relatórios por vínculo e empresa; as folhas do recorte
+
+**1. A tolerância** — o dono: *"pelo volume de pessoas (…) às vezes começa a bater ponto um pouquinho mais cedo (…) ou
+fica no final da fila e bate um pouquinho depois. Como são 4 batidas (…) pode gerar um acúmulo superior a 10 minutos,
+sendo que o trabalho efetivo tem acontecido nas horas normais (…) está chegando a quase 20 minutos (…) deixa ele
+livre"*. O campo do Fechamento "Desconsiderar a hora extra do dia de até (minutos)" — que vale também para o atraso —
+foi travado em 10 em 06/11 (revisão da CLT); **volta a ir até 120** (`fechamento.HE_MINIMA_MAXIMA`). ⚠️ Risco dito na
+tela e a ele: a lei tolera 10 min por dia (art. 58 §1º); acima disso conta o tempo todo (Súmula 366). **Não mudou** a
+tolerância do cálculo do espelho (5 min por batida, 10 no dia) — o espelho e os relatórios mostram o dia como a lei
+conta; o que fica de fora é no fechamento.
+
+**2. Quem entra no relatório e de que empresa** — *"colocar aqui ponto dos celetistas e prestadores de serviço. E ainda
+poder definir qual empresa"*. Na barra dos Relatórios: **"Quem entra"** (o padrão do relatório · Celetistas ·
+Prestadores de serviço · Celetistas e prestadores) e **"Empresa"** (`relatorios.recorte`). A empresa da pessoa é a do
+cadastro dela (`colaboradores.empresa_id`) e, sem ela, a da obra. Com celetistas e prestadores juntos, a tabela ganha a
+coluna "Vínculo". O título diz o vínculo e a empresa. **O fechamento da folha continua só CTPS** (é para a
+contabilidade).
+
+**3. As folhas de ponto do recorte** — *"gerar as folhas de ponto de outros colaboradores"*: botão **"🗂️ Folhas de ponto
+do recorte"** (aparece com o relatório montado): a folha de cada pessoa do mesmo período, filtro, vínculo e empresa,
+uma por página, até 150 de uma vez (`/erp/ponto/relatorios/folhas`).
+
+**Testado:** `tests/test_ponto_relatorio_vinculo_banco.py` (o padrão só CTPS; prestadores; todos; a empresa; as folhas) e
+o fechamento (20 aceito, 121 recusado); e **no navegador** (a barra, o relatório misto de uma empresa, as folhas).
+
+**4. A barra dos Relatórios mais curta** — *"esses explicativos estão ocupando muito do sidebar (…) algo tipo pra
+clicar e expandir"*: cada explicação virou um "ⓘ o que é" que abre ao tocar (inclusive os períodos do mês anterior e do
+corrente, que ficaram no "o que é" da Folha do mês). E **o mês em 11/2026**, não 2026-11: o campo de mês do navegador
+mostrava o formato da máquina; virou uma lista dos meses (`opcoesDeMes`), também em Ponto › Assinaturas.
+
+**5. (mesmo dia, depois de publicado) O fechamento também** — o dono: *"eu não estou vendo nenhum filtro de empresa
+(…) em relação ao fechamento da folha (…) quero que seja exibido mesmo o prestador ou a pessoa de outra empresa (…) é
+uma espécie de calendário (…) bem livre para eu visualizar"*. Os filtros ficavam DENTRO do período, que some quando o
+Fechamento é escolhido — por isso ele não os via. Agora "Quem entra" e "Empresa" valem para todos os relatórios,
+inclusive o Fechamento (`fechamento.montar` usa `relatorios.recorte`). **O .ps da folha continua só com quem tem
+carteira** (`vai_ao_ps`): o prestador aparece no calendário e nas planilhas, não no arquivo do Fortes; e o aviso de "sem
+ID Fortes" não acende para ele. Teste: `test_o_fechamento_mostra_o_prestador_mas_o_ps_so_leva_quem_tem_carteira`.
+**Publicado em 25/11/2026** (com o "pode" do dono) — SEM MIGRAÇÃO. Suíte inteira: 12.911 passando. Ele confirmou que
+**nada foi enviado à contabilidade depois de 17/11** — não há arquivo do fechamento a refazer.
+
+**Publicado em 25/11/2026** (com o "pode" do dono), junto com o conserto do vínculo (abaixo) — SEM MIGRAÇÃO. Suíte
+inteira: 12.909 passando. (Perguntado se algum fechamento foi enviado depois de 17/11: nenhum.)
+
+## ⚠️ 25/11/2026 — O RELATÓRIO DE FALTAS E DE HORAS EXTRAS TIRAVA QUASE TODO MUNDO (desde 17/11)
+
+**O que ele viu** (período 26/10 a 25/11): *"só aparece falta de 8 pessoas (…) Da mesma forma horas extras,
+pouquíssimas pessoas."*
+
+**A causa:** as contas de horas (falta, hora extra, banco) são só de quem é CTPS (`relatorios.conta_horas`, decisão
+de 29/10). Com a PLANILHA como base, o "Tipo" vinha **"CTPS"**. Em **17/11 a base passou para o cadastro do ERP**, e
+aí o campo passou a trazer o **tipo de contrato** (`CLT_INDETERMINADO`, `CLT_DETERMINADO`…). Como só "CTPS" contava,
+**todo mundo de carteira saiu** — sobraram os de tipo de contrato em branco (as 8 pessoas). O relatório olha o
+cadastro de HOJE, então o período inteiro (inclusive outubro) saiu errado, não só depois de 17/11.
+
+**⚠️ O MESMO FILTRO VALE NO FECHAMENTO** (`fechamento.py`): os arquivos de faltas e de horas extras para a
+contabilidade gerados depois de 17/11 também saíram sem essas pessoas. **Perguntado ao dono se algum foi enviado.**
+
+**O conserto:** na base ERP, o campo passa a trazer o **vínculo** do cadastro (CTPS / PRESTADOR) e, sem ele, o tipo de
+contrato; e `conta_horas` aceita CTPS, CLT (determinado e indeterminado), jovem aprendiz e temporário (a folha do ERP
+também trata o temporário como CTPS). Prestador (PJ, RPA, mensalista, estágio, pró-labore) continua fora; vazio
+continua entrando. Teste: `tests/test_ponto_relatorio_vinculo_banco.py`.
+
+**Por que os testes não pegaram:** as pessoas de teste não tinham vínculo nem tipo de contrato — e vazio entra. O
+teste novo põe os dois.
+
+## 24/11/2026 — Lentidão ao meio-dia: a busca pelo nome e a lista sem internet
+
+**O que ele mandou** (log do Render, 13h01–13h02, pico das batidas): `buscar-nome` levando 3,6 a 4,5 s, várias ao
+mesmo tempo; `lista-sem-internet` 10,9 s; e uma tela do Análise de SPs (`/analisesps/solicitacoes`) segurando uma das
+4 linhas por 40,8 s.
+
+**As contas, e o que foi feito:**
+- **A busca pelo nome** buscava as até 6 fotos **do Drive, uma depois da outra** — e cada ida ao Drive refaz a
+  credencial do Google (`erp/core/documentos/drive.py`, `_servico` monta tudo de novo a cada chamada). 6 × ~0,7 s ≈
+  os 4 s. Agora as fotos que faltam na memória vêm **em paralelo** (`fotos.miniaturas`). E cada letra digitada
+  montava duas vezes a lista da empresa inteira e contava as batidas do mês da obra: agora o conjunto de quem pode
+  aparecer fica guardado por obra do aparelho (`busca_nome._candidatos`) — primeiro 60 s; no mesmo dia, a pedido
+  dele (*"essa lista pode ter um delay bem maior, não?"*), **30 min**, com uma salvaguarda: a busca que não acha
+  ninguém refaz o conjunto na hora, e o recém-cadastrado aparece sem esperar. O que ainda pode atrasar até 30 min é
+  quem SAIU da obra continuar aparecendo — a batida dele passa pelas regras de sempre.
+- **A lista sem internet** (cada aparelho baixa de 30 em 30 min) fazia **uma consulta por pessoa** da obra; agora é
+  uma só (`cadastros.colaboradores_por_ids`).
+- **Relatado, não mexido (outras áreas):** a credencial do Drive refeita a cada chamada vale para o ERP inteiro (todo
+  upload e download paga uma ida a mais ao Google); e os 40,8 s do Análise de SPs são da área deles.
+  **O dono, sobre o Análise de SPs: "não precisa mexer"** — fica como está.
+
+**Publicado em 24/11/2026** (com o "pode" do dono) — SEM MIGRAÇÃO. Junto, um conserto de teste: a limpeza dos
+testes do ponto passou a levar a trilha dos termos (`eventos`), que fazia a limpeza do ERP falhar quando as duas
+rodavam no mesmo trabalhador. Suíte inteira: 12.830 passando. **Não medido em produção** — conferir no log do Render,
+no próximo pico, se a busca pelo nome caiu para ~1 s e a lista sem internet saiu da lista de "LENTA".
+
+## 23/11/2026 — A CENTRAL DE ASSINATURAS, pelo aplicativo do ponto (feita; ver a proposta logo abaixo)
+
+**As decisões dele (23/11):** (1) *"vamos concentrar o aplicativo do ponto para ser o caminho para a coleta dessas
+assinaturas, porque está tudo diretamente associado ao colaborador"*; (2) o termo de compensação: *"o sistema permite
+ser lançado, o DP toma ciência (…) o sistema em seguida cobra a assinatura do termo. (…) se houver alguma
+discordância, o DP vai fazer contato (…) vai poder cancelar aquele lançamento"*; (3) *"faça por aqui mesmo (…) e
+avisa ao chat do DP"* — avisado no mesmo dia (sessão do chat "erp dp").
+
+**O que ficou pronto:**
+- **A pessoa, no "Meu ponto":** cartão "📄 Você tem N documentos para assinar" (vermelho se algum venceu). Abre a lista:
+  os documentos do DP, a folha de ponto dos meses fechados ainda sem assinatura (até 3 meses) e o termo do ponto; e
+  "Já assinados". Assina com o dedo e o PIN dela. Rotas em `app_documentos.py` (novo).
+- **O administrativo (quem já via "Assinaturas da folha"):** item novo "📄 Documentos para assinar" — os papéis do DP da
+  equipe, os vencidos primeiro. Três jeitos: **assinar aqui** (a pessoa, com o dedo e o PIN DELA), **assinou no
+  papel** (foto, 1600 px; o DP valida) e **recusou** (o que houve + duas testemunhas; o DP valida).
+- **O DP, no ERP: Ponto › Assinaturas** (aba nova, depois de "Banco de horas"): esperando validar (aceitar/devolver
+  com o porquê), documentos para assinar (cancelar; o termo de compensação tem "cancelar a compensação"), a folha de
+  ponto do mês (quem falta, por obra), o termo do ponto (quem falta) e os assinados dos últimos 60 dias.
+- **A ficha da pessoa:** área nova "📄 Documentos › Documentos e assinaturas", com o PDF de cada um (o do DP abre
+  pelo Arquivo do ERP; a folha e o termo do ponto, pelo ponto).
+- **O termo de acordo de compensação nasce sozinho** (`core/termo_compensacao.py`): toda compensação de DIA aprovada
+  a partir de 23/11/2026 (não as de horas, nem trocas/permutas) abre UM termo por pessoa, depois que a requisição grava
+  — o recesso de quatro folgas vira um termo só, com os quatro pares no anexo. Prazo: até a primeira folga (no máximo
+  7 dias). **A compensação vale já; o termo é cobrança, não trava.** O texto é o modelo de 22/11 (o documento que ele
+  leu), com a empresa da obra, a pessoa e os pares.
+- **O DP cancela uma compensação JÁ APROVADA** (antes não havia como): só compensação de dia, só o DP, mês aberto, com
+  o porquê (`ocorrencias.cancelar_compensacao`). A folga volta a ser julgada pelo ponto; cancelando todas as do termo
+  aberto, o termo cai junto.
+
+**Onde mexeu fora do ponto (avisado ao chat do DP):** `app/apps/erp/core/termos.py` (assinar pela própria pessoa, a
+origem do termo, as listas por pessoa e o painel do DP) e a **migração 126 do ERP** (`126_termos_origem.sql`:
+`origem`, `origem_ids`, `assinado_pela_pessoa` e o tipo TERMO-COMPENSACAO no Arquivo). 124 e 125 são do chat de
+Suprimentos. **Sem a 126 aplicada, nada cai:** o termo de compensação simplesmente não nasce (fica no log), e o resto
+funciona. E nos testes: `_limpar_documentos_do_erp` na limpeza de `test_ponto_gestao_banco.py` e no `carlos`.
+
+**Decisões minhas, para ele trocar se quiser:**
+- a regra antiga "quem conduz não assina o próprio" continua para quem CONDUZ; a pessoa logada no próprio "Meu ponto"
+  passa a poder assinar os dela (documento do DP e folha de ponto);
+- o portal da obra (web) continua mostrando os documentos do DP — não tirei nada; o aplicativo passou a ser o caminho;
+- a folha sem assinatura não aparece na ficha (aparece em Ponto › Assinaturas): a ficha mostra o que foi assinado;
+- documentos sem obra (a pessoa sem obra no cadastro) só aparecem para a própria pessoa — não há administrativo.
+
+**A conta do custo** (regra de 17/11): o cartão do "Meu ponto" faz UMA chamada a mais por abertura da tela inicial
+(~6 consultas: as folhas dos últimos 3 meses, o termo, os documentos no ERP). A tela do DP conta as folhas sem
+remontar espelho (uma consulta por mês). Nada vai ao Google; o PDF assinado vai ao Arquivo do ERP (uma gravação, a de
+sempre).
+
+**O que ficou de fora:** o aviso por WhatsApp/Telegram de "documento para assinar" (o agente do DP já cobra os termos
+abertos); a ficha de EPI, o contrato e a rescisão como documentos — **a base está pronta, falta o DP gerar cada um**
+(cada documento novo é só um texto e um `termos.abrir`); o PDF do documento assinado para a própria pessoa baixar no
+celular.
+
+**Como foi verificado:** `tests/test_ponto_central_assinaturas_banco.py` (a pessoa assina o dela e não o dos outros; o
+administrativo na tela, no papel e a recusa; o DP devolve e aceita; a folha pela própria pessoa; a tela e a ficha) e
+`tests/test_ponto_termo_compensacao_banco.py` (o recesso vira um termo; cancela uma e o termo fica, cancela as duas e
+ele cai; a compensação de horas não gera termo). **No navegador de verdade:** o "Meu ponto" do João (cartão, lista,
+leitura, assinatura com o dedo), o administrativo (a lista da equipe, o modo papel), a tela do DP e a ficha — sem erro
+no console. **Não exercitado:** o PDF indo ao Arquivo de verdade (nos testes o Drive é dublado).
+
+**Publicado em 23/11/2026** (com o "pode" do dono), junto com o recesso em lote de 22/11. **COM A MIGRAÇÃO 126 DO
+ERP** — apertar "Aplicar atualizações do banco" no ERP › Configurações. Suíte inteira: 12.723 passando.
+
+## 23/11/2026 — a proposta da central de assinaturas (o que ele pediu e o que existia)
+
+**O pedido, resumido nas palavras dele:** vários documentos que o colaborador assina — a folha de ponto todo mês, o
+termo de compensação, a ficha de EPI, o contrato de trabalho, o aviso prévio, a documentação rescisória. Para todos:
+(1) **o administrativo de obra conduz**, porque *"sempre vai ter algum funcionário que não tem muita familiaridade
+com telefone (…) pouco estudo, pouca leitura"*; (2) **a própria pessoa**, pelo acesso do ponto, vê o que tem
+pendente e assina; (3) **o administrativo vê as pendências** dele — as do ponto e as de assinatura; (4) **o DP gere
+no ERP** o que falta, o que foi; (5) **na ficha de cada colaborador**, o histórico e os documentos assinados; (6) o
+documento que precisa de assinatura **gera a pendência sozinho** (ex.: o termo de compensação, ao ser lançado).
+
+**O que já existe, em TRÊS lugares separados** (é o risco de "três portas" de novo):
+1. a folha de ponto — `ponto/core/assinaturas.py` (`ponto.espelho_assinaturas`), no aplicativo do ponto, conduzida;
+2. o termo do ponto — `ponto/core/termo.py` (`ponto.termo_aceites`), no aplicativo, pela pessoa ou conduzido;
+3. o documento do DP — `erp/core/termos.py` (`dp_termos`, migração 117, 20/11, feito pelo chat do DP): aviso
+   prévio e o que vier, na tela / papel com foto / recusa com testemunhas, o DP valida, arquiva no Arquivo; aparece
+   no PORTAL da obra (web), não no aplicativo do ponto.
+
+**A proposta levada a ele** (resposta de 23/11): `dp_termos` vira a porta única dos documentos avulsos; o aplicativo
+do ponto vira o canal (a pessoa e o administrativo); a folha e o termo do ponto continuam com as tabelas deles, mas
+entram nas MESMAS listas. Perguntas em aberto: se o termo de compensação vale antes de assinado; quem constrói
+(atravessa o ERP · Pessoal e DP); se o portal da obra continua sendo caminho.
+
+## 22/11/2026 (domingo) — O RECESSO EM LOTE, no Quadro
+
+**O pedido:** *"pode criar uma tela para o DP lançar o recesso em lote."* (O número de sábados e de horas ele mandou
+ignorar: a tela pergunta na hora.)
+
+**Onde fica:** Ponto › Quadro. O DP monta o quadro (a obra, o filtro de sempre), marca as linhas — vale pelas
+**pessoas** marcadas, não pelos dias, como o "Definir a escala" — e aperta **"Recesso — folgas a compensar…"** (só
+quem aprova afastamento vê). A janela pede até 6 pares "dia de folga → pago com o trabalho em", mais o combinado
+(opcional).
+
+**A prévia antes de gravar**, pessoa por pessoa e par por par: ✓ "folga de 9h00; o dia de pagar precisa render
+9h00", ou ✗ com o porquê — não é dia de trabalho na escala dele, feriado, fora do contrato, mês fechado, já existe
+pedido naquele dia. Avisos (⚠) sem barrar: já há batida no dia da folga; o dia de pagar já é dia de trabalho dele
+(aí só conta o que passar da escala).
+
+**Gravar** = um pedido de compensação de UM dia por pessoa e por par, aprovado na hora com o nome de quem lançou, com
+a descrição "Recesso: <combinado> — folga em DD/MM/AAAA, paga com o trabalho em DD/MM/AAAA". É o mesmo pedido que
+o DP lançaria à mão, com tudo o que a folga paga depois já faz (a falta no sábado não cumprido, a observação na folha).
+Rodar de novo não duplica (o pedido existente barra).
+
+**Regras da janela:** cada dia de pagar serve a uma folga só (hora por hora: um sábado de 9h paga um dia de 9h);
+no máximo 10 pares; um dia não é folga e dia de pagar ao mesmo tempo. A tela manda de 40 em 40 pessoas.
+
+**A conta do custo** (a regra de 17/11): por pessoa e por par, a prévia faz ~12 consultas ao banco (o espelho do dia
+da folga, a escala, o mês fechado, o pedido existente) e a gravação, outras ~25 (a mesma conferência e o pedido com a
+aprovação). 40 pessoas × 4 folgas ≈ 2 mil consultas na prévia e 4 mil na gravação: segundos, não minutos. Nada vai
+ao Google nem ao Pipefy.
+
+**Como foi verificado:** `tests/test_ponto_recesso_lote_banco.py` (a prévia sem gravar, a gravação, o domingo de
+fora, rodar duas vezes sem duplicar, as recusas da janela, o supervisor barrado) e **no navegador de verdade**: o
+Quadro com 2 pessoas marcadas, a janela, a prévia (1 entra e 1 fica de fora para cada um) e a gravação — sem erro
+no console. Sem migração.
+
+**Publicado em 23/11/2026** (com o "pode" do dono, junto com a central de assinaturas).
+
+**O termo de acordo de compensação** (o modelo que ele pediu "para dar uma olhadinha e pensar") está num documento
+à parte, fora do repositório. **Não está no sistema:** o sistema não guarda nem coleta esse acordo; decidir se ele é
+assinado no papel ou na tela, como o termo do ponto, é dele.
+
+## 21/11/2026 (sábado, noite) — A FOLGA PAGA DEPOIS: a folga fica, a falta cai no sábado que não pagou
+
+**O pedido**, com o recesso de fim de ano em vista (folgar entre o Natal e o Ano Novo, pagar com sábados deste
+ano e do ano que vem): *"o dia que não foi trabalhado fica como folga, compensação a ser paga no futuro (…) na
+folha de ponto aparecer essa informação (…) quando aquele sábado não acontecer, o sistema lança uma falta
+automática dizendo o motivo (…) a de dezembro que o cara não trabalhou, com a informação que era para ser
+compensado, e a do mês posterior com a informação de que não foi compensado (…) e a pessoa assina também junto."*
+
+**Como era:** passado o dia trabalhado sem pagar, a FOLGA virava falta. Com o sábado em janeiro, isso reabria a
+folha de dezembro já fechada, paga e assinada.
+
+**Como ficou** (`core/espelho.py`, `paga_depois`): na compensação de dia em que o dia trabalhado vem DEPOIS da folga:
+- a folga fica **abonada para sempre** no mês dela, com "(a pagar com o trabalho em DD/MM/AAAA)" no dia;
+- passado o sábado, o que ele não pagou é **falta NO SÁBADO**: sem batida = falta do dia inteiro, com o previsto
+  da folga (9h); trabalhou parte = falta parcial do resto. O motivo vai no dia ("Compensação não cumprida — este
+  dia pagaria a folga de DD/MM/AAAA") e no relatório de faltas (coluna nova "Motivo");
+- **"Observações — compensações"** na folha de ponto (a impressa, a do PDF assinado e a tela de assinatura no
+  celular): no mês da folga, o combinado (que não muda depois); no mês do sábado, o que aconteceu. Entram no lacre
+  da folha só quando existem, e o lacre sem elas também vale — senão toda folha com compensação já assinada viraria
+  "substituída" sem nada ter mudado.
+- **Quando o dia trabalhado vem ANTES da folga, nada mudou** (a regra de 29/10). Os dois casos põem a falta no mais
+  tarde dos dois dias, que é o mês ainda aberto.
+- **Fiz sem perguntar, para ele trocar se quiser:** a folga paga depois passa a ser **um pedido por dia de folga**.
+  Antes aceitava "28 a 31/12 pagos pelo sábado X", e aí um sábado não cumprido seria uma falta valendo quatro dias.
+  Trocas e permutas de plantão ficaram de fora da regra nova.
+
+**O que ficou de fora — e é decisão dele:**
+1. **Não há "recesso em lote".** 40 pessoas × 4 dias = 160 pedidos à mão. Oferecido: escolher as pessoas, os dias e
+   os sábados, e o sistema monta os pares, mostra a prévia e grava tudo de uma vez.
+2. **A lei:** compensar fora do mês é banco de horas (CLT art. 59 §5º: acordo individual ESCRITO, até 6 meses; ou
+   convenção). A observação assinada na folha ajuda, mas não é o acordo. Oferecido: um modelo de termo.
+3. **O sábado trabalhado além do devido** (10h para pagar 9h) não vira extra — como já era.
+4. **Quem sai da empresa antes do sábado:** o sábado fica "fora do contrato" e a falta não é lançada. A rescisão
+   precisa olhar as compensações a cumprir (a Conferência do fechamento já lista).
+5. Não há prazo máximo entre a folga e o sábado.
+
+**Como foi verificado:** `tests/test_ponto_folga_paga_depois_banco.py` (o sábado sem batida, com 4h e com 9h; o
+relatório; as observações; a folha impressa; o pedido de vários dias recusado; o lacre antigo) e os 707 testes do
+ponto. **Não exercitado na tela de verdade.** Sem migração.
+
+**Publicado em 21/11/2026** (com o "pode" do dono, junto com a revisão dos testes abaixo) — SEM MIGRAÇÃO. Suíte
+inteira: 12.689 passando.
+
+## 21/11/2026 (sábado) — REVISÃO: os testes do ponto rodados "em outras datas"
+
+**O pedido:** *"pode revisar os testes do ponto"*, depois de três consertos do mesmo tipo no mês.
+
+**Como foi feito**, para quem quiser repetir: o `libfaketime` desloca o relógio do Python e do Postgres juntos (o
+Postgres sobe pelo `pg_ctl` com `LD_PRELOAD`, porque o `pg_ctlcluster` limpa o ambiente). O `time.sleep` do Python
+3.11 quebra com ele (`OSError 22`), então um `sitecustomize.py` troca o sleep por `select` só nessa rodada. 15 datas na
+primeira rodada (Natal, viradas de mês e ano, Carnaval, Sexta Santa, São José, domingo, 22h30 e 4h de Fortaleza) e
+14 na segunda (Tiradentes, 1º de maio, feriados de 2027). Nada disso ficou no repositório.
+
+**O que quebrava, e foi consertado (só teste):**
+- **trocas de plantão** (2 testes): o período não olhava o feriado da primeira semana. **Ia quebrar DE VERDADE de
+  23/11 a 06/12/2026** (20/11 no meio). E o teste se PULAVA quando o período atravessava o mês; agora recua uma
+  semana.
+- **resumo e folhas da equipe** (2): quebravam todo dia 1º — o resumo vai "até ontem" e a batida era de hoje.
+- **completar o período** (1): pegava os três últimos dias de segunda a quinta, que em novembro de 2026 não são
+  seguidos (o mês acaba numa segunda).
+- **vigia noturno** (1): a semana da segunda 30/11 atravessa o mês.
+
+**O que ficou, de propósito:** dois testes se pulam no começo do mês ("sem dia útil anterior neste mês"). Não falham;
+só deixam de conferir naqueles dias.
+
+## 21/11/2026 — mais dois testes que dependiam do dia de hoje (só teste; publicado no mesmo dia)
+
+Avisados pelo chat do Análise de SPs: falhavam na `main` sem mudança de ninguém. Nada do ponto em si.
+- `test_ponto_qr_banco.py` (alerta de batida faltando com foto escura): "ontem" caiu em **20/11, Consciência
+  Negra**. Agora "ontem" pula fim de semana e feriado.
+- `test_ponto_compensacao_horas_banco.py`: os dois dias ficavam a 34 dias um do outro, acima da regra dos
+  31 dias. Agora o dia trabalhado é recente.
+
+**Publicado em 21/11/2026** (com o "pode" do dono) — SEM MIGRAÇÃO. Suíte inteira: 12.434 passando.
 
 ## 11/11/2026 — o teste do fechamento quebrou DE NOVO por feriado (conserto do chat do ERP)
 
@@ -652,6 +1889,30 @@ arquivo.
 6. **Fase 3**: AFD/AEJ, iDFace, a folha da Análise de SPs lendo daqui, expurgo
    de fotos por prazo, desligar o Mobponto.
 
+
+## 17/11/2026 (terça) — A ronda sem foto: a localização basta, com um alerta
+
+O dono: *"o vigia (…) num determinado telefone, aquele problema de memória cheia: tenta bater e não consegue enviar a
+foto. O mais importante é a geolocalização (…) quando não desse, enviar sem a foto, da mesma forma que chega o ponto
+sem foto, e talvez um alerta, para a pessoa não perder a ronda."*
+- **No aplicativo** (ronda surpresa): se a foto não sai (a câmera não salvou, a imagem não abriu, o celular sem
+  memória quebrou a redução) — ou se ela não chegou ao servidor (sem rede, servidor fora) —, aparece "📍 Registrar só
+  com a localização (sem foto)", com a explicação "pode ser a memória do celular cheia". A página não tem como saber
+  se foi memória ou se a pessoa desistiu. **Ajustado no mesmo dia** (o dono: *"não gostei, pois induz a pessoa a tirar
+  sem a foto"*): o caminho sem foto só aparece depois de **3 tentativas** que não deram certo (`TENTATIVAS_ANTES_DE_SEM_FOTO`),
+  como um link discreto — "Tentou 3 vezes e a foto não sai? Só nesse caso, registre sem foto: o escritório recebe um
+  aviso" —, e o motivo gravado diz "depois de 3 tentativas". O botão grande continua sendo o da foto.
+**Publicado em 17/11/2026** (com o "pode" do dono; suíte inteira: 11.822 passaram). Sem migração.
+  Depois de registrar, o aviso "foi sem foto — apague fotos ou vídeos antigos".
+- **No servidor** (`rondas.registrar`, `sem_foto=`): a LOCALIZAÇÃO continua obrigatória (é ela que prova a
+  presença). Sem foto, só com o motivo que o aplicativo manda; a foto que chega estragada também não derruba a
+  ronda — entra sem ela ("a foto chegou estragada"). A ronda fica FEITA (ou ATRASADA) com o motivo gravado
+  ("registrada sem foto: …").
+- **O alerta "Ronda registrada sem foto"** (`RONDA_SEM_FOTO`, um por ronda): diz o vigia, a ronda, a hora e o motivo,
+  e "confira o celular (memória cheia, câmera)". Nas telas Rondas e Quadro › Rondas, o chip diz "· sem foto".
+- Teste: `test_ponto_rondas_banco.py::test_a_ronda_sem_foto_entra_com_a_localizacao_e_um_alerta` (sem localização
+  não entra; sem foto com motivo entra; foto estragada entra sem ela; os dois alertas). E no celular simulado: a foto
+  falhando, o botão aparecendo e a ronda entrando sem foto.
 ## 13/11/2026 (sexta, noite) — Alertas com função, dia da semana e feriado; intervalo curto abaixo de 50 min; a compensação incompleta
 
 O dono, num pedido só: *"em alerta mostrar função do colaborador; o alerta de intervalo curto somente se inferior a
@@ -675,6 +1936,7 @@ to achando que não ta gravando direito"* (a folga de 03/11, terça, paga pelo s
 - Testes: `test_ponto_tipos_ausencia_banco.py` (a incompleta com o texto), `test_ponto_apuracao.py` (58 min não
   acende, 49 acende), `test_ponto_alertas_pagina_banco.py` (dia da semana, feriado e função na linha). E a tela de
   Alertas no navegador (o feriado de Finados aparecendo).
+**Publicado em 13/11/2026** (com o "pode" do dono; suíte inteira: 11.009 passaram). Sem migração.
 
 ## 13/11/2026 (sexta, mais tarde) — A busca automática de feriados só de madrugada
 

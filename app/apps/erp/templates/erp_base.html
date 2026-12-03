@@ -17,8 +17,73 @@
 <meta name="apple-mobile-web-app-title" content="ERP BWS">
 <link rel="apple-touch-icon" href="{{ url_for('erp.static', filename='icone-apple.png') }}">
 <link rel="icon" href="{{ url_for('erp.static', filename='icone-192.png') }}">
+
+{# ⚑ UMA TELA DO ERP DENTRO DE OUTRA — O MODO EMBUTIDO (17/11/2026)
+
+   Pedido dele: *"quando estou vendo o pessoal pelo ponto e coloco pra abrir o
+   cadastro, ele remete pra página de pessoal, quando deveria apenas abrir o
+   modal correspondente sem necessidade de ir pra outro lado. Os dados de cada
+   um tem que estar de fácil acesso e todos correlacionados."*
+
+   O caminho inverso já existia: a tela de Colaboradores mostra a ficha do
+   ponto dentro dela. Faltava a volta. Em `embutido`, a tela aparece SÓ com a
+   janela que ela foi chamada para abrir: sem o cabeçalho, sem os módulos, sem
+   o filtro lateral, sem a lista e sem o assistente — nada disso faz sentido
+   dentro de outra tela que já tem os seus.
+
+   A tela da ficha do ponto faz o mesmo desde 13/11/2026, com um estilo
+   próprio dentro dela (`gestao.html`, `.corpo.embutido`). São dois jeitos de
+   dizer a mesma coisa: quem mexer naquela tela pode passá-la para cá.
+
+   ⚠️ A janela (`<dialog>`) NÃO pode ser escondida junto: o que está em
+   `display:none` não abre, nem no topo da pilha. Por isso a regra esconde os
+   irmãos dela, não o pai. #}
+<style>
+  body.embutido > header.topo,
+  body.embutido > .aviso-migracoes,
+  body.embutido > .ia-botao,
+  body.embutido > .abrir-filtros,
+  body.embutido > .ia-painel,
+  body.embutido .corpo > .filtros { display: none !important; }
+  body.embutido .corpo { padding: 0; }
+  body.embutido .principal > :not(dialog) { display: none !important; }
+  body.embutido .principal { padding: 0; min-height: 0; }
+  {# 02/12/2026: a solicitação embutida — a janela do pedido ocupa o quadro todo. #}
+  body.embutido #dlg { width: 100vw; max-width: none; height: 100vh; max-height: none;
+                       margin: 0; border-radius: 0; }
+  body.embutido #dlg::backdrop { background: transparent; }
+  body.embutido #dlg[open] { display: flex; flex-direction: column; }
+  body.embutido #dlg .dlg-corpo { max-height: none; flex: 1; overflow: auto; }
+</style>
 </head>
-<body>
+<body{% if embutido %} class="embutido"{% endif %}>
+{# ⚑ MODO FISCAL (02/12/2026): a MESMA moldura, sem o menu do ERP.
+
+   O dono, depois de eu entregar DUAS telas inventadas para quem fiscaliza:
+   *"a gente já tem uma plataforma pronta, que na minha opinião era para ter
+   utilizado ela como referência (…) a caixa lá para registrar as informações
+   da fiscalização, com o calendário no sidebar do mesmo jeito."*
+
+   Ele tem razão, e o guard é tudo o que falta para a tela do diário servir
+   aos dois: quem entra pelo link é de outro órgão, então o menu de 38 telas,
+   o botão de Sair, o Portal e o assistente não são dele. O RESTO do base —
+   a estrutura, a gaveta de filtros no celular, `api()`, `perguntar()`,
+   `aviso()`, as máscaras — vale igual, e é justamente o que não precisava ser
+   reescrito. #}
+{% if modo_fiscal %}
+<header class="topo">
+  <div class="topo-marca" style="cursor:default">
+    <div class="topo-brasao">BWS</div>
+    <div>
+      <div class="topo-titulo">Diário de obra</div>
+      <div class="topo-sub">Fiscalização</div>
+    </div>
+  </div>
+  <div class="topo-direita">
+    <span class="topo-meta" id="topo-fiscal"></span>
+  </div>
+</header>
+{% else %}
 <header class="topo">
   <a class="topo-marca" href="{{ url_for('erp.pagina_inicio') }}"
      style="text-decoration:none; color:inherit" title="Trocar de módulo">
@@ -73,12 +138,21 @@
        >{{ usuario_nome }}<br>{{ usuario_perfil }}</a>
     <a class="topo-btn" href="{{ url_for('erp.pagina_meu_cadastro') }}"
        title="Minha conta, senha e chave Pix"><span class="so-largo">Minha conta</span><span class="so-estreito">Conta</span></a>
+    {# ⚑ O CAMINHO DE VOLTA PARA O PORTAL (17/11/2026). Ele: *"como é que eu
+       sei que eu estou no portal e do portal vou para o ERP ou vice-versa?"*
+       Não sabia porque não havia caminho nenhum: as duas telas usam o MESMO
+       login (e-mail e senha) e não se enxergavam. Agora cada uma aponta para
+       a outra. #}
+    <a class="topo-btn" href="{{ url_for('erp.pagina_portal') }}"
+       title="A tela enxuta: pedir e acompanhar, boa no celular"
+       >Portal</a>
     <a class="topo-btn" href="{{ url_for('erp.sair') }}">Sair</a>
   </div>
 </header>
+{% endif %}
 
-{% if migracoes_pendentes %}
-<div style="background:#B3261E; color:#fff; padding:10px 16px; font-size:13.5px;
+{% if migracoes_pendentes and not modo_fiscal %}
+<div class="aviso-migracoes" style="background:#B3261E; color:#fff; padding:10px 16px; font-size:13.5px;
             display:flex; gap:12px; align-items:center; flex-wrap:wrap">
   <b>Banco desatualizado</b>
   <span>{{ migracoes_pendentes|length }} atualização(ões) pendente(s)
@@ -113,8 +187,10 @@
    as mesmas permissões e o mesmo escopo por obra. Não existe um segundo
    caminho até o número — existe uma porta a mais para o mesmo caminho.
    =================================================================== #}
+{% if not modo_fiscal %}
 <button type="button" class="ia-botao" id="ia-botao" title="Perguntar ao sistema"
         aria-label="Perguntar ao sistema">💬</button>
+{% endif %}
 
 {# ===================================================================
    ENCAMINHAR INFORMAÇÃO (12/09/2026)
@@ -153,6 +229,36 @@
     <div id="enc-msg"></div>
   </div></dialog>
 {% endif %}
+{# ===================================================================
+   ⚑ O MODAL-PONTE DA PESSOA (26/11/2026) — `abrirPessoa(id, aba)`.
+
+   Pedido dele: *"todas as telas que têm relação com a pessoa, eu poder abrir
+   de um único local, e esse ambiente ser partilhado em todas as áreas (…)
+   Em resumo essa nova tela seria apenas uma ponte para as demais telas. Abre
+   um modal com todas as abas que podemos clicar que se relacionam com o
+   colaborador. Mas tudo abrindo dentro do mesmo modal."*
+
+   UM modal, o MESMO em toda tela do ERP e do ponto. No alto, quem é a pessoa;
+   embaixo, as abas — cada uma é a tela que já existe, embutida (sem menu).
+   Quais abas aparecem é o servidor que diz (`/erp/api/pessoa/<id>/ambiente`),
+   pela permissão de cada tela. Uma aba aberta fica carregada enquanto o modal
+   está aberto: voltar a ela não recarrega.
+   =================================================================== #}
+<dialog id="dlg-ambiente" style="width:97vw; max-width:1500px; height:94vh; max-height:94vh;
+        padding:0; overflow:hidden">
+  <div style="display:flex; flex-direction:column; height:100%">
+    <div class="dlg-topo" style="align-items:flex-start">
+      <div style="flex:1; min-width:0">
+        <h3 id="amb-nome" style="margin:0">—</h3>
+        <div id="amb-sub" style="font-size:13px; opacity:.85; margin-top:2px"></div>
+      </div>
+      <button class="topo-btn" type="button" onclick="els('dlg-ambiente').close()">Fechar</button>
+    </div>
+    <div id="amb-abas" style="display:flex; gap:4px; flex-wrap:wrap; padding:8px 12px 0;
+         border-bottom:1px solid var(--borda, #D5DCE8); background:var(--fundo, #F4F6FA)"></div>
+    <div id="amb-corpo" style="position:relative; flex:1; min-height:0; background:#fff"></div>
+  </div>
+</dialog>
 
 <div class="ia-painel" id="ia-painel" hidden role="dialog"
      aria-label="Assistente do ERP">
@@ -231,12 +337,24 @@ const ACENTOS = {
   "dedutivel": "Dedutível", "indedutivel": "Indedutível",
   "lucro real": "Lucro real", "lucro presumido": "Lucro presumido",
   "ret": "RET (patrimônio de afetação)", "desonerada": "Folha desonerada",
+  // Ações de trilha que aparecem na ficha da pessoa (17/11/2026).
+  "desligamento agendado": "Desligamento agendado (a pessoa ainda trabalha)",
+  "situacao corrigida": "Situação corrigida",
 };
 const rotulo = s => {
   const limpo = (s||"").replace(/_/g," ").toLowerCase();
   return ACENTOS[limpo] || limpo.replace(/^./, c => c.toUpperCase());
 };
 const dataBR = iso => iso ? iso.split("-").reverse().join("/") : "—";
+{# A data de hoje no formato que o <input type="date"> entende. Fica aqui, e
+   não dentro de uma tela, porque é a terceira vez que uma tela escreveria a
+   mesma linha — e `toISOString()` sozinho devolve UTC, que no Brasil vira o
+   dia seguinte depois das 21h. #}
+const hoje = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+           .toISOString().slice(0, 10);
+};
 // Dia E HORA, para o que precisa de carimbo: "corrigido em 06/09/2026 12:11".
 // `dataBR` sozinho embaralharia o "2026-09-06T12:11:00" inteiro.
 const momentoBR = iso => {
@@ -767,25 +885,106 @@ async function mensagensDaPessoa(alvo, colaboradorId){
     const t = d.telegram, c = d.convite, n = {};
     (d.contagem_30d || []).forEach(x => { n[x.canal + ":" + x.status] = (n[x.canal + ":" + x.status] || 0) + x.n; });
     const soma = f => Object.entries(n).filter(([k]) => f(k)).reduce((a, [, v]) => a + v, 0);
-    const situacao = t ? pilula(`Telegram cadastrado desde ${quando(t.desde).slice(0, 10)}`, "ok")
-        + (t.telefone_diverge ? `<div class="aviso alerta" style="margin-top:6px">O Telegram está num número diferente do cadastro. Atualize o telefone no cadastro se ele mudou.</div>` : "")
-      : !d.pode_cadastrar ? pilula(d.colaborador.situacao === "DESLIGADO" ? "Desligado — não recebe" : "Sem telefone no cadastro — não pode se cadastrar no Telegram", "alerta")
-      : pilula("Não tem Telegram cadastrado — os avisos não chegam", "alerta");
+    {# ⚑ O VEREDITO VEM DO SERVIDOR (17/11/2026), e é o MESMO da tela de gestão.
+       Ele: *"tem uma determinada pessoa que está cadastrada e ele está relatando
+       que não está recebendo mensagem. E eu não consigo nem entender, a
+       princípio. Como é que a gente faz para conseguir descobrir esse tipo de
+       situação? Precisa ter um ambiente."*
+
+       A ficha mostrava os pedaços e não concluía. Agora conclui — e a conta é
+       feita num lugar só, para as duas telas não discordarem. #}
+    {# ⚑ O ID DO TELEGRAM SEMPRE À VISTA, e editável por quem configura as
+       mensagens (23/11/2026). Ele: *"gostaria de poder ver esse ID e, se tiver
+       sentido, alterar ele."* Antes só aparecia quando havia cadastro — quem
+       não tinha não via nem o campo vazio. #}
+    const situacao = pilula(d.diagnostico_rotulo || "—", d.diagnostico_cor || "info")
+      + (d.diagnostico_explicacao ? `<div class="cartao-dica" style="margin:6px 0 0">${escapar(d.diagnostico_explicacao)}</div>` : "")
+      + `<div style="margin-top:6px"><small>ID do Telegram
+          <b class="mono">${escapar((t && t.chat_id) || "nenhum")}</b>${t ? `, desde ${quando(t.desde).slice(0, 10)}${
+            t.telefone ? " · número confirmado " + escapar(t.telefone) : " · número ainda não confirmado"}${
+            t.origem === "FICHA" ? " · informado à mão na ficha" : ""}` : ""}</small>
+          {% if pode.configurar_mensagens %}${d.colaborador.situacao !== "DESLIGADO" || t ? ` <button class="link-btn" type="button" id="mp-trocar-id"
+            title="Ligar esta pessoa a outra conta do Telegram, ou desligar">${t ? "trocar" : "informar"}</button>` : ""}{% endif %}</div>`
+      + (t && t.telefone_diverge ? `<div class="aviso alerta" style="margin-top:6px">O Telegram está num número diferente do cadastro. Atualize o telefone no cadastro se ele mudou.</div>` : "");
     alvo.innerHTML = `<div style="margin-top:12px">${situacao}
       ${c ? `<div style="margin-top:8px"><small>Último convite pelo WhatsApp: ${quando(c.criado_em)} — ${escapar(c.status === "ENVIADO" ? "enviado" : c.status.toLowerCase())}${c.usado_em ? ", cadastrou-se pelo link" : c.aberto_em ? ", abriu o link" : ""}${c.motivo === "AUTOMATICO" ? " (automático)" : ""}</small></div>` : ""}
       <div style="display:flex; gap:22px; margin:12px 0; flex-wrap:wrap">
         <div><small>Entregues pelo Telegram (30 dias)</small><div style="font-size:20px; font-weight:700">${soma(k => k === "telegram:ENVIADO")}</div></div>
         <div><small>Entregues pelo WhatsApp (30 dias)</small><div style="font-size:20px; font-weight:700">${soma(k => k === "whatsapp:ENVIADO")}</div></div>
         <div><small>Não chegaram (30 dias)</small><div style="font-size:20px; font-weight:700">${soma(k => /SEM_DESTINO|FALHOU/.test(k))}</div></div></div>
-      ${d.mensagens.length ? `<div class="tabela-rolagem" style="max-height:340px"><table><thead><tr><th>Quando</th><th>Mensagem</th><th>Canal</th><th>Situação</th><th>O que foi dito</th></tr></thead><tbody>
+      ${d.mensagens.length ? `<div class="tabela-rolagem" style="max-height:340px"><table><thead><tr><th>Quando</th><th>Mensagem</th><th>Canal</th><th>Situação</th><th>Por que não chegou / o que foi dito</th></tr></thead><tbody>
         ${d.mensagens.map(m => { const [r, k] = SIT[m.status] || [m.status, "info"];
           return `<tr><td style="white-space:nowrap">${quando(m.criado_em)}</td><td>${escapar(m.tipo_nome)}</td>
             <td>${m.canal === "telegram" ? "Telegram" : m.canal === "whatsapp" ? "WhatsApp" : "—"}</td><td>${pilula(r, k)}</td>
-            <td style="white-space:normal; max-width:360px"><small>${escapar(m.texto || "")}</small></td></tr>`; }).join("")}</tbody></table></div>`
+            {# ⚑ O MOTIVO APARECE (17/11/2026). O sistema já guardava em português
+               por que a mensagem não chegou ("a pessoa bloqueou o robô da BWS no
+               Telegram", "o Telegram não acha esta conversa") — e a tela não
+               mostrava. Era a resposta dele estando no banco e não na tela. #}
+            <td style="white-space:normal; max-width:380px">${m.detalhe
+                ? `<b>${escapar(m.detalhe)}</b><br>` : ""}<small>${escapar(m.texto || "")}</small></td></tr>`; }).join("")}</tbody></table></div>`
         : '<div class="aviso info">Nenhuma mensagem registrada para esta pessoa nos últimos 90 dias.</div>'}
-      <div style="margin-top:10px"><a class="link-btn" href="/erp/mensagens/painel?pessoa=${encodeURIComponent(d.colaborador.nome)}" target="_blank">ver tudo no painel das mensagens</a>
-        · <a class="link-btn" href="/erp/mensagens/telegram" target="_blank">cadastro do Telegram</a></div></div>`;
+      <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+        {% if pode.configurar_mensagens %}<button class="btn secundario" type="button" id="mp-testar"
+          title="Manda uma mensagem de teste agora para esta pessoa e mostra o resultado">Mandar um teste agora</button>{% endif %}
+        <a class="link-btn" href="/erp/mensagens/painel?pessoa=${encodeURIComponent(d.colaborador.nome)}" target="_blank">ver tudo no painel das mensagens</a>
+        · <a class="link-btn" href="/erp/mensagens/telegram" target="_blank">cadastro do Telegram</a></div>
+      <div id="mp-msg"></div></div>`;
+  {# ⚑ O TESTE DENTRO DA FICHA é o "ambiente para entender" que ele pediu: em
+     vez de deduzir pelo histórico, manda uma agora e mostra o que o Telegram
+     respondeu. É o mesmo endereço do teste da tela Mensagens — não é um
+     segundo caminho de enviar. #}
+  const trocar = alvo.querySelector("#mp-trocar-id");
+  if (trocar) trocar.addEventListener("click", () => trocarIdDoTelegram(alvo, colaboradorId, d));
+  const botao = alvo.querySelector("#mp-testar");
+  if (botao) botao.addEventListener("click", async () => {
+    const destino = (t && t.chat_id) || d.colaborador.telefone || "";
+    if (!destino) { aviso("mp-msg", "Esta pessoa não tem Telegram nem telefone no cadastro — não há para onde mandar.", "erro"); return; }
+    botao.disabled = true; botao.textContent = "mandando…";
+    try {
+      const r = await api("/erp/api/mensagens/teste", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({destino, canal: "telegram"})});
+      aviso("mp-msg", `Saiu para o ${escapar(r.destino || destino)}. Pergunte a ela se chegou.`, "ok");
+    } catch (e) { aviso("mp-msg", "Não saiu: " + e.message, "erro"); }
+    botao.disabled = false; botao.textContent = "Mandar um teste agora";
+    mensagensDaPessoa(alvo, colaboradorId);
+  });
   } catch (e) { alvo.innerHTML = ""; }
+}
+
+// Trocar o ID do Telegram pela ficha: pergunta o ID, o servidor confere no
+// Telegram de quem é a conta, e só grava depois do "é ela" de quem está mexendo.
+async function trocarIdDoTelegram(alvo, colaboradorId, d){
+  const t = d.telegram;
+  const r = await perguntar({titulo: "ID do Telegram de " + (d.colaborador.nome || "—"),
+    campos: [{rotulo: "ID do Telegram", nome: "telegram_id", valor: (t && t.chat_id) || "", exemplo: "ex.: 123456789",
+      dica: "São só números. Quem já tentou se cadastrar aparece com o ID na fila do DP, em Mensagens › "
+        + "Cadastro do Telegram. "
+        + (t ? "Apague o número para desligar o Telegram desta pessoa." : "")
+        + " O sistema confere no Telegram de quem é a conta antes de gravar."}],
+    textoOk: "Conferir"});
+  if (!r) return;
+  const url = `/erp/api/mensagens/pessoa/${encodeURIComponent(colaboradorId)}/telegram`;
+  const enviar = corpo => api(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+  const id = (r.telegram_id || "").replace(/\D/g, "");
+  try {
+    if (!id) {
+      if (!t) return;
+      if (!confirm(`Desligar o Telegram de ${d.colaborador.nome}? As mensagens deixam de chegar por lá até ela se cadastrar de novo.`)) return;
+      await enviar({chat_id: "", confirmar: true});
+      await mensagensDaPessoa(alvo, colaboradorId);
+      aviso("mp-msg", "Telegram desligado desta pessoa.", "ok");
+    } else {
+      const p = await enviar({chat_id: id});
+      if (p.banco_atrasado) { aviso("mp-msg", p.erro, "erro"); return; }
+      const conta = (p.nome_telegram || "sem nome") + (p.usuario_telegram ? ` (@${p.usuario_telegram})` : "");
+      if (!confirm(`No Telegram, o ID ${id} é de: ${conta}.\n\nÉ mesmo a conta de ${d.colaborador.nome}? `
+          + (p.anterior ? `O ID antigo (${p.anterior}) deixa de receber.` : ""))) return;
+      await enviar({chat_id: id, confirmar: true});
+      await mensagensDaPessoa(alvo, colaboradorId);
+      aviso("mp-msg", `Gravado. Na próxima vez que ${(d.colaborador.nome || "").split(" ")[0]} abrir o robô, ele pede para confirmar o número.`, "ok");
+    }
+  } catch (e) { aviso("mp-msg", e.message, "erro"); }
 }
 
 async function abrirEncaminhar(tipo, id){
@@ -1024,12 +1223,59 @@ function aplicarBuscaEmListasLongas(raiz) {
   });
 }
 
+// ⚑ A MESMA REGRA PARA LISTA DE CAIXINHAS (24/11/2026). Ele, marcando as
+// obras de um operador: *"isso aí já é básico e já é para estar assim, nas
+// regras gerais do sistema (…) As obras não é pesquisável. Aí fica sem
+// condições."* A busca automática só olhava <select>; a lista de MARCAR
+// (`.filtro-opcoes`, várias escolhas) ficava de fora — e é justamente a de
+// obras, empresas e projetos do cadastro de operador. Agora toda lista de
+// caixinhas acima do limite ganha o campo, sozinha, nesta e na próxima tela.
+// Quem já monta busca própria (os filtros laterais) é respeitado: se há um
+// campo de busca logo antes ou dentro, não se cria outro. Exceção, como no
+// <select>: `data-sem-busca` no contêiner.
+function _semAcentoDaBusca(t){
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function aplicarBuscaEmCaixinhas(raiz) {
+  const alvos = [];
+  if (raiz && raiz.classList && raiz.classList.contains("filtro-opcoes")) alvos.push(raiz);
+  if (raiz && raiz.querySelectorAll) alvos.push(...raiz.querySelectorAll(".filtro-opcoes"));
+  alvos.forEach(cx => {
+    if (cx.dataset.temBusca || cx.hasAttribute("data-sem-busca")) return;
+    if (cx.children.length <= LIMITE_PARA_BUSCA) return;
+    const antes = cx.previousElementSibling;
+    if (cx.querySelector('input[type="search"]')
+        || (antes && antes.matches && antes.matches('input[type="search"]'))) return;
+    cx.dataset.temBusca = "1";
+    const campo = document.createElement("input");
+    campo.type = "search";
+    campo.placeholder = "digite para filtrar…";
+    campo.style.cssText = "width:100%; margin-bottom:4px; padding:7px 9px;" +
+      "border:1px solid var(--borda-forte); border-radius:8px; font-size:13px";
+    cx.parentNode.insertBefore(campo, cx);
+    campo.addEventListener("input", () => {
+      const q = _semAcentoDaBusca(campo.value.trim());
+      [...cx.children].forEach(item => {
+        // O que está MARCADO continua à vista: filtrar não pode esconder uma
+        // escolha já feita e deixar parecer que ela sumiu.
+        const marcado = !!item.querySelector("input[type=checkbox]:checked");
+        item.style.display = (!q || marcado || _semAcentoDaBusca(item.textContent).includes(q))
+          ? "" : "none";
+      });
+    });
+  });
+}
+
 // Observa a página inteira: as listas longas quase sempre nascem dentro de uma
 // caixa de diálogo montada na hora, depois que a tela já carregou.
 new MutationObserver(registros => {
   for (const r of registros) {
+    // A lista de caixinhas que já existia e recebeu os itens agora.
+    if (r.target && r.target.classList && r.target.classList.contains("filtro-opcoes"))
+      aplicarBuscaEmCaixinhas(r.target);
     for (const no of r.addedNodes) {
       if (no.nodeType !== 1) continue;
+      aplicarBuscaEmCaixinhas(no);
       if (no.tagName === "SELECT") { aplicarBuscaEmListasLongas(no.parentNode); }
       // O padrão mais comum do ERP: o <select> já está no HTML e as opções
       // chegam depois, por innerHTML. Aqui quem nasce é a <option>.
@@ -1058,6 +1304,7 @@ new MutationObserver(registros => {
 
 document.addEventListener("DOMContentLoaded", () => {
   aplicarBuscaEmListasLongas();
+  aplicarBuscaEmCaixinhas(document.body);
   aplicarMascaras();
   aportuguesarEscolhaDeArquivo();
   explicarCelulasCortadas();
@@ -1071,7 +1318,8 @@ document.addEventListener("DOMContentLoaded", () => {
 // isso, todo diálogo montado por aqui — e são dezenas no ERP — ficava de fora
 // da formatação, que foi justamente a queixa do dono de que "todas as telas
 // têm algum detalhe assim".
-function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
+function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
+                   botoes, semOk}) {
   return new Promise(resolve => {
     {# ⚑ A JANELA NASCE NOVA A CADA PERGUNTA, e isto é CONSERTO de 15/11/2026.
 
@@ -1109,7 +1357,16 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
                  diálogo recebe RELATO DE OBRA (a sugestão de texto por IA),
                  que é texto livre de verdade. Um `<` no meio de "laje < 10cm"
                  fechava a caixa e comia o resto do relato. #}
-              ${c.tipo === "textarea"
+              {# ⚑ CAMPO SÓ DE LEITURA (17/11/2026). Serve ao diálogo que
+                 precisa MOSTRAR antes de perguntar: o texto que vai para a
+                 contabilidade e a trilha do pedido. Antes disso, a única saída
+                 era uma caixa de texto desabilitada — que parece editável e
+                 engana. Não viaja de volta: não tem `value`. #}
+              ${c.tipo === "leitura"
+                ? `<div class="dados" style="white-space:pre-wrap; max-height:${c.altura || 220}px;
+                     overflow:auto; background:var(--fundo); border:1px solid var(--borda);
+                     border-radius:8px; padding:8px 10px; font-size:12.5px">${escapar(c.valor || "")}</div>`
+                : c.tipo === "textarea"
                 ? `<textarea id="pg-${i}" rows="${c.linhas || 4}"
                      placeholder="${escapar(c.exemplo || "")}">${escapar(c.valor || "")}</textarea>`
                 : c.tipo === "select"
@@ -1117,6 +1374,24 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
                     `<option value="${o.valor}" ${o.valor === c.valor ? "selected" : ""}>${o.rotulo}</option>`).join("")}</select>`
                 : c.tipo === "arquivo"
                 ? `<input id="pg-${i}" type="file" ${c.aceita ? `accept="${c.aceita}"` : ""}>`
+                {# ⚑ VÁRIAS ESCOLHAS DE UMA VEZ (18/11/2026). Nasceu da
+                   liberação de acesso ao portal: ele, fechando o ciclo,
+                   *"o administrador vai liberar a pessoa, mas tem que definir
+                   o acesso dele, o perfil, as obras"* — AS obras, no plural.
+                   Uma caixa de escolha devolve uma só, e quem responde por
+                   três obras sairia da liberação enxergando uma.
+                   Mora aqui, e não na tela do DP, pelo mesmo motivo da
+                   máscara de CNPJ: a próxima tela que precisar disso não vai
+                   reinventar. Devolve LISTA, nunca texto. #}
+                : c.tipo === "caixas"
+                ? `<div id="pg-${i}" class="dados" style="max-height:${c.altura || 180}px;
+                     overflow:auto; border:1px solid var(--borda); border-radius:8px;
+                     padding:6px 10px">${(c.opcoes || []).map((o, j) =>
+                     `<label style="display:flex; gap:8px; align-items:center;
+                        padding:3px 0; font-weight:400; cursor:pointer">
+                        <input type="checkbox" value="${o.valor}" style="width:auto; margin:0"
+                          ${(c.valor || []).map(String).indexOf(String(o.valor)) >= 0
+                            ? "checked" : ""}>${o.rotulo}</label>`).join("")}</div>`
                 {# CAMPO DE PESSOA (10/11/2026). Ele, abrindo uma solicitação:
                    *"vamos buscar a pessoa na nossa base de dados, digitando
                    algum dado, um CPF (…) talvez pela LGPD a gente não possa
@@ -1141,8 +1416,15 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
             </div>`).join("")}
         </div>
         <div id="pg-erro"></div>
-        <div style="margin-top:14px; display:flex; gap:8px">
-          <button class="btn" data-ok>${textoOk}</button>
+        {# ⚑ BOTÕES DE AÇÃO (17/11/2026): o diálogo que mostra UM registro e
+           oferece o que dá para fazer com ele agora (enviar, cobrar, concluir,
+           cancelar). Quem clica num deles volta em `_botao`, com os campos
+           preenchidos junto. `data-ok` continua sendo o Confirmar de sempre —
+           quem não passa `botoes` não vê diferença nenhuma. #}
+        <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
+          ${(botoes || []).map((b, j) =>
+            `<button class="${b.classe || "btn secundario"}" data-acao="${j}">${b.texto}</button>`).join("")}
+          ${semOk ? "" : `<button class="btn" data-ok>${textoOk}</button>`}
           <button class="btn secundario" data-cancelar>Cancelar</button>
         </div>
       </div>`;
@@ -1179,9 +1461,13 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
     function valoresAgora(){
       const v = {__pessoa: pessoaEscolhida};
       campos.forEach((c, i) => {
+        if (c.tipo === "leitura") return;          // só mostra; não viaja
         const e = els(`pg-${i}`);
         if (!e || !c.nome) return;
         if (c.tipo === "pessoa") { v[c.nome] = (els(`pg-${i}-id`) || {}).value || ""; }
+        else if (c.tipo === "caixas") {
+          v[c.nome] = Array.from(e.querySelectorAll("input:checked")).map(x => x.value);
+        }
         else if (c.tipo === "arquivo") { v[c.nome] = (e.files || [])[0] || null; }
         else { v[c.nome] = e.value || ""; }
       });
@@ -1207,11 +1493,19 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
     const fechar = valor => { dlg.close(); resolve(valor); };
     dlg.querySelectorAll("[data-cancelar]").forEach(b =>
       b.addEventListener("click", () => fechar(null)));
-    dlg.querySelector("[data-ok]").addEventListener("click", () => {
+    {# A conferência dos campos, usada pelo Confirmar E por cada botão de
+       ação: quem clica em "enviar" também preencheu o formulário. #}
+    const colher = () => {
       const saida = {};
       for (let i = 0; i < campos.length; i++) {
         // Campo escondido pelas condições não é exigido nem enviado.
         if (escondido(i)) continue;
+        // ⚠️ CAMPO SÓ DE LEITURA NÃO TEM INPUT, e por isso sai daqui ANTES de
+        // qualquer `els()`. Sem esta linha, `els("pg-0").value` estourava com
+        // "null is not an object" dentro do clique — e o efeito na tela era
+        // dos piores: a janela ficava aberta, o botão não fazia nada e NÃO
+        // aparecia erro nenhum. Achado dirigindo a tela, não por teste.
+        if (campos[i].tipo === "leitura") continue;
         // CAMPO DE ARQUIVO devolve o arquivo, não o texto: `.value` num input
         // de arquivo é um caminho falso ("C:\\fakepath\\nota.pdf") que não
         // serve para nada, e mandá-lo como se fosse o arquivo é o tipo de
@@ -1221,7 +1515,7 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
           const arquivo = campo && campo.files && campo.files[0] ? campo.files[0] : null;
           if (campos[i].obrigatorio && !arquivo) {
             aviso("pg-erro", `Escolha ${campos[i].rotulo.toLowerCase()}.`, "erro");
-            return;
+            return null;
           }
           saida[campos[i].nome] = arquivo;
           continue;
@@ -1234,9 +1528,21 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
           if (campos[i].obrigatorio && !escolhido) {
             aviso("pg-erro", "Escolha a pessoa na lista — digite parte do nome "
                   + "ou o CPF e clique no resultado.", "erro");
-            return;
+            return null;
           }
           saida[campos[i].nome] = escolhido;
+          continue;
+        }
+        // VÁRIAS ESCOLHAS devolvem lista. Vazia não é texto vazio: quem
+        // marcar nada manda [], e o chamador decide o que isso significa.
+        if (campos[i].tipo === "caixas") {
+          const marcadas = Array.from(
+            els(`pg-${i}`).querySelectorAll("input:checked")).map(x => x.value);
+          if (campos[i].obrigatorio && !marcadas.length) {
+            aviso("pg-erro", `Marque ${campos[i].rotulo.toLowerCase()}.`, "erro");
+            return null;
+          }
+          saida[campos[i].nome] = marcadas;
           continue;
         }
         const valor = (els(`pg-${i}`).value || "").trim();
@@ -1244,12 +1550,25 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto}) {
           ? campos[i].obrigatorio_se(valoresAgora()) : campos[i].obrigatorio;
         if (exige && !valor) {
           aviso("pg-erro", `Preencha ${campos[i].rotulo.toLowerCase()}.`, "erro");
-          return;
+          return null;
         }
         saida[campos[i].nome] = valor;
       }
-      fechar(saida);
+      return saida;
+    };
+    const ok = dlg.querySelector("[data-ok]");
+    if (ok) ok.addEventListener("click", () => {
+      const saida = colher();
+      if (saida) fechar(saida);
     });
+    {# Cada botão de ação devolve o que foi preenchido MAIS `_botao`. Assim
+       quem chamou decide pelo nome da ação, sem decorar posição. #}
+    dlg.querySelectorAll("[data-acao]").forEach(b =>
+      b.addEventListener("click", () => {
+        const saida = colher();
+        if (!saida) return;
+        fechar({...saida, _botao: (botoes[+b.dataset.acao] || {}).valor});
+      }));
     campos.forEach((c, i) => { if (c.tipo === "pessoa") ligarBuscaDePessoa(i); });
     aplicarCondicoes();
     {# ⚑ UMA MUDANÇA EM QUALQUER CAMPO REDESENHA AS CONDIÇÕES. Um ouvinte só,
@@ -1358,7 +1677,204 @@ function aviso(alvo, texto, tipo) {
 //
 // `FormData` fica de fora de propósito — nele o navegador monta o `boundary`
 // sozinho, e fixar o tipo à mão quebra o envio de arquivo.
+// ---------------------------------------------------------------------------
+// ⚑ O BOTÃO MOSTRA QUE ESTÁ TRABALHANDO (26/11/2026). Ele: *"Você clica no
+// botão e você fica na dúvida se está havendo algum processamento ou não (…)
+// eu clico ler agora e eu fico na dúvida se a leitura está acontecendo ou não,
+// porque a tela fica parada."* Vale para o ERP inteiro, num lugar só: toda
+// chamada ao servidor que nasce de um clique (até 1 s depois dele) desativa o
+// botão clicado, põe ⏳ nele e mostra "Processando…" no alto, até a resposta.
+// Resposta rápida (menos de 0,3 s) não pisca nada.
+// ---------------------------------------------------------------------------
+const OCUPADO = {botao: null, quando: 0, abertas: 0, timer: null};
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("button, .btn, a.link-btn");
+  if (b) { OCUPADO.botao = b; OCUPADO.quando = Date.now(); }
+}, true);
+let FAIXA_OCUPADO = null;
+function _faixaOcupado(mostrar){
+  let f = FAIXA_OCUPADO;
+  if (!f && mostrar) {
+    f = FAIXA_OCUPADO = document.createElement("div");
+    f.textContent = "⏳ Processando…";
+    f.style.cssText = "position:fixed; top:8px; left:50%; transform:translateX(-50%); z-index:2147483647;"
+      + "background:#10233F; color:#fff; padding:6px 14px; border-radius:999px; font:600 13px system-ui;"
+      + "box-shadow:0 4px 14px rgba(0,0,0,.25)";
+    document.body.appendChild(f);
+  }
+  if (f) f.style.display = mostrar ? "" : "none";
+  // A faixa também por cima de janela aberta (top layer): ela é posta dentro
+  // da última janela modal aberta, se houver.
+  const aberta = [...document.querySelectorAll("dialog[open]")].pop();
+  if (f && mostrar && aberta && f.parentElement !== aberta) aberta.appendChild(f);
+  if (f && mostrar && !aberta && f.parentElement !== document.body) document.body.appendChild(f);
+}
+function _comecouTrabalho(){
+  const b = (Date.now() - OCUPADO.quando < 1000) ? OCUPADO.botao : null;
+  OCUPADO.botao = null;
+  OCUPADO.abertas++;
+  clearTimeout(OCUPADO.timer);
+  OCUPADO.timer = setTimeout(() => { if (OCUPADO.abertas > 0) _faixaOcupado(true); }, 300);
+  if (b && b.tagName === "BUTTON" && !b.disabled && !b.dataset.ocupado) {
+    b.dataset.ocupado = "1";
+    b.disabled = true;
+    b.dataset.textoAntes = b.innerHTML;
+    setTimeout(() => { if (b.dataset.ocupado) b.innerHTML = "⏳ " + b.dataset.textoAntes; }, 300);
+    return b;
+  }
+  return null;
+}
+function _terminouTrabalho(b){
+  OCUPADO.abertas = Math.max(0, OCUPADO.abertas - 1);
+  if (!OCUPADO.abertas) { clearTimeout(OCUPADO.timer); _faixaOcupado(false); }
+  if (b && b.dataset.ocupado) {
+    if (b.dataset.textoAntes !== undefined) b.innerHTML = b.dataset.textoAntes;
+    delete b.dataset.ocupado; delete b.dataset.textoAntes;
+    b.disabled = false;
+  }
+}
+
+// ⚑ O DIÁRIO DO AGENTE (26/11/2026) — a tabela das ações que ele fez sozinho,
+// com ✔ Certo / ✘ Errado. Usada dentro da solicitação e na aba "Diário do
+// agente" de Contabilidade e agente (`agente_diario`).
+// Data e hora de um instante do servidor (que vem em UTC) no horário da obra.
+function quandoBR(iso){
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("pt-BR", {timeZone: "America/Fortaleza",
+      day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"})
+      .replace(",", "");
+  } catch(e){ return iso.slice(0, 16).replace("T", " "); }
+}
+
+function desenharAcoesDoAgente(acoes, comPedido){
+  const sel = a => a.revisao === "CERTO" ? `<span class="etiqueta verde">✔ certo</span>`
+    : a.revisao === "ERRADO" ? `<span class="etiqueta vermelho" title="${escapar(a.comentario || "")}">✘ errado</span>`
+    : `<button class="btn secundario" data-ag-certo="${a.id}">✔ Certo</button>
+       <button class="btn secundario" data-ag-errado="${a.id}">✘ Errado…</button>`;
+  return `<div class="tabela-rolagem"><table><tbody>${acoes.map(a => `<tr>
+    <td style="white-space:nowrap" class="dados">${quandoBR(a.criado_em)}</td>
+    ${comPedido ? `<td class="dados" style="white-space:nowrap">${a.solicitacao_id
+      ? `<a href="#" class="link-btn" data-ag-sol="${a.solicitacao_id}">${escapar(a.solicitacao_numero || "")}</a>`
+      : "—"}<br><small>${escapar(a.pessoa || "")}</small></td>` : ""}
+    <td><b>${escapar(a.acao_rotulo || a.acao)}</b><br><small class="desc">${escapar(a.texto || "")}</small>
+      ${a.revisao === "ERRADO" && a.comentario ? `<br><small><i>${escapar(a.comentario)}</i>
+        — ${escapar(a.revisado_por_nome || "")}</small>` : ""}</td>
+    <td style="white-space:nowrap">${sel(a)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function ligarRevisaoDoAgente(lugar, depois){
+  const revisar = async (id, revisao, comentario) => {
+    await api(`/erp/api/dp/agente/acoes/${id}/revisao`, {method: "POST",
+      body: JSON.stringify({revisao, comentario: comentario || ""})});
+    if (depois) depois();
+  };
+  lugar.querySelectorAll("[data-ag-certo]").forEach(b => b.addEventListener("click", () =>
+    revisar(b.dataset.agCerto, "CERTO").catch(e => alert(e.message))));
+  lugar.querySelectorAll("[data-ag-errado]").forEach(b => b.addEventListener("click", async () => {
+    const r = await perguntar({titulo: "O agente errou aqui", textoOk: "Marcar como errado",
+      aviso: "Diga o que estava errado e o que era para ter feito. É isto que vira o ajuste "
+           + "do agente — traga para o chat do DP para mudar a regra.",
+      campos: [{nome: "comentario", rotulo: "O que era para ter feito", tipo: "textarea"}]});
+    if (r) revisar(b.dataset.agErrado, "ERRADO", r.comentario).catch(e => alert(e.message));
+  }));
+}
+
+// ⚑ O QUE A CONTABILIDADE RESPONDEU (26/11/2026) — o texto de cada resposta
+// lida pela caixa e os documentos que vieram nelas, dentro do pedido. Usado
+// pela tela da Contabilidade e pelo pedido ao DP (`contabilidade.o_que_voltou`).
+// ⚑ O ARQUIVO ABRE NA JANELA, NÃO NOUTRA ABA (30/11/2026). Ele: *"esse
+// arquivo dos e-mails, o correto é que ele abra no modal."* Qualquer link com
+// `data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre aqui — por
+// cima da janela que estiver aberta. A janela nasce na hora, uma só.
+let _JANELA_DO_ARQUIVO = null;
+function verArquivoNaJanela(anexoId, nome){
+  if (!_JANELA_DO_ARQUIVO) {
+    _JANELA_DO_ARQUIVO = document.createElement("dialog");
+    _JANELA_DO_ARQUIVO.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DO_ARQUIVO);
+    _JANELA_DO_ARQUIVO.addEventListener("close", () => { _JANELA_DO_ARQUIVO.innerHTML = ""; });
+  }
+  const url = `/erp/anexo/${encodeURIComponent(anexoId)}`;
+  _JANELA_DO_ARQUIVO.innerHTML = `<div style="display:flex; flex-direction:column; height:100%">
+    <div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
+      <b style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapar(nome || "documento")}</b>
+      <a class="btn secundario" href="${url}" download="${escapar(nome || "documento")}">⬇ Baixar</a>
+      <button class="btn" type="button" data-fechar-arquivo="1">Fechar</button></div>
+    <iframe src="${url}" title="documento" style="flex:1; border:0; width:100%; background:#fff"></iframe>
+  </div>`;
+  _JANELA_DO_ARQUIVO.querySelector("[data-fechar-arquivo]").addEventListener("click",
+    () => _JANELA_DO_ARQUIVO.close());
+  _JANELA_DO_ARQUIVO.showModal();
+}
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-ver-anexo]");
+  if (!a) return;
+  ev.preventDefault();
+  verArquivoNaJanela(a.dataset.verAnexo, a.dataset.nome || a.textContent.trim());
+});
+
+{# ⚑ A SOLICITAÇÃO ABRE POR CIMA DA TELA EM QUE SE ESTÁ (02/12/2026). Ele, no
+   Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de
+   solicitações para depois abrir o modal, quando ele deveria abrir o modal com
+   a SDP aqui dentro mesmo. Porque senão sai dessa tela."* É a MESMA tela de
+   Solicitações, em modo `embutido` (só a janela do pedido), dentro de uma
+   janela daqui — a mesma regra de 17/11 para a ficha da pessoa. Fechar o pedido
+   lá dentro fecha esta janela (mensagem `bws-sdp`). #}
+let _JANELA_DA_SDP = null;
+function abrirSolicitacaoNaJanela(id){
+  if (!_JANELA_DA_SDP) {
+    _JANELA_DA_SDP = document.createElement("dialog");
+    _JANELA_DA_SDP.style.cssText = "width:min(1000px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DA_SDP);
+    _JANELA_DA_SDP.addEventListener("close", () => {
+      _JANELA_DA_SDP.innerHTML = "";
+      document.dispatchEvent(new CustomEvent("bws-sdp-fechou"));
+    });
+  }
+  {# Sem cabeçalho próprio: a janela do pedido lá dentro já tem o título e o
+     "Fechar" — duas molduras uma dentro da outra confundem. #}
+  _JANELA_DA_SDP.innerHTML = `<iframe src="/erp/dp/solicitacoes?pedido=${encodeURIComponent(id)}&embutido=1"
+    title="solicitação" style="width:100%; height:100%; border:0; background:#fff"></iframe>`;
+  _JANELA_DA_SDP.showModal();
+}
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || d.tipo !== "bws-sdp" || d.acao !== "fechar") return;
+  if (_JANELA_DA_SDP && _JANELA_DA_SDP.open) _JANELA_DA_SDP.close();
+});
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-abrir-sdp]");
+  if (!a) return;
+  ev.preventDefault();
+  abrirSolicitacaoNaJanela(a.dataset.abrirSdp);
+});
+
+function blocoDoQueVoltou(p){
+  const rs = p.respostas || [], ds = p.documentos_que_voltaram || [];
+  if (!rs.length && !ds.length) return "";
+  const quando = r => (r.recebido_em || r.processado_em || "").slice(0, 16).replace("T", " ");
+  return `<div style="margin-top:12px; border-left:4px solid var(--verde, #1C6B3C); padding:8px 12px;
+      background:#E8F6EE; border-radius:8px"><b>O que a contabilidade respondeu</b>
+    ${ds.length ? `<div style="margin-top:6px"><small>Documentos que vieram (já no Arquivo da pessoa):</small>
+      ${ds.map(d => `<div>📎 <a href="/erp/anexo/${d.anexo_id}" data-ver-anexo="${d.anexo_id}"
+          data-nome="${escapar(d.nome || "documento")}">${escapar(d.nome || d.tipo || "documento")}</a>
+        ${d.tipo ? `<small class="desc">· ${escapar(d.tipo)}</small>` : ""}</div>`).join("")}</div>` : ""}
+    ${rs.map(r => `<details style="margin-top:6px" ${rs.length === 1 ? "open" : ""}>
+      <summary><small>${escapar(quando(r))} · ${escapar(r.de || "")} · ${r.anexos || 0} anexo(s)</small></summary>
+      <div style="white-space:pre-wrap; font-size:13px; background:#fff; border-radius:6px; padding:8px;
+           max-height:240px; overflow:auto; margin-top:4px">${escapar(r.assunto || "")}\n\n${escapar(r.corpo || "(texto não guardado — resposta lida antes de 26/11/2026)")}</div>
+    </details>`).join("")}
+  </div>`;
+}
+
 async function api(url, opcoes) {
+  const botao = _comecouTrabalho();
+  try { return await _api(url, opcoes); }
+  finally { _terminouTrabalho(botao); }
+}
+
+async function _api(url, opcoes) {
   if (opcoes && typeof opcoes.body === "string") {
     const temTipo = Object.keys(opcoes.headers || {})
       .some(h => h.toLowerCase() === "content-type");
@@ -1745,7 +2261,7 @@ function blocoDeDatasDoDocumento(prefixo, g, d){
   const rotulo = d.rotulo_validade || "Vale até";
   const valor = d.campo_validade ? (d.valor_validade || "") : (g.validade || "");
   const emissao = d.emissao || g.emissao || "";
-  const falta = g.tipo_vence && !valor;
+  const falta = g.tipo_vence && !valor && !g.tipo_validade_padrao_meses;
   const faltaComp = g.tipo_por_competencia && !g.competencia;
   const extras = (d.extras || []).map(x => `
     <div class="campo"><label>${escapar(x.rotulo)}</label>
@@ -1772,9 +2288,11 @@ function blocoDeDatasDoDocumento(prefixo, g, d){
           <input id="${prefixo}-dt-emissao" type="date" value="${escapar(emissao)}"
             oninput="recalcularDiasDaVigencia('${prefixo}')"></div>
         ${extras}
-        ${g.tipo_vence ? `<div class="campo"><label>${escapar(rotulo)} *</label>
+        ${g.tipo_vence ? `<div class="campo"><label>${escapar(rotulo)}${g.tipo_validade_padrao_meses ? "" : " *"}</label>
           <input id="${prefixo}-dt-validade" type="date" value="${escapar(valor)}"
-            oninput="recalcularDiasDaVigencia('${prefixo}', true)"></div>` : ""}
+            oninput="recalcularDiasDaVigencia('${prefixo}', true)">
+          ${g.tipo_validade_padrao_meses ? `<div class="dica">O papel não traz vencimento: em branco, o sistema
+            conta ${g.tipo_validade_padrao_meses} meses a partir da emissão.</div>` : ""}</div>` : ""}
         ${g.tipo_vence && d.aceita_dias ? `<div class="campo">
           <label>ou prazo, em dias</label>
           <input id="${prefixo}-dt-dias" inputmode="numeric" placeholder="365"
@@ -1848,7 +2366,8 @@ function datasDoDocumento(prefixo, g, d){
   const validade = g.tipo_vence ? pegar(prefixo + "-dt-validade") : "";
   const comp = g.tipo_por_competencia ? pegar(prefixo + "-dt-comp") : "";
   const rotulo = (d.rotulo_validade || "Vale até").toLowerCase();
-  if (g.tipo_vence && !validade) {
+  // O ASO (26/11/2026): em branco, o sistema calcula — ver `datasDoDocumento`.
+  if (g.tipo_vence && !validade && !g.tipo_validade_padrao_meses) {
     return {ok: false, erro: `Informe ${rotulo} — está logo acima, em “Datas do `
             + `documento”. Dá para digitar a data ou o prazo em dias.`};
   }
@@ -2019,6 +2538,118 @@ function marcarCampoDigitado(entrada, attrMarca, campo){
   new MutationObserver(contar).observe(aside, {childList: true, subtree: true});
   contar();
 })();
+</script>
+<script>
+// ===========================================================================
+// O MODAL-PONTE DA PESSOA — ver o comentário no <dialog id="dlg-ambiente">.
+// `abrirPessoa(id)` abre na primeira aba; `abrirPessoa(id, "ponto", {aba:
+// "mes", competencia: "2026-11"})` abre numa aba e passa o recado à tela de
+// dentro. As telas de dentro conversam com o modal por mensagem:
+//   · "bws-pessoa"  {acao: "aba", aba, recarregar} — trocar de aba;
+//   · "bws-ficha"   {acao: "editar" | "documentos"} — a ficha do ponto pede o
+//     cadastro ou os documentos: viram abas daqui;
+//   · "bws-cadastro" {acao: "gravou"} — o cadastro mudou: o cabeçalho e as
+//     outras abas abertas são recarregados.
+// ===========================================================================
+const AMB = {id: null, abas: [], atual: null, quadros: {}, sujas: new Set()};
+
+async function abrirPessoa(id, aba, extra){
+  if (!id) return;
+  const dlg = els("dlg-ambiente");
+  if (AMB.id !== Number(id)) fecharQuadrosDaPessoa();
+  AMB.id = Number(id);
+  els("amb-nome").textContent = "Carregando…";
+  els("amb-sub").textContent = "";
+  if (!dlg.open) dlg.showModal();
+  let d;
+  try { d = await api(`/erp/api/pessoa/${AMB.id}/ambiente`); }
+  catch (e) {
+    els("amb-nome").textContent = "Não foi possível abrir a pessoa";
+    els("amb-sub").textContent = e.message || "";
+    els("amb-abas").innerHTML = ""; return;
+  }
+  pintarCabecaDoAmbiente(d.pessoa);
+  AMB.abas = d.abas || [];
+  els("amb-abas").innerHTML = AMB.abas.map(a => `<button type="button" data-amb="${a.chave}"
+      style="border:0; border-bottom:3px solid transparent; background:none; padding:8px 12px;
+             font:inherit; font-weight:600; cursor:pointer; color:var(--tinta, #10233F)">${escapar(a.rotulo)}</button>`).join("");
+  els("amb-abas").querySelectorAll("[data-amb]").forEach(b =>
+    b.addEventListener("click", () => mostrarAbaDoAmbiente(b.dataset.amb)));
+  if (!AMB.abas.length) {
+    els("amb-corpo").innerHTML = `<div class="aviso alerta" style="margin:16px">Nada desta pessoa está liberado para o seu perfil.</div>`;
+    return;
+  }
+  mostrarAbaDoAmbiente(AMB.abas.some(a => a.chave === aba) ? aba : AMB.abas[0].chave, extra);
+}
+
+function pintarCabecaDoAmbiente(p){
+  els("amb-nome").textContent = p.nome || "—";
+  els("amb-sub").textContent = [p.cpf ? "CPF " + p.cpf : "", p.cargo,
+    p.obra ? `${p.obra}${p.obra_nome ? " — " + p.obra_nome : ""}` : "",
+    p.vinculo, p.etapa || p.situacao].filter(Boolean).join(" · ");
+}
+
+function mostrarAbaDoAmbiente(chave, extra){
+  const a = AMB.abas.find(x => x.chave === chave);
+  if (!a) return;
+  AMB.atual = chave;
+  els("amb-abas").querySelectorAll("[data-amb]").forEach(b => {
+    const ativa = b.dataset.amb === chave;
+    b.style.borderBottomColor = ativa ? "var(--amarelo, #F4B942)" : "transparent";
+    b.style.background = ativa ? "#fff" : "none";
+  });
+  let q = AMB.quadros[chave];
+  const precisa = !q || AMB.sujas.has(chave) || (extra && Object.keys(extra).length);
+  if (!q) {
+    q = document.createElement("iframe");
+    q.title = a.rotulo;
+    q.style.cssText = "position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff";
+    els("amb-corpo").appendChild(q);
+    AMB.quadros[chave] = q;
+  }
+  if (precisa) {
+    const url = new URL(a.url, location.origin);
+    Object.entries(extra || {}).forEach(([k, v]) => { if (v != null && v !== "") url.searchParams.set(k, v); });
+    q.src = url.pathname + url.search;
+    AMB.sujas.delete(chave);
+  }
+  Object.entries(AMB.quadros).forEach(([k, f]) => f.style.display = k === chave ? "" : "none");
+}
+
+function fecharQuadrosDaPessoa(){
+  Object.values(AMB.quadros).forEach(f => f.remove());
+  AMB.quadros = {}; AMB.sujas = new Set(); AMB.atual = null;
+}
+
+els("dlg-ambiente").addEventListener("close", () => { fecharQuadrosDaPessoa(); AMB.id = null; });
+
+window.addEventListener("message", async ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || !els("dlg-ambiente").open) return;
+  const deDentro = Object.values(AMB.quadros).some(f => f.contentWindow === ev.source);
+  if (!deDentro) return;
+  if (d.tipo === "bws-pessoa" && d.acao === "aba") {
+    if (d.recarregar) AMB.sujas.add(d.aba);
+    mostrarAbaDoAmbiente(d.aba);
+  } else if (d.tipo === "bws-ficha" && (d.acao === "editar" || d.acao === "documentos")) {
+    mostrarAbaDoAmbiente(d.acao === "editar" ? "cadastro" : "documentos");
+  } else if (d.tipo === "bws-cadastro" && d.acao === "gravou") {
+    // O cadastro mudou: as outras abas abertas leem de novo quando voltarem.
+    Object.keys(AMB.quadros).forEach(k => { if (k !== AMB.atual) AMB.sujas.add(k); });
+    try { pintarCabecaDoAmbiente((await api(`/erp/api/pessoa/${AMB.id}/ambiente`)).pessoa); }
+    catch (e) { /* o cabeçalho fica como estava */ }
+  }
+});
+
+// Atalho de qualquer tela: um elemento com data-abrir-ambiente="ID" (e, se
+// quiser, data-ambiente-aba="ponto") abre o modal ao clicar. Nome próprio de
+// propósito: "data-pessoa" já é usado pelo ponto e pela tela de Uso.
+document.addEventListener("click", ev => {
+  const alvo = ev.target.closest && ev.target.closest("[data-abrir-ambiente]");
+  if (!alvo || !alvo.dataset.abrirAmbiente) return;
+  ev.preventDefault();
+  abrirPessoa(Number(alvo.dataset.abrirAmbiente), alvo.dataset.ambienteAba || undefined);
+});
 </script>
 {% block scripts %}{% endblock %}
 

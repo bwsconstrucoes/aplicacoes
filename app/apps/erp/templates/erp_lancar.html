@@ -5,6 +5,7 @@
 {% block conteudo %}
 <h2>Nova solicitação de pagamento <small>anexe o documento e confira o que o sistema leu</small></h2>
 <div id="mensagem"></div>
+<div id="faixa-pedido"></div>
 
 <!-- 1. DOCUMENTO -->
 {# 1 · DOCUMENTOS, no plural. Antes era um só, e ele nem ficava guardado:
@@ -33,6 +34,7 @@
     </div>
   </div>
   <div id="lista-docs"></div>
+  <div id="docs-exigidos" class="cartao-dica"></div>
   <div id="leitura"></div>
 </div>
 
@@ -41,6 +43,17 @@
   <div class="aviso alerta oculto" id="aviso-credor" style="margin-bottom:12px"></div>
   <div class="cartao">
     <div class="cartao-cab"><h3>2 · Credor e classificação</h3></div>
+    {# ⚑ O QUE ESTÁ SENDO PAGO (27/11/2026) — o mesmo catálogo do portal
+       (`core/titulos/pleitos.py`). Ele decide as formas de pagamento que
+       aparecem, o nome e a obrigatoriedade do número e da data do documento,
+       os campos próprios (referência, justificativa, chave de acesso), as
+       contas do plano que servem e os documentos que têm de vir junto. O dono:
+       "essa lógica e condições dos campos nunca foi revisada no ERP". #}
+    <div class="form-grade" style="margin-bottom:12px">
+      <div class="campo" style="grid-column:span 2"><label for="f-subtipo">O que está sendo pago *</label>
+        <select id="f-subtipo"><option value="">— escolher —</option></select>
+        <div class="dica" id="dica-subtipo"></div></div>
+    </div>
     <div class="form-grade">
       {# CADASTRAR O CREDOR SEM SAIR DAQUI (22/09/2026): *"se o credor não tem
          cadastro, o ERP deve avisar e tem que ser permitido o cadastro já a
@@ -80,7 +93,7 @@
          crítica de duplicidade do fundo fixo compara "mesma conta no mesmo
          mês" por ela, e a NFS-e leva a competência dentro. O que mudou é que
          o sistema deduz: emissão do documento, ou o primeiro vencimento. #}
-      <div class="campo"><label for="f-emissao">Emissão do documento</label>
+      <div class="campo" id="campo-emissao"><label for="f-emissao" id="rot-emissao">Emissão do documento</label>
         <input type="date" id="f-emissao">
         <div class="dica">É daqui que sai o mês de competência. Em branco, vale
           o primeiro vencimento.</div></div>
@@ -97,8 +110,18 @@
           igual na ficha do título.</div></div>
       <div class="campo"><label for="f-valor">Valor bruto *</label>
         <input id="f-valor" inputmode="decimal" placeholder="0,00"></div>
-      <div class="campo"><label for="f-doc-numero">Nº do documento</label>
+      <div class="campo" id="campo-doc-numero"><label for="f-doc-numero" id="rot-doc-numero">Nº do documento</label>
         <input id="f-doc-numero" placeholder="nº da nota/recibo"></div>
+    </div>
+    <div class="form-grade" style="margin-top:12px">
+      <div class="campo oculto" id="campo-chave" style="grid-column:span 2"><label for="f-chave">Chave de acesso (44 dígitos)</label>
+        <input id="f-chave" inputmode="numeric">
+        <div class="dica">Vem sozinha quando a nota é lida.</div></div>
+      <div class="campo oculto" id="campo-referencia"><label for="f-referencia" id="rot-referencia">Mês de referência *</label>
+        <input type="month" id="f-referencia"></div>
+      <div class="campo oculto" id="campo-justificativa" style="grid-column:span 2"><label for="f-justificativa">Por que não há nota *</label>
+        <textarea id="f-justificativa" rows="2"></textarea>
+        <div class="dica">Despesa sem nota custa até 34% a mais em imposto.</div></div>
     </div>
   </div>
 
@@ -178,7 +201,127 @@
 {% block scripts %}
 <script>
 let D = {fornecedores: [], obras: [], categorias: []}, LIDO = null;
+let PL = null;          // o catálogo dos pleitos (core/titulos/pleitos.py)
 let RET = [], PARC = [{}], RAT = [{}];
+
+// ⚑ LANÇAR A PARTIR DO RECEBIMENTO DE UM PEDIDO DE COMPRA (20/11/2026).
+//
+// O dono: "eu quero gerar o financeiro a partir do recebimento (…) a pessoa
+// vai receber o pedido e lança nota, lança boleto, lança tudo e gera a
+// obrigação financeira. Ou confirma uma previsão que já existe."
+//
+// Chegando com ?pedido_compra=N (é para onde "Receber material" manda), a tela
+// já abre com o que o pedido sabe: credor, valor do que chegou, rateio por
+// obra e as parcelas da previsão. A pessoa joga a nota e o boleto e CONFERE —
+// o que a nota disser vale mais que o pedido, menos o rateio por obra, que só
+// o pedido conhece. O título nasce pelo caminho de sempre e sai ligado ao
+// pedido; nada do que esta tela critica deixa de ser criticado.
+let DO_PEDIDO = null;
+// Material sem pedido de compra, com a regra ligada: o servidor recusa e pede
+// o motivo; a tela pergunta e manda de novo. Ver `fora_do_fluxo.py`.
+let MOTIVO_SEM_PEDIDO = null;
+let NAO_E_DE_PEDIDO = false;   // a pessoa declarou que a nota não é de nenhum pedido recebido
+
+// ⚑ "É DESTE PEDIDO?" (21/11/2026). O dono: "a gente tem que tentar inibir a
+// possibilidade de uma compra sem ter seguido o processo do suprimento (…)
+// quando fosse anexar uma nota e identificar que não identificou um pedido…"
+//
+// Esta é a metade que IDENTIFICA: escolhido o credor, o sistema procura os
+// pedidos de compra dele que ainda têm conta a lançar e oferece o vínculo com
+// um clique. Não bloqueia nada — a parte de dar ciência e autorizar a compra
+// feita por fora ainda espera a decisão dele (ver HISTORICO_SUPRIMENTOS.md).
+async function procurarPedidosDoCredor(){
+  if (DO_PEDIDO) return;
+  const alvo = els("faixa-pedido");
+  const credor = els("f-credor").value;
+  if (!credor) { alvo.innerHTML = ""; return; }
+  try {
+    const d = await api(`/erp/api/suprimentos/pedidos/a-lancar?fornecedor_id=${credor}`);
+    if (DO_PEDIDO || els("f-credor").value !== credor) return;
+    if (!d.pedidos.length) { alvo.innerHTML = ""; return; }
+    alvo.innerHTML = `<div class="aviso alerta"><b>Este credor tem ${d.pedidos.length}
+      pedido(s) de compra com conta a lançar.</b> Se esta nota é de um deles,
+      clique nele: o lançamento fica ligado ao pedido e o suprimento passa a
+      ver o pagamento.<br>${d.pedidos.map(p => `<button class="btn secundario"
+        data-do-pedido="${p.pedido_id}" style="margin:6px 6px 0 0">${escapar(p.numero)}
+        · a lançar ${fmt(+p.a_lancar)} · ${escapar(p.obras.join(", "))}${
+          p.chegou ? "" : " · material ainda não recebido"}</button>`).join("")}</div>`;
+    document.querySelectorAll("[data-do-pedido]").forEach(b =>
+      b.addEventListener("click", () => preencherDoPedido(b.dataset.doPedido)));
+  } catch(_) { /* o suprimento pode não estar em uso; o lançamento segue */ }
+}
+
+async function preencherDoPedido(escolhido){
+  const q = new URLSearchParams(location.search);
+  const id = escolhido || q.get("pedido_compra");
+  if (!id || !/^\d+$/.test(String(id))) return;
+  try {
+    const rec = escolhido ? null : q.get("recebimento");
+    const d = await api(`/erp/api/suprimentos/pedidos/${id}/para-lancar`
+      + (rec && /^\d+$/.test(rec) ? `?recebimento=${rec}` : ""));
+    const p = DO_PEDIDO = d.pedido;
+    // A conta de um pedido de compra é nota de material, quase sempre.
+    if (!els("f-subtipo").value) { els("f-subtipo").value = "NOTA_MATERIAL"; aplicarSubtipo(); }
+    const br = v => String(v || "").replace(".", ",");
+    // Vínculo feito DEPOIS de a nota ter sido lida (o botão "é deste
+    // pedido?"): o que a nota já preencheu fica — valor, número, parcelas do
+    // boleto. Do pedido entra só o que a nota não sabe: o rateio por obra.
+    const jaLido = !!escolhido && dec(els("f-valor").value) > 0;
+    els("f-credor").value = p.fornecedor_id;
+    if (!jaLido) {
+      els("f-descricao").value = p.descricao || "";
+      els("f-valor").value = br(p.valor);
+      if (p.documento_numero) els("f-doc-numero").value = p.documento_numero;
+      if (p.parcelas.length) PARC = p.parcelas.map(x => ({vencimento: x.vencimento,
+        valor: br(x.valor)}));
+    } else if (!els("f-descricao").value.trim()) {
+      els("f-descricao").value = p.descricao || "";
+    }
+    if (p.categoria_id && !els("f-categoria").value) els("f-categoria").value = p.categoria_id;
+    if (p.rateios.length === 1 && jaLido) {
+      RAT = [{obra_id: p.rateios[0].obra_id, valor: els("f-valor").value,
+              categoria_id: p.rateios[0].categoria_id || ""}];
+    } else if (p.rateios.length) {
+      RAT = p.rateios.map(r => ({obra_id: r.obra_id,
+        valor: br(r.valor), categoria_id: r.categoria_id || ""}));
+      if (jaLido) p.avisos.push("O rateio por obra veio do pedido e pode não somar "
+        + "o valor da nota — confira as linhas do rateio.");
+    }
+    desenharLinhas(); atualizarCredor();
+    els("faixa-pedido").innerHTML = `<div class="aviso info">
+      <b>Lançando a conta do pedido ${escapar(p.numero)} — ${escapar(p.fornecedor)}.</b>
+      Credor, valor, rateio por obra e parcelas já vieram do pedido
+      (total do pedido ${fmt(+p.total_do_pedido)}${+p.ja_lancado > 0
+        ? `, já lançado ${fmt(+p.ja_lancado)}` : ""}).
+      Junte a <b>nota e o boleto</b> abaixo e confira os campos: o que a nota
+      disser vale mais que o pedido.
+      ${p.avisos.map(a => `<br>• ${escapar(a)}`).join("")}
+      <br><button class="link-btn" id="btn-soltar-pedido">não é deste pedido — desvincular</button></div>`;
+    els("btn-soltar-pedido").addEventListener("click", () => {
+      DO_PEDIDO = null; els("faixa-pedido").innerHTML = ""; });
+    // A NOTA E O BOLETO ANEXADOS NO RECEBIMENTO já entram aqui, como se a
+    // pessoa os tivesse escolhido: é só mandar ler. Assim ninguém procura o
+    // mesmo arquivo duas vezes — uma no canteiro, outra no lançamento.
+    let trazidos = 0;
+    for (const doc of (p.documentos || [])) {
+      try {
+        const r = await fetch(`/erp/suprimentos/recebimentos/documento/${doc.id}`);
+        if (!r.ok) continue;
+        const arquivo = new File([await r.blob()], doc.nome, {type: doc.mime || ""});
+        if (!DOCS.some(d => d.arquivo.name === arquivo.name && d.arquivo.size === arquivo.size)) {
+          DOCS.push({arquivo, lido: false, categoria: doc.categoria || "OUTRO"});
+          trazidos++;
+        }
+      } catch(_) { /* o documento continua no recebimento; dá para juntar à mão */ }
+    }
+    if (trazidos) {
+      desenharDocumentos();
+      els("faixa-pedido").firstElementChild.insertAdjacentHTML("beforeend",
+        `<br><b>${trazidos} documento(s) anexado(s) no recebimento já estão aqui embaixo</b>
+         — clique em "Ler" para o sistema conferir os campos pela nota.`);
+    }
+  } catch(e){ aviso("mensagem", `Não consegui trazer os dados do pedido: ${e.message}`, "erro"); }
+}
 
 const dec = v => {
   const s = String(v||"").replace(/[R$\s]/g,"").replace(/\./g,"").replace(",",".");
@@ -233,6 +376,10 @@ async function carregar(){
       Object.keys(porGrupo).map(g => `<optgroup label="${g}">` +
         porGrupo[g].map(c=>`<option value="${c.id}">${c.codigo} · ${c.descricao}</option>`).join("") +
         `</optgroup>`).join("");
+    PL = D.pleitos;
+    els("f-subtipo").innerHTML = `<option value="">— escolher —</option>` +
+      PL.pagamento.map(x => `<option value="${x.chave}">${escapar(x.rotulo)}</option>`).join("");
+    aplicarSubtipo();
     desenharLinhas();
     comBusca("f-credor", "buscar credor por nome ou CNPJ…");
     comBusca("f-categoria", "buscar categoria de despesa…");
@@ -250,7 +397,70 @@ async function carregar(){
 // Em BOLETO a linha é OBRIGATÓRIA (o sistema confere os dígitos e compara o
 // valor); em GUIA ela é opcional, porque DARF e GPS nem sempre trazem uma.
 function comBoleto(){
-  return ["BOLETO", "GUIA"].includes(els("f-forma").value);
+  const f = PL && PL.formas[els("f-forma").value];
+  return f ? !!f.usa_linha : ["BOLETO", "GUIA"].includes(els("f-forma").value);
+}
+const linhaObrigatoria = () => {
+  const f = PL && PL.formas[els("f-forma").value];
+  return f ? !!f.linha_obrigatoria : els("f-forma").value === "BOLETO";
+};
+
+// ---------------------------------------------------------------------------
+// O SUBTIPO MANDA NOS CAMPOS (27/11/2026) — a mesma regra do portal e do
+// servidor. Nada aqui decide: tudo vem de PL, que vem do catálogo.
+// ---------------------------------------------------------------------------
+const subtipoAtual = () => PL && PL.pagamento.find(x => x.chave === els("f-subtipo").value);
+function casaCond(cond, dados){
+  if (!cond) return true;
+  return Object.entries(cond).every(([k, vs]) => vs.map(String).includes(String(dados[k] ?? "")));
+}
+function aplicarSubtipo(){
+  if (!PL) return;
+  const st = subtipoAtual();
+  els("dica-subtipo").textContent = st ? st.explicacao : "";
+  // formas: só as que servem a este subtipo
+  const forma = els("f-forma"), atual = forma.value;
+  const formas = st ? st.formas : ["BOLETO", "PIX", "TED", "GUIA", "DEBITO_AUTOMATICO"];
+  forma.innerHTML = formas.map(f => `<option value="${f}">${escapar(PL.formas[f].rotulo)}</option>`).join("");
+  forma.value = formas.includes(atual) ? atual : formas[0];
+  // número e data do documento
+  const campo = n => st ? st.campos.find(c => c.nome === n) : null;
+  const num = campo("documento_numero"), emi = campo("data_emissao_doc");
+  els("campo-doc-numero").classList.toggle("oculto", !!st && !num);
+  els("rot-doc-numero").textContent = (num ? num.rotulo : "Nº do documento") + (num && num.obrigatorio ? " *" : "");
+  els("campo-emissao").classList.toggle("oculto", !!st && !emi);
+  els("rot-emissao").textContent = (emi ? emi.rotulo : "Emissão do documento") + (emi && emi.obrigatorio ? " *" : "");
+  els("campo-chave").classList.toggle("oculto", !campo("chave_acesso"));
+  const ref = campo("mes_referencia");
+  els("campo-referencia").classList.toggle("oculto", !ref);
+  if (ref) els("rot-referencia").textContent = ref.rotulo + (ref.obrigatorio ? " *" : "");
+  els("campo-justificativa").classList.toggle("oculto", !campo("justificativa_excecao"));
+  // contas do plano: só as que aceitam o tipo deste subtipo
+  const sel = els("f-categoria"), escolhida = sel.value;
+  const servem = D.categorias.filter(c => !st || !c.tipos.length || c.tipos.includes(st.tipo));
+  const porGrupo = {};
+  servem.forEach(c => (porGrupo[c.grupo] = porGrupo[c.grupo] || []).push(c));
+  sel.innerHTML = `<option value="">— escolher —</option>` +
+    Object.keys(porGrupo).map(g => `<optgroup label="${g}">` +
+      porGrupo[g].map(c => `<option value="${c.id}">${c.codigo} · ${c.descricao}</option>`).join("") +
+      `</optgroup>`).join("");
+  if (servem.some(c => String(c.id) === escolhida)) sel.value = escolhida;
+  comBusca("f-categoria", "buscar categoria de despesa…");
+  atualizarCredor();
+  desenharLinhas();
+  desenharExigidos();
+}
+function desenharExigidos(){
+  const alvo = els("docs-exigidos"), st = subtipoAtual();
+  if (!alvo) return;
+  if (!st || !st.documentos.length) { alvo.innerHTML = ""; return; }
+  const dados = {forma_pagamento: els("f-forma").value};
+  alvo.innerHTML = "<b>Documentos deste pedido:</b> " + st.documentos.map(x => {
+    const exige = Object.keys(x.obrigatorio_se || {}).length ? casaCond(x.obrigatorio_se, dados) : x.obrigatorio;
+    const tem = DOCS.some(d => x.categorias.includes(d.categoria));
+    if (!exige && !tem) return `${escapar(x.rotulo)} (opcional)`;
+    return `<span style="color:var(--${tem ? "verde" : "vermelho"})">${tem ? "✓" : "✕"} ${escapar(x.rotulo)}</span>`;
+  }).join(" · ") + ` <small>— marque em cada arquivo o que ele é.</small>`;
 }
 
 function desenharLinhas(){
@@ -270,7 +480,7 @@ function desenharLinhas(){
         <input type="date" data-p="vencimento" data-i="${i}" value="${p.vencimento||""}"></div>
       <div class="campo"><label>Valor</label><input data-p="valor" data-i="${i}" value="${p.valor||""}"></div>
       ${comBoleto() ? `<div class="campo" style="grid-column:span 2">
-        <label>Linha digitável${els("f-forma").value === "BOLETO" ? " *" : ""}</label>
+        <label>Linha digitável${linhaObrigatoria() ? " *" : ""}</label>
         <input data-p="linha_digitavel" data-i="${i}" value="${p.linha_digitavel||""}"
                placeholder="os 47 dígitos do código de barras"></div>` : ""}
       <div class="campo" style="align-self:end">${PARC.length>1?`<button class="btn secundario" data-del-p="${i}">Remover</button>`:""}</div>
@@ -347,6 +557,7 @@ let DOCS = [];              // {arquivo, lido, categoria}
 
 function categoriaDoDoc(x){
   const tipo = ((x && x.tipo_documento) || "").toUpperCase();
+  if (PL && PL.categoria_pelo_documento[tipo]) return PL.categoria_pelo_documento[tipo];
   if (tipo.includes("BOLETO")) return "BOLETO";
   if (tipo.includes("GUIA") || tipo.includes("DARF") || tipo.includes("GPS")) return "GUIA";
   if (tipo.includes("NF") || tipo.includes("NOTA")) return "NOTA";
@@ -357,15 +568,16 @@ function categoriaDoDoc(x){
 
 function desenharDocumentos(){
   const alvo = els("lista-docs");
-  if (!DOCS.length) { alvo.innerHTML = ""; return; }
+  if (!DOCS.length) { alvo.innerHTML = ""; desenharExigidos(); return; }
   alvo.innerHTML = `<div class="cartao" style="box-shadow:none; border:1px solid var(--borda); padding:0; margin-top:10px">
     <table><tbody>${DOCS.map((d, i) => `
       <tr>
         <td>${escapar(d.arquivo.name)}
           <small>${Math.round(d.arquivo.size / 1024)} KB</small></td>
-        <td style="width:150px">${d.lido
-          ? `<span class="selo aprovado">lido</span>`
-          : `<span class="selo outro">só arquiva</span>`}</td>
+        <td style="width:190px"><select data-cat-doc="${i}" title="o que é este arquivo">${
+          Object.entries((PL && PL.documentos) || {OUTRO: "Outro documento"}).map(([k, v]) =>
+            `<option value="${k}" ${d.categoria === k ? "selected" : ""}>${escapar(v)}</option>`).join("")}</select>
+          ${d.lido ? `<span class="selo aprovado">lido</span>` : ""}</td>
         <td style="width:210px; white-space:nowrap">
           ${d.lido ? "" : `<button class="btn secundario" data-ler-doc="${i}">Ler este</button>`}
           <button class="btn secundario" data-tira-doc="${i}">Remover</button></td>
@@ -375,6 +587,9 @@ function desenharDocumentos(){
       valor e linha digitável); um comprovante, normalmente não.</div></div>`;
   document.querySelectorAll("[data-ler-doc]").forEach(b =>
     b.addEventListener("click", () => lerDocumento(+b.dataset.lerDoc)));
+  document.querySelectorAll("[data-cat-doc]").forEach(x =>
+    x.addEventListener("change", () => { DOCS[+x.dataset.catDoc].categoria = x.value; desenharExigidos(); }));
+  desenharExigidos();
   document.querySelectorAll("[data-tira-doc]").forEach(b =>
     b.addEventListener("click", () => { DOCS.splice(+b.dataset.tiraDoc, 1); desenharDocumentos(); }));
 }
@@ -404,6 +619,16 @@ async function lerDocumento(indice){
     LIDO = LIDO || d.documento;      // o primeiro lido é quem manda no cabeçalho
     DOCS[i].lido = true;
     DOCS[i].categoria = categoriaDoDoc(d.documento);
+    const sug = PL && PL.subtipo_pelo_documento[(d.documento.tipo_documento || "").toUpperCase()];
+    if (sug && !els("f-subtipo").value && PL.pagamento.some(x => x.chave === sug)) {
+      els("f-subtipo").value = sug; aplicarSubtipo();
+    }
+    const tipoLido = (d.documento.tipo_documento || "").toUpperCase();
+    if (["BOLETO", "GUIA"].includes(tipoLido) && [...els("f-forma").options].some(o => o.value === tipoLido)) {
+      els("f-forma").value = tipoLido; atualizarCredor();
+    }
+    if (d.documento.chave_acesso && !els("f-chave").value) els("f-chave").value = d.documento.chave_acesso;
+    if (d.documento.competencia && !els("f-referencia").value) els("f-referencia").value = String(d.documento.competencia).slice(0, 7);
     aplicarLeitura(d.documento, primeira);
   } catch(e){ aviso("mensagem", e.message + " Você pode preencher manualmente.", "erro");
     els("form-bloco").classList.remove("oculto"); }
@@ -474,7 +699,7 @@ function aplicarLeitura(x, primeira = true){
        ${x.categoria_sugerida.codigo} · ${x.categoria_sugerida.descricao} —
        ${x.categoria_sugerida.motivo}. <b>Confirme se está certo.</b>`;
   }
-  if (x.obra_sugerida) RAT = [{obra_id: x.obra_sugerida.obra_id,
+  if (x.obra_sugerida && !DO_PEDIDO) RAT = [{obra_id: x.obra_sugerida.obra_id,
                               valor: String(x.valor_total||"").replace(".",",")}];
   if (x.fornecedor_id && (primeira || !els("f-credor").value)) els("f-credor").value = x.fornecedor_id;
   avisarCredorNaoCadastrado(x);
@@ -499,7 +724,7 @@ function aplicarLeitura(x, primeira = true){
   // Documento que não trouxe parcela nenhuma: a primeira parcela nasce com o
   // líquido inteiro, que é o pedido do dono — em vez de zero para digitar.
   distribuirParcelas();
-  if (x.obra_id) RAT = [{obra_id: x.obra_id, valor: String(x.valor_total||"").replace(".",",")}];
+  if (x.obra_id && !DO_PEDIDO) RAT = [{obra_id: x.obra_id, valor: String(x.valor_total||"").replace(".",",")}];
   els("form-bloco").classList.remove("oculto");
   desenharLinhas(); atualizarCredor();
   els("form-bloco").scrollIntoView({behavior:"smooth", block:"start"});
@@ -534,6 +759,7 @@ els("btn-manual").addEventListener("click", () => {
 });
 
 function atualizarCredor(){
+  procurarPedidosDoCredor();
   const f = D.fornecedores.find(x => String(x.id) === els("f-credor").value);
   const forma = els("f-forma").value;
   const precisa = ["PIX","TED"].includes(forma);
@@ -665,7 +891,9 @@ els("f-credor").addEventListener("change", atualizarCredor);
 els("f-forma").addEventListener("change", () => {
   atualizarCredor();
   desenharLinhas();       // o campo da linha digitável entra ou sai com a forma
+  desenharExigidos();     // o boleto passa a ser exigido, ou deixa de ser
 });
+els("f-subtipo").addEventListener("change", aplicarSubtipo);
 els("f-categoria").addEventListener("change", () => {
   const c = D.categorias.find(x => String(x.id) === els("f-categoria").value);
   els("dica-categoria").innerHTML = c ? (c.uso || `${c.grupo} › ${c.subgrupo}`) +
@@ -772,7 +1000,13 @@ function montar(){
     emitente_documento: (LIDO && !els("f-credor").value) ? LIDO.emitente_documento : null,
     emitente_nome: (LIDO && !els("f-credor").value) ? LIDO.emitente_nome : null,
     municipio_emissao: LIDO ? LIDO.municipio_emissao : null,
-    chave_acesso: LIDO ? LIDO.chave_acesso : null,
+    subtipo: els("f-subtipo").value || null,
+    chave_acesso: els("campo-chave").classList.contains("oculto") ? null
+      : (els("f-chave").value.trim() || (LIDO ? LIDO.chave_acesso : null)),
+    mes_referencia: els("campo-referencia").classList.contains("oculto") ? null : els("f-referencia").value,
+    justificativa_excecao: els("campo-justificativa").classList.contains("oculto") ? null
+      : els("f-justificativa").value.trim(),
+    documentos_anexos: DOCS.map(x => x.categoria || "OUTRO"),
     cno_documento: LIDO ? (LIDO.cno || null) : null,
     categoria_id: els("f-categoria").value ? +els("f-categoria").value : null,
     descricao: els("f-descricao").value.trim(),
@@ -790,6 +1024,10 @@ function montar(){
     rateios: RAT.filter(r=>r.obra_id).map(r=>({obra_id:+r.obra_id, valor:String(dec(r.valor)),
       categoria_id: r.categoria_id ? +r.categoria_id : null,
       descricao: r.descricao || null})),
+    motivo_sem_pedido: MOTIVO_SEM_PEDIDO,
+    nao_e_de_pedido: NAO_E_DE_PEDIDO,
+    pedido_compra_id: DO_PEDIDO ? DO_PEDIDO.pedido_id : null,
+    recebimento_id: DO_PEDIDO ? DO_PEDIDO.recebimento_id : null,
     interessados: [...document.querySelectorAll(".interessado:checked")].map(i=>+i.value),
     colaborador_id: els("f-colaborador") && els("f-colaborador").value
       ? +els("f-colaborador").value : null,
@@ -839,6 +1077,10 @@ els("btn-checar").addEventListener("click", async () => {
 });
 
 els("btn-enviar").addEventListener("click", async () => {
+  if (!els("f-subtipo").value) {
+    aviso("mensagem", "Escolha <b>o que está sendo pago</b> — é ele que diz quais campos e documentos o pedido precisa.", "erro");
+    els("f-subtipo").focus(); return;
+  }
   const b = els("btn-enviar"); b.disabled = true; b.textContent = "Enviando…";
   try {
     const d = await api("/erp/api/lancamento", {method:"POST",
@@ -858,20 +1100,68 @@ els("btn-enviar").addEventListener("click", async () => {
       } catch(err){ falhas.push(`${doc.arquivo.name} (${err.message})`); }
     }
     const quantos = DOCS.length - falhas.length;
-    aviso("mensagem", (t.status === "BLOQUEADO"
+    aviso("mensagem", (t.fora_do_fluxo_trava
+      ? `Solicitação <b>${t.numero_sp}</b> registrada como <b>material sem pedido de compra</b>.
+         Ela fica bloqueada até alguém com alçada autorizar, em Suprimentos › Painel.`
+      : t.fora_do_fluxo
+      ? `Solicitação <b>${t.numero_sp}</b> enviada para autorização (risco ${t.risco}).
+         <b>Este material não tem pedido de compra</b> — o suprimento foi avisado.
+         Falta <a href="/erp/suprimentos/painel">registrar o que foi comprado</a>
+         (a solicitação tardia), para o material entrar no controle da obra.`
+      : t.status === "BLOQUEADO"
       ? `Solicitação <b>${t.numero_sp}</b> registrada e <b>bloqueada</b> pela análise (risco ${t.risco}). Veja em Títulos.`
       : `Solicitação <b>${t.numero_sp}</b> enviada para autorização (risco ${t.risco}).`)
       + (quantos ? ` ${quantos} documento(s) anexado(s).` : "")
       + (falhas.length ? `<br><b>Não consegui anexar:</b> ${falhas.map(escapar).join("; ")}
            — anexe pela ficha do título ${escapar(t.numero_sp)}.` : ""),
       falhas.length ? "info" : (t.status === "BLOQUEADO" ? "info" : "ok"));
+    DO_PEDIDO = null; els("faixa-pedido").innerHTML = ""; MOTIVO_SEM_PEDIDO = null; NAO_E_DE_PEDIDO = false;
     RET = []; PARC = [{}]; RAT = [{}]; LIDO = null; DOCS = [];
-    ["f-descricao","f-valor","f-doc-numero","f-emissao"].forEach(i=>els(i).value="");
+    ["f-descricao","f-valor","f-doc-numero","f-emissao","f-chave","f-referencia",
+     "f-justificativa"].forEach(i=>els(i).value="");
     els("leitura").innerHTML = ""; els("bloco-critica").innerHTML = "";
     desenharDocumentos();
     desenharLinhas();
     window.scrollTo({top:0, behavior:"smooth"});
   } catch(e){
+    // ⚑ A NOTA NÃO ENTRA SOLTA (21/11/2026): o fornecedor tem material
+    // recebido e sem conta. Ou a pessoa diz de qual pedido é, ou declara que
+    // não é de nenhum — e a declaração fica registrada.
+    if (e.dados && e.dados.escolher_pedido) {
+      b.disabled = false; b.textContent = "Enviar solicitação";
+      const r = await perguntar({titulo: "De qual pedido de compra é esta nota?",
+        aviso: "Este fornecedor tem material que já chegou e ainda está sem conta lançada. "
+          + "Ligando a nota ao pedido, o suprimento e o financeiro passam a ver o pagamento.",
+        campos: [{nome: "pedido", rotulo: "Pedido", tipo: "select",
+          opcoes: e.dados.pedidos.map(p => ({valor: String(p.pedido_id),
+            rotulo: `${p.numero} · a lançar ${fmt(+p.a_lancar)} · ${p.obras.join(", ")}`}))
+            .concat([{valor: "nenhum", rotulo: "Não é de nenhum destes pedidos"}])}],
+        textoOk: "Continuar"});
+      if (!r) return;
+      if (r.pedido === "nenhum") { NAO_E_DE_PEDIDO = true; els("btn-enviar").click(); }
+      else {
+        await preencherDoPedido(r.pedido);
+        aviso("mensagem", "O lançamento foi ligado ao pedido. Confira os dados e envie de novo.", "info");
+        window.scrollTo({top: 0, behavior: "smooth"});
+      }
+      return;
+    }
+    if (e.dados && e.dados.precisa_motivo) {
+      b.disabled = false; b.textContent = "Enviar solicitação";
+      const r = await perguntar({titulo: "Material sem pedido de compra",
+        aviso: e.message + " Se a nota é de um pedido, feche esta janela e clique "
+          + "no pedido que aparece no alto da tela.",
+        campos: [{nome: "motivo", rotulo: "Por que a compra não passou pelo suprimento?",
+                  tipo: "textarea", linhas: 3}],
+        textoOk: "Enviar para autorização"});
+      if (r && (r.motivo || "").trim().length >= 10) {
+        MOTIVO_SEM_PEDIDO = r.motivo.trim();
+        els("btn-enviar").click();
+      } else if (r) {
+        aviso("mensagem", "Escreva o motivo com um pouco mais de detalhe.", "erro");
+      }
+      return;
+    }
     if (e.message.includes("duplicidade")) {
       try { const r = await (await fetch("/erp/api/lancamento", {method:"POST",
         headers:{"Content-Type":"application/json"}, body: JSON.stringify(montar())})).json();
@@ -883,7 +1173,7 @@ els("btn-enviar").addEventListener("click", async () => {
   b.disabled = false; b.textContent = "Enviar solicitação";
 });
 
-carregar();
+carregar().then(preencherDoPedido);
 carregarInteressados();
 </script>
 {% endblock %}

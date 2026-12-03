@@ -565,10 +565,13 @@ def test_o_alerta_diz_qual_batida_faltou_e_mostra_a_foto_escura(app, mundo, banc
     from app.apps.ponto import db
     from app.apps.ponto.core import alertas, marcacoes
     from tests.test_ponto_gestao_banco import bater_via_chave
+    from app.apps.ponto.core import feriados
     t, h, _ = _tablet(app, mundo)
     ontem = _hoje() - dt.timedelta(days=1)
-    while ontem.weekday() > 4:
-        ontem -= dt.timedelta(days=1)
+    with db.conexao() as conn:             # dia útil e sem feriado (em 21/11/2026, "ontem" era a Consciência Negra)
+        cal = feriados.Calendario(conn, ontem - dt.timedelta(days=15), ontem)
+        while ontem.weekday() > 4 or cal.feriado(ontem, mundo["obra_a"]):
+            ontem -= dt.timedelta(days=1)
     for hh in (7, 11, 12):
         bater_via_chave(app, CPF_JOAO, local(ontem, hh, 0))                  # faltou a saída
     preta = _foto(cor=(0, 0, 0), listras=False)
@@ -583,3 +586,28 @@ def test_o_alerta_diz_qual_batida_faltou_e_mostra_a_foto_escura(app, mundo, banc
     assert "faltou: saída" in faltando["mensagem"] and "batidas: 07:00 11:00 12:00" in faltando["mensagem"]
     foto = next(a for a in lista if a["codigo"] == "FOTO_ESCURA" and a["colaborador_id"] == mundo["maria"])
     assert [f["marcacao_id"] for f in foto["fotos"]] == [escura["id"]] and "08:00" in foto["fotos"][0]["rotulo"]
+
+
+def test_a_batida_pelo_celular_nao_liberado_vira_alerta(app, mundo, monkeypatch):
+    """30/11/2026, o dono, vendo "batida RECUSADA — aparelho pendente" no registro: "essas recusas foram ignoradas?
+    Alguma coisa fica gravada?" — ficava gravada, mas ninguém era avisado. Agora vira alerta, com o código do aparelho."""
+    from app.apps.ponto import db
+    from app.apps.ponto.core import alertas, dispositivos
+    from tests.test_ponto_gestao_banco import _entrar_no_app
+    from app.apps.ponto.core import forma_de_bater
+    with db.conexao() as conn:      # liberado para bater no celular (o caso dele: já tinha celular aprovado)
+        forma_de_bater.definir(conn, mundo["joao"], True, "teste")
+    cel = _entrar_no_app(app, CPF_JOAO, monkeypatch)
+    uuid = "celular-novo-do-joao-0123456789ab"
+    token = cel.post("/ponto/api/dispositivo/registrar", json={"device_uuid": uuid}).get_json()["token"]
+    h = {"X-Device-UUID": uuid, "X-Device-Token": token}
+    r = cel.post("/ponto/app/api/bater", json={"obra": "PG-A", "latitude": -3.7319, "longitude": -38.5267,
+                                               "precisao": 15}, headers=h)
+    assert r.status_code == 403 and "aparelho pendente" in r.get_json()["erro"]
+    with db.conexao() as conn:
+        assert not db.um(conn, "SELECT 1 AS x FROM ponto.marcacoes WHERE colaborador_id = :c", c=mundo["joao"])
+        alertas.gerar(conn, ate=_hoje())
+        a = [x for x in alertas.listar(conn) if x["codigo"] == "BATIDA_RECUSADA_APARELHO"]
+    assert len(a) == 1 and a[0]["colaborador_id"] == mundo["joao"]
+    assert "1 tentativa(s)" in a[0]["mensagem"] and dispositivos.codigo_curto(uuid) in a[0]["mensagem"]
+    assert alertas.ROTULO["BATIDA_RECUSADA_APARELHO"]

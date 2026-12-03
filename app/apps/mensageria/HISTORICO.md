@@ -7,6 +7,531 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 02/12/2026 (tarde) — a cópia NÃO SAÍA pela tela de Comprovantes do Análise de SPs; e o "Enviar ao grupo"
+
+**O defeito, achado pelo dono no primeiro uso:** grupo cadastrado, teste
+chegou, comprovante baixado e pago, e nenhuma cópia, nem registro dela em
+Enviadas. **Ele suspeitou do nome da obra (ERP com nome + objeto, Análise de SPs
+só com o código). Não era isso.** A tela de Comprovantes do Análise de SPs
+manda a baixa com `enviar_whatsapp: False` (de propósito: não manda mensagem a
+fornecedor). E a cópia estava pendurada DENTRO da fase do WhatsApp, então não
+rodava. Sem rodar, não registrava nada, e por isso Enviadas estava vazia.
+
+**Conserto:**
+- A cópia virou a **fase 6** da baixa: roda para toda SP confirmada, com
+  qualquer valor de `enviar_whatsapp`.
+- **A obra também vem do centro de custo da SPsBD** (o código, como o Análise
+  de SPs usa), além do card do Pipefy. Na baixa "só na planilha" o card nem é
+  lido. A célula da SPsBD pode ter várias obras ("A, B", ";" ou "/"), e o
+  separador é o mesmo do Análise de SPs.
+- A descrição da mensagem cai para a da SPsBD quando o card não foi lido.
+
+**"Enviar ao grupo" a partir do registro pago** (pedido dele, mesmo dia). O
+BOTÃO é do Análise de SPs, e o dono leva a instrução ao chat dele. O ENVIO é
+daqui:
+- `comprovantes.quem_recebe(centros)`: com a lista vazia, o botão não aparece;
+- `comprovantes.enviar_agora(sp=, centros=, mensagem=, arquivo_url=, por=)`:
+  manda já, inclusive para quem já recebeu, e devolve o resultado por
+  destinatário;
+- o texto vem de `baixabradesco.zapi.texto_informacao_de_pagamento(...)`, um
+  lugar só para a baixa, a cópia e o botão.
+
+## 02/12/2026 — ENCAMINHAR COMPROVANTES: a cópia do comprovante para quem acompanha a obra (migração 135)
+
+Ele: *"para algumas obras específicas, eu gostaria de que toda vida que fosse
+encaminhado um comprovante (…) esse comprovante também fosse enviado pelo
+WhatsApp para um determinado grupo."* Três jeitos de receber, como ele
+descreveu: **colaborador do cadastro** (Telegram ou WhatsApp, escolhido na
+busca), **pessoa de fora** (nome e telefone, só WhatsApp) e **grupo do
+WhatsApp** (nome e o ID do grupo).
+
+**Decisões (com o motivo):**
+- **Cadastro POR DESTINATÁRIO, com as obras dele.** Recomendação aceita: "este
+  grupo acompanha as obras A e B" é como se pensa na prática. A tela filtra por
+  obra para responder "quem recebe da obra A?".
+- **A obra vem do CENTRO DE CUSTO da SP** (o texto do card do Pipefy, campos
+  "Centro de Custo 1–5"): pelo código da obra, pelo nome igual ou por um pedaço
+  do nome. O pedaço só vale com 6 letras ou mais e se apontar UMA obra. Centro
+  de custo que não vira obra = sem cópia.
+- **Uma mensagem por destinatário**: o PDF com o texto do pagamento na legenda.
+  O responsável recebe duas (texto + PDF); a cópia gasta metade do teto do
+  WhatsApp e não enche o grupo.
+- **O texto é EXATAMENTE o do responsável**: a baixa passou a montá-lo numa
+  função só (`baixabradesco/zapi.dados_do_pagamento`). Se ele ajustar o texto,
+  muda para os dois. ⚠️ A linha "Solicitante" leva o telefone de quem pediu a
+  SP, e ele vai para o grupo junto. Mostrado na tela e dito a ele.
+- **Não passa pelo `notificador.notificar`**, porque ele deixa só dígitos no
+  destino e o ID do grupo termina em "-group". Usa as peças de baixo, com o
+  mesmo registro, o mesmo teto e a mesma trava de desligados.
+- **Interruptor:** o tipo "Cópia de comprovante para a obra" (Tipos e canais),
+  nascendo "Telegram ou WhatsApp". Desligado para tudo. O canal de cada
+  destinatário é o do cadastro. Depende também do WhatsApp ligado na tela.
+- **Sem cópia repetida:** `comprovante_copias` guarda (SP, destinatário).
+  Processar o mesmo comprovante de novo não manda de novo.
+- **Botão "testar"** em cada destinatário: manda um texto de teste pelo mesmo
+  caminho. É o jeito de saber se o ID do grupo está certo e se o número da BWS
+  está no grupo.
+- **Quando sai:** no mesmo momento em que a baixa manda o comprovante ao
+  responsável (fase 5 da baixa, `enviar_whatsapp` ligado no pedido do Make),
+  em segundo plano. Nunca atrasa nem derruba a baixa. Sai mesmo se o
+  responsável não tiver telefone.
+
+**Sobre o bloqueio do WhatsApp**, a leitura dele: o que mais bloqueia é
+mandar para desconhecido que nunca interagiu. Grupo em que o número da BWS
+está é "conhecido". Ele vai aumentar o teto por hora e por dia.
+
+**Descobrir o ID do grupo** (pergunta dele no mesmo dia: *"antigamente eu
+utilizava um webhook do make.com (…) tem outra forma de eu descobrir o ID do
+grupo?"*). O robô do WhatsApp (webhook "ao receber" do Z-API →
+`/api/chatbot/webhook`) IGNORA mensagem de grupo, de propósito, para não
+responder no grupo. Por isso o ID não aparece por ali. O botão **"Grupos do
+número da BWS"** pergunta ao Z-API as conversas do número (`GET /chats`, até 5
+páginas de 200) e lista só os grupos, com "usar", que já preenche nome e ID.
+Uma ida ao Z-API por clique. ⚠️ **Não verificado contra o Z-API de verdade:**
+o formato da resposta foi suposto (lista com `phone`/`name`/`isGroup`). Se
+vier diferente, a tela mostra o erro em vez de inventar.
+
+**Custo:** por comprovante, algumas leituras do banco (centros → obras →
+destinatários). Por destinatário, UMA mensagem. Obra sem destinatário não
+custa nada além da leitura.
+
+**Arquivos de outras áreas tocados:** `baixabradesco/zapi.py` (o texto foi
+para `dados_do_pagamento`, sem mudar uma letra) e `baixabradesco/core.py` (uma
+chamada protegida depois do envio ao responsável). Migração 135 (sequência
+comum do ERP).
+
+### Pendente AGORA
+1. ✔ Publicado em 02/12/2026 (~13h35 UTC), depois da publicação do chat do DP,
+   como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
+2. Cadastrar os grupos e usar **testar** em cada um.
+3. Ele aumentar o teto do WhatsApp (Tipos e canais).
+4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
+   GRUPO pelo Z-API. O texto de teste vai sem PDF. O primeiro comprovante real
+   é a prova.
+5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
+   ali: a regra é por obra do ERP e serve igual.
+
+## 01/12/2026 — O CONTRACHEQUE DO 13º NOS DOIS ROBÔS
+
+Ele: *"Quero que os robôs de contracheque (Telegram e WhatsApp) entreguem o
+contracheque do 13º."* Antes, o robô procurava `ano.mês.pdf` e recusava o mês
+13.
+
+**Os nomes na pasta** (a mesma: BWS DP › FOLHA DE PAGAMENTO › CONTRACHEQUES).
+Recomendação dada a ele, porque um nome só para cada coisa evita o robô
+adivinhar:
+- `2026.13.pdf`: o 13º num arquivo só (parcela única);
+- `2026.13-1.pdf` (1ª parcela, adiantamento) e `2026.13-2.pdf` (2ª): quando
+  saem separadas.
+
+Tolerância para o que ele descreveu ("`2026.13.pdf` = parcela única OU 2ª
+parcela"): com `13-1` na pasta e sem `13-2`, o `2026.13.pdf` vale como 2ª.
+
+**O que o robô faz** (`chatbot/decimo_terceiro.py`, comum aos dois):
+- **Pedido:** aceita "13/2026", "13º 2026", "décimo terceiro 2026",
+  "13-1/2026" e "adiantamento"/"2ª parcela" no texto. Sem ano: o ano
+  corrente; de janeiro a março, o anterior se o do corrente não existe. O
+  pedido do 13º é lido ANTES do mês, e pedido de mês nunca vira 13º.
+- **Menu:** "• `13/2026` — 13º salário" só quando o arquivo está na pasta, e só
+  de novembro a março. De abril a outubro o menu não consulta nada a mais.
+  Se o Dropbox não responder, a linha some e o menu do mês segue igual.
+- **Duas parcelas:** pergunta qual (1 ou 2). Com uma só na pasta, entrega
+  direto. Pediu a 2ª e ela não saiu: "A 2ª parcela do 13º de 2026 ainda não
+  está disponível."
+- **Textos:** arquivo `Contracheque_13º_salário_2026[_1ª_parcela]_NOME.pdf`,
+  legenda "📄 Contracheque 13º salário 2026 — Nome". Sem arquivo: "O
+  contracheque do 13º de 2026 ainda não está disponível." Dropbox fora do ar:
+  "Não consegui consultar a pasta…", e NÃO "não está disponível", para não
+  mentir.
+
+**Custo:** uma listagem da pasta no Dropbox por pedido de 13º (e no menu, só
+de novembro a março), guardada por 5 minutos. Mais um download, igual ao do
+mês.
+
+**O contracheque do mês não mudou:** `paystub.parsear_competencia`,
+`dropbox_client.baixar_pdf` e o recorte seguem iguais. O 13º tem funções
+próprias (`baixar_arquivo`, `listar_nomes`). O menu do mês só ganha a linha
+do 13º quando ela existe.
+
+### Pendente AGORA
+1. **O formato do PDF do 13º (item 5 dele):** o recorte ainda é o do mês, dois
+   contracheques por página, cortando ao meio. Ele vai mandar o arquivo para
+   conferir. Se o 13º vier com um por página, ou em outra posição, o recorte
+   precisa de ajuste. **Não foi verificado com arquivo real.**
+2. Publicar (espera o "pode").
+
+## 26/11/2026 (3) — (chat do DP) Tipo novo `erp.pedido_resolvido` (Telegram)
+
+Quando a solicitação ao DP fecha (pelo DP ou pelo agente), quem pediu recebe
+"✅ Pedido resolvido" pelo Telegram (`pessoal_solicitacoes.avisar_quem_pediu`).
+Nunca derruba o fechamento: falha no envio só vai para o log. Ver
+`erp/HISTORICO_PESSOAL.md`, 26/11/2026 (11).
+
+## 26/11/2026 (2) — (chat do DP) A janela antiga da ficha (`dlg-ficha`) saiu de `mensagens.html`
+
+O dono mandou apagar as fichas antigas ("é lixo"). `abrirFicha` agora só chama `abrirPessoa(id, "mensagens")`.
+
+## 26/11/2026 — (feito pelo chat do DP) O nome da pessoa abre o modal-ponte
+
+`templates/mensagens.html`, `abrirFicha`: abre `abrirPessoa(id, "mensagens")` (erp_base.html), o modal único da
+pessoa, já na aba Mensagens. Detalhe em `erp/HISTORICO_PESSOAL.md`, 26/11/2026 (4).
+
+## 25/11/2026 — o "55" repetido que vem do Make, e o nome de quem está sem DDD
+
+Dois casos que o dono trouxe da aba Enviadas.
+
+1. **Wyllyan "não recebe nada"**, mas o teste da ficha chegou no Telegram
+   dele. O aviso de SP CANCELADA, que vem do Make pelo `/telegram/enviar`,
+   chegou para `55555581984262674`: o 55 do país três vezes. Nenhuma busca
+   achava a pessoa, e o aviso caiu em "sem Telegram cadastrado". Quem repete
+   o 55 é o cenário do Make, que não se mexe (regra do dono). Do nosso lado:
+   `sem_55_repetido` no robô e na mensageria, ou seja, número com mais de 13
+   dígitos que começa com 55 perde os 55 da frente. O DDD 55 (RS) não se
+   confunde. Não deu para ver no banco quantas outras pessoas foram afetadas;
+   na aba Enviadas são as linhas "Envio externo" com número começando por
+   5555.
+2. **"Esse tem cadastro, mas não envia"**: o aviso de SP VALIDADA (ValidaSP)
+   sai para DOIS telefones, o do responsável e o do requerente. A cópia do
+   Anthonny chegou. A que falhou era para OUTRO número, (82) 99102-1992, sem
+   nome na tela. A aba Enviadas não dava nome a quem tem telefone SEM DDD no
+   cadastro, e agora dá (pelo final do número, de uma pessoa só).
+
+## 25/11/2026 — (feito pelo chat do Pessoal) Tipo novo `erp.acesso_portal`
+
+Uma linha em `core.py` (TIPOS): "Pedido de acesso ao portal", política
+TELEGRAM, aviso aos ADMIN quando alguém pede acesso ao Portal da Obra. Quem
+manda é `erp/core/auth/pedidos_de_portal.avisar_administradores`. Detalhe em
+`app/apps/erp/HISTORICO_PESSOAL.md`, 25/11 (2).
+
+## ⚑ 23/11/2026 — O MANOEL PAROU DE RECEBER (telefone sem DDD), O BOTÃO QUE "NÃO APARECE" E O ID EDITÁVEL NA FICHA
+
+Quatro pedidos do dono numa mensagem só, todos feitos.
+
+### 1. O bug: quem tinha telefone sem DDD foi deixado de fora da migração
+
+**Ele, com o diagnóstico certo:** *"Essa pessoa (…) anteriormente recebia
+mensagens do telegram. Atualmente, depois de alguma atualização do mensageria,
+deixou de receber. Vi que o telefone dela no cadastro de pessoas estava sem o
+DDD. Acho que isso desincronizou alguma coisa."*
+
+**A causa:** o `migrar_planilha` (14/11) cruzava a aba TelegramID só com a
+`pessoas_elegiveis`, que exige telefone completo — é a régua do CONVITE, que
+vai por WhatsApp. Quem tinha telefone sem DDD não estava nessa lista, então a
+linha dele na planilha caiu em "fora" **mesmo com o CPF batendo**, não foi
+trazida, e depois da migração o robô e os envios só olham o ERP. A pessoa
+sumiu. Não verifiquei no banco de produção quantos foram (o relatório da
+migração está no parâmetro `telegram.relatorio_migracao`, lista "fora").
+
+**O conserto:**
+- **Pelo CPF, a pessoa é achada com qualquer telefone** (a nova
+  `pessoas_sem_telefone_completo`). CPF digitado no robô continua NÃO
+  cadastrando — a regra rígida de 14/11 não mudou; o CPF só identifica na
+  migração e no DP.
+- **Pelo telefone, o número sem DDD do cadastro vale como FINAL do número que
+  o Telegram confirmou**, com e sem o nono dígito (`final_bate`), e **só se for
+  de uma pessoa**. Dois cadastros com o mesmo final = ninguém. Isso vale no
+  botão 📱 do robô, no envio pelo telefone do cadastro (`chat_id_de`) e na
+  trava de desligados (quem está sem DDD e ativo não é barrado).
+- **"Migrar de novo" ficou seguro, e é ele que traz o Manoel de volta.** Antes,
+  rodar de novo REATIVAVA o que alguém tinha desligado na tela, e — pior — se a
+  pessoa tinha trocado de conta do Telegram depois, a conta velha da planilha
+  voltava e DESLIGAVA a nova. Agora só entra quem ainda não está no ERP
+  (contagem "já estavam").
+- **O relatório da migração na tela nunca mostrou as listas**: lia
+  `divergentes`, `telefone` e `detalhe`, chaves que o relatório não tem.
+  Corrigido; agora aparecem "telefone diferente ou sem DDD" e "fora do ERP".
+
+**De passagem, um buraco que já existia:** a trava de desligados perguntava
+primeiro "está ativa?" pela caixinha `situacao`. Quem estava ATIVO com data de
+saída vencida (a janela antes da virada do dia) e TINHA telefone era achado
+ali e escapava da trava. Agora "ativa" exclui saída vencida (`_saida_vencida`).
+A suíte pegou isto quando a busca por CPF ficou mais larga.
+
+### 2. O botão "Compartilhar meu número" que não aparece
+
+As mensagens que ele recebeu eram **encaminhadas** pelo Wilson — e mensagem
+encaminhada nunca leva o botão. Isso explica o que ele viu, mas não garante
+que o Manoel tenha visto o botão. Outros dois motivos reais: o Telegram recolhe
+o botão atrás do ícone ⌨️ quando a pessoa abre o teclado, e no computador o
+compartilhar número não funciona.
+
+- Teclado com `is_persistent` (fica à vista) e sem `one_time_keyboard` (que
+  escondia o botão depois do primeiro toque — quem tinha o número recusado
+  ficava sem ele). O robô continua tirando o botão quando o cadastro dá certo.
+- `DICA_BOTAO` em toda mensagem que pede o botão: o ícone ⌨️ e "só no celular".
+- O texto PADRÃO do convite por WhatsApp ganhou "faça isso no celular". ⚠️ Se o
+  texto foi personalizado na tela, a mudança não aparece — o personalizado vale.
+
+### 3. A ficha abre por cima, em vez de levar ao Pessoal
+
+Ele: *"dentro de mensagens quando pesquiso alguém e quero abrir o cadastro da
+pessoa, ele remete pra aba pessoal ao invés de simplesmente abrir o modal."*
+O nome e o "ficha" da aba Cadastro do Telegram abrem a ficha única
+(`/erp/ponto/pessoa/<id>`) numa janela por cima. Quem não tem `ver_ponto`
+continua indo à tela de Colaboradores.
+
+### 4. O ID do Telegram na ficha, visível e editável
+
+Ele: *"gostaria de poder ver esse ID e, se tiver sentido, alterar ele."*
+
+- O ID aparece SEMPRE na ficha (antes, só quando havia cadastro) — "nenhum"
+  quando não há.
+- "trocar"/"informar", para quem tem `configurar_mensagens` (hoje só o
+  Administrador — a mesma alçada do "desligar" da aba Cadastro do Telegram).
+  Rota `POST /erp/api/mensagens/pessoa/<id>/telegram`, em duas passadas.
+- **O ID é conferido no Telegram (`getChat`) antes de gravar**, e a tela mostra
+  de quem é a conta e pede o "é ela". Um número digitado errado ligaria a
+  pessoa à conversa de outra — e por ali sai contracheque. Se o Telegram não
+  conhece a conversa, a pessoa nunca abriu o robô, e ligar não adiantaria:
+  recusa dizendo isso. ID que já é de outra pessoa ativa: recusa, nomeando.
+- **Entra SEM número confirmado** (origem `FICHA`): no próximo /start o robô
+  pede o número e confere com o cadastro, como sempre. Apagar o ID desliga.
+- A fila do DP ganhou a coluna "ID do Telegram" — é de onde se tira o ID de
+  quem tentou se cadastrar.
+
+### 5. (mesmo dia, depois de publicado) A aba Enviadas diz PARA QUEM foi
+
+Ele: *"não aparece o nome da pessoa para a qual a gente está mandando aquela
+mensagem. Era interessante que aparecesse e esse nome fosse clicável e abrisse
+o cadastro."* A coluna "Para" mostra o nome acima do número; o nome abre a
+ficha por cima (a mesma janela do item 3). Quem dá o nome é a `Pessoas` do
+Painel (`painel.envios_com_pessoa`), para as duas abas não discordarem. A busca
+com letras passou a achar pelo nome também. Custo: 4 leituras do banco por
+carga da aba, nenhuma ida à internet. Número que não é de ninguém do ERP
+continua só com o número.
+
+### ⚠️ Arquivo compartilhado tocado
+
+`erp_base.html` (o bloco `mensagensDaPessoa` e a nova `trocarIdDoTelegram`) —
+registrado também no `erp/HISTORICO.md`.
+
+### O que está pendente AGORA (pelo dono)
+1. **Publicar** (espera o "pode").
+2. Depois de publicar: **Mensagens › Convite e migração › Migrar de novo.** Traz
+   de volta quem ficou de fora pelo telefone sem DDD (o Manoel entre eles), sem
+   mexer em quem já está. Alternativa para um caso só: o ID na ficha.
+3. O DP completar o DDD de quem aparece como "telefone incompleto" ou
+   "número diferente".
+
+---
+
+## ⚑ 17/11/2026 — O AVISO NÃO VAI MAIS PARA QUEM SAIU ONTEM (feito pelo chat do ERP/DP)
+
+⚠️ **Mexi na mensageria vindo de outra área.** Um arquivo, uma consulta:
+`telegram_cadastro.py` › `desligado_da_empresa`.
+
+**O que mudou:** o bloqueio de mensagem para quem saiu passou a barrar também
+por **data de saída vencida**, não só pela caixinha `situacao` do cadastro.
+
+**Por que, e é uma janela de horas que ninguém veria:** no mesmo dia o ERP
+ganhou uma "virada do dia" que marca como desligado quem tem data de saída
+vencida (decisão dele: *"o ideal é cortar tudo, porque aí corre o risco de a
+gente esquecer"*). Ela roda na **primeira requisição do ERP** de cada dia. Mas
+o resumo da manhã por WhatsApp é disparado pela **rotina do ponto**, na
+primeira batida depois das 6h — **quase sempre ANTES de alguém do escritório
+abrir o ERP**. Nessa janela a caixinha ainda dizia ATIVO, e quem saiu ontem
+receberia o aviso da empresa.
+
+**⚠️ A régua é "anterior a hoje", igual à do resto do sistema:** quem sai HOJE
+ainda trabalha hoje e **continua recebendo** os avisos do dia. Não é detalhe —
+são justamente os avisos de que ela precisa no último dia.
+
+**O que NÃO mudou:** o robô **respondendo** a quem pede continua funcionando
+para quem saiu (o contracheque pelo Telegram sai por outro caminho,
+`telegram_bot._tg_enviar`). Essa separação é o que faz o bloqueio não virar um
+problema novo, e ela segue de pé — ele reforçou isso de novo hoje: *"se ela
+precisar de um contracheque, alguma coisa, ela solicita ao DP e o DP manda."*
+
+**Teste:** em `tests/test_virada_do_dia_dos_desligamentos_banco.py` (ficou lá
+porque a história é a mesma), dois casos: o aviso barrado para quem saiu ontem
+**com a caixinha ainda em ATIVO**, e o aviso seguindo para quem sai hoje.
+
+---
+
+## ⚑ 17/11/2026 — A GESTÃO DOS CADASTROS, reconstruída (feito pelo chat do ERP/DP)
+
+⚠️ **Mexi na mensageria vindo de outra área.** Arquivos tocados:
+`telegram_cadastro.py`, `gestao.py` e `templates/mensagens.html`. Mais
+`tests/test_mensageria_telegram_banco.py` (10 casos novos).
+
+**O que ele disse, olhando a aba "Cadastro do Telegram" com as 49 pessoas
+importadas:**
+
+> *"Aqui está dizendo a data do cadastro, mas não aparece, por exemplo, o ID do
+> Telegram. Por que que não aparece aqui nessas informações? Até para a gente
+> comparar, de repente se der algum problema."*
+
+> *"Tem uma pessoa aqui que está dizendo que não está recebendo mensagens. Aí
+> eu não sei o que é que está acontecendo."*
+
+> *"A tela, eu estou achando que está meio poluída, porque está misturando o
+> cadastro com o convite pelo WhatsApp. Aí tem a migração da planilha, está
+> meio bagunçado. E assim, poucos filtros, pouca informação, pouca correlação
+> com o cadastro de colaboradores do ERP. Tem que estar mais integrado isso
+> aqui para entender. Eu preciso ter alguma gestão e compreender pessoas que
+> estão cadastradas, não estão cadastradas, estão com problema. Melhorou a
+> parte do painel e tudo, mas a gestão dos cadastros está pobre."*
+
+**Ele estava certo nos três, e a causa é a mesma:** a tela tinha todos os
+PEDAÇOS (tem Telegram? quantas mensagens falharam? o telefone bate?) e deixava
+a CONCLUSÃO para quem olhava. Pedaço é dado; gestão é conclusão.
+
+### O que mudou
+
+| Antes | Agora |
+|---|---|
+| Uma página com 6 blocos: migração, totais, fila do DP, convite (config + texto), lista, sem telefone, a conferir | **Duas abas.** "Cadastro do Telegram" = gestão de todo dia. **"Convite e migração"** = o que se ajusta uma vez |
+| O ID do Telegram não subia para a tela | Aparece na lista e em "a conferir", e **é buscável** |
+| A lista dava pedaços | **Coluna "Recebe?"** com veredito em português E o que fazer |
+| Abria filtrada em "sem Telegram e com mensagem que não chegou" | Abre em **Todos**, com 8 recortes, cada um com a sua contagem ao lado |
+| Sem obra, sem cargo | **Obra e cargo do cadastro do ERP**, e os dois são filtro. Link "ficha" abre a pessoa em Pessoal |
+| Quem não tem telefone ficava numa tabela no pé | **Entra na lista**, com veredito próprio — é quem nunca vai receber nada |
+| Tabela "sem telefone" separada | Virou o filtro "Sem telefone no cadastro" |
+
+**Os vereditos** (`DIAGNOSTICOS`, em `telegram_cadastro.py`):
+
+- **Recebe** — tem Telegram ligado.
+- **Recebe (número diferente)** — chega (o sistema acha pelo CPF), mas o número
+  confirmado no Telegram não é o do cadastro. ⚑ Dizer "não recebe" aqui seria
+  mentira; dizer só "recebe" esconderia trabalho do DP.
+- **Não recebe: sem Telegram** — pode ser convidada.
+- **Não recebe: sem telefone no cadastro** / **telefone incompleto** — o DP
+  acerta o cadastro ANTES; convidar não resolve, porque o convite vai por
+  WhatsApp.
+
+### Duas decisões de desenho que vale não desfazer
+
+1. **`pessoas_elegiveis` e `pessoas_do_erp` são funções diferentes, de
+   propósito.** A primeira responde "a quem o sistema PODE mandar convite?" —
+   e exige telefone, porque o convite é por WhatsApp; ela é usada pelo envio e
+   pelo robô. A segunda responde "quem a empresa tem, e como cada um está?".
+   Juntar as duas faria o sistema tentar convidar quem não tem como receber, ou
+   esconder da gestão exatamente quem mais precisa de atenção.
+2. **Os números do cabeçalho são os filtros.** Tem teste conferindo que cada
+   contagem bate com a lista que ela abre — número que não bate com a tela é
+   pior que número nenhum.
+
+### O teste de envio passou a aceitar o ID do Telegram
+
+Ele, na mesma conversa: *"quando eu boto o Telegram, o canal, fica até
+incompatível a digitação do ID. (…) Eu gostaria de poder botar também o ID.
+Tipo assim, você botar o ID ou o telefone, porque fica mais uma opção, mais
+direta de teste."* Natural: ele acabou de ganhar a coluna do ID na lista, então
+o caminho é copiar de lá e colar no teste.
+
+**O "incompatível a digitação" era defeito meu:** o campo se chamava
+`telefone`, e o `erp_base.html` põe máscara de telefone pelo NOME do campo — a
+máscara brigava com a digitação do ID. Agora o campo leva `data-sem-mascara`.
+
+**⚑ COMO O SISTEMA SABE QUAL É QUAL, e é a parte que erraria em silêncio:** um
+ID do Telegram tem 9 ou 10 dígitos e um telefone com DDD tem 10 ou 11 — eles
+**se sobrepõem**. Contar dígitos mandaria mensagem para o lugar errado sem
+avisar. Então o sistema **procura o valor entre os IDs cadastrados**: achou, é
+ID (e a resposta diz de quem); não achou, é telefone. ID de grupo é negativo e
+aí não há ambiguidade nenhuma. No WhatsApp o ID não vale — ali ele não quer
+dizer nada.
+
+**E a resposta diz para onde foi** ("Teste enviado para o ID 123456 (Bia
+Rocha)"), que é a pergunta que o teste existe para responder. Um campo só, não
+dois lado a lado: a pessoa não escolhe caminho, cola o que tem na mão.
+
+### ⚑ A TRAVA DE QUEM SAIU DA EMPRESA — ele decidiu, e está feita
+
+**Ele voltou ao assunto e fechou a decisão:** *"essa correlação entre o ERP e as
+pessoas é fundamental, tendo em vista a questão do bloqueio de envio de
+mensagens para as pessoas desligadas. Por isso que tem que estar tudo
+correlacionado."*
+
+**O que passou a valer:** com a trava ligada (e ela **nasce ligada**), nenhum
+aviso do sistema sai para quem está DESLIGADO no cadastro de colaboradores —
+nem por Telegram nem por WhatsApp. A mensagem não sai e fica no registro como
+**BARRADO**, com o nome de quem foi e a data da saída. Nada em silêncio.
+
+**⚑ ONDE A TRAVA MORA, e por que ali:** em `notificador.notificar` e nos dois
+atalhos (`enviar_telegram`, `enviar_whatsapp`). São **sete** módulos chamando o
+notificador — ERP, ponto, Análise de SPs, BaixaBradesco, ProcessarNovaSP,
+ValidaSP e o bot. Trava espalhada por sete lugares é trava que um deles
+esquece.
+
+**⚠️ O QUE ELA NÃO BARRA, E ISSO RESOLVE A RESSALVA QUE EU TINHA LEVANTADO:** o
+robô **respondendo** a quem pede. O contracheque pelo Telegram sai por
+`telegram_bot._tg_enviar`, que **não passa pelo notificador** — então quem
+acabou de sair continua conseguindo pedir o último contracheque. A trava barra
+o que a EMPRESA MANDA; não barra a pessoa procurando a empresa. Os dois pedidos
+dele (bloquear, e não deixar a pessoa sem o contracheque) caem em lados
+diferentes dessa linha, e por isso não há conflito.
+
+**A ordem das perguntas é o que evita barrar quem não devia**, e é a parte com
+mais teste:
+
+1. Esta pessoa está **ativa em algum lugar** (colaborador não desligado OU
+   operador do ERP ativo)? Se sim, **não barra**. Cobre o parceiro da obra e o
+   contador (operam o sistema e não são colaboradores) e o **recontratado** cujo
+   vínculo antigo ficou na tabela.
+2. Só então: existe colaborador **DESLIGADO** com este CPF ou telefone? Barra.
+3. Não achou ninguém? **Não barra.** Fornecedor, contabilidade, número que não é
+   de colaborador — barrar o desconhecido fecharia metade dos avisos.
+
+**A chave está na tela** (Mensagens › Tipos e canais › "Quem saiu da empresa"),
+para o dia em que ele precisar avisar alguém que já saiu, sem esperar código
+novo. Desligar pede confirmação, e a tela avisa em vermelho enquanto estiver
+desligada.
+
+### ⚑ A FICHA DA PESSOA PASSOU A RESPONDER "POR QUE NÃO RECEBE?"
+
+Ele: *"a partir do cadastro da pessoa, a gente conseguir ver as mensagens para
+aquela pessoa. Não sei se vai clicar no canto e abrir alguma coisa. Porque tem
+uma determinada pessoa que está cadastrada e ele está relatando que não está
+recebendo mensagem. E eu não consigo nem entender, a princípio. (…) Precisa ter
+um ambiente."*
+
+**O bloco já existia** — aba **Mensagens** na ficha da pessoa, em Pessoal, e na
+ficha única do ponto, o mesmo código no `erp_base.html`. Ele não achou, e
+achando não resolveria, por três buracos:
+
+1. **O motivo estava no banco e não na tela.** O sistema já guardava, em
+   português, por que a mensagem não chegou — *"a pessoa bloqueou o robô da BWS
+   no Telegram (ela precisa desbloquear e tocar em Iniciar)"*, *"o Telegram não
+   acha esta conversa"*. A coluna mostrava o TEXTO da mensagem e **não o
+   `detalhe`**. A resposta que ele procurava estava gravada e escondida. **É o
+   conserto mais importante desta rodada.**
+2. **Não havia veredito.** A ficha dava pedaços. Agora conclui, com o **mesmo**
+   `diagnosticar()` da tela de gestão — há teste provando que as duas nunca
+   discordam.
+3. **Não havia como testar na hora.** Agora tem **"Mandar um teste agora"**: em
+   vez de deduzir pelo histórico, manda uma e mostra o que o Telegram
+   respondeu. Usa o mesmo endereço do teste da tela Mensagens, não um segundo
+   caminho de enviar.
+
+Mais o **ID do Telegram** e o número confirmado, na própria ficha.
+
+### ⚠️ A pergunta dele que precisa ficar registrada
+
+> *"Eles são colaboradores, né? Se não for colaborador, ele desliga automático,
+> né?"*
+
+**O CADASTRO não se desliga sozinho — mas O ENVIO passou a ser barrado**, e são
+coisas diferentes que vale não confundir:
+
+| | O que acontece |
+|---|---|
+| **O cadastro** (a linha em `telegram_cadastros`) | continua ativo. Quem saiu cai em "Cadastros a conferir", com um botão de desligar. **Isto é de propósito:** é esse cadastro que deixa a pessoa pedir o último contracheque ao robô |
+| **O envio** (o que a empresa manda) | **barrado**, desde a decisão dele de 17/11 — ver a seção da trava, acima |
+
+Quem é desligado da empresa sai da lista de gestão, mas o Telegram dela
+continua ligado e ela cai em **"Cadastros a conferir"**, com um botão de
+desligar.
+
+O motivo de não ser automático: **quem acabou de sair ainda costuma precisar do
+último contracheque pelo robô.** Cortar o Telegram no momento do desligamento
+tiraria isso dela — e o robô entrega contracheque a quem pede, não é aviso que
+a empresa manda. A tela agora explica isso em voz alta, no próprio cartão.
+
+Se ele decidir que quer automático, é uma mudança pequena, **mas é decisão
+dele** e tem esse custo junto.
+
+---
+
 ## Como esta memória nasceu — 05/10/2026
 
 O dono abriu um chat para estas aplicações e pediu duas coisas:
@@ -525,3 +1050,12 @@ Isso se faz **em fases, cada uma segura sozinha, sem mexer em pasta**:
 - **Make quebrava JSON com aspas** na mensagem do `/telegram/enviar`.
   Conserto: a rota aceita formulário e upload, além de JSON, e destrava `\n`
   literal. Sem data.
+
+## 27/11/2026 — (chat do Financeiro) tipo novo `erp.contrato_assinatura`
+
+Política **WhatsApp**: leva o link do contrato de empreita e o código de 6
+dígitos para quem assina — o empreiteiro, que é de fora e não tem o Telegram
+do bot, e o colaborador que assina pela empresa. Decisão do dono: *"vai ser o
+WhatsApp mesmo. WhatsApp e e-mail"*. Quem manda é
+`app/apps/erp/core/titulos/contrato_assinatura.py`. Detalhe em
+`app/apps/erp/HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).

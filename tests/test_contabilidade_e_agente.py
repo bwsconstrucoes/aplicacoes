@@ -37,7 +37,9 @@ def test_todo_template_diz_o_que_espera_de_volta_e_em_quantos_dias():
     for chave, t in ct.TEMPLATES.items():
         assert t["espera"], f"{chave} não diz que documento espera"
         assert t["prazo"] >= 1, f"{chave} sem prazo"
-        assert t["cobrancas"] >= 1, f"{chave} sem teto de cobrança"
+        # 02/12/2026: o complemento (o aviso assinado que seguiu depois da
+        # rescisão) não espera resposta — fecha ao sair, sem cobrança.
+        assert t["cobrancas"] >= 1 or t.get("sem_retorno"), f"{chave} sem teto de cobrança"
         assert t["conferir"], f"{chave} não diz o que conferir no retorno"
         assert len(t["explicacao"]) > 10, f"{chave} sem explicação em português"
 
@@ -79,7 +81,7 @@ def test_seis_das_oito_rotinas_nao_usam_ia():
     documento (a rotina de conferência) e ler documento de identidade."""
     sem_ia = [k for k, v in ag.ROTINAS.items() if not v["usa_ia"]]
     assert set(sem_ia) == {"triagem", "despacho", "cobranca", "caixa",
-                           "vigia", "relatorio"}
+                           "vigia", "relatorio", "ajuste_crivel"}
     assert {k for k, v in ag.ROTINAS.items() if v["usa_ia"]} == {
         "leitura", "conferencia"}
 
@@ -133,15 +135,38 @@ def pessoa(sessao_real, dono):
 
 
 @banco_
-def test_o_agente_nasce_desligado(sessao_real, banco):
-    """Pedido dele com todas as letras: *"a gente não vai começar com ele
-    ativo."* A migração semeia as sete rotinas DESLIGADAS."""
-    for r in ag.configuracao(sessao_real):
-        assert r["modo"] == "DESLIGADA", f"a rotina {r['chave']} nasceu ligada"
+def test_o_agente_nasce_ligado_como_ele_decidiu(sessao_real, banco):
+    """Ele começou com tudo desligado (*"a gente não vai começar com ele
+    ativo"*, migração 090) e, em 20/11/2026, mandou ligar: *"Vamos botar para
+    funcionar."* A migração 117 liga, em SUGERE, só as rotinas que não mandam
+    nada para fora; a cobrança (e-mail à contabilidade, WhatsApp à obra) e a
+    caixa continuam como ele deixou."""
+    modos = {r["chave"]: r["modo"] for r in ag.configuracao(sessao_real)}
+    for chave in ("triagem", "despacho", "vigia", "relatorio"):
+        assert modos[chave] == "SUGERE", chave
+    # 21/11/2026 (migração 123), ele: *"sim, vamos deixar as rotinas
+    # automáticas"* — a cobrança e a leitura do e-mail passam a FAZER.
+    for chave in ("cobranca", "caixa"):
+        assert modos[chave] == "FAZ", chave
+    assert modos.get("leitura", "DESLIGADA") == "DESLIGADA"
+    # 26/11/2026 (migração 129), ele: *"A conclusão (…) pode. Mas é bom dar
+    # destaque tudo que for feito pelo agente."* — a conferência FAZ.
+    assert modos["conferencia"] == "FAZ"
+
+
+@banco_
+def test_a_conferencia_existe_e_pode_ser_desligada(sessao_real, dono):
+    """Construída em 26/11/2026 (`conferencia_retorno.py`)."""
+    ag.definir(sessao_real, "conferencia", modo_novo="DESLIGADA", usuario=dono)
+    assert ag.modo(sessao_real, "conferencia") == "DESLIGADA"
+    ag.definir(sessao_real, "conferencia", modo_novo="FAZ", usuario=dono)
+    assert ag.modo(sessao_real, "conferencia") == "FAZ"
 
 
 @banco_
 def test_rodar_com_tudo_desligado_nao_faz_nada_e_diz_isso(sessao_real, dono):
+    for r in ag.configuracao(sessao_real):
+        ag.definir(sessao_real, r["chave"], modo_novo="DESLIGADA", usuario=dono)
     r = ag.rodar(sessao_real, dono)
     assert r["rotinas_ligadas"] == []
     assert "não fez" in r["aviso"]
@@ -172,7 +197,9 @@ def test_pedido_nao_sai_pela_metade(sessao_real, dono):
     with pytest.raises(ErroValidacao) as e:
         ct.abrir(sessao_real, {"template": "ASSINATURA_CTPS",
                                "colaborador_id": c.id}, dono)
-    assert "nº do PIS" in str(e.value) and "cargo" in str(e.value)
+    assert "cargo" in str(e.value)
+    # o PIS deixou de ser exigido em 19/11/2026: o eSocial é feito com o CPF
+    assert "PIS" not in str(e.value)
 
 
 @banco_
@@ -200,7 +227,12 @@ def test_o_que_falta_para_pedir_e_consultavel_antes_de_tentar(sessao_real, dono,
     outro = sessao_real.get(Colaborador, pessoa.id)
     outro.pis = None
     sessao_real.flush()
-    assert "nº do PIS" in ct.o_que_falta_para_pedir(
+    # sem o PIS o pedido sai (19/11/2026: o eSocial é feito com o CPF) …
+    assert ct.o_que_falta_para_pedir(sessao_real, "ASSINATURA_CTPS", outro) == []
+    # … e sem o cargo, não
+    outro.cargo_id = None
+    sessao_real.flush()
+    assert "cargo" in ct.o_que_falta_para_pedir(
         sessao_real, "ASSINATURA_CTPS", outro)
 
 
@@ -275,9 +307,22 @@ def test_retorno_sem_nada_lido_fica_sem_conferencia_e_a_tela_sabe(sessao_real,
 @banco_
 def test_concluir_o_desligamento_move_a_etapa(sessao_real, dono, pessoa):
     """O template manda, e é o retorno da contabilidade que fecha o ciclo."""
+    import datetime as _dt
     from app.apps.erp.core.cadastros import pessoas as svc
-    svc.desligar(sessao_real, pessoa.id, {"data_saida": "2026-11-30",
-                                          "ultimo_dia": "2026-11-30",
+    # DATA RELATIVA A HOJE: era "2026-11-30" fixa, e deixou de ser passado.
+    saiu = (_dt.date.today() - _dt.timedelta(days=2)).isoformat()
+    # a pessoa da fixture foi admitida HOJE; para ter saído há dois dias, a
+    # admissão tem de ser antes disso.
+    from sqlalchemy import text as _text
+    antes = _dt.date.today() - _dt.timedelta(days=60)
+    sessao_real.execute(_text("UPDATE colaborador_vinculos SET admissao = :a "
+                              " WHERE colaborador_id = :c"),
+                        {"a": antes, "c": pessoa.id})
+    pessoa.admissao = antes
+    sessao_real.flush()
+    sessao_real.expire_all()
+    svc.desligar(sessao_real, pessoa.id, {"data_saida": saiu,
+                                          "ultimo_dia": saiu,
                                           "forma_desligamento": "AVISO_TRABALHADO"}, dono)
     r = ct.abrir(sessao_real, {"template": "DESLIGAMENTO",
                                "colaborador_id": pessoa.id,
@@ -287,6 +332,27 @@ def test_concluir_o_desligamento_move_a_etapa(sessao_real, dono, pessoa):
     fim = ct.concluir(sessao_real, r["id"], dono)
     assert pessoa.etapa == "DESLIGADO"
     assert fim["concluido"] is True
+
+
+@banco_
+def test_concluir_o_desligamento_NAO_desliga_quem_cumpre_aviso(sessao_real,
+                                                               dono, pessoa):
+    """⚑ 19/11/2026. A rescisão pode voltar antes do último dia. Mover a etapa
+    para "Desligado" aí tiraria do ponto quem ainda trabalha o aviso prévio —
+    o mesmo defeito de 17/11, por outra porta. Quem desliga é a DATA."""
+    import datetime as _dt
+    from app.apps.erp.core.cadastros import pessoas as svc
+    sai = (_dt.date.today() + _dt.timedelta(days=10)).isoformat()
+    svc.desligar(sessao_real, pessoa.id, {"data_saida": sai, "ultimo_dia": sai,
+                                          "forma_desligamento": "AVISO_TRABALHADO"}, dono)
+    r = ct.abrir(sessao_real, {"template": "DESLIGAMENTO",
+                               "colaborador_id": pessoa.id,
+                               "dados": {"forma_desligamento": "AVISO_TRABALHADO"}},
+                 dono)
+    ct.receber(sessao_real, r["id"], dono, lido={"cpf": CPF_A})
+    fim = ct.concluir(sessao_real, r["id"], dono)
+    assert fim["concluido"] is True
+    assert pessoa.etapa != "DESLIGADO" and pessoa.situacao == "ATIVO"
 
 
 @banco_
@@ -316,6 +382,8 @@ def test_cancelar_exige_motivo(sessao_real, dono, pessoa):
 # ---------------------------------------------------------------------------
 @banco_
 def test_a_cobranca_desligada_nao_faz_nada(sessao_real, dono):
+    # Desde a migração 123 ela nasce ligada; aqui se confere o "desligada".
+    ag.definir(sessao_real, "cobranca", modo_novo="DESLIGADA", usuario=dono)
     r = ag.rodar_cobranca(sessao_real, dono)
     assert r == {"modo": "DESLIGADA", "olhou": 0, "cobrou": 0, "sugeriu": 0}
 
@@ -392,15 +460,25 @@ def test_a_triagem_aponta_desligamento_de_quem_ja_saiu(sessao_real, dono, pessoa
     WhatsApp, e o pedido anda um dia por pergunta."""
     from app.apps.erp.core import pessoal_solicitacoes as sp
     from app.apps.erp.core.cadastros import pessoas as svc
-    svc.desligar(sessao_real, pessoa.id, {"data_saida": "2026-11-30",
-                                          "forma_desligamento": "AVISO_TRABALHADO"},
+    # ⚠️ DATAS RELATIVAS A HOJE, e isto é CONSERTO de 01/12/2026 — a lição já
+    # estava escrita na fixture `pessoa` logo acima e não foi seguida aqui.
+    #
+    # Era `data_saida: "2026-11-30"`, data fixa, enquanto a pessoa é admitida
+    # HOJE. Funcionou enquanto "hoje" foi novembro; no dia 1º de dezembro a
+    # saída passou a ser ANTES da entrada, e o banco recusou com razão
+    # (`colaborador_vinculos_check`: demissão >= admissão). Nada no código
+    # tinha mudado — só o calendário virou o mês.
+    saida = date.today()
+    svc.desligar(sessao_real, pessoa.id,
+                 {"data_saida": saida.isoformat(),
+                  "forma_desligamento": "AVISO_TRABALHADO"},
                  dono)
     p = sp.abrir(sessao_real, {
         "tipo": "DESLIGAMENTO", "colaborador_id": pessoa.id,
         "forma_desligamento": "Demissão com Aviso Trabalhado",
         # Obrigatório desde 15/11/2026 — a trava do bug do ponto.
         "continua_prestador": "Não, está saindo da empresa",
-        "aviso_previo": "2026-12-01"}, dono)
+        "aviso_previo": (saida + timedelta(days=1)).isoformat()}, dono)
     r = ag.triagem(sessao_real, p["id"])
     assert any("já está desligado" in x for x in r["incoerencias"])
 
@@ -439,7 +517,7 @@ def test_a_triagem_nao_julga_merito(sessao_real, dono, pessoa):
     p = sp.abrir(sessao_real, {"tipo": "ALTERACAO_CARGO",
                                "colaborador_id": pessoa.id,
                                "cargo_pleiteado_id": pessoa.cargo_id,
-                               "data_inicio": "2026-06-01",
+                               "data_inicio": (date.today() + timedelta(days=10)).isoformat(),
                                "justificativa": "merece"}, dono)
     r = ag.triagem(sessao_real, p["id"],
                    {"cargo_id": pessoa.cargo_id, "salario": "90.000,00"})
@@ -630,3 +708,41 @@ def test_o_aviso_de_atraso_e_so_da_assinatura_de_ctps():
     c = _Pessoa(date.today() - timedelta(days=90))
     for outro in ("DEPENDENTE", "CONJUGE", "ALTERACAO_CARGO"):
         assert ct.avisos_do_pedido(None, outro, c) == []
+
+
+# ---------------------------------------------------------------------------
+# 26/11/2026 — o relógio do agente foge das batidas do ponto
+# ---------------------------------------------------------------------------
+def test_a_caixa_roda_de_hora_em_hora_so_em_dia_util_e_fora_das_batidas():
+    """Ele: *"de hora em hora, mas sempre protegendo o horário de batida do
+    ponto (…) 7 horas, meio-dia, 13 horas, 16 horas ou 17 horas (…) não
+    precisa no final de semana."*"""
+    from datetime import datetime
+    from app.apps.erp.core import agente_dp as ag
+    qua = lambda h, m: datetime(2026, 11, 25, h, m)          # quarta-feira
+    assert ag.vez_da_caixa(qua(8, 30)) == "2026-11-25 08:30"
+    assert ag.vez_da_caixa(qua(9, 10)) == "2026-11-25 08:30", "ainda vale a vez das 8h30"
+    assert ag.vez_da_caixa(qua(14, 45)) == "2026-11-25 14:30"
+    for h, m in ((7, 0), (7, 15), (12, 5), (13, 10), (16, 0), (16, 50), (17, 10)):
+        assert ag.em_janela_de_batida(qua(h, m)), (h, m)
+        assert ag.vez_da_caixa(qua(h, m)) is None, (h, m)
+    assert ag.vez_da_caixa(datetime(2026, 11, 28, 9, 30)) is None, "sábado não roda"
+    assert ag.vez_da_caixa(datetime(2026, 11, 29, 9, 30)) is None, "domingo não roda"
+
+
+def test_a_rodada_diaria_nao_cai_mais_na_batida_das_sete(monkeypatch):
+    from datetime import datetime
+    from app.apps.erp.core import agente_dp as ag
+    monkeypatch.setitem(ag._rodada, "dia", None)
+    assert ag.precisa_da_rodada(datetime(2026, 11, 25, 7, 5)) is False
+    assert ag.precisa_da_rodada(datetime(2026, 11, 25, 8, 10)) is False
+    assert ag.precisa_da_rodada(datetime(2026, 11, 25, 8, 30)) is True
+    assert ag.precisa_da_rodada(datetime(2026, 11, 25, 12, 10)) is False
+
+
+def test_o_relogio_da_fila_chama_o_agente():
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core.comum import tarefas, trabalhos
+    trabalhos.registrar_todos()
+    assert agente_dp.tique_do_relogio in tarefas._RELOGIO
+    assert "agente_dp_caixa" in tarefas._EXECUTORES

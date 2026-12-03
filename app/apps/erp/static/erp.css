@@ -1054,12 +1054,59 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
 .quadro-mes td.q-fechado { background: var(--verde-palido, #E8F6EE);
                            border-color: var(--verde, #1C6B3C); }
 .quadro-mes td.q-aberto { background: #fff; border: 1px dashed var(--verde, #1C6B3C); }
+/* COMEÇADO: o dia existe (alguém mandou foto) mas ninguém escreveu o relato.
+   Continua devendo diário, então a cor fica do lado do vermelho — âmbar, e não
+   verde: verde diria "resolvido", e não está. */
+.quadro-mes td.q-comecado { background: var(--ambar-palido, #FFF1D6);
+                            border-color: var(--ambar, #8A5A00); }
 .quadro-mes td.q-descanso, .quadro-mes td.q-sem_expediente {
   background: var(--fundo-suave, #F4F6FA); }
 .quadro-mes td.q-fora { background: transparent; border-color: transparent;
                         cursor: default; }
 .quadro-mes td:hover { outline: 2px solid var(--azul, #31507F); }
 .quadro-mes td.q-fora:hover { outline: 0; }
+/* O nome da obra é botão: leva para a obra, no mês do último diário dela.
+   ⚠️ `padding: 0` e `line-height: 1` não são enfeite: o botão herda o padding
+   do `.link-btn`, fica mais alto que a linha de 18 px do celular e TRANSBORDA
+   por cima da linha de baixo — a obra de cima ficava impossível de clicar,
+   porque o botão da obra seguinte recebia o toque. Pego dirigindo a tela. */
+.quadro-mes .obra-col .obra-ir {
+  flex: 1; min-width: 0; text-align: left; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font: inherit;
+  padding: 0; line-height: 1; height: 100%;
+}
+.quadro-mes .obra-col { overflow: hidden; }
+
+/* ---------------------------------------------------------------------------
+   O QUADRO NO CELULAR (26/11/2026)
+
+   ⚑ Ele, olhando no telefone: *"na hora que abre, ele abre no quadro do mês
+   (…) não é boa a visualização no mês. Aliás, no celular. A tela ficou um
+   pouquinho maior do que deveria."*
+
+   A conta explica: a coluna da obra pedia 150–190 px e cada dia, 22 px. Um mês
+   de 31 dias dava ~680 px numa tela de 368 px úteis — **apareciam 7 dias**, e o
+   resto só rolando uma faixa estreita. Quem abria no celular via a primeira
+   semana e achava que era isso.
+
+   Aqui o mês INTEIRO cabe: a coluna da obra encolhe (o nome continua inteiro
+   no toque e no `title`) e o dia vira uma barrinha de 9 px — alta o bastante
+   para marcar presença, estreita o bastante para o mês caber. O alvo de dedo
+   passa a ser o NOME DA OBRA, que abre a obra e o calendário de dias grandes.
+   --------------------------------------------------------------------------- */
+.quadro-mes .so-estreito { display: none; }
+@media (max-width: 640px) {
+  .quadro-mes { border-spacing: 1px; font-size: 10px; }
+  .quadro-mes thead th { width: 8px; min-width: 8px; font-size: 7px; }
+  .quadro-mes .obra-col { min-width: 46px; max-width: 46px; padding-right: 4px; }
+  .quadro-mes tbody td { width: 8px; min-width: 8px; height: 18px; border-radius: 2px; }
+  .quadro-mes tbody .obra-col { height: 18px; }
+  /* O número de dias em falta por obra sai da linha no celular — ele já está
+     no alto do cartão, somado, e aqui roubaria a largura de três dias. */
+  .quadro-mes .obra-col .etiqueta { display: none; }
+  .quadro-mes .so-largo { display: none; }
+  .quadro-mes .so-estreito { display: inline; font-weight: 700; }
+}
 
 /* A lista de obras achadas na busca da coluna da esquerda. */
 .busca-achados .achado {
@@ -1125,6 +1172,8 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
    vermelho, e só ele. */
 .cal-dia.fechado { background: var(--verde-palido, #E8F6EE); border-color: var(--verde, #1C6B3C);
                    color: var(--verde, #1C6B3C); font-weight: 600; }
+.cal-dia.comecado { background: var(--ambar-palido, #FFF1D6);
+                    border-color: var(--ambar, #8A5A00); font-weight: 700; }
 .cal-dia.aberto { background: #fff; border: 1px dashed var(--verde, #1C6B3C);
                   color: var(--verde, #1C6B3C); font-weight: 600; }
 .cal-dia.descanso { background: var(--fundo-suave, #F4F6FA); color: var(--tinta-suave, #5A6B85); }
@@ -1152,6 +1201,8 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
 .cal-amostra.aberto { background: #fff; border: 1px dashed var(--verde, #1C6B3C); }
 .cal-amostra.falta { background: var(--vermelho-palido, #FDECEC);
                      border-color: var(--vermelho, #A32020); }
+.cal-amostra.comecado { background: var(--ambar-palido, #FFF1D6);
+                        border-color: var(--ambar, #8A5A00); }
 .cal-amostra.descanso, .cal-amostra.sem_expediente {
   background: var(--fundo-suave, #F4F6FA); }
 
@@ -1218,3 +1269,224 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
 .achado-diario small { display: block; color: var(--cinza); font-size: 11.5px; }
 .achado-diario small.onde { margin-top: 3px; color: var(--tinta); }
 .achado-diario small.onde i { color: var(--cinza); font-style: normal; }
+
+
+/* ---------------------------------------------------------------------------
+   O MAPA DE COTAÇÃO NO FORMATO DA PLANILHA, E EM TELA CHEIA (20/11/2026)
+   Pedido do dono: cotação com 30, 40 insumos e 5, 6 fornecedores não cabe num
+   quadro pequeno — "tem que ter um modal que expanda na tela, para facilitar a
+   visualização e o preenchimento".
+   --------------------------------------------------------------------------- */
+.rolagem-mapa { overflow: auto; max-height: 68vh; border: 1px solid var(--borda); border-radius: var(--raio-p); }
+.mapa.planilha { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.mapa.planilha th, .mapa.planilha td { border-right: 1px solid var(--borda); border-bottom: 1px solid var(--borda); }
+.mapa.planilha thead { position: sticky; top: 0; z-index: 4; }
+.mapa.planilha thead th { background: #EEF2F8; font-size: 11px; padding: 3px 6px; }
+.mapa.planilha tr.cab-forn th { text-align: center; font-weight: 500; }
+.mapa.planilha tr.cab-forn th.rot { text-align: right; font-weight: 700; color: var(--tinta-suave);
+  text-transform: uppercase; letter-spacing: .04em; font-size: 10px; position: sticky; left: 0; z-index: 5; }
+.mapa.planilha tr.cab-forn.total th { background: #E3EAF5; font-size: 12.5px; }
+.mapa.planilha .nome-forn { font-weight: 700; font-size: 11.5px; max-width: 170px; margin: 0 auto;
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mapa.planilha tr.cab-itens th { background: #DDE5F1; }
+.mapa.planilha td.fixa, .mapa.planilha th.fixa { position: sticky; z-index: 2; background: #fff; }
+.mapa.planilha thead th.fixa { z-index: 5; background: #DDE5F1; }
+.mapa.planilha tbody tr:nth-child(even) td.fixa { background: #FAFBFD; }
+.mapa.planilha td.fixa:nth-child(1), .mapa.planilha th.fixa:nth-child(1) { left: 0; min-width: 62px; max-width: 62px; }
+.mapa.planilha td.fixa:nth-child(2), .mapa.planilha th.fixa:nth-child(2) { left: 62px; min-width: 28px; max-width: 28px; }
+.mapa.planilha td.fixa:nth-child(3), .mapa.planilha th.fixa:nth-child(3) { left: 90px; min-width: 250px; max-width: 300px;
+  box-shadow: 2px 0 0 var(--borda-forte); }
+.mapa.planilha td.subtotal { color: var(--tinta-suave); min-width: 74px; }
+.mapa.planilha td.sem-preco { background: #FBECEA; }
+.mapa.planilha .cel { width: 78px; }
+.rodape-mapa { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
+.rodape-mapa div { background: #F4F7FB; border-radius: var(--raio-p); padding: 8px 10px; }
+.rodape-mapa div.alerta { background: #FBECEA; }
+.rodape-mapa span { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--tinta-suave); font-weight: 600; }
+.rodape-mapa b { font-family: var(--fonte-dados); font-size: 17px; }
+.rodape-mapa small { display: block; color: var(--tinta-suave); font-size: 11px; }
+.barra-mapa { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.solta-proposta { border: 2px dashed var(--borda-forte); border-radius: var(--raio-p); padding: 10px 12px;
+  margin-bottom: 10px; font-size: 13px; background: #FAFBFD; }
+.solta-proposta small { display: block; color: var(--tinta-suave); margin-top: 2px; }
+.solta-proposta.sobre { border-color: var(--azul); background: #EAF1FB; }
+/* Tela cheia: o cartão do mapa cobre tudo, e a barra de botões fica presa embaixo. */
+#cartao-mapa.cheio { position: fixed; inset: 0; z-index: 900; margin: 0; border-radius: 0;
+  display: flex; flex-direction: column; padding: 12px 16px; overflow: hidden; }
+#cartao-mapa.cheio .rolagem-mapa { flex: 1 1 auto; max-height: none; min-height: 0; }
+#cartao-mapa.cheio .cartao-dica { display: none; }
+body.com-mapa-cheio { overflow: hidden; }
+/* Os diálogos desta tela (relatórios, fechar pedido, disparo) trabalham com
+   tabela larga: ocupam quase a tela toda. */
+dialog.largo { width: min(1500px, 97vw); }
+dialog.largo .dlg-corpo { max-height: 86vh; }
+
+/* ===========================================================================
+   OPERADORES E PERFIS — a repaginação de 27/11/2026
+
+   Pedido dele, com as palavras dele: *"essa tela de operadores é bem ruim.
+   Acho ela bagunçada e desorganizada. A forma de seleção das coisas é ruim. A
+   divisão dessas seções tá totalmente solta, sem conexão entre cada área e
+   cada tela"*, e em seguida *"essa tela precisa de uma repaginação completa. a
+   experiência de uso dela é péssima."*
+
+   O que estava ruim, sem rodeio: o cadastro era UM formulário de noventa
+   controles em rolagem única (quem é, o que faz, onde faz, limites, contas do
+   plano, obras, 64 caixinhas de ajuste), e o perfil era uma lista de 39 linhas
+   com um menu suspenso em cada uma, agrupada por áreas que não batiam com os
+   módulos do topo da tela.
+
+   Três peças resolvem isso:
+     · `.dlg-abas`  — o cadastro em quatro perguntas, uma por aba.
+     · `.nivel3`    — os três níveis como botão único, e com COR: cinza fecha,
+                      azul olha, verde mexe. Dá para ler o perfil inteiro de
+                      longe, sem abrir menu nenhum.
+     · `.mod-bloco` — cada módulo numa caixa, com o nome das TELAS que a
+                      marcação abre, que é a conexão que faltava.
+   ======================================================================== */
+.dlg-abas { display: flex; gap: 2px; flex-wrap: wrap; margin: 0 0 14px;
+  border-bottom: 2px solid var(--borda); }
+.dlg-abas button { background: none; border: 0; border-bottom: 3px solid transparent;
+  padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--tinta-suave);
+  cursor: pointer; margin-bottom: -2px; }
+.dlg-abas button:hover { color: var(--tinta); }
+.dlg-abas button.ativa { color: var(--azul); border-bottom-color: var(--azul); }
+.dlg-pagina { display: none; }
+.dlg-pagina.ativa { display: block; }
+
+.nivel3 { display: inline-flex; border: 1px solid var(--borda-forte); border-radius: 8px;
+  overflow: hidden; background: var(--branco); flex: 0 0 auto; }
+.nivel3 input { position: absolute; opacity: 0; pointer-events: none; }
+.nivel3 label { margin: 0; cursor: pointer; }
+.nivel3 label span { display: block; padding: 5px 9px; font-size: 12px; font-weight: 600;
+  color: var(--tinta-suave); border-left: 1px solid var(--borda); white-space: nowrap; }
+.nivel3 label:first-child span { border-left: 0; }
+.nivel3 label:hover span { background: #EEF2FA; }
+.nivel3 input:checked + span { color: #fff; background: var(--cinza); }
+.nivel3 input.n-ler:checked + span { background: var(--azul-claro); }
+.nivel3 input.n-editar:checked + span { background: var(--verde); }
+.nivel3 input:disabled + span { opacity: .35; cursor: not-allowed; }
+
+.mod-bloco { border: 1px solid var(--borda); border-radius: var(--raio-p);
+  margin-bottom: 10px; background: var(--branco); overflow: hidden; }
+.mod-bloco > header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 7px 10px; background: #F4F7FB; border-bottom: 1px solid var(--borda); }
+.mod-bloco > header b { font-size: 13px; }
+.mod-bloco > header .espaco { flex: 1; }
+.mod-linha { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  padding: 7px 10px; border-top: 1px solid #EDF1F7; }
+.mod-linha:first-of-type { border-top: 0; }
+.mod-linha > div { flex: 1 1 240px; min-width: 0; }
+.mod-linha b { font-size: 13px; }
+.mod-linha .abre { display: block; font-size: 11.5px; color: var(--azul-claro); }
+.mod-linha .abre b { font-weight: 700; font-size: 11.5px; }
+.mod-linha .dica { margin: 1px 0 0; font-size: 12px; color: var(--tinta-suave); line-height: 1.35; }
+.mod-dentro { padding: 7px 10px; background: #FBFCFE; border-top: 1px dashed var(--borda); }
+.mod-dentro > small { display: block; color: var(--tinta-suave); font-size: 11px;
+  text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-bottom: 4px; }
+
+/* "O que esta pessoa vê": o resumo que o cadastro passou a responder. */
+.ve-caixa { border: 1px solid var(--borda); border-radius: var(--raio-p);
+  background: var(--branco); padding: 10px 12px; }
+.ve-caixa .ve-mod { margin-bottom: 7px; font-size: 12.5px; }
+.ve-caixa .ve-mod:last-child { margin-bottom: 0; }
+.ve-caixa .ve-mod b { display: block; font-size: 12px; }
+.ve-caixa .ve-mod span { color: var(--tinta-suave); }
+@media (max-width: 640px) {
+  .mod-linha > div { flex: 1 1 100%; }
+  .nivel3 label span { padding: 6px 8px; }
+}
+
+/* ===========================================================================
+   CAMPO EXIGIDO — o asterisco (30/11/2026)
+
+   Nasceu no diário, a pedido do dono: tempo e relato passaram a ser exigidos
+   para gravar, e marcar isso na tela é o que evita a pessoa escrever tudo,
+   apertar Gravar e só então descobrir o que faltava.
+
+   Fica no `erp.css` e não na tela do diário de propósito: é formato de campo,
+   e formato de campo é do estilo comum — qualquer tela que precise marcar um
+   campo como exigido usa `<b class="exigido">*</b>` no rótulo e a legenda
+   `<p class="legenda-exigido">` perto do botão de gravar.
+   =========================================================================== */
+.exigido { color: var(--vermelho); font-weight: 700; margin-left: 2px; }
+.legenda-exigido { font-size: 12px; color: var(--tinta-suave); margin: 6px 0 0; }
+.legenda-exigido .exigido { margin-left: 0; }
+
+/* ===========================================================================
+   CAMPO LIDO — o valor como DOCUMENTO, não como formulário cinza (02/12/2026)
+
+   Pedido do dono, sobre a tela de quem fiscaliza: *"as informações, na tela de
+   preenchimento, não estariam da forma que é apresentada hoje. Porque não
+   seriam mais campos, seriam já o diário meio que preenchido."*
+
+   O ganho não é só de quem é de fora: campo desabilitado é um convite que não
+   abre — a pessoa clica, não acontece nada, e a tela parece quebrada. Quem só
+   OLHA (perfil de leitura) ganha o mesmo.
+   =========================================================================== */
+.campo-lido { padding: 7px 0 2px; white-space: pre-wrap; line-height: 1.45;
+              border-bottom: 1px solid var(--borda); }
+.campo-lido.sem-valor { color: var(--tinta-suave); }
+
+/* ===========================================================================
+   O DIÁRIO COMO DOCUMENTO — UM BLOCO SÓ (02/12/2026)
+
+   Pedido do dono, sobre a tela que a fiscalização abre pelo link: *"que
+   tivesse mais com cara de diário final (…) condensar, colocando as
+   informações todas num bloco só, como se fosse o bloco do dia (…) o
+   cabeçalho com os dados da obra mais resumido, conforme similar ao que
+   aparece no diário impresso, dando destaque apenas ao bloco do registro da
+   fiscalização. (…) tirar as cores."*
+
+   ⚑ SEM COR É A REGRA, não a falta de capricho: num documento a cor é
+   hierarquia. O azul de "preenchido pelo sistema" e o âmbar da fiscalização
+   servem a quem LANÇA — dizem onde se digita e onde não. Quem lê o diário
+   pronto não digita em lugar nenhum, então a única cor que sobra é a da
+   caixa da fiscalização, que tem outro dono. Tirar as outras é o que faz a
+   dela significar alguma coisa.
+   =========================================================================== */
+.cartao.documento { background: #fff; }
+.cabeca-doc { display: flex; align-items: baseline; gap: 10px;
+              flex-wrap: wrap; justify-content: space-between; }
+.cabeca-doc h3 { margin: 0; }
+
+/* A identificação curta, na forma do papel: rótulo miúdo em cima, valor
+   embaixo, tudo dentro de um quadro com fio — é o `.topo` do RDO. */
+/* ⚑ O FIO VAI EM CADA CÉLULA, e não num vão de 1px sobre fundo cinza: com
+   `auto-fit`, a última linha quase nunca fecha, e o vão virava uma faixa
+   cinza vazia atravessando a ficha. Medido na tela antes de trocar. */
+.ficha-doc {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin-top: 10px; border: 1px solid var(--borda, #E6EAF2);
+  border-width: 1px 0 0 1px;
+}
+.ficha-doc > div {
+  background: #fff; padding: 5px 9px; min-width: 0;
+  border: 1px solid var(--borda, #E6EAF2); border-width: 0 1px 1px 0;
+}
+.ficha-doc span {
+  display: block; font-size: 10.5px; color: var(--tinta-suave, #5A6B85);
+  text-transform: uppercase; letter-spacing: .3px;
+}
+.ficha-doc b { font-size: 13.5px; word-break: break-word; }
+
+.corpo-doc { margin-top: 14px; }
+.corpo-doc h4 {
+  margin: 0 0 8px; font-size: 12px; letter-spacing: .6px;
+  text-transform: uppercase; color: var(--tinta-suave, #5A6B85);
+  border-bottom: 1px solid var(--borda, #E6EAF2); padding-bottom: 4px;
+}
+.parte-doc { margin-top: 10px; }
+.parte-doc > span {
+  display: block; font-size: 11px; font-weight: 700; letter-spacing: .3px;
+  text-transform: uppercase; color: var(--tinta-suave, #5A6B85);
+}
+.texto-doc { white-space: pre-wrap; line-height: 1.5; margin-top: 2px; }
+.texto-doc.sem-valor { color: var(--tinta-suave, #5A6B85); }
+
+/* Duas colunas para a contagem — equipamento e efetivo saem assim no papel,
+   e numa lista de doze funções uma coluna só vira rolagem à toa. */
+.colunas-doc { margin-top: 3px; columns: 2; column-gap: 20px;
+               line-height: 1.6; }
+.colunas-doc > div { break-inside: avoid; }
+@media (max-width: 560px) { .colunas-doc { columns: 1; } }
