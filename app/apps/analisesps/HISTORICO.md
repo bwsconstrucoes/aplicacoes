@@ -12292,6 +12292,9 @@ somente Solicitações de uma conta especifica"*.
   mesma troca: o dele (ir à folha escolhida) e o do formulário em volta (reenviar para a
   folha ABERTA) — e o segundo vencia. Entrou junto com o 13º (leva 285). O formulário não
   se envia mais; só o seletor navega. Teste em `test_analisesps_folha_decimo.py`.
+- **Publicada em 03/12/2026** (sem migração). Nesta máquina nova, 42 testes de outras
+  áreas (certificado, emissão, Pix, ponto) falharam pela biblioteca de criptografia
+  reinstalada à força — falham igual na `main` pura; o GitHub Actions é a conferência.
 
 #### Leva 295 — Comprovantes: a página baixada fica guardada, abre na janela, e "Por que não baixou?" (02/12/2026)
 
