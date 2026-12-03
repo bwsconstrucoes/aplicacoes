@@ -33,13 +33,14 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**NADA FALTA PUBLICAR NESTA ÁREA (02/12/2026, 2ª leva).** Foi para a `main`:
-a tela do fiscal servida pela PRÓPRIA tela do diário em modo só-leitura (a
-inventada foi apagada), as duas bombas de calendário consertadas, e o resto da
-leva de 02/12. **Sem migração nova** — a 134 (`diario_links`) foi publicada
-antes e ele já apertou o botão. A `main` tinha andado com uma leva do Análise de
-SPs; foi trazida para o ramo, juntou sem conflito, e a suíte inteira com banco
-de verdade deu **13.518 passados, 272 pulados, zero falhas (RC=0)**.
+**NADA FALTA PUBLICAR NESTA ÁREA (03/12/2026).** A última leva foi para a
+`main`: o **bloco único com cara de documento** na tela da fiscalização e a
+**foto do anexo que nunca mais é cortada**, com a regra nova de quantas cabem
+por folha. **Sem migração nova** — a 134 (`diario_links`) foi publicada antes e
+ele já apertou o botão; a **135 é da mensageria**, não desta área. A `main`
+tinha andado duas vezes (Análise de SPs e mensageria); as duas vieram para o
+ramo sem conflito, e a suíte inteira com banco de verdade deu **13.611
+passados, 274 pulados, zero falhas (RC=0)**.
 
 **JÁ PUBLICADO, mas ainda esperando UMA AÇÃO DELE (de 24/11/2026):** o espelho
 da C. Diários — a aba corrigida, treze campos novos e a fase — está na `main` e
