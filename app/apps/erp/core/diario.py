@@ -1690,6 +1690,8 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
                 SELECT descricao, quantidade, observacao
                   FROM diario_equipamentos WHERE diario_id = :i ORDER BY id""",
                 i=linha["id"]) or [])]
+        fotos_do_dia = (_fotos_do_papel(s, linha["id"])
+                        if linha is not None else [])
         paginas.append({
             # "FOLHA 1/1", que o modelo do órgão imprime. Contada aqui, e não
             # na folha de estilo: o número da folha dentro do laço do template
@@ -1730,7 +1732,11 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
             # layout que a gente já trabalhou."* Por isso as fotos vêm na
             # página, mas o modelo as desenha DEPOIS da folha do dia, em
             # folha própria — os três quadros da folha continuam intocados.
-            "fotos": (_fotos_do_papel(s, linha["id"]) if linha is not None else []),
+            "fotos": fotos_do_dia,
+            # As folhas do anexo já repartidas pela regra — ver
+            # `diario_fotos.folhas_do_anexo`. O modelo não decide quantas
+            # cabem: quem decide é a medição que está lá.
+            "folhas_fotos": _folhas_do_anexo(fotos_do_dia),
             "material": material_recebido(s, obra_id, dia),
             "correcoes": _correcoes(s, linha["id"]) if linha else [],
         })
@@ -1994,6 +2000,12 @@ def importado_conta(efetivo: dict[str, Any],
     existe e conta inteira, como sempre contou.
     """
     return not bool(efetivo.get("por_funcao")) and bool(importado)
+
+
+def _folhas_do_anexo(fotos: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """As folhas do anexo fotográfico, já repartidas pela regra."""
+    from app.apps.erp.core import diario_fotos as svc_fotos
+    return svc_fotos.folhas_do_anexo(fotos)
 
 
 def _fotos_do_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:

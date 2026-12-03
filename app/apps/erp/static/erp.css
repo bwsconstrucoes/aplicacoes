@@ -1427,3 +1427,66 @@ dialog.largo .dlg-corpo { max-height: 86vh; }
 .campo-lido { padding: 7px 0 2px; white-space: pre-wrap; line-height: 1.45;
               border-bottom: 1px solid var(--borda); }
 .campo-lido.sem-valor { color: var(--tinta-suave); }
+
+/* ===========================================================================
+   O DIÁRIO COMO DOCUMENTO — UM BLOCO SÓ (02/12/2026)
+
+   Pedido do dono, sobre a tela que a fiscalização abre pelo link: *"que
+   tivesse mais com cara de diário final (…) condensar, colocando as
+   informações todas num bloco só, como se fosse o bloco do dia (…) o
+   cabeçalho com os dados da obra mais resumido, conforme similar ao que
+   aparece no diário impresso, dando destaque apenas ao bloco do registro da
+   fiscalização. (…) tirar as cores."*
+
+   ⚑ SEM COR É A REGRA, não a falta de capricho: num documento a cor é
+   hierarquia. O azul de "preenchido pelo sistema" e o âmbar da fiscalização
+   servem a quem LANÇA — dizem onde se digita e onde não. Quem lê o diário
+   pronto não digita em lugar nenhum, então a única cor que sobra é a da
+   caixa da fiscalização, que tem outro dono. Tirar as outras é o que faz a
+   dela significar alguma coisa.
+   =========================================================================== */
+.cartao.documento { background: #fff; }
+.cabeca-doc { display: flex; align-items: baseline; gap: 10px;
+              flex-wrap: wrap; justify-content: space-between; }
+.cabeca-doc h3 { margin: 0; }
+
+/* A identificação curta, na forma do papel: rótulo miúdo em cima, valor
+   embaixo, tudo dentro de um quadro com fio — é o `.topo` do RDO. */
+/* ⚑ O FIO VAI EM CADA CÉLULA, e não num vão de 1px sobre fundo cinza: com
+   `auto-fit`, a última linha quase nunca fecha, e o vão virava uma faixa
+   cinza vazia atravessando a ficha. Medido na tela antes de trocar. */
+.ficha-doc {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin-top: 10px; border: 1px solid var(--borda, #E6EAF2);
+  border-width: 1px 0 0 1px;
+}
+.ficha-doc > div {
+  background: #fff; padding: 5px 9px; min-width: 0;
+  border: 1px solid var(--borda, #E6EAF2); border-width: 0 1px 1px 0;
+}
+.ficha-doc span {
+  display: block; font-size: 10.5px; color: var(--tinta-suave, #5A6B85);
+  text-transform: uppercase; letter-spacing: .3px;
+}
+.ficha-doc b { font-size: 13.5px; word-break: break-word; }
+
+.corpo-doc { margin-top: 14px; }
+.corpo-doc h4 {
+  margin: 0 0 8px; font-size: 12px; letter-spacing: .6px;
+  text-transform: uppercase; color: var(--tinta-suave, #5A6B85);
+  border-bottom: 1px solid var(--borda, #E6EAF2); padding-bottom: 4px;
+}
+.parte-doc { margin-top: 10px; }
+.parte-doc > span {
+  display: block; font-size: 11px; font-weight: 700; letter-spacing: .3px;
+  text-transform: uppercase; color: var(--tinta-suave, #5A6B85);
+}
+.texto-doc { white-space: pre-wrap; line-height: 1.5; margin-top: 2px; }
+.texto-doc.sem-valor { color: var(--tinta-suave, #5A6B85); }
+
+/* Duas colunas para a contagem — equipamento e efetivo saem assim no papel,
+   e numa lista de doze funções uma coluna só vira rolagem à toa. */
+.colunas-doc { margin-top: 3px; columns: 2; column-gap: 20px;
+               line-height: 1.6; }
+.colunas-doc > div { break-inside: avoid; }
+@media (max-width: 560px) { .colunas-doc { columns: 1; } }
