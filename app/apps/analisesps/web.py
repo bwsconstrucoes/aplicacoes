@@ -7002,6 +7002,27 @@ def tela_lote():
             conteudo, titulo, quantos = lote.mover_para_novo_lote(conteudo, pedidos)
             aviso = (f"{quantos} SP(s) foram para \"{titulo}\", no topo do lote."
                      if quantos else "Nenhuma das SPs marcadas estava no lote.")
+        elif acao == "enviar_a_usuario":
+            # As marcadas vão para o topo do lote de OUTRA pessoa (03/12/2026) —
+            # ver `lote.enviar_a_outro`. O meu fica como está, a não ser que se
+            # peça para tirar.
+            pedidos = [i.strip() for i in
+                       (request.form.get("ids") or "").split(",") if i.strip()]
+            try:
+                feito = lote.enviar_a_outro(
+                    pedidos, request.form.get("para", ""), quem, pessoa,
+                    tirar_do_meu=request.form.get("tirar") == "1")
+                aviso = (f"{feito['quantas']} SP(s) enviada(s) para {feito['para']} — "
+                         f"estão no topo do lote dele(a), em \"{feito['titulo']}\".")
+                if feito["tirados"]:
+                    aviso += f" {feito['tirados']} saíram do seu lote."
+            except ValueError as e:
+                aviso = f"Não enviei: {e}"
+            except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+                logger.exception("Análise de SPs: falhou enviar o lote a outra pessoa")
+                aviso = f"Não consegui enviar: {e}"
+            # O meu lote já foi gravado (ou não mudou): não sobrescrever.
+            return redirect(url_for("analisesps.tela_lote", aviso=aviso or ""))
         elif acao == "trazer_antigo":
             antigo_ = lote.lote_de_antes().get("conteudo") or ""
             if antigo_.strip():
@@ -7125,10 +7146,21 @@ def tela_lote():
         colunas=_colunas_da_pessoa(), todas_colunas=_TODAS_COLUNAS(),
         painel=painel,
         aviso=request.args.get("aviso") or None,
+        destinatarios=_destinatarios_do_lote(pessoa),
         pode_operar=auth.pode_operar(), nome=auth.nome_atual(),
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
         rc_obras=_obras_por_grupo(montado),
         amanha=_amanha_iso())
+
+
+def _destinatarios_do_lote(pessoa: str) -> list:
+    """Para quem dá para mandar SPs do lote — a tela abre sem a lista se falhar."""
+    from . import lote
+    try:
+        return lote.destinatarios(pessoa) if auth.pode_operar() else []
+    except Exception:  # noqa: BLE001
+        logger.exception("Análise de SPs: não li a lista de usuários para o lote")
+        return []
 
 
 def _amanha_iso() -> str:

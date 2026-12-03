@@ -829,6 +829,18 @@ const LEMBRAR = {
     form.submit();
   });
 
+  // --- Enviar as marcadas ao lote de outro usuário (03/12/2026) --------------
+  const btnEnviarUsuario = document.getElementById("ba-enviar-usuario");
+  if (btnEnviarUsuario) btnEnviarUsuario.addEventListener("click", () => {
+    const ids = idsMarcados();
+    if (!ids) return;
+    const dlg = document.getElementById("dialogo-enviar-usuario");
+    if (!dlg) return;
+    dlg.querySelector("input[name=ids]").value = ids.join(",");
+    dlg.querySelector("#enviar-usuario-quantas").textContent = ids.length + " SP(s)";
+    dlg.showModal();
+  });
+
   // --- Baixar os anexos das marcadas (26/10/2026) ---------------------------
   // O dono: *"selecionar os registros (…) clicar nesse botão e ele vai baixando
   // tudo (…) melhor baixar separado mesmo, sem compilar"*. Uma janela com os

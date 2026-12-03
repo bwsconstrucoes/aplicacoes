@@ -12285,6 +12285,22 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 297 — Lote: "Enviar a outro usuário" (03/12/2026)
+
+- O dono: *"quando eu estivesse no lote, eu queria encaminhar o lote para um outro
+  usuário do sistema (…) selecionaria o lote, aí um botão (…) listaria os usuários e
+  selecionaria e enviaria."*
+- Na barra do Lote, ao lado de "Remover do lote": **"Enviar a outro usuário"** (não
+  "Encaminhar" — esse é o do WhatsApp, na mesma barra). As marcadas vão para o TOPO do
+  lote da outra pessoa, num grupo "Enviado por <nome> em dd/mm às hh:mm". É CÓPIA: o meu
+  fica, a não ser que se marque "tirar do meu lote" na janela. Nada muda na SP.
+- Quem aparece na lista (`lote.destinatarios`): cadastro ativo, com a tela Lote (ou
+  mestre), menos eu. A chave é a mesma do lote (`auth.chave_pessoa` do nome). O envio
+  recusa quem não está na lista.
+- **Decisão minha, dita a ele:** cópia, e não mover. Não há aviso para quem recebe
+  (Telegram, WhatsApp): a pessoa vê ao abrir o Lote.
+- Testes: `test_analisesps_lote_enviar_banco.py`.
+
 #### Leva 296 — Folha: o seletor de folha voltava sempre para a aberta (03/12/2026)
 
 - O dono: *"quero selecionar a folha fim de mês do mês 11 de 2026 (…) toda vida que eu
