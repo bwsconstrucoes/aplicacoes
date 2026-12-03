@@ -802,6 +802,42 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 03/12/2026 — Um teste da Mensageria vermelho na `main`, e o dublê de banco engolindo rotinas do ERP (atravessa áreas)
+
+Achado pelo chat da **Emissão de NFS-e** ao rodar a suíte inteira antes de
+publicar. Nenhum dos dois é da emissão, e **nada foi mexido** — registrado aqui
+porque atravessa áreas, e o aviso detalhado ficou no histórico de cada uma.
+
+**1. Teste vermelho (Mensageria), e já estava.**
+`tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone`
+espera 400 e recebe 500. Conferido numa árvore limpa em `origin/main`: falha
+igual, sem alteração nenhuma da emissão. A rota `/erp/api/mensagens/teste`
+consulta a `mensageria.telegram_cadastros` para decidir se o valor digitado é ID
+de Telegram ou telefone; sem banco, `_montar_url()` levanta e a rota devolve 500.
+O teste dubla `mdb.disponivel`, mas não `mdb.conexao`. Detalhe e as duas saídas
+possíveis em `app/apps/mensageria/HISTORICO.md`, no topo.
+
+**2. O dublê de banco não tem `.mappings()`, e isso esconde rotinas do ERP.**
+Não derruba teste nenhum — é pior que isso: derruba em silêncio. Rodando qualquer
+teste de tela do ERP aparecem dois avisos,
+
+```
+ERP/desligamentos: a virada do dia não rodou
+ERP/readmissão: a liberação dos pedidos antigos não rodou
+AttributeError: 'ResultadoFalso' object has no attribute 'mappings'
+```
+
+porque `desligamentos_do_dia.aplicar` e `pessoal_solicitacoes.liberar_readmissoes_ja_pedidas`
+passaram a usar `.mappings().all()` e o `ResultadoFalso` do `tests/conftest.py`
+não implementa isso. As duas rodam **antes de toda rota do ERP**, e as duas são
+engolidas pelo `except` que registra o aviso. Ou seja: **nenhum teste exercita
+essas duas rotinas**, e um erro dentro delas passa batido até produção.
+
+⚠️ **Isto é do chat do ERP**, e o arquivo é compartilhado (`tests/conftest.py`).
+Acrescentar `mappings()` ao `ResultadoFalso` é mudança que atravessa áreas —
+decidir e medir o estrago é de lá.
+
+
 ### 01/12/2026 — Contar falhas pela linha "FAILED" mente; o código de saída não (atravessa áreas)
 
 Continuação direta da entrada de 28/11 logo abaixo, e pelo mesmo mecanismo:

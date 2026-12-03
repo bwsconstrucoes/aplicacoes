@@ -217,14 +217,19 @@ def mundo(monkeypatch):
 
 
 def _registrar(cliente, **extra):
-    dados = {"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO}
+    """O caminho de registro: ele já cancelou no portal e a tela só anota."""
+    dados = {"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO,
+             "confirmo": "on", "quem_cancela": "portal"}
     dados.update(extra)
     return cliente.post("/emissao/cancelada", data=dados).get_data(as_text=True)
 
 
-def test_a_tela_existe_e_explica_que_nao_cancela_na_prefeitura(cliente):
+def test_a_tela_existe_e_cancela_na_prefeitura_ou_so_registra(cliente):
     corpo = cliente.get(f"/emissao/cancelada?token={TOKEN}").get_data(as_text=True)
-    assert "não cancela nada na prefeitura" in corpo
+    assert "Cancela a nota <b>na prefeitura</b>" in corpo
+    assert "Quem cancela na prefeitura?" in corpo
+    assert "value='sistema'" in corpo and "value='portal'" in corpo
+    assert "CANCELAMENTO PURO" in corpo        # para que serve, em uma linha
     assert "consome o teto da medição" in corpo
 
 
@@ -242,7 +247,7 @@ def test_registrar_marca_o_slot_a_planilha_e_tira_do_omie(cliente, mundo):
     assert aba.escrito == [("L2", "CANCELADA")]
     # o número fora do título do Omie
     assert feito["omie"] == [("CREPEEXU-19", NOTA_CURTO)]
-    assert "cancelada nos três lugares" in corpo
+    assert "cancelada em 3 lugares" in corpo
 
 
 def test_o_numero_curto_acha_a_nota_gravada_no_formato_longo(cliente, mundo):
@@ -477,12 +482,60 @@ def test_homologacao_e_producao_vao_no_pedido():
 
 def test_a_tela_de_cancelamento_pede_confirmacao_e_motivo(cliente, emissao):
     corpo = _tentar_emitir(cliente)
-    assert "Cancelar na prefeitura e emitir" in corpo
+    assert "Tirar a NF 2600000003377 de cena e emitir a nova" in corpo
     assert "NÃO SE DESFAZ" in corpo
     assert "motivo_codigo" in corpo and "motivo_texto" in corpo
     assert "confirmo_cancelamento" in corpo
     # o caminho de escape continua existindo
     assert "Já fiz no portal" in corpo
+
+
+def test_os_dois_mecanismos_sao_oferecidos_com_o_certo_marcado(cliente, emissao):
+    """Pedido dele em 03/12/2026: a tela pergunta se é para cancelar e emitir nova
+    ou apenas substituir — com SUBSTITUIR como padrão, porque é o normal. No valor
+    menor o padrão vira cancelar, porque o município não aceita substituir."""
+    corpo = _tentar_emitir(cliente)           # valor MENOR
+    i_can = corpo.index("value='cancelar'")
+    i_sub = corpo.index("value='substituir'")
+    assert "checked" in corpo[i_can:i_can + 40]
+    assert "checked" not in corpo[i_sub:i_sub + 40]
+    assert "o município NÃO aceita por valor menor" in corpo
+
+    corpo = _tentar_emitir(cliente, valor="20.000,00")   # valor MAIOR
+    i_can = corpo.index("value='cancelar'")
+    i_sub = corpo.index("value='substituir'")
+    assert "checked" in corpo[i_sub:i_sub + 40], "substituir é o padrão"
+    assert "checked" not in corpo[i_can:i_can + 40]
+    # e o cancelamento continua à mão dele — é o caso do tomador errado
+    assert "quando o que mudou foi" in corpo and "tomador" in corpo
+
+
+def test_a_tela_mostra_para_quem_a_nota_nova_sai(cliente, emissao):
+    """⚠️ Em dezembro/2026 uma nota saiu com o CNPJ da BWS no lugar do do cliente e
+    o ISS foi para o município errado. Ver de quem é a nota antes de emitir é a
+    última chance de pegar isso."""
+    corpo = _tentar_emitir(cliente)
+    assert "A nota NOVA sai para:" in corpo
+    assert "qual município cobra o ISS" in corpo
+
+
+def test_tomador_igual_a_propria_bws_barra_a_emissao():
+    """A trava que teria evitado o imposto no município errado. Nota em que o
+    prestador e o tomador são a mesma pessoa é sempre erro de digitação."""
+    from el_nfse_nacional import DadosDPS
+
+    class _R:
+        valor_total = Decimal("1000"); iss = inss = Decimal("0"); federais_retidos = {}
+
+    card = _card()
+    card["cnpj_contratante"] = DadosDPS.prest_cnpj
+    card["tipo_medicao"] = "NORMAL"
+    card["banco"] = "Bradesco"
+    bloqueios = val.checar(card, _R())["bloqueios"]
+    assert any("PRÓPRIA BWS" in b for b in bloqueios)
+
+    card["cnpj_contratante"] = "10572071000112"
+    assert not any("BWS" in b for b in val.checar(card, _R())["bloqueios"])
 
 
 def test_sem_marcar_a_confirmacao_nada_acontece(cliente, emissao, monkeypatch):
@@ -492,3 +545,92 @@ def test_sem_marcar_a_confirmacao_nada_acontece(cliente, emissao, monkeypatch):
     corpo = _tentar_emitir(cliente, ja_fiz_no_portal="on", acao_portal="cancelar")
     assert "não marcou a confirmação" in corpo
     assert chamou == [], "nem a emissão pode começar sem a confirmação"
+
+
+def test_sem_confirmar_nada_e_cancelado(cliente, mundo):
+    _web, feito, aba, _c = mundo
+    corpo = cliente.post("/emissao/cancelada",
+                         data={"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO,
+                               "quem_cancela": "portal"}).get_data(as_text=True)
+    assert "Marque a confirmação" in corpo
+    assert feito["pipefy"] == [] and aba.escrito == []
+
+
+def test_o_sistema_cancela_na_prefeitura_antes_de_marcar_nada(cliente, mundo, monkeypatch):
+    """⚠️ A ordem é a regra: se a prefeitura recusar, nada é marcado aqui dentro.
+    Registro dizendo "cancelada" uma nota que continua válida na prefeitura é pior
+    que registro nenhum."""
+    web, feito, aba, _c = mundo
+    ordem = []
+    monkeypatch.setattr(web, "_ctx_minimo", lambda: {"gc": None, "cred": {},
+                                                     "chave_pem": b"x", "cert_pem": b"x"})
+    monkeypatch.setattr(web._edps, "chave_da_nota", lambda *a, **k: "9" * 50)
+    monkeypatch.setattr(web._edps, "cancelar_nota",
+                        lambda ctx, chave, tk, prod, cod, txt:
+                            ordem.append(("prefeitura", chave, cod)) or {"ok": True})
+    monkeypatch.setattr(web._sub, "cancelar_no_card",
+                        lambda *a, **k: ordem.append(("card",)) or
+                            {"ok": True, "slot": "A", "msg": "slot A"})
+
+    corpo = cliente.post("/emissao/cancelada",
+                         data={"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO,
+                               "confirmo": "on", "quem_cancela": "sistema",
+                               "motivo": "Servico nao prestado nesta medicao"}
+                         ).get_data(as_text=True)
+    assert ordem and ordem[0][0] == "prefeitura", "a prefeitura vem primeiro"
+    assert ordem[0][1] == "9" * 50
+    assert ordem[0][2] == "1"                   # sem marcar, vai como erro na emissão
+    assert "Prefeitura (cancelamento fiscal)" in corpo
+    assert "cancelada em 4 lugares" in corpo
+
+
+def test_servico_nao_prestado_vai_com_o_codigo_2(cliente, mundo, monkeypatch):
+    web, _feito, _aba, _c = mundo
+    visto = []
+    monkeypatch.setattr(web, "_ctx_minimo", lambda: {"gc": None, "cred": {},
+                                                     "chave_pem": b"x", "cert_pem": b"x"})
+    monkeypatch.setattr(web._edps, "chave_da_nota", lambda *a, **k: "9" * 50)
+    monkeypatch.setattr(web._edps, "cancelar_nota",
+                        lambda ctx, chave, tk, prod, cod, txt: visto.append(cod))
+    cliente.post("/emissao/cancelada",
+                 data={"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO,
+                       "confirmo": "on", "quem_cancela": "sistema",
+                       "motivo_codigo_2": "on",
+                       "motivo": "Servico nao prestado nesta medicao"})
+    assert visto == ["2"]
+
+
+def test_prefeitura_recusando_nao_marca_nada(cliente, mundo, monkeypatch):
+    web, feito, aba, _c = mundo
+    monkeypatch.setattr(web, "_ctx_minimo", lambda: {"gc": None, "cred": {},
+                                                     "chave_pem": b"x", "cert_pem": b"x"})
+    monkeypatch.setattr(web._edps, "chave_da_nota", lambda *a, **k: "9" * 50)
+
+    def recusa(*a, **k):
+        raise web._edps.CancelamentoRecusado(["E123 - fora do prazo"])
+
+    monkeypatch.setattr(web._edps, "cancelar_nota", recusa)
+    corpo = cliente.post("/emissao/cancelada",
+                         data={"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO,
+                               "confirmo": "on", "quem_cancela": "sistema",
+                               "motivo": "Servico nao prestado nesta medicao"}
+                         ).get_data(as_text=True)
+    assert feito["pipefy"] == [], "slot não pode ser marcado se a prefeitura recusou"
+    assert aba.escrito == [], "planilha não pode ser marcada se a prefeitura recusou"
+    assert "fora do prazo" in corpo
+
+
+def test_sem_a_chave_nada_e_cancelado_nem_marcado(cliente, mundo, monkeypatch):
+    web, feito, aba, _c = mundo
+    monkeypatch.setattr(web, "_ctx_minimo", lambda: {"gc": None, "cred": {},
+                                                     "chave_pem": b"x", "cert_pem": b"x"})
+    monkeypatch.setattr(web._edps, "chave_da_nota", lambda *a, **k: "")
+    enviou = []
+    monkeypatch.setattr(web._edps, "cancelar_nota", lambda *a, **k: enviou.append(1))
+    corpo = cliente.post("/emissao/cancelada",
+                         data={"token": TOKEN, "card_id": CARD, "numero": NOTA_CURTO,
+                               "confirmo": "on", "quem_cancela": "sistema",
+                               "motivo": "Servico nao prestado nesta medicao"}
+                         ).get_data(as_text=True)
+    assert enviou == [] and feito["pipefy"] == [] and aba.escrito == []
+    assert "chave de acesso" in corpo
