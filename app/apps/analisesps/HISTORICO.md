@@ -12285,6 +12285,14 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 296 — Folha: o seletor de folha voltava sempre para a aberta (03/12/2026)
+
+- O dono: *"quero selecionar a folha fim de mês do mês 11 de 2026 (…) toda vida que eu
+  clico nela, ele altera sozinho para a folha do 13º"*. O seletor tinha dois comandos na
+  mesma troca: o dele (ir à folha escolhida) e o do formulário em volta (reenviar para a
+  folha ABERTA) — e o segundo vencia. Entrou junto com o 13º (leva 285). O formulário não
+  se envia mais; só o seletor navega. Teste em `test_analisesps_folha_decimo.py`.
+
 #### Leva 295 — Comprovantes: a página baixada fica guardada, abre na janela, e "Por que não baixou?" (02/12/2026)
 
 - **"Não consigo selecionar"** (o dono, com um comprovante baixado no Omie e não na

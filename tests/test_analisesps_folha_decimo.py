@@ -224,6 +224,9 @@ def test_a_TELA_da_folha_do_13o_abre_e_diz_o_periodo(banco_analisesps, app, monk
     html = _como_mestre(app).get(f"/analisesps/folha/{feito['id']}").get_data(as_text=True)
     assert "13º salário" in html and "01/01/2026" in html and "30/11/2026" in html
     assert "Sem ponto carregado em" in html, "o teste não tem ponto: os meses aparecem"
+    # 03/12/2026: o seletor de folha não pode reenviar o formulário para a folha
+    # aberta — era o que fazia a fim de mês voltar sempre para o 13º.
+    assert 'onchange="this.submit()"' not in html and 'onchange="location.href=this.value"' in html
     ponto._ANO_GUARDADO.clear()
 
 
