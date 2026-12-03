@@ -86,6 +86,32 @@ def test_quem_decide_o_filtro_e_a_REGRA_e_nao_a_tela(cena):
     assert svc_portal.vinculo_do_tipo("") == ""
 
 
+def test_o_retorno_de_afastamento_acha_quem_esta_afastado(cena):
+    """02/12/2026 — ele: *"coloco o CPF dele ou o nome, ele não reconhece (…)
+    está dentro da etapa afastado."* A busca só oferecia ATIVO, e o afastado
+    sumia — inclusive do único pedido que existe para ele."""
+    s = cena["s"]
+    afastado = Colaborador(nome="BETO TESTE AFASTADO", cpf="52998224725",
+                           situacao="AFASTADO", obra_id=cena["obra"].id,
+                           vinculo="CTPS", etapa="AFASTADO")
+    s.add(afastado)
+    s.flush()
+
+    def achar(tipo, termo="teste"):
+        return {p["nome"] for p in svc_portal.procurar_pessoas(
+            s, cena["usuario"], termo,
+            so_vinculo=svc_portal.vinculo_do_tipo(tipo),
+            situacoes=svc_portal.situacoes_do_tipo(tipo))}
+
+    # o retorno oferece SÓ o afastado — pelo nome e pelo CPF
+    assert achar("RETORNO_AFASTAMENTO") == {"BETO TESTE AFASTADO"}
+    assert achar("RETORNO_AFASTAMENTO", "52998") == {"BETO TESTE AFASTADO"}
+    # o afastamento não oferece quem já está afastado
+    assert "BETO TESTE AFASTADO" not in achar("AFASTAMENTO")
+    # os demais pedidos (desligamento, por exemplo) oferecem os dois
+    assert {"BETO TESTE AFASTADO", "ANA TESTE CARTEIRA"} <= achar("DESLIGAMENTO")
+
+
 # ---------------------------------------------------------------------------
 # 2. A situação vem da etapa
 # ---------------------------------------------------------------------------
@@ -171,3 +197,4 @@ def test_toda_etapa_tem_situacao(cena):
     for etapa in svc.ETAPAS:
         assert etapa in svc.SITUACAO_DA_ETAPA, etapa
         assert svc.SITUACAO_DA_ETAPA[etapa] in ("ATIVO", "AFASTADO", "DESLIGADO")
+

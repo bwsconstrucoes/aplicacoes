@@ -1944,3 +1944,17 @@ def test_o_dp_fecha_sem_a_contabilidade_quando_nada_saiu(mundo):
     r = svc.fechar_sem_contabilidade(s, sol["id"], "o desligamento nunca foi à contabilidade", mundo["dp"])
     assert r["situacao"] == "ATENDIDA"
     assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": ct["id"]}).scalar() == "CANCELADO"
+
+
+def test_ctps_digital_nao_pede_a_pagina_com_a_foto():
+    """Ele (02/12/2026): *"como a maioria das CTPS são digital, essa página não
+    existe."* Digital: só o PDF/print; de papel: as duas páginas."""
+    def papeis(tipo, **p):
+        return [d["codigo"] for d in svc.exigencias(tipo, p)["documentos"]]
+    assert "CTPS-FOTO" not in papeis("ADMISSAO_PRESTADOR", ctps_digital="1")
+    assert "CTPS-INFORMACOES" in papeis("ADMISSAO_PRESTADOR", ctps_digital="1")
+    assert {"CTPS-FOTO", "CTPS-INFORMACOES"} <= set(papeis("ADMISSAO_PRESTADOR", ctps_digital="0"))
+    assert "CTPS-FOTO" not in papeis("CADASTRO", tipo_documentacao="CTPS", ctps_digital="1")
+    assert "CTPS-FOTO" in papeis("CADASTRO", tipo_documentacao="CTPS", ctps_digital="0")
+    assert "CTPS-FOTO" in papeis("ADMISSAO_PRESTADOR"), "sem resposta, vale o de sempre"
+    assert svc.traduzir_do_pipe({"ctps_digital": "De papel"})["ctps_digital"] == "0"

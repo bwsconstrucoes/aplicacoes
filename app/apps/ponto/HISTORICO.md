@@ -3,6 +3,35 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 02/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) O aviso na troca de escala
+
+O caso: a escala "Escritório 4 horas" (8h às 12h, um período só) foi dada a quem bate só entrada e saída, e o
+ponto continuou dando falta. A escala estava certa: reproduzida no teste, o dia sai "Normal". A causa era a
+janela da troca, que traz **"Vale a partir de" = hoje**. Os dias já batidos do período em aberto seguiam pela
+escala antiga (8 h, 4 batidas) e viravam falta parcial e batida faltando. Pedido dele: *"pode fazer o aviso na
+troca de escala"*.
+
+- Antes de gravar a troca, na janela da pessoa e na troca em lote (Configuração › Escalas), o servidor conta os
+  dias já batidos entre o começo do período em aberto e a véspera da data escolhida
+  (`escalas.dias_que_ficam_na_antiga`, rota `POST /erp/api/ponto/escalas/conferir-troca`, só leitura, uma
+  consulta). Se houver, a tela pergunta se a escala nova vale **desde o começo do período em aberto** (o padrão
+  oferecido, que recalcula esses dias) ou mantém a data escolhida.
+- "Começo do período em aberto" (`escalas.inicio_do_aberto`): o começo da folha mais antiga ainda não fechada
+  (26 a 25), sem passar do corte parcial. Hoje, com novembro aberto até 10/12, é 26/10, ou o dia seguinte ao
+  corte, se houver.
+- Teste: `test_a_troca_de_escala_avisa_os_dias_que_ficam_na_antiga`. Sem migração.
+
+## 02/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A lista de compensações do mês mostra o dia trabalhado
+
+O dono queria listar quem tem compensação num mês, por causa do risco de pagar como extra um dia que já foi
+compensado. O lugar já existia: **Relatórios › Ausências justificadas**, tipo "Compensação". Mudaram duas coisas:
+
+- **Coluna "Dia trabalhado (compensação)"** ao lado da folga (De/Até). Ela só aparece quando há compensação na lista.
+- **Entra também a compensação cujo DIA TRABALHADO cai no período**, mesmo com a folga fora dele. Exemplo:
+  trabalhou em novembro para folgar em dezembro, e aparece no relatório de novembro. "Dias no período" fica 0,
+  porque nenhum dia abonado cai ali (`core/relatorios.justificadas`).
+- Teste: `test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias`. Sem migração.
+
 ## 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário no fechamento
 
 O teste `test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` quebrava na

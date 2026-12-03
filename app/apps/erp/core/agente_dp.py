@@ -576,6 +576,11 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
     # dada como devolvida, e sai da cobrança. Ele: "ele tá cobrando algo da
     # contabilidade mas que já afirmamos ter encaminhado pra obra."
     vencidos = [p for p in vencidos if not _ja_voltou_por_fora(s, p)]
+    # ⚑ 02/12/2026 — NÃO COBRA QUANDO A VEZ É NOSSA: a contabilidade respondeu
+    # (uma dúvida, um pedido de dado) e ainda não respondemos. Ele: "ela
+    # respondeu com uma dúvida (…) E o agente já acabou fazendo uma cobrança,
+    # só que a gente estava aguardando ainda a nossa resposta."
+    vencidos = [p for p in vencidos if not svc_ct.a_vez_e_nossa(s, p["id"])]
     for p in vencidos:
         regra = svc_ct.TEMPLATES.get(p["template"], {})
         texto = (f"o pedido {p['numero']} ({p['template_nome']}) de "

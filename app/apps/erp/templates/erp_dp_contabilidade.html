@@ -254,7 +254,7 @@ async function carregarDiario(){
     els("dia-pend").addEventListener("change", carregarDiario);
     els("painel-diario").querySelectorAll("[data-ag-sol]").forEach(x =>
       x.addEventListener("click", ev => { ev.preventDefault();
-        location.href = `/erp/dp/solicitacoes?pedido=${x.dataset.agSol}`; }));
+        abrirSolicitacaoNaJanela(x.dataset.agSol); }));   // 02/12/2026: sem sair daqui
     ligarRevisaoDoAgente(els("painel-diario"), carregarDiario);
   } catch(e){ els("painel-diario").innerHTML = ""; aviso("mensagem", e.message, "erro"); }
 }
@@ -430,7 +430,7 @@ function pintarCaixa(){
         <td class="desc">${escapar(m.de || "—")}</td>
         <td class="desc">${escapar(m.assunto || "—")}</td>
         <td style="white-space:nowrap">${m.solicitacao_id
-          ? `<a class="link-btn" href="/erp/dp/solicitacoes?pedido=${m.solicitacao_id}">${escapar(m.solicitacao_numero)}</a>
+          ? `<a class="link-btn" href="/erp/dp/solicitacoes?pedido=${m.solicitacao_id}" data-abrir-sdp="${m.solicitacao_id}">${escapar(m.solicitacao_numero)}</a>
              ${m.pessoa ? `<br><small class="desc">${escapar(m.pessoa)}</small>` : ""}`
           : m.devolucao_numero ? `${escapar(m.devolucao_numero)}${m.pessoa ? `<br><small class="desc">${escapar(m.pessoa)}</small>` : ""}`
           : m.pedido_numero ? escapar(m.pedido_numero) : `<span class="suave">—</span>`}</td>

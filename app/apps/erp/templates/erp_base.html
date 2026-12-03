@@ -48,6 +48,12 @@
   body.embutido .corpo { padding: 0; }
   body.embutido .principal > :not(dialog) { display: none !important; }
   body.embutido .principal { padding: 0; min-height: 0; }
+  {# 02/12/2026: a solicitação embutida — a janela do pedido ocupa o quadro todo. #}
+  body.embutido #dlg { width: 100vw; max-width: none; height: 100vh; max-height: none;
+                       margin: 0; border-radius: 0; }
+  body.embutido #dlg::backdrop { background: transparent; }
+  body.embutido #dlg[open] { display: flex; flex-direction: column; }
+  body.embutido #dlg .dlg-corpo { max-height: none; flex: 1; overflow: auto; }
 </style>
 </head>
 <body{% if embutido %} class="embutido"{% endif %}>
@@ -1806,6 +1812,42 @@ document.addEventListener("click", ev => {
   if (!a) return;
   ev.preventDefault();
   verArquivoNaJanela(a.dataset.verAnexo, a.dataset.nome || a.textContent.trim());
+});
+
+{# ⚑ A SOLICITAÇÃO ABRE POR CIMA DA TELA EM QUE SE ESTÁ (02/12/2026). Ele, no
+   Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de
+   solicitações para depois abrir o modal, quando ele deveria abrir o modal com
+   a SDP aqui dentro mesmo. Porque senão sai dessa tela."* É a MESMA tela de
+   Solicitações, em modo `embutido` (só a janela do pedido), dentro de uma
+   janela daqui — a mesma regra de 17/11 para a ficha da pessoa. Fechar o pedido
+   lá dentro fecha esta janela (mensagem `bws-sdp`). #}
+let _JANELA_DA_SDP = null;
+function abrirSolicitacaoNaJanela(id){
+  if (!_JANELA_DA_SDP) {
+    _JANELA_DA_SDP = document.createElement("dialog");
+    _JANELA_DA_SDP.style.cssText = "width:min(1000px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DA_SDP);
+    _JANELA_DA_SDP.addEventListener("close", () => {
+      _JANELA_DA_SDP.innerHTML = "";
+      document.dispatchEvent(new CustomEvent("bws-sdp-fechou"));
+    });
+  }
+  {# Sem cabeçalho próprio: a janela do pedido lá dentro já tem o título e o
+     "Fechar" — duas molduras uma dentro da outra confundem. #}
+  _JANELA_DA_SDP.innerHTML = `<iframe src="/erp/dp/solicitacoes?pedido=${encodeURIComponent(id)}&embutido=1"
+    title="solicitação" style="width:100%; height:100%; border:0; background:#fff"></iframe>`;
+  _JANELA_DA_SDP.showModal();
+}
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || d.tipo !== "bws-sdp" || d.acao !== "fechar") return;
+  if (_JANELA_DA_SDP && _JANELA_DA_SDP.open) _JANELA_DA_SDP.close();
+});
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-abrir-sdp]");
+  if (!a) return;
+  ev.preventDefault();
+  abrirSolicitacaoNaJanela(a.dataset.abrirSdp);
 });
 
 function blocoDoQueVoltou(p){

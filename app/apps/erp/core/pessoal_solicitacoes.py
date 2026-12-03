@@ -296,9 +296,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "checklist": (),
     },
     "ADMISSAO_PRESTADOR": {
-        # Pipe: "Admissão de Prestador de Serviço". Eu tinha chamado de
-        # "Prestador que passa a ter carteira" — inventado.
-        "nome": "Admissão de Prestador de Serviço",
+        # Pipe: "Admissão de Prestador de Serviço". ⚑ RENOMEADO PELO DONO EM
+        # 02/12/2026: *"assinar carteira de prestador (…) textualmente fica
+        # melhor"*. O nome do Pipe dava a entender "admitir alguém como
+        # prestador" — que é a Admissão de Colaborador com vínculo prestador.
+        # O CÓDIGO continua ADMISSAO_PRESTADOR (há pedidos gravados com ele).
+        "nome": "Assinar Carteira de Prestador",
         "explicacao": "o prestador passa a ter registro em carteira",
         "exige_pessoa": True, "executa": "trocar_vinculo",
         # ⚑ A BUSCA SÓ OFERECE PRESTADOR (17/11/2026). Ele: *"na admissão de
@@ -326,7 +329,7 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚑ 19/11/2026: virar CTPS é ENTRAR no eSocial e no SomaPay — então
         # os mesmos dados da admissão (`OBRIGATORIOS_DA_PESSOA`). O prestador
         # já tem ficha: o que ela tiver não se pergunta; só o que faltar.
-        "campos": ("num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
+        "campos": ("ctps_digital", "num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
                    "salario_familia", "observacao"),
         # ⚑ O PIS NÃO É OBRIGATÓRIO (19/11/2026). Ele: *"pode fazer a leitura,
         # se encontrar, mas não tornar item obrigatório, porque o cadastro
@@ -340,7 +343,11 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚑ 25/11/2026: a ADMISSÃO na carteira é do DP (ver "CADASTRO").
         "campos_do_dp": ("admissao", "cargo_id", "salario", "matricula",
                          "convencao_id"),
-        "documentos": ("CTPS-FOTO", "CTPS-INFORMACOES"),
+        # ⚑ 02/12/2026 — A CTPS DIGITAL NÃO TEM "PÁGINA COM A FOTO". Ele: *"como
+        # a maioria das CTPS são digital, essa página não existe."* Pergunta-se
+        # se a carteira é digital: sendo, vai só o PDF/print do aplicativo
+        # (CTPS-INFORMACOES); sendo de papel, as duas páginas, como antes.
+        "documentos": ("CTPS-INFORMACOES",),
         # Mesma regra do cadastro: o número sai da foto da carteira que este
         # pedido JÁ exige. Ninguém transcreve onze dígitos à mão.
         "vem_do_documento": {"num_ctps": "CTPS-INFORMACOES",
@@ -546,7 +553,7 @@ TIPOS: dict[str, dict[str, Any]] = {
                    "telefone", "pix_tipo", "pix_chave",
                    "tipo_documentacao", "tipo_contrato",
                    "razao_social_pj", "cnpj_pj", "empresa_id",
-                   "num_ctps", "num_pis",
+                   "ctps_digital", "num_ctps", "num_pis",
                    "data_inicio", "cargo_pleiteado_id",
                    "pagamento", "valor_diaria", "valor_mes",
                    "categoria_alimentacao", "aux_alimentacao",
@@ -644,7 +651,7 @@ TIPOS: dict[str, dict[str, Any]] = {
             # de serviço, oculta o número da CTPS e oculta o número do PIS,
             # porque essa informação não precisa."* A leitura ainda os grava,
             # se achar — oculto não é apagado.
-            "PRESTADOR": ("num_ctps", "num_pis")},
+            "PRESTADOR": ("ctps_digital", "num_ctps", "num_pis")},
             # 26/11/2026: autônomo mensalista é mensalista por definição.
             "tipo_contrato": {"AUTONOMO_MENSALISTA": ("pagamento",)},
             "pagamento": {"DIARISTA": ("valor_mes",)}},
@@ -755,8 +762,9 @@ TIPOS: dict[str, dict[str, Any]] = {
         # dívida que se paga depois; é dívida que ninguém paga.
         "documentos": ("DOC-IDENTIDADE", "CPF-DOC",
                        "COMPROVANTE-ENDERECO-PESSOA"),
-        "documentos_se": {"tipo_documentacao": {
-            "CTPS": ("CTPS-FOTO", "CTPS-INFORMACOES")}},
+        # ⚑ 02/12/2026: carteira digital não tem a página com a foto — ver
+        # "ADMISSAO_PRESTADOR". De papel, as duas páginas.
+        "documentos_se": {"tipo_documentacao": {"CTPS": ("CTPS-INFORMACOES",)}},
         "checklist": ("Conferir se a documentação veio completa",
                       "Conferir os dados contra os documentos",
                       "Conferir o que falta para admitir"),
@@ -831,6 +839,8 @@ TIPOS: dict[str, dict[str, Any]] = {
                        "maternidade — o DP comunica à contabilidade"),
         "exige_pessoa": True, "executa": "registrar_afastamento",
         "so_vinculo": "CTPS",
+        # Afastar quem já está afastado não existe (02/12/2026).
+        "so_situacao": ("ATIVO",),
         "campos": ("afastamento_natureza", "afast_inicio", "afast_previsao",
                    "observacao"),
         "obrigatorios": ("afast_inicio",),
@@ -842,6 +852,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "explicacao": "a pessoa voltou — o DP registra e comunica à contabilidade",
         "exige_pessoa": True, "executa": "registrar_retorno",
         "so_vinculo": "CTPS",
+        # ⚑ 02/12/2026 — ele: *"coloco o CPF dele ou o nome, ele não
+        # reconhece (…) está dentro da etapa afastado."* A busca do pedido só
+        # oferecia quem está ATIVO, e o afastado tem a situação AFASTADO —
+        # justamente o único que pode voltar sumia. Aqui a busca oferece SÓ
+        # os afastados (ver `so_situacao` em `portal.procurar_pessoas`).
+        "so_situacao": ("AFASTADO",),
         "campos": ("retorno_data", "observacao"),
         "obrigatorios": ("retorno_data",),
         "campos_do_dp": (),
@@ -969,6 +985,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "continua_prestador": ("Não, está saindo da empresa",
                            "Sim, continua como prestador de serviço"),
     "salario_familia": ("Sim", "Não"),
+    "ctps_digital": ("Digital (aplicativo Carteira de Trabalho)", "De papel"),
     "abono_pecuniario": ("Sim", "Não"),
     "adiantamento_13": ("Sim", "Não"),
     "reducao_jornada": ("2 horas a menos por dia", "7 dias corridos de folga no fim",
@@ -1095,6 +1112,7 @@ DO_PIPE_PARA_O_CODIGO: dict[str, dict[str, str]] = {
     "parentesco": {"Filho": "FILHO", "Cônjuge": "CONJUGE"},
     "pagamento": {"Diarista": "DIARISTA", "Mensalista": "MENSALISTA"},
     "salario_familia": {"Sim": "1", "Não": "0"},
+    "ctps_digital": {"Digital (aplicativo Carteira de Trabalho)": "1", "De papel": "0"},
     "abono_pecuniario": {"Sim": "1", "Não": "0"},
     "adiantamento_13": {"Sim": "1", "Não": "0"},
     "conceder": {"Sim": "1", "Não": "0"},
@@ -1112,7 +1130,7 @@ ROTULOS_DE_DOCUMENTO = {
     "CPF-DOC": "CPF",
     "COMPROVANTE-ENDERECO-PESSOA": "comprovante de endereço",
     "CTPS-FOTO": "CTPS (página com a foto)",
-    "CTPS-INFORMACOES": "CTPS (página com as informações)",
+    "CTPS-INFORMACOES": "CTPS (página com as informações — ou o PDF/print da CTPS digital)",
     "DOC-DEPENDENTE": "documento do dependente (certidão ou RG)",
     "ASO": "ASO (exame médico)",
 }
@@ -1542,6 +1560,10 @@ def exigencias(tipo: str, pedido: Optional[dict[str, Any]] = None,
         campos = tuple(c for c in campos if not str(ja_tem.get(c) or "").strip())
     papeis = tuple(regra.get("documentos", ())) + _condicionais(
         regra, "documentos_se", p)
+    # ⚑ 02/12/2026 — a página com a foto só sai quando a carteira é DIGITAL
+    # (ela não existe lá). Sem resposta, vale o de sempre: as duas páginas.
+    if "CTPS-INFORMACOES" in papeis and str(p.get("ctps_digital") or "") != "1":
+        papeis = ("CTPS-FOTO",) + papeis
     return {
         "campos": list(dict.fromkeys(campos)),
         "documentos": [{"codigo": c, "rotulo": ROTULOS_DE_DOCUMENTO.get(c, c)}
@@ -1619,6 +1641,7 @@ ROTULOS: dict[str, str] = {
     "num_ctps": "Nº CTPS",
     "num_pis": "Nº PIS",
     "salario_familia": "Solicitar Salário Família?",
+    "ctps_digital": "A carteira de trabalho é…",
     "nome": "Nome do Colaborador",
     "cpf": "CPF do Colaborador",
     "parentesco": "Parentesco",
@@ -2605,6 +2628,8 @@ def para_o_cadastro(pedido: dict[str, Any]) -> dict[str, Any]:
         d["cargo_id"] = d["cargo_pleiteado_id"]
     if d.get("num_ctps"):
         d["ctps_numero"] = d["num_ctps"]
+    if str(d.get("ctps_digital") or "") in ("1", "0"):
+        d["ctps_digital"] = d["ctps_digital"] == "1"   # 02/12/2026: vai para o cadastro
     # O PIS não é obrigatório (19/11/2026); um PIS que não passa na conta dos
     # dígitos (leitura torta, digitação) não pode travar a admissão — ele
     # fica no pedido para o DP ver, e não entra no cadastro.
@@ -2754,7 +2779,7 @@ def _formatar(campo: str, valor: Any, s: Session) -> str:
 CAMPOS_DE_DINHEIRO = {"valor_diaria", "valor_mes", "aux_alimentacao",
                       "aux_transporte", "salario", "valor_total", "valor",
                       "valor_parcela", "valor_gratificacao"}
-SIM_NAO_DOS_CAMPOS = {"abono_pecuniario", "adiantamento_13",
+SIM_NAO_DOS_CAMPOS = {"abono_pecuniario", "adiantamento_13", "ctps_digital",
                       "continua_prestador", "salario_familia", "conceder",
                       "descontar_vt", "dependente_ir"}
 
@@ -3275,8 +3300,14 @@ def depois_de_atender(s: Session, sol: dict[str, Any],
                 {"texto": f"o documento para assinar não foi gerado: {e}"}, usuario)
     if agente_dp.modo(s, "despacho") == "DESLIGADA":
         return
-    if tipo in ("DESLIGAMENTO", "DESCONTO_EM_FOLHA"):
-        return          # esperam a assinatura; montam quando ela voltar
+    if tipo == "DESCONTO_EM_FOLHA":
+        return          # espera a assinatura; monta quando ela voltar
+    # 02/12/2026: o desligamento com AVISO PRÉVIO não espera mais a assinatura
+    # para montar a rescisão (corre em paralelo); o pedido de demissão espera a
+    # carta (`desligamento_processo.aviso_corre_em_paralelo`).
+    if tipo == "DESLIGAMENTO" and not svc_processo.aviso_corre_em_paralelo(
+            (sol.get("dados") or {}).get("forma_desligamento")):
+        return
     if not (svc_contabil.e_processo(tipo) or svc_admissao.e_processo(tipo)):
         return
     # A diversa só vai se o DP escolheu "Sim" e há pessoa ligada (26/11/2026).
@@ -3395,6 +3426,14 @@ def termo_voltou(s: Session, termo_id: int, usuario: Optional[Usuario]) -> None:
             _evento(s, sol["id"], "ATENDIDA",
                     {"texto": "a pessoa assinou o aviso de férias"}, usuario)
         return
+    if termos.concluido(t_) and sol and sol["tipo"] == "DESLIGAMENTO":
+        # 02/12/2026: a rescisão pode ter ido antes (o aviso corre em
+        # paralelo) — o aviso assinado segue num complemento.
+        comp = svc_processo.complemento_do_aviso(s, int(sol["id"]), usuario)
+        if comp:
+            _evento(s, sol["id"], "AVISO",
+                    {"texto": f"o aviso assinado vai à contabilidade em "
+                              f"{comp['numero']} — confira e envie"}, usuario)
     if termos.concluido(t_) and agente_dp.modo(s, "despacho") != "DESLIGADA":
         despachar(s, int(t_["solicitacao_id"]), usuario)
 
@@ -3855,7 +3894,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
         from app.apps.erp.core.comum import email_entrada
         com_corpo = email_entrada._tem_coluna_corpo(s)
         for l in s.execute(text(f"""
-            SELECT m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
+            SELECT m.id, m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
                    m.devolucao_id, m.anexos, m.arquivados,
                    {"m.corpo" if com_corpo else "NULL AS corpo"}
               FROM email_entrada_mensagens m
@@ -3864,6 +3903,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
             q = l["recebido_em"] or l["processado_em"]
             conversa.append({
                 "sentido": "CHEGOU", "quando": q.isoformat() if q else None,
+                "entrada_id": l["id"],
                 "pedido_id": l["pedido_id"], "devolucao_id": l["devolucao_id"],
                 "quem": l["de"] or "", "assunto": l["assunto"] or "",
                 "corpo": l["corpo"] or "", "anexos_qtd": int(l["anexos"] or 0),

@@ -8,6 +8,30 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 02/12/2026 (tarde) — (chat da Mensageria) a cópia virou a fase 6
+
+A cópia para a obra estava dentro da fase 5 (WhatsApp), e a tela de
+Comprovantes do Análise de SPs manda `enviar_whatsapp: False`. Por isso a cópia
+não saía. Agora é a **fase 6**, para toda SP confirmada. O texto "Informação de
+Pagamento" ficou em `texto_informacao_de_pagamento(...)`, sem mudar uma letra,
+e o centro de custo e a descrição caem para os da SPsBD quando o card não foi
+lido.
+
+## 02/12/2026 — (chat da Mensageria) a cópia do comprovante para a obra
+
+Dois toques pequenos, para a cópia do comprovante (Mensagens › Encaminhar
+comprovantes — ver `mensageria/HISTORICO.md`, 02/12/2026):
+- `zapi.dados_do_pagamento(plan)`: o texto "Informação de Pagamento", o link do
+  PDF e os centros de custo saíram de dentro do `build_whatsapp_messages`, **sem
+  mudar uma letra do texto**. Assim a cópia manda exatamente o que o
+  responsável recebe.
+- `core._copiar_comprovante_para_a_obra(plan)`: chamada na fase 5, logo depois
+  do envio ao responsável, para cada SP confirmada. Em segundo plano e
+  protegida: falhar a cópia nunca atrasa nem derruba a baixa, e o resultado
+  fica em `plan.responses['copia_obra']`.
+
+---
+
 ## Onde o trabalho está
 
 A baixa de comprovantes era um cenário do Make.com montado peça por peça. Virou
