@@ -570,6 +570,8 @@ IA.
 ---
 ### 02/12/2026 (10) — Saiu o "Já trabalhou conosco?": quem já trabalhou aqui aparece nos próprios campos Nome e CPF
 
+**Publicado em 03/12/2026, às 07h16** (depois da batida das 7h, como ele pediu). Sem migração.
+
 Ele: *"pode tirar o 'Já trabalhou conosco?' (…) na parte do CPF, na hora de digitar o CPF também, aí ou o
 nome, ele já relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."*
 
