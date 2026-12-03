@@ -247,9 +247,15 @@ def _painel_substituicao(info) -> str:
     quando algum falhou."""
     if not info:
         return ""
-    passos = [("Slot do card (Pipefy)", info.get("ok_card"), info.get("card")),
-              ("Planilha 'Notas BWS'", info.get("ok_planilha"), info.get("planilha")),
-              ("Título no Omie", info.get("ok_omie"), info.get("omie"))]
+    passos = []
+    if "prefeitura" in info:
+        # o cancelamento fiscal, quando foi o sistema que o fez. Vem primeiro na
+        # lista porque é o único passo que não se desfaz.
+        passos.append(("Prefeitura (cancelamento fiscal)", info.get("ok_prefeitura"),
+                       info.get("prefeitura")))
+    passos += [("Slot do card (Pipefy)", info.get("ok_card"), info.get("card")),
+               ("Planilha 'Notas BWS'", info.get("ok_planilha"), info.get("planilha")),
+               ("Título no Omie", info.get("ok_omie"), info.get("omie"))]
     linhas = "".join(
         f"<li>{'✅' if ok else '❌'} <b>{html.escape(nome)}</b>: {html.escape(str(msg or '(sem retorno)'))}</li>"
         for nome, ok, msg in passos)
@@ -262,10 +268,12 @@ def _painel_substituicao(info) -> str:
                   "repita a recuperação, ou marque o que falta direto no card / na "
                   "planilha / no título do Omie.</div>")
     else:
-        cabeca = (f"<div class='ok'>Nota antiga nº "
-                  f"{html.escape(str(info.get('numero_antigo') or ''))} cancelada nos três "
-                  "lugares (card, planilha e título do Omie).</div>")
-    return cabeca + f"<div class='card'><b>Substituição</b><ul>{linhas}</ul></div>"
+        cabeca = (f"<div class='ok'>Nota nº "
+                  f"{html.escape(str(info.get('numero_antigo') or ''))} cancelada em "
+                  f"{len(passos)} lugares: "
+                  + ", ".join(nome for nome, _ok, _m in passos) + ".</div>")
+    titulo = "Cancelamento" if "prefeitura" in info else "Substituição"
+    return cabeca + f"<div class='card'><b>{titulo}</b><ul>{linhas}</ul></div>"
 
 
 @bp.route("/", methods=["GET"])
@@ -390,6 +398,25 @@ def _pagina_portal_primeiro(caso, card_id, nota_sub, token, campos_form) -> str:
                 f"<input type='radio' name='acao_portal' value='{valor}'{marcado}> "
                 f"<b>{rotulo}</b><br><span class='sub'>{explica}</span></label>")
 
+    # O tomador da nota NOVA, em destaque. ⚠️ Em dezembro/2026 uma nota saiu com o
+    # CNPJ da BWS no lugar do do cliente — o tomador ficou sendo a própria empresa, e
+    # o ISS foi cobrado pelo município errado. Mostrar de quem é a nota na tela da
+    # confirmação é a última chance de pegar isso antes de emitir.
+    tomador_box = ""
+    if caso.get("card") is not None:
+        _tc = caso["card"]
+        tomador_box = (
+            "<div class='card' style='margin-bottom:12px'><b>A nota NOVA sai para:</b>"
+            f"<div style='font-size:16px;margin-top:6px'>"
+            f"{html.escape(str(_tc.get('contratante') or '(sem nome no card)'))}</div>"
+            f"<div class='sub'>CNPJ "
+            f"{html.escape(str(_tc.get('cnpj_contratante') or '(vazio)'))} · obra "
+            f"{html.escape(str(_tc.get('codigo_obra') or ''))} · medição "
+            f"{html.escape(str(_tc.get('numero_medicao') or ''))}</div>"
+            "<p class='sub' style='margin:8px 0 0'>Confira o CNPJ: é ele que decide qual "
+            "município cobra o ISS. CNPJ errado aqui já custou imposto pago no município "
+            "errado.</p></div>")
+
     # ---- o caso definido: um botão, e o sistema faz as duas pontas ----
     if c in ("cancelamento", "substituicao"):
         cancela = c == "cancelamento"
@@ -397,15 +424,13 @@ def _pagina_portal_primeiro(caso, card_id, nota_sub, token, campos_form) -> str:
                 "emito a nota nova" % n if cancela else
                 "<b>emito a nota nova já declarando que ela substitui a NF %s</b> — e a "
                 "plataforma nacional cancela a antiga por conta dela" % n)
-        motivos = ("<option value='1' selected>1 — Erro na emissão</option>"
-                   "<option value='2'>2 — Serviço não prestado</option>"
-                   "<option value='9'>9 — Outros</option>" if cancela else
-                   "<option value='99' selected>99 — Outros</option>"
-                   "<option value='05'>05 — Rejeição pelo tomador</option>"
-                   "<option value='01'>01 — Desenquadramento do Simples Nacional</option>"
-                   "<option value='02'>02 — Enquadramento no Simples Nacional</option>"
-                   "<option value='03'>03 — Inclusão retroativa de imunidade/isenção</option>"
-                   "<option value='04'>04 — Exclusão retroativa de imunidade/isenção</option>")
+        # Os códigos são DIFERENTES nos dois mecanismos (o cancelamento usa 1/2/9, a
+        # substituição 01..05/99), e quem escolhe o mecanismo é o rádio acima. Então
+        # a tela manda os dois e o servidor usa o que casa com a ação escolhida —
+        # mandar o código do outro mecanismo é recusa garantida da prefeitura.
+        motivos = ("<option value='1' selected>Erro na emissão (dado errado na nota)</option>"
+                   "<option value='2'>Serviço não prestado</option>"
+                   "<option value='9'>Outros</option>")
         titulo = ("Cancelar a NF %s e emitir a nota nova" % n if cancela else
                   "Substituir a NF %s pela nota nova" % n)
         return _doc("Confirmar a troca da nota", f"""
@@ -415,6 +440,7 @@ def _pagina_portal_primeiro(caso, card_id, nota_sub, token, campos_form) -> str:
       título do Omie — e as retenções do título são regravadas quando for o caso.
       <b>Você não precisa abrir o portal da prefeitura.</b></p>
       {diag}
+      {tomador_box}
       {avisos_card}
       <div class='err'><b>⚠️ Isto NÃO SE DESFAZ.</b> Nota fiscal que sai de cena não volta.
       Confira o número e os dois valores acima antes de confirmar — a nota errada aqui é o
@@ -423,17 +449,31 @@ def _pagina_portal_primeiro(caso, card_id, nota_sub, token, campos_form) -> str:
         <form method='post' action='{url_for('.emitir')}'>
           {hidden}
           <input type='hidden' name='ja_fiz_no_portal' value='on'>
-          <input type='hidden' name='acao_portal' value='{"cancelar" if cancela else "substituir"}'>
+          <div style='background:#f6f8fb;border:1px solid #e1e7ee;border-radius:8px;padding:12px;margin-bottom:12px'>
+            <div style='font-weight:bold;margin-bottom:8px'>Como tirar a NF {n} de cena?</div>
+            <label class='lbl' style='margin:4px 0'>
+              <input type='radio' name='acao_portal' value='substituir'{"" if cancela else " checked"}>
+              <b>Substituir</b> (o normal){" — <span style='color:#a32118'>o município NÃO aceita por valor menor</span>" if cancela else ""}<br>
+              <span class='sub'>A nota nova declara que substitui a {n}, e a plataforma
+              cancela a antiga. É um envio só.</span></label>
+            <label class='lbl' style='margin:4px 0'>
+              <input type='radio' name='acao_portal' value='cancelar'{" checked" if cancela else ""}>
+              <b>Cancelar e emitir nova</b><br>
+              <span class='sub'>Cancelo a {n} na prefeitura e emito a nova em seguida. É o
+              caminho quando a nota nova é de valor MENOR, e também quando o que mudou foi
+              o <b>tomador</b> — aí o certo é a nota errada sair de cena por cancelamento,
+              não por substituição.</span></label>
+          </div>
           <label class='lbl'>Motivo (a prefeitura exige):
             <select name='motivo_codigo' style='width:100%;box-sizing:border-box;padding:8px;
                     border:1px solid #c8d0da;border-radius:6px'>{motivos}</select></label>
           <label class='lbl'>Em uma frase, o que aconteceu (15 a 255 letras):
-            <input name='motivo_texto' value='Valor da medicao corrigido; nota trocada por outra'
+            <input name='motivo_texto' value='Nota emitida com dado incorreto; refeita nesta'
                    style='width:100%;box-sizing:border-box;padding:8px;border:1px solid #c8d0da;
                    border-radius:6px'></label>
           <label class='lbl'><input type='checkbox' name='confirmo_cancelamento'>
             <b>Confirmo: tirar a NF {n} de cena e emitir a nota nova.</b></label>
-          <button type='submit'>{"Cancelar na prefeitura e emitir" if cancela else "Substituir e emitir"}</button>
+          <button type='submit'>Tirar a NF {n} de cena e emitir a nova</button>
         </form>
       </div>
       <div class='card'><b>Se preferir fazer você mesmo no portal</b>
@@ -613,9 +653,16 @@ def emitir():
             # sempre existiu no padrão; a tela dizia o contrário por engano meu.
             _sub_args = {}
             if nota_sub and acao_portal == "substituir" and chave_antiga:
+                # O código da SUBSTITUIÇÃO é sempre 99 (Outros), e isso é escolha
+                # consciente: os outros códigos oficiais (01 a 04) são sobre Simples
+                # Nacional e imunidade/isenção, e o 05 é rejeição pelo tomador —
+                # nenhum descreve "a nota saiu com um dado errado", que é o nosso
+                # caso em todas as substituições até hoje. A razão de verdade vai no
+                # motivo escrito. Mandar um código que não é o do caso seria declarar
+                # à prefeitura algo que não aconteceu.
                 _sub_args = {
                     "subst_chave": chave_antiga,
-                    "subst_motivo": (request.form.get("motivo_codigo") or "99").strip(),
+                    "subst_motivo": "99",
                     "subst_motivo_texto": request.form.get("motivo_texto") or "",
                 }
                 log_cancel = (f">>> SUBSTITUIÇÃO DECLARADA: esta nota substitui a NF "
@@ -1013,17 +1060,14 @@ def _pagina_cancelada(token, card_id="", numero="", aviso=""):
     box = (f"<div class='warn'>{html.escape(aviso)}</div>") if aviso else ""
     return _doc("Nota cancelada no portal", f"""
       <h1>Nota cancelada no portal</h1>
-      <p class='sub'>Use depois de <b>cancelar uma nota no portal da prefeitura</b>.
-      Esta tela só <b>registra</b> o cancelamento aqui dentro: marca o slot do card como
+      <p class='sub'>Cancela a nota <b>na prefeitura</b> (ou registra o cancelamento que
+      você já fez no portal) e cuida do resto aqui dentro: marca o slot do card como
       <b>Cancelada</b>, escreve CANCELADA na linha da planilha 'Notas BWS' e tira o número
-      da nota do título no Omie. Ela <b>não cancela nada na prefeitura</b> — isso é no
-      portal, e é lá que o cancelamento vale.</p>
-      <div class='ok'><b>Na maioria dos casos você não precisa desta tela.</b> Se a nota
-      antiga vai ser trocada por uma nova, use a <b>tela de emissão</b>: preencha o nº da
-      nota substituída, clique em Emitir, e ela pergunta o que fazer no portal e faz o
-      resto — inclusive emitir a nota nova. <b>Esta tela é para quando não há nota nova
-      agora:</b> a nota foi cancelada e ponto, ou a nova já foi emitida por outro
-      caminho.</div>
+      da nota do título no Omie.</p>
+      <div class='ok'><b>Esta tela é o CANCELAMENTO PURO:</b> a nota sai de cena e
+      <b>não entra outra no lugar</b>. Se vai entrar uma nota nova, o caminho é a
+      <b>tela de emissão</b> — põe o nº da nota antiga no campo da nota substituída,
+      clica em Emitir, e ela cancela (ou substitui) e emite a nova de uma vez.</div>
       <div class='warn'><b>Para que isso serve, na prática:</b> enquanto a nota antiga
       continuar marcada como válida no card, ela <b>consome o teto da medição</b> e a
       emissão da nota nova é barrada ("soma das notas válidas excede o Valor da Medição").
@@ -1038,14 +1082,38 @@ def _pagina_cancelada(token, card_id="", numero="", aviso=""):
           <label class='lbl'><b>Número da nota cancelada</b> — curto ou longo, tanto faz
             <input name='numero' value='{html.escape(numero)}' placeholder='ex.: 3377 ou 2600000003377'
                    style='padding:8px;border:1px solid #c8d0da;border-radius:6px'></label>
-          <label class='lbl'>Motivo (opcional, vai junto na observação da planilha)
-            <input name='motivo' placeholder='ex.: valor da medição estava errado'
+          <label class='lbl'>Motivo (vai na observação da planilha e, quando eu cancelo
+            na prefeitura, vai para ela também — aí precisa de 15 a 255 letras)
+            <input name='motivo' value='Nota cancelada: servico nao prestado nesta medicao'
                    style='width:100%;box-sizing:border-box;padding:8px;border:1px solid #c8d0da;border-radius:6px'></label>
+
+          <div style='background:#fff7ec;border:1px solid #e0a000;border-radius:8px;padding:12px;margin:12px 0'>
+            <div style='font-weight:bold;color:#7a4a00;margin-bottom:8px'>Quem cancela na prefeitura?</div>
+            <label class='lbl' style='margin:4px 0'>
+              <input type='radio' name='quem_cancela' value='sistema' checked>
+              <b>Eu — cancele na prefeitura por mim</b><br>
+              <span class='sub'>Mando o evento de cancelamento com o certificado da
+              empresa. Você não abre o portal.</span></label>
+            <label class='lbl' style='margin:4px 0'>
+              <input type='radio' name='quem_cancela' value='portal'>
+              <b>Já cancelei no portal</b><br>
+              <span class='sub'>Aí eu não toco na prefeitura: só registro aqui
+              dentro.</span></label>
+            <label class='lbl' style='margin:8px 0 0'>
+              <input type='checkbox' name='motivo_codigo_2'>
+              marcar se o motivo é <b>"serviço não prestado"</b> (sem marcar, vai como
+              "erro na emissão")</label>
+          </div>
+
+          <label class='lbl'><input type='checkbox' name='confirmo'>
+            <b>Confirmo o cancelamento desta nota.</b> Nota fiscal cancelada não
+            volta.</label>
           <input type='hidden' name='token' value='{t}'>
-          <button type='submit'>Registrar o cancelamento</button>
+          <button type='submit'>Cancelar</button>
         </form>
-        <p class='sub'>Pode repetir sem medo: marcar duas vezes como cancelada não muda
-        nada, e o número só sai do título do Omie se estiver lá.</p>
+        <p class='sub'>O registro aqui dentro pode repetir sem medo: marcar duas vezes
+        como cancelada não muda nada, e o número só sai do título do Omie se estiver lá.
+        <b>O cancelamento na prefeitura, não</b> — ele acontece uma vez e não se desfaz.</p>
       </div>""")
 
 
@@ -1070,10 +1138,17 @@ def cancelada():
     Esta tela corta esse nó: ela separa "registrar o cancelamento" de "registrar a
     nota nova", que são duas coisas diferentes e aconteciam só juntas.
 
-    **O que ela NÃO faz:** não cancela na prefeitura (é no portal), não apaga a
-    linha da planilha (preserva o histórico, só marca) e não mexe nas retenções do
-    título. As retenções continuam as da nota cancelada até a nota nova ser
-    emitida — e aí a nota nova as regrava, porque passa a ser a primeira válida.
+    **Desde 03/12/2026 ela também cancela na prefeitura**, pelo evento `e101101`
+    (as peças já existiam, usadas pela tela de emissão desde 17/11 — faltava ligar
+    aqui). O cancelamento fiscal roda **antes** de qualquer marca interna: se a
+    prefeitura recusar, nada é marcado, porque registro dizendo "cancelada" uma
+    nota que continua válida na prefeitura é pior que registro nenhum. Quem já
+    cancelou no portal marca "Já cancelei no portal" e aí ela só registra.
+
+    **O que ela NÃO faz:** não apaga a linha da planilha (preserva o histórico, só
+    marca) e não mexe nas retenções do título. Se vai entrar uma nota nova no
+    lugar, o caminho é a tela de emissão — lá a nota nova regrava as retenções por
+    passar a ser a primeira válida da medição.
     """
     if not _token_ok():
         return Response(_pagina_erro("Acesso não autorizado."), status=403, mimetype="text/html")
@@ -1085,21 +1160,51 @@ def cancelada():
         return Response(_pagina_cancelada(token, card_id, numero), mimetype="text/html")
 
     motivo = (request.form.get("motivo") or "").strip()
+    quem = (request.form.get("quem_cancela") or "sistema").strip()
     if not card_id or not numero:
         return Response(_pagina_cancelada(token, card_id, numero,
                         aviso="Preciso do número do card E do número da nota cancelada."),
                         mimetype="text/html")
+    if request.form.get("confirmo") != "on":
+        return Response(_pagina_cancelada(token, card_id, numero,
+                        aviso="Marque a confirmação. Nada foi cancelado — nota fiscal "
+                              "cancelada não volta, então isso só sai com a caixa "
+                              "marcada."), mimetype="text/html")
 
     buf = io.StringIO()
     info = {"numero_antigo": numero, "card": "", "planilha": "", "omie": "",
             "ok_card": False, "ok_planilha": False, "ok_omie": False}
     try:
         with contextlib.redirect_stdout(buf):
-            print(f">>> REGISTRO DE CANCELAMENTO — nota {numero}, card {card_id}. "
-                  f"A prefeitura NÃO é tocada por esta tela.")
+            print(f">>> CANCELAMENTO da nota {numero}, card {card_id} — "
+                  f"{'eu cancelo na prefeitura' if quem == 'sistema' else 'já cancelada no portal; só registro aqui'}.")
             card, ws_notas, cred = _card_aba_e_cred(card_id)
             print(f"    card {card_id}: obra {card.get('codigo_obra')} | "
                   f"medição {card.get('numero_medicao')}")
+
+            # [0] a PREFEITURA — e vem antes de tudo, de propósito: se ela recusar,
+            # nada é marcado aqui dentro. Registro dizendo "cancelada" uma nota que
+            # continua válida na prefeitura é pior que registro nenhum.
+            if quem == "sistema":
+                ctx_cert = _ctx_minimo()
+                ctx_cert["dados_rps"] = None
+                chave = _edps.chave_da_nota(
+                    ctx_cert, numero, _token_prefeitura(cred), _producao_permitida(),
+                    planilha=(ctx_cert["gc"].open_by_key(_worker.ID_PROC)
+                              if ctx_cert.get("gc") else None))
+                if not chave:
+                    raise RuntimeError(
+                        f"não achei a chave de acesso (50 dígitos) da nota {numero}, e "
+                        f"sem ela a prefeitura não sabe qual nota cancelar. NADA foi "
+                        f"cancelado nem marcado. Cancele no portal e volte marcando "
+                        f"'Já cancelei no portal'.")
+                _edps.cancelar_nota(ctx_cert, chave, _token_prefeitura(cred),
+                                    _producao_permitida(),
+                                    "2" if request.form.get("motivo_codigo_2") == "on" else "1",
+                                    motivo)
+                info["prefeitura"] = f"nota {numero} cancelada na prefeitura (chave {chave})"
+                info["ok_prefeitura"] = True
+                print(f"[0] Prefeitura ......... {info['prefeitura']}")
 
             # [1] o slot do card
             try:
