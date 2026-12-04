@@ -570,6 +570,8 @@ IA.
 ---
 ### 04/12/2026 — "Assinar Carteira de Prestador" não montava o pedido à contabilidade
 
+**Publicado em 04/12/2026, às 08h56.** Sem migração.
+
 A operadora do DP, contado por ele: *"assinar carteira de prestador não tá criando o pedido à
 contabilidade."* Reproduzido no teste: o atendimento registrava "o agente não montou o pedido à
 contabilidade: falta no cadastro cargo, empresa de registro", e o botão "Montar" dava o mesmo erro.
