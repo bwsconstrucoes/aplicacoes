@@ -1357,6 +1357,17 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
     c.admissao = inicio
     if novo.salario:
         c.salario = novo.salario
+    # ⚑ 04/12/2026: o vínculo novo levava empresa, cargo, convenção, obra e
+    # matrícula só para o HISTÓRICO, e o cadastro da pessoa ficava com os de
+    # antes (no prestador, quase sempre vazios). O pedido de Assinatura de CTPS
+    # lê o cadastro — e recusava por "falta cargo, empresa de registro". A
+    # operadora do DP: "assinar carteira de prestador não tá criando o pedido
+    # à contabilidade". O que o vínculo novo diz passa a valer no cadastro.
+    for campo in ("empresa_id", "cnpj_admissao", "cargo_id", "convencao_id",
+                  "obra_id", "matricula"):
+        valor = getattr(novo, campo, None)
+        if valor not in (None, ""):
+            setattr(c, campo, valor)
     s.flush()
     registrar_evento(s, "colaborador", c.id, "VINCULO_TROCADO",
                      {"de": atual.vinculo, "para": destino, "desde": str(inicio)},

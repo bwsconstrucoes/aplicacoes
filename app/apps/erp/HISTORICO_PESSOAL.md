@@ -568,6 +568,26 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 04/12/2026 — "Assinar Carteira de Prestador" não montava o pedido à contabilidade
+
+A operadora do DP, contado por ele: *"assinar carteira de prestador não tá criando o pedido à
+contabilidade."* Reproduzido no teste: o atendimento registrava "o agente não montou o pedido à
+contabilidade: falta no cadastro cargo, empresa de registro", e o botão "Montar" dava o mesmo erro.
+
+Eram duas causas somadas:
+1. **`pessoas.trocar_vinculo`** gravava empresa, cargo, convenção, obra e matrícula só no **vínculo
+   novo** (o histórico), e o cadastro da pessoa ficava com os de antes. No prestador eles quase sempre
+   estão vazios, e o pedido de Assinatura de CTPS lê o cadastro. Agora o que o vínculo novo diz passa a
+   valer no cadastro. Vale para toda troca de vínculo.
+2. **O pedido não perguntava** a empresa de registro nem a função, ao contrário da Admissão de
+   Colaborador. Entraram `empresa_id` e `cargo_pleiteado_id`, obrigatórios, mas só perguntados quando o
+   cadastro não tem (`ja_no_cadastro`). A função informada vira o cargo, se o DP não trocar ao atender.
+
+- Teste: `test_assinar_carteira_de_prestador_monta_o_pedido_a_contabilidade`; dois testes antigos ganharam
+  empresa e cargo. Sem migração. Arquivo compartilhado: `core/cadastros/pessoas.py`.
+- ⚠️ Os pedidos já atendidos antes da correção continuam com o cadastro sem empresa e cargo. Para eles:
+  preencher os dois na ficha da pessoa e clicar em "Montar o pedido à contabilidade" na SDP.
+
 ### 02/12/2026 (10) — Saiu o "Já trabalhou conosco?": quem já trabalhou aqui aparece nos próprios campos Nome e CPF
 
 **Publicado em 03/12/2026, às 07h16** (depois da batida das 7h, como ele pediu). Sem migração.
