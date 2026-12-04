@@ -14902,6 +14902,40 @@ def pagina_diario_papel(obra_id: int):
     return render_template("erp_diario_papel.html", r=r)
 
 
+@bp.route("/erp/obras/diario/planilha/<int:obra_id>")
+@login_obrigatorio
+@permissao("ver_diario")
+def baixar_diario_planilha(obra_id: int):
+    """O diário do período em .xlsx — um dia por página, igual ao PDF.
+
+    ⚑ MESMA PORTA DO PAPEL (04/12/2026): o mesmo período, a mesma permissão e
+    o mesmo escopo por obra da rota de imprimir. O que muda é só o formato que
+    sai, e quem escolhe é um campo do diálogo que já perguntava o período —
+    não um botão novo ao lado.
+
+    Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+    """
+    from flask import Response
+
+    from app.apps.erp.core import diario_planilha as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    with get_session() as s:
+        exigir_obra_no_escopo(s, _usuario_logado(s), obra_id)
+        de = _dia_do_pedido(request.args.get("de"))
+        ate = _dia_do_pedido(request.args.get("ate") or request.args.get("de"))
+        conteudo, nome = svc.planilha(
+            s, obra_id, de, ate,
+            so_escritos=request.args.get("todos") != "1",
+            quem=session.get("erp_usuario_nome", ""),
+            # `modelo` é ESPIADA, não configuração — mesma regra do papel.
+            modelo=request.args.get("modelo"))
+    return Response(
+        conteudo,
+        mimetype=("application/vnd.openxmlformats-officedocument"
+                  ".spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 @bp.route("/erp/api/diario/procurar")
 @login_obrigatorio
 @permissao("ver_diario")

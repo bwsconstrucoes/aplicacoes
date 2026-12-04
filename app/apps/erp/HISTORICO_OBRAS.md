@@ -33,7 +33,25 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**NADA FALTA PUBLICAR NESTA ÁREA (03/12/2026).** A última leva foi para a
+**NADA FALTA PUBLICAR NESTA ÁREA (04/12/2026).** Foi para a `main` o
+**download do diário em Excel**: no formulário da Prefeitura de Fortaleza para
+as obras marcadas com o modelo `pmf`, e igual ao PDF nas demais. Um dia por
+página, já configurado para impressão. **Sem migração** (a 135 é da
+mensageria). Suíte inteira depois de trazer a `main`: **13.645 passados, 274
+pulados, zero falhas**.
+
+⚠️ **DUAS COISAS ESPERAM O DONO, e sem elas a entrega não serve:**
+
+1. **Marcar as duas obras da Prefeitura de Fortaleza** no cadastro, no modelo
+   "PMF — Prefeitura de Fortaleza". Sem isso o Excel delas sai no modelo da
+   casa. **Perguntar a ele quais são** e marcar, se ele preferir.
+2. **Decidir se o PDF dessas obras também sai no formulário do PMF.** Hoje só
+   o Excel está — o PDF continua no BWS ampliado, e isso está dito no rótulo
+   do modelo, dentro do cadastro.
+
+---
+
+**(antes, 03/12/2026)** A última leva foi para a
 `main`: o **bloco único com cara de documento** na tela da fiscalização e a
 **foto do anexo que nunca mais é cortada**, com a regra nova de quantas cabem
 por folha. **Sem migração nova** — a 134 (`diario_links`) foi publicada antes e
@@ -80,6 +98,137 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 ---
 
 ## Decisões desta área
+
+### 04/12/2026 (2) — O RDO da Prefeitura de Fortaleza: FORMULÁRIO SE PREENCHE
+
+Ele, depois de eu entregar o Excel "igual ao PDF":
+
+> *"A fiscalização, esse modelo que eu mandei em Excel, ele é específico de 2
+> obras. E o pessoal lá já deixou bem claro que a gente precisa fazer igual ao
+> modelo deles (…) quando eu falo igual, é em tudo. É em cores, é em bordas, é
+> em alinhamento, altura das informações, tudo tem que ser idêntico, não é
+> parecido não, é idêntico."*
+
+⚑ **EU NÃO SABIA QUE ESSE ARQUIVO EXISTIA, e ele estava no Drive da empresa:**
+`Diário Modelo PMF.xlsx`. Achei procurando no Drive e abri célula a célula.
+**É um formulário diferente de todos os três que o ERP tinha** — não é o do
+Abreu e Lima (o nosso modelo `orgao`): é o da **Prefeitura de Fortaleza**,
+com rótulos laterais girados 90°, Times New Roman no miolo, Arial nos
+títulos, quadro de subempreiteiras no pé e o brasão no alto.
+
+⚑ **A REGRA QUE NASCE DAQUI, e ela vale para qualquer papel de terceiro:**
+
+> **Formulário se PREENCHE, não se redesenha.**
+
+Eu tinha tentado redesenhar DUAS vezes no mesmo dia, e as duas saíram
+"parecidas". Redesenhar garante divergir: na primeira vez porque a gente erra
+um traço, e depois porque o papel deles muda e o nosso não.
+
+**Como ficou:** o formulário em branco deles virou
+`app/apps/erp/modelos/diario_pmf.xlsx` (191 KB — tirei as outras abas, as
+5.520 linhas dos outros dias, as colunas de controle e **todas as fórmulas**;
+ficaram o texto fixo, as bordas, as fontes, as alturas, as larguras, as
+margens e o brasão). O `core/diario_planilha_pmf.py` **abre esse arquivo e
+escreve dentro**. Cada dia é uma cópia das 60 linhas do bloco, com estilo,
+altura e mesclagem, e uma quebra de página no fim.
+
+**Pronto para imprimir, sem ninguém ajustar nada** — ele pediu com todas as
+letras. Papel, orientação e margens vêm do arquivo deles; o que o código
+acrescenta é a quebra por dia, o encaixe na largura e a área de impressão.
+
+⚠️ **O QUE AINDA NÃO ESTÁ FEITO, e está dito no rótulo do modelo:** o `pmf`
+vale **só para o Excel**. O PDF dessas obras continua saindo no BWS ampliado
+até a folha do PMF existir em HTML. Prometer no cadastro o que a impressão não
+faz seria pior que a espera.
+
+⚠️ **E FALTA ELE MARCAR AS DUAS OBRAS** no cadastro (Obras › aba do diário,
+modelo "PMF — Prefeitura de Fortaleza"). Sem isso o Excel delas continua
+saindo no modelo da casa.
+
+**Dois defeitos achados OLHANDO a folha convertida**, nenhum visível no
+código: a lista da equipe saía grudada ("6 - PEDREIRO9 - SERVENTE") porque
+quebra de linha no Excel só aparece com a quebra automática ligada; e o bloco
+copiado precisava levar mesclagem e altura, senão o segundo dia saía sem
+formulário nenhum.
+
+**Como foi conferido:** o arquivo deles convertido para PDF e aberto; o nosso
+gerado com 10 dias, convertido e aberto página a página — 1 folha de brasão
+mais um dia por folha, com o formulário inteiro em cada uma. 10 testes em
+`tests/test_diario_planilha_pmf_banco.py`, que olham para o que veio do
+arquivo deles (texto fixo, rotação, traço médio, mesclagem, margens): se
+alguém trocar o preenchimento por um desenho nosso, eles caem.
+
+---
+
+### 04/12/2026 — O diário em Excel: o MESMO VISUAL do PDF, em duas voltas
+
+Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+
+⚑ **ERREI DUAS VEZES ANTES DE ACERTAR, e o registro é do mecanismo.**
+
+| Entrega | O que eu fiz | O que ele disse |
+|---|---|---|
+| 1ª | uma linha por dia, 17 colunas — planilha de ANÁLISE | *"eu quero o diário em Excel da mesma forma que sai o PDF"* |
+| 2ª | o documento, mas com visual reinventado: faixas azul-escuro, quadros empilhados | *"não quero uma lista de informações (…) preciso que o diário saia em Excel imprimível exatamente no mesmo visual que sai no PDF"* |
+
+**O mecanismo, nas duas:** eu traduzi o pedido para o que a FERRAMENTA é boa
+em fazer, em vez de copiar o que já existe. É o mesmo de 02/12 na tela do
+fiscal. A lição do `CLAUDE.md` — **"REUSAR NÃO É IMITAR"** — ganha uma irmã:
+
+> **Copiar não é "parecido", é IGUAL.** Faixa cinza é faixa cinza; dois
+> quadros lado a lado são lado a lado.
+
+⚑ **E o jeito de não errar isso é olhar, não ler.** O que me fez enxergar foi
+gerar o Excel, **converter para PDF com o LibreOffice e abrir ao lado do PDF
+de verdade**. Lendo o código os dois pareciam iguais.
+
+**O que existe agora:** `core/diario_planilha.py` é uma **cópia do
+`erp_diario_papel.html`** — as cores saem do `:root` dele, com o nome da
+variável do CSS ao lado de cada uma; os tamanhos de letra são os mesmos; a
+grade de 13 colunas (seis de cada lado e uma estreita no meio) é o `.duas` do
+papel. Uma folha **por dia**, na ordem do modelo que o contrato da obra exige
+(`completo`, `bws` ou `orgao`), quebra de página entre os dias e a página já
+em A4 retrato.
+
+⚠️ **MEXEU NO PAPEL? MEXE AQUI TAMBÉM.** Os dois documentos divergindo é
+exatamente o que ele não quer.
+
+**Quatro cortes de texto que só apareceram na folha convertida**, nenhum
+visível no código: o número do "dia de obra" (15pt numa linha de 13pt), o
+rótulo "HORÁRIO DE TRABALHO", a nota "vem do ponto eletrônico" e o rodapé de
+emissão. Célula mesclada no Excel **corta** o que não cabe — não transborda
+como no HTML.
+
+**Uma porta só:** não nasceu botão novo. O "Imprimir / salvar em PDF" virou
+**"Imprimir / baixar"** e o formato é um campo do diálogo que já perguntava o
+período.
+
+**A única diferença entre os dois arquivos, e ela está escrita na tela:** o
+**anexo das fotos só sai no PDF**. Medido: um dia com 6 fotos custa **576 KB
+e 0,50 s** com as imagens embutidas, contra **3 KB e 0,01 s** sem. Um
+trimestre com 86 fotos viraria um Excel que o computador da obra não abre.
+
+**A conta que o `CLAUDE.md` manda fazer, e ela achou coisa:**
+
+⚠️ **INEFICIÊNCIA RELATADA, NÃO CONSERTADA:** o relatório do diário custa
+**~18 idas ao banco POR DIA** — medido: 43 dias deram **783 consultas** e
+3,7 s; um trimestre cheio passa de **1.100 idas**. São o efetivo do ponto, os
+extras, os equipamentos, o material e as correções, cada um perguntado dia a
+dia. O caminho é uma consulta por ASSUNTO para o período inteiro, e depois
+repartir em memória — cairia para umas 10 idas no total. **Vale para o PDF
+também**, que paga a mesma conta hoje.
+
+**Como foi conferido:** os três modelos gerados num banco descartável,
+convertidos para PDF e **olhados ao lado do PDF de verdade**; a tela dirigida
+no navegador com login; **obra fora do alcance responde 404**, nunca 403. 13
+testes em `tests/test_diario_planilha_banco.py` — um deles tranca justamente
+os dois quadros **lado a lado**, que foi o que ele viu de primeira.
+
+⚠️ **Mexeu em `routes.py`, `core/diario.py` e `templates/erp_diario.html`**
+(compartilhados), e acrescentou `core/diario_planilha.py`. Perguntas
+registradas em `PERGUNTAS.md` § 3y.
+
+---
 
 ### 02/12/2026 (4) — A foto do anexo nunca mais é cortada, e a folha cede antes dela
 

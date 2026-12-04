@@ -329,16 +329,24 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚑ 19/11/2026: virar CTPS é ENTRAR no eSocial e no SomaPay — então
         # os mesmos dados da admissão (`OBRIGATORIOS_DA_PESSOA`). O prestador
         # já tem ficha: o que ela tiver não se pergunta; só o que faltar.
-        "campos": ("ctps_digital", "num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
+        # ⚑ 04/12/2026: a EMPRESA de registro e a FUNÇÃO entram, como na
+        # Admissão de Colaborador — sem elas o pedido de Assinatura de CTPS não
+        # sai ("falta cargo, empresa de registro"). Se o cadastro já tem, não se
+        # pergunta (`ja_no_cadastro`).
+        "campos": ("empresa_id", "cargo_pleiteado_id",
+                   "ctps_digital", "num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
                    "salario_familia", "observacao"),
         # ⚑ O PIS NÃO É OBRIGATÓRIO (19/11/2026). Ele: *"pode fazer a leitura,
         # se encontrar, mas não tornar item obrigatório, porque o cadastro
         # social é feito com o CPF."* O campo fica; a leitura preenche quando
         # acha.
-        "obrigatorios": ("num_ctps",) + OBRIGATORIOS_DA_PESSOA + (
+        "obrigatorios": ("empresa_id", "cargo_pleiteado_id",
+                         "num_ctps",) + OBRIGATORIOS_DA_PESSOA + (
                          "salario_familia",),
         "rotulos_proprios": {"data_nascimento": "Data de Nascimento"},
         "ja_no_cadastro": {"num_ctps": "ctps_numero", "num_pis": "pis",
+                           "empresa_id": "empresa_id",
+                           "cargo_pleiteado_id": "cargo_id",
                            **{c: c for c in CAMPOS_DA_PESSOA}},
         # ⚑ 25/11/2026: a ADMISSÃO na carteira é do DP (ver "CADASTRO").
         "campos_do_dp": ("admissao", "cargo_id", "salario", "matricula",
@@ -3115,6 +3123,8 @@ def atender(s: Session, solicitacao_id: int, dados: dict[str, Any],
         elif executa == "trocar_vinculo":
             svc_pessoas.trocar_vinculo(s, alvo, {
                 **pedido, "vinculo": pedido.get("vinculo") or "CTPS",
+                # 04/12/2026: a função que a obra informou, se o DP não trocou
+                "cargo_id": pedido.get("cargo_id") or pedido.get("cargo_pleiteado_id"),
                 "ctps_numero": pedido.get("num_ctps"),
                 "admissao": pedido.get("admissao") or pedido.get("data_inicio")
                 or str(date.today())}, usuario)

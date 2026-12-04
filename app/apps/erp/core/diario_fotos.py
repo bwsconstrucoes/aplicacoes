@@ -534,6 +534,25 @@ def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str, Optional[bool]]:
     return conteudo, mime, em_pe
 
 
+def quantas_por_dia(s: Session, obra_id: int, de: date,
+                    ate: date) -> dict[date, int]:
+    """Quantas fotos cada dia tem, no período inteiro, numa consulta só.
+
+    ⚑ UMA CONSULTA, NÃO UMA POR DIA (04/12/2026). A planilha dos diários
+    precisa do NÚMERO de fotos, não das imagens. Perguntar dia a dia num
+    trimestre seriam 92 idas ao banco para devolver 92 números — e as fotos
+    em si custam muito mais, porque vêm do Drive e viram texto.
+    """
+    linhas = s.execute(text(
+        """SELECT d.data AS dia, count(a.id) AS quantas
+             FROM diarios_obra d
+             JOIN anexos a ON a.entidade_tipo = :t AND a.entidade_id = d.id
+            WHERE d.obra_id = :o AND d.data BETWEEN :de AND :ate
+            GROUP BY d.data"""),
+        {"t": TIPO, "o": obra_id, "de": de, "ate": ate}).mappings().all()
+    return {l["dia"]: l["quantas"] for l in linhas}
+
+
 def folhas_do_anexo(fotos: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """Reparte as fotos em folhas SEM encolher as que estão em pé.
 
