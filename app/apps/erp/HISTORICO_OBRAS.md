@@ -33,7 +33,25 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**NADA FALTA PUBLICAR NESTA ÁREA (03/12/2026).** A última leva foi para a
+**NADA FALTA PUBLICAR NESTA ÁREA (04/12/2026).** Foi para a `main` o
+**download do diário em Excel**: no formulário da Prefeitura de Fortaleza para
+as obras marcadas com o modelo `pmf`, e igual ao PDF nas demais. Um dia por
+página, já configurado para impressão. **Sem migração** (a 135 é da
+mensageria). Suíte inteira depois de trazer a `main`: **13.645 passados, 274
+pulados, zero falhas**.
+
+⚠️ **DUAS COISAS ESPERAM O DONO, e sem elas a entrega não serve:**
+
+1. **Marcar as duas obras da Prefeitura de Fortaleza** no cadastro, no modelo
+   "PMF — Prefeitura de Fortaleza". Sem isso o Excel delas sai no modelo da
+   casa. **Perguntar a ele quais são** e marcar, se ele preferir.
+2. **Decidir se o PDF dessas obras também sai no formulário do PMF.** Hoje só
+   o Excel está — o PDF continua no BWS ampliado, e isso está dito no rótulo
+   do modelo, dentro do cadastro.
+
+---
+
+**(antes, 03/12/2026)** A última leva foi para a
 `main`: o **bloco único com cara de documento** na tela da fiscalização e a
 **foto do anexo que nunca mais é cortada**, com a regra nova de quantas cabem
 por folha. **Sem migração nova** — a 134 (`diario_links`) foi publicada antes e
