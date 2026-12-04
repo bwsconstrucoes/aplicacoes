@@ -1892,22 +1892,24 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 - "Quem corrigiu o diário depois de fechado, e por quê?"
 - "Me manda o diário da obra 081 em Excel." / "Dá para baixar o diário em
   planilha?" — **passou a ser possível em 04/12/2026**. Sai do mesmo botão de
-  imprimir, escolhendo o formato: uma linha por dia, com data, tempo de manhã
-  e de tarde, relato, histórico, ocorrências, equipamentos, material, efetivo
-  (total e por função), se a fiscalização esteve, a observação dela, quantas
-  fotos e o dia do prazo. ⚠️ **A planilha NÃO é o documento**: o RDO que a
-  fiscalização assina é o PDF, no modelo que o contrato exige. Se alguém
-  pedir "o diário para mandar para o órgão", é o PDF.
-- "Quantos dias choveu de manhã no trimestre?" / "Em quantos dias a
-  retroescavadeira esteve na obra?" / "Qual foi o efetivo médio do mês?" —
-  **hoje o assistente não responde**, e deve dizer isso: o que existe é a
-  planilha, onde a própria pessoa filtra e soma. Contas assim ainda não têm
-  código escrito. ⚠️ Se um dia tiverem, atenção à **palavra ambígua
-  "choveu"**: o diário guarda o TEMPO por período (manhã e tarde), não a
-  parada do serviço.
+  imprimir, escolhendo o formato. ⚑ **É o MESMO documento do PDF**: um dia por
+  página, com os mesmos quadros, na mesma ordem do modelo que o contrato da
+  obra exige, e a folha já configurada em A4 retrato. O que o Excel acrescenta
+  é poder **corrigir um texto antes de mandar**.
+- "O Excel do diário é igual ao PDF?" — **é, menos o anexo das fotos**, que só
+  sai no PDF. O motivo é tamanho: um dia com 6 fotos custa 576 KB embutidas;
+  um trimestre com 86 viraria um arquivo que o computador da obra não abre.
+  ⚠️ Se alguém pedir "o diário com as fotos", é o PDF.
 - "Por que a planilha tem menos dias que o mês?" — porque, por padrão, dia sem
   diário escrito fica de fora. Quem quer todos os dias escolhe "Incluir em
-  branco" no mesmo diálogo. A planilha diz no cabeçalho qual das duas foi.
+  branco" no mesmo diálogo.
+- "Dá para eu somar quantos dias choveu, ou o efetivo do mês, na planilha?" —
+  **hoje não**, e o assistente deve dizer isso em vez de chutar. A planilha é
+  o DOCUMENTO, um dia por página — não é uma tabela de uma linha por dia. Uma
+  planilha de análise já foi feita e foi trocada por esta, a pedido dele:
+  *"eu quero o diário em Excel da mesma forma que sai o PDF."* Se a conta for
+  o que se quer, é funcionalidade nova, e aí a pergunta vira: a conta deve ser
+  respondida pelo próprio ERP, em vez de mandar a pessoa somar na mão?
 - "Quais links de diário estão abertos para a fiscalização agora?" — e para
   quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
   com o link do diário (`diario_links`).

@@ -14906,7 +14906,7 @@ def pagina_diario_papel(obra_id: int):
 @login_obrigatorio
 @permissao("ver_diario")
 def baixar_diario_planilha(obra_id: int):
-    """O diário do período em .xlsx — uma linha por dia.
+    """O diário do período em .xlsx — um dia por página, igual ao PDF.
 
     ⚑ MESMA PORTA DO PAPEL (04/12/2026): o mesmo período, a mesma permissão e
     o mesmo escopo por obra da rota de imprimir. O que muda é só o formato que
@@ -14926,7 +14926,9 @@ def baixar_diario_planilha(obra_id: int):
         conteudo, nome = svc.planilha(
             s, obra_id, de, ate,
             so_escritos=request.args.get("todos") != "1",
-            quem=session.get("erp_usuario_nome", ""))
+            quem=session.get("erp_usuario_nome", ""),
+            # `modelo` é ESPIADA, não configuração — mesma regra do papel.
+            modelo=request.args.get("modelo"))
     return Response(
         conteudo,
         mimetype=("application/vnd.openxmlformats-officedocument"

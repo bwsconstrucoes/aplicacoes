@@ -81,59 +81,75 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
-### 04/12/2026 — O diário em Excel, pela MESMA porta do papel
+### 04/12/2026 — O diário em Excel: NO FORMATO DO DOCUMENTO, e o erro no meio
 
 Ele: *"preciso que os diários tb possam ser baixados em Excel."*
 
-**Não nasceu botão novo**, e isso é a regra da casa ("um cadastro, uma
-porta"): o botão "Imprimir / salvar em PDF" virou **"Imprimir / baixar"**, e o
-FORMATO passou a ser um campo do mesmo diálogo que já perguntava o período. Um
-botão "Excel" ao lado obrigaria a pessoa a escolher um caminho antes de saber
-a diferença entre eles — foi exatamente o que ele cobrou em 17/11/2026 ao ver
-três botões de importar pessoas.
+⚑ **EU ENTREGUEI A COISA ERRADA NA PRIMEIRA VEZ, e o registro é para o
+mecanismo, não para a vergonha.** Entreguei **uma linha por dia, em 17
+colunas** — planilha de ANÁLISE. Ele corrigiu: *"eu quero o diário em Excel da
+mesma forma que sai o PDF."*
 
-A diferença está escrita no próprio campo, em português: **PDF é a folha que a
-fiscalização assina**, no modelo do contrato; **Excel é uma linha por dia**,
-para filtrar e somar.
+**O mecanismo:** ao ouvir "Excel", pensei no que o Excel é BOM (filtrar e
+somar) em vez de no que ele pediu, que é **o diário**. O formato do arquivo
+não muda o que o documento é. **É o mesmo erro de 02/12**, na tela do fiscal,
+onde inventei duas telas antes de entender que o pedido era um MODO da tela
+que já existia — e é parente do "REUSAR NÃO É IMITAR" do `CLAUDE.md`.
 
-**O que a planilha traz** (17 colunas): data, dia da semana, situação, tempo
-de manhã e de tarde, horário, relato, histórico, ocorrências, equipamentos,
-material recebido, efetivo total e por função, se a fiscalização esteve e quem,
-a observação dela, quantas fotos e o dia do prazo. Texto vai INTEIRO na
-célula — cortar o relato faria a planilha mentir sobre um documento de obra.
-Efetivo, fotos e dia do prazo saem como **número de verdade**, para somar.
+⚑ **A pergunta que evita isto, e ela cabe em uma linha:**
 
-⚑ **A planilha e a folha saem da MESMA regra** (`diario.relatorio`). Uma
-segunda versão de "o efetivo do dia" divergiria no primeiro ajuste, e aí a
-planilha e a via assinada diriam números diferentes sobre o mesmo dia.
+> *Ele pediu outro FORMATO da mesma coisa, ou outra COISA?*
+
+Outro formato da mesma coisa é **tradução**: a saída tem de ser reconhecível
+como a original. Se eu tivesse feito essa pergunta, teria chegado direto ao
+que ele queria.
+
+**O que existe agora:** uma folha de Excel **por dia**, com a mesma moldura e
+os mesmos quadros do papel, **na ordem do modelo que o contrato da obra
+exige** (`completo`, `bws` ou `orgao` — a mesma escolha do PDF, vinda do
+cadastro da obra), quebra de página entre os dias e a página já configurada em
+A4 retrato. Imprimir a planilha dá o mesmo documento. **O que o Excel
+acrescenta, e é só isto: as células são editáveis** — dá para corrigir um
+texto antes de mandar.
+
+**Uma porta só:** não nasceu botão novo. O "Imprimir / salvar em PDF" virou
+**"Imprimir / baixar"** e o formato é um campo do diálogo que já perguntava o
+período.
+
+**A diferença de verdade entre os dois arquivos, e ela está escrita na tela:**
+o **anexo das fotos só sai no PDF**. Medido: um dia com 6 fotos custa
+**576 KB e 0,50 s** com as imagens embutidas, contra **3 KB e 0,01 s** sem. Um
+trimestre com 86 fotos viraria um Excel de dezenas de megabytes que o
+computador da obra não abre.
+
+**Dois defeitos achados OLHANDO o arquivo, não lendo o código** (convertido
+para PDF com o LibreOffice e aberto):
+
+1. **O endereço da obra saía cortado.** O Excel **não cresce a linha sozinho
+   quando a célula está mesclada** — a altura passou a ser calculada pelo
+   texto mais longo da faixa. Em documento, campo cortado é campo errado.
+2. Sem configurar a página, o Excel **partia a folha ao meio** na primeira
+   impressão e o documento virava dois pedaços.
 
 **A conta que o `CLAUDE.md` manda fazer, e ela achou coisa:**
 
-1. **As fotos custam quase tudo.** Elas vêm EMBUTIDAS na folha — baixadas do
-   Drive, encolhidas e viradas texto. Medido num dia com 6 fotos: **576 KB e
-   0,50 s** com elas, contra **3 KB e 0,01 s** sem. Num trimestre com 86 fotos
-   seriam megabytes para devolver uma coluna de números. Por isso o
-   `relatorio` ganhou `com_fotos=False`, e a contagem sai de **uma consulta só
-   para o período inteiro** (`diario_fotos.quantas_por_dia`), não de uma por
-   dia.
-2. ⚠️ **INEFICIÊNCIA RELATADA, NÃO CONSERTADA:** o relatório do diário custa
-   **~18 idas ao banco POR DIA** — medido: 43 dias deram **783 consultas** e
-   3,7 s. Num trimestre cheio (uns 65 dias escritos) passa de **1.100 idas**.
-   São o efetivo do ponto, os extras, os equipamentos, o material e as
-   correções, cada um perguntado dia a dia. O caminho é o mesmo da contagem de
-   fotos: uma consulta por ASSUNTO para o período inteiro, e depois repartir
-   em memória — cairia para umas 10 idas no total. **Vale tanto para a
-   planilha quanto para o PDF**, que hoje paga a mesma conta.
+⚠️ **INEFICIÊNCIA RELATADA, NÃO CONSERTADA:** o relatório do diário custa
+**~18 idas ao banco POR DIA** — medido: 43 dias deram **783 consultas** e
+3,7 s. Num trimestre cheio (uns 65 dias escritos) passa de **1.100 idas**. São
+o efetivo do ponto, os extras, os equipamentos, o material e as correções,
+cada um perguntado dia a dia. O caminho é uma consulta por ASSUNTO para o
+período inteiro, e depois repartir em memória — cairia para umas 10 idas no
+total. **Vale para o PDF também**, que paga a mesma conta hoje.
 
-**Como foi conferido:** banco descartável com 43 diários; planilha gerada e
-aberta com o openpyxl (17 colunas, cabeçalho de origem, primeira linha
-congelada, filtro ligado); a tela dirigida no navegador com login de verdade —
-o diálogo abre com o campo Formato, e a rota devolve 200 com o tipo de arquivo
-do Excel e o nome certo. **Obra fora do alcance responde 404**, nunca 403.
-Mais 8 testes novos em `tests/test_diario_planilha_banco.py`.
+**Como foi conferido:** banco descartável com 43 diários; os três modelos
+gerados, convertidos para PDF e **olhados folha a folha**; a tela dirigida no
+navegador com login de verdade — o diálogo abre com o campo Formato e a rota
+devolve 200 com o tipo do Excel e o nome certo; **obra fora do alcance
+responde 404**, nunca 403. 12 testes em
+`tests/test_diario_planilha_banco.py`.
 
 ⚠️ **Mexeu em `routes.py`, `core/diario.py` e `templates/erp_diario.html`**
-(compartilhados), e acrescentou `core/diario_planilha.py`. Perguntas novas
+(compartilhados), e acrescentou `core/diario_planilha.py`. Perguntas
 registradas em `PERGUNTAS.md` § 3y.
 
 ---

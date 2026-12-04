@@ -2141,16 +2141,16 @@ async function imprimir(){
       {nome: "formato", rotulo: "Formato", tipo: "select", largura: 6,
        valor: "pdf",
        opcoes: [
-         {valor: "pdf", rotulo: "PDF — a folha para imprimir e assinar"},
-         {valor: "xlsx", rotulo: "Excel — uma linha por dia, para filtrar e somar"}],
-       dica: "O PDF sai um dia por página, no modelo que o contrato da obra "
-           + "exige. O Excel traz tempo, relato, efetivo, equipamentos, "
-           + "material e fotos em colunas."},
+         {valor: "pdf", rotulo: "PDF — para imprimir e assinar"},
+         {valor: "xlsx", rotulo: "Excel — o mesmo diário, em planilha editável"}],
+       dica: "Os dois saem iguais: um dia por página, no modelo que o "
+           + "contrato da obra exige. O Excel deixa corrigir um texto antes "
+           + "de mandar; o anexo com as fotos só sai no PDF."},
       {nome: "todos", rotulo: "Dias sem diário escrito", tipo: "select",
        largura: 6, valor: "0",
        opcoes: [{valor: "0", rotulo: "Deixar de fora (só o que foi escrito)"},
                 {valor: "1", rotulo: "Incluir em branco"}],
-       dica: "Em PDF, o segundo serve para levar as folhas para a obra."},
+       dica: "O segundo serve para levar as folhas para a obra."},
     ]});
   if (!r) return;
   if (r.ate < r.de) { aviso("mensagem", "A data final é anterior à inicial.", "erro"); return; }

@@ -1,28 +1,39 @@
 # -*- coding: utf-8 -*-
-"""O DIÁRIO BAIXADO EM EXCEL (04/12/2026).
+"""O DIÁRIO BAIXADO EM EXCEL — NO FORMATO DO DOCUMENTO (04/12/2026).
 
-⚑ O PEDIDO, com as palavras do dono: *"preciso que os diários tb possam ser
-baixados em Excel."*
+⚑ ESTE ARQUIVO NASCEU ERRADO E FOI REFEITO NO MESMO DIA. O registro fica
+porque o erro é de um tipo que se repete.
 
-O QUE ESTE ARQUIVO TRANCA, na ordem da importância:
+Ele pediu: *"preciso que os diários tb possam ser baixados em Excel."* A
+primeira entrega foi **uma linha por dia, em 17 colunas** — planilha de
+ANÁLISE. Ele corrigiu: *"eu quero o diário em Excel da mesma forma que sai o
+PDF."*
 
-1. **Uma linha por dia, e o texto inteiro na célula.** Relato de dez linhas
-   entra inteiro. Cortar faria a planilha mentir sobre um documento de obra.
-2. **Número é número, não texto.** Efetivo, fotos e dia da obra saem como
-   número de verdade — é o que permite somar e ordenar. Texto que parece
-   número é a reclamação nº 1 de quem recebe planilha de sistema.
-3. **A planilha e a folha dizem a MESMA coisa.** As duas saem de
-   `diario.relatorio`; se alguém criar uma segunda regra para o efetivo, o
-   teste do total cai junto.
-4. **As fotos entram como CONTAGEM, nunca como imagem.** Medido: um dia com
-   seis fotos custa 576 KB e 0,50 s com as imagens embutidas, contra 3 KB e
-   0,01 s sem elas. Num trimestre com 86 fotos seriam megabytes para devolver
-   uma coluna de números.
-5. **O teto de três meses continua valendo**, porque é o mesmo caminho do
-   papel.
+**O mecanismo:** ao ouvir "Excel", pensei no que o Excel é BOM (filtrar e
+somar) em vez de no que ele pediu, que é **o diário**. É o mesmo erro de
+02/12 na tela do fiscal, onde inventei duas telas antes de entender que o
+pedido era um MODO da tela que já existia.
+
+⚑ **A pergunta que evita isto: "ele pediu outro FORMATO da mesma coisa, ou
+outra COISA?"** Outro formato da mesma coisa é tradução — a saída tem de ser
+reconhecível como a original.
+
+O QUE ESTE ARQUIVO TRANCA:
+
+1. **Um dia por página**, com quebra de página entre eles e a folha já
+   configurada em A4 retrato — imprimir a planilha dá o mesmo documento.
+2. **A ordem dos quadros é a do modelo do contrato da obra**, não uma ordem
+   escolhida aqui. No modelo do órgão ela é cláusula contratual.
+3. **A planilha e a folha dizem a MESMA coisa**: as duas saem de
+   `diario.relatorio`.
+4. **Campo não sai cortado.** O Excel não cresce a linha sozinho em célula
+   mesclada, e o endereço da obra saiu cortado na primeira folha gerada.
+5. **Sem as fotos, e dito na tela.** Medido: um dia com 6 fotos custa 576 KB
+   e 0,50 s com as imagens embutidas, contra 3 KB e 0,01 s sem.
 """
 from __future__ import annotations
 
+import io as _io
 from datetime import date, timedelta
 
 import pytest
@@ -39,8 +50,8 @@ DIA = HOJE - timedelta(days=10)
 OUTRO = HOJE - timedelta(days=9)
 
 RELATO = ("Concretagem da laje do bloco A.\n"
-          "Montagem de fôrmas dos pilares P12 a P18.\n"
-          "Serviço paralisado às 15h30 por chuva forte.")
+          "Montagem de fôrmas dos pilares P12 a P18.")
+ENDERECO_LONGO = "Rua das Acácias de Baixo, 1200, Bairro Novo do Recife — Recife - PE"
 
 
 @pytest.fixture
@@ -49,14 +60,10 @@ def cena(sessao_real):
 
     s = sessao_real
     obra = s.execute(text(
-        "INSERT INTO obras (codigo, nome, contrato) "
-        "VALUES ('PLAN-1', 'Obra da planilha', '99/2026') RETURNING id")).scalar()
-    usuario = s.execute(text(
-        "INSERT INTO usuarios (nome, email, senha_hash, perfil, ativo, "
-        "                      ve_todas_as_obras, perfil_id) "
-        "VALUES ('Dono', 'plan.diario@teste.bws.local', 'x', 'ADMIN', true, true, "
-        "        (SELECT id FROM perfis WHERE nome = 'Cargo ADMIN')) "
-        "RETURNING id")).scalar()
+        "INSERT INTO obras (codigo, nome, contrato, endereco, objeto) "
+        "VALUES ('PLAN-1', 'Obra da planilha', '99/2026', :e, "
+        "        'Construção de creche escola tipo B') RETURNING id"),
+        {"e": ENDERECO_LONGO}).scalar()
     s.flush()
     svc.salvar(s, obra, DIA, {
         "tempo_manha": "BOM", "tempo_tarde": "CHUVOSO",
@@ -70,94 +77,124 @@ def cena(sessao_real):
         "relato": "Alvenaria do bloco B.",
     }, None)
     s.flush()
-    return {"obra": obra, "usuario": usuario}
+    return {"obra": obra}
 
 
-def coluna(indice: int, linhas: list[list]) -> list:
-    return [l[indice] for l in linhas]
-
-
-def indice(rotulo: str) -> int:
-    from app.apps.erp.core.diario_planilha import COLUNAS
-    return [c["rotulo"] for c in COLUNAS].index(rotulo)
-
-
-def test_sai_uma_linha_por_dia_escrito(sessao_real, cena):
-    from app.apps.erp.core import diario_planilha as svc
-
-    _, linhas = svc.linhas_do_periodo(sessao_real, cena["obra"],
-                                      HOJE - timedelta(days=30), HOJE)
-    assert len(linhas) == 2
-    datas = coluna(indice("Data"), linhas)
-    assert datas == [DIA.strftime("%d/%m/%Y"), OUTRO.strftime("%d/%m/%Y")]
-
-
-def test_o_relato_inteiro_vai_para_a_celula(sessao_real, cena):
-    """Sem cortar, e com as quebras de linha — é documento de obra."""
-    from app.apps.erp.core import diario_planilha as svc
-
-    _, linhas = svc.linhas_do_periodo(sessao_real, cena["obra"],
-                                      HOJE - timedelta(days=30), HOJE)
-    assert linhas[0][indice("Relato diário")] == RELATO
-    assert "\n" in linhas[0][indice("Relato diário")]
-
-
-def test_os_numeros_saem_como_numero(sessao_real, cena):
-    """Efetivo, fotos e dia da obra: `int`, nunca string."""
-    from app.apps.erp.core import diario_planilha as svc
-
-    _, linhas = svc.linhas_do_periodo(sessao_real, cena["obra"],
-                                      HOJE - timedelta(days=30), HOJE)
-    for rotulo in ("Efetivo — total", "Fotos", "Prazo — dia da obra"):
-        valor = linhas[0][indice(rotulo)]
-        assert isinstance(valor, int), f"{rotulo} saiu como {type(valor).__name__}"
-
-
-def test_dias_sem_diario_ficam_de_fora_por_padrao(sessao_real, cena):
-    from app.apps.erp.core import diario_planilha as svc
-
-    _, so_escritos = svc.linhas_do_periodo(
-        sessao_real, cena["obra"], HOJE - timedelta(days=30), HOJE)
-    _, todos = svc.linhas_do_periodo(
-        sessao_real, cena["obra"], HOJE - timedelta(days=30), HOJE,
-        so_escritos=False)
-    assert len(so_escritos) == 2
-    assert len(todos) == 31
-    situacoes = set(coluna(indice("Situação"), todos))
-    assert "Sem diário escrito" in situacoes
-
-
-def test_a_fiscalizacao_que_esteve_sai_com_o_nome(sessao_real, cena):
-    from app.apps.erp.core import diario_planilha as svc
-
-    _, linhas = svc.linhas_do_periodo(sessao_real, cena["obra"],
-                                      HOJE - timedelta(days=30), HOJE)
-    assert linhas[0][indice("A fiscalização esteve")] == "Sim — Eng. do contrato"
-    assert linhas[1][indice("A fiscalização esteve")] == "Não"
-
-
-def test_o_arquivo_abre_no_excel_e_tem_cabecalho_de_origem(sessao_real, cena):
-    """Relatório sem procedência é número sem origem."""
+def abrir(conteudo: bytes):
     from openpyxl import load_workbook
-    import io as _io
+    return load_workbook(_io.BytesIO(conteudo)).active
 
+
+def tudo_que_esta_escrito(ws) -> str:
+    return "\n".join(
+        str(c.value) for linha in ws.iter_rows() for c in linha
+        if c.value not in (None, ""))
+
+
+def test_sai_um_dia_por_pagina(sessao_real, cena):
+    """Dois dias escritos, uma quebra de página entre eles."""
     from app.apps.erp.core import diario_planilha as svc
 
-    conteudo, nome = svc.planilha(sessao_real, cena["obra"],
-                                  HOJE - timedelta(days=30), HOJE,
-                                  quem="Marcelo")
-    assert nome.endswith(".xlsx") and "PLAN-1" in nome
-    ws = load_workbook(_io.BytesIO(conteudo)).active
-    texto = "\n".join(str(ws.cell(row=r, column=1).value or "")
-                      for r in range(1, 8))
-    assert "Diário de obra" in texto
-    assert "Obra da planilha" in texto
-    assert "Marcelo" in texto
-    assert "Período:" in texto
-    # A primeira linha de dados congelada e o filtro ligado: é o que faz a
-    # planilha ser usável, e não só um despejo.
-    assert ws.freeze_panes is not None
-    assert ws.auto_filter.ref
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE)
+    ws = abrir(conteudo)
+    assert len(ws.row_breaks.brk) == 1
+
+
+def test_a_folha_ja_vem_configurada_para_A4_retrato(sessao_real, cena):
+    """Sem isto o Excel parte o documento ao meio na primeira impressão."""
+    from app.apps.erp.core import diario_planilha as svc
+
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE)
+    ws = abrir(conteudo)
+    assert ws.page_setup.orientation == "portrait"
+    assert ws.page_setup.fitToWidth == 1
+    assert ws.sheet_properties.pageSetUpPr.fitToPage is True
+
+
+def test_o_documento_tem_os_quadros_do_papel(sessao_real, cena):
+    from app.apps.erp.core import diario_planilha as svc
+
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE)
+    escrito = tudo_que_esta_escrito(abrir(conteudo))
+    for pedaco in ("DIÁRIO DE OBRA", "CONDIÇÕES DO TEMPO", "EFETIVO EM OBRA",
+                   "RELATO DIÁRIO", "OBSERVAÇÕES DA FISCALIZAÇÃO",
+                   "Responsável técnico", "CONTRATANTE · FISCALIZAÇÃO"):
+        assert pedaco in escrito, f"faltou no documento: {pedaco}"
+
+
+def test_o_relato_sai_inteiro_com_as_quebras_de_linha(sessao_real, cena):
+    from app.apps.erp.core import diario_planilha as svc
+
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE)
+    assert RELATO in tudo_que_esta_escrito(abrir(conteudo))
+
+
+def test_campo_longo_nao_sai_cortado(sessao_real, cena):
+    """O Excel não cresce a linha mesclada sozinho — a altura é calculada.
+
+    Foi assim que o endereço da obra saiu cortado na primeira folha gerada.
+    """
+    from app.apps.erp.core import diario_planilha as svc
+
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE)
+    ws = abrir(conteudo)
+    assert ENDERECO_LONGO in tudo_que_esta_escrito(ws)
+    # a linha do valor tem de ter crescido: o endereço não cabe em uma linha
+    alturas = [ws.row_dimensions[r].height or 0 for r in range(1, 20)]
+    assert max(alturas) >= 30, "nenhuma linha cresceu para caber o endereço"
+
+
+def test_a_ordem_dos_quadros_segue_o_modelo_do_contrato(sessao_real, cena):
+    """No modelo do órgão a ordem é cláusula — ela não é escolha do código."""
+    from app.apps.erp.core import diario_planilha as svc
+
+    escrito = tudo_que_esta_escrito(abrir(svc.planilha(
+        sessao_real, cena["obra"], HOJE - timedelta(days=30), HOJE,
+        modelo="orgao")[0]))
+    assert escrito.index("QUADRO TÉCNICO") < escrito.index("EQUIPAMENTOS")
+    assert escrito.index("EQUIPAMENTOS") < escrito.index("SERVIÇOS EXECUTADOS")
+    # ⚠️ "\nOCORRÊNCIAS\n" e não "OCORRÊNCIAS": o quadro do histórico se
+    # chama "HISTÓRICO DOS SERVIÇOS / OCORRÊNCIAS" e vem antes — procurar o
+    # pedaço solto acharia ele, e o teste passaria pelo motivo errado.
+    assert (escrito.index("OBSERVAÇÃO DA FISCALIZAÇÃO")
+            < escrito.index("\nOCORRÊNCIAS\n"))
+
+
+def test_o_modelo_bws_junta_tudo_numa_caixa_so(sessao_real, cena):
+    from app.apps.erp.core import diario_planilha as svc
+
+    escrito = tudo_que_esta_escrito(abrir(svc.planilha(
+        sessao_real, cena["obra"], HOJE - timedelta(days=30), HOJE,
+        modelo="bws")[0]))
+    assert "ANOTAÇÕES DA CONTRATADA" in escrito
+    assert "ANOTAÇÕES DA FISCALIZAÇÃO" in escrito
+
+
+def test_dia_sem_diario_so_entra_se_pedirem(sessao_real, cena):
+    from app.apps.erp.core import diario_planilha as svc
+
+    um = abrir(svc.planilha(sessao_real, cena["obra"],
+                            HOJE - timedelta(days=30), HOJE)[0])
+    todos = abrir(svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE,
+                               so_escritos=False)[0])
+    assert len(um.row_breaks.brk) == 1          # 2 dias
+    assert len(todos.row_breaks.brk) == 30      # 31 dias
+
+
+def test_periodo_sem_diario_nenhum_nao_sai_arquivo_quebrado(sessao_real, cena):
+    """Arquivo vazio que não abre é pior que arquivo dizendo que não há nada."""
+    from app.apps.erp.core import diario_planilha as svc
+
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=90),
+                               HOJE - timedelta(days=60))
+    assert "Nenhum diário escrito" in tudo_que_esta_escrito(abrir(conteudo))
 
 
 def test_o_periodo_longo_demais_e_recusado(sessao_real, cena):
@@ -165,14 +202,23 @@ def test_o_periodo_longo_demais_e_recusado(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     with pytest.raises(ErroValidacao):
-        svc.linhas_do_periodo(sessao_real, cena["obra"],
-                              HOJE - timedelta(days=200), HOJE)
+        svc.planilha(sessao_real, cena["obra"],
+                     HOJE - timedelta(days=200), HOJE)
 
 
-def test_a_contagem_de_fotos_custa_UMA_consulta(sessao_real, cena):
-    """Um número por dia não pode custar uma ida ao banco por dia."""
-    from app.apps.erp.core import diario_fotos as svc_fotos
+def test_o_nome_do_arquivo_diz_obra_e_periodo(sessao_real, cena):
+    from app.apps.erp.core import diario_planilha as svc
 
-    vazio = svc_fotos.quantas_por_dia(sessao_real, cena["obra"],
-                                      HOJE - timedelta(days=30), HOJE)
-    assert vazio == {}
+    _, nome = svc.planilha(sessao_real, cena["obra"],
+                           HOJE - timedelta(days=30), HOJE)
+    assert nome.endswith(".xlsx")
+    assert "PLAN-1" in nome and str(HOJE) in nome
+
+
+def test_diario_ainda_aberto_sai_marcado_como_rascunho(sessao_real, cena):
+    """Imprimir um rascunho como se fosse definitivo é o pior dos dois."""
+    from app.apps.erp.core import diario_planilha as svc
+
+    conteudo, _ = svc.planilha(sessao_real, cena["obra"],
+                               HOJE - timedelta(days=30), HOJE)
+    assert "RASCUNHO" in tudo_que_esta_escrito(abrir(conteudo))
