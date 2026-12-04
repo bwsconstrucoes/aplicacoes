@@ -297,6 +297,8 @@ TODAS_AS_TELAS = [
     ("GET", "/analisesps/log"),
     ("GET", "/analisesps/codigos"),
     ("GET", "/analisesps/configuracoes"),
+    ("GET", "/analisesps/configuracoes/repetidas"),
+    ("POST", "/analisesps/configuracoes/repetidas/limpar"),
     ("GET", "/analisesps/exportar"),
     ("GET", "/analisesps/relatorio/exportar"),
     ("GET", "/analisesps/auditoria/exportar"),

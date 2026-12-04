@@ -1808,6 +1808,43 @@ SUBTELAS_CONFIG = [
 ]
 
 
+@bp.route("/configuracoes/repetidas")
+@exige_consulta
+def tela_repetidas():
+    """SPs REPETIDAS NA SPsBD (04/12/2026) — o Make alimentando a mesma SP duas ou
+    três vezes. Só lê; a limpeza é o POST abaixo. Ver `repetidas_planilha`."""
+    from . import repetidas_planilha as rp
+    achado, erro = None, ""
+    try:
+        achado = rp.procurar()
+    except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+        logger.exception("Análise de SPs: falhou procurar linhas repetidas na SPsBD")
+        erro = str(e)[:300]
+    return render_template(
+        "analisesps_repetidas.html", aba="configuracoes", achado=achado, erro=erro,
+        mostrar=rp.MOSTRAR, aviso=request.args.get("aviso") or None,
+        pode_operar=auth.pode_operar(), nome=auth.nome_atual(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""))
+
+
+@bp.route("/configuracoes/repetidas/limpar", methods=["POST"])
+@exige_operador
+def limpar_repetidas():
+    """APAGA da planilha as linhas a mais das SPs marcadas (só as idênticas)."""
+    from . import repetidas_planilha as rp
+    try:
+        feito = rp.limpar(request.form.getlist("sp"), quem=auth.nome_atual())
+        aviso = (f"{feito['apagadas']} linha(s) repetida(s) apagada(s) da planilha "
+                 f"({feito['sps']} SP(s)). A base se ajusta na próxima atualização."
+                 if feito["apagadas"] else "Não havia linha a apagar nas SPs marcadas.")
+    except (ValueError, RuntimeError) as e:
+        aviso = f"Nada foi apagado: {e}"
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Análise de SPs: falhou limpar linhas repetidas")
+        aviso = f"Nada foi apagado — erro: {e}"
+    return redirect(url_for("analisesps.tela_repetidas", aviso=aviso))
+
+
 @bp.route("/configuracoes")
 @exige_consulta
 def configuracoes():

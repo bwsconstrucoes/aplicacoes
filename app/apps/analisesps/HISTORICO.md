@@ -12285,6 +12285,26 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 298 — Configurações: SPs repetidas na planilha, procurar e apagar (04/12/2026)
+
+- O dono: *"houve algum problema na alimentação da planilha. Imagino que algum problema
+  no Make.com fez a alimentação dela triplicar ou duplicar. Mesma pessoa, mesmo card e
+  mesmo valor. Seria interessante poder detectar e limpar essa falha."*
+- A base guarda UMA linha por SP (a última lida vence), então a repetição só existe na
+  PLANILHA — e lá ela morde: a baixa pode achar duas linhas, e o "Pago" vai para uma só.
+- Configurações › Sistema › "Procurar SPs repetidas" (`repetidas_planilha.py`, só mestre):
+  lê a coluna A da SPsBD e as linhas cujo número aparece mais de uma vez (2 leituras).
+  Mostra SP, linha, qual FICA e qual SAI. Fica a que andou mais (Pago, comprovante, data de
+  pagamento, agendado); no empate, a de cima.
+- **Apagar** (botão, com confirmação): só as SPs IDÊNTICAS (mesmo credor, CPF/CNPJ e
+  valor). As que diferem aparecem marcadas e não são mexidas. Relê a planilha na hora
+  (não confia no número de linha da tela), confere o número da SP em cada linha logo antes
+  e apaga de baixo para cima num pedido só; se algo mudou, não apaga nada. Registro no log
+  do Render (quem, quantas, SP@linha). Desfazer só pelo histórico de versões do Google.
+- ⚠️ Não conserta o Make: se ele repetir, a tela acha de novo. A causa (cenário rodando
+  duas vezes, repetição automática do Make) é do lado de lá.
+- Testes: `test_analisesps_repetidas_planilha.py`.
+
 #### Leva 297 — Lote: "Enviar a outro usuário" (03/12/2026)
 
 - O dono: *"quando eu estivesse no lote, eu queria encaminhar o lote para um outro
