@@ -572,6 +572,15 @@ def planilha(s: Session, obra_id: int, de: date, ate: date, *,
 
     from app.apps.erp.core import diario as svc
 
+    # ⚑ O FORMULÁRIO DE TERCEIRO TEM CAMINHO PRÓPRIO (04/12/2026): quando a
+    # obra é das que a Prefeitura de Fortaleza fiscaliza, o Excel não é
+    # desenhado aqui — é o arquivo DELES, preenchido. Ver
+    # `diario_planilha_pmf`, e o porquê no `modelos/LEIA-ME.md`.
+    if svc.modelo_valido(modelo or svc.cabecalho(s, obra_id, ate).get("modelo")) == "pmf":
+        from app.apps.erp.core import diario_planilha_pmf as pmf
+        return pmf.planilha(s, obra_id, de, ate, so_escritos=so_escritos,
+                            quem=quem)
+
     r = svc.relatorio(s, obra_id, de, ate, so_escritos=so_escritos,
                       modelo=modelo, com_fotos=False)
 

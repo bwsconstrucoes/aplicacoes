@@ -159,6 +159,23 @@ MODELOS = {
                      "contrato: tempo em grade, quadro técnico, equipamentos "
                      "e ocorrências em quadros separados.",
     },
+    # ⚑ O FORMULÁRIO DA PREFEITURA DE FORTALEZA (04/12/2026), para as duas
+    # obras que ela fiscaliza. Ele: *"o pessoal lá já deixou bem claro que a
+    # gente precisa fazer igual ao modelo deles (…) não é parecido não, é
+    # idêntico."*
+    #
+    # ⚠️ HOJE VALE SÓ PARA O EXCEL, e está dito no rótulo. O arquivo deles é
+    # uma planilha; o Excel sai preenchendo o formulário em branco
+    # (`modelos/diario_pmf.xlsx`), traço por traço igual. O PDF desta obra
+    # continua saindo no BWS ampliado até a folha do PMF ser feita em HTML —
+    # prometer no rótulo o que a impressão não faz seria pior que a espera.
+    "pmf": {
+        "rotulo": "PMF — Prefeitura de Fortaleza (hoje só no Excel)",
+        "descricao": "O formulário da Prefeitura de Fortaleza, preenchido a "
+                     "partir do arquivo que eles mandaram. Vale para o "
+                     "download em Excel; o PDF desta obra ainda sai no BWS "
+                     "ampliado.",
+    },
 }
 MODELO_PADRAO = "completo"
 

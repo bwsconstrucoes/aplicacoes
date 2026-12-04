@@ -81,6 +81,67 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 04/12/2026 (2) — O RDO da Prefeitura de Fortaleza: FORMULÁRIO SE PREENCHE
+
+Ele, depois de eu entregar o Excel "igual ao PDF":
+
+> *"A fiscalização, esse modelo que eu mandei em Excel, ele é específico de 2
+> obras. E o pessoal lá já deixou bem claro que a gente precisa fazer igual ao
+> modelo deles (…) quando eu falo igual, é em tudo. É em cores, é em bordas, é
+> em alinhamento, altura das informações, tudo tem que ser idêntico, não é
+> parecido não, é idêntico."*
+
+⚑ **EU NÃO SABIA QUE ESSE ARQUIVO EXISTIA, e ele estava no Drive da empresa:**
+`Diário Modelo PMF.xlsx`. Achei procurando no Drive e abri célula a célula.
+**É um formulário diferente de todos os três que o ERP tinha** — não é o do
+Abreu e Lima (o nosso modelo `orgao`): é o da **Prefeitura de Fortaleza**,
+com rótulos laterais girados 90°, Times New Roman no miolo, Arial nos
+títulos, quadro de subempreiteiras no pé e o brasão no alto.
+
+⚑ **A REGRA QUE NASCE DAQUI, e ela vale para qualquer papel de terceiro:**
+
+> **Formulário se PREENCHE, não se redesenha.**
+
+Eu tinha tentado redesenhar DUAS vezes no mesmo dia, e as duas saíram
+"parecidas". Redesenhar garante divergir: na primeira vez porque a gente erra
+um traço, e depois porque o papel deles muda e o nosso não.
+
+**Como ficou:** o formulário em branco deles virou
+`app/apps/erp/modelos/diario_pmf.xlsx` (191 KB — tirei as outras abas, as
+5.520 linhas dos outros dias, as colunas de controle e **todas as fórmulas**;
+ficaram o texto fixo, as bordas, as fontes, as alturas, as larguras, as
+margens e o brasão). O `core/diario_planilha_pmf.py` **abre esse arquivo e
+escreve dentro**. Cada dia é uma cópia das 60 linhas do bloco, com estilo,
+altura e mesclagem, e uma quebra de página no fim.
+
+**Pronto para imprimir, sem ninguém ajustar nada** — ele pediu com todas as
+letras. Papel, orientação e margens vêm do arquivo deles; o que o código
+acrescenta é a quebra por dia, o encaixe na largura e a área de impressão.
+
+⚠️ **O QUE AINDA NÃO ESTÁ FEITO, e está dito no rótulo do modelo:** o `pmf`
+vale **só para o Excel**. O PDF dessas obras continua saindo no BWS ampliado
+até a folha do PMF existir em HTML. Prometer no cadastro o que a impressão não
+faz seria pior que a espera.
+
+⚠️ **E FALTA ELE MARCAR AS DUAS OBRAS** no cadastro (Obras › aba do diário,
+modelo "PMF — Prefeitura de Fortaleza"). Sem isso o Excel delas continua
+saindo no modelo da casa.
+
+**Dois defeitos achados OLHANDO a folha convertida**, nenhum visível no
+código: a lista da equipe saía grudada ("6 - PEDREIRO9 - SERVENTE") porque
+quebra de linha no Excel só aparece com a quebra automática ligada; e o bloco
+copiado precisava levar mesclagem e altura, senão o segundo dia saía sem
+formulário nenhum.
+
+**Como foi conferido:** o arquivo deles convertido para PDF e aberto; o nosso
+gerado com 10 dias, convertido e aberto página a página — 1 folha de brasão
+mais um dia por folha, com o formulário inteiro em cada uma. 10 testes em
+`tests/test_diario_planilha_pmf_banco.py`, que olham para o que veio do
+arquivo deles (texto fixo, rotação, traço médio, mesclagem, margens): se
+alguém trocar o preenchimento por um desenho nosso, eles caem.
+
+---
+
 ### 04/12/2026 — O diário em Excel: o MESMO VISUAL do PDF, em duas voltas
 
 Ele: *"preciso que os diários tb possam ser baixados em Excel."*
