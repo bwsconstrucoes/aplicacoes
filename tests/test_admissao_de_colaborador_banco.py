@@ -542,6 +542,8 @@ def test_admissao_de_prestador_volta_para_inicial_e_espera_o_registro(mundo):
     s.flush()
     p = svc.abrir(s, {"tipo": "ADMISSAO_PRESTADOR", "colaborador_id": prest.id,
                       "num_ctps": "1234567", "salario_familia": "Não",
+                      "empresa_id": mundo["empresa_id"],
+                      "cargo_pleiteado_id": mundo["cargo_id"],
                       "documentos": ["CTPS-FOTO", "CTPS-INFORMACOES"]},
                   mundo["obra_user"])
     r = svc.atender(s, p["id"], {}, mundo["dp"])
@@ -550,6 +552,40 @@ def test_admissao_de_prestador_volta_para_inicial_e_espera_o_registro(mundo):
     assert c.vinculo == "CTPS" and c.etapa == "CADASTRO_INICIAL"
     assert c.ctps_numero == "1234567"
     assert r["situacao"] == "EM_ANDAMENTO"
+
+
+@pytestmark_banco
+def test_assinar_carteira_de_prestador_monta_o_pedido_a_contabilidade(mundo):
+    """04/12/2026 — a operadora do DP: "assinar carteira de prestador não tá
+    criando o pedido à contabilidade". O vínculo novo levava empresa e cargo só
+    para o histórico, e o pedido de Assinatura de CTPS (que lê o cadastro)
+    recusava por "falta cargo, empresa de registro". Agora a obra informa os
+    dois (se o cadastro não tiver) e o que o vínculo novo diz vale no cadastro."""
+    from app.apps.erp.core import contabil_processo as cp
+    s = mundo["s"]
+    prest = svc_pessoas.salvar(s, {"cpf": "11144477735", "nome": "Prestador Vira CTPS",
+                                   "admissao": "2025-01-10", "obra_id": mundo["obra"].id,
+                                   "vinculo": "PRESTADOR", "etapa": "CONCLUIDO",
+                                   **PESSOA}, mundo["dp"])
+    s.flush()
+    base = {"tipo": "ADMISSAO_PRESTADOR", "colaborador_id": prest.id,
+            "num_ctps": "1234567", "salario_familia": "Não", "ctps_digital": "1",
+            "documentos": ["CTPS-INFORMACOES"]}
+    # sem empresa e função no cadastro, o pedido não sai sem elas
+    with pytest.raises(ErroValidacao, match="Empresa para registro"):
+        svc.abrir(s, dict(base), mundo["obra_user"])
+    p = svc.abrir(s, {**base, "empresa_id": mundo["empresa_id"],
+                      "cargo_pleiteado_id": mundo["cargo_id"]}, mundo["obra_user"])
+    svc.atender(s, p["id"], {"dados": {"salario": "2000"}}, mundo["dp"])
+    s.flush()
+    c = s.get(svc_pessoas.Colaborador, prest.id)
+    assert c.empresa_id == mundo["empresa_id"] and c.cargo_id == mundo["cargo_id"]
+    sol = svc.ler(s, p["id"])
+    ped = s.execute(text("SELECT numero FROM dp_pedidos WHERE solicitacao_id = :s "
+                         "AND template = 'ASSINATURA_CTPS'"), {"s": p["id"]}).scalar()
+    if ped is None:     # o despacho do agente pode estar desligado: o botão do DP monta
+        ped = cp.montar_pedido(s, sol, mundo["dp"])["numero"]
+    assert ped
 
 
 @pytestmark_banco

@@ -568,6 +568,47 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 04/12/2026 — "Assinar Carteira de Prestador" não montava o pedido à contabilidade
+
+**Publicado em 04/12/2026, às 08h56.** Sem migração.
+
+A operadora do DP, contado por ele: *"assinar carteira de prestador não tá criando o pedido à
+contabilidade."* Reproduzido no teste: o atendimento registrava "o agente não montou o pedido à
+contabilidade: falta no cadastro cargo, empresa de registro", e o botão "Montar" dava o mesmo erro.
+
+Eram duas causas somadas:
+1. **`pessoas.trocar_vinculo`** gravava empresa, cargo, convenção, obra e matrícula só no **vínculo
+   novo** (o histórico), e o cadastro da pessoa ficava com os de antes. No prestador eles quase sempre
+   estão vazios, e o pedido de Assinatura de CTPS lê o cadastro. Agora o que o vínculo novo diz passa a
+   valer no cadastro. Vale para toda troca de vínculo.
+2. **O pedido não perguntava** a empresa de registro nem a função, ao contrário da Admissão de
+   Colaborador. Entraram `empresa_id` e `cargo_pleiteado_id`, obrigatórios, mas só perguntados quando o
+   cadastro não tem (`ja_no_cadastro`). A função informada vira o cargo, se o DP não trocar ao atender.
+
+- Teste: `test_assinar_carteira_de_prestador_monta_o_pedido_a_contabilidade`; dois testes antigos ganharam
+  empresa e cargo. Sem migração. Arquivo compartilhado: `core/cadastros/pessoas.py`.
+- ⚠️ Os pedidos já atendidos antes da correção continuam com o cadastro sem empresa e cargo. Para eles:
+  preencher os dois na ficha da pessoa e clicar em "Montar o pedido à contabilidade" na SDP.
+
+### 02/12/2026 (10) — Saiu o "Já trabalhou conosco?": quem já trabalhou aqui aparece nos próprios campos Nome e CPF
+
+**Publicado em 03/12/2026, às 07h16** (depois da batida das 7h, como ele pediu). Sem migração.
+
+Ele: *"pode tirar o 'Já trabalhou conosco?' (…) na parte do CPF, na hora de digitar o CPF também, aí ou o
+nome, ele já relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."*
+
+- O bloco à parte saiu da Admissão de Colaborador. A procura foi para os campos do próprio formulário
+  (`ligarReadmissao`, no `erp_portal.html`):
+  - com 3 letras no **Nome**, ou de 3 a 10 números no **CPF**, aparecem embaixo do campo as pessoas
+    **desligadas** que batem, com o CPF inteiro para conferir;
+  - tocar numa delas faz a admissão seguir como readmissão, igual a antes: o nome vira o do cadastro, o
+    pedaço de CPF digitado sai, e os campos que o cadastro já tem somem com "já está no cadastro";
+  - com o CPF inteiro continua valendo a crítica do CPF (ativo barra; desligado vira readmissão).
+- O nome é **sugestão, nunca decisão**: homônimo existe, por isso a escolha é de quem preenche, com o CPF à
+  vista. A regra de 15/11 ("o nome não é procurado") muda só nisso: o nome passa a sugerir, mas quem decide
+  é a pessoa.
+- Manual do portal atualizado. Sem mudança no servidor, sem migração.
+
 ### 02/12/2026 (9) — Portal: quem bateu ponto na obra nos últimos 30 dias também aparece para o administrativo dela
 
 **Publicado em 02/12/2026**, junto com (7) e (8). Sem migração.

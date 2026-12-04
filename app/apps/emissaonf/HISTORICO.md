@@ -1930,6 +1930,80 @@ nem qual número ela devolve. A primeira emissão de verdade é a primeira prova
 
 ## Incidentes
 
+### O tomador era a própria BWS, e o ISS foi para o município errado — 03/12/2026
+
+**O que aconteceu, no relato dele:** uma nota saiu com o **CNPJ da BWS no lugar do
+CNPJ do cliente** — erro de cadastro. O tomador do serviço ficou sendo a própria
+empresa. A consequência não foi cosmética: **houve cobrança de ISS pelo município
+onde a BWS é estabelecida**, e o órgão pagador (Goiânia) não percebeu. A nota teve
+de ser cancelada e refeita.
+
+**A trava que passou a existir:** nota em que o **prestador e o tomador são a mesma
+pessoa** é barrada antes de sair. Não é aviso, é bloqueio — não existe caso
+legítimo de a BWS tomar serviço de si mesma, então isso é sempre erro de digitação.
+Fica em `validacao.checar`, que roda tanto na tela quanto no servidor.
+
+**E a tela da confirmação passou a mostrar PARA QUEM a nota nova sai** — nome,
+CNPJ, obra e medição, em destaque, com uma linha dizendo que é o CNPJ que decide
+qual município cobra o ISS. É a última chance de pegar esse erro antes de emitir.
+
+**O que fica em aberto e é dele:** o ISS já pago ao município errado é recuperação
+fiscal, assunto da contabilidade, não do sistema. E vale conferir também o
+**município da obra na C. Diários**: para serviço de construção é ele que decide
+onde o ISS é devido, então se o imposto foi para a cidade errada, as duas pontas
+merecem olhada — o CNPJ do tomador no card e o município da obra na planilha.
+
+### A pergunta "cancelar e emitir nova, ou apenas substituir?" — 03/12/2026
+
+Pedido dele no mesmo dia, e ele mesmo deu a regra: *"no próprio botão de cancelar
+(…) tem uma pergunta lá: você quer cancelar e emitir nova ou quer apenas
+substituir? **Sendo que o padrão é substituir**."*
+
+O sistema decidia **só pelo valor** (igual ou maior ⇒ substituir; menor ⇒
+cancelar). O caso do tomador errado mostrou o limite disso: o valor era o MESMO,
+então a regra do valor diria "substituir" — mas o certo ali é a nota errada sair
+de cena por **cancelamento**, porque o que estava errado era quem tomou o serviço,
+não o preço.
+
+**Como ficou:** a tela da confirmação oferece os dois, com o certo já marcado —
+substituir quando o valor deixa, cancelar quando o valor é menor (e aí o
+substituir vem marcado em vermelho com "o município NÃO aceita por valor menor").
+A escolha é dele, e o texto diz quando cada um cabe.
+
+**Um detalhe que teria dado recusa da prefeitura:** os códigos de motivo são
+DIFERENTES nos dois mecanismos (cancelamento usa 1/2/9; substituição, 01 a 05 e
+99). Com o mecanismo passando a ser escolha na tela, o código escolhido por ela
+não serve para os dois. A substituição manda **sempre 99 (Outros)** — os códigos
+01 a 04 são sobre Simples Nacional e imunidade/isenção, e o 05 é rejeição pelo
+tomador; nenhum descreve "a nota saiu com um dado errado", que é o nosso caso em
+todas as substituições até hoje. A razão de verdade vai no motivo escrito, e
+declarar um código que não é o do caso seria dizer à prefeitura algo que não
+aconteceu.
+
+### O cancelamento PURO também virou do sistema — 03/12/2026
+
+A pergunta dele foi direta: *"temos procedimento de Cancelamento de Nota ou apenas
+Substituição?"* Tínhamos os dois, com um buraco no meio: a tela
+`/emissao/cancelada` **só registrava** o cancelamento aqui dentro e mandava ele
+cancelar no portal, embora as peças para cancelar na prefeitura já existissem
+desde 17/11 (usadas pela tela de emissão). Faltava ligar.
+
+Agora ela pergunta **quem cancela na prefeitura** — eu ou ele, que já fez no
+portal — e, quando é o sistema, manda o evento `e101101` com o certificado da
+empresa. **O cancelamento fiscal roda ANTES de qualquer marca interna:** se a
+prefeitura recusar, nada é marcado, porque registro dizendo "cancelada" uma nota
+que continua válida na prefeitura é pior que registro nenhum. E pede confirmação
+marcada, como todo caminho que não se desfaz.
+
+**Os três caminhos, hoje:**
+
+| O que você quer | Onde |
+|---|---|
+| trocar uma nota por outra | tela de **emissão**, nº da nota antiga no campo da nota substituída — ela pergunta substituir ou cancelar+emitir e faz tudo |
+| só cancelar, sem nota nova | **`/emissao/cancelada`** — cancela na prefeitura (ou registra o que você já cancelou) e marca card, planilha e Omie |
+| a nota nova já saiu por outro caminho | **`/emissao/recuperar`** com o nº da antiga no campo da nota substituída |
+
+
 ### A nota com dez centavos a mais, e o laço sem saída — 17/11/2026
 
 **O caso.** A nota da obra CREPEEXU, medição 19, saiu por **R$ 13.053,64** quando

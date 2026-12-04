@@ -7,6 +7,71 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## ⚠️ PENDENTE AGORA — um teste desta área está VERMELHO na `main` (03/12/2026)
+
+**Recado deixado pelo chat da Emissão de NFS-e, a pedido do dono.** Encontrei
+isto ao rodar a suíte inteira antes de publicar, e **não mexi em nada daqui** —
+área de outro chat. O dono pediu, com estas palavras: *"avisa o chat da
+mensageria sobre esse teste falhando"*.
+
+**O teste:**
+
+```
+tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone
+```
+
+**O que ele cobra, e o que acontece:**
+
+```python
+assert c.post("/erp/api/mensagens/teste",
+              json={"canal": "telegram", "telefone": "123"}).status_code == 400
+# AssertionError: assert 500 == 400
+```
+
+**Não é regressão minha, e isso está conferido:** rodei o mesmo teste numa árvore
+limpa em `origin/main`, sem nenhuma alteração da emissão, e ele falha igual. Já
+estava vermelho antes. A suíte inteira, fora este caso, passa (7.678).
+
+**A causa, rastreada até o fim:**
+
+`gestao.py` › `mensagens_api_teste` (linha ~276) chama `_destino_do_teste(canal,
+...)`, que na linha ~240 abre `db.conexao()` para procurar o valor digitado na
+`mensageria.telegram_cadastros` — é a regra de que **ID só vale para o Telegram**.
+Em teste não existe banco, então:
+
+```
+gestao.py:240  with db.conexao() as conn:
+mensageria/db.py:34  with engine().begin() as conn:
+erp/db/database.py:48  _montar_url() -> RuntimeError (sem DATABASE_URL)
+```
+
+O `RuntimeError` sobe, o `_envolta` registra `Mensagens: erro em
+/erp/api/mensagens/teste` e a rota responde **500** onde o teste espera **400**.
+
+**O teste dubla `mdb.disponivel` mas NÃO dubla `mdb.conexao`** — diferente do
+vizinho dele, `test_...politica`, que faz
+`monkeypatch.setattr(mdb, "conexao", contextlib.nullcontext)`.
+
+**Duas leituras, e a escolha é de quem conhece a área:**
+
+1. **É o teste que está desatualizado.** Ele foi escrito quando essa rota não
+   consultava banco; passou a consultar, e o dublê não acompanhou. Conserto:
+   dublar a consulta (atenção: `nullcontext` sozinho não basta, porque
+   `db.um(conn, ...)` ainda vai receber `None`).
+2. **É a rota que devolve o erro errado.** `"123"` não é telefone com DDD em
+   nenhuma hipótese — dá para recusar pelo FORMATO antes de encostar no banco, e
+   aí o banco só é consultado quando o valor pode mesmo ser um ID de Telegram.
+   Isso também melhora produção: hoje, se o banco estiver fora, quem digita
+   errado recebe "erro interno" em vez de "informe o telefone com DDD".
+
+**A segunda me parece a melhor**, porque conserta teste e produção de uma vez —
+mas não é minha decisão e eu não a tomei.
+
+**Em produção isto provavelmente não aparece**, porque o banco está de pé e a
+consulta funciona. O que está quebrado é a rede de proteção, não o serviço.
+
+---
+
 ## 02/12/2026 (tarde) — a cópia NÃO SAÍA pela tela de Comprovantes do Análise de SPs; e o "Enviar ao grupo"
 
 **O defeito, achado pelo dono no primeiro uso:** grupo cadastrado, teste
