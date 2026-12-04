@@ -12,6 +12,23 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 04/12/2026 — (feito pelo chat do DP, a pedido do dono) "Mês" passou a se chamar "Valor Único Mensal"
+
+O dono: *"existe uma categoria de auxílio alimentação que a gente chama de mês. E ela gera confusão,
+porque a gente tem a outra que é mensal (…) Valor Único Mensal (…) essa alteração ela seja refletida lá
+no chat análise SPs também, porque impacta diretamente no cálculo do auxílio alimentação."*
+
+- No ERP só o **nome** mudou: a tela e a palavra que vem para cá (`CATEGORIA_*_PARA_FOLHA`) são
+  "Valor Único Mensal". O código guardado no banco continua `MES`, então nenhuma ficha foi reescrita.
+- **Aqui:** `folha_auxilio.valor_fechado` reconhece as duas palavras (`MODOS_FIXOS`). "Valor Único
+  Mensal" vem do ERP daqui em diante, e "Mês" continua nas folhas já guardadas. O cálculo é o mesmo:
+  valor fechado, sem contar dias. A cópia do cadastro troca a palavra sozinha na próxima atualização
+  pelo ERP (até 15 min).
+- ⚠️ **Divergência achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
+  valor vezes os dias do mês (30 ou 31)"*, mas aqui a conta é **dias do mês − 3** (a regra da planilha,
+  §7.14.6). Uma das duas está errada para quem lê. Fica para o dono decidir.
+- Teste: `test_analisesps_folha_auxilio` (as duas palavras) e `test_o_mes_do_auxilio_se_chama_valor_unico_mensal`.
+
 ## 01/12/2026 — (feito pelo chat do DP, a pedido do dono) O ID Fortes também vem do cadastro do ERP
 
 `colaboradores.de_para_do_fortes` completa o de/para da planilha com o

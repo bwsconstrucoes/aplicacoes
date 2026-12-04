@@ -568,6 +568,21 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 04/12/2026 (3) — A categoria "Mês" do auxílio virou "Valor Único Mensal"
+
+Ele: *"ela gera confusão, porque a gente tem a outra que é mensal (…) Valor Único Mensal."* Também pediu
+a mudança "na base de dados de todos os que estejam com a informação Mês".
+
+- O banco guarda o **código** `MES`, não a palavra "Mês". Por isso trocar o nome (rótulos da tela e a
+  palavra que vai à folha, em `cadastros/pessoas.py`) já faz **todas** as fichas que tinham "Mês"
+  aparecerem como "Valor Único Mensal". Não houve regravação nem migração, e o resultado para ele é o
+  mesmo que regravar.
+- Vale para a alimentação e para o transporte (os dois tinham "Mês"). Os importadores (planilha,
+  Pipefy) aceitam os dois nomes.
+- **Análise de SPs** ajustado aqui mesmo, com a decisão dele de "encaminhar direto": o cálculo reconhece
+  as duas palavras. Registrado em `analisesps/HISTORICO.md`, com a divergência da conta do "Mensal"
+  achada de passagem.
+
 ### 04/12/2026 (2) — Desligamento sem trabalhar o aviso: a obra informa o último dia trabalhado
 
 Ele: *"o problema é quando não se vai trabalhar o aviso ou quando o aviso é indenizado (…) impacta no
