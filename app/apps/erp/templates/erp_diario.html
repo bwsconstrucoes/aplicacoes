@@ -154,8 +154,11 @@
   {# IMPRIMIR. Abre a folha do dia em outra aba, no modelo que o CONTRATO
      exige. A escolha entre os três modelos fica na própria folha, para ele
      poder folhear os formatos sem voltar aqui. #}
+  {# ⚠️ O RÓTULO MUDA NO MODO FISCAL, e não é detalhe: pelo link só sai o PDF
+     do período liberado — a planilha é da equipe, não de quem fiscaliza.
+     Escrever "baixar" para o fiscal prometeria uma escolha que ele não tem. #}
   <button class="btn secundario" id="btn-papel" style="width:100%; margin-top:8px">
-    Imprimir / salvar em PDF</button>
+    {{ "Imprimir / salvar em PDF" if modo_fiscal else "Imprimir / baixar" }}</button>
   {# ⚑ O LINK PARA A FISCALIZAÇÃO (01/12/2026). Ele: *"a gente precisa
      disponibilizar para fiscalização o acesso ao diário (…) um link
      específico para aquele diário, para aquele período daquela obra (…)
@@ -2107,6 +2110,19 @@ async function pintarCalendario(){
 // disse imprimir; dá para mudar as duas datas antes de confirmar. O limite de
 // três meses é do relatório e continua valendo — a mensagem vem de lá.
 // ---------------------------------------------------------------------------
+{# ⚑ UMA PORTA SÓ PARA LEVAR O DIÁRIO EMBORA (04/12/2026).
+
+   Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+
+   NÃO nasceu um botão "Excel" ao lado do "Imprimir" — isso obrigaria a
+   pessoa a escolher um caminho antes de saber a diferença entre eles, que é
+   justamente o que ele cobrou em 17/11/2026 ao ver três botões de importar.
+   O botão passou a ser "Imprimir / baixar", e o FORMATO virou um campo do
+   mesmo diálogo que já perguntava o período.
+
+   A diferença entre os dois está escrita no próprio campo, em português: o
+   PDF é a folha que a fiscalização assina, no modelo do contrato; o Excel é
+   uma linha por dia, para filtrar e somar. #}
 async function imprimir(){
   const obra = els("f-obra").value;
   if (!obra) return;
@@ -2114,24 +2130,32 @@ async function imprimir(){
   const dois = n => String(n).padStart(2, "0");
   const ultimo = new Date(ano, numero, 0).getDate();
   const r = await perguntar({
-    titulo: "Imprimir o diário",
-    textoOk: "Abrir para imprimir",
-    aviso: "Sai um dia por página, no modelo que o contrato da obra exige. "
-         + "Até três meses de cada vez.",
+    titulo: "Imprimir ou baixar o diário",
+    textoOk: "Gerar",
+    aviso: "Até três meses de cada vez.",
     campos: [
       {nome: "de", rotulo: "De", tipo: "date", largura: 3, obrigatorio: true,
        valor: `${ano}-${dois(numero)}-01`},
       {nome: "ate", rotulo: "Até", tipo: "date", largura: 3, obrigatorio: true,
        valor: `${ano}-${dois(numero)}-${dois(ultimo)}`},
+      {nome: "formato", rotulo: "Formato", tipo: "select", largura: 6,
+       valor: "pdf",
+       opcoes: [
+         {valor: "pdf", rotulo: "PDF — a folha para imprimir e assinar"},
+         {valor: "xlsx", rotulo: "Excel — uma linha por dia, para filtrar e somar"}],
+       dica: "O PDF sai um dia por página, no modelo que o contrato da obra "
+           + "exige. O Excel traz tempo, relato, efetivo, equipamentos, "
+           + "material e fotos em colunas."},
       {nome: "todos", rotulo: "Dias sem diário escrito", tipo: "select",
        largura: 6, valor: "0",
-       opcoes: [{valor: "0", rotulo: "Não imprimir (só o que foi escrito)"},
-                {valor: "1", rotulo: "Imprimir em branco, para preencher à mão"}],
-       dica: "O segundo serve para levar as folhas para a obra."},
+       opcoes: [{valor: "0", rotulo: "Deixar de fora (só o que foi escrito)"},
+                {valor: "1", rotulo: "Incluir em branco"}],
+       dica: "Em PDF, o segundo serve para levar as folhas para a obra."},
     ]});
   if (!r) return;
   if (r.ate < r.de) { aviso("mensagem", "A data final é anterior à inicial.", "erro"); return; }
-  window.open(`/erp/obras/diario/papel/${obra}?de=${r.de}&ate=${r.ate}`
+  const caminho = r.formato === "xlsx" ? "planilha" : "papel";
+  window.open(`/erp/obras/diario/${caminho}/${obra}?de=${r.de}&ate=${r.ate}`
               + (r.todos === "1" ? "&todos=1" : ""), "_blank");
 }
 

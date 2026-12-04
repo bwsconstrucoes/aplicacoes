@@ -1633,9 +1633,17 @@ def pendencias_por_obra(s: Session, ate: Optional[date] = None, *,
 # passaria a contar uma história diferente do contrato.
 # ---------------------------------------------------------------------------
 def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
-              *, so_escritos: bool = True,
-              modelo: Optional[str] = None) -> dict[str, Any]:
-    """Os dias de uma obra, prontos para imprimir. Um dia por página."""
+              *, so_escritos: bool = True, modelo: Optional[str] = None,
+              com_fotos: bool = True) -> dict[str, Any]:
+    """Os dias de uma obra, prontos para imprimir. Um dia por página.
+
+    ⚑ `com_fotos=False` É PARA A PLANILHA (04/12/2026), e economiza o pedaço
+    mais caro desta função. As fotos vêm EMBUTIDAS na folha — cada uma é
+    baixada do Drive, encolhida e convertida em texto base64. Num trimestre
+    com 86 fotos isso é megabytes e segundos. A planilha não mostra foto: ela
+    diz QUANTAS o dia tem, e isso sai de uma consulta só para o período
+    inteiro, não de uma por dia.
+    """
     ate = ate or de
     if ate < de:
         raise ErroValidacao("A data final é anterior à inicial.")
@@ -1691,7 +1699,7 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
                   FROM diario_equipamentos WHERE diario_id = :i ORDER BY id""",
                 i=linha["id"]) or [])]
         fotos_do_dia = (_fotos_do_papel(s, linha["id"])
-                        if linha is not None else [])
+                        if (com_fotos and linha is not None) else [])
         paginas.append({
             # "FOLHA 1/1", que o modelo do órgão imprime. Contada aqui, e não
             # na folha de estilo: o número da folha dentro do laço do template
