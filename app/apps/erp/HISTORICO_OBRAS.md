@@ -81,72 +81,69 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
-### 04/12/2026 — O diário em Excel: NO FORMATO DO DOCUMENTO, e o erro no meio
+### 04/12/2026 — O diário em Excel: o MESMO VISUAL do PDF, em duas voltas
 
 Ele: *"preciso que os diários tb possam ser baixados em Excel."*
 
-⚑ **EU ENTREGUEI A COISA ERRADA NA PRIMEIRA VEZ, e o registro é para o
-mecanismo, não para a vergonha.** Entreguei **uma linha por dia, em 17
-colunas** — planilha de ANÁLISE. Ele corrigiu: *"eu quero o diário em Excel da
-mesma forma que sai o PDF."*
+⚑ **ERREI DUAS VEZES ANTES DE ACERTAR, e o registro é do mecanismo.**
 
-**O mecanismo:** ao ouvir "Excel", pensei no que o Excel é BOM (filtrar e
-somar) em vez de no que ele pediu, que é **o diário**. O formato do arquivo
-não muda o que o documento é. **É o mesmo erro de 02/12**, na tela do fiscal,
-onde inventei duas telas antes de entender que o pedido era um MODO da tela
-que já existia — e é parente do "REUSAR NÃO É IMITAR" do `CLAUDE.md`.
+| Entrega | O que eu fiz | O que ele disse |
+|---|---|---|
+| 1ª | uma linha por dia, 17 colunas — planilha de ANÁLISE | *"eu quero o diário em Excel da mesma forma que sai o PDF"* |
+| 2ª | o documento, mas com visual reinventado: faixas azul-escuro, quadros empilhados | *"não quero uma lista de informações (…) preciso que o diário saia em Excel imprimível exatamente no mesmo visual que sai no PDF"* |
 
-⚑ **A pergunta que evita isto, e ela cabe em uma linha:**
+**O mecanismo, nas duas:** eu traduzi o pedido para o que a FERRAMENTA é boa
+em fazer, em vez de copiar o que já existe. É o mesmo de 02/12 na tela do
+fiscal. A lição do `CLAUDE.md` — **"REUSAR NÃO É IMITAR"** — ganha uma irmã:
 
-> *Ele pediu outro FORMATO da mesma coisa, ou outra COISA?*
+> **Copiar não é "parecido", é IGUAL.** Faixa cinza é faixa cinza; dois
+> quadros lado a lado são lado a lado.
 
-Outro formato da mesma coisa é **tradução**: a saída tem de ser reconhecível
-como a original. Se eu tivesse feito essa pergunta, teria chegado direto ao
-que ele queria.
+⚑ **E o jeito de não errar isso é olhar, não ler.** O que me fez enxergar foi
+gerar o Excel, **converter para PDF com o LibreOffice e abrir ao lado do PDF
+de verdade**. Lendo o código os dois pareciam iguais.
 
-**O que existe agora:** uma folha de Excel **por dia**, com a mesma moldura e
-os mesmos quadros do papel, **na ordem do modelo que o contrato da obra
-exige** (`completo`, `bws` ou `orgao` — a mesma escolha do PDF, vinda do
-cadastro da obra), quebra de página entre os dias e a página já configurada em
-A4 retrato. Imprimir a planilha dá o mesmo documento. **O que o Excel
-acrescenta, e é só isto: as células são editáveis** — dá para corrigir um
-texto antes de mandar.
+**O que existe agora:** `core/diario_planilha.py` é uma **cópia do
+`erp_diario_papel.html`** — as cores saem do `:root` dele, com o nome da
+variável do CSS ao lado de cada uma; os tamanhos de letra são os mesmos; a
+grade de 13 colunas (seis de cada lado e uma estreita no meio) é o `.duas` do
+papel. Uma folha **por dia**, na ordem do modelo que o contrato da obra exige
+(`completo`, `bws` ou `orgao`), quebra de página entre os dias e a página já
+em A4 retrato.
+
+⚠️ **MEXEU NO PAPEL? MEXE AQUI TAMBÉM.** Os dois documentos divergindo é
+exatamente o que ele não quer.
+
+**Quatro cortes de texto que só apareceram na folha convertida**, nenhum
+visível no código: o número do "dia de obra" (15pt numa linha de 13pt), o
+rótulo "HORÁRIO DE TRABALHO", a nota "vem do ponto eletrônico" e o rodapé de
+emissão. Célula mesclada no Excel **corta** o que não cabe — não transborda
+como no HTML.
 
 **Uma porta só:** não nasceu botão novo. O "Imprimir / salvar em PDF" virou
 **"Imprimir / baixar"** e o formato é um campo do diálogo que já perguntava o
 período.
 
-**A diferença de verdade entre os dois arquivos, e ela está escrita na tela:**
-o **anexo das fotos só sai no PDF**. Medido: um dia com 6 fotos custa
-**576 KB e 0,50 s** com as imagens embutidas, contra **3 KB e 0,01 s** sem. Um
-trimestre com 86 fotos viraria um Excel de dezenas de megabytes que o
-computador da obra não abre.
-
-**Dois defeitos achados OLHANDO o arquivo, não lendo o código** (convertido
-para PDF com o LibreOffice e aberto):
-
-1. **O endereço da obra saía cortado.** O Excel **não cresce a linha sozinho
-   quando a célula está mesclada** — a altura passou a ser calculada pelo
-   texto mais longo da faixa. Em documento, campo cortado é campo errado.
-2. Sem configurar a página, o Excel **partia a folha ao meio** na primeira
-   impressão e o documento virava dois pedaços.
+**A única diferença entre os dois arquivos, e ela está escrita na tela:** o
+**anexo das fotos só sai no PDF**. Medido: um dia com 6 fotos custa **576 KB
+e 0,50 s** com as imagens embutidas, contra **3 KB e 0,01 s** sem. Um
+trimestre com 86 fotos viraria um Excel que o computador da obra não abre.
 
 **A conta que o `CLAUDE.md` manda fazer, e ela achou coisa:**
 
 ⚠️ **INEFICIÊNCIA RELATADA, NÃO CONSERTADA:** o relatório do diário custa
 **~18 idas ao banco POR DIA** — medido: 43 dias deram **783 consultas** e
-3,7 s. Num trimestre cheio (uns 65 dias escritos) passa de **1.100 idas**. São
-o efetivo do ponto, os extras, os equipamentos, o material e as correções,
-cada um perguntado dia a dia. O caminho é uma consulta por ASSUNTO para o
-período inteiro, e depois repartir em memória — cairia para umas 10 idas no
-total. **Vale para o PDF também**, que paga a mesma conta hoje.
+3,7 s; um trimestre cheio passa de **1.100 idas**. São o efetivo do ponto, os
+extras, os equipamentos, o material e as correções, cada um perguntado dia a
+dia. O caminho é uma consulta por ASSUNTO para o período inteiro, e depois
+repartir em memória — cairia para umas 10 idas no total. **Vale para o PDF
+também**, que paga a mesma conta hoje.
 
-**Como foi conferido:** banco descartável com 43 diários; os três modelos
-gerados, convertidos para PDF e **olhados folha a folha**; a tela dirigida no
-navegador com login de verdade — o diálogo abre com o campo Formato e a rota
-devolve 200 com o tipo do Excel e o nome certo; **obra fora do alcance
-responde 404**, nunca 403. 12 testes em
-`tests/test_diario_planilha_banco.py`.
+**Como foi conferido:** os três modelos gerados num banco descartável,
+convertidos para PDF e **olhados ao lado do PDF de verdade**; a tela dirigida
+no navegador com login; **obra fora do alcance responde 404**, nunca 403. 13
+testes em `tests/test_diario_planilha_banco.py` — um deles tranca justamente
+os dois quadros **lado a lado**, que foi o que ele viu de primeira.
 
 ⚠️ **Mexeu em `routes.py`, `core/diario.py` e `templates/erp_diario.html`**
 (compartilhados), e acrescentou `core/diario_planilha.py`. Perguntas

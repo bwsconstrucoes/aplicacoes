@@ -125,6 +125,27 @@ def test_o_documento_tem_os_quadros_do_papel(sessao_real, cena):
         assert pedaco in escrito, f"faltou no documento: {pedaco}"
 
 
+def test_tempo_e_efetivo_ficam_lado_a_lado_como_no_papel(sessao_real, cena):
+    """O `.duas` do papel. Empilhá-los já foi feito, e ele viu na hora.
+
+    Ele: *"não quero uma lista de informações (…) preciso que o diário saia
+    em Excel imprimível exatamente no mesmo visual que sai no PDF."*
+    """
+    from app.apps.erp.core import diario_planilha as svc
+
+    ws = abrir(svc.planilha(sessao_real, cena["obra"],
+                            HOJE - timedelta(days=30), HOJE)[0])
+    linhas = {}
+    for linha in ws.iter_rows():
+        for c in linha:
+            if isinstance(c.value, str) and c.value.startswith(
+                    ("1 · CONDIÇÕES", "2 · EFETIVO")):
+                linhas[c.value[:11]] = c.row
+    assert len(linhas) == 2, f"não achei os dois quadros: {linhas}"
+    assert len(set(linhas.values())) == 1, (
+        f"os quadros saíram empilhados, não lado a lado: {linhas}")
+
+
 def test_o_relato_sai_inteiro_com_as_quebras_de_linha(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
@@ -145,8 +166,10 @@ def test_campo_longo_nao_sai_cortado(sessao_real, cena):
     ws = abrir(conteudo)
     assert ENDERECO_LONGO in tudo_que_esta_escrito(ws)
     # a linha do valor tem de ter crescido: o endereço não cabe em uma linha
+    # A linha do valor nasce com 13 pontos (uma linha de texto). Para caber
+    # o endereço ela tem de ter crescido para duas — 26 pontos.
     alturas = [ws.row_dimensions[r].height or 0 for r in range(1, 20)]
-    assert max(alturas) >= 30, "nenhuma linha cresceu para caber o endereço"
+    assert max(alturas) >= 26, "nenhuma linha cresceu para caber o endereço"
 
 
 def test_a_ordem_dos_quadros_segue_o_modelo_do_contrato(sessao_real, cena):
