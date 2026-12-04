@@ -43,11 +43,26 @@ from app.apps.erp.core.comum.auditoria import ErroValidacao
 
 pytestmark = pytest.mark.banco
 
-# ⚠️ DATA RELATIVA A HOJE, nunca fixa: data fixa em teste é bomba-relógio, e
+# ⚠️ DATA RELATIVA A _hoje(), nunca fixa: data fixa em teste é bomba-relógio, e
 # seis já estouraram neste repositório em 01 e 02/12/2026.
-HOJE = date.today()
-DIA = HOJE - timedelta(days=10)
-OUTRO = HOJE - timedelta(days=9)
+def _hoje() -> date:
+    """Lida no momento do uso, nunca no topo do arquivo.
+
+    Calcular a data quando o arquivo é importado faz o teste discordar do ERP
+    se a rodada virar a meia-noite — e a suíte tem uma trava justamente para
+    isso (`test_suite_nao_depende_do_relogio`).
+    """
+    return date.today()
+
+
+def _dia() -> date:
+    """O dia escrito do teste: dez dias atrás."""
+    return _hoje() - timedelta(days=10)
+
+
+def _outro() -> date:
+    """O segundo dia escrito: nove dias atrás."""
+    return _hoje() - timedelta(days=9)
 
 RELATO = ("Concretagem da laje do bloco A.\n"
           "Montagem de fôrmas dos pilares P12 a P18.")
@@ -65,14 +80,14 @@ def cena(sessao_real):
         "        'Construção de creche escola tipo B') RETURNING id"),
         {"e": ENDERECO_LONGO}).scalar()
     s.flush()
-    svc.salvar(s, obra, DIA, {
+    svc.salvar(s, obra, _dia(), {
         "tempo_manha": "BOM", "tempo_tarde": "CHUVOSO",
         "horario_trabalho": "7:00 às 17:00", "relato": RELATO,
         "historico": "Estrutura do bloco A com 60%.",
         "ocorrencias": "Visita técnica às 10h.",
         "fiscalizacao_esteve": True, "fiscalizacao_quem": "Eng. do contrato",
     }, None)
-    svc.salvar(s, obra, OUTRO, {
+    svc.salvar(s, obra, _outro(), {
         "tempo_manha": "BOM", "tempo_tarde": "BOM",
         "relato": "Alvenaria do bloco B.",
     }, None)
@@ -96,7 +111,7 @@ def test_sai_um_dia_por_pagina(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE)
+                               _hoje() - timedelta(days=30), _hoje())
     ws = abrir(conteudo)
     assert len(ws.row_breaks.brk) == 1
 
@@ -106,7 +121,7 @@ def test_a_folha_ja_vem_configurada_para_A4_retrato(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE)
+                               _hoje() - timedelta(days=30), _hoje())
     ws = abrir(conteudo)
     assert ws.page_setup.orientation == "portrait"
     assert ws.page_setup.fitToWidth == 1
@@ -117,7 +132,7 @@ def test_o_documento_tem_os_quadros_do_papel(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE)
+                               _hoje() - timedelta(days=30), _hoje())
     escrito = tudo_que_esta_escrito(abrir(conteudo))
     for pedaco in ("DIÁRIO DE OBRA", "CONDIÇÕES DO TEMPO", "EFETIVO EM OBRA",
                    "RELATO DIÁRIO", "OBSERVAÇÕES DA FISCALIZAÇÃO",
@@ -134,7 +149,7 @@ def test_tempo_e_efetivo_ficam_lado_a_lado_como_no_papel(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     ws = abrir(svc.planilha(sessao_real, cena["obra"],
-                            HOJE - timedelta(days=30), HOJE)[0])
+                            _hoje() - timedelta(days=30), _hoje())[0])
     linhas = {}
     for linha in ws.iter_rows():
         for c in linha:
@@ -150,7 +165,7 @@ def test_o_relato_sai_inteiro_com_as_quebras_de_linha(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE)
+                               _hoje() - timedelta(days=30), _hoje())
     assert RELATO in tudo_que_esta_escrito(abrir(conteudo))
 
 
@@ -162,7 +177,7 @@ def test_campo_longo_nao_sai_cortado(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE)
+                               _hoje() - timedelta(days=30), _hoje())
     ws = abrir(conteudo)
     assert ENDERECO_LONGO in tudo_que_esta_escrito(ws)
     # a linha do valor tem de ter crescido: o endereço não cabe em uma linha
@@ -177,7 +192,7 @@ def test_a_ordem_dos_quadros_segue_o_modelo_do_contrato(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     escrito = tudo_que_esta_escrito(abrir(svc.planilha(
-        sessao_real, cena["obra"], HOJE - timedelta(days=30), HOJE,
+        sessao_real, cena["obra"], _hoje() - timedelta(days=30), _hoje(),
         modelo="orgao")[0]))
     assert escrito.index("QUADRO TÉCNICO") < escrito.index("EQUIPAMENTOS")
     assert escrito.index("EQUIPAMENTOS") < escrito.index("SERVIÇOS EXECUTADOS")
@@ -192,7 +207,7 @@ def test_o_modelo_bws_junta_tudo_numa_caixa_so(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     escrito = tudo_que_esta_escrito(abrir(svc.planilha(
-        sessao_real, cena["obra"], HOJE - timedelta(days=30), HOJE,
+        sessao_real, cena["obra"], _hoje() - timedelta(days=30), _hoje(),
         modelo="bws")[0]))
     assert "ANOTAÇÕES DA CONTRATADA" in escrito
     assert "ANOTAÇÕES DA FISCALIZAÇÃO" in escrito
@@ -202,9 +217,9 @@ def test_dia_sem_diario_so_entra_se_pedirem(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     um = abrir(svc.planilha(sessao_real, cena["obra"],
-                            HOJE - timedelta(days=30), HOJE)[0])
+                            _hoje() - timedelta(days=30), _hoje())[0])
     todos = abrir(svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE,
+                               _hoje() - timedelta(days=30), _hoje(),
                                so_escritos=False)[0])
     assert len(um.row_breaks.brk) == 1          # 2 dias
     assert len(todos.row_breaks.brk) == 30      # 31 dias
@@ -215,8 +230,8 @@ def test_periodo_sem_diario_nenhum_nao_sai_arquivo_quebrado(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=90),
-                               HOJE - timedelta(days=60))
+                               _hoje() - timedelta(days=90),
+                               _hoje() - timedelta(days=60))
     assert "Nenhum diário escrito" in tudo_que_esta_escrito(abrir(conteudo))
 
 
@@ -226,16 +241,16 @@ def test_o_periodo_longo_demais_e_recusado(sessao_real, cena):
 
     with pytest.raises(ErroValidacao):
         svc.planilha(sessao_real, cena["obra"],
-                     HOJE - timedelta(days=200), HOJE)
+                     _hoje() - timedelta(days=200), _hoje())
 
 
 def test_o_nome_do_arquivo_diz_obra_e_periodo(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     _, nome = svc.planilha(sessao_real, cena["obra"],
-                           HOJE - timedelta(days=30), HOJE)
+                           _hoje() - timedelta(days=30), _hoje())
     assert nome.endswith(".xlsx")
-    assert "PLAN-1" in nome and str(HOJE) in nome
+    assert "PLAN-1" in nome and str(_hoje()) in nome
 
 
 def test_diario_ainda_aberto_sai_marcado_como_rascunho(sessao_real, cena):
@@ -243,5 +258,5 @@ def test_diario_ainda_aberto_sai_marcado_como_rascunho(sessao_real, cena):
     from app.apps.erp.core import diario_planilha as svc
 
     conteudo, _ = svc.planilha(sessao_real, cena["obra"],
-                               HOJE - timedelta(days=30), HOJE)
+                               _hoje() - timedelta(days=30), _hoje())
     assert "RASCUNHO" in tudo_que_esta_escrito(abrir(conteudo))

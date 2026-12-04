@@ -29,9 +29,24 @@ from sqlalchemy import text
 
 pytestmark = pytest.mark.banco
 
-HOJE = date.today()
-DIA = HOJE - timedelta(days=10)
-OUTRO = HOJE - timedelta(days=9)
+def _hoje() -> date:
+    """Lida no momento do uso, nunca no topo do arquivo.
+
+    Calcular a data quando o arquivo é importado faz o teste discordar do ERP
+    se a rodada virar a meia-noite — e a suíte tem uma trava justamente para
+    isso (`test_suite_nao_depende_do_relogio`).
+    """
+    return date.today()
+
+
+def _dia() -> date:
+    """O dia escrito do teste: dez dias atrás."""
+    return _hoje() - timedelta(days=10)
+
+
+def _outro() -> date:
+    """O segundo dia escrito: nove dias atrás."""
+    return _hoje() - timedelta(days=9)
 
 
 @pytest.fixture
@@ -46,11 +61,11 @@ def obra_pmf(sessao_real):
         "VALUES ('PMF-1', 'REFORMA DA QUADRA', '77/2026', 'Rua Teste, 10', "
         "        'PREFEITURA MUNICIPAL DE FORTALEZA', 'OS 014/2026', 'pmf', "
         "        :os, :fim, 'Eng. responsável') RETURNING id"),
-        {"os": HOJE - timedelta(days=90), "fim": HOJE + timedelta(days=800)}
+        {"os": _hoje() - timedelta(days=90), "fim": _hoje() + timedelta(days=800)}
     ).scalar()
     s.flush()
-    for dia, relato in ((DIA, "Concretagem da laje do bloco A."),
-                        (OUTRO, "Alvenaria do bloco B.")):
+    for dia, relato in ((_dia(), "Concretagem da laje do bloco A."),
+                        (_outro(), "Alvenaria do bloco B.")):
         svc.salvar(s, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM",
                                   "relato": relato}, None)
     s.flush()
@@ -64,7 +79,7 @@ def abrir(conteudo: bytes):
 
 def gerar(sessao, obra):
     from app.apps.erp.core import diario_planilha as svc
-    return svc.planilha(sessao, obra, HOJE - timedelta(days=30), HOJE)
+    return svc.planilha(sessao, obra, _hoje() - timedelta(days=30), _hoje())
 
 
 def test_a_obra_marcada_como_pmf_sai_no_formulario_deles(sessao_real, obra_pmf):
