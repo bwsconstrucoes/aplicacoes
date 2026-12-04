@@ -155,11 +155,25 @@ TIPOS: dict[str, dict[str, Any]] = {
         # data de aviso prévio onde não há aviso prévio vira conta errada na
         # rescisão.
         "ocultos_se": {"forma_desligamento": {
-            "FIM_EXPERIENCIA": ("aviso_previo",)}},
+            "FIM_EXPERIENCIA": ("aviso_previo",)},
+            # 04/12/2026: quem trabalha os 30 dias do aviso não tem o que informar aqui
+            "cumpre_aviso": {"1": ("trabalha_ate",)}},
         # O "vai trabalhar o aviso?" só existe no pedido de demissão.
-        "visiveis_se": {"cumpre_aviso": {"forma_desligamento": ("PEDIDO_COLABORADOR",)}},
+        # ⚑ 04/12/2026 — O ÚLTIMO DIA EM QUE TRABALHA, dito pela OBRA, quando a
+        # pessoa NÃO trabalha o aviso: o indenizado (a empresa põe para fora) e
+        # o pedido de demissão com saída imediata. Ele: *"Impacta no último dia
+        # trabalhado. Consequentemente, impacta em alimentação e transporte (…)
+        # a pessoa está encerrando as atividades naquele dia que está sendo
+        # avisada."* Até aqui o sistema SUPUNHA que a pessoa trabalhava o dia do
+        # aviso; quem é avisado de manhã e vai embora não trabalha — e só a obra
+        # sabe. O ponto para nesse dia e o auxílio é pago até ele.
+        "visiveis_se": {"cumpre_aviso": {"forma_desligamento": ("PEDIDO_COLABORADOR",)},
+                        "trabalha_ate": {"forma_desligamento": ("AVISO_INDENIZADO",
+                                                                "PEDIDO_COLABORADOR")}},
         "obrigatorios_se": {"forma_desligamento": {
-            "PEDIDO_COLABORADOR": ("cumpre_aviso",)}},
+            "PEDIDO_COLABORADOR": ("cumpre_aviso",),
+            "AVISO_INDENIZADO": ("trabalha_ate",)},
+            "cumpre_aviso": {"0": ("trabalha_ate",)}},
         "por_vinculo": {
             "CTPS": {
                 # ⚑ "ELA CONTINUA TRABALHANDO?" — A PERGUNTA QUE FECHA O BURACO
@@ -192,7 +206,7 @@ TIPOS: dict[str, dict[str, Any]] = {
                 # vai trabalhar o aviso."* Quem sabe isso é a obra, que recebeu
                 # o pedido; o DP corrige se precisar.
                 "campos": ("forma_desligamento", "aviso_previo", "cumpre_aviso",
-                           "continua_prestador", "observacao"),
+                           "trabalha_ate", "continua_prestador", "observacao"),
                 "obrigatorios": ("forma_desligamento", "aviso_previo",
                                  "continua_prestador"),
                 # A data de saída de quem tem carteira é CONTA do DP (último
@@ -1618,6 +1632,7 @@ ROTULOS: dict[str, str] = {
     # 24/11/2026: no pedido de demissão é a data em que a pessoa pediu.
     "aviso_previo": "Data do aviso prévio (no pedido de demissão, a data do pedido)",
     "cumpre_aviso": "O colaborador vai trabalhar o aviso?",
+    "trabalha_ate": "Último dia em que trabalhou (ou vai trabalhar) na obra",
     "data_saida": "Data de Saída",
     "data_inicio": "Data de Início",
     "tipo_readmissao": "Tipo de Readmissão",
@@ -1709,6 +1724,7 @@ ROTULOS_DO_DP: dict[str, str] = {
     "retorno_data": "Data em que voltou ao trabalho",
     "transferencia_data": "A partir de quando (na obra nova)",
     "cumpre_aviso": "No pedido de demissão, a pessoa cumpre o aviso?",
+    "trabalha_ate": "Último dia trabalhado, segundo a obra",
     "matricula": "Matrícula",
     "admissao": "Data de admissão (a da carteira — vale para a contabilidade)",
     "convencao_id": "Convenção",

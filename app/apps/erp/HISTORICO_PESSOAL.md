@@ -568,6 +568,31 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 04/12/2026 (2) — Desligamento sem trabalhar o aviso: a obra informa o último dia trabalhado
+
+Ele: *"o problema é quando não se vai trabalhar o aviso ou quando o aviso é indenizado (…) impacta no
+último dia trabalhado. Consequentemente, impacta em alimentação e transporte (…) a pessoa está
+encerrando as atividades naquele dia que está sendo avisada."*
+
+**O que já estava certo:** a conta do DP (`dp_analise.sugestoes_do_desligamento`) põe o último dia no
+dia do aviso no indenizado e no pedido com saída imediata. O ponto para pelo último dia trabalhado desde
+30/11 (`LEAST(demissao, ultimo_dia)`). O auxílio de alimentação e transporte do Análise de SPs também
+usa o último dia, não a data de saída.
+
+**O buraco:** o sistema **supunha** que a pessoa trabalhava o dia do aviso. Quem é avisado de manhã e
+vai embora não trabalha, e só a obra sabe disso. O dia a mais vira ponto cobrado e auxílio pago.
+
+- Pergunta nova da obra: **"Último dia em que trabalhou (ou vai trabalhar) na obra"** (`trabalha_ate`).
+  Aparece e é obrigatória no **aviso indenizado** e no **pedido de demissão com saída imediata**. Some no
+  pedido em que a pessoa trabalha os 30 dias, no aviso trabalhado e no fim de experiência.
+- A janela de atendimento do DP já vem com esse dia no "último dia trabalhado", e a explicação diz que
+  foi a obra que informou. No pedido sem aviso, a data de saída é o mesmo dia. No indenizado, a saída
+  continua sendo a projeção do aviso.
+- A conferência do agente compara com o dia da obra, e avisa se a obra informar um dia **depois** do
+  aviso.
+- Testes: `test_sem_trabalhar_o_aviso_a_obra_diz_o_ultimo_dia_trabalhado`,
+  `test_no_pedido_de_demissao_que_trabalha_o_aviso_a_pergunta_nao_e_exigida`. Sem migração.
+
 ### 04/12/2026 — "Assinar Carteira de Prestador" não montava o pedido à contabilidade
 
 **Publicado em 04/12/2026, às 08h56.** Sem migração.
