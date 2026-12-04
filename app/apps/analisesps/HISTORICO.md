@@ -12285,6 +12285,26 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 299 — Cargo, contrato e admissão (ou início) em toda tela e relatório de pagamento (04/12/2026)
+
+- O dono: *"Folha contabilidade, alimentação, transporte, diarista, despesa com
+  colaborador, enfim, tudo que envolve pagamento, eu quero que tenha o nome da pessoa e
+  que tenha o cargo, tenha a data de admissão dela ou a data de início, no caso para o
+  diarista, e o tipo de contrato também, que isso facilita a nossa análise das folhas."*
+- **Nas telas:** uma linha curta debaixo do nome — "PEDREIRO · CLT · admissão 03/02/2025";
+  no diarista, "início" primeiro (e a admissão, se houver). Igual nas oito telas:
+  Contabilidade, Alimentação/Transporte, Diaristas, DC, Avulso, Gratificados e as duas
+  complementares. Um lugar só (`colaboradores.quem_e`, global `quem_e` no Jinja); UMA
+  consulta por pedido (o cadastro inteiro, 5 colunas, guardado em `flask.g`). As linhas
+  de cargo/contrato que algumas telas tinham, cada uma de um jeito, deram lugar a esta;
+  sem cadastro, fica o que a tela já mostrava.
+- **No Excel dos relatórios:** a aba "Pessoas" ganhou "Tipo de contrato", "Admissão" e
+  "Início" ao lado de "Função"; o detalhamento próprio (DC, complementares) ganhou
+  Cargo, Tipo de contrato, Admissão e Início no fim de cada linha. O PDF não mudou (a
+  tabela já está no limite da largura da página).
+- Fonte: a cópia do cadastro, que vem do ERP (leva 290).
+- Testes: `test_analisesps_quem_e.py`.
+
 #### Leva 298 — Configurações: SPs repetidas na planilha, procurar e apagar (04/12/2026)
 
 - O dono: *"houve algum problema na alimentação da planilha. Imagino que algum problema

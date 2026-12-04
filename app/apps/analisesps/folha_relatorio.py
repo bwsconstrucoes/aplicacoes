@@ -453,6 +453,26 @@ def _total_do_rateio(p) -> Decimal:
                Decimal("0.00"))
 
 
+def _cadastro_de(p) -> dict:
+    """Cargo, contrato, admissão e início da pessoa, do cadastro (04/12/2026: *"tudo
+    que envolve pagamento (…) o cargo, a data de admissão ou a data de início (…) e o
+    tipo de contrato"*). Uma consulta por relatório (`resumos_cadastrais`)."""
+    from . import colaboradores
+    from .folha_rateio import so_digitos
+    try:
+        return colaboradores.resumos_cadastrais().get(so_digitos(p.get("cpf") or "")) or {}
+    except Exception:  # noqa: BLE001 — o relatório sai sem as colunas do cadastro
+        return {}
+
+
+def _celulas_do_cadastro(p) -> list:
+    from .formatos import data_br
+    c = _cadastro_de(p)
+    return [p.get("cargo") or c.get("cargo") or "", c.get("contrato") or "",
+            data_br(c.get("admissao")) if c.get("admissao") else "",
+            data_br(c.get("inicio")) if c.get("inicio") else ""]
+
+
 def _sim_nao(p) -> str:
     return "sim" if p.get("entra") else "não"
 
@@ -511,11 +531,15 @@ def excel(dados: dict) -> bytes:
     detalhe = dados.get("detalhe")
     if detalhe:
         espec = detalhe["excel"]
-        aba = aba_nova(detalhe.get("aba") or "Lançamentos", espec["cabecalho"])
+        # O cadastro da pessoa no fim de cada linha (04/12/2026) — as colunas próprias
+        # do detalhamento ficam onde estavam.
+        aba = aba_nova(detalhe.get("aba") or "Lançamentos",
+                       list(espec["cabecalho"]) + ["Cargo", "Tipo de contrato",
+                                                   "Admissão", "Início"])
         for p in dados.get("pessoas_do_detalhe") or dados["pessoas"]:
-            aba.append(list(p.get("detalhe_excel") or []))
+            aba.append(list(p.get("detalhe_excel") or []) + _celulas_do_cadastro(p))
         moeda(aba, espec.get("moeda") or ())
-        larguras(aba, espec.get("larguras") or [])
+        larguras(aba, list(espec.get("larguras") or []) + [22, 16, 11, 11])
 
     # --- A LISTA DA TELA ----------------------------------------------
     if not detalhe:
@@ -525,7 +549,7 @@ def excel(dados: dict) -> bytes:
         # identificação"*, e os dias trabalhados.
         decimo = dados.get("decimo")
         lista = aba_nova("Pessoas", [
-            "Nome", "Função", "CPF", "Fase Atual",
+            "Nome", "Função", "Tipo de contrato", "Admissão", "Início", "CPF", "Fase Atual",
             "Obra do ponto (meses)" if decimo else "Obra do ponto (dias)",
             "Obra do cadastro", "Conta(s)",
             *(("Meses", "Meses trabalhados", "Valor x mês") if decimo else
@@ -541,7 +565,7 @@ def excel(dados: dict) -> bytes:
                 quais = datas_txt(p).replace("Dias: ", "")
                 por_um = p.get("valor_por_dia")
             lista.append([
-                p.get("nome_na_tela") or "", p.get("cargo") or "",
+                p.get("nome_na_tela") or "", *_celulas_do_cadastro(p),
                 cpf_bonito(p.get("cpf") or "") if p.get("cpf") else "",
                 p.get("fase") or "",
                 p.get("obras_resumo") or "", p.get("obra_do_cadastro") or "",
@@ -549,8 +573,8 @@ def excel(dados: dict) -> bytes:
                 quantos, quais,
                 float(por_um) if por_um is not None else None,
                 float(_dinheiro(p.get("valor"))), p.get("situacao_rotulo") or ""])
-        moeda(lista, (9, 10))
-        larguras(lista, [38, 22, 15, 18, 34, 18, 18, 6, 30, 12, 13, 18])
+        moeda(lista, (12, 13))
+        larguras(lista, [38, 22, 16, 11, 11, 15, 18, 34, 18, 18, 6, 30, 12, 13, 18])
 
     # --- OS AGRUPAMENTOS ----------------------------------------------
     g = dados["grupos"]

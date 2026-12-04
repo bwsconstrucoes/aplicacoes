@@ -434,6 +434,14 @@ def _filtro_moeda_curta(valor):
     return moeda_curta(valor)
 
 
+@bp.app_template_global("quem_e")
+def _quem_e(cpf, diarista=False):
+    """A linha de baixo do nome nas telas de pagamento: cargo · contrato · admissão
+    (ou início, no diarista) — 04/12/2026, ver `colaboradores.quem_e`."""
+    from . import colaboradores
+    return colaboradores.quem_e(cpf, diarista)
+
+
 @bp.app_template_filter("data_br")
 def _filtro_data(valor):
     from .formatos import data_br
