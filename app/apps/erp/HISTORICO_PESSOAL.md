@@ -570,6 +570,8 @@ IA.
 ---
 ### 04/12/2026 (3) — A categoria "Mês" do auxílio virou "Valor Único Mensal"
 
+**Publicado em 04/12/2026, às 17h.** Sem migração.
+
 Ele: *"ela gera confusão, porque a gente tem a outra que é mensal (…) Valor Único Mensal."* Também pediu
 a mudança "na base de dados de todos os que estejam com a informação Mês".
 
@@ -584,6 +586,8 @@ a mudança "na base de dados de todos os que estejam com a informação Mês".
   achada de passagem.
 
 ### 04/12/2026 (2) — Desligamento sem trabalhar o aviso: a obra informa o último dia trabalhado
+
+**Publicado em 04/12/2026, às 17h.** Sem migração.
 
 Ele: *"o problema é quando não se vai trabalhar o aviso ou quando o aviso é indenizado (…) impacta no
 último dia trabalhado. Consequentemente, impacta em alimentação e transporte (…) a pessoa está
