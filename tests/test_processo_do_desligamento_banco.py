@@ -786,6 +786,9 @@ def _pedido_de_demissao(mundo, cumpre=None):
              "continua_prestador": "Não, está saindo da empresa"}
     if cumpre is not None:
         dados["cumpre_aviso"] = cumpre
+        # 04/12/2026: saindo de imediato, a obra diz o último dia trabalhado
+        if cumpre.startswith("Não"):
+            dados["trabalha_ate"] = HOJE.isoformat()
     return svc.abrir(mundo["s"], dados, mundo["obra_user"])
 
 
@@ -963,3 +966,47 @@ def test_passar_a_prestador_exige_os_minimos_de_uma_vez(mundo):
         proc.confirmar_continuidade(s, r, {"continua": "1"}, mundo["dp"])
     assert "tipo de contrato" in str(e.value) and "valor da diária" in str(e.value)
     assert _estado(r, "CONTINUIDADE") != "FEITO"
+
+
+def test_sem_trabalhar_o_aviso_a_obra_diz_o_ultimo_dia_trabalhado(mundo):
+    """04/12/2026 — ele: *"o problema é quando não se vai trabalhar o aviso ou
+    quando o aviso é indenizado (…) impacta no último dia trabalhado.
+    Consequentemente, impacta em alimentação e transporte."* No indenizado e no
+    pedido com saída imediata a obra informa o último dia em que a pessoa
+    trabalhou; é ele que vai para a janela do DP (e daí para o ponto e o
+    auxílio). Datas relativas a hoje."""
+    from app.apps.erp.core import dp_analise
+    s = mundo["s"]
+    aviso = HOJE - dt.timedelta(days=2)
+    base = {"tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+            "forma_desligamento": "Demissão com Aviso Indenizado",
+            "aviso_previo": aviso.isoformat(),
+            "continua_prestador": "Não, está saindo da empresa"}
+    with pytest.raises(ErroValidacao, match="Último dia"):
+        svc.abrir(s, dict(base), mundo["obra_user"])
+    # avisada de manhã, foi embora: o último dia trabalhado é a véspera do aviso
+    vespera = aviso - dt.timedelta(days=1)
+    p = svc.abrir(s, {**base, "trabalha_ate": vespera.isoformat()}, mundo["obra_user"])
+    sug = dp_analise.sugestoes_do_desligamento(s, svc.ler(s, p["id"]))
+    assert sug["valores"]["ultimo_dia"] == vespera.isoformat()
+    assert "a obra informou" in sug["explicacoes"]["ultimo_dia"]
+    # a saída continua sendo a projeção do aviso
+    assert sug["valores"]["data_saida"] > aviso.isoformat()
+
+
+def test_no_pedido_de_demissao_que_trabalha_o_aviso_a_pergunta_nao_e_exigida(mundo):
+    s = mundo["s"]
+    p = svc.abrir(s, {
+        "tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+        "forma_desligamento": "À Pedido do Colaborador",
+        "aviso_previo": HOJE.isoformat(),
+        "cumpre_aviso": "Sim — vai trabalhar os 30 dias do aviso",
+        "continua_prestador": "Não, está saindo da empresa"}, mundo["obra_user"])
+    assert p["id"]
+    with pytest.raises(ErroValidacao, match="Último dia"):
+        svc.abrir(s, {
+            "tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+            "forma_desligamento": "À Pedido do Colaborador",
+            "aviso_previo": HOJE.isoformat(),
+            "cumpre_aviso": "Não — sai de imediato (pede dispensa do aviso)",
+            "continua_prestador": "Não, está saindo da empresa"}, mundo["obra_user"])

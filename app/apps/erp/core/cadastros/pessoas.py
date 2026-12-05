@@ -224,13 +224,20 @@ CONTRATOS_EXPERIENCIA = (
 # tinha valor e passou a "não recebe" não pode mandar o número velho para a
 # folha, porque do outro lado não há nada que o barre.
 _SEM_AUXILIO = ""
+# ⚑ 04/12/2026 — "MÊS" VIROU "VALOR ÚNICO MENSAL". Ele: *"ela gera confusão,
+# porque a gente tem a outra que é mensal (…) Valor Único Mensal."* Só o NOME
+# muda: o código guardado no banco continua MES, então nenhuma ficha precisa
+# ser reescrita — todas as que tinham "Mês" passam a mostrar o nome novo. A
+# folha do Análise de SPs aceita as duas palavras (`folha_auxilio.valor_fechado`),
+# porque meses já guardados lá foram gerados com "Mês".
+VALOR_UNICO_MENSAL = "Valor Único Mensal"
 CATEGORIA_ALIMENTACAO_PARA_FOLHA = {
     "SEG_QUI": "Segunda à Quinta", "SEG_SEX": "Segunda à Sexta",
-    "MENSAL": "Mensal", "MES": "Mês",
+    "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     "NAO_RECEBE": _SEM_AUXILIO,
 }
 CATEGORIA_TRANSPORTE_PARA_FOLHA = {
-    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": "Mês",
+    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     "SEG_E_SEX": "Segunda e Sexta", "VALE_TRANSPORTE": "Vale Transporte",
     "DIARIO_E_VT": "Diário e Vale Transporte", "VEICULO": "Veículo",
     "MOTOCICLETA": "Motocicleta", "BICICLETA": "Bicicleta",
@@ -249,7 +256,7 @@ NAO_RECEBE = "NAO_RECEBE"
 CATEGORIAS_ALIMENTACAO = ("SEG_QUI", "SEG_SEX", "MENSAL", "MES", NAO_RECEBE)
 CATEGORIA_ALIMENTACAO_ROTULOS = {
     "SEG_QUI": "Segunda à quinta", "SEG_SEX": "Segunda à sexta",
-    "MENSAL": "Mensal", "MES": "Mês",
+    "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     NAO_RECEBE: "Não recebe",
 }
 # ⚑ "MES" ENTROU EM 15/11/2026, para o transporte ter o mesmo vocabulário da
@@ -275,7 +282,7 @@ CATEGORIAS_TRANSPORTE = ("DIARIO", "MENSAL", "MES", "SEG_E_SEX",
 # apenas das caixinhas de cadastro NOVO.
 CATEGORIAS_TRANSPORTE_FORA_DE_USO = ("CARTAO",)
 CATEGORIA_TRANSPORTE_ROTULOS = {
-    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": "Mês",
+    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     "SEG_E_SEX": "Segunda e sexta",
     "VALE_TRANSPORTE": "Vale-transporte", "DIARIO_E_VT": "Diário e vale-transporte",
     "VEICULO": "Veículo", "MOTOCICLETA": "Motocicleta", "BICICLETA": "Bicicleta",

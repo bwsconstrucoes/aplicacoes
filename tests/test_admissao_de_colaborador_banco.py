@@ -935,6 +935,7 @@ def test_a_analise_aponta_experiencia_no_pedido_de_demissao_com_aviso(mundo):
     p = svc.abrir(s, {"tipo": "DESLIGAMENTO", "colaborador_id": c.id,
                       "forma_desligamento": "Demissão com Aviso Indenizado",
                       "aviso_previo": _dia(0),
+                      "trabalha_ate": _dia(0),     # 04/12/2026: a obra diz o último dia
                       "continua_prestador": "Não, está saindo da empresa"},
                   mundo["obra_user"])
     a = svc.ler(s, p["id"])["analise"]
