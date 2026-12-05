@@ -12318,6 +12318,11 @@ somente Solicitações de uma conta especifica"*.
   também são avisados. Não grava nada e não fala com ninguém de fora. Cidade fixa
   FORTALEZA (o padrão do módulo).
 - Testes: `test_analisesps_gerar_pix.py`.
+- **Levas 297 a 300 publicadas juntas em 05/12/2026** ("pode publicar com o que tiver
+  pendente"; sem migração). Na suíte desta máquina, as falhas são de outras áreas e
+  falham igual na `main` pura: certificado/emissão/Pix/ponto (a biblioteca de
+  criptografia reinstalada à força) e 3 do ponto (`test_ponto_agente_ajustes_banco`,
+  `test_ponto_fechamento_calendario_banco`).
 
 #### Leva 299 — Cargo, contrato e admissão (ou início) em toda tela e relatório de pagamento (04/12/2026)
 
