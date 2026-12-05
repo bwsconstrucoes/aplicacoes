@@ -488,6 +488,7 @@ TELA_DA_ROTA = {
     "analisesps.beevale_gerar": ("solicitacoes", "lote"),
     "analisesps.beevale_executar": ("solicitacoes", "lote"),
     "analisesps.codigos": ("solicitacoes", "lote"),
+    "analisesps.gerar_pix": ("solicitacoes", "lote"),
     "analisesps.tela_lote": ("lote",),
     "analisesps.lote_telegram": ("lote",),
     "analisesps.exportar_lote": ("lote",),

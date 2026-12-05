@@ -287,6 +287,7 @@ TODAS_AS_TELAS = [
     ("GET", "/analisesps/comprovantes"),
     ("GET", "/analisesps/comprovantes/1/pagina/1"),
     ("GET", "/analisesps/comprovantes/pendentes"),
+    ("POST", "/analisesps/api/pix/gerar"),
     ("POST", "/analisesps/comprovantes/enviar"),
     ("GET", "/analisesps/dda"),
     ("POST", "/analisesps/dda/colar"),

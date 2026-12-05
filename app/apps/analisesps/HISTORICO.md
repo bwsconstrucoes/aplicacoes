@@ -12302,6 +12302,23 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 300 — "Gerar Pix": chave e valor viram copia e cola e QR Code (05/12/2026)
+
+- O dono: *"eu vou adicionar uma chave Pix, um valor (…) o tipo de chave Pix varia (…)
+  copia e cola, CPF, e-mail e etc. (…) se for um CPF, que gere o QR Code e o Pix copia
+  e cola. Se eu já tiver colocado um Pix copia e cola, aí gera só o QR Code (…) abre um
+  modal (…) e ele apresenta na própria tela."*
+- Botão **"Gerar Pix"** na barra de ações (Solicitações e Lote), sem precisar de SP
+  marcada. Janela: chave ou copia e cola, tipo ("Descobrir sozinho" é o padrão), valor e
+  nome do recebedor (opcional). Mostra o QR, o copia e cola com "Copiar" e "Baixar o QR".
+- Reusa o `pix_brcode` dos pagamentos (`gerar_para_tela`, rota `POST /api/pix/gerar`):
+  CPF, CNPJ, e-mail, telefone e chave aleatória viram copia e cola + QR; copia e cola
+  pronto vira só QR — o valor digitado é ignorado (vale o de dentro) e a tela avisa;
+  copia e cola que não fecha o dígito de conferência, e CPF que não passa na conta,
+  também são avisados. Não grava nada e não fala com ninguém de fora. Cidade fixa
+  FORTALEZA (o padrão do módulo).
+- Testes: `test_analisesps_gerar_pix.py`.
+
 #### Leva 299 — Cargo, contrato e admissão (ou início) em toda tela e relatório de pagamento (04/12/2026)
 
 - O dono: *"Folha contabilidade, alimentação, transporte, diarista, despesa com

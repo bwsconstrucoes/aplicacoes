@@ -173,6 +173,11 @@
     {% if tela != 'codigos' %}
       <button class="btn secundario" id="ba-codigos" data-precisa-selecao>QR / Código</button>
     {% endif %}
+    {# GERAR PIX (05/12/2026): chave (qualquer tipo) + valor → copia e cola e QR; um
+       copia e cola pronto → só o QR. Não precisa de SP marcada. #}
+    <button type="button" class="btn secundario" id="ba-gerar-pix"
+            data-url="{{ url_for('analisesps.gerar_pix') }}"
+            title="Monta o Pix copia e cola e o QR Code a partir de uma chave e um valor">Gerar Pix</button>
     {% if origem == 'solicitacoes' and tela != 'codigos' %}
       {# Ver a explicação em `analisesps_relatorio.html`: `**args` perderia
          todos os valores menos o primeiro de cada filtro. #}
@@ -283,3 +288,55 @@
     </div>
   </dialog>
 {% endif %}
+
+{# A JANELA DO GERAR PIX (05/12/2026) — uma só por tela, fora dos blocos de perfil. #}
+<dialog class="dialogo dialogo-pix" id="dialogo-gerar-pix">
+  <button type="button" class="btn secundario dialogo-fechar" onclick="this.closest('dialog').close()">Fechar</button>
+  <h3>Gerar Pix</h3>
+  <form id="form-gerar-pix" class="form-pix">
+    <label>Chave Pix ou copia e cola
+      <textarea name="chave" rows="2" required
+                placeholder="CPF, CNPJ, e-mail, telefone, chave aleatória — ou cole um Pix copia e cola"></textarea></label>
+    <div class="pix-linha">
+      <label>Tipo da chave
+        <select name="tipo">
+          <option value="">Descobrir sozinho</option>
+          <option value="cpf">CPF</option><option value="cnpj">CNPJ</option>
+          <option value="email">E-mail</option><option value="telefone">Telefone</option>
+          <option value="aleatoria">Chave aleatória</option>
+          <option value="copia_cola">Copia e cola</option>
+        </select></label>
+      <label>Valor (R$)
+        <input name="valor" inputmode="decimal" placeholder="1.250,00" data-sem-mascara></label>
+      <label>Nome do recebedor <small>(opcional)</small>
+        <input name="nome" maxlength="25" placeholder="aparece no app do banco"></label>
+    </div>
+    <p class="cartao-dica" style="margin:4px 0 10px">Com um copia e cola, só o QR Code é gerado —
+      o valor já está dentro dele.</p>
+    <button type="submit" class="btn">Gerar</button>
+  </form>
+  <div id="pix-resultado" hidden>
+    <div id="pix-aviso" class="aviso atencao" hidden></div>
+    <div class="pix-saida">
+      <img id="pix-qr" alt="QR Code Pix" width="220" height="220">
+      <div class="pix-texto">
+        <p class="cartao-dica" id="pix-resumo" style="margin:0 0 6px"></p>
+        <label>Pix copia e cola
+          <textarea id="pix-payload" rows="5" readonly></textarea></label>
+        <p style="margin:6px 0 0; display:flex; gap:8px; flex-wrap:wrap">
+          <button type="button" class="btn" id="pix-copiar">Copiar o copia e cola</button>
+          <a class="btn secundario" id="pix-baixar" download="pix-qrcode.png">Baixar o QR Code</a></p>
+      </div>
+    </div>
+  </div>
+</dialog>
+<style>
+  .dialogo-pix { width:min(720px, 96vw); }
+  .form-pix label { display:block; font-size:13px; margin-bottom:8px; }
+  .form-pix textarea, .form-pix input, .form-pix select { width:100%; box-sizing:border-box; }
+  .pix-linha { display:grid; grid-template-columns: 1fr 1fr 1.4fr; gap:10px; }
+  .pix-saida { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; margin-top:10px; }
+  .pix-texto { flex:1; min-width:260px; }
+  #pix-payload { width:100%; font-family:monospace; font-size:12px; }
+  @media (max-width: 640px) { .pix-linha { grid-template-columns: 1fr; } }
+</style>

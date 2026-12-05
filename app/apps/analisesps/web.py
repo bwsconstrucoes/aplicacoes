@@ -1816,6 +1816,24 @@ SUBTELAS_CONFIG = [
 ]
 
 
+@bp.route("/api/pix/gerar", methods=["POST"])
+@exige_consulta
+def gerar_pix():
+    """GERAR PIX (05/12/2026): chave + valor → copia e cola e QR; copia e cola → só o
+    QR. Não grava nada e não fala com ninguém de fora. Ver `pix_brcode.gerar_para_tela`."""
+    from . import pix_brcode
+    try:
+        feito = pix_brcode.gerar_para_tela(
+            request.form.get("chave", ""), request.form.get("valor", ""),
+            request.form.get("tipo", ""), request.form.get("nome", ""))
+    except ValueError as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Análise de SPs: falhou gerar o Pix")
+        return {"ok": False, "erro": f"Não consegui gerar: {e}"}, 500
+    return {"ok": True, **feito}
+
+
 @bp.route("/configuracoes/repetidas")
 @exige_consulta
 def tela_repetidas():
