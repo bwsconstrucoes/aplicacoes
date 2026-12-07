@@ -804,6 +804,19 @@ Quando eu pedir nova feature ou adaptação:
 
 ### 07/12/2026 — A `main` está vermelha porque vários testes de banco DEPENDEM DA DATA DE HOJE (atravessa áreas)
 
+> ✔ **RESOLVIDO em 07/12/2026, à tarde** (chat de Obras, a mando do dono:
+> *"conserta e publica"*). Os quatro vermelhos desta rodada eram do PONTO e
+> **nenhum tinha data fixa** — todos usavam "os últimos dias úteis antes de
+> hoje". O que faltava era a segunda metade da regra: **nem todo dia útil é
+> igual.** A escala da obra é 9 h de segunda a quinta e mais curta na SEXTA,
+> então as mesmas batidas numa sexta viram hora extra e o dia muda de lista;
+> e a folha fecha por COMPETÊNCIA, não pelo mês do calendário (do dia 26 em
+> diante o dia já é do mês seguinte). Os consertos foram **nos testes** —
+> nenhuma regra do Ponto mudou. A lição virou seção no `CLAUDE.md`: *data
+> relativa não basta; pergunte de que TIPO de dia o teste precisa.* Detalhe
+> em `app/apps/ponto/HISTORICO.md`, 07/12/2026.
+
+
 Correção de um diagnóstico meu de 28/11, que dizia "ou são instáveis ou
 dependem do ambiente". **São dependentes do calendário**, e a prova é a lista
 de falhas mudando sozinha entre duas rodadas do MESMO código:

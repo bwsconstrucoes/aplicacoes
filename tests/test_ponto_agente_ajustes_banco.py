@@ -15,16 +15,25 @@ pytestmark = pytest.mark.banco
 
 
 def _dias_uteis_recentes():
-    """Os dois últimos dias úteis ANTES de hoje (o mais recente primeiro). O
-    ajuste tem de ser recente: pedido mais de 7 dias depois do dia é "atenção"
-    pela regra — e um teste preso à "segunda passada" virava tardio conforme o
-    dia da semana em que rodava."""
+    """Os dois últimos dias de SEGUNDA A QUINTA antes de hoje (o mais recente
+    primeiro). O ajuste tem de ser recente: pedido mais de 7 dias depois do
+    dia é "atenção" pela regra — e um teste preso à "segunda passada" virava
+    tardio conforme o dia da semana em que rodava.
+
+    ⚠️ SEXTA FICA DE FORA, e é bomba-relógio desarmada em 07/12/2026. A escala
+    da obra é 07:00–12:00 · 13:00–17:00 de segunda a quinta, e mais curta na
+    sexta. O teste pede o ajuste da saída às 17:00 e espera que ele seja
+    CRÍVEL; numa sexta esse mesmo horário cria hora extra, e ajuste que gera
+    extra não é crível — o agente deixa para uma pessoa olhar, que é o certo.
+
+    Nada no código mudou: só o calendário. Enquanto os dois últimos dias úteis
+    não caíam numa sexta, o teste passava."""
     import datetime as dt
     from app.apps.ponto import horario
     d, achados = horario.hoje(), []
     while len(achados) < 2:
         d -= dt.timedelta(days=1)
-        if d.weekday() < 5:
+        if d.weekday() < 4:
             achados.append(d)
     return achados
 

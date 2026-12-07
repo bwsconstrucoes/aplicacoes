@@ -633,6 +633,32 @@ publicar.
 | admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
 | "o diário de ontem" perto da virada | mês errado |
 
+#### ⚠️ A SEGUNDA FORMA DA BOMBA: data relativa que cai num dia DIFERENTE
+
+**Três estouraram em 07/12/2026, todas no Ponto, e nenhuma tinha data fixa.**
+Usavam "os últimos dias úteis antes de hoje" — relativo, como manda a regra
+acima — e mesmo assim quebraram, porque **nem todo dia útil é igual**:
+
+| O que o teste fazia | Por que quebrou |
+|---|---|
+| batia 7, 11, 12 e 17 e esperava "dia normal" | a escala da obra é 9 h de segunda a quinta e mais curta na SEXTA: as mesmas batidas numa sexta viram 1 h de hora extra, e o dia muda de lista |
+| pedia ajuste da saída às 17:00 e esperava "crível" | numa sexta o mesmo horário cria extra — e ajuste que gera extra não é crível |
+| fechava `seg.strftime("%Y-%m")` | a folha não fecha por mês do calendário, fecha por COMPETÊNCIA: dia depois do corte (25) já é do mês seguinte, e "a segunda passada" caiu no dia 30 |
+
+**A regra que falta, então:** data relativa não basta. Pergunte também **de
+que TIPO de dia o teste precisa** — e peça esse tipo, não "um dia qualquer":
+
+- precisa de jornada cheia? **segunda a quinta** (`dias_da_semana=(0,1,2,3)`),
+  porque sexta tem escala diferente;
+- precisa de um mês fechado? pergunte a **competência** ao código que a
+  calcula, nunca `%Y-%m` da data;
+- precisa de dias seguidos? sexta e segunda não são seguidos para quem mede
+  "o dia e o seguinte".
+
+⚑ **Como reconhecer:** o teste passa meses e quebra sozinho num dia específico
+do mês ou da semana. **Nada no código mudou — o calendário andou.** O
+`KeyError` costuma ser de um dia que EXISTE, só que na lista errada.
+
 **A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
 `date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o
 passado. Data fixa só quando o teste for JUSTAMENTE sobre aquela data (um

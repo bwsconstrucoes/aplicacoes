@@ -3,6 +3,37 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 07/12/2026 — (feito pelo chat de Obras, a pedido do dono) Três bombas de calendário desarmadas
+
+**Nada no código do Ponto mudou. O calendário andou.** Em 07/12 (uma
+segunda-feira) a suíte da `main` amanheceu com **quatro vermelhos**, três
+deles aqui. O chat de Obras ia publicar, viu o vermelho, conferiu que ele já
+existia na `main` pura — e o dono mandou consertar: *"conserta e publica."*
+
+⚑ **E NENHUM DOS TRÊS TINHA DATA FIXA.** Todos usavam "os últimos dias úteis
+antes de hoje", que é exatamente o que a regra manda. O que faltava era a
+segunda metade da regra: **nem todo dia útil é igual.**
+
+| Teste | O que quebrou |
+|---|---|
+| `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` | os dias escolhidos caíram numa **sexta**. A escala da obra é 07:00–12:00 · 13:00–17:00 de segunda a quinta; na sexta é mais curta. As mesmas batidas (7, 11, 12, 17) viram **1 h de hora extra**, e o dia sai de `trab_dias` para `he_dias` — `KeyError` de um dia que existia, só que na lista errada |
+| `test_ponto_agente_ajustes_banco::test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente` | mesma sexta: o ajuste da saída às 17:00 **deixa de ser crível** porque cria extra. O agente fez o certo (deixou para uma pessoa olhar); o teste é que pedia o dia errado |
+| `test_ponto_agente_ajustes_banco::test_so_sugere_nao_aprova` | idem |
+| `test_ponto_gestao_banco::test_mes_fechado_trava_pedido_e_reabrir_pede_motivo` | fechava `seg.strftime("%Y-%m")` — o mês do CALENDÁRIO. A folha fecha por **competência**: do dia 26 em diante o dia já é do mês seguinte. "A segunda-feira da semana passada" caiu no dia **30**, então o teste fechava novembro e pedia ajuste num dia de dezembro — o pedido era aceito e a trava parecia quebrada |
+
+**O conserto, nos três casos, foi no TESTE — nenhuma regra do Ponto mudou:**
+pedir dias de **segunda a quinta** (`dias_da_semana=(0,1,2,3)`) onde o teste
+precisa de jornada cheia, e perguntar a **competência** ao próprio código
+(`competencia_do_dia`) em vez de formatar a data.
+
+⚑ **A lição virou regra no `CLAUDE.md`** (seção das bombas-relógio), porque
+não é do Ponto: *data relativa não basta — pergunte de que TIPO de dia o teste
+precisa.*
+
+⚠️ **O que isso custou a todo mundo:** com a `main` vermelha, cada publicação
+herda o vermelho da anterior e ninguém distingue o que quebrou agora. Foram
+três dias assim.
+
 ## 02/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) O aviso na troca de escala
 
 O caso: a escala "Escritório 4 horas" (8h às 12h, um período só) foi dada a quem bate só entrada e saída, e o

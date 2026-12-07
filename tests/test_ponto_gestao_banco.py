@@ -41,6 +41,9 @@ def _png() -> str:
 _FERIADOS_FIXOS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25)}
 
 
+from app.apps.ponto.core.competencias import competencia_do_dia
+
+
 def _segunda_passada() -> dt.date:
     """A segunda-feira da semana passada — ou a de antes, se a semana tem feriado."""
     hoje = dt.date.today()
@@ -508,7 +511,14 @@ def test_batida_em_analise_validada_e_rejeitada(app, mundo):
 
 def test_mes_fechado_trava_pedido_e_reabrir_pede_motivo(app, mundo):
     seg = _segunda_passada()
-    comp = seg.strftime("%Y-%m")
+    # ⚠️ BOMBA-RELÓGIO DESARMADA EM 07/12/2026. Era `seg.strftime("%Y-%m")`,
+    # que é o MÊS DO CALENDÁRIO — e a folha não fecha por mês do calendário,
+    # fecha por COMPETÊNCIA: dia depois do corte (25, por padrão) já pertence
+    # à folha do mês seguinte. O teste passou meses certo por sorte, e quebrou
+    # quando "a segunda-feira da semana passada" caiu no dia 30: ele fechava
+    # novembro e pedia ajuste num dia que já era de dezembro, então o pedido
+    # era aceito e a trava parecia quebrada.
+    comp = competencia_do_dia(None, seg).strftime("%Y-%m")
     dp, sup = como(app, mundo["dp"]), como(app, mundo["sup"])
     assert sup.post(f"/erp/api/ponto/competencias/{comp}/fechar").status_code == 403
     assert dp.post(f"/erp/api/ponto/competencias/{comp}/fechar").get_json()["situacao"] == "FECHADA"
