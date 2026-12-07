@@ -802,6 +802,40 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 07/12/2026 — A `main` está vermelha porque vários testes de banco DEPENDEM DA DATA DE HOJE (atravessa áreas)
+
+Correção de um diagnóstico meu de 28/11, que dizia "ou são instáveis ou
+dependem do ambiente". **São dependentes do calendário**, e a prova é a lista
+de falhas mudando sozinha entre duas rodadas do MESMO código:
+
+| Rodada | Falhas reais |
+|---|---|
+| 28/11 (sábado) | 2 de `test_relatorios_especie_banco.py` + 2 do ponto |
+| 07/12 (segunda) | `test_contabilidade_e_agente.py`, `test_paginacao_banco.py`, `test_ponto_fechamento_calendario_banco.py`, `test_ponto_relatorios_banco.py` + 2 do ponto. **As duas de `relatorios_especie` passaram.** |
+
+O sinal mais claro está em `test_ponto_relatorios_banco.py::test_faltas_sugeridas_no_desligamento_vem_do_espelho`:
+o valor ESPERADO por ele mudou de `['2026-11-23','2026-11-24']` para
+`['2026-11-30','2026-12-01']` entre as duas rodadas. Ou seja, o teste calcula a
+expectativa a partir de **hoje** — e em alguns dias ela bate com a janela que o
+código usa, em outros não. O `test_ponto_fechamento_calendario_banco.py` falha
+com `KeyError: '2026-12-04'`, que era a sexta passada.
+
+**Por que isso é pior que teste quebrado:** a bateria fica vermelha e verde sem
+ninguém mexer em nada, então a cor para de significar algo — e foi assim que
+quatro publicações seguidas passaram sem ninguém notar. Já houve precedente
+nesta base: um teste da fila tardia do BaixaBradesco quebrou sozinho dois dias
+depois de escrito, por descarte por idade, e foi corrigido em 14/11 para derivar
+a data de hoje em vez de fixá-la.
+
+**A regra que vale para teste novo:** data fixa no teste envelhece. Derive de
+hoje — e, se a regra sob teste depende de dia útil, feriado ou virada de mês,
+**fixe o calendário no teste** (congele a data) em vez de confiar no dia em que
+a bateria roda.
+
+**Nada disso é do BaixaBradesco** — a área passou inteira nas duas rodadas. As
+áreas donas foram avisadas em 28/11 (chats "erp ponto" e "erp financeiro"); o
+aviso falava de instabilidade, e a explicação certa é esta.
+
 ### 03/12/2026 — Um teste da Mensageria vermelho na `main`, e o dublê de banco engolindo rotinas do ERP (atravessa áreas)
 
 Achado pelo chat da **Emissão de NFS-e** ao rodar a suíte inteira antes de

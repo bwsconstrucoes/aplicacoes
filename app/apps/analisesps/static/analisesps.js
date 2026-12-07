@@ -829,6 +829,19 @@ const LEMBRAR = {
     form.submit();
   });
 
+  // --- Compartilhar o lote com outro usuário (03/12 e 07/12/2026) ------------
+  // Sem nada marcado, vai o lote inteiro (com os grupos); com marcadas, só elas.
+  const btnEnviarUsuario = document.getElementById("ba-enviar-usuario");
+  if (btnEnviarUsuario) btnEnviarUsuario.addEventListener("click", () => {
+    const ids = marcadas().map(c => c.value);
+    const dlg = document.getElementById("dialogo-enviar-usuario");
+    if (!dlg) return;
+    dlg.querySelector("input[name=ids]").value = ids.join(",");
+    dlg.querySelector("#enviar-usuario-quantas").textContent =
+      ids.length ? ids.length + " SP(s) marcada(s)" : "o lote inteiro";
+    dlg.showModal();
+  });
+
   // --- Baixar os anexos das marcadas (26/10/2026) ---------------------------
   // O dono: *"selecionar os registros (…) clicar nesse botão e ele vai baixando
   // tudo (…) melhor baixar separado mesmo, sem compilar"*. Uma janela com os
@@ -2967,3 +2980,49 @@ document.addEventListener("click", e => {
   e.preventDefault();
   window.abrirCancelarSP([b.dataset.cancelarSp], b.dataset);
 });
+
+
+// --- Gerar Pix (05/12/2026) -------------------------------------------------
+// O dono: *"eu vou adicionar uma chave Pix, um valor (…) se for um CPF, que gere o QR
+// Code e o Pix copia e cola. Se eu já tiver colocado um Pix copia e cola, aí gera só
+// o QR Code (…) abre um modal (…) e ele apresenta na própria tela."* A conta é do
+// servidor (`pix_brcode`, o mesmo dos pagamentos); aqui só a janela.
+(function () {
+  const botao = document.getElementById("ba-gerar-pix");
+  const dlg = document.getElementById("dialogo-gerar-pix");
+  if (!botao || !dlg) return;
+  const form = dlg.querySelector("#form-gerar-pix");
+  const saida = dlg.querySelector("#pix-resultado");
+  const aviso = dlg.querySelector("#pix-aviso");
+  botao.addEventListener("click", () => { dlg.showModal(); form.chave.focus(); });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const dados = new FormData(form);
+    const enviar = form.querySelector("button[type=submit]");
+    enviar.disabled = true;
+    try {
+      const r = await fetch(botao.dataset.url, {method: "POST", body: dados,
+                                                 headers: {"Accept": "application/json"}});
+      const j = await r.json();
+      if (!j.ok) { saida.hidden = false; aviso.hidden = false; aviso.textContent = j.erro;
+                   dlg.querySelector(".pix-saida").hidden = true; return; }
+      saida.hidden = false;
+      dlg.querySelector(".pix-saida").hidden = false;
+      aviso.hidden = !j.aviso;
+      aviso.textContent = j.aviso || "";
+      dlg.querySelector("#pix-qr").src = "data:image/png;base64," + j.qr;
+      dlg.querySelector("#pix-baixar").href = "data:image/png;base64," + j.qr;
+      dlg.querySelector("#pix-payload").value = j.payload;
+      dlg.querySelector("#pix-resumo").textContent = j.resumo || "";
+    } catch (err) {
+      saida.hidden = false; aviso.hidden = false; aviso.textContent = "Não consegui gerar: " + err;
+    } finally { enviar.disabled = false; }
+  });
+  dlg.querySelector("#pix-copiar").addEventListener("click", ev => {
+    const texto = dlg.querySelector("#pix-payload").value;
+    const b = ev.currentTarget, antes = b.textContent;
+    const feito = () => { b.textContent = "Copiado ✓"; setTimeout(() => { b.textContent = antes; }, 1800); };
+    if (navigator.clipboard) navigator.clipboard.writeText(texto).then(feito, () => prompt("Copie:", texto));
+    else prompt("Copie:", texto);
+  });
+})();

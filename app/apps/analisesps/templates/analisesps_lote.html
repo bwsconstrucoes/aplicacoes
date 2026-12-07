@@ -42,21 +42,7 @@
       Todos os lotes em Excel</a>
   {% endif %}
 
-  {% if pode_operar %}
-    <form id="form-comprovantes" class="solta-lote so-computador" method="post"
-          enctype="multipart/form-data"
-          action="{{ url_for('analisesps.enviar_comprovantes') }}">
-      <input type="hidden" name="voltar" value="lote">
-      <label id="area-solta" class="solta" for="campo-comprovantes"
-             title="Solte (ou cole com Ctrl+V) os PDFs dos comprovantes — cada página é um comprovante. O resultado aparece na tela Comprovantes.">
-        <span class="solta-titulo">Solte os comprovantes aqui</span>
-        <input type="file" id="campo-comprovantes" name="arquivos"
-               accept="application/pdf" multiple hidden>
-      </label>
-      <span id="escolhidos" hidden></span>
-      <button class="btn" type="submit" id="btn-enviar" disabled>Mandar para a baixa</button>
-    </form>
-  {% endif %}
+  {% include "_soltar_comprovantes.html" %}
 </div>
 
 {% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}

@@ -316,6 +316,14 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
     duplicados: List[Dict[str, Any]] = []  # páginas que já haviam sido baixadas
     completados: List[Dict[str, Any]] = []  # reenvios aceitos para concluir baixa pela metade
 
+    # SP -> impressão digital do comprovante que já baixou nela. É só uma volta
+    # no que `load_fingerprints_processados` já trouxe; nenhuma leitura nova.
+    sps_com_comprovante: Dict[str, str] = {}
+    for _fp, _sp in (fingerprints_processados or {}).items():
+        _sp = as_string(_sp).strip()
+        if _sp and _sp not in sps_com_comprovante:
+            sps_com_comprovante[_sp] = as_string(_fp)
+
     for att in attachments:
         pdf_bytes = load_attachment_bytes(att)
         fp_file   = fingerprint_bytes(pdf_bytes, att.filename)
@@ -448,6 +456,43 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
                     match_pendente = match_omie_pendente(rec, sps_omie_pendente)
                     if match_pendente.status == 'localizado':
                         match = match_pendente
+
+            # ⚠️ SP QUE JÁ TEM COMPROVANTE NÃO RECEBE OUTRO — 07/12/2026.
+            #
+            # Segunda trava do mesmo caso (a primeira está em
+            # `matcher._so_as_abertas`): o dono tinha duas SPs do mesmo credor
+            # e do mesmo valor, pagas em 01/12 e 07/12, e o comprovante do dia
+            # 07 foi gravado na SP do dia 01 — que já tinha o comprovante do
+            # dia 01 pendurado nela.
+            #
+            # Esta trava usa o registro de comprovantes baixados, que já está
+            # em memória: se a SP escolhida já tem um comprovante DIFERENTE
+            # registrado, a baixa não acontece. Fica pendente, com o motivo
+            # escrito, para alguém olhar.
+            #
+            # Por que isso não atrapalha o caso legítimo: o casamento exige
+            # valor IGUAL ao da SP, então dois comprovantes distintos para a
+            # mesma SP seriam dois pagamentos do valor inteiro — ou seja,
+            # pagamento dobrado, não parcelado. E o reenvio do MESMO
+            # comprovante passa, porque a impressão digital é a mesma (é o
+            # caminho da "baixa pela metade", que continua funcionando).
+            if match.status == 'localizado' and match.id:
+                ja_registrado = sps_com_comprovante.get(as_string(match.id))
+                if ja_registrado and ja_registrado != rec.fingerprint:
+                    # ⚠️ `candidatos=[]` É PROPOSITAL, e sem isso a trava não
+                    # valeria nada: o desempate por lote, que roda logo abaixo,
+                    # pega justamente os pendentes QUE TÊM candidatos e pode
+                    # devolvê-los a "localizado". Sem lista de candidatos ele
+                    # não mexe — a recusa fica de pé.
+                    match = MatchResult(
+                        status='pendente_validacao', metodo=match.metodo,
+                        id=match.id, sp=match.sp, candidatos=[],
+                        motivo=(f'A SP {match.id} JÁ TEM outro comprovante registrado. '
+                                'Este comprovante é diferente daquele, então a baixa '
+                                'não foi feita — gravar aqui marcaria um pagamento na '
+                                'SP errada. Confira se não existe outra SP do mesmo '
+                                'credor e do mesmo valor esperando este pagamento.'),
+                    )
 
             analisadas.append({'page_num': page_num, 'rec': rec, 'match': match})
 

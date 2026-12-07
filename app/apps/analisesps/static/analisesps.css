@@ -3056,3 +3056,15 @@ table.conciliacao tr.com-sp { cursor: pointer; }
 #dialogo-cancelar-sp { max-width: 980px; width: calc(100vw - 32px); }
 #dialogo-cancelar-sp .cs-fora td { color: var(--cinza); }
 #dialogo-cancelar-sp .cs-criados { margin: 8px 0 0 18px; }
+
+/* O CAMPO PEQUENO DE SOLTAR COMPROVANTES (Lote, Solicitações, QR Codes — 07/12/2026). */
+.solta-lote { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.solta-lote .solta { padding: 6px 12px; margin: 0; font-size: 13px; cursor: pointer; flex-direction: row; }
+.solta-lote #escolhidos { font-size: 12px; color: var(--tinta-suave); max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.solta-recado { flex-basis: 100%; font-size: 12px; color: var(--tinta-suave); }
+.kpi.kpi-soltar { cursor: default; }
+.solta-no-kpi { margin-top: 6px; }
+.solta-no-kpi .solta { flex: 1 1 auto; justify-content: center; }
+.faixa-codigos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.faixa-codigos h2 { margin: 0 auto 0 0; }

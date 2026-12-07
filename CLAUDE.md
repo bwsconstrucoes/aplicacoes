@@ -588,6 +588,14 @@ ERP_TEST_DATABASE_URL=postgresql://erp:erp@localhost:5432/erp_teste \
 **Antes de juntar na `main`, rode ASSIM** — é a única forma de ver aqui o mesmo
 que o GitHub vê.
 
+⚠️ **COMECE SEMPRE DE UM CONJUNTO NOVO** (o `rm -rf $D` acima), e isto não é
+zelo: o `conftest.py` cria **um banco por trabalhador** (`erp_teste_gw0`,
+`erp_teste_gw1`, …) e os DEIXA de pé entre rodadas, de propósito, para não
+encher o disco de bancos órfãos. Rodar de novo sobre eles dá **centenas de
+erros de preparo** — telas de `E` no lugar dos pontos — que não têm nada a ver
+com o código. Apagar só o `erp_teste` não resolve: os `_gw*` continuam lá.
+Descoberto em 07/12/2026, depois de duas rodadas inteiras perdidas por isso.
+
 Dois detalhes que custaram tempo quando isto foi descoberto:
 
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar

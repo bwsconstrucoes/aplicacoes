@@ -657,6 +657,7 @@
               <button type="button" class="link-btn abrir-ponto nome-pessoa"
                       data-cpf="{{ p.cpf }}" data-nome="{{ p.nome_na_tela }}"
                       title="Abrir o analítico do colaborador">{{ p.nome_na_tela }}</button>
+              {% set qe = quem_e(p.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
             {% else %}
               {# Quem não casou com o cadastro: o nome abre o DIAGNÓSTICO — o que o
                  sistema tem guardado para esse código e esse nome, e o que fazer. #}

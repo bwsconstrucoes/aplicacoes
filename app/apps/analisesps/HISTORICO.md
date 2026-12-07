@@ -12,6 +12,23 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 04/12/2026 — (feito pelo chat do DP, a pedido do dono) "Mês" passou a se chamar "Valor Único Mensal"
+
+O dono: *"existe uma categoria de auxílio alimentação que a gente chama de mês. E ela gera confusão,
+porque a gente tem a outra que é mensal (…) Valor Único Mensal (…) essa alteração ela seja refletida lá
+no chat análise SPs também, porque impacta diretamente no cálculo do auxílio alimentação."*
+
+- No ERP só o **nome** mudou: a tela e a palavra que vem para cá (`CATEGORIA_*_PARA_FOLHA`) são
+  "Valor Único Mensal". O código guardado no banco continua `MES`, então nenhuma ficha foi reescrita.
+- **Aqui:** `folha_auxilio.valor_fechado` reconhece as duas palavras (`MODOS_FIXOS`). "Valor Único
+  Mensal" vem do ERP daqui em diante, e "Mês" continua nas folhas já guardadas. O cálculo é o mesmo:
+  valor fechado, sem contar dias. A cópia do cadastro troca a palavra sozinha na próxima atualização
+  pelo ERP (até 15 min).
+- ⚠️ **Divergência achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
+  valor vezes os dias do mês (30 ou 31)"*, mas aqui a conta é **dias do mês − 3** (a regra da planilha,
+  §7.14.6). Uma das duas está errada para quem lê. Fica para o dono decidir.
+- Teste: `test_analisesps_folha_auxilio` (as duas palavras) e `test_o_mes_do_auxilio_se_chama_valor_unico_mensal`.
+
 ## 01/12/2026 — (feito pelo chat do DP, a pedido do dono) O ID Fortes também vem do cadastro do ERP
 
 `colaboradores.de_para_do_fortes` completa o de/para da planilha com o
@@ -12284,6 +12301,113 @@ somente Solicitações de uma conta especifica"*.
 - **Levas 188 a 190 publicadas em 07/10/2026** (sem migração; suíte inteira
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
+
+#### Leva 302 — O campo de soltar comprovantes também nas Solicitações e nos QR Codes (07/12/2026)
+
+- O dono: *"na tela de solicitações também tem aquele botãozinho solte os comprovantes
+  aqui e mandar para baixa. Mas se organiza para ele (…) ficar alinhado com as
+  informações em tela, para não ficar mais outra coisa acima. Ah, e (…) na hora que a
+  gente abre, gera os QR Codes, bota também o mesmo botão nessa tela."*
+- Um pedaço só (`_soltar_comprovantes.html`), usado no Lote, nas Solicitações (um quarto
+  quadro na linha dos números do alto, "Mandar para a baixa") e nos Códigos de pagamento
+  (na linha do título). Uma vez por página — o `analisesps.js` acha pelos ids.
+- O envio é o de sempre (`enviar_comprovantes`) e VOLTA para a página de onde veio
+  (`voltar` = o endereço dela, montado por `endereco_de_volta`: o caminho e os filtros,
+  sem valor que pareça endereço de fora) com o recado em `comprovantes_aviso`, mostrado
+  debaixo do campo. O servidor só aceita voltar para `/analisesps/…`.
+- Testes em `test_analisesps_telas.py`.
+- **Levas 301 e 302 publicadas em 07/12/2026** (sem migração). As falhas da suíte nesta
+  máquina são de outras áreas e falham igual na `main` pura (criptografia reinstalada;
+  quatro do ponto).
+
+#### Leva 301 — Lote: "Enviar a outro usuário" vira "Compartilhar", e vai o lote inteiro (07/12/2026)
+
+- O dono, dois dias depois da leva 297: *"às vezes eu tenho um lote e eu quero
+  compartilhar com outro usuário. Aí um botão compartilhar (…) você seleciona outro
+  usuário e a pessoa recebe aquelas informações."* O botão já existia, mas só acendia
+  com SP marcada — parecia não existir. Em vez de uma segunda porta, a mesma ficou certa:
+  nome **"Compartilhar"**, sempre aceso; sem nada marcado vai o LOTE INTEIRO, com os
+  grupos e os títulos ("<título> (de MARCELO, 07/12 às 14:20)"); com marcadas, só elas,
+  como antes. Continua cópia ("tirar do meu lote" opcional). Lote vazio é recusado.
+- Testes em `test_analisesps_lote_enviar_banco.py`.
+
+#### Leva 300 — "Gerar Pix": chave e valor viram copia e cola e QR Code (05/12/2026)
+
+- O dono: *"eu vou adicionar uma chave Pix, um valor (…) o tipo de chave Pix varia (…)
+  copia e cola, CPF, e-mail e etc. (…) se for um CPF, que gere o QR Code e o Pix copia
+  e cola. Se eu já tiver colocado um Pix copia e cola, aí gera só o QR Code (…) abre um
+  modal (…) e ele apresenta na própria tela."*
+- Botão **"Gerar Pix"** na barra de ações (Solicitações e Lote), sem precisar de SP
+  marcada. Janela: chave ou copia e cola, tipo ("Descobrir sozinho" é o padrão), valor e
+  nome do recebedor (opcional). Mostra o QR, o copia e cola com "Copiar" e "Baixar o QR".
+- Reusa o `pix_brcode` dos pagamentos (`gerar_para_tela`, rota `POST /api/pix/gerar`):
+  CPF, CNPJ, e-mail, telefone e chave aleatória viram copia e cola + QR; copia e cola
+  pronto vira só QR — o valor digitado é ignorado (vale o de dentro) e a tela avisa;
+  copia e cola que não fecha o dígito de conferência, e CPF que não passa na conta,
+  também são avisados. Não grava nada e não fala com ninguém de fora. Cidade fixa
+  FORTALEZA (o padrão do módulo).
+- Testes: `test_analisesps_gerar_pix.py`.
+- **Levas 297 a 300 publicadas juntas em 05/12/2026** ("pode publicar com o que tiver
+  pendente"; sem migração). Na suíte desta máquina, as falhas são de outras áreas e
+  falham igual na `main` pura: certificado/emissão/Pix/ponto (a biblioteca de
+  criptografia reinstalada à força) e 3 do ponto (`test_ponto_agente_ajustes_banco`,
+  `test_ponto_fechamento_calendario_banco`).
+
+#### Leva 299 — Cargo, contrato e admissão (ou início) em toda tela e relatório de pagamento (04/12/2026)
+
+- O dono: *"Folha contabilidade, alimentação, transporte, diarista, despesa com
+  colaborador, enfim, tudo que envolve pagamento, eu quero que tenha o nome da pessoa e
+  que tenha o cargo, tenha a data de admissão dela ou a data de início, no caso para o
+  diarista, e o tipo de contrato também, que isso facilita a nossa análise das folhas."*
+- **Nas telas:** uma linha curta debaixo do nome — "PEDREIRO · CLT · admissão 03/02/2025";
+  no diarista, "início" primeiro (e a admissão, se houver). Igual nas oito telas:
+  Contabilidade, Alimentação/Transporte, Diaristas, DC, Avulso, Gratificados e as duas
+  complementares. Um lugar só (`colaboradores.quem_e`, global `quem_e` no Jinja); UMA
+  consulta por pedido (o cadastro inteiro, 5 colunas, guardado em `flask.g`). As linhas
+  de cargo/contrato que algumas telas tinham, cada uma de um jeito, deram lugar a esta;
+  sem cadastro, fica o que a tela já mostrava.
+- **No Excel dos relatórios:** a aba "Pessoas" ganhou "Tipo de contrato", "Admissão" e
+  "Início" ao lado de "Função"; o detalhamento próprio (DC, complementares) ganhou
+  Cargo, Tipo de contrato, Admissão e Início no fim de cada linha. O PDF não mudou (a
+  tabela já está no limite da largura da página).
+- Fonte: a cópia do cadastro, que vem do ERP (leva 290).
+- Testes: `test_analisesps_quem_e.py`.
+
+#### Leva 298 — Configurações: SPs repetidas na planilha, procurar e apagar (04/12/2026)
+
+- O dono: *"houve algum problema na alimentação da planilha. Imagino que algum problema
+  no Make.com fez a alimentação dela triplicar ou duplicar. Mesma pessoa, mesmo card e
+  mesmo valor. Seria interessante poder detectar e limpar essa falha."*
+- A base guarda UMA linha por SP (a última lida vence), então a repetição só existe na
+  PLANILHA — e lá ela morde: a baixa pode achar duas linhas, e o "Pago" vai para uma só.
+- Configurações › Sistema › "Procurar SPs repetidas" (`repetidas_planilha.py`, só mestre):
+  lê a coluna A da SPsBD e as linhas cujo número aparece mais de uma vez (2 leituras).
+  Mostra SP, linha, qual FICA e qual SAI. Fica a que andou mais (Pago, comprovante, data de
+  pagamento, agendado); no empate, a de cima.
+- **Apagar** (botão, com confirmação): só as SPs IDÊNTICAS (mesmo credor, CPF/CNPJ e
+  valor). As que diferem aparecem marcadas e não são mexidas. Relê a planilha na hora
+  (não confia no número de linha da tela), confere o número da SP em cada linha logo antes
+  e apaga de baixo para cima num pedido só; se algo mudou, não apaga nada. Registro no log
+  do Render (quem, quantas, SP@linha). Desfazer só pelo histórico de versões do Google.
+- ⚠️ Não conserta o Make: se ele repetir, a tela acha de novo. A causa (cenário rodando
+  duas vezes, repetição automática do Make) é do lado de lá.
+- Testes: `test_analisesps_repetidas_planilha.py`.
+
+#### Leva 297 — Lote: "Enviar a outro usuário" (03/12/2026)
+
+- O dono: *"quando eu estivesse no lote, eu queria encaminhar o lote para um outro
+  usuário do sistema (…) selecionaria o lote, aí um botão (…) listaria os usuários e
+  selecionaria e enviaria."*
+- Na barra do Lote, ao lado de "Remover do lote": **"Enviar a outro usuário"** (não
+  "Encaminhar" — esse é o do WhatsApp, na mesma barra). As marcadas vão para o TOPO do
+  lote da outra pessoa, num grupo "Enviado por <nome> em dd/mm às hh:mm". É CÓPIA: o meu
+  fica, a não ser que se marque "tirar do meu lote" na janela. Nada muda na SP.
+- Quem aparece na lista (`lote.destinatarios`): cadastro ativo, com a tela Lote (ou
+  mestre), menos eu. A chave é a mesma do lote (`auth.chave_pessoa` do nome). O envio
+  recusa quem não está na lista.
+- **Decisão minha, dita a ele:** cópia, e não mover. Não há aviso para quem recebe
+  (Telegram, WhatsApp): a pessoa vê ao abrir o Lote.
+- Testes: `test_analisesps_lote_enviar_banco.py`.
 
 #### Leva 296 — Folha: o seletor de folha voltava sempre para a aberta (03/12/2026)
 
