@@ -1924,6 +1924,15 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
   cujo órgão ainda não designou ninguém, e não descuido da BWS.
 - "Quem mudou quem assina a folha, e quando?" — fica em `eventos`, ação
   `assinaturas_do_diario`, com os campos que mudaram.
+- "Qual modelo de folha sai para esta obra?" — o do cadastro dela é o padrão,
+  **mas desde 07/12/2026 quem gera escolhe outro na hora**, e isso vale só
+  para aquele arquivo. ⚠️ **Palavra ambígua: "o modelo da obra"** pode ser o
+  cadastrado (o que o contrato exige) ou o que saiu da última impressão. A
+  resposta deve dizer qual dos dois.
+- "Esta obra está sem o fiscal cadastrado?" — **passou a aparecer na tela em
+  07/12/2026**, como aviso que NÃO impede gerar. ⚠️ Falta de fiscal **não é
+  pendência da BWS**: a fiscalização é do contratante, e a folha pode estar
+  indo justamente para ele assinar à mão.
 - "Quais links de diário estão abertos para a fiscalização agora?" — e para
   quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
   com o link do diário (`diario_links`).
