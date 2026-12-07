@@ -12320,6 +12320,9 @@ somente Solicitações de uma conta especifica"*.
   sem o "toString"/decodificação); consertar lá evita o problema na origem.
 - Só a DESCRIÇÃO. Se aparecer em outro campo, é acrescentar o campo no mesmo lugar.
 - Testes: `test_analisesps_descricao_base64.py`.
+- **Levas 303 e 304 publicadas em 07/12/2026** (sem migração). Na suíte desta máquina,
+  só as falhas da biblioteca de criptografia (certificado, emissão, Pix), que falham igual
+  na `main` pura.
 
 #### Leva 303 — Relatório completo: "Enviar pelo WhatsApp" direto a grupos e contatos (07/12/2026)
 
