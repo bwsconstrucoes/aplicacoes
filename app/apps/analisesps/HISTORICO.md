@@ -12302,6 +12302,24 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 305 — DC: "Limpar as repetidas" da aba Data (07/12/2026)
+
+- O dono: *"Tem algumas SPs que é como se estivessem travadas (…) está vindo duplicada. E
+  a gente já voltou esse card e colocou de novo e ele continua aparecendo 2 vezes"*. Causa:
+  a aba "Data" da planilha da DC ganha uma linha NOVA a cada vez que o card ENTRA na fase
+  (o `doPost`); voltar o card acrescenta outra, e a antiga nunca sai. A cópia tem chave
+  própria ("…|2") e aparece a pagar mesmo depois de a primeira ser paga. Proposto: (1)
+  tratar linhas iguais como uma na tela; (2) botão para limpar a aba. Ele escolheu o (2):
+  *"pode adicionar um botão pra limpar as repeated rows"*. O (1) NÃO foi feito.
+- Aviso na tela da DC com o número de linhas repetidas e **"Limpar as repetidas"** (só o
+  mestre; confirmação). Repetida = linha IGUAL a uma de cima, coluna por coluna (A…N);
+  fica a de cima. Grupo em que uma cópia de baixo já foi PAGA ou tem obra trocada /
+  acréscimo à mão NÃO é limpo — aparece no aviso, "confira na aba" (apagar mudaria qual
+  linha é a paga). Relê a aba na hora, confere o card de cada linha logo antes e apaga de
+  baixo para cima num pedido só; se a aba mudou, não apaga nada. Log no Render.
+- ⚠️ A causa continua: voltar o card na fase vai criar outra linha. O botão limpa depois.
+- Testes: `test_analisesps_dc_repetidas.py`.
+
 #### Leva 304 — Descrição que chegou em base64 é traduzida (07/12/2026)
 
 - O dono: *"eventualmente acontece da descrição ficar assim — UkVGOiBBIEZSRVRFIA==. Isso

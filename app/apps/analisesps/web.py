@@ -5627,6 +5627,26 @@ def _dc_lista(calculado: dict, args) -> dict:
     return lista
 
 
+@bp.route("/folha/dc/limpar-repetidas", methods=["POST"])
+@exige_operador
+def folha_dc_limpar_repetidas():
+    """APAGA da aba "Data" da DC as linhas repetidas (07/12/2026). Ver
+    `dc.limpar_repetidas`."""
+    from . import dc
+    try:
+        feito = dc.limpar_repetidas(quem=auth.nome_atual())
+        aviso = (f"{feito['apagadas']} linha(s) repetida(s) apagada(s) da aba Data."
+                 if feito["apagadas"] else "Não havia linha repetida para apagar.")
+        if feito["presas"]:
+            aviso += f" {len(feito['presas'])} ficaram para conferir na aba (veja o aviso)."
+    except RuntimeError as e:
+        aviso = f"Nada foi apagado: {e}"
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou limpar as repetidas da DC")
+        aviso = f"Nada foi apagado — erro: {e}"
+    return redirect(url_for("analisesps.tela_folha_dc", repetidas_aviso=aviso))
+
+
 @bp.route("/folha/dc")
 @exige_consulta
 def tela_folha_dc():
@@ -5653,8 +5673,15 @@ def tela_folha_dc():
     agrupamento = request.args.get("agrupar", dc.AGRUPAMENTO_PADRAO)
     if agrupamento not in {c for c, _ in dc.AGRUPAMENTOS}:
         agrupamento = dc.AGRUPAMENTO_PADRAO
+    # As linhas repetidas da aba (07/12/2026) — da leitura que a tela já fez.
+    try:
+        repetidas_dc = dc.procurar_repetidas() if calculado else None
+    except Exception:  # noqa: BLE001 — o aviso é apoio
+        logger.exception("Folha: não consegui procurar as repetidas da DC")
+        repetidas_dc = None
     return render_template(
         "analisesps_folha_dc.html", aba="folha", subaba="dc",
+        repetidas_dc=repetidas_dc,
         cruzado=_competencia_do_cruzamento(),
         agrupamento=agrupamento, agrupamentos=dc.AGRUPAMENTOS,
         grupos_da_lista=dc.agrupar(lista["pessoas"], agrupamento),

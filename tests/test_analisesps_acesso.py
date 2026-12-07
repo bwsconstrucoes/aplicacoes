@@ -301,6 +301,7 @@ TODAS_AS_TELAS = [
     ("GET", "/analisesps/codigos"),
     ("GET", "/analisesps/configuracoes"),
     ("GET", "/analisesps/configuracoes/repetidas"),
+    ("POST", "/analisesps/folha/dc/limpar-repetidas"),
     ("POST", "/analisesps/configuracoes/repetidas/limpar"),
     ("GET", "/analisesps/exportar"),
     ("GET", "/analisesps/relatorio/exportar"),

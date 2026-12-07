@@ -428,6 +428,7 @@ SO_DO_MESTRE = frozenset({
     "analisesps.tela_credores",          # conserta nome de credor na base
     "analisesps.tela_repetidas",         # SPs repetidas na SPsBD (04/12/2026)
     "analisesps.limpar_repetidas",       # APAGA linhas da planilha
+    "analisesps.folha_dc_limpar_repetidas",  # APAGA linhas da aba Data da DC
     "analisesps.aplicar_credor",
     "analisesps.consultar_cnpj_credor",
     "analisesps.sps_do_nome_credor",
@@ -583,6 +584,7 @@ TELA_DA_ROTA = {
     "analisesps.folha_cadastro_planilha": ("folha",),
     # Despesas com colaboradores (03/10/2026): tela, relatório, seleção e obra.
     "analisesps.tela_folha_dc": ("folha",),
+    "analisesps.folha_dc_limpar_repetidas": ("folha",),
     "analisesps.tela_folha_avulso": ("folha",),
     "analisesps.folha_dc_relatorio": ("folha",),
     "analisesps.folha_dc_selecao": ("folha",),
