@@ -47,8 +47,27 @@ def test_tirar_do_meu_e_quem_nao_esta_na_lista_e_recusado(app):
     assert feito["tirados"] == 1 and "1400000001" not in lote.ler("marcelo")["conteudo"]
     with pytest.raises(ValueError):
         lote.enviar_a_outro(["1400000002"], "bia", "MARCELO", "marcelo")
-    with pytest.raises(ValueError):
+    lote.salvar("", "MARCELO", "marcelo")
+    with pytest.raises(ValueError, match="vazio"):
         lote.enviar_a_outro([], "ana", "MARCELO", "marcelo")
+
+
+def test_sem_nada_marcado_vai_o_LOTE_INTEIRO_com_os_grupos(app):
+    """07/12/2026, o dono: *"às vezes eu tenho um lote e eu quero compartilhar com outro
+    usuário. Aí um botão compartilhar (…) a pessoa recebe aquelas informações."*"""
+    from app.apps.analisesps import lote
+    _pessoas()
+    lote.salvar("Pagar hoje\n1400000001\n1400000002\n\nAmanhã\n1400000003",
+                "MARCELO", "marcelo")
+    lote.salvar("Dela\n1400000009", "ANA", "ana")
+    feito = lote.enviar_a_outro([], "ana", "MARCELO", "marcelo")
+    assert feito["quantas"] == 3 and feito["grupos"] == 2
+    grupos = lote.separar_grupos(lote.ler("ana")["conteudo"])
+    assert grupos[0]["titulo"].startswith("Pagar hoje (de MARCELO, ")
+    assert grupos[0]["ids"] == ["1400000001", "1400000002"]
+    assert grupos[1]["titulo"].startswith("Amanhã (de MARCELO, ") and grupos[1]["ids"] == ["1400000003"]
+    assert grupos[2] == {"titulo": "Dela", "ids": ["1400000009"]}
+    assert "1400000003" in lote.ler("marcelo")["conteudo"], "é cópia: o meu fica"
 
 
 def test_pela_TELA_o_botao_aparece_e_o_envio_chega(app):
@@ -59,7 +78,7 @@ def test_pela_TELA_o_botao_aparece_e_o_envio_chega(app):
     with app.test_client() as cliente:
         entrar_como(cliente, "marcelo", "senha-do-marcelo")
         html = cliente.get("/analisesps/lote").get_data(as_text=True)
-        assert "Enviar a outro usuário" in html and '<option value="ana">ANA</option>' in html
+        assert ">\n            Compartilhar</button>" in html and '<option value="ana">ANA</option>' in html
         r = cliente.post("/analisesps/lote", data={
             "acao": "enviar_a_usuario", "ids": "1400000001", "para": "ana"})
         assert r.status_code == 302 and "ANA" in r.headers["Location"].replace("%20", " ")

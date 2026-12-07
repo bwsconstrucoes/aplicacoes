@@ -829,15 +829,16 @@ const LEMBRAR = {
     form.submit();
   });
 
-  // --- Enviar as marcadas ao lote de outro usuário (03/12/2026) --------------
+  // --- Compartilhar o lote com outro usuário (03/12 e 07/12/2026) ------------
+  // Sem nada marcado, vai o lote inteiro (com os grupos); com marcadas, só elas.
   const btnEnviarUsuario = document.getElementById("ba-enviar-usuario");
   if (btnEnviarUsuario) btnEnviarUsuario.addEventListener("click", () => {
-    const ids = idsMarcados();
-    if (!ids) return;
+    const ids = marcadas().map(c => c.value);
     const dlg = document.getElementById("dialogo-enviar-usuario");
     if (!dlg) return;
     dlg.querySelector("input[name=ids]").value = ids.join(",");
-    dlg.querySelector("#enviar-usuario-quantas").textContent = ids.length + " SP(s)";
+    dlg.querySelector("#enviar-usuario-quantas").textContent =
+      ids.length ? ids.length + " SP(s) marcada(s)" : "o lote inteiro";
     dlg.showModal();
   });
 

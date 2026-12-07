@@ -7075,8 +7075,8 @@ def tela_lote():
                 feito = lote.enviar_a_outro(
                     pedidos, request.form.get("para", ""), quem, pessoa,
                     tirar_do_meu=request.form.get("tirar") == "1")
-                aviso = (f"{feito['quantas']} SP(s) enviada(s) para {feito['para']} — "
-                         f"estão no topo do lote dele(a), em \"{feito['titulo']}\".")
+                aviso = (f"{feito['quantas']} SP(s) compartilhada(s) com {feito['para']} — "
+                         f"estão no topo do lote dele(a): {feito['titulo']}.")
                 if feito["tirados"]:
                     aviso += f" {feito['tirados']} saíram do seu lote."
             except ValueError as e:

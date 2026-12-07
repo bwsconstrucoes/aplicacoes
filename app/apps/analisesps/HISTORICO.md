@@ -12302,6 +12302,17 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 301 — Lote: "Enviar a outro usuário" vira "Compartilhar", e vai o lote inteiro (07/12/2026)
+
+- O dono, dois dias depois da leva 297: *"às vezes eu tenho um lote e eu quero
+  compartilhar com outro usuário. Aí um botão compartilhar (…) você seleciona outro
+  usuário e a pessoa recebe aquelas informações."* O botão já existia, mas só acendia
+  com SP marcada — parecia não existir. Em vez de uma segunda porta, a mesma ficou certa:
+  nome **"Compartilhar"**, sempre aceso; sem nada marcado vai o LOTE INTEIRO, com os
+  grupos e os títulos ("<título> (de MARCELO, 07/12 às 14:20)"); com marcadas, só elas,
+  como antes. Continua cópia ("tirar do meu lote" opcional). Lote vazio é recusado.
+- Testes em `test_analisesps_lote_enviar_banco.py`.
+
 #### Leva 300 — "Gerar Pix": chave e valor viram copia e cola e QR Code (05/12/2026)
 
 - O dono: *"eu vou adicionar uma chave Pix, um valor (…) o tipo de chave Pix varia (…)

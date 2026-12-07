@@ -727,19 +727,38 @@ def destinatarios(pessoa_atual: str) -> list[dict]:
 def enviar_a_outro(ids, para: str, quem: str, pessoa_atual: str,
                    tirar_do_meu: bool = False) -> dict:
     """Põe `ids` no topo do lote de `para`, num grupo "Enviado por <quem> em <quando>".
-    `para` tem de estar em `destinatarios` (a lista que a tela mostrou)."""
+    `para` tem de estar em `destinatarios` (a lista que a tela mostrou).
+
+    SEM `ids` (07/12/2026), vai O LOTE INTEIRO, com os grupos e os títulos dele — o
+    dono: *"às vezes eu tenho um lote e eu quero compartilhar com outro usuário. Aí um
+    botão compartilhar (…) a pessoa recebe aquelas informações."* Cada grupo chega com
+    "(de <quem>, <quando>)" no título."""
     from .horario import agora
     ids = [i for i in dict.fromkeys(str(i).strip() for i in ids or []) if i.isdigit()]
-    if not ids:
-        raise ValueError("Nenhuma SP marcada.")
     alvo = next((d for d in destinatarios(pessoa_atual) if d["chave"] == para), None)
     if alvo is None:
         raise ValueError("Escolha a pessoa na lista.")
-    titulo = f"Enviado por {quem or 'alguém'} em {agora().strftime('%d/%m às %H:%M')}"
-    conteudo, titulo = acrescentar_grupo(ler(para)["conteudo"], ids, titulo)
-    salvar(conteudo, quem, para)
+    quando = agora().strftime("%d/%m às %H:%M")
+    dela = ler(para)["conteudo"]
     tirados = 0
+    if ids:
+        titulo = f"Enviado por {quem or 'alguém'} em {quando}"
+        conteudo, titulo = acrescentar_grupo(dela, ids, titulo)
+        quantas, grupos = len(ids), 1
+    else:
+        meus = [g for g in separar_grupos(ler(pessoa_atual)["conteudo"]) if g["ids"]]
+        if not meus:
+            raise ValueError("O seu lote está vazio — não há o que compartilhar.")
+        conteudo = dela
+        for g in reversed(meus):        # ao contrário: o primeiro grupo fica no topo
+            titulo = f"{g['titulo'] or 'Lote'} (de {quem or 'alguém'}, {quando})"
+            conteudo, _ = acrescentar_grupo(conteudo, g["ids"], titulo)
+        ids = [i for g in meus for i in g["ids"]]
+        quantas, grupos = len(ids), len(meus)
+        titulo = f"{grupos} grupo(s), com \"(de {quem or 'alguém'}, {quando})\" no título"
+    salvar(conteudo, quem, para)
     if tirar_do_meu:
         meu, tirados = remover_ids(ler(pessoa_atual)["conteudo"], ids)
         salvar(meu, quem, pessoa_atual)
-    return {"para": alvo["nome"], "quantas": len(ids), "titulo": titulo, "tirados": tirados}
+    return {"para": alvo["nome"], "quantas": quantas, "grupos": grupos,
+            "titulo": titulo, "tirados": tirados}

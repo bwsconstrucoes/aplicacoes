@@ -98,12 +98,13 @@
                 data-precisa-selecao
                 title="Tira as SPs marcadas do lote. Não altera nada na planilha.">
           Remover do lote</button>
-        {# ENVIAR A OUTRO USUÁRIO (03/12/2026): as marcadas vão para o topo do lote
-           de outra pessoa do sistema. "Encaminhar" é o do WhatsApp. #}
+        {# COMPARTILHAR (03/12/2026, "Enviar a outro usuário"; 07/12/2026, o nome e o
+           lote inteiro): o lote — ou só as marcadas — vai para o topo do lote de outra
+           pessoa do sistema. "Encaminhar" é o do WhatsApp. Não precisa marcar nada. #}
         {% if destinatarios %}
-          <button class="btn secundario" id="ba-enviar-usuario" data-precisa-selecao
-                  title="Põe as SPs marcadas no lote de outra pessoa do sistema, num grupo dizendo quem mandou">
-            Enviar a outro usuário</button>
+          <button class="btn secundario" id="ba-enviar-usuario"
+                  title="Compartilha o lote com outra pessoa do sistema — o lote inteiro, ou só as SPs marcadas">
+            Compartilhar</button>
         {% endif %}
       {% endif %}
     {% else %}
@@ -206,9 +207,10 @@
         <form method="post" action="{{ url_for('analisesps.tela_lote') }}" id="form-enviar-usuario">
           <input type="hidden" name="acao" value="enviar_a_usuario">
           <input type="hidden" name="ids" value="">
-          <h3>Enviar a outro usuário <small id="enviar-usuario-quantas"></small></h3>
-          <p class="cartao-dica" style="margin:0 0 10px">As SPs marcadas vão para o topo do
-            lote da pessoa, num grupo com o seu nome e a hora. Nada muda na planilha.</p>
+          <h3>Compartilhar o lote <small id="enviar-usuario-quantas"></small></h3>
+          <p class="cartao-dica" style="margin:0 0 10px">Vai para o topo do lote da pessoa,
+            com o seu nome e a hora no título. Sem nada marcado, vai o lote inteiro, com os
+            grupos; com SPs marcadas, só elas. Nada muda na planilha.</p>
           <label style="display:block; margin-bottom:10px">Para quem
             <select name="para" required style="display:block; min-width:260px; margin-top:4px">
               <option value="">— escolha —</option>
