@@ -182,3 +182,62 @@ def test_o_fiscal_sai_na_folha_impressa(sessao_real, obra):
     r = svc.relatorio(sessao_real, obra, _hoje(), _hoje(), com_fotos=False)
     assert r["obra"]["fiscal_do_contrato"] == "Eng. Beltrana de Tal"
     assert "CREA PE-180.442/D" in r["obra"]["fiscal_qualificacao"]
+
+
+# ---------------------------------------------------------------------------
+# A JANELA CABE NA TELA — conserto de 07/12/2026
+#
+# Ele, depois de usar: *"empresa contratada ficou bem largo (…) o responsável
+# técnico (…) está aparecendo bem pequenininho (…) tenho que rolar o modal."*
+#
+# ⚠️ A CAUSA, E É ELA QUE ESTE TESTE GUARDA: a grade do diálogo
+# (`.form-grade`) se monta com `auto-fit` de 200px — na janela de 940px cabem
+# QUATRO colunas. Um campo que pede `span 6` ou `span 12` não fica mais largo:
+# ele OBRIGA a grade a inventar as colunas que faltam, e as inventadas têm o
+# tamanho do conteúdo. O que saía, medido no navegador: empresa com 860px,
+# responsável técnico com 135px, conselho com 55px e contratante com 1007px
+# dentro de uma janela de 940 — daí a régua de rolagem na horizontal.
+#
+# Nenhum teste pegava isso porque nenhum teste OLHA a tela. Este olha o
+# número, que é a parte que dá para conferir sem navegador.
+# ---------------------------------------------------------------------------
+import re as _re
+from pathlib import Path as _Path
+
+_TELA = (_Path(__file__).resolve().parents[1]
+         / "app/apps/erp/templates/erp_diario.html").read_text(encoding="utf-8")
+_BASE = (_Path(__file__).resolve().parents[1]
+         / "app/apps/erp/templates/erp_base.html").read_text(encoding="utf-8")
+
+
+def _janela_de_quem_assina() -> str:
+    i = _TELA.index("async function completarAssinatura()")
+    return _TELA[i:_TELA.index("const r = await perguntar({", i)]
+
+
+def test_nenhum_campo_pede_mais_colunas_do_que_a_grade_tem():
+    larguras = [int(n) for n in _re.findall(r"largura:\s*(\d+)",
+                                            _janela_de_quem_assina())]
+    assert larguras, "a janela perdeu as larguras declaradas"
+    maiores = [n for n in larguras if n > 4]
+    assert not maiores, (
+        f"largura {maiores} em quartos de linha não existe: acima de 4 a grade "
+        "quebra em vez de alargar o campo")
+
+
+def test_os_dois_lados_da_folha_ficam_separados():
+    """Contratada de um lado, fiscalização do outro — é como a folha é lida.
+    O título ocupa a linha inteira, então cada bloco começa em linha nova
+    mesmo quando a empresa não aparece (ela só vem para quem pode vê-la)."""
+    janela = _janela_de_quem_assina()
+    assert 'rotulo: "Pela empresa contratada"' in janela
+    assert 'rotulo: "Pela fiscalização"' in janela
+
+
+def test_o_titulo_de_bloco_nao_viaja_de_volta():
+    """Ele não tem valor: se entrar na colheita, o diálogo manda um campo vazio
+    sem nome para o servidor — e a conferência de obrigatórios estoura num
+    `els()` que não existe, com a janela aberta e sem erro na tela."""
+    assert 'c.tipo === "secao" ?' in _BASE, "o ajudante tem de saber desenhar"
+    assert 'c.tipo === "leitura" || c.tipo === "secao"' in _BASE
+    assert 'campos[i].tipo === "leitura" || campos[i].tipo === "secao"' in _BASE
