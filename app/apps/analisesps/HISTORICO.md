@@ -12316,6 +12316,9 @@ somente Solicitações de uma conta especifica"*.
   sem valor que pareça endereço de fora) com o recado em `comprovantes_aviso`, mostrado
   debaixo do campo. O servidor só aceita voltar para `/analisesps/…`.
 - Testes em `test_analisesps_telas.py`.
+- **Levas 301 e 302 publicadas em 07/12/2026** (sem migração). As falhas da suíte nesta
+  máquina são de outras áreas e falham igual na `main` pura (criptografia reinstalada;
+  quatro do ponto).
 
 #### Leva 301 — Lote: "Enviar a outro usuário" vira "Compartilhar", e vai o lote inteiro (07/12/2026)
 
