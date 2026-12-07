@@ -7317,6 +7317,43 @@ def lote_relatorio_completo_estado(chave: str):
                         if t["pronto"] else "")}
 
 
+@bp.route("/lote/relatorio-completo/destinos")
+@exige_operador
+def lote_relatorio_completo_destinos():
+    """Para quem dá para mandar o relatório pelo WhatsApp (07/12/2026): os grupos e
+    pessoas do "Encaminhar comprovantes" da Mensageria e os contatos do Encaminhar,
+    numa lista só. Ver `enviar_relatorio`."""
+    from . import enviar_relatorio
+    try:
+        lista = enviar_relatorio.destinos()
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório completo: não montei a lista de destinos")
+        return {"ok": False, "erro": f"Não consegui montar a lista: {e}"}, 500
+    return {"ok": True, "destinos": [{k: d[k] for k in ("id", "nome", "tipo")} for d in lista]}
+
+
+@bp.route("/lote/relatorio-completo/<chave>/enviar", methods=["POST"])
+@exige_operador
+def lote_relatorio_completo_enviar(chave: str):
+    """Manda o relatório pronto para os grupos/contatos escolhidos, pelo WhatsApp da
+    empresa (07/12/2026). Ver `enviar_relatorio.enviar`."""
+    from . import enviar_relatorio, lote_relatorio_completo as rc
+    t = rc.estado(chave)
+    if not t or not t["pronto"]:
+        return {"ok": False, "erro": "Este relatório não existe mais. Gere de novo."}, 404
+    dados = request.get_json(silent=True) or {}
+    try:
+        feito = enviar_relatorio.enviar(t["caminho"], t["nome"], dados.get("destinos") or [],
+                                        legenda=dados.get("legenda") or "",
+                                        quem=auth.nome_atual() or "")
+    except ValueError as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório completo: falhou o envio pelo WhatsApp")
+        return {"ok": False, "erro": f"O envio falhou: {e}"}, 500
+    return {"ok": True, **feito}
+
+
 @bp.route("/lote/relatorio-completo/<chave>/arquivo")
 @exige_consulta
 def lote_relatorio_completo_arquivo(chave: str):

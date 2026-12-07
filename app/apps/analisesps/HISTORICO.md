@@ -12302,6 +12302,52 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 304 — Descrição que chegou em base64 é traduzida (07/12/2026)
+
+- O dono: *"eventualmente acontece da descrição ficar assim — UkVGOiBBIEZSRVRFIA==. Isso
+  aí é conversão em base 64, talvez em algum cenário do Make não foi desconvertido
+  corretamente. Eu queria que no Análise SPs pudesse ser identificado e isso fosse
+  corrigido e exibido de forma correta, para todos os efeitos."* ("REF: A FRETE")
+- Traduzida NA ENTRADA da base (`sincronizacao.gravar_registros` →
+  `formatos.texto_de_base64`): toda tela, relatório, PDF e busca leem a base, então tudo
+  mostra certo. As que já estavam na base: traduzidas UMA vez na sincronização seguinte
+  (`corrigir_descricoes_em_base64`, marca `descricao_base64_corrigida` no `meta`).
+- Só traduz o que é claramente texto em base64: um bloco sem espaço, 8+ caracteres,
+  múltiplo de 4, que vira UTF-8 imprimível com letra. "MATERIAL" (letras e tamanho
+  certos) vira lixo e fica como está.
+- ⚠️ A PLANILHA continua com o texto codificado — a correção é na cópia do sistema. A
+  causa é um cenário do Make (provavelmente um campo que chega em base64 e vai à planilha
+  sem o "toString"/decodificação); consertar lá evita o problema na origem.
+- Só a DESCRIÇÃO. Se aparecer em outro campo, é acrescentar o campo no mesmo lugar.
+- Testes: `test_analisesps_descricao_base64.py`.
+- **Levas 303 e 304 publicadas em 07/12/2026** (sem migração). Na suíte desta máquina,
+  só as falhas da biblioteca de criptografia (certificado, emissão, Pix), que falham igual
+  na `main` pura.
+
+#### Leva 303 — Relatório completo: "Enviar pelo WhatsApp" direto a grupos e contatos (07/12/2026)
+
+- O dono: *"quando eu gero o relatório completo do grupo, eu quero poder encaminhar esse
+  relatório, ao invés de baixar (…) num grupo (…) a gente cadastra lá [Mensageria] o ID
+  do grupo (…) Grupo ou contatos (…) mesclar esse grupo de encaminhar comprovante com os
+  contatos (…) de encaminhar mensagem do WhatsApp (…) sem precisar baixar e copiar para o
+  WhatsApp."*
+- Na janela do relatório completo (do lote ou do grupo), ao ficar pronto: "Baixar o PDF"
+  e **"Enviar pelo WhatsApp"** — lista de grupos e contatos com busca, mensagem opcional
+  junto do PDF, e o resultado por destino (enviado, falhou, teto, desligado, barrado).
+- A lista é UMA, montada na hora (`enviar_relatorio.destinos`): os grupos e pessoas de
+  canal WhatsApp de ERP › Mensagens › Encaminhar comprovantes, mais os contatos do
+  Encaminhar das Solicitações; telefone repetido aparece uma vez. Nada é copiado entre as
+  bases — cada uma continua cadastrada onde já era.
+- Sai pelo WhatsApp da empresa com as regras da Mensageria: tipo "Encaminhar SP"
+  (`analisesps.encaminhar`), teto por hora/dia, trava de desligados, registro em ERP ›
+  Mensagens. O PDF vai inteiro na mensagem (base64, sem link público), até 40 MB — acima
+  disso, gerar sem embutir os documentos. Usa as peças de baixo da Mensageria
+  (`notificador._wa_enviar_arquivo` com o ID do grupo intacto, `core.decidir`,
+  `cabe_no_teto`, `registrar`); **nenhuma linha da Mensageria foi alterada**.
+- O destino vem sempre da lista, pelo identificador dela — nunca digitado na tela.
+- O "Compartilhar (do celular)" (menu do aparelho) continua, para quem está no celular.
+- Testes: `test_analisesps_enviar_relatorio.py` (Mensageria e Z-API dublados).
+
 #### Leva 302 — O campo de soltar comprovantes também nas Solicitações e nos QR Codes (07/12/2026)
 
 - O dono: *"na tela de solicitações também tem aquele botãozinho solte os comprovantes
