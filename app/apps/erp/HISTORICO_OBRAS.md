@@ -39,20 +39,15 @@ assina a folha**: o fiscal do contrato com título, conselho, registro e RNP
 a porta estreita que deixa quem LANÇA o diário preencher isso sem depender do
 administrador.
 
-⚠️ **A SUÍTE FECHOU COM QUATRO VERMELHOS QUE NÃO SÃO DESTA ÁREA**, e isso foi
-conferido trocando os arquivos pelos da `main` pura e rodando de novo — eles
-já quebravam lá. São do **PONTO**, e são bombas-relógio de data fixa (testes
-escritos com datas de NOVEMBRO que viraram passado em dezembro):
-
-- `test_ponto_gestao_banco.py::test_mes_fechado_trava_pedido_e_reabrir_pede_motivo`
-- `test_ponto_fechamento_calendario_banco.py::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa`
-- `test_ponto_agente_ajustes_banco.py::test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente`
-- `test_ponto_agente_ajustes_banco.py::test_so_sugere_nao_aprova`
-
-**Não foram consertados aqui por serem de outra área** (regra do `CLAUDE.md`).
-⚠️ **Enquanto a `main` estiver vermelha, ninguém consegue distinguir o que
-quebrou agora do que já estava quebrado** — quem pegar o chat do Ponto deve
-começar por isso.
+✔ **A `MAIN` ESTÁ VERDE DE NOVO (07/12/2026, à tarde).** A suíte tinha fechado
+com quatro vermelhos do **PONTO**, e o dono mandou consertar (*"conserta e
+publica"*). **Nenhum era defeito de código, e nenhum tinha data fixa** — todos
+usavam "os últimos dias úteis antes de hoje". Faltava a segunda metade da
+regra: **nem todo dia útil é igual** (a escala é mais curta na sexta, e a
+folha fecha por competência, não pelo mês do calendário). Consertados nos
+TESTES; detalhe em `app/apps/ponto/HISTORICO.md` e a regra nova no
+`CLAUDE.md`. Suíte inteira depois: **13.697 passados, 274 pulados, zero
+falhas**.
 
 ---
 
