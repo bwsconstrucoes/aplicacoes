@@ -33,7 +33,51 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**NADA FALTA PUBLICAR NESTA ÁREA (07/12/2026).** Foi para a `main` **quem
+**NADA FALTA PUBLICAR NESTA ÁREA (07/12/2026, fim do dia).** Foram para a
+`main`, **sem migração nenhuma**, três coisas pedidas por ele em sequência:
+
+1. **O modelo da folha se escolhe na HORA DE GERAR.** Ele cortou a ideia de
+   amarrar obra a modelo: *"eu não preciso que você associe obra a modelo.
+   Nós temos modelos e a gente escolhe o modelo que quiser na hora de gerar."*
+2. **A falta do fiscal virou AVISO, não impedimento.** Ele: *"quero que a
+   gente consiga visualizar isso com alguma facilidade (…) como se fosse um
+   alerta, mas que não seja obrigatório. Caso eu entenda que não seja para
+   gerar, porque de repente eu vou imprimir o diário para o fiscal carimbar."*
+3. **O relatório do diário ficou 41× mais barato**: de **783 idas ao banco e
+   3,7 s** para **19 idas e 0,01 s** num relatório de 43 dias. A conta antiga
+   era por DIA (cabeçalho, extras, equipamentos, correções, material, efetivo,
+   um de cada por dia); agora é por PERÍODO. Um teste novo mede o custo de 5
+   dias contra o de 20 e falha se voltar a crescer com o tamanho do período.
+
+4. **A janela "Quem assina o diário desta obra" cabe na tela** (07/12, à
+   noite). Ele: *"empresa contratada ficou bem largo (…) o responsável técnico
+   (…) está aparecendo bem pequenininho (…) tenho que rolar o modal."*
+
+   ⚠️ **A CAUSA É UMA ARMADILHA DA CASA INTEIRA, e está escrita aqui porque
+   vai morder de novo:** a grade dos diálogos (`.form-grade`) se monta com
+   `auto-fit` de 200px — na janela de 940px cabem **QUATRO** colunas. Campo que
+   pede `largura: 6` ou `12` **não fica mais largo**: obriga a grade a inventar
+   as colunas que faltam, e as inventadas têm o tamanho do CONTEÚDO. Medido no
+   navegador, antes: empresa **860px**, responsável técnico **135px**, conselho
+   **55px**, contratante **1007px** dentro de uma janela de **940** — daí a
+   régua de rolagem. Depois: 4 colunas de 217px, cinco linhas, nada vazando.
+
+   **`largura` é em QUARTOS de linha (1 a 4), nunca em doze avos.**
+
+   Junto veio um `tipo: "secao"` no ajudante compartilhado (`erp_base.html`):
+   título de bloco que ocupa a linha inteira. Serve a esta janela, que tem dois
+   lados — contratada e fiscalização —, e garante que cada bloco comece em
+   linha nova existam 8, 9 ou 10 campos.
+
+   ⚠️ **O MESMO DESCUIDO EXISTE EM OUTRAS 9 TELAS** (37 campos com largura
+   acima de 4: solicitações do DP, colaboradores, acompanhamento, fornecedores,
+   configurações, agenda, contabilidade, cargos e o próprio `erp_base`). Ali
+   quase todos os campos do mesmo diálogo pedem a MESMA largura, e aí o estrago
+   não aparece — **a janela só quebra quando MISTURA larguras**, como esta
+   misturava. Não foi mexido: é área de outros chats, e a varredura precisa do
+   "pode" dele.
+
+**(antes, no mesmo dia)** Foi para a `main` **quem
 assina a folha**: o fiscal do contrato com título, conselho, registro e RNP
 (**migração 136 — o dono precisa apertar "Aplicar atualizações do banco"**), e
 a porta estreita que deixa quem LANÇA o diário preencher isso sem depender do
