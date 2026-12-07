@@ -419,8 +419,11 @@ async function abrirTermo(id){
         <button class="btn-portal secundario" id="t-fechar">Fechar</button>
       </div>
       <details style="margin-top:14px"><summary style="cursor:pointer; color:#31507F">
-        A pessoa não tem PIN — assinou no papel</summary>
+        Assinar no papel (imprimir e enviar a foto)</summary>
         <p class="ajuda">Imprima, colha a assinatura e envie a foto. O DP confere.</p>
+        {# 02/12/2026: o papel para imprimir — o mesmo texto, com as linhas de assinatura. #}
+        <a class="btn-portal secundario" target="_blank" style="display:inline-block; margin:4px 0 8px"
+           href="/erp/portal/api/termos/${d.id}/imprimir">Baixar o documento para imprimir</a>
         <label class="escolher" for="t-papel" id="t-papel-rot">Escolher arquivo ou tirar foto</label>
         <input type="file" id="t-papel" accept=".pdf,.png,.jpg,.jpeg,image/*"
                capture="environment" style="display:none">
@@ -601,6 +604,9 @@ function pintarDevolucoes(){
         <b>${esc(d.o_que)}</b><br>
         <small>${esc(d.pessoa || "")} ${d.obra ? "· " + esc(d.obra) : ""}
           · devolver: ${esc(d.documento)}</small><br>
+        ${(d.arquivos || []).length ? `<div style="margin:4px 0">📄 Para imprimir:
+          ${d.arquivos.map(a => `<a href="/erp/portal/api/devolucoes/${d.id}/arquivo/${a.documento_id}"
+             target="_blank" rel="noopener">${esc(a.nome)}</a>`).join(" · ")}</div>` : ""}
         <span class="etiqueta ${d.atrasada ? "vermelha" : ""}">
           ${d.prazo ? (d.atrasada ? "venceu em " : "até ") + dataBR(d.prazo) : "sem prazo"}
         </span>
@@ -647,6 +653,7 @@ async function devolver(id, botao){
 // é regra de negócio e vive no `pessoal_solicitacoes.py`. Duplicar aqui faria
 // o portal e a tela do DP divergirem no primeiro ajuste.
 const ROTULO = {
+  ctps_digital: "A carteira de trabalho é…",
   nome_mae: "Nome da mãe", rg: "Nº do RG", rg_emissao: "Data de emissão do RG",
   rg_orgao: "Órgão emissor do RG", rg_uf: "Estado que emitiu o RG",
   complemento: "Complemento",
@@ -720,6 +727,7 @@ const ROTULO = {
   meio_transporte: "Meio de Transporte para chegar à Obra?",
   aviso_previo: "Data do aviso prévio (no pedido de demissão, a data do pedido)",
   cumpre_aviso: "O colaborador vai trabalhar o aviso?",
+  trabalha_ate: "Último dia em que trabalhou (ou vai trabalhar) na obra",
   data_inicio: "Data de Início",
   justificativa: "Justificativa de Alteração do Cargo",
   conceder: "Conceder Vale Transporte?",
@@ -733,6 +741,7 @@ const ROTULO = {
 // e "pode" para a mesma resposta.
 const SIM_NAO = {
   salario_familia: ["Sim, pedir", "Não pedir"],
+  ctps_digital: ["Digital (aplicativo Carteira de Trabalho)", "De papel"],
   dependente_ir: ["Sim, conta", "Não conta"],
   conceder: ["Conceder", "Cancelar"],
   // ⚑ 15/11/2026. O desconto do vale-transporte, e a pergunta que fecha o
@@ -749,6 +758,7 @@ const SIM_NAO = {
 // livre volta "12/3", "12-03-26" e "ontem" — e o DP arruma à mão.
 const TIPO_CAMPO = {
   data_inicio: "date", data_saida: "date", aviso_previo: "date", ultimo_dia: "date",
+  trabalha_ate: "date",
   vigencia: "date", dependente_nascimento: "date", data_nascimento: "date",
   rg_emissao: "date", ferias_inicio: "date",
   afast_inicio: "date", afast_previsao: "date", retorno_data: "date",
@@ -1442,21 +1452,12 @@ function recalcularPapeis(){
 function blocoDosPapeis(t){
   PAPEIS = {}; ARQUIVOS = []; READMITIDO = null; LIDOS = {};
   if (!(t.documentos || []).length) return "";
-  {# ⚑ "JÁ TRABALHOU CONOSCO?" vem ANTES dos documentos (19/11/2026). Ele:
-     *"se não tiver documento, eu queria poder pesquisar o nome da pessoa (…)
-     e só selecionar sem ter a necessidade de incluir de novos documentos."*
-     Só na admissão: é o único pedido que cria (ou recria) a ficha. #}
-  const readmissao = t.chave === "CADASTRO" ? `
-    <div class="papeis" id="p-voltou">
-      <b>Já trabalhou conosco?</b>
-      <p class="ajuda">Procure pelo nome ou pelo CPF. Achando, é só escolher: o
-        cadastro dele já existe, os documentos não precisam ser mandados de
-        novo, e você só completa o que faltar.</p>
-      <input id="p-voltou-busca" type="search" autocomplete="off"
-             placeholder="nome ou CPF de quem já trabalhou aqui">
-      <div id="p-voltou-achados" class="achados-pessoa"></div>
-      <div id="p-voltou-escolhido" class="pessoa-escolhida oculto"></div>
-    </div>` : "";
+  {# ⚑ "JÁ TRABALHOU CONOSCO?" SAIU EM 02/12/2026. Ele: *"pode tirar (…) na
+     parte do CPF, na hora de digitar o CPF também, aí ou o nome, ele já
+     relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."* A
+     busca de quem já trabalhou aqui passou para os próprios campos Nome e CPF
+     (`ligarReadmissao`). #}
+  const readmissao = "";
   {# ⚑ UMA ÁREA SÓ, DE ARRASTAR VÁRIOS ARQUIVOS (19/11/2026). Ele: *"esse
      campo deveria ser um campo onde você pode jogar o documento dentro (…) e
      eu preciso poder colocar mais de um documento. (…) a pessoa coloca o RG e
@@ -1493,10 +1494,12 @@ function papeisExigidos(t){
   // servidor (`documentos_se`), para a tela não prometer menos do que ele vai
   // exigir no envio.
   const vinculo = els("p-tipo_documentacao") ? els("p-tipo_documentacao").value : "";
-  if (vinculo === "CTPS")
-    ["CTPS-FOTO", "CTPS-INFORMACOES"].forEach(c => {
-      if (!base.includes(c)) base.push(c);
-    });
+  if (vinculo === "CTPS" && !base.includes("CTPS-INFORMACOES")) base.push("CTPS-INFORMACOES");
+  {# ⚑ 02/12/2026 — a CTPS digital não tem a página com a foto: ela só é
+     pedida quando a carteira é de papel (`documentos_se` do servidor). #}
+  const digital = els("p-ctps_digital") ? els("p-ctps_digital").value : "";
+  if (digital !== "1" && base.includes("CTPS-INFORMACOES") && !base.includes("CTPS-FOTO"))
+    base.unshift("CTPS-FOTO");
   return base;
 }
 
@@ -1505,7 +1508,7 @@ const ROTULO_PAPEL = {
   "CPF-DOC": "CPF (vale o que está na CNH ou no RG novo)",
   "COMPROVANTE-ENDERECO-PESSOA": "Comprovante de endereço",
   "CTPS-FOTO": "CTPS — página com a foto",
-  "CTPS-INFORMACOES": "CTPS — página com as informações",
+  "CTPS-INFORMACOES": "CTPS — página com as informações (na digital: o PDF ou print do aplicativo)",
   "DOC-DEPENDENTE": "Documento do dependente (certidão ou RG)",
   "ASO": "ASO admissional (exame médico)",
   "OUTRO": "Outro documento",
@@ -1564,7 +1567,13 @@ function pintarPapeis(t){
     return `<div class="papel ${tem ? "tem" : ""}">
       <span class="marca">${tem ? "✓" : "○"}</span>
       <div class="papel-corpo"><b>${esc(ROTULO_PAPEL[c] || c)}</b>
-        <small>${tem ? "em " + esc(tem.nome) : "ainda não veio"}</small></div>
+        <small>${tem ? "em " + esc(tem.nome)
+          {# 02/12/2026 — ele: "continua aparecendo CTPS, página com foto". A
+             página só sai quando se responde "Digital", e a pergunta fica mais
+             abaixo: sem a resposta, a linha parecia obrigatória para todos. #}
+          : (c === "CTPS-FOTO" && els("p-ctps_digital") && !els("p-ctps_digital").value)
+            ? "só se a carteira for de papel — responda “A carteira de trabalho é…” abaixo; sendo digital, esta linha sai"
+            : "ainda não veio"}</small></div>
     </div>`;
   }).join("") + aso
     : (READMITIDO || (CPF_JA_EXISTE && CPF_JA_EXISTE.situacao === "desligado")
@@ -1710,35 +1719,55 @@ async function acharOFuncionario(t, campos){
 // "JÁ TRABALHOU CONOSCO?" — procurar o desligado e escolher
 // ---------------------------------------------------------------------------
 function ligarReadmissao(t){
-  const caixa = els("p-voltou-busca");
-  if (!caixa) return;
-  let timer = null, pedido = 0;
-  caixa.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const termo = caixa.value.trim(), onde = els("p-voltou-achados");
-      if (termo.length < 3) { onde.innerHTML = ""; return; }
-      const meu = ++pedido;
-      let d;
-      try {
-        const r = await fetch("/erp/portal/api/pessoas?desligados=1&tipo=CADASTRO&q="
-                              + encodeURIComponent(termo));
-        d = await r.json();
-      } catch(e) { return; }
-      if (meu !== pedido) return;
-      const achados = (d && d.pessoas) || [];
-      onde.innerHTML = achados.length ? achados.map(p => `
-        <button type="button" class="achado-pessoa" data-voltou="${p.id}">
-          <b>${esc(p.nome)}</b>
-          <small>${esc(p.cargo || "sem cargo")}${p.cpf ? " · CPF " + esc(p.cpf) : ""}
-            · já saiu</small></button>`).join("")
-        : `<div class="ajuda">Ninguém desligado com esse nome ou CPF. Se a
-            pessoa nunca trabalhou aqui, siga com os documentos abaixo.</div>`;
-      const porId = {};
-      achados.forEach(p => { porId[String(p.id)] = p; });
-      onde.querySelectorAll("[data-voltou]").forEach(b =>
-        b.addEventListener("click", () => escolherQuemVoltou(t, porId[b.dataset.voltou])));
-    }, 350);
+  {# ⚑ 02/12/2026: a procura de quem JÁ TRABALHOU AQUI mora nos campos Nome e
+     CPF do próprio formulário (antes era um bloco à parte, "Já trabalhou
+     conosco?"). Digitando 3 letras do nome, ou 3 a 10 números do CPF, aparecem
+     embaixo as pessoas desligadas que batem; escolher uma faz a admissão seguir
+     como readmissão. Com o CPF inteiro, quem responde é a crítica do CPF
+     (`ligarCriticaDoCPF`). Nome é SUGESTÃO, nunca decisão: homônimo existe, e
+     por isso a lista mostra o CPF inteiro para conferir. #}
+  if (t.chave !== "CADASTRO") return;
+  const escolhido = document.createElement("div");
+  escolhido.id = "p-voltou-escolhido"; escolhido.className = "pessoa-escolhida oculto";
+  const ancora = els("p-nome") || els("p-cpf");
+  if (!ancora) return;
+  ancora.parentElement.appendChild(escolhido);
+  [["p-nome", v => v.trim().length >= 3 ? v.trim() : ""],
+   ["p-cpf", v => { const d = v.replace(/\D/g, ""); return d.length >= 3 && d.length < 11 ? d : ""; }]]
+  .forEach(([id, termoDe]) => {
+    const campo = els(id);
+    if (!campo) return;
+    const onde = document.createElement("div");
+    onde.className = "achados-pessoa"; onde.id = id + "-achados";
+    campo.parentElement.appendChild(onde);
+    let timer = null, pedido = 0;
+    campo.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const termo = READMITIDO ? "" : termoDe(campo.value || "");
+        if (!termo) { onde.innerHTML = ""; return; }
+        const meu = ++pedido;
+        let d;
+        try {
+          const r = await fetch("/erp/portal/api/pessoas?desligados=1&tipo=CADASTRO&q="
+                                + encodeURIComponent(termo));
+          d = await r.json();
+        } catch(e) { return; }
+        if (meu !== pedido) return;
+        const achados = (d && d.pessoas) || [];
+        onde.innerHTML = achados.length ? `<small class="ajuda">Já trabalhou aqui? Se for
+            uma destas pessoas, toque nela — a admissão segue como readmissão:</small>`
+          + achados.map(p => `
+          <button type="button" class="achado-pessoa" data-voltou="${p.id}">
+            <b>${esc(p.nome)}</b>
+            <small>${esc(p.cargo || "sem cargo")}${p.cpf ? " · CPF " + esc(p.cpf) : ""}
+              · já saiu</small></button>`).join("") : "";
+        const porId = {};
+        achados.forEach(p => { porId[String(p.id)] = p; });
+        onde.querySelectorAll("[data-voltou]").forEach(b =>
+          b.addEventListener("click", () => escolherQuemVoltou(t, porId[b.dataset.voltou])));
+      }, 350);
+    });
   });
 }
 
@@ -1747,8 +1776,7 @@ function escolherQuemVoltou(t, p){
   // Nome e CPF saem do cadastro dele: o CPF nem desce inteiro para cá.
   READMITIDO = {id: p.id, nome: p.nome,
                 tem: Object.keys(p.cadastro || {}).concat(["cpf"])};
-  els("p-voltou-achados").innerHTML = "";
-  els("p-voltou-busca").value = "";
+  document.querySelectorAll(".achados-pessoa").forEach(x => { if (x.id.endsWith("-achados")) x.innerHTML = ""; });
   const caixa = els("p-voltou-escolhido");
   caixa.className = "pessoa-escolhida";
   {# ⚑ O AVISO QUE ELE PEDIU (19/11/2026): *"informar que esse colaborador, o
@@ -1764,8 +1792,16 @@ function escolherQuemVoltou(t, p){
     READMITIDO = null; caixa.className = "pessoa-escolhida oculto";
     marcarOQueOCadastroTem(t, []); pintarPapeis(t); conferirOQueFalta(t);
   });
+  {# 02/12/2026: a busca agora é no próprio campo — o que foi digitado pela
+     metade (um pedaço do nome, uns números do CPF) dá lugar ao cadastro. #}
   const nome = els("p-nome");
-  if (nome && !nome.value) nome.value = p.nome;
+  if (nome) nome.value = p.nome;
+  const cpf = els("p-cpf");
+  if (cpf && (cpf.value || "").replace(/\D/g, "").length !== 11) {
+    cpf.value = "";
+    const rec = els("pd-cpf-critica");
+    if (rec) rec.textContent = "";
+  }
   marcarOQueOCadastroTem(t, READMITIDO.tem);
   pintarPapeis(t); conferirOQueFalta(t);
 }

@@ -241,6 +241,11 @@
       <span class="rotulo" title="Abater os atrasos e as saídas antecipadas das horas extras">Abater os atrasos e as saídas antecipadas das horas extras</span></label>
     <details class="explica"><summary>ⓘ o que é</summary><small class="suave">Ligado: quem tem 1 h de extra e 30 min de atraso no período fica com 30 min de extra (o atraso
       abatido sai da planilha de atrasos). A falta parcial e a falta inteira não são abatidas.</small></details>
+    <label class="opcao" style="margin-top:6px"><input type="checkbox" id="rl-esquecidas">
+      <span class="rotulo" title="Descontar também as prováveis batidas esquecidas">Descontar também as prováveis batidas esquecidas</span></label>
+    <details class="explica"><summary>ⓘ o que é</summary><small class="suave">Desligado (o padrão): a falta parcial com número ímpar de
+      batidas — a pessoa esteve na obra e faltou bater — NÃO entra no desconto; vai para a aba Conferência, dizendo o que foi batido,
+      o que faltou e quanto seria. Ligue só depois de conferir que as faltas são de verdade.</small></details>
     <label class="opcao" style="margin-top:6px"><input type="checkbox" id="rl-cal-todos">
       <span class="rotulo" title="Calendário geral: todo mundo que trabalhou, com ou sem hora extra">Calendário geral: todo mundo que trabalhou, com ou sem hora extra</span></label>
     <details class="explica"><summary>ⓘ o que é</summary><small class="suave">Desligado, o calendário mostra só quem teve hora a mais ou a menos no período.</small></details>
@@ -428,6 +433,7 @@
   button.chip { cursor:pointer; font-weight:600; }
   button.chip:hover { border-color:var(--azul-claro); }
   .chip.ajustada { background:#fff; border:1px dashed var(--azul-claro); }
+  .chip.desconsiderada { text-decoration:line-through; opacity:.55; }
   .chip.pre { background:transparent; border:1px dotted #9CA3AF; color:#6B7280; font-style:italic; }
   .chip.analise  { background:#FDF1DC; color:var(--ambar); }
   .chip.fora     { border-color:var(--vermelho); color:var(--vermelho); }
@@ -484,6 +490,30 @@
   .he-grade .he-nome small { display:block; } .he-grade .fds { background:#F3F4F6; }
   .he-grade .fer { background:#FDE7C2; } .he-grade th .sem { display:block; font-weight:600; color:#6B7280; }
   .he-grade .aj { font-size:10px; color:#7C3AED; vertical-align:super; margin-left:1px; }
+  .dia-cartao { position:fixed; z-index:60; width:340px; max-width:calc(100vw - 16px); background:#fff; color:#1B2B3C;
+    border:1px solid #C9D3DF; border-radius:10px; box-shadow:0 8px 24px rgba(15,34,56,.18); padding:10px 12px; font-size:13px; line-height:1.45; pointer-events:none; }
+  .dia-cartao .dc-t { font-weight:700; border-bottom:1px solid #E6EBF0; padding-bottom:5px; margin-bottom:5px; }
+  .dia-cartao .dc-t small { font-weight:400; color:#667; }
+  .dia-cartao .dc-bats { display:flex; flex-wrap:wrap; gap:5px; margin:5px 0; }
+  .dia-cartao .dc-b { background:#EEF3F8; border-radius:6px; padding:1px 7px; font-variant-numeric:tabular-nums; color:#1B2B3C; }
+  .dia-cartao .dc-b.aj { background:#F2ECFF; color:#5B21B6; } .dia-cartao .dc-b.an { background:#FFF4D6; color:#8A5A00; }
+  .dia-cartao .dc-b.risc { text-decoration:line-through; color:#999; background:#F3F4F6; }
+  .dia-cartao .dc-l { margin-top:2px; } .dia-cartao .mais { color:#0A6B2B; } .dia-cartao .menos { color:#B42318; }
+  .dia-cartao .dc-l.atencao { color:#9A5B00; font-weight:700; }
+  .he-grade .per { font-size:10px; color:#B91C1C; font-weight:700; vertical-align:super; margin-left:1px; }
+  .he-grade td.he-esq { box-shadow:inset 0 0 0 2px #F0A020; }
+  .he-grade td[data-falta-marcada] { background:#DBEAFE !important; box-shadow:inset 0 0 0 2px #2563EB !important; }
+  #dlg-faltas .ff-tabela td { vertical-align:top; font-size:13px; }
+  #dlg-faltas .ff-b { background:#EEF3F8; border-radius:6px; padding:1px 6px; font-variant-numeric:tabular-nums; }
+  #dlg-faltas .ff-b.risc { text-decoration:line-through; color:#999; }
+  #dlg-faltas .ff-f { display:flex; align-items:center; gap:6px; margin:0 0 4px; white-space:nowrap; }
+  #dlg-faltas .ff-f input[type=time] { width:110px; padding:2px 6px; }
+  #dlg-faltas .ff-pessoa { display:flex; align-items:center; gap:6px; }
+  #dlg-faltas .ff-esq { color:#9A5B00; font-weight:700; }
+  #dlg-faltas tr.ff-fora { opacity:.7; }
+  #dlg-faltas .ff-outra { margin-top:6px; }
+  tr.rl-esquecida td { background:#FFF4E0; }
+  td.rl-atencao { color:#9A5B00; font-weight:700; white-space:nowrap; }
   .he-secao { margin:22px 0 2px; padding:8px 10px; border-left:4px solid #B45309; background:#FFF7ED; border-radius:6px; }
   .he-grade td.he-cel { cursor:pointer; font-family:var(--fonte-dados); }
   .he-grade td.he-cel:hover, .he-grade td.he-dia:hover { background:#EAF1FB; } .he-grade td.he-dia { cursor:pointer; }
@@ -851,6 +881,11 @@
    topo para caso eu role a tela"): o título e o aprovar das marcadas, sempre à mão. #}
 <div class="v-fixo">
 <h2>Validações <small>tudo o que espera uma decisão, numa lista só</small></h2>
+{# O HISTÓRICO (30/11/2026, o dono: "o que foi validado eu não consigo mais ver"): os mesmos filtros do lado #}
+<div class="barra-acoes" id="v-visao" style="margin:0 0 8px">
+  <button class="btn" type="button" data-v-visao="esperando">⏳ Esperando decisão</button>
+  <button class="btn secundario" type="button" data-v-visao="decididos">📜 Já decididos (histórico)</button>
+</div>
 <div id="mensagem"></div>
 <div class="barra-lote" id="v-lote" hidden>
   <button class="btn" id="v-lote-btn" type="button">Aprovar / validar selecionados (0)</button>
@@ -862,7 +897,16 @@
 {# as permutas que o sistema achou nas batidas (31/10/2026): sugestão, quem trata o ponto aplica #}
 <div id="v-permutas" class="oculto"></div>
 
-<div class="tabela-wrap">
+<div class="tabela-wrap" id="v-historico" hidden>
+  <div class="tabela-barra"><span class="resumo" id="v-h-resumo">carregando…</span></div>
+  <div class="validacoes-lista"><table class="validacoes-tabela">
+    <thead><tr><th class="sem-ordem">Decidido em</th><th class="sem-ordem">Resultado</th><th class="sem-ordem">Tipo</th>
+      <th class="sem-ordem">Pessoa</th><th class="sem-ordem">O que foi pedido</th><th class="sem-ordem">Quem decidiu</th>
+      <th class="sem-ordem">Por quê</th></tr></thead>
+    <tbody id="v-h-corpo"></tbody></table></div>
+  <div class="vazio oculto" id="v-h-vazio"><b>Nada decidido</b>no período e com estes filtros.</div>
+</div>
+<div class="tabela-wrap" id="v-esperando">
   <div class="tabela-barra"><span class="resumo" id="v-resumo">carregando…</span></div>
   <div class="validacoes-lista"><table class="validacoes-tabela">
     <thead><tr><th class="sem-ordem" style="width:28px"><input type="checkbox" id="v-todos"
@@ -938,6 +982,8 @@
   <button class="btn secundario" type="button" id="pe-volta" disabled>✅ Voltar a bater ponto…</button>
   <small class="suave">Marque as pessoas na lista. Quem já não bate está no botão “Não bate ponto”, em cima da lista.</small>
 </div>{% endif %}
+{% if pode.aprovar_afastamento %}<div style="margin:0 0 8px"><button class="link-btn" type="button" id="pe-realinhar-noite"
+  title="Para os vigias e quem tem escala da noite: põe cada batida dos últimos 62 dias no dia de trabalho certo">🔄 Refazer o dia das batidas de todos os vigias…</button></div>{% endif %}
 <div class="tabela-wrap">
   <div class="tabela-rolagem"><table>
     <thead><tr>{% if pode.tratar_ponto %}<th class="sem-ordem" style="width:28px"><input type="checkbox" id="pe-todas" title="marcar todas da lista"></th>{% endif %}<th class="sem-ordem">Foto</th><th class="sem-ordem">Nome</th><th class="sem-ordem">Função</th>
@@ -1008,7 +1054,12 @@
     <b>Falta de dia inteiro não entra no banco</b>: é desconto em folha, não
     hora devida. Quando a pessoa usa o banco, <b>o crédito mais antigo é usado
     primeiro</b> — e o que sobra de cada mês vence no fim do prazo do acordo
-    (6 ou 12 meses). Hoje ainda não conta: o saldo vai até ontem.
+    (6 ou 12 meses). Hoje ainda não conta: o saldo vai até ontem.<br>
+    <b>Desde 30/11/2026:</b> domingo e feriado não entram no banco (a hora extra vai para a folha); o
+    crédito que vence sem ser usado é pago sozinho — vira um "pagamento" no banco no dia seguinte ao vencimento;
+    todo pagamento e todo desconto em folha lançados aqui vão para o fechamento do mês. Quem sai com saldo
+    aparece na Conferência do fechamento, para acertar na rescisão. Na <b>compensação dentro do mês</b>, o saldo
+    mostrado é só o do mês; no fechamento, a sobra é paga ou descontada.
   </div>
 </div>
 <div class="cartao" id="b-ficha" hidden></div>
@@ -1385,10 +1436,14 @@
 <div class="cartao" data-secao-card="jornada">
   <div class="cartao-cab"><h3>Fechamento do mês</h3>
     <small>os últimos 12 meses</small></div>
+  <div id="c-fechamento" style="margin-bottom:10px"></div>
   <div id="c-competencias">carregando…</div>
   <div class="cartao-dica">Mês fechado fica travado: ninguém registra pedido,
     decide batida em análise ou lança no banco de horas daquele mês. Dá para
-    reabrir, com motivo escrito — e fica registrado quem reabriu.</div>
+    reabrir, com motivo escrito — e fica registrado quem reabriu. O
+    <b>fechamento parcial</b> trava só até uma data; o <b>automático</b> fecha o mês
+    anterior sozinho num dia do mês; a <b>liberação</b> (só o administrador) abre
+    tudo por 30 minutos e fecha sozinha.</div>
 </div>
 
 {% if pode.configurar_ponto %}
@@ -1537,6 +1592,7 @@ const PODE_TRATAR = {{ 'true' if pode.tratar_ponto else 'false' }};
 const PODE_DP = {{ 'true' if pode.aprovar_afastamento else 'false' }};
 const PODE_FECHAR = {{ 'true' if pode.fechar_competencia else 'false' }};
 const PODE_CONFIGURAR = {{ 'true' if pode.configurar_ponto else 'false' }};
+const PODE_LIBERAR_FECHAMENTO = {{ 'true' if pode.configurar else 'false' }};
 // a ficha única da pessoa (13/11/2026): o cadastro e os pagamentos do ERP, para quem pode
 const PODE_VER_PESSOAL = {{ 'true' if pode.ver_pessoal else 'false' }};
 // ?area=ponto: esta ficha é a aba "Ponto" do modal-ponte da pessoa (26/11/2026) — ver `desenharPainel`.
@@ -1639,6 +1695,7 @@ const ROTULO_ALERTA_DIA = {
   FORA_DO_CICLO: "noite fora do ciclo 12x36 (o DP confere)",
   BATIDA_NO_MEIO_DO_TURNO: "batida no meio do turno da noite — não contou como saída",
   BATIDA_REPETIDA: "batida repetida (menos de 10 min da anterior — contada uma vez)",
+  BATIDA_A_MAIS: "batida a mais (desconsiderada — riscada)",
   BATIDA_EM_DIA_ABONADO: "bateu em dia abonado", SEM_ESCALA: "sem escala",
 };
 // A situação do dia no espelho: [classe do selo, rótulo].
@@ -1769,7 +1826,7 @@ function desenharPainel() {
   const P = PAINEL, p = P.pessoa;
   const pend = (P.pedidos || []).filter(x => String(x.status).startsWith("AGUARDANDO")).length + (P.em_conferencia || []).length;
   els("dp-titulo").textContent = p.nome;
-  const quem = {id: p.id, nome: p.nome, obra: (p.obra_principal || {}).codigo};
+  const quem = {id: p.id, nome: p.nome, obra: (p.obra_principal || {}).codigo, regime_banco: p.regime_banco};
   // A FICHA ÚNICA (13/11/2026, o dono: "eu cliquei no cadastro da pessoa, a partir daquele nome, tudo que envolve a
   // pessoa eu tenho acesso"): o cadastro e os pagamentos do ERP entram como abas; "Cadastro" do ponto virou
   // "Configuração do ponto" (a chave continua "cadastro" — os atalhos das outras telas abrem nela).
@@ -1798,7 +1855,7 @@ function desenharPainel() {
   // "Ponto": cadastro, pagamentos e mensagens são abas DO MODAL, e o nome da pessoa está no alto dele. Aqui ficam só
   // as abas do ponto — com os documentos assinados do ponto junto delas.
   const AREAS = SO_PONTO ? [{chave: "ponto", rotulo: "🕐 Ponto", abas: [
-      ["dia", "Dia"], ["mes", "Espelho do mês"],
+      ["dia", "Dia"], ["mes", "Espelho do mês"], ...(["BANCO_6_MESES", "BANCO_12_MESES", "COMPENSACAO_MENSAL"].includes(p.regime_banco) ? [["banco", "🏦 Banco de horas"]] : []),
       ["pedidos", `Pedidos${pend ? ` (${pend} esperando)` : ""}`],
       ["aparelhos", `Aparelhos (${(p.aparelhos || []).length})`],
       ["cadastro", "Configuração do ponto"],
@@ -1810,7 +1867,7 @@ function desenharPainel() {
       ...(PODE_VER_PESSOAL ? [["pagamentos", "Pagamentos"]] : []),
     ]},
     {chave: "ponto", rotulo: "🕐 Ponto", abas: [
-      ["dia", "Dia"], ["mes", "Espelho do mês"],
+      ["dia", "Dia"], ["mes", "Espelho do mês"], ...(["BANCO_6_MESES", "BANCO_12_MESES", "COMPENSACAO_MENSAL"].includes(p.regime_banco) ? [["banco", "🏦 Banco de horas"]] : []),
       ["pedidos", `Pedidos${pend ? ` (${pend} esperando)` : ""}`],
       ["aparelhos", `Aparelhos (${(p.aparelhos || []).length})`],
       ["cadastro", "Configuração do ponto"],
@@ -1838,7 +1895,8 @@ function desenharPainel() {
           : "a do cadastro (sem batida nos últimos 60 dias)";
         return `<span class="dados" title="${escapar(dica)}">${escapar(o.codigo || "sem obra")}${o.nome ? ` — ${escapar(o.nome)}` : ""}</span>`; })()}
       <span class="suave dados">CPF ${escapar(p.cpf || "—")}</span></div>
-    ${naAreaDoPonto ? `<div>${marcasHtml(p.etiquetas)}${PODE_TRATAR ? ` <button class="link-btn" type="button" data-dp-cad="codigo"
+    ${naAreaDoPonto ? `<div>${["BANCO_6_MESES", "BANCO_12_MESES", "COMPENSACAO_MENSAL"].includes(p.regime_banco)
+      ? `<button type="button" class="selo pago" data-dp-aba-ir="banco" title="clique para ver o banco de horas">🏦 ${escapar(rotuloRegime(p.regime_banco))}</button> ` : ""}${marcasHtml(p.etiquetas)}${PODE_TRATAR ? ` <button class="link-btn" type="button" data-dp-cad="codigo"
       title="ver se o código chegou pelo WhatsApp, ou gerar um para entregar em mãos">🔑 código de acesso do aplicativo</button>` : ""}</div>` : ""}
     ${PODE_TRATAR && naAreaDoPonto ? `<div class="barra-acoes" style="margin-top:10px">
       <button class="btn" type="button" id="dp-ajuste">Ajustar o dia (incluir batida)</button>
@@ -1859,12 +1917,16 @@ function desenharPainel() {
     <div id="dp-msg"></div>
     <div id="dp-conteudo">${({dia: painelDia, mes: painelMes, pedidos: painelPedidos, aparelhos: painelAparelhos,
                               cadastro: painelCadastro, rosto: painelRosto, pessoa: painelPessoaErp,
+                              banco: () => '<div id="dp-banco"><p class="suave">carregando o banco de horas…</p></div>',
                               pagamentos: painelPagamentosErp,
                               mensagens: () => '<div id="dp-mensagens"></div>',
                               assinaturas: () => '<div id="dp-assinaturas"><p class="suave">carregando…</p></div>'}[PAINEL_ABA] || painelDia)()}</div>`;
   if (PAINEL_ABA === "pessoa" || PAINEL_ABA === "pagamentos") carregarErpDaPessoa(p.id);
   if (PAINEL_ABA === "mensagens") mensagensDaPessoa(els("dp-mensagens"), p.id);  // bloco da Mensageria (erp_base)
   if (PAINEL_ABA === "assinaturas") assinaturasDaPessoa(p.id);
+  if (PAINEL_ABA === "banco") bancoDaPessoa(p.id, p.nome);
+  els("dp-corpo").querySelectorAll("[data-dp-aba-ir]").forEach(b => b.addEventListener("click", () => {
+    PAINEL_ABA = b.dataset.dpAbaIr; desenharPainel(); }));
   els("dp-corpo").querySelectorAll("[data-dp-aba]").forEach(b => b.addEventListener("click", () => {
     PAINEL_ABA = b.dataset.dpAba; desenharPainel(); }));
   // Trocar de ÁREA cai na primeira aba dela — e não numa aba vazia.
@@ -1881,6 +1943,17 @@ function desenharPainel() {
   ligar("dp-documento", () => entregarDocumento(quem, recarregarPainel));
   ligar("dp-abono", () => pedirAbono(quem, recarregarPainel));
   ligar("dp-afastamento", () => lancarAfastamento(quem, recarregarPainel));
+  // REFAZER O DIA DAS BATIDAS (30/11/2026, o vigia cujo plantão do dia na folga foi parar na véspera)
+  ligar("dp-realinhar", async () => {
+    if (!await perguntar({titulo: "Refazer o dia das batidas", campos: [], textoOk: "Refazer",
+      aviso: "Cada batida dos últimos 62 dias volta a ser colocada no dia de trabalho certo pela regra de hoje — por exemplo, a " +
+             "batida da manhã que é o começo de um plantão (e não a saída da noite anterior). A hora, a obra e o registro não mudam; " +
+             "mês fechado não é tocado."})) return;
+    try { const r = await postar(`/erp/api/ponto/pessoas/${p.id}/realinhar`, {});
+          aviso("dp-msg", r.mudou ? `${r.mudou} batida(s) mudaram de dia.` : "Nada mudou: todas já estavam no dia certo.", "ok");
+          ESP_PAINEL = null; recarregarPainel(); }
+    catch (e) { falhou(e, "dp-msg"); }
+  });
   ligar("dp-ant", () => abrirPessoaPainel(p.id, somarDias(P.data, -1)));
   ligar("dp-prox", () => abrirPessoaPainel(p.id, somarDias(P.data, 1)));
   ligar("dp-hoje", () => abrirPessoaPainel(p.id, hojeISO()));
@@ -1988,6 +2061,95 @@ function obrasDoDia(d, p) {
         ? `<small>${porObra[c].map(escapar).join(", ")}</small>` : ""}</div>`;
   }).join("");
 }
+// O BANCO DE HORAS DA PESSOA, NA FICHA (30/11/2026, o dono: "onde é que eu visualizo (…) e acompanho o banco de hora
+// individual? (…) tem que estar atrelado à pessoa, dentro da aba ponto"): o saldo, mês a mês, o que vence, os
+// lançamentos — e lançar à mão, para o DP.
+const TIPOS_LANC_BANCO = {SALDO_INICIAL: "Saldo inicial", PAGAMENTO: "Pagamento (horas pagas)", DESCONTO: "Desconto em folha",
+  CORRECAO: "Correção", FOLGA: "Folga aprovada"};
+async function bancoDaPessoa(id, nome) {
+  const alvo = els("dp-banco");
+  if (!alvo) return;
+  let s;
+  try { s = await api(`/erp/api/ponto/banco/${id}`); } catch (e) { alvo.innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+  const sinal = m => `${m > 0 ? "+" : m < 0 ? "−" : ""}${hm(Math.abs(m))}`;
+  const cor = m => m > 0 ? "var(--verde)" : m < 0 ? "var(--vermelho)" : "var(--tinta)";
+  const tabela = (cab, linhas, vazio) => linhas.length ? `<table><thead><tr>${cab.map(c => `<th class="sem-ordem">${c}</th>`).join("")}</tr></thead>
+    <tbody>${linhas.join("")}</tbody></table>` : `<div class="cartao-dica">${vazio}</div>`;
+  alvo.innerHTML = `<div class="aviso info" style="margin:0 0 10px">🏦 <b>${escapar(s.regime_rotulo)}</b>${s.inicio ? ` — contado desde ${escapar(dataBR(s.inicio))}` : ""}.
+      A extra e o débito dos dias vão para o banco; domingo e feriado vão para a folha; a falta do dia inteiro é descontada
+      na folha. O crédito mais antigo é usado primeiro, e o que vence sem uso é pago sozinho como hora extra.</div>
+    ${s.aviso ? `<div class="aviso">${escapar(s.aviso)}</div>` : ""}
+    ${s.acordo_pendente ? `<div class="aviso">⚠ <b>Acordo pendente:</b> o banco vale, mas o acordo assinado ainda não foi anexado (Configuração do ponto › Banco de horas).</div>` : ""}
+    <div class="kpis" style="margin-bottom:10px">
+      <div class="kpi estatico ${s.saldo < 0 ? "vermelho" : "verde"}"><div class="kpi-rotulo">Saldo até ontem</div>
+        <div class="kpi-valor" style="color:${cor(s.saldo)}">${sinal(s.saldo)}</div></div>
+      <div class="kpi estatico ambar"><div class="kpi-rotulo">A vencer</div>
+        <div class="kpi-valor">${hm((s.vencimentos || []).reduce((t, v) => t + v.minutos, 0))}</div></div>
+      ${s.domingo_e_feriado_na_folha ? `<div class="kpi estatico"><div class="kpi-rotulo">Domingo e feriado (folha)</div>
+        <div class="kpi-valor">${hm(s.domingo_e_feriado_na_folha)}</div></div>` : ""}
+    </div>
+    ${PODE_DP ? `<div class="barra-acoes"><button class="btn" type="button" id="dpb-lancar">Lançar à mão</button>
+      <a class="btn secundario" style="text-decoration:none" href="/erp/ponto/banco">ver todos no Banco de horas</a></div>` : ""}
+    <div class="form-grade" style="grid-template-columns:repeat(auto-fit, minmax(260px, 1fr))">
+      <div><h4 style="font-size:12px; text-transform:uppercase; color:var(--tinta-suave)">Mês a mês</h4>
+        ${tabela(["Mês", "Resultado"], (s.meses || []).map(m => `<tr><td class="dados">${mesBR(m.mes)}</td>
+          <td class="dados" style="color:${cor(m.liquido)}">${sinal(m.liquido)}</td></tr>`), "Nada contado ainda.")}</div>
+      <div><h4 style="font-size:12px; text-transform:uppercase; color:var(--tinta-suave)">Vencimentos</h4>
+        ${tabela(["Crédito de", "Sobra", "Vence em"], (s.vencimentos || []).map(v => `<tr><td class="dados">${mesBR(v.mes)}</td>
+          <td class="dados">${hm(v.minutos)}</td><td class="dados">${dataBR(v.vence_em)}</td></tr>`), "Nenhum crédito a vencer.")}</div>
+    </div>
+    <h4 style="font-size:12px; text-transform:uppercase; color:var(--tinta-suave)">Lançamentos</h4>
+    ${tabela(["Data", "Tipo", "Horas", "Descrição", "Por"], (s.lancamentos || []).map(l => `<tr><td class="dados">${dataBR(l.data)}</td>
+      <td>${escapar(TIPOS_LANC_BANCO[l.tipo] || l.tipo)}</td><td class="dados" style="color:${cor(l.minutos)}">${sinal(l.minutos)}</td>
+      <td class="desc">${escapar(l.descricao || "—")}</td><td>${escapar(l.usuario_nome || "—")}</td></tr>`), "Nenhum lançamento à mão.")}`;
+  if (els("dpb-lancar")) els("dpb-lancar").addEventListener("click", async () => {
+    const r = await perguntar({titulo: `Lançar no banco de horas — ${escapar(nome)}`,
+      aviso: `Digite as horas. <b>Pagamento</b> tira do banco e <b>desconto em folha</b> põe (o sinal vem do tipo); os dois
+        vão para o fechamento da folha do mês da data. Saldo inicial e correção valem como digitados — use o menos para tirar.`,
+      campos: [{nome: "data", rotulo: "Data", tipo: "date", valor: hojeISO(), obrigatorio: true, largura: 2},
+               {nome: "horas", rotulo: "Horas", obrigatorio: true, largura: 2, exemplo: "ex.: 1:30 ou 2,5"},
+               {nome: "tipo", rotulo: "Tipo", tipo: "select", valor: "CORRECAO", largura: 2, opcoes: [
+                 {valor: "SALDO_INICIAL", rotulo: "Saldo inicial"}, {valor: "PAGAMENTO", rotulo: "Pagamento (horas pagas)"},
+                 {valor: "DESCONTO", rotulo: "Desconto em folha"}, {valor: "CORRECAO", rotulo: "Correção"}]},
+               {nome: "descricao", rotulo: "Descrição", tipo: "textarea", linhas: 2, largura: 6, obrigatorio: true}],
+      textoOk: "Lançar"});
+    if (!r) return;
+    const t = String(r.horas || "").trim().replace(",", "."), m = t.match(/^([+-]?)(\d{1,4})[:h](\d{1,2})$/);
+    const horas = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : Number(t);
+    if (!isFinite(horas) || !horas) { aviso("dp-msg", "Não entendi as horas. Escreva assim: 1:30, -2 ou 2,5.", "erro"); return; }
+    try { await postar(`/erp/api/ponto/banco/${id}/lancamentos`, {data: r.data, horas: Math.round(horas * 10000) / 10000,
+                                                                  tipo: r.tipo, descricao: r.descricao});
+          aviso("dp-msg", "Lançamento feito.", "ok"); bancoDaPessoa(id, nome); }
+    catch (e) { falhou(e, "dp-msg"); }
+  });
+}
+
+// O BANCO DE HORAS NO ESPELHO (30/11/2026, o dono: "ninguém tem informação nenhuma de que essa pessoa opta por banco
+// (…) gera dúvida quando você vê extra e débito"): o aviso e os números do banco, para quem tem.
+function avisoDoBanco(B, idPessoa) {
+  if (!B) return "";
+  const sinal = m => `${m > 0 ? "+" : m < 0 ? "−" : ""}${hm(Math.abs(m))}`;
+  if (!B.tem_banco) return `<div class="aviso info" style="margin:0 0 10px">⏱️ <b>Compensação dentro do mês.</b>
+    As horas a menos deste mês são pagas pelas horas a mais do mesmo mês; no fechamento, o que sobrar
+    (<b>${sinal(B.resultado_do_mes)}</b> até agora) é pago como extra ou descontado.</div>`;
+  return `<div class="aviso info" style="margin:0 0 10px">🏦 <b>${escapar(B.regime_rotulo)}.</b>
+    A <b>extra</b> e o <b>débito</b> abaixo <b>não vão para a folha</b>: vão para o banco de horas. Este mês põe
+    <b style="color:var(--${B.resultado_do_mes < 0 ? "vermelho" : "verde"})">${sinal(B.resultado_do_mes)}</b> no banco;
+    saldo até ontem <b>${sinal(B.saldo)}</b>.
+    ${B.na_folha ? `Domingo e feriado (${hm(B.na_folha)}) vão para a folha. ` : ""}A falta do dia inteiro é descontada na folha.
+    ${(B.vence_logo || []).length ? `<br>⚠️ Vence em 30 dias: ${B.vence_logo.map(v => `${hm(v.minutos)} em ${escapar(dataBR(v.vence_em))}`).join(", ")}.` : ""}
+    ${B.acordo_pendente ? `<br><span class="selo aguardando">⚠ acordo pendente</span>` : ""}
+    ${idPessoa ? ` <button class="link-btn" type="button" data-dp-aba-ir="banco">ver o banco de horas da pessoa ›</button>` : ""}</div>`;
+}
+function kpisDoBanco(B, kpi) {
+  if (!B) return [];
+  const sinal = m => `${m > 0 ? "+" : m < 0 ? "−" : ""}${hm(Math.abs(m))}`;
+  return B.tem_banco
+    ? [kpi("Este mês no banco", sinal(B.resultado_do_mes), B.resultado_do_mes < 0 ? "vermelho" : "verde", "extra menos débito deste mês, sem domingo e feriado"),
+       kpi("Saldo do banco", sinal(B.saldo), B.saldo < 0 ? "vermelho" : "verde", "o banco inteiro, até ontem")]
+    : [kpi("Sobra do mês", sinal(B.resultado_do_mes), B.resultado_do_mes < 0 ? "vermelho" : "verde", "compensação no mês: o que o fechamento paga (+) ou desconta (−)")];
+}
+
 function linhaDoEspelho(d, E, podeAjustar) {
   const [classe, rot] = SITUACAO_DIA[d.situacao] || ["outro", d.situacao];
   const repete = a => (a === "FALTA" && d.situacao === "FALTA") || (a === "SEM_ESCALA" && d.situacao === "SEM_ESCALA")
@@ -2001,10 +2163,15 @@ function linhaDoEspelho(d, E, podeAjustar) {
     ? `<span class="chip qd-falta" title="a escala esperava ${escapar(d.faltando.map(f => f.sugestao).join(", "))}">nenhuma batida — esperava ${d.faltando.length}</span>`
     : (d.faltando || []).map(f => `<span class="chip qd-falta" title="falta a ${escapar(f.rotulo.toLowerCase())} — a escala esperava ${escapar(f.sugestao)}">${escapar(f.rotulo)} ${escapar(f.sugestao)}</span>`).join("");
   const ocorr = [
-    d.ocorrencia ? `<span class="selo pago">${escapar(d.ocorrencia.rotulo)}</span>` : "",
-    ...(d.declaracoes || []).filter(x => !d.ocorrencia || x.id !== d.ocorrencia.id).map(x => `<span class="selo pago">${escapar(x.rotulo)}</span>`),
-    d.compensacao ? `<small>${d.compensacao.rotulo && /^(Troca de plantão|Permuta) com/.test(d.compensacao.rotulo)
-      ? `🔁 ${escapar(d.compensacao.rotulo)} (trabalhou a noite do colega)` : "trabalhou no lugar de uma folga"}</small>` : "",
+    // o clique abre o pedido completo — o que foi pedido, o que foi abonado, quem decidiu e o documento (30/11/2026,
+    // o dono: "a partir do espelho do ponto, a gente poder clicar e já visualizar com facilidade que documento é aquele")
+    d.ocorrencia ? (d.ocorrencia.id ? `<button type="button" class="selo pago" data-pedido="${d.ocorrencia.id}" title="clique para ver o pedido completo e o documento">${escapar(d.ocorrencia.rotulo)} 🔎</button>`
+      : `<span class="selo pago">${escapar(d.ocorrencia.rotulo)}</span>`) : "",
+    ...(d.declaracoes || []).filter(x => !d.ocorrencia || x.id !== d.ocorrencia.id).map(x => x.id
+      ? `<button type="button" class="selo pago" data-pedido="${x.id}" title="clique para ver o pedido completo e o documento">${escapar(x.rotulo)} 🔎</button>`
+      : `<span class="selo pago">${escapar(x.rotulo)}</span>`),
+    d.compensacao ? `<button type="button" class="link-btn" ${d.compensacao.id ? `data-pedido="${d.compensacao.id}"` : ""} title="ver a compensação"><small>${d.compensacao.rotulo && /^(Troca de plantão|Permuta) com/.test(d.compensacao.rotulo)
+      ? `🔁 ${escapar(d.compensacao.rotulo)} (trabalhou a noite do colega)` : "trabalhou no lugar de uma folga"}</small></button>` : "",
     ...(d.pendentes || []).filter(o => o.tipo !== "AJUSTE_BATIDA").map(o => o.id
       ? `<button type="button" class="selo aguardando" data-pedido="${o.id}" title="clique para ver e decidir">${escapar(o.rotulo)} esperando</button>`
       : `<span class="selo aguardando">${escapar(o.rotulo)} esperando</span>`),
@@ -2032,7 +2199,9 @@ function painelMes() {
   const p = PAINEL.pessoa, comp = PAINEL.mes.competencia;
   const nav = `<div class="dp-nav"><button class="btn secundario" type="button" id="dp-mes-ant">‹ Mês anterior</button>
       <b>${mesBR(comp)}</b><button class="btn secundario" type="button" id="dp-mes-prox">Próximo mês ›</button>
-      ${PAINEL.mes.competencia_fechada ? `<span class="selo outro">mês fechado — os números estão travados</span>` : ""}</div>`;
+      ${PAINEL.mes.competencia_fechada ? `<span class="selo outro">mês fechado — os números estão travados</span>` : ""}
+      ${PODE_DP && !PAINEL.mes.competencia_fechada ? `<button class="link-btn" type="button" id="dp-realinhar"
+        title="refaz a que dia cada batida pertence (a saída da madrugada, o plantão do dia na folga), pela regra de hoje — nada se apaga">🔄 Refazer o dia das batidas</button>` : ""}</div>`;
   const E0 = ESP_PAINEL;
   if (!E0 || E0.id !== p.id || E0.comp !== comp) { carregarEspelhoDoPainel(p.id, comp); return nav + "carregando o espelho…"; }
   if (E0.carregando) return nav + "carregando o espelho…";
@@ -2046,11 +2215,13 @@ function painelMes() {
       (obra ${escapar(t.obra || "—")}): ${escapar(p.nome.split(" ")[0])} trabalhou a noite de <b>${ddmm(eu.cobriu)}</b> no lugar
       do colega, e o colega a de <b>${ddmm(eu.deixou)}</b>. Confirmada, as faltas e as horas extras desses dias saem, para os dois.
       ${PODE_TRATAR ? `<button class="btn" type="button" style="margin-left:8px" data-troca-confirmar="${escapar(eu.cobriu)}">Aplicar a permuta</button>` : ""}</div>`; }).join("");
-  return nav + trocasHtml + `<div class="kpis" style="margin-bottom:10px">${[
+  const B = E.banco, noBanco = B && B.tem_banco;
+  return nav + trocasHtml + avisoDoBanco(B, p.id) + `<div class="kpis" style="margin-bottom:10px">${[
       kpi("Trabalhado", hm(r.trabalhado), "", `em ${r.dias} dia(s) contados`),
       kpi("Previsto", hm(r.previsto), "", "o que a escala pedia"),
-      kpi("Extra", hm(r.extra), "verde", "acima do previsto"),
-      kpi("Débito", hm(r.debito), "vermelho", "atraso e saída antes da hora"),
+      kpi(noBanco ? "Extra → banco" : "Extra", hm(noBanco ? B.extra_banco : r.extra), "verde", noBanco ? "acima do previsto, desde o início do banco — vai para o banco (domingo e feriado, para a folha)" : "acima do previsto"),
+      kpi(noBanco ? "Débito → banco" : "Débito", hm(noBanco ? B.debito_banco : r.debito), "vermelho", noBanco ? "atraso e saída antes, desde o início do banco — sai do banco (a falta do dia inteiro, não)" : "atraso e saída antes da hora"),
+      ...kpisDoBanco(B, kpi),
       kpi("Faltas", r.faltas, r.faltas ? "vermelho" : "", "dias sem batida e sem justificativa"),
       kpi("Batida faltando", r.incompletos, r.incompletos ? "ambar" : "", "dias com batida faltando pela escala"),
       kpi("Abonados", r.abonados, "ciano", "atestado, férias, folga aprovada"),
@@ -2421,7 +2592,9 @@ function painelCadastroTabela(p, esc, linha) {
     linha("Obras extras", escapar((p.obras_adicionais || []).map(o => o.codigo).join(", ") || "—")),
     linha("Jornada", escapar(rotuloJornada(p.tipo_jornada))),
     linha("Escala", escapar(esc ? `${esc.escala} (desde ${dataBR(esc.desde)})` : p.escala_padrao ? `${p.escala_padrao.nome} (padrão da empresa)` : "sem escala")),
-    linha("Banco de horas", escapar(rotuloRegime(p.regime_banco))),
+    linha("Banco de horas", escapar(rotuloRegime(p.regime_banco))
+      + (["BANCO_6_MESES", "BANCO_12_MESES"].includes(p.regime_banco) && !p.acordo_banco
+         ? ` <span class="selo aguardando" title="o banco vale; o acordo assinado ainda não foi anexado">⚠ acordo pendente</span>` : "")),
     linha("No aplicativo", escapar([p.bate_no_celular ? "bate no celular" : "bate no ponto da obra",
       p.pede_no_celular ? "faz pedidos pelo celular" : "", p.administrativo_obra ? "administrativo da obra" : "",
       p.faz_ronda ? "ronda surpresa ligada" : "",
@@ -2693,6 +2866,39 @@ function depoisDeDecidir() {
   if (typeof QD !== "undefined" && QD && els("qd-tabela")) qdMontar();
 }
 
+// as linhas do que foi pedido: os dias, a hora, o período da declaração, o que o DP abonou, o médico, a leitura
+function detalheDoPedido(p) {
+  const out = [];
+  const dias = p.data_fim && p.data_fim !== p.data_inicio
+    ? `de <b>${escapar(dataBR(p.data_inicio))}</b> a <b>${escapar(dataBR(p.data_fim))}</b> (${p.dias} dias)`
+    : `<b>${escapar(dataBR(p.data_inicio))}</b>`;
+  if (p.tipo === "AJUSTE_BATIDA") out.push(["Batida pedida", `${dias}, às <b>${escapar((p.horario || "").slice(-5) || "?")}</b>`]);
+  else if (p.tipo === "COMPENSACAO" && p.dia_trabalhado)
+    out.push(["Os dois dias", p.subtipo === "HORAS"
+      ? `horas a menos em <b>${escapar(dataBR(p.data_inicio))}</b>, pagas pelas horas a mais de <b>${escapar(dataBR(p.dia_trabalhado))}</b>`
+      : `folga em ${dias}; trabalho em <b>${escapar(dataBR(p.dia_trabalhado))}</b>`]);
+  else out.push(["Dias", dias]);
+  if (p.declaracao) {
+    out.push(["Na declaração", p.declaracao_periodo ? `das <b>${escapar(p.declaracao_periodo)}</b> (${hm(p.minutos || 0)})` : "sem horário"]);
+    const abono = {DECLARACAO: "ainda não decidido", DECL_TOTAL: "o dia todo",
+      DECL_PERIODO: p.declaracao_periodo ? `só o período da declaração — das ${p.declaracao_periodo} (${hm(p.minutos || 0)}); o resto do dia é julgado pelas batidas` : "só o período da declaração",
+      DECL_HORAS: `${hm(p.abono_minutos || 0)} — o resto do dia é julgado pelas batidas`, DECL_NADA: "nada — o dia é julgado pelas batidas"}[p.subtipo];
+    if (abono) out.push(["O que foi abonado", `<b>${escapar(abono)}</b>`]);
+  } else if (["ATESTADO", "LICENCA", "FERIAS", "AFASTAMENTO", "FOLGA_BANCO"].includes(p.tipo)) {
+    out.push(["O que foi abonado", p.status === "APROVADA" ? `<b>os dias inteiros</b>${p.tipo === "FOLGA_BANCO" ? " — as horas saíram do banco" : ""}` : "nada, enquanto não for aprovado"]);
+  } else if (p.tipo === "ABONO") {
+    out.push(["O que foi abonado", p.minutos ? `<b>${hm(p.minutos)}</b> do dia — o resto é julgado pelas batidas` : "<b>os dias inteiros</b>"]);
+  }
+  if (p.medico || p.crm || p.cid) out.push(["Médico", escapar([p.medico, p.crm ? `CRM ${p.crm}` : "", p.cid ? `CID ${p.cid}` : ""].filter(Boolean).join(" · "))]);
+  const l = p.leitura_ia;
+  if (l && typeof l === "object" && (l.data_inicio || l.horario_inicio || l.dias_afastamento != null)) {
+    out.push(["Lido no documento", escapar([l.data_inicio ? `a partir de ${dataBR(l.data_inicio)}` : "",
+      l.dias_afastamento != null ? `${l.dias_afastamento} dia(s)` : "", l.horario_inicio ? `das ${l.horario_inicio} às ${l.horario_fim || "?"}` : "",
+      l.medico || "", l.legivel === false ? "pouco legível" : ""].filter(Boolean).join(" · ")) + "<small>leitura automática — confira com o papel</small>"]);
+  }
+  return out;
+}
+
 function htmlDoPedido(p) {
   const por = p.pedido_por || {};
   const linhas = [
@@ -2707,15 +2913,21 @@ function htmlDoPedido(p) {
     ["Quando pediu", escapar(quando(p.criado_em))],
     ["Motivo", escapar(p.descricao || "—")],
   ];
+  // O QUE FOI PEDIDO E O QUE FOI ABONADO, por inteiro (30/11/2026, o dono: "não consigo visualizar exatamente o que
+  // é que foi pedido e como foi pedido. Qual foi a hora, o que é que foi abonado exatamente")
+  linhas.splice(1, 0, ...detalheDoPedido(p));
   if (p.supervisor) linhas.push(["Responsável da obra", `${escapar(p.supervisor)} — ${escapar(quando(p.supervisor_em))}`]);
   if (p.dp) linhas.push(["DP", `${escapar(p.dp)} — ${escapar(quando(p.dp_em))}`]);
   if (p.motivo_negativa) linhas.push(["Por que foi negado", escapar(p.motivo_negativa)]);
   // o que o DP mudou antes de decidir (29/10/2026, migração 016): a pessoa pediu uma coisa, e fica escrito
-  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : `${escapar(a.campo)} corrigido`,
+  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : `${escapar(a.campo)} corrigido`,
     `de <b>${escapar(a.de || "—")}</b> para <b>${escapar(a.para || "—")}</b> — ${escapar(a.por)}, ${escapar(quando(a.em))}<small>${escapar(a.motivo)}</small>`]));
   if (p.tem_documento) linhas.push(["Documento", p.documento_id
     ? `<button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}"
-        data-legenda="${escapar(`${p.colaborador} — ${p.rotulo}`)}">ver o documento</button>`
+        data-legenda="${escapar(`${p.colaborador} — ${p.rotulo}`)}">ver o documento em tela cheia</button>
+       <img src="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}" alt="" loading="lazy"
+         style="display:block; max-width:100%; max-height:360px; margin-top:6px; border:1px solid var(--borda); border-radius:8px; cursor:zoom-in"
+         onerror="this.remove()" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}" data-legenda="${escapar(`${p.colaborador} — ${p.rotulo}`)}">`
     : `<span class="suave">guardado — documento de saúde, só o DP abre</span>`]);
   return `<dl class="bt-ficha">${linhas.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
 }
@@ -2758,11 +2970,58 @@ async function abrirPedido(id) {
         <button class="btn perigo" type="button" id="mp-negar">Negar…</button>
         ${p.pode_trocar_obra ? `<button class="btn secundario" type="button" id="mp-trocar-obra">Corrigir a obra…</button>` : ""}</div>`
         : p.etapa_atual ? `<div class="aviso info">Esta etapa (${escapar(ETAPA_PEDIDO[p.status] || "")}) não é sua.</div>` : ""}
+      ${p.pode_corrigir_abono ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-corrigir-abono">Corrigir o abono…</button></div>` : ""}
+      ${p.pode_cancelar_compensacao ? `<div class="barra-acoes"><button class="btn perigo" type="button" id="mp-cancelar-comp">Cancelar a compensação…</button></div>` : ""}
       <p style="margin:10px 0 0"><button class="link-btn" type="button" data-abrir-pessoa="${p.colaborador_id}" data-dia="${p.data_inicio}">abrir a pessoa</button></p>`;
     if (p.decidir_em) {
       els("mp-aprovar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", true, "mp-msg", p)) abrirPedido(id); });
       els("mp-negar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", false, "mp-msg")) abrirPedido(id); });
     }
+    // CANCELAR A COMPENSAÇÃO PELO PRÓPRIO PEDIDO (01/12/2026: a folga de quinta "paga" com outra quinta — o dia de
+    // pagar normal virava falta). A folga volta a ser julgada pelo ponto e o termo dela cai junto.
+    if (p.pode_cancelar_compensacao && els("mp-cancelar-comp")) els("mp-cancelar-comp").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Cancelar a compensação nº ${p.id}`,
+        aviso: "A folga volta a ser julgada pelo ponto (sem batida, falta) e o dia de pagar deixa de cobrar as horas. " +
+               "O termo de compensação dela, se houver, é cancelado junto. Depois, lance o acerto certo — abono, outro dia de " +
+               "pagar (um dia de descanso) ou folga do banco.",
+        campos: [{nome: "motivo", rotulo: "Por quê", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: o dia de pagar era dia normal de trabalho — lançado por engano"}],
+        textoOk: "Cancelar a compensação"});
+      if (!r) return;
+      try {
+        await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/cancelar-compensacao`, {motivo: r.motivo});
+        await abrirPedido(id);
+        aviso("mp-msg", "Compensação cancelada.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
+    // CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "foi feito só de algumas horas e deveria ser o
+    // dia todo") — "o que falta no dia" cobre o débito sem fazer o trabalhado virar extra
+    if (p.pode_corrigir_abono && els("mp-corrigir-abono")) els("mp-corrigir-abono").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Corrigir o abono do pedido nº ${p.id}`,
+        aviso: "A troca fica registrada no pedido — o abono que era, o novo, o seu nome e o motivo. " +
+               "<b>O que falta no dia</b> abona exatamente as horas que o dia ainda deve: o trabalhado continua contado e " +
+               "não vira extra (o <b>dia todo</b> abona as horas previstas inteiras — com parte trabalhada, essa parte sobra como extra).",
+        campos: [{nome: "abono", rotulo: "Abonar", tipo: "select", largura: 3, valor: "O_QUE_FALTA", opcoes: [
+                   {valor: "O_QUE_FALTA", rotulo: "o que falta no dia (recomendado)"}, {valor: "TOTAL", rotulo: "o dia todo"},
+                   {valor: "PERIODO", rotulo: "só o período da declaração"}, {valor: "HORAS", rotulo: "uma quantidade de horas"},
+                   {valor: "NADA", rotulo: "nada"}]},
+                 {nome: "horas", rotulo: "Horas (só para “uma quantidade”)", exemplo: "ex.: 2:30", largura: 3},
+                 {nome: "motivo", rotulo: "Por que corrigir", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: a declaração cobre a manhã inteira — abonar o dia todo, não só o período"}],
+        textoOk: "Corrigir"});
+      if (!r) return;
+      let minutos = null;
+      if (r.abono === "HORAS") {
+        const m = /^(\d{1,2}):(\d{2})$/.exec((r.horas || "").trim());
+        if (!m) return aviso("mp-msg", "Horas no formato 2:30.", "erro");
+        minutos = Number(m[1]) * 60 + Number(m[2]);
+      }
+      try {
+        await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/corrigir-abono`, {abono: r.abono, minutos, motivo: r.motivo});
+        await abrirPedido(id);
+        aviso("mp-msg", "Abono corrigido.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
     // A OBRA ERRADA NO PEDIDO (29/10/2026): o DP corrige antes de decidir, com o motivo — o pedido ainda
     // não é batida; a troca fica registrada no pedido (o que era, o que ficou, quem e por quê).
     if (p.pode_trocar_obra && els("mp-trocar-obra")) els("mp-trocar-obra").addEventListener("click", async () => {
@@ -2958,6 +3217,27 @@ async function revogarQr(p) {
   } catch (e) { falhou(e, "pe-qr-msg"); }
 }
 
+// ⚑ O AVISO NA TROCA DE ESCALA (02/12/2026, o dono: "pode fazer o aviso na troca de escala"). A data
+// "a partir de" vinha HOJE e os dias já batidos do período em aberto continuavam pela escala antiga — foi
+// assim que a "Escritório 4 horas" seguiu dando falta. Antes de gravar, o servidor conta esses dias; havendo,
+// a pergunta oferece valer desde o começo do período em aberto. Devolve a data escolhida, ou null (desistiu).
+async function conferirInicioDaEscala(ids, desde) {
+  let c;
+  try { c = await postar("/erp/api/ponto/escalas/conferir-troca", {colaboradores: ids, vigencia_inicio: desde}); }
+  catch (e) { return desde; }          // sem a conta, segue como antes
+  if (!c.dias) return desde;
+  const r = await perguntar({titulo: "Os dias de antes continuam pela escala antiga",
+    aviso: `${ids.length > 1 ? `${contar(c.pessoas, "pessoa já tem", "pessoas já têm")}` : "Esta pessoa já tem"}
+      <b>${contar(c.dias, "dia batido", "dias batidos")}</b> entre ${dataBR(c.inicio_aberto)} (começo do período
+      em aberto) e ${dataBR(desde)}. Se a escala nova valer só a partir de ${dataBR(desde)}, esses dias continuam
+      julgados pela escala antiga — podem aparecer falta, batida faltando ou hora a menos que não existem.`,
+    campos: [{nome: "desde", rotulo: "A escala nova vale a partir de", tipo: "select", largura: 6, valor: c.inicio_aberto,
+              opcoes: [{valor: c.inicio_aberto, rotulo: `${dataBR(c.inicio_aberto)} — o período em aberto inteiro (recalcula esses dias)`},
+                       {valor: desde, rotulo: `${dataBR(desde)} — manter a data escolhida (os dias de antes ficam como estão)`}]}],
+    textoOk: "Continuar"});
+  return r ? r.desde : null;
+}
+
 async function trocarEscala(p) {
   try {
     if (!ESCALAS_DO_CADASTRO) ESCALAS_DO_CADASTRO = (await api("/erp/api/ponto/escalas")).escalas.filter(e => e.ativo);
@@ -2984,9 +3264,11 @@ async function trocarEscala(p) {
   if (!r) return;
   const escolhida = ESCALAS_DO_CADASTRO.find(e => String(e.id) === r.escala_id);
   const base = null;    // o 12x36 descobre o ciclo pelas batidas (30/10/2026)
+  const desde = await conferirInicioDaEscala([p.id], r.vigencia_inicio);
+  if (!desde) return;
   try {
     await postar(`/erp/api/ponto/pessoas/${p.id}/escala`, {
-      escala_id: Number(r.escala_id), vigencia_inicio: r.vigencia_inicio, ciclo_data_base: base});
+      escala_id: Number(r.escala_id), vigencia_inicio: desde, ciclo_data_base: base});
     await depoisDoCadastro(p.id);
     aviso("dp-msg", "Escala trocada.", "ok");
     if (typeof carregarPessoas === "function") carregarPessoas();
@@ -3269,9 +3551,13 @@ async function formaDeBater(p) {
 async function regimeDoBanco(p) {
   const r = await perguntar({
     titulo: `Banco de horas — ${escapar(p.nome)}`,
-    aviso: `Nem todo mundo pode ter banco de horas. O de 6 meses exige acordo
-      individual escrito; o de 12, acordo ou convenção coletiva. Nos dois casos o
-      acordo assinado tem de ser anexado.`,
+    aviso: `Nem todo mundo pode ter banco de horas. O de 6 meses pede acordo
+      individual escrito; o de 12, acordo ou convenção COLETIVA (com o sindicato).
+      Dá para salvar sem o acordo: o banco vale e fica <b>"acordo pendente"</b> na ficha,
+      na lista do banco e nos alertas até ele ser anexado aqui.<br>
+      Domingo e feriado não entram no banco: a hora extra desses dias vai para a folha.
+      Na <b>compensação dentro do mês</b>, o que sobra no fim do mês é pago (extra) ou
+      descontado (horas a menos) no fechamento.`,
     campos: [
       {nome: "regime_banco", rotulo: "Regime", tipo: "select", valor: p.regime_banco || "SEM_BANCO",
        largura: 3, opcoes: REGIMES},
@@ -3286,9 +3572,7 @@ async function regimeDoBanco(p) {
   if (!r) return;
   const precisaAcordo = r.regime_banco === "BANCO_6_MESES" || r.regime_banco === "BANCO_12_MESES";
   if (precisaAcordo && !r.banco_inicio) { aviso("dp-msg", "Diga a data de início do banco.", "erro"); return; }
-  if (precisaAcordo && !r.acordo && !p.acordo_banco) {
-    aviso("dp-msg", "Banco de 6 ou 12 meses exige o acordo assinado anexado.", "erro"); return;
-  }
+  // o acordo não trava mais (30/11/2026): sem ele, fica "acordo pendente"
   try {
     const conteudo = await lerArquivo(r.acordo);
     await postar(`/erp/api/ponto/pessoas/${p.id}/banco`, {
@@ -3610,7 +3894,10 @@ async function lancarAfastamento(p, depois) {
         {valor: "AFASTAMENTO", rotulo: "Afastamento (INSS, acidente, maternidade)"},
         {valor: "DECLARACAO", rotulo: "Declaração de comparecimento (consulta, exame)"},
         ...abonos.map(a => ({valor: `AB:${escapar(a.codigo)}`, rotulo: escapar(rotuloDoAbono(a))})),
-        {valor: "ABONO", rotulo: "Abono (outro motivo)"}]},
+        {valor: "ABONO", rotulo: "Abono (outro motivo)"},
+        // a folga do banco pelo DP (30/11/2026, o dono: "melhor lançar folga do banco"): só para quem tem banco
+        ...(["BANCO_6_MESES", "BANCO_12_MESES"].includes(p.regime_banco)
+            ? [{valor: "FOLGA_BANCO", rotulo: "Folga do banco de horas (o dia é abonado e as horas saem do banco)"}] : [])]},
       {nome: "subtipo", rotulo: "Tipo de licença", tipo: "select", valor: "", largura: 3, opcoes: opcoesDeLicenca(lic)},
       {nome: "data_inicio", rotulo: "Primeiro dia", tipo: "date", obrigatorio: true, largura: 1},
       {nome: "data_fim", rotulo: "Último dia", tipo: "date", largura: 1,
@@ -3643,7 +3930,8 @@ async function lancarAfastamento(p, depois) {
       data_fim: fim || r.data_inicio, descricao: r.descricao, cid: r.cid,
       medico: r.medico, crm: r.crm, documento_base64: conteudo,
       documento_nome: r.documento ? r.documento.name : "", aprovar_ja: true});
-    aviso("mensagem", "Afastamento lançado e aprovado. Os dias já aparecem abonados.", "ok");
+    aviso("mensagem", r.tipo === "FOLGA_BANCO" ? "Folga do banco lançada e aprovada: o dia fica abonado e as horas saíram do banco."
+                                               : "Afastamento lançado e aprovado. Os dias já aparecem abonados.", "ok");
     if (depois) await depois();
   } catch (e) { falhou(e); }
 }
@@ -3654,6 +3942,8 @@ function chipBatida(b, comFoto) {
   const classes = ["chip"], dicas = [];
   let marca = "";
   if (b.status === "AJUSTADA") { classes.push("ajustada"); marca = "✎"; dicas.push("incluída por ajuste aprovado"); }
+  // a batida que o cálculo não usou (30/11/2026, o dono: "ilustrar a batida que está sendo desconsiderada"): riscada
+  if (b.desconsiderada) { classes.push("desconsiderada"); dicas.push(`não entra no cálculo: ${b.desconsiderada}`); }
   if (b.status === "EM_ANALISE") {
     classes.push("analise"); marca = "?";
     dicas.push("em análise — ainda pode ser rejeitada" + (b.motivo_analise ? `: ${b.motivo_analise}` : ""));
@@ -3662,7 +3952,7 @@ function chipBatida(b, comFoto) {
     classes.push("fora");
     dicas.push("fora da cerca da obra" + (b.distancia_metros != null ? ` (${distancia(b.distancia_metros)})` : ""));
   }
-  if (b.fora_do_previsto) {
+  if (b.fora_do_previsto && !b.desconsiderada) {
     classes.push("fora-previsto"); marca = marca || "⚠";
     dicas.push("não casa com nenhum horário da escala — confira se é batida errada ou repetida");
   }
@@ -4201,7 +4491,7 @@ function qdDesenhar() {
       <td><span class="selo ${(SITUACAO_DIA[l.situacao] || ["outro"])[0]}">${escapar(l.situacao_rotulo)}</span></td>
       <td class="dados">${escapar(l.obra_do_dia || "—")}</td>
       <td><small style="margin:0">${escapar(l.feriado ? `feriado: ${l.feriado}` : (l.escala || "—"))}</small></td>
-      <td><small style="margin:0">${[l.ocorrencia ? escapar(l.ocorrencia) : "",
+      <td><small style="margin:0">${[l.ocorrencia ? (l.ocorrencia_id ? `<button type="button" class="link-btn" data-pedido="${l.ocorrencia_id}" title="ver o pedido completo e o documento">${escapar(l.ocorrencia)}</button>` : escapar(l.ocorrencia)) : "",
           ...l.pendentes.map(p => `<button type="button" class="link-btn" data-pedido="${p.id}">pedido: ${escapar(p.rotulo)}${p.hora ? ` ${escapar(p.hora)}` : ""}</button>`),
           l.em_analise ? `${l.em_analise} em conferência` : "",
           ...(l.declaracoes || []).map(x => `<button type="button" class="link-btn" data-pedido="${x.id}">${escapar(x.rotulo)}${x.subtipo === "DECL_PERIODO" && x.minutos ? ` (${hm(x.minutos)})` : ""}</button>`),
@@ -4706,6 +4996,10 @@ async function qdIncluir() {
   const rotulos = {};
   linhas.forEach(l => l.faltando.forEach(f => { rotulos[f.rotulo] = (rotulos[f.rotulo] || 0) + 1; }));
   const opcoes = Object.entries(rotulos).sort((a, b) => b[1] - a[1]).map(([r, n]) => ({valor: r, rotulo: `${r} — falta em ${n} das ${linhas.length}`}));
+  // 01/12/2026, o dono: "em incluir batida, precisa permitir bater saída e volta do intervalo" — as duas do almoço de
+  // uma vez, pela escala de cada um (entra só a que falta: uma ou as duas)
+  const doAlmoco = linhas.filter(l => l.faltando.some(f => ["Saída para o intervalo", "Volta do intervalo"].includes(f.rotulo))).length;
+  if (doAlmoco) opcoes.unshift({valor: "INTERVALO", rotulo: `Saída e volta do intervalo (as que faltam, pela escala) — em ${doAlmoco} das ${linhas.length}`});
   // as quatro de sempre, também, para quem não tem escala ou bateu fora do previsto (aí com a hora digitada)
   // só vigias marcados (turno corrido, 04/11/2026): sem as do intervalo
   (linhas.every(l => l.so_entrada_e_saida) ? ["Entrada", "Saída"] : ["Entrada", "Saída para o intervalo", "Volta do intervalo", "Saída"])
@@ -4723,6 +5017,13 @@ async function qdIncluir() {
     textoOk: "Incluir"});
   if (!r) return;
   if (r.hora && !/^\d{1,2}:\d{2}$/.test(r.hora)) { aviso("qd-lote-msg", "Hora no formato 17:00.", "erro"); return; }
+  if (r.rotulo === "INTERVALO") {
+    if (r.hora) { aviso("qd-lote-msg", "A saída e a volta do intervalo entram pelos horários da escala de cada um: deixe a hora em branco.", "erro"); return; }
+    const doIntervalo = linhas.filter(l => l.faltando.some(f => ["Saída para o intervalo", "Volta do intervalo"].includes(f.rotulo)));
+    await qdRodarLote("/erp/api/ponto/quadro/incluir", qdItens(doIntervalo),
+                      {acao: "batida", rotulo: "INTERVALO", hora: null, motivo: r.motivo}, ["dia com o intervalo incluído", "dias com o intervalo incluído"]);
+    return;
+  }
   // com a hora digitada vale para todas; sem ela, só para quem a escala diz que falta essa batida
   const alvo = r.hora ? linhas : linhas.filter(l => l.faltando.some(f => f.rotulo === r.rotulo));
   if (!alvo.length) { aviso("qd-lote-msg", `Nenhuma das marcadas tem “${escapar(r.rotulo)}” faltando pela escala — digite a hora.`, "info"); return; }
@@ -4869,11 +5170,14 @@ function desenharEspelho() {
   const kpi = (rot, valor, cor, sub) => `<div class="kpi estatico ${cor}">
     <div class="kpi-rotulo">${rot}</div><div class="kpi-valor">${valor}</div>
     <div class="kpi-sub">${sub}</div></div>`;
+  const B = ESP.banco, noBanco = B && B.tem_banco;
+  els("e-fechado").innerHTML += avisoDoBanco(B, null);
   els("e-kpis").innerHTML = [
     kpi("Trabalhado", hm(r.trabalhado), "", `em ${r.dias} dia(s) contados`),
     kpi("Previsto", hm(r.previsto), "", "o que a escala pedia"),
-    kpi("Extra", hm(r.extra), "verde", "acima do previsto"),
-    kpi("Débito", hm(r.debito), "vermelho", "atraso e saída antes da hora"),
+    kpi(noBanco ? "Extra → banco" : "Extra", hm(noBanco ? B.extra_banco : r.extra), "verde", noBanco ? "acima do previsto, desde o início do banco" : "acima do previsto"),
+    kpi(noBanco ? "Débito → banco" : "Débito", hm(noBanco ? B.debito_banco : r.debito), "vermelho", noBanco ? "atraso e saída antes; a falta do dia inteiro, não" : "atraso e saída antes da hora"),
+    ...kpisDoBanco(B, kpi),
     kpi("Faltas", r.faltas, "vermelho", "dias sem batida e sem justificativa"),
     kpi("Abonados", r.abonados, "ciano", "atestado, férias, folga aprovada"),
     kpi("Batida faltando", r.incompletos, "ambar", "dias com batida ímpar"),
@@ -5042,6 +5346,7 @@ function guardarFiltrosNoEndereco() {
   if (els("v-busca").value.trim()) p.set("busca", els("v-busca").value.trim());
   if (FILTRO.tipos.size) p.set("tipos", [...FILTRO.tipos].join(","));
   if (FILTRO.soMinhas !== null) p.set("so_minhas", FILTRO.soMinhas ? "1" : "0");
+  if (typeof VISAO_V !== "undefined" && VISAO_V === "decididos") p.set("visao", "decididos");
   history.replaceState(null, "", p.toString() ? `?${p}` : location.pathname);
 }
 
@@ -5092,7 +5397,99 @@ async function carregarPermutasSugeridas() {
   }));
 }
 
+// ---- o histórico (30/11/2026) ----
+let VISAO_V = doUrl("visao") === "decididos" ? "decididos" : "esperando";
+const RESULTADO_PEDIDO = {APROVADA: ["aprovado", "✅ aprovado"], NEGADA: ["bloqueado", "❌ negado"], CANCELADA: ["outro", "cancelado"]};
+const RESULTADO_BATIDA = {VALIDA: ["aprovado", "✅ batida validada"], REJEITADA: ["bloqueado", "❌ batida rejeitada"]};
+function mostrarVisaoV() {
+  els("v-historico").hidden = VISAO_V !== "decididos";
+  els("v-esperando").hidden = VISAO_V === "decididos";
+  els("v-lote").hidden = VISAO_V === "decididos" || els("v-lote").hidden;
+  ["v-niveis-bloco", "v-motivos-bloco"].forEach(id => { if (els(id)) els(id).hidden = VISAO_V === "decididos"; });
+  if (els("v-so-minhas")) els("v-so-minhas").closest("label").style.display = VISAO_V === "decididos" ? "none" : "";
+  document.querySelectorAll("[data-v-visao]").forEach(b => b.className = b.dataset.vVisao === VISAO_V ? "btn" : "btn secundario");
+}
+document.querySelectorAll("[data-v-visao]").forEach(b => b.addEventListener("click", () => {
+  VISAO_V = b.dataset.vVisao;
+  const u = new URL(location.href);
+  VISAO_V === "decididos" ? u.searchParams.set("visao", "decididos") : u.searchParams.delete("visao");
+  history.replaceState(null, "", u);
+  mostrarVisaoV();
+  carregarValidacoes();
+}));
+{# ⚑ 01/12/2026 — O FILTRO DA BARRA VALE NO HISTÓRICO. O dono: "esse botão deveria afetar o sidebar para
+   permitir as filtragens, mas não funciona". As caixinhas ("O quê", funcionários) redesenhavam só a lista
+   de pendentes. Agora: a busca, as datas, a obra e os funcionários vão ao servidor; o "O quê" filtra aqui,
+   com a contagem do próprio histórico (aparece Compensação, Férias… mesmo sem nada pendente); a confiança
+   do ajuste e o motivo, que só existem para o que espera decisão, se escondem. #}
+let DEC = null;
+async function carregarDecididos() {
+  const p = new URLSearchParams(FP_V.parametros());
+  if (els("v-obra").value) p.set("obra", els("v-obra").value);
+  if (els("v-de").value) p.set("de", els("v-de").value);
+  if (els("v-ate").value) p.set("ate", els("v-ate").value);
+  if (els("v-busca").value.trim()) p.set("busca", els("v-busca").value.trim());
+  els("v-h-resumo").textContent = "carregando…";
+  let d;
+  try { d = await api(`/erp/api/ponto/validacoes/decididos?${p}`); } catch (e) { falhou(e); return; }
+  DEC = d;
+  guardarFiltrosNoEndereco();
+  desenharDecididos();
+}
+
+function desenharTiposDecididos() {
+  const d = DEC || {pedidos: [], batidas: []};
+  const conta = {};
+  d.pedidos.forEach(x => { conta[x.tipo] = (conta[x.tipo] || 0) + 1; });
+  if (d.batidas.length) conta.BATIDA_EM_ANALISE = d.batidas.length;
+  const tipos = Object.keys(TIPOS_VAL).filter(t => conta[t] || FILTRO.tipos.has(t));
+  els("v-tipos").innerHTML = tipos.map(t => `<button type="button" class="chip ${FILTRO.tipos.has(t) ? "ligado" : ""}"
+      data-tipo="${t}" aria-pressed="${FILTRO.tipos.has(t)}">${escapar(TIPOS_VAL[t])} <b>${conta[t] || 0}</b></button>`).join("")
+    || `<small class="suave">nada no período</small>`;
+  marcarBloco("v-tipos-bloco", FILTRO.tipos.size);
+  els("v-tipos").querySelectorAll("[data-tipo]").forEach(b => b.addEventListener("click", () => {
+    const t = b.dataset.tipo;
+    if (FILTRO.tipos.has(t)) FILTRO.tipos.delete(t); else FILTRO.tipos.add(t);
+    guardarFiltrosNoEndereco();
+    desenharDecididos();
+  }));
+}
+
+function desenharDecididos() {
+  const d = DEC || {pedidos: [], batidas: [], de: "", ate: ""};
+  desenharTiposDecididos();
+  const linhas = [
+    ...d.pedidos.filter(x => !FILTRO.tipos.size || FILTRO.tipos.has(x.tipo)).map(x => {
+      const [cls, rot] = RESULTADO_PEDIDO[x.status] || ["outro", x.status];
+      return {em: x.decidido_em, html: `<tr style="cursor:pointer" data-pedido="${x.id}" title="clique para ver o pedido completo e o documento">
+        <td class="dados" data-rotulo="Decidido em">${escapar(quando(x.decidido_em))}</td>
+        <td data-rotulo="Resultado"><span class="selo ${cls}">${escapar(rot)}</span></td>
+        <td data-rotulo="Tipo">${escapar(x.declaracao ? "Declaração" : TIPOS_VAL[x.tipo] || x.tipo)}</td>
+        <td data-rotulo="Pessoa"><b>${escapar(x.colaborador)}</b><small>pedido por ${escapar((x.pedido_por || {}).nome || x.solicitado_por || "—")}</small></td>
+        <td data-rotulo="O que foi pedido">${escapar(x.rotulo)}<small>${escapar(dataBR(x.data_inicio))}${x.data_fim !== x.data_inicio ? ` a ${escapar(dataBR(x.data_fim))}` : ""}${x.declaracao_periodo ? ` · das ${escapar(x.declaracao_periodo)}` : x.horario && x.tipo === "AJUSTE_BATIDA" ? ` · às ${escapar(x.horario.slice(11, 16))}` : ""}${x.tem_documento ? " · 📎 documento" : ""}</small></td>
+        <td data-rotulo="Quem decidiu">${escapar(x.decidido_por || "—")}</td>
+        <td data-rotulo="Por quê" class="desc">${escapar(x.motivo_negativa || "")}</td></tr>`};
+    }),
+    ...(!FILTRO.tipos.size || FILTRO.tipos.has("BATIDA_EM_ANALISE") ? d.batidas : []).map(x => {
+      const [cls, rot] = RESULTADO_BATIDA[x.para] || ["outro", `${x.de} → ${x.para}`];
+      return {em: x.decidido_em, html: `<tr style="cursor:pointer" data-mapa-batida="${x.marcacao_id}" title="clique para ver a batida">
+        <td class="dados" data-rotulo="Decidido em">${escapar(quando(x.decidido_em))}</td>
+        <td data-rotulo="Resultado"><span class="selo ${cls}">${escapar(rot)}</span></td>
+        <td data-rotulo="Tipo">Batida em conferência</td>
+        <td data-rotulo="Pessoa"><b>${escapar(x.colaborador)}</b></td>
+        <td data-rotulo="O que foi pedido">batida de ${escapar(dataBR(x.data))} às ${escapar(x.hora)}${x.obra ? ` <small>obra ${escapar(x.obra)}</small>` : ""}</td>
+        <td data-rotulo="Quem decidiu">${escapar(x.decidido_por || "—")}</td>
+        <td data-rotulo="Por quê" class="desc">${escapar(x.motivo || "")}</td></tr>`};
+    })].sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  els("v-h-resumo").innerHTML = `<b>${linhas.length}</b> decisão(ões) de ${escapar(dataBR(d.de))} a ${escapar(dataBR(d.ate))}
+    <small class="suave" style="display:inline">· o período é o da DECISÃO (sem datas no filtro, os últimos 30 dias) · clique numa linha para ver tudo</small>`;
+  els("v-h-corpo").innerHTML = linhas.map(l => l.html).join("");
+  els("v-h-vazio").classList.toggle("oculto", linhas.length > 0);
+}
+
 async function carregarValidacoes() {
+  mostrarVisaoV();
+  if (VISAO_V === "decididos") return carregarDecididos();
   const p = new URLSearchParams(FP_V.parametros());
   if (els("v-obra").value) p.set("obra", els("v-obra").value);
   if (els("v-de").value) p.set("de", els("v-de").value);
@@ -5270,6 +5667,7 @@ async function decidirOGrupo(ms, sim) {
 }
 
 function desenharValidacoes() {
+  if (VISAO_V === "decididos") { desenharDecididos(); return; }
   desenharTipos();
   desenharNiveis();
   desenharMotivos();
@@ -5616,10 +6014,14 @@ function rlAtalho(qual) {
 const FP_RL = new FiltroPessoas("rl", {aoEnter: () => rlMontar()});
 // O FECHAMENTO DA FOLHA (29/10/2026, core/fechamento.py): do dia 26 do mês anterior ao 25 do mês da folha.
 // O mês anterior vai em planilha; o corrente, no .ps (o inteiro) e em planilha (o quebrado).
-const FECH_PARTES = [["supervisao", "📋 Horas extras por obra"], ["ant_faltas", "Mês anterior · faltas"], ["ant_extras", "Mês anterior · horas extras"],
+const FECH_PARTES = [["supervisao", "📋 Horas extras por obra"], ["ant_faltas_por_pessoa", "Mês anterior · faltas por pessoa"],
+  ["ant_faltas", "Mês anterior · faltas"], ["ant_extras", "Mês anterior · horas extras"],
   ["ant_extras_dias", "Mês anterior · HE por dia"], ["cor_faltas_integrais", "Faltas integrais (.ps)"],
   ["cor_faltas_parciais", "Faltas parciais"], ["cor_extras_integrais", "HE integrais (.ps)"],
-  ["cor_extras_quebradas", "HE quebradas"], ["conferencia", "⚠️ Conferência"]];
+  ["cor_extras_quebradas_total", "HE quebradas · total por pessoa"], ["cor_extras_quebradas", "HE quebradas · por dia"],
+  ["conferencia", "⚠️ Conferência"]];
+// as somas por pessoa (01/12/2026) baixam no Excel da parte de que vêm — que já abre por elas
+const FECH_PARTE_DO_EXCEL = {cor_extras_quebradas_total: "cor_extras_quebradas", ant_faltas_por_pessoa: "ant_faltas"};
 function fechPeriodos() {
   const v = els("rl-comp") && els("rl-comp").value;
   if (!v) return;
@@ -5697,9 +6099,178 @@ const hmSinal = m => (m < 0 ? "-" : "") + hm(Math.abs(m));
 function celulaNegativa(n) {
   if (n.tipo === "INTEGRAL") return {texto: "falta", classe: "he-neg", dica: "falta (o dia inteiro)"};
   if (n.desconsiderada) return {texto: `(-${hm(n.minutos)})`, classe: "he-pequena", dica: `-${hm(n.minutos)} — até ${RL.he_minima} min: desconsiderado`};
-  return {texto: `-${hm(n.minutos)}`, classe: "he-neg", dica: `${n.rotulo}: ${hm(n.minutos)} a menos`};
+  // 01/12/2026, o dono: ver "as horas em débito e a informação de Falta (manhã) (…) sem afetar o layout atual e
+  // tamanho das linhas" — a letra pequena no alto, como o ✎; e a moldura laranja no provável esquecimento
+  const letra = PERIODO_LETRA[n.periodo] || "";
+  return {texto: `-${hm(n.minutos)}`, classe: "he-neg" + (n.esquecida ? " he-esq" : ""), letra,
+          dica: `${n.rotulo}: ${hm(n.minutos)} a menos${n.batidas ? ` — batidas ${n.batidas}` : ""}`
+                + (n.esquecida ? " — ⏱️ provável batida esquecida (número ímpar de batidas)" : "")};
+}
+const PERIODO_LETRA = {"manhã": "M", "tarde": "T", "noite": "N"};
+const NOME_DA_LETRA = {M: "manhã", T: "tarde", N: "noite"};
+const letraDoPeriodo = c => c.letra ? `<span class="per" title="falta parcial da ${NOME_DA_LETRA[c.letra]}">${c.letra}</span>` : "";
+// O QUADRINHO DO DIA (01/12/2026, o dono: "ao pousar o mouse sobre o dia (…) não precisamos abrir o espelho toda
+// vez"). Os dias da pessoa vêm numa ida só, na primeira vez que o mouse passa nela; o título nativo da célula some
+// (os dois juntos se atropelavam) e volta como reserva se a leitura falhar.
+const DIA_RESUMO = {};
+function diasResumidos(id) {
+  const k = `${id}|${RL.anterior.de}|${RL.corrente.ate}|${RL.gerado_em || ""}`;
+  if (!DIA_RESUMO[k]) DIA_RESUMO[k] = api(`/erp/api/ponto/pessoas/${encodeURIComponent(id)}/dias-resumidos?de=${RL.anterior.de}&ate=${RL.corrente.ate}`)
+    .then(r => Object.fromEntries((r.dias || []).map(x => [x.data, x])))
+    .catch(e => { delete DIA_RESUMO[k]; throw e; });
+  return DIA_RESUMO[k];
+}
+const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+function htmlDoCartao(x, nome) {
+  const bat = x.batidas.length ? x.batidas.map(b => `<span class="dc-b ${b.tipo}" ${b.dica ? `title="${escapar(b.dica)}"` : ""}>${b.tipo === "aj" ? "✎ " : b.tipo === "an" ? "⏳ " : ""}${escapar(b.hora)}${b.obra ? ` <small>📍${escapar(b.obra)}</small>` : ""}</span>`).join("")
+    : `<span class="suave">nenhuma batida</span>`;
+  const linhas = x.linhas.map(l => `<div class="dc-l ${l.cor || ""}">${escapar(l.texto || "")}${(l.resultado || []).map((r, i) =>
+    `${l.texto || i ? " · " : ""}<b class="${r.cor || ""}">${escapar(r.texto)}</b>`).join("")}</div>`).join("");
+  const legenda = x.batidas.some(b => b.tipo) ? `<div class="dc-l suave">${[x.batidas.some(b => b.tipo === "aj") ? "✎ incluída por ajuste" : "",
+    x.batidas.some(b => b.tipo === "an") ? "⏳ em análise" : "", x.batidas.some(b => b.tipo === "risc") ? "riscada: não conta" : ""].filter(Boolean).join(" · ")}</div>` : "";
+  return `<div class="dc-t">${DIAS_CURTOS[diaDaSemana(x.data)]} ${dataBR(x.data).slice(0, 5)} · ${escapar(nome || "")}${x.obra ? ` <small>· Obra ${escapar(x.obra)}</small>` : ""}</div>
+    ${x.feriado ? `<div class="dc-l">🎉 Feriado: ${escapar(x.feriado)}</div>` : ""}
+    <div class="dc-l suave">Escala: ${escapar(x.escala)}</div>
+    <div class="dc-bats">${bat}</div>${linhas}${legenda}`;
+}
+function ligarCartaoDoDia(raiz) {
+  let cartao = document.getElementById("dia-cartao");
+  if (!cartao) { cartao = document.createElement("div"); cartao.id = "dia-cartao"; cartao.className = "dia-cartao"; cartao.hidden = true; document.body.appendChild(cartao); }
+  let timer = null, atual = null;
+  const esconder = () => { clearTimeout(timer); atual = null; cartao.hidden = true; };
+  const posicionar = c => {
+    const r = c.getBoundingClientRect(), w = cartao.offsetWidth, h = cartao.offsetHeight;
+    const x = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const y = r.bottom + 8 + h < window.innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8);
+    cartao.style.left = `${x}px`; cartao.style.top = `${y}px`;
+  };
+  raiz.querySelectorAll("[data-abrir-duplo]").forEach(c => {
+    c.addEventListener("mouseenter", () => {
+      if (c.title) { c.dataset.dica = c.title; c.removeAttribute("title"); }
+      clearTimeout(timer); atual = c;
+      timer = setTimeout(async () => {
+        const nome = c.closest("tr")?.dataset.nome || "";
+        cartao.innerHTML = `<div class="dc-l suave">carregando o dia…</div>`; cartao.hidden = false; posicionar(c);
+        try {
+          const x = (await diasResumidos(c.dataset.abrirDuplo))[c.dataset.dia];
+          if (atual !== c) return;
+          cartao.innerHTML = x ? htmlDoCartao(x, nome) : `<div class="dc-l">${escapar(c.dataset.dica || "")}</div>`;
+        } catch (e) {
+          if (atual !== c) return;
+          cartao.innerHTML = `<div class="dc-l">${escapar(c.dataset.dica || "")}</div><div class="dc-l suave">${escapar(e.message)}</div>`;
+        }
+        posicionar(c);
+      }, 250);
+    });
+    c.addEventListener("mouseleave", esconder);
+  });
+  if (!cartao.dataset.ligado) { cartao.dataset.ligado = "1"; window.addEventListener("scroll", () => { cartao.hidden = true; }, {passive: true, capture: true}); }
 }
 const FECH_MARC = new Set();
+// INCLUIR AS BATIDAS QUE FALTAM, A PARTIR DO CALENDÁRIO (01/12/2026, o dono: "eu queria poder marcar esses que estão
+// em laranja (…) abrir um modal listando cada pessoa, cada data (…) a batida que está faltando (…) você sugere a da
+// escala (…) já vem pré-marcado (…) desmarcar quem eu não quero alterar (…) e aplico tudo de uma vez").
+const FECH_FALTA = new Set();
+function fechFaltaContar() {
+  const q = els("fech-falta-qtd");
+  if (q) q.textContent = contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida");
+}
+async function fechFaltaIncluir() {
+  const chaves = [...FECH_FALTA];
+  if (!chaves.length) return aviso("mensagem", "Marque no calendário, com um clique, os dias (no de hora extra, Shift + clique) — ou use “marcar todos os laranja”.", "erro");
+  const itens = chaves.map(k => { const [id, data] = k.split("|"); return {colaborador_id: Number(id), data}; });
+  const nomes = {};
+  document.querySelectorAll("tr[data-nome]").forEach(tr => {
+    const c = tr.querySelector("[data-abrir-duplo]"); if (c) nomes[c.dataset.abrirDuplo] = tr.dataset.nome; });
+  aviso("mensagem", `Lendo os dias marcados… (${itens.length})`, "info");
+  let lidos = [];
+  try {
+    for (let i = 0; i < itens.length; i += 40)
+      lidos = lidos.concat((await postar("/erp/api/ponto/quadro/faltando", {itens: itens.slice(i, i + 40)})).itens);
+  } catch (e) { return falhou(e); }
+  els("mensagem").innerHTML = "";
+  lidos.sort((a, b) => String(a.nome || nomes[a.colaborador_id] || "").localeCompare(String(b.nome || nomes[b.colaborador_id] || "")) || a.data.localeCompare(b.data));
+  const anterior = els("dlg-faltas"); if (anterior) anterior.remove();
+  const dlg = document.createElement("dialog");
+  dlg.id = "dlg-faltas"; dlg.style.width = "min(1050px, 96vw)";
+  document.body.appendChild(dlg);
+  const linha = (x, i) => {
+    const bat = (x.batidas || []).map(b => `<span class="ff-b ${b.desconsiderada ? "risc" : ""}">${escapar(b.hora)}</span>`).join(" ") || `<span class="suave">—</span>`;
+    if (!x.ok) return `<tr class="ff-fora"><td><b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></td><td class="dados">${dataBR(x.data).slice(0, 5)}</td>
+      <td>${bat}</td><td colspan="2" style="color:#8A1C1C">✗ ${escapar(x.erro || "")}</td></tr>`;
+    const falt = (x.faltando || []).map((f, j) => `<label class="ff-f"><input type="checkbox" data-ff-b="${i}|${j}" checked>
+        <span>${escapar(f.rotulo)}</span>
+        <input type="time" data-ff-h="${i}|${j}" value="${escapar(f.hora)}" step="60"></label>`).join("")
+      || `<span class="suave">pela escala, nada falta${(x.pendentes || []).length ? " (há pedido esperando)" : ""}</span>`;
+    const outra = `<label class="ff-f ff-outra"><span class="suave">outra batida</span><input type="time" data-ff-outra="${i}" step="60"></label>`;
+    return `<tr data-ff-linha="${i}"><td><label class="ff-pessoa"><input type="checkbox" data-ff-l="${i}" ${(x.faltando || []).length ? "checked" : ""}>
+        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label></td>
+      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small></td>
+      <td>${bat}${(x.batidas || []).filter(b => !b.desconsiderada).length % 2 ? ` <small class="ff-esq">⏱️ ímpar</small>` : ""}</td>
+      <td>${falt}${outra}</td></tr>`;
+  };
+  dlg.innerHTML = `<div class="dlg-topo"><h3>Incluir as batidas que faltam — ${contar(lidos.length, "dia", "dias")}</h3>
+      <button class="topo-btn" style="margin-left:auto" type="button" data-ff-fechar>Cancelar</button></div>
+    <div class="dlg-corpo">
+      <div class="aviso info">Cada batida marcada vira um ajuste <b>aprovado na hora</b>, com o motivo e o seu nome. O horário vem da
+        <b>escala</b> de cada um — <b>troque pelo horário real</b> quando souber (o almoço pela escala está dentro da lei: CLT art. 74 §2º).
+        Desmarque a pessoa ou a batida que não quer incluir.</div>
+      <div class="campo"><label>Motivo (vai no registro de cada batida) *</label>
+        <textarea id="ff-motivo" rows="2">Esqueceu de bater — conferido pelo DP no fechamento da folha</textarea></div>
+      <div style="max-height:56vh; overflow:auto; margin-top:8px"><table class="tabela ff-tabela"><thead><tr>
+        <th><label class="ff-pessoa"><input type="checkbox" id="ff-todos" checked> Pessoa</label></th><th>Dia</th><th>Batidas do dia</th><th>Faltam — incluir</th></tr></thead>
+        <tbody>${lidos.map(linha).join("")}</tbody></table></div>
+      <div class="barra-acoes" style="margin-top:10px"><button class="btn" type="button" id="ff-aplicar">Incluir</button>
+        <span id="ff-resumo" class="suave"></span></div>
+    </div>`;
+  const escolhidas = () => lidos.map((x, i) => {
+    const l = dlg.querySelector(`[data-ff-l="${i}"]`);
+    if (!x.ok || !l || !l.checked) return null;
+    const batidas = (x.faltando || []).map((f, j) => dlg.querySelector(`[data-ff-b="${i}|${j}"]`).checked
+      ? {rotulo: f.rotulo, hora: dlg.querySelector(`[data-ff-h="${i}|${j}"]`).value} : null).filter(Boolean);
+    const extra = dlg.querySelector(`[data-ff-outra="${i}"]`);
+    if (extra && extra.value) batidas.push({rotulo: "Outra", hora: extra.value});
+    return batidas.length ? {colaborador_id: x.colaborador_id, data: x.data, batidas} : null;
+  }).filter(Boolean);
+  const resumir = () => {
+    const e = escolhidas(), n = e.reduce((s, x) => s + x.batidas.length, 0);
+    els("ff-resumo").textContent = `${contar(n, "batida", "batidas")} em ${contar(e.length, "dia", "dias")}`;
+    els("ff-aplicar").textContent = `Incluir ${contar(n, "batida", "batidas")}`;
+    els("ff-aplicar").disabled = !n;
+  };
+  dlg.addEventListener("change", ev => {
+    if (ev.target.id === "ff-todos") dlg.querySelectorAll("[data-ff-l]:not(:disabled)").forEach(x => { x.checked = ev.target.checked; });
+    if (ev.target.dataset.ffOutra !== undefined && ev.target.value) {
+      const l = dlg.querySelector(`[data-ff-l="${ev.target.dataset.ffOutra}"]`); if (l) l.checked = true; }
+    resumir();
+  });
+  dlg.querySelector("[data-ff-fechar]").addEventListener("click", () => dlg.close());
+  els("ff-aplicar").addEventListener("click", async () => {
+    const e = escolhidas(), motivo = els("ff-motivo").value.trim();
+    if (motivo.length < 10) return aviso("ff-resumo", "Diga o motivo (ao menos 10 letras).", "erro");
+    if (e.some(x => x.batidas.some(b => !/^\d{2}:\d{2}$/.test(b.hora)))) return aviso("ff-resumo", "Há batida marcada sem hora.", "erro");
+    const b = els("ff-aplicar"); b.disabled = true; b.textContent = "Incluindo…";
+    const res = [];
+    try {
+      for (let i = 0; i < e.length; i += 40)
+        res.push(...(await postar("/erp/api/ponto/quadro/incluir-escolhidas", {itens: e.slice(i, i + 40), motivo})).resultados);
+    } catch (err) { b.disabled = false; return aviso("ff-resumo", escapar(err.message), "erro"); }
+    const ok = res.filter(x => x.ok), fora = res.filter(x => !x.ok);
+    dlg.close();
+    FECH_FALTA.clear();
+    aviso("mensagem", `<b>${contar(ok.reduce((s, x) => s + (x.batidas || 0), 0), "batida incluída", "batidas incluídas")}</b> em ${contar(ok.length, "dia", "dias")}` +
+      (fora.length ? ` · ${fora.length} não entraram:<ul style="margin:6px 0 0 18px">${fora.slice(0, 30).map(x =>
+        `<li>${escapar(x.nome || "")} ${dataBR(x.data).slice(0, 5)}: ${escapar(x.erro || "")}</li>`).join("")}</ul>` : "") +
+      " — montando o fechamento de novo…", fora.length ? "alerta" : "ok");
+    RL_REFAZER = true;
+    const visao = RL_VISAO;
+    await rlMontar();
+    if (visao && RL) { RL_VISAO = visao; rlDesenhar(); }
+  });
+  resumir();
+  dlg.showModal();
+}
+let RL_REFAZER = false;
 function fechGradeSupervisao() {
   const {dias, obras, empresaNome} = fechGrupos();
   let separou = false;
@@ -5713,16 +6284,22 @@ function fechGradeSupervisao() {
       <b id="fech-he-qtd">${contar(FECH_MARC.size, "hora marcada", "horas marcadas")}</b>
       <button class="btn secundario" type="button" id="fech-he-negar">🚫 Negar as horas marcadas…</button>
       <button class="btn secundario" type="button" id="fech-he-voltar">↩️ Voltar a contar as marcadas</button>
-      <small class="suave">Um clique na hora extra marca (ou desmarca) para negar; dois cliques no dia abrem o espelho.
+      <span style="border-left:1px solid var(--borda); height:22px; margin:0 4px"></span>
+      <b id="fech-falta-qtd">${contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida")}</b>
+      <button class="btn" type="button" id="fech-falta-incluir">➕ Incluir as batidas que faltam…</button>
+      <button class="link-btn" type="button" id="fech-falta-laranja">marcar todos os laranja</button>
+      <small class="suave">Um clique na hora extra marca (ou desmarca) para negar; um clique em qualquer outro dia marca (em azul) para incluir batidas — no dia de hora extra, Shift + clique; dois cliques no dia abrem o espelho.
         Em cinza, sábado e domingo; em <span style="background:#FDE7C2; padding:0 3px">laranja</span>, o feriado (o nome aparece com o mouse em cima do dia);
-        <span style="color:#7C3AED">✎</span> = dia com batida incluída por ajuste aprovado.</small></div>
+        <span style="color:#7C3AED">✎</span> = dia com batida incluída por ajuste aprovado;
+        <b style="color:#B91C1C">M</b> / <b style="color:#B91C1C">T</b> = falta parcial da manhã / da tarde;
+        <span style="box-shadow:inset 0 0 0 2px #F0A020; padding:0 3px">moldura laranja</span> = provável batida esquecida (número ímpar de batidas).</small></div>
     <div class="he-rolagem">
     ${obras.length ? obras.map(g => { const fds = d => corDoDia(g, d); return `${secao(g)}<h3 style="margin:14px 0 4px">Obra ${escapar(g.obra || "sem obra")}${g.nome ? ` — ${escapar(g.nome)}` : ""}${g.outra && g.empresaNome ? ` <small class="suave">(${escapar(g.empresaNome)})</small>` : ""}
         <small class="suave">${contar(g.lista.length, "pessoa", "pessoas")} · extras ${hm(g.total)}${g.atrasos ? ` · atrasos -${hm(g.atrasos)}` : ""}${RL.abater ? ` · saldo ${hmSinal(g.saldo)}` : ""}</small></h3>
       <div><table class="he-grade"><thead><tr><th class="sem-ordem he-nome">Funcionário</th>
         ${dias.map(d => `<th class="sem-ordem ${fds(d)}" ${g.feriados[d] ? `title="${escapar(`feriado: ${g.feriados[d]}`)}"` : ""}>${d.slice(8)}<br><small style="display:inline">${d.slice(5, 7)}</small><span class="sem">${INICIAL_DO_DIA[diaDaSemana(d)]}</span></th>`).join("")}
         <th class="sem-ordem">Extras</th><th class="sem-ordem">Atrasos</th>${RL.abater ? `<th class="sem-ordem">Saldo</th>` : ""}</tr></thead><tbody>
-      ${g.lista.map(p => `<tr><td class="he-nome">${eloPessoa(p.id, p.nome, p.primeiro)}${p.banco ? ` <small style="display:inline">(banco)</small>` : ""}
+      ${g.lista.map(p => `<tr data-nome="${escapar(p.nome || "")}"><td class="he-nome">${eloPessoa(p.id, p.nome, p.primeiro)}${p.banco ? ` <small style="display:inline">(banco)</small>` : ""}
           <small>${escapar(funcaoEVinculo(p))}</small></td>
         ${dias.map(d => { const k = `${p.id}|${d}`, ng = p.negadas[d], m = p.dias[d], pq = (p.pequenas || {})[d];
           // todo dia abre o espelho da pessoa naquele mês (30/10/2026, o dono: "clicar no dia da pessoa e
@@ -5730,12 +6307,17 @@ function fechGradeSupervisao() {
           // 31/10/2026, o dono: o clique que abria o espelho tomava o lugar do marcar para negar — agora um clique
           // marca a hora extra e DOIS cliques abrem o espelho
           const aj = p.ajustados[d] ? `<span class="aj" title="dia com batida incluída por ajuste aprovado">✎</span>` : "";
-          const abre = `data-abrir-duplo="${p.id}" data-dia="${d}" data-aba="mes" data-competencia="${d.slice(0, 7)}"`;
+          // 01/12/2026, o dono: "permitir selecionar qualquer dia. Mas o laranja é o indicador principal" — todo dia se
+          // marca para incluir batida (um clique; no de hora extra, que o clique marca para negar, Shift + clique)
+          const abre = `data-abrir-duplo="${p.id}" data-dia="${d}" data-aba="mes" data-competencia="${d.slice(0, 7)}" data-falta="${p.id}|${d}"`
+            + (FECH_FALTA.has(`${p.id}|${d}`) ? ` data-falta-marcada="1"` : "");
           if (pq && !m && !ng) return `<td class="he-dia he-pequena ${fds(d)}" ${abre}
             title="${escapar(`${hm(pq.minutos)} — até ${RL.he_minima} min: desconsiderada`)}">(${hm(pq.minutos)})</td>`;
           const neg = p.negativos[d];
           if (neg && !m && !ng && !pq) { const c = celulaNegativa(neg);
-            return `<td class="he-dia ${c.classe} ${fds(d)}" ${abre} title="${escapar(c.dica)}">${c.texto}${aj}</td>`; }
+            // 01/12/2026: a falta parcial (o dia com batida) se marca com um clique, para incluir a batida que falta
+            return `<td class="he-dia ${c.classe} ${fds(d)}" ${abre} data-esquecida="${neg.esquecida ? 1 : 0}"
+              title="${escapar(c.dica)}">${c.texto}${letraDoPeriodo(c)}${aj}</td>`; }
           if (!m && !ng && p.trabalhou[d]) return `<td class="he-dia he-ok ${fds(d)}" ${abre}
             title="${escapar(`trabalhou ${hm(p.trabalhou[d])} — no horário, sem hora a mais nem a menos`)}">✓${aj}</td>`;
           if (!m && !ng) return `<td class="he-dia ${fds(d)}" ${abre} title="dois cliques: o espelho de ${dataBR(d)}"></td>`;
@@ -5755,12 +6337,25 @@ function fechLigarGrade() {
     c.classList.toggle("marcada", FECH_MARC.has(k));
     els("fech-he-qtd").textContent = contar(FECH_MARC.size, "hora marcada", "horas marcadas");
   };
-  els("rl-tabela").querySelectorAll("[data-he]").forEach(c => c.addEventListener("click", () => marcar(c)));
+  els("rl-tabela").querySelectorAll("[data-he]").forEach(c => c.addEventListener("click", ev => { if (!ev.shiftKey) marcar(c); }));
+  els("rl-tabela").querySelectorAll("[data-falta]").forEach(c => c.addEventListener("click", ev => {
+    if (c.hasAttribute("data-he") && !ev.shiftKey) return;       // hora extra: o clique é o de negar
+    const k = c.dataset.falta;
+    FECH_FALTA.has(k) ? FECH_FALTA.delete(k) : FECH_FALTA.add(k);
+    c.toggleAttribute("data-falta-marcada", FECH_FALTA.has(k));
+    fechFaltaContar();
+  }));
+  if (els("fech-falta-incluir")) els("fech-falta-incluir").addEventListener("click", fechFaltaIncluir);
+  if (els("fech-falta-laranja")) els("fech-falta-laranja").addEventListener("click", () => {
+    els("rl-tabela").querySelectorAll("[data-falta][data-esquecida='1']").forEach(c => { FECH_FALTA.add(c.dataset.falta); c.setAttribute("data-falta-marcada", "1"); });
+    fechFaltaContar();
+  });
   els("rl-tabela").querySelectorAll("[data-abrir-duplo]").forEach(c => c.addEventListener("dblclick", ev => {
     ev.preventDefault();
     // os dois cliques do duplo já marcaram e desmarcaram a hora: ela fica como estava
     abrirPessoaPainel(Number(c.dataset.abrirDuplo), c.dataset.dia || null, c.dataset.aba || "mes", c.dataset.competencia || null);
   }));
+  ligarCartaoDoDia(els("rl-tabela"));
   const itens = negadas => [...FECH_MARC].map(k => els("rl-tabela").querySelector(`[data-he="${k}"]`)).filter(c => c &&
     c.classList.contains("negada") === negadas).map(c => { const [id, data] = c.dataset.he.split("|");
       return {colaborador_id: Number(id), data, minutos: Number(c.dataset.min)}; });
@@ -5820,7 +6415,7 @@ function fechImprimirSupervisao() {
         <td class="func">${escapar(funcaoEVinculo(p))}</td>${dias.map(d => `<td class="${fds(d)}">${p.negadas[d] ? `<s style="color:#b00">${hm(p.negadas[d].minutos)}</s>`
           : (p.pequenas || {})[d] && !p.dias[d] ? `<span style="color:#999">(${hm(p.pequenas[d].minutos)})</span>`
           : p.dias[d] ? `<span style="color:#1d4ed8">${hm(p.dias[d])}</span>`
-          : p.negativos[d] ? (n => `<span style="color:${n.desconsiderada ? "#999" : "#b91c1c"}">${escapar(celulaNegativa(n).texto)}</span>`)(p.negativos[d])
+          : p.negativos[d] ? (n => { const c = celulaNegativa(n); return `<span style="color:${n.desconsiderada ? "#999" : "#b91c1c"}${n.esquecida ? ";border-bottom:2px dashed #d97706" : ""}">${escapar(c.texto)}</span>${c.letra ? `<span class="aj" style="color:#b91c1c">${c.letra}</span>` : ""}`; })(p.negativos[d])
           : p.trabalhou[d] ? `<span style="color:#6b7280">✓</span>` : ""}${p.ajustados[d] ? `<span class="aj">✎</span>` : ""}</td>`).join("")}<td class="tot" style="color:#1d4ed8">${hm(p.total)}</td><td class="tot" style="color:#b91c1c">${p.atrasos ? `-${hm(p.atrasos)}` : ""}</td>${RL.abater ? `<td class="tot">${hmSinal(p.saldo)}</td>` : ""}</tr>`).join("")}</tbody>
       <tfoot><tr><td class="nome">Total da obra</td><td class="func"></td>${dias.map(d => `<td class="${fds(d)}">${c(g.porDia[d])}</td>`).join("")}<td class="tot">${hm(g.total)}</td><td class="tot">${g.atrasos ? `-${hm(g.atrasos)}` : ""}</td>${RL.abater ? `<td class="tot">${hmSinal(g.saldo)}</td>` : ""}</tr></tfoot></table>
       <div class="assina"><div>Conferido por (encarregado / supervisor)</div><div>Data</div></div></div>`; }).join("")
@@ -5907,12 +6502,15 @@ async function rlMontar() {
     els("rl-tabela").innerHTML = `<div class="vazio"><b>Montando o fechamento…</b>passa pelo espelho de todo mundo — pode levar alguns segundos.</div>`;
     try {
       const filtros = {...FP_RL.valores(), vinculo: els("rl-vinculo").value, empresa: els("rl-empresa").value};
-      RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros,
+      const refazer = RL_REFAZER; RL_REFAZER = false;
+      RL = await postar("/erp/api/ponto/fechamento", {competencia: els("rl-comp").value, filtros, ...(refazer ? {refazer: true} : {}),
                                                       he_minima: els("rl-he-min").value,
                                                       calendario_todos: els("rl-cal-todos").checked ? "1" : "0",
-                                                      ...(els("rl-he-abater").dataset.mudou ? {abater: els("rl-he-abater").checked ? "1" : "0"} : {})});
+                                                      ...(els("rl-he-abater").dataset.mudou ? {abater: els("rl-he-abater").checked ? "1" : "0"} : {}),
+                                                      ...(els("rl-esquecidas").dataset.mudou ? {descontar_esquecidas: els("rl-esquecidas").checked ? "1" : "0"} : {})});
       els("rl-he-min").value = RL.he_minima || 0;
       els("rl-he-abater").checked = !!RL.abater; delete els("rl-he-abater").dataset.mudou;
+      els("rl-esquecidas").checked = !!RL.descontar_esquecidas; delete els("rl-esquecidas").dataset.mudou;
       RL.tipo = "fechamento"; RL._filtros = filtros;
       if (!FECH_PARTES.some(([c]) => c === RL_VISAO)) RL_VISAO = "supervisao";
       RL.titulo = `Fechamento da folha de ${RL.competencia.slice(5)}/${RL.competencia.slice(0, 4)}`
@@ -5936,6 +6534,7 @@ async function rlMontar() {
   } catch (e) { els("rl-tabela").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; }
   finally { b.disabled = false; b.textContent = "Montar o relatório"; }
 }
+const AVISO_ESQUECIDA = "Número ímpar de batidas: a pessoa esteve na obra e faltou bater. Confira e peça o ajuste antes de descontar.";
 const RL_TIPO_DIA = {UTIL: "dia de trabalho", DESCANSO: "descanso", FERIADO: "feriado"};
 const cpfBR = c => documento ? documento(c || "") : (c || "");
 // Cada visão: colunas [título, valor da célula em texto, classe] — a mesma lista desenha a
@@ -5947,7 +6546,9 @@ function rlColunas() {
   if (RL.tipo === "fechamento") {
     const p = [...pessoa, ["ID Fortes", l => l.id_fortes || "—", "dados"]];
     const falta = [...p, ["Dia", l => dataBR(l.data), "dados"], ["", l => l.dia_semana || ""], ["Tipo", l => l.tipo],
-      ["Horas que faltaram", l => hm(l.minutos), "num"], ["Batidas", l => l.batidas || "", "dados"]];
+      ["Horas que faltaram", l => hm(l.minutos), "num"], ["Batidas", l => l.batidas || "", "dados"],
+      // 01/12/2026, o dono: "existe uma grande chance dessa pessoa não ter faltado e apenas ter sido esquecido"
+      ["Atenção", l => l.esquecida ? "⏱️ provável batida esquecida — conferido e descontado" : "", "rl-atencao"]];
     return {ant_faltas: falta, cor_faltas_integrais: falta, cor_faltas_parciais: falta,
       ant_extras: [...p, ...[50, 60, 70, 100].map(x => [`HE ${x}%`, l => hm(l["he" + x] || 0), "num"]), ["Total", l => hm(l.minutos), "num"]],
       ant_extras_dias: [...p, ["Dia", l => dataBR(l.data), "dados"], ["", l => l.dia_semana || ""], ["Evento", l => l.rotulo],
@@ -5957,6 +6558,11 @@ function rlColunas() {
       cor_extras_quebradas: [...p, ["Evento", l => l.rotulo], ["Data", l => dataBR(l.data), "dados"],
                              ["Minutos", l => l.minutos, "num"], ["Total do período", l => hm(l.minutos_total), "num"]],
       conferencia: [...p, ["Aviso", l => l.aviso]],
+      cor_extras_quebradas_total: [...p, ["Evento", l => l.rotulo], ["Minutos somados", l => l.minutos, "num"],
+                                   ["Em horas", l => hm(l.minutos), "num"], ["Dias que somam", l => (l.dias || []).join(", ")]],
+      ant_faltas_por_pessoa: [...p, ["Faltas integrais", l => l.integrais, "num"], ["Faltas parciais", l => l.parciais, "num"],
+                              ["Total de faltas", l => l.integrais + l.parciais, "num"],
+                              ["Horas", l => hm((l.min_integrais || 0) + (l.min_parciais || 0)), "num"], ["Dias", l => (l.dias || []).join(", ")]],
       supervisao: [...p, ["Obra do dia", l => l.obra_do_dia || ""], ["Dia", l => dataBR(l.data), "dados"],
                    ["Horas extras", l => hm(l.minutos), "num"], ["Negada", l => l.negada ? `sim — ${l.negada_motivo || ""}` : ""]]}[RL_VISAO];
   }
@@ -5966,6 +6572,7 @@ function rlColunas() {
     : [...pessoa, ["Dia", l => dataBR(l.data), "dados"], ["", l => l.dia_semana], ["Tipo", l => l.tipo || "Falta"],
        ["Escala", l => l.escala || ""], ["Batidas", l => (l.batidas || []).join(" "), "dados"],
        ["Previsto", l => hm(l.previsto), "num"], ["Faltou", l => hm(l.faltou ?? l.previsto), "num"],
+       ["Atenção", l => l.esquecida ? `⏱️ provável batida esquecida: ${l.esquecida_texto || ""} — confirmar antes de descontar` : "", "rl-atencao"],
        ["Motivo", l => l.motivo || ""], ["Pedido esperando decisão", l => l.pendente || ""]];
   if (RL.tipo === "extras") return RL_VISAO === "pessoas"
     ? [...pessoa, ["Dias", l => l.dias, "num"], ["Em dia de trabalho", l => hmCelula(l.util), "num"],
@@ -5980,6 +6587,9 @@ function rlColunas() {
     ? [["Tipo", l => l.rotulo], ["Pedidos", l => l.pedidos, "num"], ["Dias no período", l => l.dias, "num"],
        ["Horas abonadas (declaração)", l => hmCelula(l.horas), "num"], ["Pessoas", l => l.pessoas, "num"]]
     : [...pessoa, ["Tipo", l => l.rotulo], ["De", l => dataBR(l.de), "dados"], ["Até", l => dataBR(l.ate), "dados"],
+       // 02/12/2026: o dia trabalhado da compensação — a coluna só aparece quando há compensação na lista
+       ...((RL.linhas || []).some(l => l.trabalhado)
+           ? [["Dia trabalhado (compensação)", l => l.trabalhado ? dataBR(l.trabalhado) : "", "dados"]] : []),
        ["Dias no período", l => l.dias, "num"], ["Horas abonadas", l => hmCelula(l.horas), "num"],
        ["Horário", l => l.periodo || ""], ...(PODE_DP ? [["CID", l => l.cid || ""]] : []),
        ["Lançado por", l => l.lancado_por || ""], ["Aprovado por", l => l.aprovado_por || ""]];
@@ -6003,13 +6613,15 @@ function rlDesenhar() {
     const ant = `${dataBR(RL.anterior.de)} a ${dataBR(RL.anterior.ate)}`, cor = `${dataBR(RL.corrente.de)} a ${dataBR(RL.corrente.ate)}`;
     els("rl-titulo").innerHTML = `${escapar(RL.titulo)} <small id="rl-sub">mês anterior ${ant} · mês corrente ${cor} · ${contar(RL.pessoas, "pessoa", "pessoas")}</small>`;
     els("rl-kpis").innerHTML = `<div class="kpis">
-        ${k("Mês anterior · faltas", `${t.ant_faltas_integrais} + ${t.ant_faltas_parciais} parc.`)}
+        ${k("Mês anterior · faltas", `${t.ant_faltas_integrais} + ${t.ant_faltas_parciais} parc.` + ((RL.ant_faltas || []).some(x => x.esquecida)
+            ? ` <small>· ⏱️ ${(RL.ant_faltas || []).filter(x => x.esquecida).length} esquecimentos conferidos</small>` : ""))}
         ${k("Mês anterior · horas extras", hm(t.ant_extras_minutos))}
         ${k("Faltas integrais (.ps)", t.cor_faltas_integrais, t.cor_faltas_integrais ? "vermelho" : "")}
-        ${k("Faltas parciais", t.cor_faltas_parciais, t.cor_faltas_parciais ? "ambar" : "")}
+        ${k("Faltas parciais", t.cor_faltas_parciais + ((RL.cor_faltas_parciais || []).some(x => x.esquecida)
+            ? ` <small>· ⏱️ ${(RL.cor_faltas_parciais || []).filter(x => x.esquecida).length} esquecimentos conferidos</small>` : ""), t.cor_faltas_parciais ? "ambar" : "")}
         ${k("HE inteiras (.ps)", `${t.cor_extras_horas} h`, "azul")}
         ${k("HE quebradas", hm(t.cor_extras_quebradas_minutos))}
-        ${k("Para conferir", t.conferencia, t.conferencia ? "ambar" : "verde")}
+        ${k("Para conferir", t.conferencia + (t.esquecidas ? ` <small>· ⏱️ ${t.esquecidas} prováveis batidas esquecidas, fora do desconto</small>` : ""), t.conferencia ? "ambar" : "verde")}
         ${RL.he_minima ? k(`HE de até ${RL.he_minima} min desconsideradas`, `${t.he_desconsideradas_dias} dia(s) · ${hm(t.he_desconsideradas_minutos)}`) : ""}
         ${RL.he_minima && t.atrasos_desconsiderados_dias ? k(`Atrasos de até ${RL.he_minima} min desconsiderados`, `${t.atrasos_desconsiderados_dias} dia(s) · ${hm(t.atrasos_desconsiderados_minutos)}`) : ""}
         ${RL.abater ? k("Atrasos abatidos das horas extras", hm(t.abatido_minutos || 0), "azul") : ""}</div>
@@ -6027,14 +6639,14 @@ function rlDesenhar() {
     els("fech-sup-imprimir").addEventListener("click", fechImprimirSupervisao);
     els("fech-resumo").addEventListener("click", () => { els("dlg-resumo").showModal(); fechResumo(); });
     els("rl-kpis").querySelectorAll("[data-fech-baixar]").forEach(b => b.addEventListener("click", () =>
-      fechBaixar(b.dataset.fechBaixar === "parte" ? RL_VISAO : b.dataset.fechBaixar)));
+      fechBaixar(b.dataset.fechBaixar === "parte" ? (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO) : b.dataset.fechBaixar)));
     els("rl-visoes").innerHTML = FECH_PARTES.map(([c, r]) => `<button type="button" class="${c === RL_VISAO ? "ativa" : ""}" data-rl-visao="${c}">${r} <small style="display:inline">${(RL[c === "supervisao" ? "he_dias" : c] || []).length}</small></button>`).join("");
     els("rl-visoes").querySelectorAll("[data-rl-visao]").forEach(b => b.addEventListener("click", () => { RL_VISAO = b.dataset.rlVisao; rlDesenhar(); }));
     els("rl-acoes").hidden = false;
     if (RL_VISAO === "supervisao") { els("rl-tabela").innerHTML = fechGradeSupervisao(); fechLigarGrade(); return; }
     const cols = rlColunas(), linhas = rlLinhas();
     els("rl-tabela").innerHTML = linhas.length ? `<table class="rl-tabela"><thead><tr>${cols.map(c => `<th class="${c[2] || ""}">${escapar(c[0])}</th>`).join("")}</tr></thead>
-      <tbody>${linhas.map(l => `<tr>${cols.map((c, i) => `<td class="${c[2] || ""}">${i === 0 && l.colaborador_id
+      <tbody>${linhas.map(l => `<tr class="${l.esquecida ? "rl-esquecida" : ""}" ${l.esquecida ? `title="${escapar(AVISO_ESQUECIDA)}"` : ""}>${cols.map((c, i) => `<td class="${c[2] || ""}">${i === 0 && l.colaborador_id
         ? eloPessoa(l.colaborador_id, l.nome, l.data || null) : escapar(String(c[1](l) ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody></table>`
       : `<div class="vazio"><b>Nada nesta parte</b>neste fechamento.</div>`;
     return;
@@ -6052,7 +6664,7 @@ function rlDesenhar() {
   els("rl-acoes").hidden = false;
   const cols = rlColunas(), linhas = rlLinhas();
   els("rl-tabela").innerHTML = linhas.length ? `<table class="rl-tabela"><thead><tr>${cols.map(c => `<th class="${c[2] || ""}">${escapar(c[0])}</th>`).join("")}</tr></thead>
-    <tbody>${linhas.map(l => `<tr>${cols.map((c, i) => `<td class="${c[2] || ""}">${i === 0 && l.colaborador_id
+    <tbody>${linhas.map(l => `<tr class="${l.esquecida ? "rl-esquecida" : ""}" ${l.esquecida ? `title="${escapar(AVISO_ESQUECIDA)}"` : ""}>${cols.map((c, i) => `<td class="${c[2] || ""}">${i === 0 && l.colaborador_id
       ? eloPessoa(l.colaborador_id, l.nome, l.data || null) : escapar(String(c[1](l) ?? ""))}${i === 0 && l.tem_documento && l.documento_id
       ? ` <button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(l.documento_id, l.sigiloso))}" data-legenda="${escapar(`${l.nome} — ${l.rotulo}`)}">📎</button>` : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`
     : `<div class="vazio"><b>Nada neste período</b>com estes filtros.</div>`;
@@ -6107,6 +6719,7 @@ rlMostrarOpcoes();
 window.addEventListener("pageshow", rlMostrarOpcoes);
 if (els("rl-comp")) { opcoesDeMes(els("rl-comp"), fechFolhaPadrao()); fechPeriodos(); els("rl-comp").addEventListener("change", fechPeriodos); }
 if (els("rl-he-abater")) els("rl-he-abater").addEventListener("change", e => { e.target.dataset.mudou = "1"; });
+if (els("rl-esquecidas")) els("rl-esquecidas").addEventListener("change", e => { e.target.dataset.mudou = "1"; });
 // o calendário geral: ligar ou desligar remonta, se o fechamento já está na tela
 if (els("rl-cal-todos")) els("rl-cal-todos").addEventListener("change", () => { if (RL && RL.tipo === "fechamento") rlMontar(); });
 els("rl-ver").addEventListener("click", rlMontar);
@@ -6313,6 +6926,21 @@ if (els("pe-lote")) {
   els("pe-nao-bate").addEventListener("click", () => peMarcarBate(false));
   els("pe-volta").addEventListener("click", () => peMarcarBate(true));
 }
+// REFAZER O DIA DAS BATIDAS DE TODOS OS VIGIAS DE UMA VEZ (30/11/2026, o dono: "preciso fazer de um em um?")
+if (els("pe-realinhar-noite")) els("pe-realinhar-noite").addEventListener("click", async () => {
+  if (!await perguntar({titulo: "Refazer o dia das batidas de todos os vigias", campos: [], textoOk: "Refazer de todos",
+    aviso: "Para cada vigia e cada pessoa com escala da noite, as batidas dos últimos 62 dias voltam a ser colocadas no dia " +
+           "de trabalho certo pela regra de hoje — o mesmo botão da pessoa, para todos de uma vez. A hora, a obra e o registro " +
+           "não mudam; mês fechado não é tocado. Pode levar alguns segundos."})) return;
+  const b = els("pe-realinhar-noite"); b.disabled = true; const txt = b.textContent; b.textContent = "⏳ Refazendo…";
+  try { const r = await postar("/erp/api/ponto/realinhar-noite", {});
+        aviso("mensagem", r.batidas
+          ? `${r.batidas} batida(s) mudaram de dia, em ${r.mudadas.length} de ${r.pessoas} pessoa(s): ${r.mudadas.join(", ")}.`
+          : r.pessoas ? `Nada mudou: as batidas das ${r.pessoas} pessoa(s) já estavam no dia certo.`
+          : "Nenhum vigia nem pessoa com escala da noite bateu ponto nos últimos 62 dias.", "ok"); }
+  catch (e) { falhou(e, "mensagem"); }
+  finally { b.disabled = false; b.textContent = txt; }
+});
 document.querySelectorAll("[data-pe-foto], [data-pe-exc], [data-pe-termo]").forEach(x => x.addEventListener("change", desenharPessoas));
 // ?termo=FALTA (o link do alerta) já abre a lista filtrada
 (() => { const t = new URLSearchParams(location.search).get("termo");
@@ -6705,7 +7333,7 @@ function desenharBanco() {
   if (!lista.length) els("b-vazio").innerHTML = `<b>Ninguém com banco de horas</b>O regime
     de cada pessoa é marcado pelo DP, em Pessoas › Banco de horas.`;
   els("b-corpo").innerHTML = lista.map(p => `<tr style="cursor:pointer" data-banco="${p.colaborador_id}">
-    <td><b>${escapar(p.nome)}</b>${p.aviso ? `<small>${escapar(p.aviso)}</small>` : ""}</td>
+    <td><b>${escapar(p.nome)}</b>${p.acordo_pendente ? ` <span class="selo aguardando" title="anexe em Pessoas › Banco de horas">⚠ acordo pendente</span>` : ""}${p.aviso ? `<small>${escapar(p.aviso)}</small>` : ""}</td>
     <td class="dados">${escapar(p.obra || "—")}</td>
     <td>${escapar(p.regime)}</td>
     <td class="dados direita" style="color:${corDoSaldo(p.saldo)}; font-weight:700">${hm(p.saldo)}</td>
@@ -6727,6 +7355,8 @@ async function abrirBanco(id) {
         <button class="link-btn" type="button" id="b-fechar">fechar</button></div>
       <div id="b-msg"></div>
       ${s.aviso ? `<div class="aviso info">${escapar(s.aviso)}</div>` : ""}
+      ${s.acordo_pendente ? `<div class="aviso">⚠ <b>Acordo pendente:</b> o banco vale, mas o acordo assinado ainda não foi anexado. Anexe em Pessoas › Banco de horas.</div>` : ""}
+      ${s.domingo_e_feriado_na_folha ? `<div class="cartao-dica">${hm(s.domingo_e_feriado_na_folha)} de hora extra em domingo e feriado ficaram fora do banco: vão para a folha.</div>` : ""}
       <div class="kpis">
         <div class="kpi estatico ${s.saldo < 0 ? "vermelho" : "verde"}"><div class="kpi-rotulo">Saldo até ontem</div>
           <div class="kpi-valor" style="color:${corDoSaldo(s.saldo)}">${hm(s.saldo)}</div>
@@ -6768,8 +7398,10 @@ async function abrirBanco(id) {
 async function lancarNoBanco(id, nome) {
   const r = await perguntar({
     titulo: `Lançar no banco de horas — ${escapar(nome)}`,
-    aviso: `Use sinal de menos para TIRAR do banco. Exemplos: saldo que a pessoa
-      trouxe de antes = <b>12:30</b>; pagamento de 10 horas = <b>-10</b>.`,
+    aviso: `Digite as horas. <b>Pagamento</b> tira do banco e <b>desconto em folha</b> põe (o sinal vem do tipo).
+      Os dois vão para o fechamento da folha do mês da data: o pagamento como hora extra, o desconto como hora
+      descontada. Saldo inicial e correção valem como digitados — use sinal de menos para tirar.<br>
+      Exemplos: saldo que a pessoa trouxe de antes = <b>12:30</b>; pagamento de 10 horas = <b>10</b>.`,
     campos: [
       {nome: "data", rotulo: "Data", tipo: "date", valor: hojeISO(), obrigatorio: true, largura: 1},
       {nome: "horas", rotulo: "Horas", obrigatorio: true, largura: 1, exemplo: "ex.: 1:30 ou -2,5"},
@@ -6922,7 +7554,7 @@ function desenharAlertas() {
           ? `<button type="button" class="link-btn elo" data-a-incluir="${a.id}">➕ incluir a batida que faltou</button>` : "";
         const validar = ["PEDIDO_PARADO", "BATIDA_EM_ANALISE_PARADA"].includes(a.codigo)
           ? `<a class="elo" href="/erp/ponto/pendencias">ir para as Validações</a>` : "";
-        const aparelho = ["APARELHO_PENDENTE", "APARELHO_VENCENDO", "TENTATIVAS_DE_CPF", "CAMERA_TRAVADA"].includes(a.codigo)
+        const aparelho = ["APARELHO_PENDENTE", "APARELHO_VENCENDO", "TENTATIVAS_DE_CPF", "CAMERA_TRAVADA", "BATIDA_RECUSADA_APARELHO"].includes(a.codigo)
           ? `<a class="elo" href="/erp/ponto/configuracao#aparelhos">ver os aparelhos</a>` : "";
         const rosto = a.codigo === "ROSTO_NAO_CONFERE" && a.colaborador_id
           ? `<button type="button" class="link-btn elo" data-abrir-pessoa="${escapar(a.colaborador_id)}" data-aba="rosto">conferir o rosto e a foto de cadastro</button>` : "";
@@ -7083,7 +7715,7 @@ const ALERTA_DE_DIA = new Set(["FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COM
   "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H", "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO",
   "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO", "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA",
   "SEM_FOTO", "FOTO_ESCURA", "FOTO_REPETIDA", "CAMERA_TRAVADA", "ROSTO_NAO_CONFERE", "QR_ANTIGO_USADO",
-  "BATIDA_RECUSADA_FORA_DA_OBRA", "DOIS_LUGARES", "BATIDA_EM_ANALISE_PARADA"]);
+  "BATIDA_RECUSADA_FORA_DA_OBRA", "BATIDA_RECUSADA_APARELHO", "DOIS_LUGARES", "BATIDA_EM_ANALISE_PARADA"]);
 // "incluir a batida que faltou": o dia da pessoa diz qual faltou e a hora que a escala previa — o pedido já vem com ela
 els("a-grupos").addEventListener("click", async ev => {
   const b = ev.target.closest("[data-a-incluir]");
@@ -7815,7 +8447,8 @@ function epContar() {
 async function epAplicar() {
   const escala = (ESCALAS || []).find(e => String(e.id) === els("ep-nova").value);
   if (!escala || !EP_MARCADAS.size) return;
-  const desde = els("ep-desde").value;
+  const desde = await conferirInicioDaEscala([...EP_MARCADAS], els("ep-desde").value);
+  if (!desde) return;
   let base = null;
   const campos = [];
   const r = await perguntar({titulo: `Aplicar a escala ${escapar(escala.nome)} — ${contar(EP_MARCADAS.size, "pessoa", "pessoas")}`,
@@ -8153,7 +8786,92 @@ async function apagarFeriado(f) {
 }
 
 // ------------------------------------------------- 4. fechamento do mês
+{# ⚑ 01/12/2026 — fechamento parcial, automático (dia N) e liberação de 30 minutos. #}
+async function carregarFechamento() {
+  let f;
+  try { f = await api("/erp/api/ponto/travas"); } catch (e) { erroNoCartao("c-fechamento", e); return; }
+  const lib = f.liberacao;
+  els("c-fechamento").innerHTML = `
+    ${lib ? `<div class="aviso alerta" style="margin-bottom:8px"><b>🔓 Liberado até
+      ${escapar(quando(lib.ate))}</b> por ${escapar(lib.por)} — “${escapar(lib.motivo)}”. Depois disso fecha sozinho.
+      ${PODE_LIBERAR_FECHAMENTO ? `<button class="link-btn" type="button" id="fc-encerrar">fechar agora</button>` : ""}</div>` : ""}
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+      <span><b>Fechado até:</b> ${f.corte ? `<span class="selo bloqueado">${escapar(dataBR(f.corte))}</span>`
+        : `<span class="suave">nenhuma data (só os meses fechados)</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-corte">Fechar até uma data…</button>` : ""}
+      <span style="margin-left:12px"><b>Compensação fechada até:</b> ${f.corte_compensacao
+        ? `<span class="selo bloqueado">${escapar(dataBR(f.corte_compensacao))}</span>`
+        : `<span class="suave">—</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-comp">Fechar a compensação até…</button>` : ""}
+      <span style="margin-left:12px"><b>Automático:</b> ${f.dia_automatico
+        ? `todo dia <b>${f.dia_automatico}</b> o mês anterior fecha sozinho` : `<span class="suave">desligado</span>`}</span>
+      ${PODE_FECHAR ? `<button class="btn secundario" type="button" id="fc-auto">${f.dia_automatico ? "Mudar…" : "Ligar…"}</button>` : ""}
+      ${PODE_LIBERAR_FECHAMENTO && !lib ? `<button class="btn" type="button" id="fc-liberar"
+        title="Abre tudo por ${f.minutos_da_liberacao} minutos e fecha sozinho">🔓 Liberar por ${f.minutos_da_liberacao} minutos…</button>` : ""}
+    </div>
+    ${(f.historico || []).length ? `<details style="margin-top:6px"><summary><small>o que mudou no fechamento</small></summary>
+      <table><tbody>${f.historico.map(h => `<tr><td class="dados" style="white-space:nowrap">${escapar(quando(h.em))}</td>
+        <td>${escapar(h.o_que)}</td><td><small>${escapar(h.por)}</small></td>
+        <td class="desc">${escapar(h.motivo || "")}</td></tr>`).join("")}</tbody></table></details>` : ""}`;
+  const liga = (id, fn) => { if (els(id)) els(id).addEventListener("click", fn); };
+  liga("fc-corte", async () => {
+    const r = await perguntar({titulo: "Fechamento parcial",
+      aviso: "Todo dia até a data fica travado: pedido, ajuste, compensação, decisão de batida e banco "
+           + "de horas. Os dias depois continuam abertos. Deixe em branco para tirar o fechamento parcial.",
+      campos: [{nome: "ate", rotulo: "Fechado até", tipo: "date", valor: f.corte || ""},
+               {nome: "motivo", rotulo: "Motivo (obrigatório para destravar dias)", tipo: "textarea", linhas: 2}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/corte", r); aviso("mensagem", "Fechamento gravado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-comp", async () => {
+    const r = await perguntar({titulo: "Fechar só a compensação",
+      aviso: "Nenhuma compensação pode usar um dia até esta data — nem como folga, nem como o dia "
+           + "trabalhado que paga a folga —, porque a hora extra desses dias já foi paga na folha. Vale para "
+           + "pedir e para aprovar. Ajuste, atestado e o resto continuam abertos. Em branco tira a trava.",
+      campos: [{nome: "ate", rotulo: "Compensação fechada até", tipo: "date", valor: f.corte_compensacao || ""},
+               {nome: "motivo", rotulo: "Motivo (obrigatório para destravar dias)", tipo: "textarea", linhas: 2}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/compensacao", r); aviso("mensagem", "Trava da compensação gravada.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento();
+  });
+  liga("fc-auto", async () => {
+    const r = await perguntar({titulo: "Fechamento automático do mês",
+      aviso: "A partir deste dia de cada mês, o mês anterior fica fechado sozinho. Mês reaberto à mão, com "
+           + "motivo, não volta a fechar sozinho. Deixe em branco para desligar.",
+      campos: [{nome: "dia", rotulo: "Dia do mês (1 a 28)", valor: String(f.dia_automatico || 10)}],
+      textoOk: "Gravar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/automatico", r); aviso("mensagem", "Gravado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-liberar", async () => {
+    const r = await perguntar({titulo: `Liberar por ${f.minutos_da_liberacao} minutos`,
+      aviso: `Tudo o que está fechado (meses e o fechamento parcial) fica aberto por ${f.minutos_da_liberacao}
+        minutos, para lançar o que for necessário. Depois fecha sozinho. Fica registrado com o seu nome e o motivo.`,
+      campos: [{nome: "motivo", rotulo: "O que precisa ser lançado", tipo: "textarea", linhas: 2, obrigatorio: true}],
+      textoOk: "Liberar"});
+    if (!r) return;
+    try { await postar("/erp/api/ponto/travas/liberar", r); aviso("mensagem", "Liberado.", "ok"); }
+    catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+  liga("fc-encerrar", async () => {
+    try { await postar("/erp/api/ponto/travas/liberar", {encerrar: true}); } catch (e) { falhou(e); }
+    await carregarFechamento(); await carregarCompetencias();
+  });
+}
+
 async function carregarCompetencias() {
+  if (els("c-fechamento") && !els("c-fechamento").dataset.lido) {
+    els("c-fechamento").dataset.lido = "1";
+    carregarFechamento();
+  }
   let lista;
   try {
     lista = (await api("/erp/api/ponto/competencias")).competencias;
@@ -8161,8 +8879,8 @@ async function carregarCompetencias() {
   els("c-competencias").innerHTML = `<table><thead><tr><th class="sem-ordem">Mês</th>
       <th class="sem-ordem">Situação</th><th class="sem-ordem">Fechado por</th><th class="sem-ordem">Reaberto por</th>
       <th class="sem-ordem"></th></tr></thead><tbody>
-    ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b></td>
-      <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado</span>` : `<span class="selo aprovado">aberto</span>`}</td>
+    ${lista.map(c => `<tr><td class="dados"><b>${mesBR(c.competencia)}</b>${c.de ? `<small>${dataBR(c.de).slice(0, 5)} a ${dataBR(c.ate).slice(0, 5)}</small>` : ""}</td>
+      <td>${c.situacao === "FECHADA" ? `<span class="selo bloqueado">fechado${c.automatico ? " (automático)" : ""}</span>` : `<span class="selo aprovado">aberto</span>`}</td>
       <td>${c.fechada_por ? `${escapar(c.fechada_por)}<small>${escapar(quando(c.fechada_em))}</small>` : `<span class="suave">—</span>`}</td>
       <td>${c.reaberta_por ? `${escapar(c.reaberta_por)}<small>${escapar(quando(c.reaberta_em))}</small>
           ${c.motivo ? `<small>“${escapar(c.motivo)}”</small>` : ""}` : `<span class="suave">—</span>`}</td>
@@ -8171,15 +8889,17 @@ async function carregarCompetencias() {
         : `<button class="btn secundario" type="button" data-fechar-mes="${escapar(c.competencia)}">Fechar</button>`) : ""}</td>
     </tr>`).join("")}</tbody></table>`;
   els("c-competencias").querySelectorAll("[data-fechar-mes]").forEach(b =>
-    b.addEventListener("click", () => fecharMes(b.dataset.fecharMes)));
+    b.addEventListener("click", () => fecharMes(b.dataset.fecharMes, lista.find(c => c.competencia === b.dataset.fecharMes))));
   els("c-competencias").querySelectorAll("[data-reabrir-mes]").forEach(b =>
     b.addEventListener("click", () => reabrirMes(b.dataset.reabrirMes)));
 }
 
-async function fecharMes(comp) {
-  const r = await perguntar({titulo: `Fechar ${mesBR(comp)}`,
+async function fecharMes(comp, c) {
+  // 01/12/2026: o mês da folha vai do dia 26 ao 25 — o aviso diz os dias que travam
+  const dias = c && c.de ? ` (de ${dataBR(c.de)} a ${dataBR(c.ate)})` : "";
+  const r = await perguntar({titulo: `Fechar ${mesBR(comp)}${dias}`,
     aviso: `Fechado, ninguém registra pedido, decide batida em análise ou lança no banco
-      de horas de ${mesBR(comp)}. Confira antes se não há pendência do mês. Dá para reabrir depois, com motivo.`,
+      de horas da folha de ${mesBR(comp)}${dias}. Confira antes se não há pendência. Dá para reabrir depois, com motivo.`,
     campos: [], textoOk: "Fechar o mês"});
   if (!r) return;
   try {

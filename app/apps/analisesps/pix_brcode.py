@@ -216,3 +216,99 @@ def qr_png_bytes(payload: str, box_size: int = 8, border: int = 2) -> bytes:
     buf = io.BytesIO()
     qr.make_image(fill_color="black", back_color="white").save(buf, format="PNG")
     return buf.getvalue()
+
+# ---------------------------------------------------------------------------
+# O "GERAR PIX" DA TELA (05/12/2026)
+#
+# O dono: *"eu vou adicionar uma chave Pix, um valor (…) o tipo de chave Pix varia
+# (…) copia e cola, CPF, e-mail e etc. (…) se for um CPF, que gere o QR Code e o Pix
+# copia e cola. Se eu já tiver colocado um Pix copia e cola, aí gera só o QR Code."*
+# ---------------------------------------------------------------------------
+ROTULO_DO_TIPO = {"cpf": "CPF", "cnpj": "CNPJ", "email": "e-mail", "telefone": "telefone",
+                  "aleatoria": "chave aleatória"}
+
+
+def _campos_tlv(payload: str) -> dict:
+    """Os campos do primeiro nível do copia e cola (`{"54": "150.00", …}`); {} se não
+    der para ler."""
+    campos, i = {}, 0
+    try:
+        while i + 4 <= len(payload):
+            idv, tam = payload[i:i + 2], int(payload[i + 2:i + 4])
+            campos[idv] = payload[i + 4:i + 4 + tam]
+            i += 4 + tam
+    except ValueError:
+        return {}
+    return campos
+
+
+def tipo_da_chave(chave_normalizada: str) -> str:
+    """O tipo, pelo formato que `normalizar_chave` devolveu."""
+    c = chave_normalizada or ""
+    if c.startswith("+"):
+        return "telefone"
+    if "@" in c:
+        return "email"
+    if re.fullmatch(r"\d{11}", c):
+        return "cpf"
+    if re.fullmatch(r"\d{14}", c):
+        return "cnpj"
+    if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", c):
+        return "aleatoria"
+    return ""
+
+
+def gerar_para_tela(chave: str, valor="", tipo: str = "", nome: str = "") -> dict:
+    """`{"payload", "qr" (PNG em base64), "resumo", "aviso", "so_qr"}`. Levanta
+    ValueError com a frase para a tela quando não dá."""
+    import base64
+    bruta = (chave or "").strip()
+    if not bruta:
+        raise ValueError("Informe a chave Pix (ou cole o Pix copia e cola).")
+    if tipo == "copia_cola" or (not tipo and eh_copia_cola(bruta)):
+        payload = re.sub(r"[\r\n\t]", "", bruta)
+        if not payload.startswith("000201"):
+            raise ValueError("Isto não parece um Pix copia e cola (ele começa com 000201).")
+        campos = _campos_tlv(payload)
+        quanto = campos.get("54", "")
+        dentro = chave_de_dentro(payload) or ""
+        avisos = []
+        if not validar_payload(payload)["crc_ok"]:
+            avisos.append("O código não fecha (o dígito de conferência do fim não bate) — "
+                          "o banco deve recusar. Confira se ele foi copiado inteiro.")
+        if str(valor or "").strip():
+            try:
+                if not quanto or formatar_valor(valor) != f"{float(quanto):.2f}":
+                    avisos.append("O valor digitado foi ignorado: num copia e cola, vale o "
+                                  "valor que está dentro dele"
+                                  + (f" (R$ {quanto})." if quanto else " (nenhum — quem paga digita)."))
+            except ValueError:
+                pass
+        resumo = ("Copia e cola recebido — gerado só o QR Code. "
+                  + (f"Valor dentro dele: R$ {quanto}. " if quanto else "Sem valor dentro: quem paga digita. ")
+                  + (f"Chave: {dentro}." if dentro else ""))
+        so_qr = True
+    else:
+        if not str(valor or "").strip():
+            raise ValueError("Informe o valor.")
+        try:
+            feito = gerar_pix(bruta, valor, nome=(nome or "").strip() or "RECEBEDOR",
+                              tipo_chave=tipo or None)
+        except ValueError:
+            raise ValueError("Não entendi o valor. Use, por exemplo, 1.250,00.")
+        if float(feito["valor"]) <= 0:
+            raise ValueError("O valor precisa ser maior que zero.")
+        payload, avisos = feito["payload"], []
+        tipo_achado = tipo or tipo_da_chave(feito["chave"])
+        if tipo_achado == "cpf" and not _cpf_valido(feito["chave"]):
+            avisos.append("Este CPF não passa na conferência dos dígitos — confira a chave.")
+        if not tipo_achado:
+            avisos.append("Não reconheci o tipo da chave. Se o banco recusar, escolha o tipo "
+                          "na lista e gere de novo.")
+        resumo = (f"Chave ({ROTULO_DO_TIPO.get(tipo_achado, 'tipo não reconhecido')}): "
+                  f"{feito['chave']} · valor R$ "
+                  + f"{float(feito['valor']):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                  + ".")
+        so_qr = False
+    return {"payload": payload, "qr": base64.b64encode(qr_png_bytes(payload)).decode("ascii"),
+            "resumo": resumo, "aviso": " ".join(avisos), "so_qr": so_qr}

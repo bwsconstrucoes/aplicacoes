@@ -1169,6 +1169,17 @@ def _executar_em_fases(plans: List[ExecutionPlan], card_data: dict, payload: dic
                 plan.responses['fila_zapi'] = enqueue_failure(plan, 'zapi', 'zapi_exception', str(e), payload)
                 plan.whatsapp_messages = []
 
+    # ── Fase 6: a cópia do comprovante para quem acompanha a obra ─────────────
+    #
+    # ⚑ FORA DO `enviar_whatsapp`, DE PROPÓSITO (02/12/2026). Na primeira versão
+    # a cópia ficava dentro da fase 5 — e a tela de Comprovantes do Análise de
+    # SPs manda a baixa com `enviar_whatsapp: False` (não quer mensagem para
+    # fornecedor). Resultado, achado pelo dono no mesmo dia: comprovante baixado,
+    # grupo cadastrado, e nenhuma cópia — nem registro dela. A cópia é outro
+    # efeito, ligado só pelo cadastro em Mensagens › Encaminhar comprovantes.
+    for plan in confirmados:
+        _copiar_comprovante_para_a_obra(plan)
+
     return saida
 
 
@@ -1357,6 +1368,24 @@ def _executar_pipefy_batch(mutations: List[str]) -> List[dict]:
         except Exception as e:
             resultados.append({'ok': False, 'error': str(e)})
     return resultados
+
+
+def _copiar_comprovante_para_a_obra(plan) -> None:
+    """A cópia do comprovante para quem acompanha a obra (02/12/2026, área
+    Mensageria — Mensagens › Encaminhar comprovantes). Sai em segundo plano,
+    com o MESMO texto que o responsável recebe. Nunca derruba nem atrasa a
+    baixa: qualquer falha vai para o log e a baixa segue."""
+    try:
+        from .zapi import dados_do_pagamento
+        from app.apps.mensageria import comprovantes
+        pagamento = dados_do_pagamento(plan)
+        if not pagamento['centros']:
+            return
+        comprovantes.encaminhar(sp=str(plan.match.id), centros=pagamento['centros'],
+                                mensagem=pagamento['mensagem'], arquivo_url=pagamento['link'])
+        plan.responses['copia_obra'] = 'encaminhada para a Mensageria'
+    except Exception as e:  # noqa: BLE001
+        plan.responses['copia_obra'] = f'falhou: {str(e)[:200]}'
 
 
 def _executar_zapi(msgs: list, payload: dict):

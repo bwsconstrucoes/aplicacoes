@@ -365,7 +365,7 @@ def test_confirmar_que_continua_antes_do_ultimo_dia_e_recusado(mundo):
     assert _estado(r, "CONTINUIDADE") == "AGUARDANDO"
     with pytest.raises(ErroValidacao) as e:
         proc.confirmar_continuidade(mundo["s"], r, {
-            "continua": "1", "tipo_contrato": "AUTONOMO_RPA"}, mundo["dp"])
+            "continua": "1", "tipo_contrato": "AUTONOMO_RPA", "valor_diaria": "120"}, mundo["dp"])
     assert "ainda não chegou" in str(e.value)
 
 
@@ -470,7 +470,8 @@ def test_a_rescisao_pedida_DEPOIS_de_virar_prestador_usa_a_carteira(mundo):
     r = _desligamento(mundo, continua="Sim, continua como prestador de serviço",
                       saida=ultimo, ultimo=ultimo)
     proc.confirmar_continuidade(s, r, {"continua": "1",
-                                       "tipo_contrato": "AUTONOMO_RPA"},
+                                       "tipo_contrato": "AUTONOMO_RPA",
+                                       "valor_diaria": "120"},
                                 mundo["dp"])
     s.flush()
     ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO",
@@ -515,11 +516,13 @@ def test_mandar_para_assinar_sem_o_arquivo_da_contabilidade_pede_confirmacao(mun
 # ---------------------------------------------------------------------------
 # O AVISO PRÉVIO ASSINADO ANTES DA CONTABILIDADE (20/11/2026, noite)
 # ---------------------------------------------------------------------------
-def test_o_aviso_nasce_no_atendimento_e_trava_a_rescisao_ate_voltar(mundo):
-    """Ele: *"o DP analisou, concordou, aí aquele documento retorna para quem
-    pediu para ele coletar a assinatura do colaborador (…) O DP verifica e
-    manda para frente, para a contabilidade. Já com o aviso assinado."*"""
-    from app.apps.erp.core import termos
+def test_o_aviso_nasce_no_atendimento_e_corre_em_paralelo_com_a_rescisao(mundo):
+    """O aviso nasce no atendimento (20/11/2026) e, desde 02/12/2026, NÃO trava
+    mais a rescisão. Ele: *"enquanto a gente aguarda a assinatura do aviso, a
+    gente já poder mandar um e-mail à contabilidade solicitando a rescisão."*
+    O e-mail diz que o aviso segue; quando ele volta assinado depois de a
+    rescisão ter ido, nasce o complemento que o leva."""
+    from app.apps.erp.core import desligamento_processo as svc_desl, termos
     s = mundo["s"]
     r = _desligamento(mundo, assinar_aviso=False, ultimo=HOJE + dt.timedelta(days=5))
     sid = r["id"]
@@ -529,16 +532,53 @@ def test_o_aviso_nasce_no_atendimento_e_trava_a_rescisao_ate_voltar(mundo):
     assert _estado(_ler(mundo, sid), "AVISO") == "AGUARDANDO"
     # a obra vê o documento para levar à pessoa
     assert any(x["id"] == t_["id"] for x in termos.pendentes(s, None))
-    with pytest.raises(ErroValidacao, match="aviso prévio ainda não voltou"):
+    # a rescisão sai sem esperar, dizendo que o aviso segue
+    sol = svc.ler(s, sid)
+    ped = svc_desl._pedido_a_contabilidade(s, sol) or svc_desl.montar_rescisao(s, sol, mundo["dp"])
+    corpo = s.execute(text("SELECT corpo FROM dp_pedidos WHERE id = :i"),
+                      {"i": ped["id"]}).scalar()
+    assert "Aviso prévio: está com a obra" in corpo and t_["numero"] in corpo
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO' WHERE id = :i"),
+              {"i": ped["id"]})
+    # o aviso volta assinado: nasce o complemento, uma vez só
+    _assina_aviso(mundo, sid)
+    svc.termo_voltou(s, t_["id"], mundo["dp"])
+    svc.termo_voltou(s, t_["id"], mundo["dp"])
+    comp = s.execute(text("""SELECT id, corpo, situacao FROM dp_pedidos
+                              WHERE solicitacao_id = :s AND template = 'AVISO_ASSINADO'"""),
+                     {"s": sid}).mappings().all()
+    assert len(comp) == 1 and comp[0]["situacao"] == "RASCUNHO"
+    assert "aviso prévio assinado" in comp[0]["corpo"].lower()
+    assert _estado(_ler(mundo, sid), "AVISO") == "FEITO"
+
+
+def test_o_aviso_que_volta_com_a_rescisao_em_rascunho_troca_a_linha(mundo):
+    """Se a rescisão ainda não saiu, não há complemento: o aviso assinado vai
+    anexo nela, e a linha do corpo passa a dizer que segue anexo."""
+    from app.apps.erp.core import desligamento_processo as svc_desl, termos
+    s = mundo["s"]
+    sid = _desligamento(mundo, assinar_aviso=False,
+                        ultimo=HOJE + dt.timedelta(days=5))["id"]
+    sol = svc.ler(s, sid)
+    ped = svc_desl._pedido_a_contabilidade(s, sol) or svc_desl.montar_rescisao(s, sol, mundo["dp"])
+    _assina_aviso(mundo, sid)
+    svc.termo_voltou(s, termos.do_pedido(s, sid)["id"], mundo["dp"])
+    corpo = s.execute(text("SELECT corpo FROM dp_pedidos WHERE id = :i"),
+                      {"i": ped["id"]}).scalar()
+    assert "Aviso prévio assinado:" in corpo and "está com a obra" not in corpo
+    assert not s.execute(text("SELECT 1 FROM dp_pedidos WHERE solicitacao_id = :s "
+                              "AND template = 'AVISO_ASSINADO'"), {"s": sid}).first()
+
+
+def test_o_pedido_de_demissao_continua_esperando_a_carta(mundo):
+    """25/11/2026: sem a carta não há pedido de demissão — essa trava fica."""
+    s = mundo["s"]
+    sid = _desligamento(mundo, forma="À Pedido do Colaborador",
+                        assinar_aviso=False)["id"]
+    with pytest.raises(ErroValidacao, match="carta"):
         svc_ct.abrir(s, {"template": "DESLIGAMENTO",
                          "colaborador_id": mundo["carteira"].id,
                          "solicitacao_id": sid, "dados": {}}, mundo["dp"])
-    _assina_aviso(mundo, sid)
-    assert _estado(_ler(mundo, sid), "AVISO") == "FEITO"
-    ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO",
-                           "colaborador_id": mundo["carteira"].id,
-                           "solicitacao_id": sid, "dados": {}}, mundo["dp"])
-    assert "Aviso prévio assinado" in ped["corpo"]
 
 
 def test_assinar_na_tela_pede_o_pin_da_pessoa_e_gera_o_pdf(mundo, monkeypatch):
@@ -746,6 +786,9 @@ def _pedido_de_demissao(mundo, cumpre=None):
              "continua_prestador": "Não, está saindo da empresa"}
     if cumpre is not None:
         dados["cumpre_aviso"] = cumpre
+        # 04/12/2026: saindo de imediato, a obra diz o último dia trabalhado
+        if cumpre.startswith("Não"):
+            dados["trabalha_ate"] = HOJE.isoformat()
     return svc.abrir(mundo["s"], dados, mundo["obra_user"])
 
 
@@ -852,3 +895,118 @@ def test_o_pdf_da_recusa_traz_cpf_e_assinatura_das_testemunhas():
     texto = "".join(p.get_text() for p in doc)
     assert "714.602.380-01" in texto and "286.255.878-87" in texto
     assert sum(len(p.get_image_info()) for p in doc) >= 2, "as duas assinaturas"
+
+
+# ---------------------------------------------------------------------------
+# 01/12/2026 — a documentação que voltou POR FORA não é mais cobrada
+# ---------------------------------------------------------------------------
+def _rescisao_enviada(mundo, *, prazo):
+    s = mundo["s"]
+    r = _desligamento(mundo, ultimo=HOJE + dt.timedelta(days=5))
+    ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+                           "solicitacao_id": r["id"],
+                           "dados": {"forma_desligamento": "AVISO_TRABALHADO"}}, mundo["dp"])
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = :p WHERE id = :i"),
+              {"p": prazo, "i": ped["id"]})
+    return r["id"], ped["id"]
+
+
+def test_marcar_que_foi_para_a_obra_da_a_documentacao_como_devolvida(mundo):
+    """Ele: *"nós já avançamos a etapa (…) ele tá cobrando algo da contabilidade
+    mas que já afirmamos ter encaminhado pra obra."*"""
+    s = mundo["s"]
+    sid, pid = _rescisao_enviada(mundo, prazo=HOJE + dt.timedelta(days=3))
+    proc.marcar(s, _ler(mundo, sid), {"passo": "ENCAMINHADA", "acao": "feito",
+                "observacao": "enviado e recebido assinado pelo WhatsApp"}, mundo["dp"])
+    s.flush()
+    sol = _ler(mundo, sid)
+    assert _estado(sol, "DOCUMENTACAO") == "FEITO"
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar() == "RESPONDIDO"
+
+
+def test_o_agente_nao_cobra_a_rescisao_que_ja_foi_para_a_obra(mundo, monkeypatch):
+    """O caso que já estava marcado antes do conserto: o agente, ao ver vencido,
+    dá como devolvido em vez de cobrar."""
+    from app.apps.erp.core import agente_dp
+    s = mundo["s"]
+    sid, pid = _rescisao_enviada(mundo, prazo=HOJE - dt.timedelta(days=2))
+    proc._gravar(s, sid, "ENCAMINHADA", "FEITO", mundo["dp"], observacao="pelo WhatsApp")
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('cobranca','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    cobrados = []
+    monkeypatch.setattr(svc_ct, "cobrar", lambda s_, i, u, **k: cobrados.append(i) or {"cobrou": True})
+    agente_dp.rodar_cobranca(s, None, hoje=HOJE if HOJE.weekday() < 5 else HOJE - dt.timedelta(days=HOJE.weekday() - 4))
+    assert pid not in cobrados
+    assert s.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar() == "RESPONDIDO"
+
+
+def test_o_papel_para_imprimir_tem_o_texto_e_as_linhas_de_assinatura(mundo):
+    """02/12/2026 — ele: *"eu queria que a gente pudesse gerar o papel aqui
+    também. Um modelozinho (…) encaminhar o PDF para o pessoal da obra
+    imprimir."* Só lê o termo: não muda situação nem número."""
+    from app.apps.erp.core import termos
+    s = mundo["s"]
+    sid = _desligamento(mundo, assinar_aviso=False)["id"]
+    t_ = termos.do_pedido(s, sid)
+    pdf = termos.papel_para_imprimir(t_)
+    assert pdf.startswith(b"%PDF") and len(pdf) > 1000
+    depois = termos.do_pedido(s, sid)
+    assert depois["id"] == t_["id"] and depois["situacao"] == "ABERTO"
+
+
+def test_passar_a_prestador_exige_os_minimos_de_uma_vez(mundo):
+    """02/12/2026 — ele: *"pergunta o tipo de vínculo, mas não coloca como
+    obrigatório. Aí você coloca confirmar, pensa que resolveu e na verdade não
+    resolveu."* Sem tipo de contrato e sem valor, recusa dizendo os dois."""
+    s = mundo["s"]
+    ultimo = HOJE - dt.timedelta(days=1)
+    r = _desligamento(mundo, continua="Sim, continua como prestador de serviço",
+                      saida=ultimo, ultimo=ultimo)
+    with pytest.raises(ErroValidacao) as e:
+        proc.confirmar_continuidade(s, r, {"continua": "1"}, mundo["dp"])
+    assert "tipo de contrato" in str(e.value) and "valor da diária" in str(e.value)
+    assert _estado(r, "CONTINUIDADE") != "FEITO"
+
+
+def test_sem_trabalhar_o_aviso_a_obra_diz_o_ultimo_dia_trabalhado(mundo):
+    """04/12/2026 — ele: *"o problema é quando não se vai trabalhar o aviso ou
+    quando o aviso é indenizado (…) impacta no último dia trabalhado.
+    Consequentemente, impacta em alimentação e transporte."* No indenizado e no
+    pedido com saída imediata a obra informa o último dia em que a pessoa
+    trabalhou; é ele que vai para a janela do DP (e daí para o ponto e o
+    auxílio). Datas relativas a hoje."""
+    from app.apps.erp.core import dp_analise
+    s = mundo["s"]
+    aviso = HOJE - dt.timedelta(days=2)
+    base = {"tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+            "forma_desligamento": "Demissão com Aviso Indenizado",
+            "aviso_previo": aviso.isoformat(),
+            "continua_prestador": "Não, está saindo da empresa"}
+    with pytest.raises(ErroValidacao, match="Último dia"):
+        svc.abrir(s, dict(base), mundo["obra_user"])
+    # avisada de manhã, foi embora: o último dia trabalhado é a véspera do aviso
+    vespera = aviso - dt.timedelta(days=1)
+    p = svc.abrir(s, {**base, "trabalha_ate": vespera.isoformat()}, mundo["obra_user"])
+    sug = dp_analise.sugestoes_do_desligamento(s, svc.ler(s, p["id"]))
+    assert sug["valores"]["ultimo_dia"] == vespera.isoformat()
+    assert "a obra informou" in sug["explicacoes"]["ultimo_dia"]
+    # a saída continua sendo a projeção do aviso
+    assert sug["valores"]["data_saida"] > aviso.isoformat()
+
+
+def test_no_pedido_de_demissao_que_trabalha_o_aviso_a_pergunta_nao_e_exigida(mundo):
+    s = mundo["s"]
+    p = svc.abrir(s, {
+        "tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+        "forma_desligamento": "À Pedido do Colaborador",
+        "aviso_previo": HOJE.isoformat(),
+        "cumpre_aviso": "Sim — vai trabalhar os 30 dias do aviso",
+        "continua_prestador": "Não, está saindo da empresa"}, mundo["obra_user"])
+    assert p["id"]
+    with pytest.raises(ErroValidacao, match="Último dia"):
+        svc.abrir(s, {
+            "tipo": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+            "forma_desligamento": "À Pedido do Colaborador",
+            "aviso_previo": HOJE.isoformat(),
+            "cumpre_aviso": "Não — sai de imediato (pede dispensa do aviso)",
+            "continua_prestador": "Não, está saindo da empresa"}, mundo["obra_user"])

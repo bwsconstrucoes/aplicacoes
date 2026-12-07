@@ -22,9 +22,53 @@ def solicitar_competencia(telefone: str):
         "📄 *Solicitação de Contracheque*\n\n"
         "Para qual competência?\n\n"
         f"• `{mes_atual}` — mês atual\n"
-        f"• `{mes_ant}` — mês anterior\n\n"
+        f"• `{mes_ant}` — mês anterior\n"
+        + _linhas_do_13() + "\n"
         "Digite no formato *MM/AAAA*:"
     )
+
+
+def _linhas_do_13() -> str:
+    """A opção do 13º, só quando o arquivo está na pasta (01/12/2026). Falhou,
+    some a linha — o menu do mês nunca cai por causa dela."""
+    try:
+        from .. import decimo_terceiro
+        return decimo_terceiro.linhas_do_menu()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[contracheque] 13º: menu sem a opção: {e!r}")
+        return ""
+
+
+def entregar_13_em_background(telefone: str, colaborador: dict, ano: int, parcela: str, arquivo: str):
+    """O 13º: baixa o arquivo dele, recorta pelo CPF e envia (01/12/2026)."""
+    from .. import decimo_terceiro
+    nome = colaborador.get('nome', 'Colaborador')
+    recorte = None
+    try:
+        recorte, motivo = decimo_terceiro.recortar(arquivo, colaborador.get('cpf', ''))
+        if not recorte:
+            zapi_sender.enviar_texto(telefone, decimo_terceiro.indisponivel(ano, parcela)
+                                     if motivo == "sem_arquivo"
+                                     else decimo_terceiro.nao_achado_no_arquivo(ano, parcela))
+            return
+        resultado = zapi_sender.enviar_documento_bytes(
+            telefone, recorte, decimo_terceiro.nome_do_arquivo(ano, parcela, nome),
+            decimo_terceiro.legenda(ano, parcela, nome))
+        if resultado.get('ok'):
+            zapi_sender.enviar_texto(
+                telefone,
+                "✅ Contracheque enviado!\n\n"
+                "Para outra solicitação, envie *1* ou `contracheque`.\n"
+                "Para encerrar, envie `sair`."
+            )
+        else:
+            logger.error(f"[contracheque] 13º: falha no envio: {resultado}")
+            zapi_sender.enviar_texto(telefone, "❌ Erro ao enviar o arquivo. Tente novamente.")
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"[contracheque] 13º: erro inesperado: {e!r}")
+        zapi_sender.enviar_texto(telefone, "❌ Erro ao processar. Tente novamente em instantes.")
+    finally:
+        del recorte
 
 
 def processar_em_background(telefone: str, colaborador: dict, ano: int, mes: int):

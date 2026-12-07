@@ -392,6 +392,36 @@ def pode_pedir_por_outros(s: Session, eu: dict[str, Any]) -> bool:
         eu["usuario"], "editar_colaboradores")
 
 
+# ⚑ QUEM PASSOU PELA OBRA NOS ÚLTIMOS 30 DIAS TAMBÉM É DELA (02/12/2026). O
+# caso: a pessoa bateu dois dias numa obra e o resto do mês noutra; no dia 1º a
+# obra de cadastro mudou sozinha (`obra_do_mes`), e o administrativo da
+# primeira não a achava mais no portal — e ainda tinha o que pedir sobre
+# aqueles dias. Decisão dele: "pode fazer a 2 com 30 dias". Por até 30 dias as
+# duas obras alcançam a pessoa. Sem o ponto no banco, vale só o cadastro.
+DIAS_DE_PASSAGEM = 30
+_ponto: dict[str, bool] = {}
+
+
+def _tem_ponto(s: Session) -> bool:
+    if "existe" not in _ponto:
+        _ponto["existe"] = s.execute(text(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'ponto' "
+            "AND table_name = 'marcacoes'")).first() is not None
+    return _ponto["existe"]
+
+
+def _da_obra_sql(s: Session, alias: str = "c") -> str:
+    """A pessoa é das obras `:obras` pelo cadastro OU por ter batido ponto
+    numa delas nos últimos `DIAS_DE_PASSAGEM` dias."""
+    base = f"{alias}.obra_id = ANY(:obras)"
+    if not _tem_ponto(s):
+        return f"({base})"
+    return (f"({base} OR EXISTS (SELECT 1 FROM ponto.marcacoes m_ "
+            f"WHERE m_.colaborador_id = {alias}.id AND m_.obra_id = ANY(:obras) "
+            f"AND m_.status <> 'REJEITADA' "
+            f"AND m_.data_referencia >= CURRENT_DATE - {DIAS_DE_PASSAGEM}))")
+
+
 def _pode_pela_pessoa(s: Session, eu: dict[str, Any],
                       colaborador_id: Optional[int]) -> None:
     """Posso abrir pedido POR esta pessoa?
@@ -416,7 +446,12 @@ def _pode_pela_pessoa(s: Session, eu: dict[str, Any],
     # proibiria justamente quem pode tudo.
     if alcance is not None and (outro.obra_id is None
                                 or int(outro.obra_id) not in set(alcance)):
-        raise ErroNaoEncontrado("Pessoa não encontrada.")
+        # 02/12/2026: quem bateu ponto numa obra dele nos últimos 30 dias
+        # também vale (a mesma régua da busca, `_da_obra_sql`).
+        if not alcance or s.execute(text(
+                f"SELECT 1 FROM colaboradores c WHERE c.id = :i AND {_da_obra_sql(s)}"),
+                {"i": outro.id, "obras": list(alcance)}).first() is None:
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
 
 
 # ---------------------------------------------------------------------------
@@ -910,7 +945,54 @@ def minhas_devolucoes(s: Session, usuario: Optional[Usuario]) -> list[dict[str, 
         "atrasada": bool(l["prazo"] and l["prazo"] < hoje),
         "cobrancas": l["cobrancas"],
         "tem_anexo_para_baixar": bool(l["documento_enviado_id"]),
+        # ⚑ 30/11/2026: os arquivos que o DP mandou, para a obra baixar e
+        # imprimir — antes o portal não mostrava nenhum.
+        "arquivos": arquivos_da_devolucao(s, l["id"]),
     } for l in linhas]
+
+
+_TEM_LISTA: dict[str, bool] = {}
+
+
+def devolucao_tem_lista(s: Session) -> bool:
+    """A migração 133 (vários arquivos por devolução) já foi aplicada?"""
+    if "ok" not in _TEM_LISTA:
+        _TEM_LISTA["ok"] = bool(s.execute(text("""
+            SELECT 1 FROM information_schema.columns
+             WHERE table_name = 'dp_devolucoes' AND column_name = 'documentos_enviados'
+        """)).first())
+    return _TEM_LISTA["ok"]
+
+
+def arquivos_da_devolucao(s: Session, devolucao_id: int) -> list[dict[str, Any]]:
+    """Os documentos que foram para a obra nesta pendência, na ordem."""
+    lista = "d.documentos_enviados" if devolucao_tem_lista(s) else "ARRAY[d.documento_enviado_id]"
+    return [dict(l) for l in s.execute(text(f"""
+        SELECT doc.id AS documento_id, doc.anexo_id,
+               COALESCE(doc.nome_original, doc.nome_padronizado) AS nome
+          FROM dp_devolucoes d
+          JOIN LATERAL unnest({lista}) WITH ORDINALITY AS x(doc_id, ordem) ON TRUE
+          JOIN documentos doc ON doc.id = x.doc_id
+         WHERE d.id = :d ORDER BY x.ordem"""), {"d": devolucao_id}).mappings().all()]
+
+
+def arquivo_para_a_obra(s: Session, devolucao_id: int, documento_id: int,
+                        usuario: Optional[Usuario]):
+    """O arquivo que a obra baixa pelo portal. Só de pendência de obra que ela
+    alcança, e só documento que foi mandado nela — fora disso, "não encontrado"."""
+    eu = quem_esta(s, usuario)
+    linha = s.execute(text("SELECT obra_id FROM dp_devolucoes WHERE id = :d"),
+                      {"d": devolucao_id}).mappings().first()
+    alcance = obras_que_alcanca(s, eu)
+    if linha is None or (alcance is not None and linha["obra_id"] not in set(alcance)):
+        raise ErroNaoEncontrado("Arquivo não encontrado.")
+    achado = next((a for a in arquivos_da_devolucao(s, devolucao_id)
+                   if int(a["documento_id"]) == int(documento_id)), None)
+    if achado is None or not achado["anexo_id"]:
+        raise ErroNaoEncontrado("Arquivo não encontrado.")
+    from app.apps.erp.core.documentos.armazenamento import conteudo_de, obter
+    a = obter(s, achado["anexo_id"])
+    return conteudo_de(s, a), (a.mime_type or "application/octet-stream"), achado["nome"]
 
 
 def devolver(s: Session, devolucao_id: int, conteudo: bytes,
@@ -1005,6 +1087,9 @@ def abrir_devolucao(s: Session, dados: dict[str, Any],
             "conferível e achável depois.")
     dias = int(dados.get("dias") or 5)
     numero = proximo_numero_devolucao(s)
+    # ⚑ VÁRIOS ARQUIVOS, ESCOLHIDOS PELO DP (30/11/2026, migração 133).
+    docs = [int(x) for x in (dados.get("documentos_enviados") or []) if str(x).isdigit()]
+    primeiro = docs[0] if docs else dados.get("documento_enviado_id")
     linha = s.execute(text("""
         INSERT INTO dp_devolucoes (numero, pedido_id, colaborador_id, obra_id,
                                    o_que, documento_enviado_id,
@@ -1014,9 +1099,15 @@ def abrir_devolucao(s: Session, dados: dict[str, Any],
         {"n": numero,
          "ped": int(dados["pedido_id"]) if dados.get("pedido_id") else None,
          "c": c.id, "o": obra_id, "q": o_que,
-         "env": dados.get("documento_enviado_id"), "tipo": tipo,
+         "env": primeiro, "tipo": tipo,
          "prazo": date.today() + timedelta(days=dias),
          "u": usuario.id if usuario else None}).one()
+    if devolucao_tem_lista(s):
+        s.execute(text("""UPDATE dp_devolucoes SET documentos_enviados = :docs,
+                                 solicitacao_id = :sol WHERE id = :i"""),
+                  {"docs": docs or ([int(primeiro)] if primeiro else []),
+                   "sol": int(dados["solicitacao_id"]) if dados.get("solicitacao_id") else None,
+                   "i": linha.id})
     registrar_evento(s, "colaborador", c.id, "DEVOLUCAO_PEDIDA",
                      {"numero": numero, "o_que": o_que, "obra_id": obra_id},
                      usuario.id if usuario else None)
@@ -1142,9 +1233,10 @@ def pessoas_ao_alcance(s: Session, usuario: Optional[Usuario]) -> list[dict[str,
     obras = obras_que_alcanca(s, eu)
     if obras is not None and not obras:
         return [{"id": eu["colaborador_id"], "nome": eu["nome"]}]
-    linhas = s.execute(text("""
+    linhas = s.execute(text(f"""
         SELECT id, nome FROM colaboradores
-         WHERE (:todas OR obra_id = ANY(:obras)) AND situacao = 'ATIVO'
+         WHERE (:todas OR {_da_obra_sql(s, "colaboradores")})
+           AND upper(COALESCE(situacao, 'ATIVO')) IN ('ATIVO', 'AFASTADO')
          ORDER BY nome LIMIT 500"""),
         {"obras": obras or [], "todas": obras is None}).mappings().all()
     return [{"id": l["id"], "nome": l["nome"]} for l in linhas]
@@ -1204,9 +1296,27 @@ def vinculo_do_tipo(chave: str) -> str:
     return str(regra.get("so_vinculo") or "")
 
 
+# ⚑ QUEM ESTÁ AFASTADO CONTINUA SENDO GENTE DA EMPRESA (02/12/2026). A busca
+# oferecia só a situação ATIVO, e o afastado (situação AFASTADO) sumia de todo
+# pedido — inclusive do Retorno de Afastamento, que só existe para ele. O
+# padrão passa a ser ativo OU afastado; o tipo que vale só para um dos dois
+# declara `so_situacao` em `pessoal_solicitacoes.TIPOS`.
+SITUACOES_DA_BUSCA = ("ATIVO", "AFASTADO")
+
+
+def situacoes_do_tipo(chave: str) -> tuple[str, ...]:
+    """As situações que a busca do pedido oferece — lidas da regra do tipo,
+    no servidor, pelo mesmo motivo de `vinculo_do_tipo`."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    regra = svc_sp.TIPOS.get(str(chave or "").strip().upper()) or {}
+    return tuple(regra.get("so_situacao") or SITUACOES_DA_BUSCA)
+
+
 def procurar_pessoas(s: Session, usuario: Optional[Usuario],
                      termo: str, *, so_vinculo: str = "",
-                     desligados: bool = False) -> list[dict[str, Any]]:
+                     desligados: bool = False,
+                     situacoes: tuple[str, ...] = SITUACOES_DA_BUSCA
+                     ) -> list[dict[str, Any]]:
     """Quem bate com o que foi digitado, dentro do alcance de quem procura.
 
     `so_vinculo`: restringe ao vínculo pedido pelo TIPO de solicitação — ver
@@ -1251,8 +1361,8 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
           FROM colaboradores c
           LEFT JOIN cargos  g ON g.id = c.cargo_id
           LEFT JOIN funcoes f ON f.id = c.funcao_id
-         WHERE (:todas OR c.obra_id = ANY(:obras))
-           AND c.situacao = :situacao
+         WHERE (:todas OR {_da_obra_sql(s) if not desligados else "c.obra_id = ANY(:obras)"})
+           AND upper(COALESCE(c.situacao, 'ATIVO')) = ANY(:situacoes)
            AND (:vinculo = '' OR upper(COALESCE(c.vinculo, 'CTPS')) = :vinculo)
            AND (translate(lower(c.nome),
                           'áàâãäéèêëíìîïóòôõöúùûüç',
@@ -1267,7 +1377,7 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
          # "José", que é como se digita no celular, com pressa.
          "nome": "%" + _sem_acento(procurado) + "%", "digitos": so_digito,
          "vinculo": alvo,
-         "situacao": "DESLIGADO" if desligados else "ATIVO",
+         "situacoes": ["DESLIGADO"] if desligados else list(situacoes),
          "teto": TETO_DA_BUSCA_DE_PESSOA}).mappings().all()
     return [{"id": l["id"], "nome": l["nome"], "cargo": l["cargo"],
              "cargo_id": l["cargo_id"], "vinculo": l["vinculo"],

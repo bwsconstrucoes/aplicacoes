@@ -377,6 +377,18 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Quem trabalhou em cada dia do período, com ou sem hora extra? 🔒 (Relatórios › Fechamento › "Calendário geral" ligado: o ✓ é o dia trabalhado no horário; "período" = o do fechamento, 26→25; não entra quem não trabalhou dia nenhum nem faltou)
 - Quem da empresa X trabalhou em obra de outra empresa no período? 🔒 ⚠️ (Relatórios › Fechamento, com a empresa escolhida: as obras de outras empresas vêm no fim, na parte "Funcionários da X que também trabalharam em obras de outras empresas"; "da empresa X" = a empresa do CADASTRO da pessoa (sem ela, a da obra do cadastro); a obra é a do dia, onde a pessoa bateu; desde 25/11/2026; ❌ quem é de OUTRA empresa e trabalhou numa obra da X não aparece nesse recorte)
 - Que dias do Fulano foram corrigidos por ajuste? 🔒 (Relatórios › Fechamento › Horas extras por obra: o ✎ ao lado do dia; na janela da pessoa, as batidas "AJUSTADA"; desde 25/11/2026)
+- O que foi aprovado (ou negado) nas Validações na semana passada, e por quem? 🔒 (Validações › "Já decididos": a data é a da DECISÃO, não a do pedido; pedidos e batidas em conferência; desde 30/11/2026; muda conforme quem pergunta)
+- O que exatamente foi abonado na declaração do Fulano no dia X? 🔒 (o espelho › clique na declaração: o horário da declaração e o abono — dia todo, só o período, N horas ou nada)
+- O Fulano está no aviso com redução de jornada? Qual? 🔒 (o pedido de desligamento › "Redução da jornada no aviso trabalhado"; no espelho, os dias do aviso dizem "Aviso prévio — 2 horas a menos por dia" ou "7 dias corridos de folga no fim"; desde 30/11/2026)
+- Quem tem banco de horas sem o acordo assinado? 🔒 (Ponto › Banco de horas: "⚠ acordo pendente"; alerta "Banco de horas sem o acordo assinado"; desde 30/11/2026 o acordo não trava o cadastro)
+- Quanto do banco do Fulano venceu e foi pago? 🔒 (Ponto › Banco de horas › a pessoa: os lançamentos "Pagamento" feitos por "sistema (crédito vencido do banco)"; vão para o fechamento como hora extra; desde 30/11/2026)
+- Quem vai sair com saldo no banco de horas? 🔒 (alerta "Vai sair com saldo no banco de horas"; e a Conferência do fechamento; "sair" = data de saída marcada no cadastro)
+- A hora extra de domingo do Fulano foi para o banco? ⚠️ (não: desde 30/11/2026, domingo e feriado vão para a folha com o percentual do dia, mesmo para quem tem banco; o total aparece na janela do banco da pessoa)
+- Quais faltas parciais deste fechamento são provavelmente batida esquecida? 🔒 (Fechamento › Conferência: "⏱️ PROVÁVEL BATIDA ESQUECIDA … NÃO DESCONTADA" = número ímpar de batidas no dia, fora do desconto até alguém conferir; o quadro "Para conferir" diz quantas; ligando "Descontar também as prováveis batidas esquecidas" elas voltam às faltas, marcadas; desde 01/12/2026. ⚠️ "provável" — o sistema não sabe se a pessoa trabalhou; com número par, como só a manhã, pode ser meia falta de verdade)
+- A falta parcial do Fulano no dia X foi de manhã ou de tarde? 🔒 (o nome diz: "Falta parcial (manhã)", "(tarde)", "(noite)" ou "(dia todo)" — o período da escala que ficou sem uma das pontas batidas; no calendário, a letra M/T/N; desde 01/12/2026)
+- O abono da declaração do Fulano foi corrigido? Por quem, de quanto para quanto? 🔒 (o pedido mostra "Abono corrigido pelo DP": o que era, o que ficou, quem, quando e o motivo; desde 01/12/2026)
+- Alguém tentou bater ponto e foi recusado por causa do celular? Quem, quando? 🔒 (alerta "Tentou bater por celular não liberado": por pessoa e dia, com o código do aparelho; aparelho pendente, bloqueado, vencido ou desconhecido; desde 30/11/2026 — as recusas de antes estão gravadas, mas só aparecem no alerta se caírem na janela dele)
+- Alguma batida de vigia está no dia errado (a manhã do plantão contada como saída da noite de folga)? 🔒 (não há lista pronta; o DP aperta Ponto › Pessoas › "🔄 Refazer o dia das batidas de todos os vigias" e a resposta diz quantas batidas mudaram e de quem — últimos 62 dias, mês fechado não muda; desde 30/11/2026. O sistema ainda NÃO sabe responder "quais estão erradas" sem refazer)
 - Que permutas de plantão foram lançadas ou aprovadas este mês? 🔒 ⚠️ (pedidos "Permuta de plantão" — compensação com subtipo PERMUTA e o colega; aprovada, os dois lados estão aprovados; as de antes de 31/10 são "Troca de plantão com …"; "este mês" = mês das noites, não do pedido)
 - Que permutas o sistema achou e ninguém aplicou? 🔒 (Validações › "Permutas que o sistema identificou nas batidas": últimos 35 dias, só vigias do 12x36; é sugestão — pode ter sido hora extra de fato)
 - Quem bate ponto por exceção (fora da regra da planilha)? 🔒 (janela da pessoa › Cadastro › "Bate ponto?": "Sim, por exceção", com o motivo, quem e quando; ainda não há uma lista que junte só esses — falta uma consulta)
@@ -1843,7 +1855,19 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 **Respondidas por código escrito:**
 
 - "Quais obras estão com diário atrasado?" — e quantos dias cada uma deve.
+  ⚠️ **A RESPOSTA MUDA CONFORME QUEM PERGUNTA, e isto foi consertado em
+  30/11/2026**: até então a cobrança de diário vinha da empresa inteira para
+  quem o cadastro marca como "só o que eu lancei". Agora vem só das obras
+  marcadas no cadastro da pessoa — e, sem obra marcada, de nenhuma. Quem
+  responde isso ao assistente tem de dizer de QUANTAS obras está falando.
 - "Faltou diário em que dias da obra 081 este mês?"
+- "Por que esta pessoa não consegue abrir (ou imprimir) o diário da obra tal?"
+  — ⚠️ **a resposta quase nunca é permissão**. Perfil decide se a pessoa vê a
+  TELA do diário; quais OBRAS ela alcança é outra coisa, e mora no cadastro do
+  operador (obras marcadas, projeto, empresa, a obra onde bate ponto, ou
+  "enxerga todas"). Sem obra alcançada, o diário responde "Obra não
+  encontrada" — 404 de propósito, nunca "sem permissão", porque dizer "sem
+  permissão" confirmaria que aquele número de obra existe.
 - "Quantas pessoas trabalharam na obra tal dia?" — vem do ponto, não digitado.
 - "Quem trabalhou na obra naquele dia, e fazendo o quê?" — **passou a trazer a
   FUNÇÃO em 10/11/2026**, e ela vem de três lugares, nesta ordem: o cargo do
@@ -1866,6 +1890,42 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 - "O que a fiscalização observou?"
 - "Que material chegou na obra naquele dia?" — vem de Suprimentos.
 - "Quem corrigiu o diário depois de fechado, e por quê?"
+- "Me manda o diário da obra 081 em Excel." / "Dá para baixar o diário em
+  planilha?" — **passou a ser possível em 04/12/2026**. Sai do mesmo botão de
+  imprimir, escolhendo o formato. ⚑ **É o MESMO documento do PDF**: um dia por
+  página, com os mesmos quadros, na mesma ordem do modelo que o contrato da
+  obra exige, e a folha já configurada em A4 retrato. O que o Excel acrescenta
+  é poder **corrigir um texto antes de mandar**.
+- "O Excel do diário é igual ao PDF?" — **é, menos o anexo das fotos**, que só
+  sai no PDF. O motivo é tamanho: um dia com 6 fotos custa 576 KB embutidas;
+  um trimestre com 86 viraria um arquivo que o computador da obra não abre.
+  ⚠️ Se alguém pedir "o diário com as fotos", é o PDF.
+- "Por que a planilha tem menos dias que o mês?" — porque, por padrão, dia sem
+  diário escrito fica de fora. Quem quer todos os dias escolhe "Incluir em
+  branco" no mesmo diálogo.
+- "Dá para eu somar quantos dias choveu, ou o efetivo do mês, na planilha?" —
+  **hoje não**, e o assistente deve dizer isso em vez de chutar. A planilha é
+  o DOCUMENTO, um dia por página — não é uma tabela de uma linha por dia. Uma
+  planilha de análise já foi feita e foi trocada por esta, a pedido dele:
+  *"eu quero o diário em Excel da mesma forma que sai o PDF."* Se a conta for
+  o que se quer, é funcionalidade nova, e aí a pergunta vira: a conta deve ser
+  respondida pelo próprio ERP, em vez de mandar a pessoa somar na mão?
+- "Quais links de diário estão abertos para a fiscalização agora?" — e para
+  quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
+  com o link do diário (`diario_links`).
+- "A fiscalização já abriu o link que eu mandei?" — fica gravado quantas
+  aberturas, quando foi a última e de que endereço de internet. ⚠️ **Isso diz
+  que o LINK foi aberto, não QUEM o abriu**: sem código de confirmação, quem
+  abre é quem tem o endereço, e endereço se repassa. A resposta deve dizer
+  isso, nunca afirmar que a pessoa do link entrou.
+- "Quem escreveu esta observação da fiscalização?" — o nome vem do link, dito
+  por quem o gerou, e não de um login. Mesma ressalva acima.
+- "Que links venceram sem ninguém abrir?" — é a pergunta que mostra link que
+  não chegou ao destino.
+- ⚠️ **AINDA NÃO SE RESPONDE:** "a fiscalização concordou com o diário?" — o
+  sistema guarda a observação dela, não um aceite. Aceite da fiscalização é
+  assinatura no papel, e isso seria outra funcionalidade (o caminho existe: é
+  o mesmo da assinatura do contrato de empreita).
 - "Que equipamento estava na obra naquele dia?" — **passou a ser uma LISTA em
   10/11/2026** (migrações 097 e 098): descrição, quantidade, observação e o
   **laço com o cadastro de insumos** (os marcados como locáveis). O campo de
@@ -2291,6 +2351,26 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
 - Que mensagens saíram para fulano (pelo nome)? (aba Enviadas, busca pelo
   nome — o nome vem do cadastro pelo CPF, telefone ou ID do Telegram; número
   que não é de ninguém do ERP aparece sem nome)
+
+### Encaminhar comprovantes (02/12/2026)
+- Quem recebe a cópia do comprovante da obra X? (Mensagens › Encaminhar
+  comprovantes, filtro por obra)
+- De quais obras o grupo Y recebe comprovante?
+- Quantas cópias o grupo Y recebeu nos últimos 30 dias? Quando foi a última?
+- A cópia do comprovante da SP 123 saiu? Para quem? (Enviadas, tipo "Cópia de
+  comprovante para a obra", busca pelo número da SP no texto)
+- Por que a cópia não chegou? (Enviadas: tipo desligado, WhatsApp desligado,
+  teto, sem Telegram, colaborador sem telefone completo)
+- ⚠️ "da obra X" aqui é **pelo centro de custo da SP**. SP de centro de custo que
+  não bate com nenhuma obra do ERP não gera cópia, e o sistema ainda NÃO lista
+  quais SPs ficaram sem cópia por isso. Falta: anotar a SP sem obra reconhecida.
+
+### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
+- "Quem já pegou o contracheque do 13º?" — os robôs não registram as
+  entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a
+  entrega no registro da Mensageria.
+- "O 13º de 2026 já está disponível para os funcionários?" — dá, olhando a
+  pasta do Dropbox (2026.13.pdf ou 2026.13-1/-2.pdf); o ERP não mostra isso.
 
 ### ⚠️ Palavra que mudou de sentido em 23/11
 - **"telefone bate"**: com DDD, o número inteiro (com ou sem 55 e o nono
@@ -3641,3 +3721,31 @@ nota…), que é 1 para 1.
 - Que medições têm foto de cada serviço medido, e quais não têm?
 - **Ainda não sabe:** quem PODE assinar por cada empresa — não há essa lista;
   qualquer colaborador ativo pode ser escolhido.
+
+## Mandar documentos para a obra (30/11/2026)
+
+### Perguntas que o sistema responde
+
+- O que o DP mandou para a obra assinar no pedido X? Quais arquivos? *(dentro da SDP)*
+- A obra já devolveu? Está atrasada? Quantas vezes foi cobrada?
+- Quem recebeu o aviso de que tinha documento para assinar? *(quem pediu, se tem telefone)*
+- ⚠️ muda conforme quem pergunta: a obra só vê as pendências das obras que alcança.
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- A obra abriu/baixou o arquivo? — não se registra o download.
+
+## Fechamento do ponto: parcial, automático e liberação (01/12/2026)
+
+- Até que dia o ponto está fechado? O mês X está fechado? Quem fechou?
+- O fechamento automático está ligado? Em que dia?
+- Quem liberou o ponto fechado, quando e para quê? *(histórico do fechamento)*
+- ⚠️ "fechado" tem três sentidos: o mês fechado à mão, o fechado sozinho no dia
+  N e o fechamento parcial até uma data — responder dizendo qual.
+
+## ID Fortes (01/12/2026)
+
+- Qual o código no Fortes de fulano? Quem está sem código?
+- O agente gravou ou trocou o código de alguém? De quanto para quanto? *(diário)*
+- Por que fulano aparece na folha como "fora do cadastro"? — sem ID Fortes no
+  ERP nem na planilha, ou o código da folha é outro.

@@ -426,6 +426,8 @@ SO_DO_MESTRE = frozenset({
     "analisesps.conferir_certificado",
     "analisesps.remover_certificado",
     "analisesps.tela_credores",          # conserta nome de credor na base
+    "analisesps.tela_repetidas",         # SPs repetidas na SPsBD (04/12/2026)
+    "analisesps.limpar_repetidas",       # APAGA linhas da planilha
     "analisesps.aplicar_credor",
     "analisesps.consultar_cnpj_credor",
     "analisesps.sps_do_nome_credor",
@@ -486,6 +488,7 @@ TELA_DA_ROTA = {
     "analisesps.beevale_gerar": ("solicitacoes", "lote"),
     "analisesps.beevale_executar": ("solicitacoes", "lote"),
     "analisesps.codigos": ("solicitacoes", "lote"),
+    "analisesps.gerar_pix": ("solicitacoes", "lote"),
     "analisesps.tela_lote": ("lote",),
     "analisesps.lote_telegram": ("lote",),
     "analisesps.exportar_lote": ("lote",),
@@ -503,6 +506,7 @@ TELA_DA_ROTA = {
     "analisesps.dda_colar": ("dda",),
     "analisesps.dda_vincular": ("dda",),
     "analisesps.pagina_do_comprovante": ("comprovantes",),
+    "analisesps.comprovantes_pendentes": ("comprovantes",),
     "analisesps.reenviar_comprovantes": ("comprovantes",),
     "analisesps.enviar_comprovantes": ("comprovantes",),
     "analisesps.estado_comprovantes": ("comprovantes",),

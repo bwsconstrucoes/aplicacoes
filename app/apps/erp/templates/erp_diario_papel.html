@@ -208,10 +208,15 @@
      e contrato: folha de anexo que se solta do maço vira foto órfã, e foto
      órfã não serve de prova de nada.
 
-     ⚑ QUANTAS POR FOLHA É DECIDIDO PELA QUANTIDADE, não por configuração —
+     ⚑ QUANTAS POR FOLHA É DECIDIDO PELO SISTEMA, não por configuração —
      foi o que ele aceitou em 14/11/2026. Uma ou duas fotos saem grandes (uma
      por linha); três ou quatro, em duas colunas; cinco ou seis, em duas
      colunas e três linhas. Quem anexa nunca escolhe formato: escolhe fotos.
+
+     ⚑ E DESDE 02/12/2026 O FORMATO DAS FOTOS ENTRA NA CONTA: folha que tem
+     ao menos uma foto EM PÉ para em 4, porque a terceira fileira encolhe a
+     foto em pé de 11,1 cm para 7,0 cm de altura. A regra e a medição estão
+     em `core/diario_fotos.folhas_do_anexo` — aqui ficam só os desenhos.
      ===================================================================== */
   .anexo-foto { page-break-before: always; display: flex;
                 flex-direction: column; min-height: 274mm; }
@@ -238,16 +243,34 @@
      dentro da folha — a foto ficava menor que a coluna sem motivo nenhum. */
   .foto-papel { display: flex; flex-direction: column; min-height: 0;
                 overflow: hidden; margin: 0; }
-  /* ⚑ A FOTO PRECISA PREENCHER O QUADRO, e `height:100%` sozinho não faz
-     isso na impressão: dentro de um item flexível de altura automática ele
-     colapsa, e a imagem volta ao tamanho natural — sobrava faixa branca à
-     direita de cada foto. Posição absoluta dentro do quadro resolve, e o
-     `cover` corta o excesso em vez de deformar a foto. */
+  /* ⚑ A FOTO NUNCA É CORTADA (02/12/2026), e isto é correção de um estrago
+     real. O dono, ao imprimir: *"a foto está saindo cortada. A gente não
+     pode cortar a foto (…) as informações de geolocalização não aparecem, a
+     própria foto não aparece por completo."*
+
+     Era o `cover`: ele enchia o quadro e jogava fora o que sobrava. Medido
+     em folha A4 de verdade, conforme quantas fotos tinha na folha:
+
+       1 ou 2 fotos → foto em pé perdia 57% da altura (carimbo inteiro)
+       3 ou 4 fotos → em pé perdia 12%; deitada perdia 36% da LARGURA,
+                      levando o nome da obra e parte da coordenada
+       5 ou 6 fotos → em pé perdia 42% (carimbo inteiro)
+
+     E o carimbo da geolocalização mora numa tarja no PÉ da imagem — por isso
+     ele era sempre o primeiro a morrer.
+
+     `contain` mostra a foto inteira e centraliza; o que sobra do quadro fica
+     num cinza claro, que num documento é melhor que branco: diz que ali
+     acaba a foto, e não que a foto é branca.
+
+     ⚠️ A posição absoluta CONTINUA SENDO NECESSÁRIA: dentro de um item
+     flexível de altura automática, `height:100%` colapsa na impressão e a
+     imagem volta ao tamanho natural. Isso já custou uma folha estourada. */
   .foto-papel .quadro-foto { flex: 1; border: .5pt solid var(--fio-forte);
                              overflow: hidden; min-height: 0;
-                             position: relative; }
+                             position: relative; background: #F2F4F7; }
   .foto-papel img { position: absolute; top: 0; left: 0;
-                    width: 100%; height: 100%; object-fit: cover;
+                    width: 100%; height: 100%; object-fit: contain;
                     display: block; }
   .foto-papel .legenda-foto { font-size: 7.4pt; padding: 2.5pt 2pt 0;
                               line-height: 1.25; }
@@ -343,9 +366,28 @@
   .barra .dica { color: #64748b; flex-basis: 100%; font-size: 11px; }
   @media print { .barra { display: none; } }
 
+  {# ⚠️ A FOLHA DO ANEXO É UMA FOLHA TAMBÉM, e esta linha é CONSERTO de
+     30/11/2026. O dono, ao imprimir um diário com seis fotos: *"a página com
+     fotos ficou completamente esticada. Ela não respeitou uma página normal
+     (…) ficou só as fotos esticadas, ocupando a tela toda de uma ponta a
+     outra."*
+
+     A causa: este bloco desenhava a página branca de A4 só para `.folha`, e
+     o anexo fotográfico usa `.anexo-foto`. Na tela ele saía sem página
+     nenhuma — largura da janela inteira (medido: 1172 px contra os 794 px da
+     folha), fundo cinza, encostado na borda.
+
+     ⚑ SÓ A TELA ESTAVA ERRADA. Na impressão o anexo sempre respeitou a
+     página (`@page A4 portrait` mais `page-break-before`), e foi medido:
+     o PDF saía certo enquanto a tela mentia. Mas é pela tela que alguém
+     decide se pode mandar o documento — tela errada é documento não enviado.
+
+     Por isso as duas classes compartilham a regra: folha nova (um modelo que
+     venha) nasce com página se usar uma das duas, e quem criar uma terceira
+     classe de folha tem de se lembrar daqui. #}
   @media screen {
     body { background: #e8eaef; padding: 14px; }
-    .folha { background: #fff; width: 210mm; min-height: 297mm;
+    .folha, .anexo-foto { background: #fff; width: 210mm; min-height: 297mm;
              margin: 0 auto 14px; padding: 9mm 10mm 10mm;
              box-shadow: 0 2px 10px rgba(0,0,0,.18); }
   }

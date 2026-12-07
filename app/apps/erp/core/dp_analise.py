@@ -279,6 +279,18 @@ def _desligamento(s, sol, dados, p, hoje) -> list[dict[str, Any]]:
                 f"ano(s) de casa)" + (f", dos quais {esp['indenizados']} "
                                       "indenizados" if esp["indenizados"] else ""),
                 "Lei 12.506/2011"))
+        # 04/12/2026: sem trabalhar o aviso, vale o último dia que a obra informou.
+        da_obra = _data(dados.get("trabalha_ate"))
+        if da_obra and (forma == "AVISO_INDENIZADO"
+                        or (forma == "PEDIDO_COLABORADOR" and not cumpre)):
+            esp = {**esp, "ultimo_dia": da_obra}
+            if forma == "PEDIDO_COLABORADOR":
+                esp["data_saida"] = da_obra
+            if da_obra > aviso:
+                itens.append(atencao(
+                    f"a obra informou o último dia trabalhado ({_br(da_obra)}) DEPOIS do aviso "
+                    f"({_br(aviso)}) — sem trabalhar o aviso, ele é o dia do aviso ou antes",
+                    "CLT art. 487"))
         ultimo = _data(dados.get("ultimo_dia"))
         saida = _data(dados.get("data_saida"))
         if ultimo and ultimo != esp["ultimo_dia"]:
@@ -648,6 +660,26 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
                             if forma == "AVISO_TRABALHADO" else
                             f"Indenizado: o último dia é o do aviso ({_br(ultimo)}); ")
                          + f"a saída é a projeção do aviso, {_br(data_saida)}.")
+                # OS 7 DIAS DE FOLGA NO FIM (CLT art. 488; 30/11/2026, o dono: "isso aí impacta, inclusive, no
+                # último dia trabalhado"): o aviso vai até o 30º dia, mas o último dia TRABALHADO é 7 dias antes
+                if forma == "AVISO_TRABALHADO" and \
+                        str(dados.get("reducao_jornada") or "").upper() == "SETE_DIAS":
+                    ultimo = ultimo - timedelta(days=7)
+                    texto += (f" Com os 7 dias corridos de folga no fim do aviso, o último dia "
+                              f"TRABALHADO é {_br(ultimo)}; a saída não muda.")
+        # ⚑ 04/12/2026: quando a pessoa NÃO trabalha o aviso (indenizado, ou
+        # pedido com saída imediata), o último dia trabalhado é o que a OBRA
+        # informou (`trabalha_ate`) — quem é avisado de manhã e vai embora não
+        # trabalha o dia do aviso. A conta acima supunha que trabalhava.
+        da_obra = _data(dados.get("trabalha_ate"))
+        if da_obra and (forma == "AVISO_INDENIZADO"
+                        or (forma == "PEDIDO_COLABORADOR" and not cumpre)):
+            ultimo = da_obra
+            texto = (f"a obra informou que o último dia trabalhado foi {_br(da_obra)}"
+                     + (f" (o aviso é de {_br(aviso)})" if aviso and aviso != da_obra else "")
+                     + ". É ele que para o ponto e o auxílio de alimentação e transporte.")
+            if forma == "PEDIDO_COLABORADOR":
+                data_saida = da_obra
         if ultimo:
             saida["valores"]["ultimo_dia"] = ultimo.isoformat()
             saida["explicacoes"]["ultimo_dia"] = texto

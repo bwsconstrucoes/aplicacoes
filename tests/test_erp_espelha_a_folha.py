@@ -37,7 +37,8 @@ from app.apps.erp.core.cadastros import pessoas as erp
 
 def _modos_que_a_folha_entende() -> set[str]:
     """As modalidades que `folha_auxilio` sabe calcular, lidas dela mesma."""
-    return {fa.MODO_FIXO, fa.MODO_MENSAL, fa.MODO_SEG_SEX, fa.MODO_SEG_QUI,
+    # 04/12/2026: o valor fechado tem dois nomes ("Mês" e "Valor Único Mensal")
+    return {*fa.MODOS_FIXOS, fa.MODO_MENSAL, fa.MODO_SEG_SEX, fa.MODO_SEG_QUI,
             fa.MODO_CARTAO, *fa.MODOS_DIARIOS}
 
 

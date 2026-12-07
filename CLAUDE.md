@@ -454,6 +454,28 @@ O dono trocou o Start Command do Render no mesmo dia (os dois com 5000) e
 repetiu o teste com **10 aparelhos simulados: zero erros**. Se a memória subir, o
 caminho de volta é o texto com 1000 e 100, nos DOIS lugares.
 
+**30/11/2026 — `--threads` subiu de 4 para 6.** Decisão do dono depois de
+medir, e a medição é que importa: ele mandou a tela de **Saúde do sistema**, e
+ela mostrou que o tempo do ERP não está em CÁLCULO, está em **ESPERA** — IA
+lendo documento (4,9 s), Drive, caixa de e-mail (39,7 s), e um defeito de
+banco no Lançar (7,3 s). Thread que espera solta o processador para as outras,
+então mais threads ajudam de verdade nesse perfil — o que NÃO seria verdade se
+o gargalo fosse cálculo.
+
+⚠️ **Seis é o teto confortável, e o limite é o pool de conexões**: a engine
+abre `pool_size=5 + max_overflow=5` = **10 conexões**, e quem as consome são as
+threads da web MAIS a linha de trabalhos em segundo plano e o relógio. Com 6
+threads: 6 + 2 = 8 de 10. Passar de 6 sem subir o pool é pedir fila por
+conexão, que é mais lento do que a espera que se queria resolver.
+
+**O que NÃO se resolve com thread:** `--workers 1` continua valendo (estado em
+memória por processo), e com 1 worker o sistema usa **1 dos 2 núcleos** da
+máquina. Para usar o segundo é preciso ou um segundo SERVIÇO no Render (cada
+app no seu endereço, sem mexer em código) ou 2 workers (e aí tirar da memória
+a sessão do chatbot, a anti-repetição, o `_sps_em_andamento` do botão do
+Pipefy e os trabalhos do Análise de SPs). Decisão parada por escolha dele em
+30/11/2026.
+
 **A armadilha continua de pé, e é por isso que a nota fica:** o Start Command
 **sobrescreve o Procfile**. Como hoje os dois são iguais, mexer só no Procfile
 não teria efeito nenhum em produção, e ninguém perceberia. Ao mudar o comando,
@@ -579,6 +601,12 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
    os PULADOS; as falhas saem como bloco de erro na seção `FAILURES`. Procure
    por `^_____` ou pela própria seção, não por "FAILED".
+
+   ⚠️ **O JEITO QUE NÃO ERRA É O CÓDIGO DE SAÍDA: `RC=0` ou nada feito.** Esta
+   armadilha pegou de novo em 01/12/2026 — uma rodada com três falhas foi
+   contada como zero porque o contador procurava linhas "FAILED", e só não
+   virou "está verde, pode publicar" porque o `RC=1` estava impresso ao lado.
+   Conte falhas se quiser, mas **decida pelo RC**: ele não tem como mentir.
 2. **O registro do GitHub não serve para achar a falha.** Ao encerrar a rodada,
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
@@ -588,6 +616,33 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
    `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
    essas na leitura — mas desconte com o nome na mão, não por suposição.
+
+### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
+
+Não é azar: é o mesmo erro repetido em seis arquivos diferentes, por chats
+diferentes, ao longo de meses. Todas têm a mesma assinatura — **nada no código
+mudou; o tempo passou** — e todas aparecem no pior momento, que é o dia de
+publicar.
+
+| O que o teste fazia | Quando estourou |
+|---|---|
+| vencimento padrão `date(2026, 12, 1)` | virou passado no dia 02/12, e 40 títulos "aprovados" contaram como atrasados |
+| desligar em `"2026-11-30"` com admissão hoje | no dia 1º a saída ficou antes da entrada |
+| "dias úteis deste mês antes de hoje" | no dia 1º não existe nenhum |
+| obra que "começou há dois dias" | no dia 1º o início cai no mês anterior |
+| admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
+| "o diário de ontem" perto da virada | mês errado |
+
+**A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
+`date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o
+passado. Data fixa só quando o teste for JUSTAMENTE sobre aquela data (um
+feriado, uma regra que mudou numa data) — e aí com um comentário dizendo por
+quê.
+
+⚑ **E o motivo de isto estar aqui e não só num arquivo de teste:** a lição já
+estava escrita, em português claro, dentro de uma fixture — e o teste três
+linhas abaixo usava data fixa mesmo assim. Lição que mora onde só quem já
+conhece o problema vai ler não impede nada.
 
 ### 2. A aplicação sobe?
 
@@ -782,6 +837,38 @@ que abre a tela e precisa escolher entre caminhos sem saber a diferença.
 
 E quando a antiga fica, a tela tem de dizer **para que serve cada uma**, em
 português, sem obrigar ninguém a descobrir pela tentativa.
+
+### ⚑ REUSAR NÃO É IMITAR — e eu precisei que ele dissesse três vezes
+
+Em 02/12/2026, ao fazer a tela que a FISCALIZAÇÃO abre pelo link, entreguei
+**duas telas inventadas** antes de entender o pedido. Ele disse:
+
+> 1ª: *"Não precisa ter construído tudo novo."*
+> 2ª: *"Diário é diário (…) deve aparecer um sidebar, pode ser inclusive igual."*
+> 3ª: *"Eu ainda não entendi porque que você inventou tanta moda. A gente já
+> tem uma plataforma pronta, que na minha opinião era para ter utilizado ela
+> como referência."*
+
+**O mecanismo do erro, que é o que interessa:** na primeira vez tratei "tela
+para quem é de fora" como tela NOVA. Na segunda, corrigi as CORES e a
+ESTRUTURA — e continuei escrevendo uma tela nova, só que parecida. **Imitar a
+aparência parece reuso e não é.** Reusar é servir A MESMA TELA, com um modo.
+
+O conserto final foram três coisas, e nenhuma delas é uma tela: um guard na
+moldura (`modo_fiscal` esconde o menu), as permissões em falso (a tela já sabe
+se desenhar só de leitura) e **um** lugar que troca o endereço das chamadas.
+
+**E a conta que isso custou**, porque o desenho errado sempre cobra: a tela
+inventada carregava o período inteiro com as fotos embutidas — **427 idas ao
+banco, 2,35 s e 464 KB** num mês. A tela de verdade pede um dia: **30 ms e
+3 KB**. Ele sentiu antes de eu medir: *"está bem lento o carregamento."*
+
+**A pergunta que evita isto, antes de escrever a primeira linha de uma tela:**
+
+> Isto que eu vou escrever já existe no sistema? Se existe, o que falta é um
+> MODO, não uma tela.
+
+---
 
 **⚠️ Mas "a antiga sai" NÃO é autorização para apagar.** No mesmo dia, ao ver
 que eu ia tirar o botão antigo, ele cortou: *"eu não pedi pra tirar."* Tirar

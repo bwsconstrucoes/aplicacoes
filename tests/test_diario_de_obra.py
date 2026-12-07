@@ -152,7 +152,7 @@ def test_dia_de_semana_nao_nasce_sem_expediente(sessao_real, obra):
 def test_tempo_inventado_e_recusado(sessao_real, obra, dono):
     with pytest.raises(ErroValidacao, match="Tempo"):
         svc.salvar(sessao_real, obra, date(2026, 3, 10),
-                   {"relato": "x", "tempo_manha": "ENSOLARADISSIMO"}, dono)
+                   {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x", "tempo_manha": "ENSOLARADISSIMO"}, dono)
 
 
 @banco_
@@ -160,7 +160,7 @@ def test_a_obra_nao_escreve_na_observacao_da_fiscalizacao(sessao_real, obra, don
     """Mesmo mandando o campo no corpo do pedido, ele NÃO entra. A regra mora
     no código e não na tela — campo escondido se mostra com o navegador."""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Concretagem.",
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem.",
                 "obs_fiscalizacao": "A obra escrevendo como se fosse o fiscal"},
                dono)
     linha = sessao_real.execute(text(
@@ -172,7 +172,7 @@ def test_a_obra_nao_escreve_na_observacao_da_fiscalizacao(sessao_real, obra, don
 @banco_
 def test_a_fiscalizacao_escreve_so_no_campo_dela(sessao_real, obra, dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     svc.observar_como_fiscalizacao(sessao_real, obra, dia,
                                    "Acompanhei a concretagem.", dono)
     linha = sessao_real.execute(text(
@@ -188,7 +188,7 @@ def test_a_fiscalizacao_escreve_mesmo_com_o_diario_fechado(sessao_real, obra, do
     """Ela costuma visitar depois. Travá-la pelo fechamento da obra seria
     impedir justamente a parte independente do documento."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     svc.fechar(sessao_real, obra, dia, dono)
     svc.observar_como_fiscalizacao(sessao_real, obra, dia, "Vistoria em 12/03.", dono)
     linha = sessao_real.execute(text(
@@ -200,10 +200,10 @@ def test_a_fiscalizacao_escreve_mesmo_com_o_diario_fechado(sessao_real, obra, do
 @banco_
 def test_corrigir_depois_de_fechado_exige_motivo(sessao_real, obra, dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     svc.fechar(sessao_real, obra, dia, dono)
     with pytest.raises(ErroValidacao, match="motivo"):
-        svc.salvar(sessao_real, obra, dia, {"relato": "Outra coisa."}, dono)
+        svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Outra coisa."}, dono)
 
 
 @banco_
@@ -212,9 +212,9 @@ def test_a_correcao_guarda_o_que_estava_e_o_que_passou_a_estar(sessao_real,
     """Corrigir pode; apagar o rastro, não. É o que faz o diário ser
     documento e não rascunho."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem da laje."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem da laje."}, dono)
     svc.fechar(sessao_real, obra, dia, dono)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem do pilar."},
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem do pilar."},
                dono, motivo="errei o elemento")
     c = sessao_real.execute(text("""
         SELECT campo, antes, depois, motivo FROM diario_correcoes
@@ -239,8 +239,8 @@ def test_um_diario_por_obra_por_dia(sessao_real, obra, dono):
     """A trava que impede dois administrativos abrirem o mesmo dia e um
     sobrescrever o outro."""
     dia = date(2026, 3, 10)
-    a = svc.salvar(sessao_real, obra, dia, {"relato": "primeiro"}, dono)
-    b = svc.salvar(sessao_real, obra, dia, {"relato": "segundo"}, dono)
+    a = svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "primeiro"}, dono)
+    b = svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "segundo"}, dono)
     assert a["id"] == b["id"]
     assert b["criado"] is False
 
@@ -250,7 +250,7 @@ def test_o_relato_de_ontem_volta_para_reaproveitar(sessao_real, obra, dono):
     """*"é muito comum o relato do dia anterior ser similar ao do dia
     seguinte (…) havia uma forma de facilitar esse resgate."*"""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Alvenaria do 2º pavimento."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Alvenaria do 2º pavimento."}, dono)
     d = svc.abrir_dia(sessao_real, obra, date(2026, 3, 11))
     assert "Alvenaria" in d["relato_anterior"]["relato"]
     assert d["relato_anterior"]["data"] == "2026-03-10"
@@ -259,7 +259,7 @@ def test_o_relato_de_ontem_volta_para_reaproveitar(sessao_real, obra, dono):
 @banco_
 def test_o_resgate_pula_o_fim_de_semana_sozinho(sessao_real, obra, dono):
     """Sexta → segunda. Se parasse no sábado vazio, não traria nada."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 6), {"relato": "Fôrmas."}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 6), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Fôrmas."}, dono)
     svc.salvar(sessao_real, obra, date(2026, 3, 7), {"sem_expediente": True}, dono)
     d = svc.abrir_dia(sessao_real, obra, date(2026, 3, 9))
     assert "Fôrmas" in d["relato_anterior"]["relato"]
@@ -269,7 +269,7 @@ def test_o_resgate_pula_o_fim_de_semana_sozinho(sessao_real, obra, dono):
 def test_o_relato_nunca_e_preenchido_sozinho(sessao_real, obra, dono):
     """Ele vem para a tela OFERECER, não para entrar. Preenchido sozinho, o
     diário vira cópia-cola e deixa de ser relato."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "Alvenaria."}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Alvenaria."}, dono)
     d = svc.abrir_dia(sessao_real, obra, date(2026, 3, 11))
     assert d["diario"]["relato"] == ""
 
@@ -279,7 +279,7 @@ def test_o_terceirizado_entra_pelo_efetivo_extra(sessao_real, obra, dono):
     """Ele trabalhou e não bate ponto aqui — é o único efetivo que o sistema
     não sabe sozinho."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Pintura."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Pintura."}, dono)
     svc.acrescentar_extra(sessao_real, obra, dia,
                           {"descricao": "Equipe Silva Pinturas",
                            "funcao": "pintura", "quantidade": 3,
@@ -292,7 +292,7 @@ def test_o_terceirizado_entra_pelo_efetivo_extra(sessao_real, obra, dono):
 @banco_
 def test_o_extra_sem_nome_e_recusado(sessao_real, obra, dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     with pytest.raises(ErroValidacao):
         svc.acrescentar_extra(sessao_real, obra, dia, {"quantidade": 2}, dono)
 
@@ -321,7 +321,7 @@ def test_o_dia_abre_inteiro_mesmo_sem_ponto_e_sem_suprimentos(sessao_real, obra)
 @banco_
 def test_o_calendario_marca_o_que_falta_e_o_que_nao_era_para_ter(sessao_real,
                                                                  obra, dono):
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     c = svc.calendario(sessao_real, obra, 2026, 3)
     por_dia = {d["dia"]: d["estado"] for d in c["dias"]}
     assert por_dia[10] == "aberto"
@@ -358,7 +358,7 @@ def test_dia_que_ainda_nao_chegou_nao_e_pendencia(sessao_real, obra):
 @banco_
 def test_o_dia_fechado_aparece_diferente_do_aberto(sessao_real, obra, dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     svc.fechar(sessao_real, obra, dia, dono)
     c = svc.calendario(sessao_real, obra, 2026, 3)
     assert {d["dia"]: d["estado"] for d in c["dias"]}[10] == "fechado"
@@ -385,7 +385,7 @@ def test_o_papel_leva_contagem_por_funcao_e_nao_nome_de_gente(sessao_real,
     fiscalização precisa saber quantos pedreiros havia, não quem eram.
     """
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     svc.acrescentar_extra(sessao_real, obra, dia,
                           {"descricao": "Equipe Silva", "funcao": "Pintor",
                            "quantidade": 3}, dono)
@@ -401,7 +401,7 @@ def test_o_papel_leva_contagem_por_funcao_e_nao_nome_de_gente(sessao_real,
 def test_o_proprio_e_o_terceirizado_saem_separados(sessao_real, obra, dono):
     """Quem lê o RDO precisa distinguir mão de obra própria da contratada."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     svc.acrescentar_extra(sessao_real, obra, dia,
                           {"descricao": "Equipe Silva", "funcao": "Pintor",
                            "quantidade": 3}, dono)
@@ -416,7 +416,7 @@ def test_o_numero_do_rdo_e_o_dia_da_obra_e_muda_a_cada_dia(sessao_real, obra,
     """Não inventei sequência própria: ela divergiria do prazo no primeiro
     diário esquecido, e o papel passaria a contar outra história."""
     for d in (date(2026, 3, 10), date(2026, 3, 11)):
-        svc.salvar(sessao_real, obra, d, {"relato": f"dia {d}"}, dono)
+        svc.salvar(sessao_real, obra, d, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": f"dia {d}"}, dono)
     r = svc.relatorio(sessao_real, obra, date(2026, 3, 10), date(2026, 3, 11))
     numeros = [p["prazo"]["decorridos"] for p in r["paginas"]]
     assert numeros == [10, 11], (
@@ -429,9 +429,9 @@ def test_a_correcao_depois_do_fechamento_SAI_NO_PAPEL(sessao_real, obra, dono):
     """Esconder a correção seria o mesmo que não registrá-la: o valor do
     diário está em o leitor poder ver que algo mudou, quando e por quê."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Laje."}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Laje."}, dono)
     svc.fechar(sessao_real, obra, dia, dono)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Pilar."}, dono,
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Pilar."}, dono,
                motivo="errei o elemento")
     p = svc.relatorio(sessao_real, obra, dia)["paginas"][0]
     assert p["correcoes"] and p["correcoes"][0]["motivo"] == "errei o elemento"
@@ -452,7 +452,7 @@ def test_o_relatorio_recusa_data_final_antes_da_inicial(sessao_real, obra):
 @banco_
 def test_por_padrao_o_papel_so_traz_os_dias_escritos(sessao_real, obra, dono):
     """Um relatório mensal com 30 folhas em branco não é relatório."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     r = svc.relatorio(sessao_real, obra, date(2026, 3, 1), date(2026, 3, 31))
     assert len(r["paginas"]) == 1
     todos = svc.relatorio(sessao_real, obra, date(2026, 3, 1), date(2026, 3, 31),
@@ -491,7 +491,10 @@ def test_os_campos_novos_sao_da_obra_e_a_fiscalizacao_continua_de_fora():
 
 
 def test_os_tres_modelos_existem_e_cada_um_se_explica():
-    assert set(svc.MODELOS) == {"completo", "bws", "orgao"}
+    # ⚑ QUATRO desde 04/12/2026: entrou o `pmf`, o formulário da Prefeitura de
+    # Fortaleza, para as duas obras que ela fiscaliza. A lista é fechada de
+    # propósito — modelo é cláusula de contrato, não enfeite de tela.
+    assert set(svc.MODELOS) == {"completo", "bws", "orgao", "pmf"}
     for nome, m in svc.MODELOS.items():
         assert m["rotulo"] and m["descricao"], f"{nome} sem texto de gente"
     assert svc.MODELO_PADRAO in svc.MODELOS
@@ -531,6 +534,7 @@ def test_dia_que_nasce_sem_expediente_abre_sem_horario(sessao_real, obra):
 @banco_
 def test_os_tres_campos_novos_gravam_e_voltam(sessao_real, obra, dono):
     svc.salvar(sessao_real, obra, date(2026, 3, 10), {
+        "tempo_manha": "BOM", "tempo_tarde": "BOM",
         "relato": "Concretagem da laje.",
         "horario_trabalho": "7:00 às 16:00",
         "equipamentos": "01 betoneira, 01 placa vibratória",
@@ -547,7 +551,7 @@ def test_gravar_sem_horario_nao_inventa_o_padrao(sessao_real, obra, dono):
     """O padrão é SUGESTÃO DE TELA. Quem grava um dia sem horário está
     dizendo que não sabe o horário — e inventar jornada num documento que
     sustenta pedido de prazo é pior que deixar em branco."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     d = svc.abrir_dia(sessao_real, obra, date(2026, 3, 11))["diario"]
     assert d["horario_trabalho"] == ""
 
@@ -555,6 +559,7 @@ def test_gravar_sem_horario_nao_inventa_o_padrao(sessao_real, obra, dono):
 @banco_
 def test_o_papel_leva_os_campos_novos(sessao_real, obra, dono):
     svc.salvar(sessao_real, obra, date(2026, 3, 12), {
+        "tempo_manha": "BOM", "tempo_tarde": "BOM",
         "relato": "Alvenaria do bloco A.",
         "horario_trabalho": "7:00 às 17:00",
         "equipamentos": "01 andaime",
@@ -571,7 +576,7 @@ def test_o_papel_numera_a_folha_de_1_ate_o_total(sessao_real, obra, dono):
     """"Folha: 1/1" é do modelo do órgão. Num relatório de vários dias, repetir
     "1/1" em todas seria papel errado — a fiscalização numera por folha."""
     for dia in (10, 11, 12):
-        svc.salvar(sessao_real, obra, date(2026, 4, dia), {"relato": "x"}, dono)
+        svc.salvar(sessao_real, obra, date(2026, 4, dia), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     r = svc.relatorio(sessao_real, obra, date(2026, 4, 10), date(2026, 4, 12))
     assert [p["folha"] for p in r["paginas"]] == [1, 2, 3]
     assert {p["folhas"] for p in r["paginas"]} == {3}
@@ -581,7 +586,7 @@ def test_o_papel_numera_a_folha_de_1_ate_o_total(sessao_real, obra, dono):
 def test_o_modelo_sai_do_cadastro_da_obra(sessao_real, obra, dono):
     """A escolha é CLÁUSULA DO CONTRATO: *"tem um determinado contrato que a
     gente vai precisar utilizar esse modelo específico de diário de obra."*"""
-    svc.salvar(sessao_real, obra, date(2026, 5, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 5, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.execute(text("UPDATE obras SET diario_modelo = 'orgao' "
                              "WHERE id = :o"), {"o": obra})
     r = svc.relatorio(sessao_real, obra, date(2026, 5, 10))
@@ -593,7 +598,7 @@ def test_o_modelo_sai_do_cadastro_da_obra(sessao_real, obra, dono):
 def test_espiar_outro_modelo_nao_muda_o_do_contrato(sessao_real, obra, dono):
     """A barra da folha troca o modelo só para VER. Se trocasse de verdade,
     um dia sairia o papel errado para a fiscalização."""
-    svc.salvar(sessao_real, obra, date(2026, 5, 11), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 5, 11), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.execute(text("UPDATE obras SET diario_modelo = 'orgao' "
                              "WHERE id = :o"), {"o": obra})
     r = svc.relatorio(sessao_real, obra, date(2026, 5, 11), modelo="bws")
@@ -665,6 +670,7 @@ def test_a_folha_de_cada_modelo_renderiza_com_o_dia_dentro(
                          contratante_unidade = 'Secretaria de Obras'
          WHERE id = :o"""), {"o": obra})
     svc.salvar(sessao_real, obra, date(2026, 3, 10), {
+        "tempo_manha": "BOM", "tempo_tarde": "BOM",
         "relato": "Concretagem da laje do terceiro pavimento.",
         "horario_trabalho": "7:00 às 16:00",
         "equipamentos": "01 betoneira e 01 placa vibratória",
@@ -869,9 +875,9 @@ def test_acha_o_diario_pelo_que_foi_relatado(sessao_real, obra, dono):
     relatei."* É a pergunta certa a fazer de um diário: ninguém lembra a DATA
     em que a laje foi concretada — lembra que foi concretada."""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Concretagem da laje do bloco B."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem da laje do bloco B."}, dono)
     svc.salvar(sessao_real, obra, date(2026, 3, 11),
-               {"relato": "Alvenaria do bloco A."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Alvenaria do bloco A."}, dono)
     sessao_real.flush()
     r = svc.procurar(sessao_real, "concretagem")
     assert [a["data"] for a in r["achados"]] == ["2026-03-10"]
@@ -883,7 +889,7 @@ def test_acha_o_diario_pelo_que_foi_relatado(sessao_real, obra, dono):
 def test_acento_nao_atrapalha_a_busca(sessao_real, obra, dono):
     """Quem digita no celular, com pressa, não põe acento."""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Serviço parado.", "ocorrencias": "Ocorrência de chuva."},
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Serviço parado.", "ocorrencias": "Ocorrência de chuva."},
                dono)
     sessao_real.flush()
     assert svc.procurar(sessao_real, "ocorrencia")["achados"]
@@ -895,7 +901,7 @@ def test_a_busca_diz_ONDE_achou(sessao_real, obra, dono):
     """A mesma palavra no relato e na observação da fiscalização quer dizer
     coisas diferentes."""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Dia normal.", "equipamentos": "01 betoneira"}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Dia normal.", "equipamentos": "01 betoneira"}, dono)
     sessao_real.flush()
     achado = svc.procurar(sessao_real, "betoneira")["achados"][0]
     assert [x["campo"] for x in achado["em"]] == ["equipamentos"]
@@ -906,7 +912,7 @@ def test_procurar_pedaco_de_palavra_funciona(sessao_real, obra, dono):
     """Quem procura "P12" ou "bloco B" não quer raiz de palavra, quer o
     trecho — é por isso que a busca não usa `tsvector`."""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Formas dos pilares P12 a P18."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Formas dos pilares P12 a P18."}, dono)
     sessao_real.flush()
     assert svc.procurar(sessao_real, "P12")["achados"]
 
@@ -922,7 +928,7 @@ def test_busca_curta_demais_nao_varre_a_base(sessao_real, obra):
 def test_a_busca_respeita_as_obras_de_quem_procura(sessao_real, obra, dono):
     """Quem é preso a obra não acha diário da obra de outro."""
     svc.salvar(sessao_real, obra, date(2026, 3, 10),
-               {"relato": "Concretagem da laje."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem da laje."}, dono)
     sessao_real.flush()
     assert svc.procurar(sessao_real, "concretagem", obra_ids=[obra])["achados"]
     assert svc.procurar(sessao_real, "concretagem", obra_ids=[])["achados"] == []
@@ -958,7 +964,7 @@ def test_acrescentar_equipamento_exige_o_diario_gravado(sessao_real, obra):
 
 @banco_
 def test_equipamento_sem_nome_nao_entra(sessao_real, obra, dono):
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     with pytest.raises(ErroValidacao):
         svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
@@ -968,7 +974,7 @@ def test_equipamento_sem_nome_nao_entra(sessao_real, obra, dono):
 @banco_
 def test_quantidade_zero_ou_negativa_nao_entra(sessao_real, obra, dono):
     """Zero betoneira em obra não é informação, é erro de digitação."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     for q in (0, -3):
         with pytest.raises(ErroValidacao):
@@ -981,7 +987,7 @@ def test_quantidade_zero_ou_negativa_nao_entra(sessao_real, obra, dono):
 def test_o_equipamento_aparece_na_lista_e_no_resumo_do_dia(sessao_real, obra,
                                                            dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, dia,
                                 {"descricao": "Retroescavadeira",
@@ -999,7 +1005,7 @@ def test_o_dia_novo_oferece_o_equipamento_do_dia_anterior(sessao_real, obra,
                                                           dono):
     """Retroescavadeira não vai embora à noite — mas também não entra sozinha
     no diário de amanhã: vem OFERECIDA, com botão."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
                                 {"descricao": "Betoneira", "quantidade": 2})
@@ -1013,13 +1019,13 @@ def test_o_dia_novo_oferece_o_equipamento_do_dia_anterior(sessao_real, obra,
 
 @banco_
 def test_repetir_o_equipamento_de_ontem_copia_a_lista(sessao_real, obra, dono):
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
                                 {"descricao": "Betoneira", "quantidade": 2})
     svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
                                 {"descricao": "Andaime", "quantidade": 10})
-    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"relato": "y"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "y"}, dono)
     sessao_real.flush()
     r = svc.repetir_equipamentos_de_ontem(sessao_real, obra, date(2026, 3, 11))
     sessao_real.flush()
@@ -1033,11 +1039,11 @@ def test_repetir_o_equipamento_de_ontem_copia_a_lista(sessao_real, obra, dono):
 def test_repetir_duas_vezes_nao_dobra_o_parque_de_maquinas(sessao_real, obra,
                                                            dono):
     """Equipamento duplicado num diário é erro que aparece em medição."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
                                 {"descricao": "Betoneira", "quantidade": 2})
-    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"relato": "y"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "y"}, dono)
     sessao_real.flush()
     svc.repetir_equipamentos_de_ontem(sessao_real, obra, date(2026, 3, 11))
     sessao_real.flush()
@@ -1047,7 +1053,7 @@ def test_repetir_duas_vezes_nao_dobra_o_parque_de_maquinas(sessao_real, obra,
 
 @banco_
 def test_repetir_sem_dia_anterior_avisa_em_portugues(sessao_real, obra, dono):
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     with pytest.raises(ErroValidacao):
         svc.repetir_equipamentos_de_ontem(sessao_real, obra, date(2026, 3, 10))
@@ -1057,11 +1063,11 @@ def test_repetir_sem_dia_anterior_avisa_em_portugues(sessao_real, obra, dono):
 def test_tirar_equipamento_de_outro_dia_nao_funciona(sessao_real, obra, dono):
     """O número do registro não autoriza nada por si: ele tem de pertencer ao
     diário daquele dia."""
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     r = svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
                                     {"descricao": "Betoneira"})
-    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"relato": "y"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "y"}, dono)
     sessao_real.flush()
     with pytest.raises(ErroNaoEncontrado):
         svc.remover_equipamento(sessao_real, obra, date(2026, 3, 11), r["id"])
@@ -1071,7 +1077,7 @@ def test_tirar_equipamento_de_outro_dia_nao_funciona(sessao_real, obra, dono):
 def test_o_papel_imprime_a_lista_de_equipamento(sessao_real, obra, dono):
     """A lista tem de chegar ao papel — é lá que a fiscalização lê."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, dia,
                                 {"descricao": "Betoneira", "quantidade": 2})
@@ -1087,7 +1093,7 @@ def test_o_texto_antigo_de_equipamento_nao_se_perde(sessao_real, obra, dono):
     escrito, e continua indo para o papel."""
     dia = date(2026, 3, 10)
     svc.salvar(sessao_real, obra, dia,
-               {"relato": "x", "equipamentos": "01 caçamba"}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x", "equipamentos": "01 caçamba"}, dono)
     sessao_real.flush()
     pagina = svc.relatorio(sessao_real, obra, dia)["paginas"][0]
     assert pagina["equipamentos"] == "01 caçamba"
@@ -1100,7 +1106,7 @@ def test_a_busca_acha_o_equipamento_da_lista(sessao_real, obra, dono):
     tinha de ir com ele — senão procurar "retroescavadeira" passaria a não
     achar o dia em que ela esteve na obra."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "Movimentação de terra."},
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Movimentação de terra."},
                dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, dia,
@@ -1117,7 +1123,7 @@ def test_a_busca_acha_pela_observacao_do_equipamento(sessao_real, obra, dono):
     """\"parada por manutenção\" é o que sustenta pleito de prazo — tem de ser
     achável."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, dia,
                                 {"descricao": "Betoneira",
@@ -1141,7 +1147,7 @@ def test_o_diario_abre_mesmo_sem_a_migracao_dos_equipamentos(sessao_real, obra,
     """
     dia = date(2026, 3, 10)
     svc.salvar(sessao_real, obra, dia,
-               {"relato": "Concretagem.", "equipamentos": "01 caçamba"}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem.", "equipamentos": "01 caçamba"}, dono)
     sessao_real.flush()
     sessao_real.execute(text("ALTER TABLE diario_equipamentos "
                              "RENAME TO diario_equipamentos_escondida"))
@@ -1168,7 +1174,7 @@ def test_o_diario_abre_mesmo_sem_a_migracao_dos_equipamentos(sessao_real, obra,
 def test_com_a_migracao_aplicada_a_tela_sabe_que_pode_lancar(sessao_real, obra,
                                                              dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     assert svc.abrir_dia(sessao_real, obra,
                          dia)["diario"]["equipamentos_disponivel"] is True
@@ -1245,7 +1251,7 @@ def test_o_equipamento_escolhido_na_lista_grava_o_nome_do_cadastro(sessao_real,
     para PROVAR."""
     dia = date(2026, 3, 10)
     i = _insumo(sessao_real, "Retroescavadeira 4x4")
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     # A tela manda o número; o nome NÃO vai junto — e mesmo assim ele é gravado.
     svc.acrescentar_equipamento(sessao_real, obra, dia,
@@ -1269,7 +1275,7 @@ def test_insumo_que_nao_e_locavel_e_recusado(sessao_real, obra, dono):
     """Cimento não é equipamento. E o recado diz o que fazer."""
     dia = date(2026, 3, 10)
     i = _insumo(sessao_real, "Cimento CP-II", locavel=False)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     with pytest.raises(ErroValidacao) as e:
         svc.acrescentar_equipamento(sessao_real, obra, dia, {"insumo_id": i})
@@ -1280,7 +1286,7 @@ def test_insumo_que_nao_e_locavel_e_recusado(sessao_real, obra, dono):
 def test_insumo_inativo_e_recusado(sessao_real, obra, dono):
     dia = date(2026, 3, 10)
     i = _insumo(sessao_real, "Betoneira aposentada", ativo=False)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     with pytest.raises(ErroValidacao):
         svc.acrescentar_equipamento(sessao_real, obra, dia, {"insumo_id": i})
@@ -1289,7 +1295,7 @@ def test_insumo_inativo_e_recusado(sessao_real, obra, dono):
 @banco_
 def test_insumo_que_nao_existe_responde_nao_encontrado(sessao_real, obra, dono):
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     with pytest.raises(ErroNaoEncontrado):
         svc.acrescentar_equipamento(sessao_real, obra, dia,
@@ -1302,7 +1308,7 @@ def test_equipamento_fora_da_lista_entra_marcado(sessao_real, obra, dono):
     foi cadastrada. Ela entra com o nome digitado — e MARCADA, para
     Suprimentos cadastrar depois."""
     dia = date(2026, 3, 10)
-    svc.salvar(sessao_real, obra, dia, {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, dia,
                                 {"descricao": "Guincho emprestado"})
@@ -1318,11 +1324,11 @@ def test_repetir_de_ontem_leva_o_insumo_junto(sessao_real, obra, dono):
     """Senão o equipamento repetido viraria "fora da lista" no dia seguinte, e
     a conta de dias-máquina quebraria na virada do dia."""
     i = _insumo(sessao_real, "Placa vibratória")
-    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 10), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     svc.acrescentar_equipamento(sessao_real, obra, date(2026, 3, 10),
                                 {"insumo_id": i, "quantidade": 2})
-    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"relato": "y"}, dono)
+    svc.salvar(sessao_real, obra, date(2026, 3, 11), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "y"}, dono)
     sessao_real.flush()
     svc.repetir_equipamentos_de_ontem(sessao_real, obra, date(2026, 3, 11))
     sessao_real.flush()
@@ -1369,9 +1375,9 @@ def test_reabrir_e_gravar_o_dia_nao_apaga_o_texto_antigo(sessao_real, obra,
     o campo deixa o que estava escrito onde estava."""
     dia = date(2026, 3, 10)
     svc.salvar(sessao_real, obra, dia,
-               {"relato": "x", "equipamentos": "01 caçamba"}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x", "equipamentos": "01 caçamba"}, dono)
     sessao_real.flush()
-    svc.salvar(sessao_real, obra, dia, {"relato": "x, corrigido"}, dono)
+    svc.salvar(sessao_real, obra, dia, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x, corrigido"}, dono)
     sessao_real.flush()
     assert svc.abrir_dia(sessao_real, obra,
                          dia)["diario"]["equipamentos"] == "01 caçamba"
@@ -1470,7 +1476,7 @@ def test_repetir_copia_o_relato_e_o_tempo_para_os_dias_escolhidos(
     from datetime import date as _date, timedelta as _td
     base = _date.today() - _td(days=6)
     svc.salvar(sessao_real, obra, base,
-               {"relato": "Concretagem da laje do bloco B.",
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem da laje do bloco B.",
                 "tempo_manha": "Bom", "tempo_tarde": "Nublado",
                 "horario_trabalho": "7:00 às 17:00",
                 "ocorrencias": "Visita técnica pela manhã."}, dono)
@@ -1496,9 +1502,9 @@ def test_repetir_nunca_escreve_por_cima_de_dia_ja_escrito(sessao_real, obra, don
     from datetime import date as _date, timedelta as _td
     base = _date.today() - _td(days=6)
     ocupado = base + _td(days=1)
-    svc.salvar(sessao_real, obra, base, {"relato": "Dia de origem."}, dono)
+    svc.salvar(sessao_real, obra, base, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Dia de origem."}, dono)
     svc.salvar(sessao_real, obra, ocupado,
-               {"relato": "O QUE A OBRA ESCREVEU NESTE DIA."}, dono)
+               {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "O QUE A OBRA ESCREVEU NESTE DIA."}, dono)
     sessao_real.flush()
 
     r = svc.repetir_dia(sessao_real, obra, base, [ocupado, base + _td(days=2)], dono)
@@ -1516,7 +1522,7 @@ def test_repetir_nao_escreve_o_futuro(sessao_real, obra, dono):
     previsão — e previsão assinada pela fiscalização é outra coisa."""
     from datetime import date as _date, timedelta as _td
     hoje = _date.today()
-    svc.salvar(sessao_real, obra, hoje, {"relato": "Hoje."}, dono)
+    svc.salvar(sessao_real, obra, hoje, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Hoje."}, dono)
     sessao_real.flush()
     r = svc.repetir_dia(sessao_real, obra, hoje, [hoje + _td(days=1)], dono)
     assert r["copiados"] == []
@@ -1538,7 +1544,7 @@ def test_repetir_tem_teto_para_caber_na_conferencia(sessao_real, obra, dono):
     que ninguém leu."""
     from datetime import date as _date, timedelta as _td
     base = _date.today() - _td(days=60)
-    svc.salvar(sessao_real, obra, base, {"relato": "Origem."}, dono)
+    svc.salvar(sessao_real, obra, base, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Origem."}, dono)
     sessao_real.flush()
     with pytest.raises(ErroValidacao):
         svc.repetir_dia(sessao_real, obra, base,
@@ -1552,7 +1558,7 @@ def test_o_atalho_dos_sabados_pula_de_sete_em_sete(sessao_real, obra, dono):
     from datetime import date as _date, timedelta as _td
     hoje = _date.today()
     base = hoje - _td(days=28)
-    svc.salvar(sessao_real, obra, base, {"relato": "Sábado de origem."}, dono)
+    svc.salvar(sessao_real, obra, base, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Sábado de origem."}, dono)
     sessao_real.flush()
     dias = svc.dias_para_repetir(sessao_real, obra, base, "mesmo_dia_da_semana", 3)
     assert dias == [str(base + _td(days=7 * n)) for n in (1, 2, 3)]
@@ -1563,8 +1569,8 @@ def test_o_atalho_dos_sabados_pula_de_sete_em_sete(sessao_real, obra, dono):
 def test_o_atalho_nao_oferece_dia_que_ja_tem_diario(sessao_real, obra, dono):
     from datetime import date as _date, timedelta as _td
     base = _date.today() - _td(days=10)
-    svc.salvar(sessao_real, obra, base, {"relato": "Origem."}, dono)
-    svc.salvar(sessao_real, obra, base + _td(days=1), {"relato": "Já escrito."}, dono)
+    svc.salvar(sessao_real, obra, base, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Origem."}, dono)
+    svc.salvar(sessao_real, obra, base + _td(days=1), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Já escrito."}, dono)
     sessao_real.flush()
     dias = svc.dias_para_repetir(sessao_real, obra, base, "seguidos", 2)
     assert str(base + _td(days=1)) not in dias
@@ -1593,7 +1599,7 @@ def test_o_quadro_tem_uma_coluna_por_dia_do_mes(sessao_real, obra, dono):
 def test_o_quadro_marca_o_dia_escrito_e_conta_o_que_falta(sessao_real, obra, dono):
     from datetime import date as _date, timedelta as _td
     quando = _date.today() - _td(days=1)
-    svc.salvar(sessao_real, obra, quando, {"relato": "Serviço do dia."}, dono)
+    svc.salvar(sessao_real, obra, quando, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Serviço do dia."}, dono)
     sessao_real.flush()
     q = svc.quadro_do_mes(sessao_real, quando.year, quando.month)
     linha = next(o for o in q["obras"] if o["obra_id"] == obra)
@@ -1630,7 +1636,14 @@ def test_o_quadro_nao_cobra_diario_fora_do_prazo_da_obra(sessao_real, dono):
     sessao_real.flush()
     q = svc.quadro_do_mes(sessao_real, hoje.year, hoje.month)
     linha = next(o for o in q["obras"] if o["obra_id"] == oid)
-    if inicio.day > 1:
+    # ⚠️ BOMBA-RELÓGIO DE CALENDÁRIO, desarmada em 30/11/2026. A condição era
+    # só `inicio.day > 1`, e ela mente nos dias 1 e 2 de cada mês: aí o início
+    # (hoje menos dois dias) cai no mês ANTERIOR, todo dia do quadro está
+    # dentro do prazo da obra, e não existe célula "fora" para conferir. O
+    # teste quebrava sozinho, sem ninguém ter mexido em nada — foi o que
+    # aconteceu no dia 1º de dezembro.
+    mesmo_mes = (inicio.year, inicio.month) == (hoje.year, hoje.month)
+    if mesmo_mes and inicio.day > 1:
         assert linha["celulas"][0] == "fora"
     # depois de hoje também não se cobra: diário é relato do que aconteceu
     if hoje.day < len(linha["celulas"]):

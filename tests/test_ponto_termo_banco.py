@@ -30,8 +30,9 @@ def _jpeg() -> str:
 def test_o_termo_do_ponto_do_comeco_ao_fim(app, mundo, carlos, monkeypatch):
     from app.apps.ponto import db
     from app.apps.ponto.core import alertas, termo
+    from app.apps.ponto import horario
     _papeis(app, mundo, carlos, administrativo_obra=True)
-    hoje = dt.date.today()
+    hoje = horario.hoje()            # não date.today(): a máquina é UTC (das 21h à meia-noite já é amanhã)
     bater_via_chave(app, CPF_JOAO, local(hoje, 7, 0))
     from tests.test_ponto_gestao_banco import CPF_MARIA
     bater_via_chave(app, CPF_MARIA, local(hoje, 7, 0))

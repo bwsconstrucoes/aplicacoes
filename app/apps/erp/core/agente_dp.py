@@ -194,6 +194,26 @@ ROTINAS: dict[str, dict[str, Any]] = {
         "usa_ia": False,
         "padrao": {},
     },
+    # ⚑ 01/12/2026 — o dono: *"os ajustes críveis a gente pode deixar já pelo
+    # agente e marcar que o agente fez."* Nasce LIGADA (FAZ) por decisão dele —
+    # ver `modo_padrao` e `ponto/core/agente_ajustes.py`.
+    "ajuste_crivel": {
+        "nome": "Aprovador de ajuste de batida crível (ponto)",
+        "quando": "dias úteis, às 8h30, 9h30, 10h30, 11h30, 14h30, 15h30 e "
+                  "18h30 — fora das batidas do ponto",
+        "analisa": "os pedidos de ajuste de batida que a regra do ponto marca "
+                   "como CRÍVEIS (uma batida só faltando num dia com as outras, "
+                   "ou pedido pelo administrativo da obra, no horário da "
+                   "escala, sem nada que peça atenção) — e aprova, assinando "
+                   "como agente",
+        "nao_analisa": "ajuste de dia inteiro, com foto ou local suspeito, longe "
+                       "da escala, tardio ou de quem tem muitos ajustes — esses "
+                       "ficam na fila para gente; atestado nunca",
+        "usa_ia": False,
+        "construida": True,
+        "modo_padrao": "FAZ",
+        "padrao": {},
+    },
 }
 
 
@@ -214,7 +234,7 @@ def configuracao(s: Session) -> list[dict[str, Any]]:
             "chave": chave, "nome": meta["nome"], "quando": meta["quando"],
             "analisa": meta["analisa"], "nao_analisa": meta["nao_analisa"],
             "usa_ia": meta["usa_ia"], "construida": meta.get("construida", True),
-            "modo": (linha.get("modo") or "DESLIGADA"),
+            "modo": (linha.get("modo") or meta.get("modo_padrao") or "DESLIGADA"),
             "parametros": params,
             "rodou_em": str(linha["rodou_em"]) if linha.get("rodou_em") else None,
         })
@@ -224,7 +244,7 @@ def configuracao(s: Session) -> list[dict[str, Any]]:
 def modo(s: Session, chave: str) -> str:
     v = s.execute(text("SELECT modo FROM dp_agente_rotinas WHERE chave = :c"),
                   {"c": chave}).scalar()
-    return (v or "DESLIGADA").upper()
+    return (v or ROTINAS.get(chave, {}).get("modo_padrao") or "DESLIGADA").upper()
 
 
 def parametros(s: Session, chave: str) -> dict[str, Any]:
@@ -496,23 +516,43 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
         logger.warning("ERP/agente: a caixa de entrada não respondeu — %s", e)
         return {"modo": m, "olhou": 0, "erro": str(e)}
     _carimbar(s, "caixa")
-    # MENSAGEM SEM DONO VIRA SUGESTÃO, para alguém resolver à mão: "não achei de
-    # quem é" é informação; silêncio não é.
-    for mens in r.get("mensagens", []):
-        if mens["situacao"] == "SEM_DONO":
-            sugerir(s, rotina="caixa", alvo_tipo="email",
-                    alvo_id=abs(hash(mens["assunto"])) % 2_000_000_000,
-                    acao="email_sem_dono",
-                    explicacao=(f"chegou um e-mail de {mens['de']} "
-                                f"(“{mens['assunto']}”) e eu não achei a que "
-                                f"pedido ele responde: {mens['motivo']}"),
-                    dados={"anexos": mens["anexos"]})
+    # ⚑ 01/12/2026 — E-MAIL SEM DONO NÃO VIRA MAIS SUGESTÃO. Antes, cada e-mail
+    # da caixa do DP que não respondia a um pedido virava uma linha em "O que o
+    # agente sugere" — 15 a 20 por dia, sem nada a aplicar, escondendo as
+    # sugestões que pedem decisão. Ele concordou em tirar: o e-mail continua não
+    # lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
+    # As que já tinham se acumulado são recusadas aqui (uma consulta; sem
+    # nenhuma aberta, não faz nada).
+    s.execute(text("""UPDATE dp_agente_sugestoes
+                         SET situacao = 'RECUSADA', decidido_em = now(),
+                             motivo = 'e-mail sem dono não vira mais sugestão — está na Caixa de entrada, filtro Sem dono'
+                       WHERE acao = 'email_sem_dono' AND situacao = 'ABERTA'"""))
     return {"modo": m, **r}
 
 
 # ===========================================================================
 # R4 · COBRANÇA — a rotina diária, determinística
 # ===========================================================================
+def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
+    if p.get("template") != "DESLIGAMENTO":
+        return False
+    sol_id = s.execute(text("SELECT solicitacao_id FROM dp_pedidos WHERE id = :i"),
+                       {"i": p["id"]}).scalar()
+    if not sol_id:
+        return False
+    try:
+        from app.apps.erp.core import desligamento_processo as proc
+        from app.apps.erp.core.pessoal_solicitacoes import ler as ler_sol
+        sol = ler_sol(s, int(sol_id))
+        marcas = proc._marcas(s, int(sol_id))
+        if not proc._passo_seguinte_feito(marcas, proc._devolucao(s, sol, proc._pedido_a_contabilidade(s, sol))):
+            return False
+        return proc.retorno_por_fora(s, sol, None, "a documentação já tinha ido para a obra")
+    except Exception:  # noqa: BLE001 — na dúvida, segue a cobrança normal
+        logger.warning("Agente: não consegui olhar o processo do pedido %s", p.get("id"), exc_info=True)
+        return False
+
+
 def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                    *, hoje: Optional[date] = None) -> dict[str, Any]:
     """Varre os pedidos vencidos e cobra (ou sugere a cobrança).
@@ -531,6 +571,16 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
 
     vencidos = svc_ct.listar(s, atrasados=True)
     cobrou = sugeriu = 0
+    # ⚑ 01/12/2026 — NÃO COBRA O QUE JÁ VOLTOU POR FORA: rescisão cujo processo
+    # já mandou a documentação para a obra (pelo sistema ou marcado à mão) é
+    # dada como devolvida, e sai da cobrança. Ele: "ele tá cobrando algo da
+    # contabilidade mas que já afirmamos ter encaminhado pra obra."
+    vencidos = [p for p in vencidos if not _ja_voltou_por_fora(s, p)]
+    # ⚑ 02/12/2026 — NÃO COBRA QUANDO A VEZ É NOSSA: a contabilidade respondeu
+    # (uma dúvida, um pedido de dado) e ainda não respondemos. Ele: "ela
+    # respondeu com uma dúvida (…) E o agente já acabou fazendo uma cobrança,
+    # só que a gente estava aguardando ainda a nossa resposta."
+    vencidos = [p for p in vencidos if not svc_ct.a_vez_e_nossa(s, p["id"])]
     for p in vencidos:
         regra = svc_ct.TEMPLATES.get(p["template"], {})
         texto = (f"o pedido {p['numero']} ({p['template_nome']}) de "
@@ -542,6 +592,25 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
             try:
                 r = svc_ct.cobrar(s, p["id"], usuario, pelo_agente=True)
                 cobrou += 1 if r.get("cobrou") else 0
+                # ⚑ 01/12/2026 — a cobrança entra no Diário. Ele: "foi algo que
+                # ele fez, mas não apareceu aqui. Qual é a diferença?"
+                from app.apps.erp.core import agente_diario
+                if r.get("cobrou"):
+                    agente_diario.registrar(
+                        s, "COBROU", f"{p.get('marca') or p['numero']}: cobrei a contabilidade "
+                        f"({r.get('vez')}ª cobrança) — {p['template_nome']} de "
+                        f"{p['colaborador_nome']}, vencido há {p['dias_atraso']} dia(s)."
+                        + (f" Cópia: {r['copia_nos_enviados']}." if r.get("copia_nos_enviados") else ""),
+                        pedido_id=p["id"])
+                elif r.get("escalou"):
+                    agente_diario.registrar(
+                        s, "ESCALOU", f"{p.get('marca') or p['numero']}: as cobranças acabaram sem "
+                        "retorno da contabilidade — parei de cobrar; é hora de alguém ligar.",
+                        pedido_id=p["id"])
+                elif r.get("erro"):
+                    agente_diario.registrar(
+                        s, "NAO_COBROU", f"{p.get('marca') or p['numero']}: a cobrança não saiu — "
+                        f"{r['erro']}", pedido_id=p["id"])
             except ErroValidacao as e:
                 logger.warning("ERP/agente: não cobrei o pedido %s — %s",
                                p["numero"], e)
@@ -563,8 +632,16 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                  f"{d['obra'] or '—'} venceu há {d['dias_atraso']} dia(s)")
         if m == "FAZ":
             try:
-                svc_portal.cobrar_devolucao(s, d["id"], usuario, pelo_agente=True)
+                rd = svc_portal.cobrar_devolucao(s, d["id"], usuario, pelo_agente=True)
                 cobrou += 1
+                from app.apps.erp.core import agente_diario
+                cid = s.execute(text("SELECT colaborador_id FROM dp_devolucoes WHERE id = :i"),
+                                {"i": d["id"]}).scalar()
+                agente_diario.registrar(
+                    s, "COBROU_OBRA", f"{d['numero']}: cobrei a obra {d['obra'] or '—'} pelo WhatsApp "
+                    f"({d['o_que']}) — vencida há {d['dias_atraso']} dia(s); "
+                    f"{rd.get('avisados', 0)} de {rd.get('telefones', 0)} telefone(s) avisado(s).",
+                    colaborador_id=cid)
             except ErroValidacao as e:
                 logger.warning("ERP/agente: não cobrei a devolução %s — %s",
                                d["numero"], e)
@@ -1172,6 +1249,16 @@ def rodar(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]:
     if modo(s, "relatorio") != "DESLIGADA":
         feito["relatorio"] = relatorio(s, usuario=usuario)
         _carimbar(s, "relatorio")
+    if modo(s, "ajuste_crivel") != "DESLIGADA":
+        try:
+            from app.apps.ponto import db as ponto_db
+            from app.apps.ponto.core import agente_ajustes
+            with ponto_db.conexao() as conn:
+                r = agente_ajustes.aprovar_criveis(
+                    conn, so_sugerir=(modo(s, "ajuste_crivel") == "SUGERE"))
+            feito["ajustes"] = {k: v for k, v in r.items() if k != "itens"}
+        except Exception:  # noqa: BLE001 — o ponto fora do ar não derruba o resto
+            logger.warning("Agente: os ajustes críveis falharam", exc_info=True)
     ligadas = [c for c in ROTINAS if modo(s, c) != "DESLIGADA"]
     feito["rotinas_ligadas"] = ligadas
     if not ligadas:
@@ -1212,7 +1299,7 @@ HORARIOS_DA_CAIXA = ((8, 30), (9, 30), (10, 30), (11, 30),
 INICIO_DA_RODADA_DIARIA = (8, 30)
 _PARAMETRO_DA_RODADA = "agente_dp.rodada_em"
 _PARAMETRO_DA_CAIXA = "agente_dp.caixa_em"
-_rodada: dict[str, Optional[str]] = {"dia": None, "caixa": None}
+_rodada: dict[str, Optional[str]] = {"dia": None, "caixa": None, "ajustes": None}
 
 
 def agora_local() -> datetime:
@@ -1304,16 +1391,51 @@ def caixa_da_hora_se_preciso(s: Session, agora: Optional[datetime] = None) -> bo
         return False
 
 
+_PARAMETRO_DOS_AJUSTES = "agente_dp.ajustes_em"
+
+
+def ajustes_da_hora_se_preciso(s: Session, agora: Optional[datetime] = None) -> bool:
+    """Enfileira a aprovação dos ajustes críveis do horário, uma vez (mesmos
+    horários da caixa: dias úteis, fora das batidas). Nunca levanta."""
+    vez = vez_da_caixa(agora)
+    if vez is None or _rodada.get("ajustes") == vez:
+        return False
+    try:
+        _rodada["ajustes"] = vez
+        if modo(s, "ajuste_crivel") == "DESLIGADA":
+            return False
+        ja = s.execute(text("SELECT valor FROM parametros WHERE chave = :c"),
+                       {"c": _PARAMETRO_DOS_AJUSTES}).scalar()
+        if str(ja or "") == vez:
+            return False
+        s.execute(text("""
+            INSERT INTO parametros (chave, valor) VALUES (:c, :v)
+            ON CONFLICT (chave) DO UPDATE SET valor = :v, atualizado_em = now()"""),
+            {"c": _PARAMETRO_DOS_AJUSTES, "v": vez})
+        from app.apps.erp.core.comum import tarefas
+        tarefas.enfileirar_unico(s, "agente_ponto_ajustes", {},
+                                 rotulo=f"Ajustes de batida críveis ({vez[-5:]})",
+                                 frescor_minutos=20)
+        s.commit()
+        return True
+    except Exception:  # noqa: BLE001
+        logger.warning("Agente: os ajustes críveis não foram enfileirados", exc_info=True)
+        return False
+
+
 def tique_do_relogio() -> None:
     """Chamado pela linha de trabalho em segundo plano, uma vez por minuto."""
     from app.apps.erp.db.database import get_session
     agora = agora_local()
-    if not precisa_da_rodada(agora) and vez_da_caixa(agora) in (None, _rodada["caixa"]):
+    vez = vez_da_caixa(agora)
+    if not precisa_da_rodada(agora) and vez in (None, _rodada["caixa"]) \
+            and vez == _rodada.get("ajustes"):
         return
     with get_session() as s:
         if precisa_da_rodada(agora):
             rodada_do_dia_se_preciso(s)
         caixa_da_hora_se_preciso(s, agora)
+        ajustes_da_hora_se_preciso(s, agora)
 
 
 def _carimbar(s: Session, chave: str) -> None:

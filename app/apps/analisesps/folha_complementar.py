@@ -146,7 +146,8 @@ def dividir(diferenca: Decimal, por_obra: list) -> list:
             valor = (diferenca * _d(p["valor"]) / total).quantize(CENTAVO, ROUND_HALF_UP)
             usado += valor
         saida.append({"obra": p.get("obra") or "", "dias": int(p.get("dias") or 0),
-                      "valor": valor, "origem": p.get("origem") or ""})
+                      "valor": valor, "origem": p.get("origem") or "",
+                      **({"peso": p["peso"]} if p.get("peso") is not None else {})})
     return saida
 
 
@@ -466,7 +467,8 @@ def montado_do_relatorio(montado: dict, so_a_pagar: bool = False) -> dict:
     prefixo = montado.get("prefixo_do_relatorio") or "Folha complementar"
     return {"titulo": f"{prefixo} {competencia}",
             "prefixo_arquivo": prefixo,
-            "folha": {"competencia": competencia, "rotulo_do_tipo": rotulo},
+            "folha": {"competencia": competencia, "rotulo_do_tipo": rotulo,
+                      "tipo": montado["tipo"]},
             "pessoas": pessoas, "filtros_texto": [], "filtros": {},
             "totais": {"pessoas": len(pessoas)}, "fechamento": None,
             "paisagem": True, "detalhe": DETALHE_DO_RELATORIO, "detalhe_todos": True}

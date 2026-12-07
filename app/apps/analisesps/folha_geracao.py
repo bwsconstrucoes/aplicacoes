@@ -741,6 +741,14 @@ def analise_xlsx(lotes, pessoas=None, ano: int = 0, mes: int = 0,
                               item.get("obra", ""), 0,
                               float(_dinheiro(item.get("valor"))), ""])
 
+    # ⚠️ NO 13º A COLUNA "DIAS" SAI (30/11/2026): o 13º é rateado em MESES (avos), e o
+    # fechamento guarda só a contagem de entradas — um mês do relatório anual conta
+    # 1, ao lado de dias reais. O número não explicava o valor. Os meses de cada obra
+    # estão no relatório da folha (`folha_relatorio`).
+    from .folha_sintetica import DECIMOS
+    if str(tipo or "") in DECIMOS:
+        gente.delete_cols(6)
+
     # --- RATEIO ------------------------------------------------------------
     # É o que vai no card: obra e percentual com sete casas, fechando 100%.
     rateio = planilha.create_sheet("Rateio")

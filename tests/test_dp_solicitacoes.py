@@ -148,7 +148,9 @@ def test_os_rotulos_sao_os_do_pipe_e_nao_os_meus():
     """Ele: *"por que não está usando o termo que está no Pipe? Por que está
     querendo inventar a roda de novo?"* A fonte é DE_PARA_PIPEFY_DP.md."""
     nomes = {d["nome"] for d in svc.TIPOS.values()}
-    assert "Admissão de Prestador de Serviço" in nomes
+    # ⚑ 02/12/2026: renomeado pelo dono ("Admissão de Prestador de Serviço"
+    # confundia com admitir alguém como prestador).
+    assert "Assinar Carteira de Prestador" in nomes
     assert "Prestador que passa a ter carteira" not in nomes   # inventado
     assert "Desligamento de Prestador de Serviço" in nomes
     # ⚑ ESTE RÓTULO SAIU DO PIPE EM 17/11/2026, e foi O DONO quem mandou:
@@ -934,9 +936,17 @@ def test_nao_se_pede_a_CTPS_de_quem_ja_tem_no_cadastro(sessao_real, mundo):
     ⚑ PEDIR O QUE O SISTEMA JÁ SABE é o defeito mais caro de um formulário:
     cansa quem preenche e abre a porta para digitarem um número diferente do
     cadastrado."""
+    # 04/12/2026: a empresa de registro e a função também saem do cadastro
+    emp = sessao_real.execute(text("SELECT id FROM empresas ORDER BY id LIMIT 1")).scalar() \
+        or sessao_real.execute(text(
+            "INSERT INTO empresas (razao_social, cnpj, ativo) VALUES ('EMP CTPS', "
+            "'11.222.333/0001-81', TRUE) RETURNING id")).scalar()
+    cargo = sessao_real.execute(text(
+        "INSERT INTO cargos (nome, ativo) VALUES ('Cargo CTPS', TRUE) RETURNING id")).scalar()
     sessao_real.execute(text(
-        "UPDATE colaboradores SET ctps_numero = '998877', pis = '12345678901'"
-        " WHERE id = :i"), {"i": mundo["pessoa"].id})
+        "UPDATE colaboradores SET ctps_numero = '998877', pis = '12345678901',"
+        " empresa_id = :e, cargo_id = :g WHERE id = :i"),
+        {"i": mundo["pessoa"].id, "e": emp, "g": cargo})
     sessao_real.flush()
     ja = svc.o_que_o_cadastro_ja_tem(sessao_real, "ADMISSAO_PRESTADOR",
                                      mundo["pessoa"].id)

@@ -88,6 +88,9 @@ def test_MENSAL_no_TRANSPORTE_e_valor_do_mes_e_conta_UM_dia():
     assert fx.valor_fechado("Mensal", fx.TRANSPORTE) is True
     assert fx.valor_fechado("Mensal", fx.ALIMENTACAO) is False
     assert fx.valor_fechado("Mês", fx.ALIMENTACAO) is True
+    # 04/12/2026: o "Mês" do ERP virou "Valor Único Mensal" — mesma modalidade
+    assert fx.valor_fechado("Valor Único Mensal", fx.ALIMENTACAO) is True
+    assert fx.valor_fechado("valor unico mensal", fx.TRANSPORTE) is True
 
 
 def test_mes_e_valor_fechado_e_conta_UM_dia():

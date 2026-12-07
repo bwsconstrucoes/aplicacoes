@@ -111,7 +111,8 @@ def test_as_regras_do_dia():
     assert fe.evento_da_hora_extra({"data": "2026-11-07"}) == "006"           # sábado: 50% (o padrão)
     assert fe.falta_do_dia({"situacao": "FALTA", "previsto": 540})["tipo"] == "INTEGRAL"
     assert fe.falta_do_dia({"situacao": "FALTA_PARCIAL", "debito": 300}) == {"tipo": "PARCIAL", "rotulo": "Falta parcial",
-                                                                            "minutos": 300}
+                                                                            "minutos": 300, "periodo": "",
+                                                                            "esquecida": False}
     assert fe.falta_do_dia({"situacao": "OK", "debito": 60})["tipo"] == "ATRASO"
     assert fe.falta_do_dia({"situacao": "FALTA", "previsto": 540, "ocorrencia": {"tipo": "ATESTADO"}}) is None
     assert fe.falta_do_dia({"situacao": "OK", "debito": 0}) is None
@@ -183,16 +184,23 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     parcial = next(x for x in joao("neg_dias") if x["data"] == seguinte.isoformat())
     assert parcial["tipo"] == "PARCIAL" and parcial["batidas"] == "07:00 11:00" and parcial["faltam"] == 2
     assert f["fora_ciclo"] == []
-    assert [x["data"] for x in joao("cor_faltas_parciais") if x["tipo"] == "Falta parcial"] == [seguinte.isoformat()]
+    # 01/12/2026: o período sem prova no nome; com duas batidas (só a manhã) pode ser meia falta de verdade
+    assert [x["data"] for x in joao("cor_faltas_parciais") if x["tipo"] == "Falta parcial (tarde)"] == [seguinte.isoformat()]
+    assert parcial["periodo"] == "tarde" and parcial["esquecida"] is False
     assert next(x for x in joao("cor_faltas_parciais") if x["data"] == seguinte.isoformat())["minutos"] == 300
     he = joao("cor_extras_integrais")
     assert [(x["evento"], x["horas"]) for x in he] == [("004", 2)]                 # 70%: a regra da obra
+    # 01/12/2026, o dono: "quero que tenha a data correta" — o dia em que a hora foi feita, não o 25
+    assert f["por_dia"] is True and [x["data"] for x in he] == [dia.isoformat()]
+    assert [x["data"] for x in joao("cor_extras_quebradas")] == [dia.isoformat()]
     assert [x["minutos"] for x in joao("cor_extras_quebradas")] == [30]
+    # a soma por pessoa e tipo de hora extra também vem para a tela (01/12/2026)
+    assert [(x["evento"], x["minutos"]) for x in joao("cor_extras_quebradas_total")] == [("004", 30)]
     integrais = joao("cor_faltas_integrais")
     assert all(x["id_fortes"] == "000123" for x in integrais)
     assert len([l for l in f["ps_faltas"] if l[1:7] == "000123"]) == len(integrais)
-    fim = dt.date.fromisoformat(f["corrente"]["ate"])
-    assert f"3000123004{fim:%d%m%Y}0002" in f["ps_extras"]
+    # o .ps leva o dia em que a hora foi feita (01/12/2026; antes, o total do período com a data do dia 25)
+    assert f"3000123004{dia:%d%m%Y}0002" in f["ps_extras"]
     # para a supervisão: a hora extra do dia, na obra em que foi feita
     assert [(x["obra_do_dia"], x["data"], x["minutos"]) for x in f["he_dias"] if x["cpf"] == CPF_JOAO] == \
         [("PG-A", dia.isoformat(), 150)]
@@ -212,11 +220,12 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
                                            f"horas_extras_{dia:%Y%m}.ps"])
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(z.read(f"fechamento_folha_{dia:%Y%m}.xlsx")))
-    assert wb.sheetnames == ["Resumo", "Ant - Faltas", "Ant - Horas extras", "Ant - HE por dia", "Faltas integrais",
-                             "Faltas parciais", "HE integrais", "HE quebradas", "Conferência"]
+    assert wb.sheetnames == ["Resumo", "Ant - Faltas por pessoa", "Ant - Faltas", "Ant - Horas extras", "Ant - HE por dia", "Faltas integrais",
+                             "Faltas parciais", "HE integrais", "HE quebradas - total", "HE quebradas - por dia",
+                             "Conferência"]
     uma = load_workbook(io.BytesIO(dp.post("/erp/api/ponto/fechamento/arquivo",
                                            json={**corpo, "arquivo": "cor_extras_quebradas"}).data))
-    assert uma.sheetnames == ["HE quebradas"]
+    assert uma.sheetnames == ["HE quebradas - total", "HE quebradas - por dia"]   # 01/12/2026: a soma vem primeiro
     assert dp.post("/erp/api/ponto/fechamento/arquivo", json={**corpo, "arquivo": "outro"}).status_code == 400
 
     # as horas a menos no calendário (30/10/2026): a falta parcial do dia seguinte aparece, em vermelho
@@ -289,3 +298,61 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     assert not [x for k in ("he_dias", "cor_faltas_integrais", "cor_faltas_parciais") for x in f4[k] if x["cpf"] == CPF_JOAO]
     rel = dp.post("/erp/api/ponto/relatorios", json={"tipo": "extras", "de": dia.isoformat(), "ate": dia.isoformat()}).get_json()
     assert not [x for x in rel["linhas"] if x["cpf"] == CPF_JOAO]
+
+
+def test_a_falta_parcial_diz_o_periodo_e_a_batida_esquecida():
+    """01/12/2026, o dono: "Falta parcial 4h06 07:01 11:54 — gostaria de ter (manhã) ou (tarde)"; e em "11:52 13:02
+    16:54" e "07:01 11:51 15:52": "grande chance dessa pessoa não ter faltado e apenas ter sido esquecido"."""
+    from app.apps.ponto.core import ajustes
+    prev = ajustes.marcas_previstas([(420, 720), (780, 1020)])          # 07–12 / 13–17
+
+    def dia(*minutos):
+        return {"situacao": "FALTA_PARCIAL", "debito": 300,
+                "previstas": [{"hora": p["hora"], "rotulo": p["rotulo"]} for p in prev],
+                "faltando": ajustes.faltantes(prev, list(minutos)),
+                "batidas": [{"hora": f"{m // 60:02d}:{m % 60:02d}", "status": "VALIDA"} for m in minutos]}
+    assert fe.falta_do_dia(dia(712, 782, 1014))["rotulo"] == "Falta parcial (manhã)"          # 11:52 13:02 16:54
+    assert fe.falta_do_dia(dia(712, 782, 1014))["esquecida"] is True
+    assert fe.falta_do_dia(dia(421, 711, 952))["rotulo"] == "Falta parcial (tarde)"           # 07:01 11:51 15:52
+    assert fe.falta_do_dia(dia(421, 711, 952))["esquecida"] is True
+    assert fe.falta_do_dia(dia(421, 714)) | {} == {"tipo": "PARCIAL", "rotulo": "Falta parcial (tarde)",
+                                                  "minutos": 300, "periodo": "tarde", "esquecida": False}
+    assert fe.falta_do_dia(dia(1022))["rotulo"] == "Falta parcial (dia todo)"
+    # a batida riscada (repetida) não conta para o ímpar
+    d = dia(421, 714)
+    d["batidas"].append({"hora": "11:55", "status": "VALIDA", "desconsiderada": "repetida"})
+    assert fe.falta_do_dia(d)["esquecida"] is False
+    # a noite
+    noite = ajustes.marcas_previstas([(1080, 1320), (1380, 1800)])
+    d = {"situacao": "FALTA_PARCIAL", "debito": 60, "previstas": noite,
+         "faltando": [{"rotulo": "Volta do intervalo"}], "batidas": [{"hora": "18:00"}, {"hora": "22:00"}, {"hora": "06:00"}]}
+    assert fe.falta_do_dia(d)["rotulo"] == "Falta parcial (noite)"
+
+
+
+def test_as_horas_quebradas_somadas_por_pessoa():
+    """01/12/2026, o dono: "se uma pessoa tem 2 minutos e 5 minutos no dia e 3 no outro, eu quero que some"."""
+    base = {"nome": "Ana", "cpf": "1", "id_fortes": "9", "funcao": "Pedreiro", "obra": "AA"}
+    linhas = [{**base, "evento": "006", "rotulo": "Hora extra 50%", "data": "2026-11-03", "minutos": 7},
+              {**base, "evento": "006", "rotulo": "Hora extra 50%", "data": "2026-11-04", "minutos": 3},
+              {**base, "evento": "003", "rotulo": "Hora extra 100%", "data": "2026-11-08", "minutos": 50},
+              {**base, "nome": "Bia", "cpf": "2", "evento": "006", "rotulo": "Hora extra 50%", "data": "2026-11-03",
+               "minutos": 46}]
+    s = fe.quebradas_por_pessoa(linhas)
+    assert [(x["nome"], x["evento"], x["minutos"]) for x in s] == [("Ana", "003", 50), ("Ana", "006", 10), ("Bia", "006", 46)]
+    assert s[1]["dias"] == ["03/11 (7 min)", "04/11 (3 min)"]
+
+
+
+def test_as_faltas_do_mes_anterior_contadas_por_pessoa():
+    """01/12/2026, o dono: "preciso que o relatório de faltas do mês anterior tenha uma aba com a qtd de faltas por
+    pessoa"."""
+    b = {"nome": "Ana", "cpf": "1", "id_fortes": "9", "funcao": "Pedreiro", "obra": "AA"}
+    linhas = [{**b, "data": "2026-10-27", "tipo": "Falta integral", "minutos": 540},
+              {**b, "data": "2026-10-28", "tipo": "Falta parcial (tarde)", "minutos": 240},
+              {**b, "data": "2026-10-29", "tipo": "Atraso ou saída antecipada", "minutos": 30},
+              {**b, "nome": "Bia", "cpf": "2", "data": "2026-10-29", "tipo": "Falta integral", "minutos": 480}]
+    s = fe.faltas_por_pessoa(linhas)
+    assert [(x["nome"], x["integrais"], x["parciais"], x["min_integrais"] + x["min_parciais"]) for x in s] == [
+        ("Ana", 1, 2, 810), ("Bia", 1, 0, 480)]
+    assert s[0]["dias"] == ["27/10", "28/10 (parcial)", "29/10 (parcial)"]

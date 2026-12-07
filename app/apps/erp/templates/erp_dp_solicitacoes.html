@@ -20,12 +20,20 @@
     <button class="filtro-cab" type="button"><span>Situação</span>
       <span class="seta">▾</span></button>
     <div class="filtro-cont">
+      {# ⚑ 02/12/2026 — ele: "quando eu coloco só as abertas, aparece aberta e as
+         que estão em andamento. Aberta a gente entende que é as que não teve
+         ação nenhuma (…) Desligamento em andamento (…) está misturando." O
+         rótulo dizia "desligamentos", mas o filtro pegava TODO pedido em
+         andamento (admissão inclusive). Agora: as duas juntas (o padrão, que é a
+         fila de trabalho), só as abertas (ninguém mexeu) e só as em andamento. #}
       <label class="opcao"><input type="radio" name="sit" value="ABERTAS" checked>
-        <span class="rotulo">Só as abertas</span></label>
+        <span class="rotulo">Abertas e em andamento</span></label>
+      <label class="opcao"><input type="radio" name="sit" value="SO_ABERTAS">
+        <span class="rotulo">Abertas (ainda não atendidas)</span></label>
+      <label class="opcao"><input type="radio" name="sit" value="EM_ANDAMENTO">
+        <span class="rotulo">Em andamento</span></label>
       <label class="opcao"><input type="radio" name="sit" value="">
         <span class="rotulo">Todas</span></label>
-      <label class="opcao"><input type="radio" name="sit" value="EM_ANDAMENTO">
-        <span class="rotulo">Desligamentos em andamento</span></label>
       <label class="opcao"><input type="radio" name="sit" value="ATENDIDA">
         <span class="rotulo">Atendidas</span></label>
       <label class="opcao"><input type="radio" name="sit" value="RECUSADA">
@@ -234,7 +242,7 @@ async function carregar(){
   const sit = situacaoEscolhida();
   // "Atendidas", "Recusadas" e "Canceladas" vêm da lista inteira e são
   // recortadas aqui — a API só conhece "abertas" e "todas".
-  if (sit === "ABERTAS") q.set("situacao", "ABERTAS");
+  if (["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit)) q.set("situacao", "ABERTAS");
   try { DADOS = await api(`/erp/api/dp/solicitacoes?${q}`); }
   catch(e){ aviso("mensagem", e.message, "erro"); return; }
   montarFiltrosLaterais();
@@ -285,7 +293,8 @@ function visiveis(){
     if (b && !`${x.numero} ${x.pessoa||""} ${x.obra||""} ${x.tipo_rotulo}`
               .toLowerCase().includes(b)) return false;
     if (sit === "ABERTAS" && !ABERTAS.includes(x.situacao)) return false;
-    if (sit && sit !== "ABERTAS" && x.situacao !== sit) return false;
+    if (sit === "SO_ABERTAS" && !["ABERTA", "EM_ANALISE"].includes(x.situacao)) return false;
+    if (sit && !["ABERTAS", "SO_ABERTAS"].includes(sit) && x.situacao !== sit) return false;
     if (tipos.size && !tipos.has(x.tipo)) return false;
     if (obra && x.obra !== obra) return false;
     if (quem && x.solicitante !== quem) return false;
@@ -502,6 +511,9 @@ function pintarPedido(){
     ${blocoDoProcesso(p)}
     ${blocoDosEmails(p)}
     ${blocoDasDevolucoes(p)}
+    ${PODE_ATENDER && p.colaborador_id && !["RECUSADA", "CANCELADA"].includes(p.situacao)
+      ? `<div style="margin:6px 0 10px"><button class="btn secundario" id="s-para-obra"
+          type="button">Mandar documentos para a obra…</button></div>` : ""}
     ${blocoDaConversa(p)}
     <div id="dlg-agente"></div>
     {# ⚑ OS DOCUMENTOS E O CADASTRO, À VISTA (19/11/2026). Ele: *"conferir se
@@ -551,6 +563,10 @@ function pintarPedido(){
     </div>` : ""}`;
   ligarBotoesDoProcesso(p);
   pintarOQueOAgenteFez(p);
+  if (els("s-para-obra")) els("s-para-obra").addEventListener("click", () =>
+    janelaParaAObra(p, {titulo: "Mandar documentos para a obra",
+      explicacao: "A obra recebe os arquivos marcados no portal, colhe a assinatura e "
+           + "devolve pelo portal. Vencido o prazo, o agente cobra a obra pelo WhatsApp."}));
   els("dlg-corpo").querySelectorAll("[data-email-ct]").forEach(b =>
     b.addEventListener("click", () => verPedidoContabil(+b.dataset.emailCt)));
   els("dlg-corpo").querySelectorAll("[data-cobrar-dev]").forEach(b =>
@@ -636,8 +652,16 @@ function blocoDoProcesso(p){
     if (x.termo_a_validar)
       b.push(`<button class="btn" data-pr-termo-ok="${x.termo.id}">Validar</button>
         <button class="btn secundario" data-pr-termo-nao="${x.termo.id}">Devolver à obra…</button>`);
+    {# ⚑ 02/12/2026 — ele: "cliquei aqui sem querer gerar de novo, eu não sei
+       o que isso faz (…) no máximo é alertar a pessoa novamente, não precisa
+       gerar outro." O botão de todo dia passa a ser LEMBRAR a obra (o mesmo
+       documento, o mesmo número); refazer o documento fica para quando a data
+       ou a forma mudou, e pergunta antes. E o PDF para imprimir. #}
+    if (x.termo && x.termo.situacao === "ABERTO")
+      b.push(`<a class="link-btn" target="_blank" href="/erp/api/dp/termos/${x.termo.id}/imprimir">baixar ${escapar(x.termo.numero)} para imprimir</a>`);
     if (x.termo && x.estado === "AGUARDANDO")
-      b.push(`<button class="link-btn" data-pr-termo="1">gerar de novo</button>`);
+      b.push(`<button class="link-btn" data-pr-lembrar="1">lembrar a obra</button>
+        <button class="link-btn" data-pr-termo-refazer="1">refazer o documento…</button>`);
     {# ⚑ O PLANO B (23/11/2026): o papel assinado chegou ao escritório — a
        obra sem internet, a pessoa que assinou à mão. O DP anexa e o processo
        segue igual ao do portal. #}
@@ -674,7 +698,7 @@ function blocoDoProcesso(p){
       b.push(`<button class="btn" data-pr-assinar="1">Mandar para a obra assinar…</button>`);
     if (x.a_validar) {
       if (x.anexo_id)
-        b.push(`<a class="link-btn" href="/erp/anexo/${x.anexo_id}" target="_blank">abrir o arquivo</a>`);
+        b.push(`<a class="link-btn" href="/erp/anexo/${x.anexo_id}" data-ver-anexo="${x.anexo_id}">abrir o arquivo</a>`);
       b.push(`<button class="btn" data-pr-validar="1">Validar</button>
         <button class="btn secundario" data-pr-recusar-ass="1">Recusar…</button>`);
     }
@@ -725,7 +749,10 @@ function blocoDoProcesso(p){
           `<br>${a.ok === true ? "✔" : a.ok === false ? "⚠️" : "•"} ${escapar(a.texto)}`).join("") : ""}
         ${x.observacao ? `<br><i>${escapar(x.observacao)}</i>` : ""}
         ${x.por ? `<br>${escapar(x.por)}${x.em ? " · " + dataBR(x.em.slice(0, 10)) : ""}` : ""}</small></td>
-      <td style="white-space:nowrap">${botoes(x)}</td></tr>`).join("")}</tbody></table>
+      <td style="min-width:220px">${botoes(x)}</td></tr>`).join("")}</tbody></table>
+    ${vivo && !deslig && !admissao && (p.emails_contabilidade || []).every(e => ["RASCUNHO", "CANCELADO"].includes(e.situacao))
+      ? `<div style="margin-top:10px"><button class="link-btn" type="button" id="pr-sem-contab"
+          title="Nenhum e-mail deste pedido saiu. Fecha como atendido, com o motivo, e cancela o e-mail montado.">fechar sem mandar à contabilidade…</button></div>` : ""}
     ${vivo && pr.fecha_sozinho ? `<div style="margin-top:10px"><small class="desc">Falta:
       <b>${escapar(pr.proximo)}</b>.</small></div>` : ""}
     ${vivo && !pr.fecha_sozinho ? `<div style="margin-top:10px">${pr.pode_encerrar
@@ -765,8 +792,10 @@ function blocoDasDevolucoes(p){
     <table><tbody>${l.map(d => `<tr>
       <td class="dados" style="white-space:nowrap">${escapar(d.numero)}</td>
       <td>${escapar(d.o_que)}${d.obra ? `<br><small class="desc">obra ${escapar(d.obra)}</small>` : ""}
-        ${d.anexo_enviado ? `<br><a class="link-btn" href="/erp/anexo/${d.anexo_enviado}" target="_blank">o que foi para a obra</a>` : ""}
-        ${d.anexo_devolvido ? ` · <a class="link-btn" href="/erp/anexo/${d.anexo_devolvido}" target="_blank">o que voltou</a>` : ""}</td>
+        ${(d.arquivos || []).length ? `<br><small class="desc">foi para a obra:</small> ${d.arquivos.map(a =>
+          `<a class="link-btn" href="/erp/anexo/${a.anexo_id}" data-ver-anexo="${a.anexo_id}"
+             data-nome="${escapar(a.nome)}">${escapar(a.nome)}</a>`).join(" · ")}` : ""}
+        ${d.anexo_devolvido ? ` · <a class="link-btn" href="/erp/anexo/${d.anexo_devolvido}" data-ver-anexo="${d.anexo_devolvido}">o que voltou</a>` : ""}</td>
       <td class="dados">${d.prazo ? "prazo " + dataBR(d.prazo) : ""}${d.cobrancas
         ? `<br><small>${d.cobrancas} cobrança(s)</small>` : ""}</td>
       <td><span class="etiqueta ${d.situacao === "DEVOLVIDA" ? "verde"
@@ -776,13 +805,76 @@ function blocoDasDevolucoes(p){
     </tr>`).join("")}</tbody></table>`;
 }
 
+{# ⚑ MANDAR PARA A OBRA, ESCOLHENDO OS ARQUIVOS (30/11/2026). Ele: *"era
+   para aparecer a lista dos arquivos aqui, eu selecionar o que é para mandar
+   (…) quem é que vai receber isso aqui? (…) e que isso seja ampliado para
+   todas as outras demandas."* Uma janela só: a rescisão e qualquer outro
+   pedido. Os que vieram da contabilidade já vêm marcados; "ver" abre o
+   arquivo por cima, sem fechar a janela. #}
+async function janelaParaAObra(p, {titulo, explicacao, rescisao}){
+  let info;
+  try { info = await api(`/erp/api/dp/solicitacoes/${p.id}/para-a-obra`); }
+  catch(e){ aviso("dlg-msg", e.message, "erro"); return; }
+  const docs = info.documentos || [];
+  const quem = `Aparece no Portal da obra ${info.obra || "(sem obra no cadastro)"}`
+    + `${info.obra_nome ? " — " + info.obra_nome : ""}, na lista "A devolver", para `
+    + `${info.solicitante ? info.solicitante + " (quem pediu)" : "quem pediu"} e para quem cuida dessa obra.\n`
+    + (info.solicitante_tem_telefone
+        ? `${info.solicitante || "Quem pediu"} recebe aviso no WhatsApp na hora.`
+        : `Quem pediu não tem telefone no cadastro — não vai receber aviso no celular.`);
+  const campos = [
+    {nome: "quem", rotulo: "Quem recebe", tipo: "leitura", valor: quem, altura: 90},
+    docs.length
+      ? {nome: "documentos", rotulo: "Arquivos que vão (marque os que a obra deve imprimir)",
+         tipo: "caixas", altura: 260,
+         valor: docs.filter(d => d.da_contabilidade).map(d => String(d.id)),
+         opcoes: docs.map(d => ({valor: String(d.id), rotulo: `<span>${escapar(d.nome)}
+           <small class="desc">· ${escapar(d.tipo || "documento")}${d.da_contabilidade
+             ? " · veio da contabilidade" : ""}</small>
+           <a href="/erp/anexo/${d.anexo_id}" data-ver-anexo="${d.anexo_id}"
+              data-nome="${escapar(d.nome)}" style="margin-left:6px">ver</a></span>`}))}
+      : {nome: "sem_docs", rotulo: "Arquivos", tipo: "leitura",
+         valor: "Nenhum arquivo desta pessoa ligado ao pedido ainda."},
+    {nome: "dias", rotulo: "Prazo para devolver (dias)", largura: 2, valor: "5"},
+    {nome: "o_que", rotulo: "Recado para a obra (opcional)", tipo: "textarea",
+     largura: 6, linhas: 2},
+  ];
+  {# ⚑ 02/12/2026 — ele: "tem um campo aqui sem arquivo marcado (…) não mandar
+     sem arquivo, mandar assim mesmo. Eu acho que isso aqui é desnecessário, a
+     gente marca o que quer e envia." O campo saiu: marca e envia. Só no caso
+     raro de nada marcado a tela pergunta uma vez, na hora. #}
+  const r = await perguntar({titulo, aviso: explicacao, textoOk: "Mandar para a obra", campos});
+  if (!r) return;
+  if (rescisao && !(r.documentos || []).length) {
+    if (!confirm("Nenhum arquivo marcado. Mandar para a obra mesmo assim "
+        + "(o papel vai por outro caminho)?")) return;
+    r.sem_arquivo = "1";
+  }
+  if (rescisao) { acao("assinar", r); return; }
+  try {
+    const x = await api(`/erp/api/dp/solicitacoes/${p.id}/para_obra`,
+                        {method: "POST", body: JSON.stringify(r)});
+    ABERTA = x.solicitacao; pintarPedido();
+    aviso("dlg-msg", `${x.feito.numero}: ${(r.documentos || []).length} arquivo(s) no portal da obra`
+      + (x.feito.avisou ? " — quem pediu foi avisado no WhatsApp." : "."), "ok");
+  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+}
+
 {# ⚑ A CONVERSA INTEIRA (27/11/2026): cada e-mail que saiu (pedido, reenvio,
    cobrança) e cada resposta que a caixa casou, em ordem de data. Só o DP vê
    o texto — o servidor nem manda para os outros. #}
 function blocoDaConversa(p){
   const l = p.conversa || [];
   if (!l.length) return "";
+  {# ⚑ 02/12/2026: quando a última mensagem é DELA, a vez é nossa — e o agente
+     não cobra enquanto isso (`contabilidade.a_vez_e_nossa`). #}
+  const ultima = l[l.length - 1];
+  const vezNossa = ultima.sentido === "CHEGOU" && ultima.entrada_id;
   return `<h4>A conversa com a contabilidade (${l.length})</h4>
+    ${vezNossa ? `<p class="cartao-dica" style="border-left:4px solid var(--amarelo, #F4B942)">
+      <b>A contabilidade escreveu por último — a vez é nossa.</b> O agente não cobra enquanto
+      não respondermos. Responda pelo botão <b>Responder</b> na mensagem dela: sai pela conta
+      do DP, fica nos Enviados e a resposta dela volta para cá.</p>` : ""}
     <div class="tabela-rolagem" style="max-height:360px"><table><tbody>${l.map(m => `<tr>
       <td style="white-space:nowrap" class="dados">${m.sentido === "SAIU" ? "⬆ saiu" : "⬇ chegou"}<br>
         <small>${quandoBR(m.quando)}</small></td>
@@ -793,7 +885,10 @@ function blocoDaConversa(p){
           m.anexos_qtd ? ` · 📎 ${m.anexos_qtd} anexo(s)${m.arquivados ? `, ${m.arquivados} guardado(s) na pessoa` : ""}` : ""}</small></summary>
         <div class="cartao-dica" style="white-space:pre-wrap; max-height:260px; overflow:auto; margin-top:6px">${
           escapar(m.corpo || (m.sentido === "CHEGOU" ? "(o texto desta resposta não foi guardado — chegou antes de 26/11/2026)" : ""))}</div>
-      </details></td></tr>`).join("")}</tbody></table></div>`;
+      </details>
+      ${m.sentido === "CHEGOU" && m.entrada_id && m.pedido_id && PODE_ATENDER
+        ? `<button class="btn secundario" type="button" style="margin-top:4px"
+             data-responder-email="${m.entrada_id}">Responder…</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 {# ⚑ O QUE O AGENTE FEZ NESTA SOLICITAÇÃO (26/11/2026), com ✔ Certo / ✘ Errado.
@@ -815,6 +910,15 @@ function ligarBotoesDoProcesso(p){
   const corpo = els("dlg-corpo");
   const um = (sel, fn) => corpo.querySelectorAll(sel).forEach(b =>
     b.addEventListener("click", () => fn(b)));
+  um("#pr-sem-contab", async () => {
+    const r = await perguntar({titulo: "Fechar sem mandar à contabilidade",
+      aviso: "Use quando a contabilidade não precisa saber disto — por exemplo, o pedido "
+           + "original nunca foi a ela. O e-mail montado é cancelado e o pedido fecha como "
+           + "atendido, com o seu motivo no histórico.",
+      campos: [{nome: "motivo", rotulo: "Por que não vai à contabilidade", tipo: "textarea",
+                obrigatorio: true, linhas: 2}], textoOk: "Fechar o pedido"});
+    if (r) acao("fechar_sem_contabilidade", r);
+  });
   um("[data-pr-cont]", () => confirmarContinuidade(p));
   um("[data-pr-ct]", () => montarPedidoDeRescisao(p));
   {# ⚑ UM BOTÃO SÓ PARA TODOS OS PEDIDOS QUE PASSAM PELA CONTABILIDADE
@@ -827,7 +931,15 @@ function ligarBotoesDoProcesso(p){
   });
   um("[data-pr-pedido]", b => verPedidoContabil(+b.dataset.prPedido));
   um("[data-pr-termo]", () => acao("termo", {}));
+  um("[data-pr-lembrar]", () => acao("lembrar_termo", {}));
+  um("[data-pr-termo-refazer]", () => {
+    if (confirm("Refazer o documento CANCELA o que está com a obra e cria outro, "
+        + "com número novo — use só se a data de saída ou a forma do desligamento "
+        + "mudou. Para só avisar a obra de novo, use “lembrar a obra”.\n\nRefazer mesmo assim?"))
+      acao("termo", {});
+  });
   um("[data-pr-papel]", b => anexarPapel(b.dataset.prPapel, b.dataset.id));
+  um("[data-responder-email]", b => responderEmail(+b.dataset.responderEmail));
   um("[data-pr-termo-ok]", b => {
     if (confirm("Você abriu o documento e confere que está certo e assinado?"))
       acao("termo_validar", {termo_id: +b.dataset.prTermoOk, aceitar: true});
@@ -842,23 +954,12 @@ function ligarBotoesDoProcesso(p){
      precisa ser cobrado pelo Agente e recebido (…) o agente analisa e o DP
      valida o recebimento."* A ida é a pendência do portal (com prazo, que o
      agente cobra por WhatsApp); a volta chega pelo portal; o DP valida. #}
-  um("[data-pr-assinar]", async () => {
-    const r = await perguntar({titulo: "Mandar para a obra assinar",
-      aviso: "A obra recebe a documentação rescisória no portal, apresenta ao "
-           + "colaborador, colhe as assinaturas e devolve pelo portal. Vencido o "
-           + "prazo, o agente cobra a obra pelo WhatsApp.",
-      textoOk: "Mandar",
-      campos: [
-        {nome: "dias", rotulo: "Prazo (dias)", largura: 2, valor: "5"},
-        {nome: "o_que", rotulo: "Recado para a obra (opcional)", tipo: "textarea",
-         largura: 6, linhas: 2},
-        {nome: "sem_arquivo", rotulo: "Se a contabilidade ainda não mandou o arquivo",
-         tipo: "select", largura: 4,
-         opcoes: [{valor: "", rotulo: "esperar o arquivo"},
-                  {valor: "1", rotulo: "mandar assim mesmo (o papel vai por outro caminho)"}]},
-      ]});
-    if (r) acao("assinar", r);
-  });
+  um("[data-pr-assinar]", () => janelaParaAObra(p, {
+    titulo: "Mandar a documentação rescisória para a obra assinar",
+    explicacao: "A obra recebe os arquivos marcados no portal, imprime, apresenta ao "
+         + "colaborador, colhe as assinaturas e devolve pelo portal. Vencido o "
+         + "prazo, o agente cobra a obra pelo WhatsApp.",
+    rescisao: true}));
   um("[data-pr-validar]", () => {
     if (confirm("Você abriu o arquivo e confere que está assinado?"))
       acao("assinada", {acao: "validar"});
@@ -923,18 +1024,31 @@ async function confirmarContinuidade(p){
          + "de saída. <b>Não</b>: vira um desligamento comum, com a data de saída "
          + "do pedido — e a pessoa sai do ponto no dia seguinte a ela.",
     textoOk: "Confirmar",
+    {# ⚑ 02/12/2026 — ele: "pergunta o tipo de vínculo, mas não coloca como
+       obrigatório. Aí você coloca confirmar, pensa que resolveu e na verdade
+       não resolveu (…) tem que colocar os campos mínimos obrigatórios." Com
+       "Sim", o primeiro dia, o tipo de contrato e um dos dois valores passam a
+       ser exigidos AQUI, antes de sair — o servidor recusava, mas o recado ficava
+       escondido atrás da janela. Com "Não", esses campos nem aparecem. #}
     campos: [
       {nome: "continua", rotulo: "Continua?", tipo: "select", obrigatorio: true,
-       largura: 3, opcoes: [{valor: "1", rotulo: "Sim, continua como prestador"},
+       largura: 3, opcoes: [{valor: "", rotulo: "escolha…"},
+                            {valor: "1", rotulo: "Sim, continua como prestador"},
                             {valor: "0", rotulo: "Não continua"}]},
       {nome: "inicio", rotulo: "Primeiro dia como prestador", tipo: "date",
        largura: 3, valor: passo.inicio_padrao || "",
-       dica: "o dia seguinte ao último dia de carteira — só vale se continua"},
+       mostrar_se: v => v.continua === "1", obrigatorio_se: v => v.continua === "1",
+       dica: "o dia seguinte ao último dia de carteira"},
       {nome: "tipo_contrato", rotulo: "Tipo de contrato do prestador",
        tipo: "select", largura: 3,
-       opcoes: [{valor: "", rotulo: "—"}].concat(passo.tipos_contrato || [])},
-      {nome: "valor_diaria", rotulo: "Valor da diária (se diarista)", largura: 3},
-      {nome: "valor_mes", rotulo: "Valor do mês (se mensalista)", largura: 3},
+       mostrar_se: v => v.continua === "1", obrigatorio_se: v => v.continua === "1",
+       opcoes: [{valor: "", rotulo: "escolha…"}].concat(passo.tipos_contrato || [])},
+      {nome: "valor_diaria", rotulo: "Valor da diária (se diarista)", largura: 3,
+       mostrar_se: v => v.continua === "1",
+       obrigatorio_se: v => v.continua === "1" && !(v.valor_mes || "").trim()},
+      {nome: "valor_mes", rotulo: "Valor do mês (se mensalista)", largura: 3,
+       mostrar_se: v => v.continua === "1",
+       obrigatorio_se: v => v.continua === "1" && !(v.valor_diaria || "").trim()},
       {nome: "observacao", rotulo: "Observação", tipo: "textarea", largura: 6,
        linhas: 2},
     ]});
@@ -1073,7 +1187,9 @@ async function verPedidoContabil(id){
         <div id="pc-anexos">${(p.anexos || []).length ? "" : "<small class='desc'>nenhum anexo</small>"}
         ${(p.anexos || []).map(n => {
           const ex = (p.anexos_extras || []).find(x => x.nome === n);
-          return `<div>📎 ${escapar(n)}${ex && aberto ? ` <button class="link-btn"
+          return `<div>📎 ${escapar(n)}${ex && ex.anexo_id ? ` <a class="link-btn"
+            href="/erp/anexo/${ex.anexo_id}" data-ver-anexo="${ex.anexo_id}"
+            data-nome="${escapar(n)}">ver</a>` : ""}${ex && aberto ? ` <button class="link-btn"
             data-pc-tirar="${ex.documento_id}">tirar</button>` : ""}</div>`; }).join("")}</div>
         ${aberto ? `<button class="btn secundario" id="pc-anexar" style="margin-top:6px">Anexar arquivo…</button>` : ""}
       </div>
@@ -1222,6 +1338,31 @@ function verPontoDaPessoa(id, competencia){
 }
 
 {# O papel assinado que chegou ao escritório (plano B, 23/11/2026). #}
+{# ⚑ RESPONDER A CONTABILIDADE DAQUI (02/12/2026) — `contabilidade.responder`.
+   Ele: *"o ambiente de tratar as informações ficaria um só. A gente não ficava
+   em e-mail e na plataforma ao mesmo tempo."* #}
+async function responderEmail(entradaId){
+  const m = (ABERTA.conversa || []).find(x => x.entrada_id === entradaId) || {};
+  const r = await perguntar({titulo: "Responder à contabilidade",
+    aviso: `Para <b>${escapar(m.quem || "")}</b> — ${escapar(m.assunto || "")}.<br>
+      Sai pela conta do DP como resposta a este e-mail (com a mensagem dela citada embaixo),
+      fica na pasta Enviados e na conversa desta solicitação. O prazo dela recomeça.`,
+    textoOk: "Enviar a resposta",
+    campos: [{nome: "texto", rotulo: "Sua resposta", tipo: "textarea", obrigatorio: true,
+              largura: 6, linhas: 7},
+             {nome: "arquivo", rotulo: "Anexo (opcional)", tipo: "arquivo", largura: 6}]});
+  if (!r) return;
+  const fd = new FormData();
+  fd.append("entrada_id", entradaId);
+  fd.append("texto", r.texto || "");
+  if (r.arquivo) fd.append("arquivo", r.arquivo);
+  try {
+    const x = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/responder_email`,
+      {method: "POST", body: fd});
+    ABERTA = x.solicitacao; pintarPedido();
+  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+}
+
 function anexarPapel(caminho, id){
   const ent = document.createElement("input");
   ent.type = "file";
@@ -1912,6 +2053,14 @@ carregar().then(() => {
   const n = new URLSearchParams(location.search).get("pedido");
   if (/^\d+$/.test(n || "")) abrirPedido(Number(n));
 });
+{# 02/12/2026: aberta DENTRO de outra tela (`abrirSolicitacaoNaJanela`, no
+   erp_base), fechar o pedido fecha a janela de fora — senão sobraria a tela
+   vazia. #}
+{% if embutido %}
+els("dlg").addEventListener("close", () => {
+  if (window.parent !== window) window.parent.postMessage({tipo: "bws-sdp", acao: "fechar"}, location.origin);
+});
+{% endif %}
 botoesDeExportar("exportar");
 </script>
 {% endblock %}

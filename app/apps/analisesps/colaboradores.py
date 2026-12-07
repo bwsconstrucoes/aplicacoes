@@ -1649,15 +1649,37 @@ def de_para_do_fortes() -> dict:
     resto (que é por CPF). Ver `folha_apropriacao.apropriar`, parâmetro
     `cadastro_por_id`."""
     from .db import consultar
-    if not _pronto() or not tem_id_fortes():
+    base: dict = {}
+    if _pronto() and tem_id_fortes():
+        linhas = consultar(
+            "SELECT id_fortes, cpf, nome FROM analisesps.colaborador "
+            " WHERE id_fortes <> ''")
+        # A chave sai normalizada (seis dígitos): um código gravado antes como
+        # "4031" continua casando com o "004031" da folha.
+        base = {normalizar_id_fortes(l[0]): {"cpf": l[1], "nome": l[2]}
+                for l in linhas}
+    # ⚑ O CADASTRO DO ERP TAMBÉM DIZ O CÓDIGO (01/12/2026, feito pelo chat do DP
+    # a pedido do dono). Quem foi admitido pelo ERP não está na planilha, e o
+    # código dele chega pelo agente (lido na ficha que a contabilidade devolve)
+    # ou pela importação das fichas do Fortes. O ERP vence a planilha quando os
+    # dois têm o mesmo código: é ele que recebe o que o Fortes diz.
+    # Custo: UMA consulta ao banco por carga, sem ida ao Google.
+    base.update(_de_para_do_erp())
+    return base
+
+
+def _de_para_do_erp() -> dict:
+    try:
+        from sqlalchemy import text
+        from app.apps.erp.db.database import get_session
+        with get_session() as s:
+            linhas = s.execute(text(
+                "SELECT id_fortes, regexp_replace(cpf, '\\D', '', 'g') AS cpf, nome "
+                "  FROM colaboradores WHERE coalesce(btrim(id_fortes), '') <> ''")).all()
+    except Exception:  # noqa: BLE001 — sem o ERP, fica a planilha, como antes
+        logger.warning("Folha: não consegui ler o ID Fortes do cadastro do ERP", exc_info=True)
         return {}
-    linhas = consultar(
-        "SELECT id_fortes, cpf, nome FROM analisesps.colaborador "
-        " WHERE id_fortes <> ''")
-    # A chave sai normalizada (seis dígitos): um código gravado antes como
-    # "4031" continua casando com o "004031" da folha.
-    return {normalizar_id_fortes(l[0]): {"cpf": l[1], "nome": l[2]}
-            for l in linhas}
+    return {normalizar_id_fortes(l[0]): {"cpf": l[1], "nome": l[2]} for l in linhas if l[1]}
 
 
 # ---------------------------------------------------------------------------
@@ -2261,3 +2283,63 @@ def fases() -> list:
         "SELECT coalesce(NULLIF(btrim(fase), ''), '(sem fase)'), count(*) "
         "  FROM analisesps.colaborador GROUP BY 1 ORDER BY count(*) DESC")
     return [{"fase": l[0], "quantos": int(l[1] or 0)} for l in linhas]
+
+
+# ---------------------------------------------------------------------------
+# QUEM É A PESSOA, EM TODA TELA DE PAGAMENTO (04/12/2026)
+#
+# O dono: *"tudo que envolve pagamento, eu quero que tenha o nome da pessoa e que
+# tenha o cargo, tenha a data de admissão dela ou a data de início, no caso para o
+# diarista, e o tipo de contrato também, que isso facilita a nossa análise das
+# folhas."* Uma linha curta debaixo do nome ("PEDREIRO · CLT · admissão 03/02/2025"),
+# igual nas oito telas — por isso mora aqui, e as telas só chamam `quem_e(cpf)`.
+#
+# UMA CONSULTA POR PEDIDO, não uma por linha: a cópia do cadastro é pequena (centenas
+# de pessoas) e vem inteira, só com as quatro colunas, na primeira linha que pede.
+# ---------------------------------------------------------------------------
+def resumos_cadastrais() -> dict:
+    """`{cpf: {"cargo", "contrato", "admissao", "inicio", "vinculo"}}` de todo o
+    cadastro — guardado durante o pedido (`flask.g`)."""
+    from flask import g, has_app_context
+    if has_app_context() and getattr(g, "_resumos_cadastrais", None) is not None:
+        return g._resumos_cadastrais
+    saida: dict = {}
+    if _pronto():
+        from .db import consultar
+        for cpf, cargo, contrato, admissao, inicio, vinculo in consultar(
+                "SELECT cpf, cargo, tipo_contrato, data_admissao, data_inicio, tipo"
+                "  FROM analisesps.colaborador"):
+            saida[str(cpf or "")] = {"cargo": cargo or "", "contrato": contrato or "",
+                                     "admissao": admissao, "inicio": inicio,
+                                     "vinculo": vinculo or ""}
+    if has_app_context():
+        g._resumos_cadastrais = saida
+    return saida
+
+
+def resumo_cadastral_texto(dados: dict | None, diarista: bool = False) -> str:
+    """PURA. "PEDREIRO · CLT · admissão 03/02/2025". No diarista (ou sem admissão), a
+    data é a de INÍCIO. Vazio quando o cadastro não tem nada a dizer."""
+    from .formatos import data_br
+    if not dados:
+        return ""
+    partes = [str(dados.get("cargo") or "").strip(), str(dados.get("contrato") or "").strip()]
+    admissao, inicio = dados.get("admissao"), dados.get("inicio")
+    if (diarista or not admissao) and inicio:
+        partes.append(f"início {data_br(inicio)}")
+        if admissao and diarista:
+            partes.append(f"admissão {data_br(admissao)}")
+    elif admissao:
+        partes.append(f"admissão {data_br(admissao)}")
+    return " · ".join(p for p in partes if p)
+
+
+def quem_e(cpf, diarista: bool = False) -> str:
+    """O texto da linha de baixo do nome, para o CPF (com ou sem pontuação)."""
+    from .folha_rateio import so_digitos
+    try:
+        dados = resumos_cadastrais().get(so_digitos(cpf or ""))
+    except Exception:  # noqa: BLE001 — a tela de pagamento não cai por um detalhe
+        logger.exception("Cadastro: não li o resumo para a tela de pagamento")
+        return ""
+    return resumo_cadastral_texto(dados, diarista)

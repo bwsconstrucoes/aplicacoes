@@ -836,6 +836,62 @@ a bateria roda.
 áreas donas foram avisadas em 28/11 (chats "erp ponto" e "erp financeiro"); o
 aviso falava de instabilidade, e a explicação certa é esta.
 
+### 03/12/2026 — Um teste da Mensageria vermelho na `main`, e o dublê de banco engolindo rotinas do ERP (atravessa áreas)
+
+Achado pelo chat da **Emissão de NFS-e** ao rodar a suíte inteira antes de
+publicar. Nenhum dos dois é da emissão, e **nada foi mexido** — registrado aqui
+porque atravessa áreas, e o aviso detalhado ficou no histórico de cada uma.
+
+**1. Teste vermelho (Mensageria), e já estava.**
+`tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone`
+espera 400 e recebe 500. Conferido numa árvore limpa em `origin/main`: falha
+igual, sem alteração nenhuma da emissão. A rota `/erp/api/mensagens/teste`
+consulta a `mensageria.telegram_cadastros` para decidir se o valor digitado é ID
+de Telegram ou telefone; sem banco, `_montar_url()` levanta e a rota devolve 500.
+O teste dubla `mdb.disponivel`, mas não `mdb.conexao`. Detalhe e as duas saídas
+possíveis em `app/apps/mensageria/HISTORICO.md`, no topo.
+
+**2. O dublê de banco não tem `.mappings()`, e isso esconde rotinas do ERP.**
+Não derruba teste nenhum — é pior que isso: derruba em silêncio. Rodando qualquer
+teste de tela do ERP aparecem dois avisos,
+
+```
+ERP/desligamentos: a virada do dia não rodou
+ERP/readmissão: a liberação dos pedidos antigos não rodou
+AttributeError: 'ResultadoFalso' object has no attribute 'mappings'
+```
+
+porque `desligamentos_do_dia.aplicar` e `pessoal_solicitacoes.liberar_readmissoes_ja_pedidas`
+passaram a usar `.mappings().all()` e o `ResultadoFalso` do `tests/conftest.py`
+não implementa isso. As duas rodam **antes de toda rota do ERP**, e as duas são
+engolidas pelo `except` que registra o aviso. Ou seja: **nenhum teste exercita
+essas duas rotinas**, e um erro dentro delas passa batido até produção.
+
+⚠️ **Isto é do chat do ERP**, e o arquivo é compartilhado (`tests/conftest.py`).
+Acrescentar `mappings()` ao `ResultadoFalso` é mudança que atravessa áreas —
+decidir e medir o estrago é de lá.
+
+
+### 01/12/2026 — Contar falhas pela linha "FAILED" mente; o código de saída não (atravessa áreas)
+
+Continuação direta da entrada de 28/11 logo abaixo, e pelo mesmo mecanismo:
+**a suíte estava vermelha e foi lida como verde.**
+
+A rodada tinha **três falhas** e o contador devolveu **zero**, porque procurava
+linhas começando com `FAILED` — e com `-rs` as falhas não saem assim, saem como
+bloco na seção `FAILURES`. Só não virou "está verde, pode publicar" porque o
+`RC=1` estava impresso ao lado.
+
+⚠️ **A regra que fica, e ela é de uma linha: decida pelo RC.** `RC=0` ou nada
+feito. Contar falhas serve para saber QUANTAS; para saber SE, só o código de
+saída, que não tem como mentir. Anotado em `CLAUDE.md` › "Antes de commitar".
+
+**As três falhas, para o registro:** uma era ação nova sem tipo de trabalho
+classificado (a trava do relatório de uso, funcionando); as outras duas eram
+**bombas de calendário já publicadas**, de outras áreas, que estouraram na
+virada do mês — ver `app/apps/ponto/HISTORICO.md` e `HISTORICO_PESSOAL.md`.
+São a quarta e a quinta desta família nesta base, e todas têm a mesma
+assinatura: **nada no código mudou; o tempo passou.**
 
 ### 28/11/2026 — A `main` ficou TRÊS publicações vermelha sem ninguém ver, e agora dá para rodar os testes de banco no chat (atravessa áreas)
 
@@ -912,6 +968,38 @@ disse que a planilha já está desatualizada e desativada."*
   `app/apps/analisesps/CADASTRO_PLANILHA_X_ERP.md`.
 - A coluna `fase` da cópia guarda a ETAPA do ERP ("Concluído", "Desligado"…); a
   `obra_codigo`, a OBRA DE CADASTRO (não a obra atual do ponto).
+
+### 30/11/2026 — DESEMPENHO: as três telas que seguravam o sistema, e 6 threads
+
+O dono: *"eu continuo achando aqui muito lento o sistema como um todo. E
+principalmente nessas horas que começa a bater o ponto."* Ele mandou a tela de
+**Saúde do sistema**, e ela respondeu melhor que qualquer palpite — inclusive
+derrubando o meu, que era "o gargalo é cálculo".
+
+| Rota | Chamadas | Média | Tempo de pista | O que era |
+|---|---|---|---|---|
+| `api_dados_lancamento` | 234 | 7,3 s | **1.716,9 s** | uma consulta por fornecedor (`f.contas` no laço) |
+| `ponto_api_validacoes` | 51 | 14,8 s | 753,2 s | duas consultas por ocorrência (as obras da pessoa) |
+| `api_dp_caixa_acao` | 4 | **39,7 s** | 158,7 s | a leitura da caixa de e-mail DENTRO do clique |
+
+Os dois primeiros eram o mesmo defeito em lugares diferentes, e viraram
+`selectinload` e `cadastros.obras_de_varias_pessoas`. Medido: **318 → 19**
+consultas na tela de Lançar. O terceiro passou a enfileirar na fila que já lia
+essa caixa de hora em hora.
+
+**O que a medição ensinou, e vale para a próxima vez:** o tempo do ERP está em
+**espera** (IA, Drive, e-mail, banco), não em cálculo. Por isso `--threads`
+subiu de 4 para 6 — ver `CLAUDE.md` › Gunicorn, inclusive o teto imposto pelo
+pool de 10 conexões. E por isso **a foto da batida não era o problema**: 74 ms
+de CPU, 6% de um núcleo no pico das 500 batidas.
+
+⚠️ **A batida nem aparece entre as 25 rotas mais caras.** O que pesa no
+horário do ponto (07, 12, 13, 17 e 16 na sexta) é a tela de **validações**, que
+o DP abre — não as pessoas batendo.
+
+**Testes em `tests/test_telas_pesadas_banco.py`, e eles contam CONSULTAS, não
+tempo:** tempo depende da máquina; consulta, não. É assim que esse defeito não
+volta calado.
 
 ### 27/11/2026 — AUTORIZAÇÃO: o acesso vem SÓ do perfil cadastrado
 

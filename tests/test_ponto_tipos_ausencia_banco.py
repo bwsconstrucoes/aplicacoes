@@ -123,7 +123,8 @@ def test_a_compensacao_conferida(app, mundo):
     seg = _segunda_passada()
     sabado = seg - dt.timedelta(days=2)                    # descanso na escala: tudo o que trabalhar paga a folga
     ter, qua, qui = (seg + dt.timedelta(days=n) for n in (1, 2, 3))
-    futuro = dt.date.today() + dt.timedelta(days=9)
+    # um sábado lá na frente (01/12/2026: o dia de pagar não pode ser dia normal de trabalho — antes era hoje + 9)
+    futuro = dt.date.today() + dt.timedelta(days=9 + (5 - (dt.date.today() + dt.timedelta(days=9)).weekday()) % 7)
 
     def compensar(folga, trabalhado):
         r = dp.post("/erp/api/ponto/ocorrencias", json={
@@ -188,3 +189,28 @@ def test_a_declaracao_abona_o_periodo_dentro_do_expediente_ou_uma_quantidade_de_
         "tipo": "DECLARACAO", "colaborador_id": mundo["joao"], "data_inicio": (seg + dt.timedelta(days=3)).isoformat(),
         "hora_inicio": "06:20", "hora_fim": "09:45", "abono": "HORAS:0", "descricao": "consulta", "aprovar_ja": True,
         "documento_base64": _png()}).status_code == 400
+
+
+def test_a_folga_nao_se_paga_com_um_dia_normal_de_trabalho(app, mundo):
+    """01/12/2026, o dono, numa folga de quinta "paga" com outra quinta: "como é que se compensa um dia de escala
+    normal? Não tem como, né? O sistema já deveria impedir" — o dia de pagar cobria 0h01 e o resto virava falta."""
+    dp = como(app, mundo["dp"])
+    seg = _segunda_passada()
+    qui, qui2 = seg + dt.timedelta(days=3), seg + dt.timedelta(days=10)
+    sab = seg + dt.timedelta(days=5)
+    corpo = {"tipo": "COMPENSACAO", "colaborador_id": mundo["joao"], "data_inicio": qui.isoformat(),
+             "descricao": "troca de dia combinada", "aprovar_ja": True}
+    r = dp.post("/erp/api/ponto/ocorrencias", json={**corpo, "dia_trabalhado": qui2.isoformat()})
+    assert r.status_code == 400 and "dia de trabalho normal pela escala" in r.get_json()["erro"]
+    # o sábado (descanso) paga
+    assert dp.post("/erp/api/ponto/ocorrencias", json={**corpo, "dia_trabalhado": sab.isoformat()}).status_code == 201
+    # e a compensação de horas (horas a mais num dia útil) continua valendo
+    h = dp.post("/erp/api/ponto/ocorrencias", json={"tipo": "COMPENSACAO", "subtipo": "HORAS", "colaborador_id": mundo["joao"],
+                                                    "data_inicio": (seg + dt.timedelta(days=4)).isoformat(),
+                                                    "dia_trabalhado": (seg + dt.timedelta(days=2)).isoformat(),
+                                                    "descricao": "concretagem até tarde na quarta", "aprovar_ja": True})
+    assert h.status_code == 201, h.get_json()
+    # o pedido aprovado mostra ao DP o botão de cancelar a compensação
+    oid = r = dp.post("/erp/api/ponto/ocorrencias", json={**corpo, "data_inicio": (seg + dt.timedelta(days=1)).isoformat(),
+                                                           "dia_trabalhado": (sab + dt.timedelta(days=1)).isoformat()}).get_json()["ocorrencia"]["id"]
+    assert dp.get(f"/erp/api/ponto/ocorrencias/{oid}").get_json()["pedido"]["pode_cancelar_compensacao"] is True

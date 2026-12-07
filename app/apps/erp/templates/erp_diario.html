@@ -13,6 +13,25 @@
    serve nem para a obra nem para sustentar pedido de prazo. #}
 
 {% block filtros %}
+  {# ⚑ NO MODO FISCAL a obra é FIXA — quem tem o link tem uma obra e um
+     período. Escolher obra e filtrar fase não faz sentido para quem está de
+     fora, e mostrar o que não funciona é pior que não mostrar. O resto da
+     coluna (mês, CALENDÁRIO e imprimir) continua igual, que é o que o dono
+     pediu: *"com o calendário no sidebar do mesmo jeito, mostrando o período
+     que está liberado no link."*
+
+     Os campos de escolher obra continuam no HTML, ESCONDIDOS: o resto da tela
+     lê a obra do `f-obra`, e tirá-lo obrigaria a mexer em vinte lugares. #}
+  {% if modo_fiscal %}
+  <div class="filtros-cab"><h2>A obra</h2></div>
+  <div class="campo">
+    <div id="obra-escolhida" class="desc"></div>
+    <select id="f-obra" data-sem-busca style="display:none"></select>
+    <input type="search" id="f-obra-busca" style="display:none">
+    <div id="obras-achadas" style="display:none"></div>
+  </div>
+  <div class="cartao-dica" id="fiscal-acesso" style="margin-bottom:12px"></div>
+  {% else %}
   <div class="filtros-cab">
     <h2>Obra</h2>
   </div>
@@ -67,6 +86,7 @@
       <option value="1">Todas, inclusive as concluídas</option>
     </select>
   </div>
+  {% endif %}
   {# O MÊS, COM SETAS — e o dia se escolhe no calendário (13/11/2026).
 
      Ele: *"tem aqui um filtro de dia, sendo que embaixo a gente tem um mês
@@ -109,6 +129,9 @@
     <button class="filtro-cab" type="button"><span>Calendário</span><span class="seta">▾</span></button>
     <div class="filtro-cont"><div id="cal"></div></div>
   </div>
+  {# A BUSCA POR TEXTO não existe no modo fiscal: ela varre a obra inteira,
+     e o link vale por um PERÍODO. Oferecer e depois recusar seria pior. #}
+  {% if not modo_fiscal %}
   {# PROCURAR PELO QUE FOI ESCRITO (10/11/2026). Ele: *"eu quero localizar um
      diário através de alguma informação que eu relatei."* Fica no filtro
      lateral, junto com obra e dia, porque é um jeito de CHEGAR no dia — e não
@@ -121,14 +144,33 @@
       equipamentos e no que a fiscalização escreveu. Acento não atrapalha.</small>
   </div>
   <div id="achados"></div>
-  {# O QUADRO DO MÊS é a tela inicial — este botão é a volta para ela. #}
+  {% endif %}
+  {# O QUADRO DO MÊS é a tela inicial — este botão é a volta para ela.
+     Não existe para quem entra pelo link: é a visão de TODAS as obras. #}
+  {% if not modo_fiscal %}
   <button class="btn secundario" id="btn-pendencias" style="width:100%; margin-top:12px">
     ◀ Quadro do mês (todas as obras)</button>
+  {% endif %}
   {# IMPRIMIR. Abre a folha do dia em outra aba, no modelo que o CONTRATO
      exige. A escolha entre os três modelos fica na própria folha, para ele
      poder folhear os formatos sem voltar aqui. #}
+  {# ⚠️ O RÓTULO MUDA NO MODO FISCAL, e não é detalhe: pelo link só sai o PDF
+     do período liberado — a planilha é da equipe, não de quem fiscaliza.
+     Escrever "baixar" para o fiscal prometeria uma escolha que ele não tem. #}
   <button class="btn secundario" id="btn-papel" style="width:100%; margin-top:8px">
-    Imprimir / salvar em PDF</button>
+    {{ "Imprimir / salvar em PDF" if modo_fiscal else "Imprimir / baixar" }}</button>
+  {# ⚑ O LINK PARA A FISCALIZAÇÃO (01/12/2026). Ele: *"a gente precisa
+     disponibilizar para fiscalização o acesso ao diário (…) um link
+     específico para aquele diário, para aquele período daquela obra (…)
+     aquele link ele teria um prazo de validade."*
+
+     Fica ao lado do Imprimir porque é a mesma decisão: o que eu faço com o
+     diário deste período. Só para quem lança — quem só olha não distribui
+     acesso. #}
+  {% if pode.lancar_diario %}
+  <button class="btn secundario" id="btn-link-fiscal" style="width:100%; margin-top:8px">
+    Link para a fiscalização</button>
+  {% endif %}
 {% endblock %}
 
 {% block conteudo %}
@@ -143,11 +185,36 @@
 
 {% block scripts %}
 <script>
-const PODE_LANCAR = {{ 'true' if pode.lancar_diario else 'false' }};
+// ⚑ MODO FISCAL (02/12/2026) — A MESMA TELA, LIDA PELO LINK.
+//
+// O dono, depois de eu entregar DUAS telas inventadas para quem fiscaliza:
+// *"a gente já tem uma plataforma pronta, que na minha opinião era para ter
+// utilizado ela como referência. A única diferença é que as informações, na
+// tela de preenchimento, não estariam da forma que é apresentada hoje —
+// seriam já o diário meio que preenchido (…) e a caixa lá para registrar as
+// informações da fiscalização, com o calendário no sidebar do mesmo jeito,
+// mostrando o período que está liberado no link."*
+//
+// É exatamente isto. Três coisas mudam, e nada mais:
+//
+//   1. **PODE_LANCAR é falso**, então a tela já se desenha só de leitura — o
+//      mesmo caminho de quem só tem permissão de olhar. Zero código novo.
+//   2. **As chamadas trocam de porta** (`enderecoDaVez`): a tela continua
+//      pedindo "o dia" e "o calendário"; quem responde é a rota do link.
+//   3. **A obra é fixa** e os botões de escolher obra/quadro/imprimir-link
+//      não existem — quem tem o link tem UMA obra e UM período.
+//
+// E o ganho que o dono sentiu antes de eu medir: a tela carrega **um dia**.
+// A minha tela inventada carregava o período inteiro com as fotos embutidas —
+// num mês real, 427 idas ao banco, 2,35 s e 464 KB numa tacada.
+const MODO_FISCAL = {{ 'true' if modo_fiscal else 'false' }};
+const TOKEN_FISCAL = {{ (token or '') | tojson }};
+const FISCAL = {{ (fiscal or {}) | tojson }};
+const PODE_LANCAR = {{ 'false' if modo_fiscal else ('true' if pode.lancar_diario else 'false') }};
 // Quem pode mexer no CADASTRO da obra — é outra permissão, e é a que decide
 // se o atalho "preencher agora" aparece. A trava de verdade é o @permissao da
 // rota; isto só evita oferecer um botão que responderia 403.
-const PODE_CONFIGURAR = {{ 'true' if pode.configurar else 'false' }};
+const PODE_CONFIGURAR = {{ 'false' if modo_fiscal else ('true' if pode.configurar else 'false') }};
 let OBRAS = [], DIA = null, HOJE = new Date().toISOString().slice(0, 10);
 
 // ⚑ O QUE CADA COR DO CALENDÁRIO QUER DIZER (13/11/2026).
@@ -228,7 +295,61 @@ function irPara(d){
   carregar();
 }
 
+// ---------------------------------------------------------------------------
+// O ARRANQUE DE QUEM ENTRA PELO LINK
+//
+// Sem lista de obras (é uma), sem quadro do mês (é uma obra) e sem busca por
+// texto (ela varre a obra inteira, e o link vale um período). O que sobra é o
+// que o dono pediu: a obra no alto, o calendário do período no sidebar, o dia
+// preenchido no meio e a caixa da fiscalização embaixo.
+// ---------------------------------------------------------------------------
+async function iniciarComoFiscal(){
+  let c;
+  try {
+    c = await api(`/erp/fiscal/${encodeURIComponent(TOKEN_FISCAL)}/cabecalho`);
+  } catch(e){
+    els("painel").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`;
+    return;
+  }
+  OBRAS = [{id: c.obra.id, codigo: c.obra.codigo, nome: c.obra.nome,
+            fase: "", rotulo: c.obra.rotulo}];
+  els("f-obra").innerHTML = `<option value="${c.obra.id}"></option>`;
+  els("f-obra").value = String(c.obra.id);
+  els("obra-escolhida").innerHTML =
+    `<b>${escapar(c.obra.rotulo)}</b>`
+    + (c.obra.contrato ? `<br>Contrato ${escapar(c.obra.contrato)}` : "");
+  const topo = els("topo-fiscal");
+  if (topo) topo.textContent = `${c.fiscal_nome}`
+    + (c.fiscal_orgao ? ` · ${c.fiscal_orgao}` : "");
+  els("fiscal-acesso").innerHTML =
+    `Você pode <b>ler</b> o diário de <b>${dataBR(c.de)}</b> a
+     <b>${dataBR(c.ate)}</b> e <b>registrar a observação da fiscalização</b> de
+     cada dia. O relato da obra não é alterado por aqui.
+     <br>O link vale até ${dataBR((c.expira_em || "").slice(0, 10))}.`;
+
+  // ⚑ ABRE NUM DIA QUE TEM DIÁRIO. Abrir no primeiro dia do período levava a
+  // um domingo em branco — e tela que abre vazia parece quebrada. A ordem é:
+  // hoje (se estiver dentro e escrito), senão o primeiro dia ESCRITO, senão o
+  // começo do período.
+  const dia = (HOJE >= c.de && HOJE <= c.ate && HOJE === c.primeiro_escrito)
+    ? HOJE : (c.primeiro_escrito || c.de);
+  els("f-data").value = dia;
+  montarMesEAno(dia.slice(0, 7));
+  els("f-data").addEventListener("change", carregar);
+  els("btn-mes-antes").addEventListener("click", () => andarMes(-1));
+  els("btn-mes-depois").addEventListener("click", () => andarMes(1));
+  els("f-mes-nome").addEventListener("change", trocouOMes);
+  els("f-ano").addEventListener("change", trocouOMes);
+  els("btn-papel").addEventListener("click", () =>
+    window.open(`/erp/fiscal/${encodeURIComponent(TOKEN_FISCAL)}/papel`, "_blank"));
+  mostrarObraEscolhida();
+  await carregar();
+}
+
 async function iniciar(){
+  // ⚑ O ARRANQUE PELO LINK é o mesmo arranque, com a obra já escolhida e o
+  // dia já no período — nada da tela muda depois daqui.
+  if (MODO_FISCAL) return iniciarComoFiscal();
   els("f-data").value = HOJE;
   montarMesEAno(HOJE.slice(0, 7));
   try {
@@ -264,6 +385,8 @@ async function iniciar(){
   ligarBusca();
   ligarBuscaDeObra();
   els("btn-papel").addEventListener("click", imprimir);
+  const bLink = els("btn-link-fiscal");
+  if (bLink) bLink.addEventListener("click", linkDaFiscalizacao);
   if (!OBRAS.length) {
     els("painel").innerHTML = `<div class="vazio">Nenhuma obra ao seu alcance.</div>`;
     return;
@@ -316,11 +439,34 @@ function mostrarTodasAsFases(){
   return !!(f && f.value === "1");
 }
 
+{# ⚑ SÓ AS OBRAS QUE ESTA PESSOA ALCANÇA (30/11/2026) — e isto é conserto.
+
+   A lista vem de `/erp/api/obras`, que é de propósito LARGA: ela alimenta
+   cinco telas, e em quatro delas serve para escolher onde ARQUIVAR um
+   documento. Para o diário isso virou armadilha: a obra aparecia na caixa, a
+   pessoa escolhia, e abrir o dia ou imprimir respondia **"Obra não
+   encontrada"** — sem dizer por quê, porque o escopo do diário é outro (as
+   obras marcadas no cadastro da pessoa).
+
+   O dono encontrou isso em 30/11/2026 tentando imprimir o diário com uma
+   pessoa de obra: *"ele não está conseguindo imprimir o diário (…) deu um
+   erro aqui: Obra não encontrada"*.
+
+   Agora a caixa só oferece o que o diário aceita. Lista vazia é resposta
+   honesta: quer dizer que falta marcar a obra no cadastro da pessoa
+   (Configurações › Operadores), e o aviso abaixo diz isso em português. #}
+function obrasNoAlcance(){
+  // `no_meu_alcance` ausente (rota antiga em cache) não esconde nada:
+  // na dúvida, mostrar — o servidor continua sendo quem recusa.
+  return OBRAS.filter(o => o.no_meu_alcance !== false);
+}
+
 function obrasVisiveis(){
-  if (mostrarTodasAsFases()) return OBRAS;
+  const minhas = obrasNoAlcance();
+  if (mostrarTodasAsFases()) return minhas;
   // Obra SEM fase preenchida continua aparecendo: não dá para concluir que
   // ela acabou só porque ninguém marcou a fase.
-  return OBRAS.filter(o => FASES_FORA.indexOf(o.fase || "") < 0);
+  return minhas.filter(o => FASES_FORA.indexOf(o.fase || "") < 0);
 }
 
 // `manter` é a obra que estava escolhida — ela só continua escolhida se o
@@ -331,7 +477,18 @@ function montarListaDeObras(manter){
     `<option value="${o.id}">${escapar(rotuloObra(o))}</option>`).join("");
   els("f-obra").value =
     (manter && lista.some(o => String(o.id) === String(manter))) ? manter : "";
-  els("obras-achadas").innerHTML = "";
+  {# LISTA VAZIA DIZ POR QUÊ, em vez de deixar a caixa muda. Sem isto, a
+     pessoa de obra sem obra marcada no cadastro via uma caixa vazia e
+     nenhuma explicação — era o que acontecia antes, só que depois de
+     escolher, na forma de "Obra não encontrada". #}
+  const recado = els("obras-achadas");
+  if (recado) {
+    recado.innerHTML = lista.length ? "" : (OBRAS.length
+      ? `<div class="aviso info">Nenhuma obra liberada para você. Quem cuida
+           do sistema precisa marcar a sua obra no seu cadastro, em
+           Configurações › Operadores.</div>`
+      : `<small class="desc">Nenhuma obra cadastrada.</small>`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -394,10 +551,14 @@ function _semAcento(texto){
 function mostrarObraEscolhida(){
   const id = els("f-obra").value;
   const o = OBRAS.find(x => String(x.id) === String(id));
-  els("obra-escolhida").innerHTML = o
-    ? `<b>${escapar(rotuloObra(o))}</b> · <button class="link-btn"
-        id="btn-trocar-obra">trocar</button>`
-    : "Nenhuma obra escolhida — o quadro abaixo mostra todas.";
+  // "trocar" não existe pelo link: há UMA obra, e um botão que leva a lugar
+  // nenhum é pior que botão nenhum.
+  els("obra-escolhida").innerHTML = !o
+    ? "Nenhuma obra escolhida — o quadro abaixo mostra todas."
+    : MODO_FISCAL
+      ? `<b>${escapar(rotuloObra(o))}</b>`
+      : `<b>${escapar(rotuloObra(o))}</b> · <button class="link-btn"
+          id="btn-trocar-obra">trocar</button>`;
   const trocar = els("btn-trocar-obra");
   if (trocar) trocar.addEventListener("click", voltarAoQuadro);
 }
@@ -455,6 +616,31 @@ function ligarBusca(){
   });
 }
 
+// ⚑ A PORTA DA VEZ. No ERP a tela fala com `/erp/api/diario/<obra>...`; pelo
+// link, com `/erp/fiscal/<token>/...`. O corpo das respostas é o MESMO — é o
+// que permite a tela inteira continuar sem saber por onde entrou.
+//
+// Fica num lugar só, e de propósito: espalhar `if (MODO_FISCAL)` pelas vinte
+// chamadas da tela seria pedir para a vigésima primeira esquecer.
+// A foto tem porta própria: ela é servida como ARQUIVO, não como JSON.
+function enderecoDaFoto(id){
+  return MODO_FISCAL
+    ? `/erp/fiscal/${encodeURIComponent(TOKEN_FISCAL)}/anexo/${id}`
+    : `/erp/anexo/${id}`;
+}
+
+function enderecoDaVez(caminho){
+  if (!MODO_FISCAL) return caminho;
+  const t = encodeURIComponent(TOKEN_FISCAL);
+  if (/\/erp\/api\/diario\/\d+\/calendario/.test(caminho))
+    return `/erp/fiscal/${t}/calendario` + (caminho.split("?")[1] ? "?" + caminho.split("?")[1] : "");
+  if (/\/erp\/api\/diario\/\d+\/fiscalizacao/.test(caminho))
+    return `/erp/fiscal/${t}/observacao`;
+  if (/\/erp\/api\/diario\/\d+(\?|$)/.test(caminho))
+    return `/erp/fiscal/${t}/dia` + (caminho.split("?")[1] ? "?" + caminho.split("?")[1] : "");
+  return caminho;
+}
+
 async function carregar(){
   const obra = els("f-obra").value, data = els("f-data").value || HOJE;
   if (!obra) { pintarQuadro(); return; }
@@ -463,7 +649,7 @@ async function carregar(){
   els("f-data").value = data;
   montarMesEAno(data.slice(0, 7));
   try {
-    DIA = await api(`/erp/api/diario/${obra}?data=${data}`);
+    DIA = await api(enderecoDaVez(`/erp/api/diario/${obra}?data=${data}`));
     pintar();
     pintarCalendario();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
@@ -513,7 +699,10 @@ function blocoDaObra(){
         ${celula("Responsável técnico", o.responsavel_tecnico)}
         ${celula("Registro profissional", o.crea || o.art_rrt)}
       </div>
-      ${faltaParaAssinar(o).length ? `<div class="aviso ${
+      {# ⚠️ ESTE AVISO É PARA A EQUIPE DA BWS, não para quem fiscaliza: ele
+         diz que o CADASTRO da obra está incompleto. Mostrá-lo a quem está de
+         fora é expor um problema interno a quem vai cobrar por ele. #}
+      ${!MODO_FISCAL && faltaParaAssinar(o).length ? `<div class="aviso ${
           PODE_CONFIGURAR ? "alerta" : ""}" style="margin-top:10px">
         <b>O papel vai sair sem assinatura identificada.</b> Falta no cadastro
         desta obra: ${escapar(faltaParaAssinar(o).join(", "))}.
@@ -782,6 +971,34 @@ function blocoDoMaterial(){
 // ---------------------------------------------------------------------------
 // O QUE A PESSOA ESCREVE
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SÓ LEITURA MOSTRA O DIÁRIO PREENCHIDO, não um formulário cinza
+//
+// ⚑ Pedido do dono em 02/12/2026, sobre a tela de quem fiscaliza: *"as
+// informações, na tela de preenchimento, não estariam da forma que é
+// apresentada hoje. Porque não seriam mais campos, seriam já o diário meio
+// que preenchido."*
+//
+// Ele tem razão e o ganho não é só do fiscal: campo desabilitado é um convite
+// que não abre — a pessoa clica, não acontece nada, e a tela parece quebrada.
+// Quem só OLHA o diário (perfil de leitura, dentro do ERP) ganha o mesmo.
+//
+// Vazio aparece como traço, e não some: num documento, o campo em branco é
+// informação — diz que ninguém preencheu.
+// ---------------------------------------------------------------------------
+// O rótulo do tempo ("Bom", "Chuvoso") em vez da chave crua ("BOM"). A lista
+// vem do servidor no mesmo pedido do dia, então não há segunda verdade.
+function rotuloDoTempo(valor){
+  const t = (DIA.tempos || []).find(x => x.valor === valor);
+  return t ? t.rotulo : "";
+}
+
+function lido(valor){
+  const v = (valor || "").toString().trim();
+  return `<div class="campo-lido${v ? "" : " sem-valor"}">${
+    v ? escapar(v) : "—"}</div>`;
+}
+
 function blocoDoRelato(){
   const d = DIA.diario, so_leitura = !PODE_LANCAR;
   const anterior = DIA.relato_anterior || {};
@@ -794,20 +1011,30 @@ function blocoDoRelato(){
       ${DIA.sugere_sem_expediente && !DIA.existe ? `<div class="aviso">
         <b>${escapar(DIA.motivo_sem_expediente)}.</b> Já vem marcado como
         “não houve expediente”. Se houve, desmarque e escreva o relato.</div>` : ""}
-      <label class="opcao" style="margin:8px 0">
-        <input type="checkbox" id="d-sem" ${d.sem_expediente ? "checked" : ""}
-               ${so_leitura ? "disabled" : ""}>
-        <span class="rotulo">Não houve expediente neste dia</span></label>
+      ${so_leitura
+        ? (d.sem_expediente ? `<div class="aviso" style="margin:8px 0">
+             <b>Não houve expediente neste dia.</b></div>` : "")
+        : `<label class="opcao" style="margin:8px 0">
+        <input type="checkbox" id="d-sem" ${d.sem_expediente ? "checked" : ""}>
+        <span class="rotulo">Não houve expediente neste dia</span></label>`}
       <div id="d-corpo" class="${d.sem_expediente ? "oculto" : ""}">
         <div class="form-grade">
           {# Os ids vão ESCRITOS aqui, e não só dentro do ajudante: a trava
              das telas confere que todo `els("x")` tem um `id="x"` em algum
              lugar da página, e id montado dentro de função some da conferência.
              Quem monta o <select> é `listaDeTempo`, que recebe o id pronto. #}
-          <div class="campo"><label for="d-manha">Tempo pela manhã</label>
-            ${listaDeTempo("d-manha", d.tempo_manha, so_leitura)}</div>
-          <div class="campo"><label for="d-tarde">Tempo pela tarde</label>
-            ${listaDeTempo("d-tarde", d.tempo_tarde, so_leitura)}</div>
+          {# ⚑ O ASTERISCO É O AVISO ANTES DO ERRO (30/11/2026). Tempo e
+             relato passaram a ser exigidos para gravar — ver `diario.salvar`.
+             Marcar na tela é o que evita a pessoa escrever tudo, apertar
+             Gravar e só então descobrir o que faltava. #}
+          <div class="campo"><label for="d-manha">Tempo pela manhã
+            ${so_leitura ? "" : `<b class="exigido">*</b>`}</label>
+            ${so_leitura ? lido(rotuloDoTempo(d.tempo_manha))
+              : listaDeTempo("d-manha", d.tempo_manha, so_leitura)}</div>
+          <div class="campo"><label for="d-tarde">Tempo pela tarde
+            ${so_leitura ? "" : `<b class="exigido">*</b>`}</label>
+            ${so_leitura ? lido(rotuloDoTempo(d.tempo_tarde))
+              : listaDeTempo("d-tarde", d.tempo_tarde, so_leitura)}</div>
         </div>
         {# O HORÁRIO JÁ VEM ESCRITO, conforme o dia da semana (7 às 17, e 7 às
            16 na sexta). Pedido dele em 09/11/2026: *"como se fosse assim,
@@ -815,10 +1042,11 @@ function blocoDoRelato(){
            pessoa que estiver preenchendo o diário muda."* #}
         <div class="campo" style="margin-top:10px">
           <label for="d-horario">Horário de trabalho</label>
+          ${so_leitura ? lido(d.horario_trabalho) : `
           <input id="d-horario" name="horario" value="${escapar(d.horario_trabalho || "")}"
-                 ${so_leitura ? "disabled" : ""} placeholder="7:00 às 17:00">
+                 placeholder="7:00 às 17:00">
           <small class="desc">Já vem preenchido conforme o dia da semana.
-            Se o horário foi outro, basta trocar.</small></div>
+            Se o horário foi outro, basta trocar.</small>`}</div>
         {# ⚑ EM PORTUGUÊS, E NÃO O JSON CRU (24/11/2026). Até aqui esta
            linha despejava o objeto inteiro na tela — e nunca ninguém viu,
            porque a coluna jamais foi preenchida. Agora é preenchida, então
@@ -836,9 +1064,10 @@ function blocoDoRelato(){
             consultada em ${dataHoraBR(d.clima_medido.consultado_em)}.</small>
           </div>` : ""}
         <div class="campo" style="margin-top:10px">
-          <label>Relato diário</label>
-          <textarea id="d-relato" rows="6" ${so_leitura ? "disabled" : ""}
-            placeholder="O que foi feito hoje.">${escapar(d.relato || "")}</textarea></div>
+          <label for="d-relato">Relato diário ${so_leitura ? "" : `<b class="exigido">*</b>`}</label>
+          ${so_leitura ? lido(d.relato) : `
+          <textarea id="d-relato" rows="6"
+            placeholder="O que foi feito hoje.">${escapar(d.relato || "")}</textarea>`}</div>
         ${anterior.relato && PODE_LANCAR ? `<button class="link-btn" id="btn-ontem">
           ↩ trazer o relato de ${dataBR(anterior.data)}</button>` : ""}
         ${PODE_LANCAR && !so_leitura ? `<button class="link-btn"
@@ -860,34 +1089,56 @@ function blocoDoRelato(){
            apagaria o passado de todo dia que fosse reaberto. #}
         <div class="campo" style="margin-top:10px">
           <label>Ocorrências</label>
-          <textarea id="d-ocorrencias" rows="3" ${so_leitura ? "disabled" : ""}
+          ${so_leitura ? lido(d.ocorrencias) : `
+          <textarea id="d-ocorrencias" rows="3"
             placeholder="Reunião, visita técnica, acidente, chuva que parou o serviço."
             >${escapar(d.ocorrencias || "")}</textarea>
           <small class="desc">O que saiu do normal. Dia comum fica em
-            branco.</small>
+            branco.</small>`}
           ${PODE_LANCAR && !so_leitura ? `<button class="link-btn"
             data-melhorar="ocorrencias">✨ melhorar o texto</button>` : ""}</div>
         <div class="campo" style="margin-top:10px">
           <label>Histórico dos serviços</label>
-          <textarea id="d-historico" rows="3" ${so_leitura ? "disabled" : ""}
+          ${so_leitura ? lido(d.historico) : `
+          <textarea id="d-historico" rows="3"
             placeholder="Como o serviço vem caminhando."
             >${escapar(d.historico || "")}</textarea>
           <small class="desc">O andamento, em poucas linhas. O modelo que a
             Prefeitura exige imprime isto num quadro separado; nos outros
-            modelos ele entra junto com o relato.</small>
+            modelos ele entra junto com o relato.</small>`}
           ${PODE_LANCAR && !so_leitura ? `<button class="link-btn"
             data-melhorar="historico">✨ melhorar o texto</button>` : ""}</div>
+        ${so_leitura ? `
+        <div class="campo" style="margin-top:10px">
+          <label>A fiscalização esteve na obra</label>
+          ${lido(d.fiscalizacao_esteve
+            ? (d.fiscalizacao_quem || "sim") : "não")}</div>` : `
         <label class="opcao" style="margin-top:8px">
-          <input type="checkbox" id="d-fisc" ${d.fiscalizacao_esteve ? "checked" : ""}
-                 ${so_leitura ? "disabled" : ""}>
+          <input type="checkbox" id="d-fisc" ${d.fiscalizacao_esteve ? "checked" : ""}>
           <span class="rotulo">A fiscalização esteve na obra hoje</span></label>
         <div class="campo"><label>Quem esteve</label>
-          <input id="d-fisc-quem" value="${escapar(d.fiscalizacao_quem || "")}"
-                 ${so_leitura ? "disabled" : ""}></div>
+          <input id="d-fisc-quem" value="${escapar(d.fiscalizacao_quem || "")}"></div>`}
       </div>
       ${PODE_LANCAR ? `<div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap">
         <button class="btn" id="btn-salvar">Gravar</button>
+        {# ⚑ "FECHAR O DIA" SÓ DEPOIS DE O DIA ESTAR ESCRITO (30/11/2026).
+
+           O dono encontrou o conflito: *"uma pessoa estava tentando fechar o
+           dia de um diário que não tinha sido feita a gravação inicial (…)
+           quando não tiver sido ainda gravado nada, o botão fechar o dia não
+           era nem para aparecer."*
+
+           `DIA.existe` NÃO BASTA, e o motivo é uma funcionalidade dele mesmo:
+           desde 26/11 a FOTO cria o dia ("comecei"), para quem fotografa na
+           obra antes de escrever. Aí o dia existia, o botão aparecia, e fechar
+           batia na recusa do servidor — "não dá para fechar um dia sem
+           relato". Botão que só serve para levar a um erro não devia estar na
+           tela.
+
+           A conta é a mesma do servidor (`diario.fechar`): dia sem expediente
+           pode fechar; com expediente, precisa de relato. #}
         ${DIA.existe && d.situacao === "ABERTO"
+          && (d.sem_expediente || (d.relato || "").trim())
           ? `<button class="btn secundario" id="btn-fechar">Fechar o dia</button>` : ""}
         {# ⚑ REPETIR O DIA (14/11/2026). Ele: *"digamos que eu queira replicar
            um determinado relato para vários dias (…) esse dia aqui foi igual
@@ -898,7 +1149,10 @@ function blocoDoRelato(){
              em outros dias</button>` : ""}
         ${d.situacao === "FECHADO"
           ? `<span class="etiqueta verde">fechado em ${momentoBR(d.fechado_em)}</span>` : ""}
-      </div>` : ""}
+      </div>
+      <p class="legenda-exigido"><b class="exigido">*</b>
+        tempo e relato são obrigatórios para gravar. Dia sem trabalho: marque
+        <b>não houve expediente</b> lá em cima.</p>` : ""}
       ${d.situacao === "FECHADO" ? `<p class="cartao-dica">Diário fechado é
         documento: corrigir daqui em diante pede o motivo, e fica registrado o
         que mudou.</p>` : ""}
@@ -922,36 +1176,15 @@ function blocoDoRelato(){
 // anexo, que confere permissão e escopo. Seis fotos embutidas fariam a
 // abertura do dia baixar vários megabytes antes de desenhar qualquer coisa.
 // ---------------------------------------------------------------------------
-function blocoDasFotos(){
-  const fotos = DIA.fotos || [], teto = DIA.fotos_teto || 6;
-  const podeMexer = PODE_LANCAR && DIA.existe;
-  {# ⚑ ANEXAR NÃO DEPENDE MAIS DE O DIA ESTAR GRAVADO (26/11/2026). Ele: *"se
-     a pessoa quiser colocar uma foto na hora, no dia, e alimentar
-     imediatamente, ela vai abrir o dia, adicionar a foto. E depois vai fazer o
-     relato, concluir o diário. E da forma que tá, não tá assim."*
-
-     Quem está na obra fotografa primeiro e escreve depois. A foto agora CRIA o
-     dia (`diario_fotos.anexar`), e o dia nasce **começado** — continua
-     vermelho no quadro até alguém escrever o relato. Legendar e tirar foto
-     seguem presos a `podeMexer`: não se legenda o que ainda não existe. #}
-  const podeAnexar = PODE_LANCAR;
-  const fechado = (DIA.diario.situacao === "FECHADO");
-  return `
-    <div class="cartao">
-      <h3>Fotos do dia <small>${fotos.length} de ${teto}</small></h3>
-      <p class="cartao-dica">Elas saem no diário impresso, numa
-        <b>folha de anexo</b> depois da folha do dia — o formato do RDO não
-        muda. Ficam guardadas no Google Drive da empresa.
-        <b>Foto com localização sai carimbada</b> com a data, a hora e a
-        coordenada, por cima da imagem, sem tapar o que ela mostra.</p>
-      ${!DIA.existe ? `<div class="cartao-dica">Pode mandar a foto agora: ela
-        <b>abre este dia</b> sozinha. O dia fica <b>começado</b> e continua
-        aparecendo como pendente no quadro do mês até você escrever o relato e
-        gravar.</div>` : ""}
-      ${fotos.length ? `<div class="fotos-grade">${fotos.map(f => `
+// ⚑ A GALERIA FICA NUM AJUDANTE (02/12/2026): a tela da fiscalização mostra
+// as mesmas fotos DENTRO do bloco único do diário, e duas cópias do mesmo
+// desenho divergiriam no primeiro ajuste.
+function galeriaDeFotos(fotos, podeMexer, fechado){
+  if (!fotos.length) return "";
+  return `<div class="fotos-grade">${fotos.map(f => `
         <figure class="foto-item">
-          <a href="/erp/anexo/${f.id}" target="_blank" title="abrir a foto inteira">
-            <img src="/erp/anexo/${f.id}" alt="${escapar(f.legenda || f.nome)}"
+          <a href="${enderecoDaFoto(f.id)}" target="_blank" title="abrir a foto inteira">
+            <img src="${enderecoDaFoto(f.id)}" alt="${escapar(f.legenda || f.nome)}"
                  loading="lazy"></a>
           <figcaption>
             ${podeMexer && !fechado
@@ -983,7 +1216,36 @@ function blocoDasFotos(){
                 ? `<button class="link-btn" data-tira-foto="${f.id}">tirar</button>` : ""}
             </div>
           </figcaption>
-        </figure>`).join("")}</div>` : ""}
+        </figure>`).join("")}</div>`;
+}
+
+function blocoDasFotos(){
+  const fotos = DIA.fotos || [], teto = DIA.fotos_teto || 6;
+  const podeMexer = PODE_LANCAR && DIA.existe;
+  {# ⚑ ANEXAR NÃO DEPENDE MAIS DE O DIA ESTAR GRAVADO (26/11/2026). Ele: *"se
+     a pessoa quiser colocar uma foto na hora, no dia, e alimentar
+     imediatamente, ela vai abrir o dia, adicionar a foto. E depois vai fazer o
+     relato, concluir o diário. E da forma que tá, não tá assim."*
+
+     Quem está na obra fotografa primeiro e escreve depois. A foto agora CRIA o
+     dia (`diario_fotos.anexar`), e o dia nasce **começado** — continua
+     vermelho no quadro até alguém escrever o relato. Legendar e tirar foto
+     seguem presos a `podeMexer`: não se legenda o que ainda não existe. #}
+  const podeAnexar = PODE_LANCAR;
+  const fechado = (DIA.diario.situacao === "FECHADO");
+  return `
+    <div class="cartao">
+      <h3>Fotos do dia <small>${fotos.length} de ${teto}</small></h3>
+      <p class="cartao-dica">Elas saem no diário impresso, numa
+        <b>folha de anexo</b> depois da folha do dia — o formato do RDO não
+        muda.${MODO_FISCAL ? "" : " Ficam guardadas no Google Drive da empresa."}
+        <b>Foto com localização sai carimbada</b> com a data, a hora e a
+        coordenada, por cima da imagem, sem tapar o que ela mostra.</p>
+      ${!DIA.existe ? `<div class="cartao-dica">Pode mandar a foto agora: ela
+        <b>abre este dia</b> sozinha. O dia fica <b>começado</b> e continua
+        aparecendo como pendente no quadro do mês até você escrever o relato e
+        gravar.</div>` : ""}
+      ${galeriaDeFotos(fotos, podeMexer, fechado)}
       ${podeAnexar && fotos.length < teto ? `
         <div class="campo" style="margin-top:10px">
           <label for="d-foto">${DIA.existe ? "Acrescentar foto"
@@ -1093,6 +1355,158 @@ function listaDeTempo(id, valor, travado){
         >${escapar(t.rotulo)}</option>`).join("")}</select>`;
 }
 
+{# ===========================================================================
+   O DIÁRIO COMO DOCUMENTO — UM BLOCO SÓ (02/12/2026, 3ª volta)
+
+   Pedido do dono, depois de ver a tela do fiscal já reusando a tela do
+   diário: *"existem vários blocos na tela (…) o que eu queria? Que tivesse
+   mais com cara de diário final (…) é como se a gente fosse condensar,
+   colocando as informações todas num bloco só, como se fosse o bloco do dia
+   (…) o cabeçalho com os dados da obra mais resumido também, conforme similar
+   ao que aparece no diário impresso, dando destaque apenas ao bloco do
+   registro da fiscalização como já está. (…) tirar as cores."*
+
+   ⚑ É A ORDEM DO PAPEL, e de propósito: identificação curta em cima
+   (`erp_diario_papel_bws.html` › `.topo`), depois UMA caixa com o que a
+   contratada anotou — relato, histórico, equipamentos, ocorrências, material
+   e efetivo —, e por último a caixa da fiscalização, que continua separada e
+   em destaque porque tem outro dono.
+
+   ⚑ POR QUE NÃO SERVE PARA QUEM ESCREVE: aqui não há campo nenhum. Quem
+   lança precisa dos blocos separados, com botão em cada um (acrescentar
+   equipamento, acrescentar quem não bate ponto, repetir o dia). Condensar a
+   tela de lançamento esconderia esses botões — por isso este bloco é só do
+   modo de leitura, e os outros sete continuam valendo.
+   =========================================================================== #}
+function parteDoDoc(titulo, conteudo){
+  if (!conteudo) return "";
+  return `<div class="parte-doc"><span>${escapar(titulo)}</span>${conteudo}</div>`;
+}
+
+function textoDoDoc(valor){
+  const v = (valor || "").toString().trim();
+  return v ? `<div class="texto-doc">${escapar(v)}</div>` : "";
+}
+
+function blocoDoDiarioComoDocumento(){
+  const o = DIA.obra, d = DIA.diario, p = o.prazo || {};
+  const e = DIA.efetivo || {};
+  const extras = d.extras || [], vindos = d.efetivo_importado || [];
+  const somaVindos = DIA.efetivo_importado_conta !== false && vindos.length > 0;
+  const total = (e.total || 0)
+    + extras.reduce((s, x) => s + (x.quantidade || 0), 0)
+    + (somaVindos ? vindos.reduce((s, x) => s + (x.quantidade || 0), 0) : 0);
+  const equip = d.equipamentos_lista || [];
+  const material = DIA.material || [];
+
+  const celDoc = (rotulo, valor) =>
+    `<div><span>${escapar(rotulo)}</span><b>${escapar(valor || "—")}</b></div>`;
+
+  // O PRAZO NA FORMA DO PAPEL ("decorrido" e "restante"). Obra sem término
+  // no cadastro mostra só o decorrido — melhor que não mostrar nada, que é o
+  // que acontecia: o papel imprime o decorrido mesmo sem o total.
+  const prazoTexto = p.total
+    ? `${p.decorridos} de ${p.total} dias` + (p.faltam === null ? ""
+        : (p.faltam < 0 ? ` · ${Math.abs(p.faltam)} além do prazo`
+                        : ` · faltam ${p.faltam}`))
+    : (p.decorridos ? `${p.decorridos} dias decorridos` : "");
+
+  // O EFETIVO RESUMIDO, como no papel: a frase e a contagem por função.
+  // A lista com nome e hora fica recolhida — ela é a prova, não a leitura.
+  const efetivoResumo = total || e.resumo || e.indisponivel ? `
+    ${e.resumo ? `<div>${escapar(e.resumo)}</div>`
+      : (total ? `<div>Equipe composta por <b>${total}</b>
+          colaborador(es).</div>` : "")}
+    ${(e.por_funcao || []).length ? `<div class="colunas-doc">${
+      e.por_funcao.map(f => `<div>${String(f.quantidade).padStart(2, "0")} —
+        ${escapar((f.funcao || "").toUpperCase())}</div>`).join("")}</div>` : ""}
+    ${vindos.length ? `<div class="colunas-doc">${
+      vindos.map(f => `<div>${String(f.quantidade).padStart(2, "0")} —
+        ${escapar((f.funcao || "").toUpperCase())}${
+        somaVindos ? "" : " <small>(não entra na conta)</small>"}</div>`).join("")}</div>` : ""}
+    ${extras.length ? `<div class="colunas-doc">${
+      extras.map(x => `<div>${String(x.quantidade).padStart(2, "0")} —
+        ${escapar((x.descricao || "").toUpperCase())}${
+        x.empresa ? ` <small>(${escapar(x.empresa)})</small>` : ""}</div>`).join("")}</div>` : ""}
+    {# ⚑ O RECADO DO PONTO NÃO VAI PARA QUEM FISCALIZA: "o ponto não
+       respondeu, o efetivo pode ser acrescentado à mão" é instrução para a
+       equipe da BWS. Num documento que o órgão lê, isso é defeito interno
+       nosso aparecendo como se fosse informação da obra. #}
+    ${e.indisponivel && !MODO_FISCAL
+      ? `<div class="desc">${escapar(e.indisponivel)}</div>` : ""}
+    ${(e.pessoas || []).length ? recolhivel(
+      `Ver nome e horário de quem esteve (${e.pessoas.length})`,
+      `<div class="tabela-wrap" style="margin-top:6px"><table>
+        <thead><tr><th>Nome</th><th>Função</th>
+          <th class="direita">Horário</th></tr></thead>
+        <tbody>${e.pessoas.map(x => `<tr>
+          <td><b>${escapar(x.nome)}</b></td>
+          <td>${escapar(x.funcao && x.funcao !== "—" ? x.funcao : "—")}</td>
+          <td class="direita dados">${escapar(x.entrada || "—")}${
+            x.saida ? " – " + escapar(x.saida) : ""}</td></tr>`).join("")}
+        </tbody></table></div>`) : ""}` : "";
+
+  return `
+    <div class="cartao documento">
+      <div class="cabeca-doc">
+        <h3>Diário de obra <small>${escapar(diaPorExtenso(DIA.data))}</small></h3>
+        ${d.situacao === "FECHADO"
+          ? `<span class="etiqueta verde">fechado em ${momentoBR(d.fechado_em)}</span>`
+          : (DIA.existe ? `<span class="etiqueta">em preenchimento</span>`
+                        : `<span class="etiqueta">sem registro neste dia</span>`)}
+      </div>
+
+      {# A IDENTIFICAÇÃO CURTA, igual à do papel: obra, endereço, contrato,
+         empresa, OS, prazo, tempo e horário. Sem barra de progresso e sem
+         cartão azul — num documento isso é enfeite. #}
+      <div class="ficha-doc">
+        ${celDoc("Obra", rotuloObra(o))}
+        ${celDoc("Endereço", o.endereco)}
+        ${celDoc("Contrato nº", o.contrato)}
+        ${celDoc("Empresa (contratada)", o.empresa_razao || o.empresa)}
+        ${celDoc("Ordem de serviço", o.ordem_servico || dataBR(o.data_ordem_servico))}
+        ${prazoTexto ? celDoc("Prazo", prazoTexto) : ""}
+        ${celDoc("Tempo — manhã", rotuloDoTempo(d.tempo_manha))}
+        ${celDoc("Tempo — tarde", rotuloDoTempo(d.tempo_tarde))}
+        ${celDoc("Horário de trabalho", d.horario_trabalho)}
+      </div>
+      ${o.objeto ? `<p class="desc" style="margin-top:8px"><b>Objeto:</b>
+        ${escapar(o.objeto)}</p>` : ""}
+
+      ${!DIA.existe ? `<div class="vazio" style="margin-top:12px">A obra ainda
+        não escreveu o diário deste dia.</div>`
+       : (d.sem_expediente ? `<div class="aviso" style="margin-top:12px">
+            <b>Não houve expediente neste dia.</b></div>`
+       : `
+      <div class="corpo-doc">
+        <h4>Anotações da contratada</h4>
+        ${parteDoDoc("Relato diário", textoDoDoc(d.relato)
+          || `<div class="texto-doc sem-valor">—</div>`)}
+        ${parteDoDoc("Histórico dos serviços", textoDoDoc(d.historico))}
+        ${parteDoDoc("Equipamentos em obra", equip.length ? `<div class="colunas-doc">${
+          equip.map(q => `<div>${String(q.quantidade).padStart(2, "0")} —
+            ${escapar((q.descricao || "").toUpperCase())}${
+            q.observacao ? ` <small>(${escapar(q.observacao)})</small>` : ""}</div>`
+          ).join("")}</div>` : textoDoDoc(d.equipamentos))}
+        ${parteDoDoc("Ocorrências", (d.fiscalizacao_esteve
+            ? `<div class="texto-doc"><b>A fiscalização esteve na obra.</b>${
+                d.fiscalizacao_quem ? " " + escapar(d.fiscalizacao_quem) : ""}</div>`
+            : "") + textoDoDoc(d.ocorrencias))}
+        ${parteDoDoc("Material recebido", material.length
+          ? `<div class="tabela-wrap"><table><tbody>${material.map(x => `<tr>
+              <td><b>${escapar(x.item)}</b>${x.fornecedor
+                ? `<br><small class="desc">${escapar(x.fornecedor)}${
+                   x.nota ? " · NF " + escapar(x.nota) : ""}</small>` : ""}</td>
+              <td class="direita dados">${escapar(x.quantidade)}
+                ${escapar(x.unidade || "")}</td></tr>`).join("")}
+            </tbody></table></div>` : "")}
+        ${parteDoDoc("Equipe técnica / produção", efetivoResumo)}
+      </div>`)}
+      ${parteDoDoc("Registro fotográfico",
+        galeriaDeFotos(DIA.fotos || [], false, true))}
+    </div>`;
+}
+
 function blocoDaFiscalizacao(){
   const d = DIA.diario;
   return `
@@ -1142,7 +1556,10 @@ function pintar(){
   // Então, na tela estreita, o RELATO vem primeiro e o que é leitura (a ficha
   // da obra, o efetivo) desce e vem fechado. No computador nada muda: lá a
   // tela é larga e a visão de gestão cabe junto.
-  els("painel").innerHTML = estreita()
+  // ⚑ NO MODO FISCAL É UM BLOCO SÓ (02/12/2026) — ver `blocoDoDiarioComoDocumento`.
+  els("painel").innerHTML = MODO_FISCAL
+    ? blocoDoDiarioComoDocumento() + blocoDaFiscalizacao()
+    : estreita()
     ? blocoDoRelato() + blocoDasFotos() + blocoDosEquipamentos()
       + blocoDaFiscalizacao() + blocoDaObra() + blocoDoEfetivo()
       + blocoDoMaterial()
@@ -1242,7 +1659,7 @@ async function registrarObservacao(){
   const texto = els("d-obs-fisc").value.trim();
   if (!texto) { aviso("mensagem", "Escreva a observação.", "erro"); return; }
   try {
-    await api(`/erp/api/diario/${els("f-obra").value}/fiscalizacao`,
+    await api(enderecoDaVez(`/erp/api/diario/${els("f-obra").value}/fiscalizacao`),
       {method: "POST", headers: {"Content-Type": "application/json"},
        body: JSON.stringify({data: els("f-data").value, observacao: texto})});
     aviso("mensagem", "Observação registrada.", "ok");
@@ -1653,8 +2070,8 @@ async function pintarCalendario(){
   const [ano, numero] = mes.split("-").map(Number);
   let c;
   try {
-    c = await api(`/erp/api/diario/${els("f-obra").value}/calendario`
-                  + `?ano=${ano}&mes=${numero}`);
+    c = await api(enderecoDaVez(`/erp/api/diario/${els("f-obra").value}/calendario`
+                  + `?ano=${ano}&mes=${numero}`));
   } catch(e){ return; }
   const nomes = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
   const escolhido = els("f-data").value;
@@ -1693,6 +2110,19 @@ async function pintarCalendario(){
 // disse imprimir; dá para mudar as duas datas antes de confirmar. O limite de
 // três meses é do relatório e continua valendo — a mensagem vem de lá.
 // ---------------------------------------------------------------------------
+{# ⚑ UMA PORTA SÓ PARA LEVAR O DIÁRIO EMBORA (04/12/2026).
+
+   Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+
+   NÃO nasceu um botão "Excel" ao lado do "Imprimir" — isso obrigaria a
+   pessoa a escolher um caminho antes de saber a diferença entre eles, que é
+   justamente o que ele cobrou em 17/11/2026 ao ver três botões de importar.
+   O botão passou a ser "Imprimir / baixar", e o FORMATO virou um campo do
+   mesmo diálogo que já perguntava o período.
+
+   A diferença entre os dois está escrita no próprio campo, em português: o
+   PDF é a folha que a fiscalização assina, no modelo do contrato; o Excel é
+   uma linha por dia, para filtrar e somar. #}
 async function imprimir(){
   const obra = els("f-obra").value;
   if (!obra) return;
@@ -1700,25 +2130,203 @@ async function imprimir(){
   const dois = n => String(n).padStart(2, "0");
   const ultimo = new Date(ano, numero, 0).getDate();
   const r = await perguntar({
-    titulo: "Imprimir o diário",
-    textoOk: "Abrir para imprimir",
-    aviso: "Sai um dia por página, no modelo que o contrato da obra exige. "
-         + "Até três meses de cada vez.",
+    titulo: "Imprimir ou baixar o diário",
+    textoOk: "Gerar",
+    aviso: "Até três meses de cada vez.",
     campos: [
       {nome: "de", rotulo: "De", tipo: "date", largura: 3, obrigatorio: true,
        valor: `${ano}-${dois(numero)}-01`},
       {nome: "ate", rotulo: "Até", tipo: "date", largura: 3, obrigatorio: true,
        valor: `${ano}-${dois(numero)}-${dois(ultimo)}`},
+      {nome: "formato", rotulo: "Formato", tipo: "select", largura: 6,
+       valor: "pdf",
+       opcoes: [
+         {valor: "pdf", rotulo: "PDF — para imprimir e assinar"},
+         {valor: "xlsx", rotulo: "Excel — o mesmo diário, em planilha editável"}],
+       dica: "Os dois saem iguais: um dia por página, no modelo que o "
+           + "contrato da obra exige. O Excel deixa corrigir um texto antes "
+           + "de mandar; o anexo com as fotos só sai no PDF."},
       {nome: "todos", rotulo: "Dias sem diário escrito", tipo: "select",
        largura: 6, valor: "0",
-       opcoes: [{valor: "0", rotulo: "Não imprimir (só o que foi escrito)"},
-                {valor: "1", rotulo: "Imprimir em branco, para preencher à mão"}],
+       opcoes: [{valor: "0", rotulo: "Deixar de fora (só o que foi escrito)"},
+                {valor: "1", rotulo: "Incluir em branco"}],
        dica: "O segundo serve para levar as folhas para a obra."},
     ]});
   if (!r) return;
   if (r.ate < r.de) { aviso("mensagem", "A data final é anterior à inicial.", "erro"); return; }
-  window.open(`/erp/obras/diario/papel/${obra}?de=${r.de}&ate=${r.ate}`
+  const caminho = r.formato === "xlsx" ? "planilha" : "papel";
+  window.open(`/erp/obras/diario/${caminho}/${obra}?de=${r.de}&ate=${r.ate}`
               + (r.todos === "1" ? "&todos=1" : ""), "_blank");
+}
+
+// ---------------------------------------------------------------------------
+// O LINK PARA A FISCALIZAÇÃO (01/12/2026)
+//
+// Ele: *"gerar link do diário com prazo. Acabou (…) eu quero uma coisa
+// realmente simples."* Então: o período (já preenchido com o mês da tela), o
+// nome de quem vai receber, e o prazo em dias. Nada mais.
+//
+// ⚑ O NOME NÃO É BUROCRACIA. Sem código de confirmação, é o nome do link que
+// diz QUEM escreveu a observação — ele é gravado junto. Link anônimo que foi
+// repassado faria o bloco da fiscalização não valer nada, e é justamente a
+// parte que a obra não controla que dá valor ao diário inteiro.
+// ---------------------------------------------------------------------------
+// ⚑ UMA PORTA SÓ, e é regra da casa: o botão não abre o formulário de gerar —
+// abre o ESTADO DOS LINKS daquela obra, e o "gerar um novo" fica dentro. Dois
+// botões lado a lado ("gerar" e "ver os links") obrigariam a pessoa a escolher
+// um caminho antes de saber a diferença entre eles, que foi exatamente a
+// queixa dele sobre o cadastro de empresa em 17/09/2026.
+//
+// E tem um motivo de uso além da regra: antes de gerar o terceiro link para o
+// mesmo fiscal, é bom ver que os outros dois já existem.
+async function linkDaFiscalizacao(){
+  const obra = els("f-obra").value;
+  if (!obra) { aviso("mensagem", "Escolha a obra primeiro.", "erro"); return; }
+  await painelDosLinks(obra);
+}
+
+async function painelDosLinks(obra){
+  els("dlg-titulo").textContent = "Links da fiscalização";
+  els("dlg-corpo").innerHTML = `<div class="cartao-dica">Carregando…</div>`;
+  els("dlg").showModal();
+  let d;
+  try { d = await api(`/erp/api/diario/${obra}/links`); }
+  catch(e){ els("dlg-corpo").innerHTML =
+    `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+
+  const links = d.links || [];
+  const vivos = links.filter(l => l.situacao === "válido").length;
+  els("dlg-corpo").innerHTML = `
+    <div class="cartao-dica">Quem recebe um link vê o diário <b>daquele
+      período</b> e escreve a observação da fiscalização de cada dia. O relato
+      da obra ele não altera.</div>
+    <button class="btn" id="lk-novo" style="margin:12px 0">
+      Gerar um link novo</button>
+    ${links.length ? `
+      <p class="desc">${vivos} válido(s) de ${links.length} gerado(s).</p>
+      <div class="tabela-wrap"><table><thead><tr>
+        <th>Para quem</th><th>Período</th><th>Situação</th>
+        <th class="direita">Aberturas</th><th></th>
+      </tr></thead><tbody>${links.map(linhaDoLink).join("")}</tbody></table></div>`
+      : `<p class="desc">Nenhum link gerado para esta obra ainda.</p>`}`;
+  els("lk-novo").addEventListener("click", () => gerarLinkNovo(obra));
+  document.querySelectorAll("[data-revogar]").forEach(b =>
+    b.addEventListener("click", () => revogarLink(+b.dataset.revogar, obra)));
+}
+
+// A COR DIZ O ESTADO antes de a pessoa ler: válido é verde, o resto é cinza.
+// Revogado e vencido ficam na lista de propósito — sumir com eles apagaria o
+// registro de quem teve acesso a quê, que é metade do valor de guardar isto.
+function linhaDoLink(l){
+  const valido = l.situacao === "válido";
+  // Revogado é VERMELHO porque alguém o cancelou — é ação da casa, e quem olha
+  // precisa distinguir isso de um link que simplesmente chegou ao fim do
+  // prazo, que é neutro.
+  const etiqueta = valido ? "verde"
+                 : (l.situacao === "revogado" ? "vermelha" : "");
+  return `<tr>
+    <td><b>${escapar(l.fiscal_nome)}</b>${l.fiscal_orgao
+          ? `<br><small class="desc">${escapar(l.fiscal_orgao)}</small>` : ""}</td>
+    <td>${dataBR(l.de)}<br><small class="desc">a ${dataBR(l.ate)}</small></td>
+    <td><span class="etiqueta ${etiqueta}">${escapar(l.situacao)}</span>
+      <br><small class="desc">${valido
+        ? "até " + dataBR((l.expira_em || "").slice(0,10))
+        : l.revogado_em
+          ? "cancelado em " + dataBR((l.revogado_em || "").slice(0,10))
+          : "venceu em " + dataBR((l.expira_em || "").slice(0,10))}</small></td>
+    <td class="direita">${l.aberturas}${l.ultimo_acesso
+      ? `<br><small class="desc">${dataHoraBR(l.ultimo_acesso)}</small>` : ""}</td>
+    <td class="direita">${valido
+      ? `<button class="link-btn" data-revogar="${l.id}">revogar</button>` : ""}</td>
+  </tr>`;
+}
+
+// ⚠️ REVOGAR NÃO TEM VOLTA, e a janela diz isso. Quem revogou por engano gera
+// outro link — o que não dá é ressuscitar um endereço que já foi cancelado.
+async function revogarLink(id, obra){
+  const r = await perguntar({
+    titulo: "Revogar este link",
+    aviso: "O link para de funcionar na hora, para quem quer que o tenha "
+         + "recebido ou repassado. Não tem volta: se precisar de novo, gere "
+         + "outro link.",
+    campos: [], textoOk: "Revogar"});
+  if (!r) return;
+  try {
+    await api(`/erp/api/diario/links/${id}/revogar`, {method: "POST"});
+    await painelDosLinks(obra);
+    aviso("mensagem", "Link revogado.", "ok");
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+async function gerarLinkNovo(obra){
+  let d;
+  try { d = await api(`/erp/api/diario/${obra}/links`); }
+  catch(e){ aviso("mensagem", e.message, "erro"); return; }
+
+  const [ano, numero] = (els("f-mes").value || mesDoDia()).split("-").map(Number);
+  const dois = n => String(n).padStart(2, "0");
+  const ultimo = new Date(ano, numero, 0).getDate();
+  const r = await perguntar({
+    titulo: "Link do diário para a fiscalização",
+    textoOk: "Gerar o link",
+    aviso: "Quem receber o link vê o diário deste período e escreve a "
+         + "observação da fiscalização de cada dia — e só isso. O relato da "
+         + "obra ele não altera, e o diário fechado continua aceitando a "
+         + "observação dele.",
+    campos: [
+      {nome: "fiscal_nome", rotulo: "Para quem é o link", largura: 6,
+       obrigatorio: true, exemplo: "ex.: João da Silva",
+       dica: "O nome vai junto na observação que ele escrever — é ele que "
+           + "diz quem falou."},
+      {nome: "fiscal_orgao", rotulo: "Órgão (opcional)", largura: 6,
+       exemplo: "ex.: Prefeitura do Recife"},
+      {nome: "de", rotulo: "De", tipo: "date", largura: 3, obrigatorio: true,
+       valor: `${ano}-${dois(numero)}-01`},
+      {nome: "ate", rotulo: "Até", tipo: "date", largura: 3, obrigatorio: true,
+       valor: `${ano}-${dois(numero)}-${dois(ultimo)}`},
+      {nome: "dias", rotulo: "O link vale por (dias)", tipo: "number",
+       largura: 3, valor: String(d.dias_padrao || 15),
+       dica: "Depois disso ele para de funcionar sozinho."},
+    ]});
+  if (!r) return;
+  try {
+    const novo = await api(`/erp/api/diario/${obra}/links`,
+      {method: "POST", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify({fiscal_nome: r.fiscal_nome,
+                             fiscal_orgao: r.fiscal_orgao,
+                             de: r.de, ate: r.ate, dias: +r.dias || undefined})});
+    await mostrarOLink(novo, obra);
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+// ⚑ O LINK APARECE UMA VEZ SÓ, e a tela diz isso. O banco guarda só o resumo
+// dele — quem perder gera outro, que é mais barato que poder recuperá-lo.
+async function mostrarOLink(novo, obra){
+  els("dlg-titulo").textContent = "Link gerado";
+  els("dlg-corpo").innerHTML = `
+    <div class="cartao-dica"><b>Copie agora.</b> Por segurança o sistema não
+      guarda o endereço — ele aparece esta única vez. Se perder, é só gerar
+      outro.</div>
+    <div class="campo" style="margin-top:10px">
+      <label>Link para ${escapar(novo.fiscal_nome)}</label>
+      <input id="lk-url" readonly value="${escapar(novo.url)}"
+             onclick="this.select()" data-sem-mascara></div>
+    <button class="btn" id="lk-copiar">Copiar o link</button>
+    <p class="desc" style="margin-top:10px">Vale até
+      <b>${dataBR((novo.expira_em || "").slice(0,10))}</b>
+      (${novo.dias} dias). Depois disso ele para de funcionar sozinho.</p>
+    <div id="lk-copiado" style="margin-top:6px"></div>
+    <button class="btn secundario" id="lk-voltar" style="margin-top:12px">
+      ◀ Voltar para a lista de links</button>`;
+  els("dlg").showModal();
+  els("lk-voltar").addEventListener("click", () => painelDosLinks(obra));
+  els("lk-copiar").addEventListener("click", async () => {
+    const campo = els("lk-url");
+    campo.select();
+    try { await navigator.clipboard.writeText(campo.value); }
+    catch(e){ document.execCommand("copy"); }
+    aviso("lk-copiado", "Copiado. Agora é só mandar para a fiscalização.", "ok");
+  });
 }
 
 async function abrirPendencias(){

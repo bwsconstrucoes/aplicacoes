@@ -159,6 +159,23 @@ MODELOS = {
                      "contrato: tempo em grade, quadro técnico, equipamentos "
                      "e ocorrências em quadros separados.",
     },
+    # ⚑ O FORMULÁRIO DA PREFEITURA DE FORTALEZA (04/12/2026), para as duas
+    # obras que ela fiscaliza. Ele: *"o pessoal lá já deixou bem claro que a
+    # gente precisa fazer igual ao modelo deles (…) não é parecido não, é
+    # idêntico."*
+    #
+    # ⚠️ HOJE VALE SÓ PARA O EXCEL, e está dito no rótulo. O arquivo deles é
+    # uma planilha; o Excel sai preenchendo o formulário em branco
+    # (`modelos/diario_pmf.xlsx`), traço por traço igual. O PDF desta obra
+    # continua saindo no BWS ampliado até a folha do PMF ser feita em HTML —
+    # prometer no rótulo o que a impressão não faz seria pior que a espera.
+    "pmf": {
+        "rotulo": "PMF — Prefeitura de Fortaleza (hoje só no Excel)",
+        "descricao": "O formulário da Prefeitura de Fortaleza, preenchido a "
+                     "partir do arquivo que eles mandaram. Vale para o "
+                     "download em Excel; o PDF desta obra ainda sai no BWS "
+                     "ampliado.",
+    },
 }
 MODELO_PADRAO = "completo"
 
@@ -596,8 +613,19 @@ def material_recebido(s: Session, obra_id: int, dia: date) -> list[dict[str, Any
     Protegida pelo mesmo motivo do efetivo: Suprimentos pode não ter sido
     usado ainda neste banco.
     """
+    # ⚠️ `insumos.descricao`, NÃO `insumos.nome` — e esta palavra custou meses
+    # de bloco vazio. A tabela nunca teve coluna `nome`; o erro era engolido
+    # por `_consulta_opcional` (protegida de propósito, porque Suprimentos
+    # pode não ter sido usado neste banco), então o bloco "Material recebido"
+    # saía vazio TODO DIA, em TODA obra, inclusive no papel que vai para a
+    # fiscalização — sem erro nenhum na tela. Achado em 30/11/2026, de
+    # passagem, lendo o registro de um teste.
+    #
+    # A lição está travada em `tests/test_diario_consultas_opcionais_banco.py`:
+    # consulta protegida pode falhar por tabela que não existe; nome de coluna
+    # errado é defeito e tem de aparecer.
     linhas = _consulta_opcional(s, """
-            SELECT COALESCE(i.nome, si.especificacao, '—') AS item,
+            SELECT COALESCE(i.descricao, si.especificacao, '—') AS item,
                    ri.quantidade, si.unidade,
                    r.nota_numero, f.razao_social AS fornecedor
               FROM recebimentos r
@@ -867,15 +895,38 @@ def salvar(s: Session, obra_id: int, dia: date, dados: dict[str, Any],
         else:
             limpo[campo] = str(valor or "").strip() or None
 
-    # DIA COM EXPEDIENTE PRECISA DE RELATO. Sem isso o diário vira linha vazia
-    # que conta como "preenchido" no calendário — e aí a pendência some sem o
-    # trabalho ter sido feito.
+    # DIA COM EXPEDIENTE PRECISA DE RELATO **E DE TEMPO**. Sem isso o diário
+    # vira linha vazia que conta como "preenchido" no calendário — e aí a
+    # pendência some sem o trabalho ter sido feito.
+    #
+    # ⚑ O TEMPO ENTROU NA EXIGÊNCIA EM 30/11/2026, a pedido do dono: *"o
+    # tempo, eu acho que deveria ser obrigatório para gravar o tempo e o
+    # relato (…) sem eles não grava."* E ele tem razão de sobra no RDO: o
+    # tempo é o que sustenta pleito de prazo por chuva. Diário sem tempo é
+    # diário que não serve para a única coisa que ninguém consegue provar
+    # depois.
+    #
+    # ⚠️ O QUE ISSO CUSTA, e está dito para ninguém se assustar: diário ANTIGO
+    # importado da planilha sem tempo só volta a ser gravável preenchendo o
+    # tempo. A regra vale na gravação, não no que já está guardado — ninguém
+    # perde diário, mas quem for corrigir um antigo vai ter de dizer o tempo.
+    #
+    # A exceção é a mesma do relato, e tem de ser: dia SEM EXPEDIENTE não tem
+    # tempo de trabalho para informar.
     if not limpo.get("sem_expediente", linha["sem_expediente"] if linha else False):
         relato = limpo.get("relato", linha["relato"] if linha else None)
         if not (relato or "").strip():
             raise ErroValidacao(
                 "Escreva o relato do dia. Se não houve expediente, marque "
                 "“não houve expediente” — aí o relato não é exigido.")
+        faltando = [rotulo for campo, rotulo in
+                    (("tempo_manha", "pela manhã"), ("tempo_tarde", "pela tarde"))
+                    if not (limpo.get(campo, linha[campo] if linha else None) or "")]
+        if faltando:
+            raise ErroValidacao(
+                "Informe o tempo " + " e ".join(faltando) + ". Se não houve "
+                "expediente, marque “não houve expediente” — aí o tempo não é "
+                "exigido.")
 
     if linha is None:
         novo = s.execute(text("""
@@ -965,7 +1016,8 @@ def fechar(s: Session, obra_id: int, dia: date,
 # 7. O BLOCO DA FISCALIZAÇÃO — e é só ele que a fiscalização escreve
 # ---------------------------------------------------------------------------
 def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: str,
-                               usuario: Optional[Usuario]) -> dict[str, Any]:
+                               usuario: Optional[Usuario],
+                               *, por: str = "") -> dict[str, Any]:
     """A fiscalização escreve a observação dela. E NADA MAIS.
 
     Esta função é a outra metade da regra: `salvar` não deixa a obra escrever
@@ -982,7 +1034,10 @@ def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: s
     obs = (texto_obs or "").strip()
     if not obs:
         raise ErroValidacao("Escreva a observação.")
-    quem = (usuario.nome if usuario else "") or "fiscalização"
+    # ⚑ `por` É PARA QUEM ENTRA PELO LINK (01/12/2026), que não tem usuário.
+    # O nome vem do link, que nasce nominal — é dele que sai a atribuição da
+    # observação quando não há login. Ver `diario_fiscal.py`.
+    quem = (por or "").strip() or (usuario.nome if usuario else "") or "fiscalização"
     s.execute(text("""
         UPDATE diarios_obra
            SET obs_fiscalizacao = :t, obs_fiscalizacao_por = :q,
@@ -1595,9 +1650,17 @@ def pendencias_por_obra(s: Session, ate: Optional[date] = None, *,
 # passaria a contar uma história diferente do contrato.
 # ---------------------------------------------------------------------------
 def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
-              *, so_escritos: bool = True,
-              modelo: Optional[str] = None) -> dict[str, Any]:
-    """Os dias de uma obra, prontos para imprimir. Um dia por página."""
+              *, so_escritos: bool = True, modelo: Optional[str] = None,
+              com_fotos: bool = True) -> dict[str, Any]:
+    """Os dias de uma obra, prontos para imprimir. Um dia por página.
+
+    ⚑ `com_fotos=False` É PARA A PLANILHA (04/12/2026), e economiza o pedaço
+    mais caro desta função. As fotos vêm EMBUTIDAS na folha — cada uma é
+    baixada do Drive, encolhida e convertida em texto base64. Num trimestre
+    com 86 fotos isso é megabytes e segundos. A planilha não mostra foto: ela
+    diz QUANTAS o dia tem, e isso sai de uma consulta só para o período
+    inteiro, não de uma por dia.
+    """
     ate = ate or de
     if ate < de:
         raise ErroValidacao("A data final é anterior à inicial.")
@@ -1652,6 +1715,8 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
                 SELECT descricao, quantidade, observacao
                   FROM diario_equipamentos WHERE diario_id = :i ORDER BY id""",
                 i=linha["id"]) or [])]
+        fotos_do_dia = (_fotos_do_papel(s, linha["id"])
+                        if (com_fotos and linha is not None) else [])
         paginas.append({
             # "FOLHA 1/1", que o modelo do órgão imprime. Contada aqui, e não
             # na folha de estilo: o número da folha dentro do laço do template
@@ -1692,7 +1757,11 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
             # layout que a gente já trabalhou."* Por isso as fotos vêm na
             # página, mas o modelo as desenha DEPOIS da folha do dia, em
             # folha própria — os três quadros da folha continuam intocados.
-            "fotos": (_fotos_do_papel(s, linha["id"]) if linha is not None else []),
+            "fotos": fotos_do_dia,
+            # As folhas do anexo já repartidas pela regra — ver
+            # `diario_fotos.folhas_do_anexo`. O modelo não decide quantas
+            # cabem: quem decide é a medição que está lá.
+            "folhas_fotos": _folhas_do_anexo(fotos_do_dia),
             "material": material_recebido(s, obra_id, dia),
             "correcoes": _correcoes(s, linha["id"]) if linha else [],
         })
@@ -1956,6 +2025,12 @@ def importado_conta(efetivo: dict[str, Any],
     existe e conta inteira, como sempre contou.
     """
     return not bool(efetivo.get("por_funcao")) and bool(importado)
+
+
+def _folhas_do_anexo(fotos: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """As folhas do anexo fotográfico, já repartidas pela regra."""
+    from app.apps.erp.core import diario_fotos as svc_fotos
+    return svc_fotos.folhas_do_anexo(fotos)
 
 
 def _fotos_do_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:

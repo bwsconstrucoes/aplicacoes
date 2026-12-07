@@ -1301,8 +1301,22 @@ class AbaFalsa:
         return [(l[numero - 1] if numero - 1 < len(l) else "")
                 for l in self.linhas]
 
-    def batch_get(self, faixas):
+    def batch_get(self, faixas, major_dimension=None):
         import re
+        if major_dimension == "COLUMNS":
+            self.leituras_de_colunas = getattr(self, "leituras_de_colunas", 0) + 1
+            # Colunas inteiras ("A:A"), num pedido só — a conferência do delta
+            # (01/12/2026). Uma coluna vazia vem sem nada, como no Google.
+            from app.apps.analisesps import colunas
+            letras = {c.letra: c.idx for c in colunas._DEFS}
+            saida = []
+            for faixa in faixas:
+                idx = letras[faixa.split(":")[0]]
+                coluna = [(l[idx] if idx < len(l) else "") for l in self.linhas]
+                while coluna and coluna[-1] == "":
+                    coluna.pop()
+                saida.append([coluna] if coluna else [])
+            return saida
         self.faixas_pedidas.extend(faixas)
         saida = []
         for faixa in faixas:
@@ -1401,6 +1415,50 @@ def test_a_conferencia_nao_relê_a_planilha_inteira(banco_analisesps, monkeypatc
         f"trouxe {len(aba.faixas_pedidas)} linhas; só uma mudou")
     assert _status_no_banco("7") == "Pago"
     assert _status_no_banco("8") == "Pagar"
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("coluna, antes, depois", [
+    ("vencimento", "15/12/2026", "30/11/2026"),
+    ("conta", "BB 1234", "ITAU 5678"),
+    ("forma_pagamento", "PIX", "Boleto"),
+    ("valor", "1.000,00", "1.250,00"),
+])
+def test_VENCIMENTO_CONTA_FORMA_e_VALOR_mudados_sem_carimbo_sao_alcancados(
+        banco_analisesps, monkeypatch, coluna, antes, depois):
+    """01/12/2026, o dono: *"surgiram 2 registros que venceram (…) e já estavam
+    lançados (…) de vez em quando não aparece o boleto que era para aparecer"*. O
+    script muda a coluna que o filtro do dia usa e não carimba: a base ficava com o
+    valor velho até outra coisa mexer na linha."""
+    from app.apps.analisesps import colunas
+    from app.apps.analisesps.db import consultar_um
+    semear([sp("1", status_pgt="Pagar", carimbo="2026-09-04 16:05:23", **{coluna: antes})])
+    _marca_dagua_em("2026-09-10 10:00:00")
+    linha = _linha_da_planilha("1", "Pagar", "2026-09-04 16:05:23")
+    linha[colunas.COLS[coluna].idx] = depois
+
+    resultado, aba = _sincronizar(monkeypatch, [linha])
+
+    assert consultar_um(f'SELECT "{coluna}" FROM analisesps.sps WHERE id = ?', ("1",))[0] == depois
+    assert resultado["sem_carimbo"] == 1
+    assert aba.leituras_de_colunas == 1, "as colunas da conferência vão num pedido só"
+
+
+@pytest.mark.banco
+def test_nada_mudou_nada_e_relido_com_as_colunas_novas(banco_analisesps, monkeypatch):
+    """Com os mesmos valores na base e na planilha, nenhuma linha volta — senão a
+    sincronização de 5 em 5 minutos viraria a carga inteira."""
+    from app.apps.analisesps import colunas
+    campos = {"vencimento": "30/11/2026", "conta": "BB 1234",
+              "forma_pagamento": "Boleto", "valor": "1.250,00"}
+    semear([sp("1", status_pgt="Pagar", carimbo="2026-09-04 16:05:23", **campos)])
+    _marca_dagua_em("2026-09-10 10:00:00")
+    linha = _linha_da_planilha("1", "Pagar", "2026-09-04 16:05:23")
+    for chave, valor in campos.items():
+        linha[colunas.COLS[chave].idx] = valor
+
+    resultado, aba = _sincronizar(monkeypatch, [linha])
+    assert resultado["alteradas"] == 0 and aba.faixas_pedidas == []
 
 
 @pytest.mark.banco

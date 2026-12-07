@@ -69,6 +69,15 @@
   {% endif %}
   <div id="saida-migrar"></div>
 </div>
+
+{# SPs REPETIDAS NA PLANILHA (04/12/2026) — o Make alimentando a mesma SP 2 ou 3 vezes. #}
+<div class="cartao">
+  <div class="cartao-cab"><h3>SPs repetidas na planilha</h3></div>
+  <p class="cartao-dica" style="margin:0 0 8px">A mesma SP (o mesmo card) em mais de uma linha
+    da SPsBD — acontece quando o Make alimenta duas vezes. Procurar só lê; apagar as linhas a
+    mais é um passo seu, na tela seguinte.</p>
+  <a class="btn secundario" href="{{ url_for('analisesps.tela_repetidas') }}">Procurar SPs repetidas</a>
+</div>
 </section>
 
 <section class="config-sub" data-sub="certificados"{% if aba_config != "certificados" %} hidden{% endif %}>

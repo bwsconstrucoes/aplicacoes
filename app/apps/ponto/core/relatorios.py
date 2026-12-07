@@ -161,14 +161,19 @@ def _espelhos(conn: Connection, pessoas: list[dict], inicio: dt.date, fim: dt.da
 def faltas(conn: Connection, pessoas: list[dict], inicio: dt.date, fim: dt.date) -> dict:
     """A falta do dia inteiro e, desde 29/10/2026, a FALTA PARCIAL (o dia com batida faltando: vale o
     comprovado, o resto falta — `apuracao.pares_comprovados`). `faltou` = as horas que faltaram."""
+    from . import fechamento                     # (fechamento importa este módulo)
     linhas, por_pessoa = [], []
     for p, esp in _espelhos(conn, pessoas, inicio, fim):
         dias = [d for d in esp["dias"] if not d.get("ocorrencia")
                 and (d["situacao"] == "FALTA" or (d["situacao"] in apuracao.SITUACOES_PARCIAIS and d.get("debito")))]
         for d in dias:
             inteira = d["situacao"] == "FALTA"
+            det = None if inteira else fechamento.detalhe_da_parcial(d)      # (manhã)/(tarde) e o esquecimento
             linhas.append({**_base(p), "data": d["data"], "dia_semana": d["dia_semana"], "escala": d.get("escala"),
-                           "previsto": d["previsto"], "tipo": "Falta" if inteira else "Falta parcial",
+                           "previsto": d["previsto"],
+                           "tipo": "Falta" if inteira else fechamento.rotulo_da_parcial(det),
+                           "esquecida": bool(det and det["esquecida"]),
+                           "esquecida_texto": fechamento.descricao_da_esquecida(d) if det and det["esquecida"] else "",
                            "faltou": d["previsto"] if inteira else d.get("debito") or 0,
                            "batidas": [b["hora"] for b in d.get("batidas") or []],
                            "pendente": ", ".join(x["rotulo"] for x in d.get("pendentes") or []),
@@ -207,12 +212,17 @@ def justificadas(conn: Connection, quem: Quem, pessoas: list[dict], inicio: dt.d
     linhas = []
     for o in db.todos(conn, ocorrencias._SQL + """
          WHERE oc.colaborador_id = ANY(:ids) AND oc.status = 'APROVADA' AND oc.tipo = ANY(:tipos)
-           AND oc.data_fim >= :i AND oc.data_inicio <= :f
+           AND ((oc.data_fim >= :i AND oc.data_inicio <= :f)
+                -- 02/12/2026: a compensação cujo DIA TRABALHADO cai no período entra mesmo com a folga
+                -- fora dele. É esse o dia que poderia virar extra pago a mais (pedido do dono).
+                OR (oc.tipo = 'COMPENSACAO' AND oc.dia_trabalhado BETWEEN :i AND :f))
          ORDER BY oc.data_inicio, c.nome""", ids=ids, tipos=quer, i=inicio, f=fim):
         j = ocorrencias._para_json(o, quem)
         p = por_id[int(o["colaborador_id"])]
         linhas.append({**_base(p), "pedido_id": j["id"], "tipo": j["tipo"], "rotulo": j["rotulo"],
                        "de": j["data_inicio"], "ate": j["data_fim"],
+                       # 02/12/2026: o dia trabalhado da compensação (ou o das horas a mais), ao lado da folga
+                       "trabalhado": j.get("dia_trabalhado") if o["tipo"] == "COMPENSACAO" else None,
                        # a declaração que abonou só o período (ou nada) não abona dia: abona horas
                        "dias": (0 if o.get("subtipo") in ("DECL_PERIODO", "DECL_HORAS", "DECL_NADA", "DECLARACAO")
                                 or (o["tipo"], o.get("subtipo")) in nao_abonam

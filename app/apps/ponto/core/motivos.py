@@ -22,6 +22,7 @@ CONFERENCIA: list[tuple[str, str, tuple[str, ...]]] = [
     ("FOTO_ESCURA", "Foto escura", ("foto escura",)),
     ("MOSAICO", "Foto suspeita no mosaico", ("foto suspeita no mosaico",)),
     ("SEM_FOTO", "Sem foto no aparelho da obra", ("sem foto no aparelho",)),
+    ("SEM_FOTO_CELULAR", "Sem foto no celular", ("sem foto no celular",)),
     ("SEM_INTERNET", "Batida sem internet", ("sem internet",)),
     ("FORA_DA_AREA", "Fora da área da obra", ("fora da area", "fora da cerca")),
     ("BORDA", "Na borda da cerca", ("na borda da cerca",)),

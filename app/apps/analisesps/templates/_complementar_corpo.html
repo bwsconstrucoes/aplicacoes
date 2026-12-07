@@ -71,7 +71,7 @@
                    aria-label="Pagar a diferença de {{ l.nome }}">
           {% endif %}
         </td>
-        <td><b>{{ l.nome or '(sem nome)' }}</b>
+        <td><b>{{ l.nome or '(sem nome)' }}</b>{% set qe = quem_e(l.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif l.cargo %}<br><span class="cartao-dica">{{ l.cargo }}{% if l.tipo_contrato %} · {{ l.tipo_contrato }}{% endif %}</span>{% endif %}
           <br><span class="cartao-dica">{{ l.cpf_bonito or 'sem CPF' }}{% if l.id_fortes %} · cód. {{ l.id_fortes }}{% endif %}</span>
           {% for m in l.motivos %}<br><span class="cartao-dica">⚠ {{ m }}</span>{% endfor %}</td>
         <td>
