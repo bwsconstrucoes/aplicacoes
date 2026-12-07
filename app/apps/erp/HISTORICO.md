@@ -40,6 +40,42 @@ serviço. Contas a pagar completo; Pessoal, Empreitas e Locações em uso;
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 07/12/2026 — ⚠️ A `MAIN` ESTÁ VERMELHA NO GITHUB, E NÃO É DE NENHUMA LEVA RECENTE
+
+**Cinco testes falham no GitHub e PASSAM aqui na máquina do chat.** Falharam
+igual em `e176d18e` (Análise de SPs), em `836f11d1` (Obras) e no `17a27bbc`
+que juntou os dois — ou seja, **já estavam vermelhos antes**. Quem publicar
+depois herda o vermelho e não consegue mais distinguir o que quebrou agora;
+por isso fica escrito aqui, e não no histórico de uma área só.
+
+São DOIS problemas, de áreas diferentes:
+
+**1. Dois testes procuram um arquivo que só existe na pasta de um chat.**
+`tests/test_analisesps_folha_decimo.py` aponta para
+`/root/.claude/uploads/…/*.xls` (planilhas do Fortes com dados pessoais, que
+de propósito não vão para o repositório). O teste tenta PULAR quando o arquivo
+não está lá — mas no GitHub a pasta `/root/.claude` existe e é de outro dono,
+então a checagem estoura com "permissão negada" em vez de responder "não
+existe". Conserto: uma linha no teste (engolir o erro de permissão como se
+fosse arquivo ausente). Área: **Análise de SPs**.
+
+**2. Três testes da CHAVE DE SEGREDOS, e este tem risco de produção.**
+`test_chave_de_segredos.py` garante que uma chave colada **com aspas em volta**
+ou com lixo no fim continua funcionando. Isso era verdade com a biblioteca
+`cryptography` **50**; o GitHub já instala a **51.0.1**, que ficou rígida e
+RECUSA. O `requirements.txt` traz `cryptography` **sem versão fixada**, então
+o Render pega a 51 na próxima reconstrução do serviço.
+
+⚠️ **Efeito prático:** se o valor de `ERP_CHAVE_SEGREDOS` no Render estiver
+com aspas em volta (coisa comum ao copiar e colar), o cofre para de abrir — e
+o sintoma é senha de SMTP e token de emissão que não abrem mais. Dá para
+conferir sem ver o valor, em **Configurações › Chave de segredos**.
+
+Dois caminhos, e a escolha é do dono: **fixar a versão** da biblioteca no
+`requirements.txt` (segura o problema, mas congela correção de segurança) ou
+**limpar aspas e lixo antes de usar a chave** (conserto de verdade, e aí o
+teste volta a dizer a verdade). O segundo é o recomendado.
+
 ### 07/12/2026 — (chat de Obras) ⚠️ `largura` NOS DIÁLOGOS É EM QUARTOS, NÃO EM DOZE AVOS
 
 **Atravessa as quatro áreas: mexe em `erp_base.html`, o ajudante que monta
