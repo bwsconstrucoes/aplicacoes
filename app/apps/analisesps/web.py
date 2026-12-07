@@ -434,6 +434,18 @@ def _filtro_moeda_curta(valor):
     return moeda_curta(valor)
 
 
+@bp.app_template_global("endereco_de_volta")
+def _endereco_de_volta():
+    """O endereço desta página para o "voltar" do campo de soltar comprovantes
+    (07/12/2026): o caminho e os filtros, SEM o recado anterior e sem nenhum valor que
+    pareça endereço de fora — nada da barra de endereço vai parar na página sem conferir."""
+    from urllib.parse import urlencode
+    ficam = [(k, v) for k, v in request.args.items(multi=True)
+             if k != "comprovantes_aviso" and "://" not in v
+             and not v.startswith(("//", "\\"))]
+    return request.path + ("?" + urlencode(ficam) if ficam else "")
+
+
 @bp.app_template_global("quem_e")
 def _quem_e(cpf, diarista=False):
     """A linha de baixo do nome nas telas de pagamento: cargo · contrato · admissão
@@ -8869,17 +8881,28 @@ def enviar_comprovantes():
 
     arquivos = [a for a in request.files.getlist("arquivos")
                 if a and a.filename]
-    # Do LOTE (30/11/2026): o mesmo envio, com a volta para a tela do lote.
-    do_lote = request.form.get("voltar") == "lote"
-    volta = "analisesps.tela_lote" if do_lote else "analisesps.tela_comprovantes"
+    # De OUTRA TELA (Lote 30/11/2026; Solicitações e QR Codes 07/12/2026): o mesmo
+    # envio, voltando para a página de onde veio — só endereço DESTE módulo, para o
+    # campo não virar um redirecionamento para fora.
+    voltar = str(request.form.get("voltar") or "")
+    if voltar == "lote":
+        voltar = url_for("analisesps.tela_lote")
+    do_lote = (voltar.startswith("/analisesps/") and "//" not in voltar
+               and "\\" not in voltar)
+
+    def _voltar(aviso_):
+        if not do_lote:
+            return redirect(url_for("analisesps.tela_comprovantes", aviso=aviso_))
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+        partes = urlsplit(voltar)
+        query = [(k, v) for k, v in parse_qsl(partes.query, keep_blank_values=True)
+                 if k != "comprovantes_aviso"] + [("comprovantes_aviso", aviso_ or "")]
+        return redirect(urlunsplit(("", "", partes.path, urlencode(query), "")))
     if not arquivos:
-        return redirect(url_for(volta,
-                                aviso="Nenhum arquivo foi escolhido."))
+        return _voltar("Nenhum arquivo foi escolhido.")
     if len(arquivos) > comprovantes.MAXIMO_DE_ARQUIVOS:
-        return redirect(url_for(
-            volta,
-            aviso=f"São no máximo {comprovantes.MAXIMO_DE_ARQUIVOS} arquivos "
-                  "por vez. Mande em duas levas."))
+        return _voltar(f"São no máximo {comprovantes.MAXIMO_DE_ARQUIVOS} arquivos "
+                       "por vez. Mande em duas levas.")
 
     pessoa = auth.pessoa_atual()
     quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
@@ -8906,7 +8929,7 @@ def enviar_comprovantes():
              + "; pode fechar a tela." if aceitos else "")
     if recusados:
         aviso = (aviso + " " if aviso else "") + " ".join(recusados)
-    return redirect(url_for(volta, aviso=aviso))
+    return _voltar(aviso)
 
 
 @bp.route("/comprovantes/reenviar", methods=["POST"])

@@ -12302,6 +12302,21 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 302 — O campo de soltar comprovantes também nas Solicitações e nos QR Codes (07/12/2026)
+
+- O dono: *"na tela de solicitações também tem aquele botãozinho solte os comprovantes
+  aqui e mandar para baixa. Mas se organiza para ele (…) ficar alinhado com as
+  informações em tela, para não ficar mais outra coisa acima. Ah, e (…) na hora que a
+  gente abre, gera os QR Codes, bota também o mesmo botão nessa tela."*
+- Um pedaço só (`_soltar_comprovantes.html`), usado no Lote, nas Solicitações (um quarto
+  quadro na linha dos números do alto, "Mandar para a baixa") e nos Códigos de pagamento
+  (na linha do título). Uma vez por página — o `analisesps.js` acha pelos ids.
+- O envio é o de sempre (`enviar_comprovantes`) e VOLTA para a página de onde veio
+  (`voltar` = o endereço dela, montado por `endereco_de_volta`: o caminho e os filtros,
+  sem valor que pareça endereço de fora) com o recado em `comprovantes_aviso`, mostrado
+  debaixo do campo. O servidor só aceita voltar para `/analisesps/…`.
+- Testes em `test_analisesps_telas.py`.
+
 #### Leva 301 — Lote: "Enviar a outro usuário" vira "Compartilhar", e vai o lote inteiro (07/12/2026)
 
 - O dono, dois dias depois da leva 297: *"às vezes eu tenho um lote e eu quero
