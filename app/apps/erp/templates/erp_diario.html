@@ -698,7 +698,32 @@ function blocoDaObra(){
         ${celula("Empresa (contratada)", o.empresa_razao || o.empresa)}
         ${celula("Responsável técnico", o.responsavel_tecnico)}
         ${celula("Registro profissional", o.crea || o.art_rrt)}
+        {# ⚑ QUEM FISCALIZA, do lado do contratante (07/12/2026). O campo
+           existe no cadastro da obra desde a migração 009 e a importação da
+           C. Diários o preenche — o diário é que nunca o lia, e a linha da
+           assinatura saía em branco em todas as folhas. #}
+        ${celula("Fiscal do contrato", o.fiscal_do_contrato)}
+        ${celula("Título e registro do fiscal", o.fiscal_qualificacao)}
+        ${celula("Contratante", o.contratante)}
       </div>
+      {# ⚑ DAQUI SE CHEGA AO CADASTRO (07/12/2026). Ele: *"era interessante
+         ser remetido, se for o administrador, direto para o cadastro da
+         obra, caso esteja faltando alguma informação, para facilitar o
+         preenchimento."*
+
+         Duas portas, e elas servem a coisas diferentes: o ATALHO grava os
+         quatro campos que assinam a folha sem sair do diário; o LINK abre a
+         ficha inteira da obra, para o resto. Quem não pode configurar não vê
+         nenhum dos dois — e nunca aparece para quem entra pelo link da
+         fiscalização. #}
+      ${(PODE_LANCAR || PODE_CONFIGURAR) && !MODO_FISCAL
+        ? `<div class="acoes-da-ficha">
+        <button class="link-btn" id="btn-assinatura-obra">✎ completar quem
+          assina a folha</button>
+        ${PODE_CONFIGURAR ? `<a class="link-btn" id="link-cadastro-obra"
+           target="_blank" href="/erp/obras?obra=${o.obra_id}"
+           >abrir o cadastro desta obra ↗</a>` : ""}
+      </div>` : ""}
       {# ⚠️ ESTE AVISO É PARA A EQUIPE DA BWS, não para quem fiscaliza: ele
          diz que o CADASTRO da obra está incompleto. Mostrá-lo a quem está de
          fora é expor um problema interno a quem vai cobrar por ele. #}
@@ -706,7 +731,7 @@ function blocoDaObra(){
           PODE_CONFIGURAR ? "alerta" : ""}" style="margin-top:10px">
         <b>O papel vai sair sem assinatura identificada.</b> Falta no cadastro
         desta obra: ${escapar(faltaParaAssinar(o).join(", "))}.
-        ${PODE_CONFIGURAR
+        ${PODE_LANCAR || PODE_CONFIGURAR
           ? `<button class="link-btn" id="btn-assinatura">preencher agora</button>`
           : `Peça a quem cuida do cadastro de obras.`}</div>` : ""}
       ${o.objeto ? `<p class="desc" style="margin-top:10px"><b>Objeto:</b>
@@ -773,7 +798,42 @@ async function completarAssinatura(){
      valor: o.crea || "", exemplo: "PE-180.442/D"},
     {nome: "art_rrt", rotulo: "ART/RRT da obra", largura: 3,
      valor: o.art_rrt || "",
-     dica: "Sai no papel quando não há CREA preenchido."});
+     dica: "Sai no papel quando não há CREA preenchido."},
+    {# ⚑ O OUTRO LADO DA FOLHA (07/12/2026). Ele: *"tem onde cadastrar o
+       responsável pela fiscalização também? (…) eu quero poder preencher os
+       dados da fiscalização."* Tinha onde — no cadastro da obra —, e o
+       diário não usava. Agora o atalho preenche os dois lados de uma vez,
+       que é como a folha é lida: contratada de um lado, fiscalização do
+       outro. #}
+    {nome: "engenheiro_fiscal", rotulo: "Fiscal do contrato", largura: 6,
+     valor: o.fiscal_do_contrato || "", exemplo: "Eng. Beltrana de Tal",
+     dica: "Quem assina pela FISCALIZAÇÃO, do lado do contratante."},
+    {nome: "fiscal_titulo", rotulo: "Título do fiscal", largura: 6,
+     valor: o.fiscal_titulo || "",
+     exemplo: "Engenheiro Civil · Fiscal de obras"},
+    {# ⚑ O CONSELHO É LISTA, NÃO TEXTO LIVRE (07/12/2026). Ele: *"o registro
+       pode ser do CREA, pode ser do CAU."* Digitado à mão, a mesma obra
+       sairia com "crea", "CREA/PE" e "Crea" em folhas diferentes — e é uma
+       folha que a fiscalização assina. #}
+    {nome: "fiscal_conselho", rotulo: "Conselho", tipo: "select", largura: 3,
+     valor: o.fiscal_conselho || "",
+     opcoes: [{valor: "", rotulo: "—"}].concat(
+       ["CREA", "CAU", "CFT", "Outro"].map(x => ({valor: x, rotulo: x})))},
+    {nome: "fiscal_registro", rotulo: "Registro profissional", largura: 3,
+     valor: o.fiscal_registro || "", exemplo: "PE-180.442/D"},
+    {nome: "fiscal_rnp", rotulo: "RNP", largura: 6,
+     valor: o.fiscal_rnp || "", exemplo: "1234567890",
+     dica: "Registro Nacional de Profissionais — acompanha a pessoa quando "
+         + "ela troca de estado. Fica junto do registro do conselho, nunca "
+         + "no lugar dele."});
+  {# A EMPRESA e o CONTRATANTE continuam só para quem configura: a primeira
+     manda na nota e na cotação, o segundo decide o MODELO da folha. Nenhum
+     dos dois é prática da obra. #}
+  if (PODE_CONFIGURAR) {
+    campos.push({nome: "cliente", rotulo: "Contratante (órgão)", largura: 12,
+                 valor: o.contratante || "",
+                 dica: "É ele que decide o modelo da folha."});
+  }
 
   const r = await perguntar({
     titulo: "Quem assina o diário desta obra",
@@ -790,7 +850,14 @@ async function completarAssinatura(){
     // "ok" do mesmo jeito. A tela dizia "Gravado no cadastro da obra" e o
     // cadastro continuava em branco. Todo POST com JSON desta casa manda o
     // cabeçalho — há teste varrendo as telas atrás de quem esquecer.
-    await api(`/erp/api/obras/${o.obra_id}`,
+    {# ⚑ DUAS PORTAS, E A ESTREITA É A PADRÃO (07/12/2026). Quem LANÇA o
+       diário grava os oito campos de assinatura por uma rota própria; só
+       quem CONFIGURA passa pelo cadastro inteiro da obra, que é por onde a
+       empresa e o contratante mudam. Dar `configurar` a quem lança o diário
+       resolveria o pedido e abriria junto o valor do contrato e a
+       tributação. #}
+    await api(PODE_CONFIGURAR ? `/erp/api/obras/${o.obra_id}`
+                              : `/erp/api/diario/${o.obra_id}/assinaturas`,
       {method: "POST", headers: {"Content-Type": "application/json"},
        body: JSON.stringify(corpo)});
     aviso("mensagem", "Gravado no cadastro da obra.", "ok");
@@ -1572,6 +1639,7 @@ function pintar(){
     els("d-corpo").classList.toggle("oculto", els("d-sem").checked);
   });
   liga("btn-assinatura", "click", completarAssinatura);
+  liga("btn-assinatura-obra", "click", completarAssinatura);
   liga("btn-salvar", "click", gravar);
   liga("btn-fechar", "click", fecharODia);
   liga("btn-obs-fisc", "click", registrarObservacao);

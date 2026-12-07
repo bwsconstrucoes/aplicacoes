@@ -596,6 +596,14 @@ async function desenharPainel(i, id){
           SOMADAS — em relatório, em custo, em resultado. Obra sem projeto é o
           caso comum.</div></div>
         ${campo("Fiscal do contrato","o-fiscal",d.engenheiro_fiscal)}
+        ${campo("Título do fiscal","o-fiscal-titulo",d.fiscal_titulo)}
+        <div class="campo"><label for="o-fiscal-conselho">Conselho do fiscal</label>
+          <select id="o-fiscal-conselho" data-sem-busca>
+          ${["","CREA","CAU","CFT","Outro"].map(x=>`<option value="${x}" ${
+            (d.fiscal_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
+          </select></div>
+        ${campo("Registro profissional do fiscal","o-fiscal-registro",d.fiscal_registro)}
+        ${campo("RNP do fiscal","o-fiscal-rnp",d.fiscal_rnp)}
       </div>
 
       <h4 style="margin-top:16px">Quem responde por esta obra</h4>
@@ -615,7 +623,9 @@ async function desenharPainel(i, id){
         numero_endereco:"o-numero", bairro:"o-bairro", municipio:"o-municipio", uf:"o-uf",
         cep:"o-cep", cno:"o-cno", art_rrt:"o-art", responsavel_tecnico:"o-rt",
         crea_obra:"o-crea", centro_custo_contabil:"o-ccc",
-        engenheiro_fiscal:"o-fiscal", latitude:"o-lat", longitude:"o-lng",
+        engenheiro_fiscal:"o-fiscal", fiscal_titulo:"o-fiscal-titulo",
+        fiscal_conselho:"o-fiscal-conselho", fiscal_registro:"o-fiscal-registro",
+        fiscal_rnp:"o-fiscal-rnp", latitude:"o-lat", longitude:"o-lng",
         conta_bancaria_id:"o-conta", projeto_id:"o-projeto",
         empresa_id:"o-empresa"});
       carregarResponsaveis(id);

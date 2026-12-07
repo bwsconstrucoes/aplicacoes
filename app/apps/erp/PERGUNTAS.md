@@ -1910,6 +1910,20 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
   *"eu quero o diário em Excel da mesma forma que sai o PDF."* Se a conta for
   o que se quer, é funcionalidade nova, e aí a pergunta vira: a conta deve ser
   respondida pelo próprio ERP, em vez de mandar a pessoa somar na mão?
+- "Quem assina o diário desta obra?" / "Quem é o fiscal do contrato da obra
+  081?" — **passou a ser respondida em 07/12/2026**: nome, título, conselho,
+  registro e RNP de quem fiscaliza, e o responsável técnico da contratada com
+  o CREA/CAU. ⚠️ **O campo do fiscal existia desde a migração 009 e o diário
+  não o lia** — folha antiga saiu com a linha da fiscalização em branco, e
+  isso não se conserta retroativamente no papel já assinado.
+- "Quais obras estão sem o fiscal cadastrado?" — **o sistema ainda não
+  responde**, e deve dizer isso. Hoje o aviso de assinatura faltando só olha
+  o lado da CONTRATADA (empresa, responsável técnico e registro); a falta do
+  fiscal não acusa em lugar nenhum. ⚑ Se um dia acusar, lembrar que **a
+  fiscalização é do contratante**: obra sem fiscal cadastrado pode ser obra
+  cujo órgão ainda não designou ninguém, e não descuido da BWS.
+- "Quem mudou quem assina a folha, e quando?" — fica em `eventos`, ação
+  `assinaturas_do_diario`, com os campos que mudaram.
 - "Quais links de diário estão abertos para a fiscalização agora?" — e para
   quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
   com o link do diário (`diario_links`).

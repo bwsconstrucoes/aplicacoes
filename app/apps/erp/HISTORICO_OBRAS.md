@@ -99,6 +99,82 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 07/12/2026 — Quem assina a folha: o fiscal existia e o diário não o lia
+
+Ele, em três mensagens seguidas:
+
+> *"A gente consegue cadastrar o responsável técnico da empresa. Tem onde
+> cadastrar o responsável pela fiscalização também? (…) eu quero poder
+> preencher os dados da fiscalização. Como é que a gente faz? Já tem? Não
+> tem? Onde é?"*
+
+⚑ **A RESPOSTA ERA "JÁ TEM, E NÃO FUNCIONA".** O campo existe desde a
+**migração 009** — "Fiscal do contrato" (`engenheiro_fiscal`), no cadastro da
+obra — e a importação da C. Diários o preenche. **O diário nunca o leu.** A
+linha da fiscalização saía em branco em TODAS as folhas, com o nome
+cadastrado logo ali.
+
+⚠️ **ISSO NÃO SE CONSERTA PARA TRÁS:** folha já impressa e assinada saiu sem
+o nome. Daqui em diante sai com.
+
+**As três informações, e elas são dele:**
+
+> *"Nós temos o nome, o título da pessoa — engenheiro civil — e o registro
+> profissional. São as 3 informações. Ou então, nome da pessoa, fiscal de
+> obras e o registro profissional. Com um detalhe: o registro pode ser do
+> CREA, pode ser do CAU (…) e o nacional, né? RNP. Preveja isso aí também."*
+
+**Migração 136:** `fiscal_titulo`, `fiscal_conselho`, `fiscal_registro` e
+`fiscal_rnp`. O conselho é **lista** (CREA, CAU, CFT, Outro), não texto livre
+— digitado à mão, a mesma obra sairia com "crea", "CREA/PE" e "Crea" em
+folhas diferentes, e é uma folha que a fiscalização assina. O **RNP fica
+separado** do registro do conselho: é o número nacional, acompanha a pessoa
+quando ela troca de estado, e nunca substitui o local.
+
+A frase que sai embaixo do nome é montada **num lugar só**
+(`diario.qualificacao_do_fiscal`) — ela aparece nos três modelos de papel, no
+Excel da casa e no formulário do PMF, e cinco versões divergiriam.
+
+**E a terceira mensagem mudou QUEM pode preencher:**
+
+> *"Os campos responsável técnico, registro profissional, e os campos que
+> fazem referência à fiscalização, quem manipula o diário de obra deveria
+> poder também editar (…) para não ficar essa informação dependendo do
+> administrador, visto que é já algo mais da prática da obra."*
+
+⚑ **PORTA ESTREITA, E NÃO A CHAVE DO CADASTRO.** Nasceu
+`/erp/api/diario/<obra>/assinaturas`, com `lancar_diario`, que grava **oito
+campos e mais nenhum**. Dar `configurar` a quem lança o diário resolveria o
+pedido e abriria junto o valor do contrato, a tributação e o centro de custo —
+que não é prática da obra. O escopo por obra continua valendo, e há teste
+provando que `valor_contrato` e `diario_modelo` mandados pela porta estreita
+são **ignorados**.
+
+**Também, a pedido dele:** da ficha da obra dentro do diário dá para
+**abrir o cadastro da obra** direto (só para quem configura) — *"era
+interessante ser remetido, se for o administrador, direto para o cadastro da
+obra, caso esteja faltando alguma informação."*
+
+**O que NÃO foi feito, e é decisão dele:** o aviso "o papel vai sair sem
+assinatura identificada" continua olhando só o lado da CONTRATADA. Obra sem
+fiscal cadastrado não acusa em lugar nenhum — e isso pode ser certo, porque
+a fiscalização é do contratante e o órgão pode ainda não ter designado
+ninguém.
+
+**Como foi conferido:** gravado pela porta estreita no navegador e aberta a
+folha logo depois — saiu *"Eng. Beltrana de Tal | Engenheira Civil · CREA
+CE-123.456/D · RNP 9876543210 | CONTRATANTE · FISCALIZAÇÃO"*. 11 testes em
+`tests/test_diario_quem_assina_banco.py`.
+
+⚠️ **MIGRAÇÃO 136 — ele precisa apertar "Aplicar atualizações do banco" no
+mesmo momento da publicação.**
+
+⚠️ Mexeu em `routes.py`, `core/diario.py`, `templates/erp_diario.html`,
+`templates/erp_obras.html`, `static/erp.css` e nos três modelos de papel
+(compartilhados).
+
+---
+
 ### 04/12/2026 (2) — O RDO da Prefeitura de Fortaleza: FORMULÁRIO SE PREENCHE
 
 Ele, depois de eu entregar o Excel "igual ao PDF":

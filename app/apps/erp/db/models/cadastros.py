@@ -518,7 +518,14 @@ class Obra(Base):
         BigInteger, ForeignKey("projetos.id"))
     responsavel_tecnico: Mapped[Optional[str]] = mapped_column(Text)
     art_rrt: Mapped[Optional[str]] = mapped_column(Text)
+    # ⚑ QUEM FISCALIZA, do lado do CONTRATANTE. O nome vem da migração 009;
+    # o título, o conselho, o registro e o RNP, da 136 (07/12/2026) — são as
+    # três informações que identificam um profissional na folha assinada.
     engenheiro_fiscal: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_titulo: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_conselho: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_registro: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_rnp: Mapped[Optional[str]] = mapped_column(Text)
     # contrato
     vigencia_inicio: Mapped[Optional[date]] = mapped_column(Date)
     vigencia_fim: Mapped[Optional[date]] = mapped_column(Date)

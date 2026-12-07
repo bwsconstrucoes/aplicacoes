@@ -6960,6 +6960,11 @@ def api_obra(obra_id: int):
                          # pessoa. Obra sem ele faz a ficha entrar sem obra.
                          "centro_custo_contabil "
                          "engenheiro_fiscal ordem_servico indice_reajuste regime_obra "
+                         # QUEM FISCALIZA, com as três informações que
+                         # identificam um profissional na folha assinada
+                         # (migração 136): título, conselho, registro e o RNP,
+                         # que é o número nacional.
+                         "fiscal_titulo fiscal_conselho fiscal_registro fiscal_rnp "
                          "observacoes_fiscais orgao_resumido status seguro_garantia "
                          # O CONTRATANTE NO PAPEL DO DIÁRIO (09/11/2026): a
                          # unidade é a linha abaixo do órgão ("Secretaria de
@@ -7119,6 +7124,10 @@ def api_obra(obra_id: int):
                 # salvamento seguinte APAGA — o defeito do seguro-garantia.
                 "centro_custo_contabil "
                 "engenheiro_fiscal ordem_servico indice_reajuste regime_obra status "
+                # ⚠️ VOLTAM JUNTO, senão o formulário remonta vazio e o
+                # salvamento seguinte APAGA — o defeito do seguro-garantia,
+                # pela quarta vez. Campo que entra no POST tem de sair no GET.
+                "fiscal_titulo fiscal_conselho fiscal_registro fiscal_rnp "
                 "observacoes_fiscais orgao_resumido codigo_omie_depto ref_pipefy "
                 # Voltam junto, senão o formulário remonta vazio e o
                 # salvamento seguinte apaga — o defeito do seguro-garantia.
@@ -14900,6 +14909,42 @@ def pagina_diario_papel(obra_id: int):
                           so_escritos=request.args.get("todos") != "1",
                           modelo=request.args.get("modelo"))
     return render_template("erp_diario_papel.html", r=r)
+
+
+@bp.route("/erp/api/diario/<int:obra_id>/assinaturas", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_assinaturas(obra_id: int):
+    """Quem assina a folha — gravado por quem LANÇA o diário.
+
+    Ele (07/12/2026): *"os campos responsável técnico, registro profissional,
+    e os campos que fazem referência à fiscalização, quem manipula o diário de
+    obra deveria poder também editar (…) para não ficar essa informação
+    dependendo do administrador, visto que é já algo mais da prática da
+    obra."*
+
+    ⚑ PORTA ESTREITA DE PROPÓSITO: oito campos, e mais nenhum. A alternativa
+    seria dar `configurar` a quem lança o diário, e com isso viria o valor do
+    contrato, a tributação e o resto da ficha — que não é prática da obra.
+    O escopo por obra continua valendo.
+    """
+    from app.apps.erp.core import diario as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.gravar_assinaturas(
+                s, obra_id, request.get_json(silent=True) or {}, usuario)
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        logger.exception("ERP: falha ao gravar quem assina o diário")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
 @bp.route("/erp/obras/diario/planilha/<int:obra_id>")

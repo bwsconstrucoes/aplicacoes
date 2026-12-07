@@ -418,7 +418,12 @@ def _assinaturas(f: Folha, r: dict[str, Any]) -> None:
          + (f" · ART {o['art_rrt']}" if o.get("art_rrt") else ""),
          o.get("empresa_razao") or o.get("empresa") or "",
          "CONTRATADA"],
-        [" ", "Fiscal do contrato · nome, cargo e registro",
+        # ⚑ O NOME DE QUEM FISCALIZA vem do cadastro da obra, campo "Fiscal
+        # do contrato" (07/12/2026). Vazio sai em branco: a fiscalização é do
+        # contratante, e inventar nome ali seria falsidade.
+        [o.get("fiscal_do_contrato") or " ",
+         o.get("fiscal_qualificacao")
+         or "Fiscal do contrato · nome, cargo e registro",
          o.get("contratante") or "", "CONTRATANTE · FISCALIZAÇÃO"])
 
 

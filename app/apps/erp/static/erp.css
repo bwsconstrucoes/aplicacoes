@@ -1428,6 +1428,11 @@ dialog.largo .dlg-corpo { max-height: 86vh; }
               border-bottom: 1px solid var(--borda); }
 .campo-lido.sem-valor { color: var(--tinta-suave); }
 
+/* As duas portas para o cadastro, dentro da ficha da obra no diário
+   (07/12/2026): completar quem assina sem sair daqui, ou abrir a ficha
+   inteira. Ficam lado a lado e quebram no celular. */
+.acoes-da-ficha { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+
 /* ===========================================================================
    O DIÁRIO COMO DOCUMENTO — UM BLOCO SÓ (02/12/2026)
 

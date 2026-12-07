@@ -128,8 +128,13 @@
 
 <div class="assinaturas">
   <div><div class="linha-assin">
-    <b>&nbsp;</b>
-    <small>Fiscal do contrato</small>
+    {# ⚑ O NOME DE QUEM FISCALIZA VEM DO CADASTRO DA OBRA (07/12/2026),
+       campo "Fiscal do contrato". Antes a linha saía SEMPRE em branco, mesmo
+       com o nome cadastrado — a folha pedia uma assinatura de alguém que ela
+       não sabia nomear. Vazio continua saindo em branco, de propósito: a
+       fiscalização é do contratante, e inventar nome ali seria falsidade. #}
+    <b>{{ r.obra.fiscal_do_contrato or "&nbsp;" | safe }}</b>
+    <small>{{ r.obra.fiscal_qualificacao or "Fiscal do contrato" }}</small>
     <small>Data: ____ / ____ / ________</small>
     <span class="papel">Fiscalização</span>
   </div></div>

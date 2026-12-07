@@ -224,6 +224,104 @@ def _consulta_opcional(s: Session, sql: str, **params):
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# QUEM ASSINA A FOLHA — gravado por quem LANÇA o diário (07/12/2026)
+#
+# Pedido do dono, e a razão dele é de operação, não de permissão:
+#
+#     *"Os campos responsável técnico, registro profissional, e os campos que
+#      fazem referência à fiscalização, eu acho que quem manipula o diário de
+#      obra deveria poder também editar isso aqui. Porque facilita, para não
+#      ficar essa informação dependendo do administrador, visto que é já algo
+#      mais da prática da obra."*
+#
+# ⚑ UMA PORTA ESTREITA, E NÃO A CHAVE DO CADASTRO. Esta função grava OITO
+# campos e mais nenhum. Dar `configurar` a quem lança o diário resolveria o
+# pedido e abriria junto o valor do contrato, a tributação, o centro de custo
+# e o resto da ficha — que não é "prática da obra".
+#
+# ⚠️ O ESCOPO POR OBRA CONTINUA VALENDO: quem chama confere antes com
+# `exigir_obra_no_escopo`. Poder lançar diário não é poder lançar no diário da
+# obra dos outros.
+# ---------------------------------------------------------------------------
+CAMPOS_DA_ASSINATURA = (
+    "responsavel_tecnico", "crea_obra", "art_rrt",
+    "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho",
+    "fiscal_registro", "fiscal_rnp",
+)
+
+CONSELHOS = ("CREA", "CAU", "CFT", "Outro")
+
+
+def gravar_assinaturas(s: Session, obra_id: int, dados: dict[str, Any],
+                       usuario: Optional[Any] = None) -> dict[str, Any]:
+    """Grava quem assina a folha: a contratada e a fiscalização.
+
+    Devolve o que mudou — é isso que vai para a auditoria e para a resposta.
+    """
+    atual = s.execute(text(
+        "SELECT " + ", ".join(CAMPOS_DA_ASSINATURA) + " FROM obras WHERE id = :o"),
+        {"o": obra_id}).mappings().first()
+    if atual is None:
+        raise ErroNaoEncontrado("Obra não encontrada.")
+
+    mudou: dict[str, Any] = {}
+    for campo in CAMPOS_DA_ASSINATURA:
+        if campo not in dados:
+            continue
+        valor = (dados.get(campo) or "").strip() or None
+        if valor != (atual[campo] or None):
+            mudou[campo] = valor
+    if not mudou:
+        return {"mudou": {}}
+
+    conselho = mudou.get("fiscal_conselho")
+    if conselho and conselho not in CONSELHOS:
+        raise ErroValidacao(
+            "Conselho do registro inválido. Use " + ", ".join(CONSELHOS) + ".")
+
+    s.execute(text("UPDATE obras SET "
+                   + ", ".join(f"{c} = :{c}" for c in mudou)
+                   + " WHERE id = :o"), {**mudou, "o": obra_id})
+    registrar_evento(s, "obra", obra_id, "assinaturas_do_diario",
+                     {"campos": sorted(mudou)},
+                     usuario.id if usuario else None)
+    return {"mudou": mudou}
+
+
+def qualificacao_do_fiscal(o: Any) -> str:
+    """"Engenheiro Civil · CREA PE-180.442/D · RNP 1234567890".
+
+    ⚑ AS TRÊS INFORMAÇÕES QUE IDENTIFICAM UM PROFISSIONAL numa folha
+    assinada, e o dono as listou nesta ordem (07/12/2026): *"o nome, o título
+    da pessoa — engenheiro civil — e o registro profissional. São as 3
+    informações."* O nome vai em cima da linha; esta frase vai embaixo.
+
+    ⚠️ O CONSELHO ENTRA NA FRASE, nunca é suposto: *"o registro pode ser do
+    CREA, pode ser do CAU."* Sem conselho cadastrado, o número sai sozinho —
+    melhor um número sem conselho que um conselho errado.
+
+    ⚑ O RNP é o registro NACIONAL, e vem DEPOIS do do conselho: ele
+    acompanha a pessoa quando ela troca de estado, mas quem confere a
+    habilitação na obra olha primeiro o do conselho local.
+    """
+    def ler(campo: str) -> str:
+        try:
+            return (o[campo] or "").strip()
+        except (KeyError, TypeError):
+            return ""
+
+    partes = [ler("fiscal_titulo")]
+    registro = ler("fiscal_registro")
+    if registro:
+        conselho = ler("fiscal_conselho")
+        partes.append(f"{conselho} {registro}".strip())
+    rnp = ler("fiscal_rnp")
+    if rnp:
+        partes.append(f"RNP {rnp}")
+    return " · ".join(x for x in partes if x)
+
+
 def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
     """O que vem do cadastro da obra. NADA DISSO É DIGITADO NO DIÁRIO.
 
@@ -240,6 +338,16 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
                -- O CONTRATANTE, que é quem manda no modelo do papel
                o.cliente, o.cnpj_cliente, o.orgao_resumido,
                o.contratante_unidade, o.diario_modelo,
+               -- ⚑ QUEM FISCALIZA, do lado do contratante (07/12/2026). O
+               -- campo existe no cadastro da obra desde a migração 009
+               -- ("Fiscal do contrato") e a importação da C. Diários o
+               -- preenche — mas o diário nunca o leu, e por isso a linha da
+               -- fiscalização saía em branco em todas as folhas. Ele:
+               -- *"tem onde cadastrar o responsável pela fiscalização
+               -- também? (…) eu quero poder preencher os dados da
+               -- fiscalização."* Tinha onde; faltava usar.
+               o.engenheiro_fiscal, o.fiscal_titulo,
+               o.fiscal_conselho, o.fiscal_registro, o.fiscal_rnp,
                (o.contratante_logo IS NOT NULL) AS tem_logo_contratante,
                -- A EMPRESA que executa: o nome e o CNPJ que assinam o diário
                e.id AS empresa_id, e.razao_social, e.nome_fantasia,
@@ -287,6 +395,19 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         "contratante_cnpj": o["cnpj_cliente"] or "",
         "orgao": o["orgao_resumido"] or "",
         "contratante_unidade": o["contratante_unidade"] or "",
+        # Quem assina pela fiscalização. Vem do cadastro da obra, como o
+        # responsável técnico da contratada — nunca é digitado no dia.
+        "fiscal_do_contrato": o["engenheiro_fiscal"] or "",
+        "fiscal_titulo": o["fiscal_titulo"] or "",
+        "fiscal_conselho": o["fiscal_conselho"] or "",
+        "fiscal_registro": o["fiscal_registro"] or "",
+        "fiscal_rnp": o["fiscal_rnp"] or "",
+        # ⚑ A LINHA PRONTA, montada num lugar só. Ela sai embaixo do nome em
+        # cinco lugares (três modelos de papel, o Excel da casa e o
+        # formulário do PMF); cinco versões da mesma frase divergiriam no
+        # primeiro ajuste — e aí a folha e a planilha diriam coisas
+        # diferentes sobre a mesma pessoa.
+        "fiscal_qualificacao": qualificacao_do_fiscal(o),
         "tem_logo_contratante": bool(o["tem_logo_contratante"]),
         "modelo": (o["diario_modelo"] or "").strip().lower() or MODELO_PADRAO,
         # A empresa que executa, com o CNPJ que assina.
