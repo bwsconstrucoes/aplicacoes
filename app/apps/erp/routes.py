@@ -14113,7 +14113,16 @@ def api_cargos_importar():
 @login_obrigatorio
 @permissao("ver_diario")
 def pagina_diario():
-    return render_template("erp_diario.html", **_contexto("diario"))
+    # ⚑ OS MODELOS VÊM PARA A TELA (07/12/2026), porque o modelo passou a ser
+    # ESCOLHIDO NA HORA DE GERAR. Ele: *"não preciso que você associe obra a
+    # modelo. Nós temos modelos e a gente escolhe o modelo que quiser na hora
+    # de gerar."* A lista é a mesma do papel — repetida aqui, um modelo novo
+    # apareceria na impressão e não na escolha.
+    from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
+    return render_template(
+        "erp_diario.html",
+        modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
+        **_contexto("diario"))
 
 
 def _dia_do_pedido(bruto: str | None):

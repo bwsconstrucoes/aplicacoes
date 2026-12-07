@@ -322,6 +322,34 @@ def qualificacao_do_fiscal(o: Any) -> str:
     return " · ".join(x for x in partes if x)
 
 
+def prazo_no_dia(cab: dict[str, Any], dia: date) -> dict[str, Any]:
+    """A conta do prazo para UM dia, a partir do cabeçalho já lido.
+
+    ⚑ POR QUE ISTO EXISTE (07/12/2026): o relatório refazia o `cabecalho`
+    INTEIRO para cada dia — uma consulta com junção de empresa — só para
+    recalcular "dia 234 de 361". As datas da obra são as MESMAS em todos os
+    dias; o que muda é a subtração. Num trimestre eram ~65 consultas pesadas
+    jogadas fora.
+
+    O dono mandou enxugar: *"quanto à ineficiência do diário de obras, sim,
+    vamos deixar ele mais eficiente, claro."*
+    """
+    inicio, fim = cab.get("_prazo_inicio"), cab.get("_prazo_fim")
+    p: dict[str, Any] = {"decorridos": None, "total": None, "faltam": None,
+                         "pct": None}
+    if inicio and dia >= inicio:
+        p["decorridos"] = (dia - inicio).days + 1
+    if inicio and fim and fim >= inicio:
+        p["total"] = (fim - inicio).days + 1
+    if fim:
+        # Pode dar NEGATIVO, e tem de dar: obra que passou do prazo precisa
+        # dizer isso em voz alta, não mostrar zero.
+        p["faltam"] = (fim - dia).days
+    if p["decorridos"] and p["total"]:
+        p["pct"] = round(100 * p["decorridos"] / p["total"])
+    return p
+
+
 def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
     """O que vem do cadastro da obra. NADA DISSO É DIGITADO NO DIÁRIO.
 
@@ -375,6 +403,9 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         prazo["pct"] = round(100 * prazo["decorridos"] / prazo["total"])
 
     return {
+        # As datas que a conta do prazo usa, para quem precisa refazê-la em
+        # OUTRO dia sem pagar esta consulta de novo — ver `prazo_no_dia`.
+        "_prazo_inicio": inicio, "_prazo_fim": fim,
         "obra_id": o["id"], "codigo": o["codigo"], "nome": o["nome"],
         # O nome que as telas e o papel mostram — sem repetição.
         "rotulo": rotulo_da_obra(o["codigo"], o["nome"]),
@@ -458,51 +489,44 @@ FUSO_DA_EMPRESA = "America/Fortaleza"   # fonte: app/apps/ponto/horario.py
 # uma correção que substitui outra.
 
 
-def efetivo_do_ponto(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
-    """Quem bateu ponto NESTA obra NESTE dia, com função e horário.
+def efetivo_do_periodo(s: Session, obra_id: int, de: date,
+                       ate: date) -> dict[Any, dict[str, Any]]:
+    """Quem bateu ponto nesta obra em CADA dia do período, de uma vez só.
 
-    Exigência dele, e é o que faz o diário deixar de ser trabalho: *"hoje a
-    gente tem um ponto. Então a gente não precisaria colocar quantidade de
-    pessoas e função. Na hora que fosse abrir o dia, já está ali listado."*
+    ⚑ UMA CONSULTA PARA O PERÍODO (07/12/2026), e era a última que o
+    relatório ainda fazia dia a dia. Com o resto já agrupado, ela respondia
+    por quase todas as idas que sobravam. O dono: *"vamos deixar ele mais
+    eficiente, claro."*
 
-    **PROTEGIDA DE PROPÓSITO.** O schema `ponto` nasce das migrações da área do
-    ponto. Num banco onde elas não rodaram — ou se o ponto mudar a tabela —
+    **PROTEGIDA DE PROPÓSITO.** O schema `ponto` nasce das migrações da área
+    do ponto. Num banco onde elas não rodaram — ou se o ponto mudar a tabela —
     isto falha, e o diário tem de abrir do mesmo jeito, com o efetivo vazio e
     um recado. Diário que não abre porque o ponto está fora é pior que diário
-    sem efetivo automático.
+    sem efetivo automático. Falhando, a chave `__indisponivel__` carrega o
+    recado para todos os dias.
+
+    ⚑ A FUNÇÃO VEM DE TRÊS LUGARES, e descobrir isso custou uma reclamação
+    dele em 10/11/2026: *"não tem aqui a função da pessoa, está só o nome."*
+    A ordem: o cargo do ERP primeiro (é o que o DP mantém daqui para a
+    frente), depois a função antiga, e por último o Registro de Colaboradores
+    (`analisesps.colaborador.cargo`), que é de onde o PRÓPRIO PONTO lê a
+    função que mostra no tablet. Assim a correção feita no ERP vence a
+    planilha, e não o contrário.
+
+    DUAS TENTATIVAS, cada uma protegida: num banco sem o schema `analisesps`
+    a primeira falha INTEIRA e levaria o efetivo junto — e aí voltaríamos ao
+    "o ponto não respondeu" por causa de uma tabela que nem é do ponto.
+
+    ⚑ O CARGO DO REGISTRO VEM POR SUBCONSULTA, E NÃO POR JOIN (13/11/2026).
+    Com `LEFT JOIN analisesps.colaborador`, bastava o mesmo CPF existir em
+    DUAS grafias naquela tabela para a MESMA PESSOA virar duas linhas — e
+    duas pessoas na conta do efetivo. A subconsulta com LIMIT 1 devolve no
+    máximo um valor por pessoa, aconteça o que acontecer do outro lado:
+    contagem de gente em obra não pode depender de a tabela vizinha estar
+    limpa.
     """
-    vazio = {"pessoas": [], "total": 0, "por_funcao": [], "resumo": "",
-             "indisponivel": None}
-    # ⚑ A FUNÇÃO VEM DE TRÊS LUGARES, e descobrir isso custou uma reclamação
-    # dele em 10/11/2026: *"não tem aqui a função da pessoa, está só o nome."*
-    #
-    # Eu procurava só nos `cargos` e nas `funcoes` do ERP. Acontece que, hoje,
-    # a função da maioria mora no **Registro de Colaboradores**
-    # (`analisesps.colaborador.cargo`) — a cópia da planilha do DP, que é de
-    # onde o PRÓPRIO PONTO lê a função que mostra no tablet
-    # (`ponto/core/registro.py`: `COALESCE(NULLIF(btrim(r.cargo),''), f.nome)`).
-    # Os cargos do ERP só se enchem quando a planilha de cargos for importada,
-    # o que ainda não aconteceu.
-    #
-    # A ORDEM: o cargo do ERP primeiro (é o que o DP mantém daqui para a
-    # frente), depois a função antiga, e por último o Registro. Assim a
-    # correção feita no ERP vence a planilha, e não o contrário.
-    #
-    # DUAS TENTATIVAS, cada uma protegida: num banco sem o schema
-    # `analisesps`, a primeira falha INTEIRA e levaria o efetivo junto — e aí
-    # voltaríamos ao "o ponto não respondeu" por causa de uma tabela que nem é
-    # do ponto.
-    # ⚑ O CARGO DO REGISTRO VEM POR SUBCONSULTA, E NÃO POR JOIN (13/11/2026).
-    #
-    # Com `LEFT JOIN analisesps.colaborador` + `GROUP BY …, r.cargo`, bastava
-    # o mesmo CPF existir em DUAS grafias naquela tabela (lá o CPF é a chave
-    # como TEXTO, e o casamento aqui é por dígitos) para a MESMA PESSOA virar
-    # duas linhas — e duas pessoas na conta do efetivo. A subconsulta com
-    # LIMIT 1 devolve no máximo um valor por pessoa, aconteça o que acontecer
-    # do outro lado: contagem de gente em obra não pode depender de a tabela
-    # vizinha estar limpa.
     de_onde = """
-            SELECT c.id, c.nome,
+            SELECT m.data_referencia AS dia, c.id, c.nome,
                    COALESCE(NULLIF(btrim(cg.nome), ''),
                             NULLIF(btrim(f.nome), ''),
                             {registro}'') AS funcao,
@@ -514,25 +538,53 @@ def efetivo_do_ponto(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
               LEFT JOIN cargos cg ON cg.id = c.cargo_id
               LEFT JOIN funcoes f ON f.id = c.funcao_id
              WHERE m.obra_id = :o
-               AND m.data_referencia = :d
+               AND m.data_referencia BETWEEN :de AND :ate
                AND m.status <> 'REJEITADA'
-             GROUP BY c.id, c.nome, c.cpf, cg.nome, f.nome
-             ORDER BY c.nome"""
+             GROUP BY m.data_referencia, c.id, c.nome, c.cpf, cg.nome, f.nome
+             ORDER BY m.data_referencia, c.nome"""
     do_registro = ("NULLIF(btrim(("
                    " SELECT r.cargo FROM analisesps.colaborador r"
                    " WHERE regexp_replace(r.cpf, '\\D', '', 'g')"
                    "     = regexp_replace(c.cpf, '\\D', '', 'g')"
                    " LIMIT 1)), ''), ")
     linhas = _consulta_opcional(s, de_onde.format(registro=do_registro),
-                                o=obra_id, d=dia, fuso=FUSO_DA_EMPRESA)
+                                o=obra_id, de=de, ate=ate, fuso=FUSO_DA_EMPRESA)
     if linhas is None:
         linhas = _consulta_opcional(s, de_onde.format(registro=""),
-                                    o=obra_id, d=dia, fuso=FUSO_DA_EMPRESA)
+                                    o=obra_id, de=de, ate=ate,
+                                    fuso=FUSO_DA_EMPRESA)
     if linhas is None:
-        return {**vazio,
-                "indisponivel": "O ponto não respondeu. O efetivo pode ser "
-                                "acrescentado à mão."}
+        return {"__indisponivel__": {
+            "pessoas": [], "total": 0, "por_funcao": [], "resumo": "",
+            "indisponivel": "O ponto não respondeu. O efetivo pode ser "
+                            "acrescentado à mão."}}
 
+    por_dia: dict[Any, list] = {}
+    for l in linhas:
+        por_dia.setdefault(l["dia"], []).append(l)
+    return {d: _montar_efetivo(ls) for d, ls in por_dia.items()}
+
+
+def efetivo_do_ponto(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
+    """Quem bateu ponto NESTA obra NESTE dia — um dia só.
+
+    Exigência dele, e é o que faz o diário deixar de ser trabalho: *"hoje a
+    gente tem um ponto. Então a gente não precisaria colocar quantidade de
+    pessoas e função. Na hora que fosse abrir o dia, já está ali listado."*
+
+    ⚑ Sai da MESMA função do período: duas versões da contagem de gente em
+    obra divergiriam no primeiro ajuste, e o número do efetivo é o que a
+    fiscalização confere.
+    """
+    por_dia = efetivo_do_periodo(s, obra_id, dia, dia)
+    if "__indisponivel__" in por_dia:
+        return por_dia["__indisponivel__"]
+    return por_dia.get(dia) or {"pessoas": [], "total": 0, "por_funcao": [],
+                                "resumo": "", "indisponivel": None}
+
+
+def _montar_efetivo(linhas: list[Any]) -> dict[str, Any]:
+    """De linhas de batida para o efetivo de UM dia, pronto para a tela."""
     pessoas = [{
         "colaborador_id": l["id"], "nome": l["nome"],
         "funcao": l["funcao"] or "—",
@@ -1770,6 +1822,119 @@ def pendencias_por_obra(s: Session, ate: Optional[date] = None, *,
 # própria: ela divergiria do prazo no primeiro diário esquecido, e aí o papel
 # passaria a contar uma história diferente do contrato.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# AS CONSULTAS DO RELATÓRIO: UMA POR ASSUNTO, PARA O PERÍODO INTEIRO
+#
+# ⚑ POR QUE ISTO EXISTE (07/12/2026). O relatório perguntava extras,
+# equipamentos, correções, material e o prazo para CADA DIA. Medido antes:
+# **43 dias custavam 783 idas ao banco e 3,7 s** — cerca de 18 por dia. Num
+# trimestre cheio passava de 1.100.
+#
+# O dono mandou enxugar: *"quanto à ineficiência do diário de obras, sim,
+# vamos deixar ele mais eficiente, claro."*
+#
+# ⚠️ A REGRA DE OURO DESTE PEDAÇO: o resultado tem de ser IGUAL ao de antes,
+# inclusive na ORDEM dentro de cada dia — é ela que o papel imprime, e papel
+# que muda de ordem entre duas impressões do mesmo dia é papel que ninguém
+# confia. Por isso cada consulta mantém o `ORDER BY` que a versão por dia
+# usava, e o agrupamento preserva a ordem de chegada.
+#
+# ⚠️ E CONTINUAM PROTEGIDAS: `_consulta_opcional` existe porque Suprimentos e
+# as migrações 097/099 podem não ter rodado neste banco. Trocar uma consulta
+# protegida por uma crua faria o diário QUEBRAR em banco antigo, em vez de
+# sair sem o bloco.
+# ---------------------------------------------------------------------------
+def _agrupar(linhas: list[dict[str, Any]], chave: str) -> dict[Any, list]:
+    saida: dict[Any, list] = {}
+    for l in linhas:
+        saida.setdefault(l[chave], []).append(l)
+    return saida
+
+
+def _extras_do_periodo(s: Session, ids: list[int]) -> dict[int, list]:
+    """O efetivo acrescentado à mão, de todos os dias do período."""
+    if not ids:
+        return {}
+    linhas = _consulta_opcional(s, """
+        SELECT diario_id, descricao, funcao, quantidade, empresa, origem
+          FROM diario_efetivo_extra WHERE diario_id = ANY(:ids)
+         ORDER BY diario_id, id""", ids=ids)
+    if linhas is None:                       # banco sem a migração 099
+        linhas = [dict(e, origem="OBRA") for e in s.execute(text("""
+            SELECT diario_id, descricao, funcao, quantidade, empresa
+              FROM diario_efetivo_extra WHERE diario_id = ANY(:ids)
+             ORDER BY diario_id, id"""), {"ids": ids}).mappings().all()]
+    return _agrupar([dict(l) for l in linhas], "diario_id")
+
+
+def _equipamentos_do_periodo(s: Session, ids: list[int]) -> dict[int, list]:
+    """A lista de equipamento de todos os dias do período."""
+    if not ids:
+        return {}
+    linhas = _consulta_opcional(s, """
+        SELECT diario_id, descricao, quantidade, observacao
+          FROM diario_equipamentos WHERE diario_id = ANY(:ids)
+         ORDER BY diario_id, id""", ids=ids) or []
+    saida: dict[int, list] = {}
+    for l in linhas:
+        d = dict(l)
+        saida.setdefault(d.pop("diario_id"), []).append(d)
+    return saida
+
+
+def _correcoes_do_periodo(s: Session, ids: list[int]) -> dict[int, list]:
+    """As correções feitas depois do fechamento, de todos os dias."""
+    if not ids:
+        return {}
+    saida: dict[int, list] = {}
+    for l in s.execute(text("""
+        SELECT diario_id, campo, motivo, criado_em FROM diario_correcoes
+         WHERE diario_id = ANY(:ids) ORDER BY diario_id, criado_em"""),
+            {"ids": ids}).mappings().all():
+        saida.setdefault(l["diario_id"], []).append(
+            {"campo": l["campo"], "motivo": l["motivo"],
+             "quando": str(l["criado_em"])[:16]})
+    return saida
+
+
+def _material_do_periodo(s: Session, obra_id: int, de: date,
+                         ate: date) -> dict[date, list]:
+    """O material recebido na obra em cada dia do período.
+
+    ⚠️ O TETO MUDOU DE LUGAR, não sumiu: a versão por dia trazia no máximo
+    100 itens POR DIA; aqui o limite é por período, e por isso é alto.
+    Relatório de três meses com mais de 3.000 itens recebidos cortaria o
+    final — e aí o papel mentiria por omissão. Se um dia acontecer, o
+    caminho é paginar por dia, não subir o número às cegas.
+    """
+    linhas = _consulta_opcional(s, """
+            SELECT r.data AS dia,
+                   COALESCE(i.descricao, si.especificacao, '—') AS item,
+                   ri.quantidade, si.unidade,
+                   r.nota_numero, f.razao_social AS fornecedor
+              FROM recebimentos r
+              JOIN recebimento_itens ri ON ri.recebimento_id = r.id
+              JOIN pedido_itens pi ON pi.id = ri.pedido_item_id
+              LEFT JOIN suprimento_itens si ON si.id = pi.suprimento_item_id
+              LEFT JOIN insumos i ON i.id = si.insumo_id
+              LEFT JOIN pedidos_compra pc ON pc.id = r.pedido_id
+              LEFT JOIN fornecedores f ON f.id = pc.fornecedor_id
+             WHERE r.obra_id = :o AND r.data BETWEEN :de AND :ate
+             ORDER BY r.data, item LIMIT 3000""",
+        o=obra_id, de=de, ate=ate) or []
+    saida: dict[date, list] = {}
+    for l in linhas:
+        saida.setdefault(l["dia"], []).append({
+            "item": l["item"],
+            "quantidade": (f"{l['quantidade']:g}"
+                           if l["quantidade"] is not None else ""),
+            "unidade": l["unidade"] or "",
+            "nota": l["nota_numero"] or "",
+            "fornecedor": l["fornecedor"] or "",
+        })
+    return saida
+
+
 def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
               *, so_escritos: bool = True, modelo: Optional[str] = None,
               com_fotos: bool = True) -> dict[str, Any]:
@@ -1796,6 +1961,21 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
          WHERE obra_id = :o AND data BETWEEN :de AND :ate
          ORDER BY data"""), {"o": obra_id, "de": de, "ate": ate}).mappings().all()}
 
+    # ⚑ UMA CONSULTA POR ASSUNTO, NÃO UMA POR DIA (07/12/2026). Antes o laço
+    # perguntava extras, equipamentos e correções para CADA dia: num
+    # trimestre com 65 dias escritos eram ~200 idas ao banco para trazer o
+    # que cabe em três. O dono: *"vamos deixar ele mais eficiente, claro."*
+    #
+    # ⚠️ O resultado é o MESMO, e tem de ser: a ordem dentro de cada dia
+    # continua sendo a do `id`, porque é ela que o papel imprime.
+    ids = [l["id"] for l in escritos.values()]
+    efetivo_por_dia = efetivo_do_periodo(s, obra_id, de, ate)
+    efetivo_fora = efetivo_por_dia.get("__indisponivel__")
+    extras_por_diario = _extras_do_periodo(s, ids)
+    equip_por_diario = _equipamentos_do_periodo(s, ids)
+    correcoes_por_diario = _correcoes_do_periodo(s, ids)
+    material_por_dia = _material_do_periodo(s, obra_id, de, ate)
+
     paginas = []
     n = 0
     while True:
@@ -1806,18 +1986,12 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
         linha = escritos.get(dia)
         if linha is None and so_escritos:
             continue
-        efetivo = efetivo_do_ponto(s, obra_id, dia)
+        efetivo = efetivo_fora or efetivo_por_dia.get(dia) or {
+            "pessoas": [], "total": 0, "por_funcao": [], "resumo": "",
+            "indisponivel": None}
         extras, importado = [], []
         if linha is not None:
-            linhas_extra = _consulta_opcional(s, """
-                SELECT descricao, funcao, quantidade, empresa, origem
-                  FROM diario_efetivo_extra WHERE diario_id = :i ORDER BY id""",
-                i=linha["id"])
-            if linhas_extra is None:         # banco sem a migração 099
-                linhas_extra = [dict(e, origem="OBRA") for e in s.execute(text("""
-                    SELECT descricao, funcao, quantidade, empresa
-                      FROM diario_efetivo_extra WHERE diario_id = :i
-                     ORDER BY id"""), {"i": linha["id"]}).mappings().all()]
+            linhas_extra = extras_por_diario.get(linha["id"], [])
             extras = [{"descricao": e["descricao"], "funcao": e["funcao"] or "",
                        "quantidade": e["quantidade"], "empresa": e["empresa"] or ""}
                       for e in linhas_extra if e["origem"] != "IMPORTADO"]
@@ -1830,12 +2004,8 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
         # A LISTA de equipamento do dia. O papel imprime a lista quando ela
         # existe e o texto antigo quando não — nenhum diário já assinado perde
         # o que tinha escrito.
-        equipamentos = []
-        if linha is not None:
-            equipamentos = [dict(q) for q in (_consulta_opcional(s, """
-                SELECT descricao, quantidade, observacao
-                  FROM diario_equipamentos WHERE diario_id = :i ORDER BY id""",
-                i=linha["id"]) or [])]
+        equipamentos = (equip_por_diario.get(linha["id"], [])
+                        if linha is not None else [])
         fotos_do_dia = (_fotos_do_papel(s, linha["id"])
                         if (com_fotos and linha is not None) else [])
         paginas.append({
@@ -1850,7 +2020,7 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
             # O cabeçalho é recalculado POR DIA: o "dia 234 de 361" do dia 10
             # não é o do dia 11, e um relatório com o mesmo número em todas as
             # páginas seria um relatório errado.
-            "prazo": cabecalho(s, obra_id, dia)["prazo"],
+            "prazo": prazo_no_dia(cab, dia),
             "existe": linha is not None,
             "sem_expediente": bool(linha["sem_expediente"]) if linha else False,
             "tempo_manha": TEMPO_ROTULOS.get(linha["tempo_manha"] or "", "—") if linha else "—",
@@ -1883,8 +2053,9 @@ def relatorio(s: Session, obra_id: int, de: date, ate: Optional[date] = None,
             # `diario_fotos.folhas_do_anexo`. O modelo não decide quantas
             # cabem: quem decide é a medição que está lá.
             "folhas_fotos": _folhas_do_anexo(fotos_do_dia),
-            "material": material_recebido(s, obra_id, dia),
-            "correcoes": _correcoes(s, linha["id"]) if linha else [],
+            "material": material_por_dia.get(dia, []),
+            "correcoes": (correcoes_por_diario.get(linha["id"], [])
+                          if linha else []),
         })
 
     for pag in paginas:

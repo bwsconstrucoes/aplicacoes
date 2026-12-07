@@ -117,6 +117,66 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 07/12/2026 (2) — Modelo escolhido na hora, aviso do fiscal, e o diário 41× mais barato
+
+Três pedidos dele numa mensagem só.
+
+**1. O modelo não se amarra mais à obra.** Ele: *"não preciso que você associe
+obra a modelo. Nós temos modelos e a gente escolhe o modelo que quiser na hora
+de gerar."* O diálogo de gerar ganhou **Modelo da folha**, já vindo marcado
+com o do cadastro da obra, e vale para PDF e Excel. Com isso **some a
+necessidade de marcar as duas obras da Prefeitura de Fortaleza** — basta
+escolher "PMF" na hora.
+
+⚠️ **O aviso da glosa continua de pé**, e por isso o cadastro segue sendo o
+padrão: o modelo é cláusula do contrato, e RDO fora dele é motivo de glosa em
+medição. Quem troca, troca sabendo. O texto da folha impressa dizia *"trocar
+aqui é só para ver"* — virou mentira no mesmo dia e foi corrigido.
+
+**2. A falta do fiscal virou AVISO, não cobrança.** Ele: *"eu quero que a
+gente consiga visualizar isso com alguma facilidade (…) como se fosse um
+alerta, mas que não seja obrigatório. Caso eu entenda que não seja para gerar,
+porque de repente eu vou imprimir o diário para o fiscal carimbar."*
+
+⚑ **A diferença entre os dois avisos é de DONO, e é ela que decide o tom:** o
+responsável técnico é da BWS e a falta dele é descuido NOSSO; o fiscal é do
+contratante, e a linha em branco pode ser o certo — o órgão ainda não designou
+ninguém, ou a folha vai para ele carimbar na hora.
+
+**3. O relatório do diário ficou 41× mais barato.** Ele: *"vamos deixar ele
+mais eficiente, claro."*
+
+| | antes | depois |
+|---|---|---|
+| 43 dias | **783 idas ao banco, 3,7 s** | **19 idas, 0,01 s** |
+
+Eram seis coisas perguntadas **dia a dia**: o efetivo do ponto, os extras, os
+equipamentos, o material, as correções e — a mais boba — o **prazo**, que
+refazia o cabeçalho INTEIRO da obra (com junção de empresa) só para
+recalcular "dia 234 de 361". As datas da obra são as mesmas todo dia; o que
+muda é a subtração.
+
+Agora é **uma consulta por assunto, para o período inteiro**, e o prazo é
+conta em memória. O `efetivo_do_ponto` de um dia passou a sair da mesma
+função do período — duas versões da contagem de gente em obra divergiriam no
+primeiro ajuste, e esse número é o que a fiscalização confere.
+
+⚠️ **O que protege isso de degradar:** `tests/test_diario_relatorio_eficiente_banco.py`
+compara o custo de 5 dias com o de 20. Quem acrescentar um bloco ao papel vai
+sentir vontade de perguntar "só mais uma coisinha" dentro do laço — e o teste
+cai antes de a conta voltar às centenas, porque o papel continuaria saindo
+certo e ninguém notaria.
+
+⚠️ **Teto que mudou de lugar:** o material recebido tinha limite de 100 itens
+POR DIA; agora é 3.000 por período. Relatório de três meses com mais que isso
+cortaria o final — se acontecer, o caminho é paginar, não subir o número às
+cegas.
+
+⚠️ Mexeu em `routes.py`, `core/diario.py`, `templates/erp_diario.html`,
+`templates/erp_diario_papel.html` e `static/erp.css` (compartilhados).
+
+---
+
 ### 07/12/2026 — Quem assina a folha: o fiscal existia e o diário não o lia
 
 Ele, em três mensagens seguidas:

@@ -408,8 +408,14 @@
   <div class="dica">
     Esta obra está cadastrada no modelo
     <b>{% for m in r.modelos %}{% if m.valor == r.modelo_da_obra %}{{ m.rotulo }}{% endif %}{% endfor %}</b>.
-    Trocar aqui é só para ver — o modelo que vale sai do cadastro da obra, aba
-    Contrato, porque é cláusula do contrato.
+    {# ⚠️ O TEXTO MUDOU EM 07/12/2026, e o anterior virou mentira: ele dizia
+       "trocar aqui é só para ver". Desde que o modelo passou a ser ESCOLHIDO
+       no diálogo de gerar (pedido dele), trocar aqui vale de verdade para
+       esta folha. O do cadastro continua sendo o PADRÃO — e o aviso da glosa
+       continua valendo, porque é ele que o contrato exige. #}
+    Trocar aqui vale para <b>esta folha</b>; o cadastro não muda. O do
+    cadastro é o que o contrato da obra exige — RDO fora dele é motivo de
+    glosa em medição.
   </div>
 </div>
 
