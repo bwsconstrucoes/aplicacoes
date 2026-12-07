@@ -33,7 +33,30 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**NADA FALTA PUBLICAR NESTA ÁREA (04/12/2026).** Foi para a `main` o
+**NADA FALTA PUBLICAR NESTA ÁREA (07/12/2026).** Foi para a `main` **quem
+assina a folha**: o fiscal do contrato com título, conselho, registro e RNP
+(**migração 136 — o dono precisa apertar "Aplicar atualizações do banco"**), e
+a porta estreita que deixa quem LANÇA o diário preencher isso sem depender do
+administrador.
+
+⚠️ **A SUÍTE FECHOU COM QUATRO VERMELHOS QUE NÃO SÃO DESTA ÁREA**, e isso foi
+conferido trocando os arquivos pelos da `main` pura e rodando de novo — eles
+já quebravam lá. São do **PONTO**, e são bombas-relógio de data fixa (testes
+escritos com datas de NOVEMBRO que viraram passado em dezembro):
+
+- `test_ponto_gestao_banco.py::test_mes_fechado_trava_pedido_e_reabrir_pede_motivo`
+- `test_ponto_fechamento_calendario_banco.py::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa`
+- `test_ponto_agente_ajustes_banco.py::test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente`
+- `test_ponto_agente_ajustes_banco.py::test_so_sugere_nao_aprova`
+
+**Não foram consertados aqui por serem de outra área** (regra do `CLAUDE.md`).
+⚠️ **Enquanto a `main` estiver vermelha, ninguém consegue distinguir o que
+quebrou agora do que já estava quebrado** — quem pegar o chat do Ponto deve
+começar por isso.
+
+---
+
+**(antes, 04/12/2026)** Foi para a `main` o
 **download do diário em Excel**: no formulário da Prefeitura de Fortaleza para
 as obras marcadas com o modelo `pmf`, e igual ao PDF nas demais. Um dia por
 página, já configurado para impressão. **Sem migração** (a 135 é da
