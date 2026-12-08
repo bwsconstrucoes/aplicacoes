@@ -771,7 +771,9 @@ async function desenharPainel(i, id){
           <td class="direita dados">${a.dias||"—"}</td>
           <td class="dados">${dataBR(a.nova_vigencia_fim)}</td>
           <td><small>${a.objeto||""}</small></td>
-          <td class="direita"><button class="link-btn perigo" data-apaga-aditivo="${a.id}"
+          <td class="direita"><button class="link-btn" data-edita-aditivo="${a.id}"
+            title="Corrigir este aditivo">editar</button>
+            <button class="link-btn perigo" data-apaga-aditivo="${a.id}"
             title="Apagar este aditivo">apagar</button></td></tr>`).join("") ||
           `<tr><td colspan="9" class="cartao-dica">Nenhum aditivo.</td></tr>`}</tbody></table>
       {# ⚑ O FORMULÁRIO SEGUE O TIPO (08/12/2026). Ele: *"não tem nenhuma
@@ -783,7 +785,7 @@ async function desenharPainel(i, id){
          objeto do contrato. *"Não entendi para que serviria esse objeto."* A
          COLUNA do banco continua `objeto`, por herança da migração 009 — o
          que mudou é o que a pessoa lê, que é o que importa aqui. #}
-      <h4>Novo aditivo</h4>
+      <h4 id="a-titulo-form">Novo aditivo</h4>
       <div class="form-grade">
         <div class="campo"><label>Número</label><input id="a-num" placeholder="01"></div>
         <div class="campo"><label>Tipo</label><select id="a-tipo">
@@ -811,7 +813,10 @@ async function desenharPainel(i, id){
           <input id="a-obj" placeholder="o que este aditivo trata">
           <div class="dica">Só para quem lê depois. Aditivo não muda o objeto
             do contrato.</div></div>
-        <div class="campo" style="align-self:end"><button class="btn secundario" id="a-salvar">Registrar aditivo</button></div>
+        <div class="campo" style="align-self:end">
+          <button class="btn secundario" id="a-salvar">Registrar aditivo</button>
+          <button class="btn secundario" id="a-cancelar"
+            style="display:none; margin-left:6px">Cancelar edição</button></div>
       </div>`;
       salvarObra(id, {contrato:"c-contrato", vigencia_inicio:"c-ini",
         vigencia_fim:"c-fim", prazo_execucao_dias:"c-prazo", data_base_orcamento:"c-base",
@@ -850,16 +855,27 @@ async function desenharPainel(i, id){
           aviso("dlg-msg", "Logo retirada.", "ok"); painel(2, id);
         } catch(e){ aviso("dlg-msg", e.message, "erro"); }
       });
+      ADITIVO_EM_EDICAO = null;
       aditivoPeloTipo();
       els("a-tipo").addEventListener("change", aditivoPeloTipo);
       els("a-prazode").addEventListener("change", aditivoPeloTipo);
+      els("a-cancelar").addEventListener("click", () => sairDaEdicao());
+      document.querySelectorAll("[data-edita-aditivo]").forEach(b =>
+        b.addEventListener("click", () => abrirAditivoParaEditar(
+          (d.aditivos || []).find(x => x.id === +b.dataset.editaAditivo))));
       els("a-salvar").addEventListener("click", async () => {
         const tipo = els("a-tipo").value, mostra = CAMPOS_DO_ADITIVO[tipo] || {};
         const de = els("a-prazode").value;
         const exec = mostra.prazo && de !== "VIGENCIA";
         const vig = mostra.prazo && de !== "EXECUCAO";
         try {
-          await api(`/erp/api/obras/${id}/aditivos`, {method:"POST",
+          // ⚑ MESMO FORMULÁRIO para registrar e para corrigir: o que muda é
+          // o endereço e o método. Dois formulários divergiriam no primeiro
+          // ajuste, e um deles ficaria para trás.
+          const editando = ADITIVO_EM_EDICAO;
+          await api(editando ? `/erp/api/obras/${id}/aditivos/${editando}`
+                             : `/erp/api/obras/${id}/aditivos`,
+            {method: editando ? "PUT" : "POST",
             headers:{"Content-Type":"application/json"},
             // ⚑ CAMPO ESCONDIDO NÃO VIAJA: um valor digitado antes de trocar
             // o tipo viraria aditivo de valor num aditivo de prazo.
@@ -870,7 +886,9 @@ async function desenharPainel(i, id){
               dias_execucao: exec ? els("a-dias-exec").value : 0,
               nova_data_termino: (exec && els("a-termino").value) || null,
               data_assinatura: els("a-ass").value||null, objeto: els("a-obj").value})});
-          aviso("dlg-msg","Aditivo registrado.","ok"); painel(2, id); carregar();
+          aviso("dlg-msg", editando ? "Aditivo corrigido." : "Aditivo registrado.",
+                "ok");
+          painel(2, id); carregar();
         } catch(e){ aviso("dlg-msg", e.message, "erro"); }
       });
       document.querySelectorAll("[data-apaga-aditivo]").forEach(b =>
@@ -1502,6 +1520,51 @@ const CAMPOS_DO_ADITIVO = {
   REAJUSTE:      {valor: true,  prazo: false, rotulo: "Valor do reajuste"},
   SUPRESSAO:     {valor: true,  prazo: false, rotulo: "Valor suprimido"},
 };
+
+{# ⚑ CORRIGIR, E NÃO SÓ APAGAR (08/12/2026). Ele: *"o que pode ser apagado
+   é para poder ser editado também. Cadê a lógica de sistema?"* Apagar e
+   recadastrar resolve, mas joga fora o registro e obriga a redigitar tudo
+   por causa de um dígito errado.
+
+   ⚑ É O MESMO FORMULÁRIO de registrar, preenchido — não uma tela nova. #}
+let ADITIVO_EM_EDICAO = null;
+
+function sairDaEdicao(){
+  ADITIVO_EM_EDICAO = null;
+  ["a-num","a-valor","a-dias","a-dias-exec","a-vig","a-termino","a-ass","a-obj"]
+    .forEach(c => { if (els(c)) els(c).value = ""; });
+  if (els("a-salvar")) els("a-salvar").textContent = "Registrar aditivo";
+  if (els("a-cancelar")) els("a-cancelar").style.display = "none";
+  if (els("a-titulo-form")) els("a-titulo-form").textContent = "Novo aditivo";
+  aditivoPeloTipo();
+}
+
+function abrirAditivoParaEditar(a){
+  if (!a) return;
+  ADITIVO_EM_EDICAO = a.id;
+  const porDia = (c, v) => { if (els(c)) els(c).value = v || ""; };
+  porDia("a-num", a.numero);
+  els("a-tipo").value = a.tipo || "VALOR";
+  // De que prazo este aditivo é? As DATAS respondem — é por isso que elas são
+  // duas colunas e não uma chavinha.
+  els("a-prazode").value = (a.nova_data_termino && a.nova_vigencia_fim) ? "AMBOS"
+                         : a.nova_vigencia_fim ? "VIGENCIA" : "EXECUCAO";
+  porDia("a-valor", a.valor ? String(a.valor).replace(".", ",") : "");
+  porDia("a-dias", a.dias || "");
+  porDia("a-dias-exec", a.dias_execucao || "");
+  porDia("a-vig", a.nova_vigencia_fim);
+  porDia("a-termino", a.nova_data_termino);
+  porDia("a-ass", a.data_assinatura);
+  porDia("a-obj", a.objeto);
+  els("a-salvar").textContent = "Salvar alterações";
+  els("a-cancelar").style.display = "";
+  if (els("a-titulo-form")) {
+    els("a-titulo-form").textContent = `Corrigindo o aditivo ${a.numero}`;
+  }
+  aditivoPeloTipo();
+  els("a-num").scrollIntoView({behavior: "smooth", block: "center"});
+  els("a-num").focus();
+}
 
 function aditivoPeloTipo(){
   const m = CAMPOS_DO_ADITIVO[els("a-tipo").value] || {};

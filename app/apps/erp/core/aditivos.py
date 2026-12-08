@@ -152,3 +152,90 @@ def apagar(s: Session, obra_id: int, aditivo_id: int,
         # guardou — e quem quiser tirar o documento tira por lá.
         "tinha_anexo": bool(a["anexo_id"]),
     }
+
+
+CAMPOS_EDITAVEIS = ("numero", "tipo", "valor", "dias", "dias_execucao",
+                    "nova_vigencia_fim", "nova_data_termino",
+                    "data_assinatura", "objeto")
+
+
+def editar(s: Session, obra_id: int, aditivo_id: int, dados: dict[str, Any],
+           usuario: Optional[Any] = None) -> dict[str, Any]:
+    """Corrige um aditivo já registrado.
+
+    ⚑ POR QUE EXISTE, e ele tem razão de cobrar: *"e o que pode ser apagado é
+    para poder ser editado também. Cadê a lógica de sistema?"* Apagar e
+    recadastrar resolve, mas joga fora o registro e obriga a redigitar tudo
+    por causa de um dígito errado.
+
+    ⚠️ **A PARTE DIFÍCIL SÃO AS DATAS**, e é a mesma do apagar: o aditivo de
+    prazo ESCREVE na obra. Se este aditivo é o dono da data atual, a nova
+    data dele passa a valer; se ele deixar de ter data, a obra volta para o
+    que havia antes (pelo evento do registro ou pelo aditivo anterior). Se
+    QUEM manda na data é outro aditivo, esta edição não encosta nela.
+    """
+    atual = s.execute(text("""
+        SELECT id, numero, tipo, valor, dias, dias_execucao, nova_vigencia_fim,
+               nova_data_termino, objeto, data_assinatura
+          FROM obra_aditivos WHERE id = :a AND obra_id = :o"""),
+        {"a": aditivo_id, "o": obra_id}).mappings().first()
+    if atual is None:
+        raise ErroNaoEncontrado("Aditivo não encontrado nesta obra.")
+
+    novo = {c: dados.get(c, atual[c]) for c in CAMPOS_EDITAVEIS}
+    obra = s.execute(text(
+        "SELECT vigencia_fim, data_termino FROM obras WHERE id = :o"),
+        {"o": obra_id}).mappings().first()
+
+    s.execute(text("""
+        UPDATE obra_aditivos
+           SET numero = :numero, tipo = :tipo, valor = :valor, dias = :dias,
+               dias_execucao = :dias_execucao,
+               nova_vigencia_fim = :nova_vigencia_fim,
+               nova_data_termino = :nova_data_termino,
+               data_assinatura = :data_assinatura, objeto = :objeto
+         WHERE id = :a"""), {**novo, "a": aditivo_id})
+
+    # ⚠️ QUEM MANDA NA DATA DA OBRA É O ÚLTIMO ADITIVO QUE A DEFINIU, e esta
+    # conta é refeita depois de gravar — não antes. Foi o caso dele que
+    # mostrou por quê: o aditivo 01 era só de VIGÊNCIA e passou a ser de
+    # vigência E execução. Olhando só "este aditivo era o dono da data?", a
+    # resposta para o término era "não" (ele não tinha data nenhuma), e o
+    # término da obra não andava — justamente o que ele precisava mudar.
+    #
+    # Refazendo a conta, o aditivo que GANHA uma data assume, o que PERDE
+    # devolve para o anterior, e um aditivo antigo não rouba a data de um
+    # mais novo (a ordem é por id, que é a ordem em que foram registrados).
+    datas: dict[str, Any] = {}
+    for coluna, (na_obra, no_evento) in DATAS_DO_PRAZO.items():
+        manda = s.execute(text(f"""
+            SELECT {coluna} FROM obra_aditivos
+             WHERE obra_id = :o AND {coluna} IS NOT NULL
+             ORDER BY id DESC LIMIT 1"""), {"o": obra_id}).scalar()
+        if manda is None:
+            # Nenhum aditivo define mais esta data: volta para o que havia
+            # antes deste, se o sistema souber qual era.
+            manda, origem = data_antes_do_aditivo(s, obra_id, aditivo_id,
+                                                  no_evento, coluna)
+        else:
+            origem = "aditivo"
+        mexeu = manda is not None and str(manda) != str(obra[na_obra])
+        if mexeu:
+            s.execute(text(f"UPDATE obras SET {na_obra} = :v WHERE id = :o"),
+                      {"v": manda, "o": obra_id})
+        datas[na_obra] = {"mexeu": mexeu, "origem": origem,
+                          "ficou": str(manda) if manda
+                          else (str(obra[na_obra]) if obra[na_obra] else None)}
+
+    # ⚑ O ANTES E O DEPOIS, LADO A LADO na trilha: contrato é documento, e
+    # "fulano mudou o aditivo 01" sem dizer de quê não serve para nada.
+    mudou = {c: {"de": str(atual[c]) if atual[c] is not None else None,
+                 "para": str(novo[c]) if novo[c] is not None else None}
+             for c in CAMPOS_EDITAVEIS
+             if str(atual[c]) != str(novo[c])}
+    registrar_evento(s, "obra", obra_id, "ADITIVO_EDITADO", {
+        "aditivo_id": int(aditivo_id), "numero": novo["numero"],
+        "mudou": mudou, "datas": datas},
+        usuario.id if usuario else None)
+    s.flush()
+    return {"numero": novo["numero"], "mudou": sorted(mudou), "datas": datas}

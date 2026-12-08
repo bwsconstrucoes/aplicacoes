@@ -260,7 +260,7 @@ def test_o_aditivo_nao_fala_mais_em_objeto_do_contrato():
 
     tela = (Path(__file__).resolve().parents[1]
             / "app/apps/erp/templates/erp_obras.html").read_text(encoding="utf-8")
-    bloco = tela[tela.index("<h4>Novo aditivo</h4>"):]
+    bloco = tela[tela.index('id="a-titulo-form"'):]
     bloco = bloco[:bloco.index("a-salvar")]
     assert "<label>Observação</label>" in bloco
     assert "<label>Objeto</label>" not in bloco
@@ -363,3 +363,135 @@ def test_a_tela_separa_execucao_de_vigencia():
     assert "Novo término da obra" in tela
     assert "Dias de execução" in tela
     assert "nova_data_termino" in tela
+
+
+# ---------------------------------------------------------------------------
+# 6. CORRIGIR, e não só apagar (08/12/2026)
+#
+# Ele: *"e o que pode ser apagado é para poder ser editado também. Cadê a
+# lógica de sistema, porra?"*
+# ---------------------------------------------------------------------------
+def test_corrigir_o_aditivo_sem_apagar_e_recadastrar(sessao_real, obra):
+    a = _aditivo(sessao_real, obra, numero="01", tipo="VALOR", valor=1000)
+    sessao_real.flush()
+    svc.editar(sessao_real, obra, a, {"numero": "01", "tipo": "VALOR",
+                                      "valor": 2500,
+                                      "objeto": "corrigido"}, None)
+    sessao_real.flush()
+    linha = sessao_real.execute(text(
+        "SELECT valor, objeto FROM obra_aditivos WHERE id = :a"),
+        {"a": a}).mappings().first()
+    assert float(linha["valor"]) == 2500
+    assert linha["objeto"] == "corrigido"
+
+
+def test_corrigir_a_data_de_execucao_move_o_termino(sessao_real, obra):
+    """O caso dele: o aditivo 01 era só vigência e passa a ser os dois."""
+    v = _hoje() + timedelta(days=200)
+    t = _hoje() + timedelta(days=120)
+    sessao_real.execute(text(
+        "UPDATE obras SET vigencia_fim = :v, data_termino = :t WHERE id = :o"),
+        {"v": v, "t": _hoje() + timedelta(days=20), "o": obra})
+    a = _aditivo(sessao_real, obra, numero="01", tipo="PRAZO", dias=90,
+                 nova_vigencia_fim=v)
+    sessao_real.flush()
+
+    svc.editar(sessao_real, obra, a, {
+        "numero": "01", "tipo": "PRAZO", "valor": 0, "dias": 90,
+        "dias_execucao": 100, "nova_vigencia_fim": v,
+        "nova_data_termino": t}, None)
+    sessao_real.flush()
+    assert _termino(sessao_real, obra) == t, (
+        "o término da obra tem de acompanhar — é ele que o diário conta")
+    assert _vigencia(sessao_real, obra) == v
+
+
+def test_tirar_a_data_na_correcao_devolve_a_anterior(sessao_real, obra):
+    """Se a data sai do aditivo, a obra volta para o que havia antes."""
+    antiga = _hoje() + timedelta(days=100)
+    nova = _hoje() + timedelta(days=300)
+    _aditivo(sessao_real, obra, numero="01", tipo="PRAZO",
+             nova_vigencia_fim=antiga)
+    a = _aditivo(sessao_real, obra, numero="02", tipo="PRAZO",
+                 nova_vigencia_fim=nova)
+    sessao_real.execute(text("UPDATE obras SET vigencia_fim = :v WHERE id = :o"),
+                        {"v": nova, "o": obra})
+    sessao_real.flush()
+
+    svc.editar(sessao_real, obra, a, {"numero": "02", "tipo": "VALOR",
+                                      "valor": 500,
+                                      "nova_vigencia_fim": None}, None)
+    sessao_real.flush()
+    assert _vigencia(sessao_real, obra) == antiga
+
+
+def test_corrigir_aditivo_antigo_nao_rouba_a_data_do_mais_novo(sessao_real,
+                                                               obra):
+    """Quem manda na data é o ÚLTIMO que a moveu."""
+    antiga = _hoje() + timedelta(days=100)
+    atual = _hoje() + timedelta(days=300)
+    velho = _aditivo(sessao_real, obra, numero="01", tipo="PRAZO",
+                     nova_vigencia_fim=antiga)
+    _aditivo(sessao_real, obra, numero="02", tipo="PRAZO",
+             nova_vigencia_fim=atual)
+    sessao_real.execute(text("UPDATE obras SET vigencia_fim = :v WHERE id = :o"),
+                        {"v": atual, "o": obra})
+    sessao_real.flush()
+
+    svc.editar(sessao_real, obra, velho, {
+        "numero": "01", "tipo": "PRAZO",
+        "nova_vigencia_fim": _hoje() + timedelta(days=150)}, None)
+    sessao_real.flush()
+    assert _vigencia(sessao_real, obra) == atual
+
+
+def test_a_correcao_guarda_o_antes_e_o_depois(sessao_real, obra):
+    """"Fulano mudou o aditivo 01" sem dizer de quê não serve para nada."""
+    import json
+
+    a = _aditivo(sessao_real, obra, numero="01", valor=1000)
+    sessao_real.flush()
+    svc.editar(sessao_real, obra, a, {"numero": "01", "tipo": "VALOR",
+                                      "valor": 7000}, None)
+    sessao_real.flush()
+    linha = sessao_real.execute(text(
+        "SELECT acao, detalhe FROM eventos WHERE entidade_tipo = 'obra' "
+        "   AND entidade_id = :o ORDER BY id DESC LIMIT 1"),
+        {"o": obra}).mappings().first()
+    assert linha["acao"] == "ADITIVO_EDITADO"
+    d = linha["detalhe"]
+    if isinstance(d, str):
+        d = json.loads(d)
+    assert d["mudou"]["valor"]["de"].startswith("1000")
+    assert d["mudou"]["valor"]["para"].startswith("7000")
+
+
+def test_corrigir_aditivo_de_outra_obra_responde_nao_encontrado(sessao_real,
+                                                                obra):
+    outra = sessao_real.execute(text(
+        "INSERT INTO obras (codigo, nome) VALUES ('ADIT-3', 'Outra') "
+        "RETURNING id")).scalar()
+    a = _aditivo(sessao_real, outra, valor=1000)
+    sessao_real.flush()
+    with pytest.raises(ErroNaoEncontrado):
+        svc.editar(sessao_real, obra, a, {"numero": "01", "tipo": "VALOR"}, None)
+
+
+# ---------------------------------------------------------------------------
+# 7. ⚠️ A JANELA QUE SÓ CONFIRMA — o defeito de uma linha que derrubou 6 telas
+# ---------------------------------------------------------------------------
+def test_a_janela_de_confirmar_funciona_sem_campos():
+    """Ele: *"tá aparecendo o botão de apagar, mas não apaga."*
+
+    `perguntar()` recebia `campos` sem valor padrão, e `campos.map(...)`
+    estourava ANTES de a janela abrir. O efeito era o pior possível: o botão
+    não fazia nada — sem erro, sem janela, sem recado. Seis telas chamavam
+    assim (obras, empreitas, colaboradores, solicitações do DP,
+    contabilidade e cargos).
+    """
+    from pathlib import Path
+
+    base = (Path(__file__).resolve().parents[1]
+            / "app/apps/erp/templates/erp_base.html").read_text(encoding="utf-8")
+    assert "function perguntar({titulo, campos = []" in base, (
+        "janela que só confirma não tem campo nenhum — o padrão tem de ser []")

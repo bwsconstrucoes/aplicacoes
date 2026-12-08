@@ -1318,8 +1318,19 @@ document.addEventListener("DOMContentLoaded", () => {
 // isso, todo diálogo montado por aqui — e são dezenas no ERP — ficava de fora
 // da formatação, que foi justamente a queixa do dono de que "todas as telas
 // têm algum detalhe assim".
-function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
-                   botoes, semOk}) {
+function perguntar({titulo, campos = [], textoOk = "Confirmar",
+                   aviso: avisoTexto, botoes, semOk}) {
+  {# ⚠️ `campos` NASCE VAZIO, e isto é CONSERTO de 08/12/2026 — um defeito de
+     uma linha que derrubava SEIS telas em silêncio.
+
+     Uma janela que só CONFIRMA não tem campo nenhum: "apagar este aditivo?",
+     "cancelar o pedido?". Sem o valor padrão, `campos.map(...)` estourava
+     antes de a janela abrir, e o efeito na tela era o pior possível: o botão
+     não fazia NADA. Sem erro, sem janela, sem recado.
+
+     Foi assim que o dono encontrou: *"tá aparecendo o botão de apagar, mas
+     não apaga."* As outras cinco (empreitas, colaboradores, solicitações do
+     DP, contabilidade e cargos) tinham o mesmo buraco esperando. #}
   return new Promise(resolve => {
     {# ⚑ A JANELA NASCE NOVA A CADA PERGUNTA, e isto é CONSERTO de 15/11/2026.
 
