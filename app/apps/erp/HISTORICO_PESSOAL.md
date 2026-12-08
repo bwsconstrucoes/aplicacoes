@@ -570,6 +570,8 @@ IA.
 ---
 ### 08/12/2026 — O que o cadastro já tem aparece preenchido e se edita (e o "já está no cadastro" que travava)
 
+**Publicado em 08/12/2026, às 17h40.** Sem migração.
+
 Ele: *"está dizendo que já tem no cadastro, empresa para registro, mas ao mesmo tempo critica (…) era
 para aparecer e eu poder mudar (…) isso vale para os outros dados também. Ele vai puxar o que está no
 cadastro, mas a gente precisa exibir em tela e permitir a edição."*
