@@ -12327,6 +12327,11 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Levas 305 e 306 publicadas em 08/12/2026, a partir das 13h15 como o dono pediu** (sem
+  migração do Análise de SPs; a `main` trouxe as 137 e 138 do Diário, de outro chat, já
+  publicadas antes). Na suíte desta máquina, só as falhas da biblioteca de criptografia
+  (certificado, emissão, Pix, chave de segredos, ponto), que falham igual na `main` pura.
+
 #### Leva 305 — DC: "Limpar as repetidas" da aba Data (07/12/2026)
 
 - O dono: *"Tem algumas SPs que é como se estivessem travadas (…) está vindo duplicada. E
