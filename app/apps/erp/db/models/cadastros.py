@@ -711,8 +711,14 @@ class ObraAditivo(Base):
     numero: Mapped[str] = mapped_column(Text, nullable=False)
     tipo: Mapped[str] = mapped_column(Text, nullable=False)
     valor: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    # ⚠️ PRAZO DE VIGÊNCIA E PRAZO DE EXECUÇÃO SÃO COISAS DIFERENTES, e a
+    # distinção entrou na migração 140 (08/12/2026). Vigência é até quando o
+    # CONTRATO vale; execução é até quando se TRABALHA — e é a execução que o
+    # DIÁRIO DE OBRA usa para contar "dia 234 de 361" e quantos faltam.
     dias: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     nova_vigencia_fim: Mapped[Optional[date]] = mapped_column(Date)
+    dias_execucao: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    nova_data_termino: Mapped[Optional[date]] = mapped_column(Date)
     data_assinatura: Mapped[Optional[date]] = mapped_column(Date)
     objeto: Mapped[Optional[str]] = mapped_column(Text)
     anexo_id: Mapped[Optional[int]] = mapped_column(BigInteger)

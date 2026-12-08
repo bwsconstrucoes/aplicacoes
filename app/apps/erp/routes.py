@@ -300,6 +300,11 @@ ACOES_NA_TELA = (
                  # a primeira foto mostrou, com o formulário inteiro na tela e
                  # nenhum botão de gravar embaixo dele.
                  "lancar_diario",
+                 # ⚑ A OBSERVAÇÃO DA FISCALIZAÇÃO (08/12/2026): decide se a
+                 # caixa de escrever e o botão de apagar aparecem. Sem isto a
+                 # tela esconderia os dois do ADMIN também — e era justamente
+                 # ele quem precisava apagar um registro indevido.
+                 "observar_fiscalizacao",
                  # ⚑ VER REMUNERAÇÃO (17/11/2026): decide se a tela de Pessoal
                  # mostra as colunas de salário e diária. O corte de verdade é
                  # no servidor (`pessoal._sem_remuneracao`) — isto aqui é para
@@ -7182,10 +7187,15 @@ def api_obra(obra_id: int):
             dados["aditivos"] = [{
                 "id": a.id, "numero": a.numero, "tipo": a.tipo, "valor": float(a.valor),
                 "dias": a.dias, "objeto": a.objeto,
+                "dias_execucao": a.dias_execucao,
                 "data_assinatura": a.data_assinatura.isoformat() if a.data_assinatura else None,
                 "nova_vigencia_fim": (a.nova_vigencia_fim.isoformat()
-                                      if a.nova_vigencia_fim else None)} for a in aditivos]
+                                      if a.nova_vigencia_fim else None),
+                "nova_data_termino": (a.nova_data_termino.isoformat()
+                                      if a.nova_data_termino else None)} for a in aditivos]
             dados["dias_aditivados"] = dias_extra
+            dados["dias_aditivados_execucao"] = sum(
+                a.dias_execucao for a in aditivos)
         return jsonify({"ok": True, "obra": dados})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -7245,24 +7255,131 @@ def api_aditivo(obra_id: int):
                 valor = -valor                      # supressão reduz o contrato
             nova_vig = (_date.fromisoformat(d["nova_vigencia_fim"])
                         if d.get("nova_vigencia_fim") else None)
-            s.add(ObraAditivo(
+            # ⚑ O PRAZO DE EXECUÇÃO É OUTRO (migração 140, 08/12/2026). Ele:
+            # *"tem de vigência e de execução. O de execução impacta no diário
+            # de obras, na contabilidade do término da obra. E o de vigência
+            # não."* Vigência é até quando o CONTRATO vale; execução é até
+            # quando se TRABALHA — e é a execução que o diário conta.
+            novo_termino = (_date.fromisoformat(d["nova_data_termino"])
+                            if d.get("nova_data_termino") else None)
+            novo = ObraAditivo(
                 obra_id=obra.id, numero=numero, tipo=tipo, valor=valor,
                 dias=int(d.get("dias") or 0), nova_vigencia_fim=nova_vig,
+                dias_execucao=int(d.get("dias_execucao") or 0),
+                nova_data_termino=novo_termino,
                 data_assinatura=(_date.fromisoformat(d["data_assinatura"])
                                  if d.get("data_assinatura") else None),
-                objeto=(d.get("objeto") or "").strip() or None, criado_por=usuario.id))
+                objeto=(d.get("objeto") or "").strip() or None,
+                criado_por=usuario.id)
+            s.add(novo)
+            # ⚑ A VIGÊNCIA QUE HAVIA ANTES É ANOTADA (08/12/2026), e isto é o
+            # que torna o DESFAZER exato: o aditivo de prazo SOBRESCREVE
+            # `vigencia_fim`, e sem este registro a data antiga sumiria para
+            # sempre. Ver `core/aditivos.py`.
+            vigencia_antes = obra.vigencia_fim
+            termino_antes = obra.data_termino
             if nova_vig:
-                obra.vigencia_fim = nova_vig       # o aditivo de prazo move a vigência
+                obra.vigencia_fim = nova_vig       # até quando o contrato vale
+            if novo_termino:
+                # ⚠️ É ESTA QUE O DIÁRIO LÊ. Sem ela, quem aditivava a
+                # execução via a folha continuar contando contra o término
+                # antigo — "faltam 12 dias" numa obra com prazo esticado.
+                obra.data_termino = novo_termino
             s.flush()
             registrar_evento(s, "obra", obra.id, "ADITIVO_REGISTRADO", {
-                "numero": numero, "tipo": tipo, "valor": str(valor),
-                "dias": int(d.get("dias") or 0)}, usuario.id)
+                "aditivo_id": int(novo.id), "numero": numero, "tipo": tipo,
+                "valor": str(valor), "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "vigencia_fim_anterior": (str(vigencia_antes)
+                                          if vigencia_antes else None),
+                "data_termino_anterior": (str(termino_antes)
+                                          if termino_antes else None)},
+                usuario.id)
             s.commit()
         return jsonify({"ok": True})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao registrar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["PUT"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_editar(obra_id: int, aditivo_id: int):
+    """CORRIGIR um aditivo já registrado.
+
+    Ele: *"o que pode ser apagado é para poder ser editado também. Cadê a
+    lógica de sistema?"* Apagar e recadastrar resolve, mas joga fora o
+    registro e obriga a redigitar tudo por um dígito errado.
+    """
+    from datetime import date as _date
+    from decimal import Decimal
+
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    d = request.get_json(silent=True) or {}
+    numero = (d.get("numero") or "").strip()
+    tipo = (d.get("tipo") or "VALOR").upper()
+    if not numero:
+        return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
+    if tipo not in ("VALOR", "PRAZO", "VALOR_E_PRAZO", "REAJUSTE", "SUPRESSAO"):
+        return jsonify({"ok": False, "erro": f"Tipo inválido: {tipo}"}), 400
+    try:
+        valor = Decimal(str(d.get("valor") or 0).replace(".", "").replace(",", "."))
+        if tipo == "SUPRESSAO" and valor > 0:
+            valor = -valor                      # supressão reduz o contrato
+        dia = lambda c: (_date.fromisoformat(d[c]) if d.get(c) else None)  # noqa: E731
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.editar(s, obra_id, aditivo_id, {
+                "numero": numero, "tipo": tipo, "valor": valor,
+                "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "nova_vigencia_fim": dia("nova_vigencia_fim"),
+                "nova_data_termino": dia("nova_data_termino"),
+                "data_assinatura": dia("data_assinatura"),
+                "objeto": (d.get("objeto") or "").strip() or None,
+            }, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao editar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["DELETE"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_apagar(obra_id: int, aditivo_id: int):
+    """APAGAR um aditivo registrado errado.
+
+    Ele, em 08/12/2026: *"eu adicionei um aditivo, registrei um aditivo numa
+    determinada obra, mas eu fiz errado e não consigo excluir."* O registro
+    existia desde a migração 009 e nunca teve o par.
+
+    ⚑ O VALOR se conserta sozinho (é soma feita na hora); a VIGÊNCIA, não —
+    ver `core/aditivos.py`, que também devolve se deu para trazê-la de volta.
+    """
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.apagar(s, obra_id, aditivo_id, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar aditivo")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
@@ -14230,17 +14347,26 @@ def api_diario_fechar(obra_id: int):
 
 @bp.route("/erp/api/diario/<int:obra_id>/fiscalizacao", methods=["POST"])
 @login_obrigatorio
-@permissao("ver_diario")
+@permissao("observar_fiscalizacao")
 def api_diario_fiscalizacao(obra_id: int):
-    """A observação da FISCALIZAÇÃO.
+    """A observação da FISCALIZAÇÃO, escrita de dentro do ERP.
 
-    ⚑ A ação exigida é `ver_diario`, NÃO `lancar_diario`, e isso é de
-    propósito: quem escreve aqui é a fiscalização do contratante, que entra
-    pelo perfil PARCEIRO e não lança diário nenhum. Exigir `lancar_diario`
-    trancaria justamente quem este campo existe para ouvir.
+    ⚠️ A AÇÃO ERA `ver_diario` ATÉ 08/12/2026, e o buraco era esse: qualquer
+    um que abrisse o diário via a caixa "escrever como fiscalização" e podia
+    escrever nela. Alguém de dentro da obra escreveu — no campo que existe
+    justamente para registrar a voz de FORA, e cujo valor inteiro vem de a
+    obra não poder mexer nele.
 
-    Quem escreve o quê é decidido em `core/diario.py`: esta função só pode
-    tocar no campo dela, e `salvar` não pode tocar nele de jeito nenhum.
+    Ele: *"esse registro ele só pode estar aberto para o administrador e para
+    mais ninguém, apenas para quando a gente disponibilizar o link para a
+    fiscalização, para ela fazer a anotação."*
+
+    ⚑ O CAMINHO NORMAL DA FISCALIZAÇÃO NÃO PASSA POR AQUI: desde 01/12/2026
+    ela entra pelo LINK nominal com prazo (`diario_fiscal.py`), sem conta no
+    ERP. Esta rota é a exceção do administrador.
+
+    Quem escreve o quê continua sendo decidido em `core/diario.py`: esta
+    função só pode tocar no campo dela, e `salvar` não pode tocar nele.
     """
     from app.apps.erp.core import diario as svc
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
@@ -14272,6 +14398,40 @@ def api_diario_fiscalizacao(obra_id: int):
 # outro órgão e não tem login. A porta é estreita e a conferência é no
 # `core/diario_fiscal.py`, nunca na tela.
 # ---------------------------------------------------------------------------
+@bp.route("/erp/api/diario/<int:obra_id>/fiscalizacao", methods=["DELETE"])
+@login_obrigatorio
+@permissao("observar_fiscalizacao")
+def api_diario_fiscalizacao_apagar(obra_id: int):
+    """APAGAR a observação da fiscalização de um dia. Só o administrador.
+
+    Ele: *"tem a informação que a obra não edita, ok, está correto, mas eu
+    como administrador, eu preciso poder apagar, e tem um determinado dia que
+    eu quero apagar."*
+
+    ⚑ O TEXTO APAGADO FICA NA TRILHA, inteiro — ver `core/diario.py`. Diário
+    é documento: registro que some sem explicação é pior que registro
+    indevido.
+    """
+    from app.apps.erp.core import diario as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            dados = request.get_json(silent=True) or {}
+            r = svc.apagar_observacao_da_fiscalizacao(
+                s, obra_id, _dia_do_pedido(dados.get("data")), usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar a observação da fiscalização")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/diario/<int:obra_id>/links", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("lancar_diario")

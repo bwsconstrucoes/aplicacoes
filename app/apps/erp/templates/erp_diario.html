@@ -222,6 +222,14 @@ const PODE_LANCAR = {{ 'false' if modo_fiscal else ('true' if pode.lancar_diario
 // se o atalho "preencher agora" aparece. A trava de verdade é o @permissao da
 // rota; isto só evita oferecer um botão que responderia 403.
 const PODE_CONFIGURAR = {{ 'false' if modo_fiscal else ('true' if pode.configurar else 'false') }};
+{# ⚠️ ESCREVER E APAGAR A OBSERVAÇÃO DA FISCALIZAÇÃO é só do administrador
+   desde 08/12/2026. Antes a caixa aparecia para qualquer um que abrisse o
+   diário, e foi assim que alguém de dentro da obra escreveu no campo que
+   existe para registrar a voz de FORA. Ele: *"esse registro ele só pode
+   estar aberto para o administrador e para mais ninguém, apenas para quando
+   a gente disponibilizar o link para a fiscalização."*
+   O caminho normal dela é o LINK, que não passa por esta tela. #}
+const PODE_OBSERVAR_FISCAL = {{ 'true' if (modo_fiscal or pode.observar_fiscalizacao) else 'false' }};
 let OBRAS = [], DIA = null, HOJE = new Date().toISOString().slice(0, 10);
 
 // ⚑ O QUE CADA COR DO CALENDÁRIO QUER DIZER (13/11/2026).
@@ -1627,9 +1635,12 @@ function blocoDaFiscalizacao(){
       ${d.obs_fiscalizacao
         ? `<div class="aviso">${escapar(d.obs_fiscalizacao)}
              <br><small class="desc">${escapar(d.obs_fiscalizacao_por)} ·
-             ${momentoBR(d.obs_fiscalizacao_em)}</small></div>`
+             ${momentoBR(d.obs_fiscalizacao_em)}</small></div>
+           ${PODE_OBSERVAR_FISCAL && !MODO_FISCAL ? `<button
+             class="btn secundario perigo" id="btn-apagar-obs-fisc"
+             style="margin-top:8px">Apagar este registro</button>` : ""}`
         : `<div class="vazio">Aguardando a fiscalização.</div>`}
-      ${DIA.existe ? `<div class="campo" style="margin-top:8px">
+      ${DIA.existe && PODE_OBSERVAR_FISCAL ? `<div class="campo" style="margin-top:8px">
         <label>Escrever como fiscalização</label>
         <textarea id="d-obs-fisc" rows="3"></textarea></div>
         <button class="btn secundario" id="btn-obs-fisc">Registrar observação</button>` : ""}
@@ -1685,6 +1696,7 @@ function pintar(){
   liga("btn-salvar", "click", gravar);
   liga("btn-fechar", "click", fecharODia);
   liga("btn-obs-fisc", "click", registrarObservacao);
+  liga("btn-apagar-obs-fisc", "click", apagarObservacaoDaFiscalizacao);
   liga("btn-extra", "click", acrescentarExtra);
   liga("btn-equip", "click", acrescentarEquipamento);
   liga("btn-equip-ontem", "click", repetirEquipamentosDeOntem);
@@ -1773,6 +1785,34 @@ async function registrarObservacao(){
       {method: "POST", headers: {"Content-Type": "application/json"},
        body: JSON.stringify({data: els("f-data").value, observacao: texto})});
     aviso("mensagem", "Observação registrada.", "ok");
+    await carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+{# ⚑ APAGAR É DO ADMINISTRADOR, E PEDE CONFIRMAÇÃO (08/12/2026). Ele: *"eu
+   como administrador, eu preciso poder apagar, e tem um determinado dia que
+   eu quero apagar."* O texto apagado fica na trilha de auditoria — diário é
+   documento, e registro que some sem explicação é pior que registro
+   indevido. Por isso a janela diz isso em voz alta antes. #}
+async function apagarObservacaoDaFiscalizacao(){
+  const d = DIA.diario;
+  const r = await perguntar({
+    titulo: "Apagar a observação da fiscalização",
+    aviso: "Isto apaga o registro <b>deste dia</b>. O texto fica guardado na "
+         + "trilha do sistema, com quem o escreveu e quem mandou apagar — "
+         + "diário é documento, e registro que some sem rastro é pior que "
+         + "registro indevido.",
+    campos: [{nome: "texto", rotulo: "O que está registrado hoje",
+              tipo: "leitura", largura: 4, altura: 160,
+              valor: (d.obs_fiscalizacao || "")
+                   + "\n\n— " + (d.obs_fiscalizacao_por || "")}],
+    textoOk: "Apagar o registro"});
+  if (!r) return;
+  try {
+    await api(`/erp/api/diario/${els("f-obra").value}/fiscalizacao`,
+      {method: "DELETE", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify({data: els("f-data").value})});
+    aviso("mensagem", "Registro apagado.", "ok");
     await carregar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
