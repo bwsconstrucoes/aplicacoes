@@ -507,8 +507,10 @@ async function desenharPainel(i, id){
           <tr><td>Local</td><td>${o.municipio||"—"}${o.uf?"/"+o.uf:""}</td></tr>
           <tr><td>CNO</td><td class="dados">${o.cno||"—"}</td></tr>
           <tr><td>ART/RRT</td><td class="dados">${o.art_rrt||"—"}</td></tr>
-          <tr><td>Responsável técnico</td><td>${escapar(o.responsavel_tecnico||"—")}</td></tr>
-          <tr><td>CREA/CAU</td><td class="dados">${escapar(o.crea_obra||"—")}</td></tr>
+          <tr><td>Profissional (contratada)</td><td>${escapar(o.responsavel_tecnico||"—")}</td></tr>
+          <tr><td>Título</td><td>${escapar(o.rt_titulo||"—")}</td></tr>
+          <tr><td>Registro</td><td class="dados">${escapar(
+            [o.rt_conselho, o.rt_registro].filter(Boolean).join(" ") || "—")}</td></tr>
           <tr><td>Vigência até</td><td class="dados">${dataBR(o.vigencia_fim)}</td></tr>
           <tr><td>Data-base do orçamento</td><td class="dados">${dataBR(o.data_base)}</td></tr>
         </tbody></table>
@@ -563,11 +565,22 @@ async function desenharPainel(i, id){
         ${campo("Bairro","o-bairro",d.bairro)}${campo("Município","o-municipio",d.municipio)}
         ${campo("UF","o-uf",d.uf)}${campo("CEP","o-cep",d.cep)}
         ${campo("CNO","o-cno",d.cno)}${campo("ART/RRT","o-art",d.art_rrt)}
-        ${campo("Responsável técnico","o-rt",d.responsavel_tecnico)}
-        {# ⚑ O CREA ENTRA AQUI EM 14/11/2026. A coluna existia desde a
-           migração e o DIÁRIO JÁ IMPRIMIA o CREA — só não havia onde
-           digitá-lo. O papel saía com o campo vazio e ninguém sabia por quê. #}
-        ${campo("CREA/CAU do responsável","o-crea",d.crea_obra)}
+        {# ⚑ OS MESMOS QUATRO CAMPOS DE QUEM ASSINA, DOS DOIS LADOS
+           (08/12/2026). Ele: *"não tem sentido tratar o mesmo assunto com
+           campos diferentes (…) somente Profissional, Título, Conselho e
+           Registro."* O campo antigo "CREA/CAU do responsável" guardava
+           conselho e número juntos em texto livre; a migração 137 separou o
+           que já estava digitado. #}
+        ${campo("Profissional (contratada)","o-rt",d.responsavel_tecnico)}
+        ${campo("Título do profissional","o-rt-titulo",d.rt_titulo)}
+        <div class="campo"><label for="o-rt-conselho">Conselho do profissional</label>
+          <select id="o-rt-conselho" data-sem-busca>
+          ${["","CREA","CAU","RNP"].map(x=>`<option value="${x}" ${
+            (d.rt_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
+          </select></div>
+        ${campo("Registro do profissional","o-rt-registro",d.rt_registro)}
+        {# A quarta linha do carimbo (138): livre e opcional. #}
+        ${campo("4ª linha do carimbo (opcional)","o-rt-extra",d.rt_linha_extra)}
         ${campo("Latitude","o-lat",d.latitude)}${campo("Longitude","o-lng",d.longitude)}
         <div class="campo"><label>Conta corrente de pagamento</label>
           <select id="o-conta"><option value="">— não definida —</option>
@@ -595,15 +608,15 @@ async function desenharPainel(i, id){
           </select><div class="dica">Projeto agrupa obras que você quer olhar
           SOMADAS — em relatório, em custo, em resultado. Obra sem projeto é o
           caso comum.</div></div>
-        ${campo("Fiscal do contrato","o-fiscal",d.engenheiro_fiscal)}
+        ${campo("Profissional (fiscalização)","o-fiscal",d.engenheiro_fiscal)}
         ${campo("Título do fiscal","o-fiscal-titulo",d.fiscal_titulo)}
         <div class="campo"><label for="o-fiscal-conselho">Conselho do fiscal</label>
           <select id="o-fiscal-conselho" data-sem-busca>
-          ${["","CREA","CAU","CFT","Outro"].map(x=>`<option value="${x}" ${
+          ${["","CREA","CAU","RNP"].map(x=>`<option value="${x}" ${
             (d.fiscal_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
           </select></div>
-        ${campo("Registro profissional do fiscal","o-fiscal-registro",d.fiscal_registro)}
-        ${campo("RNP do fiscal","o-fiscal-rnp",d.fiscal_rnp)}
+        ${campo("Registro do fiscal","o-fiscal-registro",d.fiscal_registro)}
+        ${campo("4ª linha do carimbo do fiscal (opcional)","o-fiscal-extra",d.fiscal_linha_extra)}
       </div>
 
       <h4 style="margin-top:16px">Quem responde por esta obra</h4>
@@ -622,10 +635,12 @@ async function desenharPainel(i, id){
         objeto:"o-objeto", orgao_resumido:"o-orgao", endereco:"o-endereco",
         numero_endereco:"o-numero", bairro:"o-bairro", municipio:"o-municipio", uf:"o-uf",
         cep:"o-cep", cno:"o-cno", art_rrt:"o-art", responsavel_tecnico:"o-rt",
-        crea_obra:"o-crea", centro_custo_contabil:"o-ccc",
+        rt_titulo:"o-rt-titulo", rt_conselho:"o-rt-conselho",
+        rt_registro:"o-rt-registro", rt_linha_extra:"o-rt-extra",
+        fiscal_linha_extra:"o-fiscal-extra", centro_custo_contabil:"o-ccc",
         engenheiro_fiscal:"o-fiscal", fiscal_titulo:"o-fiscal-titulo",
         fiscal_conselho:"o-fiscal-conselho", fiscal_registro:"o-fiscal-registro",
-        fiscal_rnp:"o-fiscal-rnp", latitude:"o-lat", longitude:"o-lng",
+        latitude:"o-lat", longitude:"o-lng",
         conta_bancaria_id:"o-conta", projeto_id:"o-projeto",
         empresa_id:"o-empresa"});
       carregarResponsaveis(id);

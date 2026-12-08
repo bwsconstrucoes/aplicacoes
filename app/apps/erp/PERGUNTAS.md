@@ -1924,6 +1924,15 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
   cujo órgão ainda não designou ninguém, e não descuido da BWS.
 - "Quem mudou quem assina a folha, e quando?" — fica em `eventos`, ação
   `assinaturas_do_diario`, com os campos que mudaram.
+- "Qual modelo de folha sai para esta obra?" — o do cadastro dela é o padrão,
+  **mas desde 07/12/2026 quem gera escolhe outro na hora**, e isso vale só
+  para aquele arquivo. ⚠️ **Palavra ambígua: "o modelo da obra"** pode ser o
+  cadastrado (o que o contrato exige) ou o que saiu da última impressão. A
+  resposta deve dizer qual dos dois.
+- "Esta obra está sem o fiscal cadastrado?" — **passou a aparecer na tela em
+  07/12/2026**, como aviso que NÃO impede gerar. ⚠️ Falta de fiscal **não é
+  pendência da BWS**: a fiscalização é do contratante, e a folha pode estar
+  indo justamente para ele assinar à mão.
 - "Quais links de diário estão abertos para a fiscalização agora?" — e para
   quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
   com o link do diário (`diario_links`).
@@ -3763,3 +3772,40 @@ nota…), que é 1 para 1.
 - O agente gravou ou trocou o código de alguém? De quanto para quanto? *(diário)*
 - Por que fulano aparece na folha como "fora do cadastro"? — sem ID Fortes no
   ERP nem na planilha, ou o código da folha é outro.
+
+## Quem assina o diário: os dois lados com os mesmos campos (08/12/2026)
+
+Pedido dele: *"não tem sentido tratar o mesmo assunto com campos diferentes
+(…) Precisa ter Profissional, Título, Conselho (CREA/CAU/RNP) - Registro."*
+São quatro campos por lado — contratada e fiscalização — e eles passaram a
+existir separados no banco (antes a contratada tinha um campo de texto só).
+
+### Perguntas que o sistema responde
+
+- Quem assina o diário da obra X, pela contratada e pela fiscalização?
+- Quais obras estão **sem o profissional da contratada** cadastrado? E sem o
+  título ou o registro? *(é o que faz a folha sair com a linha em branco)*
+- Quais obras estão **sem o fiscal do contrato**? ⚠️ **falta de fiscal é
+  AVISO, não impedimento** — pode ser que o órgão ainda não tenha designado
+  ninguém, ou que a folha vá justamente para ele carimbar.
+- Quem mudou quem assina a obra X, quando? *(fica em eventos, ação
+  `assinaturas_do_diario`)*
+- Quantas obras usam CREA, quantas CAU e quantas RNP?
+- Quais obras têm a **4ª linha do carimbo** preenchida, e com o quê? *(é
+  livre: pode ser a empresa, o órgão, a unidade ou outra coisa)*
+
+### ⚠️ Palavras que mudam a resposta
+
+| Palavra | O que pode significar |
+|---|---|
+| **"responsável técnico"** | o profissional da CONTRATADA (nosso). O do contratante é o **fiscal** — a mesma pessoa nunca é os dois |
+| **"registro"** | o número no conselho (CREA/CAU) ou o RNP, que é o nacional. Desde 08/12/2026 a pessoa escolhe UM: o conselho diz qual |
+| **"ART"** | é da OBRA, não da pessoa — e **não sai mais no carimbo da assinatura** desde 08/12/2026. Continua no cadastro da obra |
+| **"está faltando assinatura"** | faltar o CADASTRO de quem assina (o sistema sabe) × faltar a assinatura de próprio punho no papel (o sistema não sabe) |
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Se o registro informado existe mesmo no CREA ou no CAU — não há consulta aos
+  conselhos; o que se digita é o que sai no papel.
+- Se quem assinou o papel é a mesma pessoa cadastrada — a folha é assinada à
+  mão, fora do sistema.

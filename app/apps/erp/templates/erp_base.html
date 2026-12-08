@@ -1344,7 +1344,17 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
       <div class="dlg-corpo">
         ${avisoTexto ? `<div class="aviso info">${avisoTexto}</div>` : ""}
         <div class="form-grade">
-          ${campos.map((c, i) => `
+          {# ⛑ TÍTULO DE BLOCO DENTRO DO DIÁLOGO (07/12/2026). Nasceu da janela
+             "Quem assina o diário desta obra", que tem DOIS lados — a empresa
+             contratada e a fiscalização — e dez campos. Sem separador, a pessoa
+             precisa adivinhar se "Registro profissional" é do engenheiro da BWS
+             ou do fiscal do órgão, e os dois blocos se misturam na mesma linha
+             quando um campo não aparece (a empresa só vem para quem pode vê-la).
+
+             Ocupa a linha inteira, por isso cada bloco COMEÇA em linha nova,
+             existam 8, 9 ou 10 campos. Não tem valor e não viaja de volta. #}
+          ${campos.map((c, i) => c.tipo === "secao" ? `
+            <h4 data-pg-campo="${i}" style="grid-column:1/-1; margin:8px 0 0">${c.rotulo}</h4>` : `
             <div class="campo" data-pg-campo="${i}"
                  style="grid-column:span ${c.largura || 3}">
               {# O ASTERISCO PODE MUDAR DE LUGAR enquanto a pessoa preenche:
@@ -1461,7 +1471,7 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
     function valoresAgora(){
       const v = {__pessoa: pessoaEscolhida};
       campos.forEach((c, i) => {
-        if (c.tipo === "leitura") return;          // só mostra; não viaja
+        if (c.tipo === "leitura" || c.tipo === "secao") return;  // só mostra; não viaja
         const e = els(`pg-${i}`);
         if (!e || !c.nome) return;
         if (c.tipo === "pessoa") { v[c.nome] = (els(`pg-${i}-id`) || {}).value || ""; }
@@ -1505,7 +1515,7 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
         // "null is not an object" dentro do clique — e o efeito na tela era
         // dos piores: a janela ficava aberta, o botão não fazia nada e NÃO
         // aparecia erro nenhum. Achado dirigindo a tela, não por teste.
-        if (campos[i].tipo === "leitura") continue;
+        if (campos[i].tipo === "leitura" || campos[i].tipo === "secao") continue;
         // CAMPO DE ARQUIVO devolve o arquivo, não o texto: `.value` num input
         // de arquivo é um caminho falso ("C:\\fakepath\\nota.pdf") que não
         // serve para nada, e mandá-lo como se fosse o arquivo é o tipo de

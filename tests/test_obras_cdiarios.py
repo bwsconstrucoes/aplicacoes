@@ -271,8 +271,11 @@ def test_o_relatorio_diz_o_que_a_planilha_nao_tem(sessao_real):
                      _planilha([_linha(**{"Código Primário": "CDTESTE6",
                                           "Obra": "CDTESTE6"})]), None)
     campos = {f["campo"]: f for f in r["so_no_cadastro"]}
-    assert set(campos) == {"crea_obra", "data_ordem_servico"}
-    assert campos["crea_obra"]["obras_sem"] >= 1
+    # ⚑ `rt_registro` no lugar de `crea_obra` desde 08/12/2026: o campo antigo
+    # guardava conselho e número juntos e saiu da tela quando os dois lados da
+    # folha passaram a ter os mesmos quatro campos (migração 137).
+    assert set(campos) == {"rt_registro", "data_ordem_servico"}
+    assert campos["rt_registro"]["obras_sem"] >= 1
 
 
 @banco_
