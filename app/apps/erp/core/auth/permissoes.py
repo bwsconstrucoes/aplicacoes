@@ -576,7 +576,24 @@ ROTULOS = {
 # Ações que o ADMIN nunca perde, por mais que alguém desmarque no cadastro.
 # Sem isso, um clique errado tira do único administrador a tela que conserta o
 # erro — e não sobra ninguém para desfazer.
-PROTEGIDAS_DO_ADMIN = ("configurar", "gerir_usuarios", "ver_erp")
+#
+# ⚠️ `observar_fiscalizacao` ENTROU AQUI EM 08/12/2026, poucas horas depois de
+# a ação nascer, e o motivo é um caso real: o dono abriu a tela para apagar um
+# registro indevido na observação da fiscalização e **o botão não estava lá**.
+#
+# A causa era a ordem das coisas, não um defeito de regra: o CÓDIGO sobe para
+# o Render na hora da publicação, e a seção nova só chega ao perfil
+# "Administrador" quando o botão "Aplicar atualizações do banco" é apertado
+# (migração 139). Entre uma coisa e outra, quem decide é o perfil do cadastro
+# — e ele ainda não tinha a seção. Ou seja: o administrador ficou sem a ação
+# justamente na janela em que precisava dela.
+#
+# Vale o mesmo raciocínio das outras três: apagar um registro que não devia
+# estar ali é o conserto, e deixar o único administrador sem o conserto não é
+# decisão, é acidente. Com ela aqui, nenhuma migração pendente e nenhum clique
+# no cadastro tiram isso dele.
+PROTEGIDAS_DO_ADMIN = ("configurar", "gerir_usuarios", "ver_erp",
+                       "observar_fiscalizacao")
 
 # A porta de entrada do ERP. Mora em `core/auth/secoes.py` com o mesmo nome, e
 # é repetida aqui só para não fazer este módulo importar aquele em toda

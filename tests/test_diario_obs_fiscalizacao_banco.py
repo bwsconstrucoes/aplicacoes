@@ -100,6 +100,33 @@ def test_quem_observa_consegue_abrir_a_tela_do_diario():
     assert "observar_fiscalizacao" in ACOES_IMPLICADAS["ver_diario"]
 
 
+def test_o_administrador_nao_perde_isto_por_migracao_pendente():
+    """⚠️ O CASO REAL, poucas horas depois de a ação nascer: ele abriu a tela
+    para apagar um registro indevido e **o botão não estava lá**.
+
+    A causa era a ORDEM DAS COISAS, não a regra: o código sobe para o Render
+    na publicação, e a seção nova só chega ao perfil "Administrador" quando o
+    botão "Aplicar atualizações do banco" é apertado. Entre uma coisa e
+    outra, quem decide é o perfil do cadastro — que ainda não tinha a seção.
+    O administrador ficou sem a ação justamente na janela em que precisava.
+
+    Deixar o único administrador sem o conserto não é decisão, é acidente —
+    o mesmo raciocínio que já protegia `configurar`, `gerir_usuarios` e
+    `ver_erp`.
+    """
+    from app.apps.erp.core.auth.permissoes import (PROTEGIDAS_DO_ADMIN,
+                                                   decidir)
+    from app.apps.erp.db.models.cadastros import PerfilUsuario as P
+
+    assert "observar_fiscalizacao" in PROTEGIDAS_DO_ADMIN
+    # perfil do cadastro SEM a seção nova — a migração ainda não rodou
+    perfil_antigo = {"ver_erp", "configurar", "ver_diario", "lancar_diario"}
+    assert decidir(P.ADMIN, "observar_fiscalizacao", {}, perfil_antigo)
+    # e isso não vaza para mais ninguém
+    assert not decidir(P.ADMINISTRATIVO_OBRA, "observar_fiscalizacao", {},
+                       perfil_antigo)
+
+
 # ---------------------------------------------------------------------------
 # 2. APAGAR
 # ---------------------------------------------------------------------------
