@@ -153,9 +153,14 @@ SECOES: list[dict[str, Any]] = [
     # ⚑ O DIÁRIO É LIDO POR MAIS GENTE DO QUE ESCRITO, e muito mais: a
     # FISCALIZAÇÃO do contratante chega nele pelo perfil PARCEIRO. Por isso o
     # "ler" é largo e o "editar" é estreito — quem lança é o administrativo da
-    # obra, e só ele. A observação da fiscalização NÃO é uma ação aqui: ela é
-    # uma regra sobre QUAL CAMPO a pessoa escreve, e mora em
-    # `core/obras/diario.py`.
+    # obra, e só ele.
+    #
+    # ⚠️ A OBSERVAÇÃO DA FISCALIZAÇÃO FICA DE FORA DESTA SEÇÃO, de propósito
+    # (08/12/2026). Ela virou uma ação própria — `observar_fiscalizacao`, só
+    # do ADMIN —, e colocá-la no "editar" daqui a entregaria a quem lança o
+    # diário, que é exatamente quem não pode escrever nela: o campo existe
+    # para registrar a voz de FORA. Quem precisar dela pessoa a pessoa recebe
+    # pela exceção do cadastro (migração 032).
     {"chave": "obr_diario", "area": "Obras", "nome": "Diário de obra",
      "explicacao": ("o relato de cada dia da obra: tempo, efetivo, serviços, "
                     "ocorrências e a observação da fiscalização"),

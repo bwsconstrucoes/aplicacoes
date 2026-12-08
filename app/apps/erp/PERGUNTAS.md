@@ -3809,3 +3809,27 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
   conselhos; o que se digita é o que sai no papel.
 - Se quem assinou o papel é a mesma pessoa cadastrada — a folha é assinada à
   mão, fora do sistema.
+
+
+## Quem escreveu na observação da fiscalização (08/12/2026)
+
+### Perguntas que o sistema responde
+
+- Quais diários têm observação da fiscalização, e de quem?
+- **Quem apagou uma observação da fiscalização, quando, e o que estava
+  escrito?** *(fica na trilha, evento `APAGADA_OBS_FISCALIZACAO`, com o texto
+  inteiro)*
+- Quem pode escrever no lugar da fiscalização hoje? *(só o ADMIN, mais quem
+  tiver a marcação pessoa a pessoa)*
+
+### ⚠️ Palavras que mudam a resposta
+
+| Palavra | O que pode significar |
+|---|---|
+| **"a fiscalização registrou"** | escreveu pelo LINK (o caminho normal) × alguém de dentro escreveu pela tela do ERP. O nome em "registrado por" diz qual |
+| **"apagar o diário"** | apagar a OBSERVAÇÃO DA FISCALIZAÇÃO de um dia (existe, é do admin, fica na trilha) × apagar o diário inteiro (**não existe**) |
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Se quem escreveu pelo link é mesmo a pessoa para quem o link foi feito — o
+  link é nominal, mas quem o abre não se identifica de novo.
