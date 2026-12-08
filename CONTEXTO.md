@@ -802,6 +802,42 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 08/12/2026 — a chave de segredos e a biblioteca que ficou rígida (atravessa áreas)
+
+⚠️ **Achado por acaso, e tinha risco de produção.** Três testes garantiam que
+aspas em volta de `ERP_CHAVE_SEGREDOS` e lixo colado no fim **não
+atrapalhavam**. Era verdade com a `cryptography` **50**, que ignorava o que
+não fosse do alfabeto e parava na "=" do fim. O GitHub já instala a **51**,
+que recusa — e o `requirements.txt` **não fixa a versão**, então o Render
+pega a 51 na próxima reconstrução do serviço.
+
+**O que ia acontecer sozinho:** chave colada com aspas no Render (coisa comum
+ao copiar e colar) e o cofre parando de abrir numa reconstrução qualquer, sem
+ninguém mexer em nada. O sintoma seria senha de e-mail e token de emissão de
+nota deixando de funcionar, com a causa escondida num detalhe invisível de
+uma variável de ambiente. Dá para conferir sem ver o valor, em
+**Configurações › Chave de segredos**.
+
+**O conserto foi na ORIGEM, não no teste:** `core/comum/segredos.py` agora
+limpa o que veio antes de usar — espaço, um par de aspas, e o que passar dos
+44 caracteres. Chave CURTA continua recusada (limpeza não completa o que
+falta), e o diagnóstico passou a medir a chave já limpa, senão diria "a chave
+tem 46 caracteres" para duas aspas que o próprio sistema tira.
+
+⚑ **A ordem das tentativas é de propósito:** o pedaço exato de 44 vem ANTES do
+texto inteiro, para a 50 e a 51 usarem exatamente a mesma chave — o sistema
+não pode mudar de comportamento numa reconstrução.
+
+**A versão da biblioteca NÃO foi fixada**, de propósito: congelar
+`cryptography` congela correção de segurança junto. O conserto tira o risco
+em vez de adiá-lo.
+
+⚑ **E a lição que vale além deste caso:** teste que passa porque uma
+biblioteca é TOLERANTE não está testando o sistema — está testando a
+biblioteca. Os três antigos olhavam o resultado final; os novos olham o TEXTO
+que o sistema entrega ao cofre, e não dependem de versão nenhuma.
+
+
 ### 07/12/2026 — A `main` está vermelha porque vários testes de banco DEPENDEM DA DATA DE HOJE (atravessa áreas)
 
 > ✔ **RESOLVIDO em 07/12/2026, à tarde** (chat de Obras, a mando do dono:
