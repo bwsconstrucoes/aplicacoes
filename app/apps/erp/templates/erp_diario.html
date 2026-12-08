@@ -820,59 +820,24 @@ function faltaDoFiscal(o){
 // a ART continuariam sem saber quem é o responsável técnico.
 async function completarAssinatura(){
   const o = DIA.obra;
-  let empresas = [];
-  try { empresas = (await api("/erp/api/empresas")).empresas || []; }
-  catch(e){ /* sem permissão ou sem cadastro: segue só com os campos de texto */ }
-  {# ⚠ A LARGURA É EM QUARTOS DE LINHA, NÃO EM DOZE AVOS — e isto foi
-     CONSERTO de 07/12/2026. Ele: *"empresa contratada ficou bem largo (…) o
-     responsável técnico (…) está aparecendo bem pequenininho (…) tenho que
-     rolar o modal."*
+  {# ⚑ SÓ QUEM ASSINA, E MAIS NADA — e isto é conserto de 08/12/2026, na
+     segunda vez que ele teve de dizer.
 
-     A grade do diálogo (`.form-grade`) se monta com `auto-fit` de 200px: na
-     janela de 940px ela cabe em QUATRO colunas. Estes campos pediam `6` e `12`,
-     número de uma grade de doze que não existe aqui — e um campo que pede mais
-     colunas do que a grade tem OBRIGA a grade a criar as que faltam, do
-     tamanho do conteúdo. O resultado medido era este: a empresa com 860px, o
-     responsável técnico com 135px, o conselho com 55px e o contratante com
-     1007px DENTRO de uma janela de 940 — por isso a régua de rolagem.
+     Ele: *"Reitero, somente Profissional, Título, Conselho e Registro."* Eu
+     mantive empresa, ART e contratante na janela mesmo assim, lendo o "não
+     precisa mexer em empresa" como "deixa o campo onde está". Ele: *"meu, tu
+     errou de novo. Eu falei que era pra ficar a empresa?"*
 
-     Em quartos (1, 2, 3 ou 4) sai o que se esperava: 4 colunas de 217px,
-     metade da linha para cada campo de nome, cinco linhas, nada vazando.
+     ⚠️ A LIÇÃO, porque o erro é de leitura e não de código: "somente" é uma
+     lista FECHADA. Campo que ele não listou não fica por conveniência minha —
+     e a desculpa de que "é dado da obra, não da pessoa" é razão para ele
+     morar no cadastro da obra, não para continuar nesta janela.
 
-     ⛑ Vale para todo diálogo desta casa: `largura` acima de 4 quebra a grade
-     em vez de alargar o campo. #}
-  {# ⚑ OS MESMOS QUATRO CAMPOS DOS DOIS LADOS — conserto de 08/12/2026.
-
-     Ele, vendo a janela: *"não tem sentido tratar o mesmo assunto com campos
-     diferentes. A informação da empresa difere da da fiscalização. Eu falei.
-     Precisa ter Profissional, Título, Conselho (CREA/CAU/RNP) - Registro. Os
-     campos não batem."* E, fechando: *"Conselho e Registro sai na mesma
-     linha, ok? Não precisa mexer em empresa. Reitero, somente Profissional,
-     Título, Conselho e Registro."*
-
-     O QUE ESTAVA TORTO: a fiscalização ganhou título, conselho e registro
-     separados (migração 136) e a contratada ficou como estava desde a 009 —
-     um nome e UM campo de texto com conselho e número juntos. Mesmo assunto,
-     duas descrições, e as duas saem na mesma folha, uma ao lado da outra.
-
-     A EMPRESA, A ART E O CONTRATANTE FICAM (*"não precisa mexer em
-     empresa"*): são dados da OBRA, não da pessoa. Por isso abrem cada bloco,
-     separados dos quatro campos de quem assina. #}
-  const campos = [];
-  campos.push({tipo: "secao", rotulo: "Pela empresa contratada"});
-  if (empresas.length) {
-    campos.push({nome: "empresa_id", rotulo: "Empresa (contratada)",
-                 tipo: "select", largura: 2,
-                 valor: String(o.empresa_id || ""),
-                 opcoes: [{valor: "", rotulo: "— escolha —"}].concat(
-                   empresas.map(x => ({valor: String(x.id),
-                                       rotulo: x.nome_fantasia || x.razao_social}))),
-                 dica: "É a empresa do contrato — sai na folha e na nota."});
-  }
-  campos.push(
-    {nome: "art_rrt", rotulo: "ART/RRT da obra", largura: 2,
-     valor: o.art_rrt || "",
-     dica: "Da obra, não da pessoa — sai no fim da linha."},
+     A EMPRESA, A ART E O CONTRATANTE moram no cadastro da obra, aparecem na
+     ficha ao lado e saem impressos na folha. Quem administra chega lá pelo
+     atalho que já existe nesta tela. #}
+  const campos = [
+    {tipo: "secao", rotulo: "Pela empresa contratada"},
     {nome: "responsavel_tecnico", rotulo: "Profissional", largura: 2,
      valor: o.responsavel_tecnico || "", exemplo: "Fulano de Tal"},
     {nome: "rt_titulo", rotulo: "Título", largura: 2,
@@ -887,21 +852,15 @@ async function completarAssinatura(){
        CONSELHOS.map(x => ({valor: x, rotulo: x})))},
     {nome: "rt_registro", rotulo: "Registro", largura: 1,
      valor: o.rt_registro || "", exemplo: "PE-180.442/D"},
+    {# ⚑ A QUARTA LINHA, LIVRE E OPCIONAL (08/12/2026). Ele, depois de ver a
+       empresa e o órgão saindo sozinhos no carimbo: *"coloca a quarta linha
+       como opcional. Daí caso eu queira, coloco o órgão ou a empresa."*
+       Em branco, o carimbo sai com três linhas. #}
+    {nome: "rt_linha_extra", rotulo: "4ª linha (opcional)", largura: 2,
+     valor: o.rt_linha_extra || "", exemplo: "BWS Construções e Serviços Ltda",
+     dica: "Sai embaixo do registro. Em branco, não sai nada."},
 
-    {tipo: "secao", rotulo: "Pela fiscalização"});
-  {# O CONTRATANTE continua só para quem configura: é ele que decide o MODELO
-     da folha, e isso não é prática da obra. #}
-  if (PODE_CONFIGURAR) {
-    {# ⚠️ A LINHA INTEIRA, e não meia: com meia linha o "Profissional" da
-       fiscalização subia para o lado do contratante e os quatro campos
-       deixavam de ficar na MESMA posição dos quatro da contratada — que é
-       justamente o que ele enxergou ("os campos não batem"). Ocupando a
-       linha toda, os dois blocos ficam campo a campo um embaixo do outro. #}
-    campos.push({nome: "cliente", rotulo: "Contratante (órgão)", largura: 4,
-                 valor: o.contratante || "",
-                 dica: "É ele que decide o modelo da folha."});
-  }
-  campos.push(
+    {tipo: "secao", rotulo: "Pela fiscalização"},
     {nome: "engenheiro_fiscal", rotulo: "Profissional", largura: 2,
      valor: o.fiscal_do_contrato || "", exemplo: "Beltrana de Tal",
      dica: "Quem assina pela FISCALIZAÇÃO, do lado do contratante."},
@@ -912,7 +871,11 @@ async function completarAssinatura(){
      opcoes: [{valor: "", rotulo: "—"}].concat(
        CONSELHOS.map(x => ({valor: x, rotulo: x})))},
     {nome: "fiscal_registro", rotulo: "Registro", largura: 1,
-     valor: o.fiscal_registro || "", exemplo: "CE-45.678/D"});
+     valor: o.fiscal_registro || "", exemplo: "CE-45.678/D"},
+    {nome: "fiscal_linha_extra", rotulo: "4ª linha (opcional)", largura: 2,
+     valor: o.fiscal_linha_extra || "",
+     exemplo: "Prefeitura Municipal de Fortaleza",
+     dica: "Sai embaixo do registro. Em branco, não sai nada."}];
 
   const r = await perguntar({
     titulo: "Quem assina o diário desta obra",

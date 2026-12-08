@@ -524,6 +524,9 @@ class Obra(Base):
     rt_titulo: Mapped[Optional[str]] = mapped_column(Text)
     rt_conselho: Mapped[Optional[str]] = mapped_column(Text)
     rt_registro: Mapped[Optional[str]] = mapped_column(Text)
+    # A quarta linha do carimbo (138): livre e opcional. Em branco, o carimbo
+    # sai com três linhas — nome, título, "Conselho - Registro".
+    rt_linha_extra: Mapped[Optional[str]] = mapped_column(Text)
     # A ART/RRT é da OBRA, não da pessoa — por isso não tem par do lado da
     # fiscalização e fica fora dos quatro campos de quem assina.
     art_rrt: Mapped[Optional[str]] = mapped_column(Text)
@@ -537,6 +540,7 @@ class Obra(Base):
     fiscal_titulo: Mapped[Optional[str]] = mapped_column(Text)
     fiscal_conselho: Mapped[Optional[str]] = mapped_column(Text)
     fiscal_registro: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_linha_extra: Mapped[Optional[str]] = mapped_column(Text)
     fiscal_rnp: Mapped[Optional[str]] = mapped_column(Text)
     # contrato
     vigencia_inicio: Mapped[Optional[date]] = mapped_column(Date)

@@ -133,15 +133,26 @@
        com o nome cadastrado — a folha pedia uma assinatura de alguém que ela
        não sabia nomear. Vazio continua saindo em branco, de propósito: a
        fiscalização é do contratante, e inventar nome ali seria falsidade. #}
-    <b>{{ r.obra.fiscal_do_contrato or "&nbsp;" | safe }}</b>
-    <small>{{ r.obra.fiscal_qualificacao or "Fiscal do contrato" }}</small>
+    {# ⚑ O CARIMBO EM TRÊS LINHAS, do jeito que ele desenhou (08/12/2026):
+       nome, título, "Conselho - Registro". Montado em `diario.py`, porque os
+       três modelos e o Excel imprimem as mesmas três linhas. #}
+    <b>{{ r.obra.fiscal_carimbo[0] or "&nbsp;" | safe }}</b>
+    {% if r.obra.fiscal_carimbo[1] %}<small>{{ r.obra.fiscal_carimbo[1] }}</small>{% endif %}
+    {% if r.obra.fiscal_carimbo[2] %}<small>{{ r.obra.fiscal_carimbo[2] }}</small>
+    {% elif not r.obra.fiscal_carimbo[1] %}<small>Fiscal do contrato</small>{% endif %}
+    {% if r.obra.fiscal_carimbo[3] %}<small>{{ r.obra.fiscal_carimbo[3] }}</small>{% endif %}
     <small>Data: ____ / ____ / ________</small>
     <span class="papel">Fiscalização</span>
   </div></div>
   <div><div class="linha-assin">
-    {# A MESMA FRASE DO LADO DA FISCALIZAÇÃO — ver o modelo completo. #}
-    <b>{{ r.obra.responsavel_tecnico or "&nbsp;" | safe }}</b>
-    <small>{{ r.obra.rt_qualificacao or "Responsável técnico" }}</small>
+    {# ⚑ O CARIMBO EM TRÊS LINHAS, do jeito que ele desenhou (08/12/2026):
+       nome, título, "Conselho - Registro". Montado em `diario.py`, porque os
+       três modelos e o Excel imprimem as mesmas três linhas. #}
+    <b>{{ r.obra.rt_carimbo[0] or "&nbsp;" | safe }}</b>
+    {% if r.obra.rt_carimbo[1] %}<small>{{ r.obra.rt_carimbo[1] }}</small>{% endif %}
+    {% if r.obra.rt_carimbo[2] %}<small>{{ r.obra.rt_carimbo[2] }}</small>
+    {% elif not r.obra.rt_carimbo[1] %}<small>Responsável técnico</small>{% endif %}
+    {% if r.obra.rt_carimbo[3] %}<small>{{ r.obra.rt_carimbo[3] }}</small>{% endif %}
     <small>Data: {{ m.br(p.data) }}</small>
     <span class="papel">Contratada</span>
   </div></div>

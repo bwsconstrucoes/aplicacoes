@@ -3791,6 +3791,8 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quem mudou quem assina a obra X, quando? *(fica em eventos, ação
   `assinaturas_do_diario`)*
 - Quantas obras usam CREA, quantas CAU e quantas RNP?
+- Quais obras têm a **4ª linha do carimbo** preenchida, e com o quê? *(é
+  livre: pode ser a empresa, o órgão, a unidade ou outra coisa)*
 
 ### ⚠️ Palavras que mudam a resposta
 
@@ -3798,7 +3800,7 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 |---|---|
 | **"responsável técnico"** | o profissional da CONTRATADA (nosso). O do contratante é o **fiscal** — a mesma pessoa nunca é os dois |
 | **"registro"** | o número no conselho (CREA/CAU) ou o RNP, que é o nacional. Desde 08/12/2026 a pessoa escolhe UM: o conselho diz qual |
-| **"ART"** | é da OBRA, não da pessoa. Não tem par do lado da fiscalização, e sai no fim da linha da contratada |
+| **"ART"** | é da OBRA, não da pessoa — e **não sai mais no carimbo da assinatura** desde 08/12/2026. Continua no cadastro da obra |
 | **"está faltando assinatura"** | faltar o CADASTRO de quem assina (o sistema sabe) × faltar a assinatura de próprio punho no papel (o sistema não sabe) |
 
 ### Perguntas que o sistema AINDA NÃO responde

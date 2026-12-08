@@ -338,6 +338,27 @@ class Folha:
 # ⚑ No modelo do órgão a ordem é CLÁUSULA DE CONTRATO. Ela não é escolha desta
 # função: vem do cadastro da obra, exatamente como no PDF.
 # ---------------------------------------------------------------------------
+def _carimbo(o: dict[str, Any], chave: str, padrao: str,
+             papel: str) -> list[str]:
+    """As linhas de uma assinatura na planilha, na ordem em que saem.
+
+    Nome, título e "Conselho - Registro" vêm prontos de `diario.carimbo`; o
+    papel (CONTRATADA / FISCALIZAÇÃO) fecha o bloco, como na folha.
+
+    ⚠️ A EMPRESA E O ÓRGÃO SAÍRAM DAQUI em 08/12/2026. Ele: *"cacete, ainda
+    tá saindo a empresa e o órgão?"* O carimbo tem TRÊS linhas e só elas. Os
+    dois continuam no ALTO da folha, que é onde sempre estiveram.
+
+    ⚠️ A PRIMEIRA LINHA NUNCA É VAZIA porque é ela que leva o traço da
+    assinatura: célula sem conteúdo nenhum perde a borda de cima no Excel, e
+    aí não sobra onde assinar. Um espaço resolve. As outras somem quando
+    vazias, para o bloco não ficar com buraco no meio.
+    """
+    linhas = list(o.get(chave) or ["", "", ""])
+    corpo = [x for x in linhas[1:] if x] or [padrao]
+    return [linhas[0] or " "] + corpo + [papel]
+
+
 def _br(iso: Any) -> str:
     partes = str(iso or "").split("-")
     return "/".join(reversed(partes)) if len(partes) == 3 else "—"
@@ -412,20 +433,15 @@ def _cabecalho(f: Folha, r: dict[str, Any], p: dict[str, Any]) -> None:
 def _assinaturas(f: Folha, r: dict[str, Any]) -> None:
     o = r["obra"]
     f.assinaturas(
-        # ⚑ A MESMA FRASE DOS DOIS LADOS (08/12/2026): profissional, título,
-        # conselho e registro. Montada uma vez em `diario.py` — aqui só se lê,
-        # senão o Excel e o papel divergem no primeiro ajuste.
-        [o.get("responsavel_tecnico") or " ",
-         o.get("rt_qualificacao") or "Responsável técnico",
-         o.get("empresa_razao") or o.get("empresa") or "",
-         "CONTRATADA"],
-        # ⚑ O NOME DE QUEM FISCALIZA vem do cadastro da obra, campo "Fiscal
-        # do contrato" (07/12/2026). Vazio sai em branco: a fiscalização é do
-        # contratante, e inventar nome ali seria falsidade.
-        [o.get("fiscal_do_contrato") or " ",
-         o.get("fiscal_qualificacao")
-         or "Fiscal do contrato · nome, cargo e registro",
-         o.get("contratante") or "", "CONTRATANTE · FISCALIZAÇÃO"])
+        # ⚑ O CARIMBO EM TRÊS LINHAS, igual ao do papel: nome, título,
+        # "Conselho - Registro". Montado uma vez em `diario.py` — aqui só se
+        # lê, senão o Excel e a folha divergem no primeiro ajuste.
+        #
+        # ⚠️ Vazio sai EM BRANCO, de propósito: a folha é assinada à mão, e
+        # inventar o que não está cadastrado seria falsidade.
+        _carimbo(o, "rt_carimbo", "Responsável técnico", "CONTRATADA"),
+        _carimbo(o, "fiscal_carimbo", "Fiscal do contrato",
+                 "CONTRATANTE · FISCALIZAÇÃO"))
 
 
 def _corpo_completo(f: Folha, r: dict[str, Any], p: dict[str, Any]) -> None:

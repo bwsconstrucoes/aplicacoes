@@ -255,7 +255,9 @@ def _consulta_opcional(s: Session, sql: str, **params):
 # de texto livre, mantido para não perder o que já estava digitado.
 CAMPOS_DA_ASSINATURA = (
     "responsavel_tecnico", "rt_titulo", "rt_conselho", "rt_registro",
+    "rt_linha_extra",
     "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho", "fiscal_registro",
+    "fiscal_linha_extra",
     "crea_obra", "art_rrt",
 )
 
@@ -307,42 +309,76 @@ def gravar_assinaturas(s: Session, obra_id: int, dados: dict[str, Any],
     return {"mudou": mudou}
 
 
-def _qualificacao(o: Any, prefixo: str, final: str = "") -> str:
-    """"Engenheiro Civil · CREA PE-180.442/D" — a linha de baixo da assinatura.
+def _ler(o: Any, campo: str) -> str:
+    try:
+        return (o[campo] or "").strip()
+    except (KeyError, TypeError):
+        return ""
 
-    ⚑ UMA FUNÇÃO PARA OS DOIS LADOS DA FOLHA, e é isso que o dono cobrou em
-    08/12/2026: *"não tem sentido tratar o mesmo assunto com campos
-    diferentes (…) os campos não batem."* Antes, a contratada saía com as
-    palavras fixas "Responsável técnico" e um "CREA" suposto na frente do
-    número; a fiscalização saía com o título e o conselho que a pessoa
-    escolheu. Mesmo assunto, duas descrições.
 
-    São QUATRO informações, e ele as repetiu duas vezes: **Profissional,
-    Título, Conselho e Registro**. O nome vai em cima da linha; esta frase
-    vai embaixo.
+def registro_em_linha(o: Any, prefixo: str) -> str:
+    """"CREA - PE-180.442/D" — o conselho e o registro na MESMA linha.
 
-    ⚠️ CONSELHO E REGISTRO SAEM JUNTOS, numa parte só — pedido dele com
-    todas as letras: *"Conselho e Registro sai na mesma linha, ok?"* Sem
-    conselho cadastrado, o número sai sozinho: melhor um número sem conselho
-    que um conselho chutado, porque a folha sai assinada e ali isso vira
-    informação falsa.
+    Pedido dele com todas as letras (08/12/2026): *"Conselho e Registro sai na
+    mesma linha, ok?"* e, desenhando o carimbo, *"Conselho - Registro"*. O
+    traço é dele.
 
-    `final` é o que a obra acrescenta DEPOIS da pessoa — hoje só a ART/RRT,
-    do lado da contratada. Ela não é da pessoa e não tem par do outro lado.
+    ⚠️ SEM CONSELHO CADASTRADO, O NÚMERO SAI SOZINHO — melhor um número sem
+    conselho que um conselho chutado, porque a folha sai assinada e ali isso
+    vira informação falsa.
     """
-    def ler(campo: str) -> str:
-        try:
-            return (o[campo] or "").strip()
-        except (KeyError, TypeError):
-            return ""
+    registro = _ler(o, prefixo + "registro")
+    if not registro:
+        return ""
+    conselho = _ler(o, prefixo + "conselho")
+    return f"{conselho} - {registro}" if conselho else registro
 
-    partes = [ler(prefixo + "titulo")]
-    registro = ler(prefixo + "registro")
-    if registro:
-        partes.append(f"{ler(prefixo + 'conselho')} {registro}".strip())
-    if final:
-        partes.append(final)
+
+def _qualificacao(o: Any, prefixo: str) -> str:
+    """Título e registro numa linha só, para a TELA — nunca para o papel.
+
+    No papel o carimbo tem três linhas (ver `carimbo`). Aqui é a versão
+    comprimida, para a ficha da obra ao lado do calendário, onde cada
+    informação ocupa uma célula de tabela.
+    """
+    partes = [_ler(o, prefixo + "titulo"), registro_em_linha(o, prefixo)]
     return " · ".join(x for x in partes if x)
+
+
+def carimbo(o: Any, prefixo: str) -> list[str]:
+    """O CARIMBO DA ASSINATURA, EM TRÊS LINHAS — desenhado por ele assim:
+
+        Nome
+        Título
+        Conselho - Registro
+        (quarta linha, opcional — migração 138)
+
+    ⚑ A QUARTA LINHA É LIVRE E NASCE VAZIA. Ela existe porque a empresa e o
+    órgão saíam no carimbo por inércia, e ele mandou tirar: *"faz uma coisa.
+    Coloca a quarta linha como opcional. Daí caso eu queira, coloco o órgão
+    ou a empresa."* Campo livre e não chavinha "mostrar a empresa" porque ele
+    disse "o órgão OU a empresa" — e amanhã pode ser outra coisa.
+
+    ⚑ POR QUE UMA LISTA E NÃO UMA FRASE: os três modelos de papel e o Excel
+    da casa imprimem as mesmas três linhas. Montada em quatro lugares, a
+    primeira correção deixaria a folha e a planilha dizendo coisas diferentes
+    sobre a mesma pessoa — já aconteceu com a qualificação do fiscal.
+
+    ⚠️ SÃO QUATRO INFORMAÇÕES E SÓ ELAS — **Profissional, Título, Conselho e
+    Registro** —, e ele teve de dizer isso TRÊS vezes antes de eu obedecer.
+    Na primeira eu mantive a empresa e o contratante na janela; na segunda,
+    ainda deixei a ART no fim da linha, achando que "é da obra, não da
+    pessoa" fosse razão para ela ficar. Ele: *"eu falei que era pra ficar o
+    número da ART?"* **"Somente" é lista FECHADA.**
+
+    Linha vazia sai vazia, e isso é de propósito: a folha é assinada à mão, e
+    inventar o que não está cadastrado seria falsidade. Quem chama decide o
+    que fazer com a linha em branco.
+    """
+    nome = _ler(o, "responsavel_tecnico" if prefixo == "rt_"
+                else "engenheiro_fiscal")
+    return [nome, _ler(o, prefixo + "titulo"), registro_em_linha(o, prefixo),
+            _ler(o, prefixo + "linha_extra")]
 
 
 def qualificacao_do_fiscal(o: Any) -> str:
@@ -351,20 +387,8 @@ def qualificacao_do_fiscal(o: Any) -> str:
 
 
 def qualificacao_do_rt(o: Any) -> str:
-    """A linha de quem assina pela CONTRATADA, com a ART/RRT da obra no fim.
-
-    ⚠️ A ART ENTRA AQUI, e não entre os campos da pessoa: ela identifica a
-    OBRA, é exigida na folha e já saía impressa antes — tirá-la seria perder
-    informação que ninguém pediu para perder.
-    """
-    def ler(campo: str) -> str:
-        try:
-            return (o[campo] or "").strip()
-        except (KeyError, TypeError):
-            return ""
-
-    art = ler("art_rrt")
-    return _qualificacao(o, "rt_", f"ART {art}" if art else "")
+    """A linha de quem assina pela CONTRATADA. Igual à do outro lado."""
+    return _qualificacao(o, "rt_")
 
 
 def prazo_no_dia(cab: dict[str, Any], dia: date) -> dict[str, Any]:
@@ -411,7 +435,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
                -- lido porque é o campo antigo de texto livre, que a tela de
                -- cadastro da obra ainda mostra.
                o.responsavel_tecnico, o.rt_titulo, o.rt_conselho,
-               o.rt_registro, o.crea_obra, o.art_rrt,
+               o.rt_registro, o.rt_linha_extra, o.crea_obra, o.art_rrt,
                o.municipio, o.uf, o.endereco, o.numero_endereco, o.bairro,
                -- O CONTRATANTE, que é quem manda no modelo do papel
                o.cliente, o.cnpj_cliente, o.orgao_resumido,
@@ -425,7 +449,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
                -- também? (…) eu quero poder preencher os dados da
                -- fiscalização."* Tinha onde; faltava usar.
                o.engenheiro_fiscal, o.fiscal_titulo,
-               o.fiscal_conselho, o.fiscal_registro,
+               o.fiscal_conselho, o.fiscal_registro, o.fiscal_linha_extra,
                (o.contratante_logo IS NOT NULL) AS tem_logo_contratante,
                -- A EMPRESA que executa: o nome e o CNPJ que assinam o diário
                e.id AS empresa_id, e.razao_social, e.nome_fantasia,
@@ -469,6 +493,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         "rt_titulo": o["rt_titulo"] or "",
         "rt_conselho": o["rt_conselho"] or "",
         "rt_registro": o["rt_registro"] or "",
+        "rt_linha_extra": o["rt_linha_extra"] or "",
         "crea": o["crea_obra"] or "",
         "art_rrt": o["art_rrt"] or "",
         "municipio": o["municipio"] or "", "uf": o["uf"] or "",
@@ -485,6 +510,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         "fiscal_titulo": o["fiscal_titulo"] or "",
         "fiscal_conselho": o["fiscal_conselho"] or "",
         "fiscal_registro": o["fiscal_registro"] or "",
+        "fiscal_linha_extra": o["fiscal_linha_extra"] or "",
         # ⚑ A LINHA PRONTA, montada num lugar só. Ela sai embaixo do nome em
         # cinco lugares (três modelos de papel, o Excel da casa e o
         # formulário do PMF); cinco versões da mesma frase divergiriam no
@@ -492,6 +518,11 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         # diferentes sobre a mesma pessoa.
         "fiscal_qualificacao": qualificacao_do_fiscal(o),
         "rt_qualificacao": qualificacao_do_rt(o),
+        # ⚑ O CARIMBO EM TRÊS LINHAS, do jeito que ele desenhou: nome,
+        # título, "Conselho - Registro". Montado aqui porque quatro lugares
+        # imprimem as mesmas três linhas.
+        "rt_carimbo": carimbo(o, "rt_"),
+        "fiscal_carimbo": carimbo(o, "fiscal_"),
         "tem_logo_contratante": bool(o["tem_logo_contratante"]),
         "modelo": (o["diario_modelo"] or "").strip().lower() or MODELO_PADRAO,
         # A empresa que executa, com o CNPJ que assina.

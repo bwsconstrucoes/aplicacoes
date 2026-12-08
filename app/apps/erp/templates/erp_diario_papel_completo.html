@@ -125,14 +125,19 @@
 
 <div class="assinaturas">
   <div><div class="linha-assin">
-    {# ⚑ A MESMA FRASE DOS DOIS LADOS (08/12/2026). Antes aqui saíam as
-       palavras fixas "Responsável técnico" e um "CREA" suposto na frente do
-       número; do outro lado saía o título e o conselho que a pessoa escolheu.
-       Ele: *"não tem sentido tratar o mesmo assunto com campos diferentes
-       (…) os campos não batem."* Agora os dois vêm da mesma função. #}
-    <b>{{ r.obra.responsavel_tecnico or "&nbsp;" | safe }}</b>
-    <small>{{ r.obra.rt_qualificacao or "Responsável técnico" }}</small>
-    <small>{{ r.obra.empresa_razao or r.obra.empresa or "" }}</small>
+    {# ⚑ O CARIMBO EM TRÊS LINHAS, do jeito que ele desenhou (08/12/2026):
+       nome, título, "Conselho - Registro". Montado em `diario.py`, porque os
+       três modelos e o Excel imprimem as mesmas três linhas. #}
+    <b>{{ r.obra.rt_carimbo[0] or "&nbsp;" | safe }}</b>
+    {% if r.obra.rt_carimbo[1] %}<small>{{ r.obra.rt_carimbo[1] }}</small>{% endif %}
+    {% if r.obra.rt_carimbo[2] %}<small>{{ r.obra.rt_carimbo[2] }}</small>
+    {% elif not r.obra.rt_carimbo[1] %}<small>Responsável técnico</small>{% endif %}
+    {# ⚠️ A EMPRESA E O ÓRGÃO SAÍRAM DAQUI em 08/12/2026. Ele: *"cacete,
+       ainda tá saindo a empresa e o órgão? (…) coloca a quarta linha como
+       opcional. Daí caso eu queira, coloco o órgão ou a empresa."* A quarta
+       linha é livre, nasce vazia, e é ele quem decide o que vai nela. Os
+       dois continuam impressos no ALTO da folha, de onde nunca saíram. #}
+    {% if r.obra.rt_carimbo[3] %}<small>{{ r.obra.rt_carimbo[3] }}</small>{% endif %}
     <span class="papel">Contratada</span>
   </div></div>
   <div><div class="linha-assin">
@@ -141,10 +146,14 @@
        com o nome cadastrado — a folha pedia uma assinatura de alguém que ela
        não sabia nomear. Vazio continua saindo em branco, de propósito: a
        fiscalização é do contratante, e inventar nome ali seria falsidade. #}
-    <b>{{ r.obra.fiscal_do_contrato or "&nbsp;" | safe }}</b>
-    <small>{{ r.obra.fiscal_qualificacao
-               or "Fiscal do contrato · nome, cargo e registro" }}</small>
-    <small>{{ r.obra.contratante or "" }}</small>
+    {# ⚑ O CARIMBO EM TRÊS LINHAS, do jeito que ele desenhou (08/12/2026):
+       nome, título, "Conselho - Registro". Montado em `diario.py`, porque os
+       três modelos e o Excel imprimem as mesmas três linhas. #}
+    <b>{{ r.obra.fiscal_carimbo[0] or "&nbsp;" | safe }}</b>
+    {% if r.obra.fiscal_carimbo[1] %}<small>{{ r.obra.fiscal_carimbo[1] }}</small>{% endif %}
+    {% if r.obra.fiscal_carimbo[2] %}<small>{{ r.obra.fiscal_carimbo[2] }}</small>
+    {% elif not r.obra.fiscal_carimbo[1] %}<small>Fiscal do contrato</small>{% endif %}
+    {% if r.obra.fiscal_carimbo[3] %}<small>{{ r.obra.fiscal_carimbo[3] }}</small>{% endif %}
     <span class="papel">Contratante · fiscalização</span>
   </div></div>
 </div>

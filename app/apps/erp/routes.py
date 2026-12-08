@@ -6968,8 +6968,9 @@ def api_obra(obra_id: int):
                          # `fiscal_rnp` continua na lista para não apagar o que
                          # já estava gravado — a tela não o mostra mais, porque
                          # o RNP virou uma opção de conselho.
-                         "rt_titulo rt_conselho rt_registro "
-                         "fiscal_titulo fiscal_conselho fiscal_registro fiscal_rnp "
+                         "rt_titulo rt_conselho rt_registro rt_linha_extra "
+                         "fiscal_titulo fiscal_conselho fiscal_registro "
+                         "fiscal_rnp fiscal_linha_extra "
                          "observacoes_fiscais orgao_resumido status seguro_garantia "
                          # O CONTRATANTE NO PAPEL DO DIÁRIO (09/11/2026): a
                          # unidade é a linha abaixo do órgão ("Secretaria de
@@ -7132,8 +7133,9 @@ def api_obra(obra_id: int):
                 # ⚠️ VOLTAM JUNTO, senão o formulário remonta vazio e o
                 # salvamento seguinte APAGA — o defeito do seguro-garantia,
                 # pela quarta vez. Campo que entra no POST tem de sair no GET.
-                "rt_titulo rt_conselho rt_registro "
-                "fiscal_titulo fiscal_conselho fiscal_registro fiscal_rnp "
+                "rt_titulo rt_conselho rt_registro rt_linha_extra "
+                "fiscal_titulo fiscal_conselho fiscal_registro "
+                "fiscal_rnp fiscal_linha_extra "
                 "observacoes_fiscais orgao_resumido codigo_omie_depto ref_pipefy "
                 # Voltam junto, senão o formulário remonta vazio e o
                 # salvamento seguinte apaga — o defeito do seguro-garantia.

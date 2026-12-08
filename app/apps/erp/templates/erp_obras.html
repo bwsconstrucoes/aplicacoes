@@ -579,6 +579,8 @@ async function desenharPainel(i, id){
             (d.rt_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
           </select></div>
         ${campo("Registro do profissional","o-rt-registro",d.rt_registro)}
+        {# A quarta linha do carimbo (138): livre e opcional. #}
+        ${campo("4ª linha do carimbo (opcional)","o-rt-extra",d.rt_linha_extra)}
         ${campo("Latitude","o-lat",d.latitude)}${campo("Longitude","o-lng",d.longitude)}
         <div class="campo"><label>Conta corrente de pagamento</label>
           <select id="o-conta"><option value="">— não definida —</option>
@@ -614,6 +616,7 @@ async function desenharPainel(i, id){
             (d.fiscal_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
           </select></div>
         ${campo("Registro do fiscal","o-fiscal-registro",d.fiscal_registro)}
+        ${campo("4ª linha do carimbo do fiscal (opcional)","o-fiscal-extra",d.fiscal_linha_extra)}
       </div>
 
       <h4 style="margin-top:16px">Quem responde por esta obra</h4>
@@ -633,7 +636,8 @@ async function desenharPainel(i, id){
         numero_endereco:"o-numero", bairro:"o-bairro", municipio:"o-municipio", uf:"o-uf",
         cep:"o-cep", cno:"o-cno", art_rrt:"o-art", responsavel_tecnico:"o-rt",
         rt_titulo:"o-rt-titulo", rt_conselho:"o-rt-conselho",
-        rt_registro:"o-rt-registro", centro_custo_contabil:"o-ccc",
+        rt_registro:"o-rt-registro", rt_linha_extra:"o-rt-extra",
+        fiscal_linha_extra:"o-fiscal-extra", centro_custo_contabil:"o-ccc",
         engenheiro_fiscal:"o-fiscal", fiscal_titulo:"o-fiscal-titulo",
         fiscal_conselho:"o-fiscal-conselho", fiscal_registro:"o-fiscal-registro",
         latitude:"o-lat", longitude:"o-lng",
