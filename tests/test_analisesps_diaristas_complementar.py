@@ -113,3 +113,43 @@ def test_ponto_corrigido_para_MENOS_vai_para_a_descontar(banco_diaristas, monkey
     item = next(x for x in fcomp.a_descontar() if x["cpf"] == DIARISTA)
     assert item["competencia"].startswith("Diárias 09/2026")
     assert item["competencia_chave"] == "diaria-2026-09-quinzena"
+
+
+@pytest.mark.banco
+def test_a_tela_da_complementar_mostra_o_que_a_dos_diaristas_mostra(banco_diaristas, monkeypatch, app):
+    """O dono, 08/12/2026: *"A tela complementar de diaristas ela está diferente da tela de
+    diaristas original (…) quantidade de dias (…) tem gente que não recebeu nada da vez
+    anterior e a gente precisa checar por completo (…) não consegue clicar o nome e abrir
+    o cadastro dele."*"""
+    from app.apps.analisesps import folha_pagamento as fp
+    from tests.test_analisesps_folha_diaristas import SEM_VALOR, VIGIA
+    _drive_falso(monkeypatch)
+    fp.gerar_direto("diaria", dict(QUINZENA), "somapay", quem="MARCELO")
+    _mais_um_dia()
+    montado = dcomp.montar(2026, 9, "quinzena")
+    (l,) = montado["grupos"]["a_receber"]
+    assert l["detalhe"]["quantidade"] == D("4") and l["detalhe"]["valor_diaria"] == D("100.00")
+    fora = {g["chave"]: [p["cpf"] for p in g["pessoas"]] for g in montado["fora_da_conta"]}
+    assert SEM_VALOR in fora["impossivel"], "quem não recebeu nada aparece para conferir"
+    assert VIGIA in fora["vigia"]
+    html = _como_mestre(app).get(
+        "/analisesps/folha/diaristas/complementar?ano=2026&mes=9&periodo=quinzena"
+    ).get_data(as_text=True)
+    assert f'class="link-btn nome-pessoa abrir-ficha"\n                data-cpf="{DIARISTA}"' in html
+    assert "abrirFichaDoFuncionario" in html
+    for coluna in ("Obra — do ponto", "Obra — cadastro", "Diárias", "Valor da diária",
+                   "Adicionais", "Detalhamento diário"):
+        assert coluna in html, coluna
+    assert "Fora da conta de hoje" in html and "SEM VALOR" in html
+
+
+@pytest.mark.banco
+def test_os_SEM_MUDANCA_aparecem_em_linha_escondidos(banco_diaristas, monkeypatch, app):
+    from app.apps.analisesps import folha_pagamento as fp
+    _drive_falso(monkeypatch)
+    fp.gerar_direto("diaria", dict(QUINZENA), "somapay", quem="MARCELO")
+    html = _como_mestre(app).get(
+        "/analisesps/folha/diaristas/complementar?ano=2026&mes=9&periodo=quinzena"
+    ).get_data(as_text=True)
+    assert 'id="mostrar-iguais"' in html and "linha-igual" in html
+    assert "DIARISTA UM" in html

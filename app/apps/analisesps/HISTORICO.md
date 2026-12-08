@@ -12327,6 +12327,28 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+#### Leva 308 — A Complementar das diárias com o que a tela dos Diaristas mostra (08/12/2026)
+
+- O dono: *"A tela complementar de diaristas ela está diferente da tela de diaristas
+  original. Tem uma série de informações que não tem, por exemplo, quantidade de dias (…)
+  tem gente que não recebeu nada da vez anterior e a gente precisa checar por completo.
+  (…) o nome, a gente não consegue clicar o nome e abrir o cadastro dele."*
+- Cada linha da complementar ganhou as colunas dos Diaristas — Obra do ponto (com as
+  diárias), Obra do cadastro, Diárias, Valor da diária, Adicionais —, o "Detalhamento
+  diário" (agora um pedaço só, `_diaristas_dia_a_dia.html`, usado pelas DUAS telas) e o
+  nome que abre a ficha (cadastro + ponto do mês). A conta vem de
+  `diaristas_complementar.completar_com_a_conta`, que reaproveita o `fd.calcular` que a
+  `montar` já fazia — nenhuma leitura a mais.
+- **"Fora da conta de hoje"** (novo, embaixo da tabela): quem não recebeu antes e não tem
+  diária agora, por motivo — sem cadastro (bate ponto e não está no cadastro), cadastro
+  incompleto, função sem diária, sem diária no período —, cada um com o nome clicável e o
+  dia a dia. Antes essas pessoas simplesmente não apareciam na complementar.
+- Os "sem mudança" viraram linhas completas (escondidas; botão "mostrar"), em vez de uma
+  lista de nomes.
+- O corpo é o da Complementar da folha (`_complementar_corpo.html`): tudo isso só liga com
+  `comp_diarias` — a complementar da contabilidade não mudou.
+- Testes: dois novos em `test_analisesps_diaristas_complementar.py`.
+
 - **Leva 307 publicada em 08/12/2026** (sem migração). Na suíte desta máquina, só as falhas
   da biblioteca de criptografia, que falham igual na `main` pura.
 
