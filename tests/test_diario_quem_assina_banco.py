@@ -64,17 +64,84 @@ def test_o_diario_le_o_fiscal_que_ja_estava_no_cadastro(sessao_real, obra):
     assert cab["fiscal_do_contrato"] == "Eng. Beltrana de Tal"
 
 
-def test_a_qualificacao_junta_titulo_conselho_registro_e_rnp(sessao_real, obra):
-    """As três informações, na ordem em que ele as listou."""
+def test_a_qualificacao_junta_titulo_conselho_e_registro(sessao_real, obra):
+    """⚠️ CONSELHO E REGISTRO SAEM JUNTOS, numa parte só — pedido dele com
+    todas as letras em 08/12/2026: *"Conselho e Registro sai na mesma linha,
+    ok?"*"""
     from app.apps.erp.core import diario as svc
 
     svc.gravar_assinaturas(sessao_real, obra, {
         "fiscal_titulo": "Engenheiro Civil", "fiscal_conselho": "CREA",
-        "fiscal_registro": "PE-180.442/D", "fiscal_rnp": "1234567890"})
+        "fiscal_registro": "PE-180.442/D"})
     sessao_real.flush()
     cab = svc.cabecalho(sessao_real, obra, _hoje())
-    assert cab["fiscal_qualificacao"] == (
-        "Engenheiro Civil · CREA PE-180.442/D · RNP 1234567890")
+    assert cab["fiscal_qualificacao"] == "Engenheiro Civil · CREA PE-180.442/D"
+
+
+def test_os_dois_lados_saem_com_a_MESMA_frase(sessao_real, obra):
+    """ESTE É O TESTE DO PEDIDO DE 08/12/2026, e ele é de simetria.
+
+    Ele, vendo a janela: *"não tem sentido tratar o mesmo assunto com campos
+    diferentes. A informação da empresa difere da da fiscalização. Eu falei.
+    Precisa ter Profissional, Título, Conselho (CREA/CAU/RNP) - Registro. Os
+    campos não batem."*
+
+    Antes, a contratada saía com as palavras fixas "Responsável técnico" e um
+    "CREA" SUPOSTO na frente do número; a fiscalização saía com o título e o
+    conselho escolhidos. Mesmo assunto, duas descrições, lado a lado na mesma
+    folha.
+    """
+    from app.apps.erp.core import diario as svc
+
+    svc.gravar_assinaturas(sessao_real, obra, {
+        "responsavel_tecnico": "Fulano de Tal", "rt_titulo": "Engenheiro Civil",
+        "rt_conselho": "CREA", "rt_registro": "PE-180.442/D",
+        "engenheiro_fiscal": "Beltrana de Tal",
+        "fiscal_titulo": "Engenheira Civil", "fiscal_conselho": "CAU",
+        "fiscal_registro": "A12345-6"})
+    sessao_real.flush()
+    cab = svc.cabecalho(sessao_real, obra, _hoje())
+    assert cab["rt_qualificacao"] == "Engenheiro Civil · CREA PE-180.442/D"
+    assert cab["fiscal_qualificacao"] == "Engenheira Civil · CAU A12345-6"
+
+
+def test_a_ART_sai_no_fim_da_linha_da_contratada(sessao_real, obra):
+    """A ART é da OBRA, não da pessoa — por isso não está entre os quatro
+    campos e não tem par do lado da fiscalização. Mas ela já saía impressa, e
+    tirá-la seria perder informação que ninguém pediu para perder."""
+    from app.apps.erp.core import diario as svc
+
+    svc.gravar_assinaturas(sessao_real, obra, {
+        "rt_titulo": "Engenheiro Civil", "rt_conselho": "CREA",
+        "rt_registro": "PE-180.442/D", "art_rrt": "BR20260012345"})
+    sessao_real.flush()
+    assert svc.cabecalho(sessao_real, obra, _hoje())["rt_qualificacao"] == (
+        "Engenheiro Civil · CREA PE-180.442/D · ART BR20260012345")
+
+
+def test_o_RNP_e_uma_opcao_de_conselho(sessao_real, obra):
+    """Ele escreveu assim: *"Conselho (CREA/CAU/RNP)"*. Na migração 136 o RNP
+    era um campo à parte, impresso depois do registro do conselho; agora a
+    pessoa escolhe sob qual registro assina."""
+    from app.apps.erp.core import diario as svc
+
+    assert set(svc.CONSELHOS) == {"CREA", "CAU", "RNP"}
+    svc.gravar_assinaturas(sessao_real, obra, {
+        "fiscal_titulo": "Engenheira Civil", "fiscal_conselho": "RNP",
+        "fiscal_registro": "1234567890"})
+    sessao_real.flush()
+    assert svc.cabecalho(sessao_real, obra, _hoje())["fiscal_qualificacao"] \
+        == "Engenheira Civil · RNP 1234567890"
+
+
+def test_o_conselho_da_contratada_tambem_e_conferido(sessao_real, obra):
+    """A conferência era só do lado do fiscal — e aí o lado da contratada
+    aceitaria "crea de bolso" numa folha que vai assinada."""
+    from app.apps.erp.core import diario as svc
+
+    with pytest.raises(ErroValidacao):
+        svc.gravar_assinaturas(sessao_real, obra,
+                               {"rt_conselho": "crea de bolso"})
 
 
 def test_sem_conselho_o_numero_sai_sozinho(sessao_real, obra):
@@ -109,15 +176,20 @@ def test_conselho_fora_da_lista_e_recusado(sessao_real, obra):
                                {"fiscal_conselho": "crea de bolso"})
 
 
-def test_a_porta_grava_oito_campos_e_mais_nenhum(sessao_real, obra):
+def test_a_porta_grava_so_quem_assina_e_mais_nada(sessao_real, obra):
     """A alternativa seria dar `configurar` a quem lança o diário — e aí o
-    valor do contrato e a tributação passariam junto."""
+    valor do contrato e a tributação passariam junto.
+
+    Os QUATRO campos de cada lado, mais os dois que são da obra: a ART, que
+    sai impressa na linha da contratada, e o `crea_obra`, campo antigo de
+    texto livre que ficou para não perder o que já estava digitado."""
     from app.apps.erp.core import diario as svc
 
     assert set(svc.CAMPOS_DA_ASSINATURA) == {
-        "responsavel_tecnico", "crea_obra", "art_rrt",
+        "responsavel_tecnico", "rt_titulo", "rt_conselho", "rt_registro",
         "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho",
-        "fiscal_registro", "fiscal_rnp"}
+        "fiscal_registro",
+        "crea_obra", "art_rrt"}
     svc.gravar_assinaturas(sessao_real, obra, {
         "responsavel_tecnico": "Eng. Fulano",
         "valor_contrato": 999999, "diario_modelo": "orgao"})
@@ -223,6 +295,19 @@ def test_nenhum_campo_pede_mais_colunas_do_que_a_grade_tem():
     assert not maiores, (
         f"largura {maiores} em quartos de linha não existe: acima de 4 a grade "
         "quebra em vez de alargar o campo")
+
+
+def test_a_janela_pede_os_mesmos_quatro_campos_dos_dois_lados():
+    """*"Reitero, somente Profissional, Título, Conselho e Registro."*
+
+    Os rótulos têm de ser os MESMOS nos dois blocos: foi a diferença entre
+    "Responsável técnico / CREA/CAU do responsável" de um lado e "Fiscal do
+    contrato / Título / Conselho / Registro" do outro que ele enxergou."""
+    janela = _janela_de_quem_assina()
+    for rotulo in ('rotulo: "Profissional"', 'rotulo: "Título"',
+                   'rotulo: "Conselho"', 'rotulo: "Registro"'):
+        assert janela.count(rotulo) == 2, (
+            f"{rotulo} tem de aparecer uma vez em cada lado da folha")
 
 
 def test_os_dois_lados_da_folha_ficam_separados():

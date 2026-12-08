@@ -6960,10 +6960,15 @@ def api_obra(obra_id: int):
                          # pessoa. Obra sem ele faz a ficha entrar sem obra.
                          "centro_custo_contabil "
                          "engenheiro_fiscal ordem_servico indice_reajuste regime_obra "
-                         # QUEM FISCALIZA, com as três informações que
-                         # identificam um profissional na folha assinada
-                         # (migração 136): título, conselho, registro e o RNP,
-                         # que é o número nacional.
+                         # ⚑ OS QUATRO CAMPOS DE QUEM ASSINA, IGUAIS DOS DOIS
+                         # LADOS (migração 137, 08/12/2026): profissional,
+                         # título, conselho e registro. Ele: *"não tem sentido
+                         # tratar o mesmo assunto com campos diferentes (…)
+                         # somente Profissional, Título, Conselho e Registro."*
+                         # `fiscal_rnp` continua na lista para não apagar o que
+                         # já estava gravado — a tela não o mostra mais, porque
+                         # o RNP virou uma opção de conselho.
+                         "rt_titulo rt_conselho rt_registro "
                          "fiscal_titulo fiscal_conselho fiscal_registro fiscal_rnp "
                          "observacoes_fiscais orgao_resumido status seguro_garantia "
                          # O CONTRATANTE NO PAPEL DO DIÁRIO (09/11/2026): a
@@ -7127,6 +7132,7 @@ def api_obra(obra_id: int):
                 # ⚠️ VOLTAM JUNTO, senão o formulário remonta vazio e o
                 # salvamento seguinte APAGA — o defeito do seguro-garantia,
                 # pela quarta vez. Campo que entra no POST tem de sair no GET.
+                "rt_titulo rt_conselho rt_registro "
                 "fiscal_titulo fiscal_conselho fiscal_registro fiscal_rnp "
                 "observacoes_fiscais orgao_resumido codigo_omie_depto ref_pipefy "
                 # Voltam junto, senão o formulário remonta vazio e o
@@ -14118,10 +14124,15 @@ def pagina_diario():
     # modelo. Nós temos modelos e a gente escolhe o modelo que quiser na hora
     # de gerar."* A lista é a mesma do papel — repetida aqui, um modelo novo
     # apareceria na impressão e não na escolha.
+    from app.apps.erp.core.diario import CONSELHOS as CONSELHOS_DE_REGISTRO
     from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
     return render_template(
         "erp_diario.html",
         modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
+        # ⚑ A LISTA DE CONSELHOS VEM DA REGRA, não escrita na tela: é ela que
+        # a gravação confere. Duas listas divergiriam no primeiro ajuste, e o
+        # sintoma seria uma escolha da tela recusada pelo servidor.
+        conselhos=list(CONSELHOS_DE_REGISTRO),
         **_contexto("diario"))
 
 

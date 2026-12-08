@@ -516,11 +516,23 @@ class Obra(Base):
     # ter: projeto existe para somar um punhado de obras que se olha junto.
     projeto_id: Mapped[Optional[int]] = mapped_column(
         BigInteger, ForeignKey("projetos.id"))
+    # ⚑ QUEM ASSINA PELA CONTRATADA. O nome vem da migração 009; o título, o
+    # conselho e o registro, da 137 (08/12/2026). `crea_obra` (009) guardava
+    # conselho e número juntos em texto livre e continua existindo para não
+    # perder o que já estava digitado — mas a folha lê os três de baixo.
     responsavel_tecnico: Mapped[Optional[str]] = mapped_column(Text)
+    rt_titulo: Mapped[Optional[str]] = mapped_column(Text)
+    rt_conselho: Mapped[Optional[str]] = mapped_column(Text)
+    rt_registro: Mapped[Optional[str]] = mapped_column(Text)
+    # A ART/RRT é da OBRA, não da pessoa — por isso não tem par do lado da
+    # fiscalização e fica fora dos quatro campos de quem assina.
     art_rrt: Mapped[Optional[str]] = mapped_column(Text)
-    # ⚑ QUEM FISCALIZA, do lado do CONTRATANTE. O nome vem da migração 009;
-    # o título, o conselho, o registro e o RNP, da 136 (07/12/2026) — são as
-    # três informações que identificam um profissional na folha assinada.
+    # ⚑ QUEM FISCALIZA, do lado do CONTRATANTE — os MESMOS quatro campos da
+    # contratada, e é regra dele (08/12/2026): *"não tem sentido tratar o
+    # mesmo assunto com campos diferentes (…) somente Profissional, Título,
+    # Conselho e Registro."* O `fiscal_rnp` (136) não é mais preenchido pela
+    # tela: o RNP virou uma opção de conselho. A coluna fica para não apagar
+    # o que já estava lá.
     engenheiro_fiscal: Mapped[Optional[str]] = mapped_column(Text)
     fiscal_titulo: Mapped[Optional[str]] = mapped_column(Text)
     fiscal_conselho: Mapped[Optional[str]] = mapped_column(Text)

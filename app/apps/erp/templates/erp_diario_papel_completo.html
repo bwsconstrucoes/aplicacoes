@@ -125,10 +125,13 @@
 
 <div class="assinaturas">
   <div><div class="linha-assin">
+    {# ⚑ A MESMA FRASE DOS DOIS LADOS (08/12/2026). Antes aqui saíam as
+       palavras fixas "Responsável técnico" e um "CREA" suposto na frente do
+       número; do outro lado saía o título e o conselho que a pessoa escolheu.
+       Ele: *"não tem sentido tratar o mesmo assunto com campos diferentes
+       (…) os campos não batem."* Agora os dois vêm da mesma função. #}
     <b>{{ r.obra.responsavel_tecnico or "&nbsp;" | safe }}</b>
-    <small>Responsável técnico
-      {%- if r.obra.crea %} · CREA {{ r.obra.crea }}{% endif %}
-      {%- if r.obra.art_rrt %} · ART {{ r.obra.art_rrt }}{% endif %}</small>
+    <small>{{ r.obra.rt_qualificacao or "Responsável técnico" }}</small>
     <small>{{ r.obra.empresa_razao or r.obra.empresa or "" }}</small>
     <span class="papel">Contratada</span>
   </div></div>

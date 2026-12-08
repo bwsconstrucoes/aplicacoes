@@ -33,6 +33,71 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 08/12/2026 — OS DOIS LADOS DA FOLHA COM OS MESMOS QUATRO CAMPOS (migração 137)
+
+⚠️ **TEM MIGRAÇÃO: o dono precisa apertar "Aplicar atualizações do banco" no
+mesmo momento da publicação.**
+
+Ele, vendo a janela de quem assina no dia seguinte à 136:
+
+> *"Não tem sentido tratar o mesmo assunto com campos diferentes. A informação
+> da empresa difere da da fiscalização. Eu falei. Precisa ter Profissional,
+> Título, Conselho (CREA/CAU/RNP) - Registro. Os campos não batem."*
+
+E, depois de eu mostrar como sairia na folha:
+
+> *"Conselho e Registro sai na mesma linha, ok? Não precisa mexer em empresa.
+> Reitero, somente Profissional, Título, Conselho e Registro."*
+
+**O QUE ESTAVA TORTO, e fui eu quem torceu na véspera:** a 136 deu à
+FISCALIZAÇÃO título, conselho e registro separados — e deixou a CONTRATADA
+como estava desde a migração 009: um nome e **um campo de texto solto**
+(`crea_obra`) com conselho e número digitados juntos. No papel, lado a lado:
+
+| Antes | |
+|---|---|
+| contratada | `Responsável técnico · CREA PE-180.442/D · ART …` (as palavras fixas, e o "CREA" **suposto**) |
+| fiscalização | `Engenheira Civil · CAU A12345-6 · RNP …` (o título e o conselho escolhidos) |
+
+| Agora | |
+|---|---|
+| contratada | `Engenheiro Civil · CREA PE-180.442/D · ART …` |
+| fiscalização | `Engenheira Civil · CAU A12345-6` |
+
+**O que mudou, item a item:**
+
+1. **Três colunas novas** (`rt_titulo`, `rt_conselho`, `rt_registro`). A 137
+   aproveita o que estava em `crea_obra`: começando com "CREA" ou "CAU", o
+   conselho se separa do número; o resto vira registro **sem conselho** — que
+   é melhor que um conselho chutado numa folha que sai assinada.
+2. **O RNP virou OPÇÃO DE CONSELHO** (`CREA`, `CAU`, `RNP`), e isso DESFAZ
+   parte da 136, onde ele era um quarto campo impresso depois do registro.
+   Quem tinha só o RNP preenchido passou a ter conselho `RNP` e o número no
+   registro. ⚠️ **Quem tivesse os DOIS** (registro do conselho e RNP) ficou
+   com o do conselho, e o RNP continua guardado na coluna `fiscal_rnp`, que
+   não é mais lida pela tela nem pelo papel.
+3. **A ART/RRT continua saindo** no fim da linha da contratada. Ela é da OBRA,
+   não da pessoa — por isso não é um quinto campo e não tem par do outro lado.
+4. **O campo antigo "CREA/CAU do responsável" saiu da tela de cadastro da
+   obra.** A coluna `crea_obra` NÃO foi apagada.
+5. **Dois escritores apontavam para o campo velho e foram redirecionados:** a
+   leitura de ART no Arquivo (`preenchimento.py`) e a importação da C. Diários
+   (`obras_cdiarios.py`). Sem isso, ler uma ART gravaria o número num campo
+   que não aparece em lugar nenhum.
+
+**O que guarda isso:** `tests/test_diario_assinatura_na_folha_banco.py`
+imprime a folha de verdade nos três modelos e confere as duas linhas — ler o
+template não prova o que sai no papel (lição de 30/11). Mais os testes de
+simetria em `test_diario_quem_assina_banco.py`.
+
+⚠️ **Conserto achado ao imprimir:** no modelo do órgão, conselho e registro
+estavam em linhas diferentes do Jinja e saíam no HTML com um punhado de
+espaços no meio. Na tela não aparecia (o navegador junta), mas o documento
+tinha "CREA" e o número separados — e ele pediu os dois na MESMA linha.
+
+---
+
+
 **NADA FALTA PUBLICAR NESTA ÁREA (07/12/2026, fim do dia).** Foram para a
 `main`, **sem migração nenhuma**, três coisas pedidas por ele em sequência:
 
