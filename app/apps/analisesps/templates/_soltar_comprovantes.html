@@ -19,7 +19,7 @@
     <button class="btn" type="submit" id="btn-enviar" disabled>Mandar para a baixa</button>
     {% if request.args.get('comprovantes_aviso') %}
       <span class="solta-recado">{{ request.args.get('comprovantes_aviso') }}
-        <a href="{{ url_for('analisesps.tela_comprovantes') }}">ver em Comprovantes</a></span>
+        {% if alcanca('comprovantes') %}<a href="{{ url_for('analisesps.tela_comprovantes') }}">ver em Comprovantes</a>{% endif %}</span>
     {% endif %}
   </form>
 {% endif %}

@@ -12302,6 +12302,54 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 306 — Quem não é administrador: o campo de soltar comprovantes (08/12/2026)
+
+- O dono: *"As últimas funcionalidades criadas, aquela de compartilhar o grupo, o WhatsApp
+  e etc., outros usuários que não são admin não estão conseguindo fazer. Aproveita e vê se
+  aquele negócio de conectar ao Telegram também está compartilhado para a pessoa que tem
+  acesso à parte de solicitações e lote."*
+- Percorrido com um cadastro comum (Solicitações + Lote, operador, sem a tela
+  Comprovantes) — `tests/test_analisesps_nao_mestre_banco.py`:
+  - Compartilhar o lote, Relatório completo → "Enviar pelo WhatsApp", Ligar ao Telegram e
+    Gerar Pix: FUNCIONAM. Os quatro exigem a marcação "operador" (como o Encaminhar desde
+    10/10) — para quem é Consulta os botões não aparecem. Não mudei isso.
+  - **O DEFEITO**: o campo "Solte os comprovantes aqui" (Lote, Solicitações, QR Codes)
+    mandava para a rota da tela Comprovantes, que só abria para quem tinha ESSA tela →
+    "não encontrado". Agora abre também com Solicitações ou Lote (`auth.TELA_DA_ROTA`). Sem
+    a tela Comprovantes, o recado diz que o resultado aparece "para quem cuida da baixa" e
+    o link "ver em Comprovantes" some (novo global de template `alcanca(tela)`).
+- O Telegram mora na janela do Lote (botão "Lote"): vale para quem tem a tela Lote e é
+  operador; quem só tem Solicitações não tem lote para o robô encher.
+- De carona: os dois testes do 13º com o arquivo real (`test_analisesps_folha_decimo.py`)
+  estouravam no GitHub — lá `/root/.claude` existe e é de outro dono, e o `exists()` dá
+  "permissão negada" em vez de "não". Agora sem permissão = arquivo ausente = PULA (o
+  problema 1 do aviso do ERP › HISTORICO de 07/12/2026, "a main está vermelha").
+- Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
+  se for "o botão não aparece", a causa é a marcação de operador no cadastro.
+
+- **Levas 305 e 306 publicadas em 08/12/2026, a partir das 13h15 como o dono pediu** (sem
+  migração do Análise de SPs; a `main` trouxe as 137 e 138 do Diário, de outro chat, já
+  publicadas antes). Na suíte desta máquina, só as falhas da biblioteca de criptografia
+  (certificado, emissão, Pix, chave de segredos, ponto), que falham igual na `main` pura.
+
+#### Leva 305 — DC: "Limpar as repetidas" da aba Data (07/12/2026)
+
+- O dono: *"Tem algumas SPs que é como se estivessem travadas (…) está vindo duplicada. E
+  a gente já voltou esse card e colocou de novo e ele continua aparecendo 2 vezes"*. Causa:
+  a aba "Data" da planilha da DC ganha uma linha NOVA a cada vez que o card ENTRA na fase
+  (o `doPost`); voltar o card acrescenta outra, e a antiga nunca sai. A cópia tem chave
+  própria ("…|2") e aparece a pagar mesmo depois de a primeira ser paga. Proposto: (1)
+  tratar linhas iguais como uma na tela; (2) botão para limpar a aba. Ele escolheu o (2):
+  *"pode adicionar um botão pra limpar as repeated rows"*. O (1) NÃO foi feito.
+- Aviso na tela da DC com o número de linhas repetidas e **"Limpar as repetidas"** (só o
+  mestre; confirmação). Repetida = linha IGUAL a uma de cima, coluna por coluna (A…N);
+  fica a de cima. Grupo em que uma cópia de baixo já foi PAGA ou tem obra trocada /
+  acréscimo à mão NÃO é limpo — aparece no aviso, "confira na aba" (apagar mudaria qual
+  linha é a paga). Relê a aba na hora, confere o card de cada linha logo antes e apaga de
+  baixo para cima num pedido só; se a aba mudou, não apaga nada. Log no Render.
+- ⚠️ A causa continua: voltar o card na fase vai criar outra linha. O botão limpa depois.
+- Testes: `test_analisesps_dc_repetidas.py`.
+
 #### Leva 304 — Descrição que chegou em base64 é traduzida (07/12/2026)
 
 - O dono: *"eventualmente acontece da descrição ficar assim — UkVGOiBBIEZSRVRFIA==. Isso
