@@ -7187,10 +7187,15 @@ def api_obra(obra_id: int):
             dados["aditivos"] = [{
                 "id": a.id, "numero": a.numero, "tipo": a.tipo, "valor": float(a.valor),
                 "dias": a.dias, "objeto": a.objeto,
+                "dias_execucao": a.dias_execucao,
                 "data_assinatura": a.data_assinatura.isoformat() if a.data_assinatura else None,
                 "nova_vigencia_fim": (a.nova_vigencia_fim.isoformat()
-                                      if a.nova_vigencia_fim else None)} for a in aditivos]
+                                      if a.nova_vigencia_fim else None),
+                "nova_data_termino": (a.nova_data_termino.isoformat()
+                                      if a.nova_data_termino else None)} for a in aditivos]
             dados["dias_aditivados"] = dias_extra
+            dados["dias_aditivados_execucao"] = sum(
+                a.dias_execucao for a in aditivos)
         return jsonify({"ok": True, "obra": dados})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -7250,24 +7255,82 @@ def api_aditivo(obra_id: int):
                 valor = -valor                      # supressão reduz o contrato
             nova_vig = (_date.fromisoformat(d["nova_vigencia_fim"])
                         if d.get("nova_vigencia_fim") else None)
-            s.add(ObraAditivo(
+            # ⚑ O PRAZO DE EXECUÇÃO É OUTRO (migração 140, 08/12/2026). Ele:
+            # *"tem de vigência e de execução. O de execução impacta no diário
+            # de obras, na contabilidade do término da obra. E o de vigência
+            # não."* Vigência é até quando o CONTRATO vale; execução é até
+            # quando se TRABALHA — e é a execução que o diário conta.
+            novo_termino = (_date.fromisoformat(d["nova_data_termino"])
+                            if d.get("nova_data_termino") else None)
+            novo = ObraAditivo(
                 obra_id=obra.id, numero=numero, tipo=tipo, valor=valor,
                 dias=int(d.get("dias") or 0), nova_vigencia_fim=nova_vig,
+                dias_execucao=int(d.get("dias_execucao") or 0),
+                nova_data_termino=novo_termino,
                 data_assinatura=(_date.fromisoformat(d["data_assinatura"])
                                  if d.get("data_assinatura") else None),
-                objeto=(d.get("objeto") or "").strip() or None, criado_por=usuario.id))
+                objeto=(d.get("objeto") or "").strip() or None,
+                criado_por=usuario.id)
+            s.add(novo)
+            # ⚑ A VIGÊNCIA QUE HAVIA ANTES É ANOTADA (08/12/2026), e isto é o
+            # que torna o DESFAZER exato: o aditivo de prazo SOBRESCREVE
+            # `vigencia_fim`, e sem este registro a data antiga sumiria para
+            # sempre. Ver `core/aditivos.py`.
+            vigencia_antes = obra.vigencia_fim
+            termino_antes = obra.data_termino
             if nova_vig:
-                obra.vigencia_fim = nova_vig       # o aditivo de prazo move a vigência
+                obra.vigencia_fim = nova_vig       # até quando o contrato vale
+            if novo_termino:
+                # ⚠️ É ESTA QUE O DIÁRIO LÊ. Sem ela, quem aditivava a
+                # execução via a folha continuar contando contra o término
+                # antigo — "faltam 12 dias" numa obra com prazo esticado.
+                obra.data_termino = novo_termino
             s.flush()
             registrar_evento(s, "obra", obra.id, "ADITIVO_REGISTRADO", {
-                "numero": numero, "tipo": tipo, "valor": str(valor),
-                "dias": int(d.get("dias") or 0)}, usuario.id)
+                "aditivo_id": int(novo.id), "numero": numero, "tipo": tipo,
+                "valor": str(valor), "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "vigencia_fim_anterior": (str(vigencia_antes)
+                                          if vigencia_antes else None),
+                "data_termino_anterior": (str(termino_antes)
+                                          if termino_antes else None)},
+                usuario.id)
             s.commit()
         return jsonify({"ok": True})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao registrar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["DELETE"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_apagar(obra_id: int, aditivo_id: int):
+    """APAGAR um aditivo registrado errado.
+
+    Ele, em 08/12/2026: *"eu adicionei um aditivo, registrei um aditivo numa
+    determinada obra, mas eu fiz errado e não consigo excluir."* O registro
+    existia desde a migração 009 e nunca teve o par.
+
+    ⚑ O VALOR se conserta sozinho (é soma feita na hora); a VIGÊNCIA, não —
+    ver `core/aditivos.py`, que também devolve se deu para trazê-la de volta.
+    """
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.apagar(s, obra_id, aditivo_id, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar aditivo")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 

@@ -33,6 +33,63 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 08/12/2026 — ADITIVOS: apagar, campos por tipo, e EXECUÇÃO ≠ VIGÊNCIA (migração 140)
+
+⚠️ **TEM MIGRAÇÃO (140): apertar "Aplicar atualizações do banco" no mesmo
+momento da publicação.**
+
+Três coisas, as três apontadas por ele na mesma conversa:
+
+**1. Não dava para apagar um aditivo.** *"Registrei um aditivo numa
+determinada obra, mas eu fiz errado e não consigo excluir."* O registro
+existia desde a migração 009 e **nunca teve o par** — e errar ali não é
+detalhe: o aditivo muda o VALOR VIGENTE, que a medição e a nota usam.
+
+O apagar tem uma sutileza que vale guardar: **o valor volta sozinho, a data
+não.** O valor vigente é uma SOMA feita na hora (original + aditivos); a
+vigência e o término são ESCRITOS na obra, e o que havia antes some. Então o
+desfazer procura a data anterior, nesta ordem: (a) o evento do registro, que
+desde hoje a guarda; (b) a data do aditivo anterior que ainda existe. Não
+achando, **a data fica como está e a tela avisa** — inventar data de contrato
+é pior que deixar corrigir à mão.
+
+**2. O formulário não tinha relação com o tipo.** *"Se eu boto prazo, aí abrir
+os campos de data. Se eu boto valor, abrir o campo de valor."* Agora os campos
+seguem o tipo, e campo escondido não viaja (valor digitado antes de trocar o
+tipo viraria aditivo de valor num aditivo de prazo).
+
+**3. "Objeto" virou "Observação".** *"Precisa objeto? Não vai alterar o objeto
+do contrato."* Ele tem razão — a COLUNA continua `objeto` por herança da 009;
+o que mudou é o que a pessoa lê.
+
+### ⚠️ E A MAIOR DAS TRÊS: EXECUÇÃO E VIGÊNCIA NÃO SÃO A MESMA COISA
+
+> *"Tem dois tipos de aditivo de prazo. Tem de vigência e de execução. O de
+> execução, ele impacta no diário de obras, na contabilidade do término da
+> obra. E o de vigência não. E aí não tem essa diferenciação."*
+
+**O defeito era SILENCIOSO, e é por isso que durou:** o aditivo de prazo
+escrevia só `obras.vigencia_fim`. Quem aditivava a EXECUÇÃO registrava
+certinho e o diário continuava contando contra o término antigo — **"dia 234
+de 361" e "faltam 12 dias" saindo errados na folha que a fiscalização
+assina**, sem nada acusar.
+
+| | Coluna da obra | Quem usa |
+|---|---|---|
+| **Execução** | `data_termino` | o **diário de obra**: dia de obra, quanto falta, o que é pendência |
+| **Vigência** | `vigencia_fim` | até quando o contrato vale — medir e faturar |
+
+Um aditivo pode esticar uma, a outra, as duas ou nenhuma, **com datas
+diferentes** — por isso são duas colunas (`nova_data_termino` e
+`nova_vigencia_fim`) e não uma chavinha "é de execução": chavinha obrigaria a
+registrar dois aditivos para um documento só.
+
+⚑ **Os aditivos JÁ GRAVADOS não mudaram de sentido:** o que estava em
+`nova_vigencia_fim` continua sendo vigência. Se algum deles era, na verdade,
+de execução, o término da obra precisa ser corrigido à mão no cadastro — o
+sistema não tem como adivinhar qual era qual.
+
+
 ### 08/12/2026 — ⚠️ QUALQUER UM PODIA ESCREVER NA OBSERVAÇÃO DA FISCALIZAÇÃO
 
 **Achado por ele, com um caso real:**

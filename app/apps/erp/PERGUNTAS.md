@@ -3833,3 +3833,29 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 
 - Se quem escreveu pelo link é mesmo a pessoa para quem o link foi feito — o
   link é nominal, mas quem o abre não se identifica de novo.
+
+
+## Aditivos: execução, vigência e o que foi apagado (08/12/2026)
+
+### ⚠️ Palavras que mudam a resposta — e esta é das importantes
+
+| Palavra | O que pode significar |
+|---|---|
+| **"prazo da obra"** | **execução** (`data_termino`, até quando se trabalha — é o que o DIÁRIO conta) × **vigência** (`vigencia_fim`, até quando o contrato vale). Um aditivo pode mexer numa, na outra ou nas duas |
+| **"dias aditivados"** | dias de EXECUÇÃO × dias de VIGÊNCIA. São dois números diferentes desde a migração 140 |
+| **"valor do contrato"** | o ORIGINAL × o VIGENTE (original + aditivos). O vigente é somado na hora |
+
+### Perguntas que o sistema responde
+
+- Quantos dias de **execução** e quantos de **vigência** a obra X já aditivou?
+- Quais obras tiveram aditivo de execução, e quanto o término andou?
+- Qual o valor vigente da obra X, e quanto veio de aditivos?
+- **Quem apagou um aditivo, quando, e o que ele dizia?** *(fica na trilha,
+  evento `ADITIVO_APAGADO`, com número, tipo, valor, dias e observação)*
+- Quais aditivos são de supressão (reduzem o contrato)?
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Se um aditivo gravado ANTES de 08/12/2026 era de execução ou de vigência —
+  até essa data havia um campo só, e tudo caiu em vigência. Obra cujo término
+  tenha ficado errado precisa de correção à mão no cadastro.
