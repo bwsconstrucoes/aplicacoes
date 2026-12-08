@@ -82,15 +82,17 @@ def test_os_dois_lados_saem_com_titulo_conselho_e_registro(
     assert "Fulano de Tal" in folha, f"{modelo}: sumiu quem assina pela obra"
     assert "Beltrana de Tal" in folha, f"{modelo}: sumiu quem fiscaliza"
     # Conselho e registro JUNTOS, numa parte só — pedido dele.
-    assert "CREA PE-180.442/D" in folha, (
+    assert "CREA - PE-180.442/D" in folha, (
         f"{modelo}: o conselho e o registro da contratada não saíram juntos")
-    assert "CAU A12345-6" in folha, (
+    assert "CAU - A12345-6" in folha, (
         f"{modelo}: o conselho e o registro da fiscalização não saíram juntos")
     # O TÍTULO dos dois, que antes só a fiscalização tinha.
     assert "Engenheiro Civil" in folha, f"{modelo}: sem o título da contratada"
     assert "Engenheira Civil" in folha, f"{modelo}: sem o título do fiscal"
-    # A ART é da OBRA e continua saindo — do lado da contratada.
-    assert "BR20260012345" in folha, f"{modelo}: a ART da obra sumiu da folha"
+    # ⚠️ A ART NÃO ENTRA na linha de quem assina. Ele: *"eu falei que era pra
+    # ficar o número da ART?"* "Somente" é lista fechada.
+    assert "BR20260012345" not in folha, (
+        f"{modelo}: a ART voltou para a linha de quem assina")
 
 
 def test_a_frase_antiga_nao_sobrou_em_nenhum_modelo(obra_assinada, app_real):

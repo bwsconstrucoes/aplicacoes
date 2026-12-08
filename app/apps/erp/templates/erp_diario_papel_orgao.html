@@ -222,18 +222,14 @@
          título, conselho e registro. O formulário do órgão separa o nome do
          registro em linhas próprias, então aqui o título acompanha o nome e
          o conselho acompanha o número — mas a informação é a mesma. #}
+      {# ⚑ AS TRÊS LINHAS DO CARIMBO, encaixadas nos rótulos do formulário
+         DELES: o nome e o título na linha do responsável técnico, o
+         "Conselho - Registro" na linha do registro. #}
       <div class="campo-assin" style="margin-top:12pt">Responsável técnico:
-        {{ r.obra.responsavel_tecnico or "" }}
-        {%- if r.obra.rt_titulo %} · {{ r.obra.rt_titulo }}{% endif %}</div>
-      {# ⚠️ CONSELHO E REGISTRO SEM QUEBRA DE LINHA NO MEIO, e isto é
-         conserto de 08/12/2026: escritos em linhas separadas do Jinja, o
-         HTML sai com um punhado de espaços entre os dois. A tela esconde
-         (o navegador junta), mas quem procura "CREA PE-180.442/D" no
-         documento não acha — e ele pediu os dois na MESMA linha. #}
+        {{ r.obra.rt_carimbo[0] }}
+        {%- if r.obra.rt_carimbo[1] %} · {{ r.obra.rt_carimbo[1] }}{% endif %}</div>
       <div class="campo-assin" style="margin-top:12pt">Nº de Registro profissional:
-        {%- if r.obra.rt_registro %} {{ (r.obra.rt_conselho ~ " "
-          ~ r.obra.rt_registro) | trim }}{% endif %}
-        {%- if r.obra.art_rrt %} · ART {{ r.obra.art_rrt }}{% endif %}</div>
+        {{ r.obra.rt_carimbo[2] }}</div>
     </div>
     <div>
       <div class="quem">FISCALIZAÇÃO</div>
@@ -244,11 +240,10 @@
        não sabia nomear. Vazio continua saindo em branco, de propósito: a
        fiscalização é do contratante, e inventar nome ali seria falsidade. #}
       <div class="campo-assin" style="margin-top:12pt">Responsável técnico:
-        {{ r.obra.fiscal_do_contrato or "" }}
-        {%- if r.obra.fiscal_titulo %} · {{ r.obra.fiscal_titulo }}{% endif %}</div>
+        {{ r.obra.fiscal_carimbo[0] }}
+        {%- if r.obra.fiscal_carimbo[1] %} · {{ r.obra.fiscal_carimbo[1] }}{% endif %}</div>
       <div class="campo-assin" style="margin-top:12pt">Nº de Registro profissional:
-        {%- if r.obra.fiscal_registro %} {{ (r.obra.fiscal_conselho ~ " "
-          ~ r.obra.fiscal_registro) | trim }}{% endif %}</div>
+        {{ r.obra.fiscal_carimbo[2] }}</div>
     </div>
   </div>
 </div>

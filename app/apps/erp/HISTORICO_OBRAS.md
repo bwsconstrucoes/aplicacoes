@@ -59,10 +59,34 @@ como estava desde a migração 009: um nome e **um campo de texto solto**
 | contratada | `Responsável técnico · CREA PE-180.442/D · ART …` (as palavras fixas, e o "CREA" **suposto**) |
 | fiscalização | `Engenheira Civil · CAU A12345-6 · RNP …` (o título e o conselho escolhidos) |
 
-| Agora | |
-|---|---|
-| contratada | `Engenheiro Civil · CREA PE-180.442/D · ART …` |
-| fiscalização | `Engenheira Civil · CAU A12345-6` |
+**Agora**, nos dois lados, o carimbo em TRÊS LINHAS, do jeito que ele
+desenhou:
+
+```
+Fulano de Tal                      Beltrana de Tal
+Engenheiro Civil                   Engenheira Civil
+CREA - PE-180.442/D                CAU - A12345-6
+```
+
+### ⚠️ ELE TEVE DE DIZER TRÊS VEZES — e o erro foi de LEITURA, não de código
+
+Isto fica escrito porque é a parte que se repete, não o SQL.
+
+| Ele disse | Eu fiz | Ele respondeu |
+|---|---|---|
+| *"somente Profissional, Título, Conselho e Registro"* | mantive **empresa, ART e contratante** na janela | *"meu, tu errou de novo. Eu falei que era pra ficar a empresa?"* |
+| (de novo, ao ver o conserto) | tirei a empresa, **deixei a ART** na linha impressa | *"eu falei que era pra ficar o número da ART?"* |
+| *"Quero o carimbo desse jeito: Nome / Título / Conselho - Registro"* | (agora sim) | — |
+
+**O mecanismo do erro, para não repetir:** eu li *"não precisa mexer em
+empresa"* como "deixa o campo onde está", e li *"é da obra, não da pessoa"*
+como razão para a ART continuar na linha. As duas leituras servem a quem
+escreve o código — nenhuma delas estava no pedido.
+
+⚑ **"SOMENTE" É LISTA FECHADA.** Campo que ele não listou não fica por
+conveniência minha. Que um dado seja da obra e não da pessoa é razão para ele
+morar no CADASTRO DA OBRA — não para continuar aparecendo onde ele mandou
+tirar.
 
 **O que mudou, item a item:**
 
@@ -76,8 +100,10 @@ como estava desde a migração 009: um nome e **um campo de texto solto**
    registro. ⚠️ **Quem tivesse os DOIS** (registro do conselho e RNP) ficou
    com o do conselho, e o RNP continua guardado na coluna `fiscal_rnp`, que
    não é mais lida pela tela nem pelo papel.
-3. **A ART/RRT continua saindo** no fim da linha da contratada. Ela é da OBRA,
-   não da pessoa — por isso não é um quinto campo e não tem par do outro lado.
+3. **A ART/RRT SAIU da folha e da janela.** Continua no cadastro da obra,
+   onde sempre esteve; o que mudou é que ela não aparece mais na linha de
+   quem assina. Mesma coisa com a empresa e o contratante na janela — eles
+   seguem impressos no ALTO da folha, que é onde sempre estiveram.
 4. **O campo antigo "CREA/CAU do responsável" saiu da tela de cadastro da
    obra.** A coluna `crea_obra` NÃO foi apagada.
 5. **Dois escritores apontavam para o campo velho e foram redirecionados:** a

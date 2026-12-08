@@ -75,7 +75,7 @@ def test_a_qualificacao_junta_titulo_conselho_e_registro(sessao_real, obra):
         "fiscal_registro": "PE-180.442/D"})
     sessao_real.flush()
     cab = svc.cabecalho(sessao_real, obra, _hoje())
-    assert cab["fiscal_qualificacao"] == "Engenheiro Civil · CREA PE-180.442/D"
+    assert cab["fiscal_qualificacao"] == "Engenheiro Civil · CREA - PE-180.442/D"
 
 
 def test_os_dois_lados_saem_com_a_MESMA_frase(sessao_real, obra):
@@ -101,14 +101,18 @@ def test_os_dois_lados_saem_com_a_MESMA_frase(sessao_real, obra):
         "fiscal_registro": "A12345-6"})
     sessao_real.flush()
     cab = svc.cabecalho(sessao_real, obra, _hoje())
-    assert cab["rt_qualificacao"] == "Engenheiro Civil · CREA PE-180.442/D"
-    assert cab["fiscal_qualificacao"] == "Engenheira Civil · CAU A12345-6"
+    assert cab["rt_qualificacao"] == "Engenheiro Civil · CREA - PE-180.442/D"
+    assert cab["fiscal_qualificacao"] == "Engenheira Civil · CAU - A12345-6"
 
 
-def test_a_ART_sai_no_fim_da_linha_da_contratada(sessao_real, obra):
-    """A ART é da OBRA, não da pessoa — por isso não está entre os quatro
-    campos e não tem par do lado da fiscalização. Mas ela já saía impressa, e
-    tirá-la seria perder informação que ninguém pediu para perder."""
+def test_a_ART_NAO_entra_na_linha_de_quem_assina(sessao_real, obra):
+    """⚠️ "SOMENTE" É LISTA FECHADA — e ele teve de dizer três vezes.
+
+    Eu mantive a ART no fim desta frase achando que "é da obra, não da
+    pessoa" fosse razão para ela ficar. Ele: *"eu falei que era pra ficar o
+    número da ART?"* Não falou. A ART continua no cadastro da obra; ela é que
+    não entra na linha de quem assina.
+    """
     from app.apps.erp.core import diario as svc
 
     svc.gravar_assinaturas(sessao_real, obra, {
@@ -116,7 +120,7 @@ def test_a_ART_sai_no_fim_da_linha_da_contratada(sessao_real, obra):
         "rt_registro": "PE-180.442/D", "art_rrt": "BR20260012345"})
     sessao_real.flush()
     assert svc.cabecalho(sessao_real, obra, _hoje())["rt_qualificacao"] == (
-        "Engenheiro Civil · CREA PE-180.442/D · ART BR20260012345")
+        "Engenheiro Civil · CREA - PE-180.442/D")
 
 
 def test_o_RNP_e_uma_opcao_de_conselho(sessao_real, obra):
@@ -131,7 +135,7 @@ def test_o_RNP_e_uma_opcao_de_conselho(sessao_real, obra):
         "fiscal_registro": "1234567890"})
     sessao_real.flush()
     assert svc.cabecalho(sessao_real, obra, _hoje())["fiscal_qualificacao"] \
-        == "Engenheira Civil · RNP 1234567890"
+        == "Engenheira Civil · RNP - 1234567890"
 
 
 def test_o_conselho_da_contratada_tambem_e_conferido(sessao_real, obra):
@@ -163,7 +167,7 @@ def test_o_cau_cabe_tanto_quanto_o_crea(sessao_real, obra):
         "fiscal_titulo": "Arquiteta", "fiscal_conselho": "CAU",
         "fiscal_registro": "A12345-6"})
     sessao_real.flush()
-    assert "CAU A12345-6" in svc.cabecalho(
+    assert "CAU - A12345-6" in svc.cabecalho(
         sessao_real, obra, _hoje())["fiscal_qualificacao"]
 
 
@@ -253,7 +257,7 @@ def test_o_fiscal_sai_na_folha_impressa(sessao_real, obra):
     sessao_real.flush()
     r = svc.relatorio(sessao_real, obra, _hoje(), _hoje(), com_fotos=False)
     assert r["obra"]["fiscal_do_contrato"] == "Eng. Beltrana de Tal"
-    assert "CREA PE-180.442/D" in r["obra"]["fiscal_qualificacao"]
+    assert "CREA - PE-180.442/D" in r["obra"]["fiscal_qualificacao"]
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +301,25 @@ def test_nenhum_campo_pede_mais_colunas_do_que_a_grade_tem():
         "quebra em vez de alargar o campo")
 
 
+def test_a_janela_pede_QUATRO_campos_de_cada_lado_e_mais_nenhum():
+    """⚠️ O TESTE QUE FALTAVA, e ele existe por dois erros meus no mesmo dia.
+
+    Ele: *"Reitero, somente Profissional, Título, Conselho e Registro."* Eu
+    deixei a empresa e o contratante na janela — *"meu, tu errou de novo. Eu
+    falei que era pra ficar a empresa?"* — e, no conserto, ainda deixei a ART
+    — *"eu falei que era pra ficar o número da ART?"*
+
+    Oito campos, nem um a mais. Empresa, ART e contratante são do CADASTRO DA
+    OBRA, e é de lá que a folha os lê.
+    """
+    janela = _janela_de_quem_assina()
+    nomes = sorted(set(_re.findall(r'nome: "(\w+)"', janela)))
+    assert nomes == sorted([
+        "responsavel_tecnico", "rt_titulo", "rt_conselho", "rt_registro",
+        "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho",
+        "fiscal_registro"]), f"a janela voltou a pedir campo que não é de quem assina: {nomes}"
+
+
 def test_a_janela_pede_os_mesmos_quatro_campos_dos_dois_lados():
     """*"Reitero, somente Profissional, Título, Conselho e Registro."*
 
@@ -326,3 +349,53 @@ def test_o_titulo_de_bloco_nao_viaja_de_volta():
     assert 'c.tipo === "secao" ?' in _BASE, "o ajudante tem de saber desenhar"
     assert 'c.tipo === "leitura" || c.tipo === "secao"' in _BASE
     assert 'campos[i].tipo === "leitura" || campos[i].tipo === "secao"' in _BASE
+
+
+# ---------------------------------------------------------------------------
+# O CARIMBO EM TRÊS LINHAS — desenhado por ele em 08/12/2026
+# ---------------------------------------------------------------------------
+def test_o_carimbo_sai_em_tres_linhas(sessao_real, obra):
+    """Ele desenhou assim, e é exatamente nesta ordem:
+
+        Nome
+        Título
+        Conselho - Registro
+    """
+    from app.apps.erp.core import diario as svc
+
+    svc.gravar_assinaturas(sessao_real, obra, {
+        "responsavel_tecnico": "Fulano de Tal", "rt_titulo": "Engenheiro Civil",
+        "rt_conselho": "CREA", "rt_registro": "PE-180.442/D"})
+    sessao_real.flush()
+    cab = svc.cabecalho(sessao_real, obra, _hoje())
+    assert cab["rt_carimbo"] == ["Fulano de Tal", "Engenheiro Civil",
+                                 "CREA - PE-180.442/D"]
+
+
+def test_o_carimbo_dos_dois_lados_tem_o_mesmo_formato(sessao_real, obra):
+    """Mesmo assunto, mesmas três linhas — foi a divergência entre os dois
+    lados que ele enxergou."""
+    from app.apps.erp.core import diario as svc
+
+    svc.gravar_assinaturas(sessao_real, obra, {
+        "responsavel_tecnico": "Fulano de Tal", "rt_titulo": "Engenheiro Civil",
+        "rt_conselho": "CREA", "rt_registro": "PE-180.442/D",
+        "engenheiro_fiscal": "Beltrana de Tal",
+        "fiscal_titulo": "Engenheira Civil", "fiscal_conselho": "CAU",
+        "fiscal_registro": "A12345-6"})
+    sessao_real.flush()
+    cab = svc.cabecalho(sessao_real, obra, _hoje())
+    assert cab["rt_carimbo"] == ["Fulano de Tal", "Engenheiro Civil",
+                                 "CREA - PE-180.442/D"]
+    assert cab["fiscal_carimbo"] == ["Beltrana de Tal", "Engenheira Civil",
+                                     "CAU - A12345-6"]
+
+
+def test_linha_sem_dado_sai_vazia_e_nao_inventada(sessao_real, obra):
+    """A folha é assinada à mão. Inventar o que não está cadastrado seria
+    falsidade — por isso a linha vazia fica vazia."""
+    from app.apps.erp.core import diario as svc
+
+    cab = svc.cabecalho(sessao_real, obra, _hoje())
+    assert cab["fiscal_carimbo"] == ["Eng. Beltrana de Tal", "", ""]
+    assert cab["rt_carimbo"] == ["", "", ""]
