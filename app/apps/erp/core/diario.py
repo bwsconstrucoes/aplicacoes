@@ -1307,6 +1307,46 @@ def observar_como_fiscalizacao(s: Session, obra_id: int, dia: date, texto_obs: s
     return {"id": linha["id"], "por": quem}
 
 
+def apagar_observacao_da_fiscalizacao(s: Session, obra_id: int, dia: date,
+                                      usuario: Optional[Usuario]) -> dict[str, Any]:
+    """Apaga a observação da fiscalização de UM dia. Só o administrador.
+
+    ⚠️ POR QUE ISTO EXISTE, e o caso é real (08/12/2026): a caixa de escrever
+    como fiscalização aparecia para qualquer um que abrisse o diário, e
+    alguém de dentro da obra escreveu no campo que existe justamente para
+    registrar a voz de FORA. Ele: *"alguém que não era da fiscalização fez um
+    registro em observações da fiscalização (…) eu como administrador, eu
+    preciso poder apagar."*
+
+    ⚑ O TEXTO APAGADO VAI PARA A TRILHA, inteiro. Diário é documento: apagar
+    sem deixar rastro seria trocar um problema (registro indevido) por outro
+    pior (registro que some sem explicação). O evento guarda o que havia, de
+    quem era e quem mandou apagar.
+
+    ⚠️ ISTO NÃO É "EDITAR". Não existe corrigir a observação da fiscalização
+    pela tela da obra — ou ela fica como a fiscalização escreveu, ou sai
+    inteira. Meio-termo abriria a porta que a regra toda existe para fechar.
+    """
+    linha = _linha(s, obra_id, dia)
+    if linha is None:
+        raise ErroNaoEncontrado("Não há diário neste dia.")
+    anterior = (linha["obs_fiscalizacao"] or "").strip()
+    if not anterior:
+        raise ErroValidacao("Não há observação da fiscalização neste dia.")
+    s.execute(text("""
+        UPDATE diarios_obra
+           SET obs_fiscalizacao = NULL, obs_fiscalizacao_por = NULL,
+               obs_fiscalizacao_em = NULL, atualizado_em = now()
+         WHERE id = :i"""), {"i": linha["id"]})
+    registrar_evento(s, "diario_obra", linha["id"], "APAGADA_OBS_FISCALIZACAO",
+                     {"obra_id": obra_id, "data": str(dia),
+                      "era_de": linha["obs_fiscalizacao_por"] or "",
+                      "texto_apagado": anterior},
+                     usuario.id if usuario else None)
+    s.flush()
+    return {"id": linha["id"], "apagou": anterior}
+
+
 # ---------------------------------------------------------------------------
 # 8. O EFETIVO QUE O PONTO NÃO CONHECE
 # ---------------------------------------------------------------------------

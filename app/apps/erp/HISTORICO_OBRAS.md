@@ -33,6 +33,47 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 08/12/2026 — ⚠️ QUALQUER UM PODIA ESCREVER NA OBSERVAÇÃO DA FISCALIZAÇÃO
+
+**Achado por ele, com um caso real:**
+
+> *"Tem um diário que alguém registrou, alguém que não era da fiscalização fez
+> um registro em observações da fiscalização. Esse registro ele só pode estar
+> aberto para o administrador e para mais ninguém, apenas para quando a gente
+> disponibilizar o link para a fiscalização (…) eu como administrador, eu
+> preciso poder apagar."*
+
+⚠️ **O BURACO ERA DE PERMISSÃO, E A REGRA DE NEGÓCIO ESTAVA CERTA** — por isso
+passou. `core/diario.py` já impedia a obra de escrever naquele campo pelo
+caminho do `salvar`, e há teste guardando isso desde sempre ("o teste mais
+importante do arquivo"). Mas a ROTA da observação exigia apenas `ver_diario`:
+**quem abrisse o diário via a caixa "escrever como fiscalização" e podia usá-la.**
+
+O campo inteiro vale alguma coisa porque a obra não mexe nele. Bastava a rota
+larga para esse valor cair — e ninguém percebeu porque a regra, lida sozinha,
+estava correta.
+
+**O que mudou:**
+
+1. **Ação nova `observar_fiscalizacao`, só do ADMIN.** Nem quem lança o diário
+   a tem — é justamente quem não pode assinar no lugar de quem o fiscaliza.
+   O PARCEIRO também saiu: desde 01/12 a fiscalização entra pelo **link**
+   nominal com prazo, que não passa por permissão nenhuma.
+2. **O administrador APAGA** (rota DELETE), de um dia por vez.
+3. **O texto apagado vai inteiro para a trilha**, com de quem era e quem
+   mandou apagar. Diário é documento: registro que some sem rastro é pior que
+   registro indevido.
+4. **Não existe EDITAR.** Ou fica como a fiscalização escreveu, ou sai
+   inteiro — meio-termo abriria a porta que a regra existe para fechar.
+
+⚑ **A ação NÃO entrou na seção "Diário de obra" do cadastro de operadores**,
+de propósito: o "editar" daquela seção é `lancar_diario`, e entregá-la ali
+daria o campo exatamente a quem não pode tê-lo. Quem precisar recebe pessoa a
+pessoa, pela exceção do cadastro (migração 032).
+
+**Sem migração nesta parte.**
+
+
 ### 08/12/2026 — OS DOIS LADOS DA FOLHA COM OS MESMOS QUATRO CAMPOS (migração 137)
 
 ⚠️ **TEM MIGRAÇÃO: o dono precisa apertar "Aplicar atualizações do banco" no
