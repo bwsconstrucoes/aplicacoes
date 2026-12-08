@@ -94,10 +94,21 @@ ele disse *"o órgão OU a empresa"*, e amanhã pode ser o contrato ou nada.
 Chavinha obriga a prever; campo livre não. São DOIS campos (migração 138),
 um por lado, porque os dois lados são de donos diferentes.
 
-⚑ **No modelo do ÓRGÃO o rótulo "Empresa:" FICOU** — é campo do formulário de
-Abreu e Lima, e formulário de terceiro se preenche, não se redesenha. O que
-mudou é quem o preenche: era a empresa do cadastro, posta ali sozinha; agora
-é a 4ª linha. Em branco, sai em branco, e o papel tem espaço para a mão.
+⚠️ **E O MODELO DO ÓRGÃO NÃO TINHA CARIMBO NENHUM — tinha uma FICHA.** Ele
+mandou a foto: *"meu Deus, o carimbo no modelo do órgão tá saindo errado (…)
+várias linhas pra assinar, não tá como um carimbo."* Era um traço por campo,
+com o rótulo na frente — "Empresa: ___", "Responsável técnico: ___", "Nº de
+Registro profissional: ___" —, o que **pedia três assinaturas de cada lado**.
+
+Agora é **um traço para assinar e o carimbo embaixo**, igual aos outros dois
+modelos. Os rótulos de ficha saíram, inclusive o "Empresa:" — tentei salvá-lo
+ligando-o à 4ª linha, e ainda era ficha. Um teste conta os traços: dois no pé
+da folha, um de cada lado, nos TRÊS modelos.
+
+⚑ **E a lição, que é a mesma das outras três:** eu vinha encaixando a
+informação certa nos rótulos ERRADOS, porque os rótulos já estavam lá. O
+formulário do órgão ser de terceiro justifica manter o que ELE exige — não
+justifica manter uma ficha onde o pedido era um carimbo.
 
 **O mecanismo do erro, para não repetir:** eu li *"não precisa mexer em
 empresa"* como "deixa o campo onde está", li *"é da obra, não da pessoa"*

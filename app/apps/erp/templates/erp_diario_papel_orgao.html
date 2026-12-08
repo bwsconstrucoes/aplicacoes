@@ -215,42 +215,36 @@
 
   {# ---- ASSINATURAS: CONTRATADA | FISCALIZAÇÃO, como no papel dele ---- #}
   <div class="assin-org">
+    {# ⚑ UM CARIMBO DE CADA LADO, igual aos outros dois modelos (08/12/2026).
+       Ele: *"o carimbo no modelo do órgão tá saindo errado (…) várias linhas
+       pra assinar, não tá como um carimbo."* Era um traço por campo —
+       "Empresa:", "Responsável técnico:", "Nº de Registro profissional:" —,
+       o que pedia três assinaturas em vez de uma.
+
+       Agora é UM traço para assinar e, embaixo dele, as linhas do carimbo:
+       nome, título, "Conselho - Registro" e a quarta, livre e opcional.
+       Vazio sai em branco, de propósito: a folha é assinada à mão, e
+       inventar o que não está cadastrado seria falsidade. #}
     <div>
       <div class="quem">CONTRATADA</div>
-      {# ⚑ O "Empresa:" É CAMPO DO FORMULÁRIO DELES, e por isso o rótulo fica.
-         O que mudou em 08/12/2026 é QUEM o preenche: era a empresa do
-         cadastro, posta ali sozinha; agora é a 4ª linha do carimbo, que é
-         livre e opcional. Ele: *"coloca a quarta linha como opcional. Daí
-         caso eu queira, coloco o órgão ou a empresa."* Em branco, a linha
-         sai em branco — e o formulário deles tem espaço para preencher à
-         mão, que é como ele sempre foi usado. #}
-      <div class="campo-assin">Empresa: {{ r.obra.rt_carimbo[3] }}</div>
-      {# ⚑ OS MESMOS QUATRO CAMPOS DO OUTRO LADO (08/12/2026): profissional,
-         título, conselho e registro. O formulário do órgão separa o nome do
-         registro em linhas próprias, então aqui o título acompanha o nome e
-         o conselho acompanha o número — mas a informação é a mesma. #}
-      {# ⚑ AS TRÊS LINHAS DO CARIMBO, encaixadas nos rótulos do formulário
-         DELES: o nome e o título na linha do responsável técnico, o
-         "Conselho - Registro" na linha do registro. #}
-      <div class="campo-assin" style="margin-top:12pt">Responsável técnico:
-        {{ r.obra.rt_carimbo[0] }}
-        {%- if r.obra.rt_carimbo[1] %} · {{ r.obra.rt_carimbo[1] }}{% endif %}</div>
-      <div class="campo-assin" style="margin-top:12pt">Nº de Registro profissional:
-        {{ r.obra.rt_carimbo[2] }}</div>
+      <div class="carimbo-org">
+        <b>{{ r.obra.rt_carimbo[0] or "&nbsp;" | safe }}</b>
+        {% if r.obra.rt_carimbo[1] %}<small>{{ r.obra.rt_carimbo[1] }}</small>{% endif %}
+        {% if r.obra.rt_carimbo[2] %}<small>{{ r.obra.rt_carimbo[2] }}</small>{% endif %}
+        {% if r.obra.rt_carimbo[3] %}<small>{{ r.obra.rt_carimbo[3] }}</small>{% endif %}
+      </div>
     </div>
     <div>
       <div class="quem">FISCALIZAÇÃO</div>
-      <div class="campo-assin">Empresa: {{ r.obra.fiscal_carimbo[3] }}</div>
-      {# ⚑ O NOME DE QUEM FISCALIZA VEM DO CADASTRO DA OBRA (07/12/2026),
-       campo "Fiscal do contrato". Antes a linha saía SEMPRE em branco, mesmo
-       com o nome cadastrado — a folha pedia uma assinatura de alguém que ela
-       não sabia nomear. Vazio continua saindo em branco, de propósito: a
-       fiscalização é do contratante, e inventar nome ali seria falsidade. #}
-      <div class="campo-assin" style="margin-top:12pt">Responsável técnico:
-        {{ r.obra.fiscal_carimbo[0] }}
-        {%- if r.obra.fiscal_carimbo[1] %} · {{ r.obra.fiscal_carimbo[1] }}{% endif %}</div>
-      <div class="campo-assin" style="margin-top:12pt">Nº de Registro profissional:
-        {{ r.obra.fiscal_carimbo[2] }}</div>
+      {# ⚑ O NOME DE QUEM FISCALIZA VEM DO CADASTRO DA OBRA, campo "Fiscal do
+         contrato" (07/12/2026). Vazio continua saindo em branco: a
+         fiscalização é do contratante, e inventar nome ali seria falsidade. #}
+      <div class="carimbo-org">
+        <b>{{ r.obra.fiscal_carimbo[0] or "&nbsp;" | safe }}</b>
+        {% if r.obra.fiscal_carimbo[1] %}<small>{{ r.obra.fiscal_carimbo[1] }}</small>{% endif %}
+        {% if r.obra.fiscal_carimbo[2] %}<small>{{ r.obra.fiscal_carimbo[2] }}</small>{% endif %}
+        {% if r.obra.fiscal_carimbo[3] %}<small>{{ r.obra.fiscal_carimbo[3] }}</small>{% endif %}
+      </div>
     </div>
   </div>
 </div>

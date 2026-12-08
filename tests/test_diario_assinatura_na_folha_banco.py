@@ -117,9 +117,11 @@ def test_a_empresa_e_o_orgao_NAO_entram_no_carimbo(
     ⚠️ O CARIMBO TEM TRÊS LINHAS E SÓ ELAS: nome, título,
     "Conselho - Registro". A empresa e o órgão continuam no ALTO da folha.
 
-    No modelo do ÓRGÃO o rótulo "Empresa:" FICA — é campo do formulário
-    deles, e formulário de terceiro se preenche, não se redesenha. O que
-    mudou é quem o preenche: a 4ª linha do carimbo, que é dele.
+    Vale nos TRÊS modelos: o do órgão também passou a ter um carimbo só,
+    em 08/12/2026 — antes era um traço por campo ("Empresa:", "Responsável
+    técnico:", "Nº de Registro profissional:"), o que pedia três assinaturas
+    em vez de uma. Ele: *"várias linhas pra assinar, não tá como um
+    carimbo."*
     """
     from conftest import como
 
@@ -147,3 +149,30 @@ def test_a_frase_antiga_nao_sobrou_em_nenhum_modelo(obra_assinada, app_real):
             f"?de={dia}&ate={dia}&todos=1&modelo={modelo}").get_data(as_text=True)
         assert "Responsável técnico · CREA" not in folha, (
             f"{modelo}: voltou o 'CREA' suposto na frente do número")
+
+
+@pytest.mark.parametrize("modelo", ["bws", "completo", "orgao"])
+def test_cada_lado_tem_UM_traco_para_assinar(obra_assinada, app_real, modelo):
+    """⚑ UM CARIMBO, NÃO UMA FICHA DE PREENCHER — conserto de 08/12/2026.
+
+    O modelo do órgão desenhava um traço por campo, com o rótulo na frente:
+    "Empresa: ___", "Responsável técnico: ___", "Nº de Registro profissional:
+    ___". Na tela parecia só feio; no papel pedia TRÊS assinaturas de cada
+    lado. Ele: *"meu Deus, o carimbo no modelo do órgão tá saindo errado (…)
+    várias linhas pra assinar, não tá como um carimbo."*
+
+    O teste conta os traços: dois blocos, um traço cada.
+    """
+    from conftest import como
+
+    dia = _dia()
+    folha = como(app_real, obra_assinada["usuario"]).get(
+        f"/erp/obras/diario/papel/{obra_assinada['obra']}"
+        f"?de={dia}&ate={dia}&todos=1&modelo={modelo}").get_data(as_text=True)
+    pe = _bloco_das_assinaturas(folha)
+    tracos = pe.count('class="carimbo-org"') + pe.count('class="linha-assin"')
+    assert tracos == 2, (
+        f"{modelo}: {tracos} traços de assinatura no pé da folha — tem de ser "
+        f"um de cada lado, com o carimbo embaixo")
+    # e os rótulos de ficha não voltaram
+    assert "Nº de Registro profissional:" not in pe
