@@ -568,6 +568,29 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 08/12/2026 — O que o cadastro já tem aparece preenchido e se edita (e o "já está no cadastro" que travava)
+
+Ele: *"está dizendo que já tem no cadastro, empresa para registro, mas ao mesmo tempo critica (…) era
+para aparecer e eu poder mudar (…) isso vale para os outros dados também. Ele vai puxar o que está no
+cadastro, mas a gente precisa exibir em tela e permitir a edição."*
+
+- **O defeito:** a tela escondia o campo ("✓ já está no cadastro — não precisa digitar") e o mandava
+  **vazio**. O servidor completava com o cadastro só o campo que **não vinha** (`setdefault`), e o que vinha
+  em branco era recusado por "Falta preencher: Empresa para registro". Agora vazio também é completado
+  (`abrir`).
+- **A tela não esconde mais nada.** Escolhida a pessoa (pela busca, pelo nome ou pelo CPF na readmissão),
+  os valores do cadastro vêm para os campos com "✓ veio do cadastro — confira; se mudou, corrija aqui". O
+  que se digitar ou o documento ler vale mais que o cadastro, e atualiza o cadastro no atendimento.
+- ⚠️ **Muda a decisão de 19/11** ("dado pessoal desce só como 'tem'"), e de forma estreita:
+  - os valores (RG, mãe, endereço) descem só da pessoa **escolhida**, por uma consulta própria
+    (`portal.valores_do_cadastro`, rota `/erp/portal/api/cadastro-da-pessoa`);
+  - essa consulta exige a mesma régua do envio (alcançar a pessoa); na readmissão, só de quem está
+    desligado;
+  - a **busca** continua mandando só a marca, então procurar um nome não traz o RG de ninguém.
+- Readmissão: a empresa e a função do cadastro antigo também vêm, como sugestão editável.
+- Testes: `test_o_que_o_cadastro_tem_aparece_e_o_campo_vazio_nao_trava`,
+  `test_os_valores_do_cadastro_so_descem_de_quem_se_alcanca`. Sem migração.
+
 ### 04/12/2026 (3) — A categoria "Mês" do auxílio virou "Valor Único Mensal"
 
 **Publicado em 04/12/2026, às 17h.** Sem migração.

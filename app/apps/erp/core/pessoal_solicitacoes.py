@@ -607,7 +607,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚠️ CADASTRO não exige pessoa, então este mapa NÃO entra na busca de
         # pessoa do portal (`COLUNAS_JA_NO_CADASTRO`): ninguém lê o RG ou a
         # mãe de outra pessoa procurando pelo nome.
-        "ja_no_cadastro": {c: c for c in CAMPOS_DA_PESSOA},
+        # ⚑ 08/12/2026: a empresa e a função do cadastro antigo também vêm, como
+        # SUGESTÃO editável (a pessoa pode voltar por outra empresa ou noutra
+        # função) — "isso vale para os outros dados também".
+        "ja_no_cadastro": {**{c: c for c in CAMPOS_DA_PESSOA},
+                           "empresa_id": "empresa_id",
+                           "cargo_pleiteado_id": "cargo_id"},
         # ⚑ SE FOR CTPS, A CARTEIRA E O PIS SÃO OBRIGATÓRIOS TAMBÉM. Ele, em
         # 10/11/2026: *"se for CTPS, os dados da carteira são obrigatórios,
         # PIS também."*
@@ -2157,8 +2162,13 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Usuario) -> dict[str, Any]
     ja_tem = o_que_o_cadastro_ja_tem(s, tipo, colaborador_id)
     # O que já estava no cadastro entra no pedido: ele fica completo, e o DP
     # vê o número sem ter de abrir a ficha ao lado.
+    # ⚑ 08/12/2026: "vazio" também conta como "não veio". A tela mandava o
+    # campo em BRANCO (escondido, "já está no cadastro"), o `setdefault` não
+    # o preenchia, e o pedido era recusado por "Falta preencher: Empresa para
+    # registro" — o dono viu as duas frases na mesma tela.
     for campo, valor in ja_tem.items():
-        pedido.setdefault(campo, valor)
+        if not str(pedido.get(campo) or "").strip():
+            pedido[campo] = valor
     exige = exigencias(tipo, pedido, ja_tem, vinculo)
     # ⚑ PEDIDO QUE ACEITA VÁRIOS (dependente) confere CADA UM, e não o corpo.
     # Ele: *"dependente tem que ser um a um, não posso adicionar outro, não,
