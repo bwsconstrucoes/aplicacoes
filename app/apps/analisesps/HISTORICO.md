@@ -12320,6 +12320,10 @@ somente Solicitações de uma conta especifica"*.
     o link "ver em Comprovantes" some (novo global de template `alcanca(tela)`).
 - O Telegram mora na janela do Lote (botão "Lote"): vale para quem tem a tela Lote e é
   operador; quem só tem Solicitações não tem lote para o robô encher.
+- De carona: os dois testes do 13º com o arquivo real (`test_analisesps_folha_decimo.py`)
+  estouravam no GitHub — lá `/root/.claude` existe e é de outro dono, e o `exists()` dá
+  "permissão negada" em vez de "não". Agora sem permissão = arquivo ausente = PULA (o
+  problema 1 do aviso do ERP › HISTORICO de 07/12/2026, "a main está vermelha").
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
