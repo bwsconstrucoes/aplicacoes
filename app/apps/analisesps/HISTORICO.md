@@ -12327,6 +12327,42 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Leva 307 publicada em 08/12/2026** (sem migração). Na suíte desta máquina, só as falhas
+  da biblioteca de criptografia, que falham igual na `main` pura.
+
+#### Leva 307 — O vigia diarista: 1 diária por plantão, o dobrado vale 2, sem acréscimo (08/12/2026)
+
+- O dono: *"Nós temos alguns vigias que são diaristas (…) eles têm uma contabilização dos
+  dias diferentes. E a parte de análise SPs não está preparada (…) pagar esse pessoal que
+  está faltando."* E a regra, depois de perguntado: *"O plantão dobrado, dia e noite,
+  seriam 2 diárias (…) o valor da diária nós já vai ter no cadastro dele, então não
+  precisa multiplicar por 1,5 (…) Ela já considera que ele trabalha a mais. Não tem
+  acréscimo de 10 ou de 20 reais em feriados ou sábados ou domingos."*
+- **O que estava errado:** a função "VIGIA" ficava FORA dos diaristas (a lista "funções
+  sem diária" do ERP, herdada da planilha: `W <> 'VIGIA'`) — esses não recebiam nada. O
+  "VIGIA NOTURNO" recebia como servente (1 por dia, com +10/+20). O plantão dobrado no
+  mesmo dia do ponto (06:00→17:43 e 18:04→06:00) contava 1.
+- **O ponto já entregava o dia certo** (lido, sem mexer nele): o plantão é UM dia, o da
+  entrada (`data_referencia`) — a noite das 18h às 6h não vira dois dias; a folga do
+  12x36 é "Descanso"; a manhã dobrada DEPOIS da noite já é um dia próprio.
+- **A regra nova** (`folha_diaristas.e_vigia_de_plantao`, `plantoes_do_dia`): função que
+  COMEÇA com "VIGIA" (todas as de vigia, inclusive o noturno — que perde os acréscimos,
+  pela regra dele); 1 diária por plantão, pelo valor do cadastro; dobrado = 2 quando o
+  dia tem dois pares de batidas de 10 h ou mais cada, ou 20 h ou mais trabalhadas; sem
+  acréscimo de sábado, domingo e feriado. O resto é a regra de sempre (só dia de DIÁRIA
+  pelo vínculo — RPA ou antes da admissão —, meia abaixo de 7 h na presença parcial).
+- **A lista do ERP NÃO foi mexida** (área do ERP): o "VIGIA" continua escrito lá, mas não
+  alcança mais o vigia de plantão. Ela segue valendo para as outras funções. ⚠️ Achado no
+  caminho, não consertado: salvar a lista VAZIA lá volta ao padrão ("VIGIA") — para tirar o
+  VIGIA de lá de verdade, é mudança no `erp/core/diarias.py`, no chat do ERP.
+- Tela: o selo do excluído virou "função sem diária"; o filtro Situação ganhou "vigia
+  (plantão)"; a ficha do vigia na lista explica a regra.
+- Testes: `test_analisesps_diaristas_vigia.py`; o cenário antigo do "vigia fora" virou
+  PORTEIRO na lista (`test_analisesps_folha_diaristas.py`).
+- **Falta o dono:** abrir a quinzena dos diaristas, filtrar "vigia (plantão)" e conferir um
+  vigia contra o espelho do ponto. Vigia que aparecer "sem diária no período" com presença
+  é o TIPO do cadastro (precisa ser Prestador RPA, ou estar antes da admissão).
+
 - **Levas 305 e 306 publicadas em 08/12/2026, a partir das 13h15 como o dono pediu** (sem
   migração do Análise de SPs; a `main` trouxe as 137 e 138 do Diário, de outro chat, já
   publicadas antes). Na suíte desta máquina, só as falhas da biblioteca de criptografia

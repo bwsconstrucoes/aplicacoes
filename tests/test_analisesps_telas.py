@@ -7073,7 +7073,7 @@ def test_SEM_DIARIA_e_VIGIA_ficam_fora_da_lista_e_o_filtro_mostra(app, monkeypat
     html = cliente.get("/analisesps/folha/diaristas").get_data(as_text=True)
     assert "GERLANIO" in html and "DESMARCADO" in html
     assert "SEMDIARIA" not in html and "OVIGIA" not in html
-    assert "1 sem diária no período" in html and "1 vigia" in html
+    assert "1 sem diária no período" in html and "1 função sem diária" in html
     assert "fora do pagamento" in html
     com_filtro = cliente.get(
         "/analisesps/folha/diaristas?situacao=sem_diaria").get_data(as_text=True)

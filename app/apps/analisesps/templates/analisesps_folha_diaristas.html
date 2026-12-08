@@ -294,6 +294,10 @@
                 {% endfor %}
                 </tbody>
               </table>
+              {% if p.plantao %}
+                <p class="cartao-dica"><b>Vigia:</b> 1 diária por plantão (o dobrado, dia e noite,
+                  vale 2), pelo valor da diária do cadastro, sem acréscimo de sábado, domingo ou feriado.</p>
+              {% endif %}
               {% if p.data_inicio or p.data_admissao %}
                 <p class="cartao-dica">Início {{ p.data_inicio|data_br if p.data_inicio else '—' }}
                   · Admissão {{ p.data_admissao|data_br if p.data_admissao else '—' }}
@@ -314,7 +318,7 @@
             {% if p.desligado and p.pagar %}<span class="selo saindo"
                 title="Desligado no cadastro, com diária no período: entra no pagamento">desligado · a pagar</span>
             {% elif p.desligado %}<span class="selo cancelado">desligado · fora do pagamento</span>
-            {% elif p.vigia %}<span class="selo cancelado">vigia</span>
+            {% elif p.vigia %}<span class="selo cancelado">função sem diária</span>
             {% elif p.sem_diaria %}<span class="selo cancelado">sem diária no período</span>
             {% elif p.impossivel %}<span class="selo risco">cadastro incompleto</span>
             {% elif not p.pagar %}<span class="selo cancelado">fora do pagamento</span>

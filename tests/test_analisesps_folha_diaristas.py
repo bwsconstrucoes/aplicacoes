@@ -143,7 +143,15 @@ def _campos(obra="CREPEOLINDA", presenca="PRESENÇA", horas="08:00"):
 
 
 @pytest.fixture
-def banco_diaristas(banco_analisesps, feriados_ponto):
+def banco_diaristas(banco_analisesps, feriados_ponto, monkeypatch):
+    # ⚠️ 08/12/2026: o VIGIA passou a receber por plantão. A pessoa "da lista das
+    # funções sem diária" deste cenário virou PORTEIRO, com a lista configurada.
+    padrao = fd.acrescimos_configurados
+
+    def _com_porteiro(sessao=None):
+        a = padrao(sessao)
+        return {**a, "sem_diaria": ["PORTEIRO"]}
+    monkeypatch.setattr(fd, "acrescimos_configurados", _com_porteiro)
     # Os feriados vêm do PONTO desde 04/11/2026: o 7 de setembro é gravado lá.
     feriados_ponto.nacional(dt.date(2026, 9, 7), "Independência")
     from app.apps.analisesps.db import conexao
@@ -154,7 +162,7 @@ def banco_diaristas(banco_analisesps, feriados_ponto):
                      " VALUES ('CREPEOLINDA', '50024')")
         for cpf, nome, cargo, fase, saida, valor in [
                 (DIARISTA, "DIARISTA UM", "SERVENTE", "Colaboradores Ativos", None, "100"),
-                (VIGIA, "VIGIA UM", "VIGIA", "Colaboradores Ativos", None, "100"),
+                (VIGIA, "PORTEIRO UM", "PORTEIRO", "Colaboradores Ativos", None, "100"),
                 (SAIU, "SAIU UM", "SERVENTE", "Colaboradores Desligados",
                  dt.date(2026, 9, 10), "100"),
                 (SEM_VALOR, "SEM VALOR", "SERVENTE", "Colaboradores Ativos", None, None)]:
