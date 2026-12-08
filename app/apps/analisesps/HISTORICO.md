@@ -12327,6 +12327,9 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Leva 307 publicada em 08/12/2026** (sem migração). Na suíte desta máquina, só as falhas
+  da biblioteca de criptografia, que falham igual na `main` pura.
+
 #### Leva 307 — O vigia diarista: 1 diária por plantão, o dobrado vale 2, sem acréscimo (08/12/2026)
 
 - O dono: *"Nós temos alguns vigias que são diaristas (…) eles têm uma contabilização dos
