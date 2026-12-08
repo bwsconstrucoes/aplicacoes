@@ -15597,6 +15597,30 @@ def api_portal_inicio():
         return jsonify({"ok": False, "erro": str(e)}), 401
 
 
+@bp.route("/erp/portal/api/cadastro-da-pessoa")
+@permissao_publica("o portal tem autenticação própria, do ponto — ver "
+                   "core/portal.quem_esta")
+def api_portal_cadastro_da_pessoa():
+    """08/12/2026: os valores que o cadastro já tem, da pessoa ESCOLHIDA, para
+    a tela mostrar e deixar corrigir (`portal.valores_do_cadastro`)."""
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            valores = svc_portal.valores_do_cadastro(
+                s, usuario, request.args.get("tipo", ""),
+                colaborador_id=int(request.args.get("id") or 0) or None,
+                cpf="".join(c for c in request.args.get("cpf", "") if c.isdigit()))
+        return jsonify({"ok": True, "valores": valores})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/portal: falha ao trazer o cadastro da pessoa")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/portal/api/pessoas")
 @permissao_publica("o portal tem autenticação própria, do ponto — ver "
                    "core/portal.quem_esta")

@@ -1398,6 +1398,44 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
             for l in linhas]
 
 
+def valores_do_cadastro(s: Session, usuario: Optional[Usuario], tipo: str, *,
+                        colaborador_id: Optional[int] = None,
+                        cpf: str = "") -> dict[str, str]:
+    """⚑ O QUE O CADASTRO JÁ TEM, COM O VALOR, para a tela MOSTRAR e deixar
+    corrigir (08/12/2026). Ele: *"era para aparecer e eu poder mudar (…) isso
+    vale para os outros dados também. Ele vai puxar o que está no cadastro, mas
+    a gente precisa exibir em tela e permitir a edição, porque de repente (…)
+    atualizou e precisa atualizar."*
+
+    Isto muda a decisão de 19/11 (o dado pessoal descia só como "tem"), e de
+    um jeito estreito: os valores descem para UMA pessoa — a ESCOLHIDA — e não
+    na busca, que continua devolvendo só a marca. Quem pede tem de alcançar a
+    pessoa (a régua do envio, `_pode_pela_pessoa`); na readmissão (CADASTRO),
+    só de quem está desligado, como a busca de desligados."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    tipo = str(tipo or "").strip().upper()
+    if tipo not in svc_sp.TIPOS:
+        raise ErroNaoEncontrado("Pessoa não encontrada.")
+    eu = quem_esta(s, usuario)
+    if tipo == "CADASTRO":
+        if cpf:
+            achado = svc_pessoas.conferir_cpf(s, cpf)
+            colaborador_id = achado.get("colaborador_id") \
+                if achado.get("situacao") == "desligado" else None
+        else:
+            outro = s.get(Colaborador, int(colaborador_id or 0))
+            if outro is None or (outro.situacao or "").upper() != "DESLIGADO":
+                colaborador_id = None
+        if not colaborador_id or not pode_pedir_por_outros(s, eu):
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
+    else:
+        if not colaborador_id:
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
+        _pode_pela_pessoa(s, eu, int(colaborador_id))
+    return svc_sp.o_que_o_cadastro_ja_tem(s, tipo, int(colaborador_id))
+
+
 def obras_para_escolher(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]:
     """As obras que aparecem na caixinha do pedido — só as que ela alcança."""
     eu = quem_esta(s, usuario)
