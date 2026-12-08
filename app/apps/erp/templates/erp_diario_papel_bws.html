@@ -139,9 +139,9 @@
     <span class="papel">Fiscalização</span>
   </div></div>
   <div><div class="linha-assin">
+    {# A MESMA FRASE DO LADO DA FISCALIZAÇÃO — ver o modelo completo. #}
     <b>{{ r.obra.responsavel_tecnico or "&nbsp;" | safe }}</b>
-    <small>Responsável técnico
-      {%- if r.obra.crea %} · CREA {{ r.obra.crea }}{% endif %}</small>
+    <small>{{ r.obra.rt_qualificacao or "Responsável técnico" }}</small>
     <small>Data: {{ m.br(p.data) }}</small>
     <span class="papel">Contratada</span>
   </div></div>

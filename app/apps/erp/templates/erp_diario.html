@@ -211,6 +211,9 @@
    obra a modelo. Nós temos modelos e a gente escolhe o modelo que quiser na
    hora de gerar."* A lista vem da regra, não está escrita aqui. #}
 const MODELOS_DO_DIARIO = {{ (modelos_diario or []) | tojson }};
+{# Os conselhos que a gravação aceita — CREA, CAU e RNP. A lista vem da
+   regra, pelo mesmo motivo dos modelos. #}
+const CONSELHOS = {{ (conselhos or []) | tojson }};
 const MODO_FISCAL = {{ 'true' if modo_fiscal else 'false' }};
 const TOKEN_FISCAL = {{ (token or '') | tojson }};
 const FISCAL = {{ (fiscal or {}) | tojson }};
@@ -700,13 +703,15 @@ function blocoDaObra(){
            que faltava era isto: eles não apareciam aqui, então ninguém
            descobria que estavam vazios até o papel sair sem assinatura. #}
         ${celula("Empresa (contratada)", o.empresa_razao || o.empresa)}
-        ${celula("Responsável técnico", o.responsavel_tecnico)}
-        ${celula("Registro profissional", o.crea || o.art_rrt)}
+        {# ⚑ OS MESMOS DOIS PARES DOS DOIS LADOS (08/12/2026), para a ficha
+           mostrar lado a lado o que a folha imprime lado a lado. #}
+        ${celula("Profissional (contratada)", o.responsavel_tecnico)}
+        ${celula("Título e registro do profissional", o.rt_qualificacao)}
         {# ⚑ QUEM FISCALIZA, do lado do contratante (07/12/2026). O campo
            existe no cadastro da obra desde a migração 009 e a importação da
            C. Diários o preenche — o diário é que nunca o lia, e a linha da
            assinatura saía em branco em todas as folhas. #}
-        ${celula("Fiscal do contrato", o.fiscal_do_contrato)}
+        ${celula("Profissional (fiscalização)", o.fiscal_do_contrato)}
         ${celula("Título e registro do fiscal", o.fiscal_qualificacao)}
         ${celula("Contratante", o.contratante)}
       </div>
@@ -771,8 +776,9 @@ function celula(rotulo, valor){
 function faltaParaAssinar(o){
   const falta = [];
   if (!(o.empresa_razao || o.empresa)) falta.push("a empresa");
-  if (!o.responsavel_tecnico) falta.push("o responsável técnico");
-  if (!(o.crea || o.art_rrt)) falta.push("o registro profissional (CREA/CAU ou ART)");
+  if (!o.responsavel_tecnico) falta.push("o profissional");
+  if (!o.rt_titulo) falta.push("o título");
+  if (!o.rt_registro) falta.push("o registro profissional");
   return falta;
 }
 
@@ -835,6 +841,23 @@ async function completarAssinatura(){
 
      ⛑ Vale para todo diálogo desta casa: `largura` acima de 4 quebra a grade
      em vez de alargar o campo. #}
+  {# ⚑ OS MESMOS QUATRO CAMPOS DOS DOIS LADOS — conserto de 08/12/2026.
+
+     Ele, vendo a janela: *"não tem sentido tratar o mesmo assunto com campos
+     diferentes. A informação da empresa difere da da fiscalização. Eu falei.
+     Precisa ter Profissional, Título, Conselho (CREA/CAU/RNP) - Registro. Os
+     campos não batem."* E, fechando: *"Conselho e Registro sai na mesma
+     linha, ok? Não precisa mexer em empresa. Reitero, somente Profissional,
+     Título, Conselho e Registro."*
+
+     O QUE ESTAVA TORTO: a fiscalização ganhou título, conselho e registro
+     separados (migração 136) e a contratada ficou como estava desde a 009 —
+     um nome e UM campo de texto com conselho e número juntos. Mesmo assunto,
+     duas descrições, e as duas saem na mesma folha, uma ao lado da outra.
+
+     A EMPRESA, A ART E O CONTRATANTE FICAM (*"não precisa mexer em
+     empresa"*): são dados da OBRA, não da pessoa. Por isso abrem cada bloco,
+     separados dos quatro campos de quem assina. #}
   const campos = [];
   campos.push({tipo: "secao", rotulo: "Pela empresa contratada"});
   if (empresas.length) {
@@ -844,53 +867,52 @@ async function completarAssinatura(){
                  opcoes: [{valor: "", rotulo: "— escolha —"}].concat(
                    empresas.map(x => ({valor: String(x.id),
                                        rotulo: x.nome_fantasia || x.razao_social}))),
-                 dica: "É a empresa do contrato. Ela assina o diário e é por "
-                     + "ela que saem a nota e a cotação."});
+                 dica: "É a empresa do contrato — sai na folha e na nota."});
   }
   campos.push(
-    {nome: "responsavel_tecnico", rotulo: "Responsável técnico", largura: 2,
-     valor: o.responsavel_tecnico || "", exemplo: "Eng. Fulano de Tal"},
-    {nome: "crea_obra", rotulo: "CREA/CAU do responsável", largura: 2,
-     valor: o.crea || "", exemplo: "PE-180.442/D"},
     {nome: "art_rrt", rotulo: "ART/RRT da obra", largura: 2,
      valor: o.art_rrt || "",
-     dica: "Sai no papel quando não há CREA preenchido."},
-    {# ⚑ O OUTRO LADO DA FOLHA (07/12/2026). Ele: *"tem onde cadastrar o
-       responsável pela fiscalização também? (…) eu quero poder preencher os
-       dados da fiscalização."* Tinha onde — no cadastro da obra —, e o
-       diário não usava. Agora o atalho preenche os dois lados de uma vez,
-       que é como a folha é lida: contratada de um lado, fiscalização do
-       outro. #}
-    {tipo: "secao", rotulo: "Pela fiscalização"},
-    {nome: "engenheiro_fiscal", rotulo: "Fiscal do contrato", largura: 2,
-     valor: o.fiscal_do_contrato || "", exemplo: "Eng. Beltrana de Tal",
-     dica: "Quem assina pela FISCALIZAÇÃO, do lado do contratante."},
-    {nome: "fiscal_titulo", rotulo: "Título do fiscal", largura: 2,
-     valor: o.fiscal_titulo || "",
-     exemplo: "Engenheiro Civil · Fiscal de obras"},
-    {# ⚑ O CONSELHO É LISTA, NÃO TEXTO LIVRE (07/12/2026). Ele: *"o registro
-       pode ser do CREA, pode ser do CAU."* Digitado à mão, a mesma obra
+     dica: "Da obra, não da pessoa — sai no fim da linha."},
+    {nome: "responsavel_tecnico", rotulo: "Profissional", largura: 2,
+     valor: o.responsavel_tecnico || "", exemplo: "Fulano de Tal"},
+    {nome: "rt_titulo", rotulo: "Título", largura: 2,
+     valor: o.rt_titulo || "", exemplo: "Engenheiro Civil"},
+    {# ⚑ O CONSELHO É LISTA, NÃO TEXTO LIVRE. Digitado à mão, a mesma obra
        sairia com "crea", "CREA/PE" e "Crea" em folhas diferentes — e é uma
-       folha que a fiscalização assina. #}
-    {nome: "fiscal_conselho", rotulo: "Conselho", tipo: "select", largura: 1,
-     valor: o.fiscal_conselho || "",
+       folha que a fiscalização assina. O RNP é uma das opções desde
+       08/12/2026: *"Conselho (CREA/CAU/RNP)"*. #}
+    {nome: "rt_conselho", rotulo: "Conselho", tipo: "select", largura: 1,
+     valor: o.rt_conselho || "",
      opcoes: [{valor: "", rotulo: "—"}].concat(
-       ["CREA", "CAU", "CFT", "Outro"].map(x => ({valor: x, rotulo: x})))},
-    {nome: "fiscal_registro", rotulo: "Registro profissional", largura: 1,
-     valor: o.fiscal_registro || "", exemplo: "PE-180.442/D"},
-    {nome: "fiscal_rnp", rotulo: "RNP", largura: 2,
-     valor: o.fiscal_rnp || "", exemplo: "1234567890",
-     dica: "Registro Nacional de Profissionais — acompanha a pessoa quando "
-         + "ela troca de estado. Fica junto do registro do conselho, nunca "
-         + "no lugar dele."});
-  {# A EMPRESA e o CONTRATANTE continuam só para quem configura: a primeira
-     manda na nota e na cotação, o segundo decide o MODELO da folha. Nenhum
-     dos dois é prática da obra. #}
+       CONSELHOS.map(x => ({valor: x, rotulo: x})))},
+    {nome: "rt_registro", rotulo: "Registro", largura: 1,
+     valor: o.rt_registro || "", exemplo: "PE-180.442/D"},
+
+    {tipo: "secao", rotulo: "Pela fiscalização"});
+  {# O CONTRATANTE continua só para quem configura: é ele que decide o MODELO
+     da folha, e isso não é prática da obra. #}
   if (PODE_CONFIGURAR) {
+    {# ⚠️ A LINHA INTEIRA, e não meia: com meia linha o "Profissional" da
+       fiscalização subia para o lado do contratante e os quatro campos
+       deixavam de ficar na MESMA posição dos quatro da contratada — que é
+       justamente o que ele enxergou ("os campos não batem"). Ocupando a
+       linha toda, os dois blocos ficam campo a campo um embaixo do outro. #}
     campos.push({nome: "cliente", rotulo: "Contratante (órgão)", largura: 4,
                  valor: o.contratante || "",
                  dica: "É ele que decide o modelo da folha."});
   }
+  campos.push(
+    {nome: "engenheiro_fiscal", rotulo: "Profissional", largura: 2,
+     valor: o.fiscal_do_contrato || "", exemplo: "Beltrana de Tal",
+     dica: "Quem assina pela FISCALIZAÇÃO, do lado do contratante."},
+    {nome: "fiscal_titulo", rotulo: "Título", largura: 2,
+     valor: o.fiscal_titulo || "", exemplo: "Engenheira Civil"},
+    {nome: "fiscal_conselho", rotulo: "Conselho", tipo: "select", largura: 1,
+     valor: o.fiscal_conselho || "",
+     opcoes: [{valor: "", rotulo: "—"}].concat(
+       CONSELHOS.map(x => ({valor: x, rotulo: x})))},
+    {nome: "fiscal_registro", rotulo: "Registro", largura: 1,
+     valor: o.fiscal_registro || "", exemplo: "CE-45.678/D"});
 
   const r = await perguntar({
     titulo: "Quem assina o diário desta obra",

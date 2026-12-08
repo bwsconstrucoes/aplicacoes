@@ -412,10 +412,11 @@ def _cabecalho(f: Folha, r: dict[str, Any], p: dict[str, Any]) -> None:
 def _assinaturas(f: Folha, r: dict[str, Any]) -> None:
     o = r["obra"]
     f.assinaturas(
+        # ⚑ A MESMA FRASE DOS DOIS LADOS (08/12/2026): profissional, título,
+        # conselho e registro. Montada uma vez em `diario.py` — aqui só se lê,
+        # senão o Excel e o papel divergem no primeiro ajuste.
         [o.get("responsavel_tecnico") or " ",
-         "Responsável técnico"
-         + (f" · CREA {o['crea']}" if o.get("crea") else "")
-         + (f" · ART {o['art_rrt']}" if o.get("art_rrt") else ""),
+         o.get("rt_qualificacao") or "Responsável técnico",
          o.get("empresa_razao") or o.get("empresa") or "",
          "CONTRATADA"],
         # ⚑ O NOME DE QUEM FISCALIZA vem do cadastro da obra, campo "Fiscal
