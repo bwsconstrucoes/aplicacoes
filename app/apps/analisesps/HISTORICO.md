@@ -12302,6 +12302,27 @@ somente Solicitações de uma conta especifica"*.
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
 
+#### Leva 306 — Quem não é administrador: o campo de soltar comprovantes (08/12/2026)
+
+- O dono: *"As últimas funcionalidades criadas, aquela de compartilhar o grupo, o WhatsApp
+  e etc., outros usuários que não são admin não estão conseguindo fazer. Aproveita e vê se
+  aquele negócio de conectar ao Telegram também está compartilhado para a pessoa que tem
+  acesso à parte de solicitações e lote."*
+- Percorrido com um cadastro comum (Solicitações + Lote, operador, sem a tela
+  Comprovantes) — `tests/test_analisesps_nao_mestre_banco.py`:
+  - Compartilhar o lote, Relatório completo → "Enviar pelo WhatsApp", Ligar ao Telegram e
+    Gerar Pix: FUNCIONAM. Os quatro exigem a marcação "operador" (como o Encaminhar desde
+    10/10) — para quem é Consulta os botões não aparecem. Não mudei isso.
+  - **O DEFEITO**: o campo "Solte os comprovantes aqui" (Lote, Solicitações, QR Codes)
+    mandava para a rota da tela Comprovantes, que só abria para quem tinha ESSA tela →
+    "não encontrado". Agora abre também com Solicitações ou Lote (`auth.TELA_DA_ROTA`). Sem
+    a tela Comprovantes, o recado diz que o resultado aparece "para quem cuida da baixa" e
+    o link "ver em Comprovantes" some (novo global de template `alcanca(tela)`).
+- O Telegram mora na janela do Lote (botão "Lote"): vale para quem tem a tela Lote e é
+  operador; quem só tem Solicitações não tem lote para o robô encher.
+- Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
+  se for "o botão não aparece", a causa é a marcação de operador no cadastro.
+
 #### Leva 305 — DC: "Limpar as repetidas" da aba Data (07/12/2026)
 
 - O dono: *"Tem algumas SPs que é como se estivessem travadas (…) está vindo duplicada. E

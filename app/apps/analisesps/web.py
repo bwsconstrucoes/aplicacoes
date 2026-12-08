@@ -446,6 +446,14 @@ def _endereco_de_volta():
     return request.path + ("?" + urlencode(ficam) if ficam else "")
 
 
+@bp.app_template_global("alcanca")
+def _alcanca(tela: str) -> bool:
+    """A pessoa logada abre esta tela? (08/12/2026) — para a página não oferecer um
+    link que responde "não encontrado"."""
+    permitidas = auth.telas_permitidas()
+    return permitidas is None or tela in permitidas
+
+
 @bp.app_template_global("quem_e")
 def _quem_e(cpf, diarista=False):
     """A linha de baixo do nome nas telas de pagamento: cargo · contrato · admissão
@@ -8988,9 +8996,16 @@ def enviar_comprovantes():
         # do que fingir que já está processando.
         tarefas.disparar("comprovantes", disparo=quem or "comprovantes")
 
-    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece "
-             + ("na tela Comprovantes" if do_lote else "aqui embaixo")
-             + "; pode fechar a tela." if aceitos else "")
+    # Quem soltou pela tela de Solicitações ou do Lote pode não ter a tela
+    # Comprovantes (08/12/2026): aí o recado não manda para onde ele não abre.
+    if not do_lote:
+        onde = "aqui embaixo"
+    elif _alcanca("comprovantes"):
+        onde = "na tela Comprovantes"
+    else:
+        onde = "para quem cuida da baixa, na tela Comprovantes"
+    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece {onde}; "
+             "pode fechar a tela." if aceitos else "")
     if recusados:
         aviso = (aviso + " " if aviso else "") + " ".join(recusados)
     return _voltar(aviso)

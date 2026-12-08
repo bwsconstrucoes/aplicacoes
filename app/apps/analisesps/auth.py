@@ -511,7 +511,10 @@ TELA_DA_ROTA = {
     "analisesps.pagina_do_comprovante": ("comprovantes",),
     "analisesps.comprovantes_pendentes": ("comprovantes",),
     "analisesps.reenviar_comprovantes": ("comprovantes",),
-    "analisesps.enviar_comprovantes": ("comprovantes",),
+    # 08/12/2026: o campo de soltar comprovantes mora também no Lote, nas
+    # Solicitações e nos QR Codes (que abrem com uma das duas). Só com a tela
+    # Comprovantes, quem tinha só aquelas via o campo e levava "não encontrado".
+    "analisesps.enviar_comprovantes": ("comprovantes", "solicitacoes", "lote"),
     "analisesps.estado_comprovantes": ("comprovantes",),
     "analisesps.reprocessar_comprovante": ("comprovantes",),
     "analisesps.relatorio": ("relatorio",),
