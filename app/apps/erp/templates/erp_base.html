@@ -1871,6 +1871,50 @@ document.addEventListener("click", ev => {
   abrirSolicitacaoNaJanela(a.dataset.abrirSdp);
 });
 
+{# ⚑ O CADASTRO DA OBRA POR CIMA DA TELA QUE VOCÊ ESTÁ (08/12/2026).
+
+   Ele, no diário: *"quando eu clico abrir o cadastro desta obra, ele está
+   abrindo uma nova aba para poder abrir o modal, quando ele deveria abrir o
+   modal aqui mesmo, em cima da tela do diário."*
+
+   ⚠️ É A MESMA QUEIXA DE 17/11, a que criou o modo embutido — ali era o
+   ponto mandando para a tela de Pessoal. A obra tinha ficado de fora.
+
+   Reusa o que já existe, não inventa tela nova: a PRÓPRIA tela de Obras,
+   servida com `?embutido=1` dentro de um quadro. Quem manda na ficha
+   continua sendo ela; aqui só se abre a janela e se escuta o "fechei". #}
+let _JANELA_DA_OBRA = null;
+
+function abrirCadastroDeObraNaJanela(obraId, aba){
+  if (!obraId) return;
+  if (!_JANELA_DA_OBRA) {
+    _JANELA_DA_OBRA = document.createElement("dialog");
+    _JANELA_DA_OBRA.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DA_OBRA);
+    _JANELA_DA_OBRA.addEventListener("close", () => {
+      _JANELA_DA_OBRA.innerHTML = "";
+      document.dispatchEvent(new CustomEvent("bws-obra-fechou"));
+    });
+  }
+  {# Sem cabeçalho próprio: a ficha da obra lá dentro já tem título e
+     "Fechar" — duas molduras uma dentro da outra confundem. #}
+  const q = aba ? `&aba=${encodeURIComponent(aba)}` : "";
+  _JANELA_DA_OBRA.innerHTML = `<iframe src="/erp/obras?obra=${encodeURIComponent(obraId)}&embutido=1${q}"
+    title="cadastro da obra" style="width:100%; height:100%; border:0; background:#fff"></iframe>`;
+  _JANELA_DA_OBRA.showModal();
+}
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || d.tipo !== "bws-obra" || d.acao !== "fechar") return;
+  if (_JANELA_DA_OBRA && _JANELA_DA_OBRA.open) _JANELA_DA_OBRA.close();
+});
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-abrir-obra]");
+  if (!a) return;
+  ev.preventDefault();
+  abrirCadastroDeObraNaJanela(a.dataset.abrirObra, a.dataset.obraAba);
+});
+
 function blocoDoQueVoltou(p){
   const rs = p.respostas || [], ds = p.documentos_que_voltaram || [];
   if (!rs.length && !ds.length) return "";

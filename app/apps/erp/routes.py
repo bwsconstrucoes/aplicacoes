@@ -1278,8 +1278,15 @@ def pagina_obras():
     # core/diario.py e é a mesma que o papel usa. Repetida aqui, um modelo
     # novo apareceria na impressão e não no cadastro.
     from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
+    # 08/12/2026: `?embutido=1` — só a ficha da obra, para abrir POR CIMA de
+    # outra tela (`abrirCadastroDeObraNaJanela`, no erp_base). Ele, vendo o
+    # diário mandá-lo para outra aba: *"quando eu clico abrir o cadastro
+    # desta obra, ele está abrindo uma nova aba (…) quando ele deveria abrir
+    # o modal aqui mesmo, em cima da tela do diário."* É a mesma queixa de
+    # 17/11, que criou o modo embutido — faltava a obra entrar nele.
     return render_template(
         "erp_obras.html",
+        embutido=request.args.get("embutido") == "1",
         modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
         **_contexto("obras"))
 

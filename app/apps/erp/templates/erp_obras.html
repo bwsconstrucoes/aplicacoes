@@ -1867,6 +1867,17 @@ carregar().then(() => {
     + "ou está fora das obras que você acompanha.", "erro");
 });
 
+{# 08/12/2026: aberta DENTRO de outra tela (`abrirCadastroDeObraNaJanela`,
+   no erp_base), fechar a ficha fecha a janela de fora — senão sobraria a
+   tela vazia. Mesmo contrato da solicitação do DP. #}
+{% if embutido %}
+els("dlg").addEventListener("close", () => {
+  if (window.parent !== window) {
+    window.parent.postMessage({tipo: "bws-obra", acao: "fechar"}, location.origin);
+  }
+});
+{% endif %}
+
 // Excel e PDF do que está na tela, com os filtros no cabeçalho.
 botoesDeExportar("exportar");
 </script>

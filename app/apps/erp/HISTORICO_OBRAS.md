@@ -33,6 +33,29 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 08/12/2026 (tarde) — o cadastro da obra abre POR CIMA do diário, não em outra aba
+
+Ele: *"quando eu clico abrir o cadastro desta obra, ele está abrindo uma nova
+aba para poder abrir o modal, quando ele deveria abrir o modal aqui mesmo, em
+cima da tela do diário."*
+
+⚠️ **É A MESMA QUEIXA DE 17/11/2026**, a que criou o **modo embutido** — ali
+era o ponto mandando para a tela de Pessoal. A obra tinha ficado de fora, e
+ninguém notou por três semanas: o defeito não dá erro, a tela abre, só abre
+no lugar errado.
+
+**Reusou o que já existia**, não inventou tela nova: a PRÓPRIA tela de Obras,
+servida com `?embutido=1` dentro de um quadro, exatamente como a solicitação
+do DP (02/12). São três telas com o mesmo mecanismo agora — pessoa,
+solicitação e obra. **Quem escrever a quarta copia, não inventa outro.**
+
+⚑ Um teste novo (`test_telas_abrem_sem_sair_da_tela.py`) guarda isso, porque
+nenhum teste olhava: ele cobra o `data-abrir-obra` e proíbe o `target=_blank`
+de volta.
+
+**Sem migração.**
+
+
 ### 08/12/2026 — ADITIVOS: apagar, campos por tipo, e EXECUÇÃO ≠ VIGÊNCIA (migração 140)
 
 ⚠️ **TEM MIGRAÇÃO (140): apertar "Aplicar atualizações do banco" no mesmo
