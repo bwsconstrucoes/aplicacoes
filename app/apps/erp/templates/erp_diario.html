@@ -852,6 +852,13 @@ async function completarAssinatura(){
        CONSELHOS.map(x => ({valor: x, rotulo: x})))},
     {nome: "rt_registro", rotulo: "Registro", largura: 1,
      valor: o.rt_registro || "", exemplo: "PE-180.442/D"},
+    {# ⚑ A QUARTA LINHA, LIVRE E OPCIONAL (08/12/2026). Ele, depois de ver a
+       empresa e o órgão saindo sozinhos no carimbo: *"coloca a quarta linha
+       como opcional. Daí caso eu queira, coloco o órgão ou a empresa."*
+       Em branco, o carimbo sai com três linhas. #}
+    {nome: "rt_linha_extra", rotulo: "4ª linha (opcional)", largura: 2,
+     valor: o.rt_linha_extra || "", exemplo: "BWS Construções e Serviços Ltda",
+     dica: "Sai embaixo do registro. Em branco, não sai nada."},
 
     {tipo: "secao", rotulo: "Pela fiscalização"},
     {nome: "engenheiro_fiscal", rotulo: "Profissional", largura: 2,
@@ -864,7 +871,11 @@ async function completarAssinatura(){
      opcoes: [{valor: "", rotulo: "—"}].concat(
        CONSELHOS.map(x => ({valor: x, rotulo: x})))},
     {nome: "fiscal_registro", rotulo: "Registro", largura: 1,
-     valor: o.fiscal_registro || "", exemplo: "CE-45.678/D"}];
+     valor: o.fiscal_registro || "", exemplo: "CE-45.678/D"},
+    {nome: "fiscal_linha_extra", rotulo: "4ª linha (opcional)", largura: 2,
+     valor: o.fiscal_linha_extra || "",
+     exemplo: "Prefeitura Municipal de Fortaleza",
+     dica: "Sai embaixo do registro. Em branco, não sai nada."}];
 
   const r = await perguntar({
     titulo: "Quem assina o diário desta obra",

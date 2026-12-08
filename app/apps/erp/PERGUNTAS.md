@@ -3791,6 +3791,8 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quem mudou quem assina a obra X, quando? *(fica em eventos, ação
   `assinaturas_do_diario`)*
 - Quantas obras usam CREA, quantas CAU e quantas RNP?
+- Quais obras têm a **4ª linha do carimbo** preenchida, e com o quê? *(é
+  livre: pode ser a empresa, o órgão, a unidade ou outra coisa)*
 
 ### ⚠️ Palavras que mudam a resposta
 

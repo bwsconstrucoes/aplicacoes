@@ -255,7 +255,9 @@ def _consulta_opcional(s: Session, sql: str, **params):
 # de texto livre, mantido para não perder o que já estava digitado.
 CAMPOS_DA_ASSINATURA = (
     "responsavel_tecnico", "rt_titulo", "rt_conselho", "rt_registro",
+    "rt_linha_extra",
     "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho", "fiscal_registro",
+    "fiscal_linha_extra",
     "crea_obra", "art_rrt",
 )
 
@@ -349,6 +351,13 @@ def carimbo(o: Any, prefixo: str) -> list[str]:
         Nome
         Título
         Conselho - Registro
+        (quarta linha, opcional — migração 138)
+
+    ⚑ A QUARTA LINHA É LIVRE E NASCE VAZIA. Ela existe porque a empresa e o
+    órgão saíam no carimbo por inércia, e ele mandou tirar: *"faz uma coisa.
+    Coloca a quarta linha como opcional. Daí caso eu queira, coloco o órgão
+    ou a empresa."* Campo livre e não chavinha "mostrar a empresa" porque ele
+    disse "o órgão OU a empresa" — e amanhã pode ser outra coisa.
 
     ⚑ POR QUE UMA LISTA E NÃO UMA FRASE: os três modelos de papel e o Excel
     da casa imprimem as mesmas três linhas. Montada em quatro lugares, a
@@ -368,7 +377,8 @@ def carimbo(o: Any, prefixo: str) -> list[str]:
     """
     nome = _ler(o, "responsavel_tecnico" if prefixo == "rt_"
                 else "engenheiro_fiscal")
-    return [nome, _ler(o, prefixo + "titulo"), registro_em_linha(o, prefixo)]
+    return [nome, _ler(o, prefixo + "titulo"), registro_em_linha(o, prefixo),
+            _ler(o, prefixo + "linha_extra")]
 
 
 def qualificacao_do_fiscal(o: Any) -> str:
@@ -425,7 +435,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
                -- lido porque é o campo antigo de texto livre, que a tela de
                -- cadastro da obra ainda mostra.
                o.responsavel_tecnico, o.rt_titulo, o.rt_conselho,
-               o.rt_registro, o.crea_obra, o.art_rrt,
+               o.rt_registro, o.rt_linha_extra, o.crea_obra, o.art_rrt,
                o.municipio, o.uf, o.endereco, o.numero_endereco, o.bairro,
                -- O CONTRATANTE, que é quem manda no modelo do papel
                o.cliente, o.cnpj_cliente, o.orgao_resumido,
@@ -439,7 +449,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
                -- também? (…) eu quero poder preencher os dados da
                -- fiscalização."* Tinha onde; faltava usar.
                o.engenheiro_fiscal, o.fiscal_titulo,
-               o.fiscal_conselho, o.fiscal_registro,
+               o.fiscal_conselho, o.fiscal_registro, o.fiscal_linha_extra,
                (o.contratante_logo IS NOT NULL) AS tem_logo_contratante,
                -- A EMPRESA que executa: o nome e o CNPJ que assinam o diário
                e.id AS empresa_id, e.razao_social, e.nome_fantasia,
@@ -483,6 +493,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         "rt_titulo": o["rt_titulo"] or "",
         "rt_conselho": o["rt_conselho"] or "",
         "rt_registro": o["rt_registro"] or "",
+        "rt_linha_extra": o["rt_linha_extra"] or "",
         "crea": o["crea_obra"] or "",
         "art_rrt": o["art_rrt"] or "",
         "municipio": o["municipio"] or "", "uf": o["uf"] or "",
@@ -499,6 +510,7 @@ def cabecalho(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
         "fiscal_titulo": o["fiscal_titulo"] or "",
         "fiscal_conselho": o["fiscal_conselho"] or "",
         "fiscal_registro": o["fiscal_registro"] or "",
+        "fiscal_linha_extra": o["fiscal_linha_extra"] or "",
         # ⚑ A LINHA PRONTA, montada num lugar só. Ela sai embaixo do nome em
         # cinco lugares (três modelos de papel, o Excel da casa e o
         # formulário do PMF); cinco versões da mesma frase divergiriam no

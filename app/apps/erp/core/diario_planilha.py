@@ -339,11 +339,15 @@ class Folha:
 # função: vem do cadastro da obra, exatamente como no PDF.
 # ---------------------------------------------------------------------------
 def _carimbo(o: dict[str, Any], chave: str, padrao: str,
-             quem: str, papel: str) -> list[str]:
+             papel: str) -> list[str]:
     """As linhas de uma assinatura na planilha, na ordem em que saem.
 
-    Nome, título e "Conselho - Registro" vêm prontos de `diario.carimbo`; a
-    empresa (ou o órgão) e o papel fecham o bloco, como no papel.
+    Nome, título e "Conselho - Registro" vêm prontos de `diario.carimbo`; o
+    papel (CONTRATADA / FISCALIZAÇÃO) fecha o bloco, como na folha.
+
+    ⚠️ A EMPRESA E O ÓRGÃO SAÍRAM DAQUI em 08/12/2026. Ele: *"cacete, ainda
+    tá saindo a empresa e o órgão?"* O carimbo tem TRÊS linhas e só elas. Os
+    dois continuam no ALTO da folha, que é onde sempre estiveram.
 
     ⚠️ A PRIMEIRA LINHA NUNCA É VAZIA porque é ela que leva o traço da
     assinatura: célula sem conteúdo nenhum perde a borda de cima no Excel, e
@@ -352,7 +356,7 @@ def _carimbo(o: dict[str, Any], chave: str, padrao: str,
     """
     linhas = list(o.get(chave) or ["", "", ""])
     corpo = [x for x in linhas[1:] if x] or [padrao]
-    return [linhas[0] or " "] + corpo + [quem, papel]
+    return [linhas[0] or " "] + corpo + [papel]
 
 
 def _br(iso: Any) -> str:
@@ -435,11 +439,9 @@ def _assinaturas(f: Folha, r: dict[str, Any]) -> None:
         #
         # ⚠️ Vazio sai EM BRANCO, de propósito: a folha é assinada à mão, e
         # inventar o que não está cadastrado seria falsidade.
-        _carimbo(o, "rt_carimbo", "Responsável técnico",
-                 o.get("empresa_razao") or o.get("empresa") or "",
-                 "CONTRATADA"),
+        _carimbo(o, "rt_carimbo", "Responsável técnico", "CONTRATADA"),
         _carimbo(o, "fiscal_carimbo", "Fiscal do contrato",
-                 o.get("contratante") or "", "CONTRATANTE · FISCALIZAÇÃO"))
+                 "CONTRATANTE · FISCALIZAÇÃO"))
 
 
 def _corpo_completo(f: Folha, r: dict[str, Any], p: dict[str, Any]) -> None:

@@ -95,6 +95,46 @@ def test_os_dois_lados_saem_com_titulo_conselho_e_registro(
         f"{modelo}: a ART voltou para a linha de quem assina")
 
 
+def _bloco_das_assinaturas(folha: str) -> str:
+    """Só o pé da folha, onde ficam os dois carimbos.
+
+    ⚠️ PRECISA SER UM PEDAÇO, não a folha inteira: a empresa e o órgão
+    continuam impressos no ALTO (é lá que sempre estiveram), então procurar
+    o nome deles na folha toda não prova nada.
+    """
+    i = folha.find('class="assinaturas"')
+    if i < 0:                                  # o modelo do órgão usa outra
+        i = folha.find('class="assin-org"')    # moldura, que é a dele
+    assert i > 0, "a folha perdeu o bloco das assinaturas"
+    return folha[i:]
+
+
+@pytest.mark.parametrize("modelo", ["bws", "completo", "orgao"])
+def test_a_empresa_e_o_orgao_NAO_entram_no_carimbo(
+        obra_assinada, app_real, modelo):
+    """Ele, vendo a folha: *"cacete, ainda tá saindo a empresa e o órgão?"*
+
+    ⚠️ O CARIMBO TEM TRÊS LINHAS E SÓ ELAS: nome, título,
+    "Conselho - Registro". A empresa e o órgão continuam no ALTO da folha.
+
+    No modelo do ÓRGÃO o rótulo "Empresa:" FICA — é campo do formulário
+    deles, e formulário de terceiro se preenche, não se redesenha. O que
+    mudou é quem o preenche: a 4ª linha do carimbo, que é dele.
+    """
+    from conftest import como
+
+    dia = _dia()
+    folha = como(app_real, obra_assinada["usuario"]).get(
+        f"/erp/obras/diario/papel/{obra_assinada['obra']}"
+        f"?de={dia}&ate={dia}&todos=1&modelo={modelo}").get_data(as_text=True)
+    pe = _bloco_das_assinaturas(folha)
+    assert "Obra das assinaturas" not in pe
+    assert "PREFEITURA DE TAL" not in pe, (
+        f"{modelo}: o órgão voltou para o carimbo")
+    # e o que TEM de estar continua lá
+    assert "Fulano de Tal" in pe and "CREA - PE-180.442/D" in pe
+
+
 def test_a_frase_antiga_nao_sobrou_em_nenhum_modelo(obra_assinada, app_real):
     """As palavras fixas "Responsável técnico ·" seguidas de um CREA suposto
     eram o defeito. Se voltarem, os dois lados tornam a divergir."""

@@ -217,7 +217,14 @@
   <div class="assin-org">
     <div>
       <div class="quem">CONTRATADA</div>
-      <div class="campo-assin">Empresa: {{ r.obra.empresa_razao or r.obra.empresa or "" }}</div>
+      {# ⚑ O "Empresa:" É CAMPO DO FORMULÁRIO DELES, e por isso o rótulo fica.
+         O que mudou em 08/12/2026 é QUEM o preenche: era a empresa do
+         cadastro, posta ali sozinha; agora é a 4ª linha do carimbo, que é
+         livre e opcional. Ele: *"coloca a quarta linha como opcional. Daí
+         caso eu queira, coloco o órgão ou a empresa."* Em branco, a linha
+         sai em branco — e o formulário deles tem espaço para preencher à
+         mão, que é como ele sempre foi usado. #}
+      <div class="campo-assin">Empresa: {{ r.obra.rt_carimbo[3] }}</div>
       {# ⚑ OS MESMOS QUATRO CAMPOS DO OUTRO LADO (08/12/2026): profissional,
          título, conselho e registro. O formulário do órgão separa o nome do
          registro em linhas próprias, então aqui o título acompanha o nome e
@@ -233,7 +240,7 @@
     </div>
     <div>
       <div class="quem">FISCALIZAÇÃO</div>
-      <div class="campo-assin">Empresa: {{ r.obra.contratante or "" }}</div>
+      <div class="campo-assin">Empresa: {{ r.obra.fiscal_carimbo[3] }}</div>
       {# ⚑ O NOME DE QUEM FISCALIZA VEM DO CADASTRO DA OBRA (07/12/2026),
        campo "Fiscal do contrato". Antes a linha saía SEMPRE em branco, mesmo
        com o nome cadastrado — a folha pedia uma assinatura de alguém que ela

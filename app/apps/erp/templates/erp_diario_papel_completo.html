@@ -132,7 +132,12 @@
     {% if r.obra.rt_carimbo[1] %}<small>{{ r.obra.rt_carimbo[1] }}</small>{% endif %}
     {% if r.obra.rt_carimbo[2] %}<small>{{ r.obra.rt_carimbo[2] }}</small>
     {% elif not r.obra.rt_carimbo[1] %}<small>Responsável técnico</small>{% endif %}
-    <small>{{ r.obra.empresa_razao or r.obra.empresa or "" }}</small>
+    {# ⚠️ A EMPRESA E O ÓRGÃO SAÍRAM DAQUI em 08/12/2026. Ele: *"cacete,
+       ainda tá saindo a empresa e o órgão? (…) coloca a quarta linha como
+       opcional. Daí caso eu queira, coloco o órgão ou a empresa."* A quarta
+       linha é livre, nasce vazia, e é ele quem decide o que vai nela. Os
+       dois continuam impressos no ALTO da folha, de onde nunca saíram. #}
+    {% if r.obra.rt_carimbo[3] %}<small>{{ r.obra.rt_carimbo[3] }}</small>{% endif %}
     <span class="papel">Contratada</span>
   </div></div>
   <div><div class="linha-assin">
@@ -148,7 +153,7 @@
     {% if r.obra.fiscal_carimbo[1] %}<small>{{ r.obra.fiscal_carimbo[1] }}</small>{% endif %}
     {% if r.obra.fiscal_carimbo[2] %}<small>{{ r.obra.fiscal_carimbo[2] }}</small>
     {% elif not r.obra.fiscal_carimbo[1] %}<small>Fiscal do contrato</small>{% endif %}
-    <small>{{ r.obra.contratante or "" }}</small>
+    {% if r.obra.fiscal_carimbo[3] %}<small>{{ r.obra.fiscal_carimbo[3] }}</small>{% endif %}
     <span class="papel">Contratante · fiscalização</span>
   </div></div>
 </div>

@@ -140,6 +140,7 @@
     {% if r.obra.fiscal_carimbo[1] %}<small>{{ r.obra.fiscal_carimbo[1] }}</small>{% endif %}
     {% if r.obra.fiscal_carimbo[2] %}<small>{{ r.obra.fiscal_carimbo[2] }}</small>
     {% elif not r.obra.fiscal_carimbo[1] %}<small>Fiscal do contrato</small>{% endif %}
+    {% if r.obra.fiscal_carimbo[3] %}<small>{{ r.obra.fiscal_carimbo[3] }}</small>{% endif %}
     <small>Data: ____ / ____ / ________</small>
     <span class="papel">Fiscalização</span>
   </div></div>
@@ -151,6 +152,7 @@
     {% if r.obra.rt_carimbo[1] %}<small>{{ r.obra.rt_carimbo[1] }}</small>{% endif %}
     {% if r.obra.rt_carimbo[2] %}<small>{{ r.obra.rt_carimbo[2] }}</small>
     {% elif not r.obra.rt_carimbo[1] %}<small>Responsável técnico</small>{% endif %}
+    {% if r.obra.rt_carimbo[3] %}<small>{{ r.obra.rt_carimbo[3] }}</small>{% endif %}
     <small>Data: {{ m.br(p.data) }}</small>
     <span class="papel">Contratada</span>
   </div></div>

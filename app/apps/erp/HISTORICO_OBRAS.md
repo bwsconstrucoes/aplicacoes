@@ -68,7 +68,7 @@ Engenheiro Civil                   Engenheira Civil
 CREA - PE-180.442/D                CAU - A12345-6
 ```
 
-### ⚠️ ELE TEVE DE DIZER TRÊS VEZES — e o erro foi de LEITURA, não de código
+### ⚠️ ELE TEVE DE DIZER QUATRO VEZES — e o erro foi de LEITURA, não de código
 
 Isto fica escrito porque é a parte que se repete, não o SQL.
 
@@ -76,12 +76,38 @@ Isto fica escrito porque é a parte que se repete, não o SQL.
 |---|---|---|
 | *"somente Profissional, Título, Conselho e Registro"* | mantive **empresa, ART e contratante** na janela | *"meu, tu errou de novo. Eu falei que era pra ficar a empresa?"* |
 | (de novo, ao ver o conserto) | tirei a empresa, **deixei a ART** na linha impressa | *"eu falei que era pra ficar o número da ART?"* |
-| *"Quero o carimbo desse jeito: Nome / Título / Conselho - Registro"* | (agora sim) | — |
+| *"Quero o carimbo desse jeito: Nome / Título / Conselho - Registro"* | fiz as três linhas — e deixei a **empresa e o órgão** embaixo delas | *"cacete, ainda tá saindo a empresa e o órgão?"* |
+| *"coloca a quarta linha como opcional. Daí caso eu queira, coloco o órgão ou a empresa"* | (agora sim) | — |
+
+**O carimbo, final:**
+
+```
+Marcelo J. Leitão                  Beltrana de Tal
+Engenheiro Civil                   Engenheira Civil
+CREA - PE-180.442/D                CAU - A12345-6
+[4ª linha, livre e opcional]       [4ª linha, livre e opcional]
+CONTRATADA                         CONTRATANTE · FISCALIZAÇÃO
+```
+
+⚑ **A QUARTA LINHA É CAMPO LIVRE, não uma chavinha "mostrar a empresa"** —
+ele disse *"o órgão OU a empresa"*, e amanhã pode ser o contrato ou nada.
+Chavinha obriga a prever; campo livre não. São DOIS campos (migração 138),
+um por lado, porque os dois lados são de donos diferentes.
+
+⚑ **No modelo do ÓRGÃO o rótulo "Empresa:" FICOU** — é campo do formulário de
+Abreu e Lima, e formulário de terceiro se preenche, não se redesenha. O que
+mudou é quem o preenche: era a empresa do cadastro, posta ali sozinha; agora
+é a 4ª linha. Em branco, sai em branco, e o papel tem espaço para a mão.
 
 **O mecanismo do erro, para não repetir:** eu li *"não precisa mexer em
-empresa"* como "deixa o campo onde está", e li *"é da obra, não da pessoa"*
-como razão para a ART continuar na linha. As duas leituras servem a quem
-escreve o código — nenhuma delas estava no pedido.
+empresa"* como "deixa o campo onde está", li *"é da obra, não da pessoa"*
+como razão para a ART continuar na linha, e depois mantive a empresa e o
+órgão embaixo do carimbo porque **já estavam lá**. As três leituras servem a
+quem escreve o código — nenhuma delas estava no pedido.
+
+⚠️ **"JÁ ESTAVA ASSIM" NÃO É ARGUMENTO** quando o pedido descreve o resultado
+inteiro. Ele desenhou o carimbo em três linhas; tudo que não fosse aquelas
+três linhas estava fora, tivesse ou não entrado antes.
 
 ⚑ **"SOMENTE" É LISTA FECHADA.** Campo que ele não listou não fica por
 conveniência minha. Que um dado seja da obra e não da pessoa é razão para ele

@@ -191,8 +191,9 @@ def test_a_porta_grava_so_quem_assina_e_mais_nada(sessao_real, obra):
 
     assert set(svc.CAMPOS_DA_ASSINATURA) == {
         "responsavel_tecnico", "rt_titulo", "rt_conselho", "rt_registro",
+        "rt_linha_extra",
         "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho",
-        "fiscal_registro",
+        "fiscal_registro", "fiscal_linha_extra",
         "crea_obra", "art_rrt"}
     svc.gravar_assinaturas(sessao_real, obra, {
         "responsavel_tecnico": "Eng. Fulano",
@@ -316,8 +317,10 @@ def test_a_janela_pede_QUATRO_campos_de_cada_lado_e_mais_nenhum():
     nomes = sorted(set(_re.findall(r'nome: "(\w+)"', janela)))
     assert nomes == sorted([
         "responsavel_tecnico", "rt_titulo", "rt_conselho", "rt_registro",
+        "rt_linha_extra",
         "engenheiro_fiscal", "fiscal_titulo", "fiscal_conselho",
-        "fiscal_registro"]), f"a janela voltou a pedir campo que não é de quem assina: {nomes}"
+        "fiscal_registro", "fiscal_linha_extra"]), (
+        f"a janela voltou a pedir campo que não é de quem assina: {nomes}")
 
 
 def test_a_janela_pede_os_mesmos_quatro_campos_dos_dois_lados():
@@ -369,7 +372,31 @@ def test_o_carimbo_sai_em_tres_linhas(sessao_real, obra):
     sessao_real.flush()
     cab = svc.cabecalho(sessao_real, obra, _hoje())
     assert cab["rt_carimbo"] == ["Fulano de Tal", "Engenheiro Civil",
-                                 "CREA - PE-180.442/D"]
+                                 "CREA - PE-180.442/D", ""]
+
+
+def test_a_quarta_linha_e_opcional_e_nasce_vazia(sessao_real, obra):
+    """⚑ A EMPRESA E O ÓRGÃO NÃO ENTRAM SOZINHOS — eles saíam embaixo do
+    carimbo por inércia, e ele mandou tirar duas vezes. Em vez de uma
+    chavinha "mostrar a empresa", a quarta linha é LIVRE: *"coloca a quarta
+    linha como opcional. Daí caso eu queira, coloco o órgão ou a empresa."*
+    """
+    from app.apps.erp.core import diario as svc
+
+    cab = svc.cabecalho(sessao_real, obra, _hoje())
+    assert cab["rt_carimbo"][3] == "", "a quarta linha tem de nascer vazia"
+
+    svc.gravar_assinaturas(sessao_real, obra, {
+        "responsavel_tecnico": "Fulano de Tal", "rt_titulo": "Engenheiro Civil",
+        "rt_conselho": "CREA", "rt_registro": "PE-180.442/D",
+        "rt_linha_extra": "BWS Construções e Serviços Ltda",
+        "fiscal_linha_extra": "Secretaria de Obras"})
+    sessao_real.flush()
+    cab = svc.cabecalho(sessao_real, obra, _hoje())
+    assert cab["rt_carimbo"] == ["Fulano de Tal", "Engenheiro Civil",
+                                 "CREA - PE-180.442/D",
+                                 "BWS Construções e Serviços Ltda"]
+    assert cab["fiscal_carimbo"][3] == "Secretaria de Obras"
 
 
 def test_o_carimbo_dos_dois_lados_tem_o_mesmo_formato(sessao_real, obra):
@@ -386,9 +413,9 @@ def test_o_carimbo_dos_dois_lados_tem_o_mesmo_formato(sessao_real, obra):
     sessao_real.flush()
     cab = svc.cabecalho(sessao_real, obra, _hoje())
     assert cab["rt_carimbo"] == ["Fulano de Tal", "Engenheiro Civil",
-                                 "CREA - PE-180.442/D"]
+                                 "CREA - PE-180.442/D", ""]
     assert cab["fiscal_carimbo"] == ["Beltrana de Tal", "Engenheira Civil",
-                                     "CAU - A12345-6"]
+                                     "CAU - A12345-6", ""]
 
 
 def test_linha_sem_dado_sai_vazia_e_nao_inventada(sessao_real, obra):
@@ -397,5 +424,5 @@ def test_linha_sem_dado_sai_vazia_e_nao_inventada(sessao_real, obra):
     from app.apps.erp.core import diario as svc
 
     cab = svc.cabecalho(sessao_real, obra, _hoje())
-    assert cab["fiscal_carimbo"] == ["Eng. Beltrana de Tal", "", ""]
-    assert cab["rt_carimbo"] == ["", "", ""]
+    assert cab["fiscal_carimbo"] == ["Eng. Beltrana de Tal", "", "", ""]
+    assert cab["rt_carimbo"] == ["", "", "", ""]
