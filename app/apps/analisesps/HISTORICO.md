@@ -12327,6 +12327,9 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Levas 309 e 310 publicadas em 09/12/2026** (sem migração). Na suíte desta máquina, só
+  as falhas da biblioteca de criptografia, que falham igual na `main` pura.
+
 #### Leva 310 — O HISTÓRICO DE PAGAMENTOS (09/12/2026)
 
 - O dono: *"preciso (…) uma com histórico de pagamentos para eu poder fazer filtro de
