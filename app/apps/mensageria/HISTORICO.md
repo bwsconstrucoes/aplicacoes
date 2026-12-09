@@ -139,9 +139,10 @@ comum do ERP).
    como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
 2. Cadastrar os grupos e usar **testar** em cada um.
 3. Ele aumentar o teto do WhatsApp (Tipos e canais).
-4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
-   GRUPO pelo Z-API. O texto de teste vai sem PDF. O primeiro comprovante real
-   é a prova.
+4. ✔ **Verificado em produção em 02/12/2026:** depois da correção da fase 6,
+   o dono confirmou "deu certo", ou seja, a cópia do comprovante chegou ao grupo
+   pelo Z-API. A lista "Grupos do número da BWS" também funcionou com o Z-API de
+   verdade (foi por ela que ele cadastrou o grupo).
 5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
    ali: a regra é por obra do ERP e serve igual.
 
