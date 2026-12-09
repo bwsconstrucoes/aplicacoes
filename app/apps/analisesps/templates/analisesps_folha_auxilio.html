@@ -187,6 +187,9 @@
        href="{{ url_for('analisesps.tela_folha_auxilio', tipo=chave, ano=ano, mes=mes, **({'empresa': resultado.empresa} if resultado and resultado.empresa else {})) }}"
        {% if tipo == chave %}aria-current="page"{% endif %}>{{ rotulo }}</a>
   {% endfor %}
+  {# A COMPLEMENTAR (09/12/2026): o mês já pago — quem entrou depois, ou a diferença. #}
+  <a class="aba-folha" href="{{ url_for('analisesps.tela_folha_auxilio_complementar', tipo=tipo, ano=ano, mes=mes, **({'empresa': resultado.empresa} if resultado and resultado.empresa else {})) }}"
+     title="O mês já pago: paga só quem entrou depois, ou a diferença">Complementar</a>
 </nav>
 
 {# A barra compacta. Não é `.barra-acoes` — ver o comentário no alto. #}

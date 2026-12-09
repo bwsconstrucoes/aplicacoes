@@ -147,13 +147,19 @@ class ErroDaGeracao(RuntimeError):
 # A COMPLEMENTAR DAS DIÁRIAS (11/11/2026; `diaristas_complementar`): "diaria_c1",
 # "diaria_c2"… — a mesma família da "diaria" para natureza, carteira e Pipefy.
 _DIARIA_COMPLEMENTAR = re.compile(r"diaria_c(\d+)")
+# A COMPLEMENTAR DO AUXÍLIO (09/12/2026; `auxilio_complementar`): "transporte_c1",
+# "alimentacao_c2"… — a mesma família da verba de origem.
+_AUXILIO_COMPLEMENTAR = re.compile(r"(alimentacao|transporte)_c(\d+)")
 
 
 def verba_base(verba: str) -> str:
     """A verba que decide natureza, carteira e grupo: sem a empresa
     (`empresa_da_folha`) e com a complementar das diárias virando "diaria"."""
     v = str(verba or "").strip().lower().split(".", 1)[0]
-    return "diaria" if _DIARIA_COMPLEMENTAR.fullmatch(v) else v
+    if _DIARIA_COMPLEMENTAR.fullmatch(v):
+        return "diaria"
+    achado = _AUXILIO_COMPLEMENTAR.fullmatch(v)
+    return achado.group(1) if achado else v
 
 
 def rotulo_da_verba(verba: str) -> str:
@@ -167,6 +173,9 @@ def rotulo_da_verba(verba: str) -> str:
     achado = _DIARIA_COMPLEMENTAR.fullmatch(verba)
     if achado:
         return f"Diárias complementar {achado.group(1)}"
+    achado = _AUXILIO_COMPLEMENTAR.fullmatch(verba)
+    if achado:
+        return f"{ROTULO_DA_VERBA[achado.group(1)]} complementar {achado.group(2)}"
     if verba.startswith("complementar"):
         # A folha complementar (10/11/2026): "complementar1" → "Folha complementar 1".
         return ("Folha complementar " + verba[len("complementar"):]).strip()

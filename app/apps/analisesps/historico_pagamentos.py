@@ -51,7 +51,9 @@ NATUREZAS = [
     ("folha", "Folha da contabilidade"),
     ("folha_complementar", "Folha complementar"),
     ("alimentacao", "Alimentação"),
+    ("alimentacao_complementar", "Alimentação complementar"),
     ("transporte", "Transporte"),
+    ("transporte_complementar", "Transporte complementar"),
     ("diaria", "Diárias"),
     ("diaria_complementar", "Diárias complementar"),
     ("dc", "Despesas com colaborador"),
@@ -70,6 +72,7 @@ AGRUPAMENTOS = [("", "Sem agrupar"), ("obra", "Obra"), ("colaborador", "Colabora
 
 _COMPLEMENTAR_DA_FOLHA = re.compile(r"complementar\d*")
 _COMPLEMENTAR_DA_DIARIA = re.compile(r"diaria_c\d+")
+_COMPLEMENTAR_DO_AUXILIO = re.compile(r"(alimentacao|transporte)_c\d+")
 
 
 def natureza_da_verba(verba: str) -> str:
@@ -80,6 +83,9 @@ def natureza_da_verba(verba: str) -> str:
         return "folha_complementar"
     if _COMPLEMENTAR_DA_DIARIA.fullmatch(base):
         return "diaria_complementar"
+    achado = _COMPLEMENTAR_DO_AUXILIO.fullmatch(base)
+    if achado:
+        return f"{achado.group(1)}_complementar"
     return base
 
 

@@ -12327,6 +12327,37 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+#### Leva 311 — A COMPLEMENTAR DO AUXÍLIO (alimentação e transporte) (09/12/2026)
+
+- O dono, gerando o transporte de 11/2026 só da LC depois de já ter gerado TODAS as
+  empresas juntas em 04/12 (R$ 23.726,98): *"mesmo marcando a caixinha para gerar com os
+  avisos, ele não está gerando (…) entraram outras pessoas, novas pessoas foram
+  cadastradas (…) Eu tenho que (…) selecionar as pessoas que é para ir e tenho que fazer
+  gerar o arquivo. (…) se eu quiser gerar, mesmo com a crítica, eu tenho que poder
+  gerar."*
+- **A trava estava certa e continua:** o auxílio é UM por mês; gerar de novo (junto, ou
+  uma empresa depois do junto) refaz o fechamento com TODO MUNDO e pagaria outra vez quem
+  já estava no arquivo. O "gerar mesmo com os avisos" não passa por isso, de propósito.
+  **O que faltava era a saída** — e ela é a mesma das diárias e da folha: a Complementar.
+- `auxilio_complementar.py` (molde: `diaristas_complementar`): a conta de hoje da tela do
+  auxílio × o pago no MÊS (qualquer pagamento — quinzena ou fim de mês —, junto ou por
+  empresa, e as complementares anteriores). Quem entrou depois vem em **"Não foi pago
+  antes", DESMARCADO** (ele marca quem vai); a diferença de quem já recebeu vem marcada
+  em "A receber"; o pago a mais vai para "a descontar". Verba própria `transporte_c1` /
+  `alimentacao_c1` (com a empresa: `transporte_c1.<cnpj>`), com a natureza e a carteira
+  do BeeVale da verba de origem (`folha_geracao.verba_base`); card do Pipefy "Auxílio
+  Transporte - Complementar 1".
+- **Onde:** a aba "Complementar" ao lado de Alimentação/Transporte na tela do auxílio
+  (`/folha/auxilio/complementar`), e o LINK direto na mensagem que barrava ("Para pagar quem
+  entrou depois (ou só a diferença), use a Complementar"), na janela de gerar e no erro do
+  servidor. O nome abre a ficha (`comp_ficha` no corpo comum das complementares).
+- O histórico de pagamentos ganhou as naturezas "Alimentação complementar" e "Transporte
+  complementar".
+- ⚠️ Quem está DESLIGADO no cadastro e tem valor na conta de hoje também aparece em "Não
+  foi pago antes", desmarcado, com o motivo — para conferir; só vai se for marcado.
+- Testes: `test_analisesps_auxilio_complementar.py` (paga o mês, entra um novo, o normal
+  continua barrado, a complementar paga só ele, a segunda comparação soma as duas).
+
 - **Levas 309 e 310 publicadas em 09/12/2026** (sem migração). Na suíte desta máquina, só
   as falhas da biblioteca de criptografia, que falham igual na `main` pura.
 

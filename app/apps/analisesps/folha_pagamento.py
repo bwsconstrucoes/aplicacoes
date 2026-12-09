@@ -735,7 +735,11 @@ def gerencial(ano: int, mes: int) -> dict:
 # passos juntos, para o arquivo nunca sair de um fechamento antigo.
 # ---------------------------------------------------------------------------
 ORIGENS = ("folha", "diaria", "alimentacao", "transporte", "dc", "avulso",
-           "gratificacao", "viasp", "complementar", "diaria_complementar")
+           "gratificacao", "viasp", "complementar", "diaria_complementar",
+           "auxilio_complementar")
+# As que pagam SÓ A DIFERENÇA de um pagamento já feito: fecham a verba própria
+# (`folha_complementar.fechar`) antes do arquivo.
+COMPLEMENTARES = ("complementar", "diaria_complementar", "auxilio_complementar")
 
 
 def _linhas_do_apropriado(apropriado: dict, verba: str) -> list:
@@ -828,6 +832,22 @@ def _pedido_direto(origem: str, dados: dict) -> dict:
                 "montado": montado, "linhas": fcomp.linhas_a_pagar(montado),
                 "rotulo": f"{geracao.rotulo_da_verba(montado['verba'])} {mes:02d}/{ano} — "
                           f"{montado['rotulo_periodo']}"}
+    if origem == "auxilio_complementar":
+        # A COMPLEMENTAR DO AUXÍLIO (09/12/2026; `auxilio_complementar`): quem faltou
+        # num mês de alimentação ou transporte já pago — ou a diferença.
+        from . import auxilio_complementar as acomp, folha_complementar as fcomp
+        try:
+            montado = acomp.montar(str(dados.get("tipo") or ""), ano, mes,
+                                   str(dados.get("empresa") or ""))
+        except fcomp.ErroDaComplementar as e:
+            raise ErroDoPagamento(str(e)) from e
+        if not montado["ja_paga"]:
+            raise ErroDoPagamento("este auxílio ainda não foi pago no mês: gere o arquivo "
+                                  "na própria tela do auxílio.")
+        return {"ano": ano, "mes": mes, "tipo": montado["tipo"], "verba": montado["verba"],
+                "empresa": montado["empresa"], "montado": montado,
+                "linhas": fcomp.linhas_a_pagar(montado),
+                "rotulo": f"{geracao.rotulo_da_verba(montado['verba'])} {mes:02d}/{ano}"}
     if origem == "diaria":
         periodo = str(dados.get("periodo") or "quinzena")
         empresa = str(dados.get("empresa") or "")
@@ -904,7 +924,7 @@ def ja_gerado(origem: str, pedido: dict) -> list:
     período conta."""
     from . import empresa_da_folha, folha_auxilio
     verba = pedido["verba"]
-    um_por_mes = origem in folha_auxilio.TIPOS
+    um_por_mes = origem in folha_auxilio.TIPOS or origem == "auxilio_complementar"
     saida = []
     for a in log(teto=400, ano=pedido["ano"], mes=pedido["mes"]):
         if a["destino"] != ANALISE or not (um_por_mes or a["tipo"] == pedido["tipo"]):
@@ -942,7 +962,9 @@ def gerar_direto(origem: str, dados: dict, destino: str, quem: str = "",
                    if v) + ")")
             + f", em {formatos.momento_br(misturada['criado_em'])}. Juntas e por empresa "
             "não se misturam no mesmo período: quem já está numa geração receberia de "
-            "novo. Exclua a geração anterior em Arquivos gerados para trocar a forma.")
+            "novo. Exclua a geração anterior em Arquivos gerados para trocar a forma."
+            + (" Para pagar quem entrou depois (ou só a diferença), use a Complementar "
+               "do auxílio." if origem in folha_auxilio.TIPOS else ""))
     if pedido["resumo"]["ja_gerado"] and not forcar:
         anterior = pedido["resumo"]["ja_gerado"][0]
         raise ErroDoPagamento(
@@ -994,9 +1016,9 @@ def gerar_direto(origem: str, dados: dict, destino: str, quem: str = "",
                        None)
         gm.registrar_lote(analise, pedido["calculado"], quem=quem)
         return saida
-    if origem in ("complementar", "diaria_complementar"):
-        # As duas complementares (folha e diárias): o fechamento da diferença, com
-        # verba própria, e depois o arquivo dele.
+    if origem in COMPLEMENTARES:
+        # As complementares (folha, diárias e auxílio): o fechamento da diferença,
+        # com verba própria, e depois o arquivo dele.
         from . import folha_complementar as fcomp
         try:
             fcomp.fechar(pedido["montado"], quem=quem)
@@ -1045,7 +1067,7 @@ def _relatorio_por_conta(origem: str, dados: dict, pedido: dict):
             from . import gratificados as gm
             contas = conta_por_obra()
             montado = gm.montado_do_relatorio(pedido["calculado"], so_a_pagar=True)
-        elif origem in ("complementar", "diaria_complementar"):
+        elif origem in COMPLEMENTARES:
             from . import folha_complementar as fcomp
             contas = conta_por_obra()
             montado = fcomp.montado_do_relatorio(pedido["montado"], so_a_pagar=True)

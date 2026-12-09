@@ -4043,6 +4043,100 @@ def folha_diaristas_complementar_a_descontar():
     return {"ok": True, "novos": novos}
 
 
+# ---------------------------------------------------------------------------
+# A COMPLEMENTAR DO AUXÍLIO (09/12/2026) — ver `auxilio_complementar`.
+# ---------------------------------------------------------------------------
+def _competencia_do_auxilio(args) -> tuple:
+    """(tipo, ano, mes, empresa) do endereço, com o padrão da tela do auxílio."""
+    from . import folha_apropriacao, folha_auxilio as fx
+    from .horario import agora
+    tipo = str(args.get("tipo") or fx.TRANSPORTE).strip().lower()
+    if tipo not in fx.TIPOS:
+        tipo = fx.TRANSPORTE
+    padrao_ano, padrao_mes = folha_apropriacao.competencia_sugerida(agora().date())
+    try:
+        ano = int(args.get("ano") or padrao_ano)
+        mes = int(args.get("mes") or padrao_mes)
+    except (TypeError, ValueError):
+        ano, mes = padrao_ano, padrao_mes
+    if not (2000 <= ano <= 2100) or not (1 <= mes <= 12):
+        ano, mes = padrao_ano, padrao_mes
+    return tipo, ano, mes, str(args.get("empresa") or "")
+
+
+@bp.route("/folha/auxilio/complementar")
+@exige_consulta
+def tela_folha_auxilio_complementar():
+    """Alimentação ou transporte de um mês já pago: a conta de hoje × o que foi pago,
+    e o arquivo só de quem faltou (ou da diferença)."""
+    from . import auxilio_complementar as acomp, folha_auxilio as fx, folha_complementar as fcomp
+    from . import folha_geracao as geracao
+    from .horario import agora
+    tipo, ano, mes, empresa = _competencia_do_auxilio(request.args)
+    erro, montado = None, None
+    try:
+        montado = acomp.montar(tipo, ano, mes, empresa)
+    except fcomp.ErroDaComplementar as e:
+        erro = str(e)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui montar a complementar do auxílio")
+        erro = f"Não foi possível montar a complementar: {e}"
+    empresa = (montado or {}).get("empresa") or ""
+    qs = {"tipo": tipo, "ano": ano, "mes": mes, **({"empresa": empresa} if empresa else {})}
+    return render_template(
+        "analisesps_folha_auxilio_complementar.html", aba="folha", subaba="auxilios",
+        grupos=subtelas_agrupadas(), montado=montado, erro=erro, qs=qs,
+        rotulo_arquivo=geracao.rotulo_da_verba((montado or {}).get("verba") or ""),
+        tipo=tipo, tipos=list(fx.ROTULO_DO_TIPO.items()), ano=ano, mes=mes, empresa=empresa,
+        ano_padrao=agora().date().year,
+        rotulos=fcomp.ROTULO_DO_GRUPO, a_descontar=_a_descontar_seguro(),
+        pode_operar=auth.pode_operar(), pode_gerar=auth.e_mestre(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/folha/auxilio/complementar/relatorio.<formato>")
+@exige_consulta
+def folha_auxilio_complementar_relatorio(formato: str):
+    from . import auxilio_complementar as acomp, folha_complementar as fcomp
+    from . import folha_pagamento as fpg
+    if formato not in ("xlsx", "pdf"):
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Este formato de relatório não existe."), 404
+    try:
+        tipo, ano, mes, empresa = _competencia_do_auxilio(request.args)
+        montado = fcomp.montado_do_relatorio(acomp.montar(tipo, ano, mes, empresa))
+        return _resposta_do_relatorio(montado, fpg.conta_por_obra(), formato)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou o relatório da complementar do auxílio")
+        return render_template("analisesps_erro.html", titulo="Relatório da complementar",
+                               mensagem=f"Não foi possível gerar o relatório: {e}"), 500
+
+
+@bp.route("/api/folha/auxilio/complementar/selecao", methods=["POST"])
+@exige_operador
+def folha_auxilio_complementar_selecao():
+    from . import auxilio_complementar as acomp
+    dados = request.get_json(silent=True) or {}
+    tipo, ano, mes, empresa = _competencia_do_auxilio(dados)
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    return {"ok": True, **acomp.salvar_selecao(tipo, ano, mes, dados.get("decisoes") or [],
+                                                empresa=empresa, quem=quem)}
+
+
+@bp.route("/api/folha/auxilio/complementar/a-descontar", methods=["POST"])
+@exige_operador
+def folha_auxilio_complementar_a_descontar():
+    from . import auxilio_complementar as acomp, folha_complementar as fcomp
+    dados = request.get_json(silent=True) or {}
+    tipo, ano, mes, empresa = _competencia_do_auxilio(dados)
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        novos = fcomp.guardar_a_descontar(acomp.montar(tipo, ano, mes, empresa), quem=quem)
+    except fcomp.ErroDaComplementar as e:
+        return {"ok": False, "erro": str(e)}, 400
+    return {"ok": True, "novos": novos}
+
+
 @bp.route("/api/folha/a-descontar/descontado", methods=["POST"])
 @exige_operador
 def folha_a_descontar_descontado():

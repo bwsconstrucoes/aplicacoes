@@ -656,6 +656,11 @@ TELA_DA_ROTA = {
     "analisesps.tela_folha_centros_de_custo": ("folha",),
     "analisesps.folha_centros_de_custo_planilha": ("folha",),
     # 11/11/2026: a complementar das diárias (a diferença de uma quinzena já paga).
+    # 09/12/2026: a complementar do auxílio (alimentação e transporte).
+    "analisesps.tela_folha_auxilio_complementar": ("folha",),
+    "analisesps.folha_auxilio_complementar_relatorio": ("folha",),
+    "analisesps.folha_auxilio_complementar_selecao": ("folha",),
+    "analisesps.folha_auxilio_complementar_a_descontar": ("folha",),
     "analisesps.tela_folha_diaristas_complementar": ("folha",),
     "analisesps.folha_diaristas_complementar_relatorio": ("folha",),
     "analisesps.folha_diaristas_complementar_selecao": ("folha",),
