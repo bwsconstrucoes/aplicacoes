@@ -12327,6 +12327,61 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+#### Leva 310 — O HISTÓRICO DE PAGAMENTOS (09/12/2026)
+
+- O dono: *"preciso (…) uma com histórico de pagamentos para eu poder fazer filtro de
+  funcionário, de obra, etc. e poder visualizar tudo que foi pago para determinada obra,
+  para determinado funcionário, em um determinado período, e qual a natureza daquele
+  pagamento (…) o sidebar tem que funcionar (…) permitir exportação (…) admissão (…)
+  demissão (…) para qual obra aquele pagamento foi feito, por conta dos rateios (…)
+  poder fazer agrupamentos."*
+- **Onde:** Folha PGT › "Histórico de pagamentos" (depois de Arquivos gerados; quem tem a
+  tela Folha vê; só leitura). `historico_pagamentos.py`, rota `/folha/historico` e o Excel
+  `/folha/historico.xlsx`.
+- **De onde vem (nada novo como dado):** a linha "analise" de cada geração no log
+  (`folha_arquivo_gerado`) diz O QUE foi pago, quando e por quem; o PARA QUEM/QUANTO/OBRA
+  vem do fechamento da verba (`apropriacao_linha` — folha e complementares, alimentação,
+  transporte, diárias e complementares; já por obra, com o rateio), do lote da DC
+  (`dc_linha`) ou do lote no `meta` (avulso; gratificados e via SP). Uma verba gerada
+  duas vezes conta uma (o fechamento é um só; vale a 1ª geração como "pago em").
+  Geração excluída em Arquivos gerados some daqui.
+- **Tela:** período por competência (de/até, padrão os 3 últimos meses, máximo 12);
+  lateral com busca e Natureza, Obra, Colaborador, Competência, Período, Conta, Cargo e
+  Situação no cadastro (cada opção com a contagem); KPIs e total por natureza; "Agrupar
+  por" obra/colaborador/natureza/competência/conta/cargo com subtotal (grupos fechados,
+  abrem no clique); o nome abre a ficha (cadastro + ponto da competência); ao lado do
+  nome, cargo · contrato · admissão (ou início) · desligamento, e selo "desligado". A tela
+  mostra até 3.000 linhas (os totais contam todas); o Excel leva todas.
+- **Excel:** "Pagamentos" (uma linha por pagamento, com cadastro, obra, conta, dias, valor,
+  origem, tipo de despesa e quem gerou; filtro do Excel ligado) e "Resumo" (pelo
+  agrupamento da tela, ou por natureza). Em modo `write_only` (a linha vai para o arquivo
+  e sai da memória), teto de 60 mil linhas — 11ª exceção do `openpyxl`, escrita no teste.
+- **Custo, contado:** 4 leituras do banco por tela + 1 do cadastro; nada vai à internet.
+- **O desligamento entrou no texto do cadastro em TODA tela de pagamento** (`quem_e`):
+  "… · admissão 03/02/2025 · desligamento 30/11/2026", quando há.
+- ⚠️ "Pago" aqui é "GERADO" (o arquivo do banco ou a SP do via SP). Linha que o banco
+  recusou depois não está no sistema. **Não verificado com dado real** e não aberto no
+  navegador: só pelos testes (com banco, gerando de verdade uma quinzena de diárias).
+- **De carona — um teste que quebrava conforme a sorte:** o
+  `test_IMPORTAR_AS_ANTIGAS…` (pagamento Omie) põe um `base_faturamento` FALSO em
+  `sys.modules`; se o `emissaonf.omie_conferencia` fosse importado pela 1ª vez ali, ficava
+  com o falso — e os 5 testes do faturamento × Omie que rodassem depois no mesmo
+  trabalhador quebravam ("SimpleNamespace has no attribute _txt"). Dependia da divisão
+  dos arquivos no `-n auto`; o arquivo novo a mudou e expôs. O teste agora importa o
+  módulo de verdade antes.
+- Testes: `test_analisesps_historico_pagamentos.py`.
+
+#### Leva 309 — Centros de custo: o nome abre a ficha, com o cadastro e o último dia (09/12/2026)
+
+- O dono: *"a partir da tela centro de custo (…) era para a gente poder clicar na pessoa e
+  abrir o cadastro dela para poder visualizar a folha de ponto (…) ao lado da pessoa
+  informações do tipo admissão, último dia trabalhado (…) O cargo."*
+- O nome abre a ficha (cadastro + ponto da competência da folha, com as batidas); embaixo,
+  cargo · contrato · admissão · desligamento e o **último dia trabalhado** (o último dia
+  do mês com obra no ponto, `centros_de_custo.ultimo_dia_trabalhado`). A aba
+  "Conferência" do Excel ganhou Cargo, Admissão, Desligamento e Último dia trabalhado.
+- Testes: em `test_analisesps_centros_de_custo.py` e `test_analisesps_quem_e.py`.
+
 - **Leva 308 publicada em 09/12/2026** (sem migração do Análise de SPs; a `main` trouxe a
   140 de Obras, de outro chat). Na suíte desta máquina, só as falhas da biblioteca de
   criptografia, que falham igual na `main` pura.

@@ -178,6 +178,10 @@ SUBTELAS_DA_FOLHA = [
     ("gratificados", "Gratificados", "analisesps.tela_folha_gratificados", "paga"),
     ("viasp", "Pagamento via SP", "analisesps.tela_folha_via_sp", "paga"),
     ("pagamento", "Arquivos gerados", "analisesps.tela_folha_pagamento", "paga"),
+    # O QUE JÁ FOI PAGO (09/12/2026): o histórico de todas as folhas, por pessoa,
+    # obra e natureza — ver `historico_pagamentos`. Depois de "Arquivos gerados":
+    # a porta da Folha continua abrindo a folha da contabilidade.
+    ("historico", "Histórico de pagamentos", "analisesps.tela_historico_pagamentos", "paga"),
 
     # A BASE. Vem depois porque é o que se arruma quando algo não fecha — mas é
     # onde tudo começa.
@@ -3748,6 +3752,106 @@ def tela_folha_complementar(folha_id: int):
         pode_operar=auth.pode_operar(), pode_gerar=auth.e_mestre(),
         destinos=_destinos_do_pagamento(),
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+# ---------------------------------------------------------------------------
+# O HISTÓRICO DE PAGAMENTOS (09/12/2026) — ver `historico_pagamentos.py`.
+# ---------------------------------------------------------------------------
+HISTORICO_MAXIMO_NA_TELA = 3000
+HISTORICO_MESES_NO_MAXIMO = 12
+
+
+def _periodo_do_historico(args) -> tuple:
+    """`((ano, mes) de, (ano, mes) até)` dos campos "de" e "ate" (AAAA-MM). Sem eles,
+    os três últimos meses. Mais de 12 meses é cortado no "de" (memória: um ano são
+    dezenas de milhares de linhas na tela)."""
+    from . import historico_pagamentos as hp
+    from .horario import agora
+
+    def mes_de(texto):
+        try:
+            ano, mes = (int(x) for x in str(texto or "").split("-")[:2])
+            return (ano, mes) if 2000 <= ano <= 2100 and 1 <= mes <= 12 else None
+        except ValueError:
+            return None
+    padrao_de, padrao_ate = hp.periodo_padrao(agora().date())
+    de, ate = mes_de(args.get("de")) or padrao_de, mes_de(args.get("ate")) or padrao_ate
+    if de > ate:
+        de, ate = ate, de
+    if (ate[0] - de[0]) * 12 + ate[1] - de[1] >= HISTORICO_MESES_NO_MAXIMO:
+        ano, mes = ate[0], ate[1] - (HISTORICO_MESES_NO_MAXIMO - 1)
+        while mes < 1:
+            ano, mes = ano - 1, mes + 12
+        de = (ano, mes)
+    return de, ate
+
+
+def _historico_montado(args) -> dict:
+    from . import historico_pagamentos as hp
+    de, ate = _periodo_do_historico(args)
+    linhas = hp.ler(de, ate)
+    lista = hp.filtrar(linhas, args)
+    agrupamento = args.get("agrupar", "")
+    if agrupamento not in {c for c, _ in hp.AGRUPAMENTOS}:
+        agrupamento = ""
+    return {"de": de, "ate": ate, "todas": linhas, "lista": lista,
+            "agrupamento": agrupamento}
+
+
+@bp.route("/folha/historico")
+@exige_consulta
+def tela_historico_pagamentos():
+    """Tudo o que a folha já pagou, com a lateral de filtros, os grupos e o Excel."""
+    from . import historico_pagamentos as hp
+    erro, m = None, None
+    try:
+        m = _historico_montado(request.args)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui montar o histórico de pagamentos")
+        erro = f"Não foi possível montar o histórico: {e}"
+    linhas = (m or {}).get("lista", {}).get("linhas") or []
+    grupos = hp.agrupar(linhas, (m or {}).get("agrupamento") or "")
+    mostradas, cortadas = 0, 0
+    for g in grupos:            # a tela mostra até HISTORICO_MAXIMO_NA_TELA linhas
+        cabe = max(0, HISTORICO_MAXIMO_NA_TELA - mostradas)
+        g["visiveis"] = g["linhas"][:cabe]
+        mostradas += len(g["visiveis"])
+        cortadas += len(g["linhas"]) - len(g["visiveis"])
+    de, ate = (m or {}).get("de"), (m or {}).get("ate")
+    return render_template(
+        "analisesps_folha_historico.html", aba="folha", subaba="historico",
+        grupos=subtelas_agrupadas(), erro=erro, m=m, linhas=linhas,
+        grupos_da_lista=grupos, cortadas=cortadas, maximo=HISTORICO_MAXIMO_NA_TELA,
+        totais=hp.totais(linhas), totais_do_periodo=hp.totais((m or {}).get("todas") or []),
+        agrupamento=(m or {}).get("agrupamento") or "", agrupamentos=hp.AGRUPAMENTOS,
+        filtros_da_lateral=hp.FILTROS,
+        url_excel=url_for("analisesps.historico_pagamentos_planilha", **{
+            **request.args.to_dict(flat=False),
+            **({"de": f"{de[0]}-{de[1]:02d}", "ate": f"{ate[0]}-{ate[1]:02d}"} if de else {})}),
+        de_txt=f"{de[0]}-{de[1]:02d}" if de else "", ate_txt=f"{ate[0]}-{ate[1]:02d}" if ate else "",
+        pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/folha/historico.xlsx")
+@exige_consulta
+def historico_pagamentos_planilha():
+    """O Excel do histórico, com os filtros e o agrupamento da tela."""
+    from . import historico_pagamentos as hp
+    try:
+        m = _historico_montado(request.args)
+        de, ate = m["de"], m["ate"]
+        titulo = (f"Histórico de pagamentos — competência {de[1]:02d}/{de[0]} a "
+                  f"{ate[1]:02d}/{ate[0]}" + (" (filtrado)" if m["lista"]["filtrando"] else ""))
+        conteudo = hp.planilha(m["lista"]["linhas"], m["agrupamento"], titulo)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou o Excel do histórico de pagamentos")
+        return render_template("analisesps_erro.html", titulo="Histórico de pagamentos",
+                               mensagem=f"Não foi possível gerar a planilha: {e}"), 500
+    nome = f"Historico de pagamentos {de[1]:02d}-{de[0]} a {ate[1]:02d}-{ate[0]}.xlsx"
+    return Response(conteudo, mimetype=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
 @bp.route("/folha/<int:folha_id>/centros-de-custo")
