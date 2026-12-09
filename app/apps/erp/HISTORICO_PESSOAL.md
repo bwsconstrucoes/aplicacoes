@@ -570,6 +570,8 @@ IA.
 ---
 ### 09/12/2026 — Relatório do seguro de vida por projeto (e o filtro de Empresa em Colaboradores)
 
+**Publicado em 09/12/2026.** Sem migração. Sem admissão (prestador), vale a data de início (pedido dele no mesmo dia).
+
 Ele: *"preciso gerar um relatório para seguro de vida dos colaboradores separado (…) por projeto (…)
 para efeito de apropriação financeira e pagamento correto (…) visualizar isso em tela antes de gerar (…)
 a partir das filtragens eu poderia eliminar alguém."* Cada projeto vai à seguradora e vira um boleto. A
