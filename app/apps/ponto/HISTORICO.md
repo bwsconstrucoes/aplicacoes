@@ -3,6 +3,29 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+
+## 09/12/2026 — Horários desconsiderados no ranking (falha do sistema) — SEM MIGRAÇÃO (no ramo)
+
+O dono: *"teve um determinado dia, 11/11, a primeira batida, houve um problema no sistema de ponto (…) isso acaba
+afetando o ranking (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) se em algum outro
+momento houver algum problema do tipo, eu determinar: essa batida aqui desconsidera do ranking. E isso seria replicado
+para todo mundo."*
+
+- **Na tela Ponto › Qualidade** (quem configura o ponto): "⏸️ Horários desconsiderados no ranking" → "＋ desconsiderar
+  um horário…" (dia, das, às, o que aconteceu); cada um aparece com o ✕ para voltar a contar.
+- **Dentro do horário, para TODO MUNDO, nada conta no ranking:** a batida que faltou (o dia em que só isso deu errado
+  conta como dia em dia), o ajuste pedido para aquele horário, a batida incluída por ajuste, a foto que não saiu e a
+  batida fora da obra. A falta do dia inteiro NÃO é perdoada por uma janela de horas (só se a janela cobrir todas as
+  batidas previstas do dia). **A folha não muda** — a falta continua falta até alguém ajustar.
+- `qualidade.janelas` / `incluir_janela` / `remover_janela` (em `ponto.parametros`, "qualidade.janelas_desconsideradas");
+  `avaliar_dias` e `_ajustes_pedidos` recebem as janelas (lidas uma vez por conta do grupo). Mudar uma janela limpa a
+  guarda de 10 min e apaga o ranking guardado do mês dela — a linha do ranking refaz na volta seguinte (6h–20h).
+  Rotas `GET/POST /erp/api/ponto/qualidade/janelas` (ver / configurar_ponto) e `…/janelas/<id>/remover`.
+- **O caso do dono, a fazer por ele:** cadastrar **11/11, das 06:00 às 08:30** (ou o horário exato da falha).
+- Testes: `test_o_horario_desconsiderado_nao_conta_no_ranking_puro`, `test_o_horario_desconsiderado_no_ranking_da_gestao`;
+  conferido no navegador.
+
+
 ## 07/12/2026 — (feito pelo chat de Obras, a pedido do dono) Três bombas de calendário desarmadas
 
 **Nada no código do Ponto mudou. O calendário andou.** Em 07/12 (uma

@@ -1187,6 +1187,7 @@
     <div class="acoes"><button class="btn secundario" type="button" id="q-atencao">Precisam de atenção</button>
       <button class="btn secundario" type="button" id="q-melhores">As melhores</button></div></div>
   <div class="suave" id="q-limite" style="font-size:13px; margin-bottom:6px"></div>
+  <div id="q-janelas" style="font-size:13px; margin-bottom:8px"></div>
   <div class="tabela-rolagem"><div id="q-pessoas">carregando…</div></div>
 </div>
 <dialog id="dlg-zap" class="dlg-pessoa"><div class="dlg-topo"><h3>Mensagem para o WhatsApp</h3>
@@ -8088,6 +8089,7 @@ function desenharPessoasDaQualidade() {
   els("q-limite").innerHTML = `Limite de ajustes: <b>${QUAL.limite_ajustes} por mês</b> — acima dele, a pessoa ganha o aviso
     “muitos ajustes”. Todo ajuste tira 5 pontos, desde o primeiro.${PODE_CONFIGURAR ? ` <button class="link-btn" type="button" id="q-mudar-limite">mudar</button>` : ""}`;
   if (els("q-mudar-limite")) els("q-mudar-limite").onclick = mudarLimite;
+  desenharJanelasDoRanking();
   // "Precisam de atenção": os menores pontos primeiro; quem não teve dia de trabalho, no fim.
   const lista = Q_ORDEM === "atencao"
     ? [...QUAL.pessoas].sort((a, b) => (a.pontos ?? 101) - (b.pontos ?? 101)) : [...QUAL.pessoas];
@@ -8107,6 +8109,45 @@ function desenharPessoasDaQualidade() {
         : `<span class="suave">nenhum</span>`}
         <small>${eloEspelho(p.id, QUAL.competencia)}</small></td></tr>`).join("")}</tbody></table>`
     : `<div class="cartao-dica">Ninguém com dia de trabalho no mês.</div>`;
+}
+
+// HORÁRIOS DESCONSIDERADOS NO RANKING (09/12/2026, o dono: "no dia 11/11, a primeira batida, houve um problema no
+// sistema (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) eu determinar: essa batida aqui
+// desconsidera do ranking. E isso seria replicado para todo mundo"). Só o ranking: a folha não muda.
+let Q_JANELAS = null;
+async function desenharJanelasDoRanking() {
+  if (Q_JANELAS === null) { try { Q_JANELAS = (await api("/erp/api/ponto/qualidade/janelas")).janelas || []; } catch (e) { Q_JANELAS = []; } }
+  const linhas = Q_JANELAS.map(j => `<span class="etq" style="display:inline-block; margin:2px 4px 2px 0">
+      ${dataBR(j.data).slice(0, 5)} das ${escapar(j.de)} às ${escapar(j.ate)} — ${escapar(j.motivo)}
+      ${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-q-janela-tirar="${escapar(j.id)}" title="voltar a contar">✕</button>` : ""}</span>`).join("");
+  els("q-janelas").innerHTML = `⏸️ <b>Horários desconsiderados no ranking</b>
+    <small class="suave">(falha do sistema: dentro deles, batida faltando, ajuste, foto e batida fora da obra não contam para ninguém — a folha não muda)</small>
+    ${PODE_CONFIGURAR ? ` <button class="link-btn" type="button" id="q-janela-nova">＋ desconsiderar um horário…</button>` : ""}
+    <div>${linhas || `<span class="suave">nenhum</span>`}</div>`;
+  if (els("q-janela-nova")) els("q-janela-nova").onclick = novaJanelaDoRanking;
+  els("q-janelas").querySelectorAll("[data-q-janela-tirar]").forEach(b => b.onclick = async () => {
+    if (!confirm("Voltar a contar este horário no ranking?")) return;
+    try { Q_JANELAS = (await postar(`/erp/api/ponto/qualidade/janelas/${encodeURIComponent(b.dataset.qJanelaTirar)}/remover`, {})).janelas;
+          await carregarQualidade(); }
+    catch (e) { falhou(e); }
+  });
+}
+async function novaJanelaDoRanking() {
+  const r = await perguntar({titulo: "Desconsiderar um horário no ranking",
+    aviso: "Para uma falha do sistema que atrapalhou a batida de muita gente: dentro do horário, <b>para todo mundo</b>, a batida que " +
+           "faltou, o ajuste pedido, a batida incluída por ajuste, a foto e a batida fora da obra <b>não contam no ranking</b>. " +
+           "A folha não muda: a batida que faltou continua faltando até alguém ajustar. O ranking do mês é refeito em seguida.",
+    campos: [{nome: "data", rotulo: "Dia", tipo: "date", obrigatorio: true, largura: 2},
+             {nome: "de", rotulo: "Das", exemplo: "06:00", valor: "06:00", obrigatorio: true, largura: 2},
+             {nome: "ate", rotulo: "Às", exemplo: "08:30", valor: "08:30", obrigatorio: true, largura: 2},
+             {nome: "motivo", rotulo: "O que aconteceu", tipo: "textarea", obrigatorio: true, largura: 6,
+              exemplo: "ex.: falha do sistema na entrada de 11/11 — o aplicativo não abriu para várias obras"}],
+    textoOk: "Desconsiderar"});
+  if (!r) return;
+  try { Q_JANELAS = (await postar("/erp/api/ponto/qualidade/janelas", {data: r.data, de: r.de, ate: r.ate, motivo: r.motivo})).janelas;
+        aviso("mensagem", "Horário desconsiderado no ranking. Os números abaixo já saem sem ele.", "ok");
+        await carregarQualidade(); }
+  catch (e) { falhou(e); }
 }
 
 async function mudarLimite() {

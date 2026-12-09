@@ -514,6 +514,37 @@ def ponto_api_qualidade_mensagem():
     return _ok(texto=qualidade.mensagem_whatsapp(r, nomes, f"{inicio:%Y-%m}", ate))
 
 
+@bp.route("/erp/api/ponto/qualidade/janelas", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao(GET="ver_ponto", POST="configurar_ponto")
+@_api
+def ponto_api_qualidade_janelas():
+    """Os horários desconsiderados no ranking (09/12/2026): GET lista; POST inclui {data, de, ate, motivo}."""
+    from .core import qualidade
+    quem = _quem()
+    with db.conexao() as conn:
+        if request.method == "GET":
+            return _ok(janelas=qualidade.janelas(conn))
+        d = _corpo()
+        lista = qualidade.incluir_janela(conn, data=d.get("data"), de=d.get("de"), ate=d.get("ate"),
+                                         motivo=d.get("motivo"), por=quem.nome)
+    logger.info("Ponto: horário desconsiderado no ranking por %s — %s %s às %s", quem.nome, d.get("data"),
+                d.get("de"), d.get("ate"))
+    return _ok(janelas=lista)
+
+
+@bp.route("/erp/api/ponto/qualidade/janelas/<janela_id>/remover", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_ponto")
+@_api
+def ponto_api_qualidade_janela_remover(janela_id: str):
+    from .core import qualidade
+    quem = _quem()
+    with db.conexao() as conn:
+        lista = qualidade.remover_janela(conn, janela_id, quem.nome)
+    return _ok(janelas=lista)
+
+
 @bp.route("/erp/api/ponto/qualidade/limite", methods=["POST"])
 @login_obrigatorio
 @permissao("configurar_ponto")
