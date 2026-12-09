@@ -568,6 +568,14 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 09/12/2026 (2) — O texto do "Mensal" passa a dizer a conta que é feita
+
+Ele: *"em relação à regra do menos 3, mantenha."* A dica embaixo da categoria dizia "o valor vezes os
+dias do mês (30 ou 31)", mas o Análise de SPs paga **dias do mês menos 3** na alimentação e trata o
+"Mensal" do **transporte** como valor do mês, sem multiplicar (decisão dele de 03/10/2026). As duas
+dicas foram corrigidas; o cálculo não mudou. A pendência do e-mail de rescisão cancelado foi
+**encerrada por ele** ("ignora").
+
 ### 09/12/2026 — Relatório do seguro de vida por projeto (e o filtro de Empresa em Colaboradores)
 
 **Publicado em 09/12/2026.** Sem migração. Sem admissão (prestador), vale a data de início (pedido dele no mesmo dia).
