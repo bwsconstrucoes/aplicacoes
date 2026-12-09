@@ -570,6 +570,8 @@ IA.
 ---
 ### 09/12/2026 (3) — Seguro de vida: a obra é a do PONTO; quem não bate ponto tem a obra definida à mão e gravada
 
+**Publicado em 09/12/2026, às 10h.** Com a **migração 141** (o dono aperta "Aplicar atualizações do banco"). Na mesma leva: a competência em MM/AAAA (lista de meses).
+
 Ele: *"a lista do seguro precisa se basear na obra do ponto, e não na do cadastro"* e *"as pessoas
 que não baterem ponto precisam ter destaque pra então podermos definir em qual obra elas entram e
 precisa ainda fazer de uma forma que essa informação fique gravada pro mês seguinte. São pessoas com
