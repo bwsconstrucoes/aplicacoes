@@ -3870,6 +3870,9 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quais obras estão sem projeto e por isso caem em "Sem projeto"?
 - Fulano entra no seguro de novembro? Ele saiu em 11/11. *(sim: esteve contratado em algum dia do mês)*
 - Qual o total de vidas do mês, somando todos os projetos?
+- Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
+- Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?
+- Quem definiu à mão a obra do seguro do Fulano, e quando?
 
 ### Perguntas que o sistema AINDA NÃO responde
 

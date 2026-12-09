@@ -13,9 +13,14 @@ AS REGRAS, todas dele:
     ele vai cobrar novembro"*. Entra quem esteve contratado em ALGUM dia do mês:
     início (admissão, ou o início do prestador) até o último dia e saída
     nenhuma, ou a partir do primeiro dia;
-  · **o projeto é o da obra** — a obra de CADASTRO no mês da competência (a
-    obra do mês, `obra_do_mes`, quando já calculada; senão a de cadastro de
-    hoje). A mesma régua do FGTS e do INSS;
+  · **o projeto é o da obra DO PONTO** (09/12/2026, ele: *"a lista do seguro
+    precisa se basear na obra do ponto, e não na do cadastro"*): a obra em que
+    a pessoa bateu mais dias no mês da competência (empate: a mais recente);
+  · **quem não bateu ponto no mês** entra pela obra DEFINIDA À MÃO
+    (`seguro_obra_definida`, migração 141), que fica gravada para os meses
+    seguintes — *"são pessoas com menos rotatividade. Precisa definir manual,
+    mas precisa acompanhar"*. Sem definição, cai na obra do cadastro com
+    DESTAQUE, para alguém definir;
   · **obra sem projeto sai num grupo "Sem projeto"**, para ele associar;
   · colunas: nome, CPF, nascimento, função, obra, admissão. Sem valor e sem
     conta de pagamento (*"não precisa"*).
@@ -23,8 +28,9 @@ AS REGRAS, todas dele:
 QUEM ENTRA é a tela que diz (os filtros de Colaboradores — empresa, obra,
 cargo…); aqui só se aplica a regra da competência e o alcance de quem pede.
 
-⚑ CUSTO: duas consultas ao banco para a lista inteira (as pessoas e a obra do
-mês). Nada de internet.
+⚑ CUSTO: uma consulta ao banco para a lista inteira (a obra do ponto sai de
+dentro dela, uma subconsulta por pessoa sobre o índice de marcações por
+pessoa e dia). Nada de internet.
 """
 from __future__ import annotations
 
@@ -74,23 +80,46 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
     permitidas = obras_no_pessoal(s, usuario) if usuario is not None else None
     if permitidas is not None and not permitidas:
         return vazio
-    tem_mes = s.execute(text(
-        "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' "
-        "AND table_name = 'colaborador_obra_mes'")).first() is not None
-    obra_mes = ("(SELECT m.obra_id FROM colaborador_obra_mes m WHERE m.colaborador_id = c.id "
-                "AND m.competencia = :ini)" if tem_mes else "NULL")
+    tem_ponto = _tem(s, "ponto", "marcacoes")
+    tem_manual = _tem(s, "public", "seguro_obra_definida")
+    # A obra do PONTO no mês: a de mais dias batidos (empate: a mais recente).
+    obra_ponto = ("""(SELECT x.obra_id FROM (
+                        SELECT m.obra_id, count(DISTINCT m.data_referencia) AS dias,
+                               max(m.data_referencia) AS ultimo
+                          FROM ponto.marcacoes m
+                         WHERE m.colaborador_id = c.id AND m.obra_id IS NOT NULL
+                           AND m.status <> 'REJEITADA'
+                           AND m.data_referencia BETWEEN :ini AND :fim
+                         GROUP BY m.obra_id ORDER BY dias DESC, ultimo DESC LIMIT 1) x)"""
+                  if tem_ponto else "NULL")
+    dias_ponto = ("""(SELECT count(DISTINCT m.data_referencia) FROM ponto.marcacoes m
+                       WHERE m.colaborador_id = c.id AND m.status <> 'REJEITADA'
+                         AND m.data_referencia BETWEEN :ini AND :fim)""" if tem_ponto else "0")
+    manual = ("(SELECT d.obra_id FROM seguro_obra_definida d WHERE d.colaborador_id = c.id)"
+              if tem_manual else "NULL")
+    manual_quem = ("(SELECT d.definido_por || ' em ' || to_char(d.definido_em, 'DD/MM/YYYY') "
+                   "FROM seguro_obra_definida d WHERE d.colaborador_id = c.id)"
+                   if tem_manual else "NULL")
     linhas = s.execute(text(f"""
-        WITH base AS (
+        WITH base0 AS (
+            SELECT c.*, {obra_ponto} AS obra_ponto, {dias_ponto} AS dias_ponto,
+                   {manual} AS obra_manual, {manual_quem} AS manual_quem
+              FROM colaboradores c
+             WHERE c.id = ANY(:ids)),
+        base AS (
             SELECT c.id, c.nome, c.cpf, c.data_nascimento,
                    COALESCE(c.admissao, c.data_inicio) AS inicio,
                    c.demissao, c.empresa_id,
-                   COALESCE({obra_mes}, c.obra_id) AS obra_id,
+                   COALESCE(c.obra_ponto, c.obra_manual, c.obra_id) AS obra_id,
+                   CASE WHEN c.obra_ponto IS NOT NULL THEN 'PONTO'
+                        WHEN c.obra_manual IS NOT NULL THEN 'MANUAL'
+                        ELSE 'CADASTRO' END AS origem,
+                   c.dias_ponto, c.obra_manual, c.manual_quem,
                    COALESCE(NULLIF(btrim(g.nome), ''), NULLIF(btrim(f.nome), ''), '') AS funcao
-              FROM colaboradores c
+              FROM base0 c
               LEFT JOIN cargos g ON g.id = c.cargo_id
               LEFT JOIN funcoes f ON f.id = c.funcao_id
-             WHERE c.id = ANY(:ids)
-               AND (:todas OR c.obra_id = ANY(:obras)))
+             WHERE (:todas OR c.obra_id = ANY(:obras)))
         SELECT b.*, o.codigo AS obra, o.nome AS obra_nome,
                p.id AS projeto_id, p.codigo AS projeto_codigo, p.nome AS projeto_nome
           FROM base b
@@ -115,11 +144,52 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
         g["pessoas"].append({
             "id": l["id"], "nome": l["nome"], "cpf": _cpf(l["cpf"]),
             "nascimento": _br(l["data_nascimento"]), "funcao": l["funcao"] or "",
-            "obra": l["obra"] or "", "admissao": _br(l["inicio"]),
+            "obra": l["obra"] or "", "obra_id": l["obra_id"], "admissao": _br(l["inicio"]),
+            # De onde veio a obra: PONTO (bateu no mês), MANUAL (definida à mão,
+            # gravada) ou CADASTRO (não bateu e ninguém definiu — o DESTAQUE).
+            "origem": l["origem"], "dias_ponto": int(l["dias_ponto"] or 0),
+            "manual_quem": l["manual_quem"] or "",
+            # bateu ponto mas tinha definição à mão: o ponto vale, e a tela avisa
+            "manual_ignorado": bool(l["obra_manual"] and l["origem"] == "PONTO"
+                                    and l["obra_manual"] != l["obra_id"]),
             "saiu": _br(l["demissao"]) if l["demissao"] and l["demissao"] <= fim else ""})
     ordenados = sorted(grupos.values(), key=lambda g: (g["sem_projeto"], g["projeto"]))
+    sem_ponto = [p for g in ordenados for p in g["pessoas"] if p["origem"] != "PONTO"]
     return {**vazio, "grupos": ordenados,
-            "total": sum(len(g["pessoas"]) for g in ordenados)}
+            "total": sum(len(g["pessoas"]) for g in ordenados),
+            "sem_ponto": len(sem_ponto),
+            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"),
+            "pode_definir": tem_manual}
+
+
+def _tem(s: Session, esquema: str, tabela: str) -> bool:
+    return s.execute(text(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema = :e "
+        "AND table_name = :t"), {"e": esquema, "t": tabela}).first() is not None
+
+
+def definir_obra(s: Session, usuario: Optional[Usuario], colaborador_id: int,
+                 obra_id: Optional[int]) -> None:
+    """A obra do seguro para quem não bate ponto — gravada até alguém trocar.
+    `obra_id` vazio apaga a definição (volta a valer o cadastro)."""
+    from app.apps.erp.core.comum.auditoria import ErroValidacao, registrar_evento
+    if not _tem(s, "public", "seguro_obra_definida"):
+        raise ErroValidacao("Falta aplicar a atualização do banco (141) — Configurações › "
+                            "Aplicar atualizações do banco.")
+    quem = getattr(usuario, "nome", None) or "?"
+    if obra_id:
+        s.execute(text("""
+            INSERT INTO seguro_obra_definida (colaborador_id, obra_id, definido_por, definido_em)
+            VALUES (:c, :o, :q, now())
+            ON CONFLICT (colaborador_id) DO UPDATE
+               SET obra_id = :o, definido_por = :q, definido_em = now()"""),
+            {"c": colaborador_id, "o": int(obra_id), "q": quem})
+    else:
+        s.execute(text("DELETE FROM seguro_obra_definida WHERE colaborador_id = :c"),
+                  {"c": colaborador_id})
+    registrar_evento(s, "colaborador", colaborador_id, "SEGURO_OBRA_DEFINIDA",
+                     {"obra_id": obra_id, "por": quem}, getattr(usuario, "id", None))
+    s.flush()
 
 
 def _mes_br(competencia: date) -> str:

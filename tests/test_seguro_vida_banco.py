@@ -65,6 +65,19 @@ def test_entra_quem_esteve_contratado_no_mes_e_agrupa_por_projeto(sessao_real):
     assert d2["grupos"][0]["pessoas"][0]["admissao"] == (ini - timedelta(days=30)).strftime("%d/%m/%Y")
     # só quem a tela mandou (os filtros e as caixinhas desmarcadas)
     assert seguro_vida.montar(s, None, ids[:1], comp)["total"] == 1
+    # 09/12/2026 — quem não bateu ponto é destacado; definida à mão, a obra
+    # fica gravada e vale também nos meses seguintes
+    assert d["sem_ponto"] == 3 and d["a_definir"] == 3
+    seguro_vida.definir_obra(s, None, ids[2], com.id)
+    d3 = seguro_vida.montar(s, None, ids[:3], comp)
+    caio = next(p for g in d3["grupos"] for p in g["pessoas"] if p["nome"] == "CAIO SEM PROJETO")
+    assert caio["origem"] == "MANUAL" and caio["obra"] == "SEG-1"
+    assert not any(g["sem_projeto"] for g in d3["grupos"]), "foi para o projeto da obra escolhida"
+    seguinte = (comp + timedelta(days=32)).replace(day=1)
+    d4 = seguro_vida.montar(s, None, [ids[2]], seguinte)
+    assert d4["grupos"][0]["pessoas"][0]["origem"] == "MANUAL", "vale no mês seguinte"
+    seguro_vida.definir_obra(s, None, ids[2], None)      # apagar volta ao cadastro
+    assert seguro_vida.montar(s, None, [ids[2]], comp)["grupos"][0]["pessoas"][0]["origem"] == "CADASTRO"
     # os arquivos saem
     assert seguro_vida.excel(d).startswith(b"PK")
     assert seguro_vida.pdf(d).startswith(b"%PDF")
