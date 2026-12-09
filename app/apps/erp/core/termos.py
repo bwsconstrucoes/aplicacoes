@@ -629,3 +629,40 @@ def documento_pdf(t: dict[str, Any], *, assinatura: Optional[bytes],
         "O lacre é calculado a partir do texto deste documento: qualquer "
         "mudança nele produz outro lacre."), new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O PAPEL PARA IMPRIMIR (02/12/2026). Ele: *"chegou no papel anexar. Eu
+# queria que a gente pudesse gerar o papel aqui também. Um modelozinho, porque
+# caso eu queira (…) encaminhar o PDF para o pessoal da obra imprimir (…) e eles
+# devolverem."* O portal já dizia "imprima, colha a assinatura e envie a foto",
+# mas não havia o que imprimir. O texto é o MESMO que a pessoa leria na tela
+# (o do lacre), com as linhas de assinatura em branco. Não muda o termo: só lê.
+# ---------------------------------------------------------------------------
+def papel_para_imprimir(t: dict[str, Any]) -> bytes:
+    """PURA (sem banco). O documento com as linhas para assinar à mão."""
+    from fpdf import FPDF
+    pdf = FPDF(orientation="P", format="A4")
+    pdf.set_auto_page_break(True, margin=14)
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.multi_cell(0, 7, _latin(t["titulo"]), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.multi_cell(0, 5.2, _latin(t["texto"]), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(10)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.multi_cell(0, 6, _latin("Local e data: ______________________________, ____/____/________"),
+                   new_x="LMARGIN", new_y="NEXT")
+    for rotulo in (f"{t.get('pessoa') or ''} - CPF {_cpf_formatado(t.get('cpf'))}",
+                   "Empregador"):
+        pdf.ln(14)
+        pdf.cell(0, 5, "_" * 60, new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 5, _latin(rotulo), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(8)
+    pdf.set_font("Helvetica", "I", 7.5)
+    pdf.multi_cell(0, 3.8, _latin(
+        f"Documento {t['numero']} - lacre do texto (SHA-256): {t.get('lacre') or ''}. "
+        "Depois de assinado, tire a foto (ou escaneie) e envie pelo portal, no "
+        "mesmo documento; ou entregue o papel ao DP."), new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())

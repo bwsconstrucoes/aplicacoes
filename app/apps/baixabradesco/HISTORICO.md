@@ -8,6 +8,30 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 02/12/2026 (tarde) — (chat da Mensageria) a cópia virou a fase 6
+
+A cópia para a obra estava dentro da fase 5 (WhatsApp), e a tela de
+Comprovantes do Análise de SPs manda `enviar_whatsapp: False`. Por isso a cópia
+não saía. Agora é a **fase 6**, para toda SP confirmada. O texto "Informação de
+Pagamento" ficou em `texto_informacao_de_pagamento(...)`, sem mudar uma letra,
+e o centro de custo e a descrição caem para os da SPsBD quando o card não foi
+lido.
+
+## 02/12/2026 — (chat da Mensageria) a cópia do comprovante para a obra
+
+Dois toques pequenos, para a cópia do comprovante (Mensagens › Encaminhar
+comprovantes — ver `mensageria/HISTORICO.md`, 02/12/2026):
+- `zapi.dados_do_pagamento(plan)`: o texto "Informação de Pagamento", o link do
+  PDF e os centros de custo saíram de dentro do `build_whatsapp_messages`, **sem
+  mudar uma letra do texto**. Assim a cópia manda exatamente o que o
+  responsável recebe.
+- `core._copiar_comprovante_para_a_obra(plan)`: chamada na fase 5, logo depois
+  do envio ao responsável, para cada SP confirmada. Em segundo plano e
+  protegida: falhar a cópia nunca atrasa nem derruba a baixa, e o resultado
+  fica em `plan.responses['copia_obra']`.
+
+---
+
 ## Onde o trabalho está
 
 A baixa de comprovantes era um cenário do Make.com montado peça por peça. Virou
@@ -46,6 +70,85 @@ ele passa hoje e quebra num dia qualquer, dando a impressão de que alguém
 estragou alguma coisa.
 
 ### O que está pendente AGORA
+
+**07/12/2026 — INCIDENTE: pagamento gravado na SP ERRADA, e um pagamento real
+ficou sem registro.** Conserto em ramo, aguardando o "pode". Sem migração.
+⚠️ **Há reparo de DADO a fazer na planilha, à mão — ver no fim desta seção.**
+
+O dono mandou as duas linhas da SPsBD, e elas contam tudo. Duas solicitações do
+MESMO credor, MESMO valor (R$ 1.369,00), MESMA conta de saída, pagas em datas
+diferentes:
+
+| SP | Solicitação | Status Pgt | Data do Pagamento | Comprovante |
+|---|---|---|---|---|
+| a do dia 01 | 01/12 | **Pago** | **07/12 — errada** | o do dia 01 |
+| a do dia 07 | 07/12 | **Pagar** | vazia | nenhum |
+
+A do dia 01 baixou certo. Quando o comprovante do dia 07 chegou, o robô gravou
+o pagamento **na SP do dia 01** — que já estava paga —, trocou a data dela para
+07/12 e **reaproveitou o link do comprovante antigo** (é o caminho
+"reutilizado_spsbd": SP que já tem link não recebe arquivo novo). Por isso nem
+apareceu comprovante novo no Dropbox. A SP do dia 07 ficou em aberto: o dinheiro
+saiu do banco e não há registro em lugar nenhum. E o reenvio do comprovante
+passou a ser barrado como "já baixado", porque a impressão digital dele foi
+registrada na SP errada — ou seja, **o robô se trancou para fora do conserto**.
+
+**O Omie não foi pago duas vezes**, e isso vale dizer: a consulta no início
+devolveu "já pago" para o título do dia 01 e a sequência abortou. O título do
+dia 07 continua aberto no Omie.
+
+**POR QUE PASSOU — a causa é simples e estava à vista:**
+
+1. **Pix não traz o número da SP.** Conferido nos dois comprovantes reais: o
+   campo vem vazio. (O boleto do Sicredi traz, em "Descrição do Pagamento"; o
+   Pix não.)
+2. Sem o número, o primeiro casador a rodar é o `match_valor_conta_tipo`,
+   contra a **SPsAgendar**. Ele compara valor, tipo e conta — **e não olha o
+   Status Pgt**. Nem poderia: a query que alimenta a SPsAgendar não traz a
+   coluna O, então o registro chega em `row_to_spsagendar_record` com
+   `status_pgt` vazio. **Uma SP já paga, ainda listada ali, era candidata como
+   qualquer outra.**
+3. O casador seguinte (`match_valor_conta_agendado`) exige "Pagar" +
+   "agendado" e teria achado a SP certa — **mas nunca rodou**, porque o
+   primeiro já tinha "resolvido".
+4. O desempate que existia não ajuda neste caso: ele procura o **nome do
+   credor** dentro do comprovante, e as duas SPs são do mesmo credor.
+
+**AS DUAS TRAVAS DO CONSERTO:**
+
+1. **`matcher._so_as_abertas`** — candidata da SPsAgendar que não está no índice
+   operacional é descartada. O índice só tem as abertas (Status Pgt "Pagar" +
+   agendamento reconhecido); quem não está nele está fechada, e baixa não entra
+   em SP fechada. Com o índice vazio (aba enxuta fora do ar) a trava não filtra
+   nada, de propósito.
+2. **No `core`, antes de montar o plano** — SP que já tem um comprovante
+   DIFERENTE registrado não recebe outro: fica pendente, com o motivo escrito.
+   Usa o de-para SP → impressão digital construído do que
+   `load_fingerprints_processados` já traz; nenhuma leitura nova. O reenvio do
+   MESMO comprovante continua passando (é o caminho da "baixa pela metade").
+
+⚠️ **Uma pegadinha achada escrevendo os testes, e ela anularia a trava 2:** o
+`resolver_empates_do_lote` roda DEPOIS e pega os pendentes **que têm lista de
+candidatos**, podendo devolvê-los a "localizado" — refazendo o estrago. Por isso
+a recusa sai com `candidatos=[]`. Há teste travando isso.
+
+**O que as travas NÃO resolvem:** com as duas SPs abertas ao mesmo tempo, mesmo
+credor e mesmo valor, o robô continua sem saber qual é qual e fica **pendente**.
+É o certo — chutar entre duas é como o dinheiro vai para o lugar errado. Usar a
+data do comprovante para desempatar foi considerado e **não** foi feito:
+pagamento atrasado ou adiantado tem data diferente da agendada, e a regra
+barraria baixa legítima. Fica como opção, se o dono pedir.
+
+**REPARO DE DADO, à mão, que o conserto não faz (é dinheiro, e é decisão dele):**
+
+1. Na SPsBD, SP do dia 01: voltar a **Data do Pagamento para 01/12/2026** (está
+   07/12) e conferir a data da baixa no Omie.
+2. Apagar na **LogBaixaBradesco** a linha cujo arquivo é o comprovante do dia 07
+   (`sicredi_1796646582.pdf`) — é ela que barra o reenvio. **Não** apagar a do
+   comprovante do dia 01.
+3. Reenviar o comprovante do dia 07. Com as travas publicadas, ele vai para a SP
+   do dia 07, que está "Pagar"/"Agendado".
+
 
 **18/11/2026 — comprovante de duas folhas: a segunda não é comprovante.** Em
 ramo, aguardando o "pode" do dono. Sem migração de banco.

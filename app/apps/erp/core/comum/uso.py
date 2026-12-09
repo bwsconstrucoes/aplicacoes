@@ -122,6 +122,10 @@ POR_ENTIDADE: dict[str, str] = {
     # misturá-lo com cadastro esconderia justamente a pessoa que mais faz isso.
     "processo": "acompanhamento",
     "diario_obra": "diario",
+    # ⚑ O LINK DA FISCALIZAÇÃO É TRABALHO DE DIÁRIO (01/12/2026). Gerar,
+    # revogar e a observação que entra pelo link contam na mesma conta de quem
+    # cuida do diário — é a mesma obra, no mesmo dia, pelo mesmo motivo.
+    "diario_link": "diario",
     # Perguntar não é entrega — é consulta. Fica em categoria própria para
     # não inflar a produção de ninguém, e porque saber QUEM pergunta muito é
     # informação útil por si só.
@@ -196,6 +200,7 @@ NOME_DA_ENTIDADE: dict[str, str] = {
     "agenda": "agenda", "pergunta": "pergunta escrita", "categoria": "conta do plano",
     "processo": "processo de acompanhamento",
     "diario_obra": "diário de obra",
+    "diario_link": "link do diário para a fiscalização",
     "pergunta_agendada": "relatório automático",
     "categoria_depara": "tradução do plano antigo", "parametro": "parâmetro",
     "usuario": "operador", "perfil": "perfil de acesso", "projeto": "projeto",

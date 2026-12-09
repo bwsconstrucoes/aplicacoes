@@ -426,6 +426,9 @@ SO_DO_MESTRE = frozenset({
     "analisesps.conferir_certificado",
     "analisesps.remover_certificado",
     "analisesps.tela_credores",          # conserta nome de credor na base
+    "analisesps.tela_repetidas",         # SPs repetidas na SPsBD (04/12/2026)
+    "analisesps.limpar_repetidas",       # APAGA linhas da planilha
+    "analisesps.folha_dc_limpar_repetidas",  # APAGA linhas da aba Data da DC
     "analisesps.aplicar_credor",
     "analisesps.consultar_cnpj_credor",
     "analisesps.sps_do_nome_credor",
@@ -486,6 +489,7 @@ TELA_DA_ROTA = {
     "analisesps.beevale_gerar": ("solicitacoes", "lote"),
     "analisesps.beevale_executar": ("solicitacoes", "lote"),
     "analisesps.codigos": ("solicitacoes", "lote"),
+    "analisesps.gerar_pix": ("solicitacoes", "lote"),
     "analisesps.tela_lote": ("lote",),
     "analisesps.lote_telegram": ("lote",),
     "analisesps.exportar_lote": ("lote",),
@@ -498,13 +502,19 @@ TELA_DA_ROTA = {
     "analisesps.lote_relatorio_completo_iniciar": ("lote",),
     "analisesps.lote_relatorio_completo_estado": ("lote",),
     "analisesps.lote_relatorio_completo_arquivo": ("lote",),
+    "analisesps.lote_relatorio_completo_destinos": ("lote",),
+    "analisesps.lote_relatorio_completo_enviar": ("lote",),
     "analisesps.tela_comprovantes": ("comprovantes",),
     "analisesps.tela_dda": ("dda",),
     "analisesps.dda_colar": ("dda",),
     "analisesps.dda_vincular": ("dda",),
     "analisesps.pagina_do_comprovante": ("comprovantes",),
+    "analisesps.comprovantes_pendentes": ("comprovantes",),
     "analisesps.reenviar_comprovantes": ("comprovantes",),
-    "analisesps.enviar_comprovantes": ("comprovantes",),
+    # 08/12/2026: o campo de soltar comprovantes mora também no Lote, nas
+    # Solicitações e nos QR Codes (que abrem com uma das duas). Só com a tela
+    # Comprovantes, quem tinha só aquelas via o campo e levava "não encontrado".
+    "analisesps.enviar_comprovantes": ("comprovantes", "solicitacoes", "lote"),
     "analisesps.estado_comprovantes": ("comprovantes",),
     "analisesps.reprocessar_comprovante": ("comprovantes",),
     "analisesps.relatorio": ("relatorio",),
@@ -577,6 +587,7 @@ TELA_DA_ROTA = {
     "analisesps.folha_cadastro_planilha": ("folha",),
     # Despesas com colaboradores (03/10/2026): tela, relatório, seleção e obra.
     "analisesps.tela_folha_dc": ("folha",),
+    "analisesps.folha_dc_limpar_repetidas": ("folha",),
     "analisesps.tela_folha_avulso": ("folha",),
     "analisesps.folha_dc_relatorio": ("folha",),
     "analisesps.folha_dc_selecao": ("folha",),

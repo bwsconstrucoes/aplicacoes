@@ -7073,7 +7073,7 @@ def test_SEM_DIARIA_e_VIGIA_ficam_fora_da_lista_e_o_filtro_mostra(app, monkeypat
     html = cliente.get("/analisesps/folha/diaristas").get_data(as_text=True)
     assert "GERLANIO" in html and "DESMARCADO" in html
     assert "SEMDIARIA" not in html and "OVIGIA" not in html
-    assert "1 sem diária no período" in html and "1 vigia" in html
+    assert "1 sem diária no período" in html and "1 função sem diária" in html
     assert "fora do pagamento" in html
     com_filtro = cliente.get(
         "/analisesps/folha/diaristas?situacao=sem_diaria").get_data(as_text=True)
@@ -8753,7 +8753,7 @@ def test_a_FAIXA_do_lote_tem_os_botoes_e_o_campo_de_SOLTAR_comprovantes(app_lote
     faixa = html[inicio:html.index("<style>", inicio)]
     for texto in ("SP(s) reconhecida(s)", "Relatório completo (para a parceria)",
                   "Exportar o lote", "Lote em Excel", "Solte os comprovantes aqui",
-                  'name="voltar" value="lote"', "/analisesps/comprovantes/enviar",
+                  'name="voltar" value="/analisesps/lote', "/analisesps/comprovantes/enviar",
                   "Mandar para a baixa"):
         assert texto in faixa, texto
     assert '<span class="cartao-dica" style="margin-left:10px">' not in html
@@ -8775,3 +8775,33 @@ def test_mandar_para_a_baixa_PELO_LOTE_volta_ao_lote(app_lote, monkeypatch):
         data={"voltar": "lote", "arquivos": (io.BytesIO(b"%PDF-1.4"), "c.pdf")})
     assert r.status_code == 302 and "/analisesps/lote" in r.headers["Location"]
     assert guardados == ["c.pdf"] and "Comprovantes" in r.headers["Location"]
+
+
+
+def test_SOLICITACOES_e_QR_CODES_tem_o_campo_de_soltar_na_linha_da_tela(app_lote):
+    """07/12/2026: o campo de soltar comprovantes nas Solicitações (na linha dos números
+    do alto, não uma faixa a mais) e na tela dos QR Codes."""
+    cliente = como(app_lote, SENHA_OPERADOR)
+    html = cliente.get("/analisesps/solicitacoes").get_data(as_text=True)
+    kpis = html[html.index('<div class="kpis">'):html.index("analisesps_barra_acoes") if "analisesps_barra_acoes" in html else None]
+    assert 'class="kpi estatico kpi-soltar' in kpis and "Solte os comprovantes aqui" in kpis
+    codigos = cliente.get("/analisesps/codigos?id=1").get_data(as_text=True)
+    assert 'class="faixa-codigos"' in codigos and "Solte os comprovantes aqui" in codigos
+    assert 'name="voltar" value="/analisesps/codigos?id=1"' in codigos
+
+
+def test_o_envio_VOLTA_para_a_pagina_de_onde_veio_e_nao_sai_do_modulo(app_lote, monkeypatch):
+    import io
+    from app.apps.analisesps import comprovantes, tarefas
+    monkeypatch.setattr(comprovantes, "guardar", lambda *a, **k: 1)
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: None)
+    cliente = como(app_lote, SENHA_OPERADOR)
+
+    def mandar(voltar):
+        return cliente.post("/analisesps/comprovantes/enviar", content_type="multipart/form-data",
+                            data={"voltar": voltar, "arquivos": (io.BytesIO(b"%PDF-1.4"), "c.pdf")})
+    r = mandar("/analisesps/codigos?id=1&id=2")
+    destino = r.headers["Location"]
+    assert destino.startswith("/analisesps/codigos?id=1&id=2&comprovantes_aviso=")
+    for fora in ("https://exemplo.com/x", "//exemplo.com", "/outra-coisa"):
+        assert "/analisesps/comprovantes" in mandar(fora).headers["Location"]

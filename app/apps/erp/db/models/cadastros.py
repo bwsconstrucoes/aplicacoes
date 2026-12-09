@@ -516,9 +516,32 @@ class Obra(Base):
     # ter: projeto existe para somar um punhado de obras que se olha junto.
     projeto_id: Mapped[Optional[int]] = mapped_column(
         BigInteger, ForeignKey("projetos.id"))
+    # ⚑ QUEM ASSINA PELA CONTRATADA. O nome vem da migração 009; o título, o
+    # conselho e o registro, da 137 (08/12/2026). `crea_obra` (009) guardava
+    # conselho e número juntos em texto livre e continua existindo para não
+    # perder o que já estava digitado — mas a folha lê os três de baixo.
     responsavel_tecnico: Mapped[Optional[str]] = mapped_column(Text)
+    rt_titulo: Mapped[Optional[str]] = mapped_column(Text)
+    rt_conselho: Mapped[Optional[str]] = mapped_column(Text)
+    rt_registro: Mapped[Optional[str]] = mapped_column(Text)
+    # A quarta linha do carimbo (138): livre e opcional. Em branco, o carimbo
+    # sai com três linhas — nome, título, "Conselho - Registro".
+    rt_linha_extra: Mapped[Optional[str]] = mapped_column(Text)
+    # A ART/RRT é da OBRA, não da pessoa — por isso não tem par do lado da
+    # fiscalização e fica fora dos quatro campos de quem assina.
     art_rrt: Mapped[Optional[str]] = mapped_column(Text)
+    # ⚑ QUEM FISCALIZA, do lado do CONTRATANTE — os MESMOS quatro campos da
+    # contratada, e é regra dele (08/12/2026): *"não tem sentido tratar o
+    # mesmo assunto com campos diferentes (…) somente Profissional, Título,
+    # Conselho e Registro."* O `fiscal_rnp` (136) não é mais preenchido pela
+    # tela: o RNP virou uma opção de conselho. A coluna fica para não apagar
+    # o que já estava lá.
     engenheiro_fiscal: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_titulo: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_conselho: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_registro: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_linha_extra: Mapped[Optional[str]] = mapped_column(Text)
+    fiscal_rnp: Mapped[Optional[str]] = mapped_column(Text)
     # contrato
     vigencia_inicio: Mapped[Optional[date]] = mapped_column(Date)
     vigencia_fim: Mapped[Optional[date]] = mapped_column(Date)
@@ -688,8 +711,14 @@ class ObraAditivo(Base):
     numero: Mapped[str] = mapped_column(Text, nullable=False)
     tipo: Mapped[str] = mapped_column(Text, nullable=False)
     valor: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    # ⚠️ PRAZO DE VIGÊNCIA E PRAZO DE EXECUÇÃO SÃO COISAS DIFERENTES, e a
+    # distinção entrou na migração 140 (08/12/2026). Vigência é até quando o
+    # CONTRATO vale; execução é até quando se TRABALHA — e é a execução que o
+    # DIÁRIO DE OBRA usa para contar "dia 234 de 361" e quantos faltam.
     dias: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     nova_vigencia_fim: Mapped[Optional[date]] = mapped_column(Date)
+    dias_execucao: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    nova_data_termino: Mapped[Optional[date]] = mapped_column(Date)
     data_assinatura: Mapped[Optional[date]] = mapped_column(Date)
     objeto: Mapped[Optional[str]] = mapped_column(Text)
     anexo_id: Mapped[Optional[int]] = mapped_column(BigInteger)

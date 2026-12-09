@@ -516,23 +516,43 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
         logger.warning("ERP/agente: a caixa de entrada não respondeu — %s", e)
         return {"modo": m, "olhou": 0, "erro": str(e)}
     _carimbar(s, "caixa")
-    # MENSAGEM SEM DONO VIRA SUGESTÃO, para alguém resolver à mão: "não achei de
-    # quem é" é informação; silêncio não é.
-    for mens in r.get("mensagens", []):
-        if mens["situacao"] == "SEM_DONO":
-            sugerir(s, rotina="caixa", alvo_tipo="email",
-                    alvo_id=abs(hash(mens["assunto"])) % 2_000_000_000,
-                    acao="email_sem_dono",
-                    explicacao=(f"chegou um e-mail de {mens['de']} "
-                                f"(“{mens['assunto']}”) e eu não achei a que "
-                                f"pedido ele responde: {mens['motivo']}"),
-                    dados={"anexos": mens["anexos"]})
+    # ⚑ 01/12/2026 — E-MAIL SEM DONO NÃO VIRA MAIS SUGESTÃO. Antes, cada e-mail
+    # da caixa do DP que não respondia a um pedido virava uma linha em "O que o
+    # agente sugere" — 15 a 20 por dia, sem nada a aplicar, escondendo as
+    # sugestões que pedem decisão. Ele concordou em tirar: o e-mail continua não
+    # lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
+    # As que já tinham se acumulado são recusadas aqui (uma consulta; sem
+    # nenhuma aberta, não faz nada).
+    s.execute(text("""UPDATE dp_agente_sugestoes
+                         SET situacao = 'RECUSADA', decidido_em = now(),
+                             motivo = 'e-mail sem dono não vira mais sugestão — está na Caixa de entrada, filtro Sem dono'
+                       WHERE acao = 'email_sem_dono' AND situacao = 'ABERTA'"""))
     return {"modo": m, **r}
 
 
 # ===========================================================================
 # R4 · COBRANÇA — a rotina diária, determinística
 # ===========================================================================
+def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
+    if p.get("template") != "DESLIGAMENTO":
+        return False
+    sol_id = s.execute(text("SELECT solicitacao_id FROM dp_pedidos WHERE id = :i"),
+                       {"i": p["id"]}).scalar()
+    if not sol_id:
+        return False
+    try:
+        from app.apps.erp.core import desligamento_processo as proc
+        from app.apps.erp.core.pessoal_solicitacoes import ler as ler_sol
+        sol = ler_sol(s, int(sol_id))
+        marcas = proc._marcas(s, int(sol_id))
+        if not proc._passo_seguinte_feito(marcas, proc._devolucao(s, sol, proc._pedido_a_contabilidade(s, sol))):
+            return False
+        return proc.retorno_por_fora(s, sol, None, "a documentação já tinha ido para a obra")
+    except Exception:  # noqa: BLE001 — na dúvida, segue a cobrança normal
+        logger.warning("Agente: não consegui olhar o processo do pedido %s", p.get("id"), exc_info=True)
+        return False
+
+
 def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                    *, hoje: Optional[date] = None) -> dict[str, Any]:
     """Varre os pedidos vencidos e cobra (ou sugere a cobrança).
@@ -551,6 +571,16 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
 
     vencidos = svc_ct.listar(s, atrasados=True)
     cobrou = sugeriu = 0
+    # ⚑ 01/12/2026 — NÃO COBRA O QUE JÁ VOLTOU POR FORA: rescisão cujo processo
+    # já mandou a documentação para a obra (pelo sistema ou marcado à mão) é
+    # dada como devolvida, e sai da cobrança. Ele: "ele tá cobrando algo da
+    # contabilidade mas que já afirmamos ter encaminhado pra obra."
+    vencidos = [p for p in vencidos if not _ja_voltou_por_fora(s, p)]
+    # ⚑ 02/12/2026 — NÃO COBRA QUANDO A VEZ É NOSSA: a contabilidade respondeu
+    # (uma dúvida, um pedido de dado) e ainda não respondemos. Ele: "ela
+    # respondeu com uma dúvida (…) E o agente já acabou fazendo uma cobrança,
+    # só que a gente estava aguardando ainda a nossa resposta."
+    vencidos = [p for p in vencidos if not svc_ct.a_vez_e_nossa(s, p["id"])]
     for p in vencidos:
         regra = svc_ct.TEMPLATES.get(p["template"], {})
         texto = (f"o pedido {p['numero']} ({p['template_nome']}) de "
@@ -562,6 +592,25 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
             try:
                 r = svc_ct.cobrar(s, p["id"], usuario, pelo_agente=True)
                 cobrou += 1 if r.get("cobrou") else 0
+                # ⚑ 01/12/2026 — a cobrança entra no Diário. Ele: "foi algo que
+                # ele fez, mas não apareceu aqui. Qual é a diferença?"
+                from app.apps.erp.core import agente_diario
+                if r.get("cobrou"):
+                    agente_diario.registrar(
+                        s, "COBROU", f"{p.get('marca') or p['numero']}: cobrei a contabilidade "
+                        f"({r.get('vez')}ª cobrança) — {p['template_nome']} de "
+                        f"{p['colaborador_nome']}, vencido há {p['dias_atraso']} dia(s)."
+                        + (f" Cópia: {r['copia_nos_enviados']}." if r.get("copia_nos_enviados") else ""),
+                        pedido_id=p["id"])
+                elif r.get("escalou"):
+                    agente_diario.registrar(
+                        s, "ESCALOU", f"{p.get('marca') or p['numero']}: as cobranças acabaram sem "
+                        "retorno da contabilidade — parei de cobrar; é hora de alguém ligar.",
+                        pedido_id=p["id"])
+                elif r.get("erro"):
+                    agente_diario.registrar(
+                        s, "NAO_COBROU", f"{p.get('marca') or p['numero']}: a cobrança não saiu — "
+                        f"{r['erro']}", pedido_id=p["id"])
             except ErroValidacao as e:
                 logger.warning("ERP/agente: não cobrei o pedido %s — %s",
                                p["numero"], e)
@@ -583,8 +632,16 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                  f"{d['obra'] or '—'} venceu há {d['dias_atraso']} dia(s)")
         if m == "FAZ":
             try:
-                svc_portal.cobrar_devolucao(s, d["id"], usuario, pelo_agente=True)
+                rd = svc_portal.cobrar_devolucao(s, d["id"], usuario, pelo_agente=True)
                 cobrou += 1
+                from app.apps.erp.core import agente_diario
+                cid = s.execute(text("SELECT colaborador_id FROM dp_devolucoes WHERE id = :i"),
+                                {"i": d["id"]}).scalar()
+                agente_diario.registrar(
+                    s, "COBROU_OBRA", f"{d['numero']}: cobrei a obra {d['obra'] or '—'} pelo WhatsApp "
+                    f"({d['o_que']}) — vencida há {d['dias_atraso']} dia(s); "
+                    f"{rd.get('avisados', 0)} de {rd.get('telefones', 0)} telefone(s) avisado(s).",
+                    colaborador_id=cid)
             except ErroValidacao as e:
                 logger.warning("ERP/agente: não cobrei a devolução %s — %s",
                                d["numero"], e)

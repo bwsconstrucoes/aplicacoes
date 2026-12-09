@@ -392,6 +392,36 @@ def pode_pedir_por_outros(s: Session, eu: dict[str, Any]) -> bool:
         eu["usuario"], "editar_colaboradores")
 
 
+# ⚑ QUEM PASSOU PELA OBRA NOS ÚLTIMOS 30 DIAS TAMBÉM É DELA (02/12/2026). O
+# caso: a pessoa bateu dois dias numa obra e o resto do mês noutra; no dia 1º a
+# obra de cadastro mudou sozinha (`obra_do_mes`), e o administrativo da
+# primeira não a achava mais no portal — e ainda tinha o que pedir sobre
+# aqueles dias. Decisão dele: "pode fazer a 2 com 30 dias". Por até 30 dias as
+# duas obras alcançam a pessoa. Sem o ponto no banco, vale só o cadastro.
+DIAS_DE_PASSAGEM = 30
+_ponto: dict[str, bool] = {}
+
+
+def _tem_ponto(s: Session) -> bool:
+    if "existe" not in _ponto:
+        _ponto["existe"] = s.execute(text(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'ponto' "
+            "AND table_name = 'marcacoes'")).first() is not None
+    return _ponto["existe"]
+
+
+def _da_obra_sql(s: Session, alias: str = "c") -> str:
+    """A pessoa é das obras `:obras` pelo cadastro OU por ter batido ponto
+    numa delas nos últimos `DIAS_DE_PASSAGEM` dias."""
+    base = f"{alias}.obra_id = ANY(:obras)"
+    if not _tem_ponto(s):
+        return f"({base})"
+    return (f"({base} OR EXISTS (SELECT 1 FROM ponto.marcacoes m_ "
+            f"WHERE m_.colaborador_id = {alias}.id AND m_.obra_id = ANY(:obras) "
+            f"AND m_.status <> 'REJEITADA' "
+            f"AND m_.data_referencia >= CURRENT_DATE - {DIAS_DE_PASSAGEM}))")
+
+
 def _pode_pela_pessoa(s: Session, eu: dict[str, Any],
                       colaborador_id: Optional[int]) -> None:
     """Posso abrir pedido POR esta pessoa?
@@ -416,7 +446,12 @@ def _pode_pela_pessoa(s: Session, eu: dict[str, Any],
     # proibiria justamente quem pode tudo.
     if alcance is not None and (outro.obra_id is None
                                 or int(outro.obra_id) not in set(alcance)):
-        raise ErroNaoEncontrado("Pessoa não encontrada.")
+        # 02/12/2026: quem bateu ponto numa obra dele nos últimos 30 dias
+        # também vale (a mesma régua da busca, `_da_obra_sql`).
+        if not alcance or s.execute(text(
+                f"SELECT 1 FROM colaboradores c WHERE c.id = :i AND {_da_obra_sql(s)}"),
+                {"i": outro.id, "obras": list(alcance)}).first() is None:
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
 
 
 # ---------------------------------------------------------------------------
@@ -1198,9 +1233,10 @@ def pessoas_ao_alcance(s: Session, usuario: Optional[Usuario]) -> list[dict[str,
     obras = obras_que_alcanca(s, eu)
     if obras is not None and not obras:
         return [{"id": eu["colaborador_id"], "nome": eu["nome"]}]
-    linhas = s.execute(text("""
+    linhas = s.execute(text(f"""
         SELECT id, nome FROM colaboradores
-         WHERE (:todas OR obra_id = ANY(:obras)) AND situacao = 'ATIVO'
+         WHERE (:todas OR {_da_obra_sql(s, "colaboradores")})
+           AND upper(COALESCE(situacao, 'ATIVO')) IN ('ATIVO', 'AFASTADO')
          ORDER BY nome LIMIT 500"""),
         {"obras": obras or [], "todas": obras is None}).mappings().all()
     return [{"id": l["id"], "nome": l["nome"]} for l in linhas]
@@ -1260,9 +1296,27 @@ def vinculo_do_tipo(chave: str) -> str:
     return str(regra.get("so_vinculo") or "")
 
 
+# ⚑ QUEM ESTÁ AFASTADO CONTINUA SENDO GENTE DA EMPRESA (02/12/2026). A busca
+# oferecia só a situação ATIVO, e o afastado (situação AFASTADO) sumia de todo
+# pedido — inclusive do Retorno de Afastamento, que só existe para ele. O
+# padrão passa a ser ativo OU afastado; o tipo que vale só para um dos dois
+# declara `so_situacao` em `pessoal_solicitacoes.TIPOS`.
+SITUACOES_DA_BUSCA = ("ATIVO", "AFASTADO")
+
+
+def situacoes_do_tipo(chave: str) -> tuple[str, ...]:
+    """As situações que a busca do pedido oferece — lidas da regra do tipo,
+    no servidor, pelo mesmo motivo de `vinculo_do_tipo`."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    regra = svc_sp.TIPOS.get(str(chave or "").strip().upper()) or {}
+    return tuple(regra.get("so_situacao") or SITUACOES_DA_BUSCA)
+
+
 def procurar_pessoas(s: Session, usuario: Optional[Usuario],
                      termo: str, *, so_vinculo: str = "",
-                     desligados: bool = False) -> list[dict[str, Any]]:
+                     desligados: bool = False,
+                     situacoes: tuple[str, ...] = SITUACOES_DA_BUSCA
+                     ) -> list[dict[str, Any]]:
     """Quem bate com o que foi digitado, dentro do alcance de quem procura.
 
     `so_vinculo`: restringe ao vínculo pedido pelo TIPO de solicitação — ver
@@ -1307,8 +1361,8 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
           FROM colaboradores c
           LEFT JOIN cargos  g ON g.id = c.cargo_id
           LEFT JOIN funcoes f ON f.id = c.funcao_id
-         WHERE (:todas OR c.obra_id = ANY(:obras))
-           AND c.situacao = :situacao
+         WHERE (:todas OR {_da_obra_sql(s) if not desligados else "c.obra_id = ANY(:obras)"})
+           AND upper(COALESCE(c.situacao, 'ATIVO')) = ANY(:situacoes)
            AND (:vinculo = '' OR upper(COALESCE(c.vinculo, 'CTPS')) = :vinculo)
            AND (translate(lower(c.nome),
                           'áàâãäéèêëíìîïóòôõöúùûüç',
@@ -1323,7 +1377,7 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
          # "José", que é como se digita no celular, com pressa.
          "nome": "%" + _sem_acento(procurado) + "%", "digitos": so_digito,
          "vinculo": alvo,
-         "situacao": "DESLIGADO" if desligados else "ATIVO",
+         "situacoes": ["DESLIGADO"] if desligados else list(situacoes),
          "teto": TETO_DA_BUSCA_DE_PESSOA}).mappings().all()
     return [{"id": l["id"], "nome": l["nome"], "cargo": l["cargo"],
              "cargo_id": l["cargo_id"], "vinculo": l["vinculo"],
@@ -1342,6 +1396,44 @@ def procurar_pessoas(s: Session, usuario: Optional[Usuario],
                           and str(l[f"ja_{c}"]).strip()},
              "desligado": desligados}
             for l in linhas]
+
+
+def valores_do_cadastro(s: Session, usuario: Optional[Usuario], tipo: str, *,
+                        colaborador_id: Optional[int] = None,
+                        cpf: str = "") -> dict[str, str]:
+    """⚑ O QUE O CADASTRO JÁ TEM, COM O VALOR, para a tela MOSTRAR e deixar
+    corrigir (08/12/2026). Ele: *"era para aparecer e eu poder mudar (…) isso
+    vale para os outros dados também. Ele vai puxar o que está no cadastro, mas
+    a gente precisa exibir em tela e permitir a edição, porque de repente (…)
+    atualizou e precisa atualizar."*
+
+    Isto muda a decisão de 19/11 (o dado pessoal descia só como "tem"), e de
+    um jeito estreito: os valores descem para UMA pessoa — a ESCOLHIDA — e não
+    na busca, que continua devolvendo só a marca. Quem pede tem de alcançar a
+    pessoa (a régua do envio, `_pode_pela_pessoa`); na readmissão (CADASTRO),
+    só de quem está desligado, como a busca de desligados."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    tipo = str(tipo or "").strip().upper()
+    if tipo not in svc_sp.TIPOS:
+        raise ErroNaoEncontrado("Pessoa não encontrada.")
+    eu = quem_esta(s, usuario)
+    if tipo == "CADASTRO":
+        if cpf:
+            achado = svc_pessoas.conferir_cpf(s, cpf)
+            colaborador_id = achado.get("colaborador_id") \
+                if achado.get("situacao") == "desligado" else None
+        else:
+            outro = s.get(Colaborador, int(colaborador_id or 0))
+            if outro is None or (outro.situacao or "").upper() != "DESLIGADO":
+                colaborador_id = None
+        if not colaborador_id or not pode_pedir_por_outros(s, eu):
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
+    else:
+        if not colaborador_id:
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
+        _pode_pela_pessoa(s, eu, int(colaborador_id))
+    return svc_sp.o_que_o_cadastro_ja_tem(s, tipo, int(colaborador_id))
 
 
 def obras_para_escolher(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]:

@@ -3217,6 +3217,27 @@ async function revogarQr(p) {
   } catch (e) { falhou(e, "pe-qr-msg"); }
 }
 
+// ⚑ O AVISO NA TROCA DE ESCALA (02/12/2026, o dono: "pode fazer o aviso na troca de escala"). A data
+// "a partir de" vinha HOJE e os dias já batidos do período em aberto continuavam pela escala antiga — foi
+// assim que a "Escritório 4 horas" seguiu dando falta. Antes de gravar, o servidor conta esses dias; havendo,
+// a pergunta oferece valer desde o começo do período em aberto. Devolve a data escolhida, ou null (desistiu).
+async function conferirInicioDaEscala(ids, desde) {
+  let c;
+  try { c = await postar("/erp/api/ponto/escalas/conferir-troca", {colaboradores: ids, vigencia_inicio: desde}); }
+  catch (e) { return desde; }          // sem a conta, segue como antes
+  if (!c.dias) return desde;
+  const r = await perguntar({titulo: "Os dias de antes continuam pela escala antiga",
+    aviso: `${ids.length > 1 ? `${contar(c.pessoas, "pessoa já tem", "pessoas já têm")}` : "Esta pessoa já tem"}
+      <b>${contar(c.dias, "dia batido", "dias batidos")}</b> entre ${dataBR(c.inicio_aberto)} (começo do período
+      em aberto) e ${dataBR(desde)}. Se a escala nova valer só a partir de ${dataBR(desde)}, esses dias continuam
+      julgados pela escala antiga — podem aparecer falta, batida faltando ou hora a menos que não existem.`,
+    campos: [{nome: "desde", rotulo: "A escala nova vale a partir de", tipo: "select", largura: 6, valor: c.inicio_aberto,
+              opcoes: [{valor: c.inicio_aberto, rotulo: `${dataBR(c.inicio_aberto)} — o período em aberto inteiro (recalcula esses dias)`},
+                       {valor: desde, rotulo: `${dataBR(desde)} — manter a data escolhida (os dias de antes ficam como estão)`}]}],
+    textoOk: "Continuar"});
+  return r ? r.desde : null;
+}
+
 async function trocarEscala(p) {
   try {
     if (!ESCALAS_DO_CADASTRO) ESCALAS_DO_CADASTRO = (await api("/erp/api/ponto/escalas")).escalas.filter(e => e.ativo);
@@ -3243,9 +3264,11 @@ async function trocarEscala(p) {
   if (!r) return;
   const escolhida = ESCALAS_DO_CADASTRO.find(e => String(e.id) === r.escala_id);
   const base = null;    // o 12x36 descobre o ciclo pelas batidas (30/10/2026)
+  const desde = await conferirInicioDaEscala([p.id], r.vigencia_inicio);
+  if (!desde) return;
   try {
     await postar(`/erp/api/ponto/pessoas/${p.id}/escala`, {
-      escala_id: Number(r.escala_id), vigencia_inicio: r.vigencia_inicio, ciclo_data_base: base});
+      escala_id: Number(r.escala_id), vigencia_inicio: desde, ciclo_data_base: base});
     await depoisDoCadastro(p.id);
     aviso("dp-msg", "Escala trocada.", "ok");
     if (typeof carregarPessoas === "function") carregarPessoas();
@@ -6564,6 +6587,9 @@ function rlColunas() {
     ? [["Tipo", l => l.rotulo], ["Pedidos", l => l.pedidos, "num"], ["Dias no período", l => l.dias, "num"],
        ["Horas abonadas (declaração)", l => hmCelula(l.horas), "num"], ["Pessoas", l => l.pessoas, "num"]]
     : [...pessoa, ["Tipo", l => l.rotulo], ["De", l => dataBR(l.de), "dados"], ["Até", l => dataBR(l.ate), "dados"],
+       // 02/12/2026: o dia trabalhado da compensação — a coluna só aparece quando há compensação na lista
+       ...((RL.linhas || []).some(l => l.trabalhado)
+           ? [["Dia trabalhado (compensação)", l => l.trabalhado ? dataBR(l.trabalhado) : "", "dados"]] : []),
        ["Dias no período", l => l.dias, "num"], ["Horas abonadas", l => hmCelula(l.horas), "num"],
        ["Horário", l => l.periodo || ""], ...(PODE_DP ? [["CID", l => l.cid || ""]] : []),
        ["Lançado por", l => l.lancado_por || ""], ["Aprovado por", l => l.aprovado_por || ""]];
@@ -8433,7 +8459,8 @@ function epContar() {
 async function epAplicar() {
   const escala = (ESCALAS || []).find(e => String(e.id) === els("ep-nova").value);
   if (!escala || !EP_MARCADAS.size) return;
-  const desde = els("ep-desde").value;
+  const desde = await conferirInicioDaEscala([...EP_MARCADAS], els("ep-desde").value);
+  if (!desde) return;
   let base = null;
   const campos = [];
   const r = await perguntar({titulo: `Aplicar a escala ${escapar(escala.nome)} — ${contar(EP_MARCADAS.size, "pessoa", "pessoas")}`,

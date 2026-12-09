@@ -23,7 +23,7 @@ Quando se aplica, e por quê (decisões minhas, escritas para ele trocar):
 | Alteração de cargo | a pessoa é CTPS (prestador não tem registro a alterar) | ALTERACAO_CARGO |
 | Dependente | CTPS e com salário-família ou dependente de IR marcado | DEPENDENTE |
 | Férias, alteração e cancelamento de férias | sempre (só existem para CTPS) | FERIAS, ALTERACAO_FERIAS, CANCELAMENTO_FERIAS |
-| Cancelar desligamento | sempre, para CTPS (20/11/2026: *"esse cancelamento tem que ser avisado à contabilidade"*) | CANCELAMENTO_DESLIGAMENTO |
+| Cancelar desligamento | para CTPS, SÓ se a rescisão saiu para a contabilidade (01/12/2026; antes, sempre — 20/11) | CANCELAMENTO_DESLIGAMENTO |
 
 O pedido à contabilidade sai MONTADO com o que a solicitação já tem — o DP
 confere o texto e envia; não redigita.
@@ -86,13 +86,73 @@ def _vinculo(s: Session, colaborador_id: Optional[int]) -> str:
                          {"i": colaborador_id}).scalar() or "CTPS").upper()
 
 
+# O pedido que depende de outro ter ido à contabilidade → o modelo desse outro.
+ORIGEM_DO_TIPO = {
+    "ALTERACAO_FERIAS": "FERIAS",
+    "CANCELAMENTO_FERIAS": "FERIAS",
+    "RETORNO_AFASTAMENTO": "AFASTAMENTO",
+    "CANCELAR_DESLIGAMENTO": "DESLIGAMENTO",
+}
+
+
+def ja_comunicado(s: Session, colaborador_id: Optional[int], template: str,
+                  dias: int = 400) -> bool:
+    """A contabilidade recebeu (no último ano) um pedido deste modelo para esta
+    pessoa? Enviado, cobrado, respondido ou concluído contam; rascunho e
+    cancelado não. Na dúvida (pedido antigo de outra vez), conta como sim — o
+    lado seguro é avisar."""
+    if not colaborador_id:
+        return False
+    return s.execute(text("""
+        SELECT 1 FROM dp_pedidos
+         WHERE colaborador_id = :c AND template = :t
+           AND situacao NOT IN ('RASCUNHO', 'CANCELADO')
+           AND criado_em >= now() - make_interval(days => :d)
+         LIMIT 1"""), {"c": colaborador_id, "t": template, "d": dias}).first() is not None
+
+
+# O pedido original no ERP, pelo tipo da solicitação que o corrige.
+SOLICITACAO_DE_ORIGEM = {
+    "ALTERACAO_FERIAS": ("FERIAS",),
+    "CANCELAMENTO_FERIAS": ("FERIAS",),
+    "RETORNO_AFASTAMENTO": ("AFASTAMENTO",),
+    "CANCELAR_DESLIGAMENTO": ("DESLIGAMENTO",),
+}
+
+
+def nunca_foi(s: Session, colaborador_id: Optional[int], tipo: str, dias: int = 400) -> bool:
+    """SÓ é "nunca foi" quando o original ESTÁ NO ERP (há a solicitação de
+    férias / afastamento / desligamento desta pessoa) e o e-mail dele nunca
+    saiu. Original que veio de fora (marcado no Pipefy, comunicado por
+    telefone) não tem solicitação aqui — e aí a contabilidade pode saber: vai."""
+    if not colaborador_id or tipo not in ORIGEM_DO_TIPO:
+        return False
+    tem_original = s.execute(text("""
+        SELECT 1 FROM dp_solicitacoes
+         WHERE colaborador_id = :c AND tipo = ANY(:t)
+           AND criado_em >= now() - make_interval(days => :d) LIMIT 1"""),
+        {"c": colaborador_id, "t": list(SOLICITACAO_DE_ORIGEM[tipo]), "d": dias}).first()
+    return bool(tem_original) and not ja_comunicado(s, colaborador_id, ORIGEM_DO_TIPO[tipo], dias)
+
+
 def aplica(s: Session, tipo: str, colaborador_id: Optional[int],
            pedido: dict[str, Any]) -> bool:
     """Este pedido precisa passar pela contabilidade?"""
     vinculo = _vinculo(s, colaborador_id)
-    if tipo in ("ALTERACAO_CARGO", "FERIAS", "ALTERACAO_FERIAS",
-                "CANCELAMENTO_FERIAS", "CANCELAR_DESLIGAMENTO",
-                "DESCONTO_EM_FOLHA", "AFASTAMENTO", "RETORNO_AFASTAMENTO",
+    if tipo == "CANCELAR_DESLIGAMENTO":
+        # 01/12/2026: decide quem atende (`pessoal_solicitacoes`), que olha se a
+        # rescisão chegou a sair para a contabilidade — ver `precisa_contabilidade`.
+        return False
+    # ⚑ 01/12/2026 — O PEDIDO QUE CORRIGE OU DESFAZ OUTRO SÓ VAI À
+    # CONTABILIDADE SE O OUTRO FOI. Ele, depois do caso SDP-000092: *"outras
+    # inter-relações e correlações devem existir em outras solicitações (…)
+    # você tem que estar atento a isso."* Alterar/cancelar férias e o retorno
+    # do afastamento pedem confirmação de algo que a contabilidade só tem se
+    # recebeu as férias / o afastamento.
+    if tipo in ORIGEM_DO_TIPO:
+        return vinculo == "CTPS" and not nunca_foi(s, colaborador_id, tipo)
+    if tipo in ("ALTERACAO_CARGO", "FERIAS",
+                "DESCONTO_EM_FOLHA", "AFASTAMENTO",
                 "TRANSFERENCIA_OBRA"):
         return vinculo == "CTPS"
     if tipo == "DEPENDENTE":
@@ -435,7 +495,7 @@ def em_andamento(s: Session, *, limite: int = 300) -> list[dict[str, Any]]:
 #     ciência. O passo aparece na lista, e o agente cobra.
 #   · nada foi à contabilidade: corrige ou cancela aqui, e pronto.
 # ===========================================================================
-EXTRAS = ("RETIFICACAO", "CANCELAMENTO_SOLICITACAO")
+EXTRAS = ("RETIFICACAO", "CANCELAMENTO_SOLICITACAO", "AVISO_ASSINADO")
 
 
 def _pedidos(s: Session, solicitacao_id: int) -> list[dict[str, Any]]:
@@ -459,8 +519,12 @@ def passos_extras(s: Session, solicitacao_id: int) -> list[dict[str, Any]]:
         cancel = p["template"] == "CANCELAMENTO_SOLICITACAO"
         rotulo = ("Cancelamento comunicado à contabilidade, com a ciência dela"
                   if cancel else
+                  "Aviso prévio assinado enviado à contabilidade"
+                  if p["template"] == "AVISO_ASSINADO" else
                   "Correção comunicada à contabilidade, com a ciência dela")
-        if p["situacao"] == "CONCLUIDO":
+        if p["template"] == "AVISO_ASSINADO" and p["situacao"] == "CONCLUIDO":
+            estado, det = "FEITO", f"{p['marca']}: enviado"
+        elif p["situacao"] == "CONCLUIDO":
             estado, det = "FEITO", f"{p['marca']}: a contabilidade confirmou"
         elif p["situacao"] == "RASCUNHO":
             estado, det = "PENDENTE", f"{p['marca']} montado e ainda não enviado"

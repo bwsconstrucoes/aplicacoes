@@ -155,3 +155,91 @@ def test_a_que_casou_antes_e_ficou_na_entrada_vai_para_a_pasta(sessao_real, monk
     ee._COLUNA_CORPO.clear()
     r = ee.rodada(s, None, gravar=True)
     assert r["movidas_atrasadas"] == 1 and caixa.movidas == {b"41": "INBOX.Agente"}
+
+
+def test_a_caixa_se_pesquisa_e_mostra_a_solicitacao(sessao_real, monkeypatch):
+    """Ele: *"tem que poder buscar (…) pelo número da SDP, remetente e tal"* e
+    *"clicar e abrir a solicitação daqui."*"""
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    pid = s.execute(text("INSERT INTO dp_pedidos (numero, template, situacao) "
+                         "VALUES ('CT-09011', 'DEPENDENTE', 'ENVIADO') RETURNING id")).scalar()
+    s.execute(text("""INSERT INTO email_entrada_mensagens (message_id, de, assunto, pedido_id, situacao)
+                      VALUES ('<a@x>', 'contab@escritorio.com', 'Re: [CT-09011] Dependente', :p, 'CASADA'),
+                             ('<b@x>', 'loja@promo.com', 'Black Friday', NULL, 'SEM_DONO')"""), {"p": pid})
+    assert [m["assunto"] for m in ee.listar_mensagens(s, busca="CT-09011")] == ["Re: [CT-09011] Dependente"]
+    assert [m["de"] for m in ee.listar_mensagens(s, busca="promo")] == ["loja@promo.com"]
+    assert [m["situacao"] for m in ee.listar_mensagens(s, situacao="SEM_DONO")] == ["SEM_DONO"]
+    m = ee.listar_mensagens(s, busca="escritorio")[0]
+    assert m["pedido_numero"] == "CT-09011"
+
+
+def test_email_sem_dono_nao_vira_sugestao_e_as_antigas_sao_recusadas(sessao_real, monkeypatch):
+    """Ele concordou: as 15-20 sugestões por dia de "e-mail sem dono" saem; o
+    e-mail continua na caixa (filtro Sem dono)."""
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    s.execute(text("""INSERT INTO dp_agente_sugestoes (rotina, alvo_tipo, alvo_id, acao, explicacao, situacao)
+                      VALUES ('caixa', 'email', 1, 'email_sem_dono', 'antiga', 'ABERTA')"""))
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('caixa','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    caixa = CaixaFalsa({b"51": _msg("<promo2@loja>", "Oferta imperdível", "compre")})
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    agente_dp.rodar_caixa(s, None)
+    assert s.execute(text("SELECT count(*) FROM dp_agente_sugestoes WHERE acao = 'email_sem_dono' "
+                          "AND situacao = 'ABERTA'")).scalar() == 0
+    assert b"51" not in caixa.lidas, "o e-mail continua não lido para o DP"
+
+
+def test_responder_a_contabilidade_de_dentro_da_sdp(sessao_real, monkeypatch):
+    """02/12/2026 — ele: *"esse e-mail que ela solicitou dúvida, eu queria
+    responder ele a partir da plataforma (…) tem que estar gravada dentre os
+    e-mails enviados (…) e ela responderia aqui nele de novo."* E o agente não
+    cobra enquanto a vez é nossa."""
+    import datetime as dt
+    from types import SimpleNamespace
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.comum import email as svc_email, email_sistema
+    s = sessao_real
+    ontem = dt.date.today() - dt.timedelta(days=1)
+    pid = s.execute(text("""
+        INSERT INTO dp_pedidos (numero, template, situacao, assunto, corpo, prazo, para)
+        VALUES ('CT-09002', 'ASSINATURA_CTPS', 'ENVIADO', 'Admissão — FULANO [CT-09002]',
+                'pedido', :pz, ARRAY['contabilidade@escritorio.com']) RETURNING id"""),
+        {"pz": ontem}).scalar()
+    mid = s.execute(text("""
+        INSERT INTO email_entrada_mensagens (message_id, de, assunto, corpo, pedido_id,
+                                             recebido_em, situacao)
+        VALUES ('<duvida@escritorio>', 'Contabilidade <contabilidade@escritorio.com>',
+                'Re: Admissão — FULANO [CT-09002]', 'Qual o horário de trabalho?', :p,
+                now(), 'CASADA') RETURNING id"""), {"p": pid}).scalar()
+    # a última mensagem é dela: a vez é nossa, e o agente não cobra
+    assert svc_ct.a_vez_e_nossa(s, pid)
+    enviados = []
+
+    def enviar(s_, **kw):
+        enviados.append(kw)
+        r = SimpleNamespace(situacao="ENVIADO", erro=None, copia_nos_enviados="Enviados")
+        s_.execute(text("""INSERT INTO envios_email (empresa_id, entidade_tipo, entidade_id,
+                           para, assunto, corpo, situacao, criado_em)
+                           VALUES (NULL, 'dp_pedido', :p, ARRAY['x@y.com'], 'a', 'b',
+                                   'ENVIADO', now() + interval '1 second')"""), {"p": pid})
+        return r
+    monkeypatch.setattr(svc_email, "enviar", enviar)
+    monkeypatch.setattr(email_sistema, "conta", lambda s_, area: object())
+    r = svc_ct.responder(s, pid, mid, "Das 7h às 17h.", None)
+    assert r["enviado"]
+    kw = enviados[0]
+    assert kw["para"] == ["contabilidade@escritorio.com"]
+    assert kw["em_resposta_a"] == "<duvida@escritorio>"
+    assert kw["guardar_nos_enviados"] is True
+    assert kw["assunto"].startswith("Re: ") and "[CT-09002]" in kw["assunto"]
+    assert kw["corpo"].startswith("Das 7h às 17h.") and "> Qual o horário" in kw["corpo"]
+    prazo = s.execute(text("SELECT prazo FROM dp_pedidos WHERE id = :p"), {"p": pid}).scalar()
+    assert prazo > dt.date.today(), "o prazo dela recomeça"
+    assert not svc_ct.a_vez_e_nossa(s, pid)
+    with pytest.raises(Exception):
+        svc_ct.responder(s, pid, mid, "   ", None)

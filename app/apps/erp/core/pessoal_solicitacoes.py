@@ -155,11 +155,25 @@ TIPOS: dict[str, dict[str, Any]] = {
         # data de aviso prévio onde não há aviso prévio vira conta errada na
         # rescisão.
         "ocultos_se": {"forma_desligamento": {
-            "FIM_EXPERIENCIA": ("aviso_previo",)}},
+            "FIM_EXPERIENCIA": ("aviso_previo",)},
+            # 04/12/2026: quem trabalha os 30 dias do aviso não tem o que informar aqui
+            "cumpre_aviso": {"1": ("trabalha_ate",)}},
         # O "vai trabalhar o aviso?" só existe no pedido de demissão.
-        "visiveis_se": {"cumpre_aviso": {"forma_desligamento": ("PEDIDO_COLABORADOR",)}},
+        # ⚑ 04/12/2026 — O ÚLTIMO DIA EM QUE TRABALHA, dito pela OBRA, quando a
+        # pessoa NÃO trabalha o aviso: o indenizado (a empresa põe para fora) e
+        # o pedido de demissão com saída imediata. Ele: *"Impacta no último dia
+        # trabalhado. Consequentemente, impacta em alimentação e transporte (…)
+        # a pessoa está encerrando as atividades naquele dia que está sendo
+        # avisada."* Até aqui o sistema SUPUNHA que a pessoa trabalhava o dia do
+        # aviso; quem é avisado de manhã e vai embora não trabalha — e só a obra
+        # sabe. O ponto para nesse dia e o auxílio é pago até ele.
+        "visiveis_se": {"cumpre_aviso": {"forma_desligamento": ("PEDIDO_COLABORADOR",)},
+                        "trabalha_ate": {"forma_desligamento": ("AVISO_INDENIZADO",
+                                                                "PEDIDO_COLABORADOR")}},
         "obrigatorios_se": {"forma_desligamento": {
-            "PEDIDO_COLABORADOR": ("cumpre_aviso",)}},
+            "PEDIDO_COLABORADOR": ("cumpre_aviso",),
+            "AVISO_INDENIZADO": ("trabalha_ate",)},
+            "cumpre_aviso": {"0": ("trabalha_ate",)}},
         "por_vinculo": {
             "CTPS": {
                 # ⚑ "ELA CONTINUA TRABALHANDO?" — A PERGUNTA QUE FECHA O BURACO
@@ -192,7 +206,7 @@ TIPOS: dict[str, dict[str, Any]] = {
                 # vai trabalhar o aviso."* Quem sabe isso é a obra, que recebeu
                 # o pedido; o DP corrige se precisar.
                 "campos": ("forma_desligamento", "aviso_previo", "cumpre_aviso",
-                           "continua_prestador", "observacao"),
+                           "trabalha_ate", "continua_prestador", "observacao"),
                 "obrigatorios": ("forma_desligamento", "aviso_previo",
                                  "continua_prestador"),
                 # A data de saída de quem tem carteira é CONTA do DP (último
@@ -296,9 +310,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "checklist": (),
     },
     "ADMISSAO_PRESTADOR": {
-        # Pipe: "Admissão de Prestador de Serviço". Eu tinha chamado de
-        # "Prestador que passa a ter carteira" — inventado.
-        "nome": "Admissão de Prestador de Serviço",
+        # Pipe: "Admissão de Prestador de Serviço". ⚑ RENOMEADO PELO DONO EM
+        # 02/12/2026: *"assinar carteira de prestador (…) textualmente fica
+        # melhor"*. O nome do Pipe dava a entender "admitir alguém como
+        # prestador" — que é a Admissão de Colaborador com vínculo prestador.
+        # O CÓDIGO continua ADMISSAO_PRESTADOR (há pedidos gravados com ele).
+        "nome": "Assinar Carteira de Prestador",
         "explicacao": "o prestador passa a ter registro em carteira",
         "exige_pessoa": True, "executa": "trocar_vinculo",
         # ⚑ A BUSCA SÓ OFERECE PRESTADOR (17/11/2026). Ele: *"na admissão de
@@ -326,21 +343,33 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚑ 19/11/2026: virar CTPS é ENTRAR no eSocial e no SomaPay — então
         # os mesmos dados da admissão (`OBRIGATORIOS_DA_PESSOA`). O prestador
         # já tem ficha: o que ela tiver não se pergunta; só o que faltar.
-        "campos": ("num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
+        # ⚑ 04/12/2026: a EMPRESA de registro e a FUNÇÃO entram, como na
+        # Admissão de Colaborador — sem elas o pedido de Assinatura de CTPS não
+        # sai ("falta cargo, empresa de registro"). Se o cadastro já tem, não se
+        # pergunta (`ja_no_cadastro`).
+        "campos": ("empresa_id", "cargo_pleiteado_id",
+                   "ctps_digital", "num_ctps", "num_pis") + CAMPOS_DA_PESSOA + (
                    "salario_familia", "observacao"),
         # ⚑ O PIS NÃO É OBRIGATÓRIO (19/11/2026). Ele: *"pode fazer a leitura,
         # se encontrar, mas não tornar item obrigatório, porque o cadastro
         # social é feito com o CPF."* O campo fica; a leitura preenche quando
         # acha.
-        "obrigatorios": ("num_ctps",) + OBRIGATORIOS_DA_PESSOA + (
+        "obrigatorios": ("empresa_id", "cargo_pleiteado_id",
+                         "num_ctps",) + OBRIGATORIOS_DA_PESSOA + (
                          "salario_familia",),
         "rotulos_proprios": {"data_nascimento": "Data de Nascimento"},
         "ja_no_cadastro": {"num_ctps": "ctps_numero", "num_pis": "pis",
+                           "empresa_id": "empresa_id",
+                           "cargo_pleiteado_id": "cargo_id",
                            **{c: c for c in CAMPOS_DA_PESSOA}},
         # ⚑ 25/11/2026: a ADMISSÃO na carteira é do DP (ver "CADASTRO").
         "campos_do_dp": ("admissao", "cargo_id", "salario", "matricula",
                          "convencao_id"),
-        "documentos": ("CTPS-FOTO", "CTPS-INFORMACOES"),
+        # ⚑ 02/12/2026 — A CTPS DIGITAL NÃO TEM "PÁGINA COM A FOTO". Ele: *"como
+        # a maioria das CTPS são digital, essa página não existe."* Pergunta-se
+        # se a carteira é digital: sendo, vai só o PDF/print do aplicativo
+        # (CTPS-INFORMACOES); sendo de papel, as duas páginas, como antes.
+        "documentos": ("CTPS-INFORMACOES",),
         # Mesma regra do cadastro: o número sai da foto da carteira que este
         # pedido JÁ exige. Ninguém transcreve onze dígitos à mão.
         "vem_do_documento": {"num_ctps": "CTPS-INFORMACOES",
@@ -546,7 +575,7 @@ TIPOS: dict[str, dict[str, Any]] = {
                    "telefone", "pix_tipo", "pix_chave",
                    "tipo_documentacao", "tipo_contrato",
                    "razao_social_pj", "cnpj_pj", "empresa_id",
-                   "num_ctps", "num_pis",
+                   "ctps_digital", "num_ctps", "num_pis",
                    "data_inicio", "cargo_pleiteado_id",
                    "pagamento", "valor_diaria", "valor_mes",
                    "categoria_alimentacao", "aux_alimentacao",
@@ -578,7 +607,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         # ⚠️ CADASTRO não exige pessoa, então este mapa NÃO entra na busca de
         # pessoa do portal (`COLUNAS_JA_NO_CADASTRO`): ninguém lê o RG ou a
         # mãe de outra pessoa procurando pelo nome.
-        "ja_no_cadastro": {c: c for c in CAMPOS_DA_PESSOA},
+        # ⚑ 08/12/2026: a empresa e a função do cadastro antigo também vêm, como
+        # SUGESTÃO editável (a pessoa pode voltar por outra empresa ou noutra
+        # função) — "isso vale para os outros dados também".
+        "ja_no_cadastro": {**{c: c for c in CAMPOS_DA_PESSOA},
+                           "empresa_id": "empresa_id",
+                           "cargo_pleiteado_id": "cargo_id"},
         # ⚑ SE FOR CTPS, A CARTEIRA E O PIS SÃO OBRIGATÓRIOS TAMBÉM. Ele, em
         # 10/11/2026: *"se for CTPS, os dados da carteira são obrigatórios,
         # PIS também."*
@@ -644,7 +678,7 @@ TIPOS: dict[str, dict[str, Any]] = {
             # de serviço, oculta o número da CTPS e oculta o número do PIS,
             # porque essa informação não precisa."* A leitura ainda os grava,
             # se achar — oculto não é apagado.
-            "PRESTADOR": ("num_ctps", "num_pis")},
+            "PRESTADOR": ("ctps_digital", "num_ctps", "num_pis")},
             # 26/11/2026: autônomo mensalista é mensalista por definição.
             "tipo_contrato": {"AUTONOMO_MENSALISTA": ("pagamento",)},
             "pagamento": {"DIARISTA": ("valor_mes",)}},
@@ -755,8 +789,9 @@ TIPOS: dict[str, dict[str, Any]] = {
         # dívida que se paga depois; é dívida que ninguém paga.
         "documentos": ("DOC-IDENTIDADE", "CPF-DOC",
                        "COMPROVANTE-ENDERECO-PESSOA"),
-        "documentos_se": {"tipo_documentacao": {
-            "CTPS": ("CTPS-FOTO", "CTPS-INFORMACOES")}},
+        # ⚑ 02/12/2026: carteira digital não tem a página com a foto — ver
+        # "ADMISSAO_PRESTADOR". De papel, as duas páginas.
+        "documentos_se": {"tipo_documentacao": {"CTPS": ("CTPS-INFORMACOES",)}},
         "checklist": ("Conferir se a documentação veio completa",
                       "Conferir os dados contra os documentos",
                       "Conferir o que falta para admitir"),
@@ -831,6 +866,8 @@ TIPOS: dict[str, dict[str, Any]] = {
                        "maternidade — o DP comunica à contabilidade"),
         "exige_pessoa": True, "executa": "registrar_afastamento",
         "so_vinculo": "CTPS",
+        # Afastar quem já está afastado não existe (02/12/2026).
+        "so_situacao": ("ATIVO",),
         "campos": ("afastamento_natureza", "afast_inicio", "afast_previsao",
                    "observacao"),
         "obrigatorios": ("afast_inicio",),
@@ -842,6 +879,12 @@ TIPOS: dict[str, dict[str, Any]] = {
         "explicacao": "a pessoa voltou — o DP registra e comunica à contabilidade",
         "exige_pessoa": True, "executa": "registrar_retorno",
         "so_vinculo": "CTPS",
+        # ⚑ 02/12/2026 — ele: *"coloco o CPF dele ou o nome, ele não
+        # reconhece (…) está dentro da etapa afastado."* A busca do pedido só
+        # oferecia quem está ATIVO, e o afastado tem a situação AFASTADO —
+        # justamente o único que pode voltar sumia. Aqui a busca oferece SÓ
+        # os afastados (ver `so_situacao` em `portal.procurar_pessoas`).
+        "so_situacao": ("AFASTADO",),
         "campos": ("retorno_data", "observacao"),
         "obrigatorios": ("retorno_data",),
         "campos_do_dp": (),
@@ -969,6 +1012,7 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "continua_prestador": ("Não, está saindo da empresa",
                            "Sim, continua como prestador de serviço"),
     "salario_familia": ("Sim", "Não"),
+    "ctps_digital": ("Digital (aplicativo Carteira de Trabalho)", "De papel"),
     "abono_pecuniario": ("Sim", "Não"),
     "adiantamento_13": ("Sim", "Não"),
     "reducao_jornada": ("2 horas a menos por dia", "7 dias corridos de folga no fim",
@@ -1095,6 +1139,7 @@ DO_PIPE_PARA_O_CODIGO: dict[str, dict[str, str]] = {
     "parentesco": {"Filho": "FILHO", "Cônjuge": "CONJUGE"},
     "pagamento": {"Diarista": "DIARISTA", "Mensalista": "MENSALISTA"},
     "salario_familia": {"Sim": "1", "Não": "0"},
+    "ctps_digital": {"Digital (aplicativo Carteira de Trabalho)": "1", "De papel": "0"},
     "abono_pecuniario": {"Sim": "1", "Não": "0"},
     "adiantamento_13": {"Sim": "1", "Não": "0"},
     "conceder": {"Sim": "1", "Não": "0"},
@@ -1112,7 +1157,7 @@ ROTULOS_DE_DOCUMENTO = {
     "CPF-DOC": "CPF",
     "COMPROVANTE-ENDERECO-PESSOA": "comprovante de endereço",
     "CTPS-FOTO": "CTPS (página com a foto)",
-    "CTPS-INFORMACOES": "CTPS (página com as informações)",
+    "CTPS-INFORMACOES": "CTPS (página com as informações — ou o PDF/print da CTPS digital)",
     "DOC-DEPENDENTE": "documento do dependente (certidão ou RG)",
     "ASO": "ASO (exame médico)",
 }
@@ -1542,6 +1587,10 @@ def exigencias(tipo: str, pedido: Optional[dict[str, Any]] = None,
         campos = tuple(c for c in campos if not str(ja_tem.get(c) or "").strip())
     papeis = tuple(regra.get("documentos", ())) + _condicionais(
         regra, "documentos_se", p)
+    # ⚑ 02/12/2026 — a página com a foto só sai quando a carteira é DIGITAL
+    # (ela não existe lá). Sem resposta, vale o de sempre: as duas páginas.
+    if "CTPS-INFORMACOES" in papeis and str(p.get("ctps_digital") or "") != "1":
+        papeis = ("CTPS-FOTO",) + papeis
     return {
         "campos": list(dict.fromkeys(campos)),
         "documentos": [{"codigo": c, "rotulo": ROTULOS_DE_DOCUMENTO.get(c, c)}
@@ -1588,6 +1637,7 @@ ROTULOS: dict[str, str] = {
     # 24/11/2026: no pedido de demissão é a data em que a pessoa pediu.
     "aviso_previo": "Data do aviso prévio (no pedido de demissão, a data do pedido)",
     "cumpre_aviso": "O colaborador vai trabalhar o aviso?",
+    "trabalha_ate": "Último dia em que trabalhou (ou vai trabalhar) na obra",
     "data_saida": "Data de Saída",
     "data_inicio": "Data de Início",
     "tipo_readmissao": "Tipo de Readmissão",
@@ -1619,6 +1669,7 @@ ROTULOS: dict[str, str] = {
     "num_ctps": "Nº CTPS",
     "num_pis": "Nº PIS",
     "salario_familia": "Solicitar Salário Família?",
+    "ctps_digital": "A carteira de trabalho é…",
     "nome": "Nome do Colaborador",
     "cpf": "CPF do Colaborador",
     "parentesco": "Parentesco",
@@ -1678,6 +1729,7 @@ ROTULOS_DO_DP: dict[str, str] = {
     "retorno_data": "Data em que voltou ao trabalho",
     "transferencia_data": "A partir de quando (na obra nova)",
     "cumpre_aviso": "No pedido de demissão, a pessoa cumpre o aviso?",
+    "trabalha_ate": "Último dia trabalhado, segundo a obra",
     "matricula": "Matrícula",
     "admissao": "Data de admissão (a da carteira — vale para a contabilidade)",
     "convencao_id": "Convenção",
@@ -2110,8 +2162,13 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Usuario) -> dict[str, Any]
     ja_tem = o_que_o_cadastro_ja_tem(s, tipo, colaborador_id)
     # O que já estava no cadastro entra no pedido: ele fica completo, e o DP
     # vê o número sem ter de abrir a ficha ao lado.
+    # ⚑ 08/12/2026: "vazio" também conta como "não veio". A tela mandava o
+    # campo em BRANCO (escondido, "já está no cadastro"), o `setdefault` não
+    # o preenchia, e o pedido era recusado por "Falta preencher: Empresa para
+    # registro" — o dono viu as duas frases na mesma tela.
     for campo, valor in ja_tem.items():
-        pedido.setdefault(campo, valor)
+        if not str(pedido.get(campo) or "").strip():
+            pedido[campo] = valor
     exige = exigencias(tipo, pedido, ja_tem, vinculo)
     # ⚑ PEDIDO QUE ACEITA VÁRIOS (dependente) confere CADA UM, e não o corpo.
     # Ele: *"dependente tem que ser um a um, não posso adicionar outro, não,
@@ -2260,6 +2317,69 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Usuario) -> dict[str, Any]
                          usuario.id if usuario else None)
     logger.info("ERP/DP: solicitação %s aberta (%s) por %s", numero, tipo,
                 usuario.nome if usuario else "?")
+    return ler(s, solicitacao_id)
+
+
+def fechar_cancelamentos_sem_contabilidade(s: Session) -> int:
+    """⚑ 01/12/2026 — o pedido que ficou ESPERANDO a contabilidade confirmar
+    algo que ela nunca recebeu (o caso SDP-000092: cancelar um desligamento
+    que nunca foi a ela; e, pelo mesmo motivo, alterar/cancelar férias e o
+    retorno de afastamento que nunca foram): o e-mail ainda não enviado é
+    cancelado e o pedido fecha como atendido. Só mexe no que está em andamento
+    e não mandou nada; rodar de novo não faz nada."""
+    from app.apps.erp.core import contabil_processo as svc_contabil
+    n = 0
+    for tipo, origem in svc_contabil.ORIGEM_DO_TIPO.items():
+        linhas = s.execute(text("""
+            SELECT sol.id, sol.colaborador_id FROM dp_solicitacoes sol
+             WHERE sol.tipo = :tipo AND sol.situacao = 'EM_ANDAMENTO'
+               AND NOT EXISTS (SELECT 1 FROM dp_pedidos p WHERE p.solicitacao_id = sol.id
+                                AND p.situacao NOT IN ('RASCUNHO', 'CANCELADO'))"""),
+            {"tipo": tipo}).mappings().all()
+        for l in linhas:
+            if not svc_contabil.nunca_foi(s, l["colaborador_id"], tipo):
+                continue
+            _fechar_sem_contabilidade(
+                s, int(l["id"]), None,
+                f"o pedido original ({origem.lower().replace('_', ' ')}) nunca foi à "
+                "contabilidade — não há o que ela confirmar")
+            n += 1
+    return n
+
+
+def _fechar_sem_contabilidade(s: Session, solicitacao_id: int, usuario: Optional[Usuario],
+                              motivo: str) -> None:
+    from app.apps.erp.core import contabilidade as svc_ct
+    for pid in [r[0] for r in s.execute(text(
+            "SELECT id FROM dp_pedidos WHERE solicitacao_id = :s AND situacao = 'RASCUNHO'"),
+            {"s": solicitacao_id}).all()]:
+        svc_ct.cancelar(s, pid, usuario, motivo=motivo[:300])
+    s.execute(text("""UPDATE dp_solicitacoes SET situacao = 'ATENDIDA', atendido_em = now(),
+                             atualizado_em = now(),
+                             resposta = coalesce(resposta || ' — ', '') || :m
+                       WHERE id = :s"""), {"s": solicitacao_id, "m": f"fechado: {motivo}"[:500]})
+    _evento(s, solicitacao_id, "ATENDIDA", {"texto": motivo}, usuario)
+
+
+def fechar_sem_contabilidade(s: Session, solicitacao_id: int, motivo: str,
+                             usuario: Optional[Usuario]) -> dict[str, Any]:
+    """⚑ A SAÍDA À MÃO (01/12/2026). Ele: *"hoje eu não consigo colocar a SDP
+    092 como atendida. Ele quer que eu envie o e-mail da contabilidade, mas não
+    tem por que eu enviar."* Para o caso que a regra não previu: o DP fecha o
+    pedido sem mandar o e-mail, com o motivo escrito. Só se NENHUM e-mail dele
+    saiu — depois que saiu, a contabilidade está esperando e quem fecha é o
+    retorno dela."""
+    p = ler(s, solicitacao_id)
+    if p["situacao"] != "EM_ANDAMENTO":
+        raise ErroValidacao(f"{p['numero']} não está em andamento.")
+    if s.execute(text("""SELECT 1 FROM dp_pedidos WHERE solicitacao_id = :s
+                           AND situacao NOT IN ('RASCUNHO', 'CANCELADO') LIMIT 1"""),
+                 {"s": solicitacao_id}).first():
+        raise ErroValidacao("O e-mail deste pedido já saiu para a contabilidade — ele "
+                            "fecha quando ela responder (ou cancele o e-mail no pedido).")
+    if len((motivo or "").strip()) < 10:
+        raise ErroValidacao("Diga por que não precisa da contabilidade (ao menos 10 letras).")
+    _fechar_sem_contabilidade(s, solicitacao_id, usuario, motivo.strip())
     return ler(s, solicitacao_id)
 
 
@@ -2416,8 +2536,26 @@ def cancelar_desligamento(s: Session, colaborador_id: int, p: dict[str, Any],
     # agendado) — avisar quando ela não sabia custa um e-mail; não avisar
     # quando ela sabia é rescisão de quem continua trabalhando.
     # O prestador não tem registro na contabilidade: fecha no atendimento.
-    if (vinculo_da_pessoa(s, c.id) or "CTPS").upper() == "CTPS":
+    # ⚑ 01/12/2026 — SÓ VAI À CONTABILIDADE O QUE ELA RECEBEU. Ele, no caso
+    # SDP-000083/092: *"o desligamento anterior ele não foi comunicado à
+    # contabilidade. E (…) a 092 está querendo que a gente ainda encaminhe o
+    # e-mail à contabilidade para a contabilidade responder confirmando uma
+    # coisa que nunca nem chegou a ela (…) Se não foi mandado nada para a
+    # contabilidade, não tem nada que ser retornado da contabilidade."* Isto
+    # substitui o "sempre, para CTPS" de 20/11: agora só quando a rescisão
+    # saiu do sistema (enviada, cobrada, respondida ou concluída).
+    comunicado = s.execute(text("""
+        SELECT 1 FROM dp_pedidos
+         WHERE template = 'DESLIGAMENTO' AND situacao NOT IN ('RASCUNHO', 'CANCELADO')
+           AND (solicitacao_id = :d OR (colaborador_id = :c AND CAST(:d AS bigint) IS NULL))
+         LIMIT 1"""), {"d": desl["id"] if desl else None, "c": c.id}).first() is not None \
+        or (rescisao is not None and rescisao["situacao"] != "RASCUNHO") \
+        or desl is None   # desligamento que não está no ERP: a contabilidade pode saber — vai
+    if (vinculo_da_pessoa(s, c.id) or "CTPS").upper() == "CTPS" and comunicado:
         efeito["precisa_contabilidade"] = True
+    elif (vinculo_da_pessoa(s, c.id) or "CTPS").upper() == "CTPS":
+        efeito["sem_contabilidade"] = ("o desligamento não chegou à contabilidade — "
+                                       "não há o que ela confirmar")
     return efeito
 
 
@@ -2524,6 +2662,8 @@ def para_o_cadastro(pedido: dict[str, Any]) -> dict[str, Any]:
         d["cargo_id"] = d["cargo_pleiteado_id"]
     if d.get("num_ctps"):
         d["ctps_numero"] = d["num_ctps"]
+    if str(d.get("ctps_digital") or "") in ("1", "0"):
+        d["ctps_digital"] = d["ctps_digital"] == "1"   # 02/12/2026: vai para o cadastro
     # O PIS não é obrigatório (19/11/2026); um PIS que não passa na conta dos
     # dígitos (leitura torta, digitação) não pode travar a admissão — ele
     # fica no pedido para o DP ver, e não entra no cadastro.
@@ -2673,7 +2813,7 @@ def _formatar(campo: str, valor: Any, s: Session) -> str:
 CAMPOS_DE_DINHEIRO = {"valor_diaria", "valor_mes", "aux_alimentacao",
                       "aux_transporte", "salario", "valor_total", "valor",
                       "valor_parcela", "valor_gratificacao"}
-SIM_NAO_DOS_CAMPOS = {"abono_pecuniario", "adiantamento_13",
+SIM_NAO_DOS_CAMPOS = {"abono_pecuniario", "adiantamento_13", "ctps_digital",
                       "continua_prestador", "salario_familia", "conceder",
                       "descontar_vt", "dependente_ir"}
 
@@ -3009,6 +3149,8 @@ def atender(s: Session, solicitacao_id: int, dados: dict[str, Any],
         elif executa == "trocar_vinculo":
             svc_pessoas.trocar_vinculo(s, alvo, {
                 **pedido, "vinculo": pedido.get("vinculo") or "CTPS",
+                # 04/12/2026: a função que a obra informou, se o DP não trocou
+                "cargo_id": pedido.get("cargo_id") or pedido.get("cargo_pleiteado_id"),
                 "ctps_numero": pedido.get("num_ctps"),
                 "admissao": pedido.get("admissao") or pedido.get("data_inicio")
                 or str(date.today())}, usuario)
@@ -3194,8 +3336,14 @@ def depois_de_atender(s: Session, sol: dict[str, Any],
                 {"texto": f"o documento para assinar não foi gerado: {e}"}, usuario)
     if agente_dp.modo(s, "despacho") == "DESLIGADA":
         return
-    if tipo in ("DESLIGAMENTO", "DESCONTO_EM_FOLHA"):
-        return          # esperam a assinatura; montam quando ela voltar
+    if tipo == "DESCONTO_EM_FOLHA":
+        return          # espera a assinatura; monta quando ela voltar
+    # 02/12/2026: o desligamento com AVISO PRÉVIO não espera mais a assinatura
+    # para montar a rescisão (corre em paralelo); o pedido de demissão espera a
+    # carta (`desligamento_processo.aviso_corre_em_paralelo`).
+    if tipo == "DESLIGAMENTO" and not svc_processo.aviso_corre_em_paralelo(
+            (sol.get("dados") or {}).get("forma_desligamento")):
+        return
     if not (svc_contabil.e_processo(tipo) or svc_admissao.e_processo(tipo)):
         return
     # A diversa só vai se o DP escolheu "Sim" e há pessoa ligada (26/11/2026).
@@ -3314,6 +3462,14 @@ def termo_voltou(s: Session, termo_id: int, usuario: Optional[Usuario]) -> None:
             _evento(s, sol["id"], "ATENDIDA",
                     {"texto": "a pessoa assinou o aviso de férias"}, usuario)
         return
+    if termos.concluido(t_) and sol and sol["tipo"] == "DESLIGAMENTO":
+        # 02/12/2026: a rescisão pode ter ido antes (o aviso corre em
+        # paralelo) — o aviso assinado segue num complemento.
+        comp = svc_processo.complemento_do_aviso(s, int(sol["id"]), usuario)
+        if comp:
+            _evento(s, sol["id"], "AVISO",
+                    {"texto": f"o aviso assinado vai à contabilidade em "
+                              f"{comp['numero']} — confira e envie"}, usuario)
     if termos.concluido(t_) and agente_dp.modo(s, "despacho") != "DESLIGADA":
         despachar(s, int(t_["solicitacao_id"]), usuario)
 
@@ -3774,7 +3930,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
         from app.apps.erp.core.comum import email_entrada
         com_corpo = email_entrada._tem_coluna_corpo(s)
         for l in s.execute(text(f"""
-            SELECT m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
+            SELECT m.id, m.de, m.assunto, m.recebido_em, m.processado_em, m.pedido_id,
                    m.devolucao_id, m.anexos, m.arquivados,
                    {"m.corpo" if com_corpo else "NULL AS corpo"}
               FROM email_entrada_mensagens m
@@ -3783,6 +3939,7 @@ def tudo_que_saiu_e_voltou(s: Session, solicitacao_id: int, colaborador_id: Opti
             q = l["recebido_em"] or l["processado_em"]
             conversa.append({
                 "sentido": "CHEGOU", "quando": q.isoformat() if q else None,
+                "entrada_id": l["id"],
                 "pedido_id": l["pedido_id"], "devolucao_id": l["devolucao_id"],
                 "quem": l["de"] or "", "assunto": l["assunto"] or "",
                 "corpo": l["corpo"] or "", "anexos_qtd": int(l["anexos"] or 0),

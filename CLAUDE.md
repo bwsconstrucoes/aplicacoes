@@ -588,11 +588,25 @@ ERP_TEST_DATABASE_URL=postgresql://erp:erp@localhost:5432/erp_teste \
 **Antes de juntar na `main`, rode ASSIM** — é a única forma de ver aqui o mesmo
 que o GitHub vê.
 
+⚠️ **COMECE SEMPRE DE UM CONJUNTO NOVO** (o `rm -rf $D` acima), e isto não é
+zelo: o `conftest.py` cria **um banco por trabalhador** (`erp_teste_gw0`,
+`erp_teste_gw1`, …) e os DEIXA de pé entre rodadas, de propósito, para não
+encher o disco de bancos órfãos. Rodar de novo sobre eles dá **centenas de
+erros de preparo** — telas de `E` no lugar dos pontos — que não têm nada a ver
+com o código. Apagar só o `erp_teste` não resolve: os `_gw*` continuam lá.
+Descoberto em 07/12/2026, depois de duas rodadas inteiras perdidas por isso.
+
 Dois detalhes que custaram tempo quando isto foi descoberto:
 
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
    os PULADOS; as falhas saem como bloco de erro na seção `FAILURES`. Procure
    por `^_____` ou pela própria seção, não por "FAILED".
+
+   ⚠️ **O JEITO QUE NÃO ERRA É O CÓDIGO DE SAÍDA: `RC=0` ou nada feito.** Esta
+   armadilha pegou de novo em 01/12/2026 — uma rodada com três falhas foi
+   contada como zero porque o contador procurava linhas "FAILED", e só não
+   virou "está verde, pode publicar" porque o `RC=1` estava impresso ao lado.
+   Conte falhas se quiser, mas **decida pelo RC**: ele não tem como mentir.
 2. **O registro do GitHub não serve para achar a falha.** Ao encerrar a rodada,
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
@@ -602,6 +616,59 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
    `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
    essas na leitura — mas desconte com o nome na mão, não por suposição.
+
+### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
+
+Não é azar: é o mesmo erro repetido em seis arquivos diferentes, por chats
+diferentes, ao longo de meses. Todas têm a mesma assinatura — **nada no código
+mudou; o tempo passou** — e todas aparecem no pior momento, que é o dia de
+publicar.
+
+| O que o teste fazia | Quando estourou |
+|---|---|
+| vencimento padrão `date(2026, 12, 1)` | virou passado no dia 02/12, e 40 títulos "aprovados" contaram como atrasados |
+| desligar em `"2026-11-30"` com admissão hoje | no dia 1º a saída ficou antes da entrada |
+| "dias úteis deste mês antes de hoje" | no dia 1º não existe nenhum |
+| obra que "começou há dois dias" | no dia 1º o início cai no mês anterior |
+| admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
+| "o diário de ontem" perto da virada | mês errado |
+
+#### ⚠️ A SEGUNDA FORMA DA BOMBA: data relativa que cai num dia DIFERENTE
+
+**Três estouraram em 07/12/2026, todas no Ponto, e nenhuma tinha data fixa.**
+Usavam "os últimos dias úteis antes de hoje" — relativo, como manda a regra
+acima — e mesmo assim quebraram, porque **nem todo dia útil é igual**:
+
+| O que o teste fazia | Por que quebrou |
+|---|---|
+| batia 7, 11, 12 e 17 e esperava "dia normal" | a escala da obra é 9 h de segunda a quinta e mais curta na SEXTA: as mesmas batidas numa sexta viram 1 h de hora extra, e o dia muda de lista |
+| pedia ajuste da saída às 17:00 e esperava "crível" | numa sexta o mesmo horário cria extra — e ajuste que gera extra não é crível |
+| fechava `seg.strftime("%Y-%m")` | a folha não fecha por mês do calendário, fecha por COMPETÊNCIA: dia depois do corte (25) já é do mês seguinte, e "a segunda passada" caiu no dia 30 |
+
+**A regra que falta, então:** data relativa não basta. Pergunte também **de
+que TIPO de dia o teste precisa** — e peça esse tipo, não "um dia qualquer":
+
+- precisa de jornada cheia? **segunda a quinta** (`dias_da_semana=(0,1,2,3)`),
+  porque sexta tem escala diferente;
+- precisa de um mês fechado? pergunte a **competência** ao código que a
+  calcula, nunca `%Y-%m` da data;
+- precisa de dias seguidos? sexta e segunda não são seguidos para quem mede
+  "o dia e o seguinte".
+
+⚑ **Como reconhecer:** o teste passa meses e quebra sozinho num dia específico
+do mês ou da semana. **Nada no código mudou — o calendário andou.** O
+`KeyError` costuma ser de um dia que EXISTE, só que na lista errada.
+
+**A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
+`date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o
+passado. Data fixa só quando o teste for JUSTAMENTE sobre aquela data (um
+feriado, uma regra que mudou numa data) — e aí com um comentário dizendo por
+quê.
+
+⚑ **E o motivo de isto estar aqui e não só num arquivo de teste:** a lição já
+estava escrita, em português claro, dentro de uma fixture — e o teste três
+linhas abaixo usava data fixa mesmo assim. Lição que mora onde só quem já
+conhece o problema vai ler não impede nada.
 
 ### 2. A aplicação sobe?
 
@@ -796,6 +863,38 @@ que abre a tela e precisa escolher entre caminhos sem saber a diferença.
 
 E quando a antiga fica, a tela tem de dizer **para que serve cada uma**, em
 português, sem obrigar ninguém a descobrir pela tentativa.
+
+### ⚑ REUSAR NÃO É IMITAR — e eu precisei que ele dissesse três vezes
+
+Em 02/12/2026, ao fazer a tela que a FISCALIZAÇÃO abre pelo link, entreguei
+**duas telas inventadas** antes de entender o pedido. Ele disse:
+
+> 1ª: *"Não precisa ter construído tudo novo."*
+> 2ª: *"Diário é diário (…) deve aparecer um sidebar, pode ser inclusive igual."*
+> 3ª: *"Eu ainda não entendi porque que você inventou tanta moda. A gente já
+> tem uma plataforma pronta, que na minha opinião era para ter utilizado ela
+> como referência."*
+
+**O mecanismo do erro, que é o que interessa:** na primeira vez tratei "tela
+para quem é de fora" como tela NOVA. Na segunda, corrigi as CORES e a
+ESTRUTURA — e continuei escrevendo uma tela nova, só que parecida. **Imitar a
+aparência parece reuso e não é.** Reusar é servir A MESMA TELA, com um modo.
+
+O conserto final foram três coisas, e nenhuma delas é uma tela: um guard na
+moldura (`modo_fiscal` esconde o menu), as permissões em falso (a tela já sabe
+se desenhar só de leitura) e **um** lugar que troca o endereço das chamadas.
+
+**E a conta que isso custou**, porque o desenho errado sempre cobra: a tela
+inventada carregava o período inteiro com as fotos embutidas — **427 idas ao
+banco, 2,35 s e 464 KB** num mês. A tela de verdade pede um dia: **30 ms e
+3 KB**. Ele sentiu antes de eu medir: *"está bem lento o carregamento."*
+
+**A pergunta que evita isto, antes de escrever a primeira linha de uma tela:**
+
+> Isto que eu vou escrever já existe no sistema? Se existe, o que falta é um
+> MODO, não uma tela.
+
+---
 
 **⚠️ Mas "a antiga sai" NÃO é autorização para apagar.** No mesmo dia, ao ver
 que eu ia tirar o botão antigo, ele cortou: *"eu não pedi pra tirar."* Tirar

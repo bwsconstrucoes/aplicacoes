@@ -148,6 +148,24 @@
 {% if erro %}
   <div class="aviso erro"><b>Não foi possível montar a lista.</b> {{ erro }}</div>
 {% endif %}
+{% if request.args.get('repetidas_aviso') %}<div class="aviso">{{ request.args.get('repetidas_aviso') }}</div>{% endif %}
+{# LINHAS REPETIDAS NA ABA "Data" (07/12/2026) — o card voltado e posto de novo na fase
+   acrescenta outra linha igual. Ver `dc.repetidas_na_aba`. #}
+{% if repetidas_dc and (repetidas_dc.limpar or repetidas_dc.presas) %}
+  <div class="aviso atencao">
+    <b>{{ repetidas_dc.limpar|length }} linha(s) repetida(s) na aba "Data"</b> — a mesma
+    despesa (card, pessoa, tipo, quantidade e valor iguais) mais de uma vez, de quando o card
+    voltou e entrou de novo na fase. A cópia aparece como a pagar mesmo com a primeira paga.
+    {% if repetidas_dc.limpar and pode_gerar %}
+      <form method="post" action="{{ url_for('analisesps.folha_dc_limpar_repetidas') }}" style="display:inline"
+            onsubmit="return confirm('Apagar da aba Data as {{ repetidas_dc.limpar|length }} linha(s) repetida(s)?\n\nFica a primeira de cada despesa. Não tem desfazer por aqui (só pelo histórico de versões do Google).')">
+        <button class="btn btn-pequeno" type="submit">Limpar as repetidas</button></form>
+    {% endif %}
+    {% for p in repetidas_dc.presas %}
+      <br><small>Card {{ p.card_id }} (linhas {{ p.linhas|join(', ') }}): não será limpo — {{ p.motivo }}. Confira na aba.</small>
+    {% endfor %}
+  </div>
+{% endif %}
 {% if resultado and resultado.avisos %}
   {% for a in resultado.avisos %}<div class="aviso atencao">{{ a }}</div>{% endfor %}
 {% endif %}
@@ -293,7 +311,7 @@
           <td>
             <b>{{ p.nome or 'fora do cadastro' }}</b>
             {% if p.repetido %} <span class="selo risco" title="Esta pessoa aparece {{ p.vezes }} vezes na lista">{{ p.vezes }}× NA LISTA{% if p.mesmo_pleito %} · mesmo tipo e valor{% endif %}</span>{% endif %}
-            {% if p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
+            {% set qe = quem_e(p.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
             {% for motivo in p.motivos %}
               <br><span class="cartao-dica">⚠ {{ motivo }}</span>
             {% endfor %}

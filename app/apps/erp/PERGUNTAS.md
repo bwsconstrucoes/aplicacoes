@@ -1890,6 +1890,65 @@ Perguntas que o diário torna possíveis. Escritas como o dono perguntaria.
 - "O que a fiscalização observou?"
 - "Que material chegou na obra naquele dia?" — vem de Suprimentos.
 - "Quem corrigiu o diário depois de fechado, e por quê?"
+- "Me manda o diário da obra 081 em Excel." / "Dá para baixar o diário em
+  planilha?" — **passou a ser possível em 04/12/2026**. Sai do mesmo botão de
+  imprimir, escolhendo o formato. ⚑ **É o MESMO documento do PDF**: um dia por
+  página, com os mesmos quadros, na mesma ordem do modelo que o contrato da
+  obra exige, e a folha já configurada em A4 retrato. O que o Excel acrescenta
+  é poder **corrigir um texto antes de mandar**.
+- "O Excel do diário é igual ao PDF?" — **é, menos o anexo das fotos**, que só
+  sai no PDF. O motivo é tamanho: um dia com 6 fotos custa 576 KB embutidas;
+  um trimestre com 86 viraria um arquivo que o computador da obra não abre.
+  ⚠️ Se alguém pedir "o diário com as fotos", é o PDF.
+- "Por que a planilha tem menos dias que o mês?" — porque, por padrão, dia sem
+  diário escrito fica de fora. Quem quer todos os dias escolhe "Incluir em
+  branco" no mesmo diálogo.
+- "Dá para eu somar quantos dias choveu, ou o efetivo do mês, na planilha?" —
+  **hoje não**, e o assistente deve dizer isso em vez de chutar. A planilha é
+  o DOCUMENTO, um dia por página — não é uma tabela de uma linha por dia. Uma
+  planilha de análise já foi feita e foi trocada por esta, a pedido dele:
+  *"eu quero o diário em Excel da mesma forma que sai o PDF."* Se a conta for
+  o que se quer, é funcionalidade nova, e aí a pergunta vira: a conta deve ser
+  respondida pelo próprio ERP, em vez de mandar a pessoa somar na mão?
+- "Quem assina o diário desta obra?" / "Quem é o fiscal do contrato da obra
+  081?" — **passou a ser respondida em 07/12/2026**: nome, título, conselho,
+  registro e RNP de quem fiscaliza, e o responsável técnico da contratada com
+  o CREA/CAU. ⚠️ **O campo do fiscal existia desde a migração 009 e o diário
+  não o lia** — folha antiga saiu com a linha da fiscalização em branco, e
+  isso não se conserta retroativamente no papel já assinado.
+- "Quais obras estão sem o fiscal cadastrado?" — **o sistema ainda não
+  responde**, e deve dizer isso. Hoje o aviso de assinatura faltando só olha
+  o lado da CONTRATADA (empresa, responsável técnico e registro); a falta do
+  fiscal não acusa em lugar nenhum. ⚑ Se um dia acusar, lembrar que **a
+  fiscalização é do contratante**: obra sem fiscal cadastrado pode ser obra
+  cujo órgão ainda não designou ninguém, e não descuido da BWS.
+- "Quem mudou quem assina a folha, e quando?" — fica em `eventos`, ação
+  `assinaturas_do_diario`, com os campos que mudaram.
+- "Qual modelo de folha sai para esta obra?" — o do cadastro dela é o padrão,
+  **mas desde 07/12/2026 quem gera escolhe outro na hora**, e isso vale só
+  para aquele arquivo. ⚠️ **Palavra ambígua: "o modelo da obra"** pode ser o
+  cadastrado (o que o contrato exige) ou o que saiu da última impressão. A
+  resposta deve dizer qual dos dois.
+- "Esta obra está sem o fiscal cadastrado?" — **passou a aparecer na tela em
+  07/12/2026**, como aviso que NÃO impede gerar. ⚠️ Falta de fiscal **não é
+  pendência da BWS**: a fiscalização é do contratante, e a folha pode estar
+  indo justamente para ele assinar à mão.
+- "Quais links de diário estão abertos para a fiscalização agora?" — e para
+  quem, de que período, até quando. **Passou a ser possível em 01/12/2026**,
+  com o link do diário (`diario_links`).
+- "A fiscalização já abriu o link que eu mandei?" — fica gravado quantas
+  aberturas, quando foi a última e de que endereço de internet. ⚠️ **Isso diz
+  que o LINK foi aberto, não QUEM o abriu**: sem código de confirmação, quem
+  abre é quem tem o endereço, e endereço se repassa. A resposta deve dizer
+  isso, nunca afirmar que a pessoa do link entrou.
+- "Quem escreveu esta observação da fiscalização?" — o nome vem do link, dito
+  por quem o gerou, e não de um login. Mesma ressalva acima.
+- "Que links venceram sem ninguém abrir?" — é a pergunta que mostra link que
+  não chegou ao destino.
+- ⚠️ **AINDA NÃO SE RESPONDE:** "a fiscalização concordou com o diário?" — o
+  sistema guarda a observação dela, não um aceite. Aceite da fiscalização é
+  assinatura no papel, e isso seria outra funcionalidade (o caminho existe: é
+  o mesmo da assinatura do contrato de empreita).
 - "Que equipamento estava na obra naquele dia?" — **passou a ser uma LISTA em
   10/11/2026** (migrações 097 e 098): descrição, quantidade, observação e o
   **laço com o cadastro de insumos** (os marcados como locáveis). O campo de
@@ -2315,6 +2374,26 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
 - Que mensagens saíram para fulano (pelo nome)? (aba Enviadas, busca pelo
   nome — o nome vem do cadastro pelo CPF, telefone ou ID do Telegram; número
   que não é de ninguém do ERP aparece sem nome)
+
+### Encaminhar comprovantes (02/12/2026)
+- Quem recebe a cópia do comprovante da obra X? (Mensagens › Encaminhar
+  comprovantes, filtro por obra)
+- De quais obras o grupo Y recebe comprovante?
+- Quantas cópias o grupo Y recebeu nos últimos 30 dias? Quando foi a última?
+- A cópia do comprovante da SP 123 saiu? Para quem? (Enviadas, tipo "Cópia de
+  comprovante para a obra", busca pelo número da SP no texto)
+- Por que a cópia não chegou? (Enviadas: tipo desligado, WhatsApp desligado,
+  teto, sem Telegram, colaborador sem telefone completo)
+- ⚠️ "da obra X" aqui é **pelo centro de custo da SP**. SP de centro de custo que
+  não bate com nenhuma obra do ERP não gera cópia, e o sistema ainda NÃO lista
+  quais SPs ficaram sem cópia por isso. Falta: anotar a SP sem obra reconhecida.
+
+### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
+- "Quem já pegou o contracheque do 13º?" — os robôs não registram as
+  entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a
+  entrega no registro da Mensageria.
+- "O 13º de 2026 já está disponível para os funcionários?" — dá, olhando a
+  pasta do Dropbox (2026.13.pdf ou 2026.13-1/-2.pdf); o ERP não mostra isso.
 
 ### ⚠️ Palavra que mudou de sentido em 23/11
 - **"telefone bate"**: com DDD, o número inteiro (com ou sem 55 e o nono
@@ -3693,3 +3772,90 @@ nota…), que é 1 para 1.
 - O agente gravou ou trocou o código de alguém? De quanto para quanto? *(diário)*
 - Por que fulano aparece na folha como "fora do cadastro"? — sem ID Fortes no
   ERP nem na planilha, ou o código da folha é outro.
+
+## Quem assina o diário: os dois lados com os mesmos campos (08/12/2026)
+
+Pedido dele: *"não tem sentido tratar o mesmo assunto com campos diferentes
+(…) Precisa ter Profissional, Título, Conselho (CREA/CAU/RNP) - Registro."*
+São quatro campos por lado — contratada e fiscalização — e eles passaram a
+existir separados no banco (antes a contratada tinha um campo de texto só).
+
+### Perguntas que o sistema responde
+
+- Quem assina o diário da obra X, pela contratada e pela fiscalização?
+- Quais obras estão **sem o profissional da contratada** cadastrado? E sem o
+  título ou o registro? *(é o que faz a folha sair com a linha em branco)*
+- Quais obras estão **sem o fiscal do contrato**? ⚠️ **falta de fiscal é
+  AVISO, não impedimento** — pode ser que o órgão ainda não tenha designado
+  ninguém, ou que a folha vá justamente para ele carimbar.
+- Quem mudou quem assina a obra X, quando? *(fica em eventos, ação
+  `assinaturas_do_diario`)*
+- Quantas obras usam CREA, quantas CAU e quantas RNP?
+- Quais obras têm a **4ª linha do carimbo** preenchida, e com o quê? *(é
+  livre: pode ser a empresa, o órgão, a unidade ou outra coisa)*
+
+### ⚠️ Palavras que mudam a resposta
+
+| Palavra | O que pode significar |
+|---|---|
+| **"responsável técnico"** | o profissional da CONTRATADA (nosso). O do contratante é o **fiscal** — a mesma pessoa nunca é os dois |
+| **"registro"** | o número no conselho (CREA/CAU) ou o RNP, que é o nacional. Desde 08/12/2026 a pessoa escolhe UM: o conselho diz qual |
+| **"ART"** | é da OBRA, não da pessoa — e **não sai mais no carimbo da assinatura** desde 08/12/2026. Continua no cadastro da obra |
+| **"está faltando assinatura"** | faltar o CADASTRO de quem assina (o sistema sabe) × faltar a assinatura de próprio punho no papel (o sistema não sabe) |
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Se o registro informado existe mesmo no CREA ou no CAU — não há consulta aos
+  conselhos; o que se digita é o que sai no papel.
+- Se quem assinou o papel é a mesma pessoa cadastrada — a folha é assinada à
+  mão, fora do sistema.
+
+
+## Quem escreveu na observação da fiscalização (08/12/2026)
+
+### Perguntas que o sistema responde
+
+- Quais diários têm observação da fiscalização, e de quem?
+- **Quem apagou uma observação da fiscalização, quando, e o que estava
+  escrito?** *(fica na trilha, evento `APAGADA_OBS_FISCALIZACAO`, com o texto
+  inteiro)*
+- Quem pode escrever no lugar da fiscalização hoje? *(só o ADMIN, mais quem
+  tiver a marcação pessoa a pessoa)*
+
+### ⚠️ Palavras que mudam a resposta
+
+| Palavra | O que pode significar |
+|---|---|
+| **"a fiscalização registrou"** | escreveu pelo LINK (o caminho normal) × alguém de dentro escreveu pela tela do ERP. O nome em "registrado por" diz qual |
+| **"apagar o diário"** | apagar a OBSERVAÇÃO DA FISCALIZAÇÃO de um dia (existe, é do admin, fica na trilha) × apagar o diário inteiro (**não existe**) |
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Se quem escreveu pelo link é mesmo a pessoa para quem o link foi feito — o
+  link é nominal, mas quem o abre não se identifica de novo.
+
+
+## Aditivos: execução, vigência e o que foi apagado (08/12/2026)
+
+### ⚠️ Palavras que mudam a resposta — e esta é das importantes
+
+| Palavra | O que pode significar |
+|---|---|
+| **"prazo da obra"** | **execução** (`data_termino`, até quando se trabalha — é o que o DIÁRIO conta) × **vigência** (`vigencia_fim`, até quando o contrato vale). Um aditivo pode mexer numa, na outra ou nas duas |
+| **"dias aditivados"** | dias de EXECUÇÃO × dias de VIGÊNCIA. São dois números diferentes desde a migração 140 |
+| **"valor do contrato"** | o ORIGINAL × o VIGENTE (original + aditivos). O vigente é somado na hora |
+
+### Perguntas que o sistema responde
+
+- Quantos dias de **execução** e quantos de **vigência** a obra X já aditivou?
+- Quais obras tiveram aditivo de execução, e quanto o término andou?
+- Qual o valor vigente da obra X, e quanto veio de aditivos?
+- **Quem apagou um aditivo, quando, e o que ele dizia?** *(fica na trilha,
+  evento `ADITIVO_APAGADO`, com número, tipo, valor, dias e observação)*
+- Quais aditivos são de supressão (reduzem o contrato)?
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Se um aditivo gravado ANTES de 08/12/2026 era de execução ou de vigência —
+  até essa data havia um campo só, e tudo caiu em vigência. Obra cujo término
+  tenha ficado errado precisa de correção à mão no cadastro.

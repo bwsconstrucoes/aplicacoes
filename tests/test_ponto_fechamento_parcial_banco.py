@@ -130,3 +130,26 @@ def test_fechar_novembro_trava_de_26_10_a_25_11(app, mundo):
             assert c.esta_fechada(conn, "2025-11")
         finally:
             db.executar(conn, "DELETE FROM ponto.competencias WHERE competencia = '2025-11-01'")
+
+
+def test_a_troca_de_escala_avisa_os_dias_que_ficam_na_antiga(app, mundo):
+    """02/12/2026 — a "Escritório 4 horas" ligada com "a partir de HOJE" deixava
+    os dias já batidos do período em aberto pela escala antiga (dava falta). O
+    aviso conta esses dias antes de gravar. Datas relativas a hoje."""
+    import datetime as dt
+    from tests.test_ponto_gestao_banco import CPF_JOAO, _segunda_passada, bater_via_chave, como, local
+    seg = _segunda_passada()
+    for h in ((8, 0), (12, 0)):
+        bater_via_chave(app, CPF_JOAO, local(seg, *h))
+    dp = como(app, mundo["dp"])
+    hoje = dt.date.today()
+    r = dp.post("/erp/api/ponto/escalas/conferir-troca",
+                json={"colaboradores": [mundo["joao"]], "vigencia_inicio": hoje.isoformat()})
+    assert r.status_code == 200, r.get_json()
+    d = r.get_json()
+    assert dt.date.fromisoformat(d["inicio_aberto"]) <= seg
+    assert d["dias"] >= 1 and d["pessoas"] == 1
+    # valendo desde o começo do período, não sobra nada
+    r2 = dp.post("/erp/api/ponto/escalas/conferir-troca",
+                 json={"colaboradores": [mundo["joao"]], "vigencia_inicio": d["inicio_aberto"]})
+    assert r2.get_json()["dias"] == 0

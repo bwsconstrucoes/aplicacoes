@@ -727,3 +727,18 @@ def test_a_listagem_nao_quebra_se_as_tabelas_novas_nao_existirem(sessao_real, do
     # `rollback` da consulta que falhava desfazia o cadastro criado acima.
     assert eu["nome"] == "Sobrevive Sem Tabela"
     sessao_real.execute(text("ALTER TABLE dp_pedidos_guardada RENAME TO dp_pedidos"))
+
+
+def test_o_mes_do_auxilio_se_chama_valor_unico_mensal():
+    """04/12/2026 — ele: *"ela gera confusão, porque a gente tem a outra que é
+    mensal (…) Valor Único Mensal."* O código guardado continua MES (nenhuma
+    ficha precisa ser reescrita); a tela e a folha mostram o nome novo, e a
+    folha do Análise de SPs continua reconhecendo o valor fechado."""
+    from app.apps.erp.core.cadastros import pessoas as p_
+    from app.apps.analisesps import folha_auxilio as fx
+    for mapa in (p_.CATEGORIA_ALIMENTACAO_ROTULOS, p_.CATEGORIA_TRANSPORTE_ROTULOS,
+                 p_.CATEGORIA_ALIMENTACAO_PARA_FOLHA, p_.CATEGORIA_TRANSPORTE_PARA_FOLHA):
+        assert mapa["MES"] == "Valor Único Mensal"
+        assert "Mês" not in mapa.values()
+    assert fx.valor_fechado(p_.CATEGORIA_ALIMENTACAO_PARA_FOLHA["MES"], fx.ALIMENTACAO)
+    assert fx.valor_fechado(p_.CATEGORIA_TRANSPORTE_PARA_FOLHA["MES"], fx.TRANSPORTE)

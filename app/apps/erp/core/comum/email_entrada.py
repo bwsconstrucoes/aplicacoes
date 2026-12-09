@@ -112,6 +112,50 @@ def _gravar(s: Session, chave: str, valor: str,
         linha.alterado_por = usuario.id if usuario else None
 
 
+def listar_mensagens(s: Session, *, busca: str = "", situacao: str = "",
+                     de: Optional[str] = None, ate: Optional[str] = None,
+                     limite: int = 300) -> list[dict[str, Any]]:
+    """⚑ A CAIXA PESQUISÁVEL E LIGADA À SOLICITAÇÃO (01/12/2026). Ele: *"a
+    partir dela, se tiver alguma associação, alguma solicitação, a gente poder
+    clicar e abrir a solicitação daqui também (…) O e-mail aqui deveria ser
+    pesquisável também (…) pelo número da SDP, remetente e tal."*
+
+    `busca` procura no assunto, no remetente, no motivo, no texto guardado e
+    nos números (SDP, CT, devolução); `situacao` é CASADA, SEM_DONO etc.
+    Uma consulta só."""
+    onde, p = ["TRUE"], {"lim": max(1, min(int(limite), 1000))}
+    corpo = "coalesce(m.corpo, '')" if _tem_coluna_corpo(s) else "''"
+    if busca.strip():
+        onde.append(f"""(m.assunto ILIKE :b OR m.de ILIKE :b OR coalesce(m.motivo, '') ILIKE :b
+                         OR {corpo} ILIKE :b OR coalesce(sol.numero, '') ILIKE :b
+                         OR coalesce(p.numero, '') ILIKE :b OR coalesce(dv.numero, '') ILIKE :b
+                         OR coalesce(c.nome, '') ILIKE :b)""")
+        p["b"] = f"%{busca.strip()}%"
+    if situacao:
+        onde.append("m.situacao = :sit")
+        p["sit"] = situacao.upper()
+    if de:
+        onde.append("(m.processado_em AT TIME ZONE 'America/Fortaleza')::date >= CAST(:de AS date)")
+        p["de"] = de
+    if ate:
+        onde.append("(m.processado_em AT TIME ZONE 'America/Fortaleza')::date <= CAST(:ate AS date)")
+        p["ate"] = ate
+    linhas = s.execute(text(f"""
+        SELECT m.id, m.message_id, m.de, m.assunto, m.situacao, m.motivo, m.anexos,
+               m.arquivados, m.processado_em, m.recebido_em, m.pedido_id, m.devolucao_id,
+               p.numero AS pedido_numero, sol.id AS solicitacao_id, sol.numero AS solicitacao_numero,
+               dv.numero AS devolucao_numero, c.nome AS pessoa
+          FROM email_entrada_mensagens m
+          LEFT JOIN dp_pedidos p ON p.id = m.pedido_id
+          LEFT JOIN dp_devolucoes dv ON dv.id = m.devolucao_id
+          LEFT JOIN dp_solicitacoes sol ON sol.id = p.solicitacao_id
+          LEFT JOIN colaboradores c ON c.id = coalesce(p.colaborador_id, dv.colaborador_id)
+         WHERE {" AND ".join(onde)}
+         ORDER BY m.processado_em DESC, m.id DESC LIMIT :lim"""), p).mappings().all()
+    return [{**{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in dict(l).items()}}
+            for l in linhas]
+
+
 def configuracao(s: Session) -> dict[str, Any]:
     """O que está configurado. A SENHA NUNCA SAI — só se ela existe."""
     senha = _ler(s, "senha")

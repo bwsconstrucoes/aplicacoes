@@ -192,7 +192,7 @@ def test_o_botao_da_tela_manda_de_novo(lotes, app, monkeypatch):  # noqa: F811
     cliente = _como_mestre(app)
     um, _ = lotes
     html = cliente.get("/analisesps/comprovantes?f=1").get_data(as_text=True)
-    assert f'name="so" value="{um}:2"' in html and "Baixar de novo os marcados" in html
+    assert f'name="so" value="{um}:2"' in html and "Baixa completa nos marcados" in html
     r = cliente.post("/analisesps/comprovantes/reenviar", data={"so": f"{um}:2"})
     assert r.status_code == 302 and "mandado" in r.headers["Location"]
     assert disparos == ["comprovantes"]
@@ -233,3 +233,169 @@ def test_ao_mandar_a_pagina_ja_aparece_aguardando_e_e_trocada_pelo_resultado(
     assert por[11]["situacao"] == cp.ERRO and "parou antes" in por[11]["motivo"]
     assert por[11]["pode_reenviar"], "o que ficou para trás pode ser baixado de novo"
     assert {s: q for s, _, q in cp.listar(_filtro())["contagem"]}[cp.AGUARDANDO] == 0
+
+
+# --- o status da SP e a baixa só na planilha (01/12/2026) ---------------------
+# O dono: *"ao lado da SP aparece uma tag com o status dela (…) baixado no Omie e
+# não pago na planilha (…) selecionáveis para que eu possa novamente realizar a
+# baixa somente na planilha. Seriam dois tipos de baixa, a total e a somente da
+# planilha."*
+def _status(sp_id, status_pgt, agendado=""):
+    from app.apps.analisesps.db import conexao
+    with conexao() as conn:
+        conn.execute("UPDATE analisesps.sps SET status_pgt = ?, agendado = ? WHERE id = ?",
+                     (status_pgt, agendado, sp_id))
+        conn.commit()
+
+
+@pytest.mark.parametrize("pgt, agend, rotulo", [
+    ("Pago", "", "Pago"), ("Cancelado", "", "Cancelado"), ("Pagar", "Agendado", "Agendado"),
+    ("Pagar", "Agendar", "Agendar"), ("Pagar", "Falha ao agendar", "Falha Agendar"),
+    ("Pagar", "", "Pagar")])
+def test_o_STATUS_da_SP_ao_lado_do_numero(lotes, pgt, agend, rotulo):
+    from app.apps.analisesps import comprovantes as cp
+    _status("1400000001", pgt, agend)
+    um, _ = lotes
+    item = {(i["lote_id"], i["pagina"]): i for i in cp.listar(_filtro())["itens"]}[(um, 1)]
+    assert item["status_sp"] == rotulo
+
+
+def test_OMIE_BAIXADO_e_PLANILHA_NAO_aparece_conta_e_filtra(lotes):
+    from app.apps.analisesps import comprovantes as cp
+    _status("1400000001", "Pagar", "Agendado")
+    um, dois = lotes
+    lista = cp.listar(_filtro())
+    assert lista["omie_sem_planilha"] == 2, "o baixado e o duplicado da mesma SP"
+    so = cp.listar(_filtro(omie_sem_planilha="1"))
+    assert {(i["lote_id"], i["pagina"]) for i in so["itens"]} == {(um, 1), (dois, 1)}
+    assert all(i["pode_so_planilha"] and i["pode_reenviar"] for i in so["itens"])
+    _status("1400000001", "Pago")
+    assert cp.listar(_filtro())["omie_sem_planilha"] == 0, "pago na planilha sai da lista"
+
+
+def test_BAIXA_SO_NA_PLANILHA_so_para_o_que_o_Omie_confirmou(lotes):
+    from app.apps.analisesps import comprovantes as cp
+    from app.apps.analisesps.db import consultar_um
+    _status("1400000001", "Pagar", "Agendado")
+    um, _ = lotes
+    feito = cp.reenviar([(um, 1), (um, 3)], "marcelo", "MARCELO", so_planilha=True)
+    assert feito["paginas"] == 1 and len(feito["faltaram"]) == 1
+    assert "Omie não confirmou" in feito["faltaram"][0]
+    assert consultar_um("SELECT arquivo FROM analisesps.comprovantes_lote WHERE id = ?",
+                        (feito["lote"],))[0].startswith("Só planilha")
+    assert cp.e_so_planilha(feito["lote"]) and not cp.e_so_planilha(um)
+
+
+def test_o_robo_recebe_SEM_OMIE_e_SEM_CARD_e_o_resultado_e_a_planilha(monkeypatch):
+    from app.apps.analisesps import comprovantes as cp
+    import app.apps.baixabradesco.core as robo
+    pedidos = []
+    monkeypatch.setattr(robo, "processar_baixabradesco", lambda p: pedidos.append(p) or {})
+    cp._mandar_ao_robo(b"%PDF", "x.pdf", so_planilha=True)
+    cp._mandar_ao_robo(b"%PDF", "x.pdf")
+    assert pedidos[0]["opcoes"]["executar_omie"] is False
+    assert pedidos[0]["opcoes"]["atualizar_pipefy"] is False
+    assert pedidos[0]["opcoes"]["atualizar_spsbd"] is True
+    assert pedidos[1]["opcoes"]["executar_omie"] is True, "a baixa completa não muda"
+    plano = {"match": {"status": "ok"}, "pode_executar": True,
+             "responses": {"sheets": {"ok": True}}}
+    assert cp._situacao_do_plano(plano, so_planilha=True)[0] == cp.BAIXADO
+    plano["responses"]["sheets"] = {"ok": False, "erros": ["cota"]}
+    situacao, motivo = cp._situacao_do_plano(plano, so_planilha=True)
+    assert situacao == cp.ERRO and "cota" in motivo
+
+
+def test_a_TELA_mostra_o_selo_e_os_dois_botoes(lotes, app, monkeypatch):  # noqa: F811
+    from app.apps.analisesps import tarefas
+    from tests.test_analisesps_telas import _como_mestre
+    monkeypatch.setattr(tarefas, "disparar", lambda modo, **k: {})
+    _status("1400000001", "Pagar", "Agendado")
+    cliente = _como_mestre(app)
+    html = cliente.get("/analisesps/comprovantes?f=1").get_data(as_text=True)
+    assert '<span class="selo agendado"' in html
+    assert "Omie baixado, planilha não" in html
+    assert "Baixa só na planilha nos marcados" in html and "Baixa completa nos marcados" in html
+    um, _ = lotes
+    r = cliente.post("/analisesps/comprovantes/reenviar?modo=planilha", data={"so": f"{um}:1"})
+    assert r.status_code == 302 and "S%C3%93+NA+PLANILHA" in r.headers["Location"]
+
+
+# --- 02/12/2026: a página baixada fica guardada, abre na janela, e o que a planilha
+# tem para baixar ------------------------------------------------------------------
+def _drive_falso(monkeypatch, guardado):
+    from app.apps.analisesps import beevale, drive
+    monkeypatch.setattr(beevale, "pasta_do_drive", lambda: ("PASTA", "tela"))
+    monkeypatch.setattr(drive, "pasta_filha", lambda pasta, nome: nome)
+    def subir(conteudo, nome, pasta, **k):
+        guardado[nome] = conteudo
+        return {"id": "INTEIRO", "link": "https://drive.google.com/uc?export=download&id=INTEIRO"}
+    monkeypatch.setattr(drive, "subir_arquivo", subir)
+    monkeypatch.setattr(drive, "baixar_arquivo", lambda arquivo_id: next(iter(guardado.values())))
+
+
+def test_o_PDF_INTEIRO_fica_no_Drive_e_a_pagina_BAIXADA_pode_ser_refeita(lotes, monkeypatch):
+    """O dono: *"eu não consigo selecionar ele para poder baixar na planilha"* — a
+    página baixada saía do servidor e não ficava em lugar nenhum."""
+    from app.apps.analisesps import comprovantes as cp
+    guardado = {}
+    _drive_falso(monkeypatch, guardado)
+    _status("1400000001", "Pagar", "Agendado")
+    um, _ = lotes
+    link = cp.guardar_inteiro_no_drive(um)
+    assert link and len(guardado) == 1 and "Comprovantes enviados" not in next(iter(guardado))
+    assert cp.guardar_inteiro_no_drive(um) == link and len(guardado) == 1, "uma vez só"
+    os.remove(os.path.join(cp.PASTA, f"lote-{um}.pdf"))
+    item = {(i["lote_id"], i["pagina"]): i for i in cp.listar(_filtro())["itens"]}[(um, 1)]
+    assert item["tem_pagina"] and item["pode_so_planilha"]
+    assert cp.pagina_para_ver(um, 1).startswith(b"%PDF")
+    feito = cp.reenviar([(um, 1)], "marcelo", "MARCELO", so_planilha=True)
+    assert feito["paginas"] == 1
+
+
+def test_a_copia_das_paginas_nao_apaga_o_INTEIRO(lotes, monkeypatch):
+    from app.apps.analisesps import comprovantes as cp
+    um, _ = lotes
+    cp._gravar_drive_do_lote(um, {"inteiro": "https://drive.google.com/uc?id=X"})
+    cp._gravar_drive_do_lote(um, {2: "https://drive.google.com/uc?id=P2"})
+    assert cp.inteiro_no_drive(um).endswith("id=X") and cp.paginas_no_drive(um) == {
+        2: "https://drive.google.com/uc?id=P2"}
+
+
+def test_PENDENTES_montar_candidatos_e_o_texto_do_chat():
+    from app.apps.analisesps import pendentes_da_baixa as pend
+    linhas = pend.montar([
+        ["ID", "Nome do Credor", "CPF/CNPJ", "Valor Total", "Vencim.", "Tipo de Pagamento",
+         "Agendado", "Conta Pagamento"],
+        ["1400000001", "FULANO DE TAL LTDA", "12.345.678/0001-90", "R$ 100,00", "30/11/2026",
+         "Boleto", "Agendado", "50024-0"],
+        ["1400000002", "OUTRA EMPRESA", "", "R$ 250,00", "01/12/2026", "PIX", "Agendar"],
+        ["", "linha vazia"]])
+    assert [l["sp"] for l in linhas] == ["1400000001", "1400000002"]
+    assert linhas[1]["conta"] == "" and linhas[0]["codigo_barras"] == ""
+    por_valor = pend.candidatos(linhas, valor="100,00", nome="CICLANO")
+    assert [l["sp"] for l in por_valor] == ["1400000001"] and por_valor[0]["mesmo_valor"]
+    por_nome = pend.candidatos(linhas, valor="1,00", nome="Fulano da Silva")
+    assert [l["sp"] for l in por_nome] == ["1400000001"] and "fulano" in por_nome[0]["porque"]
+    texto = pend.texto_para_o_chat({"arquivo": "x.pdf", "pagina": 2, "valor": "100,00",
+                                    "link": "https://drive/x"}, por_valor)
+    assert "COMPROVANTE QUE NÃO BAIXOU" in texto and "https://drive/x" in texto
+    assert "1400000001\tFULANO DE TAL LTDA" in texto
+
+
+def test_a_JANELA_dos_pendentes_traz_o_comprovante_e_os_candidatos(lotes, app, monkeypatch):  # noqa: F811
+    from app.apps.analisesps import pendentes_da_baixa as pend
+    from tests.test_analisesps_telas import _como_mestre
+    monkeypatch.setattr(pend, "ler", lambda: [
+        {"sp": "1400000077", "credor": "CICLANO DA SILVA ME", "documento": "", "valor": "250,00",
+         "vencimento": "", "forma": "PIX", "agendado": "Agendado", "conta": "",
+         "codigo_barras": "", "info_pgt": "", "descricao": ""}])
+    um, _ = lotes
+    cliente = _como_mestre(app)
+    html = cliente.get(f"/analisesps/comprovantes/pendentes?lote={um}&pagina=2").get_data(as_text=True)
+    assert "O comprovante" in html and "1400000077" in html and "mesmo valor" in html
+    assert "Copiar para o chat" in html
+    tela = cliente.get("/analisesps/comprovantes?f=1").get_data(as_text=True)
+    assert "Por que não baixou?" in tela and "Pendentes de baixa na planilha" in tela
+    assert f'data-previa="/analisesps/comprovantes/{um}/pagina/2"' in tela, \
+        "o nome do arquivo abre a página na janela"
+    assert "Ver só as páginas deste envio" not in tela, "o link do arquivo não filtra mais por envio"

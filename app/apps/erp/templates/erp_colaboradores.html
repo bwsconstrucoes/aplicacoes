@@ -12,7 +12,7 @@
   </div>
   <div class="busca">
     <span class="lupa">⌕</span>
-    <input id="f-busca" type="search" placeholder="nome, CPF ou matrícula…">
+    <input id="f-busca" type="search" placeholder="nome, CPF, matrícula ou ID Fortes…">
   </div>
 
   {# A ETAPA É O QUE AS FASES DO CARD DAVAM DE GRAÇA: "o que falta fazer nesta
@@ -61,6 +61,11 @@
         <span class="rotulo">Ativo sem obra</span></label>
       <label class="opcao"><input type="checkbox" id="f-sem-pagamento">
         <span class="rotulo">Sem forma de pagamento</span></label>
+      {# 02/12/2026 — ele: "um filtro sem ID Fortes, isso é importante." É pelo
+         código no Fortes que o Análise de SPs liga a pessoa à folha; com
+         "Situação: Ativos", sobra quem ainda precisa dele. #}
+      <label class="opcao"><input type="checkbox" id="f-sem-fortes">
+        <span class="rotulo">Sem ID Fortes</span></label>
     </div>
   </div>
 
@@ -225,7 +230,7 @@
   {# ⚑ A EMPRESA NA LISTA (13/11/2026). Ele: *"aqui em colaboradores, essa
      questão sempre vai ser um dado importante. Para a gente visualizar fácil,
      a empresa."* #}
-  <table><thead><tr><th>Nome</th><th>CPF</th><th>Empresa</th><th>Cargo</th><th>Obra</th>
+  <table><thead><tr><th>Nome</th><th>CPF</th><th>ID Fortes</th><th>Empresa</th><th>Cargo</th><th>Obra</th>
     <th>Vínculo</th><th>Etapa</th><th>Pendências</th>
     {% if pode.ver_remuneracao %}<th class="direita">Salário/diária</th>{% endif %}
     <th>Situação</th></tr></thead>
@@ -765,7 +770,10 @@ function desenhar(){
      Agora são DUAS bases: `semEtapa` (tudo menos a etapa escolhida) alimenta
      os contadores; `base` (com ela) alimenta a lista. #}
   const passaNosOutros = c => {
-    if (b && !`${c.nome} ${c.cpf} ${documento(c.cpf)} ${c.empresa||""}`
+    {# 01/12/2026 — ele: "consigo consultar alguém pelo ID Fortes?" A busca
+       passa a achar também pela matrícula (o campo já dizia que achava) e pelo
+       código no Fortes, com ou sem os zeros da frente ("4031" acha "004031"). #}
+    if (b && !`${c.nome} ${c.cpf} ${documento(c.cpf)} ${c.empresa||""} ${c.matricula||""} ${c.id_fortes||""} ${(c.id_fortes||"").replace(/^0+/, "")}`
               .toLowerCase().includes(b)) return false;
     if (sit === "DESLIGADO" && (c.situacao||"") === "ATIVO") return false;
     if (sit === "ATIVO" && (c.situacao||"") !== "ATIVO") return false;
@@ -781,6 +789,7 @@ function desenhar(){
     if (els("f-devolucao").checked && !c.devolucoes_abertas) return false;
     if (els("f-sem-obra").checked && (c.obra_id || c.situacao !== "ATIVO")) return false;
     if (els("f-sem-pagamento").checked && c.tem_pagamento) return false;
+    if (els("f-sem-fortes").checked && String(c.id_fortes||"").trim()) return false;
     return true;
   };
   const semEtapa = COL.filter(passaNosOutros);
@@ -831,6 +840,9 @@ function desenhar(){
        para enxergar fácil. #}
     <td><b>${escapar(c.nome)}</b></td>
     <td class="dados">${documento(c.cpf)}</td>
+    {# 01/12/2026 — o ID Fortes na lista (e no Excel/PDF, que saem da tabela). Ele:
+       "consigo gerar um relatório que sai nome, CPF, id?" #}
+    <td class="dados">${escapar(c.id_fortes || "—")}</td>
     <td>${escapar(c.empresa || "—")}</td>
     <td>${escapar(c.cargo || c.funcao || "—")}</td>
     <td class="dados">${escapar(c.obra||"—")}</td>
@@ -3494,7 +3506,7 @@ document.querySelectorAll("input[name=sit]").forEach(i =>
 document.querySelectorAll("input[name=pag]").forEach(i =>
   i.addEventListener("change", desenhar));
 ["f-falta-dado", "f-falta-papel", "f-pedido", "f-devolucao", "f-sem-obra",
- "f-sem-pagamento"].forEach(i => els(i).addEventListener("change", desenhar));
+ "f-sem-pagamento", "f-sem-fortes"].forEach(i => els(i).addEventListener("change", desenhar));
 document.querySelectorAll("input[name=vinc]").forEach(i =>
   i.addEventListener("change", desenhar));
 
@@ -3513,7 +3525,7 @@ els("btn-limpar").addEventListener("click", () => {
   const semPag = document.querySelector("input[name=pag][value='']");
   if (semPag) semPag.checked = true;
   ["f-falta-dado", "f-falta-papel", "f-pedido", "f-devolucao", "f-sem-obra",
-   "f-sem-pagamento"].forEach(i => els(i).checked = false);
+   "f-sem-pagamento", "f-sem-fortes"].forEach(i => els(i).checked = false);
   document.querySelector("input[name=sit][value=ATIVO]").checked = true;
   document.querySelector("input[name=vinc][value='']").checked = true;
   const t = document.querySelector("input[name=etapa][value='']");

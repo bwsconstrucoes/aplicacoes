@@ -37,6 +37,22 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 02/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário na soma dos quadrinhos
+
+`test_todos_os_quadrinhos_saem_da_mesma_conta` passou a falhar sozinho, e
+estava vermelho na `main`: o ajudante `_titulo` criava a parcela com vencimento
+**fixo** em `01/12/2026`. No dia 02/12 essa data virou passado, os 40 títulos
+"aprovados" do teste passaram a contar como **atrasados**, e a conta deu 41
+onde esperava 1.
+
+Não é defeito da soma — `somar_titulos` estava certo. O vencimento padrão
+passou a ser `hoje + 30 dias`, que é o que o teste sempre quis dizer ("não
+vencido") em qualquer dia em que ele rode. Quem precisa de vencido continua
+passando a data, como o caso do BLOQUEADO já fazia.
+
+⚑ É a **sexta** desta família em dois dias. A regra geral foi para o
+`CLAUDE.md` › "Antes de commitar": em teste, data é sempre relativa a hoje.
+
 ### 27/11/2026 (2) e (3) — CONTRATO GERADO E ASSINADO, CONTRATOS DA OBRA, EMPREITEIRO PELO DOCUMENTO — ✔ PUBLICADO
 
 Publicado na `main` em 27/11/2026 com o "pode" dele. **Tem a migração 132** —

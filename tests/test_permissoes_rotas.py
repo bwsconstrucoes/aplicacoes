@@ -233,6 +233,7 @@ def test_o_conjunto_de_rotas_publicas_e_pequeno_e_conhecido():
         "erp.api_comprovantes_lote", "erp.manifesto_pwa", "erp.service_worker",
         "erp.pagina_primeiro_acesso", "erp.pagina_esqueci_a_senha",
         "erp.api_portal_pessoas", "erp.api_portal_ler_documento",
+        "erp.api_portal_cadastro_da_pessoa",   # 08/12/2026: valores da pessoa escolhida
         # 19/11/2026: a leitura de VÁRIOS papéis numa chamada só (admissão).
         "erp.api_portal_ler_documentos",
         "erp.api_portal_conferir_cpf",
@@ -245,7 +246,43 @@ def test_o_conjunto_de_rotas_publicas_e_pequeno_e_conhecido():
         # minutos, cinco tentativas, cinco códigos por hora), o CPF/CNPJ
         # conferido e o teto por IP. Link inválido e vencido respondem igual.
         "erp.pagina_assinar_contrato", "erp.api_assinar_dados",
-        "erp.api_assinar_codigo", "erp.api_assinar", "erp.api_assinar_pdf"}
+        "erp.api_assinar_codigo", "erp.api_assinar", "erp.api_assinar_pdf",
+        # 01/12/2026: o LINK DO DIÁRIO PARA A FISCALIZAÇÃO. Quem fiscaliza a
+        # obra é de outro órgão, rotaciona, e não deve ter conta no ERP — o
+        # dono, pesando as duas formas: *"só o link mesmo com prazo. Gerar
+        # link do diário com prazo. Acabou."*
+        #
+        # ⚠️ ESTAS TRÊS SÃO MAIS ABERTAS QUE AS DA ASSINATURA, E DE PROPÓSITO:
+        # não há código de 6 dígitos. Ele recusou — *"mais código, mais coisa,
+        # fica muita coisa"* —, então **quem tem o endereço entra**. O que
+        # torna isso aceitável é o tamanho da porta, não a força da tranca:
+        #
+        #   · o token é de 24 bytes sorteados e guardado só como resumo;
+        #   · o link vale um PERÍODO de UMA obra, e expira (15 dias, padrão);
+        #   · quem entra LÊ o diário desse período e escreve a observação da
+        #     fiscalização — e nada mais. Mandar `relato` na mesma chamada não
+        #     muda o relato, e há teste batendo na rota para provar;
+        #   · dá para revogar na hora, pela tela do diário;
+        #   · fica registrado quem gerou, para quem, quantas aberturas, quando
+        #     e de que endereço de internet.
+        #
+        # Link inválido, vencido e revogado respondem com recados DIFERENTES —
+        # aqui isso é deliberado e não vaza nada: os três dizem respeito ao
+        # próprio link de quem está com ele na mão, não à existência de outros.
+        # ⚑ 02/12/2026: a rota `/dados` SAIU. Ela carregava o período inteiro
+        # com todas as fotos embutidas — medido num mês real: 427 idas ao
+        # banco, 2,35 s e 464 KB numa tacada. A tela do fiscal passou a ser a
+        # TELA DO DIÁRIO em modo fiscal, que pede um dia por vez (30 ms, 3 KB).
+        "erp.pagina_diario_fiscal", "erp.api_diario_fiscal_cabecalho",
+        "erp.api_diario_fiscal_dia", "erp.api_diario_fiscal_calendario",
+        "erp.api_diario_fiscal_foto",
+        "erp.api_diario_fiscal_observacao",
+        # 02/12/2026: a FOLHA IMPRESSA para quem tem o link. Ele: *"era
+        # interessante que a gente pudesse visualizar o diário para impressão.
+        # De repente a fiscalização quer ver (…) gerar a impressão."* É o
+        # mesmo `relatorio` e o mesmo modelo que a obra imprime — não existe
+        # uma segunda folha "do fiscal" —, recortado pelo período do link.
+        "erp.pagina_diario_fiscal_papel"}
 
 
 def test_o_manual_do_portal_exige_login(app):

@@ -940,3 +940,83 @@ def _celulas_do_relatorio(p: dict) -> tuple:
            br(p.get("valor")),
            p.get("descricao") or "-"]
     return excel, pdf
+
+
+# ---------------------------------------------------------------------------
+# LINHAS REPETIDAS NA ABA "Data" (07/12/2026)
+#
+# O dono: *"Tem algumas SPs que é como se estivessem travadas (…) está vindo duplicada.
+# E a gente já voltou esse card e colocou de novo e ele continua aparecendo 2 vezes"*,
+# e depois: *"pode adicionar um botão pra limpar as repeated rows"*.
+#
+# A CAUSA: a aba recebe uma linha NOVA toda vez que o card ENTRA na fase (o `doPost`);
+# voltar o card e pôr de novo acrescenta outra, e a antiga nunca sai. A cópia tem chave
+# própria ("…|2"), então aparece como a pagar mesmo depois de a primeira ser paga — o
+# caminho para pagar a mesma despesa duas vezes.
+#
+# O QUE CONTA COMO REPETIDA: a linha IGUAL, coluna por coluna (A…N), a uma de cima. Fica
+# a de cima; as outras são APAGADAS da aba. Um grupo NÃO é limpo quando uma das cópias de
+# baixo já foi paga ou tem ajuste/acréscimo à mão — apagar mudaria qual linha é "a paga";
+# esse fica na tela para olho de gente.
+#
+# Custo: procurar = a leitura que a tela já faz; limpar = 1 leitura da aba, 1
+# conferência das linhas e 1 pedido de apagar (todas de uma vez).
+# ---------------------------------------------------------------------------
+def repetidas_na_aba(linhas: list, gerados=None, com_mao=None) -> dict:
+    """PURA. `linhas` de `ler_data` (com `linha_da_aba`). `{"limpar": [nº de linha],
+    "presas": [{"card_id", "linhas", "motivo"}]}` — `presas`: repetidas que não serão
+    limpas, e por quê."""
+    gerados, com_mao = set(gerados or ()), set(com_mao or ())
+    chaves = _chaves(linhas)
+    grupos: dict = {}
+    for linha, chave in zip(linhas, chaves):
+        assinatura = tuple(linha.get(c, "") for c in COLUNAS_DATA)
+        grupos.setdefault(assinatura, []).append((linha, chave))
+    limpar, presas = [], []
+    for membros in grupos.values():
+        if len(membros) < 2:
+            continue
+        copias = membros[1:]
+        if any(ch in gerados for _, ch in copias):
+            presas.append({"card_id": membros[0][0]["card_id"],
+                           "linhas": [l["linha_da_aba"] for l, _ in membros],
+                           "motivo": "uma das cópias de baixo já foi paga"})
+        elif any(ch in com_mao for _, ch in copias):
+            presas.append({"card_id": membros[0][0]["card_id"],
+                           "linhas": [l["linha_da_aba"] for l, _ in membros],
+                           "motivo": "uma das cópias tem obra trocada ou acréscimo à mão"})
+        else:
+            limpar.extend(l["linha_da_aba"] for l, _ in copias)
+    return {"limpar": sorted(limpar), "presas": presas}
+
+
+def procurar_repetidas(recarregar: bool = False) -> dict:
+    linhas = ler_data(recarregar)
+    return repetidas_na_aba(linhas, _gerados(), set(ajustes()) | set(extras()))
+
+
+def limpar_repetidas(quem: str = "") -> dict:
+    """Apaga da aba "Data" as linhas repetidas (relidas AGORA). Confere o card de cada
+    linha logo antes e apaga de baixo para cima, num pedido só; se a aba mudou no meio,
+    não apaga nada. `{"apagadas": n, "presas": [...]}`."""
+    from .sincronizacao import _aba, com_retry
+    achado = procurar_repetidas(recarregar=True)
+    numeros = sorted(achado["limpar"], reverse=True)
+    if not numeros:
+        return {"apagadas": 0, "presas": achado["presas"]}
+    por_numero = {l["linha_da_aba"]: l["card_id"] for l in ler_data()}
+    aba = _aba(PLANILHA_DC, ABA_DATA)
+    lidos = com_retry(lambda: aba.batch_get([f"A{n}" for n in numeros]))
+    for n, bloco in zip(numeros, lidos):
+        atual = so_digitos(str(bloco[0][0]) if bloco and bloco[0] else "")
+        if atual != por_numero.get(n):
+            raise RuntimeError(f"A aba \"Data\" mudou enquanto eu conferia (linha {n}). "
+                               "Nada foi apagado — tente de novo.")
+    pedidos = [{"deleteDimension": {"range": {
+        "sheetId": aba.id, "dimension": "ROWS", "startIndex": n - 1, "endIndex": n}}}
+        for n in numeros]
+    com_retry(lambda: aba.spreadsheet.batch_update({"requests": pedidos}))
+    _cache.pop("data", None)
+    logger.warning("DC: %s apagou %d linha(s) repetida(s) da aba Data: %s", quem or "?",
+                   len(numeros), ", ".join(f"{por_numero.get(n)}@{n}" for n in sorted(numeros)))
+    return {"apagadas": len(numeros), "presas": achado["presas"]}

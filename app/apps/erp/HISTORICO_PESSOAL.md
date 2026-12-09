@@ -173,6 +173,22 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ## Decisões desta área
 
+### 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário na triagem de desligamento
+
+`test_a_triagem_aponta_desligamento_de_quem_ja_saiu` quebrava na virada do mês,
+e estava vermelho na `main` publicada: ele desligava a pessoa em **30/11/2026**,
+data fixa no código, enquanto a fixture a admite **hoje**. No dia 1º de dezembro
+a saída passou a ser anterior à entrada e o banco recusou, com razão
+(`colaborador_vinculos_check`: demissão >= admissão).
+
+As datas passaram a ser relativas a hoje.
+
+⚑ **E a lição já estava escrita três linhas acima, na própria fixture:** *"data
+fixa em teste é bomba-relógio: ela não falha quando o código erra, falha quando
+o tempo passa, e o estrago aparece justamente no dia de publicar."* Foi escrita
+em 07/11/2026, pelo mesmo motivo, e não foi seguida no teste logo abaixo. É a
+quinta desta família nesta base.
+
 ### 27/11/2026 (4) — SEM PERFIL, SEM ACESSO A NADA: a ponte do cargo caiu
 
 **Ele leu a ressalva que eu tinha deixado e chamou pelo nome:** *"me parece uma
@@ -552,6 +568,403 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 08/12/2026 — O que o cadastro já tem aparece preenchido e se edita (e o "já está no cadastro" que travava)
+
+**Publicado em 08/12/2026, às 17h40.** Sem migração.
+
+Ele: *"está dizendo que já tem no cadastro, empresa para registro, mas ao mesmo tempo critica (…) era
+para aparecer e eu poder mudar (…) isso vale para os outros dados também. Ele vai puxar o que está no
+cadastro, mas a gente precisa exibir em tela e permitir a edição."*
+
+- **O defeito:** a tela escondia o campo ("✓ já está no cadastro — não precisa digitar") e o mandava
+  **vazio**. O servidor completava com o cadastro só o campo que **não vinha** (`setdefault`), e o que vinha
+  em branco era recusado por "Falta preencher: Empresa para registro". Agora vazio também é completado
+  (`abrir`).
+- **A tela não esconde mais nada.** Escolhida a pessoa (pela busca, pelo nome ou pelo CPF na readmissão),
+  os valores do cadastro vêm para os campos com "✓ veio do cadastro — confira; se mudou, corrija aqui". O
+  que se digitar ou o documento ler vale mais que o cadastro, e atualiza o cadastro no atendimento.
+- ⚠️ **Muda a decisão de 19/11** ("dado pessoal desce só como 'tem'"), e de forma estreita:
+  - os valores (RG, mãe, endereço) descem só da pessoa **escolhida**, por uma consulta própria
+    (`portal.valores_do_cadastro`, rota `/erp/portal/api/cadastro-da-pessoa`);
+  - essa consulta exige a mesma régua do envio (alcançar a pessoa); na readmissão, só de quem está
+    desligado;
+  - a **busca** continua mandando só a marca, então procurar um nome não traz o RG de ninguém.
+- Readmissão: a empresa e a função do cadastro antigo também vêm, como sugestão editável.
+- Testes: `test_o_que_o_cadastro_tem_aparece_e_o_campo_vazio_nao_trava`,
+  `test_os_valores_do_cadastro_so_descem_de_quem_se_alcanca`. Sem migração.
+
+### 04/12/2026 (3) — A categoria "Mês" do auxílio virou "Valor Único Mensal"
+
+**Publicado em 04/12/2026, às 17h.** Sem migração.
+
+Ele: *"ela gera confusão, porque a gente tem a outra que é mensal (…) Valor Único Mensal."* Também pediu
+a mudança "na base de dados de todos os que estejam com a informação Mês".
+
+- O banco guarda o **código** `MES`, não a palavra "Mês". Por isso trocar o nome (rótulos da tela e a
+  palavra que vai à folha, em `cadastros/pessoas.py`) já faz **todas** as fichas que tinham "Mês"
+  aparecerem como "Valor Único Mensal". Não houve regravação nem migração, e o resultado para ele é o
+  mesmo que regravar.
+- Vale para a alimentação e para o transporte (os dois tinham "Mês"). Os importadores (planilha,
+  Pipefy) aceitam os dois nomes.
+- **Análise de SPs** ajustado aqui mesmo, com a decisão dele de "encaminhar direto": o cálculo reconhece
+  as duas palavras. Registrado em `analisesps/HISTORICO.md`, com a divergência da conta do "Mensal"
+  achada de passagem.
+
+### 04/12/2026 (2) — Desligamento sem trabalhar o aviso: a obra informa o último dia trabalhado
+
+**Publicado em 04/12/2026, às 17h.** Sem migração.
+
+Ele: *"o problema é quando não se vai trabalhar o aviso ou quando o aviso é indenizado (…) impacta no
+último dia trabalhado. Consequentemente, impacta em alimentação e transporte (…) a pessoa está
+encerrando as atividades naquele dia que está sendo avisada."*
+
+**O que já estava certo:** a conta do DP (`dp_analise.sugestoes_do_desligamento`) põe o último dia no
+dia do aviso no indenizado e no pedido com saída imediata. O ponto para pelo último dia trabalhado desde
+30/11 (`LEAST(demissao, ultimo_dia)`). O auxílio de alimentação e transporte do Análise de SPs também
+usa o último dia, não a data de saída.
+
+**O buraco:** o sistema **supunha** que a pessoa trabalhava o dia do aviso. Quem é avisado de manhã e
+vai embora não trabalha, e só a obra sabe disso. O dia a mais vira ponto cobrado e auxílio pago.
+
+- Pergunta nova da obra: **"Último dia em que trabalhou (ou vai trabalhar) na obra"** (`trabalha_ate`).
+  Aparece e é obrigatória no **aviso indenizado** e no **pedido de demissão com saída imediata**. Some no
+  pedido em que a pessoa trabalha os 30 dias, no aviso trabalhado e no fim de experiência.
+- A janela de atendimento do DP já vem com esse dia no "último dia trabalhado", e a explicação diz que
+  foi a obra que informou. No pedido sem aviso, a data de saída é o mesmo dia. No indenizado, a saída
+  continua sendo a projeção do aviso.
+- A conferência do agente compara com o dia da obra, e avisa se a obra informar um dia **depois** do
+  aviso.
+- Testes: `test_sem_trabalhar_o_aviso_a_obra_diz_o_ultimo_dia_trabalhado`,
+  `test_no_pedido_de_demissao_que_trabalha_o_aviso_a_pergunta_nao_e_exigida`. Sem migração.
+
+### 04/12/2026 — "Assinar Carteira de Prestador" não montava o pedido à contabilidade
+
+**Publicado em 04/12/2026, às 08h56.** Sem migração.
+
+A operadora do DP, contado por ele: *"assinar carteira de prestador não tá criando o pedido à
+contabilidade."* Reproduzido no teste: o atendimento registrava "o agente não montou o pedido à
+contabilidade: falta no cadastro cargo, empresa de registro", e o botão "Montar" dava o mesmo erro.
+
+Eram duas causas somadas:
+1. **`pessoas.trocar_vinculo`** gravava empresa, cargo, convenção, obra e matrícula só no **vínculo
+   novo** (o histórico), e o cadastro da pessoa ficava com os de antes. No prestador eles quase sempre
+   estão vazios, e o pedido de Assinatura de CTPS lê o cadastro. Agora o que o vínculo novo diz passa a
+   valer no cadastro. Vale para toda troca de vínculo.
+2. **O pedido não perguntava** a empresa de registro nem a função, ao contrário da Admissão de
+   Colaborador. Entraram `empresa_id` e `cargo_pleiteado_id`, obrigatórios, mas só perguntados quando o
+   cadastro não tem (`ja_no_cadastro`). A função informada vira o cargo, se o DP não trocar ao atender.
+
+- Teste: `test_assinar_carteira_de_prestador_monta_o_pedido_a_contabilidade`; dois testes antigos ganharam
+  empresa e cargo. Sem migração. Arquivo compartilhado: `core/cadastros/pessoas.py`.
+- ⚠️ Os pedidos já atendidos antes da correção continuam com o cadastro sem empresa e cargo. Para eles:
+  preencher os dois na ficha da pessoa e clicar em "Montar o pedido à contabilidade" na SDP.
+
+### 02/12/2026 (10) — Saiu o "Já trabalhou conosco?": quem já trabalhou aqui aparece nos próprios campos Nome e CPF
+
+**Publicado em 03/12/2026, às 07h16** (depois da batida das 7h, como ele pediu). Sem migração.
+
+Ele: *"pode tirar o 'Já trabalhou conosco?' (…) na parte do CPF, na hora de digitar o CPF também, aí ou o
+nome, ele já relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."*
+
+- O bloco à parte saiu da Admissão de Colaborador. A procura foi para os campos do próprio formulário
+  (`ligarReadmissao`, no `erp_portal.html`):
+  - com 3 letras no **Nome**, ou de 3 a 10 números no **CPF**, aparecem embaixo do campo as pessoas
+    **desligadas** que batem, com o CPF inteiro para conferir;
+  - tocar numa delas faz a admissão seguir como readmissão, igual a antes: o nome vira o do cadastro, o
+    pedaço de CPF digitado sai, e os campos que o cadastro já tem somem com "já está no cadastro";
+  - com o CPF inteiro continua valendo a crítica do CPF (ativo barra; desligado vira readmissão).
+- O nome é **sugestão, nunca decisão**: homônimo existe, por isso a escolha é de quem preenche, com o CPF à
+  vista. A regra de 15/11 ("o nome não é procurado") muda só nisso: o nome passa a sugerir, mas quem decide
+  é a pessoa.
+- Manual do portal atualizado. Sem mudança no servidor, sem migração.
+
+### 02/12/2026 (9) — Portal: quem bateu ponto na obra nos últimos 30 dias também aparece para o administrativo dela
+
+**Publicado em 02/12/2026**, junto com (7) e (8). Sem migração.
+
+O caso: a pessoa bateu dois dias numa obra (23 e 24/11) e o resto do mês noutra. No dia 01/12 a obra de
+cadastro mudou sozinha (`obra_do_mes`: a obra com mais dias no mês anterior), e o administrativo da primeira
+obra não achava mais a pessoa no portal, embora ainda tivesse o que pedir sobre aqueles dias. A busca olhava
+só a obra de cadastro. Decisão dele: *"pode fazer a 2 com 30 dias"*.
+
+- `portal._da_obra_sql`: a pessoa é da obra pelo cadastro **ou** por ter batida válida nela nos últimos
+  `DIAS_DE_PASSAGEM` = 30 dias. Vale na busca do pedido (`procurar_pessoas`), na lista de quem se alcança
+  (`pessoas_ao_alcance`) e na conferência do envio (`_pode_pela_pessoa`), para a tela e o servidor
+  concordarem. A busca de desligados (readmissão) continua como era.
+- Custo aceito: por até 30 dias, duas obras conseguem abrir pedido para a mesma pessoa.
+- Teste: `tests/test_portal_passagem_pela_obra_banco.py`.
+
+### 02/12/2026 (8) — "Continua como prestador": os campos mínimos passam a ser obrigatórios
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele: *"pergunta o tipo de vínculo, mas não coloca como obrigatório. Aí você coloca confirmar, pensa que
+resolveu e na verdade não resolveu. Não fica ticado, mas gera dúvida."* O servidor já recusava sem o tipo
+de contrato, mas o recado ficava atrás da janela.
+
+- A janela "continua como prestador?" começa em "escolha…". Com **Sim**, aparecem e passam a ser exigidos
+  o primeiro dia como prestador, o tipo de contrato e **um** dos dois valores (diária ou mês). Com **Não**,
+  esses campos nem aparecem.
+- O servidor (`confirmar_continuidade`) diz tudo o que falta de uma vez: o tipo de contrato, o valor e o
+  primeiro dia (este só quando não há o padrão, o dia seguinte ao último de carteira).
+- Teste: `test_passar_a_prestador_exige_os_minimos_de_uma_vez`. Sem migração.
+
+### 02/12/2026 (7) — Ponto: aviso na troca de escala (registrado em `ponto/HISTORICO.md`)
+
+**Publicado em 02/12/2026.** Sem migração.
+
+A escala "Escritório 4 horas" seguia dando falta porque a troca valia "a partir de hoje", e os dias já batidos
+ficavam pela escala antiga. A troca agora avisa e oferece valer desde o começo do período em aberto.
+
+### 02/12/2026 (6) — Responder a contabilidade de dentro da SDP; o agente não cobra quando a vez é nossa; filtro de situação; "Mandar para a obra" sem o campo estranho
+
+**Publicado em 02/12/2026.** Sem migração.
+
+- **Responder pelo ERP** (`contabilidade.responder`, ação `responder_email`). Ele: *"esse e-mail que
+  ela solicitou dúvida, eu queria responder ele a partir da plataforma (…) tem que estar gravada
+  dentre os e-mails enviados, sair da mesma forma que sai um e-mail tradicional, e ela responderia
+  aqui nele de novo."*
+  - Cada mensagem que chegou, na "conversa com a contabilidade" da SDP, ganhou **Responder…**: texto e
+    um anexo opcional.
+  - A resposta sai pela conta do DP, para quem mandou, com "Re:" e o número no assunto, e com
+    In-Reply-To/References apontando para a mensagem dela, para o leitor de e-mail juntar na mesma
+    conversa (`email.enviar(em_resposta_a=…)`). A mensagem dela vai citada embaixo.
+  - A resposta fica na pasta Enviados e na conversa da SDP. O prazo do pedido recomeça.
+- **O agente não cobra quando a vez é nossa** (`contabilidade.a_vez_e_nossa`, filtro em
+  `agente_dp.rodar_cobranca`). Se a última mensagem da conversa é dela (uma dúvida), cobrar é
+  indevido: foi o caso que ele viu. A SDP mostra o aviso "a contabilidade escreveu por último — a vez é
+  nossa".
+- **Filtro de situação em Solicitações.** "Só as abertas" trazia abertas e em andamento juntas, e
+  "Desligamentos em andamento" pegava QUALQUER pedido em andamento (admissão inclusive), apesar do
+  nome. Agora as opções são:
+  - Abertas e em andamento (o padrão: a fila de trabalho);
+  - Abertas (ainda não atendidas);
+  - Em andamento;
+  - Todas, Atendidas, Recusadas e Canceladas, como antes.
+- **"Mandar para a obra assinar…"** perdeu o campo "Sem arquivo marcado: não mandar / mandar assim
+  mesmo". Ele: *"a gente marca o que quer e envia."* Só se nada for marcado a tela pergunta uma vez,
+  na hora.
+- Teste: `test_responder_a_contabilidade_de_dentro_da_sdp`. Sem migração. Arquivo compartilhado:
+  `core/comum/email.py` (parâmetro novo, opcional).
+
+### 02/12/2026 (5) — A SDP abre por cima da Contabilidade, sem sair da tela
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de solicitações
+(…) quando deveria abrir o modal com a SDP aqui dentro mesmo."*
+
+- `abrirSolicitacaoNaJanela(id)` e o atalho `data-abrir-sdp`, no `erp_base.html` (arquivo compartilhado).
+  Abrem a MESMA tela de Solicitações em modo `embutido` (`?embutido=1`) dentro de uma janela. É a regra
+  de 17/11 da ficha da pessoa: reusar a tela, não fazer outra. No modo embutido a janela do pedido ocupa
+  o quadro todo, e fechar o pedido fecha a janela de fora (mensagem `bws-sdp`).
+- Ligado no Diário do Agente e na Caixa de entrada da tela Contabilidade e agente. Outra tela que
+  mostre o número de uma SDP pode ganhar o mesmo comportamento com `data-abrir-sdp="<id>"`.
+
+### 02/12/2026 (4) — Desligamento: o aviso prévio corre em paralelo com a rescisão; papel para imprimir; "lembrar a obra"
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Pedido dele, num caso real de aviso esperando assinatura:
+
+- **"Gerar de novo" virou "lembrar a obra".** Ele clicou sem querer e perguntou o que fazia. Fazia isto:
+  cancelava o aviso que estava com a obra e criava outro, com número novo. *"Como é uma coisa de
+  sistema, no máximo é alertar a pessoa novamente, não precisa gerar outro."* Agora:
+  - **lembrar a obra** manda o aviso de novo a quem pediu (WhatsApp ou Telegram), com o mesmo documento e
+    o mesmo número (ação `lembrar_termo`, registrada na trilha);
+  - **refazer o documento…** continua existindo para quando a data ou a forma mudou, e pergunta antes,
+    explicando que cancela o atual.
+- **Papel para imprimir** (`termos.papel_para_imprimir`). É o mesmo texto do termo, com linhas para local
+  e data, para o colaborador e para o empregador, mais o número e o lacre. Fica no DP (link "baixar
+  TA-… para imprimir", rota `/erp/api/dp/termos/<id>/imprimir`) e no portal da obra (bloco "Assinar no
+  papel", rota `/erp/portal/api/termos/<id>/imprimir`). Só lê o termo: não muda número nem situação.
+- **A volta do papel já existia pelos dois lados**, e foi o que eu disse a ele: a obra envia a foto no
+  mesmo documento pelo portal (e o DP valida), e o DP anexa pelo "Chegou no papel? Anexar…" (já entra
+  validado).
+- **O aviso prévio não trava mais a rescisão.** Isto muda a decisão de 20/11 ("já com o aviso assinado").
+  Ele: *"enquanto a gente aguarda a assinatura do aviso, a gente já poder mandar um e-mail à
+  contabilidade solicitando a rescisão."*
+  - O e-mail da rescisão sai com a linha "Aviso prévio: está com a obra para a assinatura (TA-…) — segue
+    assinado em seguida".
+  - O despacho do agente monta a rescisão já no atendimento.
+  - Quando o aviso volta: se a rescisão ainda é rascunho, a linha vira "Aviso prévio assinado: … (segue
+    anexo)" e o anexo vai junto. Se já foi enviada, nasce o complemento **AVISO_ASSINADO**: rascunho
+    para o DP ler e enviar, que leva o aviso anexo e fecha ao sair, sem esperar resposta. Ele aparece
+    como passo extra do processo.
+  - **O pedido de demissão continua esperando a carta** (decisão de 25/11).
+  - Regra em `desligamento_processo.aviso_corre_em_paralelo` / `aviso_em_coleta` /
+    `complemento_do_aviso`.
+- Testes: `test_o_aviso_nasce_no_atendimento_e_corre_em_paralelo_com_a_rescisao` (substitui o "trava a
+  rescisão"), `..._em_rascunho_troca_a_linha`, `test_o_pedido_de_demissao_continua_esperando_a_carta`,
+  `test_o_papel_para_imprimir_...`. Sem migração.
+
+### 02/12/2026 (3) — Retorno de Afastamento não achava o afastado; a "página com a foto" explica que depende da resposta
+
+**Publicado em 02/12/2026.** Sem migração.
+
+- **A busca de pessoa do pedido só oferecia situação ATIVO**, e o afastado tem situação AFASTADO
+  (`SITUACAO_DA_ETAPA`). Ele: *"coloco o CPF dele ou o nome, ele não reconhece (…) está dentro da etapa
+  afastado."* Por isso o afastado sumia de todos os pedidos, inclusive do Retorno de Afastamento, que só
+  existe para ele. Agora a busca oferece ativo ou afastado (`portal.SITUACOES_DA_BUSCA`). O tipo que vale
+  só para um dos dois declara `so_situacao`: o Retorno só oferece afastados, e a Comunicação de
+  Afastamento só oferece ativos. A regra é conferida no servidor (`situacoes_do_tipo`), igual ao
+  `so_vinculo`. Teste: `test_o_retorno_de_afastamento_acha_quem_esta_afastado`.
+- **Assinar Carteira: "continua aparecendo CTPS, página com foto".** A regra funcionava: respondendo
+  "Digital", a linha sai (conferido na tela). O problema era a ordem. A lista de documentos fica no alto
+  e a pergunta "A carteira de trabalho é…" fica mais abaixo; sem a resposta, a linha parecia obrigatória
+  para todos. Agora, enquanto não há resposta, a linha diz: "só se a carteira for de papel — responda
+  abaixo; sendo digital, esta linha sai".
+- **"Já trabalhou conosco?" na Admissão de Colaborador:** ele achou que eu tinha mexido. Não mexi: o
+  bloco é de 19/11/2026, a pedido dele, para readmitir sem mandar os documentos de novo. Ele agora acha
+  desnecessário, porque o CPF dos documentos já identifica quem volta. Perguntei se tira.
+
+### 02/12/2026 (2) — "Assinar Carteira de Prestador" e o filtro "Sem ID Fortes"
+
+- **Nome do pedido.** "Admissão de Prestador de Serviço" virou **"Assinar
+  Carteira de Prestador"** (nome dele). O nome do Pipe dava a entender
+  "admitir alguém como prestador", que é a Admissão de Colaborador com vínculo
+  prestador. Só o texto muda: o código continua `ADMISSAO_PRESTADOR`, e os
+  pedidos antigos aparecem com o nome novo. Manual do portal acompanhou.
+- **Os tipos de admissão, combinados com ele:** Admissão de Colaborador (o
+  formulário pergunta o vínculo, CLT ou prestador; se o CPF é de alguém
+  desligado, vira readmissão sozinho, desde 15/11), Assinar Carteira de
+  Prestador (quem já é prestador passa à CLT). Readmissão não é tipo à parte
+  (`oculto`).
+- **Documentos do Assinar Carteira:** ele confirmou que identidade, CPF e
+  comprovante já são exigidos na Admissão de Colaborador (os dois vínculos),
+  então não se exigem de novo. Ressalva dita a ele: prestador que entrou antes
+  do ERP (vindo do Pipefy) pode não ter esses papéis no Arquivo.
+- **Colaboradores › "O que está pendente" › Sem ID Fortes** (só na tela; não
+  mexe em servidor).
+- **Ponto › Relatórios › Ausências justificadas** ganhou o dia trabalhado da
+  compensação e passou a incluir a compensação pelo dia trabalhado (registrado
+  em `ponto/HISTORICO.md`).
+
+**Publicado em 02/12/2026.** Sem migração.
+
+### 02/12/2026 — CTPS digital: sem a "página com a foto"
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele: *"tá exigindo CTPS página com foto, mas como a maioria das CTPS são
+digital, essa página não existe."* Valia nos dois pedidos: Admissão de
+Colaborador (vínculo CTPS) e Admissão de Prestador de Serviço (prestador que
+passa à carteira).
+
+- Pergunta nova **"A carteira de trabalho é…"** (Digital / De papel), campo
+  `ctps_digital`. Digital: só "CTPS — página com as informações (na digital:
+  o PDF ou print do aplicativo)". De papel **ou sem resposta**: as duas
+  páginas, como antes — pedido sem a resposta não trava nem muda
+  (`exigencias`). A resposta vai para o cadastro (`ctps_digital`).
+- A mesma regra na tela do portal (`papeisExigidos`).
+
+### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
+O caso: SDP-000083 (desligamento) nunca foi à contabilidade (0/8 passos); o
+SDP-000092 (cancelar o desligamento) foi atendido e ficou EM ANDAMENTO
+esperando a contabilidade confirmar — com o e-mail montado e sem sentido
+enviar. Ele: *"Se não foi mandado nada para a contabilidade, não tem nada que
+ser retornado da contabilidade"* e *"outras inter-relações e correlações devem
+existir em outras solicitações (…) você tem que estar atento a isso."*
+
+- **A regra** (substitui o "sempre, para CTPS" de 20/11 no cancelamento de
+  desligamento): o pedido que corrige ou desfaz outro — cancelar desligamento,
+  alterar férias, cancelar férias, retorno de afastamento — só vai à
+  contabilidade se o original foi. `contabil_processo.nunca_foi`: é "nunca
+  foi" só quando o original ESTÁ NO ERP (há a solicitação) e o e-mail dele
+  nunca saiu. Original que veio de fora (férias marcadas no Pipefy,
+  desligamento comunicado por telefone) não tem solicitação aqui → VAI, que é
+  o lado seguro (um teste de 20/11 pegou exatamente isso).
+- **Os que já estão presos** (o 092 e iguais): fecham sozinhos no primeiro
+  acesso ao ERP depois de publicar (`fechar_cancelamentos_sem_contabilidade`,
+  no mesmo gancho das readmissões): o e-mail montado é cancelado e o pedido
+  vira ATENDIDA com o motivo.
+- **Saída à mão para o caso não previsto:** "fechar sem mandar à
+  contabilidade…" no pedido em andamento cujo e-mail nunca saiu — com motivo
+  obrigatório; cancela o e-mail montado e fecha como atendido. Depois que o
+  e-mail saiu, não: aí quem fecha é o retorno.
+- Outras correlações conferidas e que já estavam certas: retificação e
+  "cancelar o pedido em andamento" só geram e-mail à contabilidade se o
+  original foi enviado.
+
+### 01/12/2026 (6) — Contabilidade e agente: aba ⚙️ Configurações; caixa pesquisável e ligada à SDP; cobrança no Diário
+
+**Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.
+
+Ele: *"de onde o DP manda, para onde a resposta volta, isso aqui devia ser uma
+espécie de configurações (…) não precisa estar aqui"*; *"a partir da caixa
+(…) clicar e abrir a solicitação"*; *"o e-mail aqui deveria ser pesquisável
+(…) pelo número da SDP, remetente"*; e *"a cobrança que o agente fez (…) não
+apareceu [no Diário]. Qual é a diferença?"*
+
+- Aba nova **⚙️ Configurações**: o e-mail da contabilidade, a conta de envio do
+  DP e a caixa que o agente lê. Saíram do alto as explicações longas e o
+  "Para onde vão os pedidos".
+- **Caixa de entrada** só com a lista: coluna "Solicitação" (link que abre a
+  SDP) e a pessoa; barra lateral com busca (assunto, remetente, texto, SDP,
+  CT, devolução, pessoa), situação e período (`email_entrada.listar_mensagens`,
+  uma consulta).
+- **O que o agente sugere**: uma linha diz o que Aplicar e Recusar fazem.
+- **Diário**: a cobrança do agente passou a entrar (COBROU, com a cópia em
+  Enviados; ESCALOU quando as cobranças acabam; NAO_COBROU se o e-mail não
+  saiu; COBROU_OBRA na devolução cobrada por WhatsApp). Antes só entrava o que
+  ele fazia pelo retorno (conferir, concluir, enviar, avisar). A cobrança de
+  01/12 de manhã, anterior a isto, não está no Diário — está no histórico do
+  e-mail do pedido.
+- **E-mail sem dono não vira mais sugestão** (com o "pode" dele, 01/12): eram
+  uma linha por e-mail que não é do DP, 15–20 por dia, sem nada a aplicar. As
+  acumuladas são recusadas na próxima leitura da caixa. O e-mail continua não
+  lido na caixa do DP e aparece na aba Caixa de entrada, filtro "Sem dono".
+
+### 01/12/2026 (5) — A cobrança fica nos Enviados; prazo em dd/mm/aaaa; a admissão vai com o cadastro completo
+
+**Publicado em 01/12/2026.** Sem migração.
+
+Ele: *"a contabilidade foi cobrada via e-mail hoje, mas (…) na pasta enviadas
+(…) não tem essa cobrança"*; *"cujo prazo era, aí tá 2026-11-30"*; e
+*"precisamos colocar dados mais completos na admissão (…) Nome, RG, CPF,
+emissão, endereço. Pode mandar."*
+
+- `contabilidade.cobrar`: passou a pedir a cópia em Enviados
+  (`guardar_nos_enviados=True`) — só o primeiro envio pedia. O texto diz o
+  prazo em dd/mm/aaaa (`_data_br`).
+- Admissão (ASSINATURA_CTPS): depois dos "Dados do colaborador" vem "Dados
+  pessoais": mãe, pai, sexo, estado civil, escolaridade, naturalidade, RG
+  (órgão/UF e emissão), CTPS (UF, emissão, digital), primeiro emprego,
+  endereço, telefone, e-mail, conta/Pix. Só sai o que está preenchido.
+  **A data de início na obra NÃO vai** — decisão dele de 25/11: para a
+  contabilidade vale a admissão.
+- De passagem: "CTPS: série" saía sozinho quando não havia número; não sai mais.
+
+### 01/12/2026 (4) — A rescisão que voltou POR FORA não é mais cobrada da contabilidade
+
+**Publicado em 01/12/2026.** Sem migração.
+
+Ele, num desligamento: o DP marcou à mão "A documentação foi para a obra colher
+a assinatura" (*"enviados via WhatsApp e também recebidos, devidamente
+assinados, pelo mesmo canal"*), mas o passo anterior seguia "esperando a
+contabilidade, prazo 04/12" — e o agente cobraria a contabilidade ao vencer.
+
+- `desligamento_processo`: se o passo da obra (ENCAMINHADA) ou o da assinada
+  (ASSINADA) está feito, "A contabilidade devolveu" conta FEITO ("voltou por
+  fora do sistema"); ao marcar um desses à mão, o e-mail da rescisão vira
+  RESPONDIDO com o evento "retorno recebido por fora do sistema"
+  (`retorno_por_fora`).
+- `agente_dp.rodar_cobranca`: antes de cobrar uma rescisão vencida, olha o
+  processo; se a documentação já foi para a obra, dá como devolvida e NÃO
+  cobra (é o que resolve o caso que já estava marcado antes do conserto).
+
+### 01/12/2026 (3) — Colaboradores: busca e coluna pelo ID Fortes
+
+Ele: *"consigo consultar alguém pelo ID Fortes?"* e *"consigo gerar um
+relatório que sai nome, CPF, id?"* A busca da lista achava só nome, CPF e
+empresa (o campo dizia "matrícula" e não achava). Agora acha também pela
+matrícula e pelo ID Fortes, com ou sem os zeros ("4031" acha "004031"), e a
+lista tem a coluna "ID Fortes" ao lado do CPF — o Excel e o PDF, que saem da
+tabela da tela, levam a coluna junto.
+
 ### 01/12/2026 (2) — O agente coleta o ID Fortes; o Análise de SPs lê o ID do ERP
 
 **Publicado em 01/12/2026**, junto com o agente dos ajustes críveis e as travas do ponto. Sem migração.

@@ -62,13 +62,47 @@ def test_o_vinculo_o_feriado_e_o_ajuste_no_excel():
 @pytest.mark.banco
 def test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa(app, mundo, banco):
     from app.apps.ponto import db, horario
+    # ⚠️ OS QUATRO DIAS PRECISAM SER DA MESMA COMPETÊNCIA, e isto é CONSERTO
+    # de 01/12/2026.
+    #
+    # A conta antiga pegava "os dias úteis DESTE mês antes de hoje" e, não
+    # achando nenhum, caía nos últimos 12 dias úteis — que na virada do mês
+    # são todos do mês passado. Depois calculava a competência a partir de
+    # `d1` sozinho. No dia 1º de dezembro isso dava: dias 25, 26, 27 e 30 de
+    # NOVEMBRO, com a competência vindo de `d1` = 26/11 → como a folha fecha
+    # dia 25, 26/11 já pertence a DEZEMBRO. Resultado: o teste media o
+    # fechamento de dezembro procurando dias de novembro, e quebrava com
+    # `KeyError: 'PG-A'`. Nada no código tinha mudado — só o calendário.
+    #
+    # Agora os dias são agrupados POR COMPETÊNCIA e a escolhida é a mais
+    # recente que tenha quatro — o que vale em qualquer dia do mês, inclusive
+    # no 1º e no 26.
     hoje = horario.hoje()
-    uteis = [d for d in dias_de_trabalho_antes(banco, hoje, quantos=12) if d.day <= 25 and d.month == hoje.month] \
-        or [d for d in dias_de_trabalho_antes(banco, hoje, quantos=12)]
-    if len(uteis) < 4:
+
+    def _competencia(d):
+        """A folha fecha dia 25: do 26 em diante o dia é da competência do mês
+        SEGUINTE. É a mesma regra que o fechamento usa."""
+        return (f"{d:%Y-%m}" if d.day <= 25
+                else f"{(d.replace(day=28) + dt.timedelta(days=4)):%Y-%m}")
+
+    # ⚠️ SEM SEXTA, e isto é bomba-relógio desarmada em 07/12/2026. A escala
+    # da obra é 07:00–12:00 · 13:00–17:00 de segunda a quinta (9 h) e mais
+    # curta na SEXTA. O teste bate 7, 11, 12 e 17 em três dias e espera que
+    # dois deles saiam como dia NORMAL (`trab_dias`) — numa sexta, as mesmas
+    # batidas viram 1 h de hora extra e o dia vai para `he_dias`.
+    #
+    # Nada no código mudou: só o calendário. Enquanto "os últimos dias de
+    # trabalho" não caíam numa sexta, o teste passava. Em 07/12 caiu, e deu
+    # `KeyError: '2026-12-04'` — um dia que existia, mas na lista errada.
+    por_competencia: dict[str, list] = {}
+    for d in dias_de_trabalho_antes(banco, hoje, quantos=30, limite=70,
+                                    dias_da_semana=(0, 1, 2, 3)):
+        por_competencia.setdefault(_competencia(d), []).append(d)
+    comp = next((c for c in sorted(por_competencia, reverse=True)
+                 if len(por_competencia[c]) >= 4), None)
+    if comp is None:
         pytest.skip("poucos dias de trabalho na folha corrente")
-    d0, d1, d2, d3 = uteis[-4:]
-    comp = f"{d1:%Y-%m}" if d1.day <= 25 else f"{(d1.replace(day=28) + dt.timedelta(days=4)):%Y-%m}"
+    d0, d1, d2, d3 = por_competencia[comp][-4:]
     with banco.connect() as c:
         e1 = c.execute(text("INSERT INTO empresas (razao_social, cnpj) VALUES ('Empresa Um Teste', '11222333000181') "
                             "ON CONFLICT DO NOTHING RETURNING id")).scalar() \

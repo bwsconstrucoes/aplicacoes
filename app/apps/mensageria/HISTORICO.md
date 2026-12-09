@@ -7,6 +7,224 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## ⚠️ PENDENTE AGORA — um teste desta área está VERMELHO na `main` (03/12/2026)
+
+**Recado deixado pelo chat da Emissão de NFS-e, a pedido do dono.** Encontrei
+isto ao rodar a suíte inteira antes de publicar, e **não mexi em nada daqui** —
+área de outro chat. O dono pediu, com estas palavras: *"avisa o chat da
+mensageria sobre esse teste falhando"*.
+
+**O teste:**
+
+```
+tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone
+```
+
+**O que ele cobra, e o que acontece:**
+
+```python
+assert c.post("/erp/api/mensagens/teste",
+              json={"canal": "telegram", "telefone": "123"}).status_code == 400
+# AssertionError: assert 500 == 400
+```
+
+**Não é regressão minha, e isso está conferido:** rodei o mesmo teste numa árvore
+limpa em `origin/main`, sem nenhuma alteração da emissão, e ele falha igual. Já
+estava vermelho antes. A suíte inteira, fora este caso, passa (7.678).
+
+**A causa, rastreada até o fim:**
+
+`gestao.py` › `mensagens_api_teste` (linha ~276) chama `_destino_do_teste(canal,
+...)`, que na linha ~240 abre `db.conexao()` para procurar o valor digitado na
+`mensageria.telegram_cadastros` — é a regra de que **ID só vale para o Telegram**.
+Em teste não existe banco, então:
+
+```
+gestao.py:240  with db.conexao() as conn:
+mensageria/db.py:34  with engine().begin() as conn:
+erp/db/database.py:48  _montar_url() -> RuntimeError (sem DATABASE_URL)
+```
+
+O `RuntimeError` sobe, o `_envolta` registra `Mensagens: erro em
+/erp/api/mensagens/teste` e a rota responde **500** onde o teste espera **400**.
+
+**O teste dubla `mdb.disponivel` mas NÃO dubla `mdb.conexao`** — diferente do
+vizinho dele, `test_...politica`, que faz
+`monkeypatch.setattr(mdb, "conexao", contextlib.nullcontext)`.
+
+**Duas leituras, e a escolha é de quem conhece a área:**
+
+1. **É o teste que está desatualizado.** Ele foi escrito quando essa rota não
+   consultava banco; passou a consultar, e o dublê não acompanhou. Conserto:
+   dublar a consulta (atenção: `nullcontext` sozinho não basta, porque
+   `db.um(conn, ...)` ainda vai receber `None`).
+2. **É a rota que devolve o erro errado.** `"123"` não é telefone com DDD em
+   nenhuma hipótese — dá para recusar pelo FORMATO antes de encostar no banco, e
+   aí o banco só é consultado quando o valor pode mesmo ser um ID de Telegram.
+   Isso também melhora produção: hoje, se o banco estiver fora, quem digita
+   errado recebe "erro interno" em vez de "informe o telefone com DDD".
+
+**A segunda me parece a melhor**, porque conserta teste e produção de uma vez —
+mas não é minha decisão e eu não a tomei.
+
+**Em produção isto provavelmente não aparece**, porque o banco está de pé e a
+consulta funciona. O que está quebrado é a rede de proteção, não o serviço.
+
+---
+
+## 02/12/2026 (tarde) — a cópia NÃO SAÍA pela tela de Comprovantes do Análise de SPs; e o "Enviar ao grupo"
+
+**O defeito, achado pelo dono no primeiro uso:** grupo cadastrado, teste
+chegou, comprovante baixado e pago, e nenhuma cópia, nem registro dela em
+Enviadas. **Ele suspeitou do nome da obra (ERP com nome + objeto, Análise de SPs
+só com o código). Não era isso.** A tela de Comprovantes do Análise de SPs
+manda a baixa com `enviar_whatsapp: False` (de propósito: não manda mensagem a
+fornecedor). E a cópia estava pendurada DENTRO da fase do WhatsApp, então não
+rodava. Sem rodar, não registrava nada, e por isso Enviadas estava vazia.
+
+**Conserto:**
+- A cópia virou a **fase 6** da baixa: roda para toda SP confirmada, com
+  qualquer valor de `enviar_whatsapp`.
+- **A obra também vem do centro de custo da SPsBD** (o código, como o Análise
+  de SPs usa), além do card do Pipefy. Na baixa "só na planilha" o card nem é
+  lido. A célula da SPsBD pode ter várias obras ("A, B", ";" ou "/"), e o
+  separador é o mesmo do Análise de SPs.
+- A descrição da mensagem cai para a da SPsBD quando o card não foi lido.
+
+**"Enviar ao grupo" a partir do registro pago** (pedido dele, mesmo dia). O
+BOTÃO é do Análise de SPs, e o dono leva a instrução ao chat dele. O ENVIO é
+daqui:
+- `comprovantes.quem_recebe(centros)`: com a lista vazia, o botão não aparece;
+- `comprovantes.enviar_agora(sp=, centros=, mensagem=, arquivo_url=, por=)`:
+  manda já, inclusive para quem já recebeu, e devolve o resultado por
+  destinatário;
+- o texto vem de `baixabradesco.zapi.texto_informacao_de_pagamento(...)`, um
+  lugar só para a baixa, a cópia e o botão.
+
+## 02/12/2026 — ENCAMINHAR COMPROVANTES: a cópia do comprovante para quem acompanha a obra (migração 135)
+
+Ele: *"para algumas obras específicas, eu gostaria de que toda vida que fosse
+encaminhado um comprovante (…) esse comprovante também fosse enviado pelo
+WhatsApp para um determinado grupo."* Três jeitos de receber, como ele
+descreveu: **colaborador do cadastro** (Telegram ou WhatsApp, escolhido na
+busca), **pessoa de fora** (nome e telefone, só WhatsApp) e **grupo do
+WhatsApp** (nome e o ID do grupo).
+
+**Decisões (com o motivo):**
+- **Cadastro POR DESTINATÁRIO, com as obras dele.** Recomendação aceita: "este
+  grupo acompanha as obras A e B" é como se pensa na prática. A tela filtra por
+  obra para responder "quem recebe da obra A?".
+- **A obra vem do CENTRO DE CUSTO da SP** (o texto do card do Pipefy, campos
+  "Centro de Custo 1–5"): pelo código da obra, pelo nome igual ou por um pedaço
+  do nome. O pedaço só vale com 6 letras ou mais e se apontar UMA obra. Centro
+  de custo que não vira obra = sem cópia.
+- **Uma mensagem por destinatário**: o PDF com o texto do pagamento na legenda.
+  O responsável recebe duas (texto + PDF); a cópia gasta metade do teto do
+  WhatsApp e não enche o grupo.
+- **O texto é EXATAMENTE o do responsável**: a baixa passou a montá-lo numa
+  função só (`baixabradesco/zapi.dados_do_pagamento`). Se ele ajustar o texto,
+  muda para os dois. ⚠️ A linha "Solicitante" leva o telefone de quem pediu a
+  SP, e ele vai para o grupo junto. Mostrado na tela e dito a ele.
+- **Não passa pelo `notificador.notificar`**, porque ele deixa só dígitos no
+  destino e o ID do grupo termina em "-group". Usa as peças de baixo, com o
+  mesmo registro, o mesmo teto e a mesma trava de desligados.
+- **Interruptor:** o tipo "Cópia de comprovante para a obra" (Tipos e canais),
+  nascendo "Telegram ou WhatsApp". Desligado para tudo. O canal de cada
+  destinatário é o do cadastro. Depende também do WhatsApp ligado na tela.
+- **Sem cópia repetida:** `comprovante_copias` guarda (SP, destinatário).
+  Processar o mesmo comprovante de novo não manda de novo.
+- **Botão "testar"** em cada destinatário: manda um texto de teste pelo mesmo
+  caminho. É o jeito de saber se o ID do grupo está certo e se o número da BWS
+  está no grupo.
+- **Quando sai:** no mesmo momento em que a baixa manda o comprovante ao
+  responsável (fase 5 da baixa, `enviar_whatsapp` ligado no pedido do Make),
+  em segundo plano. Nunca atrasa nem derruba a baixa. Sai mesmo se o
+  responsável não tiver telefone.
+
+**Sobre o bloqueio do WhatsApp**, a leitura dele: o que mais bloqueia é
+mandar para desconhecido que nunca interagiu. Grupo em que o número da BWS
+está é "conhecido". Ele vai aumentar o teto por hora e por dia.
+
+**Descobrir o ID do grupo** (pergunta dele no mesmo dia: *"antigamente eu
+utilizava um webhook do make.com (…) tem outra forma de eu descobrir o ID do
+grupo?"*). O robô do WhatsApp (webhook "ao receber" do Z-API →
+`/api/chatbot/webhook`) IGNORA mensagem de grupo, de propósito, para não
+responder no grupo. Por isso o ID não aparece por ali. O botão **"Grupos do
+número da BWS"** pergunta ao Z-API as conversas do número (`GET /chats`, até 5
+páginas de 200) e lista só os grupos, com "usar", que já preenche nome e ID.
+Uma ida ao Z-API por clique. ⚠️ **Não verificado contra o Z-API de verdade:**
+o formato da resposta foi suposto (lista com `phone`/`name`/`isGroup`). Se
+vier diferente, a tela mostra o erro em vez de inventar.
+
+**Custo:** por comprovante, algumas leituras do banco (centros → obras →
+destinatários). Por destinatário, UMA mensagem. Obra sem destinatário não
+custa nada além da leitura.
+
+**Arquivos de outras áreas tocados:** `baixabradesco/zapi.py` (o texto foi
+para `dados_do_pagamento`, sem mudar uma letra) e `baixabradesco/core.py` (uma
+chamada protegida depois do envio ao responsável). Migração 135 (sequência
+comum do ERP).
+
+### Pendente AGORA
+1. ✔ Publicado em 02/12/2026 (~13h35 UTC), depois da publicação do chat do DP,
+   como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
+2. Cadastrar os grupos e usar **testar** em cada um.
+3. Ele aumentar o teto do WhatsApp (Tipos e canais).
+4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
+   GRUPO pelo Z-API. O texto de teste vai sem PDF. O primeiro comprovante real
+   é a prova.
+5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
+   ali: a regra é por obra do ERP e serve igual.
+
+## 01/12/2026 — O CONTRACHEQUE DO 13º NOS DOIS ROBÔS
+
+Ele: *"Quero que os robôs de contracheque (Telegram e WhatsApp) entreguem o
+contracheque do 13º."* Antes, o robô procurava `ano.mês.pdf` e recusava o mês
+13.
+
+**Os nomes na pasta** (a mesma: BWS DP › FOLHA DE PAGAMENTO › CONTRACHEQUES).
+Recomendação dada a ele, porque um nome só para cada coisa evita o robô
+adivinhar:
+- `2026.13.pdf`: o 13º num arquivo só (parcela única);
+- `2026.13-1.pdf` (1ª parcela, adiantamento) e `2026.13-2.pdf` (2ª): quando
+  saem separadas.
+
+Tolerância para o que ele descreveu ("`2026.13.pdf` = parcela única OU 2ª
+parcela"): com `13-1` na pasta e sem `13-2`, o `2026.13.pdf` vale como 2ª.
+
+**O que o robô faz** (`chatbot/decimo_terceiro.py`, comum aos dois):
+- **Pedido:** aceita "13/2026", "13º 2026", "décimo terceiro 2026",
+  "13-1/2026" e "adiantamento"/"2ª parcela" no texto. Sem ano: o ano
+  corrente; de janeiro a março, o anterior se o do corrente não existe. O
+  pedido do 13º é lido ANTES do mês, e pedido de mês nunca vira 13º.
+- **Menu:** "• `13/2026` — 13º salário" só quando o arquivo está na pasta, e só
+  de novembro a março. De abril a outubro o menu não consulta nada a mais.
+  Se o Dropbox não responder, a linha some e o menu do mês segue igual.
+- **Duas parcelas:** pergunta qual (1 ou 2). Com uma só na pasta, entrega
+  direto. Pediu a 2ª e ela não saiu: "A 2ª parcela do 13º de 2026 ainda não
+  está disponível."
+- **Textos:** arquivo `Contracheque_13º_salário_2026[_1ª_parcela]_NOME.pdf`,
+  legenda "📄 Contracheque 13º salário 2026 — Nome". Sem arquivo: "O
+  contracheque do 13º de 2026 ainda não está disponível." Dropbox fora do ar:
+  "Não consegui consultar a pasta…", e NÃO "não está disponível", para não
+  mentir.
+
+**Custo:** uma listagem da pasta no Dropbox por pedido de 13º (e no menu, só
+de novembro a março), guardada por 5 minutos. Mais um download, igual ao do
+mês.
+
+**O contracheque do mês não mudou:** `paystub.parsear_competencia`,
+`dropbox_client.baixar_pdf` e o recorte seguem iguais. O 13º tem funções
+próprias (`baixar_arquivo`, `listar_nomes`). O menu do mês só ganha a linha
+do 13º quando ela existe.
+
+### Pendente AGORA
+1. **O formato do PDF do 13º (item 5 dele):** o recorte ainda é o do mês, dois
+   contracheques por página, cortando ao meio. Ele vai mandar o arquivo para
+   conferir. Se o 13º vier com um por página, ou em outra posição, o recorte
+   precisa de ajuste. **Não foi verificado com arquivo real.**
+2. Publicar (espera o "pode").
+
 ## 26/11/2026 (3) — (chat do DP) Tipo novo `erp.pedido_resolvido` (Telegram)
 
 Quando a solicitação ao DP fecha (pelo DP ou pelo agente), quem pediu recebe

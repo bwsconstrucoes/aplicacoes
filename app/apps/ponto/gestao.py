@@ -3097,6 +3097,24 @@ def ponto_api_escalas_das_pessoas():
                inicio_do_ponto=inicio.isoformat())
 
 
+@bp.route("/erp/api/ponto/escalas/conferir-troca", methods=["POST"])
+@login_obrigatorio
+@permissao("tratar_ponto")
+@_api
+def ponto_api_escalas_conferir_troca():
+    """02/12/2026: antes de trocar a escala, quantos dias já batidos do período
+    em aberto ficariam pela escala antiga (`escalas.dias_que_ficam_na_antiga`).
+    Só lê."""
+    quem, d = _quem(), _corpo()
+    ids = [int(x) for x in (d.get("colaboradores") or [])]
+    with db.conexao() as conn:
+        for cid in ids:
+            _exigir_pessoa(conn, quem, cid)
+        r = escalas.dias_que_ficam_na_antiga(
+            conn, ids, d.get("vigencia_inicio") or horario.hoje().isoformat())
+    return _ok(**r)
+
+
 @bp.route("/erp/api/ponto/escalas/aplicar", methods=["POST"])
 @login_obrigatorio
 @permissao("configurar_ponto")

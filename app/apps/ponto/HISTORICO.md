@@ -3,9 +3,87 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+## 07/12/2026 — (feito pelo chat de Obras, a pedido do dono) Três bombas de calendário desarmadas
+
+**Nada no código do Ponto mudou. O calendário andou.** Em 07/12 (uma
+segunda-feira) a suíte da `main` amanheceu com **quatro vermelhos**, três
+deles aqui. O chat de Obras ia publicar, viu o vermelho, conferiu que ele já
+existia na `main` pura — e o dono mandou consertar: *"conserta e publica."*
+
+⚑ **E NENHUM DOS TRÊS TINHA DATA FIXA.** Todos usavam "os últimos dias úteis
+antes de hoje", que é exatamente o que a regra manda. O que faltava era a
+segunda metade da regra: **nem todo dia útil é igual.**
+
+| Teste | O que quebrou |
+|---|---|
+| `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` | os dias escolhidos caíram numa **sexta**. A escala da obra é 07:00–12:00 · 13:00–17:00 de segunda a quinta; na sexta é mais curta. As mesmas batidas (7, 11, 12, 17) viram **1 h de hora extra**, e o dia sai de `trab_dias` para `he_dias` — `KeyError` de um dia que existia, só que na lista errada |
+| `test_ponto_agente_ajustes_banco::test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente` | mesma sexta: o ajuste da saída às 17:00 **deixa de ser crível** porque cria extra. O agente fez o certo (deixou para uma pessoa olhar); o teste é que pedia o dia errado |
+| `test_ponto_agente_ajustes_banco::test_so_sugere_nao_aprova` | idem |
+| `test_ponto_gestao_banco::test_mes_fechado_trava_pedido_e_reabrir_pede_motivo` | fechava `seg.strftime("%Y-%m")` — o mês do CALENDÁRIO. A folha fecha por **competência**: do dia 26 em diante o dia já é do mês seguinte. "A segunda-feira da semana passada" caiu no dia **30**, então o teste fechava novembro e pedia ajuste num dia de dezembro — o pedido era aceito e a trava parecia quebrada |
+
+**O conserto, nos três casos, foi no TESTE — nenhuma regra do Ponto mudou:**
+pedir dias de **segunda a quinta** (`dias_da_semana=(0,1,2,3)`) onde o teste
+precisa de jornada cheia, e perguntar a **competência** ao próprio código
+(`competencia_do_dia`) em vez de formatar a data.
+
+⚑ **A lição virou regra no `CLAUDE.md`** (seção das bombas-relógio), porque
+não é do Ponto: *data relativa não basta — pergunte de que TIPO de dia o teste
+precisa.*
+
+⚠️ **O que isso custou a todo mundo:** com a `main` vermelha, cada publicação
+herda o vermelho da anterior e ninguém distingue o que quebrou agora. Foram
+três dias assim.
+
+## 02/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) O aviso na troca de escala
+
+O caso: a escala "Escritório 4 horas" (8h às 12h, um período só) foi dada a quem bate só entrada e saída, e o
+ponto continuou dando falta. A escala estava certa: reproduzida no teste, o dia sai "Normal". A causa era a
+janela da troca, que traz **"Vale a partir de" = hoje**. Os dias já batidos do período em aberto seguiam pela
+escala antiga (8 h, 4 batidas) e viravam falta parcial e batida faltando. Pedido dele: *"pode fazer o aviso na
+troca de escala"*.
+
+- Antes de gravar a troca, na janela da pessoa e na troca em lote (Configuração › Escalas), o servidor conta os
+  dias já batidos entre o começo do período em aberto e a véspera da data escolhida
+  (`escalas.dias_que_ficam_na_antiga`, rota `POST /erp/api/ponto/escalas/conferir-troca`, só leitura, uma
+  consulta). Se houver, a tela pergunta se a escala nova vale **desde o começo do período em aberto** (o padrão
+  oferecido, que recalcula esses dias) ou mantém a data escolhida.
+- "Começo do período em aberto" (`escalas.inicio_do_aberto`): o começo da folha mais antiga ainda não fechada
+  (26 a 25), sem passar do corte parcial. Hoje, com novembro aberto até 10/12, é 26/10, ou o dia seguinte ao
+  corte, se houver.
+- Teste: `test_a_troca_de_escala_avisa_os_dias_que_ficam_na_antiga`. Sem migração.
+
+## 02/12/2026 — (feito pelo chat de Pessoal e DP, a pedido do dono) A lista de compensações do mês mostra o dia trabalhado
+
+O dono queria listar quem tem compensação num mês, por causa do risco de pagar como extra um dia que já foi
+compensado. O lugar já existia: **Relatórios › Ausências justificadas**, tipo "Compensação". Mudaram duas coisas:
+
+- **Coluna "Dia trabalhado (compensação)"** ao lado da folga (De/Até). Ela só aparece quando há compensação na lista.
+- **Entra também a compensação cujo DIA TRABALHADO cai no período**, mesmo com a folga fora dele. Exemplo:
+  trabalhou em novembro para folgar em dezembro, e aparece no relatório de novembro. "Dias no período" fica 0,
+  porque nenhum dia abonado cai ali (`core/relatorios.justificadas`).
+- Teste: `test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias`. Sem migração.
+
+## 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário no fechamento
+
+O teste `test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` quebrava na
+**virada do mês**, e estava vermelho na `main` publicada.
+
+**A causa, que é sutil:** ele pegava "os dias úteis DESTE mês antes de hoje" e,
+não achando nenhum (dia 1º), caía nos últimos 12 dias úteis — todos do mês
+passado. Depois calculava a competência a partir de `d1` **sozinho**. No dia 1º
+de dezembro isso dava os dias 25, 26, 27 e 30 de NOVEMBRO, com a competência
+vindo de 26/11 — que, como a folha fecha dia 25, já pertence a DEZEMBRO. O
+teste media o fechamento de dezembro procurando dias de novembro: `KeyError`.
+
+**O conserto:** os dias passam a ser agrupados **por competência**, e a
+escolhida é a mais recente que tenha quatro. Conferido em **731 dias seguidos**
+(dois anos), um por um: os quatro dias escolhidos são sempre da mesma
+competência.
+
+⚑ Nada no código do ponto tinha mudado. Quem quebrou foi o calendário.
 ## 01/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) Fechamento parcial, automático todo dia N e liberação de 30 minutos
 
-**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. ⚠️ O fechamento automático nasce DESLIGADO: ele liga na tela.
+**Publicado em 01/12/2026** (com o "pode" do dono, depois da publicação do chat do Ponto), junto com o agente dos ajustes críveis e o filtro do histórico. Sem migração. O dono LIGOU o fechamento automático e FECHOU a compensação pela tela no mesmo dia (01/12/2026). ⚠️ ~~Para o chat do Ponto: `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` falha na `main` em 01/12/2026 (KeyError 'PG-A')~~ **CONSERTADO no mesmo dia pelo chat de Obras — ver a entrada logo acima.** Era bomba de calendário; depende do dia em que roda, como o do agente dependia (o deste foi corrigido para usar o dia útil mais recente: pedido de ajuste com mais de 7 dias é "atenção" pela regra). Com o automático ligado, outubro e os meses antes dele já contam como fechados; novembro fecha sozinho em 10/12.
 
 O dono: *"vou fechar a folha e ela vai gerar extra. Se eu permitir lançar
 compensação usando um dia que já paguei extra o colaborador vai receber a
