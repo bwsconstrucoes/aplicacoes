@@ -12340,6 +12340,11 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Leva 311 publicada em 09/12/2026** (sem migração do Análise de SPs). Na suíte desta
+  máquina, só as falhas da biblioteca de criptografia e as 2 do cadastro do ponto que vêm do
+  banco de teste criado sem idioma (`--locale=C`; ver CLAUDE.md, 09/12/2026) — falham igual
+  na `main` pura.
+
 #### Leva 311 — A COMPLEMENTAR DO AUXÍLIO (alimentação e transporte) (09/12/2026)
 
 - O dono, gerando o transporte de 11/2026 só da LC depois de já ter gerado TODAS as
