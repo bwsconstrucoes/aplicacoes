@@ -703,9 +703,18 @@ def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False) -> dict
     # baixado, mas na planilha eles não ficaram como pagos."*
     #
     # AS OPÇÕES TAMBÉM VÃO ESCRITAS, pelo mesmo motivo: um padrão que muda do
-    # outro lado muda o que esta tela faz, sem ninguém aqui saber. WhatsApp
-    # fica DESLIGADO de propósito — mandar mensagem para fornecedor é efeito
-    # para fora da empresa, e ninguém pediu isso a partir daqui.
+    # outro lado muda o que esta tela faz, sem ninguém aqui saber.
+    #
+    # ⚑ O AVISO DE PAGAMENTO VAI LIGADO (09/12/2026, chat da Mensageria). Desde
+    # 13/09 ia DESLIGADO, com o motivo "mandar mensagem para fornecedor é
+    # efeito para fora da empresa" — e a premissa estava errada: a
+    # "Informação de Pagamento" vai para QUEM PEDIU A SP (o "Responsável pela
+    # Solicitação" do card) e para o requerente, gente da BWS, nunca para o
+    # fornecedor. Desligada, quem pedia a SP deixou de saber que foi paga
+    # quando a baixa era feita por esta tela. O dono achou pelo relato de um
+    # colaborador: *"recebe msg do telegram, mas não recebe a informação de
+    # pagamento das SPs"*. O canal segue o de sempre da baixa: Telegram; o
+    # WhatsApp só se a variável NOTIFICAR_WHATSAPP estiver ligada no Render.
     pedido = {
         "attachments": [{
             "filename": nome,
@@ -720,7 +729,7 @@ def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False) -> dict
             "atualizar_spsbd": True,
             "atualizar_pipefy": not so_planilha,
             "salvar_comprovante": True,
-            "enviar_whatsapp": False,
+            "enviar_whatsapp": True,
         },
     }
     return processar_baixabradesco(pedido) or {}

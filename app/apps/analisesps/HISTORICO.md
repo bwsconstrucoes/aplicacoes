@@ -12,6 +12,17 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 09/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) o aviso de pagamento a quem pediu a SP vai LIGADO
+
+A tela de Comprovantes mandava a baixa com `enviar_whatsapp: False` desde
+13/09, para "não mandar mensagem a fornecedor". Mas essa opção liga a
+"Informação de Pagamento" para QUEM PEDIU A SP e para o requerente, gente da
+BWS, e não para o fornecedor. Por isso quem pedia SP baixada por esta tela
+nunca era avisado (relato de um colaborador ao dono). Agora vai `True`. O
+canal é o da baixa: Telegram, e o WhatsApp só com `NOTIFICAR_WHATSAPP` ligada.
+O teste que travava o `False` foi corrigido junto. Detalhe em
+`mensageria/HISTORICO.md`, 09/12/2026.
+
 ## 04/12/2026 — (feito pelo chat do DP, a pedido do dono) "Mês" passou a se chamar "Valor Único Mensal"
 
 O dono: *"existe uma categoria de auxílio alimentação que a gente chama de mês. E ela gera confusão,
