@@ -249,6 +249,8 @@
 </div><div class="vazio oculto" id="vazio"></div></div>
 {# 26/11/2026: a ficha do ponto embutida (dlg-unica) saiu — a pessoa abre no
    modal-ponte (`abrirPessoa`, erp_base.html). #}
+{# 09/12/2026: a janela do seguro de vida (`abrirSeguro`). #}
+<dialog id="dlg-seguro" style="width:min(1000px,96vw); padding:0"></dialog>
 <dialog id="dlg"><div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
   {# "Fechar" volta UMA tela quando veio da ficha da pessoa — ver
      `VOLTAR_PARA_FICHA`. #}
@@ -3664,13 +3666,7 @@ function mesAnteriorISO(){
 }
 
 async function abrirSeguro(){
-  let dlg = els("dlg-seguro");
-  if (!dlg) {
-    dlg = document.createElement("dialog");
-    dlg.id = "dlg-seguro";
-    dlg.style.cssText = "width:min(1000px,96vw); padding:0";
-    document.body.appendChild(dlg);
-  }
+  const dlg = els("dlg-seguro");
   const emp = marcadosDe("bl-empresa", "fempresa");
   SEGURO.empresa = emp.length ? [...els("bl-empresa").querySelectorAll("input:checked")]
     .map(i => i.closest("label").textContent.trim()).join(", ") : "todas as empresas";
@@ -3686,7 +3682,7 @@ async function abrirSeguro(){
   dlg.querySelectorAll("[data-seg-baixar]").forEach(b =>
     b.addEventListener("click", () => baixarSeguro(b.dataset.segBaixar)));
   els("seg-comp").addEventListener("change", () => { SEGURO.tirados.clear(); montarSeguro(); });
-  dlg.showModal();
+  els("dlg-seguro").showModal();
   try {
     const todos = (await api("/erp/api/colaboradores?todos=1")).colaboradores || [];
     SEGURO.ids = todos.filter(passaNosFiltrosDoSeguro).map(c => c.id);
@@ -3723,7 +3719,7 @@ function pintarSeguro(){
         <tr data-seg-linha="${p.id}" style="${SEGURO.tirados.has(p.id) ? "opacity:.45; text-decoration:line-through" : ""}">
           <td><input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${SEGURO.tirados.has(p.id) ? "" : "checked"}></td>
           <td>${escapar(p.nome)}${p.saiu ? ` <small class="desc">(saiu em ${escapar(p.saiu)})</small>` : ""}</td>
-          <td class="dados">${escapar(p.cpf)}</td><td class="dados">${escapar(p.nascimento)}</td>
+          <td class="dados">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
           <td>${escapar(p.funcao)}</td><td class="dados">${escapar(p.obra)}</td>
           <td class="dados">${escapar(p.admissao)}</td></tr>`).join("")}</tbody></table></div>`).join("")
       : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
