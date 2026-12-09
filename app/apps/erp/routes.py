@@ -13399,7 +13399,7 @@ def api_dp_seguro_vida():
         if formato in ("xlsx", "pdf"):
             conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
                         else seguro_vida.pdf(dados, empresa))
-            nome = f"seguro-de-vida-{competencia:%Y-%m}.{formato}"
+            nome = f"seguro-de-vida-{competencia:%m-%Y}.{formato}"     # 09/12: MM/AAAA, como no Brasil
             resp = make_response(conteudo)
             resp.headers["Content-Type"] = (
                 "application/pdf" if formato == "pdf" else
@@ -13413,6 +13413,32 @@ def api_dp_seguro_vida():
         raise
     except Exception as e:
         logger.exception("ERP: falha no relatório do seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/obra", methods=["POST"])
+@login_obrigatorio
+@permissao("editar_colaboradores")
+def api_dp_seguro_vida_obra():
+    """09/12/2026: a obra do seguro de quem não bate ponto, definida à mão e
+    gravada para os meses seguintes (`seguro_vida.definir_obra`)."""
+    from app.apps.erp.core import seguro_vida
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    d = request.get_json(silent=True) or {}
+    try:
+        cid = int(d.get("colaborador_id") or 0)
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_colaborador_no_escopo(s, usuario, cid)
+            seguro_vida.definir_obra(s, usuario, cid, int(d["obra_id"]) if d.get("obra_id") else None)
+            s.commit()
+        return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao definir a obra do seguro")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 

@@ -577,7 +577,7 @@ descartável direto:
 
 ```bash
 D=/tmp/pgteste && rm -rf $D && mkdir -p $D && chown postgres:postgres $D
-su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D -U erp --auth=trust --no-locale"
+su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D -U erp --auth=trust -E UTF8 --locale=C.UTF-8"
 su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D -l /tmp/pg.log \
   -o '-p 5432 -c fsync=off -c synchronous_commit=off -c listen_addresses=localhost' start"
 su postgres -c "/usr/lib/postgresql/16/bin/createdb -p 5432 -U erp erp_teste"
@@ -587,6 +587,14 @@ ERP_TEST_DATABASE_URL=postgresql://erp:erp@localhost:5432/erp_teste \
 
 **Antes de juntar na `main`, rode ASSIM** — é a única forma de ver aqui o mesmo
 que o GitHub vê.
+
+⚠️ **O BANCO NASCE EM UTF-8 COM IDIOMA (`-E UTF8 --locale=C.UTF-8`), NUNCA `--no-locale`.**
+Até 09/12/2026 a receita dizia `--no-locale`, e isso cria o banco sem idioma: o Postgres não
+sabe que "Ã" e "ã" são a mesma letra, a busca por "joão" não acha "JOÃO", e dois testes do
+cadastro pela planilha (`test_ponto_registro_banco`) falham **aqui e não no GitHub** —
+parecendo defeito de outro chat. Sem o `-E UTF8`, pior: centenas de erros de preparo por
+acento (`UnicodeEncodeError`). Descoberto pelo chat do Ponto em 09/12/2026; com a receita
+certa, a suíte inteira passou (RC=0).
 
 ⚠️ **COMECE SEMPRE DE UM CONJUNTO NOVO** (o `rm -rf $D` acima), e isto não é
 zelo: o `conftest.py` cria **um banco por trabalhador** (`erp_teste_gw0`,

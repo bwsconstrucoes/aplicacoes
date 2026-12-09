@@ -35,7 +35,9 @@ no chat análise SPs também, porque impacta diretamente no cálculo do auxílio
   Mensal" vem do ERP daqui em diante, e "Mês" continua nas folhas já guardadas. O cálculo é o mesmo:
   valor fechado, sem contar dias. A cópia do cadastro troca a palavra sozinha na próxima atualização
   pelo ERP (até 15 min).
-- ⚠️ **Divergência achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
+- ✔ **Resolvida em 09/12/2026** (o dono: *"em relação à regra do menos 3, mantenha"*): a conta daqui
+  fica; o texto da tela do ERP passou a dizer "dias do mês menos 3" na alimentação e "valor do mês" no
+  transporte. **Divergência que tinha sido achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
   valor vezes os dias do mês (30 ou 31)"*, mas aqui a conta é **dias do mês − 3** (a regra da planilha,
   §7.14.6). Uma das duas está errada para quem lê. Fica para o dono decidir.
 - Teste: `test_analisesps_folha_auxilio` (as duas palavras) e `test_o_mes_do_auxilio_se_chama_valor_unico_mensal`.

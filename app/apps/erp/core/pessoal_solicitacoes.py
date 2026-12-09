@@ -1048,7 +1048,10 @@ EXPLICACAO_DA_OPCAO: dict[str, dict[str, str]] = {
     "categoria_alimentacao": {
         "SEG_QUI": "paga quatro dias por semana — quem volta para casa na sexta",
         "SEG_SEX": "paga os cinco dias úteis da semana",
-        "MENSAL": "o valor vezes os dias do mês (30 ou 31), trabalhados ou não",
+        # ⚑ 09/12/2026: a explicação passou a dizer a conta que o Análise de SPs
+        # FAZ (dias do mês menos 3, a regra da planilha) — antes dizia "30 ou 31".
+        # Ele confirmou: "em relação à regra do menos 3, mantenha".
+        "MENSAL": "o valor do dia vezes os dias do mês menos 3 (ex.: novembro, 27 dias), trabalhados ou não",
         "MES": "o valor cheio do mês, sem contar dias",
         # ⚑ "NÃO RECEBE" (17/11/2026, pedido dele). A explicação importa porque
         # essa é a resposta que ANTES era o campo em branco — e em branco
@@ -1057,7 +1060,9 @@ EXPLICACAO_DA_OPCAO: dict[str, dict[str, str]] = {
     },
     "categoria_transporte": {
         "DIARIO": "o valor vezes os dias úteis em que a pessoa trabalhou no mês",
-        "MENSAL": "o valor vezes os dias do mês (30 ou 31), trabalhados ou não",
+        # 09/12/2026: no TRANSPORTE o "Mensal" já é o valor do mês (decisão dele de
+        # 03/10/2026, no Análise de SPs) — a tela dizia "30 ou 31 vezes o valor".
+        "MENSAL": "o valor cadastrado já é o do mês — não multiplica por dias",
         "MES": "o valor cheio do mês, sem contar dias",
         "SEG_E_SEX": "só a ida e a volta da semana — quem fica alojado na obra",
         "VALE_TRANSPORTE": "cartão de transporte coletivo, com desconto em folha",

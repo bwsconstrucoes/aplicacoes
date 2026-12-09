@@ -568,6 +568,36 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 09/12/2026 (3) — Seguro de vida: a obra é a do PONTO; quem não bate ponto tem a obra definida à mão e gravada
+
+**Publicado em 09/12/2026, às 10h.** Com a **migração 141** (o dono aperta "Aplicar atualizações do banco"). Na mesma leva: a competência em MM/AAAA (lista de meses).
+
+Ele: *"a lista do seguro precisa se basear na obra do ponto, e não na do cadastro"* e *"as pessoas
+que não baterem ponto precisam ter destaque pra então podermos definir em qual obra elas entram e
+precisa ainda fazer de uma forma que essa informação fique gravada pro mês seguinte. São pessoas com
+menos rotatividade. Precisa definir manual, mas precisa acompanhar."*
+
+- **A obra do seguro, em ordem:**
+  1. a do **ponto** no mês da competência (a obra com mais dias batidos; empate, a mais recente);
+  2. se não bateu ponto, a **definida à mão** (tabela `seguro_obra_definida`, **migração 141**), que
+     vale de um mês para o outro até alguém trocar;
+  3. sem nenhuma das duas, a do **cadastro**, com destaque vermelho "sem ponto no mês — defina a obra".
+- Na janela, um aviso no alto diz quantos não bateram ponto e quantos ainda estão sem obra definida. Cada
+  um tem uma caixinha de obra; escolher grava (com quem e quando), e a pessoa muda de projeto na hora.
+  Quem bateu ponto e tinha definição à mão segue o ponto, e a tela avisa.
+- Rota `POST /erp/api/dp/seguro-vida/obra` (`editar_colaboradores`, alcance da pessoa). Testes:
+  `test_seguro_vida_banco` (manual e mês seguinte) e `test_seguro_vida_ponto_banco` (a obra do ponto).
+- ⚠️ **Migração 141**: apertar "Aplicar atualizações do banco" ao publicar. Sem ela o relatório funciona,
+  mas não grava a escolha, e a tela diz isso.
+
+### 09/12/2026 (2) — O texto do "Mensal" passa a dizer a conta que é feita
+
+Ele: *"em relação à regra do menos 3, mantenha."* A dica embaixo da categoria dizia "o valor vezes os
+dias do mês (30 ou 31)", mas o Análise de SPs paga **dias do mês menos 3** na alimentação e trata o
+"Mensal" do **transporte** como valor do mês, sem multiplicar (decisão dele de 03/10/2026). As duas
+dicas foram corrigidas; o cálculo não mudou. A pendência do e-mail de rescisão cancelado foi
+**encerrada por ele** ("ignora").
+
 ### 09/12/2026 — Relatório do seguro de vida por projeto (e o filtro de Empresa em Colaboradores)
 
 **Publicado em 09/12/2026.** Sem migração. Sem admissão (prestador), vale a data de início (pedido dele no mesmo dia).

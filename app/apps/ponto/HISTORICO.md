@@ -4,7 +4,16 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
-## 09/12/2026 — Horários desconsiderados no ranking (falha do sistema) — SEM MIGRAÇÃO (no ramo)
+## 09/12/2026, 08h57 (Fortaleza) — PUBLICADO: horários desconsiderados no ranking + relatórios em Excel (um botão só)
+
+Com o "pode" do dono; suíte inteira com banco, RC=0, depois de trazer a `main` (o DP e o Análise de SPs tinham
+publicado minutos antes). SEM MIGRAÇÃO. **Falta o dono:** cadastrar em Ponto › Qualidade o horário da falha de 11/11.
+**Investigado a pedido dele ("investiga para informar o outro chat"):** os 2 testes de `test_ponto_registro_banco` que
+falhavam aqui (e na `main`, rodada aqui) NÃO são defeito de código — é a receita do banco de teste do `CLAUDE.md`
+(`initdb --no-locale`: banco sem idioma, "JOÃO" ≠ "joão"). Com `-E UTF8 --locale=C.UTF-8` os 7 testes passam e a
+suíte inteira também. **Receita trocada no `CLAUDE.md`** com o "pode" do dono (09/12/2026), registrada no `CONTEXTO.md` §9.
+
+## 09/12/2026 — Horários desconsiderados no ranking (falha do sistema) — SEM MIGRAÇÃO
 
 O dono: *"teve um determinado dia, 11/11, a primeira batida, houve um problema no sistema de ponto (…) isso acaba
 afetando o ranking (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) se em algum outro

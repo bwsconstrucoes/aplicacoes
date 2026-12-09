@@ -3660,6 +3660,15 @@ function passaNosFiltrosDoSeguro(c){
 }
 
 const SEGURO = {ids: [], tirados: new Set(), dados: null, empresa: ""};
+// Os últimos 24 meses, em [valor AAAA-MM, rótulo MM/AAAA], do mais recente para trás.
+function mesesDoSeguro(){
+  const d = new Date(); d.setDate(1);
+  return Array.from({length: 24}, () => {
+    d.setMonth(d.getMonth() - 1);
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    return [`${d.getFullYear()}-${m}`, `${m}/${d.getFullYear()}`];
+  });
+}
 function mesAnteriorISO(){
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -3672,8 +3681,12 @@ async function abrirSeguro(){
     .map(i => i.closest("label").textContent.trim()).join(", ") : "todas as empresas";
   dlg.innerHTML = `<div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
       <h3 style="flex:1; margin:0">Seguro de vida</h3>
+      {# 09/12/2026 — ele: "tá no padrão 2026-11, Brasil é 11/2026". O campo de
+         mês do navegador escreve no formato do aparelho; a lista diz MM/AAAA
+         sempre (o valor enviado continua AAAA-MM). #}
       <label style="display:flex; gap:6px; align-items:center">competência
-        <input type="month" id="seg-comp" value="${mesAnteriorISO()}"></label>
+        <select id="seg-comp" data-sem-busca>${mesesDoSeguro().map(([v, r]) =>
+          `<option value="${v}" ${v === mesAnteriorISO() ? "selected" : ""}>${r}</option>`).join("")}</select></label>
       <button class="btn secundario" type="button" data-seg-baixar="xlsx">⬇ Excel</button>
       <button class="btn secundario" type="button" data-seg-baixar="pdf">⬇ PDF</button>
       <button class="topo-btn" type="button" data-seg-fechar>Fechar</button></div>
@@ -3706,7 +3719,25 @@ function pintarSeguro(){
   const d = SEGURO.dados, corpo = els("seg-corpo");
   const vivos = g => g.pessoas.filter(p => !SEGURO.tirados.has(p.id)).length;
   const [ano, mes] = (d.competencia || "").split("-");
-  corpo.innerHTML = `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
+  {# ⚑ 09/12/2026 — A OBRA É A DO PONTO. Quem não bateu ponto no mês ganha
+     DESTAQUE e uma caixinha para definir a obra, que fica gravada para os
+     meses seguintes (ele: "são pessoas com menos rotatividade. Precisa
+     definir manual, mas precisa acompanhar"). #}
+  const opcoesObra = sel => `<option value="">— escolha a obra —</option>` + OBRAS.map(o =>
+    `<option value="${o.id}" ${String(o.id) === String(sel || "") ? "selected" : ""}>${escapar(rotuloObra(o))}</option>`).join("");
+  const origem = p => p.origem === "PONTO"
+      ? `<small class="desc">ponto · ${p.dias_ponto} dia(s)${p.manual_ignorado ? " · ⚠️ tinha obra definida à mão; vale o ponto" : ""}</small>`
+    : p.origem === "MANUAL"
+      ? `<small style="color:#7C5E10">✎ sem ponto · obra definida à mão (${escapar(p.manual_quem)})</small>
+         <select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra(p.obra_id)}</select>`
+      : `<small style="color:#A32020"><b>⚠️ sem ponto no mês — defina a obra</b> (está pela obra do cadastro)</small>
+         <select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`;
+  corpo.innerHTML = (d.sem_ponto ? `<div class="cartao-dica" style="border-left:4px solid ${d.a_definir ? "#A32020" : "#F4B942"}; margin-bottom:10px">
+      <b>${d.sem_ponto} pessoa(s) não bateram ponto em ${mes}/${ano}.</b>
+      ${d.a_definir ? `<b style="color:#A32020">${d.a_definir} ainda sem obra definida</b> — estão pela obra do cadastro; escolha a obra de cada uma.` : "Todas já têm obra definida à mão."}
+      A escolha fica gravada e vale nos próximos meses, enquanto a pessoa não bater ponto.
+      ${d.pode_definir ? "" : "<br><b>Falta aplicar a atualização do banco (141) para gravar a escolha.</b>"}</div>` : "")
+    + `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
       <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}) ·
       empresa: <b>${escapar(SEGURO.empresa)}</b> · os outros filtros da tela também valem.
       Desmarque quem não entra. Cada projeto vira uma aba no Excel e uma seção no PDF.</p>`
@@ -3718,9 +3749,10 @@ function pintarSeguro(){
         <th>Função</th><th>Obra</th><th>Admissão ou início</th></tr></thead><tbody>${g.pessoas.map(p => `
         <tr data-seg-linha="${p.id}" style="${SEGURO.tirados.has(p.id) ? "opacity:.45; text-decoration:line-through" : ""}">
           <td><input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${SEGURO.tirados.has(p.id) ? "" : "checked"}></td>
-          <td>${escapar(p.nome)}${p.saiu ? ` <small class="desc">(saiu em ${escapar(p.saiu)})</small>` : ""}</td>
-          <td class="dados">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
-          <td>${escapar(p.funcao)}</td><td class="dados">${escapar(p.obra)}</td>
+          <td>${escapar(p.nome)}${p.saiu ? ` <small class="desc">(saiu em ${escapar(p.saiu)})</small>` : ""}
+            <div>${origem(p)}</div></td>
+          <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
+          <td>${escapar(p.funcao)}</td><td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
           <td class="dados">${escapar(p.admissao)}</td></tr>`).join("")}</tbody></table></div>`).join("")
       : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
     + `<p id="seg-resumo" class="cartao-dica" style="margin-top:12px"></p>`;
@@ -3729,6 +3761,14 @@ function pintarSeguro(){
     const total = d.grupos.reduce((n, g) => n + vivos(g), 0);
     els("seg-resumo").innerHTML = `<b>Resumo:</b> ${partes.join(" · ")} · <b>Total: ${total} vida(s)</b>`;
   };
+  corpo.querySelectorAll("[data-seg-obra]").forEach(sel => sel.addEventListener("change", async () => {
+    try {
+      await api("/erp/api/dp/seguro-vida/obra", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({colaborador_id: Number(sel.dataset.segObra), obra_id: sel.value || null})});
+      montarSeguro();            // a pessoa muda de projeto na hora
+    } catch(e) { aviso("mensagem", e.message, "erro"); }
+  }));
   corpo.querySelectorAll("[data-seg-pessoa]").forEach(c => c.addEventListener("change", () => {
     const id = Number(c.dataset.segPessoa);
     c.checked ? SEGURO.tirados.delete(id) : SEGURO.tirados.add(id);
@@ -3754,7 +3794,8 @@ async function baixarSeguro(formato){
     const blob = await r.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `seguro-de-vida-${els("seg-comp").value}.${formato}`;
+    const [aa, mm] = els("seg-comp").value.split("-");
+    a.download = `seguro-de-vida-${mm}-${aa}.${formato}`;
     document.body.appendChild(a); a.click(); a.remove();
   } catch(e) { aviso("mensagem", e.message, "erro"); }
 }
