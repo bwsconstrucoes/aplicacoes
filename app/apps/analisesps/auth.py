@@ -551,6 +551,9 @@ TELA_DA_ROTA = {
     # escreve nada — o dado nasce no Pipefy. O RATEIO, que decide para qual obra
     # vai o salário, continua só do mestre.
     "analisesps.tela_folha": ("folha",),
+    # 09/12/2026: o histórico de tudo o que a folha já pagou (só leitura).
+    "analisesps.tela_historico_pagamentos": ("folha",),
+    "analisesps.historico_pagamentos_planilha": ("folha",),
     # ⚠️ IMPORTAR E APAGAR A FOLHA SÃO DE OPERADOR, não só do mestre: é o DP que
     # traz o arquivo da contabilidade. Decisão do dono em 26/09/2026 — *"vai ter
     # o usuário do DP que vai estar fazendo a leitura, mas o usuário master, que
