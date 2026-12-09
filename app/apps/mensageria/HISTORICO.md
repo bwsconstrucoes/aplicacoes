@@ -7,68 +7,37 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
-## ⚠️ PENDENTE AGORA — um teste desta área está VERMELHO na `main` (03/12/2026)
+## 09/12/2026 — quem pede a SP não recebia a "Informação de Pagamento"; e o teste vermelho resolvido
 
-**Recado deixado pelo chat da Emissão de NFS-e, a pedido do dono.** Encontrei
-isto ao rodar a suíte inteira antes de publicar, e **não mexi em nada daqui** —
-área de outro chat. O dono pediu, com estas palavras: *"avisa o chat da
-mensageria sobre esse teste falhando"*.
+**O relato:** um colaborador *"recebe msg do telegram, mas não recebe a
+informação de pagamento das SPs"*.
 
-**O teste:**
+**A causa, que vale para TODOS e não só para ele:** a tela de Comprovantes do
+Análise de SPs faz a baixa com `enviar_whatsapp: False` desde 13/09/2026. O
+motivo escrito era "mandar mensagem para fornecedor é efeito para fora da
+empresa", e a premissa estava errada: a "Informação de Pagamento" vai para
+QUEM PEDIU A SP ("Responsável pela Solicitação" do card) e para o requerente,
+gente da BWS. Com a baixa feita por essa tela, ninguém era avisado, nem pelo
+Telegram, que é o espelho dentro do mesmo envio.
 
-```
-tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone
-```
+**Conserto:** a opção passou a `True` em `analisesps/comprovantes.py` (outra
+área, registrado no histórico dela). O canal é o de sempre da baixa: Telegram;
+o WhatsApp só se `NOTIFICAR_WHATSAPP` estiver ligada no Render (hoje está `0`).
+Não foi verificado com uma baixa real.
 
-**O que ele cobra, e o que acontece:**
+**Ficou de fora, e é custo (relatado ao dono, não mexido, porque é da área
+BaixaBradesco):** quando quem pediu NÃO tem Telegram, a falha vai para a fila
+de novas tentativas da baixa, que mora numa PLANILHA do Google. São uma linha
+escrita e até 5 novas tentativas, cada uma atualizando a planilha. Falta de
+cadastro no Telegram não se resolve tentando de novo; é cota do Google gasta à
+toa. A fila já teve 1.943 linhas (08/10/2026).
 
-```python
-assert c.post("/erp/api/mensagens/teste",
-              json={"canal": "telegram", "telefone": "123"}).status_code == 400
-# AssertionError: assert 500 == 400
-```
-
-**Não é regressão minha, e isso está conferido:** rodei o mesmo teste numa árvore
-limpa em `origin/main`, sem nenhuma alteração da emissão, e ele falha igual. Já
-estava vermelho antes. A suíte inteira, fora este caso, passa (7.678).
-
-**A causa, rastreada até o fim:**
-
-`gestao.py` › `mensagens_api_teste` (linha ~276) chama `_destino_do_teste(canal,
-...)`, que na linha ~240 abre `db.conexao()` para procurar o valor digitado na
-`mensageria.telegram_cadastros` — é a regra de que **ID só vale para o Telegram**.
-Em teste não existe banco, então:
-
-```
-gestao.py:240  with db.conexao() as conn:
-mensageria/db.py:34  with engine().begin() as conn:
-erp/db/database.py:48  _montar_url() -> RuntimeError (sem DATABASE_URL)
-```
-
-O `RuntimeError` sobe, o `_envolta` registra `Mensagens: erro em
-/erp/api/mensagens/teste` e a rota responde **500** onde o teste espera **400**.
-
-**O teste dubla `mdb.disponivel` mas NÃO dubla `mdb.conexao`** — diferente do
-vizinho dele, `test_...politica`, que faz
-`monkeypatch.setattr(mdb, "conexao", contextlib.nullcontext)`.
-
-**Duas leituras, e a escolha é de quem conhece a área:**
-
-1. **É o teste que está desatualizado.** Ele foi escrito quando essa rota não
-   consultava banco; passou a consultar, e o dublê não acompanhou. Conserto:
-   dublar a consulta (atenção: `nullcontext` sozinho não basta, porque
-   `db.um(conn, ...)` ainda vai receber `None`).
-2. **É a rota que devolve o erro errado.** `"123"` não é telefone com DDD em
-   nenhuma hipótese — dá para recusar pelo FORMATO antes de encostar no banco, e
-   aí o banco só é consultado quando o valor pode mesmo ser um ID de Telegram.
-   Isso também melhora produção: hoje, se o banco estiver fora, quem digita
-   errado recebe "erro interno" em vez de "informe o telefone com DDD".
-
-**A segunda me parece a melhor**, porque conserta teste e produção de uma vez —
-mas não é minha decisão e eu não a tomei.
-
-**Em produção isto provavelmente não aparece**, porque o banco está de pé e a
-consulta funciona. O que está quebrado é a rede de proteção, não o serviço.
+**O teste vermelho de 03/12** (recado do chat da Emissão de NFS-e):
+`test_teste_de_envio_valida_canal_e_telefone`. Fiz a leitura 2 sugerida por
+ele: menos de 5 algarismos não é telefone nem ID de Telegram, então a rota
+recusa pelo FORMATO antes de consultar o banco. Conserta o teste (que dependia
+da ordem da suíte) e a produção (banco fora + valor errado dava "erro
+interno").
 
 ---
 
@@ -170,9 +139,10 @@ comum do ERP).
    como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
 2. Cadastrar os grupos e usar **testar** em cada um.
 3. Ele aumentar o teto do WhatsApp (Tipos e canais).
-4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
-   GRUPO pelo Z-API. O texto de teste vai sem PDF. O primeiro comprovante real
-   é a prova.
+4. ✔ **Verificado em produção em 02/12/2026:** depois da correção da fase 6,
+   o dono confirmou "deu certo", ou seja, a cópia do comprovante chegou ao grupo
+   pelo Z-API. A lista "Grupos do número da BWS" também funcionou com o Z-API de
+   verdade (foi por ela que ele cadastrou o grupo).
 5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
    ali: a regra é por obra do ERP e serve igual.
 

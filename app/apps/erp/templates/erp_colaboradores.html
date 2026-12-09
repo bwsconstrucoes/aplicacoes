@@ -45,6 +45,15 @@
     </div>
   </div>
 
+  {# ⚑ 09/12/2026 — A EMPRESA. Ele, para o seguro de vida: *"eu preciso poder
+     gerar de todas as empresas, só de uma empresa também, isso tem que ser
+     permitido na filtragem."* Nenhuma marcada = todas. #}
+  <div class="filtro aberto" id="bl-empresa">
+    <button class="filtro-cab" type="button"><span>Empresa</span>
+      <span class="filtro-badge oculto"></span><span class="seta">▾</span></button>
+    <div class="filtro-cont"></div>
+  </div>
+
   <div class="filtro">
     <button class="filtro-cab" type="button"><span>O que está pendente</span>
       <span class="seta">▾</span></button>
@@ -222,6 +231,8 @@
                   padding:10px 12px; min-width:190px; text-align:left"></div>
     </div>
     <span class="espaco"></span>
+    <button class="btn secundario" type="button" id="btn-seguro"
+            title="Lista por projeto para a seguradora — usa os filtros ao lado">🛡️ Seguro de vida…</button>
     <span id="exportar" style="display:flex; gap:6px"></span>
   </div>
   <div id="quadro" class="oculto" style="overflow-x:auto; padding:10px">
@@ -238,6 +249,8 @@
 </div><div class="vazio oculto" id="vazio"></div></div>
 {# 26/11/2026: a ficha do ponto embutida (dlg-unica) saiu — a pessoa abre no
    modal-ponte (`abrirPessoa`, erp_base.html). #}
+{# 09/12/2026: a janela do seguro de vida (`abrirSeguro`). #}
+<dialog id="dlg-seguro" style="width:min(1000px,96vw); padding:0"></dialog>
 <dialog id="dlg"><div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
   {# "Fechar" volta UMA tela quando veio da ficha da pessoa — ver
      `VOLTAR_PARA_FICHA`. #}
@@ -488,6 +501,13 @@ function marcadosDe(id, nome){
 
 function montarFiltros(){
   montarBloco("bl-obra", "fobra", OBRAS, rotuloObra);
+  {# As empresas saem da própria lista (inclusive "sem empresa"). #}
+  const emp = new Map();
+  COL.forEach(c => emp.set(String(c.empresa_id || 0), c.empresa_id ? (c.empresa || "—") : "Sem empresa"));
+  montarBloco("bl-empresa", "fempresa",
+    [...emp.entries()].map(([id, nome]) => ({id, nome}))
+      .sort((a, b) => (a.id === "0") - (b.id === "0") || a.nome.localeCompare(b.nome)),
+    e => e.nome);
   montarBloco("bl-cargo", "fcargo", CARGOS, c => c.nome);
   montarBloco("bl-convencao", "fconvencao", CONVENCOES, c => c.nome);
   // AS ETAPAS COM A CONTA DE CADA UMA: é o quadro do Pipefy virado filtro.
@@ -753,6 +773,7 @@ function desenhar(){
   const obras = marcadosDe("bl-obra", "fobra");
   const cargos = marcadosDe("bl-cargo", "fcargo");
   const convs = marcadosDe("bl-convencao", "fconvencao");
+  const empresas = marcadosDe("bl-empresa", "fempresa");
 
   // A BASE dos painéis é a lista depois dos filtros de recorte (obra, cargo,
   // situação), mas ANTES do painel escolhido — senão clicar num painel zeraria
@@ -781,6 +802,7 @@ function desenhar(){
     if (obras.length && !obras.includes(String(c.obra_id||""))) return false;
     if (cargos.length && !cargos.includes(String(c.cargo_id||""))) return false;
     if (convs.length && !convs.includes(String(c.convencao_id||""))) return false;
+    if (empresas.length && !empresas.includes(String(c.empresa_id || 0))) return false;
     if (pag === "MENSALISTA" && !c.salario) return false;
     if (pag === "DIARISTA" && !c.valor_diaria) return false;
     if (els("f-falta-dado").checked && !(c.falta||[]).length) return false;
@@ -3512,7 +3534,7 @@ document.querySelectorAll("input[name=vinc]").forEach(i =>
 
 els("btn-limpar").addEventListener("click", () => {
   els("f-busca").value = "";
-  ["bl-obra", "bl-cargo", "bl-convencao"].forEach(id => {
+  ["bl-obra", "bl-cargo", "bl-convencao", "bl-empresa"].forEach(id => {
     const bloco = els(id);
     if (!bloco) return;
     bloco.querySelectorAll("input[type=checkbox]").forEach(i => i.checked = false);
@@ -3606,5 +3628,136 @@ else carregar().then(abrirPeloEndereco);
 
 // Excel e PDF do que está na tela, com os filtros no cabeçalho.
 botoesDeExportar("exportar");
+
+{# ---------------------------------------------------------------------------
+   ⚑ O SEGURO DE VIDA POR PROJETO (09/12/2026) — `core/seguro_vida.py`.
+
+   Ele: *"listar para a seguradora os colaboradores e que seja gerada a
+   cobrança do seguro de vida por projeto (…) visualizar isso em tela antes de
+   gerar (…) a partir das filtragens eu poderia eliminar alguém."*
+
+   QUEM ENTRA: os filtros desta tela (empresa, obra, cargo, vínculo, convenção,
+   pagamento, busca) — MENOS a situação e a etapa, porque a regra é dele: entra
+   quem esteve contratado em algum dia da COMPETÊNCIA (o mês anterior), e quem
+   saiu no meio do mês já não está "ativo". Por isso a lista vem inteira do
+   servidor (`?todos=1`), e o servidor aplica a competência.
+   --------------------------------------------------------------------------- #}
+function passaNosFiltrosDoSeguro(c){
+  const b = (els("f-busca").value||"").trim().toLowerCase();
+  const vinc = (document.querySelector("input[name=vinc]:checked") || {}).value;
+  const pag = (document.querySelector("input[name=pag]:checked") || {}).value;
+  const obras = marcadosDe("bl-obra", "fobra"), cargos = marcadosDe("bl-cargo", "fcargo");
+  const convs = marcadosDe("bl-convencao", "fconvencao"), empresas = marcadosDe("bl-empresa", "fempresa");
+  if (b && !`${c.nome} ${c.cpf} ${c.empresa||""} ${c.matricula||""} ${c.id_fortes||""}`.toLowerCase().includes(b)) return false;
+  if (vinc && (c.vinculo||"CTPS") !== vinc) return false;
+  if (obras.length && !obras.includes(String(c.obra_id||""))) return false;
+  if (cargos.length && !cargos.includes(String(c.cargo_id||""))) return false;
+  if (convs.length && !convs.includes(String(c.convencao_id||""))) return false;
+  if (empresas.length && !empresas.includes(String(c.empresa_id || 0))) return false;
+  if (pag === "MENSALISTA" && !c.salario) return false;
+  if (pag === "DIARISTA" && !c.valor_diaria) return false;
+  return true;
+}
+
+const SEGURO = {ids: [], tirados: new Set(), dados: null, empresa: ""};
+function mesAnteriorISO(){
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+async function abrirSeguro(){
+  const dlg = els("dlg-seguro");
+  const emp = marcadosDe("bl-empresa", "fempresa");
+  SEGURO.empresa = emp.length ? [...els("bl-empresa").querySelectorAll("input:checked")]
+    .map(i => i.closest("label").textContent.trim()).join(", ") : "todas as empresas";
+  dlg.innerHTML = `<div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
+      <h3 style="flex:1; margin:0">Seguro de vida</h3>
+      <label style="display:flex; gap:6px; align-items:center">competência
+        <input type="month" id="seg-comp" value="${mesAnteriorISO()}"></label>
+      <button class="btn secundario" type="button" data-seg-baixar="xlsx">⬇ Excel</button>
+      <button class="btn secundario" type="button" data-seg-baixar="pdf">⬇ PDF</button>
+      <button class="topo-btn" type="button" data-seg-fechar>Fechar</button></div>
+    <div class="dlg-corpo" id="seg-corpo" style="max-height:72vh; overflow:auto">carregando…</div>`;
+  dlg.querySelector("[data-seg-fechar]").addEventListener("click", () => dlg.close());
+  dlg.querySelectorAll("[data-seg-baixar]").forEach(b =>
+    b.addEventListener("click", () => baixarSeguro(b.dataset.segBaixar)));
+  els("seg-comp").addEventListener("change", () => { SEGURO.tirados.clear(); montarSeguro(); });
+  els("dlg-seguro").showModal();
+  try {
+    const todos = (await api("/erp/api/colaboradores?todos=1")).colaboradores || [];
+    SEGURO.ids = todos.filter(passaNosFiltrosDoSeguro).map(c => c.id);
+  } catch(e) { els("seg-corpo").textContent = e.message; return; }
+  SEGURO.tirados.clear();
+  montarSeguro();
+}
+
+async function montarSeguro(){
+  const corpo = els("seg-corpo");
+  corpo.textContent = "carregando…";
+  try {
+    SEGURO.dados = await api("/erp/api/dp/seguro-vida", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({competencia: els("seg-comp").value, ids: SEGURO.ids})});
+  } catch(e) { corpo.textContent = e.message; return; }
+  pintarSeguro();
+}
+
+function pintarSeguro(){
+  const d = SEGURO.dados, corpo = els("seg-corpo");
+  const vivos = g => g.pessoas.filter(p => !SEGURO.tirados.has(p.id)).length;
+  const [ano, mes] = (d.competencia || "").split("-");
+  corpo.innerHTML = `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
+      <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}) ·
+      empresa: <b>${escapar(SEGURO.empresa)}</b> · os outros filtros da tela também valem.
+      Desmarque quem não entra. Cada projeto vira uma aba no Excel e uma seção no PDF.</p>`
+    + (d.grupos.length ? d.grupos.map((g, gi) => `
+      <h4 style="margin:14px 0 6px; ${g.sem_projeto ? "color:#A32020" : ""}">${g.sem_projeto ? "⚠️ " : ""}${escapar(g.projeto)} ·
+        <span data-seg-conta="${gi}">${vivos(g)}</span> vida(s)${g.sem_projeto && g.obras_sem_projeto.length
+          ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</h4>
+      <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
+        <th>Função</th><th>Obra</th><th>Admissão ou início</th></tr></thead><tbody>${g.pessoas.map(p => `
+        <tr data-seg-linha="${p.id}" style="${SEGURO.tirados.has(p.id) ? "opacity:.45; text-decoration:line-through" : ""}">
+          <td><input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${SEGURO.tirados.has(p.id) ? "" : "checked"}></td>
+          <td>${escapar(p.nome)}${p.saiu ? ` <small class="desc">(saiu em ${escapar(p.saiu)})</small>` : ""}</td>
+          <td class="dados">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
+          <td>${escapar(p.funcao)}</td><td class="dados">${escapar(p.obra)}</td>
+          <td class="dados">${escapar(p.admissao)}</td></tr>`).join("")}</tbody></table></div>`).join("")
+      : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
+    + `<p id="seg-resumo" class="cartao-dica" style="margin-top:12px"></p>`;
+  const resumo = () => {
+    const partes = d.grupos.map(g => `${escapar(g.projeto)}: ${vivos(g)}`);
+    const total = d.grupos.reduce((n, g) => n + vivos(g), 0);
+    els("seg-resumo").innerHTML = `<b>Resumo:</b> ${partes.join(" · ")} · <b>Total: ${total} vida(s)</b>`;
+  };
+  corpo.querySelectorAll("[data-seg-pessoa]").forEach(c => c.addEventListener("change", () => {
+    const id = Number(c.dataset.segPessoa);
+    c.checked ? SEGURO.tirados.delete(id) : SEGURO.tirados.add(id);
+    const tr = corpo.querySelector(`[data-seg-linha="${id}"]`);
+    tr.style.cssText = c.checked ? "" : "opacity:.45; text-decoration:line-through";
+    const g = d.grupos[+c.dataset.grupo];
+    corpo.querySelector(`[data-seg-conta="${c.dataset.grupo}"]`).textContent = vivos(g);
+    resumo();
+  }));
+  resumo();
+}
+
+async function baixarSeguro(formato){
+  if (!SEGURO.dados) return;
+  const ids = SEGURO.dados.grupos.flatMap(g => g.pessoas.map(p => p.id))
+    .filter(id => !SEGURO.tirados.has(id));
+  try {
+    const r = await fetch("/erp/api/dp/seguro-vida", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({competencia: els("seg-comp").value, ids, formato,
+                            empresa: SEGURO.empresa === "todas as empresas" ? "" : SEGURO.empresa})});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || "não consegui gerar o arquivo");
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `seguro-de-vida-${els("seg-comp").value}.${formato}`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+}
+els("btn-seguro").addEventListener("click", abrirSeguro);
 </script>
 {% endblock %}

@@ -191,6 +191,8 @@ TODAS_AS_TELAS = [
     ("POST", "/analisesps/api/folha/dc/selecao"),
     ("POST", "/analisesps/api/folha/dc/obra"),
     ("GET",  "/analisesps/folha/avulso"),
+    ("GET",  "/analisesps/folha/historico"),
+    ("GET",  "/analisesps/folha/historico.xlsx"),
     ("GET",  "/analisesps/folha/avulso/relatorio.pdf"),
     ("POST", "/analisesps/api/folha/avulso/lista"),
     ("POST", "/analisesps/api/folha/avulso/selecao"),

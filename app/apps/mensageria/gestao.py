@@ -234,6 +234,16 @@ def _destino_do_teste(canal: str, bruto: str) -> tuple[str, str, str]:
     if not digitos:
         raise ValueError("informe o telefone com DDD"
                          + (" ou o ID do Telegram" if canal == "telegram" else ""))
+    # Menos de 5 algarismos não é telefone nem ID de Telegram: recusa pelo
+    # FORMATO, antes de encostar no banco (09/12/2026). Antes, "123" ia ao banco
+    # e, com ele fora, a pessoa recebia "erro interno" em vez do recado certo —
+    # e o teste que cobra isso ficava vermelho conforme a ordem da suíte.
+    if len(digitos) < 5 and not valor.startswith("-"):
+        raise ValueError(
+            "informe o telefone com DDD"
+            + (" — ou um ID do Telegram que já esteja cadastrado "
+               "(a aba Cadastro do Telegram mostra os IDs)"
+               if canal == "telegram" else ""))
     # ⚑ O ID SÓ VALE PARA O TELEGRAM. No WhatsApp um ID de Telegram não quer
     # dizer nada, e aceitá-lo ali mandaria mensagem para um número inventado.
     if canal == "telegram":

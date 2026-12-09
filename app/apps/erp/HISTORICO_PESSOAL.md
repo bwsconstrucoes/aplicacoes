@@ -568,6 +568,34 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 09/12/2026 — Relatório do seguro de vida por projeto (e o filtro de Empresa em Colaboradores)
+
+**Publicado em 09/12/2026.** Sem migração. Sem admissão (prestador), vale a data de início (pedido dele no mesmo dia).
+
+Ele: *"preciso gerar um relatório para seguro de vida dos colaboradores separado (…) por projeto (…)
+para efeito de apropriação financeira e pagamento correto (…) visualizar isso em tela antes de gerar (…)
+a partir das filtragens eu poderia eliminar alguém."* Cada projeto vai à seguradora e vira um boleto. A
+prévia (imagens de como ficaria) foi aprovada por ele antes da construção: *"CONSTRUA"*.
+
+- **Onde:** Pessoal › Colaboradores, botão **"🛡️ Seguro de vida…"** ao lado do Excel/PDF. Filtro novo
+  **Empresa** na barra lateral (nenhuma marcada = todas), que vale também para a lista.
+- **Quem entra (regra dele):** a competência é o **mês anterior**, trocável na janela. Entra quem esteve
+  contratado em algum dia do mês: início até o último dia, sem saída antes do primeiro. Quem saiu no meio
+  do mês entra, com "(saiu em …)". Os filtros da tela valem (empresa, obra, cargo, vínculo, convenção,
+  pagamento, busca), **menos situação e etapa**, que a regra da competência substitui.
+- **Projeto:** o da obra de cadastro **no mês da competência** (a obra do mês, `colaborador_obra_mes`,
+  quando já calculada; senão a de hoje). Obra sem projeto cai no grupo **"Sem projeto"**, com as obras
+  listadas para ele associar.
+- **Colunas:** nome, CPF, nascimento, função, obra, admissão. Sem valor e sem conta de pagamento (ele:
+  não precisa).
+- **Conferência:** uma janela agrupada por projeto, com uma caixinha por pessoa (desmarcar tira) e a conta
+  de vidas e o resumo se ajustando na hora. **Excel:** aba de resumo e uma aba por projeto. **PDF:** uma
+  seção por projeto, cada uma em página nova, mais o resumo.
+- Código: `core/seguro_vida.py`, rota `POST /erp/api/dp/seguro-vida` (`ver_pessoal`, alcance pelas obras
+  do Pessoal). Custo: duas consultas ao banco, nada de internet.
+- Teste: `tests/test_seguro_vida_banco.py`. Perguntas em `PERGUNTAS.md`. Sem migração. Arquivo
+  compartilhado: `routes.py`.
+
 ### 08/12/2026 — O que o cadastro já tem aparece preenchido e se edita (e o "já está no cadastro" que travava)
 
 **Publicado em 08/12/2026, às 17h40.** Sem migração.
