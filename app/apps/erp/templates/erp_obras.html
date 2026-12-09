@@ -1404,8 +1404,28 @@ function desenharProjetos(){
       <td><small>${escapar(p.empresa_nome || "—")}</small></td>
       <td class="direita">${p.quantas_obras}</td></tr>`).join("")
     : `<tr><td colspan="4"><small>Nenhum projeto cadastrado ainda.</small></td></tr>`;
+  {# ⚠️ O DETALHE É BUSCADO, não reaproveitado da listagem — conserto de
+     09/12/2026, e o defeito era dos piores: silencioso e destrutivo.
+
+     Ele: *"não consigo remover uma obra de um projeto."*
+
+     A LISTAGEM não traz a lista nominal das obras (de propósito: ela é
+     aberta a quem entra no ERP, e quem é preso a uma obra não tem por que
+     saber o nome das outras). Abrindo o formulário com esse objeto, as obras
+     DO PRÓPRIO PROJETO apareciam desmarcadas e DESABILITADAS, com o rótulo
+     "já está em outro projeto" — não dava para desmarcar o que já estava
+     marcado porque nada estava marcado.
+
+     ⚠️ E o pior não era esse: salvar dali mandava `obras: []`, e isso
+     ESVAZIA o projeto inteiro. Quem abrisse só para corrigir o nome perdia
+     todas as obras dele, sem aviso. #}
   document.querySelectorAll("[data-pj]").forEach(tr =>
-    tr.addEventListener("click", () => formProjeto(PROJETOS.find(x=>x.id===+tr.dataset.pj))));
+    tr.addEventListener("click", async () => {
+      try {
+        const d = await api(`/erp/api/projetos/${tr.dataset.pj}`);
+        formProjeto(d.projeto);
+      } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+    }));
 }
 
 function formProjeto(p){
@@ -1423,6 +1443,9 @@ function formProjeto(p){
         <input id="pj-desc" value="${escapar(p.descricao||"")}"></div>
     </div>
     <div class="campo" style="margin-top:10px"><label>Obras deste projeto</label>
+      ${novo || p.obras ? `<input type="hidden" id="pj-obras-carregadas" value="1">`
+        : `<div class="aviso alerta">A lista de obras deste projeto não veio.
+             Salvando agora, quem está dentro dele <b>não é alterado</b>.</div>`}
       <div class="filtro-opcoes" style="max-height:240px; border:1px solid var(--borda);
            border-radius:8px; padding:6px">
         ${OBRAS.map(o=>`<label class="opcao"><input type="checkbox" class="pj-obra"
@@ -1441,8 +1464,14 @@ function formProjeto(p){
 
   els("pj-salvar").addEventListener("click", async () => {
     const corpo = {codigo: els("pj-codigo").value, nome: els("pj-nome").value,
-      descricao: els("pj-desc").value,
-      obras: [...document.querySelectorAll(".pj-obra:checked")].map(i=>+i.value)};
+      descricao: els("pj-desc").value};
+    {# ⚠️ `obras` SÓ VIAJA SE A LISTA FOI CARREGADA. Mandar a lista vazia
+       porque ela não chegou é o que esvaziava o projeto em silêncio — e um
+       dia a listagem pode voltar a vir sem as obras. Sem a lista, o projeto
+       é salvo sem tocar em quem está dentro dele. #}
+    if (els("pj-obras-carregadas")) {
+      corpo.obras = [...document.querySelectorAll(".pj-obra:checked")].map(i=>+i.value);
+    }
     try {
       await api(novo ? "/erp/api/projetos" : `/erp/api/projetos/${p.id}`,
         {method:"POST", headers:{"Content-Type":"application/json"},

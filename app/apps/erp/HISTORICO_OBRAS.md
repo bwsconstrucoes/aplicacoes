@@ -33,6 +33,36 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 09/12/2026 — ⚠️ ABRIR UM PROJETO E SALVAR ESVAZIAVA O PROJETO
+
+Ele: *"não consigo remover uma obra de um projeto."* A queixa era o sintoma
+pequeno; o defeito atrás dela era **silencioso e destrutivo**.
+
+**A causa, e ela é de desenho:** a LISTAGEM de projetos não traz a lista
+nominal das obras — de propósito, porque ela é aberta a quem entra no ERP e
+quem é preso a uma obra não tem por que saber o nome das outras. Só que o
+formulário de editar abria com **o objeto da listagem**. Então `p.obras`
+vinha vazio, e daí:
+
+1. as obras **do próprio projeto** apareciam desmarcadas e **desabilitadas**,
+   com o rótulo "já está em outro projeto" — não dava para desmarcar o que já
+   estava marcado, porque nada estava marcado;
+2. ⚠️ **e salvar dali mandava `obras: []`, o que ESVAZIA o projeto.** Quem
+   abrisse só para corrigir o nome perdia todas as obras dele, **sem aviso**.
+
+**O conserto tem duas metades, e a segunda é a que importa de verdade:**
+
+- o formulário **busca o detalhe** (`GET /erp/api/projetos/<id>`) ao abrir;
+- e a tela **só manda `obras` se a lista tiver vindo**. Sem ela, o projeto é
+  salvo sem tocar em quem está dentro. Mandar lista vazia porque ela não
+  chegou é o que destruía — e um dia a listagem pode voltar a vir sem as
+  obras.
+
+⚑ **A lição:** quando um endereço devolve MENOS do que o outro de propósito
+(aqui, por sigilo), usar o objeto errado não dá erro — dá uma tela que mente.
+E se essa tela grava uma LISTA COMPLETA, o campo que faltou vira apagamento.
+
+
 ### 09/12/2026 — UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 141)
 
 ⚠️ **TEM MIGRAÇÃO (141): apertar "Aplicar atualizações do banco" no mesmo
