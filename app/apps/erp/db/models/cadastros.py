@@ -712,9 +712,9 @@ class ObraAditivo(Base):
     tipo: Mapped[str] = mapped_column(Text, nullable=False)
     # ⚑ O LÍQUIDO (acréscimo + reajuste - supressão). É ele que soma no valor
     # vigente do contrato, em cinco lugares — por isso continua existindo
-    # depois da migração 141, que separou as PARTES.
+    # depois da migração 142, que separou as PARTES.
     valor: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
-    # ⚠️ UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 141, 09/12/2026).
+    # ⚠️ UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 142, 09/12/2026).
     # Ele: *"um único aditivo ele pode ter acréscimo, pode ter supressão, pode
     # ter vigência, execução."* As três são sempre POSITIVAS; quem subtrai é
     # a conta do líquido.

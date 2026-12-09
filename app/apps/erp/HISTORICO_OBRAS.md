@@ -63,7 +63,14 @@ vinha vazio, e daí:
 E se essa tela grava uma LISTA COMPLETA, o campo que faltou vira apagamento.
 
 
-### 09/12/2026 — UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 141)
+### 09/12/2026 — UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 142)
+
+⚠️ **ERA A 141 E VIROU 142**, e vale guardar porque é o conflito que o
+`CLAUDE.md` prevê como o mais provável de todos: o chat de **Pessoal**
+publicou uma `141_seguro_obra_definida_a_mao.sql` enquanto esta aqui estava
+pronta no ramo. Os dois arquivos existiriam com o mesmo número e a ordem de
+aplicação ficaria indefinida. Renumerada antes de publicar; **conferir o
+número mais alto NO DISCO, depois de trazer a `main`**, não quando se começa.
 
 ⚠️ **TEM MIGRAÇÃO (141): apertar "Aplicar atualizações do banco" no mesmo
 momento da publicação.**

@@ -509,7 +509,7 @@ def test_a_janela_de_confirmar_funciona_sem_campos():
 
 
 # ---------------------------------------------------------------------------
-# 8. UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO — migração 141 (09/12/2026)
+# 8. UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO — migração 142 (09/12/2026)
 #
 # Ele, com um documento na mão: *"não tem limite para o que pode ser colocado
 # dentro do aditivo. (…) recebi um agora que é valor, acréscimo de valor e

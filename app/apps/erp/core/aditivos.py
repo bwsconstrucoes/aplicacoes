@@ -163,7 +163,7 @@ def liquido(acrescimo: Any, supressao: Any, reajuste: Any) -> Decimal:
     """O que o aditivo soma no contrato: acréscimo + reajuste - supressão.
 
     ⚑ AS TRÊS PARTES SÃO POSITIVAS e quem subtrai é esta conta (migração
-    141). Antes a supressão era gravada NEGATIVA, e isso impedia um aditivo
+    142). Antes a supressão era gravada NEGATIVA, e isso impedia um aditivo
     de ter acréscimo E supressão ao mesmo tempo — havia um valor só.
     """
     def n(x: Any) -> Decimal:

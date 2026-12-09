@@ -7247,7 +7247,7 @@ def api_aditivo(obra_id: int):
     from app.apps.erp.core.comum.auditoria import registrar_evento
     from app.apps.erp.db.models.cadastros import Obra, ObraAditivo
     # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
-    # (migração 141, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # (migração 142, 09/12/2026). Ele: *"não tem limite para o que pode ser
     # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
     # pode ter supressão, pode ter vigência, execução."*
     d = request.get_json(silent=True) or {}
@@ -7345,7 +7345,7 @@ def api_aditivo_editar(obra_id: int, aditivo_id: int):
     from app.apps.erp.core import aditivos as svc
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
     # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
-    # (migração 141, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # (migração 142, 09/12/2026). Ele: *"não tem limite para o que pode ser
     # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
     # pode ter supressão, pode ter vigência, execução."*
     d = request.get_json(silent=True) or {}
