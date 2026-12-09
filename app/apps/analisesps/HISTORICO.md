@@ -12327,6 +12327,10 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Leva 308 publicada em 09/12/2026** (sem migração do Análise de SPs; a `main` trouxe a
+  140 de Obras, de outro chat). Na suíte desta máquina, só as falhas da biblioteca de
+  criptografia, que falham igual na `main` pura.
+
 #### Leva 308 — A Complementar das diárias com o que a tela dos Diaristas mostra (08/12/2026)
 
 - O dono: *"A tela complementar de diaristas ela está diferente da tela de diaristas
