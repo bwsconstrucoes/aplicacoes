@@ -3859,3 +3859,19 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Se um aditivo gravado ANTES de 08/12/2026 era de execução ou de vigência —
   até essa data havia um campo só, e tudo caiu em vigência. Obra cujo término
   tenha ficado errado precisa de correção à mão no cadastro.
+
+## Seguro de vida por projeto (09/12/2026)
+
+- Quantas vidas vão para o seguro de **novembro** no projeto P-01? ⚠️ "novembro" é a **competência**
+  (quem esteve contratado em algum dia do mês), não "quem está ativo hoje".
+- Quem entra no seguro do mês passado da empresa X? *(muda conforme quem pergunta: só as obras que a
+  pessoa alcança no Pessoal)*
+- Quais obras estão sem projeto e por isso caem em "Sem projeto"?
+- Fulano entra no seguro de novembro? Ele saiu em 11/11. *(sim: esteve contratado em algum dia do mês)*
+- Qual o total de vidas do mês, somando todos os projetos?
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Quanto custa o seguro de cada projeto: o relatório não tem valor por vida (decisão dele, 09/12/2026).
+- Por qual conta cada projeto paga o boleto: o projeto não guarda a conta (decisão dele, 09/12/2026).
+- Quem foi tirado à mão do relatório de um mês: as caixinhas desmarcadas não ficam gravadas.
