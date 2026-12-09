@@ -1118,6 +1118,7 @@ function ligarCriticaDoCPF(t){
             + "agora atualiza o cadastro. Complete só o que faltar.";
           recado.className = "do-papel ok";
           marcarOQueOCadastroTem(t, r.tem || []);
+          trazerDoCadastro(t, {cpf: digitos});
           pintarPapeis(t);
         } else {
           recado.textContent = "não existe cadastro com este CPF — segue o "
@@ -1345,8 +1346,11 @@ function preencherOQueOCadastroTem(t, pessoa){
   // ⚑ DADO PESSOAL CHEGA SÓ COMO "TEM" (19/11/2026): o RG, a mãe e o
   // endereço não descem para o celular. Esses campos somem dizendo "já está
   // no cadastro"; os outros (CTPS, PIS) vêm preenchidos para conferir.
-  marcarOQueOCadastroTem(t, Object.entries(mapa)
-    .filter(([, coluna]) => tem[coluna] === "__tem__").map(([campo]) => campo));
+  marcarOQueOCadastroTem(t, []);
+  {# 08/12/2026: o dado pessoal (que a busca só marca) vem pela consulta da
+     pessoa escolhida, e aparece preenchido para conferir. #}
+  if (pessoa && pessoa.id && Object.values(tem).includes("__tem__"))
+    trazerDoCadastro(t, {id: pessoa.id});
   Object.entries(mapa).forEach(([campo, coluna]) => {
     const caixa = els("p-" + campo);
     if (!caixa) return;
@@ -1790,7 +1794,7 @@ function escolherQuemVoltou(t, p){
     <button type="button" class="link-tirar" id="p-voltou-tirar">não é esta pessoa</button>`;
   els("p-voltou-tirar").addEventListener("click", () => {
     READMITIDO = null; caixa.className = "pessoa-escolhida oculto";
-    marcarOQueOCadastroTem(t, []); pintarPapeis(t); conferirOQueFalta(t);
+    marcarOQueOCadastroTem(t, []); trazerDoCadastro(t, null); pintarPapeis(t); conferirOQueFalta(t);
   });
   {# 02/12/2026: a busca agora é no próprio campo — o que foi digitado pela
      metade (um pedaço do nome, uns números do CPF) dá lugar ao cadastro. #}
@@ -1803,34 +1807,69 @@ function escolherQuemVoltou(t, p){
     if (rec) rec.textContent = "";
   }
   marcarOQueOCadastroTem(t, READMITIDO.tem);
+  trazerDoCadastro(t, {id: p.id});
   pintarPapeis(t); conferirOQueFalta(t);
 }
 
 // O que o cadastro antigo já tem não é perguntado: o campo some e diz isso.
 // Só os NOMES dos campos chegam aqui — o valor fica no servidor, que o junta
 // ao pedido.
+{# ⚑ 08/12/2026 — O QUE O CADASTRO JÁ TEM APARECE PREENCHIDO E SE EDITA. Ele:
+   *"está dizendo que já tem no cadastro, empresa para registro, mas ao mesmo
+   tempo critica. Só que era para aparecer e eu poder mudar (…) isso vale para
+   os outros dados também."* Antes o campo SUMIA ("já está no cadastro — não
+   precisa digitar"), ia vazio, e o servidor recusava. Agora nenhum campo some:
+   `marcarOQueOCadastroTem` só desfaz o "escondido" antigo, e
+   `trazerDoCadastro` busca os VALORES da pessoa escolhida e os põe nos campos,
+   com o recado "veio do cadastro — confira; se mudou, corrija aqui". O que a
+   pessoa digitar (ou o documento ler) vale mais que o cadastro. #}
 function marcarOQueOCadastroTem(t, tem){
-  const conjunto = new Set(tem || []);
   (t.campos || []).forEach(c => {
     const campo = els("p-" + c);
-    if (!campo) return;
-    const rotulo = campo.closest("label");
-    let nota = els("pt-" + c);
-    if (conjunto.has(c) && !campo.value) {
-      campo.dataset.noCadastro = "1";
-      campo.classList.add("oculto");
-      if (!nota && rotulo) {
-        nota = document.createElement("small");
-        nota.id = "pt-" + c; nota.className = "do-papel ok";
-        rotulo.appendChild(nota);
-      }
-      if (nota) nota.textContent = "✓ já está no cadastro — não precisa digitar";
-    } else if (campo.dataset.noCadastro) {
-      delete campo.dataset.noCadastro;
-      campo.classList.remove("oculto");
-      if (nota) nota.remove();
+    if (!campo || !campo.dataset.noCadastro) return;
+    delete campo.dataset.noCadastro;
+    campo.classList.remove("oculto");
+    const nota = els("pt-" + c);
+    if (nota) nota.remove();
+  });
+}
+
+let _cadastroPedido = 0;
+async function trazerDoCadastro(t, filtro){
+  // Limpa o que veio do cadastro de OUTRA pessoa (trocou a escolha).
+  (t.campos || []).forEach(c => {
+    const campo = els("p-" + c);
+    if (campo && campo.dataset.doCadastro) {
+      campo.value = ""; delete campo.dataset.doCadastro;
+      const nota = els("pt-" + c); if (nota) nota.remove();
     }
   });
+  if (!filtro) return;
+  const meu = ++_cadastroPedido;
+  let d;
+  try {
+    const q = new URLSearchParams({tipo: t.chave, ...filtro});
+    d = await chamar(`/erp/portal/api/cadastro-da-pessoa?${q}`);
+  } catch(e) { return; }
+  if (meu !== _cadastroPedido) return;
+  Object.entries(d.valores || {}).forEach(([c, valor]) => {
+    const campo = els("p-" + c);
+    if (!campo || (campo.value && !campo.dataset.doCadastro)) return;
+    campo.value = valor;
+    if (campo.tagName === "SELECT" && campo.value !== String(valor)) return;  // opção que não existe aqui
+    campo.dataset.doCadastro = "1";
+    const rotulo = campo.closest("label");
+    let nota = els("pt-" + c);
+    if (!nota && rotulo) {
+      nota = document.createElement("small");
+      nota.id = "pt-" + c; nota.className = "do-papel ok";
+      rotulo.appendChild(nota);
+    }
+    if (nota) nota.textContent = "✓ veio do cadastro — confira; se mudou, corrija aqui";
+    campo.addEventListener("input", () => { delete campo.dataset.doCadastro;
+      if (nota) nota.textContent = "corrigido por você — atualiza o cadastro"; }, {once: true});
+  });
+  conferirOQueFalta(t);
 }
 
 // ---------------------------------------------------------------------------
