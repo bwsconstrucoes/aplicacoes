@@ -760,12 +760,17 @@ async function desenharPainel(i, id){
       {# ⚑ EXECUÇÃO E VIGÊNCIA EM COLUNAS SEPARADAS (08/12/2026). Ele: *"tem
          de vigência e de execução. O de execução impacta no diário de obras,
          na contabilidade do término da obra. E o de vigência não."* #}
-      <table><thead><tr><th>Nº</th><th>Tipo</th><th class="direita">Valor</th>
+      <table><thead><tr><th>Nº</th><th>Tipo</th>
+        <th class="direita">Acréscimo</th><th class="direita">Supressão</th>
+        <th class="direita">Líquido</th>
         <th class="direita">Execução</th><th>Novo término</th>
         <th class="direita">Vigência</th><th>Nova vigência</th>
         <th>Observação</th><th></th></tr></thead>
         <tbody>${(d.aditivos||[]).map(a=>`<tr><td class="dados">${a.numero}</td>
-          <td>${rotulo(a.tipo)}</td><td class="direita dados">${numero(a.valor)}</td>
+          <td>${rotulo(a.tipo)}</td>
+          <td class="direita dados">${numero((a.valor_acrescimo||0)+(a.valor_reajuste||0))}</td>
+          <td class="direita dados">${a.valor_supressao ? numero(a.valor_supressao) : "—"}</td>
+          <td class="direita dados"><b>${numero(a.valor)}</b></td>
           <td class="direita dados">${a.dias_execucao||"—"}</td>
           <td class="dados">${dataBR(a.nova_data_termino)}</td>
           <td class="direita dados">${a.dias||"—"}</td>
@@ -775,7 +780,7 @@ async function desenharPainel(i, id){
             title="Corrigir este aditivo">editar</button>
             <button class="link-btn perigo" data-apaga-aditivo="${a.id}"
             title="Apagar este aditivo">apagar</button></td></tr>`).join("") ||
-          `<tr><td colspan="9" class="cartao-dica">Nenhum aditivo.</td></tr>`}</tbody></table>
+          `<tr><td colspan="11" class="cartao-dica">Nenhum aditivo.</td></tr>`}</tbody></table>
       {# ⚑ O FORMULÁRIO SEGUE O TIPO (08/12/2026). Ele: *"não tem nenhuma
          relação do tipo de aditivo com os campos. Era para ter uma
          correlação, né? Se eu boto prazo, aí abrir os campos de data. Se eu
@@ -785,30 +790,51 @@ async function desenharPainel(i, id){
          objeto do contrato. *"Não entendi para que serviria esse objeto."* A
          COLUNA do banco continua `objeto`, por herança da migração 009 — o
          que mudou é o que a pessoa lê, que é o que importa aqui. #}
+      {# ⚑ UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (09/12/2026). Ele:
+         *"não tem limite para o que pode ser colocado dentro do aditivo (…)
+         um único aditivo ele pode ter acréscimo, pode ter supressão, pode
+         ter vigência, execução, enfim, pode ser de várias formas."*
+
+         ⚠️ A CAIXINHA ÚNICA DE "TIPO" SAIU. Ela obrigava a escolher UM — e
+         um documento que acresce um serviço, suprime outro e ainda estica a
+         vigência teria de virar dois ou três aditivos, o que é mentira: é um
+         documento só, com um número só. Agora se MARCA o que ele tem, e o
+         tipo vira um rótulo derivado disso.
+
+         ⚑ O que não está marcado não aparece e NÃO VIAJA — ver `aditivoPeloTipo`. #}
       <h4 id="a-titulo-form">Novo aditivo</h4>
+      <div class="cartao-dica" style="margin-bottom:8px">Marque <b>tudo o que
+        este aditivo tem</b>. Pode ser mais de uma coisa — acréscimo e
+        vigência, supressão e execução, o que o documento disser.</div>
+      <div class="filtro-opcoes" id="a-partes" style="margin-bottom:10px">
+        <label class="opcao"><input type="checkbox" id="a-tem-acrescimo">
+          <span class="rotulo">Acréscimo de valor</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-supressao">
+          <span class="rotulo">Supressão de valor</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-reajuste">
+          <span class="rotulo">Reajuste</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-exec">
+          <span class="rotulo">Prazo de execução</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-vig">
+          <span class="rotulo">Prazo de vigência</span></label>
+      </div>
       <div class="form-grade">
         <div class="campo"><label>Número</label><input id="a-num" placeholder="01"></div>
-        <div class="campo"><label>Tipo</label><select id="a-tipo">
-          <option value="VALOR">Valor</option><option value="PRAZO">Prazo</option>
-          <option value="VALOR_E_PRAZO">Valor e prazo</option>
-          <option value="REAJUSTE">Reajuste</option><option value="SUPRESSAO">Supressão</option>
-        </select></div>
-        <div class="campo" id="a-c-valor"><label id="a-r-valor">Valor</label>
-          <input id="a-valor" placeholder="0,00"></div>
-        <div class="campo" id="a-c-prazode"><label>O prazo é de</label>
-          <select id="a-prazode" data-sem-busca>
-            <option value="EXECUCAO">Execução — muda o término da obra</option>
-            <option value="VIGENCIA">Vigência — muda só a validade do contrato</option>
-            <option value="AMBOS">Os dois</option>
-          </select>
-          <div class="dica">A <b>execução</b> é a que o diário de obra conta.</div></div>
+        <div class="campo"><label>Assinatura</label><input type="date" id="a-ass"></div>
+        <div class="campo" id="a-c-acrescimo"><label>Valor acrescido</label>
+          <input id="a-acrescimo" placeholder="0,00"></div>
+        <div class="campo" id="a-c-supressao"><label>Valor suprimido</label>
+          <input id="a-supressao" placeholder="0,00"></div>
+        <div class="campo" id="a-c-reajuste"><label>Valor do reajuste</label>
+          <input id="a-reajuste" placeholder="0,00"></div>
         <div class="campo" id="a-c-exec"><label>Dias de execução</label>
           <input id="a-dias-exec" placeholder="0"></div>
         <div class="campo" id="a-c-termino"><label>Novo término da obra</label>
           <input type="date" id="a-termino"></div>
-        <div class="campo" id="a-c-dias"><label>Dias de vigência</label><input id="a-dias" placeholder="0"></div>
-        <div class="campo" id="a-c-vig"><label>Nova vigência</label><input type="date" id="a-vig"></div>
-        <div class="campo"><label>Assinatura</label><input type="date" id="a-ass"></div>
+        <div class="campo" id="a-c-dias"><label>Dias de vigência</label>
+          <input id="a-dias" placeholder="0"></div>
+        <div class="campo" id="a-c-vig"><label>Nova vigência</label>
+          <input type="date" id="a-vig"></div>
         <div class="campo" style="grid-column:span 2"><label>Observação</label>
           <input id="a-obj" placeholder="o que este aditivo trata">
           <div class="dica">Só para quem lê depois. Aditivo não muda o objeto
@@ -857,17 +883,15 @@ async function desenharPainel(i, id){
       });
       ADITIVO_EM_EDICAO = null;
       aditivoPeloTipo();
-      els("a-tipo").addEventListener("change", aditivoPeloTipo);
-      els("a-prazode").addEventListener("change", aditivoPeloTipo);
+      els("a-partes").querySelectorAll("input[type=checkbox]").forEach(c =>
+        c.addEventListener("change", aditivoPeloTipo));
       els("a-cancelar").addEventListener("click", () => sairDaEdicao());
       document.querySelectorAll("[data-edita-aditivo]").forEach(b =>
         b.addEventListener("click", () => abrirAditivoParaEditar(
           (d.aditivos || []).find(x => x.id === +b.dataset.editaAditivo))));
       els("a-salvar").addEventListener("click", async () => {
-        const tipo = els("a-tipo").value, mostra = CAMPOS_DO_ADITIVO[tipo] || {};
-        const de = els("a-prazode").value;
-        const exec = mostra.prazo && de !== "VIGENCIA";
-        const vig = mostra.prazo && de !== "EXECUCAO";
+        const tem = c => els(c).checked;
+        const exec = tem("a-tem-exec"), vig = tem("a-tem-vig");
         try {
           // ⚑ MESMO FORMULÁRIO para registrar e para corrigir: o que muda é
           // o endereço e o método. Dois formulários divergiriam no primeiro
@@ -879,8 +903,10 @@ async function desenharPainel(i, id){
             headers:{"Content-Type":"application/json"},
             // ⚑ CAMPO ESCONDIDO NÃO VIAJA: um valor digitado antes de trocar
             // o tipo viraria aditivo de valor num aditivo de prazo.
-            body: JSON.stringify({numero: els("a-num").value, tipo,
-              valor: mostra.valor ? els("a-valor").value : 0,
+            body: JSON.stringify({numero: els("a-num").value,
+              valor_acrescimo: tem("a-tem-acrescimo") ? els("a-acrescimo").value : 0,
+              valor_supressao: tem("a-tem-supressao") ? els("a-supressao").value : 0,
+              valor_reajuste: tem("a-tem-reajuste") ? els("a-reajuste").value : 0,
               dias: vig ? els("a-dias").value : 0,
               nova_vigencia_fim: (vig && els("a-vig").value) || null,
               dias_execucao: exec ? els("a-dias-exec").value : 0,
@@ -1513,13 +1539,6 @@ function modoNovaObra(modo){
    todos."* Supressão também é valor — ela REDUZ o contrato, e o servidor
    inverte o sinal sozinho; por isso o rótulo muda, para quem digita não
    precisar lembrar de pôr o menos. #}
-const CAMPOS_DO_ADITIVO = {
-  VALOR:         {valor: true,  prazo: false, rotulo: "Valor acrescido"},
-  PRAZO:         {valor: false, prazo: true},
-  VALOR_E_PRAZO: {valor: true,  prazo: true,  rotulo: "Valor acrescido"},
-  REAJUSTE:      {valor: true,  prazo: false, rotulo: "Valor do reajuste"},
-  SUPRESSAO:     {valor: true,  prazo: false, rotulo: "Valor suprimido"},
-};
 
 {# ⚑ CORRIGIR, E NÃO SÓ APAGAR (08/12/2026). Ele: *"o que pode ser apagado
    é para poder ser editado também. Cadê a lógica de sistema?"* Apagar e
@@ -1531,8 +1550,11 @@ let ADITIVO_EM_EDICAO = null;
 
 function sairDaEdicao(){
   ADITIVO_EM_EDICAO = null;
-  ["a-num","a-valor","a-dias","a-dias-exec","a-vig","a-termino","a-ass","a-obj"]
+  ["a-num","a-acrescimo","a-supressao","a-reajuste","a-dias","a-dias-exec",
+   "a-vig","a-termino","a-ass","a-obj"]
     .forEach(c => { if (els(c)) els(c).value = ""; });
+  ["a-tem-acrescimo","a-tem-supressao","a-tem-reajuste","a-tem-exec","a-tem-vig"]
+    .forEach(c => { if (els(c)) els(c).checked = false; });
   if (els("a-salvar")) els("a-salvar").textContent = "Registrar aditivo";
   if (els("a-cancelar")) els("a-cancelar").style.display = "none";
   if (els("a-titulo-form")) els("a-titulo-form").textContent = "Novo aditivo";
@@ -1542,20 +1564,26 @@ function sairDaEdicao(){
 function abrirAditivoParaEditar(a){
   if (!a) return;
   ADITIVO_EM_EDICAO = a.id;
-  const porDia = (c, v) => { if (els(c)) els(c).value = v || ""; };
-  porDia("a-num", a.numero);
-  els("a-tipo").value = a.tipo || "VALOR";
-  // De que prazo este aditivo é? As DATAS respondem — é por isso que elas são
-  // duas colunas e não uma chavinha.
-  els("a-prazode").value = (a.nova_data_termino && a.nova_vigencia_fim) ? "AMBOS"
-                         : a.nova_vigencia_fim ? "VIGENCIA" : "EXECUCAO";
-  porDia("a-valor", a.valor ? String(a.valor).replace(".", ",") : "");
-  porDia("a-dias", a.dias || "");
-  porDia("a-dias-exec", a.dias_execucao || "");
-  porDia("a-vig", a.nova_vigencia_fim);
-  porDia("a-termino", a.nova_data_termino);
-  porDia("a-ass", a.data_assinatura);
-  porDia("a-obj", a.objeto);
+  const num = v => (v ? String(v).replace(".", ",") : "");
+  const por = (c, v) => { if (els(c)) els(c).value = v || ""; };
+  const marcar = (c, v) => { if (els(c)) els(c).checked = !!v; };
+  por("a-num", a.numero);
+  por("a-ass", a.data_assinatura);
+  // ⚑ O QUE ESTE ADITIVO TEM se lê do que está PREENCHIDO — é por isso que
+  // cada parte tem a sua coluna, e não uma caixinha de tipo.
+  marcar("a-tem-acrescimo", a.valor_acrescimo);
+  marcar("a-tem-supressao", a.valor_supressao);
+  marcar("a-tem-reajuste", a.valor_reajuste);
+  marcar("a-tem-exec", a.nova_data_termino || a.dias_execucao);
+  marcar("a-tem-vig", a.nova_vigencia_fim || a.dias);
+  por("a-acrescimo", num(a.valor_acrescimo));
+  por("a-supressao", num(a.valor_supressao));
+  por("a-reajuste", num(a.valor_reajuste));
+  por("a-dias-exec", a.dias_execucao || "");
+  por("a-termino", a.nova_data_termino);
+  por("a-dias", a.dias || "");
+  por("a-vig", a.nova_vigencia_fim);
+  por("a-obj", a.objeto);
   els("a-salvar").textContent = "Salvar alterações";
   els("a-cancelar").style.display = "";
   if (els("a-titulo-form")) {
@@ -1566,21 +1594,22 @@ function abrirAditivoParaEditar(a){
   els("a-num").focus();
 }
 
+
 function aditivoPeloTipo(){
-  const m = CAMPOS_DO_ADITIVO[els("a-tipo").value] || {};
+  const tem = c => els(c) && els(c).checked;
   const ver = (caixa, mostrar) => {
     const e = els(caixa);
     if (e) e.style.display = mostrar ? "" : "none";
   };
-  const de = els("a-prazode") ? els("a-prazode").value : "EXECUCAO";
-  ver("a-c-valor", m.valor);
-  ver("a-c-prazode", m.prazo);
-  ver("a-c-exec", m.prazo && de !== "VIGENCIA");
-  ver("a-c-termino", m.prazo && de !== "VIGENCIA");
-  ver("a-c-dias", m.prazo && de !== "EXECUCAO");
-  ver("a-c-vig", m.prazo && de !== "EXECUCAO");
-  if (els("a-r-valor")) els("a-r-valor").textContent = m.rotulo || "Valor";
+  ver("a-c-acrescimo", tem("a-tem-acrescimo"));
+  ver("a-c-supressao", tem("a-tem-supressao"));
+  ver("a-c-reajuste", tem("a-tem-reajuste"));
+  ver("a-c-exec", tem("a-tem-exec"));
+  ver("a-c-termino", tem("a-tem-exec"));
+  ver("a-c-dias", tem("a-tem-vig"));
+  ver("a-c-vig", tem("a-tem-vig"));
 }
+
 
 {# ⚑ APAGAR O ADITIVO REGISTRADO ERRADO. Ele: *"registrei um aditivo numa
    determinada obra, mas eu fiz errado e não consigo excluir."*

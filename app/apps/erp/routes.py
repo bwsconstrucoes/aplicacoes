@@ -7193,6 +7193,9 @@ def api_obra(obra_id: int):
             dados["valor_vigente"] = round(float(obra.valor_contrato or 0) + acrescimo, 2)
             dados["aditivos"] = [{
                 "id": a.id, "numero": a.numero, "tipo": a.tipo, "valor": float(a.valor),
+                "valor_acrescimo": float(a.valor_acrescimo or 0),
+                "valor_supressao": float(a.valor_supressao or 0),
+                "valor_reajuste": float(a.valor_reajuste or 0),
                 "dias": a.dias, "objeto": a.objeto,
                 "dias_execucao": a.dias_execucao,
                 "data_assinatura": a.data_assinatura.isoformat() if a.data_assinatura else None,
@@ -7240,15 +7243,17 @@ def api_obra_responsaveis(obra_id: int):
 def api_aditivo(obra_id: int):
     from decimal import Decimal
     from datetime import date as _date
+    from app.apps.erp.core import aditivos as _ad
     from app.apps.erp.core.comum.auditoria import registrar_evento
     from app.apps.erp.db.models.cadastros import Obra, ObraAditivo
+    # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
+    # (migração 141, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
+    # pode ter supressão, pode ter vigência, execução."*
     d = request.get_json(silent=True) or {}
     numero = (d.get("numero") or "").strip()
-    tipo = (d.get("tipo") or "VALOR").upper()
     if not numero:
         return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
-    if tipo not in ("VALOR", "PRAZO", "VALOR_E_PRAZO", "REAJUSTE", "SUPRESSAO"):
-        return jsonify({"ok": False, "erro": f"Tipo inválido: {tipo}"}), 400
     try:
         with get_session() as s:
             from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
@@ -7257,9 +7262,15 @@ def api_aditivo(obra_id: int):
             obra = s.get(Obra, obra_id)
             if obra is None:
                 return jsonify({"ok": False, "erro": "Obra não encontrada."}), 404
-            valor = Decimal(str(d.get("valor") or 0).replace(".", "").replace(",", "."))
-            if tipo == "SUPRESSAO" and valor > 0:
-                valor = -valor                      # supressão reduz o contrato
+            # As três partes são POSITIVAS; o `valor` é o LÍQUIDO, que é o
+            # que soma no contrato vigente.
+            def _dinheiro(c):
+                return abs(Decimal(str(d.get(c) or 0)
+                                   .replace(".", "").replace(",", ".")))
+            acrescimo = _dinheiro("valor_acrescimo")
+            supressao = _dinheiro("valor_supressao")
+            reajuste = _dinheiro("valor_reajuste")
+            valor = _ad.liquido(acrescimo, supressao, reajuste)
             nova_vig = (_date.fromisoformat(d["nova_vigencia_fim"])
                         if d.get("nova_vigencia_fim") else None)
             # ⚑ O PRAZO DE EXECUÇÃO É OUTRO (migração 140, 08/12/2026). Ele:
@@ -7269,8 +7280,14 @@ def api_aditivo(obra_id: int):
             # quando se TRABALHA — e é a execução que o diário conta.
             novo_termino = (_date.fromisoformat(d["nova_data_termino"])
                             if d.get("nova_data_termino") else None)
+            tipo = _ad.tipo_pelo_conteudo(
+                acrescimo, supressao, reajuste,
+                bool(novo_termino or d.get("dias_execucao")),
+                bool(nova_vig or d.get("dias")))
             novo = ObraAditivo(
                 obra_id=obra.id, numero=numero, tipo=tipo, valor=valor,
+                valor_acrescimo=acrescimo, valor_supressao=supressao,
+                valor_reajuste=reajuste,
                 dias=int(d.get("dias") or 0), nova_vigencia_fim=nova_vig,
                 dias_execucao=int(d.get("dias_execucao") or 0),
                 nova_data_termino=novo_termino,
@@ -7327,23 +7344,34 @@ def api_aditivo_editar(obra_id: int, aditivo_id: int):
 
     from app.apps.erp.core import aditivos as svc
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
+    # (migração 141, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
+    # pode ter supressão, pode ter vigência, execução."*
     d = request.get_json(silent=True) or {}
     numero = (d.get("numero") or "").strip()
-    tipo = (d.get("tipo") or "VALOR").upper()
     if not numero:
         return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
-    if tipo not in ("VALOR", "PRAZO", "VALOR_E_PRAZO", "REAJUSTE", "SUPRESSAO"):
-        return jsonify({"ok": False, "erro": f"Tipo inválido: {tipo}"}), 400
     try:
-        valor = Decimal(str(d.get("valor") or 0).replace(".", "").replace(",", "."))
-        if tipo == "SUPRESSAO" and valor > 0:
-            valor = -valor                      # supressão reduz o contrato
+        def _dinheiro(c):
+            return abs(Decimal(str(d.get(c) or 0)
+                               .replace(".", "").replace(",", ".")))
+        acrescimo = _dinheiro("valor_acrescimo")
+        supressao = _dinheiro("valor_supressao")
+        reajuste = _dinheiro("valor_reajuste")
+        valor = svc.liquido(acrescimo, supressao, reajuste)
         dia = lambda c: (_date.fromisoformat(d[c]) if d.get(c) else None)  # noqa: E731
+        tipo = svc.tipo_pelo_conteudo(
+            acrescimo, supressao, reajuste,
+            bool(d.get("nova_data_termino") or d.get("dias_execucao")),
+            bool(d.get("nova_vigencia_fim") or d.get("dias")))
         with get_session() as s:
             usuario = _usuario_logado(s)
             exigir_obra_no_escopo(s, usuario, obra_id)
             r = svc.editar(s, obra_id, aditivo_id, {
                 "numero": numero, "tipo": tipo, "valor": valor,
+                "valor_acrescimo": acrescimo, "valor_supressao": supressao,
+                "valor_reajuste": reajuste,
                 "dias": int(d.get("dias") or 0),
                 "dias_execucao": int(d.get("dias_execucao") or 0),
                 "nova_vigencia_fim": dia("nova_vigencia_fim"),

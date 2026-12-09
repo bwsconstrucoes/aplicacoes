@@ -25,6 +25,7 @@ obra usam.
 """
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Optional
 
 from sqlalchemy import text
@@ -100,7 +101,8 @@ def apagar(s: Session, obra_id: int, aditivo_id: int,
     volta — ou não volta — por conta própria.
     """
     a = s.execute(text("""
-        SELECT id, numero, tipo, valor, dias, dias_execucao, nova_vigencia_fim,
+        SELECT id, numero, tipo, valor, valor_acrescimo, valor_supressao,
+               valor_reajuste, dias, dias_execucao, nova_vigencia_fim,
                nova_data_termino, objeto, data_assinatura, anexo_id
           FROM obra_aditivos WHERE id = :a AND obra_id = :o"""),
         {"a": aditivo_id, "o": obra_id}).mappings().first()
@@ -154,8 +156,54 @@ def apagar(s: Session, obra_id: int, aditivo_id: int,
     }
 
 
-CAMPOS_EDITAVEIS = ("numero", "tipo", "valor", "dias", "dias_execucao",
-                    "nova_vigencia_fim", "nova_data_termino",
+PARTES_DE_VALOR = ("valor_acrescimo", "valor_supressao", "valor_reajuste")
+
+
+def liquido(acrescimo: Any, supressao: Any, reajuste: Any) -> Decimal:
+    """O que o aditivo soma no contrato: acréscimo + reajuste - supressão.
+
+    ⚑ AS TRÊS PARTES SÃO POSITIVAS e quem subtrai é esta conta (migração
+    141). Antes a supressão era gravada NEGATIVA, e isso impedia um aditivo
+    de ter acréscimo E supressão ao mesmo tempo — havia um valor só.
+    """
+    def n(x: Any) -> Decimal:
+        return abs(Decimal(str(x or 0)))
+
+    return n(acrescimo) + n(reajuste) - n(supressao)
+
+
+def tipo_pelo_conteudo(acrescimo: Any, supressao: Any, reajuste: Any,
+                       tem_execucao: bool, tem_vigencia: bool) -> str:
+    """O rótulo curto, DERIVADO do que o aditivo tem.
+
+    ⚠️ `tipo` deixou de MANDAR e passou a DESCREVER (09/12/2026). Ele era uma
+    caixinha única — VALOR, PRAZO, VALOR_E_PRAZO, REAJUSTE, SUPRESSAO — e
+    decidia quais campos existiam. Um documento que acresce um serviço,
+    suprime outro e ainda estica a vigência não cabia em caixinha nenhuma.
+
+    Continua existindo porque a tela, os relatórios e os aditivos antigos o
+    leem. O que mudou é quem o escreve: agora é o conteúdo.
+    """
+    def tem(x: Any) -> bool:
+        return bool(x) and Decimal(str(x)) != 0
+
+    prazo = bool(tem_execucao or tem_vigencia)
+    valores = [t for t, x in (("acrescimo", acrescimo), ("supressao", supressao),
+                              ("reajuste", reajuste)) if tem(x)]
+    if not valores:
+        return "PRAZO" if prazo else "VALOR"
+    if prazo:
+        return "VALOR_E_PRAZO"
+    if valores == ["supressao"]:
+        return "SUPRESSAO"
+    if valores == ["reajuste"]:
+        return "REAJUSTE"
+    return "VALOR"
+
+
+CAMPOS_EDITAVEIS = ("numero", "tipo", "valor", "valor_acrescimo",
+                    "valor_supressao", "valor_reajuste", "dias",
+                    "dias_execucao", "nova_vigencia_fim", "nova_data_termino",
                     "data_assinatura", "objeto")
 
 
@@ -175,7 +223,8 @@ def editar(s: Session, obra_id: int, aditivo_id: int, dados: dict[str, Any],
     QUEM manda na data é outro aditivo, esta edição não encosta nela.
     """
     atual = s.execute(text("""
-        SELECT id, numero, tipo, valor, dias, dias_execucao, nova_vigencia_fim,
+        SELECT id, numero, tipo, valor, valor_acrescimo, valor_supressao,
+               valor_reajuste, dias, dias_execucao, nova_vigencia_fim,
                nova_data_termino, objeto, data_assinatura
           FROM obra_aditivos WHERE id = :a AND obra_id = :o"""),
         {"a": aditivo_id, "o": obra_id}).mappings().first()
@@ -189,7 +238,10 @@ def editar(s: Session, obra_id: int, aditivo_id: int, dados: dict[str, Any],
 
     s.execute(text("""
         UPDATE obra_aditivos
-           SET numero = :numero, tipo = :tipo, valor = :valor, dias = :dias,
+           SET numero = :numero, tipo = :tipo, valor = :valor,
+               valor_acrescimo = :valor_acrescimo,
+               valor_supressao = :valor_supressao,
+               valor_reajuste = :valor_reajuste, dias = :dias,
                dias_execucao = :dias_execucao,
                nova_vigencia_fim = :nova_vigencia_fim,
                nova_data_termino = :nova_data_termino,

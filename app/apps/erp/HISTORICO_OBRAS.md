@@ -33,6 +33,53 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 09/12/2026 — UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 141)
+
+⚠️ **TEM MIGRAÇÃO (141): apertar "Aplicar atualizações do banco" no mesmo
+momento da publicação.**
+
+Ele, com um documento na mão:
+
+> *"Não tem limite para o que pode ser colocado dentro do aditivo. Aí eu
+> recebi um agora que é valor, acréscimo de valor e vigência. Então, um único
+> aditivo ele pode ter acréscimo, pode ter supressão, pode ter vigência,
+> execução, enfim, pode ser de várias formas."*
+
+**O QUE ESTAVA ERRADO:** `tipo` era UMA caixinha (VALOR, PRAZO,
+VALOR_E_PRAZO, REAJUSTE, SUPRESSAO) e **ela decidia quais campos existiam**.
+Um documento que acresce um serviço, suprime outro e ainda estica a vigência
+não cabia em caixinha nenhuma — teria de virar dois ou três aditivos, o que
+**é mentira**: é um documento só, com um número só.
+
+⚠️ **E repare que o conserto de ONTEM piorou isso.** Em 08/12 eu liguei os
+campos ao tipo, atendendo *"se eu boto prazo, abrir os campos de data"* — e
+ao fazer isso transformei uma caixinha decorativa numa **trava**. A lição:
+quando a regra é "mostre só o que faz sentido", a pergunta seguinte é
+**"e quantos deles podem valer ao mesmo tempo?"**
+
+**Como ficou:** marca-se **o que o aditivo tem** (acréscimo, supressão,
+reajuste, prazo de execução, prazo de vigência), em qualquer combinação, e só
+os campos marcados aparecem — e só eles viajam.
+
+| Coluna | O que guarda |
+|---|---|
+| `valor_acrescimo` | quanto acresce, **sempre positivo** |
+| `valor_supressao` | quanto suprime, **sempre positivo** — quem subtrai é a conta |
+| `valor_reajuste` | quanto reajusta, **sempre positivo** |
+| `valor` | **o LÍQUIDO** = acréscimo + reajuste − supressão |
+
+⚑ **`valor` continua sendo o líquido de propósito:** é ele que a soma do
+contrato vigente usa, em cinco lugares (lista de obras, KPI, ficha, relatório
+e medição). Mudar o significado dele obrigaria a mexer nos cinco e quebraria
+o que já está gravado.
+
+⚑ **`tipo` deixou de MANDAR e passou a DESCREVER** — é derivado do conteúdo.
+Fica porque a tela, os relatórios e os aditivos antigos o leem.
+
+**O que já estava gravado:** a supressão era gravada NEGATIVA; virou supressão
+positiva, e o líquido não mudou. Nenhum valor de contrato se altera.
+
+
 ### 08/12/2026 (tarde) — o cadastro da obra abre POR CIMA do diário, não em outra aba
 
 Ele: *"quando eu clico abrir o cadastro desta obra, ele está abrindo uma nova

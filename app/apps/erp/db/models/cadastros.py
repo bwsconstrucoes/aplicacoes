@@ -710,7 +710,20 @@ class ObraAditivo(Base):
     obra_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("obras.id"), nullable=False)
     numero: Mapped[str] = mapped_column(Text, nullable=False)
     tipo: Mapped[str] = mapped_column(Text, nullable=False)
+    # ⚑ O LÍQUIDO (acréscimo + reajuste - supressão). É ele que soma no valor
+    # vigente do contrato, em cinco lugares — por isso continua existindo
+    # depois da migração 141, que separou as PARTES.
     valor: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    # ⚠️ UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 141, 09/12/2026).
+    # Ele: *"um único aditivo ele pode ter acréscimo, pode ter supressão, pode
+    # ter vigência, execução."* As três são sempre POSITIVAS; quem subtrai é
+    # a conta do líquido.
+    valor_acrescimo: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False, default=0)
+    valor_supressao: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False, default=0)
+    valor_reajuste: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False, default=0)
     # ⚠️ PRAZO DE VIGÊNCIA E PRAZO DE EXECUÇÃO SÃO COISAS DIFERENTES, e a
     # distinção entrou na migração 140 (08/12/2026). Vigência é até quando o
     # CONTRATO vale; execução é até quando se TRABALHA — e é a execução que o
