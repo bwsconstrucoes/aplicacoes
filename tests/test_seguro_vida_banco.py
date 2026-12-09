@@ -53,6 +53,16 @@ def test_entra_quem_esteve_contratado_no_mes_e_agrupa_por_projeto(sessao_real):
     sem_g = next(g for g in d["grupos"] if g["sem_projeto"])
     assert sem_g["obras_sem_projeto"] == ["SEG-2"]
     assert d["grupos"][-1]["sem_projeto"], "o grupo sem projeto vem por último"
+    # 09/12/2026 — ele: "na ausência da data de admissão, usar a data de início"
+    # (o prestador não tem admissão). Vale para entrar e para a coluna.
+    prest = Colaborador(nome="FABI PRESTADORA", cpf="71460238001", obra_id=com.id,
+                        data_inicio=ini - timedelta(days=30), situacao="ATIVO",
+                        vinculo="PRESTADOR")
+    s.add(prest)
+    s.flush()
+    d2 = seguro_vida.montar(s, None, [prest.id], comp)
+    assert d2["total"] == 1
+    assert d2["grupos"][0]["pessoas"][0]["admissao"] == (ini - timedelta(days=30)).strftime("%d/%m/%Y")
     # só quem a tela mandou (os filtros e as caixinhas desmarcadas)
     assert seguro_vida.montar(s, None, ids[:1], comp)["total"] == 1
     # os arquivos saem

@@ -129,7 +129,7 @@ def _mes_br(competencia: date) -> str:
 
 
 COLUNAS = (("nome", "Nome"), ("cpf", "CPF"), ("nascimento", "Nascimento"),
-           ("funcao", "Função"), ("obra", "Obra"), ("admissao", "Admissão"))
+           ("funcao", "Função"), ("obra", "Obra"), ("admissao", "Admissão ou início"))
 
 
 def excel(dados: dict[str, Any], empresa: str = "") -> bytes:
