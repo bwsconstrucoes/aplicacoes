@@ -13376,6 +13376,46 @@ def api_colaboradores():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/dp/seguro-vida", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida():
+    """09/12/2026: o relatório do seguro de vida por projeto (`core/seguro_vida`).
+    Recebe as pessoas que os filtros da tela de Colaboradores deixaram e a
+    competência; devolve a pré-visualização, ou o Excel/PDF. O alcance de quem
+    pede é conferido lá dentro (as obras do Pessoal)."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        comp_txt = str(d.get("competencia") or "").strip()
+        competencia = (_date.fromisoformat(comp_txt[:7] + "-01") if comp_txt
+                       else seguro_vida.competencia_padrao())
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            dados = seguro_vida.montar(s, usuario, d.get("ids") or [], competencia)
+        formato = str(d.get("formato") or "").lower()
+        empresa = str(d.get("empresa") or "")[:80]
+        if formato in ("xlsx", "pdf"):
+            conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
+                        else seguro_vida.pdf(dados, empresa))
+            nome = f"seguro-de-vida-{competencia:%Y-%m}.{formato}"
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = f'attachment; filename="{nome}"'
+            return resp
+        return jsonify({"ok": True, **dados})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível (use AAAA-MM)."}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha no relatório do seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/convencoes", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao(GET="ver_pessoal", POST="editar_colaboradores")

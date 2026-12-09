@@ -6142,7 +6142,7 @@ def test_as_subtelas_ficam_AGRUPADAS_POR_ASSUNTO(app):
 
     assert [s[0] for s in web.SUBTELAS_DA_FOLHA] == [
         "importar", "auxilios", "diaristas", "dc", "avulso", "gratificados", "viasp",
-        "pagamento",  # pagamentos
+        "pagamento", "historico",  # pagamentos (o histórico desde 09/12/2026)
         "colaboradores", "ponto", "calendario", "rateio"]      # base
 
     # E cada uma declara a que grupo pertence — é o que a faixa de abas desenha.

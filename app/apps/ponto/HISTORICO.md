@@ -3,6 +3,29 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+
+## 09/12/2026 — Horários desconsiderados no ranking (falha do sistema) — SEM MIGRAÇÃO (no ramo)
+
+O dono: *"teve um determinado dia, 11/11, a primeira batida, houve um problema no sistema de ponto (…) isso acaba
+afetando o ranking (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) se em algum outro
+momento houver algum problema do tipo, eu determinar: essa batida aqui desconsidera do ranking. E isso seria replicado
+para todo mundo."*
+
+- **Na tela Ponto › Qualidade** (quem configura o ponto): "⏸️ Horários desconsiderados no ranking" → "＋ desconsiderar
+  um horário…" (dia, das, às, o que aconteceu); cada um aparece com o ✕ para voltar a contar.
+- **Dentro do horário, para TODO MUNDO, nada conta no ranking:** a batida que faltou (o dia em que só isso deu errado
+  conta como dia em dia), o ajuste pedido para aquele horário, a batida incluída por ajuste, a foto que não saiu e a
+  batida fora da obra. A falta do dia inteiro NÃO é perdoada por uma janela de horas (só se a janela cobrir todas as
+  batidas previstas do dia). **A folha não muda** — a falta continua falta até alguém ajustar.
+- `qualidade.janelas` / `incluir_janela` / `remover_janela` (em `ponto.parametros`, "qualidade.janelas_desconsideradas");
+  `avaliar_dias` e `_ajustes_pedidos` recebem as janelas (lidas uma vez por conta do grupo). Mudar uma janela limpa a
+  guarda de 10 min e apaga o ranking guardado do mês dela — a linha do ranking refaz na volta seguinte (6h–20h).
+  Rotas `GET/POST /erp/api/ponto/qualidade/janelas` (ver / configurar_ponto) e `…/janelas/<id>/remover`.
+- **O caso do dono, a fazer por ele:** cadastrar **11/11, das 06:00 às 08:30** (ou o horário exato da falha).
+- Testes: `test_o_horario_desconsiderado_nao_conta_no_ranking_puro`, `test_o_horario_desconsiderado_no_ranking_da_gestao`;
+  conferido no navegador.
+
+
 ## 07/12/2026 — (feito pelo chat de Obras, a pedido do dono) Três bombas de calendário desarmadas
 
 **Nada no código do Ponto mudou. O calendário andou.** Em 07/12 (uma
@@ -554,6 +577,31 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 (Administrador, Diretor financeiro, DP). O conteúdo é o bloco `mensagensDaPessoa` do `erp_base.html` — o mesmo
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
+
+## 01/12/2026 (13) — Todos os relatórios em Excel, um botão só — SEM MIGRAÇÃO
+
+O dono, depois de gerar o relatório de HE quebradas: *"continua saindo sem a aba solicitada. Não é porque você está
+gerando um CSV? Inclusive prefiro que saiam todos os relatórios em Excel (…) não precisa dos dois botões, basta um em
+Excel"*. Era isso: o "⬇️ Baixar planilha" acima da tabela montava um CSV no navegador, com a tabela da tela; o Excel
+com a aba de soma só vinha pelo outro botão, "Só esta aba (Excel)".
+
+- **Um botão só:** "⬇️ Baixar planilha (Excel)". No fechamento, baixa o Excel completo da parte (as somas por pessoa
+  primeiro; na visão do calendário, o Excel das horas extras por obra); o "Só esta aba (Excel)" saiu. Nos outros
+  relatórios (faltas, horas extras, ausências, banco), as mesmas colunas e linhas da tela, em .xlsx montado no
+  servidor (`core/planilha.py`, rota `POST /erp/api/ponto/relatorios/planilha`): título, cabeçalho em negrito,
+  número como número (o zero à esquerda do ID fica texto).
+- **"Exportar mês" do Espelho:** em Excel (`/erp/api/ponto/exportar.xlsx`, horas em decimal como número). A rota CSV
+  continua (não é mais oferecida na tela).
+- **Ineficiência vista de passagem, não mexida:** o "Exportar mês" monta o espelho pessoa a pessoa sem o lote (uma
+  leva de consultas por pessoa); com centenas de pessoas, demora. O Quadro e os relatórios já usam o lote.
+- Teste: `test_os_relatorios_saem_em_excel`; conferido no navegador (as duas saídas).
+
+## 01/12/2026, 11h31 (Fortaleza) — PUBLICADO (9) a (12) (com o "pode" do dono; `main` em `0278a730`) — SEM MIGRAÇÃO
+
+Corrigir o abono da declaração, a aba "Ant - Faltas por pessoa", a trava da compensação em dia normal (com o
+"Cancelar a compensação…" no pedido) e as somas por pessoa na tela do fechamento. Suíte: só os testes que dependem da
+data (os mesmos da `main` antes). **Pendente com o dono:** o formato da soma das quebradas — hoje uma linha por pessoa
+e tipo de hora extra; ele pode preferir uma linha por pessoa com colunas 50/70/100.
 
 ## 01/12/2026 (12) — As somas por pessoa também NA TELA do fechamento — SEM MIGRAÇÃO
 

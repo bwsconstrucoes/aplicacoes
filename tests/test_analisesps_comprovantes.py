@@ -144,9 +144,10 @@ def test_o_pedido_ao_robo_diz_EXPLICITAMENTE_que_nao_e_ensaio(monkeypatch):
         "sem isto o robô roda em ensaio e a tela mente para quem usa")
 
 
-def test_WhatsApp_fica_DESLIGADO_a_partir_desta_tela(monkeypatch):
-    """Mandar mensagem para fornecedor é efeito para fora da empresa, e
-    ninguém pediu isso a partir daqui."""
+def test_o_aviso_de_pagamento_a_quem_pediu_a_SP_vai_LIGADO(monkeypatch):
+    """09/12/2026: a "Informação de Pagamento" vai para quem pediu a SP (gente
+    da BWS), não para o fornecedor. Desligada, a baixa feita por esta tela não
+    avisava ninguém — um colaborador reclamou que não recebia."""
     capturado = {}
     import sys
     import types
@@ -156,7 +157,7 @@ def test_WhatsApp_fica_DESLIGADO_a_partir_desta_tela(monkeypatch):
     monkeypatch.setitem(sys.modules, "app.apps.baixabradesco.core", falso)
 
     comprovantes._mandar_ao_robo(b"%PDF-", "comprovante.pdf")
-    assert capturado["opcoes"]["enviar_whatsapp"] is False
+    assert capturado["opcoes"]["enviar_whatsapp"] is True
 
 
 def test_resposta_em_ENSAIO_nunca_vira_BAIXADO():

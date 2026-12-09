@@ -162,7 +162,52 @@ def montar(ano: int, mes: int, qual: str = "quinzena", empresa: str = "") -> dic
     for l in linhas:
         if l["saiu"]:
             l["motivos"] = ["sem diária a receber na conta de hoje (ponto corrigido?)"]
-    return fcomp.finalizar(base, linhas, selecao(ano, mes, tipo, empresa))
+    return completar_com_a_conta(fcomp.finalizar(base, linhas, selecao(ano, mes, tipo, empresa)),
+                                 calculado)
+
+
+# O QUE A TELA DOS DIARISTAS MOSTRA, AQUI TAMBÉM (08/12/2026). O dono: *"A tela
+# complementar de diaristas ela está diferente da tela de diaristas original. Tem uma
+# série de informações que não tem, por exemplo, quantidade de dias (…) tem gente que
+# não recebeu nada da vez anterior e a gente precisa checar por completo. (…) o nome,
+# a gente não consegue clicar o nome e abrir o cadastro dele."*
+FORA_DA_CONTA = (
+    ("sem_cadastro", "batem ponto e não estão no cadastro"),
+    ("impossivel", "cadastro incompleto (sem valor da diária ou sem datas)"),
+    ("vigia", "função sem diária (ERP › Configurações › Diárias)"),
+    ("sem_diaria", "sem diária no período (sem presença que gere diária, ou o tipo de cadastro não gera)"),
+)
+
+
+def completar_com_a_conta(montado: dict, calculado: dict) -> dict:
+    """PURA. Põe em cada linha a conta de hoje da pessoa (`detalhe`: dias, diárias,
+    valor da diária, acréscimos, obra do cadastro, dia a dia) e junta quem ficou FORA
+    da conta de hoje e não tinha recebido nada antes (`fora_da_conta`), por motivo —
+    é onde está quem "não recebeu nada" e precisa ser conferido."""
+    por_cpf = {p["cpf"]: p for p in calculado.get("pessoas") or []}
+    na_lista = set()
+    for l in montado.get("pessoas") or []:
+        l["detalhe"] = por_cpf.get(l["cpf"])
+        na_lista.add(l["cpf"])
+    fora = []
+    for chave, rotulo in FORA_DA_CONTA:
+        if chave == "sem_cadastro":
+            pessoas = [{"cpf": s["cpf"], "nome": s.get("nome") or "", "dias_no_ponto": s.get("dias"),
+                        "motivos": ["não está no cadastro: sem cadastro não há valor nem obra"]}
+                       for s in calculado.get("sem_cadastro") or []]
+        elif chave == "sem_diaria":
+            pessoas = [p for p in por_cpf.values() if p["cpf"] not in na_lista
+                       and not p.get("impossivel") and not p.get("vigia")
+                       and (p.get("sem_diaria") or not p.get("valor"))]
+        else:
+            pessoas = [p for p in por_cpf.values() if p["cpf"] not in na_lista and p.get(chave)
+                       and (chave == "impossivel" or not p.get("impossivel"))]
+        if pessoas:
+            fora.append({"chave": chave, "rotulo": rotulo,
+                         "pessoas": sorted(pessoas, key=lambda p: (p.get("nome") or "").lower())})
+    montado["fora_da_conta"] = fora
+    montado["quantos_fora_da_conta"] = sum(len(g["pessoas"]) for g in fora)
+    return montado
 
 
 def depois_de_gerar(montado: dict, quem: str = "") -> None:

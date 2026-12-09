@@ -19,6 +19,9 @@ def test_o_TEXTO_da_linha_de_baixo_do_nome():
     assert t(so_inicio) == "SERVENTE · Diária · início 10/11/2026"
     assert t({"cargo": "", "contrato": "", "admissao": None, "inicio": None}) == ""
     assert t(None) == ""
+    # 09/12/2026: o desligamento também.
+    saiu = {**clt, "saida": dt.date(2026, 11, 30)}
+    assert t(saiu) == "PEDREIRO · CLT · admissão 03/02/2025 · desligamento 30/11/2026"
 
 
 @pytest.mark.banco
