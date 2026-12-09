@@ -387,6 +387,7 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Quais faltas parciais deste fechamento são provavelmente batida esquecida? 🔒 (Fechamento › Conferência: "⏱️ PROVÁVEL BATIDA ESQUECIDA … NÃO DESCONTADA" = número ímpar de batidas no dia, fora do desconto até alguém conferir; o quadro "Para conferir" diz quantas; ligando "Descontar também as prováveis batidas esquecidas" elas voltam às faltas, marcadas; desde 01/12/2026. ⚠️ "provável" — o sistema não sabe se a pessoa trabalhou; com número par, como só a manhã, pode ser meia falta de verdade)
 - A falta parcial do Fulano no dia X foi de manhã ou de tarde? 🔒 (o nome diz: "Falta parcial (manhã)", "(tarde)", "(noite)" ou "(dia todo)" — o período da escala que ficou sem uma das pontas batidas; no calendário, a letra M/T/N; desde 01/12/2026)
 - O abono da declaração do Fulano foi corrigido? Por quem, de quanto para quanto? 🔒 (o pedido mostra "Abono corrigido pelo DP": o que era, o que ficou, quem, quando e o motivo; desde 01/12/2026)
+- Que horários foram tirados do ranking por falha do sistema, e por quem? 🔒 (Ponto › Qualidade › "Horários desconsiderados no ranking": dia, das/às, o motivo e quem cadastrou; dentro deles, batida faltando, ajuste, foto e batida fora da obra não contam no ranking de ninguém — a folha não muda; desde 09/12/2026)
 - Alguém tentou bater ponto e foi recusado por causa do celular? Quem, quando? 🔒 (alerta "Tentou bater por celular não liberado": por pessoa e dia, com o código do aparelho; aparelho pendente, bloqueado, vencido ou desconhecido; desde 30/11/2026 — as recusas de antes estão gravadas, mas só aparecem no alerta se caírem na janela dele)
 - Alguma batida de vigia está no dia errado (a manhã do plantão contada como saída da noite de folga)? 🔒 (não há lista pronta; o DP aperta Ponto › Pessoas › "🔄 Refazer o dia das batidas de todos os vigias" e a resposta diz quantas batidas mudaram e de quem — últimos 62 dias, mês fechado não muda; desde 30/11/2026. O sistema ainda NÃO sabe responder "quais estão erradas" sem refazer)
 - Que permutas de plantão foram lançadas ou aprovadas este mês? 🔒 ⚠️ (pedidos "Permuta de plantão" — compensação com subtipo PERMUTA e o colega; aprovada, os dois lados estão aprovados; as de antes de 31/10 são "Troca de plantão com …"; "este mês" = mês das noites, não do pedido)
@@ -3859,3 +3860,22 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Se um aditivo gravado ANTES de 08/12/2026 era de execução ou de vigência —
   até essa data havia um campo só, e tudo caiu em vigência. Obra cujo término
   tenha ficado errado precisa de correção à mão no cadastro.
+
+## Seguro de vida por projeto (09/12/2026)
+
+- Quantas vidas vão para o seguro de **novembro** no projeto P-01? ⚠️ "novembro" é a **competência**
+  (quem esteve contratado em algum dia do mês), não "quem está ativo hoje".
+- Quem entra no seguro do mês passado da empresa X? *(muda conforme quem pergunta: só as obras que a
+  pessoa alcança no Pessoal)*
+- Quais obras estão sem projeto e por isso caem em "Sem projeto"?
+- Fulano entra no seguro de novembro? Ele saiu em 11/11. *(sim: esteve contratado em algum dia do mês)*
+- Qual o total de vidas do mês, somando todos os projetos?
+- Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
+- Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?
+- Quem definiu à mão a obra do seguro do Fulano, e quando?
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- Quanto custa o seguro de cada projeto: o relatório não tem valor por vida (decisão dele, 09/12/2026).
+- Por qual conta cada projeto paga o boleto: o projeto não guarda a conta (decisão dele, 09/12/2026).
+- Quem foi tirado à mão do relatório de um mês: as caixinhas desmarcadas não ficam gravadas.

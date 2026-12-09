@@ -49,14 +49,17 @@ def obra(sessao_real):
 def _aditivo(s, obra_id, **kw):
     campos = {"numero": "01", "tipo": "VALOR", "valor": 0, "dias": 0,
               "nova_vigencia_fim": None, "objeto": None, "anexo_id": None,
-              "dias_execucao": 0, "nova_data_termino": None}
+              "dias_execucao": 0, "nova_data_termino": None,
+              "valor_acrescimo": 0, "valor_supressao": 0, "valor_reajuste": 0}
     campos.update(kw)
     return s.execute(text(
         "INSERT INTO obra_aditivos (obra_id, numero, tipo, valor, dias, "
         "        nova_vigencia_fim, objeto, anexo_id, dias_execucao, "
-        "        nova_data_termino) "
+        "        nova_data_termino, valor_acrescimo, valor_supressao, "
+        "        valor_reajuste) "
         "VALUES (:o, :numero, :tipo, :valor, :dias, :nova_vigencia_fim, "
-        "        :objeto, :anexo_id, :dias_execucao, :nova_data_termino) "
+        "        :objeto, :anexo_id, :dias_execucao, :nova_data_termino, "
+        "        :valor_acrescimo, :valor_supressao, :valor_reajuste) "
         "RETURNING id"),
         {"o": obra_id, **campos}).scalar()
 
@@ -227,18 +230,24 @@ def test_o_anexo_nao_e_apagado_junto(sessao_real, obra):
 # ---------------------------------------------------------------------------
 # 4. A TELA: o tipo manda nos campos, e "objeto" virou observação
 # ---------------------------------------------------------------------------
-def test_o_tipo_do_aditivo_decide_os_campos_da_tela():
-    """Ele: *"não tem nenhuma relação do tipo de aditivo com os campos. Era
-    para ter uma correlação (…) não precisa de ter todos."*"""
+def test_o_que_o_aditivo_TEM_decide_os_campos_da_tela():
+    """Ele, duas vezes. Primeiro: *"não tem nenhuma relação do tipo de aditivo
+    com os campos (…) não precisa de ter todos."* Depois, com um documento na
+    mão: *"não tem limite para o que pode ser colocado dentro do aditivo (…)
+    um único aditivo ele pode ter acréscimo, pode ter supressão, pode ter
+    vigência, execução."*
+
+    ⚠️ Por isso a caixinha de TIPO saiu: ela obrigava a escolher um só.
+    """
     from pathlib import Path
 
     tela = (Path(__file__).resolve().parents[1]
             / "app/apps/erp/templates/erp_obras.html").read_text(encoding="utf-8")
-    assert "const CAMPOS_DO_ADITIVO" in tela
     assert "function aditivoPeloTipo" in tela
-    # PRAZO não pede valor; VALOR não pede dias nem vigência.
-    assert 'PRAZO:         {valor: false, prazo: true}' in tela
-    assert 'VALOR:         {valor: true,  prazo: false' in tela
+    for caixa in ("a-tem-acrescimo", "a-tem-supressao", "a-tem-reajuste",
+                  "a-tem-exec", "a-tem-vig"):
+        assert caixa in tela, f"falta marcar {caixa}"
+    assert 'id="a-tipo"' not in tela, "a caixinha única de tipo voltou"
 
 
 def test_campo_escondido_nao_viaja_no_aditivo():
@@ -248,7 +257,8 @@ def test_campo_escondido_nao_viaja_no_aditivo():
 
     tela = (Path(__file__).resolve().parents[1]
             / "app/apps/erp/templates/erp_obras.html").read_text(encoding="utf-8")
-    assert 'valor: mostra.valor ? els("a-valor").value : 0' in tela
+    assert 'valor_acrescimo: tem("a-tem-acrescimo")' in tela
+    assert 'valor_supressao: tem("a-tem-supressao")' in tela
     assert 'dias: vig ? els("a-dias").value : 0' in tela
     assert 'dias_execucao: exec ? els("a-dias-exec").value : 0' in tela
 
@@ -359,7 +369,8 @@ def test_a_tela_separa_execucao_de_vigencia():
 
     tela = (Path(__file__).resolve().parents[1]
             / "app/apps/erp/templates/erp_obras.html").read_text(encoding="utf-8")
-    assert "a-prazode" in tela, "falta escolher de que prazo é o aditivo"
+    assert "a-tem-exec" in tela and "a-tem-vig" in tela, (
+        "execução e vigência têm de poder ser marcadas separadamente")
     assert "Novo término da obra" in tela
     assert "Dias de execução" in tela
     assert "nova_data_termino" in tela
@@ -495,3 +506,48 @@ def test_a_janela_de_confirmar_funciona_sem_campos():
             / "app/apps/erp/templates/erp_base.html").read_text(encoding="utf-8")
     assert "function perguntar({titulo, campos = []" in base, (
         "janela que só confirma não tem campo nenhum — o padrão tem de ser []")
+
+
+# ---------------------------------------------------------------------------
+# 8. UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO — migração 142 (09/12/2026)
+#
+# Ele, com um documento na mão: *"não tem limite para o que pode ser colocado
+# dentro do aditivo. (…) recebi um agora que é valor, acréscimo de valor e
+# vigência. Então, um único aditivo ele pode ter acréscimo, pode ter
+# supressão, pode ter vigência, execução, enfim, pode ser de várias formas."*
+# ---------------------------------------------------------------------------
+def test_o_liquido_e_acrescimo_mais_reajuste_menos_supressao():
+    assert svc.liquido(1000, 300, 50) == 750
+    assert svc.liquido(0, 500, 0) == -500
+    # as partes entram sempre positivas; quem subtrai é a conta
+    assert svc.liquido(1000, -300, 0) == 700
+
+
+def test_o_tipo_e_derivado_do_que_o_aditivo_tem():
+    """`tipo` deixou de MANDAR e passou a DESCREVER."""
+    assert svc.tipo_pelo_conteudo(1000, 0, 0, False, False) == "VALOR"
+    assert svc.tipo_pelo_conteudo(0, 500, 0, False, False) == "SUPRESSAO"
+    assert svc.tipo_pelo_conteudo(0, 0, 90, False, False) == "REAJUSTE"
+    assert svc.tipo_pelo_conteudo(0, 0, 0, True, False) == "PRAZO"
+    assert svc.tipo_pelo_conteudo(0, 0, 0, False, True) == "PRAZO"
+    # o caso dele: acréscimo de valor E vigência
+    assert svc.tipo_pelo_conteudo(1000, 0, 0, False, True) == "VALOR_E_PRAZO"
+    # e o que não cabia em caixinha nenhuma: acresce, suprime e estica
+    assert svc.tipo_pelo_conteudo(1000, 300, 0, True, True) == "VALOR_E_PRAZO"
+
+
+def test_acrescimo_e_supressao_no_MESMO_aditivo(sessao_real, obra):
+    """O documento acresce um serviço e suprime outro — é UM documento, com um
+    número só. Antes teria de virar dois aditivos, o que é mentira."""
+    a = _aditivo(sessao_real, obra, numero="03", tipo="VALOR_E_PRAZO",
+                 valor=svc.liquido(10000, 2500, 0),
+                 valor_acrescimo=10000, valor_supressao=2500,
+                 nova_vigencia_fim=_hoje() + timedelta(days=120))
+    sessao_real.flush()
+    linha = sessao_real.execute(text(
+        "SELECT valor, valor_acrescimo, valor_supressao FROM obra_aditivos "
+        " WHERE id = :a"), {"a": a}).mappings().first()
+    assert float(linha["valor_acrescimo"]) == 10000
+    assert float(linha["valor_supressao"]) == 2500
+    assert float(linha["valor"]) == 7500, "o líquido é o que soma no contrato"
+    assert _soma(sessao_real, obra) == 7500

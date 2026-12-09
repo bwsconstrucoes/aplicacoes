@@ -568,6 +568,64 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 09/12/2026 (3) — Seguro de vida: a obra é a do PONTO; quem não bate ponto tem a obra definida à mão e gravada
+
+**Publicado em 09/12/2026, às 10h.** Com a **migração 141** (o dono aperta "Aplicar atualizações do banco"). Na mesma leva: a competência em MM/AAAA (lista de meses).
+
+Ele: *"a lista do seguro precisa se basear na obra do ponto, e não na do cadastro"* e *"as pessoas
+que não baterem ponto precisam ter destaque pra então podermos definir em qual obra elas entram e
+precisa ainda fazer de uma forma que essa informação fique gravada pro mês seguinte. São pessoas com
+menos rotatividade. Precisa definir manual, mas precisa acompanhar."*
+
+- **A obra do seguro, em ordem:**
+  1. a do **ponto** no mês da competência (a obra com mais dias batidos; empate, a mais recente);
+  2. se não bateu ponto, a **definida à mão** (tabela `seguro_obra_definida`, **migração 141**), que
+     vale de um mês para o outro até alguém trocar;
+  3. sem nenhuma das duas, a do **cadastro**, com destaque vermelho "sem ponto no mês — defina a obra".
+- Na janela, um aviso no alto diz quantos não bateram ponto e quantos ainda estão sem obra definida. Cada
+  um tem uma caixinha de obra; escolher grava (com quem e quando), e a pessoa muda de projeto na hora.
+  Quem bateu ponto e tinha definição à mão segue o ponto, e a tela avisa.
+- Rota `POST /erp/api/dp/seguro-vida/obra` (`editar_colaboradores`, alcance da pessoa). Testes:
+  `test_seguro_vida_banco` (manual e mês seguinte) e `test_seguro_vida_ponto_banco` (a obra do ponto).
+- ⚠️ **Migração 141**: apertar "Aplicar atualizações do banco" ao publicar. Sem ela o relatório funciona,
+  mas não grava a escolha, e a tela diz isso.
+
+### 09/12/2026 (2) — O texto do "Mensal" passa a dizer a conta que é feita
+
+Ele: *"em relação à regra do menos 3, mantenha."* A dica embaixo da categoria dizia "o valor vezes os
+dias do mês (30 ou 31)", mas o Análise de SPs paga **dias do mês menos 3** na alimentação e trata o
+"Mensal" do **transporte** como valor do mês, sem multiplicar (decisão dele de 03/10/2026). As duas
+dicas foram corrigidas; o cálculo não mudou. A pendência do e-mail de rescisão cancelado foi
+**encerrada por ele** ("ignora").
+
+### 09/12/2026 — Relatório do seguro de vida por projeto (e o filtro de Empresa em Colaboradores)
+
+**Publicado em 09/12/2026.** Sem migração. Sem admissão (prestador), vale a data de início (pedido dele no mesmo dia).
+
+Ele: *"preciso gerar um relatório para seguro de vida dos colaboradores separado (…) por projeto (…)
+para efeito de apropriação financeira e pagamento correto (…) visualizar isso em tela antes de gerar (…)
+a partir das filtragens eu poderia eliminar alguém."* Cada projeto vai à seguradora e vira um boleto. A
+prévia (imagens de como ficaria) foi aprovada por ele antes da construção: *"CONSTRUA"*.
+
+- **Onde:** Pessoal › Colaboradores, botão **"🛡️ Seguro de vida…"** ao lado do Excel/PDF. Filtro novo
+  **Empresa** na barra lateral (nenhuma marcada = todas), que vale também para a lista.
+- **Quem entra (regra dele):** a competência é o **mês anterior**, trocável na janela. Entra quem esteve
+  contratado em algum dia do mês: início até o último dia, sem saída antes do primeiro. Quem saiu no meio
+  do mês entra, com "(saiu em …)". Os filtros da tela valem (empresa, obra, cargo, vínculo, convenção,
+  pagamento, busca), **menos situação e etapa**, que a regra da competência substitui.
+- **Projeto:** o da obra de cadastro **no mês da competência** (a obra do mês, `colaborador_obra_mes`,
+  quando já calculada; senão a de hoje). Obra sem projeto cai no grupo **"Sem projeto"**, com as obras
+  listadas para ele associar.
+- **Colunas:** nome, CPF, nascimento, função, obra, admissão. Sem valor e sem conta de pagamento (ele:
+  não precisa).
+- **Conferência:** uma janela agrupada por projeto, com uma caixinha por pessoa (desmarcar tira) e a conta
+  de vidas e o resumo se ajustando na hora. **Excel:** aba de resumo e uma aba por projeto. **PDF:** uma
+  seção por projeto, cada uma em página nova, mais o resumo.
+- Código: `core/seguro_vida.py`, rota `POST /erp/api/dp/seguro-vida` (`ver_pessoal`, alcance pelas obras
+  do Pessoal). Custo: duas consultas ao banco, nada de internet.
+- Teste: `tests/test_seguro_vida_banco.py`. Perguntas em `PERGUNTAS.md`. Sem migração. Arquivo
+  compartilhado: `routes.py`.
+
 ### 08/12/2026 — O que o cadastro já tem aparece preenchido e se edita (e o "já está no cadastro" que travava)
 
 **Publicado em 08/12/2026, às 17h40.** Sem migração.

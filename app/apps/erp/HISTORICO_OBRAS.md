@@ -33,6 +33,90 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 09/12/2026 — ⚠️ ABRIR UM PROJETO E SALVAR ESVAZIAVA O PROJETO
+
+Ele: *"não consigo remover uma obra de um projeto."* A queixa era o sintoma
+pequeno; o defeito atrás dela era **silencioso e destrutivo**.
+
+**A causa, e ela é de desenho:** a LISTAGEM de projetos não traz a lista
+nominal das obras — de propósito, porque ela é aberta a quem entra no ERP e
+quem é preso a uma obra não tem por que saber o nome das outras. Só que o
+formulário de editar abria com **o objeto da listagem**. Então `p.obras`
+vinha vazio, e daí:
+
+1. as obras **do próprio projeto** apareciam desmarcadas e **desabilitadas**,
+   com o rótulo "já está em outro projeto" — não dava para desmarcar o que já
+   estava marcado, porque nada estava marcado;
+2. ⚠️ **e salvar dali mandava `obras: []`, o que ESVAZIA o projeto.** Quem
+   abrisse só para corrigir o nome perdia todas as obras dele, **sem aviso**.
+
+**O conserto tem duas metades, e a segunda é a que importa de verdade:**
+
+- o formulário **busca o detalhe** (`GET /erp/api/projetos/<id>`) ao abrir;
+- e a tela **só manda `obras` se a lista tiver vindo**. Sem ela, o projeto é
+  salvo sem tocar em quem está dentro. Mandar lista vazia porque ela não
+  chegou é o que destruía — e um dia a listagem pode voltar a vir sem as
+  obras.
+
+⚑ **A lição:** quando um endereço devolve MENOS do que o outro de propósito
+(aqui, por sigilo), usar o objeto errado não dá erro — dá uma tela que mente.
+E se essa tela grava uma LISTA COMPLETA, o campo que faltou vira apagamento.
+
+
+### 09/12/2026 — UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (migração 142)
+
+⚠️ **ERA A 141 E VIROU 142**, e vale guardar porque é o conflito que o
+`CLAUDE.md` prevê como o mais provável de todos: o chat de **Pessoal**
+publicou uma `141_seguro_obra_definida_a_mao.sql` enquanto esta aqui estava
+pronta no ramo. Os dois arquivos existiriam com o mesmo número e a ordem de
+aplicação ficaria indefinida. Renumerada antes de publicar; **conferir o
+número mais alto NO DISCO, depois de trazer a `main`**, não quando se começa.
+
+⚠️ **TEM MIGRAÇÃO (141): apertar "Aplicar atualizações do banco" no mesmo
+momento da publicação.**
+
+Ele, com um documento na mão:
+
+> *"Não tem limite para o que pode ser colocado dentro do aditivo. Aí eu
+> recebi um agora que é valor, acréscimo de valor e vigência. Então, um único
+> aditivo ele pode ter acréscimo, pode ter supressão, pode ter vigência,
+> execução, enfim, pode ser de várias formas."*
+
+**O QUE ESTAVA ERRADO:** `tipo` era UMA caixinha (VALOR, PRAZO,
+VALOR_E_PRAZO, REAJUSTE, SUPRESSAO) e **ela decidia quais campos existiam**.
+Um documento que acresce um serviço, suprime outro e ainda estica a vigência
+não cabia em caixinha nenhuma — teria de virar dois ou três aditivos, o que
+**é mentira**: é um documento só, com um número só.
+
+⚠️ **E repare que o conserto de ONTEM piorou isso.** Em 08/12 eu liguei os
+campos ao tipo, atendendo *"se eu boto prazo, abrir os campos de data"* — e
+ao fazer isso transformei uma caixinha decorativa numa **trava**. A lição:
+quando a regra é "mostre só o que faz sentido", a pergunta seguinte é
+**"e quantos deles podem valer ao mesmo tempo?"**
+
+**Como ficou:** marca-se **o que o aditivo tem** (acréscimo, supressão,
+reajuste, prazo de execução, prazo de vigência), em qualquer combinação, e só
+os campos marcados aparecem — e só eles viajam.
+
+| Coluna | O que guarda |
+|---|---|
+| `valor_acrescimo` | quanto acresce, **sempre positivo** |
+| `valor_supressao` | quanto suprime, **sempre positivo** — quem subtrai é a conta |
+| `valor_reajuste` | quanto reajusta, **sempre positivo** |
+| `valor` | **o LÍQUIDO** = acréscimo + reajuste − supressão |
+
+⚑ **`valor` continua sendo o líquido de propósito:** é ele que a soma do
+contrato vigente usa, em cinco lugares (lista de obras, KPI, ficha, relatório
+e medição). Mudar o significado dele obrigaria a mexer nos cinco e quebraria
+o que já está gravado.
+
+⚑ **`tipo` deixou de MANDAR e passou a DESCREVER** — é derivado do conteúdo.
+Fica porque a tela, os relatórios e os aditivos antigos o leem.
+
+**O que já estava gravado:** a supressão era gravada NEGATIVA; virou supressão
+positiva, e o líquido não mudou. Nenhum valor de contrato se altera.
+
+
 ### 08/12/2026 (tarde) — o cadastro da obra abre POR CIMA do diário, não em outra aba
 
 Ele: *"quando eu clico abrir o cadastro desta obra, ele está abrindo uma nova

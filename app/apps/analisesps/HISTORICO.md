@@ -12,6 +12,17 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 09/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) o aviso de pagamento a quem pediu a SP vai LIGADO
+
+A tela de Comprovantes mandava a baixa com `enviar_whatsapp: False` desde
+13/09, para "não mandar mensagem a fornecedor". Mas essa opção liga a
+"Informação de Pagamento" para QUEM PEDIU A SP e para o requerente, gente da
+BWS, e não para o fornecedor. Por isso quem pedia SP baixada por esta tela
+nunca era avisado (relato de um colaborador ao dono). Agora vai `True`. O
+canal é o da baixa: Telegram, e o WhatsApp só com `NOTIFICAR_WHATSAPP` ligada.
+O teste que travava o `False` foi corrigido junto. Detalhe em
+`mensageria/HISTORICO.md`, 09/12/2026.
+
 ## 04/12/2026 — (feito pelo chat do DP, a pedido do dono) "Mês" passou a se chamar "Valor Único Mensal"
 
 O dono: *"existe uma categoria de auxílio alimentação que a gente chama de mês. E ela gera confusão,
@@ -24,7 +35,9 @@ no chat análise SPs também, porque impacta diretamente no cálculo do auxílio
   Mensal" vem do ERP daqui em diante, e "Mês" continua nas folhas já guardadas. O cálculo é o mesmo:
   valor fechado, sem contar dias. A cópia do cadastro troca a palavra sozinha na próxima atualização
   pelo ERP (até 15 min).
-- ⚠️ **Divergência achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
+- ✔ **Resolvida em 09/12/2026** (o dono: *"em relação à regra do menos 3, mantenha"*): a conta daqui
+  fica; o texto da tela do ERP passou a dizer "dias do mês menos 3" na alimentação e "valor do mês" no
+  transporte. **Divergência que tinha sido achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
   valor vezes os dias do mês (30 ou 31)"*, mas aqui a conta é **dias do mês − 3** (a regra da planilha,
   §7.14.6). Uma das duas está errada para quem lê. Fica para o dono decidir.
 - Teste: `test_analisesps_folha_auxilio` (as duas palavras) e `test_o_mes_do_auxilio_se_chama_valor_unico_mensal`.
