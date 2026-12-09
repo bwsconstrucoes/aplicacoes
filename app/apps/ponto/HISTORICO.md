@@ -11,7 +11,7 @@ publicado minutos antes). SEM MIGRAÇÃO. **Falta o dono:** cadastrar em Ponto �
 **Investigado a pedido dele ("investiga para informar o outro chat"):** os 2 testes de `test_ponto_registro_banco` que
 falhavam aqui (e na `main`, rodada aqui) NÃO são defeito de código — é a receita do banco de teste do `CLAUDE.md`
 (`initdb --no-locale`: banco sem idioma, "JOÃO" ≠ "joão"). Com `-E UTF8 --locale=C.UTF-8` os 7 testes passam e a
-suíte inteira também. **Pendente com o dono:** autorizar a troca da receita no `CLAUDE.md` (arquivo de todos os chats).
+suíte inteira também. **Receita trocada no `CLAUDE.md`** com o "pode" do dono (09/12/2026), registrada no `CONTEXTO.md` §9.
 
 ## 09/12/2026 — Horários desconsiderados no ranking (falha do sistema) — SEM MIGRAÇÃO
 

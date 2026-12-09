@@ -802,6 +802,15 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 09/12/2026 — a receita do banco de teste criava o banco sem idioma (atravessa áreas)
+
+O `CLAUDE.md` mandava criar o Postgres de teste com `initdb --no-locale`. Isso o deixa sem idioma
+(e, sem `-E UTF8`, em ASCII): "JOÃO" e "joão" não batem, e dois testes do cadastro pela planilha
+(`test_ponto_registro_banco`) falhavam no chat e não no GitHub — o chat do Ponto chegou a suspeitar
+de defeito de outra área. Conferido com um banco criado em `C.UTF-8`: os 7 testes passam, e a suíte
+inteira também. A receita passou a `-E UTF8 --locale=C.UTF-8`, com a autorização do dono. Nenhum
+código mudou.
+
 ### 08/12/2026 — a chave de segredos e a biblioteca que ficou rígida (atravessa áreas)
 
 ⚠️ **Achado por acaso, e tinha risco de produção.** Três testes garantiam que
