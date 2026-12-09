@@ -3660,6 +3660,15 @@ function passaNosFiltrosDoSeguro(c){
 }
 
 const SEGURO = {ids: [], tirados: new Set(), dados: null, empresa: ""};
+// Os últimos 24 meses, em [valor AAAA-MM, rótulo MM/AAAA], do mais recente para trás.
+function mesesDoSeguro(){
+  const d = new Date(); d.setDate(1);
+  return Array.from({length: 24}, () => {
+    d.setMonth(d.getMonth() - 1);
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    return [`${d.getFullYear()}-${m}`, `${m}/${d.getFullYear()}`];
+  });
+}
 function mesAnteriorISO(){
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -3672,8 +3681,12 @@ async function abrirSeguro(){
     .map(i => i.closest("label").textContent.trim()).join(", ") : "todas as empresas";
   dlg.innerHTML = `<div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
       <h3 style="flex:1; margin:0">Seguro de vida</h3>
+      {# 09/12/2026 — ele: "tá no padrão 2026-11, Brasil é 11/2026". O campo de
+         mês do navegador escreve no formato do aparelho; a lista diz MM/AAAA
+         sempre (o valor enviado continua AAAA-MM). #}
       <label style="display:flex; gap:6px; align-items:center">competência
-        <input type="month" id="seg-comp" value="${mesAnteriorISO()}"></label>
+        <select id="seg-comp" data-sem-busca>${mesesDoSeguro().map(([v, r]) =>
+          `<option value="${v}" ${v === mesAnteriorISO() ? "selected" : ""}>${r}</option>`).join("")}</select></label>
       <button class="btn secundario" type="button" data-seg-baixar="xlsx">⬇ Excel</button>
       <button class="btn secundario" type="button" data-seg-baixar="pdf">⬇ PDF</button>
       <button class="topo-btn" type="button" data-seg-fechar>Fechar</button></div>
@@ -3781,7 +3794,8 @@ async function baixarSeguro(formato){
     const blob = await r.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `seguro-de-vida-${els("seg-comp").value}.${formato}`;
+    const [aa, mm] = els("seg-comp").value.split("-");
+    a.download = `seguro-de-vida-${mm}-${aa}.${formato}`;
     document.body.appendChild(a); a.click(); a.remove();
   } catch(e) { aviso("mensagem", e.message, "erro"); }
 }

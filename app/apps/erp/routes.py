@@ -13371,7 +13371,7 @@ def api_dp_seguro_vida():
         if formato in ("xlsx", "pdf"):
             conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
                         else seguro_vida.pdf(dados, empresa))
-            nome = f"seguro-de-vida-{competencia:%Y-%m}.{formato}"
+            nome = f"seguro-de-vida-{competencia:%m-%Y}.{formato}"     # 09/12: MM/AAAA, como no Brasil
             resp = make_response(conteudo)
             resp.headers["Content-Type"] = (
                 "application/pdf" if formato == "pdf" else
