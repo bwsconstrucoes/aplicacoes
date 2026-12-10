@@ -46,8 +46,7 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
-from typing import Callable, Optional
+from typing import Optional
 
 from . import core, db, telegram_cadastro as tc
 
@@ -239,43 +238,100 @@ def destinos_das_obras(conn, obra_ids: list[int]) -> list[dict]:
 # ---------------------------------------------------------------------------
 # O ENVIO
 # ---------------------------------------------------------------------------
-def _em_segundo_plano(funcao: Callable) -> None:
-    """Sem segurar a baixa: a cópia nunca atrasa nem derruba o lote."""
-    threading.Thread(target=funcao, daemon=True).start()
-
-
 def encaminhar(*, sp: str, centros: list[str], mensagem: str, arquivo_url: str = "",
-               nome_arquivo: str = "") -> None:
-    """O ponto de entrada da baixa de comprovantes. Nunca levanta."""
-    _em_segundo_plano(lambda: _encaminhar_agora(sp=sp, centros=centros, mensagem=mensagem,
-                                                arquivo_url=arquivo_url, nome_arquivo=nome_arquivo))
+               nome_arquivo: str = "", comprovante: str = "") -> dict:
+    """O ponto de entrada da baixa de comprovantes. Nunca levanta.
+
+    ⚑ AGORA, E NÃO EM SEGUNDO PLANO (10/12/2026). A primeira versão mandava a
+    cópia numa thread de fundo, "para não atrasar a baixa". Mas a baixa feita
+    pela tela de Comprovantes do Análise de SPs roda num PROCESSO SEPARADO
+    (`analisesps/executar_sync.py`), que ENCERRA ao terminar o lote — e thread
+    de fundo morre junto com o processo, sem deixar rastro. O dono viu o
+    efeito sem saber a causa: *"no grupo (…) não chega tudo. Uns chegam, outros
+    não chegam."* Chegavam os de SPs que ficaram no meio do lote (deu tempo);
+    sumiam os do fim. Custo de fazer agora: alguns segundos por destinatário
+    na baixa — a mesma espera do aviso a quem pediu a SP, que sempre foi assim.
+
+    `comprovante` (a impressão digital do PDF) entra na trava de repetição:
+    SP paga em mais de um comprovante (parcelas) manda a cópia de cada um."""
+    return _encaminhar_agora(sp=sp, centros=centros, mensagem=mensagem, arquivo_url=arquivo_url,
+                             nome_arquivo=nome_arquivo, comprovante=comprovante)
+
+
+# Os centros de custo que NÃO viraram obra, para a tela mostrar (10/12/2026).
+# Antes, uma SP cujo centro de custo não batia com obra nenhuma do ERP não
+# gerava cópia e não deixava rastro: era impossível descobrir por que o grupo
+# não recebeu. Guarda os 40 mais recentes; nada vai para Enviadas, que não é
+# lugar de "não era para mandar".
+SEM_OBRA = "comprovantes.sem_obra"
+
+
+def _anotar_sem_obra(conn, centros: list[str], sp: str) -> None:
+    import json
+    try:
+        lista = json.loads(core.ler_parametro(conn, SEM_OBRA, "") or "[]")
+    except ValueError:
+        lista = []
+    chave = " | ".join(_limpo(c) for c in centros if _limpo(c))[:200]
+    if not chave:
+        return
+    agora = core._agora().isoformat()
+    achado = next((x for x in lista if x.get("centro") == chave), None)
+    if achado:
+        achado.update(vezes=int(achado.get("vezes") or 0) + 1, ultima=agora, sp=sp)
+        lista.remove(achado)
+        lista.insert(0, achado)
+    else:
+        lista.insert(0, {"centro": chave, "vezes": 1, "ultima": agora, "sp": sp})
+    core.gravar_parametro(conn, SEM_OBRA, json.dumps(lista[:40], ensure_ascii=False), "o próprio sistema")
+
+
+def centros_sem_obra(conn) -> list[dict]:
+    import json
+    try:
+        return json.loads(core.ler_parametro(conn, SEM_OBRA, "") or "[]")
+    except ValueError:
+        return []
 
 
 def _encaminhar_agora(*, sp: str, centros: list[str], mensagem: str, arquivo_url: str = "",
-                      nome_arquivo: str = "") -> dict:
+                      nome_arquivo: str = "", comprovante: str = "") -> dict:
     resumo = {"obras": [], "enviadas": 0, "puladas": 0, "falhas": 0}
     try:
         if not db.disponivel():
             return resumo
         sp = str(sp or "").strip()
+        # A trava de repetição é por COMPROVANTE dentro da SP: a mesma SP paga
+        # em duas parcelas manda as duas cópias; o mesmo PDF processado de
+        # novo não manda duas vezes.
+        chave = f"{sp}#{comprovante[:16]}" if comprovante else sp
         with db.conexao() as conn:
             if not instalado(conn):
                 return resumo
             resumo["obras"] = obras_dos_centros(conn, centros)
+            if not resumo["obras"]:
+                _anotar_sem_obra(conn, centros, sp)
+                return resumo
             destinos = destinos_das_obras(conn, resumo["obras"])
             ja = {r["destino_id"] for r in db.todos(
-                conn, "SELECT destino_id FROM mensageria.comprovante_copias WHERE sp = :s", s=sp)}
+                conn, "SELECT destino_id FROM mensageria.comprovante_copias WHERE sp = :s", s=chave)}
             decisao = core.decidir(conn, TIPO)
         nome_arquivo = nome_arquivo or f"Comprovante de Pagamento - SP {sp}.pdf"
         for d in destinos:
             if d["id"] in ja:
                 resumo["puladas"] += 1
                 continue
-            status, detalhe = _enviar_um(d, decisao, mensagem, arquivo_url, nome_arquivo)
+            try:
+                status, detalhe = _enviar_um(d, decisao, mensagem, arquivo_url, nome_arquivo)
+            except Exception as e:  # noqa: BLE001 — um destinatário não derruba os outros
+                logger.exception("Mensagens: falha ao copiar a SP %s para %s", sp, d.get("nome"))
+                status, detalhe = "FALHOU", f"erro ao enviar: {str(e)[:200]}"
+                _registrar("whatsapp" if d["canal"] == "WHATSAPP" else "telegram", d.get("destino") or "",
+                           mensagem, nome_arquivo if arquivo_url else "", status, detalhe)
             with db.conexao() as conn:
                 db.executar(conn, """INSERT INTO mensageria.comprovante_copias (sp, destino_id, status, detalhe)
                                      VALUES (:s, :d, :st, :de) ON CONFLICT DO NOTHING""",
-                            s=sp, d=d["id"], st=status, de=(detalhe or "")[:300])
+                            s=chave, d=d["id"], st=status, de=(detalhe or "")[:300])
             resumo["enviadas" if status == "ENVIADO" else "falhas"] += 1
     except Exception:  # noqa: BLE001
         logger.exception("Mensagens: falha ao encaminhar o comprovante da SP %s", sp)

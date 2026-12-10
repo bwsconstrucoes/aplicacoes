@@ -7,6 +7,34 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 10/12/2026 — cópias para o grupo "uns chegam, outros não": três causas, consertadas
+
+Ele: *"no grupo que a gente criou (…) não chega tudo. Uns chegam, outros não
+chegam."* E nada aparecia em Enviadas para os que não chegavam.
+
+1. **A cópia morria junto com o processo.** A baixa pela tela de Comprovantes
+   do Análise de SPs roda em `analisesps/executar_sync.py`, um processo
+   separado que ENCERRA ao fim do lote. A cópia saía numa thread de fundo
+   ("para não atrasar a baixa") e morria com ele, antes de registrar qualquer
+   coisa. Chegavam as do meio do lote, sumiam as do fim. **Conserto:** a cópia
+   sai NA HORA, dentro da baixa (`encaminhar` deixou de usar thread). Custo:
+   alguns segundos por destinatário, a mesma espera do aviso a quem pediu a SP.
+2. **SP paga em mais de um comprovante** (parcelas): a trava contra repetição
+   era por SP, e o segundo comprovante nunca era copiado. **Conserto:** a
+   trava passou a ser por SP + impressão digital do PDF (`comprovante=`).
+   O mesmo PDF processado de novo continua não repetindo.
+3. **Centro de custo que não vira obra** ficava sem cópia e sem rastro.
+   **Conserto:** fica anotado (os 40 mais recentes, no parâmetro
+   `comprovantes.sem_obra`) e aparece na aba Encaminhar comprovantes, em
+   "Centros de custo que não viraram obra". Se lá aparecer o centro de uma obra
+   que tem grupo, o código da obra no ERP está diferente.
+
+De passagem: um destinatário com erro não impede mais os outros (cada envio
+tem a própria proteção).
+
+**Não verificado com uma baixa real.** A prova é o próximo lote: os
+comprovantes do FIM do lote também têm de chegar ao grupo.
+
 ## 09/12/2026 — quem pede a SP não recebia a "Informação de Pagamento"; e o teste vermelho resolvido
 
 **O relato:** um colaborador *"recebe msg do telegram, mas não recebe a

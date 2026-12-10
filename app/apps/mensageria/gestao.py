@@ -571,11 +571,13 @@ def mensagens_api_comprovantes():
                                    WHERE status = 'ATIVA' OR id = ANY(:e) ORDER BY codigo""", e=list(escolhidas))
         politica = core.politica_do_tipo(conn, comprovantes.TIPO)
         wa_ligado = core.whatsapp_ligado(conn)
+        sem_obra = comprovantes.centros_sem_obra(conn)
     from app.apps.erp.core.comum.rotulos import rotulo_da_obra
     for l in linhas:
         for k in ("criado_em", "atualizado_em", "ultima_copia"):
             l[k] = _iso(l.get(k))
     return jsonify({"ok": True, "destinos": linhas, "politica": politica, "whatsapp_ligado": wa_ligado,
+                    "sem_obra": sem_obra,
                     "obras": [{"id": o["id"], "rotulo": rotulo_da_obra(o["codigo"], o["nome"]),
                                "ativa": o["status"] == "ATIVA"} for o in obras]})
 

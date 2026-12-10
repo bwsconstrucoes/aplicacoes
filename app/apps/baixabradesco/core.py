@@ -1372,18 +1372,21 @@ def _executar_pipefy_batch(mutations: List[str]) -> List[dict]:
 
 def _copiar_comprovante_para_a_obra(plan) -> None:
     """A cópia do comprovante para quem acompanha a obra (02/12/2026, área
-    Mensageria — Mensagens › Encaminhar comprovantes). Sai em segundo plano,
-    com o MESMO texto que o responsável recebe. Nunca derruba nem atrasa a
-    baixa: qualquer falha vai para o log e a baixa segue."""
+    Mensageria — Mensagens › Encaminhar comprovantes), com o MESMO texto que o
+    responsável recebe. Sai NA HORA, e não em segundo plano (10/12/2026): a
+    baixa do Análise de SPs roda num processo que encerra ao fim do lote, e a
+    cópia em segundo plano morria junto. Nunca derruba a baixa: qualquer falha
+    vai para o log e a baixa segue."""
     try:
         from .zapi import dados_do_pagamento
         from app.apps.mensageria import comprovantes
         pagamento = dados_do_pagamento(plan)
         if not pagamento['centros']:
             return
-        comprovantes.encaminhar(sp=str(plan.match.id), centros=pagamento['centros'],
-                                mensagem=pagamento['mensagem'], arquivo_url=pagamento['link'])
-        plan.responses['copia_obra'] = 'encaminhada para a Mensageria'
+        r = comprovantes.encaminhar(sp=str(plan.match.id), centros=pagamento['centros'],
+                                    mensagem=pagamento['mensagem'], arquivo_url=pagamento['link'],
+                                    comprovante=getattr(plan.receipt, 'fingerprint', '') or '')
+        plan.responses['copia_obra'] = r or {}
     except Exception as e:  # noqa: BLE001
         plan.responses['copia_obra'] = f'falhou: {str(e)[:200]}'
 
