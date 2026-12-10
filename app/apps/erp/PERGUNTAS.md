@@ -3891,3 +3891,26 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quanto custa o seguro de cada projeto: o relatório não tem valor por vida (decisão dele, 09/12/2026).
 - Por qual conta cada projeto paga o boleto: o projeto não guarda a conta (decisão dele, 09/12/2026).
 - (resolvido em 10/12/2026: a seleção e cada geração ficam salvas — migração 143)
+
+## Os alertas da fila de solicitações do DP (10/12/2026)
+
+Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
+`alertas`, `gravidade` e `precisa_de_alguem`).
+
+- "Quais pedidos do DP estão críticos agora?" — vermelho: prazo legal da
+  rescisão vencido, e-mail à contabilidade que não saiu, contabilidade cobrada
+  2x sem retorno (ou o agente parou de cobrar), retorno com divergência, SP
+  cancelada, continuidade de prestador não confirmada, obra que não devolveu a
+  rescisão assinada mesmo cobrada 2x, pedido esperando o DP há mais de 7 dias.
+- "O que só anda se alguém do DP mexer?" — a marca ✋ (`precisa_de_alguem`).
+  ⚠ "atrasado" ≠ "precisa de alguém": atraso que o agente está cobrando é âmbar
+  sem ✋.
+- "Quantos dias faltam para pagar a rescisão de Fulano?" — 10 dias corridos do
+  ÚLTIMO DIA (ou da saída, sem ele). ⚠ No aviso indenizado a saída do cadastro
+  é PROJETADA; a conta usa o último dia trabalhado.
+- "Qual o próximo passo do desligamento de Fulano?" — `andamento.proximo`.
+- ⚑ AINDA NÃO RESPONDE: "o e-mail chegou mesmo à contabilidade?" — o sistema
+  sabe se o e-mail SAIU (falha no envio); e-mail que sai e volta do outro lado
+  (endereço errado, caixa cheia) não é lido. Falta ler as devoluções na caixa.
+- ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
+  "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.

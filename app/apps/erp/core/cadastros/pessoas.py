@@ -1330,8 +1330,31 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
         raise ErroValidacao("Informe a partir de quando o vínculo novo vale.")
     atual = vinculo_aberto(s, c.id)
     if atual is None:
-        raise ErroValidacao(
-            f"{c.nome} não tem vínculo aberto. Use a readmissão em vez da troca.")
+        # ⚑ 10/12/2026 — SDP-000105, "Assinar Carteira de Prestador": a
+        # pessoa trabalhava como prestador, mas veio pela importação (Pipefy,
+        # planilha) e o HISTÓRICO de vínculos nunca foi criado — só o cadastro
+        # diz que ela está ativa. A troca recusava com "use a readmissão", e o
+        # DP não tinha como entender: a pessoa não saiu. Mesma solução que
+        # `continuar_como_prestador` já usa: o vínculo de hoje nasce aqui, a
+        # partir do cadastro. Desligado de verdade continua indo à readmissão.
+        if c.situacao in ("DESLIGADO", "CANCELADO") or (
+                c.demissao is not None and ja_saiu(c.demissao)):
+            raise ErroValidacao(
+                f"{c.nome} está desligado"
+                + (f" desde {c.demissao:%d/%m/%Y}" if c.demissao else "")
+                + ". Para voltar com outro vínculo, use a readmissão.")
+        atual = ColaboradorVinculo(
+            colaborador_id=c.id, vinculo=c.vinculo or "PRESTADOR",
+            tipo_contrato=c.tipo_contrato, empresa_id=c.empresa_id,
+            cnpj_admissao=c.cnpj_admissao, cargo_id=c.cargo_id,
+            convencao_id=c.convencao_id, obra_id=c.obra_id, salario=c.salario,
+            matricula=c.matricula,
+            admissao=(c.admissao or c.data_inicio
+                      or inicio - timedelta(days=1)),
+            motivo="vínculo de antes da importação, guardado na troca",
+            usuario_id=usuario.id if usuario else None)
+        s.add(atual)
+        s.flush()
     if atual.vinculo == destino:
         raise ErroValidacao(
             f"{c.nome} já está como {VINCULO_ROTULOS.get(destino, destino)}.")
@@ -1339,7 +1362,6 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
         raise ErroValidacao(
             f"O vínculo atual começou em {atual.admissao:%d/%m/%Y}. O novo precisa "
             "começar depois disso.")
-    from datetime import timedelta
     atual.demissao = inicio - timedelta(days=1)
     # ⚑ "passou a TER VÍNCULO X" (17/11/2026): com o rótulo encurtado para
     # "CTPS", a frase antiga virava "passou a CTPS", que não se lê. A palavra é

@@ -306,6 +306,42 @@ def test_prestador_que_vira_CTPS_mantem_o_periodo_de_prestador(sessao_real, dono
 
 
 @banco_
+def test_prestador_importado_sem_historico_de_vinculo_vira_CTPS(sessao_real, dono):
+    """10/12/2026 (SDP-000105): quem veio pela importação não tinha a linha
+    do vínculo — a troca dizia "não tem vínculo aberto, use a readmissão" para
+    uma pessoa que nunca saiu. O vínculo de antes nasce a partir do cadastro."""
+    from sqlalchemy import text as _t
+    c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José Importado",
+                                 "vinculo": "PRESTADOR", "admissao": "2025-03-01"}, dono)
+    sessao_real.flush()
+    sessao_real.execute(_t("DELETE FROM colaborador_vinculos WHERE colaborador_id = :c"),
+                        {"c": c.id})
+    sessao_real.expire_all()
+    svc.trocar_vinculo(sessao_real, c.id, {
+        "vinculo": "CTPS", "tipo_contrato": "CLT_INDETERMINADO",
+        "admissao": "2026-02-01"}, dono)
+    sessao_real.flush()
+    f = svc.ficha(sessao_real, c.id)
+    assert f["vinculo"] == "CTPS"
+    novo, antigo = f["vinculos"]
+    assert antigo["vinculo"] == "PRESTADOR" and antigo["admissao"] == "2025-03-01"
+    assert antigo["demissao"] == "2026-01-31"
+
+
+@banco_
+def test_desligado_sem_vinculo_continua_indo_para_a_readmissao(sessao_real, dono):
+    c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José Saiu",
+                                 "vinculo": "PRESTADOR", "admissao": "2024-03-01"}, dono)
+    sessao_real.flush()
+    svc.desligar(sessao_real, c.id, {"data_saida": "2025-06-30"}, dono)
+    sessao_real.flush()
+    with pytest.raises(ErroValidacao) as e:
+        svc.trocar_vinculo(sessao_real, c.id, {"vinculo": "CTPS",
+                                               "admissao": "2026-02-01"}, dono)
+    assert "readmissão" in str(e.value)
+
+
+@banco_
 def test_trocar_para_o_mesmo_vinculo_e_recusado(sessao_real, dono):
     c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José CLT",
                                  "vinculo": "CTPS", "admissao": "2026-01-05"}, dono)

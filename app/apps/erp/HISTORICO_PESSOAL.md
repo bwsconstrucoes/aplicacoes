@@ -568,6 +568,40 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 10/12/2026 (7) — Solicitações: a fila virou uma tela só, com os alertas na linha
+
+Ele: *"essa tela está quebrada em duas (…) a gente está meio que repetindo as
+informações (…) precisa visualmente enxergar o que é que está crítico, o que é
+urgente, o que precisa de uma ação humana."*
+
+- O quadro azul "desligamentos em andamento" **saiu** de cima. A coluna
+  "Checklist" virou **"Andamento e alertas"**: passos cumpridos, o próximo, e
+  etiquetas (vermelho crítico, âmbar atenção, ✋ precisa de alguém). A linha
+  crítica ganha uma faixa vermelha à esquerda, e os abertos vêm do mais grave
+  para o menos grave.
+- Dois cartões novos que filtram: **Críticos** e **Precisam de alguém**.
+- A regra mora em `core/dp_alertas.py` (vale para todo processo, não só
+  desligamento): prazo legal da rescisão (10 dias do último dia, CLT 477 §6),
+  e-mail à contabilidade que não saiu, contabilidade sem retorno (cobrada 2x
+  = crítico; o agente parou de cobrar = "é hora de ligar"), retorno divergente,
+  documento que voltou e precisa ser validado, continuidade de prestador,
+  obra atrasada com a rescisão assinada, pedido parado há mais de 3/7 dias.
+- O quadro das **readmissões esquecidas ficou em cima**: não é pedido em
+  andamento, é gente que o ponto vai recusar amanhã.
+- ⚠️ Não detecta e-mail que SAI e volta (endereço errado): só falha no envio.
+- Custo: os passos de cada pedido em andamento (3 a 6 idas ao banco cada —
+  antes só os desligamentos pagavam isso, agora todos os processos) + uma
+  consulta para os e-mails da fila inteira. O quadro antigo saiu, e com ele a
+  segunda leitura dos desligamentos.
+
+### 10/12/2026 (8) — Assinar carteira de prestador: "não tem vínculo aberto"
+
+SDP-000105. A pessoa era prestador ativo, mas veio pela importação e nunca
+ganhou a linha do vínculo no histórico — a troca recusava com "use a
+readmissão", para quem nunca saiu. Agora o vínculo de antes nasce a partir do
+cadastro (mesma solução que "continua como prestador" já usava). Quem está
+desligado de verdade continua indo à readmissão, com a data na mensagem.
+
 ### 10/12/2026 (6) — Desligamento: a SP da rescisão/multa não gravava
 
 Ele: *"a gente informa [o número da SP], aí tem o botão Ligar (…) mas ele não
