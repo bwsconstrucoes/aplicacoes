@@ -3743,11 +3743,13 @@ async function montarSeguro(){
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({competencia: els("seg-comp").value, ids: SEGURO.ids})});
   } catch(e) { corpo.textContent = e.message; return; }
-  // começam DESMARCADOS: quem já saiu e (10/12/2026, pedido dele) quem está em
-  // "Desativar" — sumiu sem pedir desligamento. Ele decide se entra.
+  // começa DESMARCADO só quem já saiu. Afastado e "Desativar" começam MARCADOS
+  // (10/12/2026, ele: "os desativados têm carteira assinada, mas deixaram de
+  // trabalhar (…) ainda estão com vínculo com a empresa, então precisa deixar
+  // marcado").
   if (SEGURO.tirados === null)
     SEGURO.tirados = new Set(SEGURO.dados.grupos.flatMap(g => g.pessoas)
-      .filter(p => p.ja_saiu || p.desativar).map(p => p.id));
+      .filter(p => p.ja_saiu).map(p => p.id));
   pintarSeguro();
 }
 
@@ -3838,7 +3840,7 @@ function pintarSeguro(){
       O motivo provável de cada uma está ao lado do nome.</div>` : "")
     + `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
       <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}).
-      ${congelado ? "" : `Filtros: <b>${escapar(SEGURO.filtros)}</b>. <b>Quem já saiu e quem está em “Desativar” começam desmarcados</b>; marque se deve entrar.`}
+      ${congelado ? "" : `Filtros: <b>${escapar(SEGURO.filtros)}</b>. <b>Quem já saiu começa desmarcado</b>; marque se deve entrar. Afastados e “Desativar” entram marcados (ainda têm vínculo).`}
       Clique no nome para abrir o cadastro. <b>Não entram:</b> desligados${d.fora_desligados ? ` (${d.fora_desligados})` : ""},
       cancelados${d.fora_cancelados ? ` (${d.fora_cancelados})` : ""} e quem está com <b>“Seguro de vida: Não”</b> no cadastro.
       Afastados entram.</p>`
