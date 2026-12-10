@@ -570,6 +570,8 @@ IA.
 ---
 ### 10/12/2026 — Seguro de vida: saída e quem já saiu, nome abre o cadastro, números de diagnóstico, salvar a tela
 
+**Publicado em 09/12/2026, às 23h40**, com a **migração 143** (o dono aperta "Aplicar atualizações do banco"). Na suíte, só as 4 falhas do Análise de SPs que já falham na `main` (data fixa vencida no teste da ciência de NF-e, área do Análise de SPs).
+
 Ele, usando a primeira versão: a data de demissão e alerta para quem já saiu (começando desmarcado);
 clicar no nome e abrir o cadastro (com o ponto); números no alto para diagnóstico; *"tem muita gente
 aparecendo sem ponto"*; e *"salvar a tela (…) iniciar um trabalho de seleção (…) depois precisar voltar ou
