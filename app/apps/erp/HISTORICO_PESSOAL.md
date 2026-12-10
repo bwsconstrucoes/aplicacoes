@@ -576,6 +576,8 @@ No mesmo dia, a pedido dele: cada projeto recolhe e expande (com "expandir todos
 
 Ainda em 10/12, três pedidos: (1) **escolher a obra "travava"** — cada escolha refazia a lista inteira ("carregando…" e a tela voltando ao topo); agora a rota da obra devolve só a linha daquela pessoa (`seguro_vida.uma_pessoa`) e a tela a muda de grupo no lugar, sem perder a rolagem; (2) **coluna Etapa** na tela (não vai para o Excel/PDF da seguradora — decisão minha, ela não precisa disso; se quiser, entra); (3) **Afastado em destaque**: selo roxo, número próprio, e afastado sem ponto NÃO entra no alarme vermelho "a definir" (ficar sem ponto é o esperado; continua pela obra do cadastro, com a escolha à mão disponível).
 
+Depois de publicado, ele pediu a **etapa também no Excel** (coluna "Etapa" no fim de cada aba de projeto; o PDF ficou como estava). Os 4 testes com data vencida do Análise de SPs foram avisados ao chat daquela área.
+
 ## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.

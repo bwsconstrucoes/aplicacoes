@@ -189,3 +189,10 @@ def test_afastado_tem_destaque_e_nao_entra_no_alarme_e_a_linha_sozinha(sessao_re
     linha = seguro_vida.uma_pessoa(s, None, ok.id, comp)
     assert linha["grupo"]["projeto_id"] == proj.id and "pessoas" not in linha["grupo"]
     assert linha["pessoa"]["origem"] == "MANUAL" and linha["pessoa"]["obra"] == "AF-1"
+    # 10/12/2026 — "coloca a etapa no Excel também"
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(seguro_vida.excel(d)))
+    aba = wb[wb.sheetnames[1]]
+    assert [c.value for c in aba[2]][-1] == "Etapa"
+    assert "Afastado" in [r[-1] for r in aba.iter_rows(min_row=3, values_only=True)]

@@ -264,6 +264,9 @@ def _mes_br(competencia: date) -> str:
 
 COLUNAS = (("nome", "Nome"), ("cpf", "CPF"), ("nascimento", "Nascimento"),
            ("funcao", "Função"), ("obra", "Obra"), ("admissao", "Admissão ou início"))
+# 10/12/2026 — ele: "coloca a etapa no Excel também". Só no Excel: o PDF segue
+# com as colunas que a seguradora pede. Gerado antigo, sem etapa, sai em branco.
+COLUNAS_EXCEL = COLUNAS + (("etapa", "Etapa"),)
 
 
 def excel(dados: dict[str, Any], empresa: str = "") -> bytes:
@@ -293,12 +296,12 @@ def excel(dados: dict[str, Any], empresa: str = "") -> bytes:
         ws = wb.create_sheet(nome)
         ws.append([f"{g['projeto']} — {len(g['pessoas'])} vida(s) — {_mes_br(comp)}"])
         ws["A1"].font = Font(bold=True)
-        ws.append([r for _, r in COLUNAS])
+        ws.append([r for _, r in COLUNAS_EXCEL])
         for c in ws[2]:
             c.font = Font(bold=True)
         for p in g["pessoas"]:
-            ws.append([p[k] for k, _ in COLUNAS])
-        for col, larg in zip("ABCDEF", (38, 16, 13, 24, 12, 13)):
+            ws.append([p.get(k, "") for k, _ in COLUNAS_EXCEL])
+        for col, larg in zip("ABCDEFG", (38, 16, 13, 24, 12, 13, 16)):
             ws.column_dimensions[col].width = larg
     res.append(["Total", dados["total"]])
     res[res.max_row][0].font = Font(bold=True)
