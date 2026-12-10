@@ -574,6 +574,8 @@ O dono marcou "Seguro de vida: Não", salvou o cadastro aberto por cima da lista
 
 No mesmo dia, a pedido dele: cada projeto recolhe e expande (com "expandir todos / recolher todos"; a escolha sobrevive quando a lista se refaz), e no fim aparece, em cinza, quem ficou fora por "Seguro de vida: Não" — com o nome clicável, para desfazer engano.
 
+Ainda em 10/12, três pedidos: (1) **escolher a obra "travava"** — cada escolha refazia a lista inteira ("carregando…" e a tela voltando ao topo); agora a rota da obra devolve só a linha daquela pessoa (`seguro_vida.uma_pessoa`) e a tela a muda de grupo no lugar, sem perder a rolagem; (2) **coluna Etapa** na tela (não vai para o Excel/PDF da seguradora — decisão minha, ela não precisa disso; se quiser, entra); (3) **Afastado em destaque**: selo roxo, número próprio, e afastado sem ponto NÃO entra no alarme vermelho "a definir" (ficar sem ponto é o esperado; continua pela obra do cadastro, com a escolha à mão disponível).
+
 ## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.

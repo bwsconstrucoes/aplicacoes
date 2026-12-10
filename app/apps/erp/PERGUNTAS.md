@@ -3876,6 +3876,9 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quantas vidas foram mandadas à seguradora em novembro, e quem gerou o arquivo? *(o GERADO salvo, congelado)*
 - Quem foi tirado do seguro de novembro na hora de gerar? *(os desmarcados do salvo)*
 - Por que o Fulano aparece "sem ponto"? *(PJ/pró-labore, obra que não bate, última batida, nunca bateu)*
+- Quantos afastados estão no seguro de novembro, e em que projeto? *(afastado tem seguro e não tem ponto — é o esperado)*
+- Em que etapa do cadastro está cada vida do seguro?
+- Quem está com "Seguro de vida: Não" no cadastro e por isso ficou fora?
 
 ### Perguntas que o sistema AINDA NÃO responde
 

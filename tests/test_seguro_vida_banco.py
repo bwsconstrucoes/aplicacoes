@@ -157,3 +157,35 @@ def test_seguro_de_vida_nao_no_cadastro_tira_da_lista(sessao_real):
     nomes = [p["nome"] for g in d["grupos"] for p in g["pessoas"]]
     assert nomes == ["IVO COM SEGURO"] and d["sem_seguro"] == ["JUCA SEM SEGURO"]
     assert [x["nome"] for x in d["sem_seguro_pessoas"]] == ["JUCA SEM SEGURO"]
+
+
+def test_afastado_tem_destaque_e_nao_entra_no_alarme_e_a_linha_sozinha(sessao_real):
+    """10/12/2026 — ele: "destaque a quem está em Afastado. Tem seguro, mas não tem
+    ponto", e a etapa numa coluna. E a escolha da obra devolve só a linha da pessoa
+    (`uma_pessoa`), no grupo certo — refazer a lista inteira travava a tela."""
+    s = sessao_real
+    comp = seguro_vida.competencia_padrao()
+    proj = Projeto(codigo="P-AF", nome="Projeto do afastado")
+    s.add(proj)
+    s.flush()
+    com = Obra(codigo="AF-1", nome="Obra com projeto", status="ATIVA", projeto_id=proj.id)
+    sem = Obra(codigo="AF-2", nome="Obra sem projeto", status="ATIVA")
+    s.add_all([com, sem])
+    s.flush()
+    af = Colaborador(nome="LIA AFASTADA", cpf="11144477735", obra_id=sem.id, etapa="AFASTADO",
+                     admissao=comp - timedelta(days=300), situacao="AFASTADO")
+    ok = Colaborador(nome="MAU SEM PONTO", cpf="52998224725", obra_id=sem.id, etapa="CONCLUIDO",
+                     admissao=comp - timedelta(days=300), situacao="ATIVO")
+    s.add_all([af, ok])
+    s.flush()
+    d = seguro_vida.montar(s, None, [af.id, ok.id], comp)
+    pessoas = {p["nome"]: p for g in d["grupos"] for p in g["pessoas"]}
+    assert pessoas["LIA AFASTADA"]["afastado"] and pessoas["LIA AFASTADA"]["etapa"] == "Afastado"
+    assert "afastado" in pessoas["LIA AFASTADA"]["porque_sem_ponto"]
+    assert pessoas["MAU SEM PONTO"]["etapa"] == "Concluído" and not pessoas["MAU SEM PONTO"]["afastado"]
+    assert d["afastados"] == 1 and d["sem_ponto"] == 2
+    assert d["a_definir"] == 1, "afastado sem ponto é o esperado: não entra no alarme"
+    seguro_vida.definir_obra(s, None, ok.id, com.id)
+    linha = seguro_vida.uma_pessoa(s, None, ok.id, comp)
+    assert linha["grupo"]["projeto_id"] == proj.id and "pessoas" not in linha["grupo"]
+    assert linha["pessoa"]["origem"] == "MANUAL" and linha["pessoa"]["obra"] == "AF-1"

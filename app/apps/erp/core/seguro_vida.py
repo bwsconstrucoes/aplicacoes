@@ -124,7 +124,7 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
                         WHEN c.obra_manual IS NOT NULL THEN 'MANUAL'
                         ELSE 'CADASTRO' END AS origem,
                    c.dias_ponto, c.obra_manual, c.manual_quem, c.ultima_batida,
-                   c.tipo_contrato, c.vinculo, c.tem_seguro,
+                   c.tipo_contrato, c.vinculo, c.tem_seguro, c.etapa,
                    COALESCE(NULLIF(btrim(g.nome), ''), NULLIF(btrim(f.nome), ''), '') AS funcao
               FROM base0 c
               LEFT JOIN cargos g ON g.id = c.cargo_id
@@ -175,13 +175,20 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "demissao": _br(l["demissao"]),
             "ja_saiu": bool(l["demissao"] and l["demissao"] < date.today()),
             # e o porquê de estar "sem ponto" ("tem muita gente aparecendo sem ponto")
-            "porque_sem_ponto": _porque_sem_ponto(l) if l["origem"] != "PONTO" else ""})
+            "porque_sem_ponto": _porque_sem_ponto(l) if l["origem"] != "PONTO" else "",
+            # 10/12/2026 — ele: "adicionada a etapa que a pessoa está, numa coluna" e
+            # "destaque a quem está em Afastado. Tem seguro, mas não tem ponto."
+            "etapa": _rotulo_etapa(l["etapa"]),
+            "afastado": l["etapa"] == "AFASTADO",
+            "projeto_id": l["projeto_id"]})
     ordenados = sorted(grupos.values(), key=lambda g: (g["sem_projeto"], g["projeto"]))
     sem_ponto = [p for g in ordenados for p in g["pessoas"] if p["origem"] != "PONTO"]
-    return {**vazio, "grupos": ordenados,
+    afastados = sum(1 for g in ordenados for p in g["pessoas"] if p["afastado"])
+    return {**vazio, "grupos": ordenados, "afastados": afastados,
             "total": sum(len(g["pessoas"]) for g in ordenados),
             "sem_ponto": len(sem_ponto),
-            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"),
+            # afastado sem ponto é o esperado: não entra no alarme vermelho
+            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO" and not p["afastado"]),
             "pode_definir": tem_manual,
             "sem_seguro": sem_seguro, "sem_seguro_pessoas": sem_seguro_pessoas}
 
@@ -189,6 +196,8 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
 def _porque_sem_ponto(l: Any) -> str:
     """O motivo provável, para o diagnóstico na tela. A regra do ponto (16/11/2026):
     PJ e pró-labore não batem; a obra ESCRUSSAS também não."""
+    if l.get("etapa") == "AFASTADO":
+        return "afastado — não bate ponto enquanto durar o afastamento"
     tipo = str(l.get("tipo_contrato") or "").upper()
     if tipo in ("PJ", "PRO_LABORE"):
         return "PJ/pró-labore — não bate ponto por regra"
@@ -197,6 +206,24 @@ def _porque_sem_ponto(l: Any) -> str:
     if l.get("ultima_batida"):
         return f"última batida em {_br(l['ultima_batida'])}"
     return "nunca bateu ponto no sistema"
+
+
+def _rotulo_etapa(etapa: Any) -> str:
+    from app.apps.erp.core.cadastros.pessoas import ETAPA_ROTULOS
+    return ETAPA_ROTULOS.get(str(etapa or ""), str(etapa or ""))
+
+
+def uma_pessoa(s: Session, usuario: Optional[Usuario], colaborador_id: int,
+               competencia: date) -> Optional[dict[str, Any]]:
+    """A linha de UMA pessoa, já no grupo certo — para a tela trocar só ela
+    quando alguém escolhe a obra (10/12/2026: refazer a lista inteira a cada
+    escolha deixava a tela "meio que travando")."""
+    d = montar(s, usuario, [colaborador_id], competencia)
+    if not d["grupos"]:
+        return None
+    g = d["grupos"][0]
+    return {"grupo": {k: v for k, v in g.items() if k != "pessoas"},
+            "pessoa": g["pessoas"][0]}
 
 
 def _tem(s: Session, esquema: str, tabela: str) -> bool:

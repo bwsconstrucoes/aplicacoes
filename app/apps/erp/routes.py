@@ -13495,6 +13495,7 @@ def api_dp_seguro_vida_salvo(salvo_id: int):
 def api_dp_seguro_vida_obra():
     """09/12/2026: a obra do seguro de quem não bate ponto, definida à mão e
     gravada para os meses seguintes (`seguro_vida.definir_obra`)."""
+    from datetime import date as _date
     from app.apps.erp.core import seguro_vida
     from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
     d = request.get_json(silent=True) or {}
@@ -13505,7 +13506,11 @@ def api_dp_seguro_vida_obra():
             exigir_colaborador_no_escopo(s, usuario, cid)
             seguro_vida.definir_obra(s, usuario, cid, int(d["obra_id"]) if d.get("obra_id") else None)
             s.commit()
-        return jsonify({"ok": True})
+            # devolve só a linha desta pessoa, para a tela trocá-la sem refazer tudo
+            comp_txt = str(d.get("competencia") or "").strip()
+            linha = (seguro_vida.uma_pessoa(s, usuario, cid, _date.fromisoformat(comp_txt[:7] + "-01"))
+                     if comp_txt else None)
+        return jsonify({"ok": True, "linha": linha})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
     except ErroNaoEncontrado:

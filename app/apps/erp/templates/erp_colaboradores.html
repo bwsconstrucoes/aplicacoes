@@ -3761,6 +3761,9 @@ function pintarSeguro(){
     : p.origem === "MANUAL"
       ? `<small style="color:#7C5E10">✎ sem ponto (${escapar(p.porque_sem_ponto || "")}) · obra definida à mão (${escapar(p.manual_quem)})</small>
          ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra(p.obra_id)}</select>`}`
+      : p.afastado
+      ? `<small style="color:#5B3FA0"><b>afastado</b> — sem ponto é o esperado; está pela obra do cadastro (troque se for outra)</small>
+         ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`
       : `<small style="color:#A32020"><b>⚠️ sem ponto no mês — defina a obra</b> (${escapar(p.porque_sem_ponto || "")}; está pela obra do cadastro)</small>
          ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`;
   // OS NÚMEROS, para diagnóstico (ele: "quantos estão exibidos, quantos selecionados (…) sem ponto")
@@ -3771,7 +3774,8 @@ function pintarSeguro(){
     return `<div class="kpis" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px">
       ${k("Exibidos", todas.length)}${k("Selecionados", sel.length, "verde")}${k("Fora (desmarcados)", todas.length - sel.length)}
       ${k("Com ponto", todas.length - semPonto.length)}${k("Sem ponto · à mão", semPonto.filter(p => p.origem === "MANUAL").length, "ambar")}
-      ${k("Sem ponto · a definir", semPonto.filter(p => p.origem === "CADASTRO").length, semPonto.some(p => p.origem === "CADASTRO") ? "vermelho" : "")}
+      ${k("Sem ponto · a definir", semPonto.filter(p => p.origem === "CADASTRO" && !p.afastado).length, semPonto.some(p => p.origem === "CADASTRO" && !p.afastado) ? "vermelho" : "")}
+      ${todas.some(p => p.afastado) ? `<div class="kpi estatico" style="min-width:110px; border-left-color:#5B3FA0"><div class="kpi-rotulo">Afastados</div><div class="kpi-valor" style="color:#5B3FA0">${todas.filter(p => p.afastado).length}</div></div>` : ""}
       ${k("Sem projeto", d.grupos.filter(g => g.sem_projeto).reduce((n, g) => n + g.pessoas.length, 0))}
       ${k("Já saíram", todas.filter(p => p.ja_saiu).length, "vermelho")}
       ${(d.sem_seguro || []).length ? `<div class="kpi estatico" style="min-width:110px" title="${escapar(d.sem_seguro.join(", "))}"><div class="kpi-rotulo">Fora · “Seguro de vida: Não”</div><div class="kpi-valor">${d.sem_seguro.length}</div></div>` : ""}</div>`;
@@ -3802,13 +3806,15 @@ function pintarSeguro(){
         <span data-seg-conta="${gi}">${vivos(g)}</span> vida(s)${g.sem_projeto && g.obras_sem_projeto.length
           ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</summary>
       <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
-        <th>Função</th><th>Obra</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.map(p => `
-        <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : ""}">
+        <th>Função</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.map(p => `
+        <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.afastado ? "; background:#F1ECFB" : ""}">
           <td>${congelado ? "" : `<input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${marcado(p) ? "checked" : ""}>`}</td>
-          <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>
+          <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.afastado
+              ? ` <span style="background:#5B3FA0; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">AFASTADO</span>` : ""}
             <div>${origem(p)}</div></td>
           <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
           <td>${escapar(p.funcao)}</td><td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
+          <td style="white-space:nowrap${p.afastado ? "; color:#5B3FA0; font-weight:700" : ""}">${escapar(p.etapa || "")}</td>
           <td class="dados">${escapar(p.admissao)}</td>
           <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div></details>`).join("")
       : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
@@ -3843,12 +3849,17 @@ function pintarSeguro(){
   const atual = corpo.querySelector("[data-seg-atual]");
   if (atual) atual.addEventListener("click", ev => { ev.preventDefault(); SEGURO.retrato = null; pintarSeguro(); });
   corpo.querySelectorAll("[data-seg-obra]").forEach(sel => sel.addEventListener("change", async () => {
+    // 10/12/2026 ("ta meio que travando"): antes, cada escolha refazia a lista
+    // inteira e a tela voltava ao topo. Agora troca só a linha desta pessoa,
+    // no grupo certo, e a tela fica onde estava.
+    sel.disabled = true;
     try {
-      await api("/erp/api/dp/seguro-vida/obra", {method: "POST",
+      const r = await api("/erp/api/dp/seguro-vida/obra", {method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({colaborador_id: Number(sel.dataset.segObra), obra_id: sel.value || null})});
-      montarSeguro();            // a pessoa muda de projeto na hora
-    } catch(e) { aviso("mensagem", e.message, "erro"); }
+        body: JSON.stringify({colaborador_id: Number(sel.dataset.segObra), obra_id: sel.value || null,
+                              competencia: els("seg-comp").value})});
+      if (r.linha) trocarLinhaDoSeguro(r.linha); else montarSeguro();
+    } catch(e) { sel.disabled = false; aviso("mensagem", e.message, "erro"); }
   }));
   corpo.querySelectorAll("[data-seg-pessoa]").forEach(c => c.addEventListener("change", () => {
     const id = Number(c.dataset.segPessoa);
@@ -3859,6 +3870,26 @@ function pintarSeguro(){
     resumo();
   }));
   resumo();
+}
+
+// Põe a linha nova de UMA pessoa no grupo certo e repinta mantendo a rolagem.
+function trocarLinhaDoSeguro(linha){
+  const d = SEGURO.dados, p = linha.pessoa, gNovo = linha.grupo;
+  d.grupos.forEach(g => { g.pessoas = g.pessoas.filter(x => x.id !== p.id); });
+  let g = d.grupos.find(x => (x.projeto_id || 0) === (gNovo.projeto_id || 0));
+  if (!g) { g = {...gNovo, pessoas: []}; d.grupos.push(g); }
+  gNovo.obras_sem_projeto.forEach(o => { if (!g.obras_sem_projeto.includes(o)) g.obras_sem_projeto.push(o); });
+  g.pessoas.push(p);
+  g.pessoas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  d.grupos = d.grupos.filter(x => x.pessoas.length);
+  d.grupos.sort((a, b) => (a.sem_projeto - b.sem_projeto) || a.projeto.localeCompare(b.projeto, "pt-BR"));
+  const todas = d.grupos.flatMap(x => x.pessoas);
+  d.sem_ponto = todas.filter(x => x.origem !== "PONTO").length;
+  d.a_definir = todas.filter(x => x.origem === "CADASTRO" && !x.afastado).length;
+  const dlg = els("dlg-seguro"), corpo = els("seg-corpo");
+  const rolagem = [dlg.scrollTop, corpo.scrollTop];
+  pintarSeguro();
+  [dlg.scrollTop, corpo.scrollTop] = rolagem;
 }
 
 async function abrirSalvoDoSeguro(id){
