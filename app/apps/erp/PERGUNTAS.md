@@ -3928,3 +3928,11 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   aberto (`na_janela`), alerta ✋ na fila.
 - ⚑ AINDA NÃO RESPONDE: faltas da última semana (depois do 2º e-mail) — não
   são levantadas de novo sozinhas.
+
+## Cargos repetidos (10/12/2026)
+
+- "Quais cargos parecem repetidos?" — `cargos_juntar.listar` (sugestões).
+  ⚠ "parecido" é pelo NOME: "MESTRE DE OBRAS" e "MESTRE" caem juntos — a
+  pessoa decide.
+- "Quem estava no cargo X antes de juntar?" — a trilha `CARGOS_JUNTADOS`
+  guarda os ids das pessoas movidas.

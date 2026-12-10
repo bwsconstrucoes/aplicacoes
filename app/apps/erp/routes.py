@@ -13620,8 +13620,13 @@ def api_funcoes():
                     return jsonify({"ok": False, "erro": "Informe o nome do cargo."}), 400
                 # Mesmo nome é o mesmo cargo: duas listas paralelas foi
                 # exatamente o problema que a migração 105 acabou de resolver.
-                ja = s.scalars(select(Cargo).where(
-                    func.upper(func.btrim(Cargo.nome)) == nome.strip().upper())).first()
+                # ⚑ 10/12/2026: comparava só caixa e espaço — "ELETRICISTA" e
+                # "ELÉTRICISTA" viravam dois cargos. Agora compara como a
+                # importação compara (sem acento, `cargos.normalizar_nome`).
+                from app.apps.erp.core.cadastros.cargos import normalizar_nome
+                alvo = normalizar_nome(nome)
+                ja = next((c for c in s.scalars(select(Cargo)).all()
+                           if normalizar_nome(c.nome) == alvo), None)
                 diaria = (_D(str(d["valor_diaria"]).replace(",", "."))
                           if d.get("valor_diaria") else None)
                 if ja is not None:
@@ -14318,6 +14323,27 @@ def api_cargos_historico(cargo_convencao_id: int):
     with get_session() as s:
         return jsonify({"ok": True,
                         "historico": svc.historico_do_piso(s, cargo_convencao_id)})
+
+
+@bp.route("/erp/api/cargos/repetidos", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_cargos_repetidos():
+    """Os cargos parecidos (GET) e juntar os escolhidos (POST) — 10/12/2026.
+    Ver `core/cadastros/cargos_juntar.py`."""
+    from app.apps.erp.core.cadastros import cargos_juntar as svc
+    try:
+        with get_session() as s:
+            if request.method == "GET":
+                return jsonify({"ok": True, **svc.listar(s)})
+            d = request.get_json(silent=True) or {}
+            r = svc.juntar(s, int(d.get("fica_id") or 0),
+                           [int(x) for x in d.get("sai_ids") or []],
+                           _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/cargos/novo", methods=["POST"])

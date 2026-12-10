@@ -594,6 +594,29 @@ urgente, o que precisa de uma ação humana."*
   consulta para os e-mails da fila inteira. O quadro antigo saiu, e com ele a
   segunda leitura dos desligamentos.
 
+### 10/12/2026 (10) — Juntar cargos repetidos
+
+Ele: *"tem servente, servente de obra e servente de obras. Era para ter só um.
+Não sei porquê."*
+
+**Por que repetiu:** os caminhos que criam cargo comparavam o nome de jeitos
+diferentes — a importação ignorava acento; o cadastro rápido
+(`/erp/api/funcoes`) e a junção de função com cargo (migração 105) só caixa e
+espaço; e nenhum sabe que "obra" e "obras" são a mesma coisa.
+
+**O que foi feito:** Configurações › Cargos › **"Juntar cargos repetidos"**
+(`core/cadastros/cargos_juntar.py`, ação `configurar`). Mostra os grupos
+parecidos (sem acento, sem "de/da/do", sem plural, sem "obra/obras/civil"),
+com pessoas ativas e total por cargo; em cada grupo, marca-se o que FICA e os
+que se juntam. Passam para o que fica: cadastro das pessoas, histórico de
+vínculos, alterações de cargo, pisos por convenção (se o que fica já tem a
+convenção, o do que sai é desativado) e os cargos guardados nos pedidos do DP.
+Os que saem ficam **inativos, não apagados**; a trilha guarda quem foi movido.
+Há também "outro caso" — juntar dois cargos que o sistema não achou parecidos.
+
+O cadastro rápido de cargo passou a comparar sem acento, como a importação.
+⚠️ Não desfaz sozinho: desfazer é à mão, pela trilha (`CARGOS_JUNTADOS`).
+
 ### 10/12/2026 (9) — O e-mail do desligamento em duas etapas
 
 Ele: *"está gerando uma confusão (…) esse e-mail está informando a
