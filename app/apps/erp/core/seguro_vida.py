@@ -384,19 +384,61 @@ def excel(dados: dict[str, Any], empresa: str = "") -> bytes:
 
 
 def pdf(dados: dict[str, Any], empresa: str = "") -> bytes:
-    """Uma seção por projeto, cada uma em página nova, e o resumo no fim."""
+    """Uma seção por projeto, cada uma em página nova, e o resumo no fim.
+
+    10/12/2026 — ele: *"a coluna obra e a coluna de admissão (…) a informação
+    está entrando uma na outra. E precisa dar um maior destaque entre um
+    projeto e outro."* Então: larguras refeitas para caber (obra e admissão
+    eram as mais apertadas), texto que não cabe é cortado com "…" em vez de
+    invadir a vizinha, e cada projeto abre com uma FAIXA escura com o nome e as
+    vidas — repetida, com "(continuação)", quando o grupo vira a página."""
     from fpdf import FPDF
     from app.apps.erp.core.termos import _latin
     comp = date.fromisoformat(dados["competencia"])
     doc = FPDF(orientation="L", format="A4")
     doc.set_auto_page_break(True, margin=12)
-    larguras = (95, 34, 28, 60, 25, 28)
+    # nome, CPF, nascimento, função, obra, admissão ou início — somam 277 mm
+    larguras = (84, 31, 25, 56, 47, 34)
 
-    def cabeca():
+    def caber(txt: str, w: float) -> str:
+        """Corta com "…" o que não cabe na célula (com 1,5 mm de folga de cada lado)."""
+        txt = _latin(txt)
+        if doc.get_string_width(txt) <= w - 3:
+            return txt
+        while txt and doc.get_string_width(txt + "...") > w - 3:
+            txt = txt[:-1]
+        return txt + "..."
+
+    def celula(txt: str, w: float, fill: bool) -> None:
+        """Texto que não cabe ganha letra menor (até 6,5) antes de ser cortado —
+        nome de pessoa num relatório para a seguradora não deve sair pela metade."""
+        txt = _latin(txt)
+        tam = 9.0
+        while tam > 6.5 and doc.get_string_width(txt) > w - 3:
+            tam -= 0.5
+            doc.set_font_size(tam)
+        doc.cell(w, 6, caber(txt, w), border=1, fill=fill)
+        doc.set_font_size(9)
+
+    def faixa(g: dict[str, Any], continua: bool = False) -> None:
+        doc.ln(2)
+        doc.set_fill_color(23, 42, 69)
+        doc.set_text_color(255, 255, 255)
+        doc.set_font("Helvetica", "B", 12)
+        rotulo = f"{g['projeto']}  -  {len(g['pessoas'])} vida(s)" + ("  (continuação)" if continua else "")
+        doc.cell(0, 10, caber(rotulo, 277), fill=True, new_x="LMARGIN", new_y="NEXT")
+        doc.set_text_color(0, 0, 0)
+        if g["sem_projeto"] and g["obras_sem_projeto"] and not continua:
+            doc.set_font("Helvetica", "I", 9)
+            doc.cell(0, 6, caber("Obras sem projeto: " + ", ".join(g["obras_sem_projeto"]), 277),
+                     new_x="LMARGIN", new_y="NEXT")
+        doc.ln(1)
+
+    def cabeca() -> None:
         doc.set_font("Helvetica", "B", 9)
-        doc.set_fill_color(235, 240, 247)
+        doc.set_fill_color(225, 232, 242)
         for (_, rot), w in zip(COLUNAS, larguras):
-            doc.cell(w, 7, _latin(rot), border=1, fill=True)
+            doc.cell(w, 7, caber(rot, w), border=1, fill=True)
         doc.ln()
         doc.set_font("Helvetica", "", 9)
 
@@ -405,30 +447,32 @@ def pdf(dados: dict[str, Any], empresa: str = "") -> bytes:
         doc.add_page()
         doc.set_font("Helvetica", "B", 13)
         doc.cell(0, 8, _latin(titulo), new_x="LMARGIN", new_y="NEXT")
-        doc.set_font("Helvetica", "B", 11)
-        doc.cell(0, 8, _latin(f"{g['projeto']} - {len(g['pessoas'])} vida(s)"),
-                 new_x="LMARGIN", new_y="NEXT")
-        if g["sem_projeto"] and g["obras_sem_projeto"]:
-            doc.set_font("Helvetica", "I", 9)
-            doc.cell(0, 6, _latin("Obras sem projeto: " + ", ".join(g["obras_sem_projeto"])),
-                     new_x="LMARGIN", new_y="NEXT")
+        faixa(g)
         cabeca()
-        for p in g["pessoas"]:
-            if doc.get_y() > 190:
+        for i, p in enumerate(g["pessoas"]):
+            if doc.get_y() > 188:
                 doc.add_page()
+                faixa(g, continua=True)
                 cabeca()
+            doc.set_fill_color(244, 246, 250)
             for (k, _), w in zip(COLUNAS, larguras):
-                doc.cell(w, 6, _latin(str(p[k]))[:60], border=1)
+                celula(str(p.get(k, "")), w, bool(i % 2))
             doc.ln()
     doc.add_page()
     doc.set_font("Helvetica", "B", 13)
     doc.cell(0, 8, _latin(titulo + " - resumo"), new_x="LMARGIN", new_y="NEXT")
-    doc.set_font("Helvetica", "", 11)
+    doc.ln(2)
+    doc.set_font("Helvetica", "B", 10)
+    doc.set_fill_color(225, 232, 242)
+    doc.cell(200, 7, "Projeto", border=1, fill=True)
+    doc.cell(40, 7, "Vidas", border=1, fill=True, new_x="LMARGIN", new_y="NEXT")
+    doc.set_font("Helvetica", "", 10)
     for g in dados["grupos"]:
-        doc.cell(0, 7, _latin(f"{g['projeto']}: {len(g['pessoas'])} vida(s)"),
-                 new_x="LMARGIN", new_y="NEXT")
+        doc.cell(200, 7, caber(g["projeto"], 200), border=1)
+        doc.cell(40, 7, str(len(g["pessoas"])), border=1, new_x="LMARGIN", new_y="NEXT")
     doc.set_font("Helvetica", "B", 11)
-    doc.cell(0, 8, _latin(f"Total: {dados['total']} vida(s)"), new_x="LMARGIN", new_y="NEXT")
+    doc.cell(200, 8, "Total", border=1)
+    doc.cell(40, 8, str(dados["total"]), border=1, new_x="LMARGIN", new_y="NEXT")
     return bytes(doc.output())
 
 

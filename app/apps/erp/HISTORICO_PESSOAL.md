@@ -576,6 +576,8 @@ A ordem agora é: **1)** a obra de mais dias no ponto no mês da competência; *
 
 Consequências: o alarme "a definir" encolhe para quem não tem obra NENHUMA; o seletor de obra só aparece para MANUAL/sem obra (os outros acertam no cadastro, clicando no nome); quem já tinha obra definida à mão E tem obra no cadastro passa a ir pelo cadastro, com o aviso "tinha obra definida à mão; agora vale esta". Números novos: "Sem ponto · última obra", "Sem ponto · pelo cadastro", "Sem obra · a definir" (e "Sem obra · à mão" só se houver). Nesta leva saiu também "Desativar" desmarcado — desfeito logo depois (ver (4)).
 
+**PDF do seguro (mesmo dia)**: ele reclamou que obra e admissão se invadiam e que não dava para ver a troca de projeto. Larguras refeitas (somam a página), texto que não cabe ganha letra menor (até 6,5) e só então é cortado com "...", e cada projeto abre com uma faixa azul-escura com nome e vidas, repetida com "(continuação)" quando vira a página; linhas zebradas; resumo em tabela.
+
 Obs.: a "obra atual" (`core/obra_atual.py`, últimos 15 dias até HOJE) não é usada aqui de propósito — a régua do seguro é presa à competência, para o relatório de um mês passado não mudar com batidas de depois.
 
 ## 10/12/2026 (4) — Etapa "Desativar" e "Etapa em lote" (Configurações)
