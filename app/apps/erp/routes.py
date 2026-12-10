@@ -4167,7 +4167,11 @@ def pagina_importar():
 @login_obrigatorio
 @permissao("configurar")
 def pagina_config():
-    return render_template("erp_config.html", **_contexto("config"))
+    from app.apps.erp.core.cadastros.etapa_em_lote import NAO_PODE_EM_LOTE
+    from app.apps.erp.core.cadastros.pessoas import ETAPAS, ETAPA_ROTULOS
+    # as etapas da "Etapa em lote" (10/12/2026) — Afastado fica de fora, ver o módulo
+    etapas_lote = [(e, ETAPA_ROTULOS[e]) for e in ETAPAS if e not in NAO_PODE_EM_LOTE]
+    return render_template("erp_config.html", **_contexto("config"), etapas_lote=etapas_lote)
 
 
 # ---------------------------------------------------------------------------
@@ -13486,6 +13490,32 @@ def api_dp_seguro_vida_salvo(salvo_id: int):
         raise
     except Exception as e:
         logger.exception("ERP: falha ao abrir o seguro de vida salvo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/config/etapa-em-lote", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_config_etapa_em_lote():
+    """10/12/2026: o administrador cola CPFs, escolhe a etapa e muda todos de uma
+    vez, sem o processo (`core/cadastros/etapa_em_lote`). Sem `aplicar`, só a
+    prévia; com `aplicar`, grava e devolve o que mudou."""
+    from app.apps.erp.core.cadastros import etapa_em_lote
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            texto, para = str(d.get("cpfs") or ""), str(d.get("para") or "")
+            if d.get("aplicar"):
+                r = etapa_em_lote.aplicar(s, usuario, texto, para, str(d.get("motivo") or ""))
+                s.commit()
+            else:
+                r = etapa_em_lote.previa(s, texto, para)
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na mudança de etapa em lote")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 

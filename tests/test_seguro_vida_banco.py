@@ -225,9 +225,14 @@ def test_desligado_e_cancelado_somem_afastado_fica(sessao_real):
            pessoa("AFASTADO FICA", "52998224725", situacao="AFASTADO", etapa="AFASTADO"),
            pessoa("DESLIGADO SOME", "39053344705", situacao="DESLIGADO", etapa="DESLIGADO"),
            pessoa("SO A ETAPA DESLIGADO", "15350946056", situacao="ATIVO", etapa="DESLIGADO"),
-           pessoa("CANCELADO SOME", "86288366757", situacao="ATIVO", etapa="CANCELADO")]
+           pessoa("CANCELADO SOME", "86288366757", situacao="ATIVO", etapa="CANCELADO"),
+           pessoa("SUMIU DESATIVAR", "71460238001", situacao="ATIVO", etapa="DESATIVAR")]
     d = seguro_vida.montar(s, None, ids, comp)
     nomes = sorted(p["nome"] for g in d["grupos"] for p in g["pessoas"])
-    assert nomes == ["AFASTADO FICA", "ATIVO NORMAL"]
+    assert nomes == ["AFASTADO FICA", "ATIVO NORMAL", "SUMIU DESATIVAR"]
     assert d["fora_desligados"] == 2 and d["fora_cancelados"] == 1
+    # 10/12/2026 — "Desativar" aparece, em destaque, e não entra no alarme vermelho
+    des = next(p for g in d["grupos"] for p in g["pessoas"] if p["nome"] == "SUMIU DESATIVAR")
+    assert des["desativar"] and des["etapa"] == "Desativar" and d["desativar"] == 1
+    assert d["a_definir"] == 1, "só o ATIVO NORMAL (sem ponto) está a definir"
     assert all(p["empresa"] == "" for g in d["grupos"] for p in g["pessoas"]), "sem empresa: vazio"

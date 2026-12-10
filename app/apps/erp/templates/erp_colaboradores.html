@@ -3767,6 +3767,9 @@ function pintarSeguro(){
     : p.origem === "MANUAL"
       ? `<small style="color:#7C5E10">✎ sem ponto (${escapar(p.porque_sem_ponto || "")}) · obra definida à mão (${escapar(p.manual_quem)})</small>
          ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra(p.obra_id)}</select>`}`
+      : p.desativar
+      ? `<small style="color:#B4580A"><b>marcado para desativar</b> — deixou de vir trabalhar; está pela obra do cadastro</small>
+         ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`
       : p.afastado
       ? `<small style="color:#5B3FA0"><b>afastado</b> — sem ponto é o esperado; está pela obra do cadastro (troque se for outra)</small>
          ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`
@@ -3781,8 +3784,9 @@ function pintarSeguro(){
     fora: {rot: "Fora (desmarcados)", f: p => !marcado(p)},
     com_ponto: {rot: "Com ponto", f: p => p.origem === "PONTO"},
     a_mao: {rot: "Sem ponto · à mão", f: p => p.origem === "MANUAL"},
-    a_definir: {rot: "Sem ponto · a definir", f: p => p.origem === "CADASTRO" && !p.afastado},
+    a_definir: {rot: "Sem ponto · a definir", f: p => p.origem === "CADASTRO" && !p.afastado && !p.desativar},
     afastados: {rot: "Afastados", f: p => p.afastado},
+    desativar: {rot: "Desativar", f: p => p.desativar},
     sem_projeto: {rot: "Sem projeto", f: (p, g) => g.sem_projeto},
     ja_sairam: {rot: "Já saíram", f: p => p.ja_saiu},
     nao: {rot: "Fora · “Seguro de vida: Não”", f: () => false},
@@ -3801,6 +3805,7 @@ function pintarSeguro(){
       ${k("com_ponto", conta("com_ponto"))}${k("a_mao", conta("a_mao"), "ambar")}
       ${k("a_definir", aDefinir, aDefinir ? "vermelho" : "")}
       ${todas.some(p => p.afastado) ? k("afastados", conta("afastados"), "", "border-left-color:#5B3FA0") : ""}
+      ${todas.some(p => p.desativar) ? k("desativar", conta("desativar"), "", "border-left-color:#B4580A") : ""}
       ${k("sem_projeto", conta("sem_projeto"))}
       ${k("ja_sairam", conta("ja_sairam"), "vermelho")}
       ${(d.sem_seguro || []).length ? k("nao", d.sem_seguro.length) : ""}</div>`
@@ -3837,16 +3842,17 @@ function pintarSeguro(){
           ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</summary>
       <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
         <th>Função</th><th>Empresa</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.filter(p => passa(p, g)).map(p => `
-        <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.afastado ? "; background:#F1ECFB" : ""}">
+        <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.desativar ? "; background:#FFF1E3" : p.afastado ? "; background:#F1ECFB" : ""}">
           <td>${congelado ? "" : `<input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${marcado(p) ? "checked" : ""}>`}</td>
           <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.contrato
               ? ` <span style="background:#E8EDF5; color:#31507F; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:600; white-space:nowrap">${escapar(p.contrato)}</span>` : ""}${p.afastado
-              ? ` <span style="background:#5B3FA0; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">AFASTADO</span>` : ""}
+              ? ` <span style="background:#5B3FA0; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">AFASTADO</span>` : ""}${p.desativar
+              ? ` <span style="background:#B4580A; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">DESATIVAR</span>` : ""}
             <div>${origem(p)}</div></td>
           <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
           <td>${escapar(p.funcao)}</td><td>${p.empresa ? escapar(p.empresa) : `<small style="color:#A32020">sem empresa</small>`}</td>
           <td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
-          <td style="white-space:nowrap${p.afastado ? "; color:#5B3FA0; font-weight:700" : ""}">${escapar(p.etapa || "")}</td>
+          <td style="white-space:nowrap${p.afastado ? "; color:#5B3FA0; font-weight:700" : p.desativar ? "; color:#B4580A; font-weight:700" : ""}">${escapar(p.etapa || "")}</td>
           <td class="dados">${escapar(p.admissao)}</td>
           <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div></details>`).join("")
       : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
@@ -3934,7 +3940,7 @@ function trocarLinhaDoSeguro(linha){
   d.grupos.sort((a, b) => (a.sem_projeto - b.sem_projeto) || a.projeto.localeCompare(b.projeto, "pt-BR"));
   const todas = d.grupos.flatMap(x => x.pessoas);
   d.sem_ponto = todas.filter(x => x.origem !== "PONTO").length;
-  d.a_definir = todas.filter(x => x.origem === "CADASTRO" && !x.afastado).length;
+  d.a_definir = todas.filter(x => x.origem === "CADASTRO" && !x.afastado && !x.desativar).length;
   const dlg = els("dlg-seguro"), corpo = els("seg-corpo");
   const rolagem = [dlg.scrollTop, corpo.scrollTop];
   pintarSeguro();

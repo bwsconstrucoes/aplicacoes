@@ -202,16 +202,21 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             # 10/12/2026 — ele: "para não restar dúvida, uma coluna com a empresa de registro"
             "empresa": l["empresa"] or "",
             "afastado": l["etapa"] == "AFASTADO",
+            # 10/12/2026 — "Desativar": sumiu sem pedir desligamento; destaque
+            # com outra cor ("da mesma forma que afastado")
+            "desativar": l["etapa"] == "DESATIVAR",
             "projeto_id": l["projeto_id"]})
     ordenados = sorted(grupos.values(), key=lambda g: (g["sem_projeto"], g["projeto"]))
     sem_ponto = [p for g in ordenados for p in g["pessoas"] if p["origem"] != "PONTO"]
     afastados = sum(1 for g in ordenados for p in g["pessoas"] if p["afastado"])
-    return {**vazio, "grupos": ordenados, "afastados": afastados,
+    desativar = sum(1 for g in ordenados for p in g["pessoas"] if p["desativar"])
+    return {**vazio, "grupos": ordenados, "afastados": afastados, "desativar": desativar,
             "fora_desligados": fora_desligados, "fora_cancelados": fora_cancelados,
             "total": sum(len(g["pessoas"]) for g in ordenados),
             "sem_ponto": len(sem_ponto),
             # afastado sem ponto é o esperado: não entra no alarme vermelho
-            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO" and not p["afastado"]),
+            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"
+                             and not p["afastado"] and not p["desativar"]),
             "pode_definir": tem_manual,
             "sem_seguro": sem_seguro, "sem_seguro_pessoas": sem_seguro_pessoas}
 
@@ -221,6 +226,8 @@ def _porque_sem_ponto(l: Any) -> str:
     PJ e pró-labore não batem; a obra ESCRUSSAS também não."""
     if l.get("etapa") == "AFASTADO":
         return "afastado — não bate ponto enquanto durar o afastamento"
+    if l.get("etapa") == "DESATIVAR":
+        return "marcado para desativar — deixou de vir trabalhar"
     tipo = str(l.get("tipo_contrato") or "").upper()
     if tipo in ("PJ", "PRO_LABORE"):
         return "PJ/pró-labore — não bate ponto por regra"

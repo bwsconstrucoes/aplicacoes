@@ -568,7 +568,18 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
-### 10/12/2026 (3) — Seguro: a lista se refaz ao salvar o cadastro; janela mais larga
+### 10/12/2026 (4) — Etapa "Desativar" e "Etapa em lote" (Configurações)
+
+**Etapa nova "Desativar"**, logo depois de Concluído. Ele: *"a gente corriqueiramente identifica colaboradores que deixaram de trabalhar (…) não foi solicitado desligamento, eles simplesmente sumiram."* É a fila de quem precisa ser desligado. A situação continua ATIVO (o desligamento ainda não aconteceu — o ponto continua aceitando a pessoa). Sai para Desligado ou de volta a Concluído. Não precisou de migração: a coluna `etapa` é texto livre, sem trava no banco.
+
+No **seguro de vida** ela tem destaque próprio em laranja (o afastado é roxo): selo "DESATIVAR", linha laranja-clara, número "Desativar" no topo (clicável, filtra). Como o afastado, não entra no alarme vermelho "a definir obra". Começa MARCADA (entra no arquivo) — não foi pedido desmarcar; se ele quiser, é uma linha.
+
+**Etapa em lote** — Configurações › Etapa em lote (`core/cadastros/etapa_em_lote.py`, rota `/erp/api/config/etapa-em-lote`, ação `configurar`). Ele: *"desligar dezenas de colaboradores. Desligar, que eu digo, é só mudar a fase. Só que sem processo (…) colar o CPF das pessoas e designar a fase."* Cola os CPFs (com ou sem pontuação; CPF que perdeu o zero na planilha é completado), escolhe a etapa, vê a PRÉVIA (vão mudar / já estão / não mudam / CPF não encontrado / não parece CPF) e só então aplica, com motivo obrigatório. Cada mudança passa por `mover_etapa` com `sem_travas=True` (parâmetro novo: pula a trava de Concluir e a do afastamento) e fica no histórico da pessoa com "Mudança em lote por <nome>: <motivo>".
+  · **Não faz o processo**: Desligado por aqui não manda aviso, não pede nada à contabilidade e NÃO grava data de saída.
+  · **Afastado fica de fora** da lista (precisa do tipo e da data); quem tem afastamento em curso não sai dele em lote para etapa ativa — só para Desligado ou Cancelado.
+  · Teto de 500 CPFs por vez. Custo: uma consulta para achar todos e uma para os afastamentos; uma gravação por pessoa mudada.
+
+## 10/12/2026 (3) — Seguro: a lista se refaz ao salvar o cadastro; janela mais larga
 
 O dono marcou "Seguro de vida: Não", salvou o cadastro aberto por cima da lista, e a pessoa continuou lá: a lista não se refazia. Agora ela se refaz sozinha quando o cadastro grava ou quando a janela dele fecha (só se for a prévia, não um salvo aberto). A janela do seguro passou de largura fixa para até 1400 px, porque cortava a coluna Saída.
 

@@ -3871,6 +3871,9 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Fulano entra no seguro de novembro? Ele saiu em 11/11. *(⚠️ mudou em 10/12/2026: se o desligamento já foi feito no sistema — situação ou etapa Desligado — NÃO entra, regra dele; se só tem a data de saída e ainda não foi desligado, aparece com o alerta "já saiu", desmarcado)*
 - Quem NÃO entra no seguro? *(desligados, cancelados e "Seguro de vida: Não"; afastados entram)*
 - Qual a empresa de registro de cada vida do seguro?
+- Quem está marcado para desativar (sumiu sem pedir desligamento)? Quantos estão no seguro deste mês?
+- Quem mudou a etapa do Fulano em lote, quando e com que motivo? *(histórico de etapas: "Mudança em lote por …")*
+- Quantas pessoas foram desligadas em lote, sem processo, e não têm data de saída? *(⚠️ desligado em lote não tem data de saída gravada)*
 - Qual o total de vidas do mês, somando todos os projetos?
 - Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
 - Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?

@@ -2282,7 +2282,13 @@ def para_folha(s: Session, *, so_ativos: bool = True,
 # dela."* O nome brigava com a tela "Solicitações", e a posição contava a
 # história ao contrário: o registro da carteira vem ANTES de concluir.
 ETAPAS = ("CADASTRO_INICIAL", "CONTRATO_A_ASSINAR", "NA_CONTABILIDADE",
-          "CONCLUIDO", "AFASTADO", "DESLIGADO", "CANCELADO")
+          "CONCLUIDO", "DESATIVAR", "AFASTADO", "DESLIGADO", "CANCELADO")
+# ⚑ "DESATIVAR" (10/12/2026), logo depois de Concluído — pedido dele: *"a gente
+# corriqueiramente identifica colaboradores que deixaram de trabalhar,
+# simplesmente não estão mais indo trabalhar, e não foi solicitado
+# desligamento, eles simplesmente sumiram."* É a fila de quem precisa ser
+# desligado. A pessoa CONTINUA ATIVA (situação ATIVO): o desligamento de
+# verdade ainda não aconteceu, e o seguro de vida a mostra em destaque.
 # ⚑ OS NOMES PERDERAM A PALAVRA "CADASTRO" em 16/11/2026, por pedido dele:
 # *"por exemplo, cadastro inicial. Aí tem cadastro concluído. Mas as outras
 # você não utilizou cadastro. Enfim, eu acho que esse nome cadastro pode ser
@@ -2311,6 +2317,7 @@ ETAPA_ROTULOS = {
     # para ganhar zero — ninguém vê o código, só o rótulo. Quem ler
     # "NA_CONTABILIDADE" no banco está lendo "Solicitações".
     "NA_CONTABILIDADE": "Contabilidade",
+    "DESATIVAR": "Desativar",
     "AFASTADO": "Afastado",
     "DESLIGADO": "Desligado",
     "CANCELADO": "Cancelado",
@@ -2407,6 +2414,7 @@ ETAPA_O_QUE_FAZER = {
     "CONCLUIDO": "Nada pendente.",
     "NA_CONTABILIDADE": "Solicitação em aberto: a contabilidade está tratando, "
                         "ou é alguém que já saiu com o cadastro por finalizar.",
+    "DESATIVAR": "Deixou de vir trabalhar sem pedir desligamento: desligar.",
     "AFASTADO": "Acompanhar o afastamento; a pessoa continua cadastrada.",
     "DESLIGADO": "Pessoa fora da folha.",
     "CANCELADO": "Cadastro abandonado antes de virar gente na empresa.",
@@ -2432,8 +2440,9 @@ ETAPAS_SEGUINTES = {
     "CADASTRO_INICIAL": ("CONTRATO_A_ASSINAR", "NA_CONTABILIDADE", "CONCLUIDO",
                          "CANCELADO"),
     "CONTRATO_A_ASSINAR": ("CONCLUIDO", "NA_CONTABILIDADE", "CANCELADO"),
-    "CONCLUIDO": ("NA_CONTABILIDADE", "AFASTADO", "DESLIGADO",
+    "CONCLUIDO": ("NA_CONTABILIDADE", "DESATIVAR", "AFASTADO", "DESLIGADO",
                   "CADASTRO_INICIAL"),
+    "DESATIVAR": ("DESLIGADO", "CONCLUIDO"),
     "NA_CONTABILIDADE": ("CONCLUIDO", "AFASTADO", "DESLIGADO", "CANCELADO"),
     "AFASTADO": ("CONCLUIDO", "DESLIGADO"),
     # Readmissão não é mudança de etapa: é vínculo novo (ver `readmitir`), e ela
@@ -2482,6 +2491,7 @@ SITUACAO_DA_ETAPA = {
     "EM_CONFERENCIA": "ATIVO",     # etapa antiga, mantida para histórico
     "CONTRATO_A_ASSINAR": "ATIVO",
     "CONCLUIDO": "ATIVO",
+    "DESATIVAR": "ATIVO",          # ainda não foi desligado de verdade
     "NA_CONTABILIDADE": "ATIVO",
     "AFASTADO": "AFASTADO",
     "DESLIGADO": "DESLIGADO",
@@ -2549,7 +2559,7 @@ def _o_que_impede_concluir(s: Session, c: Colaborador) -> str:
 
 def mover_etapa(s: Session, colaborador_id: int, para: str,
                 usuario: Optional[Usuario], *, motivo: str = "",
-                automatico: bool = False) -> Colaborador:
+                automatico: bool = False, sem_travas: bool = False) -> Colaborador:
     """Move o cadastro de etapa, guardando de onde veio.
 
     Recusa o salto que a lista de etapas seguintes não prevê — é o que impede
@@ -2601,7 +2611,10 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # desligado (pedido da própria pessoa, fim de contrato, justa causa).
     # Travar isso prenderia gente num limbo — e a estabilidade, que é o que
     # pesa de verdade, é AVISO na tela do desligamento, não trava.
-    if not automatico:
+    # `sem_travas`: a mudança EM LOTE do administrador (10/12/2026) — "só mudar a
+    # fase, sem processo". Quem chama (`etapa_em_lote`) já recusou entrar em
+    # Afastado e sair de afastamento em curso; o resto passa, registrado.
+    if not (automatico or sem_travas):
         from app.apps.erp.core.cadastros import afastamentos as svc_afast
         if para == "AFASTADO":
             raise ErroValidacao(
@@ -2621,7 +2634,7 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # recusa do registro formal ("falta o pedido de Assinatura de CTPS") — uma
     # frase verdadeira e inútil, porque o caminho dessa pessoa não é concluir,
     # é registrar o retorno. A recusa que ensina o caminho tem de vir primeiro.
-    if para == "CONCLUIDO" and not automatico:
+    if para == "CONCLUIDO" and not (automatico or sem_travas):
         falta = _o_que_impede_concluir(s, c)
         if falta:
             raise ErroValidacao(falta)

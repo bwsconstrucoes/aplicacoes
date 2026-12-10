@@ -30,6 +30,10 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 10/12/2026 — Configurações ganhou a seção "Etapa em lote" (chat ERP · Pessoal e DP)
+
+Arquivos compartilhados: `erp_config.html` (subaba e cartão novos), `routes.py` (rota `/erp/api/config/etapa-em-lote` e `pagina_config` passando as etapas). Ferramenta de administrador para mudar a etapa de muitas pessoas pelo CPF, sem o processo. Detalhes em `HISTORICO_PESSOAL.md`, 10/12/2026 (4).
+
 ## Onde o trabalho está
 
 ERP financeiro em `/erp`, Flask + Postgres no Render, 15 módulos no mesmo
