@@ -129,3 +129,30 @@ def test_saida_motivo_sem_ponto_e_salvar_a_tela(sessao_real):
     assert g["situacao"] == "GERADO" and g["retrato"]["total"] == 1
     assert [x["situacao"] for x in seguro_vida.salvos(s, comp)][:2] == ["GERADO", "RASCUNHO"]
     assert seguro_vida.excel(g["retrato"]).startswith(b"PK")
+
+
+def test_seguro_de_vida_nao_no_cadastro_tira_da_lista(sessao_real):
+    """10/12/2026 — ele: *"um campo que pergunte Seguro de Vida? Daí eu possa
+    colocar Não e essa pessoa não aparecer na lista de seguro. Todo cadastro
+    poderia registrar com Sim."*"""
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    s = sessao_real
+    comp = seguro_vida.competencia_padrao()
+    obra = Obra(codigo="SEG-8", nome="Obra do sim e não", status="ATIVA")
+    s.add(obra)
+    s.flush()
+    sim = Colaborador(nome="IVO COM SEGURO", cpf="11144477735", obra_id=obra.id,
+                      admissao=comp - timedelta(days=100), situacao="ATIVO")
+    nao = Colaborador(nome="JUCA SEM SEGURO", cpf="52998224725", obra_id=obra.id,
+                      admissao=comp - timedelta(days=100), situacao="ATIVO")
+    s.add_all([sim, nao])
+    s.flush()
+    assert svc_pessoas.tem_seguro_vida(s, nao.id) is True, "todo cadastro nasce com Sim"
+    svc_pessoas.gravar_seguro_vida(s, nao.id, "", None)          # "—": não mexe
+    assert svc_pessoas.tem_seguro_vida(s, nao.id) is True
+    svc_pessoas.gravar_seguro_vida(s, nao.id, "0", None)
+    assert svc_pessoas.tem_seguro_vida(s, nao.id) is False
+    assert svc_pessoas.ficha(s, nao.id)["seguro_vida"] is False
+    d = seguro_vida.montar(s, None, [sim.id, nao.id], comp)
+    nomes = [p["nome"] for g in d["grupos"] for p in g["pessoas"]]
+    assert nomes == ["IVO COM SEGURO"] and d["sem_seguro"] == ["JUCA SEM SEGURO"]

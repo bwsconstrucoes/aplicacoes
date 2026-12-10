@@ -13817,6 +13817,9 @@ def api_colaborador_salvar_completo():
             # importações (planilha, Fortes) seguem por outro caminho.
             _so_quem_ja_existe(s, corpo)
             c = svc.salvar(s, corpo, usuario)
+            # 10/12/2026: "Seguro de vida?" (migração 144) — gravado à parte do ORM.
+            if "seguro_vida" in corpo:
+                svc.gravar_seguro_vida(s, c.id, corpo["seguro_vida"], usuario)
             lido = svc.ficha(s, c.id)
             s.commit()
         return jsonify({"ok": True, "colaborador": lido})

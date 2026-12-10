@@ -103,9 +103,14 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
     manual_quem = ("(SELECT d.definido_por || ' em ' || to_char(d.definido_em, 'DD/MM/YYYY') "
                    "FROM seguro_obra_definida d WHERE d.colaborador_id = c.id)"
                    if tem_manual else "CAST(NULL AS TEXT)")
+    # 10/12/2026: "Seguro de vida?" no cadastro (migração 144) — quem está com
+    # NÃO não entra; a tela diz quantos e quem ficaram de fora por isso.
+    from app.apps.erp.core.cadastros.pessoas import tem_coluna_seguro
+    seguro = "COALESCE(c.seguro_vida, TRUE)" if tem_coluna_seguro(s) else "TRUE"
     linhas = s.execute(text(f"""
         WITH base0 AS (
             SELECT c.*, {obra_ponto} AS obra_ponto, {dias_ponto} AS dias_ponto,
+                   {seguro} AS tem_seguro,
                    {ultima_batida} AS ultima_batida,
                    {manual} AS obra_manual, {manual_quem} AS manual_quem
               FROM colaboradores c
@@ -119,7 +124,7 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
                         WHEN c.obra_manual IS NOT NULL THEN 'MANUAL'
                         ELSE 'CADASTRO' END AS origem,
                    c.dias_ponto, c.obra_manual, c.manual_quem, c.ultima_batida,
-                   c.tipo_contrato, c.vinculo,
+                   c.tipo_contrato, c.vinculo, c.tem_seguro,
                    COALESCE(NULLIF(btrim(g.nome), ''), NULLIF(btrim(f.nome), ''), '') AS funcao
               FROM base0 c
               LEFT JOIN cargos g ON g.id = c.cargo_id
@@ -136,7 +141,10 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
         {"ids": ids, "todas": permitidas is None, "obras": list(permitidas or []),
          "ini": inicio, "fim": fim}).mappings().all()
     grupos: dict[Any, dict[str, Any]] = {}
+    sem_seguro = [l["nome"] for l in linhas if not l["tem_seguro"]]
     for l in linhas:
+        if not l["tem_seguro"]:
+            continue
         chave = l["projeto_id"] or 0
         g = grupos.setdefault(chave, {
             "projeto_id": l["projeto_id"],
@@ -171,7 +179,8 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "total": sum(len(g["pessoas"]) for g in ordenados),
             "sem_ponto": len(sem_ponto),
             "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"),
-            "pode_definir": tem_manual}
+            "pode_definir": tem_manual,
+            "sem_seguro": sem_seguro}
 
 
 def _porque_sem_ponto(l: Any) -> str:

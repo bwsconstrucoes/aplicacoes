@@ -1696,6 +1696,8 @@ def ficha(s: Session, colaborador_id: int) -> dict[str, Any]:
                         else float(v) if isinstance(v, Decimal) else v)
     dados["cargo"] = cargos.get(c.cargo_id or 0, "")
     dados["convencao"] = convs.get(c.convencao_id or 0, "")
+    # 10/12/2026: "Seguro de vida?" (migração 144) — fora do ORM, ver `tem_seguro_vida`.
+    dados["seguro_vida"] = tem_seguro_vida(s, c.id)
     dados["dependentes"] = [{
         "id": d.id, "nome": d.nome, "parentesco": d.parentesco,
         "parentesco_rotulo": PARENTESCO_ROTULOS.get(d.parentesco, d.parentesco),
@@ -2936,3 +2938,49 @@ def remover_cadastro(s: Session, colaborador_id: int,
             f"{nome} não pode ser apagada: ainda há registro ligado a ela no "
             "sistema. Me mande este recado que eu descubro o que é.")
     return {"nome": nome, "cpf": cpf, "levou_junto": levou}
+
+
+# ---------------------------------------------------------------------------
+# ⚑ "SEGURO DE VIDA?" (10/12/2026, migração 144). Ele: *"dentro do cadastro do
+# funcionário, exista um campo que pergunte Seguro de Vida? Daí eu possa colocar
+# Não e essa pessoa não aparecer na lista de seguro. Todo cadastro poderia
+# registrar com Sim."* Fora do ORM de propósito (ver o .sql): sem a coluna, vale
+# SIM e nada quebra.
+# ---------------------------------------------------------------------------
+_coluna_seguro: dict[str, bool] = {}
+
+
+def tem_coluna_seguro(s: Session) -> bool:
+    if not _coluna_seguro.get("existe"):
+        _coluna_seguro["existe"] = s.execute(text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' "
+            "AND table_name = 'colaboradores' AND column_name = 'seguro_vida'")).first() is not None
+    return _coluna_seguro["existe"]
+
+
+def tem_seguro_vida(s: Session, colaborador_id: int) -> bool:
+    if not tem_coluna_seguro(s):
+        return True
+    v = s.execute(text("SELECT seguro_vida FROM colaboradores WHERE id = :i"),
+                  {"i": colaborador_id}).scalar()
+    return True if v is None else bool(v)
+
+
+def gravar_seguro_vida(s: Session, colaborador_id: int, valor: Any,
+                       usuario: Optional[Usuario] = None) -> None:
+    from app.apps.erp.core.comum.auditoria import ErroValidacao as _Erro
+    if not tem_coluna_seguro(s):
+        raise _Erro("Falta aplicar a atualização do banco (144) para gravar o "
+                    "“Seguro de vida?” — Configurações › Aplicar atualizações do banco.")
+    if valor is None or str(valor).strip() == "":
+        return                      # "—" na caixinha: não mexe
+    novo = str(valor).strip().lower() not in ("0", "false", "nao", "não", "n")
+    antes = tem_seguro_vida(s, colaborador_id)
+    if novo == antes:
+        return
+    s.execute(text("UPDATE colaboradores SET seguro_vida = :v WHERE id = :i"),
+              {"v": novo, "i": colaborador_id})
+    registrar_evento(s, "colaborador", colaborador_id, "ALTERADO",
+                     {"mudou": [{"campo": "seguro_vida", "de": "Sim" if antes else "Não",
+                                 "para": "Sim" if novo else "Não"}]},
+                     usuario.id if usuario else None)
