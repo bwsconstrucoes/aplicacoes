@@ -1039,3 +1039,48 @@ def test_no_pedido_de_demissao_que_trabalha_o_aviso_a_pergunta_nao_e_exigida(mun
             "aviso_previo": HOJE.isoformat(),
             "cumpre_aviso": "Não — sai de imediato (pede dispensa do aviso)",
             "continua_prestador": "Não, está saindo da empresa"}, mundo["obra_user"])
+
+
+# ---------------------------------------------------------------------------
+# A fila com o andamento e os alertas na própria linha (10/12/2026)
+# ---------------------------------------------------------------------------
+def _linha_da_fila(mundo, sid):
+    f = svc.listar(mundo["s"], situacao="ABERTAS")
+    return next(x for x in f["solicitacoes"] if x["id"] == sid), f["indicadores"]
+
+
+def test_a_linha_da_fila_traz_o_andamento_e_o_proximo_passo(mundo):
+    r = _desligamento(mundo)
+    x, _ = _linha_da_fila(mundo, r["id"])
+    assert x["andamento"]["total"] > 0
+    assert x["andamento"]["proximo"]
+    assert "desligamentos_em_andamento" not in svc.listar(mundo["s"])
+
+
+def test_rescisao_com_prazo_legal_vencido_e_critica_e_precisa_de_alguem(mundo):
+    # último dia há 15 dias: os 10 dias da CLT já passaram, e a SP não foi paga
+    r = _desligamento(mundo, ultimo=HOJE - dt.timedelta(days=15),
+                      saida=HOJE - dt.timedelta(days=15))
+    x, ind = _linha_da_fila(mundo, r["id"])
+    textos = [a["texto"] for a in x["alertas"] if a["nivel"] == "CRITICO"]
+    assert any("prazo legal da rescisão vencido há 5 dia" in t for t in textos)
+    assert x["gravidade"] == 3 and x["precisa_de_alguem"]
+    assert ind["criticos"] >= 1 and ind["precisam_de_alguem"] >= 1
+
+
+def test_rescisao_perto_do_prazo_e_atencao(mundo):
+    r = _desligamento(mundo, ultimo=HOJE - dt.timedelta(days=8),
+                      saida=HOJE - dt.timedelta(days=8))
+    x, _ = _linha_da_fila(mundo, r["id"])
+    assert any(a["nivel"] == "ATENCAO" and "rescisão vence em 2 dia" in a["texto"]
+               for a in x["alertas"])
+
+
+def test_rescisao_paga_nao_tem_alerta_de_prazo(mundo):
+    s = mundo["s"]
+    r = _desligamento(mundo, ultimo=HOJE - dt.timedelta(days=15),
+                      saida=HOJE - dt.timedelta(days=15))
+    proc.marcar(s, r, {"passo": "RESCISAO_PAGA", "acao": "lancamento",
+                       "numero_sp": "4321", "externa": True}, mundo["dp"])
+    x, _ = _linha_da_fila(mundo, r["id"])
+    assert not any("rescisão" in a["texto"] for a in x["alertas"])

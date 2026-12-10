@@ -86,7 +86,6 @@
 <h2>Solicitações <small>o que a obra pede e o DP resolve</small></h2>
 <div id="mensagem"></div>
 <div id="readmissoes"></div>
-<div id="desligamentos"></div>
 
 <div class="kpis" id="kpis" style="margin-bottom:12px"></div>
 
@@ -98,7 +97,7 @@
   </div>
   <div class="tabela-rolagem">
   <table><thead><tr><th>Nº</th><th>Tipo</th><th>Pessoa</th><th>CPF</th><th>Obra</th>
-    <th>Quem pediu</th><th>Quando</th><th>Parada</th><th>Checklist</th>
+    <th>Quem pediu</th><th>Quando</th><th>Parada</th><th>Andamento e alertas</th>
     <th>Situação</th></tr></thead>
     <tbody id="corpo"></tbody></table>
 </div><div class="vazio oculto" id="vazio"></div></div>
@@ -119,6 +118,8 @@ const PODE_REVISAR_AGENTE = {{ 'true' if pode.pedir_contabilidade else 'false' }
 let DADOS = {solicitacoes: [], tipos: [], indicadores: {}};
 let ABERTA = null;
 let SO_AGENTE = false;   // o cartão "🤖 Feito pelo agente" filtra a lista
+// 10/12/2026: os cartões "Críticos" e "Precisam de alguém" filtram a lista.
+let SO_ALERTA = "";      // "" · "critico" · "humano"
 
 // ===========================================================================
 // OS PASSOS DE CADA TIPO (18/11/2026)
@@ -304,8 +305,12 @@ function visiveis(){
     if (els("f-parada").checked
         && !(ABERTAS.includes(x.situacao) && diasAberta(x) > 3)) return false;
     if (SO_AGENTE && !x.agente_a_revisar) return false;
+    if (SO_ALERTA === "critico" && !(x.gravidade >= 3)) return false;
+    if (SO_ALERTA === "humano" && !(x.precisa_de_alguem && x.aberta)) return false;
     return true;
-  });
+  // ⚑ O mais grave primeiro, entre os abertos (10/12/2026): o crítico não
+  // pode ficar na terceira página. Fechados continuam pela data.
+  }).sort((a, b) => (b.aberta - a.aberta) || ((b.gravidade || 0) - (a.gravidade || 0)));
 }
 
 function desenhar(){
@@ -324,12 +329,24 @@ function desenhar(){
       <div class="kpi-valor">${i.atendidas || 0}</div></div>
     <div class="kpi estatico"><div class="kpi-rotulo">Recusadas</div>
       <div class="kpi-valor">${i.recusadas || 0}</div></div>
+    ${i.criticos ? `<div class="kpi vermelho ${SO_ALERTA === "critico" ? "ativo" : ""}"
+      id="kpi-criticos" style="cursor:pointer" title="Mostra só estes">
+      <div class="kpi-rotulo">🔴 Críticos</div><div class="kpi-valor">${i.criticos}</div>
+      <div class="kpi-sub">prazo vencido, e-mail que não saiu…</div></div>` : ""}
+    ${i.precisam_de_alguem ? `<div class="kpi ambar ${SO_ALERTA === "humano" ? "ativo" : ""}"
+      id="kpi-humano" style="cursor:pointer" title="Mostra só estes">
+      <div class="kpi-rotulo">✋ Precisam de alguém</div><div class="kpi-valor">${i.precisam_de_alguem}</div>
+      <div class="kpi-sub">não andam sozinhos</div></div>` : ""}
     ${i.agente_a_revisar ? `<div class="kpi ambar" id="kpi-agente" style="cursor:pointer"
       title="Mostra só estas"><div class="kpi-rotulo">🤖 Feito pelo agente</div>
       <div class="kpi-valor">${i.agente_a_revisar}</div>
       <div class="kpi-sub">abra e confira</div></div>` : ""}`;
   if (els("kpi-agente")) els("kpi-agente").addEventListener("click", () => {
     SO_AGENTE = !SO_AGENTE; desenhar(); });
+  [["kpi-criticos", "critico"], ["kpi-humano", "humano"]].forEach(([id, v]) => {
+    if (els(id)) els(id).addEventListener("click", () => {
+      SO_ALERTA = SO_ALERTA === v ? "" : v; desenhar(); });
+  });
   {# ⚑ AS READMISSÕES QUE NINGUÉM FEZ, EM CIMA DE TUDO (15/11/2026).
 
      Ele: *"o colaborador que é desligado da carteira e continua como
@@ -357,36 +374,11 @@ function desenhar(){
         <small>(${escapar(x.numero)})</small></li>`).join("")}</ul>
     </div>` : "";
 
-  {# ⚑ OS DESLIGAMENTOS EM ANDAMENTO (19/11/2026). Ele: *"tem que haver toda
-     essa cadeia de ações para poder se encerrar (…) e nada dessas ações se
-     perderem."* Cada um com o próximo passo — e a continuidade a confirmar
-     em destaque, porque enquanto ela não for confirmada a pessoa segue de
-     carteira no cadastro. #}
-  const desl = DADOS.desligamentos_em_andamento || [];
-  const confirmar = desl.filter(x => x.continuidade_a_confirmar);
-  els("desligamentos").innerHTML = desl.length ? `
-    <div class="aviso ${confirmar.length ? "alerta" : "info"}">
-      <b>${desl.length === 1 ? "Um desligamento em andamento"
-                              : desl.length + " desligamentos em andamento"}</b>
-      — o pedido só se encerra com a rescisão e a multa pagas.
-      ${confirmar.length ? `<br><b>${confirmar.length} esperando você confirmar
-        se a pessoa continua como prestador</b> — até confirmar, ela segue de
-        carteira no cadastro.` : ""}
-      <ul style="margin:6px 0 0 18px">${desl.map(x => `<li>
-        <a href="#" class="link-btn" data-desl="${x.id}">${escapar(x.numero)}</a>
-        · ${escapar(x.pessoa)}${x.obra ? " · obra " + escapar(x.obra) : ""}
-        · ${x.cumpridos}/${x.total} passos
-        · <b>${x.pode_encerrar ? "pronto para encerrar"
-               : "próximo: " + escapar(x.proximo)}</b>
-        ${x.atrasado || x.continuidade_a_confirmar
-          ? ` <span class="etiqueta ambar">atrasado</span>` : ""}
-        ${x.assinada_a_validar
-          ? ` <span class="etiqueta ambar">assinada chegou — validar</span>` : ""}</li>`).join("")}</ul>
-    </div>` : "";
-  els("desligamentos").querySelectorAll("[data-desl]").forEach(a =>
-    a.addEventListener("click", ev => { ev.preventDefault();
-                                        abrirPedido(+a.dataset.desl); }));
-
+  {# ⚑ O QUADRO "DESLIGAMENTOS EM ANDAMENTO" SAIU DAQUI (10/12/2026). Ele:
+     *"essa tela está quebrada em duas (…) a gente está meio que repetindo as
+     informações."* O andamento, o próximo passo e os alertas foram para a
+     própria linha da lista (`andamentoDaLinha`), e a confirmação de
+     continuidade virou alerta crítico. #}
   // A conta de cada tipo, dentro do filtro lateral.
   els("f-tipos").querySelectorAll("[data-conta-tipo]").forEach(s => {
     const n = l.filter(x => x.tipo === s.dataset.contaTipo).length;
@@ -399,7 +391,9 @@ function desenhar(){
   els("vazio").classList.toggle("oculto", l.length > 0);
   if (!l.length) els("vazio").innerHTML =
     "<b>Nada neste recorte</b>Troque o filtro ao lado, ou use Limpar.";
-  els("corpo").innerHTML = l.map(x => `<tr data-s="${x.id}" style="cursor:pointer">
+  els("corpo").innerHTML = l.map(x => `<tr data-s="${x.id}" style="cursor:pointer${
+    x.gravidade >= 3 ? ";box-shadow:inset 4px 0 0 var(--vermelho)"
+    : x.gravidade === 2 ? ";box-shadow:inset 4px 0 0 var(--ambar)" : ""}">
     <td class="dados">${escapar(x.numero)}</td>
     <td><b>${escapar(x.tipo_rotulo)}</b>${x.agente_a_revisar
       ? ` <span class="etiqueta azul" title="O agente fez ${x.agente_a_revisar} coisa(s) aqui sozinho — abra e confira">🤖 agente</span>` : ""}${x.resumo
@@ -413,13 +407,29 @@ function desenhar(){
       ? (diasAberta(x) > 3 ? `<b class="aviso-texto">${diasAberta(x)} dias</b>`
                            : `${diasAberta(x)} dia(s)`)
       : "—"}</td>
-    <td class="dados">${x.total_itens ? `${x.feitos}/${x.total_itens}` : "—"}</td>
+    <td>${andamentoDaLinha(x)}</td>
     <td><span class="selo ${x.situacao === "ATENDIDA" ? "aprovado"
       : x.situacao === "RECUSADA" || x.situacao === "CANCELADA" ? "bloqueado"
       : "aguardando"}">${escapar(x.situacao_rotulo)}</span></td>
   </tr>`).join("");
   els("corpo").querySelectorAll("[data-s]").forEach(tr =>
     tr.addEventListener("click", () => abrirPedido(+tr.dataset.s)));
+}
+
+// A coluna "Andamento e alertas" (10/12/2026): passos cumpridos, o próximo, e
+// as etiquetas — vermelho é crítico, âmbar é atenção, ✋ é "precisa de alguém".
+function andamentoDaLinha(x){
+  const partes = [];
+  const a = x.andamento;
+  if (a) partes.push(`<span class="dados">${a.cumpridos}/${a.total} passos</span>`
+    + (a.pode_encerrar ? "" : a.proximo
+       ? `<br><small>próximo: <b>${escapar(a.proximo)}</b></small>` : ""));
+  else if (x.total_itens) partes.push(`<span class="dados">checklist ${x.feitos}/${x.total_itens}</span>`);
+  const tags = (x.alertas || []).map(t => `<span class="etiqueta ${
+      t.nivel === "CRITICO" ? "vermelho" : t.nivel === "ATENCAO" ? "ambar" : "verde"}"
+      title="${escapar(t.dica || "")}" style="margin:2px 2px 0 0">${t.humano ? "✋ " : ""}${escapar(t.texto)}</span>`);
+  if (tags.length) partes.push(`<div style="margin-top:3px">${tags.join("")}</div>`);
+  return partes.join("") || "—";
 }
 
 async function abrirPedido(id){

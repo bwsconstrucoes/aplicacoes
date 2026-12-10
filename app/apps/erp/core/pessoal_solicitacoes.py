@@ -4166,10 +4166,17 @@ def listar(s: Session, *, situacao: str = "", tipo: str = "",
     do_agente = agente_diario.nao_revisadas_por_solicitacao(s, [x["id"] for x in fila])
     for x in fila:
         x["agente_a_revisar"] = do_agente.get(x["id"], 0)
+    # ⚑ OS ALERTAS NA PRÓPRIA LINHA (10/12/2026) — andamento, próximo passo e
+    # o que está crítico ou precisa de alguém. Ver `dp_alertas`.
+    from app.apps.erp.core import dp_alertas
+    dp_alertas.da_fila(s, fila, {l["id"]: dict(l) for l in linhas})
     return {
         "solicitacoes": fila,
         "indicadores": {
             "agente_a_revisar": sum(1 for x in fila if x["agente_a_revisar"]),
+            "criticos": sum(1 for x in fila if x["gravidade"] >= 3),
+            "precisam_de_alguem": sum(1 for x in fila if x["precisa_de_alguem"]
+                                      and x["aberta"]),
             "abertas": sum(1 for x in fila if x["aberta"]),
             "atendidas": sum(1 for x in fila if x["situacao"] == "ATENDIDA"),
             "recusadas": sum(1 for x in fila if x["situacao"] == "RECUSADA"),
@@ -4193,11 +4200,7 @@ def listar(s: Session, *, situacao: str = "", tipo: str = "",
             x for x in readmissoes_esquecidas(s)
             if obra_ids is None or x.get("obra_id") in set(obra_ids)
             or (usuario_id and x.get("solicitante_id") == usuario_id)],
-        # ⚑ Os desligamentos em andamento, com o próximo passo de cada um.
-        # Recortado pelo que esta pessoa enxerga na fila: quem é preso a obra
-        # não vê o desligamento da obra dos outros por aqui.
-        "desligamentos_em_andamento": [
-            x for x in svc_processo.em_andamento(s)
-            if obra_ids is None or x["id"] in {f["id"] for f in fila}],
+        # 10/12/2026: o quadro "desligamentos em andamento" saiu de cima da
+        # fila — o andamento e os alertas vão na própria linha (`dp_alertas`).
         "situacoes": [{"valor": c, "rotulo": r} for c, r in SITUACAO_ROTULOS.items()],
     }
