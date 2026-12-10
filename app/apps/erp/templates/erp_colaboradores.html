@@ -250,7 +250,7 @@
 {# 26/11/2026: a ficha do ponto embutida (dlg-unica) saiu — a pessoa abre no
    modal-ponte (`abrirPessoa`, erp_base.html). #}
 {# 09/12/2026: a janela do seguro de vida (`abrirSeguro`). #}
-<dialog id="dlg-seguro" style="width:min(1000px,96vw); padding:0"></dialog>
+<dialog id="dlg-seguro" style="width:min(1400px,97vw); padding:0"></dialog>
 <dialog id="dlg"><div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
   {# "Fechar" volta UMA tela quando veio da ficha da pessoa — ver
      `VOLTAR_PARA_FICHA`. #}
@@ -3894,5 +3894,19 @@ async function baixarSeguro(formato){
   } catch(e) { aviso("mensagem", e.message, "erro"); }
 }
 els("btn-seguro").addEventListener("click", abrirSeguro);
+{# ⚑ 10/12/2026 — ele: "quando marco não (…) salvo o cadastro e a pessoa
+   permanece". O cadastro aberto por cima da janela do seguro gravava, mas a
+   lista não se refazia. Agora, ao salvar o cadastro (mensagem "gravou") e ao
+   fechar a janela da pessoa, a lista do seguro é montada de novo — mantendo
+   quem foi desmarcado. #}
+function refazerSeguroSeAberto(){
+  if (els("dlg-seguro").open && SEGURO.dados && !SEGURO.retrato) montarSeguro();
+}
+if (els("dlg-ambiente")) els("dlg-ambiente").addEventListener("close", refazerSeguroSeAberto);
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin === location.origin && d.tipo === "bws-cadastro" && d.acao === "gravou")
+    refazerSeguroSeAberto();
+});
 </script>
 {% endblock %}

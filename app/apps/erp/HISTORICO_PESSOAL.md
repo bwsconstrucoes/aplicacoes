@@ -568,7 +568,11 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
-### 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
+### 10/12/2026 (3) — Seguro: a lista se refaz ao salvar o cadastro; janela mais larga
+
+O dono marcou "Seguro de vida: Não", salvou o cadastro aberto por cima da lista, e a pessoa continuou lá: a lista não se refazia. Agora ela se refaz sozinha quando o cadastro grava ou quando a janela dele fecha (só se for a prévia, não um salvo aberto). A janela do seguro passou de largura fixa para até 1400 px, porque cortava a coluna Saída.
+
+## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.
 
