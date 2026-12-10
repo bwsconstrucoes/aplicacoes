@@ -582,6 +582,8 @@ E o **tipo de contrato ao lado do nome** (selo azul: o tipo do prestador — PJ,
 
 **Números que filtram** (ele: "muitas pessoas sem obra (…) muita gente que precisa ser desligada. Preciso filtrar somente eles — clicar no KPI e a tela filtrar"): cada número do topo do seguro mostra só as pessoas dele; clicar de novo ou em "Exibidos" volta a todos. O filtro só esconde linhas — a seleção, o salvar e o arquivo continuam valendo para a lista inteira.
 
+**Quem some do seguro virou regra do servidor** (ele: *"quem é que não é para aparecer? Pessoas desligadas, pessoas canceladas e as que a gente cadastrou como não no benefício de seguro. (…) Os demais têm que aparecer"* — e o afastado entra). Antes a tela ignorava a Situação de propósito (regra da competência: quem saiu no meio do mês entrava); agora `seguro_vida.montar` tira quem tem situação ou etapa DESLIGADO e etapa CANCELADO, e a tela diz quantos saíram por isso. ⚠️ Consequência: quem trabalhou parte do mês e já foi desligado não vai no arquivo daquele mês — decisão dele. O filtro "Só ativos" da tela continua sem efeito no seguro (ele tiraria o afastado). E a coluna **Empresa** (de registro) entrou na tela.
+
 ## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.

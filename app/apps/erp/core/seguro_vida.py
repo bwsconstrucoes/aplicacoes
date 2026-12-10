@@ -124,15 +124,17 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
                         WHEN c.obra_manual IS NOT NULL THEN 'MANUAL'
                         ELSE 'CADASTRO' END AS origem,
                    c.dias_ponto, c.obra_manual, c.manual_quem, c.ultima_batida,
-                   c.tipo_contrato, c.vinculo, c.tem_seguro, c.etapa,
+                   c.tipo_contrato, c.vinculo, c.tem_seguro, c.etapa, c.situacao,
                    COALESCE(NULLIF(btrim(g.nome), ''), NULLIF(btrim(f.nome), ''), '') AS funcao
               FROM base0 c
               LEFT JOIN cargos g ON g.id = c.cargo_id
               LEFT JOIN funcoes f ON f.id = c.funcao_id
              WHERE (:todas OR c.obra_id = ANY(:obras)))
         SELECT b.*, o.codigo AS obra, o.nome AS obra_nome,
-               p.id AS projeto_id, p.codigo AS projeto_codigo, p.nome AS projeto_nome
+               p.id AS projeto_id, p.codigo AS projeto_codigo, p.nome AS projeto_nome,
+               COALESCE(NULLIF(btrim(e.nome_fantasia), ''), e.razao_social, '') AS empresa
           FROM base b
+          LEFT JOIN empresas e ON e.id = b.empresa_id
           LEFT JOIN obras o ON o.id = b.obra_id
           LEFT JOIN projetos p ON p.id = o.projeto_id
          WHERE b.inicio IS NOT NULL AND b.inicio <= :fim
@@ -140,6 +142,22 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
          ORDER BY p.codigo NULLS LAST, b.nome"""),
         {"ids": ids, "todas": permitidas is None, "obras": list(permitidas or []),
          "ini": inicio, "fim": fim}).mappings().all()
+    # 10/12/2026 — A REGRA DE QUEM SOME, dele: *"pessoas desligadas, pessoas
+    # canceladas e as que a gente cadastrou como não no benefício de seguro (…)
+    # Os demais têm que aparecer"* — o afastado inclusive. Desligado é a
+    # situação OU a etapa (as duas andam juntas, mas cadastro antigo pode ter só
+    # uma); cancelado é a etapa. Quem tem data de saída e ainda não foi
+    # desligado continua aparecendo, com o alerta "já saiu" e desmarcado.
+    def _desligado(l: Any) -> bool:
+        return (str(l["situacao"] or "").upper() == "DESLIGADO"
+                or str(l["etapa"] or "").upper() == "DESLIGADO")
+
+    def _cancelado(l: Any) -> bool:
+        return str(l["etapa"] or "").upper() == "CANCELADO"
+
+    fora_desligados = sum(1 for l in linhas if _desligado(l))
+    fora_cancelados = sum(1 for l in linhas if _cancelado(l) and not _desligado(l))
+    linhas = [l for l in linhas if not _desligado(l) and not _cancelado(l)]
     grupos: dict[Any, dict[str, Any]] = {}
     sem_seguro = [l["nome"] for l in linhas if not l["tem_seguro"]]
     # a lista cinza no fim da tela: quem ficou fora pelo cadastro, para conferir
@@ -181,12 +199,15 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "etapa": _rotulo_etapa(l["etapa"]),
             # 10/12/2026 — ele: "ao lado do nome da pessoa apareça o tipo de contrato"
             "contrato": _rotulo_contrato(l["vinculo"], l["tipo_contrato"]),
+            # 10/12/2026 — ele: "para não restar dúvida, uma coluna com a empresa de registro"
+            "empresa": l["empresa"] or "",
             "afastado": l["etapa"] == "AFASTADO",
             "projeto_id": l["projeto_id"]})
     ordenados = sorted(grupos.values(), key=lambda g: (g["sem_projeto"], g["projeto"]))
     sem_ponto = [p for g in ordenados for p in g["pessoas"] if p["origem"] != "PONTO"]
     afastados = sum(1 for g in ordenados for p in g["pessoas"] if p["afastado"])
     return {**vazio, "grupos": ordenados, "afastados": afastados,
+            "fora_desligados": fora_desligados, "fora_cancelados": fora_cancelados,
             "total": sum(len(g["pessoas"]) for g in ordenados),
             "sem_ponto": len(sem_ponto),
             # afastado sem ponto é o esperado: não entra no alarme vermelho

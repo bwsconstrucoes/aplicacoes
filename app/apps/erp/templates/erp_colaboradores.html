@@ -3644,6 +3644,12 @@ botoesDeExportar("exportar");
    quem esteve contratado em algum dia da COMPETÊNCIA (o mês anterior), e quem
    saiu no meio do mês já não está "ativo". Por isso a lista vem inteira do
    servidor (`?todos=1`), e o servidor aplica a competência.
+
+   ⚑ 10/12/2026 — QUEM SOME É REGRA DO SERVIDOR, não filtro da tela. Ele: *"quem
+   é que não é para aparecer? Pessoas desligadas, pessoas canceladas e as que a
+   gente cadastrou como não no benefício de seguro. (…) Os demais têm que
+   aparecer"* — o afastado inclusive. Por isso a Situação da tela continua
+   ignorada aqui: "Só ativos" tiraria o afastado.
    --------------------------------------------------------------------------- #}
 function passaNosFiltrosDoSeguro(c){
   const b = (els("f-busca").value||"").trim().toLowerCase();
@@ -3819,7 +3825,9 @@ function pintarSeguro(){
     + `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
       <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}).
       ${congelado ? "" : `Filtros: <b>${escapar(SEGURO.filtros)}</b>. <b>Quem já saiu começa desmarcado</b>; marque se deve entrar.`}
-      Clique no nome para abrir o cadastro. Quem está com <b>“Seguro de vida: Não”</b> no cadastro não entra.</p>`
+      Clique no nome para abrir o cadastro. <b>Não entram:</b> desligados${d.fora_desligados ? ` (${d.fora_desligados})` : ""},
+      cancelados${d.fora_cancelados ? ` (${d.fora_cancelados})` : ""} e quem está com <b>“Seguro de vida: Não”</b> no cadastro.
+      Afastados entram.</p>`
     + (d.grupos.length > 1 ? `<p style="margin:4px 0"><a href="#" data-seg-todos="1">expandir todos</a> ·
         <a href="#" data-seg-todos="0">recolher todos</a></p>` : "")
     + (d.grupos.length ? d.grupos.map((g, gi) => !g.pessoas.some(p => passa(p, g)) ? "" : `
@@ -3828,7 +3836,7 @@ function pintarSeguro(){
         <span data-seg-conta="${gi}">${vivos(g)}</span> vida(s)${g.sem_projeto && g.obras_sem_projeto.length
           ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</summary>
       <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
-        <th>Função</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.filter(p => passa(p, g)).map(p => `
+        <th>Função</th><th>Empresa</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.filter(p => passa(p, g)).map(p => `
         <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.afastado ? "; background:#F1ECFB" : ""}">
           <td>${congelado ? "" : `<input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${marcado(p) ? "checked" : ""}>`}</td>
           <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.contrato
@@ -3836,7 +3844,8 @@ function pintarSeguro(){
               ? ` <span style="background:#5B3FA0; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">AFASTADO</span>` : ""}
             <div>${origem(p)}</div></td>
           <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
-          <td>${escapar(p.funcao)}</td><td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
+          <td>${escapar(p.funcao)}</td><td>${p.empresa ? escapar(p.empresa) : `<small style="color:#A32020">sem empresa</small>`}</td>
+          <td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
           <td style="white-space:nowrap${p.afastado ? "; color:#5B3FA0; font-weight:700" : ""}">${escapar(p.etapa || "")}</td>
           <td class="dados">${escapar(p.admissao)}</td>
           <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div></details>`).join("")

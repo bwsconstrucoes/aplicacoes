@@ -47,9 +47,11 @@ def test_entra_quem_esteve_contratado_no_mes_e_agrupa_por_projeto(sessao_real):
     ]
     d = seguro_vida.montar(s, None, ids, comp)
     grupos = {g["projeto"]: [p["nome"] for p in g["pessoas"]] for g in d["grupos"]}
-    assert grupos["P-SEG — Projeto do Seguro"] == ["ANA ANTIGA", "BETO SAIU NO MES"]
+    # 10/12/2026 — ele: "pessoas desligadas, canceladas e as do Não somem"; o
+    # BETO saiu no mês e está DESLIGADO: não aparece, mesmo tendo trabalhado nele
+    assert grupos["P-SEG — Projeto do Seguro"] == ["ANA ANTIGA"]
     assert grupos[seguro_vida.SEM_PROJETO] == ["CAIO SEM PROJETO"]
-    assert d["total"] == 3
+    assert d["total"] == 2 and d["fora_desligados"] >= 1
     sem_g = next(g for g in d["grupos"] if g["sem_projeto"])
     assert sem_g["obras_sem_projeto"] == ["SEG-2"]
     assert d["grupos"][-1]["sem_projeto"], "o grupo sem projeto vem por último"
@@ -67,7 +69,7 @@ def test_entra_quem_esteve_contratado_no_mes_e_agrupa_por_projeto(sessao_real):
     assert seguro_vida.montar(s, None, ids[:1], comp)["total"] == 1
     # 09/12/2026 — quem não bateu ponto é destacado; definida à mão, a obra
     # fica gravada e vale também nos meses seguintes
-    assert d["sem_ponto"] == 3 and d["a_definir"] == 3
+    assert d["sem_ponto"] == 2 and d["a_definir"] == 2
     seguro_vida.definir_obra(s, None, ids[2], com.id)
     d3 = seguro_vida.montar(s, None, ids[:3], comp)
     caio = next(p for g in d3["grupos"] for p in g["pessoas"] if p["nome"] == "CAIO SEM PROJETO")
@@ -102,7 +104,7 @@ def test_saida_motivo_sem_ponto_e_salvar_a_tela(sessao_real):
     s.flush()
     saiu = Colaborador(nome="GIL JA SAIU", cpf="11144477735", obra_id=obra.id,
                        admissao=ini - timedelta(days=300), demissao=ini + timedelta(days=5),
-                       situacao="DESLIGADO")
+                       situacao="ATIVO")      # saída marcada, desligamento não concluído
     pj = Colaborador(nome="HELO PJ", cpf="52998224725", obra_id=obra.id,
                      data_inicio=ini - timedelta(days=60), situacao="ATIVO",
                      vinculo="PRESTADOR", tipo_contrato="PJ")
@@ -200,3 +202,32 @@ def test_afastado_tem_destaque_e_nao_entra_no_alarme_e_a_linha_sozinha(sessao_re
     aba = wb[wb.sheetnames[1]]
     assert [c.value for c in aba[2]][-1] == "Etapa"
     assert "Afastado" in [r[-1] for r in aba.iter_rows(min_row=3, values_only=True)]
+
+
+
+def test_desligado_e_cancelado_somem_afastado_fica(sessao_real):
+    """10/12/2026 — a regra dele: somem desligados, cancelados e "Seguro de vida:
+    Não"; os demais aparecem — o afastado inclusive."""
+    s = sessao_real
+    comp = seguro_vida.competencia_padrao()
+    obra = Obra(codigo="SEG-R", nome="Obra da regra", status="ATIVA")
+    s.add(obra)
+    s.flush()
+    adm = comp - timedelta(days=200)
+
+    def pessoa(nome, cpf, **kw):
+        c = Colaborador(nome=nome, cpf=cpf, obra_id=obra.id, admissao=adm, **kw)
+        s.add(c)
+        s.flush()
+        return c.id
+
+    ids = [pessoa("ATIVO NORMAL", "11144477735", situacao="ATIVO", etapa="CONCLUIDO"),
+           pessoa("AFASTADO FICA", "52998224725", situacao="AFASTADO", etapa="AFASTADO"),
+           pessoa("DESLIGADO SOME", "39053344705", situacao="DESLIGADO", etapa="DESLIGADO"),
+           pessoa("SO A ETAPA DESLIGADO", "15350946056", situacao="ATIVO", etapa="DESLIGADO"),
+           pessoa("CANCELADO SOME", "86288366757", situacao="ATIVO", etapa="CANCELADO")]
+    d = seguro_vida.montar(s, None, ids, comp)
+    nomes = sorted(p["nome"] for g in d["grupos"] for p in g["pessoas"])
+    assert nomes == ["AFASTADO FICA", "ATIVO NORMAL"]
+    assert d["fora_desligados"] == 2 and d["fora_cancelados"] == 1
+    assert all(p["empresa"] == "" for g in d["grupos"] for p in g["pessoas"]), "sem empresa: vazio"
