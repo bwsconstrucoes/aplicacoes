@@ -3809,7 +3809,8 @@ function pintarSeguro(){
         <th>Função</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.map(p => `
         <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.afastado ? "; background:#F1ECFB" : ""}">
           <td>${congelado ? "" : `<input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${marcado(p) ? "checked" : ""}>`}</td>
-          <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.afastado
+          <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.contrato
+              ? ` <span style="background:#E8EDF5; color:#31507F; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:600; white-space:nowrap">${escapar(p.contrato)}</span>` : ""}${p.afastado
               ? ` <span style="background:#5B3FA0; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">AFASTADO</span>` : ""}
             <div>${origem(p)}</div></td>
           <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>

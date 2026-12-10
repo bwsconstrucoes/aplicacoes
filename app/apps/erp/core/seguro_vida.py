@@ -179,6 +179,8 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             # 10/12/2026 — ele: "adicionada a etapa que a pessoa está, numa coluna" e
             # "destaque a quem está em Afastado. Tem seguro, mas não tem ponto."
             "etapa": _rotulo_etapa(l["etapa"]),
+            # 10/12/2026 — ele: "ao lado do nome da pessoa apareça o tipo de contrato"
+            "contrato": _rotulo_contrato(l["vinculo"], l["tipo_contrato"]),
             "afastado": l["etapa"] == "AFASTADO",
             "projeto_id": l["projeto_id"]})
     ordenados = sorted(grupos.values(), key=lambda g: (g["sem_projeto"], g["projeto"]))
@@ -206,6 +208,16 @@ def _porque_sem_ponto(l: Any) -> str:
     if l.get("ultima_batida"):
         return f"última batida em {_br(l['ultima_batida'])}"
     return "nunca bateu ponto no sistema"
+
+
+def _rotulo_contrato(vinculo: Any, tipo: Any) -> str:
+    """O tipo de contrato em português; sem tipo, o vínculo (carteira não tem
+    tipo — "CTPS não abre tipo de contrato, porque já é CLT")."""
+    from app.apps.erp.core.cadastros.pessoas import TIPO_CONTRATO_ROTULOS, VINCULO_ROTULOS
+    codigo = str(tipo or "").strip().upper()
+    if codigo in TIPO_CONTRATO_ROTULOS:
+        return TIPO_CONTRATO_ROTULOS[codigo]
+    return VINCULO_ROTULOS.get(str(vinculo or "").strip().upper(), "")
 
 
 def _rotulo_etapa(etapa: Any) -> str:

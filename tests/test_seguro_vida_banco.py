@@ -184,6 +184,10 @@ def test_afastado_tem_destaque_e_nao_entra_no_alarme_e_a_linha_sozinha(sessao_re
     assert "afastado" in pessoas["LIA AFASTADA"]["porque_sem_ponto"]
     assert pessoas["MAU SEM PONTO"]["etapa"] == "Concluído" and not pessoas["MAU SEM PONTO"]["afastado"]
     assert d["afastados"] == 1 and d["sem_ponto"] == 2
+    assert pessoas["LIA AFASTADA"]["contrato"] == "", "sem vínculo e sem tipo: nada"
+    assert seguro_vida._rotulo_contrato("CTPS", None) == "CTPS"
+    assert seguro_vida._rotulo_contrato("PRESTADOR", "AUTONOMO_RPA") == "Autônomo (RPA)"
+    assert seguro_vida._rotulo_contrato("PRESTADOR", "") == "Prestador de Serviço"
     assert d["a_definir"] == 1, "afastado sem ponto é o esperado: não entra no alarme"
     seguro_vida.definir_obra(s, None, ok.id, com.id)
     linha = seguro_vida.uma_pessoa(s, None, ok.id, comp)

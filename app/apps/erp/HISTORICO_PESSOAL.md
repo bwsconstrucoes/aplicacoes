@@ -578,6 +578,8 @@ Ainda em 10/12, três pedidos: (1) **escolher a obra "travava"** — cada escolh
 
 Depois de publicado, ele pediu a **etapa também no Excel** (coluna "Etapa" no fim de cada aba de projeto; o PDF ficou como estava). Os 4 testes com data vencida do Análise de SPs foram avisados ao chat daquela área.
 
+E o **tipo de contrato ao lado do nome** (selo azul: o tipo do prestador — PJ, Autônomo (RPA)… —, ou "CTPS"/"Prestador de Serviço" quando não há tipo). Só na tela.
+
 ## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.
