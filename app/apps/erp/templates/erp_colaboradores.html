@@ -3672,7 +3672,7 @@ function passaNosFiltrosDoSeguro(c){
    · SALVAR a tela: a seleção em andamento (rascunho), e cada geração fica
      registrada com o retrato do que saiu (`seguro_vida.salvar`). #}
 const SEGURO = {ids: [], tirados: new Set(), dados: null, empresa: "", filtros: "",
-                salvo_id: null, retrato: null};
+                salvo_id: null, retrato: null, recolhidos: new Set()};
 // Os últimos 24 meses, em [valor AAAA-MM, rótulo MM/AAAA], do mais recente para trás.
 function mesesDoSeguro(){
   const d = new Date(); d.setDate(1);
@@ -3794,10 +3794,13 @@ function pintarSeguro(){
       <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}).
       ${congelado ? "" : `Filtros: <b>${escapar(SEGURO.filtros)}</b>. <b>Quem já saiu começa desmarcado</b>; marque se deve entrar.`}
       Clique no nome para abrir o cadastro. Quem está com <b>“Seguro de vida: Não”</b> no cadastro não entra.</p>`
+    + (d.grupos.length > 1 ? `<p style="margin:4px 0"><a href="#" data-seg-todos="1">expandir todos</a> ·
+        <a href="#" data-seg-todos="0">recolher todos</a></p>` : "")
     + (d.grupos.length ? d.grupos.map((g, gi) => `
-      <h4 style="margin:14px 0 6px; ${g.sem_projeto ? "color:#A32020" : ""}">${g.sem_projeto ? "⚠️ " : ""}${escapar(g.projeto)} ·
+      <details data-seg-grupo="${gi}" ${SEGURO.recolhidos.has(g.projeto) ? "" : "open"}>
+      <summary style="cursor:pointer; margin:14px 0 6px; font-weight:700; ${g.sem_projeto ? "color:#A32020" : ""}">${g.sem_projeto ? "⚠️ " : ""}${escapar(g.projeto)} ·
         <span data-seg-conta="${gi}">${vivos(g)}</span> vida(s)${g.sem_projeto && g.obras_sem_projeto.length
-          ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</h4>
+          ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</summary>
       <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
         <th>Função</th><th>Obra</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.map(p => `
         <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : ""}">
@@ -3807,8 +3810,14 @@ function pintarSeguro(){
           <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
           <td>${escapar(p.funcao)}</td><td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
           <td class="dados">${escapar(p.admissao)}</td>
-          <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div>`).join("")
+          <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div></details>`).join("")
       : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
+    + ((d.sem_seguro_pessoas || []).length ? `<details data-seg-grupo="sem-seguro" ${SEGURO.recolhidos.has("__sem_seguro") ? "" : "open"}
+        style="margin-top:14px; color:#6B7280">
+      <summary style="cursor:pointer; font-weight:700">Fora da lista · “Seguro de vida: Não” no cadastro · ${d.sem_seguro_pessoas.length} pessoa(s)</summary>
+      <p class="desc" style="margin:4px 0">Não entram no seguro. Se alguém estiver aqui por engano, abra o cadastro (aba Benefícios) e marque Sim.</p>
+      <ul style="margin:4px 0 0 18px">${d.sem_seguro_pessoas.map(p => `<li><a href="#" data-seg-pessoa-abrir="${p.id}" style="color:#6B7280">${escapar(p.nome)}</a>
+        ${p.obra ? `<small>· ${escapar(p.obra)}</small>` : ""}</li>`).join("")}</ul></details>` : "")
     + `<p id="seg-resumo" class="cartao-dica" style="margin-top:12px"></p>`;
   const resumo = () => {
     const partes = d.grupos.map(g => `${escapar(g.projeto)}: ${vivos(g)}`);
@@ -3816,6 +3825,15 @@ function pintarSeguro(){
     els("seg-resumo").innerHTML = `<b>Resumo:</b> ${partes.join(" · ")} · <b>Total: ${total} vida(s)</b>`;
     els("seg-kpis").innerHTML = kpis();
   };
+  // recolher/expandir por projeto — a escolha sobrevive ao refazer da lista
+  const chaveGrupo = el => el.dataset.segGrupo === "sem-seguro" ? "__sem_seguro" : d.grupos[+el.dataset.segGrupo].projeto;
+  corpo.querySelectorAll("details[data-seg-grupo]").forEach(el => el.addEventListener("toggle", () => {
+    el.open ? SEGURO.recolhidos.delete(chaveGrupo(el)) : SEGURO.recolhidos.add(chaveGrupo(el));
+  }));
+  corpo.querySelectorAll("[data-seg-todos]").forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault();
+    corpo.querySelectorAll("details[data-seg-grupo]").forEach(el => { el.open = a.dataset.segTodos === "1"; });
+  }));
   corpo.querySelectorAll("[data-seg-pessoa-abrir]").forEach(a => a.addEventListener("click", ev => {
     ev.preventDefault();
     abrirPessoa(Number(a.dataset.segPessoaAbrir));       // o modal-ponte: cadastro, ponto…

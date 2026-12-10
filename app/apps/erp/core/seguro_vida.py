@@ -142,6 +142,9 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
          "ini": inicio, "fim": fim}).mappings().all()
     grupos: dict[Any, dict[str, Any]] = {}
     sem_seguro = [l["nome"] for l in linhas if not l["tem_seguro"]]
+    # a lista cinza no fim da tela: quem ficou fora pelo cadastro, para conferir
+    sem_seguro_pessoas = [{"id": l["id"], "nome": l["nome"], "obra": l["obra"] or ""}
+                          for l in linhas if not l["tem_seguro"]]
     for l in linhas:
         if not l["tem_seguro"]:
             continue
@@ -180,7 +183,7 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "sem_ponto": len(sem_ponto),
             "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"),
             "pode_definir": tem_manual,
-            "sem_seguro": sem_seguro}
+            "sem_seguro": sem_seguro, "sem_seguro_pessoas": sem_seguro_pessoas}
 
 
 def _porque_sem_ponto(l: Any) -> str:

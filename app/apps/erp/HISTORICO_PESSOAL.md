@@ -572,6 +572,8 @@ IA.
 
 O dono marcou "Seguro de vida: Não", salvou o cadastro aberto por cima da lista, e a pessoa continuou lá: a lista não se refazia. Agora ela se refaz sozinha quando o cadastro grava ou quando a janela dele fecha (só se for a prévia, não um salvo aberto). A janela do seguro passou de largura fixa para até 1400 px, porque cortava a coluna Saída.
 
+No mesmo dia, a pedido dele: cada projeto recolhe e expande (com "expandir todos / recolher todos"; a escolha sobrevive quando a lista se refaz), e no fim aparece, em cinza, quem ficou fora por "Seguro de vida: Não" — com o nome clicável, para desfazer engano.
+
 ## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.

@@ -156,3 +156,4 @@ def test_seguro_de_vida_nao_no_cadastro_tira_da_lista(sessao_real):
     d = seguro_vida.montar(s, None, [sim.id, nao.id], comp)
     nomes = [p["nome"] for g in d["grupos"] for p in g["pessoas"]]
     assert nomes == ["IVO COM SEGURO"] and d["sem_seguro"] == ["JUCA SEM SEGURO"]
+    assert [x["nome"] for x in d["sem_seguro_pessoas"]] == ["JUCA SEM SEGURO"]
