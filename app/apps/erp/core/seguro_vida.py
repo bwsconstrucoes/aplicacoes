@@ -16,11 +16,15 @@ AS REGRAS, todas dele:
   · **o projeto é o da obra DO PONTO** (09/12/2026, ele: *"a lista do seguro
     precisa se basear na obra do ponto, e não na do cadastro"*): a obra em que
     a pessoa bateu mais dias no mês da competência (empate: a mais recente);
-  · **quem não bateu ponto no mês** entra pela obra DEFINIDA À MÃO
-    (`seguro_obra_definida`, migração 141), que fica gravada para os meses
-    seguintes — *"são pessoas com menos rotatividade. Precisa definir manual,
-    mas precisa acompanhar"*. Sem definição, cai na obra do cadastro com
-    DESTAQUE, para alguém definir;
+  · **quem não bateu ponto no mês** — A ORDEM MUDOU em 10/12/2026, por ele:
+    1) a ÚLTIMA obra em que vinha batendo (*"foi cadastrado numa obra, mas
+    passou a bater em outra (…) deixou de bater ponto. A obra que é para ele
+    se manter seria essa"*); 2) a obra do CADASTRO; 3) só sem nenhuma das
+    duas, a obra DEFINIDA À MÃO (`seguro_obra_definida`, migração 141) — *"ou
+    ajusta no cadastro, para ficar regularizado"*. Sem nenhuma: DESTAQUE
+    vermelho, para alguém definir. (Antes de 10/12 a manual vinha antes do
+    cadastro; quem já tinha manual e tem obra no cadastro passa a ir pelo
+    cadastro — a tela avisa "tinha obra definida à mão".)
   · **obra sem projeto sai num grupo "Sem projeto"**, para ele associar;
   · colunas: nome, CPF, nascimento, função, obra, admissão. Sem valor e sem
     conta de pagamento (*"não precisa"*).
@@ -92,6 +96,25 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
                            AND m.data_referencia BETWEEN :ini AND :fim
                          GROUP BY m.obra_id ORDER BY dias DESC, ultimo DESC LIMIT 1) x)"""
                   if tem_ponto else "CAST(NULL AS BIGINT)")
+    # 10/12/2026 — A ÚLTIMA OBRA EM QUE VINHA BATENDO, para quem não bateu no mês.
+    # Ele: *"foi cadastrado numa obra, mas passou a bater em outra (…) deixou de
+    # bater ponto. A obra que é para ele se manter seria essa, a última obra que
+    # ele vinha batendo."* Régua: os 30 dias que terminam na última batida até o
+    # fim da competência; a obra de mais dias ali (empate: a mais recente).
+    ate_fim = ("""(SELECT max(m2.data_referencia) FROM ponto.marcacoes m2
+                    WHERE m2.colaborador_id = c.id AND m2.obra_id IS NOT NULL
+                      AND m2.status <> 'REJEITADA' AND m2.data_referencia <= :fim)""")
+    obra_ultima = (f"""(SELECT x.obra_id FROM (
+                        SELECT m.obra_id, count(DISTINCT m.data_referencia) AS dias,
+                               max(m.data_referencia) AS ultimo
+                          FROM ponto.marcacoes m
+                         WHERE m.colaborador_id = c.id AND m.obra_id IS NOT NULL
+                           AND m.status <> 'REJEITADA'
+                           AND m.data_referencia <= :fim
+                           AND m.data_referencia >= {ate_fim} - 30
+                         GROUP BY m.obra_id ORDER BY dias DESC, ultimo DESC LIMIT 1) x)"""
+                   if tem_ponto else "CAST(NULL AS BIGINT)")
+    ultima_ate = ate_fim if tem_ponto else "CAST(NULL AS DATE)"
     ultima_batida = ("""(SELECT max(m.data_referencia) FROM ponto.marcacoes m
                           WHERE m.colaborador_id = c.id AND m.status <> 'REJEITADA')"""
                      if tem_ponto else "CAST(NULL AS DATE)")
@@ -110,6 +133,7 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
     linhas = s.execute(text(f"""
         WITH base0 AS (
             SELECT c.*, {obra_ponto} AS obra_ponto, {dias_ponto} AS dias_ponto,
+                   {obra_ultima} AS obra_ultima, {ultima_ate} AS ultima_ate,
                    {seguro} AS tem_seguro,
                    {ultima_batida} AS ultima_batida,
                    {manual} AS obra_manual, {manual_quem} AS manual_quem
@@ -119,10 +143,15 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             SELECT c.id, c.nome, c.cpf, c.data_nascimento,
                    COALESCE(c.admissao, c.data_inicio) AS inicio,
                    c.demissao, c.empresa_id,
-                   COALESCE(c.obra_ponto, c.obra_manual, c.obra_id) AS obra_id,
+                   -- 10/12/2026, a ordem dele: o ponto do mês; a última obra em que
+                   -- vinha batendo; a do cadastro; e só sem nenhuma delas, a manual
+                   COALESCE(c.obra_ponto, c.obra_ultima, c.obra_id, c.obra_manual) AS obra_id,
                    CASE WHEN c.obra_ponto IS NOT NULL THEN 'PONTO'
+                        WHEN c.obra_ultima IS NOT NULL THEN 'ULTIMO_PONTO'
+                        WHEN c.obra_id IS NOT NULL THEN 'CADASTRO'
                         WHEN c.obra_manual IS NOT NULL THEN 'MANUAL'
-                        ELSE 'CADASTRO' END AS origem,
+                        ELSE 'NENHUMA' END AS origem,
+                   c.ultima_ate,
                    c.dias_ponto, c.obra_manual, c.manual_quem, c.ultima_batida,
                    c.tipo_contrato, c.vinculo, c.tem_seguro, c.etapa, c.situacao,
                    COALESCE(NULLIF(btrim(g.nome), ''), NULLIF(btrim(f.nome), ''), '') AS funcao
@@ -179,12 +208,15 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "id": l["id"], "nome": l["nome"], "cpf": _cpf(l["cpf"]),
             "nascimento": _br(l["data_nascimento"]), "funcao": l["funcao"] or "",
             "obra": l["obra"] or "", "obra_id": l["obra_id"], "admissao": _br(l["inicio"]),
-            # De onde veio a obra: PONTO (bateu no mês), MANUAL (definida à mão,
-            # gravada) ou CADASTRO (não bateu e ninguém definiu — o DESTAQUE).
+            # De onde veio a obra (10/12/2026): PONTO (bateu no mês),
+            # ULTIMO_PONTO (não bateu no mês; a última obra em que vinha batendo),
+            # CADASTRO (nunca bateu), MANUAL (sem obra nenhuma, definida à mão)
+            # ou NENHUMA (o DESTAQUE: sem obra — defina ou acerte o cadastro).
             "origem": l["origem"], "dias_ponto": int(l["dias_ponto"] or 0),
+            "ultima_ate": _br(l["ultima_ate"]),
             "manual_quem": l["manual_quem"] or "",
-            # bateu ponto mas tinha definição à mão: o ponto vale, e a tela avisa
-            "manual_ignorado": bool(l["obra_manual"] and l["origem"] == "PONTO"
+            # tinha definição à mão mas outra fonte vale: a tela avisa
+            "manual_ignorado": bool(l["obra_manual"] and l["origem"] != "MANUAL"
                                     and l["obra_manual"] != l["obra_id"]),
             "saiu": _br(l["demissao"]) if l["demissao"] and l["demissao"] <= fim else "",
             # 10/12/2026 — ele: "preciso que seja exibida a data de demissão (…) e um
@@ -215,8 +247,8 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "total": sum(len(g["pessoas"]) for g in ordenados),
             "sem_ponto": len(sem_ponto),
             # afastado sem ponto é o esperado: não entra no alarme vermelho
-            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"
-                             and not p["afastado"] and not p["desativar"]),
+            # só quem não tem obra NENHUMA (10/12/2026, a ordem nova)
+            "a_definir": sum(1 for p in sem_ponto if p["origem"] == "NENHUMA"),
             "pode_definir": tem_manual,
             "sem_seguro": sem_seguro, "sem_seguro_pessoas": sem_seguro_pessoas}
 

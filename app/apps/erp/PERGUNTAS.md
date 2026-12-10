@@ -3876,7 +3876,8 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quantas pessoas foram desligadas em lote, sem processo, e não têm data de saída? *(⚠️ desligado em lote não tem data de saída gravada)*
 - Qual o total de vidas do mês, somando todos os projetos?
 - Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
-- Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?
+- Em que obra o Fulano entra no seguro, e por quê? *(desde 10/12/2026: ponto do mês › última obra em que bateu › cadastro › definida à mão)*
+- Quem não bateu ponto no mês e está no seguro pela última obra em que bateu? Até quando bateu?
 - Quem definiu à mão a obra do seguro do Fulano, e quando?
 - Quantas vidas foram mandadas à seguradora em novembro, e quem gerou o arquivo? *(o GERADO salvo, congelado)*
 - Quem foi tirado do seguro de novembro na hora de gerar? *(os desmarcados do salvo)*

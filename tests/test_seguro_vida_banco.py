@@ -69,17 +69,31 @@ def test_entra_quem_esteve_contratado_no_mes_e_agrupa_por_projeto(sessao_real):
     assert seguro_vida.montar(s, None, ids[:1], comp)["total"] == 1
     # 09/12/2026 — quem não bateu ponto é destacado; definida à mão, a obra
     # fica gravada e vale também nos meses seguintes
-    assert d["sem_ponto"] == 2 and d["a_definir"] == 2
+    # 10/12/2026 — a ordem dele: ponto do mês › última obra do ponto › cadastro ›
+    # manual. Sem ponto nenhum, vale o CADASTRO, e não há o que definir.
+    assert d["sem_ponto"] == 2 and d["a_definir"] == 0
+    caio0 = next(p for g in d["grupos"] for p in g["pessoas"] if p["nome"] == "CAIO SEM PROJETO")
+    assert caio0["origem"] == "CADASTRO"
+    # a manual não passa por cima do cadastro: a tela avisa que ela foi ignorada
     seguro_vida.definir_obra(s, None, ids[2], com.id)
     d3 = seguro_vida.montar(s, None, ids[:3], comp)
     caio = next(p for g in d3["grupos"] for p in g["pessoas"] if p["nome"] == "CAIO SEM PROJETO")
-    assert caio["origem"] == "MANUAL" and caio["obra"] == "SEG-1"
-    assert not any(g["sem_projeto"] for g in d3["grupos"]), "foi para o projeto da obra escolhida"
+    assert caio["origem"] == "CADASTRO" and caio["obra"] == "SEG-2" and caio["manual_ignorado"]
+    # sem obra no cadastro, a manual vale — e fica gravada para os meses seguintes
+    sem_obra = Colaborador(nome="GABI SEM OBRA", cpf="12345678909", admissao=ini - timedelta(days=50),
+                           situacao="ATIVO")
+    s.add(sem_obra)
+    s.flush()
+    dn = seguro_vida.montar(s, None, [sem_obra.id], comp)
+    assert dn["grupos"][0]["pessoas"][0]["origem"] == "NENHUMA" and dn["a_definir"] == 1
+    seguro_vida.definir_obra(s, None, sem_obra.id, com.id)
+    gabi = seguro_vida.montar(s, None, [sem_obra.id], comp)["grupos"][0]["pessoas"][0]
+    assert gabi["origem"] == "MANUAL" and gabi["obra"] == "SEG-1"
     seguinte = (comp + timedelta(days=32)).replace(day=1)
-    d4 = seguro_vida.montar(s, None, [ids[2]], seguinte)
+    d4 = seguro_vida.montar(s, None, [sem_obra.id], seguinte)
     assert d4["grupos"][0]["pessoas"][0]["origem"] == "MANUAL", "vale no mês seguinte"
-    seguro_vida.definir_obra(s, None, ids[2], None)      # apagar volta ao cadastro
-    assert seguro_vida.montar(s, None, [ids[2]], comp)["grupos"][0]["pessoas"][0]["origem"] == "CADASTRO"
+    seguro_vida.definir_obra(s, None, sem_obra.id, None)      # apagar volta a "sem obra"
+    assert seguro_vida.montar(s, None, [sem_obra.id], comp)["grupos"][0]["pessoas"][0]["origem"] == "NENHUMA"
     # os arquivos saem
     assert seguro_vida.excel(d).startswith(b"PK")
     assert seguro_vida.pdf(d).startswith(b"%PDF")
@@ -176,7 +190,7 @@ def test_afastado_tem_destaque_e_nao_entra_no_alarme_e_a_linha_sozinha(sessao_re
     s.flush()
     af = Colaborador(nome="LIA AFASTADA", cpf="11144477735", obra_id=sem.id, etapa="AFASTADO",
                      admissao=comp - timedelta(days=300), situacao="AFASTADO")
-    ok = Colaborador(nome="MAU SEM PONTO", cpf="52998224725", obra_id=sem.id, etapa="CONCLUIDO",
+    ok = Colaborador(nome="MAU SEM PONTO", cpf="52998224725", obra_id=None, etapa="CONCLUIDO",
                      admissao=comp - timedelta(days=300), situacao="ATIVO")
     s.add_all([af, ok])
     s.flush()
@@ -190,7 +204,7 @@ def test_afastado_tem_destaque_e_nao_entra_no_alarme_e_a_linha_sozinha(sessao_re
     assert seguro_vida._rotulo_contrato("CTPS", None) == "CTPS"
     assert seguro_vida._rotulo_contrato("PRESTADOR", "AUTONOMO_RPA") == "Autônomo (RPA)"
     assert seguro_vida._rotulo_contrato("PRESTADOR", "") == "Prestador de Serviço"
-    assert d["a_definir"] == 1, "afastado sem ponto é o esperado: não entra no alarme"
+    assert d["a_definir"] == 1, "só o MAU, sem obra nenhuma (a LIA tem a do cadastro)"
     seguro_vida.definir_obra(s, None, ok.id, com.id)
     linha = seguro_vida.uma_pessoa(s, None, ok.id, comp)
     assert linha["grupo"]["projeto_id"] == proj.id and "pessoas" not in linha["grupo"]
@@ -234,5 +248,5 @@ def test_desligado_e_cancelado_somem_afastado_fica(sessao_real):
     # 10/12/2026 — "Desativar" aparece, em destaque, e não entra no alarme vermelho
     des = next(p for g in d["grupos"] for p in g["pessoas"] if p["nome"] == "SUMIU DESATIVAR")
     assert des["desativar"] and des["etapa"] == "Desativar" and d["desativar"] == 1
-    assert d["a_definir"] == 1, "só o ATIVO NORMAL (sem ponto) está a definir"
+    assert d["a_definir"] == 0, "todos têm obra no cadastro"
     assert all(p["empresa"] == "" for g in d["grupos"] for p in g["pessoas"]), "sem empresa: vazio"

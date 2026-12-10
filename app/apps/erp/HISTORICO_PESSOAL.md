@@ -568,7 +568,17 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
-### 10/12/2026 (4) — Etapa "Desativar" e "Etapa em lote" (Configurações)
+### 10/12/2026 (5) — Seguro: a ordem da obra para quem não bateu ponto no mês
+
+Ele: *"foi cadastrado numa obra, mas passou a bater em outra (…) deixou de bater ponto. A obra que é para ele se manter seria essa, a última obra que ele vinha batendo. Se não tiver nem essa, vai para a obra de cadastro. E se não tiver obra de cadastro, aí a gente coloca manual. Ou ajusta no cadastro."*
+
+A ordem agora é: **1)** a obra de mais dias no ponto no mês da competência; **2)** a ÚLTIMA obra em que vinha batendo (régua: os 30 dias que terminam na última batida até o fim da competência; empate, a mais recente); **3)** a obra do cadastro; **4)** a definida à mão — só para quem não tem nenhuma das anteriores. Sem nenhuma: vermelho "sem obra — defina ou acerte o cadastro".
+
+Consequências: o alarme "a definir" encolhe para quem não tem obra NENHUMA; o seletor de obra só aparece para MANUAL/sem obra (os outros acertam no cadastro, clicando no nome); quem já tinha obra definida à mão E tem obra no cadastro passa a ir pelo cadastro, com o aviso "tinha obra definida à mão; agora vale esta". Números novos: "Sem ponto · última obra", "Sem ponto · pelo cadastro", "Sem obra · a definir" (e "Sem obra · à mão" só se houver). Também nesta leva: quem está em "Desativar" começa DESMARCADO (pedido dele).
+
+Obs.: a "obra atual" (`core/obra_atual.py`, últimos 15 dias até HOJE) não é usada aqui de propósito — a régua do seguro é presa à competência, para o relatório de um mês passado não mudar com batidas de depois.
+
+## 10/12/2026 (4) — Etapa "Desativar" e "Etapa em lote" (Configurações)
 
 **Etapa nova "Desativar"**, logo depois de Concluído. Ele: *"a gente corriqueiramente identifica colaboradores que deixaram de trabalhar (…) não foi solicitado desligamento, eles simplesmente sumiram."* É a fila de quem precisa ser desligado. A situação continua ATIVO (o desligamento ainda não aconteceu — o ponto continua aceitando a pessoa). Sai para Desligado ou de volta a Concluído. Não precisou de migração: a coluna `etapa` é texto livre, sem trava no banco.
 

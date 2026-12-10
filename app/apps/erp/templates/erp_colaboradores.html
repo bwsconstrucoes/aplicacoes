@@ -3764,19 +3764,22 @@ function pintarSeguro(){
   const vivos = g => g.pessoas.filter(marcado).length;
   const opcoesObra = sel => `<option value="">— escolha a obra —</option>` + OBRAS.map(o =>
     `<option value="${o.id}" ${String(o.id) === String(sel || "") ? "selected" : ""}>${escapar(rotuloObra(o))}</option>`).join("");
+  // 10/12/2026 — a ordem dele: ponto do mês › última obra em que vinha batendo ›
+  // cadastro › manual (só para quem não tem obra nenhuma). O seletor só aparece
+  // onde a escolha à mão vale; nos outros, acertar é no cadastro (clique no nome).
+  const seletor = p => congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra(p.origem === "MANUAL" ? p.obra_id : "")}</select>`;
+  const situ = p => p.desativar ? ` · <b style="color:#B4580A">marcado para desativar</b>`
+                  : p.afastado ? ` · <b style="color:#5B3FA0">afastado</b>` : "";
+  const aMao = p => p.manual_ignorado ? " · ⚠️ tinha obra definida à mão; agora vale esta" : "";
   const origem = p => p.origem === "PONTO"
-      ? `<small class="desc">ponto · ${p.dias_ponto} dia(s)${p.manual_ignorado ? " · ⚠️ tinha obra definida à mão; vale o ponto" : ""}</small>`
+      ? `<small class="desc">ponto · ${p.dias_ponto} dia(s)${aMao(p)}</small>`
+    : p.origem === "ULTIMO_PONTO"
+      ? `<small style="color:#7C5E10">sem ponto no mês · pela <b>última obra em que bateu</b> (até ${escapar(p.ultima_ate)})${situ(p)}${aMao(p)}</small>`
+    : p.origem === "CADASTRO"
+      ? `<small style="color:#7C5E10">${escapar(p.porque_sem_ponto || "sem ponto")} · pela <b>obra do cadastro</b> (para trocar, acerte o cadastro)${aMao(p)}</small>`
     : p.origem === "MANUAL"
-      ? `<small style="color:#7C5E10">✎ sem ponto (${escapar(p.porque_sem_ponto || "")}) · obra definida à mão (${escapar(p.manual_quem)})</small>
-         ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra(p.obra_id)}</select>`}`
-      : p.desativar
-      ? `<small style="color:#B4580A"><b>marcado para desativar</b> — deixou de vir trabalhar; está pela obra do cadastro</small>
-         ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`
-      : p.afastado
-      ? `<small style="color:#5B3FA0"><b>afastado</b> — sem ponto é o esperado; está pela obra do cadastro (troque se for outra)</small>
-         ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`
-      : `<small style="color:#A32020"><b>⚠️ sem ponto no mês — defina a obra</b> (${escapar(p.porque_sem_ponto || "")}; está pela obra do cadastro)</small>
-         ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`;
+      ? `<small style="color:#7C5E10">✎ sem obra no ponto e no cadastro · obra definida à mão (${escapar(p.manual_quem)})${situ(p)}</small> ${seletor(p)}`
+      : `<small style="color:#A32020"><b>⚠️ sem obra nenhuma — defina aqui ou acerte o cadastro</b> (${escapar(p.porque_sem_ponto || "")})${situ(p)}</small> ${seletor(p)}`;
   // OS NÚMEROS, para diagnóstico (ele: "quantos estão exibidos, quantos selecionados (…) sem ponto")
   // 10/12/2026 — ele: "clicar no KPI e a tela filtrar" (para achar, por exemplo, os
   // "sem ponto · a definir", que em geral são gente a desligar). Clicar de novo, ou
@@ -3785,8 +3788,10 @@ function pintarSeguro(){
     selecionados: {rot: "Selecionados", f: p => marcado(p)},
     fora: {rot: "Fora (desmarcados)", f: p => !marcado(p)},
     com_ponto: {rot: "Com ponto", f: p => p.origem === "PONTO"},
-    a_mao: {rot: "Sem ponto · à mão", f: p => p.origem === "MANUAL"},
-    a_definir: {rot: "Sem ponto · a definir", f: p => p.origem === "CADASTRO" && !p.afastado && !p.desativar},
+    ultima: {rot: "Sem ponto · última obra", f: p => p.origem === "ULTIMO_PONTO"},
+    cadastro: {rot: "Sem ponto · pelo cadastro", f: p => p.origem === "CADASTRO"},
+    a_mao: {rot: "Sem obra · à mão", f: p => p.origem === "MANUAL"},
+    a_definir: {rot: "Sem obra · a definir", f: p => p.origem === "NENHUMA"},
     afastados: {rot: "Afastados", f: p => p.afastado},
     desativar: {rot: "Desativar", f: p => p.desativar},
     sem_projeto: {rot: "Sem projeto", f: (p, g) => g.sem_projeto},
@@ -3804,7 +3809,8 @@ function pintarSeguro(){
     const aDefinir = conta("a_definir");
     return `<div class="kpis" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px">
       ${k("exibidos", todas.length)}${k("selecionados", conta("selecionados"), "verde")}${k("fora", conta("fora"))}
-      ${k("com_ponto", conta("com_ponto"))}${k("a_mao", conta("a_mao"), "ambar")}
+      ${k("com_ponto", conta("com_ponto"))}${k("ultima", conta("ultima"), "ambar")}${k("cadastro", conta("cadastro"), "ambar")}
+      ${conta("a_mao") ? k("a_mao", conta("a_mao"), "ambar") : ""}
       ${k("a_definir", aDefinir, aDefinir ? "vermelho" : "")}
       ${todas.some(p => p.afastado) ? k("afastados", conta("afastados"), "", "border-left-color:#5B3FA0") : ""}
       ${todas.some(p => p.desativar) ? k("desativar", conta("desativar"), "", "border-left-color:#B4580A") : ""}
@@ -3827,8 +3833,9 @@ function pintarSeguro(){
       : (SEGURO.dados.pode_salvar === false ? `<div class="cartao-dica"><b>Falta aplicar a atualização do banco (143)</b> para salvar.</div>` : ""))
     + (!congelado && d.sem_ponto ? `<div class="cartao-dica" style="border-left:4px solid ${d.a_definir ? "#A32020" : "#F4B942"}; margin-bottom:10px">
       <b>${d.sem_ponto} pessoa(s) não bateram ponto em ${mes}/${ano}.</b>
-      ${d.a_definir ? `<b style="color:#A32020">${d.a_definir} ainda sem obra definida</b> — estão pela obra do cadastro; escolha a obra de cada uma.` : "Todas já têm obra definida à mão."}
-      A escolha fica gravada e vale nos próximos meses, enquanto a pessoa não bater ponto. O motivo provável de cada uma está ao lado do nome.</div>` : "")
+      Elas vão pela <b>última obra em que bateram</b>; quem nunca bateu, pela <b>obra do cadastro</b>.
+      ${d.a_definir ? `<b style="color:#A32020">${d.a_definir} sem obra nenhuma</b> — escolha a obra ao lado do nome (fica gravada) ou acerte o cadastro.` : ""}
+      O motivo provável de cada uma está ao lado do nome.</div>` : "")
     + `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
       <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}).
       ${congelado ? "" : `Filtros: <b>${escapar(SEGURO.filtros)}</b>. <b>Quem já saiu e quem está em “Desativar” começam desmarcados</b>; marque se deve entrar.`}
@@ -3942,7 +3949,7 @@ function trocarLinhaDoSeguro(linha){
   d.grupos.sort((a, b) => (a.sem_projeto - b.sem_projeto) || a.projeto.localeCompare(b.projeto, "pt-BR"));
   const todas = d.grupos.flatMap(x => x.pessoas);
   d.sem_ponto = todas.filter(x => x.origem !== "PONTO").length;
-  d.a_definir = todas.filter(x => x.origem === "CADASTRO" && !x.afastado && !x.desativar).length;
+  d.a_definir = todas.filter(x => x.origem === "NENHUMA").length;
   const dlg = els("dlg-seguro"), corpo = els("seg-corpo");
   const rolagem = [dlg.scrollTop, corpo.scrollTop];
   pintarSeguro();
