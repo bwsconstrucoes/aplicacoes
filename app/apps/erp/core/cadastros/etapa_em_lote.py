@@ -17,8 +17,12 @@ Desligado tira do ponto) e fica no histórico com quem fez e o motivo.
 O QUE ELA NÃO FAZ, de propósito:
   · não abre o processo de desligamento (sem aviso, sem pedido à
     contabilidade, sem data de saída) — é exatamente o pedido;
-  · não põe ninguém em AFASTADO: afastamento precisa do tipo e da data, que
-    decidem o que a volta exige (a ficha tem o botão "Afastar");
+  · AFASTADO ENTROU em 10/12/2026, a pedido dele: *"algumas pessoas que estão
+    afastadas, só que como são coisas do sistema antigo, eu preciso só colocar
+    em afastado. Também em lote."* Vai SEM registro de afastamento (sem tipo e
+    sem data) — por isso a volta dessas pessoas é arrastar no quadro, não
+    "Registrar o retorno" (não há exame a conferir). Afastamento NOVO continua
+    sendo pela ficha, com "Afastar";
   · não tira de AFASTADO quem tem afastamento em curso para uma etapa ativa —
     a volta é "Registrar o retorno", que confere o exame. Para Desligado ou
     Cancelado, pode.
@@ -38,7 +42,7 @@ from app.apps.erp.core.comum.auditoria import ErroValidacao
 from app.apps.erp.db.models.cadastros import Usuario
 
 TETO = 500
-NAO_PODE_EM_LOTE = ("AFASTADO",)
+NAO_PODE_EM_LOTE: tuple[str, ...] = ()
 
 
 def ler_cpfs(texto: str) -> tuple[list[str], list[str]]:
@@ -67,8 +71,7 @@ def previa(s: Session, texto: str, para: str) -> dict[str, Any]:
     if para not in ETAPAS:
         raise ErroValidacao("Escolha a etapa para onde as pessoas vão.")
     if para in NAO_PODE_EM_LOTE:
-        raise ErroValidacao("Afastado não se faz em lote: o afastamento precisa do tipo "
-                            "e da data. Abra a ficha da pessoa e use “Afastar”.")
+        raise ErroValidacao(f"{ETAPA_ROTULOS.get(para, para)} não se faz em lote.")
     cpfs, ruins = ler_cpfs(texto)
     if not cpfs:
         raise ErroValidacao("Cole pelo menos um CPF.")

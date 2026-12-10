@@ -50,11 +50,25 @@ def test_previa_e_aplicar_desligam_sem_processo(sessao_real):
     assert a.demissao is None, "sem processo: não inventa data de saída"
 
 
-def test_afastado_nao_vai_em_lote(sessao_real):
+def test_afastado_do_sistema_antigo_vai_em_lote(sessao_real):
+    """10/12/2026 — ele: "pessoas afastadas (…) do sistema antigo, preciso só
+    colocar em afastado. Também em lote." Vai sem registro de afastamento, e a
+    volta é mover de novo (não há afastamento em curso para travar)."""
+    s = sessao_real
+    x = Colaborador(nome="ENZO AFASTADO ANTIGO", cpf="86288366757",
+                    admissao=date.today() - timedelta(days=400),
+                    situacao="ATIVO", etapa="CONCLUIDO")
+    s.add(x)
+    s.flush()
+    r = etapa_em_lote.aplicar(s, None, "862.883.667-57", "AFASTADO", "afastado no sistema antigo")
+    assert r["mudados"] == 1
+    s.refresh(x)
+    assert (x.etapa, x.situacao) == ("AFASTADO", "AFASTADO")
+    etapa_em_lote.aplicar(s, None, "86288366757", "CONCLUIDO", "voltou")
+    s.refresh(x)
+    assert (x.etapa, x.situacao) == ("CONCLUIDO", "ATIVO")
     with pytest.raises(ErroValidacao):
-        etapa_em_lote.previa(sessao_real, "11144477735", "AFASTADO")
-    with pytest.raises(ErroValidacao):
-        etapa_em_lote.previa(sessao_real, "11144477735", "INVENTADA")
+        etapa_em_lote.previa(s, "11144477735", "INVENTADA")
 
 
 def test_desativar_volta_para_concluido_em_lote(sessao_real):
