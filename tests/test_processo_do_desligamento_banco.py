@@ -309,6 +309,35 @@ def test_sp_cancelada_nao_serve_e_sp_que_nao_existe_e_recusada(mundo):
                                "numero_sp": numero}, mundo["dp"])
 
 
+def test_sp_digitada_sem_os_zeros_da_frente_e_achada(mundo):
+    # 10/12/2026: o ERP guarda "000123"; quem digitava "123" ou "SP 123"
+    # recebia "não achei" e o processo não fechava.
+    s = mundo["s"]
+    r = _desligamento(mundo)
+    _titulo(mundo, "000777")
+    feito = proc.marcar(s, r, {"passo": "RESCISAO_PAGA", "acao": "lancamento",
+                               "numero_sp": "SP 777"}, mundo["dp"])
+    assert feito["estado"] == "LANCADO"
+    assert _estado(_ler(mundo, r["id"]), "RESCISAO_PAGA") == "AGUARDANDO"
+
+
+def test_sp_lancada_fora_do_erp_grava_com_confirmacao(mundo):
+    # 10/12/2026: SP lançada no Pipefy/Omie não existe no ERP. Sem confirmar,
+    # recusa (pode ser número errado); confirmada, o passo fica cumprido.
+    s = mundo["s"]
+    r = _desligamento(mundo)
+    with pytest.raises(ErroValidacao):
+        proc.marcar(s, r, {"passo": "RESCISAO_PAGA", "acao": "lancamento",
+                           "numero_sp": "98765"}, mundo["dp"])
+    feito = proc.marcar(s, r, {"passo": "RESCISAO_PAGA", "acao": "lancamento",
+                               "numero_sp": "98765", "externa": True}, mundo["dp"])
+    assert feito["estado"] == "FEITO" and "fora do ERP" in feito["aviso"]
+    passo = next(p for p in _ler(mundo, r["id"])["processo"]["passos"]
+                 if p["codigo"] == "RESCISAO_PAGA")
+    assert passo["estado"] == "FEITO"
+    assert "98765" in passo["detalhe"] and "fora do ERP" in passo["detalhe"]
+
+
 def test_passo_que_o_sistema_le_so_se_marca_a_mao_com_motivo(mundo):
     s = mundo["s"]
     r = _desligamento(mundo)

@@ -568,6 +568,29 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 10/12/2026 (6) — Desligamento: a SP da rescisão/multa não gravava
+
+Ele: *"a gente informa [o número da SP], aí tem o botão Ligar (…) mas ele não
+está gravando a informação e a gente não está conseguindo finalizar."*
+Três causas, três consertos (`core/desligamento_processo.py`,
+`erp_dp_solicitacoes.html`):
+
+1. **O número.** O ERP guarda `000123`; quem digitava `123` ou `SP 123` levava
+   "não achei". Agora a busca compara os dígitos sem os zeros da frente.
+2. **A SP de fora.** Enquanto o financeiro roda no Pipefy/Omie, a SP pode não
+   existir no ERP — e a recusa era um beco sem saída. Agora a tela pergunta
+   ("foi lançada fora? o pagamento foi conferido?") e, confirmado, grava o
+   número e dá o passo por cumprido, marcado "lançada fora do ERP".
+3. **O erro invisível.** O recado aparecia no alto da janela, fora da vista de
+   quem estava rolado até os passos. Agora a janela rola até ele.
+
+Mais: o botão virou **"Gravar"**, e o passo com SP do ERP ainda não paga ganhou
+"já foi paga (conferido por fora)…", com motivo obrigatório — antes ele só
+fechava quando o título do ERP ficasse PAGO.
+
+⚠️ Risco aceito: a SP "de fora" é palavra de quem gravou; o sistema não confere
+o pagamento. Quando o financeiro estiver todo no ERP, essa porta deve sair.
+
 ### 10/12/2026 (5) — Seguro: a ordem da obra para quem não bateu ponto no mês
 
 Ele: *"foi cadastrado numa obra, mas passou a bater em outra (…) deixou de bater ponto. A obra que é para ele se manter seria essa, a última obra que ele vinha batendo. Se não tiver nem essa, vai para a obra de cadastro. E se não tiver obra de cadastro, aí a gente coloca manual. Ou ajusta no cadastro."*

@@ -41,6 +41,8 @@ contabilidade, rescisão nem multa — continua fechando no atendimento, como er
 """
 from __future__ import annotations
 
+import re
+
 import json
 import logging
 from datetime import date, timedelta
@@ -693,6 +695,10 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
             item["estado"] = m["situacao"]
             item["detalhe"] = ("marcado à mão" if m["situacao"] == "FEITO"
                                else "dispensado")
+            # a SP lançada fora do ERP (Pipefy/Omie) — 10/12/2026
+            externa = (m.get("detalhe") or {}) if m["situacao"] == "FEITO" else {}
+            if externa.get("externa"):
+                item["detalhe"] = f"SP {externa.get('numero_sp')} (lançada fora do ERP)"
             saida.append(item)
             continue
 
@@ -985,13 +991,38 @@ def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
         numero = str(dados.get("numero_sp") or "").strip()
         if not numero:
             raise ErroValidacao("Informe o número da SP do lançamento.")
+        # ⚑ 10/12/2026 — ele: "a gente informa (…) mas ele não está gravando a
+        # informação e a gente não está conseguindo finalizar o procedimento."
+        # Duas causas, as duas tratadas aqui:
+        #  · o NÚMERO: o ERP guarda "000123"; quem digita "123" ou "SP 123" não
+        #    achava. Agora compara pelos dígitos, sem os zeros da frente;
+        #  · a SP DE FORA: enquanto o financeiro roda no Pipefy/Omie, a SP da
+        #    rescisão pode não existir no ERP. Antes, recusa e fim. Agora a tela
+        #    pergunta, e com `externa` o passo fica CUMPRIDO com o número
+        #    guardado — o pagamento foi conferido por quem gravou.
+        digitos = re.sub(r"\D", "", numero).lstrip("0")
         t = s.execute(text("""
             SELECT id, numero_sp, status::text AS status, colaborador_id
-              FROM titulos WHERE upper(numero_sp) = upper(:n)"""),
-            {"n": numero}).mappings().first()
+              FROM titulos
+             WHERE upper(numero_sp) = upper(:n)
+                OR (:d <> '' AND numero_sp ~ '^[^0-9]*[0-9]+$'
+                    AND ltrim(regexp_replace(numero_sp, '[^0-9]', '', 'g'), '0') = :d)
+             ORDER BY (upper(numero_sp) = upper(:n)) DESC, id DESC
+             LIMIT 1"""),
+            {"n": numero, "d": digitos}).mappings().first()
         if t is None:
+            if str(dados.get("externa") or "").lower() in ("1", "true", "sim"):
+                _gravar(s, sol["id"], passo, "FEITO", usuario,
+                        observacao=(obs or f"SP {numero} lançada fora do ERP "
+                                    "(Pipefy/Omie); pagamento conferido por quem gravou"),
+                        detalhe={"numero_sp": numero, "externa": True})
+                _evento(s, sol["id"], "LANCAMENTO_LIGADO",
+                        {"passo": meta["rotulo"], "numero_sp": numero, "externa": True},
+                        usuario)
+                return {"passo": passo, "estado": "FEITO",
+                        "aviso": f"SP {numero} gravada (fora do ERP). Passo cumprido."}
             raise ErroValidacao(
-                f"Não achei o lançamento {numero}. Confira o número da SP.")
+                f"Não achei o lançamento {numero} no ERP. Confira o número da SP.")
         if t["status"] in _TITULO_MORTO:
             raise ErroValidacao(
                 f"O lançamento {t['numero_sp']} está {t['status'].lower()}.")

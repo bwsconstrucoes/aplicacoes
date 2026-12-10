@@ -709,6 +709,10 @@ function blocoDoProcesso(p){
         x.titulo ? "Trocar a SP…" : "Informar a SP…"}</button>`);
     if (x.como === "titulo" && x.estado === "PENDENTE")
       b.push(`<button class="link-btn" data-pr-dispensa="${x.codigo}">não se aplica…</button>`);
+    // 10/12/2026: SP ligada que ainda não aparece como paga no ERP — quem
+    // conferiu o pagamento por fora (Omie, banco) consegue dar o passo por cumprido.
+    if (x.como === "titulo" && x.estado === "AGUARDANDO")
+      b.push(`<button class="link-btn" data-pr-mao="${x.codigo}">já foi paga (conferido por fora)…</button>`);
     if (x.como === "lido" && x.codigo !== "REGISTRADO" && x.estado === "PENDENTE"
         && !x.sem_marca_manual)
       b.push(`<button class="link-btn" data-pr-mao="${x.codigo}">feito por fora do sistema…</button>`);
@@ -978,15 +982,33 @@ function ligarBotoesDoProcesso(p){
     if (confirm("Desfazer este passo?"))
       acao("passo", {passo: b.dataset.prDesfaz, acao: "desfazer"});
   });
+  // ⚑ 10/12/2026 — ele: "a gente informa (…) o botão [Ligar], na verdade é
+  // melhor gravar (…) não está gravando e a gente não está conseguindo
+  // finalizar." Agora: o botão diz "Gravar"; a SP que não está no ERP (lançada
+  // no Pipefy/Omie) não é mais beco sem saída — a tela pergunta e grava como
+  // de fora, com o passo cumprido; e o erro aparece onde se está olhando.
   um("[data-pr-sp]", async b => {
-    const r = await perguntar({titulo: "Lançamento deste passo",
-      aviso: "Informe o número da SP. O passo se cumpre sozinho quando o "
-           + "lançamento estiver pago.",
-      textoOk: "Ligar",
+    const r = await perguntar({titulo: "SP deste passo",
+      aviso: "Informe o número da SP. Se ela estiver no ERP, o passo se cumpre "
+           + "quando estiver paga; se foi lançada fora (Pipefy/Omie), o sistema "
+           + "pergunta e grava assim mesmo.",
+      textoOk: "Gravar",
       campos: [{nome: "numero_sp", rotulo: "Número da SP", obrigatorio: true,
                 largura: 4}]});
-    if (r) acao("passo", {passo: b.dataset.prSp, acao: "lancamento",
-                          numero_sp: r.numero_sp});
+    if (!r) return;
+    const corpo = {passo: b.dataset.prSp, acao: "lancamento", numero_sp: r.numero_sp};
+    try {
+      const resp = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/passo`,
+        {method: "POST", headers: {"Content-Type": "application/json"},
+         body: JSON.stringify(corpo)});
+      ABERTA = resp.solicitacao; pintarPedido(); carregar();
+    } catch(e) {
+      if (/Não achei o lançamento/.test(e.message)) {
+        if (confirm(`A SP ${r.numero_sp} não está no ERP — deve ter sido lançada no Pipefy/Omie.\n\n`
+                    + "Gravar assim mesmo e dar este passo por cumprido? (Use só se o pagamento já foi conferido.)"))
+          acao("passo", {...corpo, externa: true});
+      } else mostrarErroDoPedido(e.message);
+    }
   });
   um("[data-pr-dispensa]", async b => {
     const r = await perguntar({titulo: "Este passo não se aplica",
@@ -1151,7 +1173,15 @@ async function acao(caminho, corpo){
     ABERTA = r.solicitacao;
     pintarPedido();
     carregar();
-  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  } catch(e){ mostrarErroDoPedido(e.message); }
+}
+
+// O recado de erro mora no alto da janela; com a janela rolada até os passos,
+// ele aparecia fora da vista e parecia que "não gravou" (10/12/2026).
+function mostrarErroDoPedido(msg){
+  aviso("dlg-msg", msg, "erro");
+  const m = els("dlg-msg");
+  if (m && m.scrollIntoView) m.scrollIntoView({block: "nearest"});
 }
 
 {# ⚑ O E-MAIL À CONTABILIDADE SE LÊ, SE CORRIGE E SAI DAQUI (23/11/2026).
