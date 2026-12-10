@@ -359,9 +359,13 @@ def salvar(s: Session, usuario: Optional[Usuario], competencia: date, *,
         {**valores, "sit": "GERADO" if retrato else "RASCUNHO"}).scalar())
 
 
-def salvos(s: Session, competencia: date) -> list[dict[str, Any]]:
+def salvos(s: Session, competencia: date,
+           usuario: Optional[Usuario] = None) -> list[dict[str, Any]]:
+    from app.apps.erp.core.auth.permissoes import obras_no_pessoal
     if not pode_salvar(s):
         return []
+    if usuario is not None and obras_no_pessoal(s, usuario) is not None:
+        return []                 # o salvo junta várias obras: só quem vê o Pessoal inteiro
     return [{"id": l["id"], "situacao": l["situacao"], "filtros": l["filtros"] or "",
              "vidas": l["vidas"], "formato": l["formato"] or "",
              "salvo_por": l["salvo_por"] or "",
@@ -395,3 +399,13 @@ def so_os_marcados(dados: dict[str, Any], tirados: set[int]) -> dict[str, Any]:
         if pessoas:
             grupos.append({**g, "pessoas": pessoas})
     return {**dados, "grupos": grupos, "total": sum(len(g["pessoas"]) for g in grupos)}
+
+
+def exigir_salvo_no_escopo(s: Session, usuario: Optional[Usuario], salvo_id: int) -> None:
+    """O salvo junta gente de VÁRIAS obras (o retrato do que foi à seguradora):
+    só abre para quem enxerga o Pessoal inteiro. Para quem é preso a obra, "não
+    encontrado" — nunca "sem permissão" (regra do CLAUDE.md)."""
+    from app.apps.erp.core.auth.permissoes import obras_no_pessoal
+    from app.apps.erp.core.comum.auditoria import ErroNaoEncontrado
+    if usuario is not None and obras_no_pessoal(s, usuario) is not None:
+        raise ErroNaoEncontrado("Não encontrado.")

@@ -13406,7 +13406,7 @@ def api_dp_seguro_vida():
                                    retrato={**dados, "empresa": empresa}, formato=formato)
                 s.commit()
             else:
-                dados["salvos"] = seguro_vida.salvos(s, competencia)
+                dados["salvos"] = seguro_vida.salvos(s, competencia, usuario)
                 dados["pode_salvar"] = seguro_vida.pode_salvar(s)
         if formato in ("xlsx", "pdf"):
             conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
@@ -13466,6 +13466,7 @@ def api_dp_seguro_vida_salvo(salvo_id: int):
     from app.apps.erp.core import seguro_vida
     try:
         with get_session() as s:
+            seguro_vida.exigir_salvo_no_escopo(s, _usuario_logado(s), salvo_id)
             salvo = seguro_vida.ler_salvo(s, salvo_id)
         formato = (request.args.get("formato") or "").lower()
         if formato in ("xlsx", "pdf") and salvo.get("retrato"):
