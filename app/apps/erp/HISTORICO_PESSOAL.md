@@ -568,6 +568,31 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 10/12/2026 — Seguro de vida: saída e quem já saiu, nome abre o cadastro, números de diagnóstico, salvar a tela
+
+Ele, usando a primeira versão: a data de demissão e alerta para quem já saiu (começando desmarcado);
+clicar no nome e abrir o cadastro (com o ponto); números no alto para diagnóstico; *"tem muita gente
+aparecendo sem ponto"*; e *"salvar a tela (…) iniciar um trabalho de seleção (…) depois precisar voltar ou
+algum dia abrir a competência e entender o que foi informado e gerado na época."*
+
+- **Saída:** coluna "Saída" com a data. Quem **já saiu** (saída antes de hoje) tem linha avermelhada,
+  "⚠️ já saiu", e **começa desmarcado**; ele marca se deve entrar.
+- **Nome** abre o modal da pessoa (cadastro, ponto…), por cima da janela do seguro.
+- **Números:** exibidos, selecionados, fora, com ponto, sem ponto (à mão / a definir), sem projeto, já
+  saíram. Atualizam a cada caixinha.
+- **"Sem ponto" diz o porquê:** PJ/pró-labore (não batem por regra, 16/11), obra que não bate (ESCRUSSAS),
+  "última batida em …" ou "nunca bateu ponto no sistema". A causa provável do "muita gente sem ponto" é
+  essa (PJ, pró-labore, quem nunca usou o ponto). Não deu para medir na produção daqui; o motivo na tela é
+  o diagnóstico.
+- **Salvar (migração 143, `seguro_vida_salvos`):**
+  - **💾 Salvar seleção** grava um RASCUNHO: a lista e os desmarcados. Reaberto, remonta com os dados de
+    hoje.
+  - **Gerar Excel/PDF** registra um GERADO com o **retrato** do que saiu, congelado. Reaberto, mostra a
+    época e baixa o mesmo arquivo de novo.
+  - Os dois aparecem em "Salvos desta competência", com quem e quando (hora de Fortaleza).
+- Rotas: `POST /erp/api/dp/seguro-vida/salvos`, `GET /erp/api/dp/seguro-vida/salvos/<id>`
+  (`?formato=` baixa o gerado). Teste: `test_saida_motivo_sem_ponto_e_salvar_a_tela`.
+
 ### 09/12/2026 (3) — Seguro de vida: a obra é a do PONTO; quem não bate ponto tem a obra definida à mão e gravada
 
 **Publicado em 09/12/2026, às 10h.** Com a **migração 141** (o dono aperta "Aplicar atualizações do banco"). Na mesma leva: a competência em MM/AAAA (lista de meses).

@@ -91,18 +91,22 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
                            AND m.status <> 'REJEITADA'
                            AND m.data_referencia BETWEEN :ini AND :fim
                          GROUP BY m.obra_id ORDER BY dias DESC, ultimo DESC LIMIT 1) x)"""
-                  if tem_ponto else "NULL")
+                  if tem_ponto else "CAST(NULL AS BIGINT)")
+    ultima_batida = ("""(SELECT max(m.data_referencia) FROM ponto.marcacoes m
+                          WHERE m.colaborador_id = c.id AND m.status <> 'REJEITADA')"""
+                     if tem_ponto else "CAST(NULL AS DATE)")
     dias_ponto = ("""(SELECT count(DISTINCT m.data_referencia) FROM ponto.marcacoes m
                        WHERE m.colaborador_id = c.id AND m.status <> 'REJEITADA'
                          AND m.data_referencia BETWEEN :ini AND :fim)""" if tem_ponto else "0")
     manual = ("(SELECT d.obra_id FROM seguro_obra_definida d WHERE d.colaborador_id = c.id)"
-              if tem_manual else "NULL")
+              if tem_manual else "CAST(NULL AS BIGINT)")
     manual_quem = ("(SELECT d.definido_por || ' em ' || to_char(d.definido_em, 'DD/MM/YYYY') "
                    "FROM seguro_obra_definida d WHERE d.colaborador_id = c.id)"
-                   if tem_manual else "NULL")
+                   if tem_manual else "CAST(NULL AS TEXT)")
     linhas = s.execute(text(f"""
         WITH base0 AS (
             SELECT c.*, {obra_ponto} AS obra_ponto, {dias_ponto} AS dias_ponto,
+                   {ultima_batida} AS ultima_batida,
                    {manual} AS obra_manual, {manual_quem} AS manual_quem
               FROM colaboradores c
              WHERE c.id = ANY(:ids)),
@@ -114,7 +118,8 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
                    CASE WHEN c.obra_ponto IS NOT NULL THEN 'PONTO'
                         WHEN c.obra_manual IS NOT NULL THEN 'MANUAL'
                         ELSE 'CADASTRO' END AS origem,
-                   c.dias_ponto, c.obra_manual, c.manual_quem,
+                   c.dias_ponto, c.obra_manual, c.manual_quem, c.ultima_batida,
+                   c.tipo_contrato, c.vinculo,
                    COALESCE(NULLIF(btrim(g.nome), ''), NULLIF(btrim(f.nome), ''), '') AS funcao
               FROM base0 c
               LEFT JOIN cargos g ON g.id = c.cargo_id
@@ -152,7 +157,14 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             # bateu ponto mas tinha definição à mão: o ponto vale, e a tela avisa
             "manual_ignorado": bool(l["obra_manual"] and l["origem"] == "PONTO"
                                     and l["obra_manual"] != l["obra_id"]),
-            "saiu": _br(l["demissao"]) if l["demissao"] and l["demissao"] <= fim else ""})
+            "saiu": _br(l["demissao"]) if l["demissao"] and l["demissao"] <= fim else "",
+            # 10/12/2026 — ele: "preciso que seja exibida a data de demissão (…) e um
+            # alerta visual para os que já saíram e que eles ainda estejam a
+            # princípio desmarcados."
+            "demissao": _br(l["demissao"]),
+            "ja_saiu": bool(l["demissao"] and l["demissao"] < date.today()),
+            # e o porquê de estar "sem ponto" ("tem muita gente aparecendo sem ponto")
+            "porque_sem_ponto": _porque_sem_ponto(l) if l["origem"] != "PONTO" else ""})
     ordenados = sorted(grupos.values(), key=lambda g: (g["sem_projeto"], g["projeto"]))
     sem_ponto = [p for g in ordenados for p in g["pessoas"] if p["origem"] != "PONTO"]
     return {**vazio, "grupos": ordenados,
@@ -160,6 +172,19 @@ def montar(s: Session, usuario: Optional[Usuario], ids: list[int],
             "sem_ponto": len(sem_ponto),
             "a_definir": sum(1 for p in sem_ponto if p["origem"] == "CADASTRO"),
             "pode_definir": tem_manual}
+
+
+def _porque_sem_ponto(l: Any) -> str:
+    """O motivo provável, para o diagnóstico na tela. A regra do ponto (16/11/2026):
+    PJ e pró-labore não batem; a obra ESCRUSSAS também não."""
+    tipo = str(l.get("tipo_contrato") or "").upper()
+    if tipo in ("PJ", "PRO_LABORE"):
+        return "PJ/pró-labore — não bate ponto por regra"
+    if str(l.get("obra") or "").upper() == "ESCRUSSAS":
+        return "obra que não bate ponto"
+    if l.get("ultima_batida"):
+        return f"última batida em {_br(l['ultima_batida'])}"
+    return "nunca bateu ponto no sistema"
 
 
 def _tem(s: Session, esquema: str, tabela: str) -> bool:
@@ -291,3 +316,82 @@ def pdf(dados: dict[str, Any], empresa: str = "") -> bytes:
     doc.set_font("Helvetica", "B", 11)
     doc.cell(0, 8, _latin(f"Total: {dados['total']} vida(s)"), new_x="LMARGIN", new_y="NEXT")
     return bytes(doc.output())
+
+
+# ---------------------------------------------------------------------------
+# ⚑ SALVAR A TELA (10/12/2026, migração 143). Ele: *"pode ser que eu inicie um
+# trabalho de seleção do que vai pro relatório final e depois precise voltar ou
+# algum dia abrir a competência e entender o que foi informado e gerado na
+# época."* RASCUNHO guarda a seleção; GERADO guarda o retrato do que saiu.
+# ---------------------------------------------------------------------------
+def pode_salvar(s: Session) -> bool:
+    return _tem(s, "public", "seguro_vida_salvos")
+
+
+def salvar(s: Session, usuario: Optional[Usuario], competencia: date, *,
+           filtros: str, ids: list[int], tirados: list[int],
+           retrato: Optional[dict[str, Any]] = None, formato: str = "",
+           salvo_id: Optional[int] = None) -> Optional[int]:
+    """Grava um rascunho (ou atualiza o mesmo) ou registra uma geração."""
+    import json
+    if not pode_salvar(s):
+        return None
+    quem = getattr(usuario, "nome", None) or "?"
+    vidas = (retrato or {}).get("total") if retrato else len(set(ids) - set(tirados))
+    valores = {"c": competencia.replace(day=1), "f": filtros[:500],
+               "i": json.dumps(sorted({int(x) for x in ids})),
+               "t": json.dumps(sorted({int(x) for x in tirados})),
+               "r": json.dumps(retrato, ensure_ascii=False) if retrato else None,
+               "fmt": formato or None, "v": int(vidas or 0), "q": quem}
+    if salvo_id and not retrato:
+        linha = s.execute(text("""
+            UPDATE seguro_vida_salvos SET filtros = :f, ids = CAST(:i AS jsonb),
+                   tirados = CAST(:t AS jsonb), vidas = :v, salvo_por = :q, salvo_em = now()
+             WHERE id = :id AND situacao = 'RASCUNHO' RETURNING id"""),
+            {**valores, "id": int(salvo_id)}).scalar()
+        if linha:
+            return int(linha)
+    return int(s.execute(text("""
+        INSERT INTO seguro_vida_salvos (competencia, situacao, filtros, ids, tirados,
+                                        retrato, formato, vidas, salvo_por)
+        VALUES (:c, :sit, :f, CAST(:i AS jsonb), CAST(:t AS jsonb), CAST(:r AS jsonb),
+                :fmt, :v, :q) RETURNING id"""),
+        {**valores, "sit": "GERADO" if retrato else "RASCUNHO"}).scalar())
+
+
+def salvos(s: Session, competencia: date) -> list[dict[str, Any]]:
+    if not pode_salvar(s):
+        return []
+    return [{"id": l["id"], "situacao": l["situacao"], "filtros": l["filtros"] or "",
+             "vidas": l["vidas"], "formato": l["formato"] or "",
+             "salvo_por": l["salvo_por"] or "",
+             "salvo_em": l["salvo_em"].isoformat() if l["salvo_em"] else None}
+            for l in s.execute(text("""
+                SELECT id, situacao, filtros, vidas, formato, salvo_por, salvo_em
+                  FROM seguro_vida_salvos WHERE competencia = :c
+                 ORDER BY salvo_em DESC, id DESC LIMIT 30"""),
+                {"c": competencia.replace(day=1)}).mappings().all()]
+
+
+def ler_salvo(s: Session, salvo_id: int) -> dict[str, Any]:
+    from app.apps.erp.core.comum.auditoria import ErroNaoEncontrado
+    l = s.execute(text("SELECT * FROM seguro_vida_salvos WHERE id = :i"),
+                  {"i": int(salvo_id)}).mappings().first() if pode_salvar(s) else None
+    if l is None:
+        raise ErroNaoEncontrado("Não encontrado.")
+    return {"id": l["id"], "competencia": l["competencia"].isoformat(),
+            "situacao": l["situacao"], "filtros": l["filtros"] or "",
+            "ids": list(l["ids"] or []), "tirados": list(l["tirados"] or []),
+            "retrato": l["retrato"], "formato": l["formato"] or "",
+            "vidas": l["vidas"], "salvo_por": l["salvo_por"] or "",
+            "salvo_em": l["salvo_em"].isoformat() if l["salvo_em"] else None}
+
+
+def so_os_marcados(dados: dict[str, Any], tirados: set[int]) -> dict[str, Any]:
+    """O que vai para o arquivo: os grupos sem quem foi desmarcado."""
+    grupos = []
+    for g in dados["grupos"]:
+        pessoas = [p for p in g["pessoas"] if int(p["id"]) not in tirados]
+        if pessoas:
+            grupos.append({**g, "pessoas": pessoas})
+    return {**dados, "grupos": grupos, "total": sum(len(g["pessoas"]) for g in grupos)}

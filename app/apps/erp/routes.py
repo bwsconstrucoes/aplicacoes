@@ -13391,11 +13391,23 @@ def api_dp_seguro_vida():
         comp_txt = str(d.get("competencia") or "").strip()
         competencia = (_date.fromisoformat(comp_txt[:7] + "-01") if comp_txt
                        else seguro_vida.competencia_padrao())
+        formato = str(d.get("formato") or "").lower()
+        empresa = str(d.get("empresa") or "")[:80]
         with get_session() as s:
             usuario = _usuario_logado(s)
             dados = seguro_vida.montar(s, usuario, d.get("ids") or [], competencia)
-        formato = str(d.get("formato") or "").lower()
-        empresa = str(d.get("empresa") or "")[:80]
+            if formato in ("xlsx", "pdf"):
+                # 10/12/2026: o arquivo leva só os marcados, e a geração fica
+                # registrada com o retrato do que saiu (`seguro_vida.salvar`).
+                tirados = {int(x) for x in d.get("tirados") or []}
+                dados = seguro_vida.so_os_marcados(dados, tirados)
+                seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                   ids=d.get("ids") or [], tirados=list(tirados),
+                                   retrato={**dados, "empresa": empresa}, formato=formato)
+                s.commit()
+            else:
+                dados["salvos"] = seguro_vida.salvos(s, competencia)
+                dados["pode_salvar"] = seguro_vida.pode_salvar(s)
         if formato in ("xlsx", "pdf"):
             conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
                         else seguro_vida.pdf(dados, empresa))
@@ -13413,6 +13425,66 @@ def api_dp_seguro_vida():
         raise
     except Exception as e:
         logger.exception("ERP: falha no relatório do seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvar():
+    """10/12/2026: salva a seleção em andamento (rascunho) da competência."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        competencia = _date.fromisoformat(str(d.get("competencia") or "")[:7] + "-01")
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if not seguro_vida.pode_salvar(s):
+                raise ErroValidacao("Falta aplicar a atualização do banco (143) — "
+                                    "Configurações › Aplicar atualizações do banco.")
+            sid = seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                     ids=d.get("ids") or [], tirados=d.get("tirados") or [],
+                                     salvo_id=d.get("id"))
+            s.commit()
+        return jsonify({"ok": True, "id": sid})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao salvar o seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos/<int:salvo_id>")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvo(salvo_id: int):
+    """10/12/2026: o salvo — rascunho (para continuar) ou gerado (o retrato da
+    época). Com `?formato=xlsx|pdf`, o arquivo do gerado, como saiu."""
+    from app.apps.erp.core import seguro_vida
+    try:
+        with get_session() as s:
+            salvo = seguro_vida.ler_salvo(s, salvo_id)
+        formato = (request.args.get("formato") or "").lower()
+        if formato in ("xlsx", "pdf") and salvo.get("retrato"):
+            r = salvo["retrato"]
+            conteudo = (seguro_vida.excel(r, r.get("empresa") or "") if formato == "xlsx"
+                        else seguro_vida.pdf(r, r.get("empresa") or ""))
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = (
+                f'attachment; filename="seguro-de-vida-{salvo["competencia"][5:7]}-'
+                f'{salvo["competencia"][:4]}-gerado-{salvo_id}.{formato}"')
+            return resp
+        return jsonify({"ok": True, "salvo": salvo})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao abrir o seguro de vida salvo")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 

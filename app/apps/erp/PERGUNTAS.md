@@ -3873,9 +3873,12 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
 - Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?
 - Quem definiu à mão a obra do seguro do Fulano, e quando?
+- Quantas vidas foram mandadas à seguradora em novembro, e quem gerou o arquivo? *(o GERADO salvo, congelado)*
+- Quem foi tirado do seguro de novembro na hora de gerar? *(os desmarcados do salvo)*
+- Por que o Fulano aparece "sem ponto"? *(PJ/pró-labore, obra que não bate, última batida, nunca bateu)*
 
 ### Perguntas que o sistema AINDA NÃO responde
 
 - Quanto custa o seguro de cada projeto: o relatório não tem valor por vida (decisão dele, 09/12/2026).
 - Por qual conta cada projeto paga o boleto: o projeto não guarda a conta (decisão dele, 09/12/2026).
-- Quem foi tirado à mão do relatório de um mês: as caixinhas desmarcadas não ficam gravadas.
+- (resolvido em 10/12/2026: a seleção e cada geração ficam salvas — migração 143)

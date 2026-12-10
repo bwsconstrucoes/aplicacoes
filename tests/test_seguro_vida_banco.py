@@ -88,3 +88,44 @@ def test_a_competencia_padrao_e_o_mes_anterior():
     c = seguro_vida.competencia_padrao(hoje)
     assert c.day == 1 and c < hoje.replace(day=1)
     assert (c + timedelta(days=32)).replace(day=1) == hoje.replace(day=1)
+
+
+def test_saida_motivo_sem_ponto_e_salvar_a_tela(sessao_real):
+    """10/12/2026 — ele: a data de demissão e o alerta de quem já saiu; o porquê
+    do "sem ponto"; e *"salvar a tela (…) algum dia abrir a competência e
+    entender o que foi informado e gerado na época"*."""
+    s = sessao_real
+    comp = seguro_vida.competencia_padrao()
+    ini = comp
+    obra = Obra(codigo="SEG-9", nome="Obra do salvo", status="ATIVA")
+    s.add(obra)
+    s.flush()
+    saiu = Colaborador(nome="GIL JA SAIU", cpf="11144477735", obra_id=obra.id,
+                       admissao=ini - timedelta(days=300), demissao=ini + timedelta(days=5),
+                       situacao="DESLIGADO")
+    pj = Colaborador(nome="HELO PJ", cpf="52998224725", obra_id=obra.id,
+                     data_inicio=ini - timedelta(days=60), situacao="ATIVO",
+                     vinculo="PRESTADOR", tipo_contrato="PJ")
+    s.add_all([saiu, pj])
+    s.flush()
+    d = seguro_vida.montar(s, None, [saiu.id, pj.id], comp)
+    p = {x["nome"]: x for g in d["grupos"] for x in g["pessoas"]}
+    assert p["GIL JA SAIU"]["ja_saiu"] and p["GIL JA SAIU"]["demissao"]
+    assert "PJ" in p["HELO PJ"]["porque_sem_ponto"]
+    assert not p["HELO PJ"]["ja_saiu"]
+    # o rascunho guarda a seleção; reaberto, devolve quem estava e quem saiu
+    sid = seguro_vida.salvar(s, None, comp, filtros="empresa: todas",
+                             ids=[saiu.id, pj.id], tirados=[saiu.id])
+    x = seguro_vida.ler_salvo(s, sid)
+    assert x["situacao"] == "RASCUNHO" and x["tirados"] == [saiu.id] and x["vidas"] == 1
+    # salvar de novo o mesmo rascunho atualiza, não duplica
+    assert seguro_vida.salvar(s, None, comp, filtros="empresa: todas", ids=[saiu.id, pj.id],
+                              tirados=[], salvo_id=sid) == sid
+    # o gerado guarda o retrato do que saiu, só com os marcados
+    marcados = seguro_vida.so_os_marcados(d, {saiu.id})
+    gid = seguro_vida.salvar(s, None, comp, filtros="empresa: todas", ids=[saiu.id, pj.id],
+                             tirados=[saiu.id], retrato=marcados, formato="xlsx")
+    g = seguro_vida.ler_salvo(s, gid)
+    assert g["situacao"] == "GERADO" and g["retrato"]["total"] == 1
+    assert [x["situacao"] for x in seguro_vida.salvos(s, comp)][:2] == ["GERADO", "RASCUNHO"]
+    assert seguro_vida.excel(g["retrato"]).startswith(b"PK")
