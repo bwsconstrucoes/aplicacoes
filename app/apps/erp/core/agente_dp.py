@@ -533,6 +533,19 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
 # ===========================================================================
 # R4 · COBRANÇA — a rotina diária, determinística
 # ===========================================================================
+def _faltas_ainda_nao_foram(s: Session, p: dict[str, Any]) -> bool:
+    if p.get("template") != "DESLIGAMENTO":
+        return False
+    return bool(s.execute(text("""
+        SELECT 1 FROM dp_pedidos p
+         WHERE p.id = :i AND p.dados ->> 'duas_etapas' = '1'
+           AND NOT EXISTS (SELECT 1 FROM dp_pedidos f
+                            WHERE f.solicitacao_id = p.solicitacao_id
+                              AND f.template = 'DESLIGAMENTO_FALTAS'
+                              AND f.situacao NOT IN ('RASCUNHO', 'CANCELADO'))"""),
+        {"i": p["id"]}).first())
+
+
 def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
     if p.get("template") != "DESLIGAMENTO":
         return False
@@ -581,6 +594,11 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
     # respondeu com uma dúvida (…) E o agente já acabou fazendo uma cobrança,
     # só que a gente estava aguardando ainda a nossa resposta."
     vencidos = [p for p in vencidos if not svc_ct.a_vez_e_nossa(s, p["id"])]
+    # ⚑ 10/12/2026 — NÃO COBRA A RESCISÃO CUJAS FALTAS AINDA NÃO FORAM: no
+    # desligamento em duas etapas, a documentação só foi pedida no segundo
+    # e-mail. Enquanto o DP não manda as faltas, a vez é nossa — quem é
+    # avisado é o DP (o alerta na fila), não a contabilidade.
+    vencidos = [p for p in vencidos if not _faltas_ainda_nao_foram(s, p)]
     for p in vencidos:
         regra = svc_ct.TEMPLATES.get(p["template"], {})
         texto = (f"o pedido {p['numero']} ({p['template_nome']}) de "

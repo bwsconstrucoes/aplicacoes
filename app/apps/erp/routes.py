@@ -14229,10 +14229,15 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
             elif acao in ("passo", "continuidade", "encerrar", "assinar",
-                          "assinada"):
+                          "assinada", "faltas", "faltas_sugeridas"):
                 from app.apps.erp.core import desligamento_processo as svc_proc
                 atual = svc.ler(s, solicitacao_id)
-                if acao == "passo":
+                if acao == "faltas_sugeridas":
+                    # 10/12/2026: o levantamento do agente — só lê o ponto.
+                    feito = {"faltas_sugeridas": svc_proc.faltas_sugeridas(s, atual)}
+                elif acao == "faltas":
+                    feito = svc_proc.pedir_faltas(s, atual, d, usuario)
+                elif acao == "passo":
                     feito = svc_proc.marcar(s, atual, d, usuario)
                 elif acao == "assinar":
                     feito = svc_proc.mandar_para_assinar(s, atual, d, usuario)
@@ -14247,6 +14252,9 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 p = svc.ler(s, solicitacao_id)
                 if (feito or {}).get("aviso"):
                     p["aviso"] = feito["aviso"]
+                for k in ("faltas_sugeridas", "pedido_id"):
+                    if (feito or {}).get(k) is not None:
+                        p[k] = feito[k]
             else:
                 raise ErroNaoEncontrado(f"Ação desconhecida: {acao}")
             s.commit()

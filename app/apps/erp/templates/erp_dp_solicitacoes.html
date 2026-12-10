@@ -699,6 +699,11 @@ function blocoDoProcesso(p){
       b.push(`<button class="btn" data-pr-cont="1">Confirmar…</button>`);
     if (x.codigo === "CONTABILIDADE" && x.estado !== "FEITO" && !x.pedido)
       b.push(`<button class="btn" data-pr-ct="1">Montar o pedido à contabilidade</button>`);
+    // 10/12/2026: a segunda etapa — faltas confirmadas e documentação pedida.
+    if (x.codigo === "FALTAS" && x.na_janela && !x.pedido)
+      b.push(`<button class="btn" data-pr-faltas="1">Conferir as faltas e pedir a documentação…</button>`);
+    if (x.codigo === "FALTAS" && x.estado === "AGUARDANDO" && x.abre_em)
+      b.push(`<button class="link-btn" data-pr-faltas="1">pedir agora (antes da hora)…</button>`);
     if (x.pedido)
       b.push(`<button class="${x.estado === "FEITO" ? "link-btn" : "btn"}"
         data-pr-pedido="${x.pedido.id}">${x.estado === "FEITO"
@@ -1028,6 +1033,35 @@ function ligarBotoesDoProcesso(p){
                 obrigatorio: true, largura: 6, linhas: 2}]});
     if (r) acao("passo", {passo: b.dataset.prDispensa, acao: "nao_se_aplica",
                           observacao: r.observacao});
+  });
+  // ⚑ 10/12/2026 — o agente levanta as faltas no ponto; o DP confirma (ou
+  // corrige) e o e-mail sai como rascunho para ler e enviar.
+  um("[data-pr-faltas]", async () => {
+    let sug = null;
+    try {
+      const r = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/faltas_sugeridas`,
+        {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      sug = r.solicitacao && r.solicitacao.faltas_sugeridas;
+    } catch(e) { sug = {disponivel: false, motivo: e.message}; }
+    const ok = sug && sug.disponivel;
+    const r = await perguntar({titulo: "Faltas do período e documentação rescisória",
+      aviso: (ok ? `O agente levantou: ${sug.texto}`
+                 : `Não deu para ler o ponto (${(sug && sug.motivo) || "sem resposta"}) — informe à mão.`)
+           + " Confirme ou corrija o número. O e-mail sai como rascunho: você lê e envia.",
+      textoOk: "Confirmar e montar o e-mail",
+      campos: [{nome: "faltas", rotulo: "Faltas a descontar (dias inteiros)", tipo: "number",
+                valor: ok ? String(sug.integrais) : "", obrigatorio: true, largura: 3},
+               {nome: "observacao", rotulo: "Observação para a contabilidade (opcional)",
+                tipo: "textarea", largura: 6, linhas: 2}]});
+    if (!r) return;
+    try {
+      const resp = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/faltas`,
+        {method: "POST", headers: {"Content-Type": "application/json"},
+         body: JSON.stringify({faltas: r.faltas, observacao: r.observacao,
+                               periodo: ok ? sug.periodo : ""})});
+      ABERTA = resp.solicitacao; pintarPedido(); carregar();
+      if (resp.solicitacao && resp.solicitacao.pedido_id) verPedidoContabil(resp.solicitacao.pedido_id);
+    } catch(e) { mostrarErroDoPedido(e.message); }
   });
   um("[data-pr-mao]", async b => {
     const r = await perguntar({titulo: "Feito por fora do sistema",

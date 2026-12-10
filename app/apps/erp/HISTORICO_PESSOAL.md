@@ -594,6 +594,41 @@ urgente, o que precisa de uma ação humana."*
   consulta para os e-mails da fila inteira. O quadro antigo saiu, e com ele a
   segunda leitura dos desligamentos.
 
+### 10/12/2026 (9) — O e-mail do desligamento em duas etapas
+
+Ele: *"está gerando uma confusão (…) esse e-mail está informando a
+contabilidade que aquela pessoa entrou de aviso prévio (…) ela tem que fazer o
+registro da demissão futura, e no momento oportuno retorne a documentação
+rescisória (…) quando estiver chegando próximo à data de saída, aí a gente vai
+informar das faltas e cobrar a documentação rescisória (…) o agente pode fazer
+esse levantamento das faltas (…) o DP vai confirmar e enviar."*
+
+**Como ficou:**
+
+| Quando o pedido sai | O que vai |
+|---|---|
+| último dia a **mais de 7 dias** | 1º e-mail: "Aviso prévio — registrar o desligamento futuro". Diz que a documentação AINDA NÃO é para mandar, e a data limite. Sem faltas. |
+| a 7 dias do último dia | o passo novo **"Faltas confirmadas e documentação rescisória pedida"** abre; a fila mostra "✋ confirmar faltas e pedir a rescisão". O DP aperta, o agente levanta as faltas no ponto (mesma conta do atendimento), o DP confirma ou corrige, e sai o 2º e-mail (`DESLIGAMENTO_FALTAS`) com as faltas e o pedido da documentação até a data limite |
+| último dia a **7 dias ou menos** (indenizado, saída imediata) | um e-mail só, como antes, com as faltas e a data limite |
+
+- **Data limite = o último dia trabalhado** (ou a saída, sem ele). Se já
+  passou, 2 dias úteis a partir do envio. É o prazo do pedido — a cobrança
+  não começa antes dele.
+- **O agente não cobra a rescisão enquanto as faltas não foram** (a vez é
+  nossa); quem é avisado é o DP, pelo alerta. Mandadas as faltas, cobra.
+- **Cobrança de 1 em 1 dia útil** (era de 3 em 3): depois do último dia a
+  empresa tem 10 dias para pagar.
+- Se o último dia chega e as faltas não foram, o alerta fica vermelho.
+- O DP pode pedir antes da hora ("pedir agora…"), para quem sai antes.
+- Pedidos já enviados antes disto continuam como estavam (o passo novo aparece
+  como cumprido, "pedida junto").
+- O passo "Rescisão pedida à contabilidade" virou "Desligamento comunicado à
+  contabilidade".
+
+⚠️ Escolhas que são dele e podem mudar: a janela de **7 dias** e as faltas
+contadas **até a véspera** do envio (os dias depois dele não entram; se houver
+falta na última semana, vai na observação ou num e-mail à parte).
+
 ### 10/12/2026 (8) — Assinar carteira de prestador: "não tem vínculo aberto"
 
 SDP-000105. A pessoa era prestador ativo, mas veio pela importação e nunca

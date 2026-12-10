@@ -1084,3 +1084,118 @@ def test_rescisao_paga_nao_tem_alerta_de_prazo(mundo):
                        "numero_sp": "4321", "externa": True}, mundo["dp"])
     x, _ = _linha_da_fila(mundo, r["id"])
     assert not any("rescisão" in a["texto"] for a in x["alertas"])
+
+
+# ---------------------------------------------------------------------------
+# 10/12/2026 — o pedido de rescisão em DUAS ETAPAS: o registro do aviso agora,
+# as faltas e a documentação perto da saída
+# ---------------------------------------------------------------------------
+def _rescisao_longe(mundo, dias=20):
+    s = mundo["s"]
+    r = _desligamento(mundo, ultimo=HOJE + dt.timedelta(days=dias),
+                      saida=HOJE + dt.timedelta(days=dias))
+    ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+                           "solicitacao_id": r["id"],
+                           "dados": {"forma_desligamento": "AVISO_TRABALHADO",
+                                     "faltas": "2"}}, mundo["dp"])
+    return r["id"], ped
+
+
+def test_aviso_longe_da_saida_comunica_o_aviso_e_nao_pede_a_documentacao(mundo):
+    s = mundo["s"]
+    sid, ped = _rescisao_longe(mundo)
+    linha = s.execute(text("SELECT assunto, corpo, dados FROM dp_pedidos WHERE id = :i"),
+                      {"i": ped["id"]}).mappings().one()
+    assert "registrar o desligamento futuro" in linha["assunto"]
+    assert "COMUNICAÇÃO DE AVISO PRÉVIO" in linha["corpo"]
+    assert "AINDA NÃO é preciso enviar a documentação" in linha["corpo"]
+    limite = (HOJE + dt.timedelta(days=20)).strftime("%d/%m/%Y")
+    assert limite in linha["corpo"]
+    # as faltas de hoje não vão: elas ainda mudam até o último dia
+    assert "Faltas a descontar" not in linha["corpo"]
+    assert linha["dados"]["duas_etapas"] == "1"
+
+
+def test_o_prazo_da_rescisao_e_a_data_limite_e_nao_5_dias_uteis():
+    limite = HOJE + dt.timedelta(days=20)
+    assert svc_ct.prazo_da_rescisao(limite, HOJE) == limite
+    # último dia já passou (indenizado): 2 dias úteis a partir de hoje
+    assert svc_ct.prazo_da_rescisao(HOJE - dt.timedelta(days=3), HOJE) == \
+        svc_ct.dias_uteis_depois(HOJE, 2)
+    p = {"template": "DESLIGAMENTO", "dados": {"data_limite": limite.isoformat()}}
+    assert svc_ct.prazo_do_envio(p, svc_ct.TEMPLATES["DESLIGAMENTO"]) == limite
+
+
+def test_a_segunda_etapa_espera_a_janela_e_depois_pede_ao_dp(mundo):
+    s = mundo["s"]
+    sid, ped = _rescisao_longe(mundo)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO' WHERE id = :i"),
+              {"i": ped["id"]})
+    passo = next(p for p in _ler(mundo, sid)["processo"]["passos"] if p["codigo"] == "FALTAS")
+    assert passo["estado"] == "AGUARDANDO" and passo["abre_em"]
+    # o último dia chega perto: a janela abre e a fila avisa o DP
+    perto = (HOJE + dt.timedelta(days=3)).isoformat()
+    s.execute(text("UPDATE dp_pedidos SET dados = dados || jsonb_build_object('data_limite', CAST(:d AS text)) "
+                   "WHERE id = :i"), {"d": perto, "i": ped["id"]})
+    passo = next(p for p in _ler(mundo, sid)["processo"]["passos"] if p["codigo"] == "FALTAS")
+    assert passo["estado"] == "PENDENTE" and passo["na_janela"]
+    x, _ = _linha_da_fila(mundo, sid)
+    assert any("confirmar faltas" in a["texto"] and a["humano"] for a in x["alertas"])
+
+
+def test_dp_confirma_as_faltas_e_o_complemento_pede_a_documentacao(mundo):
+    s = mundo["s"]
+    sid, ped = _rescisao_longe(mundo)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO' WHERE id = :i"),
+              {"i": ped["id"]})
+    r = proc.pedir_faltas(s, _ler(mundo, sid), {"faltas": "3", "periodo": "26/11 a 09/12"},
+                          mundo["dp"])
+    comp = s.execute(text("SELECT template, situacao, corpo FROM dp_pedidos WHERE id = :i"),
+                     {"i": r["pedido_id"]}).mappings().one()
+    assert comp["template"] == "DESLIGAMENTO_FALTAS" and comp["situacao"] == "RASCUNHO"
+    assert "Faltas a descontar (dias inteiros): 3" in comp["corpo"]
+    assert "documentação rescisória até" in comp["corpo"]
+    assert _ler(mundo, sid)["dados"]["faltas_a_descontar"] == "3"
+    # rascunho ainda não cumpre; enviado, cumpre
+    assert _estado(_ler(mundo, sid), "FALTAS") == "PENDENTE"
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'CONCLUIDO' WHERE id = :i"),
+              {"i": r["pedido_id"]})
+    assert _estado(_ler(mundo, sid), "FALTAS") == "FEITO"
+    with pytest.raises(ErroValidacao, match="já foram enviadas"):
+        proc.pedir_faltas(s, _ler(mundo, sid), {"faltas": "1"}, mundo["dp"])
+
+
+def test_o_agente_nao_cobra_a_rescisao_antes_de_as_faltas_irem(mundo, monkeypatch):
+    from app.apps.erp.core import agente_dp
+    s = mundo["s"]
+    sid, ped = _rescisao_longe(mundo)
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO', prazo = :p WHERE id = :i"),
+              {"p": HOJE - dt.timedelta(days=2), "i": ped["id"]})
+    s.execute(text("INSERT INTO dp_agente_rotinas (chave, modo) VALUES ('cobranca','FAZ') "
+                   "ON CONFLICT (chave) DO UPDATE SET modo = 'FAZ'"))
+    cobrados = []
+    monkeypatch.setattr(svc_ct, "cobrar", lambda s_, i, u, **k: cobrados.append(i) or {"cobrou": True})
+    dia = HOJE if HOJE.weekday() < 5 else HOJE - dt.timedelta(days=HOJE.weekday() - 4)
+    agente_dp.rodar_cobranca(s, None, hoje=dia)
+    assert ped["id"] not in cobrados
+    # mandadas as faltas, a cobrança volta a valer
+    r = proc.pedir_faltas(s, _ler(mundo, sid), {"faltas": "0"}, mundo["dp"])
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'CONCLUIDO' WHERE id = :i"),
+              {"i": r["pedido_id"]})
+    agente_dp.rodar_cobranca(s, None, hoje=dia)
+    assert ped["id"] in cobrados
+
+
+def test_saida_perto_vai_num_e_mail_so_com_as_faltas(mundo):
+    s = mundo["s"]
+    r = _desligamento(mundo, ultimo=HOJE + dt.timedelta(days=4))
+    ped = svc_ct.abrir(s, {"template": "DESLIGAMENTO", "colaborador_id": mundo["carteira"].id,
+                           "solicitacao_id": r["id"],
+                           "dados": {"forma_desligamento": "AVISO_TRABALHADO",
+                                     "faltas": "2"}}, mundo["dp"])
+    corpo = s.execute(text("SELECT corpo FROM dp_pedidos WHERE id = :i"),
+                      {"i": ped["id"]}).scalar()
+    assert "Solicitamos a rescisão" in corpo and "Faltas a descontar: 2" in corpo
+    s.execute(text("UPDATE dp_pedidos SET situacao = 'ENVIADO' WHERE id = :i"),
+              {"i": ped["id"]})
+    assert _estado(_ler(mundo, r["id"]), "FALTAS") == "FEITO"

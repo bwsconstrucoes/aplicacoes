@@ -87,7 +87,13 @@ PASSOS: tuple[dict[str, Any], ...] = (
     {"codigo": "AVISO", "como": "lido", "quem": "obra colhe, DP confere",
      "rotulo": "Aviso prévio assinado pelo colaborador"},
     {"codigo": "CONTABILIDADE", "como": "lido", "quem": "DP",
-     "rotulo": "Rescisão pedida à contabilidade"},
+     "rotulo": "Desligamento comunicado à contabilidade"},
+    # ⚑ A SEGUNDA ETAPA (10/12/2026) — ver `etapas_da_rescisao`. Perto da
+    # saída, o agente levanta as faltas no ponto, o DP confirma, e o e-mail
+    # leva as faltas e pede a documentação. Quando o primeiro pedido já saiu
+    # perto da saída (indenizado, saída imediata), as faltas foram junto.
+    {"codigo": "FALTAS", "como": "lido", "quem": "agente levanta, DP confirma",
+     "rotulo": "Faltas confirmadas e documentação rescisória pedida"},
     {"codigo": "DOCUMENTACAO", "como": "lido", "quem": "Contabilidade",
      "rotulo": "A contabilidade devolveu a documentação rescisória"},
     # ⚑ A IDA E A VOLTA DA ASSINATURA SÃO PELO SISTEMA (19/11/2026). Ele: *"o
@@ -198,7 +204,7 @@ def _pedido_a_contabilidade(s: Session, sol: dict[str, Any]
     if not sol.get("colaborador_id"):
         return None
     linha = s.execute(text("""
-        SELECT id, numero, situacao, prazo, respondido_em, COALESCE(substring(assunto from '\\[((SDP|CT)-[0-9]{4,6}(/[0-9]{1,2})?)\\]'), numero) AS marca
+        SELECT id, numero, situacao, prazo, respondido_em, dados, COALESCE(substring(assunto from '\\[((SDP|CT)-[0-9]{4,6}(/[0-9]{1,2})?)\\]'), numero) AS marca
           FROM dp_pedidos
          WHERE template = 'DESLIGAMENTO' AND situacao <> 'CANCELADO'
            AND (solicitacao_id = :sid
@@ -597,6 +603,173 @@ def complemento_do_aviso(s: Session, solicitacao_id: int,
         usuario)
 
 
+# ---------------------------------------------------------------------------
+# ⚑ O PEDIDO DE RESCISÃO EM DUAS ETAPAS (10/12/2026)
+#
+# Ele: *"a gente está informando para fazer o registro (…) de que aquele
+# colaborador está com aviso, e quando estiver chegando próximo à data de
+# saída dele, aí a gente vai informar das faltas e cobrar a documentação
+# rescisória. (…) o agente pode fazer esse levantamento das faltas, já gerar
+# essa informação para o DP apenas atender (…) Ele vai confirmar aquela
+# quantidade de faltas e enviar para a contabilidade."*
+#
+# A DATA LIMITE é o último dia trabalhado (ou a saída, sem ele): a partir
+# dele a empresa tem 10 dias para pagar (CLT art. 477, § 6º), e é até ele
+# que a documentação deve voltar. A JANELA é quando a segunda etapa abre:
+# antes disso, as faltas ainda vão mudar e a cobrança seria esquecida.
+# ---------------------------------------------------------------------------
+JANELA_DAS_FALTAS = 7
+
+
+def _limite(dados: dict[str, Any]) -> Optional[date]:
+    for k in ("data_limite", "ultimo_dia", "data_saida"):
+        v = dados.get(k)
+        if v:
+            try:
+                return date.fromisoformat(str(v)[:10])
+            except ValueError:
+                continue
+    return None
+
+
+def etapas_da_rescisao(s: Session, solicitacao_id: int,
+                       hoje: Optional[date] = None) -> dict[str, Any]:
+    """O que o pedido de rescisão leva sobre as etapas: `data_limite` e, se o
+    último dia está mais longe que a janela, `duas_etapas`."""
+    hoje = hoje or date.today()
+    dados = s.execute(text("SELECT dados FROM dp_solicitacoes WHERE id = :i"),
+                      {"i": solicitacao_id}).scalar() or {}
+    limite = _limite(dados)
+    if limite is None:
+        return {}
+    saida = {"data_limite": limite.isoformat()}
+    if (limite - hoje).days > JANELA_DAS_FALTAS:
+        saida["duas_etapas"] = "1"
+    return saida
+
+
+def _complemento_das_faltas(s: Session, solicitacao_id: int) -> Optional[dict[str, Any]]:
+    linha = s.execute(text("""
+        SELECT id, numero, situacao, dados,
+               COALESCE(substring(assunto from '\\[((SDP|CT)-[0-9]{4,6}(/[0-9]{1,2})?)\\]'), numero) AS marca
+          FROM dp_pedidos
+         WHERE solicitacao_id = :s AND template = 'DESLIGAMENTO_FALTAS'
+           AND situacao <> 'CANCELADO'
+         ORDER BY id DESC LIMIT 1"""), {"s": solicitacao_id}).mappings().first()
+    return dict(linha) if linha else None
+
+
+def _passo_das_faltas(s: Session, sol: dict[str, Any], pedido: Optional[dict],
+                      item: dict[str, Any], hoje: date) -> None:
+    if pedido is None or pedido["situacao"] == "RASCUNHO":
+        item["detalhe"] = "depois do pedido à contabilidade"
+        return
+    pd = pedido.get("dados") or {}
+    if not pd.get("duas_etapas"):
+        item["estado"] = "FEITO"
+        item["detalhe"] = (f"as faltas foram junto com o {pedido['marca']}"
+                           if pd.get("faltas") not in (None, "") else
+                           f"pedida junto com o {pedido['marca']}")
+        return
+    comp = _complemento_das_faltas(s, int(sol["id"]))
+    limite = _limite(pd) or _limite(sol.get("dados") or {})
+    if limite:
+        item["data_limite"] = limite.isoformat()
+    if comp is not None and comp["situacao"] != "RASCUNHO":
+        item["estado"] = "FEITO"
+        item["detalhe"] = (f"{comp['marca']} enviado: "
+                           f"{(comp.get('dados') or {}).get('faltas', '?')} falta(s)")
+        return
+    if comp is not None:
+        item["detalhe"] = f"{comp['marca']} montado e ainda não enviado"
+        item["pedido"] = {"id": comp["id"], "numero": comp["numero"],
+                          "marca": comp["marca"], "situacao": comp["situacao"]}
+        item["na_janela"] = True
+        item["atrasado"] = bool(limite and hoje >= limite)
+        return
+    abre = (limite - timedelta(days=JANELA_DAS_FALTAS)) if limite else None
+    if abre and hoje < abre:
+        item["estado"] = "AGUARDANDO"
+        item["detalhe"] = (f"a partir de {abre:%d/%m/%Y} o agente levanta as faltas "
+                           f"no ponto e o DP confirma — documentação até {limite:%d/%m/%Y}")
+        item["abre_em"] = abre.isoformat()
+        return
+    item["na_janela"] = True
+    item["detalhe"] = ("confira as faltas que o agente levantou e peça a "
+                       "documentação rescisória"
+                       + (f" — ela precisa chegar até {limite:%d/%m/%Y}" if limite else ""))
+    item["atrasado"] = bool(limite and hoje >= limite)
+
+
+def faltas_sugeridas(s: Session, sol: dict[str, Any],
+                     hoje: Optional[date] = None) -> dict[str, Any]:
+    """O levantamento do agente: as faltas no ponto até agora, com a conta.
+    Um espelho do ponto — só quando o DP abre a confirmação."""
+    from app.apps.erp.core import dp_analise
+    dados = sol.get("dados") or {}
+    limite = _limite(dados)
+    if not sol.get("colaborador_id") or limite is None:
+        return {"disponivel": False, "motivo": "sem o último dia no pedido"}
+    f = dp_analise.faltas_no_ponto(int(sol["colaborador_id"]), limite, hoje)
+    if not f.get("disponivel"):
+        return f
+    br = lambda v: date.fromisoformat(v).strftime("%d/%m/%Y")  # noqa: E731
+    texto = (f"pelo ponto, de {br(f['inicio'])} a {br(f['fim'])}: "
+             f"{f['integrais']} falta(s) de dia inteiro sem justificativa")
+    if f["dias"]:
+        texto += " (" + ", ".join(br(x)[:5] for x in f["dias"]) + ")"
+    if f["parciais"]:
+        texto += (f"; mais {len(f['parciais'])} dia(s) com horas a menos, que "
+                  "não entram neste número")
+    if f["parcial_ate_hoje"]:
+        texto += (f". O último dia ({limite:%d/%m/%Y}) ainda não chegou: os dias "
+                  "que faltam não estão contados")
+    return {**f, "texto": texto + ".",
+            "periodo": f"{br(f['inicio'])} a {br(f['fim'])}"}
+
+
+def pedir_faltas(s: Session, sol: dict[str, Any], dados: dict[str, Any],
+                 usuario: Optional[Usuario]) -> dict[str, Any]:
+    """O DP confirmou as faltas: grava no pedido e monta o e-mail (rascunho,
+    para ler e enviar — como todo e-mail à contabilidade)."""
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.pessoal_solicitacoes import _evento
+    _exigir_em_andamento(sol)
+    ped = _pedido_a_contabilidade(s, sol)
+    if ped is None or ped["situacao"] == "RASCUNHO":
+        raise ErroValidacao("Primeiro envie o pedido de rescisão à contabilidade.")
+    if not (ped.get("dados") or {}).get("duas_etapas"):
+        raise ErroValidacao(f"As faltas já foram junto com o {ped['marca']}.")
+    comp = _complemento_das_faltas(s, int(sol["id"]))
+    if comp is not None and comp["situacao"] != "RASCUNHO":
+        raise ErroValidacao(f"As faltas já foram enviadas ({comp['marca']}).")
+    try:
+        n = int(str(dados.get("faltas")).strip())
+    except (TypeError, ValueError):
+        raise ErroValidacao("Informe o número de faltas (0 se não houve).")
+    if n < 0 or n > 60:
+        raise ErroValidacao("Número de faltas fora do esperado.")
+    if comp is not None:
+        s.execute(text("UPDATE dp_pedidos SET situacao = 'CANCELADO', "
+                       "atualizado_em = now() WHERE id = :i"), {"i": comp["id"]})
+    s.execute(text("""
+        UPDATE dp_solicitacoes
+           SET dados = dados || jsonb_build_object('faltas_a_descontar', CAST(:n AS text))
+         WHERE id = :i"""), {"n": n, "i": sol["id"]})
+    limite = _limite(ped.get("dados") or {}) or _limite(sol.get("dados") or {})
+    novo = svc_ct.abrir(s, {
+        "template": "DESLIGAMENTO_FALTAS", "colaborador_id": sol["colaborador_id"],
+        "solicitacao_id": sol["id"],
+        "dados": {"pedido_original": ped["marca"], "faltas": str(n),
+                  "periodo": str(dados.get("periodo") or ""),
+                  "data_limite": limite.isoformat() if limite else "",
+                  "observacao": str(dados.get("observacao") or "")}}, usuario)
+    _evento(s, sol["id"], "FALTAS_CONFIRMADAS",
+            {"faltas": n, "pedido": novo["numero"]}, usuario)
+    return {"pedido_id": novo["id"], "numero": novo["numero"],
+            "aviso": f"{n} falta(s) confirmada(s). Confira o e-mail e envie."}
+
+
 def aviso_pendente(s: Session, solicitacao_id: int) -> str:
     """O motivo de a rescisão ainda não poder ir à contabilidade, ou ""."""
     sol = s.execute(text("SELECT id, tipo, situacao, colaborador_id, dados, "
@@ -750,6 +923,9 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
                 item["pedido"] = {"id": pedido["id"], "numero": pedido["numero"],
                                   "marca": pedido["marca"],
                                   "situacao": pedido["situacao"]}
+
+        elif cod == "FALTAS":
+            _passo_das_faltas(s, sol, pedido, item, hoje)
 
         elif cod == "DOCUMENTACAO":
             # ⚑ 01/12/2026 — o passo seguinte já feito prova que a documentação

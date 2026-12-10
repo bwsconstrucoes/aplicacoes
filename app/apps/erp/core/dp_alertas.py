@@ -159,6 +159,15 @@ def _dos_passos(sol: dict[str, Any], est: dict[str, Any], hoje: date) -> list[di
                 and "ligue o lançamento novo" in (x.get("detalhe") or ""):
             sai.append(_alerta(CRITICO, f"SP de {('rescisão' if cod == 'RESCISAO_PAGA' else 'multa')} "
                                "cancelada", True, "ligue o lançamento novo"))
+        if cod == "FALTAS" and x.get("na_janela"):
+            # a segunda etapa do desligamento (10/12/2026)
+            if x.get("atrasado"):
+                sai.append(_alerta(CRITICO, "faltas e documentação rescisória não pedidas",
+                                   True, "o último dia chegou — confirme as faltas e envie"))
+            else:
+                sai.append(_alerta(ATENCAO, "confirmar faltas e pedir a rescisão", True,
+                                   "o agente já levantou as faltas no ponto"))
+            continue
         if not x.get("atrasado"):
             continue
         if cod == "CONTINUIDADE":

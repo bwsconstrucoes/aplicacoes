@@ -3914,3 +3914,17 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   (endereço errado, caixa cheia) não é lido. Falta ler as devoluções na caixa.
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
+
+## O desligamento em duas etapas (10/12/2026)
+
+- "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do
+  aviso) saiu: passo "Desligamento comunicado à contabilidade".
+- "Já mandamos as faltas de Fulano?" — passo "Faltas confirmadas e
+  documentação rescisória pedida"; o número fica em `faltas_a_descontar`.
+- "Até quando a contabilidade tem de devolver a rescisão de Fulano?" — a
+  data limite: o último dia trabalhado (⚠ não a saída projetada do
+  indenizado). Se já passou ao enviar, 2 dias úteis.
+- "Quem precisa ter as faltas confirmadas esta semana?" — o passo das faltas
+  aberto (`na_janela`), alerta ✋ na fila.
+- ⚑ AINDA NÃO RESPONDE: faltas da última semana (depois do 2º e-mail) — não
+  são levantadas de novo sozinhas.
