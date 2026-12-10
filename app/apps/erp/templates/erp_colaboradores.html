@@ -3672,7 +3672,7 @@ function passaNosFiltrosDoSeguro(c){
    · SALVAR a tela: a seleção em andamento (rascunho), e cada geração fica
      registrada com o retrato do que saiu (`seguro_vida.salvar`). #}
 const SEGURO = {ids: [], tirados: new Set(), dados: null, empresa: "", filtros: "",
-                salvo_id: null, retrato: null, recolhidos: new Set()};
+                salvo_id: null, retrato: null, recolhidos: new Set(), filtro_kpi: null};
 // Os últimos 24 meses, em [valor AAAA-MM, rótulo MM/AAAA], do mais recente para trás.
 function mesesDoSeguro(){
   const d = new Date(); d.setDate(1);
@@ -3703,7 +3703,7 @@ async function abrirSeguro(){
   SEGURO.empresa = emp.length ? [...els("bl-empresa").querySelectorAll("input:checked")]
     .map(i => i.closest("label").textContent.trim()).join(", ") : "todas as empresas";
   SEGURO.filtros = filtrosDoSeguroEmTexto();
-  SEGURO.salvo_id = null; SEGURO.retrato = null;
+  SEGURO.salvo_id = null; SEGURO.retrato = null; SEGURO.filtro_kpi = null;
   dlg.innerHTML = `<div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px; flex-wrap:wrap">
       <h3 style="flex:1; margin:0">Seguro de vida</h3>
       <label style="display:flex; gap:6px; align-items:center">competência
@@ -3767,18 +3767,40 @@ function pintarSeguro(){
       : `<small style="color:#A32020"><b>⚠️ sem ponto no mês — defina a obra</b> (${escapar(p.porque_sem_ponto || "")}; está pela obra do cadastro)</small>
          ${congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra("")}</select>`}`;
   // OS NÚMEROS, para diagnóstico (ele: "quantos estão exibidos, quantos selecionados (…) sem ponto")
-  const k = (rot, n, cor) => `<div class="kpi estatico ${cor || ""}" style="min-width:110px"><div class="kpi-rotulo">${rot}</div><div class="kpi-valor">${n}</div></div>`;
+  // 10/12/2026 — ele: "clicar no KPI e a tela filtrar" (para achar, por exemplo, os
+  // "sem ponto · a definir", que em geral são gente a desligar). Clicar de novo, ou
+  // em "Exibidos", mostra todos.
+  const FILTROS = {
+    selecionados: {rot: "Selecionados", f: p => marcado(p)},
+    fora: {rot: "Fora (desmarcados)", f: p => !marcado(p)},
+    com_ponto: {rot: "Com ponto", f: p => p.origem === "PONTO"},
+    a_mao: {rot: "Sem ponto · à mão", f: p => p.origem === "MANUAL"},
+    a_definir: {rot: "Sem ponto · a definir", f: p => p.origem === "CADASTRO" && !p.afastado},
+    afastados: {rot: "Afastados", f: p => p.afastado},
+    sem_projeto: {rot: "Sem projeto", f: (p, g) => g.sem_projeto},
+    ja_sairam: {rot: "Já saíram", f: p => p.ja_saiu},
+    nao: {rot: "Fora · “Seguro de vida: Não”", f: () => false},
+  };
+  const filtro = FILTROS[SEGURO.filtro_kpi] || null;
+  const passa = (p, g) => !filtro || filtro.f(p, g);
+  const conta = chave => d.grupos.reduce((n, g) => n + g.pessoas.filter(p => FILTROS[chave].f(p, g)).length, 0);
+  const k = (chave, n, cor, estilo) => `<div class="kpi ${cor || ""}" data-seg-kpi="${chave}" role="button" tabindex="0"
+      title="clique para ver só estes${SEGURO.filtro_kpi === chave ? " (clique de novo para ver todos)" : ""}"
+      style="min-width:110px; cursor:pointer; ${estilo || ""}${SEGURO.filtro_kpi === chave ? "; outline:3px solid #31507F; outline-offset:1px" : ""}">
+      <div class="kpi-rotulo">${chave === "exibidos" ? "Exibidos" : FILTROS[chave].rot}</div><div class="kpi-valor">${n}</div></div>`;
   const kpis = () => {
-    const sel = todas.filter(marcado);
-    const semPonto = todas.filter(p => p.origem !== "PONTO");
+    const aDefinir = conta("a_definir");
     return `<div class="kpis" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px">
-      ${k("Exibidos", todas.length)}${k("Selecionados", sel.length, "verde")}${k("Fora (desmarcados)", todas.length - sel.length)}
-      ${k("Com ponto", todas.length - semPonto.length)}${k("Sem ponto · à mão", semPonto.filter(p => p.origem === "MANUAL").length, "ambar")}
-      ${k("Sem ponto · a definir", semPonto.filter(p => p.origem === "CADASTRO" && !p.afastado).length, semPonto.some(p => p.origem === "CADASTRO" && !p.afastado) ? "vermelho" : "")}
-      ${todas.some(p => p.afastado) ? `<div class="kpi estatico" style="min-width:110px; border-left-color:#5B3FA0"><div class="kpi-rotulo">Afastados</div><div class="kpi-valor" style="color:#5B3FA0">${todas.filter(p => p.afastado).length}</div></div>` : ""}
-      ${k("Sem projeto", d.grupos.filter(g => g.sem_projeto).reduce((n, g) => n + g.pessoas.length, 0))}
-      ${k("Já saíram", todas.filter(p => p.ja_saiu).length, "vermelho")}
-      ${(d.sem_seguro || []).length ? `<div class="kpi estatico" style="min-width:110px" title="${escapar(d.sem_seguro.join(", "))}"><div class="kpi-rotulo">Fora · “Seguro de vida: Não”</div><div class="kpi-valor">${d.sem_seguro.length}</div></div>` : ""}</div>`;
+      ${k("exibidos", todas.length)}${k("selecionados", conta("selecionados"), "verde")}${k("fora", conta("fora"))}
+      ${k("com_ponto", conta("com_ponto"))}${k("a_mao", conta("a_mao"), "ambar")}
+      ${k("a_definir", aDefinir, aDefinir ? "vermelho" : "")}
+      ${todas.some(p => p.afastado) ? k("afastados", conta("afastados"), "", "border-left-color:#5B3FA0") : ""}
+      ${k("sem_projeto", conta("sem_projeto"))}
+      ${k("ja_sairam", conta("ja_sairam"), "vermelho")}
+      ${(d.sem_seguro || []).length ? k("nao", d.sem_seguro.length) : ""}</div>`
+      + (filtro ? `<div class="cartao-dica" style="border-left:4px solid #31507F; margin-bottom:10px">
+          <b>Mostrando só: ${filtro.rot}</b> — clique no número de novo, ou <a href="#" data-seg-kpi-limpar>mostre todos</a>.
+          A seleção e o arquivo continuam valendo para a lista inteira.</div>` : "");
   };
   const salvos = (SEGURO.dados.salvos || []);
   corpo.innerHTML = `<div id="seg-kpis"></div>`
@@ -3800,13 +3822,13 @@ function pintarSeguro(){
       Clique no nome para abrir o cadastro. Quem está com <b>“Seguro de vida: Não”</b> no cadastro não entra.</p>`
     + (d.grupos.length > 1 ? `<p style="margin:4px 0"><a href="#" data-seg-todos="1">expandir todos</a> ·
         <a href="#" data-seg-todos="0">recolher todos</a></p>` : "")
-    + (d.grupos.length ? d.grupos.map((g, gi) => `
+    + (d.grupos.length ? d.grupos.map((g, gi) => !g.pessoas.some(p => passa(p, g)) ? "" : `
       <details data-seg-grupo="${gi}" ${SEGURO.recolhidos.has(g.projeto) ? "" : "open"}>
       <summary style="cursor:pointer; margin:14px 0 6px; font-weight:700; ${g.sem_projeto ? "color:#A32020" : ""}">${g.sem_projeto ? "⚠️ " : ""}${escapar(g.projeto)} ·
         <span data-seg-conta="${gi}">${vivos(g)}</span> vida(s)${g.sem_projeto && g.obras_sem_projeto.length
           ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</summary>
       <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
-        <th>Função</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.map(p => `
+        <th>Função</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.filter(p => passa(p, g)).map(p => `
         <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.afastado ? "; background:#F1ECFB" : ""}">
           <td>${congelado ? "" : `<input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${marcado(p) ? "checked" : ""}>`}</td>
           <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.contrato
@@ -3819,7 +3841,9 @@ function pintarSeguro(){
           <td class="dados">${escapar(p.admissao)}</td>
           <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div></details>`).join("")
       : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
-    + ((d.sem_seguro_pessoas || []).length ? `<details data-seg-grupo="sem-seguro" ${SEGURO.recolhidos.has("__sem_seguro") ? "" : "open"}
+    + (filtro && SEGURO.filtro_kpi !== "nao" && !d.grupos.some(g => g.pessoas.some(p => passa(p, g)))
+        ? `<div class="vazio"><b>Ninguém</b> em “${filtro.rot}”.</div>` : "")
+    + ((d.sem_seguro_pessoas || []).length && (!filtro || SEGURO.filtro_kpi === "nao") ? `<details data-seg-grupo="sem-seguro" ${SEGURO.recolhidos.has("__sem_seguro") ? "" : "open"}
         style="margin-top:14px; color:#6B7280">
       <summary style="cursor:pointer; font-weight:700">Fora da lista · “Seguro de vida: Não” no cadastro · ${d.sem_seguro_pessoas.length} pessoa(s)</summary>
       <p class="desc" style="margin:4px 0">Não entram no seguro. Se alguém estiver aqui por engano, abra o cadastro (aba Benefícios) e marque Sim.</p>
@@ -3831,6 +3855,21 @@ function pintarSeguro(){
     const total = d.grupos.reduce((n, g) => n + vivos(g), 0);
     els("seg-resumo").innerHTML = `<b>Resumo:</b> ${partes.join(" · ")} · <b>Total: ${total} vida(s)</b>`;
     els("seg-kpis").innerHTML = kpis();
+    els("seg-kpis").querySelectorAll("[data-seg-kpi]").forEach(el => {
+      const ir = () => {
+        const c = el.dataset.segKpi;
+        SEGURO.filtro_kpi = (c === "exibidos" || SEGURO.filtro_kpi === c) ? null : c;
+        pintarSeguro();
+        if (SEGURO.filtro_kpi === "nao") {
+          const cinza = corpo.querySelector('details[data-seg-grupo="sem-seguro"]');
+          if (cinza) { cinza.open = true; cinza.scrollIntoView({block: "start"}); }
+        }
+      };
+      el.addEventListener("click", ir);
+      el.addEventListener("keydown", ev => { if (ev.key === "Enter") ir(); });
+    });
+    const limpar = els("seg-kpis").querySelector("[data-seg-kpi-limpar]");
+    if (limpar) limpar.addEventListener("click", ev => { ev.preventDefault(); SEGURO.filtro_kpi = null; pintarSeguro(); });
   };
   // recolher/expandir por projeto — a escolha sobrevive ao refazer da lista
   const chaveGrupo = el => el.dataset.segGrupo === "sem-seguro" ? "__sem_seguro" : d.grupos[+el.dataset.segGrupo].projeto;

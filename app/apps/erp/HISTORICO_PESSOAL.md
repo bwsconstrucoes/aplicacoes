@@ -580,6 +580,8 @@ Depois de publicado, ele pediu a **etapa também no Excel** (coluna "Etapa" no f
 
 E o **tipo de contrato ao lado do nome** (selo azul: o tipo do prestador — PJ, Autônomo (RPA)… —, ou "CTPS"/"Prestador de Serviço" quando não há tipo). Só na tela.
 
+**Números que filtram** (ele: "muitas pessoas sem obra (…) muita gente que precisa ser desligada. Preciso filtrar somente eles — clicar no KPI e a tela filtrar"): cada número do topo do seguro mostra só as pessoas dele; clicar de novo ou em "Exibidos" volta a todos. O filtro só esconde linhas — a seleção, o salvar e o arquivo continuam valendo para a lista inteira.
+
 ## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
 
 **Publicado em 10/12/2026, às 07h55**, com a **migração 144**.
