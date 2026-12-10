@@ -568,6 +568,24 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
+
+**Publicado em 10/12/2026, às 07h55**, com a **migração 144**.
+
+Ele: *"preciso que dentro do cadastro do funcionário exista um campo que pergunte Seguro de Vida? Daí eu
+possa colocar Não e essa pessoa não aparecer na lista de seguro. Todo cadastro poderia registrar com
+Sim."*
+
+- Coluna `colaboradores.seguro_vida` (padrão **Sim** para todos). No formulário do cadastro, bloco de
+  auxílios: **"Seguro de vida?"**. O "—" da caixinha não mexe no que está gravado.
+- **Fora do modelo `Colaborador` do ORM, de propósito:** o código sobe antes de o botão ser apertado, e
+  coluna no modelo sem a coluna no banco derrubaria as telas do Pessoal nesse intervalo. A coluna é lida e
+  gravada por SQL direto (`pessoas.tem_seguro_vida` e `gravar_seguro_vida`, com registro no histórico da
+  pessoa). Sem a migração, vale Sim para todos.
+- No relatório, quem está com **Não** não entra. Um número no alto, **"Fora · Seguro de vida: Não"**,
+  mostra quantos e, ao passar o mouse, quem.
+- Teste: `test_seguro_de_vida_nao_no_cadastro_tira_da_lista`.
+
 ### 10/12/2026 — Seguro de vida: saída e quem já saiu, nome abre o cadastro, números de diagnóstico, salvar a tela
 
 **Publicado em 09/12/2026, às 23h40**, com a **migração 143** (o dono aperta "Aplicar atualizações do banco"). Na suíte, só as 4 falhas do Análise de SPs que já falham na `main` (data fixa vencida no teste da ciência de NF-e, área do Análise de SPs).
