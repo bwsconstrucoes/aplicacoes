@@ -802,6 +802,14 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 10/12/2026 — o limite da conferência do GitHub subiu de 15 para 25 minutos (atravessa áreas)
+
+A suíte passou de 13 minutos de testes, e a rodada da publicação `2416e96c` foi interrompida
+pelo limite de 15 minutos sem acusar falha nenhuma — e rodada interrompida não diz se algo
+quebrou. `.github/workflows/testes.yml` passou a `timeout-minutes: 25`, com a autorização do dono.
+Nenhum código do sistema mudou. Se voltar a encostar no limite, olhar o que está deixando a suíte
+lenta antes de subir de novo.
+
 ### 09/12/2026 — a receita do banco de teste criava o banco sem idioma (atravessa áreas)
 
 O `CLAUDE.md` mandava criar o Postgres de teste com `initdb --no-locale`. Isso o deixa sem idioma
