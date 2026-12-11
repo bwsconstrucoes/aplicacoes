@@ -12340,6 +12340,17 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+#### 11/12/2026 — O Calendário abre para quem está preso a uma conta
+
+- O dono: *"criei um usuario pra visualizacao solicitacoes e calendario, mas nao tá dando
+  certo, só aparece solicitacoes."* Causa: o usuário tem CONTA marcada no cadastro, e quem
+  está preso a uma conta só alcança as telas de `auth.TELAS_COM_RECORTE_DE_CONTA` — que
+  era só Solicitações. O Calendário saía do menu e respondia 404, sem aviso.
+- O Calendário JÁ respeitava o recorte (lê pelo `consultas._condicoes`, como as
+  Solicitações: mês, totais, janela do dia e opções do filtro) — faltava liberar. Entrou
+  na lista, com teste provando que a conta dos outros não aparece
+  (`test_o_CALENDARIO_abre_para_quem_esta_presa…`).
+
 #### 10/12/2026 — Quatro testes da ciência da nota com data vencida (bomba-relógio)
 
 - Avisado pelo chat do DP, a pedido do dono: 4 testes de `test_analisesps_banco.py`

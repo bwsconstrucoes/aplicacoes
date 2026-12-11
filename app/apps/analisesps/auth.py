@@ -281,7 +281,11 @@ def telas_permitidas() -> set[str] | None:
 # saem do menu e respondem "não encontrado". Tela nova só entra aqui quando
 # todas as consultas dela passarem pelo recorte, com teste provando.
 # ---------------------------------------------------------------------------
-TELAS_COM_RECORTE_DE_CONTA = frozenset({"solicitacoes"})
+TELAS_COM_RECORTE_DE_CONTA = frozenset({"solicitacoes", "calendario"})
+# ⚑ O CALENDÁRIO ENTROU em 11/12/2026 (o dono criou um usuário para Solicitações e
+# Calendário e só via Solicitações): ele lê pelo mesmo filtro das Solicitações
+# (`consultas._condicoes`, que aplica o recorte no mês, nos totais, na janela do dia e
+# nas opções do filtro). Provado em `test_analisesps_recorte_conta_banco.py`.
 
 # Rotas de uma tela com recorte que mesmo assim olham além dele: o cadastro
 # BeeVale procura gente por CPF em todas as SPs. Fechadas para quem está preso.
