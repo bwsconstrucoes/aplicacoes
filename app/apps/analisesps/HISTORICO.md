@@ -12340,6 +12340,10 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Publicados em 11/12/2026** (sem migração): o Calendário para quem está preso a uma
+  conta e a correção dos 4 testes da ciência da nota. Suíte com banco em UTF-8 e idioma:
+  só as falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
+
 #### 11/12/2026 — O Calendário abre para quem está preso a uma conta
 
 - O dono: *"criei um usuario pra visualizacao solicitacoes e calendario, mas nao tá dando
