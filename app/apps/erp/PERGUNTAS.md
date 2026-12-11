@@ -3868,10 +3868,16 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quem entra no seguro do mês passado da empresa X? *(muda conforme quem pergunta: só as obras que a
   pessoa alcança no Pessoal)*
 - Quais obras estão sem projeto e por isso caem em "Sem projeto"?
-- Fulano entra no seguro de novembro? Ele saiu em 11/11. *(sim: esteve contratado em algum dia do mês)*
+- Fulano entra no seguro de novembro? Ele saiu em 11/11. *(⚠️ mudou em 10/12/2026: se o desligamento já foi feito no sistema — situação ou etapa Desligado — NÃO entra, regra dele; se só tem a data de saída e ainda não foi desligado, aparece com o alerta "já saiu", desmarcado)*
+- Quem NÃO entra no seguro? *(desligados, cancelados e "Seguro de vida: Não"; afastados entram)*
+- Qual a empresa de registro de cada vida do seguro?
+- Quem está marcado para desativar (sumiu sem pedir desligamento)? Quantos estão no seguro deste mês?
+- Quem mudou a etapa do Fulano em lote, quando e com que motivo? *(histórico de etapas: "Mudança em lote por …")*
+- Quantas pessoas foram desligadas em lote, sem processo, e não têm data de saída? *(⚠️ desligado em lote não tem data de saída gravada)*
 - Qual o total de vidas do mês, somando todos os projetos?
 - Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
-- Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?
+- Em que obra o Fulano entra no seguro, e por quê? *(desde 10/12/2026: ponto do mês › última obra em que bateu › cadastro › definida à mão)*
+- Quem não bateu ponto no mês e está no seguro pela última obra em que bateu? Até quando bateu?
 - Quem definiu à mão a obra do seguro do Fulano, e quando?
 - Quantas vidas foram mandadas à seguradora em novembro, e quem gerou o arquivo? *(o GERADO salvo, congelado)*
 - Quem foi tirado do seguro de novembro na hora de gerar? *(os desmarcados do salvo)*
@@ -3885,3 +3891,48 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quanto custa o seguro de cada projeto: o relatório não tem valor por vida (decisão dele, 09/12/2026).
 - Por qual conta cada projeto paga o boleto: o projeto não guarda a conta (decisão dele, 09/12/2026).
 - (resolvido em 10/12/2026: a seleção e cada geração ficam salvas — migração 143)
+
+## Os alertas da fila de solicitações do DP (10/12/2026)
+
+Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
+`alertas`, `gravidade` e `precisa_de_alguem`).
+
+- "Quais pedidos do DP estão críticos agora?" — vermelho: prazo legal da
+  rescisão vencido, e-mail à contabilidade que não saiu, contabilidade cobrada
+  2x sem retorno (ou o agente parou de cobrar), retorno com divergência, SP
+  cancelada, continuidade de prestador não confirmada, obra que não devolveu a
+  rescisão assinada mesmo cobrada 2x, pedido esperando o DP há mais de 7 dias.
+- "O que só anda se alguém do DP mexer?" — a marca ✋ (`precisa_de_alguem`).
+  ⚠ "atrasado" ≠ "precisa de alguém": atraso que o agente está cobrando é âmbar
+  sem ✋.
+- "Quantos dias faltam para pagar a rescisão de Fulano?" — 10 dias corridos do
+  ÚLTIMO DIA (ou da saída, sem ele). ⚠ No aviso indenizado a saída do cadastro
+  é PROJETADA; a conta usa o último dia trabalhado.
+- "Qual o próximo passo do desligamento de Fulano?" — `andamento.proximo`.
+- ⚑ AINDA NÃO RESPONDE: "o e-mail chegou mesmo à contabilidade?" — o sistema
+  sabe se o e-mail SAIU (falha no envio); e-mail que sai e volta do outro lado
+  (endereço errado, caixa cheia) não é lido. Falta ler as devoluções na caixa.
+- ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
+  "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
+
+## O desligamento em duas etapas (10/12/2026)
+
+- "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do
+  aviso) saiu: passo "Desligamento comunicado à contabilidade".
+- "Já mandamos as faltas de Fulano?" — passo "Faltas confirmadas e
+  documentação rescisória pedida"; o número fica em `faltas_a_descontar`.
+- "Até quando a contabilidade tem de devolver a rescisão de Fulano?" — a
+  data limite: o último dia trabalhado (⚠ não a saída projetada do
+  indenizado). Se já passou ao enviar, 2 dias úteis.
+- "Quem precisa ter as faltas confirmadas esta semana?" — o passo das faltas
+  aberto (`na_janela`), alerta ✋ na fila.
+- ⚑ AINDA NÃO RESPONDE: faltas da última semana (depois do 2º e-mail) — não
+  são levantadas de novo sozinhas.
+
+## Cargos repetidos (10/12/2026)
+
+- "Quais cargos parecem repetidos?" — `cargos_juntar.listar` (sugestões).
+  ⚠ "parecido" é pelo NOME: "MESTRE DE OBRAS" e "MESTRE" caem juntos — a
+  pessoa decide.
+- "Quem estava no cargo X antes de juntar?" — a trilha `CARGOS_JUNTADOS`
+  guarda os ids das pessoas movidas.

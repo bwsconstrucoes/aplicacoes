@@ -1001,7 +1001,8 @@ def test_as_SETE_etapas_que_ele_ditou_e_nesta_ordem():
         # 19/11/2026: "Solicitações" virou "Contabilidade" e foi para antes
         # de "Concluído" (decisão dele).
         "Inicial", "Assinar", "Contabilidade", "Concluído",
-        "Afastado", "Desligado", "Cancelado"]
+        # 10/12/2026: "Desativar", logo depois de Concluído (pedido dele)
+        "Desativar", "Afastado", "Desligado", "Cancelado"]
     # "Conferência" saiu de circulação, mas o rótulo fica para o histórico e a
     # ficha antiga não aparecerem com o código cru.
     assert "EM_CONFERENCIA" not in ETAPAS

@@ -1330,8 +1330,31 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
         raise ErroValidacao("Informe a partir de quando o vínculo novo vale.")
     atual = vinculo_aberto(s, c.id)
     if atual is None:
-        raise ErroValidacao(
-            f"{c.nome} não tem vínculo aberto. Use a readmissão em vez da troca.")
+        # ⚑ 10/12/2026 — SDP-000105, "Assinar Carteira de Prestador": a
+        # pessoa trabalhava como prestador, mas veio pela importação (Pipefy,
+        # planilha) e o HISTÓRICO de vínculos nunca foi criado — só o cadastro
+        # diz que ela está ativa. A troca recusava com "use a readmissão", e o
+        # DP não tinha como entender: a pessoa não saiu. Mesma solução que
+        # `continuar_como_prestador` já usa: o vínculo de hoje nasce aqui, a
+        # partir do cadastro. Desligado de verdade continua indo à readmissão.
+        if c.situacao in ("DESLIGADO", "CANCELADO") or (
+                c.demissao is not None and ja_saiu(c.demissao)):
+            raise ErroValidacao(
+                f"{c.nome} está desligado"
+                + (f" desde {c.demissao:%d/%m/%Y}" if c.demissao else "")
+                + ". Para voltar com outro vínculo, use a readmissão.")
+        atual = ColaboradorVinculo(
+            colaborador_id=c.id, vinculo=c.vinculo or "PRESTADOR",
+            tipo_contrato=c.tipo_contrato, empresa_id=c.empresa_id,
+            cnpj_admissao=c.cnpj_admissao, cargo_id=c.cargo_id,
+            convencao_id=c.convencao_id, obra_id=c.obra_id, salario=c.salario,
+            matricula=c.matricula,
+            admissao=(c.admissao or c.data_inicio
+                      or inicio - timedelta(days=1)),
+            motivo="vínculo de antes da importação, guardado na troca",
+            usuario_id=usuario.id if usuario else None)
+        s.add(atual)
+        s.flush()
     if atual.vinculo == destino:
         raise ErroValidacao(
             f"{c.nome} já está como {VINCULO_ROTULOS.get(destino, destino)}.")
@@ -1339,7 +1362,6 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
         raise ErroValidacao(
             f"O vínculo atual começou em {atual.admissao:%d/%m/%Y}. O novo precisa "
             "começar depois disso.")
-    from datetime import timedelta
     atual.demissao = inicio - timedelta(days=1)
     # ⚑ "passou a TER VÍNCULO X" (17/11/2026): com o rótulo encurtado para
     # "CTPS", a frase antiga virava "passou a CTPS", que não se lê. A palavra é
@@ -2282,7 +2304,13 @@ def para_folha(s: Session, *, so_ativos: bool = True,
 # dela."* O nome brigava com a tela "Solicitações", e a posição contava a
 # história ao contrário: o registro da carteira vem ANTES de concluir.
 ETAPAS = ("CADASTRO_INICIAL", "CONTRATO_A_ASSINAR", "NA_CONTABILIDADE",
-          "CONCLUIDO", "AFASTADO", "DESLIGADO", "CANCELADO")
+          "CONCLUIDO", "DESATIVAR", "AFASTADO", "DESLIGADO", "CANCELADO")
+# ⚑ "DESATIVAR" (10/12/2026), logo depois de Concluído — pedido dele: *"a gente
+# corriqueiramente identifica colaboradores que deixaram de trabalhar,
+# simplesmente não estão mais indo trabalhar, e não foi solicitado
+# desligamento, eles simplesmente sumiram."* É a fila de quem precisa ser
+# desligado. A pessoa CONTINUA ATIVA (situação ATIVO): o desligamento de
+# verdade ainda não aconteceu, e o seguro de vida a mostra em destaque.
 # ⚑ OS NOMES PERDERAM A PALAVRA "CADASTRO" em 16/11/2026, por pedido dele:
 # *"por exemplo, cadastro inicial. Aí tem cadastro concluído. Mas as outras
 # você não utilizou cadastro. Enfim, eu acho que esse nome cadastro pode ser
@@ -2311,6 +2339,7 @@ ETAPA_ROTULOS = {
     # para ganhar zero — ninguém vê o código, só o rótulo. Quem ler
     # "NA_CONTABILIDADE" no banco está lendo "Solicitações".
     "NA_CONTABILIDADE": "Contabilidade",
+    "DESATIVAR": "Desativar",
     "AFASTADO": "Afastado",
     "DESLIGADO": "Desligado",
     "CANCELADO": "Cancelado",
@@ -2407,6 +2436,7 @@ ETAPA_O_QUE_FAZER = {
     "CONCLUIDO": "Nada pendente.",
     "NA_CONTABILIDADE": "Solicitação em aberto: a contabilidade está tratando, "
                         "ou é alguém que já saiu com o cadastro por finalizar.",
+    "DESATIVAR": "Deixou de vir trabalhar sem pedir desligamento: desligar.",
     "AFASTADO": "Acompanhar o afastamento; a pessoa continua cadastrada.",
     "DESLIGADO": "Pessoa fora da folha.",
     "CANCELADO": "Cadastro abandonado antes de virar gente na empresa.",
@@ -2432,8 +2462,9 @@ ETAPAS_SEGUINTES = {
     "CADASTRO_INICIAL": ("CONTRATO_A_ASSINAR", "NA_CONTABILIDADE", "CONCLUIDO",
                          "CANCELADO"),
     "CONTRATO_A_ASSINAR": ("CONCLUIDO", "NA_CONTABILIDADE", "CANCELADO"),
-    "CONCLUIDO": ("NA_CONTABILIDADE", "AFASTADO", "DESLIGADO",
+    "CONCLUIDO": ("NA_CONTABILIDADE", "DESATIVAR", "AFASTADO", "DESLIGADO",
                   "CADASTRO_INICIAL"),
+    "DESATIVAR": ("DESLIGADO", "CONCLUIDO"),
     "NA_CONTABILIDADE": ("CONCLUIDO", "AFASTADO", "DESLIGADO", "CANCELADO"),
     "AFASTADO": ("CONCLUIDO", "DESLIGADO"),
     # Readmissão não é mudança de etapa: é vínculo novo (ver `readmitir`), e ela
@@ -2482,6 +2513,7 @@ SITUACAO_DA_ETAPA = {
     "EM_CONFERENCIA": "ATIVO",     # etapa antiga, mantida para histórico
     "CONTRATO_A_ASSINAR": "ATIVO",
     "CONCLUIDO": "ATIVO",
+    "DESATIVAR": "ATIVO",          # ainda não foi desligado de verdade
     "NA_CONTABILIDADE": "ATIVO",
     "AFASTADO": "AFASTADO",
     "DESLIGADO": "DESLIGADO",
@@ -2549,7 +2581,7 @@ def _o_que_impede_concluir(s: Session, c: Colaborador) -> str:
 
 def mover_etapa(s: Session, colaborador_id: int, para: str,
                 usuario: Optional[Usuario], *, motivo: str = "",
-                automatico: bool = False) -> Colaborador:
+                automatico: bool = False, sem_travas: bool = False) -> Colaborador:
     """Move o cadastro de etapa, guardando de onde veio.
 
     Recusa o salto que a lista de etapas seguintes não prevê — é o que impede
@@ -2601,7 +2633,10 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # desligado (pedido da própria pessoa, fim de contrato, justa causa).
     # Travar isso prenderia gente num limbo — e a estabilidade, que é o que
     # pesa de verdade, é AVISO na tela do desligamento, não trava.
-    if not automatico:
+    # `sem_travas`: a mudança EM LOTE do administrador (10/12/2026) — "só mudar a
+    # fase, sem processo". Quem chama (`etapa_em_lote`) já recusou entrar em
+    # Afastado e sair de afastamento em curso; o resto passa, registrado.
+    if not (automatico or sem_travas):
         from app.apps.erp.core.cadastros import afastamentos as svc_afast
         if para == "AFASTADO":
             raise ErroValidacao(
@@ -2621,7 +2656,7 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # recusa do registro formal ("falta o pedido de Assinatura de CTPS") — uma
     # frase verdadeira e inútil, porque o caminho dessa pessoa não é concluir,
     # é registrar o retorno. A recusa que ensina o caminho tem de vir primeiro.
-    if para == "CONCLUIDO" and not automatico:
+    if para == "CONCLUIDO" and not (automatico or sem_travas):
         falta = _o_que_impede_concluir(s, c)
         if falta:
             raise ErroValidacao(falta)
