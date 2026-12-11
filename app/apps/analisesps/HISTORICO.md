@@ -12340,6 +12340,34 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Publicados em 11/12/2026** (sem migração): o Calendário para quem está preso a uma
+  conta e a correção dos 4 testes da ciência da nota. Suíte com banco em UTF-8 e idioma:
+  só as falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+#### 11/12/2026 — O Calendário abre para quem está preso a uma conta
+
+- O dono: *"criei um usuario pra visualizacao solicitacoes e calendario, mas nao tá dando
+  certo, só aparece solicitacoes."* Causa: o usuário tem CONTA marcada no cadastro, e quem
+  está preso a uma conta só alcança as telas de `auth.TELAS_COM_RECORTE_DE_CONTA` — que
+  era só Solicitações. O Calendário saía do menu e respondia 404, sem aviso.
+- O Calendário JÁ respeitava o recorte (lê pelo `consultas._condicoes`, como as
+  Solicitações: mês, totais, janela do dia e opções do filtro) — faltava liberar. Entrou
+  na lista, com teste provando que a conta dos outros não aparece
+  (`test_o_CALENDARIO_abre_para_quem_esta_presa…`).
+
+#### 10/12/2026 — Quatro testes da ciência da nota com data vencida (bomba-relógio)
+
+- Avisado pelo chat do DP, a pedido do dono: 4 testes de `test_analisesps_banco.py`
+  falhavam na `main` sem código nenhum mudar (`test_so_entram_NFE_recentes…`,
+  `test_a_ciencia_manifesta_UMA_POR_VEZ…`, `test_quem_declara_e_o_DESTINATARIO…`,
+  `test_SEM_a_migracao_017…`). A nota "recente" era `2026-09-10` FIXA, e a ciência só
+  pega nota dos últimos 90 dias (`sefaz.DIAS_PARA_CIENCIA`): em 09/12/2026 ela venceu.
+  Agora `_RECENTE` = hoje − 10 dias e `_VELHA` = hoje − 200. Os outros prazos do módulo
+  (minutos/horas) não têm data fixa nos testes.
+- O banco de teste desta máquina foi refeito com idioma (`-E UTF8 --locale=C.UTF-8`, a
+  receita nova do CLAUDE.md): as 2 falhas do cadastro do ponto que eu contava como
+  "do ambiente" sumiram. Sobram só as da biblioteca de criptografia.
+
 - **Leva 311 publicada em 09/12/2026** (sem migração do Análise de SPs). Na suíte desta
   máquina, só as falhas da biblioteca de criptografia e as 2 do cadastro do ponto que vêm do
   banco de teste criado sem idioma (`--locale=C`; ver CLAUDE.md, 09/12/2026) — falham igual
