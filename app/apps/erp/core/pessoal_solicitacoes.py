@@ -2621,6 +2621,101 @@ def _registrar_retorno(s: Session, colaborador_id: int, pedido: dict[str, Any],
     return {"retorno": "registrado na ficha"}
 
 
+def efetivar_retorno(s: Session, solicitacao_id: int,
+                     usuario: Optional[Usuario]) -> dict[str, Any]:
+    """⚑ A VOLTA VALE QUANDO O PEDIDO ENTRA, não quando o DP atende (11/12/2026).
+
+    O DP, sobre um retorno do INSS: *"Eu já fiz o processo no portal. Só que
+    eu acho que ele já deveria voltar o card do rapaz pra concluído e liberar o
+    ponto dele — ele voltou hoje."* Até aqui a volta só era registrada no
+    "Atender" da fila; entre o pedido e o clique, a pessoa continuava
+    AFASTADA, e o ponto recusava a batida de quem já estava na obra.
+
+    Agora, assim que o pedido de retorno entra (e os papéis dele estão
+    guardados — por isso é chamado DEPOIS de `guardar_papeis`), a volta é
+    registrada na ficha, com as MESMAS travas de sempre (`afastamentos.
+    retornar`: o tipo do afastamento e o ASO de retorno). O pedido continua na
+    fila: o "Atender" ainda confere o ASO e comunica a contabilidade — só que
+    a pessoa já está trabalhando.
+
+    Se uma trava segura a volta, nada é desfeito: o motivo fica gravado no
+    pedido (`retorno_travado`) e a fila mostra em vermelho — a pessoa está na
+    obra e o ponto recusa, o que é o pior estado possível para esperar calado.
+
+    Volta com data futura não é feita agora: a virada do dia faz no dia
+    (`retornos_do_dia`). Nunca levanta erro.
+    """
+    import json as _json
+    from app.apps.erp.core.cadastros import afastamentos
+    l = s.execute(text("""SELECT tipo, situacao, colaborador_id, dados, numero
+                            FROM dp_solicitacoes WHERE id = :i"""),
+                  {"i": solicitacao_id}).mappings().first()
+    if (not l or l["tipo"] != "RETORNO_AFASTAMENTO" or not l["colaborador_id"]
+            or l["situacao"] not in A_ATENDER):
+        return {}
+    dados = dict(l["dados"] or {})
+    try:
+        volta = date.fromisoformat(str(dados.get("retorno_data") or "")[:10])
+    except ValueError:
+        return {}
+    if volta > date.today():
+        return {"retorno": "agendado", "data": volta.isoformat()}
+    cid = int(l["colaborador_id"])
+    if afastamentos.aberto(s, cid) is None:
+        return {"retorno": "já registrado na ficha"}
+
+    def _gravar(motivo: str) -> None:
+        novo = {**dados}
+        if motivo:
+            novo["retorno_travado"] = motivo
+        else:
+            novo.pop("retorno_travado", None)
+        s.execute(text("""UPDATE dp_solicitacoes SET dados = CAST(:d AS jsonb),
+                                 atualizado_em = now() WHERE id = :i"""),
+                  {"d": _json.dumps(novo, ensure_ascii=False, default=str),
+                   "i": solicitacao_id})
+
+    try:
+        with s.begin_nested():
+            r = afastamentos.retornar(s, cid, {
+                "data_retorno": volta.isoformat(),
+                "observacao": f"{l['numero']}: "
+                              + str(dados.get("observacao") or "")[:400]},
+                usuario)
+    except ErroValidacao as e:
+        _gravar(str(e))
+        _evento(s, solicitacao_id, "RETORNO_TRAVADO", {"motivo": str(e)}, usuario)
+        logger.info("ERP/DP: retorno de %s travado: %s", l["numero"], e)
+        return {"retorno": "travado", "motivo": str(e)}
+    except Exception:                                    # noqa: BLE001
+        logger.warning("ERP/DP: retorno de %s não registrado", l["numero"],
+                       exc_info=True)
+        return {}
+    _gravar("")
+    _evento(s, solicitacao_id, "RETORNO_REGISTRADO",
+            {"data_retorno": volta.isoformat(), "etapa": r.get("etapa")}, usuario)
+    return {"retorno": "registrado", "etapa": r.get("etapa"),
+            "data": volta.isoformat()}
+
+
+def retornos_do_dia(s: Session, usuario: Optional[Usuario] = None) -> int:
+    """A virada do dia cumpre as voltas que chegaram — as marcadas para o
+    futuro e as que estavam travadas (o ASO pode ter sido arquivado depois).
+    Devolve quantas foram registradas."""
+    ids = s.execute(text("""
+        SELECT sol.id FROM dp_solicitacoes sol
+          JOIN colaboradores c ON c.id = sol.colaborador_id
+         WHERE sol.tipo = 'RETORNO_AFASTAMENTO'
+           AND sol.situacao IN ('ABERTA', 'EM_ANALISE')
+           AND UPPER(COALESCE(c.situacao, '')) = 'AFASTADO'
+         ORDER BY sol.id""")).scalars().all()
+    feitos = 0
+    for i in ids:
+        if efetivar_retorno(s, int(i), usuario).get("retorno") == "registrado":
+            feitos += 1
+    return feitos
+
+
 def comunicar_pela_ficha(s: Session, colaborador_id: int, tipo: str,
                          dados: dict[str, Any], usuario: Optional[Usuario]) -> Optional[str]:
     """O DP afastou (ou registrou a volta) direto na ficha: nasce a

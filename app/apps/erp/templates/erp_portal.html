@@ -1027,7 +1027,7 @@ function pintarCamposDoTipo(){
         return `<label class="campo-portal">${rot}
           <input id="p-${c}" name="${c}" type="${tipo}"
             ${modo ? `inputmode="${modo}"` : ""}></label>`;
-      }).join("") + blocoDaCarta(t);
+      }).join("") + blocoDaCarta(t) + blocoDoAsoDeRetorno(t);
   ligarBuscaDePessoa();
   ligarCarta(t);
   ligarRepetidos(t);
@@ -1423,6 +1423,25 @@ function blocoDaCarta(t){
     <input type="file" id="p-carta" accept="image/*,.pdf">
   </div>`;
 }
+{# ⚑ O ASO DE RETORNO VAI JUNTO COM O PEDIDO DE RETORNO (11/12/2026). O DP:
+   *"já fiz o processo no portal (…) ele já deveria voltar o card do rapaz pra
+   concluído e liberar o ponto dele — ele voltou hoje."* A volta agora vale
+   assim que o pedido entra — mas, no afastamento de 30 dias ou mais (o do
+   INSS sempre), só com o exame de retorno na ficha. Sem este campo, não
+   havia como mandar o exame pelo portal, e a volta ficava travada até
+   alguém do DP abrir a ficha. #}
+function blocoDoAsoDeRetorno(t){
+  if (t.chave !== "RETORNO_AFASTAMENTO") return "";
+  return `<div class="papeis" id="p-aso-bloco">
+    <b>ASO de retorno ao trabalho (exame médico)</b>
+    <p class="ajuda">Afastamento de <b>30 dias ou mais</b> — o do INSS sempre —
+      só libera o ponto com o exame de retorno. Tire a foto ou anexe o PDF
+      aqui: com ele, a volta vale na hora e o colaborador já bate ponto.
+      Afastamento curto (atestado de poucos dias) não precisa.</p>
+    <input type="file" id="p-aso-retorno" accept="image/*,.pdf">
+  </div>`;
+}
+
 function ligarCarta(t){
   if (t.chave !== "DESLIGAMENTO") return;
   const mostrar = () => {
@@ -2275,6 +2294,12 @@ async function enviarPedido(){
     ARQUIVOS.push({arquivo: carta.files[0], nome: carta.files[0].name,
                    tipos: ["PEDIDO-DEMISSAO"]});
   }
+  const asoRet = els("p-aso-retorno");
+  if (asoRet && asoRet.files && asoRet.files[0]) {
+    ARQUIVOS = ARQUIVOS.filter(a => !(a.tipos || []).includes("ASO"));
+    ARQUIVOS.push({arquivo: asoRet.files[0], nome: asoRet.files[0].name,
+                   tipos: ["ASO"]});
+  }
   els("p-enviar").disabled = true;
   try {
     let d;
@@ -2301,7 +2326,16 @@ async function enviarPedido(){
       d = await chamar("/erp/portal/api/pedidos",
                        {method: "POST", body: JSON.stringify(corpo)});
     }
-    recado(`Pedido ${d.numero} enviado ao DP.`, "ok");
+    {# 11/12/2026: no retorno, dizer se o ponto já liberou — ou o que segura. #}
+    const volta = d.retorno || {};
+    if (volta.retorno === "registrado")
+      recado(`Pedido ${d.numero} enviado ao DP. A volta foi registrada: o colaborador já pode bater ponto.`, "ok");
+    else if (volta.retorno === "travado")
+      recado(`Pedido ${d.numero} enviado ao DP, mas o ponto continua travado: ${volta.motivo}`, "erro");
+    else if (volta.retorno === "agendado")
+      recado(`Pedido ${d.numero} enviado ao DP. A volta vale no dia ${dataBR(volta.data)}: o ponto libera nesse dia.`, "ok");
+    else
+      recado(`Pedido ${d.numero} enviado ao DP.`, "ok");
     carregar();
   } catch(e){ recado(e.message, "erro"); }
   els("p-enviar").disabled = false;

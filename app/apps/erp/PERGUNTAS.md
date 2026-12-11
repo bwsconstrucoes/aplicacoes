@@ -2734,6 +2734,21 @@ simples retorno?"*
 - **"O fulano entrou no portal esta semana?"** — não há registro de último
   acesso em `usuarios`. Faltaria uma coluna e a gravação no login.
 
+### O retorno pelo pedido (11/12/2026)
+
+- "O fulano voltou do INSS — o ponto dele já está liberado?" → olhar a
+  SITUAÇÃO (ATIVO = libera), não a etapa. ⚠️ Pode estar em "Na contabilidade"
+  e com o ponto liberado ao mesmo tempo.
+- "Quem voltou e continua com o ponto travado?" → pedidos de retorno abertos
+  com `retorno_travado` (o alerta vermelho da fila). O motivo está escrito.
+- "Por que a volta do fulano não liberou?" → o `retorno_travado` do pedido:
+  quase sempre o ASO de retorno que não está na ficha.
+- "Quantas voltas estão marcadas para os próximos dias?" → pedidos de retorno
+  abertos com data futura e a pessoa ainda AFASTADA.
+- ⚠️ Ainda NÃO responde: "o ASO de retorno disse apto com restrição?" — o
+  sistema confere que o exame EXISTE, não o que ele diz.
+
+
 ## O desligamento como processo, e quem sai da carteira e continua (19/11/2026)
 
 Nasceu do pedido dele: *"É feita a solicitação, o DP analisa, o DP encaminha o

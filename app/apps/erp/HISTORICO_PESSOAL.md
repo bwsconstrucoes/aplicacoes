@@ -568,6 +568,54 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 11/12/2026 — O retorno de afastamento vale quando o pedido entra
+
+**O que o DP relatou:** um retorno do INSS. *"Eu já fiz o processo no portal.
+Só que eu acho que ele já deveria voltar o card do rapaz pra concluído e
+liberar o ponto dele — ele voltou hoje."*
+
+**Por que não liberava (lido no código, não no banco de produção):** o pedido
+de retorno só registrava a volta quando alguém do DP clicava em **Atender** na
+fila. Até lá a pessoa continuava AFASTADA, e o ponto recusa quem está
+afastado. E havia uma segunda trava: afastamento de 30 dias ou mais (o do INSS
+sempre) exige o **ASO de retorno** na ficha, e o formulário do portal **não
+tinha onde anexar o exame**. Então, mesmo atendendo, o DP batia na trava se o
+ASO não tivesse sido jogado antes na aba Arquivos.
+
+**O que mudou:**
+- O pedido de retorno (portal ou tela do DP) **registra a volta assim que
+  entra**, com as mesmas travas de sempre (`pessoal_solicitacoes.efetivar_retorno`).
+  O pedido continua na fila: o Atender ainda confere o exame e comunica a
+  contabilidade. A diferença é que a pessoa já está trabalhando.
+- O portal ganhou o campo **"ASO de retorno ao trabalho"** no pedido de retorno.
+  Com ele, a volta vale na hora; o recado depois de enviar diz se o ponto
+  liberou ou o que o segura.
+- Travada, a volta **não some**: o motivo fica gravado no pedido e a fila
+  mostra em vermelho *"voltou, mas o ponto está travado"* (`dp_alertas`).
+- **A virada do dia** (primeira requisição do ERP no dia) cumpre as voltas
+  marcadas para o futuro e destrava as que estavam presas quando o ASO chegou
+  à ficha depois (`retornos_do_dia`, chamado por `desligamentos_do_dia`).
+- Volta registrada por qualquer porta apaga o alerta dos pedidos de retorno
+  da pessoa (`afastamentos.retornar`).
+
+**Decisão que ficou com ele:** para onde a pessoa vai depois da volta. A
+regra de 18/11 continua: sem pedido à contabilidade em aberto vai para
+**Concluído**; com pedido em aberto (o próprio comunicado do afastamento, se a
+contabilidade não respondeu) vai para **Na contabilidade**. O ponto libera nos
+dois casos. Ele esperava "Concluído"; não foi mudado sem perguntar.
+
+**O caso de produção** (o rapaz do INSS): o conserto só age em pedido novo, ou
+na virada do dia para pedido ainda aberto. Hoje, até publicar, o caminho é o
+DP jogar o ASO na aba Arquivos da ficha e clicar em Atender na fila.
+
+**Testado:** `tests/test_retorno_pelo_pedido_banco.py` (7 casos, banco de
+verdade) e o portal aberto no navegador: sem ASO, recado de "ponto continua
+travado"; com ASO, "já pode bater ponto", situação ATIVO.
+
+**Arquivos compartilhados mexidos:** `routes.py` (as duas rotas que abrem
+pedido chamam a volta). **Sem migração de banco.**
+
+---
 ### 10/12/2026 (7) — Solicitações: a fila virou uma tela só, com os alertas na linha
 
 Ele: *"essa tela está quebrada em duas (…) a gente está meio que repetindo as

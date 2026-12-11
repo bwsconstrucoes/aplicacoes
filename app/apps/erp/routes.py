@@ -13993,7 +13993,11 @@ def api_dp_solicitacoes():
                     obra_ids=obras_no_pessoal(s, usuario),
                     usuario_id=usuario.id if usuario else None)})
             p = svc.abrir(s, request.get_json(silent=True) or {}, usuario)
+            # 11/12/2026: o retorno de afastamento vale já ao entrar.
+            volta = svc.efetivar_retorno(s, p["id"], usuario)
             s.commit()
+            if volta:
+                p = {**svc.ler(s, p["id"]), "retorno": volta}
             return jsonify({"ok": True, "solicitacao": p}), 201
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
@@ -16055,6 +16059,11 @@ def api_portal_abrir():
                                       " WHERE id = :i"), {"i": r["id"]}).scalar()
                 r["papeis_guardados"] = svc_sp.guardar_papeis(
                     s, r["id"], cid, arquivos)
+            # ⚑ 11/12/2026: o retorno de afastamento vale já ao entrar — depois
+            # dos papéis, porque o ASO de retorno pode ter vindo junto.
+            volta = svc_sp.efetivar_retorno(s, r["id"], _usuario_logado(s))
+            if volta:
+                r["retorno"] = volta
             s.commit()
             return jsonify({"ok": True, **r})
     except svc_portal.SemAcesso as e:

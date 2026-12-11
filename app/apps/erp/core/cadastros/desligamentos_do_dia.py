@@ -170,6 +170,17 @@ def aplicar_se_preciso(s: Session, *, hoje: Optional[date] = None) -> dict[str, 
             _ultima["dia"] = hoje.isoformat()
             return {"pulou": "já rodou hoje"}
         feito = aplicar(s, hoje=hoje)
+        # ⚑ E AS VOLTAS DO DIA (11/12/2026): o retorno de afastamento marcado
+        # para hoje, ou que estava travado e foi destravado (o ASO chegou à
+        # ficha), passa a valer — e o ponto libera a pessoa. Falha aqui não
+        # segura os desligamentos.
+        try:
+            from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+            with s.begin_nested():
+                feito["retornos"] = svc_sp.retornos_do_dia(s)
+        except Exception:                           # noqa: BLE001
+            logger.warning("ERP/desligamentos: as voltas do dia não rodaram",
+                           exc_info=True)
         _marcar(s, hoje)
         s.commit()
         _ultima["dia"] = hoje.isoformat()
