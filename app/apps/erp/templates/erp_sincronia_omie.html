@@ -1,0 +1,204 @@
+{% extends "erp_base.html" %}
+{% block titulo %}Sincronia OMIE — ERP BWS{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{% block conteudo %}
+{# A SINCRONIA OMIE → ERP DA CONTA PILOTO (12/12/2026).
+
+   O dono: "eu quero iniciar com apenas uma conta corrente (…) vai manter essa
+   sincronização durante alguns dias, talvez uma semana, 2 semanas, enquanto a
+   gente vai validando tudo."
+
+   Mão única: o OMIE manda, o ERP espelha. A tela serve a três coisas: ligar a
+   conta, ensinar ao ERP a tradução das categorias e dos departamentos, e
+   CONFERIR — o mês a mês dos dois lados tem de bater. A regra está em
+   `core/titulos/sincronia_omie.py`. #}
+<h2>Sincronia OMIE <small>a conta piloto espelhada do OMIE, para validar antes do corte</small></h2>
+<div id="mensagem"></div>
+<div id="conteudo"><div class="cartao">carregando…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let D = null, ATUAL = null;
+
+async function carregar(){
+  try {
+    D = await api("/erp/api/sincronia-omie");
+    if (!D.disponivel.migracao) {
+      els("conteudo").innerHTML = `<div class="aviso alerta">A sincronia precisa da atualização do banco
+        (145). Peça a um administrador para apertar <b>Aplicar atualizações do banco</b> em Configurações.</div>`;
+      return;
+    }
+    if (!D.disponivel.copia_do_omie) {
+      els("conteudo").innerHTML = `<div class="aviso alerta">A cópia do OMIE (a do Painel OMIE) não foi
+        encontrada neste banco. A sincronia lê dela — nenhuma chamada nova ao OMIE.</div>`;
+      return;
+    }
+    if (!ATUAL && D.configuradas.length) ATUAL = D.configuradas[0].id;
+    desenhar();
+    if (ATUAL) carregarDetalhe();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+function desenhar(){
+  const c = D.configuradas.find(x => x.id === ATUAL) || {};
+  els("conteudo").innerHTML = `
+    <div class="cartao">
+      <div class="cartao-cab"><h3>1 · A conta</h3>
+        <small>cópia do OMIE atualizada em ${escapar(D.copia_do_omie_em || "—")} (pelo Painel, toda madrugada)</small></div>
+      <div class="form-grade">
+        <div class="campo"><label>Conta no ERP *</label><select id="s-erp">
+          <option value="">— escolher —</option>${D.contas_erp.map(x =>
+            `<option value="${x.id}" ${x.id === c.conta_bancaria_id ? "selected" : ""}>${escapar(x.descricao)}</option>`).join("")}</select></div>
+        <div class="campo"><label>Conta no OMIE *</label><select id="s-omie">
+          <option value="">— escolher —</option>${D.contas_omie.map(x =>
+            `<option value="${x.codigo}" ${x.codigo === c.codigo_omie_cc ? "selected" : ""}>${escapar(x.descricao || x.codigo)}
+             ${x.numero_conta ? "· " + escapar(x.codigo_banco || "") + " " + escapar(x.agencia || "") + "/" + escapar(x.numero_conta) : ""}</option>`).join("")}</select></div>
+        <div class="campo"><label>Desde</label><input type="date" id="s-desde" value="${escapar(c.desde || "")}">
+          <div class="dica">Em branco, tudo o que a conta tem no OMIE.</div></div>
+        <div class="campo"><label>Saldo do banco nesse dia</label><input id="s-saldo" inputmode="decimal"
+          value="${c.saldo_inicial != null ? String(c.saldo_inicial).replace(".", ",") : ""}">
+          <div class="dica">É daqui que a conferência calcula o saldo dos dois lados.</div></div>
+        <div class="campo"><label>Ligada</label><select id="s-ativa">
+          <option value="1" ${c.ativa !== false ? "selected" : ""}>Sim — roda todo dia às 6h40</option>
+          <option value="0" ${c.ativa === false ? "selected" : ""}>Não</option></select></div>
+        <div class="campo"><label>Anexos do Pipefy</label><select id="s-anexos">
+          <option value="1" ${c.buscar_anexos !== false ? "selected" : ""}>Buscar (pelo número da SP)</option>
+          <option value="0" ${c.buscar_anexos === false ? "selected" : ""}>Não buscar</option></select></div>
+      </div>
+      <button class="btn" id="s-salvar">Salvar a conta</button>
+      ${c.id ? `<span class="cartao-dica" style="margin-left:10px" id="s-ultima">Última rodada: ${c.ultima_rodada_em ? momentoBR(c.ultima_rodada_em) : "nenhuma"}</span>` : ""}
+    </div>
+    ${c.id ? `<div class="cartao"><div class="cartao-cab"><h3>2 · Rodar</h3>
+        <small>o ensaio mostra o que mudaria sem gravar nada</small></div>
+      <button class="btn secundario" id="s-ensaio">Ensaiar (não grava)</button>
+      <button class="btn amarelo" id="s-rodar" style="margin-left:6px">Sincronizar agora</button>
+      <div id="s-resultado"></div></div>
+    <div class="cartao" id="s-traducao"></div>
+    <div class="cartao" id="s-conferencia"></div>
+    <div class="cartao" id="s-rodadas"></div>
+    <div class="cartao"><div class="cartao-cab"><h3>O corte</h3>
+      <small>quando tudo bater e a conta passar a ser operada no ERP</small></div>
+      <div class="cartao-dica">Encerrar desliga a sincronia e os títulos trazidos do OMIE passam a ser do ERP:
+        voltam para a agenda de pagamentos e aceitam baixa aqui. A partir daí, esta conta não se lança mais no OMIE.</div>
+      <button class="btn secundario" id="s-encerrar">Encerrar a sincronia desta conta</button></div>` : ""}`;
+  els("s-salvar").addEventListener("click", salvar);
+  if (!c.id) return;
+  els("s-ensaio").addEventListener("click", () => rodar(true));
+  els("s-rodar").addEventListener("click", () => rodar(false));
+  els("s-encerrar").addEventListener("click", encerrar);
+}
+
+async function salvar(){
+  try {
+    await api("/erp/api/sincronia-omie/conta", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({conta_bancaria_id: +els("s-erp").value || null, codigo_omie_cc: els("s-omie").value,
+        desde: els("s-desde").value || null, saldo_inicial: els("s-saldo").value || null,
+        ativa: els("s-ativa").value === "1", buscar_anexos: els("s-anexos").value === "1"})});
+    aviso("mensagem", "Conta salva.", "ok");
+    ATUAL = null; carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+async function rodar(ensaio){
+  const b = els(ensaio ? "s-ensaio" : "s-rodar"); b.disabled = true;
+  els("s-resultado").innerHTML = `<div class="cartao-dica">${ensaio ? "Ensaiando" : "Sincronizando"}… pode levar um minuto
+    ${ensaio ? "" : "(os anexos do Pipefy são buscados em lotes de até 40 cards por rodada)"}.</div>`;
+  try {
+    const d = await api(`/erp/api/sincronia-omie/${ATUAL}/rodar`, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({ensaio})});
+    els("s-resultado").innerHTML = resumoHtml(d.resumo, ensaio);
+    if (!ensaio) { carregarDetalhe(); els("s-ultima").textContent = "Última rodada: agora mesmo"; }
+  } catch(e){ els("s-resultado").innerHTML = ""; aviso("mensagem", e.message, "erro"); }
+  b.disabled = false;
+}
+
+function resumoHtml(r, ensaio){
+  const n = (k, t) => r[k] ? `<li><b>${r[k]}</b> ${t}</li>` : "";
+  return `<div class="aviso ${ensaio ? "info" : "ok"}" style="margin-top:10px">
+    <b>${ensaio ? "Se gravasse:" : "Feito:"}</b><ul style="margin:6px 0 0 18px">
+    ${n("titulos_novos", "título(s) novo(s)")}${n("titulos_atualizados", "título(s) atualizado(s)")}
+    ${n("titulos_iguais", "sem mudança")}${n("titulos_removidos", "cancelado(s) por não existir mais no OMIE")}
+    ${n("baixas_novas", "baixa(s) nova(s)")}${n("baixas_removidas", "baixa(s) desfeita(s) no OMIE")}
+    ${n("movimentos_novos", "transferência(s)/tarifa(s) nova(s)")}${n("movimentos_atualizados", "movimento(s) atualizado(s)")}
+    ${n("movimentos_removidos", "movimento(s) que saíram do OMIE")}
+    ${n("anexos_arquivos", "anexo(s) trazido(s) do Pipefy")}${n("anexos_cards", "card(s) do Pipefy consultado(s)")}
+    ${n("anexos_falhas", "anexo(s) que não vieram")}</ul>
+    ${r.pendentes.length ? `<p style="margin-top:8px"><b>${r.pendentes.length} ficaram de fora</b> até a tradução abaixo:</p>
+      <div style="max-height:220px;overflow:auto"><table><tbody>${r.pendentes.map(p =>
+        `<tr><td>${escapar(p.sp)}</td><td>${escapar(p.falta)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${r.avisos.length ? `<p style="margin-top:8px"><b>Avisos:</b><br>${r.avisos.map(escapar).join("<br>")}</p>` : ""}
+  </div>`;
+}
+
+async function carregarDetalhe(){
+  try {
+    const d = await api(`/erp/api/sincronia-omie/${ATUAL}`);
+    desenharTraducao(d.traducao); desenharConferencia(d.conferencia); desenharRodadas(d.rodadas);
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+function desenharTraducao(t){
+  const linha = (tipo, x, opcoes) => `<tr><td><code>${escapar(x.codigo)}</code> ${escapar(x.descricao || "")}
+      <small>(${x.quantos})</small></td>
+    <td><select data-tipo="${tipo}" data-codigo="${escapar(x.codigo)}"><option value="">— ainda sem tradução —</option>
+      ${opcoes.map(o => `<option value="${o.id}" ${o.id === x.erp_id ? "selected" : ""}>${escapar(o.rotulo)}</option>`).join("")}
+    </select></td></tr>`;
+  const cats = D.categorias.map(c => ({id: c.id, rotulo: `${c.codigo} · ${c.descricao}`}));
+  const obras = D.obras.map(o => ({id: o.id, rotulo: `${o.codigo} · ${o.nome}`}));
+  const faltam = t.categorias.filter(x => !x.erp_id).length + t.departamentos.filter(x => !x.erp_id).length;
+  els("s-traducao").innerHTML = `<div class="cartao-cab"><h3>3 · A tradução OMIE → ERP</h3>
+      <small>${faltam ? `<b style="color:var(--vermelho)">${faltam} sem tradução</b> — os títulos delas não entram` : "tudo traduzido"}</small></div>
+    <div class="cartao-dica">O plano de contas do OMIE e o do ERP não são iguais. Diga, uma vez, para onde vai cada
+      categoria e cada departamento (obra) que esta conta usa. Vale para as próximas rodadas.</div>
+    <h4>Categorias</h4><table><tbody>${t.categorias.map(x => linha("CATEGORIA", x, cats)).join("") || "<tr><td>—</td></tr>"}</tbody></table>
+    <h4>Departamentos (obras)</h4><table><tbody>${t.departamentos.map(x => linha("DEPARTAMENTO", x, obras)).join("") || "<tr><td>—</td></tr>"}</tbody></table>`;
+  document.querySelectorAll("#s-traducao select").forEach(sel => sel.addEventListener("change", async () => {
+    if (!sel.value) return;
+    try {
+      await api("/erp/api/sincronia-omie/depara", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({tipo: sel.dataset.tipo, codigo_omie: sel.dataset.codigo, erp_id: +sel.value})});
+      sel.style.borderColor = "var(--verde)";
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  }));
+}
+
+function desenharConferencia(c){
+  els("s-conferencia").innerHTML = `<div class="cartao-cab"><h3>4 · A conferência, mês a mês</h3>
+      <small>o que entrou e saiu nesta conta segundo o OMIE e segundo o ERP — tem de bater</small></div>
+    ${c.tem_saldo_inicial ? "" : `<div class="cartao-dica">Sem o saldo do banco no dia de início, o saldo abaixo parte de zero.</div>`}
+    <div class="tabela-rolagem"><table><thead><tr><th>Mês</th>
+      <th class="direita">Entrou (OMIE)</th><th class="direita">Entrou (ERP)</th>
+      <th class="direita">Saiu (OMIE)</th><th class="direita">Saiu (ERP)</th>
+      <th class="direita">Diferença</th><th class="direita">Saldo OMIE</th><th class="direita">Saldo ERP</th></tr></thead>
+      <tbody>${c.linhas.map(l => `<tr><td>${escapar(l.mes)}</td>
+        <td class="direita dados">${moeda(l.omie_entra)}</td><td class="direita dados">${moeda(l.erp_entra)}</td>
+        <td class="direita dados">${moeda(l.omie_sai)}</td><td class="direita dados">${moeda(l.erp_sai)}</td>
+        <td class="direita dados" style="${Math.abs(l.diferenca) > 0.01 ? "color:var(--vermelho);font-weight:700" : ""}">${moeda(l.diferenca)}</td>
+        <td class="direita dados">${moeda(l.saldo_omie)}</td><td class="direita dados">${moeda(l.saldo_erp)}</td></tr>`).join("")
+        || `<tr><td colspan="8">Nada ainda.</td></tr>`}</tbody></table></div>`;
+}
+
+function desenharRodadas(rs){
+  els("s-rodadas").innerHTML = `<div class="cartao-cab"><h3>As últimas rodadas</h3></div>
+    <table><tbody>${rs.map(r => `<tr><td>${momentoBR(r.inicio)}</td>
+      <td>${r.ensaio ? "ensaio" : r.disparo === "RELOGIO" ? "automática" : "pela tela"}</td>
+      <td>${r.erro ? `<span style="color:var(--vermelho)">${escapar(r.erro)}</span>`
+        : `${r.resumo.titulos_novos || 0} novos · ${r.resumo.titulos_atualizados || 0} atualizados ·
+           ${r.resumo.baixas_novas || 0} baixas · ${r.resumo.movimentos_novos || 0} movimentos ·
+           ${(r.resumo.pendentes || []).length} de fora`}</td></tr>`).join("") || "<tr><td>Nenhuma.</td></tr>"}</tbody></table>`;
+}
+
+async function encerrar(){
+  if (!confirm("Encerrar a sincronia? Os títulos trazidos passam a ser do ERP e esta conta deixa de vir do OMIE.")) return;
+  try {
+    const r = await api(`/erp/api/sincronia-omie/${ATUAL}/encerrar`, {method: "POST"});
+    aviso("mensagem", `Sincronia encerrada. ${r.titulos} título(s) passaram a ser do ERP.`, "ok");
+    carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+carregar();
+</script>
+{% endblock %}

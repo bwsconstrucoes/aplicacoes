@@ -167,6 +167,8 @@ MODULOS = [
             ("receber", "Receber", "erp.pagina_receber"),
             ("relatorios", "Relatórios", "erp.pagina_relatorios"),
             ("importar", "Importar", "erp.pagina_importar"),
+            # 12/12/2026: a conta piloto espelhada do OMIE durante a validação.
+            ("sincronia_omie", "Sincronia OMIE", "erp.pagina_sincronia_omie"),
             # PERGUNTAR SAIU DAQUI EM 11/09/2026, a pedido do dono: *"o
             # perguntar que está na barra lá em cima é ser acessado de forma
             # geral, e não por exemplo dentro do financeiro"*. Ele tem razão —
@@ -4165,6 +4167,118 @@ def pagina_importar():
     return render_template("erp_importar.html", **_contexto("importar"))
 
 
+# ---------------------------------------------------------------------------
+# ⚑ A SINCRONIA OMIE → ERP DA CONTA PILOTO (12/12/2026). Regra em
+# `core/titulos/sincronia_omie.py`. Ação `importar` (seção "Conciliação e
+# importação"): é importação, e quem concilia é quem precisa conferir.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/sincronia-omie")
+@login_obrigatorio
+@permissao("importar")
+def pagina_sincronia_omie():
+    return render_template("erp_sincronia_omie.html", **_contexto("sincronia_omie"))
+
+
+@bp.route("/erp/api/sincronia-omie")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie():
+    from sqlalchemy import text as _t
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    with get_session() as s:
+        disp = so.disponivel(s)
+        if not (disp["migracao"] and disp["copia_do_omie"]):
+            return jsonify({"ok": True, "disponivel": disp})
+        return jsonify({
+            "ok": True, "disponivel": disp, "copia_do_omie_em": so.copia_atualizada_em(s),
+            "contas_omie": so.contas_do_omie(s), "configuradas": so.contas_configuradas(s),
+            "contas_erp": [dict(l) for l in s.execute(_t(
+                "SELECT id, descricao, banco_codigo, agencia, conta FROM contas_bancarias "
+                "WHERE ativo ORDER BY descricao")).mappings().all()],
+            "categorias": [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, descricao FROM categorias WHERE ativo "
+                "ORDER BY codigo")).mappings().all()],
+            "obras": [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, nome FROM obras ORDER BY codigo")).mappings().all()]})
+
+
+@bp.route("/erp/api/sincronia-omie/conta", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_conta():
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.configurar(s, request.get_json(silent=True) or {}, _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_detalhe(conta_id: int):
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "traducao": so.pendencias_de_traducao(s, conta_id),
+                            "conferencia": so.conferencia(s, conta_id),
+                            "rodadas": so.rodadas(s, conta_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/depara", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_depara():
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            so.definir_depara(s, d.get("tipo"), d.get("codigo_omie"), d.get("erp_id") or 0,
+                              _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True})
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/rodar", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_rodar(conta_id: int):
+    """Com `ensaio`, mostra o que mudaria e desfaz; sem, grava."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = so.sincronizar(s, conta_id, _usuario_logado(s), ensaio=bool(d.get("ensaio")))
+            s.commit()
+            return jsonify({"ok": True, "resumo": r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na sincronia com o OMIE")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/encerrar", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_encerrar(conta_id: int):
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.encerrar(s, conta_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/configuracoes")
 @login_obrigatorio
 @permissao("configurar")
@@ -6160,7 +6274,9 @@ def api_agenda():
             parcelas = s.scalars(
                 select(Parcela).join(Titulo, Parcela.titulo_id == Titulo.id)
                 .where(Parcela.status.in_([StatusParcela.ABERTA, StatusParcela.AGENDADA]),
-                       Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]))
+                       Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]),
+                       # o espelho do OMIE não entra na agenda: paga-se lá
+                       Titulo.origem != "OMIE_SINCRONIA")
                 .options(selectinload(Parcela.titulo).selectinload(Titulo.fornecedor),
                          selectinload(Parcela.titulo).selectinload(Titulo.rateios))
                 .order_by(Parcela.vencimento)).all()

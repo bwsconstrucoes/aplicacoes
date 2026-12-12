@@ -37,6 +37,113 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 12/12/2026 — A SINCRONIA OMIE → ERP DA CONTA PILOTO (no ramo, NÃO publicado; MIGRAÇÃO 145)
+
+**O que espera dele:** (1) o "pode" para publicar e apertar o botão da 145;
+(2) dizer QUAL conta corrente é a piloto e, se quiser, o saldo do banco no dia
+de início; (3) na primeira rodada, traduzir as categorias e departamentos que
+aparecerem e conferir o mês a mês contra o OMIE.
+
+## 12/12/2026 — A SINCRONIA OMIE → ERP DE UMA CONTA, COM OS ANEXOS DO PIPEFY
+
+### O pedido, com as palavras dele
+
+> *"eu quero iniciar com apenas uma conta corrente (…) eu queria que houvesse
+> uma sincronização entre OMIE e o ERP (…) as informações não estão somente no
+> Pipe, nem somente no OMIE. São os dois em conjunto. Os títulos financeiros
+> têm os anexos (…) dentro do Pipe. Mas a parte de conciliação bancária é feita
+> no OMIE. Então vai ter alguns registros que não vão estar no Pipe, como (…)
+> transferências, tarifas (…) vai manter essa sincronização durante alguns
+> dias, talvez uma semana, 2 semanas, enquanto a gente vai validando tudo (…)
+> o número do título, a gente chama de SP, e o número do registro no Pipefy
+> (…) do Pipe, eu acho que é só a questão dos anexos."*
+
+E o contexto que define o tamanho: a conta começou a ser usada **este ano**;
+as outras obras continuam no OMIE e no Pipefy até terminarem, "provavelmente
+ano que vem" ele encerra o OMIE e o Pipe para estas.
+
+### O desenho (`core/titulos/sincronia_omie.py`, tela Financeiro › Sincronia OMIE)
+
+- **Mão única, OMIE → ERP.** Durante a sincronia quem lança, paga e concilia é
+  o OMIE; o ERP é onde se confere. Dois sistemas escrevendo no mesmo título
+  seria divergência garantida.
+- **A fonte é a cópia do OMIE que o Painel já mantém** (schema `painel`,
+  atualizada toda madrugada pelo cron-job.org). **Custo de rede da sincronia:
+  zero chamadas ao OMIE.** O único custo é o Pipefy: **uma chamada por card**,
+  só na primeira vez que o título aparece (teto de 40 cards por rodada), mais
+  o download de cada anexo.
+- **O que vem:** os títulos da conta (e os pagos por ela), com retenções do
+  OMIE (IR, ISS, INSS, PIS+COFINS+CSLL → PCC), rateio por departamento → obra,
+  a baixa (data e valor reais do movimento), e os **movimentos sem título**
+  da conta (transferências, tarifas, rendimentos) como movimentações.
+- **A SP liga os três:** "SP12345" no OMIE → card 12345 no Pipefy (a mesma
+  regra do link do Painel). Os anexos do card vão para o título.
+- **Repetível:** `sincronia_omie_vinculos` guarda cada chave do OMIE e um resumo;
+  rodar de novo pula o igual, atualiza o mudado e trata o que sumiu (título
+  vira CANCELADO com o motivo; baixa e movimento saem, menos o já conciliado,
+  que vira aviso).
+- **Nada pela metade:** título sem tradução de categoria ou de departamento NÃO
+  entra — vira pendência listada na tela até alguém traduzir (tabela
+  `sincronia_omie_depara`; vale também o `codigo_omie` que o cadastro já tem).
+- **O espelho não se paga pelo ERP** (`origem = OMIE_SINCRONIA`): fora da
+  agenda de pagamentos, dos lotes e do casamento de comprovantes, e a baixa
+  manual é recusada com o motivo. Senão alguém pagaria pelo ERP o que já está
+  sendo pago pelo OMIE.
+- **Ensaio:** roda tudo e desfaz — mostra o que mudaria.
+- **Conferência:** mês a mês, o que entrou e saiu na conta segundo o OMIE
+  (cópia) e segundo o ERP, com a diferença e o saldo dos dois lados a partir
+  do saldo de abertura informado. É a tela da validação que ele quer fazer.
+- **Todo dia às 6h40** (depois da cópia da madrugada, antes das batidas das 7h)
+  uma rodada automática, pela fila de trabalhos (`trabalhos.py` registra).
+- **O corte:** "Encerrar" desliga a sincronia e os títulos trazidos viram do ERP
+  (`origem = OMIE`): voltam à agenda e aceitam baixa.
+
+### ESCOLHA MINHA, para ele confirmar
+
+1. **Número da SP no ERP = o documento do OMIE** ("SP12345"; parcela 2 de 3 vira
+   "SP12345-002/003"). Não usa a numeração do ERP, para não colidir com ela.
+2. **Tipo interno** sai da categoria (não muda número nenhum); título a receber
+   usa o mesmo tipo do "Receber" do ERP.
+3. **Forma de pagamento** pelo tipo de documento do OMIE (BOL→boleto, PIX,
+   guia, débito; o resto TED) — **não conferido contra dado real**: ver na
+   primeira rodada.
+4. **Fornecedor que não existe no ERP é cadastrado** com o que a cópia tem
+   (nome e CNPJ/CPF), sem conta bancária (o pagamento é no OMIE).
+5. **Título vencido antes do "desde"** fica de fora (entra se o "desde" ficar em
+   branco — o padrão, já que a conta é deste ano).
+6. **Baixa feita por outra conta do OMIE** que não está no ERP: o título fica
+   pago sem essa baixa, com aviso.
+
+### ⚠️ Riscos e o que não foi verificado
+
+- **Sem dado real do OMIE aqui.** O teste e a tela rodaram sobre uma cópia
+  montada à mão com as mesmas colunas. O formato real (tipo de documento,
+  status, departamento vazio) só aparece na primeira rodada — por isso existe
+  o **Ensaiar**.
+- **A cópia do Painel é de madrugada**: o que for lançado no OMIE durante o dia
+  só chega no dia seguinte (ou depois de "Atualizar" no Painel + "Sincronizar
+  agora" aqui).
+- **Os anexos do Pipefy** não foram exercitados contra o Pipefy de verdade.
+- **Editar no ERP um título espelhado** é perdido na próxima mudança vinda do
+  OMIE — durante a sincronia, o OMIE manda.
+
+### Arquivos de outras áreas mexidos (registrado em `HISTORICO.md`)
+
+`routes.py` (aba nova no menu Financeiro, 7 rotas, filtro na agenda de
+pagamentos), `core/comum/trabalhos.py` (registra a rodada diária), e leitura
+— só leitura — do schema `painel` (área Painel OMIE).
+
+### Verificação
+
+- `tests/test_sincronia_omie_banco.py`: 9 testes com banco (ensaio não grava;
+  título, IR, rateio, baixa e movimentos fiéis; rodar de novo não duplica;
+  mudança no OMIE chega; excluído vira cancelado; tradução destrava;
+  espelho não se paga; conferência bate; encerrar devolve ao ERP).
+- Tela percorrida no navegador contra banco descartável: configurar, traduzir,
+  ensaiar, sincronizar, conferência com diferença zero; título nas
+  Solicitações e fora da agenda de pagamentos.
+
+
 ### 02/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário na soma dos quadrinhos
 
 `test_todos_os_quadrinhos_saem_da_mesma_conta` passou a falhar sozinho, e

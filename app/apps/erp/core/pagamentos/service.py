@@ -91,6 +91,10 @@ def registrar_pagamento(s: Session, *, parcela_id: int, conta_bancaria_id: int,
     if parcela.status == StatusParcela.CANCELADA:
         raise ErroValidacao("Parcela cancelada não recebe pagamento.")
     titulo: Titulo = parcela.titulo
+    # ⚑ 12/12/2026: título espelhado do OMIE se paga no OMIE (sincronia).
+    from app.apps.erp.core.titulos.sincronia_omie import MOTIVO_SEM_PAGAR, espelhado
+    if espelhado(titulo):
+        raise ErroValidacao(MOTIVO_SEM_PAGAR)
     if titulo.status not in (StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL):
         raise ErroValidacao(
             f"Título {titulo.numero_sp} está {titulo.status.value} — pagamento exige "

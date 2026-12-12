@@ -1,0 +1,228 @@
+"""A sincronia OMIE → ERP da conta piloto (12/12/2026).
+
+O dono: *"eu quero iniciar com apenas uma conta corrente (…) eu queria que
+houvesse uma sincronização entre OMIE e o ERP (…) vai manter essa
+sincronização durante alguns dias (…) enquanto a gente vai validando tudo."*
+
+COM BANCO DE VERDADE: a sincronia lê a cópia do OMIE que o Painel mantém
+(schema `painel`). Aqui essa cópia é montada à mão, só com as colunas que a
+sincronia lê. Datas SEMPRE relativas a hoje (CLAUDE.md, "data fixa em teste é
+bomba-relógio").
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import text
+
+from app.apps.erp.core.auth.service import gerar_hash
+from app.apps.erp.core.comum.auditoria import ErroValidacao
+from app.apps.erp.core.titulos import sincronia_omie as so
+from app.apps.erp.db.models.cadastros import (
+    Categoria, ContaBancaria, Empresa, Obra, PerfilUsuario as P, Usuario,
+)
+
+pytestmark = pytest.mark.banco
+
+CC = 900111
+HOJE = date.today()
+PAGO_EM = HOJE - timedelta(days=3)
+VENCE = HOJE + timedelta(days=20)
+
+
+def br(d: date) -> str:
+    return d.strftime("%d/%m/%Y")
+
+
+COPIA = """
+CREATE SCHEMA IF NOT EXISTS painel;
+CREATE TABLE IF NOT EXISTS painel.titulos (codigo_lancamento_omie BIGINT PRIMARY KEY,
+  natureza TEXT, valor_documento REAL, codigo_categoria TEXT, codigo_cliente_fornecedor BIGINT,
+  id_conta_corrente BIGINT, numero_documento TEXT, numero_documento_fiscal TEXT,
+  numero_parcela TEXT, codigo_tipo_documento TEXT, status_titulo TEXT, observacao TEXT,
+  data_emissao TEXT, data_vencimento TEXT, valor_ir REAL DEFAULT 0, valor_iss REAL DEFAULT 0,
+  valor_inss REAL DEFAULT 0, valor_pis REAL DEFAULT 0, valor_cofins REAL DEFAULT 0,
+  valor_csll REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS painel.rateio (codigo_lancamento_omie BIGINT, seq INTEGER,
+  ccoddep TEXT, cdesdep TEXT, nperdep REAL, nvaldep REAL, PRIMARY KEY (codigo_lancamento_omie, seq));
+CREATE TABLE IF NOT EXISTS painel.movimentos (id BIGSERIAL PRIMARY KEY, ncodtitulo BIGINT,
+  cnatureza TEXT, ncodcc BIGINT, ddtpagamento TEXT, cliquidado TEXT, nvalpago REAL);
+CREATE TABLE IF NOT EXISTS painel.movimentos_sem_titulo (id BIGSERIAL PRIMARY KEY,
+  cnatureza TEXT, ccodcateg TEXT, ncodcc BIGINT, ncodcliente BIGINT, ddtpagamento TEXT,
+  ddtregistro TEXT, nvalortitulo NUMERIC(16,2), nvalpago NUMERIC(16,2),
+  nvalliquido NUMERIC(16,2), bruto TEXT);
+CREATE TABLE IF NOT EXISTS painel.cat (codigo TEXT PRIMARY KEY, descricao TEXT, transferencia TEXT);
+CREATE TABLE IF NOT EXISTS painel.clientes (codigo BIGINT PRIMARY KEY, razao_social TEXT,
+  nome_fantasia TEXT, cnpj_cpf TEXT);
+CREATE TABLE IF NOT EXISTS painel.contas_correntes (codigo BIGINT PRIMARY KEY, descricao TEXT,
+  codigo_banco TEXT, agencia TEXT, numero_conta TEXT, inativa TEXT);
+CREATE TABLE IF NOT EXISTS painel.sync_state (entidade TEXT PRIMARY KEY, ultima_sync TEXT);
+"""
+
+
+@pytest.fixture
+def cenario(sessao_real):
+    s = sessao_real
+    for comando in COPIA.split(";"):
+        if comando.strip():
+            s.execute(text(comando))
+    quem = Usuario(nome="Financeiro", email="sinc@teste.local", ativo=True,
+                   senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
+    emp = Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161")
+    s.add_all([quem, emp])
+    s.flush()
+    obra = Obra(codigo="SINC01", nome="Obra piloto", empresa_id=emp.id)
+    cat = Categoria(codigo="3.1.77", descricao="Material piloto")
+    tarifa = Categoria(codigo="6.2.77", descricao="Tarifas piloto")
+    conta = ContaBancaria(descricao="Conta piloto", banco_codigo="237", agencia="1",
+                          conta="999", empresa_id=emp.id)
+    s.add_all([obra, cat, tarifa, conta])
+    s.flush()
+    s.execute(text("""
+      INSERT INTO painel.contas_correntes VALUES (:cc, 'Bradesco piloto', '237', '1', '999', 'N');
+      INSERT INTO painel.clientes VALUES (55, 'Casa do Construtor Ltda', NULL, '11.222.333/0001-81');
+      INSERT INTO painel.cat VALUES ('2.01.01', 'Material de obra', 'N'),
+                                    ('2.10.01', 'Tarifa bancária', 'N'),
+                                    ('2.02.02', 'Categoria sem tradução', 'N'),
+                                    ('9.99.01', 'Transferência', 'S');
+    """), {"cc": CC})
+    # T1: pago, com IR retido; T2: categoria sem tradução; T3: em aberto
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, numero_parcela,
+             codigo_tipo_documento, status_titulo, observacao, data_emissao, data_vencimento, valor_ir)
+      VALUES (7001, 'P', 1000, '2.01.01', 55, :cc, 'SP12345', '001/001', 'BOL', 'PAGO',
+              'Cimento da laje', :em, :pg, 15),
+             (7002, 'P', 300, '2.02.02', 55, :cc, 'SP12346', '', 'PIX', 'A VENCER', '', :em, :vc, 0),
+             (7003, 'P', 450, '2.01.01', 55, :cc, 'SP12347', '', 'PIX', 'A VENCER', 'Areia', :em, :vc, 0);
+      INSERT INTO painel.rateio VALUES (7001, 1, 'D1', 'Obra piloto', 100, 1000),
+                                       (7002, 1, 'D1', 'Obra piloto', 100, 300),
+                                       (7003, 1, 'D1', 'Obra piloto', 100, 450);
+      INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, cliquidado, nvalpago)
+      VALUES (7001, 'P', :cc, :pg, 'S', 985);
+      INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ddtpagamento,
+             nvalpago, bruto)
+      VALUES ('P', '2.10.01', :cc, :pg, 12.50, '{"detalhes": {"nCodMovCC": 4444}}'),
+             ('R', '9.99.01', :cc, :pg, 5000, '{"detalhes": {"nCodMovCC": 4445}}');
+    """), {"cc": CC, "em": br(PAGO_EM - timedelta(days=5)), "pg": br(PAGO_EM), "vc": br(VENCE)})
+    s.flush()
+    so.configurar(s, {"conta_bancaria_id": conta.id, "codigo_omie_cc": CC,
+                      "saldo_inicial": "10000", "buscar_anexos": False}, quem)
+    so.definir_depara(s, "CATEGORIA", "2.01.01", cat.id, quem)
+    so.definir_depara(s, "CATEGORIA", "2.10.01", tarifa.id, quem)
+    so.definir_depara(s, "DEPARTAMENTO", "D1", obra.id, quem)
+    conta_id = s.execute(text("SELECT id FROM sincronia_omie_contas WHERE conta_bancaria_id = :c"),
+                         {"c": conta.id}).scalar()
+    return {"s": s, "quem": quem, "conta": conta, "obra": obra, "cat": cat, "id": conta_id}
+
+
+def _titulo(s, sp):
+    return s.execute(text("SELECT * FROM titulos WHERE numero_sp = :n"), {"n": sp}).mappings().first()
+
+
+def test_o_ensaio_mostra_e_nao_grava(cenario):
+    s = cenario["s"]
+    r = so.sincronizar(s, cenario["id"], cenario["quem"], ensaio=True)
+    assert r["titulos_novos"] == 2 and r["movimentos_novos"] == 2
+    assert _titulo(s, "SP12345") is None, "ensaio não grava"
+
+
+def test_a_rodada_traz_titulo_baixa_e_movimentos_fieis_ao_omie(cenario):
+    s = cenario["s"]
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    t = _titulo(s, "SP12345")
+    assert t["origem"] == so.ORIGEM and t["status"] == "PAGO"
+    assert t["ref_pipefy"] == "12345", "o número da SP é o card do Pipefy"
+    assert Decimal(t["valor_bruto"]) == 1000 and Decimal(t["valor_liquido"]) == 985, \
+        "o IR retido no OMIE sai do líquido"
+    assert t["forma_pagamento"] == "BOLETO"
+    pag = s.execute(text("""SELECT pg.valor_pago, pg.conta_bancaria_id, pg.data_pagamento FROM pagamentos pg
+                            JOIN parcelas p ON p.id = pg.parcela_id WHERE p.titulo_id = :i"""),
+                    {"i": t["id"]}).first()
+    assert Decimal(pag[0]) == 985 and pag[1] == cenario["conta"].id and pag[2] == PAGO_EM
+    rat = s.execute(text("SELECT obra_id, valor FROM rateios WHERE titulo_id = :i"), {"i": t["id"]}).all()
+    assert rat == [(cenario["obra"].id, Decimal("985.00"))]
+    movs = {m[0]: m for m in s.execute(text(
+        "SELECT tipo, sentido, valor FROM movimentacoes WHERE conta_origem_id = :c OR conta_destino_id = :c"),
+        {"c": cenario["conta"].id}).all()}
+    assert movs["TARIFA"][1] == "SAIDA" and movs["TARIFA"][2] == Decimal("12.50")
+    assert movs["TRANSFERENCIA"][1] == "ENTRADA" and movs["TRANSFERENCIA"][2] == Decimal("5000.00")
+    assert any(p["sp"].startswith("SP12346") for p in r["pendentes"]), \
+        "categoria sem tradução não entra — vira pendência na tela"
+    assert _titulo(s, "SP12346") is None
+
+
+def test_rodar_de_novo_nao_duplica_e_a_mudanca_no_omie_chega(cenario):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    r2 = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert r2["titulos_novos"] == 0 and r2["titulos_iguais"] == 2 and r2["baixas_novas"] == 0
+    assert r2["movimentos_novos"] == 0
+    novo = HOJE + timedelta(days=40)
+    s.execute(text("UPDATE painel.titulos SET data_vencimento = :v WHERE codigo_lancamento_omie = 7003"),
+              {"v": br(novo)})
+    r3 = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert r3["titulos_atualizados"] == 1
+    venc = s.execute(text("""SELECT p.vencimento FROM parcelas p JOIN titulos t ON t.id = p.titulo_id
+                             WHERE t.numero_sp = 'SP12347'""")).scalar()
+    assert venc == novo
+
+
+def test_titulo_excluido_no_omie_e_cancelado_no_erp(cenario):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    s.execute(text("DELETE FROM painel.titulos WHERE codigo_lancamento_omie = 7003"))
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert r["titulos_removidos"] == 1
+    assert _titulo(s, "SP12347")["status"] == "CANCELADO"
+
+
+def test_a_traducao_destrava_a_pendencia(cenario):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    so.definir_depara(s, "CATEGORIA", "2.02.02", cenario["cat"].id, cenario["quem"])
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert r["titulos_novos"] == 1 and _titulo(s, "SP12346") is not None
+    assert not [p for p in r["pendentes"] if p["sp"].startswith("SP12346")]
+
+
+def test_titulo_espelhado_nao_se_paga_pelo_erp(cenario):
+    from app.apps.erp.core.pagamentos.service import registrar_pagamento
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    parcela = s.execute(text("""SELECT p.id FROM parcelas p JOIN titulos t ON t.id = p.titulo_id
+                                WHERE t.numero_sp = 'SP12347'""")).scalar()
+    with pytest.raises(ErroValidacao, match="vem do OMIE"):
+        registrar_pagamento(s, parcela_id=parcela, conta_bancaria_id=cenario["conta"].id,
+                            data_pagamento=HOJE.isoformat(), valor_pago="450", meio="PIX",
+                            usuario=cenario["quem"])
+
+
+def test_a_conferencia_bate_os_dois_lados(cenario):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    c = so.conferencia(s, cenario["id"])
+    mes = next(l for l in c["linhas"] if l["mes"] == f"{PAGO_EM:%Y-%m}")
+    assert mes["omie_sai"] == pytest.approx(985 + 12.5) and mes["erp_sai"] == pytest.approx(985 + 12.5)
+    assert mes["omie_entra"] == pytest.approx(5000) and mes["erp_entra"] == pytest.approx(5000)
+    assert mes["diferenca"] == pytest.approx(0)
+    assert c["linhas"][-1]["saldo_erp"] == pytest.approx(10000 + 5000 - 997.5)
+
+
+def test_encerrar_devolve_os_titulos_ao_erp(cenario):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    r = so.encerrar(s, cenario["id"], cenario["quem"])
+    assert r["titulos"] == 2
+    assert _titulo(s, "SP12347")["origem"] == so.ORIGEM_APOS_O_CORTE
+    assert not s.execute(text("SELECT ativa FROM sincronia_omie_contas WHERE id = :i"),
+                         {"i": cenario["id"]}).scalar()
+
+
+def test_numero_do_card():
+    assert so.numero_do_card("SP12345") == "12345"
+    assert so.numero_do_card(" sp987 ") == "987"
+    assert so.numero_do_card("NF 123") is None

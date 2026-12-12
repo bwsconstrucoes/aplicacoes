@@ -1,0 +1,916 @@
+# ============================================================================
+# ERP — core/titulos/sincronia_omie.py
+# A SINCRONIA OMIE → ERP DE UMA CONTA CORRENTE, com os anexos do Pipefy.
+#
+# ⚑ O PEDIDO (12/12/2026), com as palavras dele:
+#
+#   *"eu quero iniciar com apenas uma conta corrente (…) eu queria que houvesse
+#   uma sincronização entre OMIE e o ERP (…) as informações não estão somente no
+#   Pipe, nem somente no OMIE. São os dois em conjunto. Os títulos financeiros,
+#   eles têm os anexos, as coisas estão todas dentro do Pipe. Mas a parte de
+#   conciliação bancária é feita no OMIE. Então vai ter alguns registros que não
+#   vão estar no Pipe, como por exemplo transferências, tarifas (…) vai manter
+#   essa sincronização durante alguns dias, talvez uma semana, 2 semanas,
+#   enquanto a gente vai validando tudo (…) o número do título, a gente chama de
+#   SP, e o número do registro no Pipefy (…) do Pipe, eu acho que é só a questão
+#   dos anexos."*
+#
+# O DESENHO, e cada escolha tem motivo:
+#
+#   · MÃO ÚNICA. O OMIE manda, o ERP espelha. Enquanto a sincronia estiver
+#     ligada, quem lança, paga e concilia é o OMIE — o ERP é onde se CONFERE.
+#     Dois sistemas escrevendo no mesmo título seria divergência garantida.
+#   · A FONTE É A CÓPIA DO OMIE QUE O PAINEL JÁ MANTÉM (schema `painel`,
+#     atualizada toda madrugada). Custo de rede da sincronia: ZERO chamadas ao
+#     OMIE. O único custo de rede é o Pipefy: UMA chamada por card, só na
+#     primeira vez que o título aparece, mais o download de cada anexo.
+#   · O NÚMERO DA SP LIGA OS TRÊS. No OMIE o documento vem como "SP12345"; o
+#     número depois das duas letras é o card do Pipefy (a mesma regra do link do
+#     Painel, `painel/sync/fato.pipefy_link`).
+#   · REPETÍVEL. Cada registro trazido fica em `sincronia_omie_vinculos` com a
+#     chave do OMIE e um resumo do que veio. Rodar de novo não duplica: o que
+#     não mudou é pulado, o que mudou é atualizado, o que sumiu no OMIE sai.
+#   · NADA PELA METADE. Título cuja categoria ou obra o ERP não sabe traduzir
+#     NÃO entra: vira pendência na tela, com a lista, até alguém dizer a
+#     tradução. Número errado com cara de certo é o que não pode acontecer.
+#   · O TÍTULO ESPELHADO NÃO SE PAGA PELO ERP (`origem = OMIE_SINCRONIA`): ele
+#     some da agenda de pagamentos e dos lotes, e a baixa manual é recusada.
+#     Senão alguém pagaria pelo ERP o que já está sendo pago pelo OMIE.
+# ============================================================================
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from datetime import date, datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Optional
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.apps.erp.core.comum.auditoria import ErroValidacao, registrar_evento
+
+logger = logging.getLogger(__name__)
+
+ORIGEM = "OMIE_SINCRONIA"          # o título espelhado
+ORIGEM_APOS_O_CORTE = "OMIE"       # depois de encerrada a sincronia, vira título do ERP
+ANEXOS_POR_RODADA = 40             # teto de cards do Pipefy por rodada (tempo e cota)
+_CENT = Decimal("0.01")
+
+MOTIVO_SEM_PAGAR = ("Este título vem do OMIE pela sincronia: enquanto ela estiver "
+                    "ligada, a baixa é feita no OMIE e chega sozinha ao ERP.")
+
+
+def espelhado(titulo) -> bool:
+    """O título é espelho do OMIE (não se paga pelo ERP)?"""
+    return (getattr(titulo, "origem", "") or "") == ORIGEM
+
+
+# ---------------------------------------------------------------------------
+# Leitura auxiliar
+# ---------------------------------------------------------------------------
+def _dec(v: Any) -> Decimal:
+    try:
+        return Decimal(str(v if v not in (None, "") else 0)).quantize(_CENT, ROUND_HALF_UP)
+    except Exception:
+        return Decimal("0.00")
+
+
+def _data(v: Any) -> Optional[date]:
+    """Datas do OMIE vêm dd/mm/aaaa; aceita também aaaa-mm-dd."""
+    t = str(v or "").strip()
+    if not t:
+        return None
+    try:
+        if "/" in t:
+            d, m, a = t.split("/")[:3]
+            return date(int(a[:4]), int(m), int(d))
+        return date.fromisoformat(t[:10])
+    except Exception:
+        return None
+
+
+def numero_do_card(numero_documento: Any) -> Optional[str]:
+    """ "SP12345" → "12345" — a mesma regra do link do Pipefy no Painel."""
+    m = re.fullmatch(r"[A-Z]{2}(\d+)", str(numero_documento or "").strip().upper())
+    return m.group(1) if m else None
+
+
+def _assinatura(d: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def disponivel(s: Session) -> dict[str, bool]:
+    """A migração 145 está aplicada? E a cópia do OMIE existe neste banco?"""
+    def existe(schema: str, tabela: str) -> bool:
+        return s.execute(text(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = :s "
+            "AND table_name = :t"), {"s": schema, "t": tabela}).first() is not None
+    return {"migracao": existe("public", "sincronia_omie_contas"),
+            "copia_do_omie": existe("painel", "titulos") and existe("painel", "movimentos")}
+
+
+def copia_atualizada_em(s: Session) -> Optional[str]:
+    """Quando a cópia do OMIE (Painel) foi atualizada pela última vez."""
+    try:
+        l = s.execute(text("SELECT max(ultima_sync) FROM painel.sync_state")).first()
+        return str(l[0]) if l and l[0] else None
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Configuração
+# ---------------------------------------------------------------------------
+def contas_do_omie(s: Session) -> list[dict[str, Any]]:
+    linhas = s.execute(text("""
+        SELECT codigo, descricao, codigo_banco, agencia, numero_conta, inativa
+          FROM painel.contas_correntes ORDER BY descricao""")).mappings().all()
+    return [dict(l) for l in linhas]
+
+
+def contas_configuradas(s: Session) -> list[dict[str, Any]]:
+    linhas = s.execute(text("""
+        SELECT c.*, cb.descricao AS conta_erp, cc.descricao AS conta_omie
+          FROM sincronia_omie_contas c
+          JOIN contas_bancarias cb ON cb.id = c.conta_bancaria_id
+          LEFT JOIN painel.contas_correntes cc ON cc.codigo = c.codigo_omie_cc
+         ORDER BY c.id""")).mappings().all()
+    return [{**dict(l), "desde": l["desde"].isoformat() if l["desde"] else None,
+             "saldo_inicial": float(l["saldo_inicial"]) if l["saldo_inicial"] is not None else None,
+             "ultima_rodada_em": str(l["ultima_rodada_em"]) if l["ultima_rodada_em"] else None,
+             "criado_em": str(l["criado_em"])} for l in linhas]
+
+
+def configurar(s: Session, dados: dict[str, Any], usuario) -> dict[str, Any]:
+    """Liga (ou ajusta) a sincronia de uma conta: qual conta do ERP espelha qual
+    conta do OMIE, desde quando, e com que saldo de abertura."""
+    from app.apps.erp.db.models.cadastros import ContaBancaria
+    conta = s.get(ContaBancaria, int(dados.get("conta_bancaria_id") or 0))
+    if conta is None:
+        raise ErroValidacao("Escolha a conta do ERP.")
+    try:
+        cc = int(dados.get("codigo_omie_cc") or 0)
+    except ValueError:
+        cc = 0
+    if not cc or not s.execute(text("SELECT 1 FROM painel.contas_correntes WHERE codigo = :c"),
+                               {"c": cc}).first():
+        raise ErroValidacao("Escolha a conta do OMIE.")
+    outra = s.execute(text("SELECT id FROM contas_bancarias WHERE codigo_omie = :c AND id <> :i"),
+                      {"c": cc, "i": conta.id}).first()
+    if outra:
+        raise ErroValidacao("Essa conta do OMIE já está ligada a outra conta do ERP.")
+    conta.codigo_omie = cc
+    desde = _data(dados.get("desde"))
+    saldo = dados.get("saldo_inicial")
+    saldo = _dec(str(saldo).replace(".", "").replace(",", ".")) if isinstance(saldo, str) and "," in saldo \
+        else (_dec(saldo) if saldo not in (None, "") else None)
+    s.execute(text("""
+        INSERT INTO sincronia_omie_contas (conta_bancaria_id, codigo_omie_cc, desde,
+               saldo_inicial, ativa, buscar_anexos, criado_por)
+        VALUES (:cb, :cc, :d, :sd, :a, :an, :u)
+        ON CONFLICT (conta_bancaria_id) DO UPDATE SET codigo_omie_cc = EXCLUDED.codigo_omie_cc,
+               desde = EXCLUDED.desde, saldo_inicial = EXCLUDED.saldo_inicial,
+               ativa = EXCLUDED.ativa, buscar_anexos = EXCLUDED.buscar_anexos"""),
+        {"cb": conta.id, "cc": cc, "d": desde, "sd": saldo,
+         "a": bool(dados.get("ativa", True)), "an": bool(dados.get("buscar_anexos", True)),
+         "u": getattr(usuario, "id", None)})
+    registrar_evento(s, "conta_bancaria", conta.id, "SINCRONIA_OMIE_CONFIGURADA",
+                     {"codigo_omie_cc": cc, "desde": str(desde) if desde else None,
+                      "saldo_inicial": str(saldo) if saldo is not None else None},
+                     getattr(usuario, "id", None))
+    s.flush()
+    return {"ok": True}
+
+
+def _conta(s: Session, conta_id: int) -> dict[str, Any]:
+    l = s.execute(text("SELECT * FROM sincronia_omie_contas WHERE id = :i"),
+                  {"i": conta_id}).mappings().first()
+    if l is None:
+        raise ErroValidacao("Sincronia não encontrada.")
+    return dict(l)
+
+
+# ---------------------------------------------------------------------------
+# A tradução: categoria do OMIE → categoria do ERP; departamento → obra
+# ---------------------------------------------------------------------------
+def _depara(s: Session) -> dict[str, dict[str, int]]:
+    """O que foi dito na tela vence; na falta, o código do OMIE que o próprio
+    cadastro já tem (`categorias.codigo_omie`, `obras.codigo_omie_depto`)."""
+    m: dict[str, dict[str, int]] = {"CATEGORIA": {}, "DEPARTAMENTO": {}}
+    for l in s.execute(text("SELECT id, codigo_omie FROM categorias "
+                            "WHERE codigo_omie IS NOT NULL AND ativo")).all():
+        m["CATEGORIA"][str(l[1])] = l[0]
+    for l in s.execute(text("SELECT id, codigo_omie_depto FROM obras "
+                            "WHERE codigo_omie_depto IS NOT NULL")).all():
+        m["DEPARTAMENTO"][str(l[1])] = l[0]
+    for l in s.execute(text("SELECT tipo, codigo_omie, erp_id FROM sincronia_omie_depara")).all():
+        m[l[0]][str(l[1])] = l[2]
+    return m
+
+
+def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario) -> None:
+    tipo = (tipo or "").upper()
+    if tipo not in ("CATEGORIA", "DEPARTAMENTO"):
+        raise ErroValidacao("Tradução inválida.")
+    tabela = "categorias" if tipo == "CATEGORIA" else "obras"
+    if not s.execute(text(f"SELECT 1 FROM {tabela} WHERE id = :i"), {"i": int(erp_id)}).first():
+        raise ErroValidacao("Escolha para onde vai no ERP.")
+    s.execute(text("""
+        INSERT INTO sincronia_omie_depara (tipo, codigo_omie, erp_id, definido_por)
+        VALUES (:t, :c, :e, :u)
+        ON CONFLICT (tipo, codigo_omie) DO UPDATE SET erp_id = EXCLUDED.erp_id,
+               definido_por = EXCLUDED.definido_por, definido_em = now()"""),
+        {"t": tipo, "c": str(codigo_omie), "e": int(erp_id), "u": getattr(usuario, "id", None)})
+
+
+# ---------------------------------------------------------------------------
+# O que o OMIE tem desta conta
+# ---------------------------------------------------------------------------
+def _titulos_do_omie(s: Session, cc: int, desde: Optional[date]) -> list[dict[str, Any]]:
+    """Os títulos desta conta — os que estão nela, e os que foram pagos por ela."""
+    linhas = s.execute(text("""
+        SELECT t.* FROM painel.titulos t
+         WHERE t.id_conta_corrente = :cc
+            OR t.codigo_lancamento_omie IN (SELECT ncodtitulo FROM painel.movimentos
+                                             WHERE ncodcc = :cc)"""), {"cc": cc}).mappings().all()
+    saida = []
+    for l in linhas:
+        d = dict(l)
+        ref = _data(d.get("data_vencimento")) or _data(d.get("data_emissao"))
+        if desde and ref and ref < desde:
+            # vencido antes do corte só entra se tiver baixa depois dele
+            continue
+        saida.append(d)
+    return saida
+
+
+def _rateio(s: Session, codigos: list[int]) -> dict[int, list[dict[str, Any]]]:
+    m: dict[int, list[dict[str, Any]]] = {}
+    for l in s.execute(text("""SELECT * FROM painel.rateio WHERE codigo_lancamento_omie = ANY(:c)
+                               ORDER BY codigo_lancamento_omie, seq"""),
+                       {"c": codigos or [0]}).mappings().all():
+        m.setdefault(l["codigo_lancamento_omie"], []).append(dict(l))
+    return m
+
+
+def _movimentos(s: Session, codigos: list[int]) -> dict[int, list[dict[str, Any]]]:
+    m: dict[int, list[dict[str, Any]]] = {}
+    for l in s.execute(text("""SELECT * FROM painel.movimentos WHERE ncodtitulo = ANY(:c)
+                               ORDER BY ncodtitulo, id"""),
+                       {"c": codigos or [0]}).mappings().all():
+        m.setdefault(l["ncodtitulo"], []).append(dict(l))
+    return m
+
+
+def _quitado(t: dict[str, Any], movs: list[dict[str, Any]]) -> bool:
+    status = str(t.get("status_titulo") or "")
+    return bool(re.search(r"pago|recebido|conciliado|liquidado", status, re.I)) or \
+        any(str(m.get("cliquidado") or "").upper() == "S" for m in movs)
+
+
+def _forma(codigo_tipo_documento: Any) -> str:
+    t = str(codigo_tipo_documento or "").upper()
+    if "BOL" in t:
+        return "BOLETO"
+    if "PIX" in t:
+        return "PIX"
+    if any(x in t for x in ("DARF", "GPS", "GUIA", "DAS", "FGTS")):
+        return "GUIA"
+    if "DEB" in t:
+        return "DEBITO_AUTOMATICO"
+    return "TED"
+
+
+# ---------------------------------------------------------------------------
+# A rodada
+# ---------------------------------------------------------------------------
+def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
+                disparo: str = "TELA") -> dict[str, Any]:
+    """Uma rodada completa. Com `ensaio`, calcula tudo e desfaz — mostra o que
+    ACONTECERIA, sem gravar (e sem ir ao Pipefy)."""
+    cfg = _conta(s, conta_id)
+    if not cfg["ativa"] and not ensaio:
+        raise ErroValidacao("A sincronia desta conta está desligada.")
+    rodada_id = s.execute(text("""
+        INSERT INTO sincronia_omie_rodadas (conta_id, ensaio, disparo, usuario_id)
+        VALUES (:c, :e, :d, :u) RETURNING id"""),
+        {"c": conta_id, "e": ensaio, "d": disparo, "u": getattr(usuario, "id", None)}).scalar()
+    r: dict[str, Any] = {
+        "titulos_novos": 0, "titulos_atualizados": 0, "titulos_iguais": 0,
+        "titulos_removidos": 0, "baixas_novas": 0, "baixas_removidas": 0,
+        "movimentos_novos": 0, "movimentos_atualizados": 0, "movimentos_removidos": 0,
+        "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0,
+        "pendentes": [], "avisos": [], "copia_do_omie_em": copia_atualizada_em(s)}
+    ponto = s.begin_nested()
+    try:
+        solicitante = getattr(usuario, "id", None) or cfg["criado_por"]
+        if not solicitante:
+            raise ErroValidacao("Sem usuário para assinar os títulos trazidos.")
+        dp = _depara(s)
+        titulos = _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"])
+        codigos = [t["codigo_lancamento_omie"] for t in titulos]
+        rateios, movs = _rateio(s, codigos), _movimentos(s, codigos)
+        vistos_t: set[str] = set()
+        for t in titulos:
+            _um_titulo(s, cfg, t, rateios.get(t["codigo_lancamento_omie"], []),
+                       movs.get(t["codigo_lancamento_omie"], []), dp, solicitante, r, vistos_t)
+        _remover_sumidos(s, cfg, "TITULO", vistos_t, r)
+        _movimentos_sem_titulo(s, cfg, dp, solicitante, r)
+        if ensaio:
+            ponto.rollback()
+        else:
+            ponto.commit()
+            if cfg["buscar_anexos"]:
+                _anexos_do_pipefy(s, cfg, usuario, r)
+            s.execute(text("UPDATE sincronia_omie_contas SET ultima_rodada_em = now() WHERE id = :i"),
+                      {"i": conta_id})
+    except Exception as e:
+        if ponto.is_active:
+            ponto.rollback()
+        s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), erro = :e, resumo = CAST(:r AS jsonb) "
+                       "WHERE id = :i"), {"e": str(e)[:500], "r": json.dumps(r, default=str), "i": rodada_id})
+        raise
+    r["pendentes"] = r["pendentes"][:300]
+    s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), resumo = CAST(:r AS jsonb) WHERE id = :i"),
+              {"r": json.dumps(r, default=str), "i": rodada_id})
+    return r
+
+
+def _vinculo(s: Session, tipo: str, chave: str) -> Optional[dict[str, Any]]:
+    l = s.execute(text("SELECT * FROM sincronia_omie_vinculos WHERE tipo = :t AND chave_omie = :c"),
+                  {"t": tipo, "c": chave}).mappings().first()
+    return dict(l) if l else None
+
+
+def _gravar_vinculo(s: Session, tipo: str, chave: str, erp_id: int, conta_id: int,
+                    assinatura: str) -> None:
+    s.execute(text("""
+        INSERT INTO sincronia_omie_vinculos (tipo, chave_omie, erp_id, conta_id, assinatura)
+        VALUES (:t, :c, :e, :k, :a)
+        ON CONFLICT (tipo, chave_omie) DO UPDATE SET erp_id = EXCLUDED.erp_id,
+               assinatura = EXCLUDED.assinatura, atualizado_em = now()"""),
+        {"t": tipo, "c": chave, "e": erp_id, "k": conta_id, "a": assinatura})
+
+
+def _fornecedor(s: Session, codigo_cliente: Any) -> Optional[int]:
+    """O credor/cliente do OMIE no cadastro do ERP — pelo código do OMIE, pelo
+    CNPJ/CPF, ou cadastrado agora (com o que a cópia do OMIE tem)."""
+    from app.apps.erp.core.cadastros import fornecedores as svc_forn
+    from app.apps.erp.db.models.cadastros import Fornecedor
+    if not codigo_cliente:
+        return None
+    l = s.execute(text("SELECT id FROM fornecedores WHERE codigo_omie = :c"),
+                  {"c": int(codigo_cliente)}).first()
+    if l:
+        return l[0]
+    c = s.execute(text("SELECT * FROM painel.clientes WHERE codigo = :c"),
+                  {"c": int(codigo_cliente)}).mappings().first()
+    if c is None:
+        return None
+    doc = re.sub(r"\D", "", c["cnpj_cpf"] or "")
+    if doc:
+        l = s.execute(text("SELECT id FROM fornecedores WHERE cnpj_cpf = :d"), {"d": doc}).first()
+        if l:
+            s.execute(text("UPDATE fornecedores SET codigo_omie = :c WHERE id = :i AND codigo_omie IS NULL"),
+                      {"c": int(codigo_cliente), "i": l[0]})
+            return l[0]
+    if len(doc) not in (11, 14):
+        return None
+    with s.begin_nested():
+        f = svc_forn.criar(s, {"tipo_pessoa": "PF" if len(doc) == 11 else "PJ", "cnpj_cpf": doc,
+                               "razao_social": (c["razao_social"] or c["nome_fantasia"] or doc).strip(),
+                               "origem": "OMIE"}, None)
+        s.flush()
+        f.codigo_omie = int(codigo_cliente)
+    return f.id
+
+
+def _tipo_do_titulo(s: Session, categoria_id: int, natureza: str) -> str:
+    from app.apps.erp.core.titulos.derivacao import _PREFERENCIA
+    from app.apps.erp.db.models.cadastros import Categoria
+    if natureza == "R":
+        return "T2_SERVICO_NFSE"         # o mesmo do título a receber do ERP
+    cat = s.get(Categoria, categoria_id)
+    permitidos = [t.value if hasattr(t, "value") else str(t) for t in (cat.tipos_permitidos or [])]
+    for t in _PREFERENCIA:
+        if not permitidos or t.value in permitidos:
+            return t.value
+    return "T1_MATERIAL_NFE"
+
+
+def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
+               movs: list[dict[str, Any]], dp, solicitante: int, r: dict[str, Any],
+               vistos: set[str]) -> None:
+    codigo = t["codigo_lancamento_omie"]
+    chave = str(codigo)
+    sp = str(t.get("numero_documento") or "").strip() or f"OMIE-{codigo}"
+    rot = f"{sp} ({'a receber' if t['natureza'] == 'R' else 'a pagar'}, {_dec(t.get('valor_documento'))})"
+    cat_id = dp["CATEGORIA"].get(str(t.get("codigo_categoria") or ""))
+    deps = [(dp["DEPARTAMENTO"].get(str(x.get("ccoddep") or "")), x) for x in rateio]
+    falta = []
+    if not cat_id:
+        falta.append(f"categoria {t.get('codigo_categoria') or '(vazia)'}")
+    if not rateio:
+        falta.append("sem departamento (obra) no OMIE")
+    elif any(o is None for o, _ in deps):
+        falta.append("departamento " + ", ".join(str(x.get("ccoddep")) for o, x in deps if o is None))
+    if falta:
+        vistos.add(chave)              # não remove o que já existe por causa disso
+        r["pendentes"].append({"sp": rot, "falta": "; ".join(falta)})
+        return
+    forn = _fornecedor(s, t.get("codigo_cliente_fornecedor"))
+    if not forn:
+        vistos.add(chave)
+        r["pendentes"].append({"sp": rot, "falta": "fornecedor sem CNPJ/CPF na cópia do OMIE"})
+        return
+    vistos.add(chave)
+    bruto = _dec(t.get("valor_documento"))
+    ret = {"IRRF": _dec(t.get("valor_ir")), "ISS": _dec(t.get("valor_iss")),
+           "INSS": _dec(t.get("valor_inss")),
+           "PCC": _dec(t.get("valor_pis")) + _dec(t.get("valor_cofins")) + _dec(t.get("valor_csll"))}
+    total_ret = sum(ret.values(), Decimal("0.00"))
+    liquido = (bruto - total_ret).quantize(_CENT)
+    venc = _data(t.get("data_vencimento")) or _data(t.get("data_emissao")) or date.today()
+    emissao = _data(t.get("data_emissao"))
+    quitado = _quitado(t, movs)
+    cancelado = "CANCEL" in str(t.get("status_titulo") or "").upper()
+    desejo = {"sp": sp, "natureza": t["natureza"], "fornecedor": forn, "categoria": cat_id,
+              "bruto": str(bruto), "ret": {k: str(v) for k, v in ret.items()},
+              "venc": str(venc), "emissao": str(emissao), "obs": t.get("observacao") or "",
+              "rateio": [(o, str(x.get("nperdep")), str(x.get("nvaldep"))) for o, x in deps],
+              "forma": _forma(t.get("codigo_tipo_documento")), "cancelado": cancelado,
+              "status": t.get("status_titulo"),
+              "movs": [(m.get("ddtpagamento"), str(m.get("nvalpago")), m.get("ncodcc"),
+                        m.get("cliquidado")) for m in movs]}
+    ass = _assinatura(desejo)
+    v = _vinculo(s, "TITULO", chave)
+    if v and v["assinatura"] == ass:
+        r["titulos_iguais"] += 1
+        return
+    titulo_id = _gravar_titulo(s, cfg, v["erp_id"] if v else None, t, desejo, liquido, total_ret,
+                               ret, venc, emissao, deps, solicitante)
+    _gravar_vinculo(s, "TITULO", chave, titulo_id, cfg["id"], ass)
+    _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r)
+    _ajustar_situacao(s, titulo_id, quitado, cancelado)
+    r["titulos_atualizados" if v else "titulos_novos"] += 1
+
+
+def _numero_sp_livre(s: Session, sp: str, t: dict[str, Any], titulo_id: Optional[int]) -> str:
+    parcela = str(t.get("numero_parcela") or "").strip()
+    candidato = sp
+    if parcela and parcela not in ("1", "001", "1/1", "001/001"):
+        candidato = f"{sp}-{parcela}"
+    dono = s.execute(text("SELECT id FROM titulos WHERE numero_sp = :n"), {"n": candidato}).first()
+    if dono and dono[0] != titulo_id:
+        candidato = f"{candidato}-OMIE{t['codigo_lancamento_omie']}"
+    return candidato
+
+
+def _gravar_titulo(s: Session, cfg, titulo_id, t, desejo, liquido, total_ret, ret, venc,
+                   emissao, deps, solicitante) -> int:
+    from app.apps.erp.db.models.cadastros import Categoria, Obra
+    from app.apps.erp.db.models.financeiro import (
+        EspecieTitulo, Parcela, Rateio, Retencao, StatusParcela, StatusTitulo, Titulo,
+        TipoRetencao,
+    )
+    from app.apps.erp.db.models.cadastros import FormaPagamento, TipoTitulo
+    cat = s.get(Categoria, desejo["categoria"])
+    descricao = (desejo["obs"] or "").strip() or \
+        f"{cat.descricao} — {desejo['sp']} (OMIE)"
+    competencia = (emissao or venc).replace(day=1)
+    card = numero_do_card(desejo["sp"])
+    if titulo_id:
+        tit = s.get(Titulo, titulo_id)
+    else:
+        tit = Titulo(numero_sp=_numero_sp_livre(s, desejo["sp"], t, None),
+                     solicitante_id=solicitante, origem=ORIGEM,
+                     status=StatusTitulo.APROVADO, valor_retencoes=0)
+        s.add(tit)
+    tit.tipo = TipoTitulo(_tipo_do_titulo(s, cat.id, desejo["natureza"]))
+    tit.especie = EspecieTitulo.RECEBER if desejo["natureza"] == "R" else EspecieTitulo.PAGAR
+    tit.fornecedor_id = desejo["fornecedor"]
+    if desejo["natureza"] == "R":
+        tit.cliente_id = desejo["fornecedor"]
+    tit.descricao = descricao[:2000]
+    tit.valor_bruto = Decimal(desejo["bruto"])
+    tit.valor_retencoes = total_ret
+    tit.valor_liquido = liquido
+    tit.competencia = competencia
+    tit.data_emissao_doc = emissao
+    tit.categoria_id = cat.id
+    tit.forma_pagamento = FormaPagamento(desejo["forma"])
+    tit.codigo_omie = t["codigo_lancamento_omie"]
+    tit.ref_pipefy = card
+    tit.dedutivel = True
+    if not tit.aprovado_em:
+        tit.aprovado_em = datetime.now(timezone.utc)
+    s.flush()
+    # parcela única (no OMIE cada parcela é um título), rateio e retenções
+    # refeitos do zero a cada mudança — eles são do OMIE, não do ERP
+    s.execute(text("DELETE FROM rateios WHERE titulo_id = :i"), {"i": tit.id})
+    s.execute(text("DELETE FROM retencoes WHERE titulo_id = :i"), {"i": tit.id})
+    par = s.execute(text("SELECT id FROM parcelas WHERE titulo_id = :i ORDER BY numero LIMIT 1"),
+                    {"i": tit.id}).first()
+    if par:
+        s.execute(text("UPDATE parcelas SET vencimento = :v, valor = :x WHERE id = :p"),
+                  {"v": venc, "x": liquido, "p": par[0]})
+    else:
+        s.add(Parcela(titulo_id=tit.id, numero=1, vencimento=venc, valor=liquido,
+                      status=StatusParcela.ABERTA))
+    soma, linhas = Decimal("0.00"), []
+    total_pct = sum((_dec(x.get("nperdep")) for _, x in deps), Decimal("0")) or Decimal("100")
+    for i, (obra_id, x) in enumerate(deps):
+        if i == len(deps) - 1:
+            val = liquido - soma
+        else:
+            val = (liquido * _dec(x.get("nperdep")) / total_pct).quantize(_CENT)
+        soma += val
+        linhas.append(Rateio(titulo_id=tit.id, obra_id=obra_id, valor=val,
+                             percentual=(val / liquido * 100).quantize(Decimal("0.0001"))
+                             if liquido else Decimal("0")))
+    for l in linhas:
+        s.add(l)
+    for tipo, val in ret.items():
+        if val > 0:
+            s.add(Retencao(titulo_id=tit.id, tipo=TipoRetencao(tipo), base_calculo=tit.valor_bruto,
+                           aliquota=(val / tit.valor_bruto * 100).quantize(Decimal("0.01"))
+                           if tit.valor_bruto else Decimal("0"), valor=val))
+    if linhas:
+        obra = s.get(Obra, linhas[0].obra_id)
+        tit.empresa_id = obra.empresa_id if obra else None
+    s.flush()
+    registrar_evento(s, "titulo", tit.id,
+                     "ATUALIZADO_PELO_OMIE" if titulo_id else "TRAZIDO_DO_OMIE",
+                     {"sp": desejo["sp"], "codigo_omie": t["codigo_lancamento_omie"],
+                      "status_omie": desejo["status"]}, None)
+    return tit.id
+
+
+def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, Any]],
+            forma: str, r: dict[str, Any]) -> None:
+    """As baixas do título como o OMIE as tem — as que sumiram lá saem daqui,
+    menos as já conciliadas no ERP (essas viram aviso)."""
+    from app.apps.erp.db.models.cadastros import FormaPagamento
+    from app.apps.erp.db.models.financeiro import Pagamento
+    par = s.execute(text("SELECT id FROM parcelas WHERE titulo_id = :i ORDER BY numero LIMIT 1"),
+                    {"i": titulo_id}).first()
+    desejadas: dict[str, dict[str, Any]] = {}
+    for m in movs:
+        pago, dia = _dec(m.get("nvalpago")), _data(m.get("ddtpagamento"))
+        if pago <= 0 or dia is None:
+            continue
+        chave = f"{codigo}|{dia}|{pago}|{m.get('ncodcc') or ''}"
+        desejadas[chave] = {"dia": dia, "pago": pago, "cc": m.get("ncodcc")}
+    atuais = {l[0]: l[1] for l in s.execute(text(
+        "SELECT chave_omie, erp_id FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' "
+        "AND chave_omie LIKE :p"), {"p": f"{codigo}|%"}).all()}
+    for chave, pag_id in atuais.items():
+        if chave in desejadas:
+            continue
+        conc = s.execute(text("SELECT 1 FROM conciliacoes WHERE pagamento_id = :p "
+                              "AND desfeita_em IS NULL"), {"p": pag_id}).first()
+        if conc:
+            r["avisos"].append(f"Baixa {chave} sumiu no OMIE, mas já está conciliada no ERP — "
+                               "confira.")
+            continue
+        s.execute(text("DELETE FROM pagamentos WHERE id = :p"), {"p": pag_id})
+        s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' AND chave_omie = :c"),
+                  {"c": chave})
+        r["baixas_removidas"] += 1
+    for chave, d in desejadas.items():
+        if chave in atuais:
+            continue
+        conta = cfg["conta_bancaria_id"] if d["cc"] == cfg["codigo_omie_cc"] else None
+        if conta is None and d["cc"]:
+            l = s.execute(text("SELECT id FROM contas_bancarias WHERE codigo_omie = :c"),
+                          {"c": d["cc"]}).first()
+            conta = l[0] if l else None
+        if conta is None:
+            r["avisos"].append(f"Baixa de {d['pago']} em {d['dia']:%d/%m/%Y} saiu de uma conta do "
+                               f"OMIE que não está no ERP — o título fica pago sem essa baixa.")
+            continue
+        p = Pagamento(parcela_id=par[0], conta_bancaria_id=conta, data_pagamento=d["dia"],
+                      valor_pago=d["pago"], meio=FormaPagamento(forma), executado_por_robo=True)
+        s.add(p)
+        s.flush()
+        _gravar_vinculo(s, "BAIXA", chave, p.id, cfg["id"], chave)
+        r["baixas_novas"] += 1
+
+
+def _ajustar_situacao(s: Session, titulo_id: int, quitado: bool, cancelado: bool) -> None:
+    pago = s.execute(text("""SELECT COALESCE(sum(pg.valor_pago), 0) FROM pagamentos pg
+                             JOIN parcelas p ON p.id = pg.parcela_id WHERE p.titulo_id = :i"""),
+                     {"i": titulo_id}).scalar() or 0
+    liquido = s.execute(text("SELECT valor_liquido FROM titulos WHERE id = :i"),
+                        {"i": titulo_id}).scalar() or 0
+    if cancelado:
+        st, sp = "CANCELADO", "CANCELADA"
+    elif quitado or (liquido and Decimal(pago) >= Decimal(liquido) - _CENT):
+        st, sp = "PAGO", "PAGA"
+    elif Decimal(pago) > 0:
+        st, sp = "PAGO_PARCIAL", "ABERTA"
+    else:
+        st, sp = "APROVADO", "ABERTA"
+    s.execute(text("UPDATE titulos SET status = CAST(:s AS status_titulo) WHERE id = :i"),
+              {"s": st, "i": titulo_id})
+    s.execute(text("UPDATE parcelas SET status = CAST(:s AS status_parcela) WHERE titulo_id = :i"),
+              {"s": sp, "i": titulo_id})
+
+
+def _remover_sumidos(s: Session, cfg, tipo: str, vistos: set[str], r: dict[str, Any]) -> None:
+    """Título que estava no ERP pela sincronia e não existe mais no OMIE (foi
+    excluído lá): é CANCELADO aqui, com o motivo — não apagado, porque pode ter
+    sido conciliado ou consultado."""
+    for l in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
+                            "WHERE tipo = :t AND conta_id = :c"),
+                       {"t": tipo, "c": cfg["id"]}).all():
+        if l[0] in vistos:
+            continue
+        s.execute(text("UPDATE titulos SET status = 'CANCELADO' WHERE id = :i AND status <> 'CANCELADO'"),
+                  {"i": l[1]})
+        s.execute(text("UPDATE parcelas SET status = 'CANCELADA' WHERE titulo_id = :i"), {"i": l[1]})
+        s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE tipo = :t AND chave_omie = :c"),
+                  {"t": tipo, "c": l[0]})
+        registrar_evento(s, "titulo", l[1], "CANCELADO",
+                         {"motivo": "o título não existe mais no OMIE (sincronia)"}, None)
+        r["titulos_removidos"] += 1
+
+
+# ---------------------------------------------------------------------------
+# Transferências, tarifas e o resto do que entra e sai SEM título
+# ---------------------------------------------------------------------------
+def _tipo_do_movimento(s: Session, categoria_id: Optional[int], transferencia: bool,
+                       natureza: str) -> str:
+    from app.apps.erp.core.titulos.receber import TIPOS_MOVIMENTO
+    if transferencia:
+        return "TRANSFERENCIA"
+    if categoria_id:
+        cod = s.execute(text("SELECT codigo FROM categorias WHERE id = :i"),
+                        {"i": categoria_id}).scalar() or ""
+        for tipo, (_r, conta, origem, destino) in TIPOS_MOVIMENTO.items():
+            if cod == conta and ((natureza == "P") == origem):
+                return tipo
+    return "TARIFA" if natureza == "P" else "RENDIMENTO"
+
+
+def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, Any]) -> None:
+    from app.apps.erp.db.models.financeiro import Movimentacao
+    linhas = s.execute(text("""
+        SELECT m.*, c.transferencia, c.descricao AS categoria_omie, cli.razao_social
+          FROM painel.movimentos_sem_titulo m
+          LEFT JOIN painel.cat c ON c.codigo = m.ccodcateg
+          LEFT JOIN painel.clientes cli ON cli.codigo = m.ncodcliente
+         WHERE m.ncodcc = :cc"""), {"cc": cfg["codigo_omie_cc"]}).mappings().all()
+    vistos: set[str] = set()
+    for m in linhas:
+        dia = _data(m["ddtpagamento"]) or _data(m["ddtregistro"])
+        valor = abs(_dec(m["nvalpago"]) or _dec(m["nvalliquido"]) or _dec(m["nvalortitulo"]))
+        if dia is None or valor <= 0:
+            continue
+        if cfg["desde"] and dia < cfg["desde"]:
+            continue
+        bruto = {}
+        try:
+            bruto = json.loads(m.get("bruto") or "{}").get("detalhes") or {}
+        except Exception:
+            bruto = {}
+        cod = bruto.get("nCodMovCC") or bruto.get("nCodLanc")
+        chave = f"MOV{cod}" if cod else f"MOV|{m['ncodcc']}|{dia}|{valor}|{m['ccodcateg']}|{m['cnatureza']}"
+        vistos.add(chave)
+        transf = str(m["transferencia"] or "").upper() == "S"
+        cat_id = dp["CATEGORIA"].get(str(m["ccodcateg"] or ""))
+        if not cat_id and not transf:
+            r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
+                                   "falta": f"categoria {m['ccodcateg'] or '(vazia)'}"})
+            continue
+        natureza = str(m["cnatureza"] or "P").upper()
+        desejo = {"dia": str(dia), "valor": str(valor), "cat": cat_id, "nat": natureza,
+                  "transf": transf, "obs": bruto.get("cObs") or bruto.get("cObservacao") or ""}
+        ass = _assinatura(desejo)
+        v = _vinculo(s, "MOVIMENTO", chave)
+        if v and v["assinatura"] == ass:
+            continue
+        tipo = _tipo_do_movimento(s, cat_id, transf, natureza)
+        descricao = (desejo["obs"] or f"{m['categoria_omie'] or tipo} (OMIE)")[:500]
+        if v:
+            mov = s.get(Movimentacao, v["erp_id"])
+        else:
+            mov = Movimentacao(criado_por=solicitante)
+            s.add(mov)
+        mov.tipo = tipo
+        mov.conta_origem_id = cfg["conta_bancaria_id"] if natureza == "P" else None
+        mov.conta_destino_id = cfg["conta_bancaria_id"] if natureza == "R" else None
+        mov.sentido = "SAIDA" if natureza == "P" else "ENTRADA"
+        mov.valor = valor
+        mov.data_movimento = dia
+        mov.descricao = descricao
+        mov.categoria_id = cat_id
+        mov.contraparte = (m["razao_social"] or ("outra conta (OMIE)" if transf else None))
+        s.flush()
+        _gravar_vinculo(s, "MOVIMENTO", chave, mov.id, cfg["id"], ass)
+        r["movimentos_atualizados" if v else "movimentos_novos"] += 1
+    for l in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
+                            "WHERE tipo = 'MOVIMENTO' AND conta_id = :c"), {"c": cfg["id"]}).all():
+        if l[0] in vistos:
+            continue
+        conc = s.execute(text("SELECT extrato_saida_id, extrato_entrada_id FROM movimentacoes "
+                              "WHERE id = :i"), {"i": l[1]}).first()
+        if conc and (conc[0] or conc[1]):
+            r["avisos"].append(f"Movimento {l[0]} sumiu no OMIE, mas está conciliado no ERP — confira.")
+            continue
+        s.execute(text("DELETE FROM movimentacoes WHERE id = :i"), {"i": l[1]})
+        s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE tipo = 'MOVIMENTO' AND chave_omie = :c"),
+                  {"c": l[0]})
+        r["movimentos_removidos"] += 1
+
+
+# ---------------------------------------------------------------------------
+# Os anexos do Pipefy — uma vez por título, com teto por rodada
+# ---------------------------------------------------------------------------
+def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any]) -> None:
+    from app.apps.erp.core.importadores import pipefy_cards
+    pendentes = s.execute(text("""
+        SELECT v.chave_omie, v.erp_id, t.ref_pipefy
+          FROM sincronia_omie_vinculos v JOIN titulos t ON t.id = v.erp_id
+         WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NULL
+           AND t.ref_pipefy IS NOT NULL
+         ORDER BY v.criado_em LIMIT :n"""), {"c": cfg["id"], "n": ANEXOS_POR_RODADA}).all()
+    if not pendentes:
+        return
+    try:
+        pipefy_cards._token()
+    except Exception as e:
+        r["avisos"].append(f"Anexos do Pipefy não buscados: {e}")
+        return
+    por_card: dict[str, list[tuple[str, int]]] = {}
+    for chave, titulo_id, card in pendentes:
+        por_card.setdefault(card, []).append((chave, titulo_id))
+    for card, titulos in por_card.items():
+        try:
+            achados = pipefy_cards.buscar_cards([card])
+            r["anexos_cards"] += 1
+            campos = pipefy_cards._mapa_campos(achados[0]) if achados else {}
+            for chave, titulo_id in titulos:
+                with s.begin_nested():
+                    trazidos = pipefy_cards.baixar_anexos_do_card(s, campos, titulo_id, usuario) \
+                        if campos else []
+                r["anexos_arquivos"] += len([x for x in trazidos if not x.get("erro")])
+                r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
+                s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() "
+                               "WHERE tipo = 'TITULO' AND chave_omie = :c"), {"c": chave})
+            s.commit()
+        except Exception as e:
+            logger.warning("Sincronia OMIE: card %s do Pipefy falhou (%s)", card, e)
+            r["anexos_falhas"] += 1
+
+
+# ---------------------------------------------------------------------------
+# A CONFERÊNCIA — os números dos dois lados, mês a mês
+# ---------------------------------------------------------------------------
+def conferencia(s: Session, conta_id: int) -> dict[str, Any]:
+    """O que saiu e entrou NESTA conta, mês a mês, segundo o OMIE (a cópia) e
+    segundo o ERP. É a tela que diz se a sincronia está fiel: as duas colunas
+    têm de bater; onde não batem, há pendência ou aviso explicando."""
+    cfg = _conta(s, conta_id)
+    cc, conta = cfg["codigo_omie_cc"], cfg["conta_bancaria_id"]
+    desde = cfg["desde"]
+    meses: dict[str, dict[str, Decimal]] = {}
+
+    def soma(mes: str, campo: str, valor: Decimal) -> None:
+        meses.setdefault(mes, {k: Decimal("0.00") for k in
+                               ("omie_entra", "omie_sai", "erp_entra", "erp_sai")})[campo] += valor
+
+    for m in s.execute(text("""
+            SELECT ddtpagamento, nvalpago, cnatureza FROM painel.movimentos WHERE ncodcc = :cc
+            UNION ALL
+            SELECT ddtpagamento, nvalpago, cnatureza FROM painel.movimentos_sem_titulo
+             WHERE ncodcc = :cc"""), {"cc": cc}).all():
+        dia, valor = _data(m[0]), abs(_dec(m[1]))
+        if dia is None or valor <= 0 or (desde and dia < desde):
+            continue
+        soma(f"{dia:%Y-%m}", "omie_entra" if str(m[2]).upper() == "R" else "omie_sai", valor)
+    for m in s.execute(text("""
+            SELECT pg.data_pagamento, pg.valor_pago, t.especie FROM pagamentos pg
+              JOIN parcelas p ON p.id = pg.parcela_id JOIN titulos t ON t.id = p.titulo_id
+             WHERE pg.conta_bancaria_id = :c"""), {"c": conta}).all():
+        if desde and m[0] < desde:
+            continue
+        soma(f"{m[0]:%Y-%m}", "erp_entra" if str(m[2]) == "RECEBER" else "erp_sai", _dec(m[1]))
+    for m in s.execute(text("""
+            SELECT data_movimento, valor, conta_origem_id, conta_destino_id FROM movimentacoes
+             WHERE conta_origem_id = :c OR conta_destino_id = :c"""), {"c": conta}).all():
+        if desde and m[0] < desde:
+            continue
+        soma(f"{m[0]:%Y-%m}", "erp_sai" if m[2] == conta else "erp_entra", _dec(m[1]))
+    linhas, saldo_omie, saldo_erp = [], cfg["saldo_inicial"] or Decimal("0"), \
+        cfg["saldo_inicial"] or Decimal("0")
+    for mes in sorted(meses):
+        x = meses[mes]
+        saldo_omie += x["omie_entra"] - x["omie_sai"]
+        saldo_erp += x["erp_entra"] - x["erp_sai"]
+        linhas.append({"mes": mes, **{k: float(v) for k, v in x.items()},
+                       "diferenca": float((x["erp_entra"] - x["erp_sai"])
+                                          - (x["omie_entra"] - x["omie_sai"])),
+                       "saldo_omie": float(saldo_omie), "saldo_erp": float(saldo_erp)})
+    return {"linhas": linhas, "saldo_inicial": float(cfg["saldo_inicial"] or 0),
+            "tem_saldo_inicial": cfg["saldo_inicial"] is not None,
+            "copia_do_omie_em": copia_atualizada_em(s)}
+
+
+def rodadas(s: Session, conta_id: int, limite: int = 15) -> list[dict[str, Any]]:
+    return [{"id": l["id"], "inicio": str(l["inicio"]), "fim": str(l["fim"]) if l["fim"] else None,
+             "ensaio": l["ensaio"], "disparo": l["disparo"], "resumo": l["resumo"],
+             "erro": l["erro"]}
+            for l in s.execute(text("""SELECT * FROM sincronia_omie_rodadas WHERE conta_id = :c
+                                       ORDER BY id DESC LIMIT :n"""),
+                               {"c": conta_id, "n": limite}).mappings().all()]
+
+
+def pendencias_de_traducao(s: Session, conta_id: int) -> dict[str, list[dict[str, Any]]]:
+    """As categorias e os departamentos do OMIE que esta conta usa e que o ERP
+    ainda não sabe traduzir — com quantos títulos cada um trava."""
+    cfg = _conta(s, conta_id)
+    dp = _depara(s)
+    cc = cfg["codigo_omie_cc"]
+    cats = s.execute(text("""
+        SELECT x.codigo, c.descricao, count(*) AS quantos FROM (
+            SELECT codigo_categoria AS codigo FROM painel.titulos WHERE id_conta_corrente = :cc
+            UNION ALL
+            SELECT ccodcateg FROM painel.movimentos_sem_titulo WHERE ncodcc = :cc
+        ) x LEFT JOIN painel.cat c ON c.codigo = x.codigo
+        WHERE x.codigo IS NOT NULL AND COALESCE(c.transferencia, '') <> 'S'
+        GROUP BY x.codigo, c.descricao ORDER BY count(*) DESC"""), {"cc": cc}).mappings().all()
+    deps = s.execute(text("""
+        SELECT r.ccoddep AS codigo, max(r.cdesdep) AS descricao, count(*) AS quantos
+          FROM painel.rateio r JOIN painel.titulos t
+            ON t.codigo_lancamento_omie = r.codigo_lancamento_omie
+         WHERE t.id_conta_corrente = :cc AND r.ccoddep IS NOT NULL
+         GROUP BY r.ccoddep ORDER BY count(*) DESC"""), {"cc": cc}).mappings().all()
+    return {
+        "categorias": [{**dict(c), "erp_id": dp["CATEGORIA"].get(str(c["codigo"]))} for c in cats],
+        "departamentos": [{**dict(d), "erp_id": dp["DEPARTAMENTO"].get(str(d["codigo"]))}
+                          for d in deps]}
+
+
+def encerrar(s: Session, conta_id: int, usuario) -> dict[str, Any]:
+    """O CORTE: desliga a sincronia e os títulos espelhados passam a ser do ERP
+    (voltam para a agenda de pagamentos, aceitam baixa). Daqui em diante, esta
+    conta é operada no ERP."""
+    cfg = _conta(s, conta_id)
+    n = s.execute(text("""UPDATE titulos SET origem = :novo WHERE origem = :velho
+                          AND id IN (SELECT erp_id FROM sincronia_omie_vinculos
+                                      WHERE tipo = 'TITULO' AND conta_id = :c)"""),
+                  {"novo": ORIGEM_APOS_O_CORTE, "velho": ORIGEM, "c": conta_id}).rowcount
+    s.execute(text("UPDATE sincronia_omie_contas SET ativa = FALSE WHERE id = :i"), {"i": conta_id})
+    registrar_evento(s, "conta_bancaria", cfg["conta_bancaria_id"], "SINCRONIA_OMIE_ENCERRADA",
+                     {"titulos_que_passam_ao_erp": n}, getattr(usuario, "id", None))
+    return {"titulos": n}
+
+
+# ---------------------------------------------------------------------------
+# A RODADA DE TODO DIA — depois de o Painel atualizar a cópia do OMIE (de
+# madrugada) e antes das batidas do ponto das 7h (regra do dono: rotina pesada
+# se abstém das batidas). O relógio só ENFILEIRA; quem roda é a fila de
+# trabalhos em segundo plano, fora de qualquer requisição.
+# ---------------------------------------------------------------------------
+HORA_DA_RODADA = (6, 40)
+_ja_enfileirou = {"dia": None}
+
+
+def tique_do_relogio() -> None:
+    from app.apps.erp.core.agente_dp import agora_local
+    from app.apps.erp.core.comum import tarefas
+    from app.apps.erp.db.database import get_session
+    agora = agora_local()
+    if (agora.hour, agora.minute) < HORA_DA_RODADA or _ja_enfileirou["dia"] == agora.date():
+        return
+    _ja_enfileirou["dia"] = agora.date()
+    with get_session() as s:
+        if not disponivel(s)["migracao"]:
+            return
+        ativas = s.execute(text("SELECT count(*) FROM sincronia_omie_contas WHERE ativa")).scalar()
+        ja = s.execute(text("SELECT 1 FROM sincronia_omie_rodadas WHERE disparo = 'RELOGIO' "
+                            "AND inicio >= date_trunc('day', now())")).first()
+        if ativas and not ja:
+            tarefas.enfileirar_unico(s, "sincronia_omie", {},
+                                     rotulo="Sincronia OMIE → ERP (conta piloto)")
+            s.commit()
+
+
+def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
+    """Executor da fila: uma rodada por conta ligada."""
+    saida = {}
+    for (conta_id,) in s.execute(text("SELECT id FROM sincronia_omie_contas WHERE ativa "
+                                      "ORDER BY id")).all():
+        try:
+            r = sincronizar(s, conta_id, None, disparo="RELOGIO")
+            s.commit()
+            saida[str(conta_id)] = {k: v for k, v in r.items() if k not in ("pendentes", "avisos")}
+        except Exception as e:  # noqa: BLE001 — uma conta não derruba a outra
+            s.rollback()
+            logger.exception("Sincronia OMIE: a rodada da conta %s falhou", conta_id)
+            saida[str(conta_id)] = {"erro": str(e)[:300]}
+    return saida

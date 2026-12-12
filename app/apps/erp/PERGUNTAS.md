@@ -3964,3 +3964,21 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   pessoa decide.
 - "Quem estava no cargo X antes de juntar?" — a trilha `CARGOS_JUNTADOS`
   guarda os ids das pessoas movidas.
+
+## A conta piloto sincronizada com o OMIE (12/12/2026)
+
+- O ERP e o OMIE batem na conta piloto? Em que mês não batem, e por quanto?
+  *(a conferência mês a mês; "bater" = entradas e saídas da conta nos dois)*
+- Quais títulos do OMIE ainda não entraram no ERP, e por quê? *(pendências de
+  tradução de categoria ou departamento)*
+- Quanto foi gasto em tarifa bancária na conta piloto este mês? *("este mês" =
+  data do movimento; movimentações tipo TARIFA da conta)*
+- Quais títulos da conta piloto vieram sem anexo do Pipefy? *(título com
+  `ref_pipefy` e nenhum anexo)*
+- Quando foi a última sincronia, e o que ela trouxe? *(as rodadas)*
+- Qual o saldo da conta piloto segundo o ERP? *(saldo de abertura informado +
+  entradas − saídas; **só vale a partir do dia informado** e só se o saldo de
+  abertura tiver sido digitado)*
+- **Ainda não sabe:** o saldo do banco de verdade em cada dia — o ERP só sabe o
+  que o OMIE lançou e o saldo de abertura digitado. Para o saldo do banco,
+  falta importar o extrato (OFX) na conciliação.

@@ -163,6 +163,10 @@ def adicionar_parcelas(s: Session, lote_id: int, parcela_ids: list[int],
         if p.status == StatusParcela.PAGA:
             recusadas.append({"parcela_id": pid, "motivo": f"{p.titulo.numero_sp} já está paga"})
             continue
+        from app.apps.erp.core.titulos.sincronia_omie import MOTIVO_SEM_PAGAR, espelhado
+        if espelhado(p.titulo):
+            recusadas.append({"parcela_id": pid, "motivo": f"{p.titulo.numero_sp}: {MOTIVO_SEM_PAGAR}"})
+            continue
         if p.titulo.status not in (StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL):
             recusadas.append({"parcela_id": pid,
                               "motivo": f"{p.titulo.numero_sp} está {p.titulo.status.value} — "
@@ -299,6 +303,7 @@ def parcelas_por_sp(s: Session, numeros_sp: list[str]) -> dict[str, Any]:
                     "credor": t.fornecedor.razao_social, "valor": float(p.valor),
                     "vencimento": p.vencimento.isoformat(),
                     "status_titulo": t.status.value,
-                    "elegivel": t.status in (StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL),
+                    "elegivel": (t.status in (StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL)
+                                 and (t.origem or "") != "OMIE_SINCRONIA"),
                 })
     return {"parcelas": encontrados, "nao_encontrados": nao_encontrados}

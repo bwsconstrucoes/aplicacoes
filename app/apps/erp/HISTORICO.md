@@ -44,6 +44,18 @@ serviço. Contas a pagar completo; Pessoal, Empreitas e Locações em uso;
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### ⚑ 12/12/2026 — (chat do Financeiro) SINCRONIA OMIE → ERP; MIGRAÇÃO 145 (registro entre áreas)
+
+- **Migração 145**: `sincronia_omie_contas`, `_depara`, `_vinculos`, `_rodadas`.
+- `routes.py`: aba "Sincronia OMIE" no menu Financeiro (ação `importar`) e
+  filtro na agenda de pagamentos (título `origem = OMIE_SINCRONIA` fora).
+- `core/comum/trabalhos.py`: registra a tarefa `sincronia_omie` e o relógio
+  (todo dia às 6h40).
+- **Lê (só lê) o schema `painel`** — a cópia do OMIE do Painel. Quem mudar as
+  tabelas `painel.titulos`, `rateio`, `movimentos`, `movimentos_sem_titulo`,
+  `cat`, `clientes`, `contas_correntes` precisa olhar `core/titulos/sincronia_omie.py`.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 12/12/2026.
+
 ### ⚑ 24/11/2026 — A TRAVA DA COMPRA POR FORA NASCE LIGADA, E O RECEBIMENTO GRAVA NOTA (registro entre áreas — FINANCEIRO, LEIA)
 
 Duas mudanças do chat de Suprimentos que o **Financeiro** vai sentir:
