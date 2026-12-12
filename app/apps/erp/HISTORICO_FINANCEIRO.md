@@ -37,9 +37,10 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 12/12/2026 — A SINCRONIA OMIE → ERP DA CONTA PILOTO (no ramo, NÃO publicado; MIGRAÇÃO 145)
+### 12/12/2026 — A SINCRONIA OMIE → ERP DA CONTA PILOTO — ✔ PUBLICADO em 12/12 (MIGRAÇÃO 145: confirmar que ele apertou o botão)
 
-**O que espera dele:** (1) o "pode" para publicar e apertar o botão da 145;
+**O que espera dele:** (1) apertar "Aplicar atualizações do banco" (145) —
+sem isso a tela da Sincronia avisa que falta a atualização;
 (2) dizer QUAL conta corrente é a piloto e, se quiser, o saldo do banco no dia
 de início; (3) na primeira rodada, traduzir as categorias e departamentos que
 aparecerem e conferir o mês a mês contra o OMIE.
