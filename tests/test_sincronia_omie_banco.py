@@ -28,9 +28,21 @@ from app.apps.erp.db.models.cadastros import (
 pytestmark = pytest.mark.banco
 
 CC = 900111
-HOJE = date.today()
-PAGO_EM = HOJE - timedelta(days=3)
-VENCE = HOJE + timedelta(days=20)
+
+
+# As datas são lidas NA HORA do uso (tests/test_suite_nao_depende_do_relogio.py):
+# calculadas no topo do arquivo, discordariam do ERP numa rodada que virasse a
+# meia-noite.
+def _hoje() -> date:
+    return date.today()
+
+
+def _pago_em() -> date:
+    return _hoje() - timedelta(days=3)
+
+
+def _vence() -> date:
+    return _hoje() + timedelta(days=20)
 
 
 def br(d: date) -> str:
@@ -82,9 +94,11 @@ def cenario(sessao_real):
     s.add_all([obra, cat, tarifa, conta])
     s.flush()
     s.execute(text("""
-      INSERT INTO painel.contas_correntes VALUES (:cc, 'Bradesco piloto', '237', '1', '999', 'N');
-      INSERT INTO painel.clientes VALUES (55, 'Casa do Construtor Ltda', NULL, '11.222.333/0001-81');
-      INSERT INTO painel.cat VALUES ('2.01.01', 'Material de obra', 'N'),
+      INSERT INTO painel.contas_correntes (codigo, descricao, codigo_banco, agencia, numero_conta, inativa)
+             VALUES (:cc, 'Bradesco piloto', '237', '1', '999', 'N');
+      INSERT INTO painel.clientes (codigo, razao_social, nome_fantasia, cnpj_cpf)
+             VALUES (55, 'Casa do Construtor Ltda', NULL, '11.222.333/0001-81');
+      INSERT INTO painel.cat (codigo, descricao, transferencia) VALUES ('2.01.01', 'Material de obra', 'N'),
                                     ('2.10.01', 'Tarifa bancária', 'N'),
                                     ('2.02.02', 'Categoria sem tradução', 'N'),
                                     ('9.99.01', 'Transferência', 'S');
@@ -98,7 +112,8 @@ def cenario(sessao_real):
               'Cimento da laje', :em, :pg, 15),
              (7002, 'P', 300, '2.02.02', 55, :cc, 'SP12346', '', 'PIX', 'A VENCER', '', :em, :vc, 0),
              (7003, 'P', 450, '2.01.01', 55, :cc, 'SP12347', '', 'PIX', 'A VENCER', 'Areia', :em, :vc, 0);
-      INSERT INTO painel.rateio VALUES (7001, 1, 'D1', 'Obra piloto', 100, 1000),
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (7001, 1, 'D1', 'Obra piloto', 100, 1000),
                                        (7002, 1, 'D1', 'Obra piloto', 100, 300),
                                        (7003, 1, 'D1', 'Obra piloto', 100, 450);
       INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, cliquidado, nvalpago)
@@ -107,7 +122,8 @@ def cenario(sessao_real):
              nvalpago, bruto)
       VALUES ('P', '2.10.01', :cc, :pg, 12.50, '{"detalhes": {"nCodMovCC": 4444}}'),
              ('R', '9.99.01', :cc, :pg, 5000, '{"detalhes": {"nCodMovCC": 4445}}');
-    """), {"cc": CC, "em": br(PAGO_EM - timedelta(days=5)), "pg": br(PAGO_EM), "vc": br(VENCE)})
+    """), {"cc": CC, "em": br(_pago_em() - timedelta(days=5)), "pg": br(_pago_em()),
+           "vc": br(_vence())})
     s.flush()
     so.configurar(s, {"conta_bancaria_id": conta.id, "codigo_omie_cc": CC,
                       "saldo_inicial": "10000", "buscar_anexos": False}, quem)
@@ -142,7 +158,7 @@ def test_a_rodada_traz_titulo_baixa_e_movimentos_fieis_ao_omie(cenario):
     pag = s.execute(text("""SELECT pg.valor_pago, pg.conta_bancaria_id, pg.data_pagamento FROM pagamentos pg
                             JOIN parcelas p ON p.id = pg.parcela_id WHERE p.titulo_id = :i"""),
                     {"i": t["id"]}).first()
-    assert Decimal(pag[0]) == 985 and pag[1] == cenario["conta"].id and pag[2] == PAGO_EM
+    assert Decimal(pag[0]) == 985 and pag[1] == cenario["conta"].id and pag[2] == _pago_em()
     rat = s.execute(text("SELECT obra_id, valor FROM rateios WHERE titulo_id = :i"), {"i": t["id"]}).all()
     assert rat == [(cenario["obra"].id, Decimal("985.00"))]
     movs = {m[0]: m for m in s.execute(text(
@@ -161,7 +177,7 @@ def test_rodar_de_novo_nao_duplica_e_a_mudanca_no_omie_chega(cenario):
     r2 = so.sincronizar(s, cenario["id"], cenario["quem"])
     assert r2["titulos_novos"] == 0 and r2["titulos_iguais"] == 2 and r2["baixas_novas"] == 0
     assert r2["movimentos_novos"] == 0
-    novo = HOJE + timedelta(days=40)
+    novo = _hoje() + timedelta(days=40)
     s.execute(text("UPDATE painel.titulos SET data_vencimento = :v WHERE codigo_lancamento_omie = 7003"),
               {"v": br(novo)})
     r3 = so.sincronizar(s, cenario["id"], cenario["quem"])
@@ -197,7 +213,7 @@ def test_titulo_espelhado_nao_se_paga_pelo_erp(cenario):
                                 WHERE t.numero_sp = 'SP12347'""")).scalar()
     with pytest.raises(ErroValidacao, match="vem do OMIE"):
         registrar_pagamento(s, parcela_id=parcela, conta_bancaria_id=cenario["conta"].id,
-                            data_pagamento=HOJE.isoformat(), valor_pago="450", meio="PIX",
+                            data_pagamento=_hoje().isoformat(), valor_pago="450", meio="PIX",
                             usuario=cenario["quem"])
 
 
@@ -205,7 +221,7 @@ def test_a_conferencia_bate_os_dois_lados(cenario):
     s = cenario["s"]
     so.sincronizar(s, cenario["id"], cenario["quem"])
     c = so.conferencia(s, cenario["id"])
-    mes = next(l for l in c["linhas"] if l["mes"] == f"{PAGO_EM:%Y-%m}")
+    mes = next(l for l in c["linhas"] if l["mes"] == f"{_pago_em():%Y-%m}")
     assert mes["omie_sai"] == pytest.approx(985 + 12.5) and mes["erp_sai"] == pytest.approx(985 + 12.5)
     assert mes["omie_entra"] == pytest.approx(5000) and mes["erp_entra"] == pytest.approx(5000)
     assert mes["diferenca"] == pytest.approx(0)

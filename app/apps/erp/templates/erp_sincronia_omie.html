@@ -146,7 +146,7 @@ function desenharTraducao(t){
       ${opcoes.map(o => `<option value="${o.id}" ${o.id === x.erp_id ? "selected" : ""}>${escapar(o.rotulo)}</option>`).join("")}
     </select></td></tr>`;
   const cats = D.categorias.map(c => ({id: c.id, rotulo: `${c.codigo} · ${c.descricao}`}));
-  const obras = D.obras.map(o => ({id: o.id, rotulo: `${o.codigo} · ${o.nome}`}));
+  const obras = D.obras.map(o => ({id: o.id, rotulo: rotuloObra(o)}));
   const faltam = t.categorias.filter(x => !x.erp_id).length + t.departamentos.filter(x => !x.erp_id).length;
   els("s-traducao").innerHTML = `<div class="cartao-cab"><h3>3 · A tradução OMIE → ERP</h3>
       <small>${faltam ? `<b style="color:var(--vermelho)">${faltam} sem tradução</b> — os títulos delas não entram` : "tudo traduzido"}</small></div>
