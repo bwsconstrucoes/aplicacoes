@@ -218,10 +218,13 @@ def grupo_da_verba(verba: str, tipo: str) -> tuple:
         from . import empresa_da_folha
         propria, empresa = empresa_da_folha.separar(verba)
         titulo = achado[0]
-        if propria.startswith("complementar") or propria.startswith("diaria_c"):
+        import re
+        da_familia = re.fullmatch(r"(?:diaria|alimentacao|transporte)_c(\d+)", propria)
+        if propria.startswith("complementar") or da_familia:
             # O título da SP diz que é a complementar — senão o card some no meio
-            # dos pagamentos normais do mês, com o mesmo nome.
-            titulo += f" - Complementar {propria.rsplit('_c', 1)[-1] if propria.startswith('diaria_c') else propria[len('complementar'):]}"
+            # dos pagamentos normais do mês, com o mesmo nome. (O auxílio desde
+            # 09/12/2026: "transporte_c1".)
+            titulo += f" - Complementar {da_familia.group(1) if da_familia else propria[len('complementar'):]}"
         if empresa:
             # O pagamento de UMA empresa (10/11/2026): o título diz qual.
             titulo += f" - {empresa_da_folha.rotulo_curto(empresa)}"

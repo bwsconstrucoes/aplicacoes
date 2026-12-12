@@ -62,6 +62,73 @@ def gerar_chave() -> str:
     return Fernet.generate_key().decode()
 
 
+def limpar(bruta: str) -> str:
+    """O que veio na variável, sem o que grudou nela ao copiar e colar.
+
+    ⚠️ ISTO VIROU NECESSÁRIO EM 08/12/2026, e a descoberta foi por acaso: três
+    testes desta casa garantiam que aspas em volta da chave e lixo colado no
+    fim **não atrapalhavam** — e isso era verdade com a biblioteca
+    `cryptography` **50**, que ignorava o que não fosse do alfabeto e parava na
+    "=" do fim. O GitHub já instala a **51**, que FICOU RÍGIDA e recusa. Como
+    o `requirements.txt` não fixa a versão, o Render pega a 51 na próxima vez
+    que reconstruir o serviço.
+
+    ⚠️ O QUE ISSO IA CAUSAR, e é por isso que o conserto é na origem e não no
+    teste: se a chave no Render tivesse aspas em volta — coisa comum ao copiar
+    e colar —, o cofre PARARIA DE ABRIR numa reconstrução qualquer, sem
+    ninguém mexer em nada. O sintoma seria senha de e-mail e token de emissão
+    de nota deixando de funcionar, e a causa estaria num detalhe invisível de
+    uma variável de ambiente.
+
+    O que ela tira, e só isso: espaço em volta, um par de aspas (simples ou
+    duplas) e o que vier DEPOIS dos 44 caracteres da chave. O que ela NUNCA
+    faz é completar uma chave curta — chave cortada ao copiar continua sendo
+    recusada, e o recado continua dizendo quantos caracteres faltam.
+    """
+    texto = (bruta or "").strip()
+    for aspas in ('"', "'"):
+        if len(texto) >= 2 and texto[0] == aspas and texto[-1] == aspas:
+            texto = texto[1:-1].strip()
+            break
+    return texto
+
+
+def _tentativas(bruta: str):
+    """A chave limpa e, se ainda sobrar texto, só os 44 primeiros.
+
+    ⚑ CORTAR É SEGURO AQUI porque a chave tem tamanho FIXO: o que passa de 44
+    não é chave, é sujeira. E o corte só é usado se o pedaço cortado abrir o
+    cofre — se não abrir, a chave é recusada como antes.
+    """
+    texto = limpar(bruta)
+    # ⚑ O PEDAÇO EXATO VEM PRIMEIRO, e a ordem importa: a `cryptography` 50
+    # aceitava o texto sujo inteiro e a 51 não. Tentando o corte antes, as
+    # duas versões usam EXATAMENTE a mesma chave — e o sistema não muda de
+    # comportamento numa reconstrução do serviço.
+    if len(texto) > TAMANHO_DA_CHAVE:
+        yield texto[:TAMANHO_DA_CHAVE]
+    yield texto
+
+
+def chave_utilizavel(bruta: str) -> str:
+    """A primeira forma da chave que o cofre aceita — ou "" se nenhuma serve.
+
+    Um lugar só decide isso, para `situacao()` (que a tela lê) e `_cofre()`
+    (que guarda de verdade) nunca discordarem: tela dizendo "a chave serve" e
+    o salvamento recusando é o pior dos dois mundos.
+    """
+    from cryptography.fernet import Fernet
+    for tentativa in _tentativas(bruta):
+        if not tentativa:
+            continue
+        try:
+            Fernet(tentativa.encode())
+            return tentativa
+        except Exception:
+            continue
+    return ""
+
+
 def _porque_nao_serve(bruta: str) -> str:
     """O que há de errado com a chave, SEM dizer qual ela é.
 
@@ -77,6 +144,10 @@ def _porque_nao_serve(bruta: str) -> str:
     """
     if not bruta:
         return "a variável existe mas está vazia"
+    # Mede o que SOBROU depois da limpeza: dizer "a chave tem 46 caracteres"
+    # quando dois eram as aspas que o sistema já tira manda arrumar o que não
+    # é o problema — e foi assim que um diagnóstico quase mentiu antes.
+    bruta = limpar(bruta)
     n = len(bruta)
     if n != TAMANHO_DA_CHAVE:
         falta = TAMANHO_DA_CHAVE - n
@@ -100,12 +171,9 @@ def situacao() -> dict:
     if not bruta:
         return {"tem": False, "serve": False,
                 "problema": "a variável ERP_CHAVE_SEGREDOS não existe"}
-    try:
-        from cryptography.fernet import Fernet
-        Fernet(bruta.encode())
+    if chave_utilizavel(bruta):
         return {"tem": True, "serve": True, "problema": ""}
-    except Exception:
-        return {"tem": True, "serve": False, "problema": _porque_nao_serve(bruta)}
+    return {"tem": True, "serve": False, "problema": _porque_nao_serve(bruta)}
 
 
 def recado_do_problema(o_que_nao_foi_guardado: str) -> str:
@@ -150,9 +218,10 @@ def _cofre():
     bruta = (os.environ.get(VARIAVEL) or "").strip()
     if not bruta:
         raise ErroValidacao(_RECADO_SEM_CHAVE)
-    try:
-        return Fernet(bruta.encode())
-    except Exception:
+    usavel = chave_utilizavel(bruta)
+    if usavel:
+        return Fernet(usavel.encode())
+    if True:
         raise ErroValidacao(
             "A chave em ERP_CHAVE_SEGREDOS não serve: "
             f"{_porque_nao_serve(bruta)}. Ela não se escreve à mão — é "

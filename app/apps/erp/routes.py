@@ -300,6 +300,11 @@ ACOES_NA_TELA = (
                  # a primeira foto mostrou, com o formulário inteiro na tela e
                  # nenhum botão de gravar embaixo dele.
                  "lancar_diario",
+                 # ⚑ A OBSERVAÇÃO DA FISCALIZAÇÃO (08/12/2026): decide se a
+                 # caixa de escrever e o botão de apagar aparecem. Sem isto a
+                 # tela esconderia os dois do ADMIN também — e era justamente
+                 # ele quem precisava apagar um registro indevido.
+                 "observar_fiscalizacao",
                  # ⚑ VER REMUNERAÇÃO (17/11/2026): decide se a tela de Pessoal
                  # mostra as colunas de salário e diária. O corte de verdade é
                  # no servidor (`pessoal._sem_remuneracao`) — isto aqui é para
@@ -1273,8 +1278,15 @@ def pagina_obras():
     # core/diario.py e é a mesma que o papel usa. Repetida aqui, um modelo
     # novo apareceria na impressão e não no cadastro.
     from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
+    # 08/12/2026: `?embutido=1` — só a ficha da obra, para abrir POR CIMA de
+    # outra tela (`abrirCadastroDeObraNaJanela`, no erp_base). Ele, vendo o
+    # diário mandá-lo para outra aba: *"quando eu clico abrir o cadastro
+    # desta obra, ele está abrindo uma nova aba (…) quando ele deveria abrir
+    # o modal aqui mesmo, em cima da tela do diário."* É a mesma queixa de
+    # 17/11, que criou o modo embutido — faltava a obra entrar nele.
     return render_template(
         "erp_obras.html",
+        embutido=request.args.get("embutido") == "1",
         modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
         **_contexto("obras"))
 
@@ -4155,7 +4167,11 @@ def pagina_importar():
 @login_obrigatorio
 @permissao("configurar")
 def pagina_config():
-    return render_template("erp_config.html", **_contexto("config"))
+    from app.apps.erp.core.cadastros.etapa_em_lote import NAO_PODE_EM_LOTE
+    from app.apps.erp.core.cadastros.pessoas import ETAPAS, ETAPA_ROTULOS
+    # as etapas da "Etapa em lote" (10/12/2026) — Afastado fica de fora, ver o módulo
+    etapas_lote = [(e, ETAPA_ROTULOS[e]) for e in ETAPAS if e not in NAO_PODE_EM_LOTE]
+    return render_template("erp_config.html", **_contexto("config"), etapas_lote=etapas_lote)
 
 
 # ---------------------------------------------------------------------------
@@ -6960,6 +6976,17 @@ def api_obra(obra_id: int):
                          # pessoa. Obra sem ele faz a ficha entrar sem obra.
                          "centro_custo_contabil "
                          "engenheiro_fiscal ordem_servico indice_reajuste regime_obra "
+                         # ⚑ OS QUATRO CAMPOS DE QUEM ASSINA, IGUAIS DOS DOIS
+                         # LADOS (migração 137, 08/12/2026): profissional,
+                         # título, conselho e registro. Ele: *"não tem sentido
+                         # tratar o mesmo assunto com campos diferentes (…)
+                         # somente Profissional, Título, Conselho e Registro."*
+                         # `fiscal_rnp` continua na lista para não apagar o que
+                         # já estava gravado — a tela não o mostra mais, porque
+                         # o RNP virou uma opção de conselho.
+                         "rt_titulo rt_conselho rt_registro rt_linha_extra "
+                         "fiscal_titulo fiscal_conselho fiscal_registro "
+                         "fiscal_rnp fiscal_linha_extra "
                          "observacoes_fiscais orgao_resumido status seguro_garantia "
                          # O CONTRATANTE NO PAPEL DO DIÁRIO (09/11/2026): a
                          # unidade é a linha abaixo do órgão ("Secretaria de
@@ -7119,6 +7146,12 @@ def api_obra(obra_id: int):
                 # salvamento seguinte APAGA — o defeito do seguro-garantia.
                 "centro_custo_contabil "
                 "engenheiro_fiscal ordem_servico indice_reajuste regime_obra status "
+                # ⚠️ VOLTAM JUNTO, senão o formulário remonta vazio e o
+                # salvamento seguinte APAGA — o defeito do seguro-garantia,
+                # pela quarta vez. Campo que entra no POST tem de sair no GET.
+                "rt_titulo rt_conselho rt_registro rt_linha_extra "
+                "fiscal_titulo fiscal_conselho fiscal_registro "
+                "fiscal_rnp fiscal_linha_extra "
                 "observacoes_fiscais orgao_resumido codigo_omie_depto ref_pipefy "
                 # Voltam junto, senão o formulário remonta vazio e o
                 # salvamento seguinte apaga — o defeito do seguro-garantia.
@@ -7164,11 +7197,19 @@ def api_obra(obra_id: int):
             dados["valor_vigente"] = round(float(obra.valor_contrato or 0) + acrescimo, 2)
             dados["aditivos"] = [{
                 "id": a.id, "numero": a.numero, "tipo": a.tipo, "valor": float(a.valor),
+                "valor_acrescimo": float(a.valor_acrescimo or 0),
+                "valor_supressao": float(a.valor_supressao or 0),
+                "valor_reajuste": float(a.valor_reajuste or 0),
                 "dias": a.dias, "objeto": a.objeto,
+                "dias_execucao": a.dias_execucao,
                 "data_assinatura": a.data_assinatura.isoformat() if a.data_assinatura else None,
                 "nova_vigencia_fim": (a.nova_vigencia_fim.isoformat()
-                                      if a.nova_vigencia_fim else None)} for a in aditivos]
+                                      if a.nova_vigencia_fim else None),
+                "nova_data_termino": (a.nova_data_termino.isoformat()
+                                      if a.nova_data_termino else None)} for a in aditivos]
             dados["dias_aditivados"] = dias_extra
+            dados["dias_aditivados_execucao"] = sum(
+                a.dias_execucao for a in aditivos)
         return jsonify({"ok": True, "obra": dados})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -7206,15 +7247,17 @@ def api_obra_responsaveis(obra_id: int):
 def api_aditivo(obra_id: int):
     from decimal import Decimal
     from datetime import date as _date
+    from app.apps.erp.core import aditivos as _ad
     from app.apps.erp.core.comum.auditoria import registrar_evento
     from app.apps.erp.db.models.cadastros import Obra, ObraAditivo
+    # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
+    # (migração 142, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
+    # pode ter supressão, pode ter vigência, execução."*
     d = request.get_json(silent=True) or {}
     numero = (d.get("numero") or "").strip()
-    tipo = (d.get("tipo") or "VALOR").upper()
     if not numero:
         return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
-    if tipo not in ("VALOR", "PRAZO", "VALOR_E_PRAZO", "REAJUSTE", "SUPRESSAO"):
-        return jsonify({"ok": False, "erro": f"Tipo inválido: {tipo}"}), 400
     try:
         with get_session() as s:
             from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
@@ -7223,29 +7266,159 @@ def api_aditivo(obra_id: int):
             obra = s.get(Obra, obra_id)
             if obra is None:
                 return jsonify({"ok": False, "erro": "Obra não encontrada."}), 404
-            valor = Decimal(str(d.get("valor") or 0).replace(".", "").replace(",", "."))
-            if tipo == "SUPRESSAO" and valor > 0:
-                valor = -valor                      # supressão reduz o contrato
+            # As três partes são POSITIVAS; o `valor` é o LÍQUIDO, que é o
+            # que soma no contrato vigente.
+            def _dinheiro(c):
+                return abs(Decimal(str(d.get(c) or 0)
+                                   .replace(".", "").replace(",", ".")))
+            acrescimo = _dinheiro("valor_acrescimo")
+            supressao = _dinheiro("valor_supressao")
+            reajuste = _dinheiro("valor_reajuste")
+            valor = _ad.liquido(acrescimo, supressao, reajuste)
             nova_vig = (_date.fromisoformat(d["nova_vigencia_fim"])
                         if d.get("nova_vigencia_fim") else None)
-            s.add(ObraAditivo(
+            # ⚑ O PRAZO DE EXECUÇÃO É OUTRO (migração 140, 08/12/2026). Ele:
+            # *"tem de vigência e de execução. O de execução impacta no diário
+            # de obras, na contabilidade do término da obra. E o de vigência
+            # não."* Vigência é até quando o CONTRATO vale; execução é até
+            # quando se TRABALHA — e é a execução que o diário conta.
+            novo_termino = (_date.fromisoformat(d["nova_data_termino"])
+                            if d.get("nova_data_termino") else None)
+            tipo = _ad.tipo_pelo_conteudo(
+                acrescimo, supressao, reajuste,
+                bool(novo_termino or d.get("dias_execucao")),
+                bool(nova_vig or d.get("dias")))
+            novo = ObraAditivo(
                 obra_id=obra.id, numero=numero, tipo=tipo, valor=valor,
+                valor_acrescimo=acrescimo, valor_supressao=supressao,
+                valor_reajuste=reajuste,
                 dias=int(d.get("dias") or 0), nova_vigencia_fim=nova_vig,
+                dias_execucao=int(d.get("dias_execucao") or 0),
+                nova_data_termino=novo_termino,
                 data_assinatura=(_date.fromisoformat(d["data_assinatura"])
                                  if d.get("data_assinatura") else None),
-                objeto=(d.get("objeto") or "").strip() or None, criado_por=usuario.id))
+                objeto=(d.get("objeto") or "").strip() or None,
+                criado_por=usuario.id)
+            s.add(novo)
+            # ⚑ A VIGÊNCIA QUE HAVIA ANTES É ANOTADA (08/12/2026), e isto é o
+            # que torna o DESFAZER exato: o aditivo de prazo SOBRESCREVE
+            # `vigencia_fim`, e sem este registro a data antiga sumiria para
+            # sempre. Ver `core/aditivos.py`.
+            vigencia_antes = obra.vigencia_fim
+            termino_antes = obra.data_termino
             if nova_vig:
-                obra.vigencia_fim = nova_vig       # o aditivo de prazo move a vigência
+                obra.vigencia_fim = nova_vig       # até quando o contrato vale
+            if novo_termino:
+                # ⚠️ É ESTA QUE O DIÁRIO LÊ. Sem ela, quem aditivava a
+                # execução via a folha continuar contando contra o término
+                # antigo — "faltam 12 dias" numa obra com prazo esticado.
+                obra.data_termino = novo_termino
             s.flush()
             registrar_evento(s, "obra", obra.id, "ADITIVO_REGISTRADO", {
-                "numero": numero, "tipo": tipo, "valor": str(valor),
-                "dias": int(d.get("dias") or 0)}, usuario.id)
+                "aditivo_id": int(novo.id), "numero": numero, "tipo": tipo,
+                "valor": str(valor), "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "vigencia_fim_anterior": (str(vigencia_antes)
+                                          if vigencia_antes else None),
+                "data_termino_anterior": (str(termino_antes)
+                                          if termino_antes else None)},
+                usuario.id)
             s.commit()
         return jsonify({"ok": True})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao registrar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["PUT"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_editar(obra_id: int, aditivo_id: int):
+    """CORRIGIR um aditivo já registrado.
+
+    Ele: *"o que pode ser apagado é para poder ser editado também. Cadê a
+    lógica de sistema?"* Apagar e recadastrar resolve, mas joga fora o
+    registro e obriga a redigitar tudo por um dígito errado.
+    """
+    from datetime import date as _date
+    from decimal import Decimal
+
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
+    # (migração 142, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
+    # pode ter supressão, pode ter vigência, execução."*
+    d = request.get_json(silent=True) or {}
+    numero = (d.get("numero") or "").strip()
+    if not numero:
+        return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
+    try:
+        def _dinheiro(c):
+            return abs(Decimal(str(d.get(c) or 0)
+                               .replace(".", "").replace(",", ".")))
+        acrescimo = _dinheiro("valor_acrescimo")
+        supressao = _dinheiro("valor_supressao")
+        reajuste = _dinheiro("valor_reajuste")
+        valor = svc.liquido(acrescimo, supressao, reajuste)
+        dia = lambda c: (_date.fromisoformat(d[c]) if d.get(c) else None)  # noqa: E731
+        tipo = svc.tipo_pelo_conteudo(
+            acrescimo, supressao, reajuste,
+            bool(d.get("nova_data_termino") or d.get("dias_execucao")),
+            bool(d.get("nova_vigencia_fim") or d.get("dias")))
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.editar(s, obra_id, aditivo_id, {
+                "numero": numero, "tipo": tipo, "valor": valor,
+                "valor_acrescimo": acrescimo, "valor_supressao": supressao,
+                "valor_reajuste": reajuste,
+                "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "nova_vigencia_fim": dia("nova_vigencia_fim"),
+                "nova_data_termino": dia("nova_data_termino"),
+                "data_assinatura": dia("data_assinatura"),
+                "objeto": (d.get("objeto") or "").strip() or None,
+            }, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao editar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["DELETE"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_apagar(obra_id: int, aditivo_id: int):
+    """APAGAR um aditivo registrado errado.
+
+    Ele, em 08/12/2026: *"eu adicionei um aditivo, registrei um aditivo numa
+    determinada obra, mas eu fiz errado e não consigo excluir."* O registro
+    existia desde a migração 009 e nunca teve o par.
+
+    ⚑ O VALOR se conserta sozinho (é soma feita na hora); a VIGÊNCIA, não —
+    ver `core/aditivos.py`, que também devolve se deu para trazê-la de volta.
+    """
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.apagar(s, obra_id, aditivo_id, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar aditivo")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
@@ -13207,6 +13380,176 @@ def api_colaboradores():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/dp/seguro-vida", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida():
+    """09/12/2026: o relatório do seguro de vida por projeto (`core/seguro_vida`).
+    Recebe as pessoas que os filtros da tela de Colaboradores deixaram e a
+    competência; devolve a pré-visualização, ou o Excel/PDF. O alcance de quem
+    pede é conferido lá dentro (as obras do Pessoal)."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        comp_txt = str(d.get("competencia") or "").strip()
+        competencia = (_date.fromisoformat(comp_txt[:7] + "-01") if comp_txt
+                       else seguro_vida.competencia_padrao())
+        formato = str(d.get("formato") or "").lower()
+        empresa = str(d.get("empresa") or "")[:80]
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            dados = seguro_vida.montar(s, usuario, d.get("ids") or [], competencia)
+            if formato in ("xlsx", "pdf"):
+                # 10/12/2026: o arquivo leva só os marcados, e a geração fica
+                # registrada com o retrato do que saiu (`seguro_vida.salvar`).
+                tirados = {int(x) for x in d.get("tirados") or []}
+                dados = seguro_vida.so_os_marcados(dados, tirados)
+                seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                   ids=d.get("ids") or [], tirados=list(tirados),
+                                   retrato={**dados, "empresa": empresa}, formato=formato)
+                s.commit()
+            else:
+                dados["salvos"] = seguro_vida.salvos(s, competencia, usuario)
+                dados["pode_salvar"] = seguro_vida.pode_salvar(s)
+        if formato in ("xlsx", "pdf"):
+            conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
+                        else seguro_vida.pdf(dados, empresa))
+            nome = f"seguro-de-vida-{competencia:%m-%Y}.{formato}"     # 09/12: MM/AAAA, como no Brasil
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = f'attachment; filename="{nome}"'
+            return resp
+        return jsonify({"ok": True, **dados})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível (use AAAA-MM)."}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha no relatório do seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvar():
+    """10/12/2026: salva a seleção em andamento (rascunho) da competência."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        competencia = _date.fromisoformat(str(d.get("competencia") or "")[:7] + "-01")
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if not seguro_vida.pode_salvar(s):
+                raise ErroValidacao("Falta aplicar a atualização do banco (143) — "
+                                    "Configurações › Aplicar atualizações do banco.")
+            sid = seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                     ids=d.get("ids") or [], tirados=d.get("tirados") or [],
+                                     salvo_id=d.get("id"))
+            s.commit()
+        return jsonify({"ok": True, "id": sid})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao salvar o seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos/<int:salvo_id>")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvo(salvo_id: int):
+    """10/12/2026: o salvo — rascunho (para continuar) ou gerado (o retrato da
+    época). Com `?formato=xlsx|pdf`, o arquivo do gerado, como saiu."""
+    from app.apps.erp.core import seguro_vida
+    try:
+        with get_session() as s:
+            seguro_vida.exigir_salvo_no_escopo(s, _usuario_logado(s), salvo_id)
+            salvo = seguro_vida.ler_salvo(s, salvo_id)
+        formato = (request.args.get("formato") or "").lower()
+        if formato in ("xlsx", "pdf") and salvo.get("retrato"):
+            r = salvo["retrato"]
+            conteudo = (seguro_vida.excel(r, r.get("empresa") or "") if formato == "xlsx"
+                        else seguro_vida.pdf(r, r.get("empresa") or ""))
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = (
+                f'attachment; filename="seguro-de-vida-{salvo["competencia"][5:7]}-'
+                f'{salvo["competencia"][:4]}-gerado-{salvo_id}.{formato}"')
+            return resp
+        return jsonify({"ok": True, "salvo": salvo})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao abrir o seguro de vida salvo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/config/etapa-em-lote", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_config_etapa_em_lote():
+    """10/12/2026: o administrador cola CPFs, escolhe a etapa e muda todos de uma
+    vez, sem o processo (`core/cadastros/etapa_em_lote`). Sem `aplicar`, só a
+    prévia; com `aplicar`, grava e devolve o que mudou."""
+    from app.apps.erp.core.cadastros import etapa_em_lote
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            texto, para = str(d.get("cpfs") or ""), str(d.get("para") or "")
+            if d.get("aplicar"):
+                r = etapa_em_lote.aplicar(s, usuario, texto, para, str(d.get("motivo") or ""))
+                s.commit()
+            else:
+                r = etapa_em_lote.previa(s, texto, para)
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na mudança de etapa em lote")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/obra", methods=["POST"])
+@login_obrigatorio
+@permissao("editar_colaboradores")
+def api_dp_seguro_vida_obra():
+    """09/12/2026: a obra do seguro de quem não bate ponto, definida à mão e
+    gravada para os meses seguintes (`seguro_vida.definir_obra`)."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    d = request.get_json(silent=True) or {}
+    try:
+        cid = int(d.get("colaborador_id") or 0)
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_colaborador_no_escopo(s, usuario, cid)
+            seguro_vida.definir_obra(s, usuario, cid, int(d["obra_id"]) if d.get("obra_id") else None)
+            s.commit()
+            # devolve só a linha desta pessoa, para a tela trocá-la sem refazer tudo
+            comp_txt = str(d.get("competencia") or "").strip()
+            linha = (seguro_vida.uma_pessoa(s, usuario, cid, _date.fromisoformat(comp_txt[:7] + "-01"))
+                     if comp_txt else None)
+        return jsonify({"ok": True, "linha": linha})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao definir a obra do seguro")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/convencoes", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao(GET="ver_pessoal", POST="editar_colaboradores")
@@ -13277,8 +13620,13 @@ def api_funcoes():
                     return jsonify({"ok": False, "erro": "Informe o nome do cargo."}), 400
                 # Mesmo nome é o mesmo cargo: duas listas paralelas foi
                 # exatamente o problema que a migração 105 acabou de resolver.
-                ja = s.scalars(select(Cargo).where(
-                    func.upper(func.btrim(Cargo.nome)) == nome.strip().upper())).first()
+                # ⚑ 10/12/2026: comparava só caixa e espaço — "ELETRICISTA" e
+                # "ELÉTRICISTA" viravam dois cargos. Agora compara como a
+                # importação compara (sem acento, `cargos.normalizar_nome`).
+                from app.apps.erp.core.cadastros.cargos import normalizar_nome
+                alvo = normalizar_nome(nome)
+                ja = next((c for c in s.scalars(select(Cargo)).all()
+                           if normalizar_nome(c.nome) == alvo), None)
                 diaria = (_D(str(d["valor_diaria"]).replace(",", "."))
                           if d.get("valor_diaria") else None)
                 if ja is not None:
@@ -13509,6 +13857,9 @@ def api_colaborador_salvar_completo():
             # importações (planilha, Fortes) seguem por outro caminho.
             _so_quem_ja_existe(s, corpo)
             c = svc.salvar(s, corpo, usuario)
+            # 10/12/2026: "Seguro de vida?" (migração 144) — gravado à parte do ORM.
+            if "seguro_vida" in corpo:
+                svc.gravar_seguro_vida(s, c.id, corpo["seguro_vida"], usuario)
             lido = svc.ficha(s, c.id)
             s.commit()
         return jsonify({"ok": True, "colaborador": lido})
@@ -13642,7 +13993,11 @@ def api_dp_solicitacoes():
                     obra_ids=obras_no_pessoal(s, usuario),
                     usuario_id=usuario.id if usuario else None)})
             p = svc.abrir(s, request.get_json(silent=True) or {}, usuario)
+            # 11/12/2026: o retorno de afastamento vale já ao entrar.
+            volta = svc.efetivar_retorno(s, p["id"], usuario)
             s.commit()
+            if volta:
+                p = {**svc.ler(s, p["id"]), "retorno": volta}
             return jsonify({"ok": True, "solicitacao": p}), 201
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
@@ -13883,10 +14238,15 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
             elif acao in ("passo", "continuidade", "encerrar", "assinar",
-                          "assinada"):
+                          "assinada", "faltas", "faltas_sugeridas"):
                 from app.apps.erp.core import desligamento_processo as svc_proc
                 atual = svc.ler(s, solicitacao_id)
-                if acao == "passo":
+                if acao == "faltas_sugeridas":
+                    # 10/12/2026: o levantamento do agente — só lê o ponto.
+                    feito = {"faltas_sugeridas": svc_proc.faltas_sugeridas(s, atual)}
+                elif acao == "faltas":
+                    feito = svc_proc.pedir_faltas(s, atual, d, usuario)
+                elif acao == "passo":
                     feito = svc_proc.marcar(s, atual, d, usuario)
                 elif acao == "assinar":
                     feito = svc_proc.mandar_para_assinar(s, atual, d, usuario)
@@ -13901,6 +14261,9 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 p = svc.ler(s, solicitacao_id)
                 if (feito or {}).get("aviso"):
                     p["aviso"] = feito["aviso"]
+                for k in ("faltas_sugeridas", "pedido_id"):
+                    if (feito or {}).get(k) is not None:
+                        p[k] = feito[k]
             else:
                 raise ErroNaoEncontrado(f"Ação desconhecida: {acao}")
             s.commit()
@@ -13964,6 +14327,27 @@ def api_cargos_historico(cargo_convencao_id: int):
     with get_session() as s:
         return jsonify({"ok": True,
                         "historico": svc.historico_do_piso(s, cargo_convencao_id)})
+
+
+@bp.route("/erp/api/cargos/repetidos", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_cargos_repetidos():
+    """Os cargos parecidos (GET) e juntar os escolhidos (POST) — 10/12/2026.
+    Ver `core/cadastros/cargos_juntar.py`."""
+    from app.apps.erp.core.cadastros import cargos_juntar as svc
+    try:
+        with get_session() as s:
+            if request.method == "GET":
+                return jsonify({"ok": True, **svc.listar(s)})
+            d = request.get_json(silent=True) or {}
+            r = svc.juntar(s, int(d.get("fica_id") or 0),
+                           [int(x) for x in d.get("sai_ids") or []],
+                           _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/cargos/novo", methods=["POST"])
@@ -14104,7 +14488,21 @@ def api_cargos_importar():
 @login_obrigatorio
 @permissao("ver_diario")
 def pagina_diario():
-    return render_template("erp_diario.html", **_contexto("diario"))
+    # ⚑ OS MODELOS VÊM PARA A TELA (07/12/2026), porque o modelo passou a ser
+    # ESCOLHIDO NA HORA DE GERAR. Ele: *"não preciso que você associe obra a
+    # modelo. Nós temos modelos e a gente escolhe o modelo que quiser na hora
+    # de gerar."* A lista é a mesma do papel — repetida aqui, um modelo novo
+    # apareceria na impressão e não na escolha.
+    from app.apps.erp.core.diario import CONSELHOS as CONSELHOS_DE_REGISTRO
+    from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
+    return render_template(
+        "erp_diario.html",
+        modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
+        # ⚑ A LISTA DE CONSELHOS VEM DA REGRA, não escrita na tela: é ela que
+        # a gravação confere. Duas listas divergiriam no primeiro ajuste, e o
+        # sintoma seria uma escolha da tela recusada pelo servidor.
+        conselhos=list(CONSELHOS_DE_REGISTRO),
+        **_contexto("diario"))
 
 
 def _dia_do_pedido(bruto: str | None):
@@ -14199,17 +14597,26 @@ def api_diario_fechar(obra_id: int):
 
 @bp.route("/erp/api/diario/<int:obra_id>/fiscalizacao", methods=["POST"])
 @login_obrigatorio
-@permissao("ver_diario")
+@permissao("observar_fiscalizacao")
 def api_diario_fiscalizacao(obra_id: int):
-    """A observação da FISCALIZAÇÃO.
+    """A observação da FISCALIZAÇÃO, escrita de dentro do ERP.
 
-    ⚑ A ação exigida é `ver_diario`, NÃO `lancar_diario`, e isso é de
-    propósito: quem escreve aqui é a fiscalização do contratante, que entra
-    pelo perfil PARCEIRO e não lança diário nenhum. Exigir `lancar_diario`
-    trancaria justamente quem este campo existe para ouvir.
+    ⚠️ A AÇÃO ERA `ver_diario` ATÉ 08/12/2026, e o buraco era esse: qualquer
+    um que abrisse o diário via a caixa "escrever como fiscalização" e podia
+    escrever nela. Alguém de dentro da obra escreveu — no campo que existe
+    justamente para registrar a voz de FORA, e cujo valor inteiro vem de a
+    obra não poder mexer nele.
 
-    Quem escreve o quê é decidido em `core/diario.py`: esta função só pode
-    tocar no campo dela, e `salvar` não pode tocar nele de jeito nenhum.
+    Ele: *"esse registro ele só pode estar aberto para o administrador e para
+    mais ninguém, apenas para quando a gente disponibilizar o link para a
+    fiscalização, para ela fazer a anotação."*
+
+    ⚑ O CAMINHO NORMAL DA FISCALIZAÇÃO NÃO PASSA POR AQUI: desde 01/12/2026
+    ela entra pelo LINK nominal com prazo (`diario_fiscal.py`), sem conta no
+    ERP. Esta rota é a exceção do administrador.
+
+    Quem escreve o quê continua sendo decidido em `core/diario.py`: esta
+    função só pode tocar no campo dela, e `salvar` não pode tocar nele.
     """
     from app.apps.erp.core import diario as svc
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
@@ -14241,6 +14648,40 @@ def api_diario_fiscalizacao(obra_id: int):
 # outro órgão e não tem login. A porta é estreita e a conferência é no
 # `core/diario_fiscal.py`, nunca na tela.
 # ---------------------------------------------------------------------------
+@bp.route("/erp/api/diario/<int:obra_id>/fiscalizacao", methods=["DELETE"])
+@login_obrigatorio
+@permissao("observar_fiscalizacao")
+def api_diario_fiscalizacao_apagar(obra_id: int):
+    """APAGAR a observação da fiscalização de um dia. Só o administrador.
+
+    Ele: *"tem a informação que a obra não edita, ok, está correto, mas eu
+    como administrador, eu preciso poder apagar, e tem um determinado dia que
+    eu quero apagar."*
+
+    ⚑ O TEXTO APAGADO FICA NA TRILHA, inteiro — ver `core/diario.py`. Diário
+    é documento: registro que some sem explicação é pior que registro
+    indevido.
+    """
+    from app.apps.erp.core import diario as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            dados = request.get_json(silent=True) or {}
+            r = svc.apagar_observacao_da_fiscalizacao(
+                s, obra_id, _dia_do_pedido(dados.get("data")), usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar a observação da fiscalização")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/diario/<int:obra_id>/links", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("lancar_diario")
@@ -14902,6 +15343,76 @@ def pagina_diario_papel(obra_id: int):
     return render_template("erp_diario_papel.html", r=r)
 
 
+@bp.route("/erp/api/diario/<int:obra_id>/assinaturas", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_assinaturas(obra_id: int):
+    """Quem assina a folha — gravado por quem LANÇA o diário.
+
+    Ele (07/12/2026): *"os campos responsável técnico, registro profissional,
+    e os campos que fazem referência à fiscalização, quem manipula o diário de
+    obra deveria poder também editar (…) para não ficar essa informação
+    dependendo do administrador, visto que é já algo mais da prática da
+    obra."*
+
+    ⚑ PORTA ESTREITA DE PROPÓSITO: oito campos, e mais nenhum. A alternativa
+    seria dar `configurar` a quem lança o diário, e com isso viria o valor do
+    contrato, a tributação e o resto da ficha — que não é prática da obra.
+    O escopo por obra continua valendo.
+    """
+    from app.apps.erp.core import diario as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.gravar_assinaturas(
+                s, obra_id, request.get_json(silent=True) or {}, usuario)
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        logger.exception("ERP: falha ao gravar quem assina o diário")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/obras/diario/planilha/<int:obra_id>")
+@login_obrigatorio
+@permissao("ver_diario")
+def baixar_diario_planilha(obra_id: int):
+    """O diário do período em .xlsx — um dia por página, igual ao PDF.
+
+    ⚑ MESMA PORTA DO PAPEL (04/12/2026): o mesmo período, a mesma permissão e
+    o mesmo escopo por obra da rota de imprimir. O que muda é só o formato que
+    sai, e quem escolhe é um campo do diálogo que já perguntava o período —
+    não um botão novo ao lado.
+
+    Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+    """
+    from flask import Response
+
+    from app.apps.erp.core import diario_planilha as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    with get_session() as s:
+        exigir_obra_no_escopo(s, _usuario_logado(s), obra_id)
+        de = _dia_do_pedido(request.args.get("de"))
+        ate = _dia_do_pedido(request.args.get("ate") or request.args.get("de"))
+        conteudo, nome = svc.planilha(
+            s, obra_id, de, ate,
+            so_escritos=request.args.get("todos") != "1",
+            quem=session.get("erp_usuario_nome", ""),
+            # `modelo` é ESPIADA, não configuração — mesma regra do papel.
+            modelo=request.args.get("modelo"))
+    return Response(
+        conteudo,
+        mimetype=("application/vnd.openxmlformats-officedocument"
+                  ".spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 @bp.route("/erp/api/diario/procurar")
 @login_obrigatorio
 @permissao("ver_diario")
@@ -15329,6 +15840,30 @@ def api_portal_inicio():
         return jsonify({"ok": False, "erro": str(e)}), 401
 
 
+@bp.route("/erp/portal/api/cadastro-da-pessoa")
+@permissao_publica("o portal tem autenticação própria, do ponto — ver "
+                   "core/portal.quem_esta")
+def api_portal_cadastro_da_pessoa():
+    """08/12/2026: os valores que o cadastro já tem, da pessoa ESCOLHIDA, para
+    a tela mostrar e deixar corrigir (`portal.valores_do_cadastro`)."""
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            valores = svc_portal.valores_do_cadastro(
+                s, usuario, request.args.get("tipo", ""),
+                colaborador_id=int(request.args.get("id") or 0) or None,
+                cpf="".join(c for c in request.args.get("cpf", "") if c.isdigit()))
+        return jsonify({"ok": True, "valores": valores})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/portal: falha ao trazer o cadastro da pessoa")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/portal/api/pessoas")
 @permissao_publica("o portal tem autenticação própria, do ponto — ver "
                    "core/portal.quem_esta")
@@ -15524,6 +16059,11 @@ def api_portal_abrir():
                                       " WHERE id = :i"), {"i": r["id"]}).scalar()
                 r["papeis_guardados"] = svc_sp.guardar_papeis(
                     s, r["id"], cid, arquivos)
+            # ⚑ 11/12/2026: o retorno de afastamento vale já ao entrar — depois
+            # dos papéis, porque o ASO de retorno pode ter vindo junto.
+            volta = svc_sp.efetivar_retorno(s, r["id"], _usuario_logado(s))
+            if volta:
+                r["retorno"] = volta
             s.commit()
             return jsonify({"ok": True, **r})
     except svc_portal.SemAcesso as e:

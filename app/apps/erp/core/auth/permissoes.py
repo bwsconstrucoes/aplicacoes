@@ -339,6 +339,26 @@ PERMISSOES: dict[str, set[PerfilUsuario]] = {
     # encarregado, não."* O parceiro fica de fora de propósito.
     "lancar_diario":     {P.ADMIN, P.GESTOR_OBRA, P.SUPERVISOR_OBRA,
                           P.ADMINISTRATIVO_OBRA},
+    # ⚠️ A OBSERVAÇÃO DA FISCALIZAÇÃO É SÓ DO ADMINISTRADOR — e do LINK, que
+    # não passa por aqui porque não tem login. Conserto de 08/12/2026, e o
+    # defeito era grave: a caixa de "escrever como fiscalização" aparecia para
+    # QUALQUER UM que abrisse o diário (a rota exigia `ver_diario`), e foi
+    # assim que alguém de dentro da obra escreveu no campo que existe
+    # justamente para registrar a voz de fora.
+    #
+    # Ele: *"alguém que não era da fiscalização fez um registro em observações
+    # da fiscalização. Esse registro ele só pode estar aberto para o
+    # administrador e para mais ninguém, apenas para quando a gente
+    # disponibilizar o link para a fiscalização."*
+    #
+    # ⚑ O PARCEIRO SAIU DAQUI de propósito: desde 01/12/2026 a fiscalização
+    # entra pelo LINK nominal com prazo, que não exige conta no ERP. Era o
+    # perfil PARCEIRO que dava a ela o acesso antes do link existir.
+    #
+    # A mesma ação governa APAGAR, porque quem pode escrever no lugar da
+    # fiscalização pode desfazer o que escreveu ali — e os dois ficam na
+    # trilha de auditoria, com o texto que havia antes.
+    "observar_fiscalizacao": {P.ADMIN},
     "tocar_processo":     {P.ADMIN, P.DIRETOR_FINANCEIRO, P.FINANCEIRO,
                            P.GESTOR_OBRA, P.SUPERVISOR_OBRA, P.ADMINISTRATIVO_OBRA,
                            P.DEPARTAMENTO_PESSOAL},
@@ -409,6 +429,9 @@ ACOES_IMPLICADAS: dict[str, tuple[str, ...]] = {
     # Quem toca processo abre a tela dele — marcar alguém como responsável pelo
     # acompanhamento e ele não conseguir entrar seria uma armadilha.
     "ver_acompanhamento": ("tocar_processo",),
+    # Quem pode escrever no lugar da fiscalização precisa ABRIR o diário —
+    # marcar alguém e ele não conseguir entrar na tela seria uma armadilha.
+    "ver_diario": ("observar_fiscalizacao",),
     # Quem lança cancela — o PRÓPRIO lançamento, e só enquanto ninguém baixou
     # nem conciliou. Sem esta linha, corrigir o próprio engano dependeria de
     # interromper o financeiro, e o erro ficaria no ar até alguém ter tempo.
@@ -532,6 +555,7 @@ ACAO_ROTULOS = {
     "configurar_mensagens": "Decidir por onde cada tipo de mensagem sai e o teto do WhatsApp",
     "ver_diario":           "Ver o diário de obra",
     "lancar_diario":        "Lançar o diário de obra",
+    "observar_fiscalizacao": "Escrever e apagar a observação da fiscalização no diário",
 }
 
 ROTULOS = {
@@ -552,7 +576,24 @@ ROTULOS = {
 # Ações que o ADMIN nunca perde, por mais que alguém desmarque no cadastro.
 # Sem isso, um clique errado tira do único administrador a tela que conserta o
 # erro — e não sobra ninguém para desfazer.
-PROTEGIDAS_DO_ADMIN = ("configurar", "gerir_usuarios", "ver_erp")
+#
+# ⚠️ `observar_fiscalizacao` ENTROU AQUI EM 08/12/2026, poucas horas depois de
+# a ação nascer, e o motivo é um caso real: o dono abriu a tela para apagar um
+# registro indevido na observação da fiscalização e **o botão não estava lá**.
+#
+# A causa era a ordem das coisas, não um defeito de regra: o CÓDIGO sobe para
+# o Render na hora da publicação, e a seção nova só chega ao perfil
+# "Administrador" quando o botão "Aplicar atualizações do banco" é apertado
+# (migração 139). Entre uma coisa e outra, quem decide é o perfil do cadastro
+# — e ele ainda não tinha a seção. Ou seja: o administrador ficou sem a ação
+# justamente na janela em que precisava dela.
+#
+# Vale o mesmo raciocínio das outras três: apagar um registro que não devia
+# estar ali é o conserto, e deixar o único administrador sem o conserto não é
+# decisão, é acidente. Com ela aqui, nenhuma migração pendente e nenhum clique
+# no cadastro tiram isso dele.
+PROTEGIDAS_DO_ADMIN = ("configurar", "gerir_usuarios", "ver_erp",
+                       "observar_fiscalizacao")
 
 # A porta de entrada do ERP. Mora em `core/auth/secoes.py` com o mesmo nome, e
 # é repetida aqui só para não fazer este módulo importar aquele em toda

@@ -7,8 +7,16 @@
      comp_url_pdf, comp_url_xlsx, comp_url_selecao, comp_url_a_descontar
      comp_corpo         — o que vai junto no POST da seleção ({folha_id} ou ano/mes…)
      gd_origem, gd_dados— a janela "Gerar arquivos"
+     comp_ficha         — (09/12/2026) o nome abre a ficha (quem inclui põe o
+                          `_folha_ficha_js.html` e liga o `.abrir-ficha`)
+     comp_diarias       — (08/12/2026) a das diárias: as colunas da tela dos Diaristas
+                          (obra, diárias, valor da diária, acréscimos), o dia a dia, o
+                          nome que abre o cadastro, os "sem mudança" em linha e quem ficou
+                          fora da conta de hoje
    --------------------------------------------------------------------------- #}
+{% from "_folha_macros.html" import qtd %}
 {% set t = montado.totais %}
+{% set ncol = 13 if comp_diarias else 8 %}
 
 <div class="aviso atencao">
   <b>{{ comp_titulo_pago }}</b> —
@@ -46,60 +54,111 @@
 <table class="sps" id="tabela-complementar">
   <thead><tr>
     <th class="marca"></th>
-    <th>Colaborador</th><th>Situação</th><th>Obra(s) da diferença</th>
+    <th>Colaborador</th>
+    {% if comp_diarias %}<th>Obra — do ponto</th><th>Obra — cadastro</th>
+      <th class="num">Diárias</th><th class="num">Valor da diária</th><th class="num">Adicionais</th>{% endif %}
+    <th>Situação</th><th>Obra(s) da diferença</th>
     <th class="num">Pago antes</th><th class="num">{{ comp_rotulo_novo }}</th>
     <th class="num">Diferença</th><th class="num">Paga agora</th>
   </tr></thead>
-  {% for g in ['a_receber', 'nao_pago', 'pago_a_mais'] %}
+  {% for g in ['a_receber', 'nao_pago', 'pago_a_mais'] + (['igual'] if comp_diarias else []) %}
     {% set lista = montado.grupos[g] %}
     {% if lista %}
     <tbody class="grupo-{{ g }}">
-      <tr class="grupo-cab"><td class="marca"></td><td colspan="7"><b>{{ rotulos[g] }}</b>
-        — {{ lista|length }} pessoa(s) · {{ t[g]|moeda }}
+      <tr class="grupo-cab"><td class="marca"></td><td colspan="{{ ncol - 1 }}"><b>{{ rotulos[g] }}</b>
+        — {{ lista|length }} pessoa(s) · {{ (t[g] if g != 'igual' else (lista|sum(attribute='novo')))|moeda }}
         <span class="cartao-dica">
         {% if g == 'a_receber' %}vêm marcadas; o arquivo paga só a diferença.
         {% elif g == 'nao_pago' %}vêm desmarcadas; marque quem é para pagar agora.
+        {% elif g == 'igual' %}pagas e iguais na conta de hoje — nada a pagar.
+          <button type="button" class="link-btn" id="mostrar-iguais">mostrar</button>
         {% else %}só informativo: não há como receber de volta no pagamento — fica na lista "a descontar na próxima folha".{% endif %}
         </span></td></tr>
       {% for l in lista %}
-      <tr class="{{ 'pago-a-mais' if g == 'pago_a_mais' }} {{ 'nao-vai' if g != 'pago_a_mais' and not l.pagar }}"
+      <tr class="{{ 'pago-a-mais' if g == 'pago_a_mais' }} {{ 'nao-vai' if g not in ('pago_a_mais', 'igual') and not l.pagar }} {{ 'sem-mudanca linha-igual' if g == 'igual' }}"
+          {% if g == 'igual' %}hidden{% endif %}
           data-cpf="{{ l.cpf }}" data-nome="{{ l.nome }}" data-diferenca="{{ l.diferenca }}">
         <td class="marca">
-          {% if g != 'pago_a_mais' and pode_operar %}
+          {% if g not in ('pago_a_mais', 'igual') and pode_operar %}
             <input type="checkbox" class="marca-pessoa" {% if l.pagar %}checked{% endif %}
                    {% if not l.pode_pagar %}disabled{% endif %}
                    aria-label="Pagar a diferença de {{ l.nome }}">
           {% endif %}
         </td>
-        <td><b>{{ l.nome or '(sem nome)' }}</b>
+        <td>{% if (comp_diarias or comp_ficha) and l.cpf %}<button type="button" class="link-btn nome-pessoa abrir-ficha"
+                data-cpf="{{ l.cpf }}" title="Cadastro, valores e ponto do mês"><b>{{ l.nome or '(sem nome)' }}</b></button>{% else %}<b>{{ l.nome or '(sem nome)' }}</b>{% endif %}{% set qe = quem_e(l.cpf, comp_diarias) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif l.cargo %}<br><span class="cartao-dica">{{ l.cargo }}{% if l.tipo_contrato %} · {{ l.tipo_contrato }}{% endif %}</span>{% endif %}
           <br><span class="cartao-dica">{{ l.cpf_bonito or 'sem CPF' }}{% if l.id_fortes %} · cód. {{ l.id_fortes }}{% endif %}</span>
-          {% for m in l.motivos %}<br><span class="cartao-dica">⚠ {{ m }}</span>{% endfor %}</td>
+          {% for m in l.motivos %}<br><span class="cartao-dica">⚠ {{ m }}</span>{% endfor %}
+          {% if comp_diarias and l.detalhe %}{% for m in l.detalhe.motivos %}<br><span class="cartao-dica">⚠ {{ m }}</span>{% endfor %}
+            {% with p = l.detalhe %}{% include "_diaristas_dia_a_dia.html" %}{% endwith %}{% endif %}</td>
+        {% if comp_diarias %}{% set p = l.detalhe or {} %}
+          <td>{% for o in p.por_obra or [] %}<b>{{ o.obra }}</b> <span class="cartao-dica">{{ qtd(o.dias) }}</span>{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+          <td>{{ p.obra_cadastro or '—' }}</td>
+          <td class="num"><b>{{ qtd(p.quantidade) if p.quantidade else '—' }}</b></td>
+          <td class="num">{% if p.valor_diaria is defined and p.valor_diaria is not none %}{{ p.valor_diaria|moeda }}{% else %}—{% endif %}</td>
+          <td class="num">{{ p.adicionais|moeda if p.adicionais else '' }}</td>
+        {% endif %}
         <td>
           {% if g == 'a_receber' %}<span class="selo aprovado">a receber</span>
           {% elif g == 'nao_pago' %}<span class="selo saindo">não pago antes</span>
+          {% elif g == 'igual' %}<span class="selo">sem mudança</span>
           {% else %}<span class="selo risco">pago a mais</span>{% endif %}
         </td>
         <td>{% for p in l.obras_da_diferenca %}{{ p.obra }} {{ p.valor|moeda }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
         <td class="num">{{ l.antes|moeda if l.antes else '—' }}</td>
         <td class="num">{{ l.novo|moeda if l.novo else '—' }}</td>
-        <td class="num {{ 'dif-mais' if l.diferenca > 0 else 'dif-menos' }}">{{ '+' if l.diferenca > 0 }}{{ l.diferenca|moeda }}</td>
+        <td class="num {{ 'dif-mais' if l.diferenca > 0 else ('dif-menos' if l.diferenca < 0) }}">{{ '+' if l.diferenca > 0 }}{{ l.diferenca|moeda }}</td>
         <td class="num paga-agora">{% if l.pagar %}<b>{{ l.diferenca|moeda }}</b>{% else %}—{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
     {% endif %}
   {% endfor %}
-  {% if montado.grupos.igual %}
+  {% if montado.grupos.igual and not comp_diarias %}
   <tbody><tr class="sem-mudanca"><td class="marca"></td><td colspan="7">
     <details><summary>{{ montado.grupos.igual|length }} pessoa(s) sem mudança — pagas e iguais {{ 'na folha nova' if comp_rotulo_novo == 'Folha nova' else 'na conta de hoje' }} · mostrar</summary>
       <div style="margin-top:6px">{% for l in montado.grupos.igual %}{{ l.nome }} ({{ l.novo|moeda }}){{ ', ' if not loop.last }}{% endfor %}</div>
     </details></td></tr></tbody>
   {% endif %}
   {% if not montado.pessoas %}
-  <tbody><tr><td colspan="8" class="cartao-dica">Ninguém {{ 'na folha importada' if comp_rotulo_novo == 'Folha nova' else 'com diária neste período' }}.</td></tr></tbody>
+  <tbody><tr><td colspan="{{ ncol }}" class="cartao-dica">Ninguém {{ 'na folha importada' if comp_rotulo_novo == 'Folha nova' else 'com diária neste período' }}.</td></tr></tbody>
   {% endif %}
 </table>
 </div></div>
+
+{% if comp_diarias and montado.fora_da_conta %}
+  {# QUEM NÃO ENTROU NA CONTA DE HOJE e não tinha recebido antes (08/12/2026): é
+     onde está quem "não recebeu nada" — ver `diaristas_complementar.completar_com_a_conta`. #}
+  <h3 style="margin-top:22px">Fora da conta de hoje <small>{{ montado.quantos_fora_da_conta }} pessoa(s)
+    · não receberam antes e não têm diária a receber agora</small></h3>
+  <p class="cartao-dica" style="margin:0 0 8px">Confira cada um: clicando no nome abre o cadastro e o
+    ponto do mês. Corrigido o cadastro ou o ponto, a pessoa aparece acima, em "Não foi pago antes".</p>
+  {% for grupo in montado.fora_da_conta %}
+    <details class="fora-da-conta" {% if grupo.chave in ('sem_cadastro', 'impossivel') %}open{% endif %}>
+      <summary><b>{{ grupo.pessoas|length }}</b> — {{ grupo.rotulo }}</summary>
+      <div class="tabela-rolagem livre"><table class="sps">
+        <thead><tr><th>Colaborador</th><th>Obra — cadastro</th><th class="num">Dias no período</th>
+          <th class="num">Diárias</th><th class="num">Valor da diária</th><th>Por quê</th></tr></thead>
+        <tbody>
+        {% for p in grupo.pessoas %}
+          <tr>
+            <td>{% if p.cpf %}<button type="button" class="link-btn nome-pessoa abrir-ficha" data-cpf="{{ p.cpf }}"
+                  title="Cadastro, valores e ponto do mês"><b>{{ p.nome or '(sem nome)' }}</b></button>{% else %}<b>{{ p.nome or '(sem nome)' }}</b>{% endif %}
+              {% set qe = quem_e(p.cpf, True) %}{% if qe %}<br><span class="cartao-dica quem-e">{{ qe }}</span>{% endif %}
+              <br><span class="cartao-dica">{{ p.cpf_bonito or p.cpf or 'sem CPF' }}</span>
+              {% if p.dias %}{% include "_diaristas_dia_a_dia.html" %}{% endif %}</td>
+            <td>{{ p.obra_cadastro or '—' }}</td>
+            <td class="num">{{ p.dias|length if p.dias is defined else (p.dias_no_ponto or '—') }}</td>
+            <td class="num">{{ qtd(p.quantidade) if p.quantidade else '—' }}</td>
+            <td class="num">{% if p.valor_diaria is defined and p.valor_diaria is not none %}{{ p.valor_diaria|moeda }}{% else %}—{% endif %}</td>
+            <td class="cartao-dica">{{ (p.motivos or [])|join(' · ') or '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </details>
+  {% endfor %}
+{% endif %}
 
 {% if montado.grupos.pago_a_mais and pode_operar %}
   <p class="cartao-dica" style="margin-top:8px">

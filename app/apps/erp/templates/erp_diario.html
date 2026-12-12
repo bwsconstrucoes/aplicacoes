@@ -154,8 +154,11 @@
   {# IMPRIMIR. Abre a folha do dia em outra aba, no modelo que o CONTRATO
      exige. A escolha entre os três modelos fica na própria folha, para ele
      poder folhear os formatos sem voltar aqui. #}
+  {# ⚠️ O RÓTULO MUDA NO MODO FISCAL, e não é detalhe: pelo link só sai o PDF
+     do período liberado — a planilha é da equipe, não de quem fiscaliza.
+     Escrever "baixar" para o fiscal prometeria uma escolha que ele não tem. #}
   <button class="btn secundario" id="btn-papel" style="width:100%; margin-top:8px">
-    Imprimir / salvar em PDF</button>
+    {{ "Imprimir / salvar em PDF" if modo_fiscal else "Imprimir / baixar" }}</button>
   {# ⚑ O LINK PARA A FISCALIZAÇÃO (01/12/2026). Ele: *"a gente precisa
      disponibilizar para fiscalização o acesso ao diário (…) um link
      específico para aquele diário, para aquele período daquela obra (…)
@@ -204,6 +207,13 @@
 // E o ganho que o dono sentiu antes de eu medir: a tela carrega **um dia**.
 // A minha tela inventada carregava o período inteiro com as fotos embutidas —
 // num mês real, 427 idas ao banco, 2,35 s e 464 KB numa tacada.
+{# ⚑ OS MODELOS DA FOLHA (07/12/2026). Ele: *"não preciso que você associe
+   obra a modelo. Nós temos modelos e a gente escolhe o modelo que quiser na
+   hora de gerar."* A lista vem da regra, não está escrita aqui. #}
+const MODELOS_DO_DIARIO = {{ (modelos_diario or []) | tojson }};
+{# Os conselhos que a gravação aceita — CREA, CAU e RNP. A lista vem da
+   regra, pelo mesmo motivo dos modelos. #}
+const CONSELHOS = {{ (conselhos or []) | tojson }};
 const MODO_FISCAL = {{ 'true' if modo_fiscal else 'false' }};
 const TOKEN_FISCAL = {{ (token or '') | tojson }};
 const FISCAL = {{ (fiscal or {}) | tojson }};
@@ -212,6 +222,14 @@ const PODE_LANCAR = {{ 'false' if modo_fiscal else ('true' if pode.lancar_diario
 // se o atalho "preencher agora" aparece. A trava de verdade é o @permissao da
 // rota; isto só evita oferecer um botão que responderia 403.
 const PODE_CONFIGURAR = {{ 'false' if modo_fiscal else ('true' if pode.configurar else 'false') }};
+{# ⚠️ ESCREVER E APAGAR A OBSERVAÇÃO DA FISCALIZAÇÃO é só do administrador
+   desde 08/12/2026. Antes a caixa aparecia para qualquer um que abrisse o
+   diário, e foi assim que alguém de dentro da obra escreveu no campo que
+   existe para registrar a voz de FORA. Ele: *"esse registro ele só pode
+   estar aberto para o administrador e para mais ninguém, apenas para quando
+   a gente disponibilizar o link para a fiscalização."*
+   O caminho normal dela é o LINK, que não passa por esta tela. #}
+const PODE_OBSERVAR_FISCAL = {{ 'true' if (modo_fiscal or pode.observar_fiscalizacao) else 'false' }};
 let OBRAS = [], DIA = null, HOJE = new Date().toISOString().slice(0, 10);
 
 // ⚑ O QUE CADA COR DO CALENDÁRIO QUER DIZER (13/11/2026).
@@ -693,9 +711,48 @@ function blocoDaObra(){
            que faltava era isto: eles não apareciam aqui, então ninguém
            descobria que estavam vazios até o papel sair sem assinatura. #}
         ${celula("Empresa (contratada)", o.empresa_razao || o.empresa)}
-        ${celula("Responsável técnico", o.responsavel_tecnico)}
-        ${celula("Registro profissional", o.crea || o.art_rrt)}
+        {# ⚑ OS MESMOS DOIS PARES DOS DOIS LADOS (08/12/2026), para a ficha
+           mostrar lado a lado o que a folha imprime lado a lado. #}
+        ${celula("Profissional (contratada)", o.responsavel_tecnico)}
+        ${celula("Título e registro do profissional", o.rt_qualificacao)}
+        {# ⚑ QUEM FISCALIZA, do lado do contratante (07/12/2026). O campo
+           existe no cadastro da obra desde a migração 009 e a importação da
+           C. Diários o preenche — o diário é que nunca o lia, e a linha da
+           assinatura saía em branco em todas as folhas. #}
+        ${celula("Profissional (fiscalização)", o.fiscal_do_contrato)}
+        ${celula("Título e registro do fiscal", o.fiscal_qualificacao)}
+        ${celula("Contratante", o.contratante)}
       </div>
+      {# ⚑ DAQUI SE CHEGA AO CADASTRO (07/12/2026). Ele: *"era interessante
+         ser remetido, se for o administrador, direto para o cadastro da
+         obra, caso esteja faltando alguma informação, para facilitar o
+         preenchimento."*
+
+         Duas portas, e elas servem a coisas diferentes: o ATALHO grava os
+         quatro campos que assinam a folha sem sair do diário; o LINK abre a
+         ficha inteira da obra, para o resto. Quem não pode configurar não vê
+         nenhum dos dois — e nunca aparece para quem entra pelo link da
+         fiscalização. #}
+      ${!MODO_FISCAL && faltaDoFiscal(o).length ? `<div class="aviso"
+          style="margin-top:10px">
+        <b>A folha vai sair sem ${escapar(emLista(faltaDoFiscal(o)))} de quem
+        fiscaliza.</b> Isso não impede nada: se a fiscalização vai assinar ou
+        carimbar na mão, pode gerar assim mesmo.
+        ${PODE_LANCAR || PODE_CONFIGURAR
+          ? `Se preferir que saia impresso, preencha abaixo.` : ""}</div>` : ""}
+      ${(PODE_LANCAR || PODE_CONFIGURAR) && !MODO_FISCAL
+        ? `<div class="acoes-da-ficha">
+        <button class="link-btn" id="btn-assinatura-obra">✎ completar quem
+          assina a folha</button>
+        {# ⚑ ABRE POR CIMA DESTA TELA, não em outra aba (08/12/2026). Ele:
+           *"quando eu clico abrir o cadastro desta obra, ele está abrindo
+           uma nova aba (…) quando ele deveria abrir o modal aqui mesmo, em
+           cima da tela do diário."* O `data-abrir-obra` é lido pelo
+           erp_base, que serve a PRÓPRIA tela de Obras embutida. #}
+        ${PODE_CONFIGURAR ? `<button class="link-btn" id="link-cadastro-obra"
+           data-abrir-obra="${o.obra_id}"
+           >abrir o cadastro desta obra</button>` : ""}
+      </div>` : ""}
       {# ⚠️ ESTE AVISO É PARA A EQUIPE DA BWS, não para quem fiscaliza: ele
          diz que o CADASTRO da obra está incompleto. Mostrá-lo a quem está de
          fora é expor um problema interno a quem vai cobrar por ele. #}
@@ -703,7 +760,7 @@ function blocoDaObra(){
           PODE_CONFIGURAR ? "alerta" : ""}" style="margin-top:10px">
         <b>O papel vai sair sem assinatura identificada.</b> Falta no cadastro
         desta obra: ${escapar(faltaParaAssinar(o).join(", "))}.
-        ${PODE_CONFIGURAR
+        ${PODE_LANCAR || PODE_CONFIGURAR
           ? `<button class="link-btn" id="btn-assinatura">preencher agora</button>`
           : `Peça a quem cuida do cadastro de obras.`}</div>` : ""}
       ${o.objeto ? `<p class="desc" style="margin-top:10px"><b>Objeto:</b>
@@ -732,8 +789,35 @@ function celula(rotulo, valor){
 function faltaParaAssinar(o){
   const falta = [];
   if (!(o.empresa_razao || o.empresa)) falta.push("a empresa");
-  if (!o.responsavel_tecnico) falta.push("o responsável técnico");
-  if (!(o.crea || o.art_rrt)) falta.push("o registro profissional (CREA/CAU ou ART)");
+  if (!o.responsavel_tecnico) falta.push("o profissional");
+  if (!o.rt_titulo) falta.push("o título");
+  if (!o.rt_registro) falta.push("o registro profissional");
+  return falta;
+}
+
+{# ⚑ O OUTRO LADO DA FOLHA, E ELE NÃO TRAVA NADA (07/12/2026).
+
+   Ele: *"em relação à falta do fiscal, eu quero que a gente consiga
+   visualizar isso com alguma facilidade, do mesmo jeito que do profissional
+   (…) como se fosse um alerta, mas que não seja obrigatório. Caso eu entenda
+   que não seja para gerar, porque de repente eu vou imprimir o diário para o
+   fiscal carimbar."*
+
+   ⚠️ POR ISSO ELE É AVISO, NÃO COBRANÇA, e a diferença é de dono: o
+   responsável técnico é da BWS e a falta dele é descuido NOSSO; o fiscal é do
+   CONTRATANTE, e a linha em branco pode ser o certo — o órgão ainda não
+   designou ninguém, ou a folha vai justamente para ele carimbar na hora. #}
+{# "o nome, o título e o registro" — a vírgula sozinha deixa a frase torta. #}
+function emLista(itens){
+  if (itens.length <= 1) return itens[0] || "";
+  return itens.slice(0, -1).join(", ") + " e " + itens[itens.length - 1];
+}
+
+function faltaDoFiscal(o){
+  const falta = [];
+  if (!o.fiscal_do_contrato) falta.push("o nome");
+  if (!o.fiscal_titulo) falta.push("o título");
+  if (!o.fiscal_registro) falta.push("o registro profissional");
   return falta;
 }
 
@@ -749,28 +833,62 @@ function faltaParaAssinar(o){
 // a ART continuariam sem saber quem é o responsável técnico.
 async function completarAssinatura(){
   const o = DIA.obra;
-  let empresas = [];
-  try { empresas = (await api("/erp/api/empresas")).empresas || []; }
-  catch(e){ /* sem permissão ou sem cadastro: segue só com os campos de texto */ }
-  const campos = [];
-  if (empresas.length) {
-    campos.push({nome: "empresa_id", rotulo: "Empresa (contratada)",
-                 tipo: "select", largura: 6,
-                 valor: String(o.empresa_id || ""),
-                 opcoes: [{valor: "", rotulo: "— escolha —"}].concat(
-                   empresas.map(x => ({valor: String(x.id),
-                                       rotulo: x.nome_fantasia || x.razao_social}))),
-                 dica: "É a empresa do contrato. Ela assina o diário e é por "
-                     + "ela que saem a nota e a cotação."});
-  }
-  campos.push(
-    {nome: "responsavel_tecnico", rotulo: "Responsável técnico", largura: 6,
-     valor: o.responsavel_tecnico || "", exemplo: "Eng. Fulano de Tal"},
-    {nome: "crea_obra", rotulo: "CREA/CAU do responsável", largura: 3,
-     valor: o.crea || "", exemplo: "PE-180.442/D"},
-    {nome: "art_rrt", rotulo: "ART/RRT da obra", largura: 3,
-     valor: o.art_rrt || "",
-     dica: "Sai no papel quando não há CREA preenchido."});
+  {# ⚑ SÓ QUEM ASSINA, E MAIS NADA — e isto é conserto de 08/12/2026, na
+     segunda vez que ele teve de dizer.
+
+     Ele: *"Reitero, somente Profissional, Título, Conselho e Registro."* Eu
+     mantive empresa, ART e contratante na janela mesmo assim, lendo o "não
+     precisa mexer em empresa" como "deixa o campo onde está". Ele: *"meu, tu
+     errou de novo. Eu falei que era pra ficar a empresa?"*
+
+     ⚠️ A LIÇÃO, porque o erro é de leitura e não de código: "somente" é uma
+     lista FECHADA. Campo que ele não listou não fica por conveniência minha —
+     e a desculpa de que "é dado da obra, não da pessoa" é razão para ele
+     morar no cadastro da obra, não para continuar nesta janela.
+
+     A EMPRESA, A ART E O CONTRATANTE moram no cadastro da obra, aparecem na
+     ficha ao lado e saem impressos na folha. Quem administra chega lá pelo
+     atalho que já existe nesta tela. #}
+  const campos = [
+    {tipo: "secao", rotulo: "Pela empresa contratada"},
+    {nome: "responsavel_tecnico", rotulo: "Profissional", largura: 2,
+     valor: o.responsavel_tecnico || "", exemplo: "Fulano de Tal"},
+    {nome: "rt_titulo", rotulo: "Título", largura: 2,
+     valor: o.rt_titulo || "", exemplo: "Engenheiro Civil"},
+    {# ⚑ O CONSELHO É LISTA, NÃO TEXTO LIVRE. Digitado à mão, a mesma obra
+       sairia com "crea", "CREA/PE" e "Crea" em folhas diferentes — e é uma
+       folha que a fiscalização assina. O RNP é uma das opções desde
+       08/12/2026: *"Conselho (CREA/CAU/RNP)"*. #}
+    {nome: "rt_conselho", rotulo: "Conselho", tipo: "select", largura: 1,
+     valor: o.rt_conselho || "",
+     opcoes: [{valor: "", rotulo: "—"}].concat(
+       CONSELHOS.map(x => ({valor: x, rotulo: x})))},
+    {nome: "rt_registro", rotulo: "Registro", largura: 1,
+     valor: o.rt_registro || "", exemplo: "PE-180.442/D"},
+    {# ⚑ A QUARTA LINHA, LIVRE E OPCIONAL (08/12/2026). Ele, depois de ver a
+       empresa e o órgão saindo sozinhos no carimbo: *"coloca a quarta linha
+       como opcional. Daí caso eu queira, coloco o órgão ou a empresa."*
+       Em branco, o carimbo sai com três linhas. #}
+    {nome: "rt_linha_extra", rotulo: "4ª linha (opcional)", largura: 2,
+     valor: o.rt_linha_extra || "", exemplo: "BWS Construções e Serviços Ltda",
+     dica: "Sai embaixo do registro. Em branco, não sai nada."},
+
+    {tipo: "secao", rotulo: "Pela fiscalização"},
+    {nome: "engenheiro_fiscal", rotulo: "Profissional", largura: 2,
+     valor: o.fiscal_do_contrato || "", exemplo: "Beltrana de Tal",
+     dica: "Quem assina pela FISCALIZAÇÃO, do lado do contratante."},
+    {nome: "fiscal_titulo", rotulo: "Título", largura: 2,
+     valor: o.fiscal_titulo || "", exemplo: "Engenheira Civil"},
+    {nome: "fiscal_conselho", rotulo: "Conselho", tipo: "select", largura: 1,
+     valor: o.fiscal_conselho || "",
+     opcoes: [{valor: "", rotulo: "—"}].concat(
+       CONSELHOS.map(x => ({valor: x, rotulo: x})))},
+    {nome: "fiscal_registro", rotulo: "Registro", largura: 1,
+     valor: o.fiscal_registro || "", exemplo: "CE-45.678/D"},
+    {nome: "fiscal_linha_extra", rotulo: "4ª linha (opcional)", largura: 2,
+     valor: o.fiscal_linha_extra || "",
+     exemplo: "Prefeitura Municipal de Fortaleza",
+     dica: "Sai embaixo do registro. Em branco, não sai nada."}];
 
   const r = await perguntar({
     titulo: "Quem assina o diário desta obra",
@@ -787,7 +905,14 @@ async function completarAssinatura(){
     // "ok" do mesmo jeito. A tela dizia "Gravado no cadastro da obra" e o
     // cadastro continuava em branco. Todo POST com JSON desta casa manda o
     // cabeçalho — há teste varrendo as telas atrás de quem esquecer.
-    await api(`/erp/api/obras/${o.obra_id}`,
+    {# ⚑ DUAS PORTAS, E A ESTREITA É A PADRÃO (07/12/2026). Quem LANÇA o
+       diário grava os oito campos de assinatura por uma rota própria; só
+       quem CONFIGURA passa pelo cadastro inteiro da obra, que é por onde a
+       empresa e o contratante mudam. Dar `configurar` a quem lança o diário
+       resolveria o pedido e abriria junto o valor do contrato e a
+       tributação. #}
+    await api(PODE_CONFIGURAR ? `/erp/api/obras/${o.obra_id}`
+                              : `/erp/api/diario/${o.obra_id}/assinaturas`,
       {method: "POST", headers: {"Content-Type": "application/json"},
        body: JSON.stringify(corpo)});
     aviso("mensagem", "Gravado no cadastro da obra.", "ok");
@@ -1515,9 +1640,12 @@ function blocoDaFiscalizacao(){
       ${d.obs_fiscalizacao
         ? `<div class="aviso">${escapar(d.obs_fiscalizacao)}
              <br><small class="desc">${escapar(d.obs_fiscalizacao_por)} ·
-             ${momentoBR(d.obs_fiscalizacao_em)}</small></div>`
+             ${momentoBR(d.obs_fiscalizacao_em)}</small></div>
+           ${PODE_OBSERVAR_FISCAL && !MODO_FISCAL ? `<button
+             class="btn secundario perigo" id="btn-apagar-obs-fisc"
+             style="margin-top:8px">Apagar este registro</button>` : ""}`
         : `<div class="vazio">Aguardando a fiscalização.</div>`}
-      ${DIA.existe ? `<div class="campo" style="margin-top:8px">
+      ${DIA.existe && PODE_OBSERVAR_FISCAL ? `<div class="campo" style="margin-top:8px">
         <label>Escrever como fiscalização</label>
         <textarea id="d-obs-fisc" rows="3"></textarea></div>
         <button class="btn secundario" id="btn-obs-fisc">Registrar observação</button>` : ""}
@@ -1569,9 +1697,11 @@ function pintar(){
     els("d-corpo").classList.toggle("oculto", els("d-sem").checked);
   });
   liga("btn-assinatura", "click", completarAssinatura);
+  liga("btn-assinatura-obra", "click", completarAssinatura);
   liga("btn-salvar", "click", gravar);
   liga("btn-fechar", "click", fecharODia);
   liga("btn-obs-fisc", "click", registrarObservacao);
+  liga("btn-apagar-obs-fisc", "click", apagarObservacaoDaFiscalizacao);
   liga("btn-extra", "click", acrescentarExtra);
   liga("btn-equip", "click", acrescentarEquipamento);
   liga("btn-equip-ontem", "click", repetirEquipamentosDeOntem);
@@ -1660,6 +1790,34 @@ async function registrarObservacao(){
       {method: "POST", headers: {"Content-Type": "application/json"},
        body: JSON.stringify({data: els("f-data").value, observacao: texto})});
     aviso("mensagem", "Observação registrada.", "ok");
+    await carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+{# ⚑ APAGAR É DO ADMINISTRADOR, E PEDE CONFIRMAÇÃO (08/12/2026). Ele: *"eu
+   como administrador, eu preciso poder apagar, e tem um determinado dia que
+   eu quero apagar."* O texto apagado fica na trilha de auditoria — diário é
+   documento, e registro que some sem explicação é pior que registro
+   indevido. Por isso a janela diz isso em voz alta antes. #}
+async function apagarObservacaoDaFiscalizacao(){
+  const d = DIA.diario;
+  const r = await perguntar({
+    titulo: "Apagar a observação da fiscalização",
+    aviso: "Isto apaga o registro <b>deste dia</b>. O texto fica guardado na "
+         + "trilha do sistema, com quem o escreveu e quem mandou apagar — "
+         + "diário é documento, e registro que some sem rastro é pior que "
+         + "registro indevido.",
+    campos: [{nome: "texto", rotulo: "O que está registrado hoje",
+              tipo: "leitura", largura: 4, altura: 160,
+              valor: (d.obs_fiscalizacao || "")
+                   + "\n\n— " + (d.obs_fiscalizacao_por || "")}],
+    textoOk: "Apagar o registro"});
+  if (!r) return;
+  try {
+    await api(`/erp/api/diario/${els("f-obra").value}/fiscalizacao`,
+      {method: "DELETE", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify({data: els("f-data").value})});
+    aviso("mensagem", "Registro apagado.", "ok");
     await carregar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
@@ -2107,6 +2265,19 @@ async function pintarCalendario(){
 // disse imprimir; dá para mudar as duas datas antes de confirmar. O limite de
 // três meses é do relatório e continua valendo — a mensagem vem de lá.
 // ---------------------------------------------------------------------------
+{# ⚑ UMA PORTA SÓ PARA LEVAR O DIÁRIO EMBORA (04/12/2026).
+
+   Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+
+   NÃO nasceu um botão "Excel" ao lado do "Imprimir" — isso obrigaria a
+   pessoa a escolher um caminho antes de saber a diferença entre eles, que é
+   justamente o que ele cobrou em 17/11/2026 ao ver três botões de importar.
+   O botão passou a ser "Imprimir / baixar", e o FORMATO virou um campo do
+   mesmo diálogo que já perguntava o período.
+
+   A diferença entre os dois está escrita no próprio campo, em português: o
+   PDF é a folha que a fiscalização assina, no modelo do contrato; o Excel é
+   uma linha por dia, para filtrar e somar. #}
 async function imprimir(){
   const obra = els("f-obra").value;
   if (!obra) return;
@@ -2114,25 +2285,49 @@ async function imprimir(){
   const dois = n => String(n).padStart(2, "0");
   const ultimo = new Date(ano, numero, 0).getDate();
   const r = await perguntar({
-    titulo: "Imprimir o diário",
-    textoOk: "Abrir para imprimir",
-    aviso: "Sai um dia por página, no modelo que o contrato da obra exige. "
-         + "Até três meses de cada vez.",
+    titulo: "Imprimir ou baixar o diário",
+    textoOk: "Gerar",
+    aviso: "Até três meses de cada vez.",
     campos: [
       {nome: "de", rotulo: "De", tipo: "date", largura: 3, obrigatorio: true,
        valor: `${ano}-${dois(numero)}-01`},
       {nome: "ate", rotulo: "Até", tipo: "date", largura: 3, obrigatorio: true,
        valor: `${ano}-${dois(numero)}-${dois(ultimo)}`},
+      {nome: "formato", rotulo: "Formato", tipo: "select", largura: 6,
+       valor: "pdf",
+       opcoes: [
+         {valor: "pdf", rotulo: "PDF — para imprimir e assinar"},
+         {valor: "xlsx", rotulo: "Excel — o mesmo diário, em planilha editável"}],
+       dica: "Os dois saem iguais: um dia por página, no modelo escolhido ao "
+           + "lado. O Excel deixa corrigir um texto antes de mandar; o anexo "
+           + "com as fotos só sai no PDF."},
+      {# ⚑ O MODELO SE ESCOLHE AQUI, NA HORA DE GERAR (07/12/2026), e isto
+         mudou de ideia: até hoje ele vinha SÓ do cadastro da obra, e trocar
+         era "espiada". Ele: *"não preciso que você associe obra a modelo.
+         Nós temos modelos e a gente escolhe o modelo que quiser na hora de
+         gerar."*
+
+         ⚠️ O DO CADASTRO CONTINUA SENDO O PADRÃO, e é de propósito: o modelo
+         é cláusula do contrato, e RDO fora do modelo exigido é motivo de
+         glosa em medição. Quem troca aqui troca sabendo. #}
+      {nome: "modelo", rotulo: "Modelo da folha", tipo: "select", largura: 6,
+       valor: (DIA.obra || {}).modelo || "completo",
+       opcoes: MODELOS_DO_DIARIO.map(m => ({valor: m.valor, rotulo: m.rotulo})),
+       dica: "Vem marcado o do cadastro desta obra, que é o que o contrato "
+           + "dela exige. Trocar aqui vale só para este arquivo."},
       {nome: "todos", rotulo: "Dias sem diário escrito", tipo: "select",
        largura: 6, valor: "0",
-       opcoes: [{valor: "0", rotulo: "Não imprimir (só o que foi escrito)"},
-                {valor: "1", rotulo: "Imprimir em branco, para preencher à mão"}],
+       opcoes: [{valor: "0", rotulo: "Deixar de fora (só o que foi escrito)"},
+                {valor: "1", rotulo: "Incluir em branco"}],
        dica: "O segundo serve para levar as folhas para a obra."},
     ]});
   if (!r) return;
   if (r.ate < r.de) { aviso("mensagem", "A data final é anterior à inicial.", "erro"); return; }
-  window.open(`/erp/obras/diario/papel/${obra}?de=${r.de}&ate=${r.ate}`
-              + (r.todos === "1" ? "&todos=1" : ""), "_blank");
+  const caminho = r.formato === "xlsx" ? "planilha" : "papel";
+  window.open(`/erp/obras/diario/${caminho}/${obra}?de=${r.de}&ate=${r.ate}`
+              + (r.todos === "1" ? "&todos=1" : "")
+              + (r.modelo ? `&modelo=${encodeURIComponent(r.modelo)}` : ""),
+              "_blank");
 }
 
 // ---------------------------------------------------------------------------

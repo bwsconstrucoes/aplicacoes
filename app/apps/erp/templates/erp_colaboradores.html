@@ -45,6 +45,15 @@
     </div>
   </div>
 
+  {# ⚑ 09/12/2026 — A EMPRESA. Ele, para o seguro de vida: *"eu preciso poder
+     gerar de todas as empresas, só de uma empresa também, isso tem que ser
+     permitido na filtragem."* Nenhuma marcada = todas. #}
+  <div class="filtro aberto" id="bl-empresa">
+    <button class="filtro-cab" type="button"><span>Empresa</span>
+      <span class="filtro-badge oculto"></span><span class="seta">▾</span></button>
+    <div class="filtro-cont"></div>
+  </div>
+
   <div class="filtro">
     <button class="filtro-cab" type="button"><span>O que está pendente</span>
       <span class="seta">▾</span></button>
@@ -222,6 +231,8 @@
                   padding:10px 12px; min-width:190px; text-align:left"></div>
     </div>
     <span class="espaco"></span>
+    <button class="btn secundario" type="button" id="btn-seguro"
+            title="Lista por projeto para a seguradora — usa os filtros ao lado">🛡️ Seguro de vida…</button>
     <span id="exportar" style="display:flex; gap:6px"></span>
   </div>
   <div id="quadro" class="oculto" style="overflow-x:auto; padding:10px">
@@ -238,6 +249,8 @@
 </div><div class="vazio oculto" id="vazio"></div></div>
 {# 26/11/2026: a ficha do ponto embutida (dlg-unica) saiu — a pessoa abre no
    modal-ponte (`abrirPessoa`, erp_base.html). #}
+{# 09/12/2026: a janela do seguro de vida (`abrirSeguro`). #}
+<dialog id="dlg-seguro" style="width:min(1400px,97vw); padding:0"></dialog>
 <dialog id="dlg"><div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
   {# "Fechar" volta UMA tela quando veio da ficha da pessoa — ver
      `VOLTAR_PARA_FICHA`. #}
@@ -488,6 +501,13 @@ function marcadosDe(id, nome){
 
 function montarFiltros(){
   montarBloco("bl-obra", "fobra", OBRAS, rotuloObra);
+  {# As empresas saem da própria lista (inclusive "sem empresa"). #}
+  const emp = new Map();
+  COL.forEach(c => emp.set(String(c.empresa_id || 0), c.empresa_id ? (c.empresa || "—") : "Sem empresa"));
+  montarBloco("bl-empresa", "fempresa",
+    [...emp.entries()].map(([id, nome]) => ({id, nome}))
+      .sort((a, b) => (a.id === "0") - (b.id === "0") || a.nome.localeCompare(b.nome)),
+    e => e.nome);
   montarBloco("bl-cargo", "fcargo", CARGOS, c => c.nome);
   montarBloco("bl-convencao", "fconvencao", CONVENCOES, c => c.nome);
   // AS ETAPAS COM A CONTA DE CADA UMA: é o quadro do Pipefy virado filtro.
@@ -753,6 +773,7 @@ function desenhar(){
   const obras = marcadosDe("bl-obra", "fobra");
   const cargos = marcadosDe("bl-cargo", "fcargo");
   const convs = marcadosDe("bl-convencao", "fconvencao");
+  const empresas = marcadosDe("bl-empresa", "fempresa");
 
   // A BASE dos painéis é a lista depois dos filtros de recorte (obra, cargo,
   // situação), mas ANTES do painel escolhido — senão clicar num painel zeraria
@@ -781,6 +802,7 @@ function desenhar(){
     if (obras.length && !obras.includes(String(c.obra_id||""))) return false;
     if (cargos.length && !cargos.includes(String(c.cargo_id||""))) return false;
     if (convs.length && !convs.includes(String(c.convencao_id||""))) return false;
+    if (empresas.length && !empresas.includes(String(c.empresa_id || 0))) return false;
     if (pag === "MENSALISTA" && !c.salario) return false;
     if (pag === "DIARISTA" && !c.valor_diaria) return false;
     if (els("f-falta-dado").checked && !(c.falta||[]).length) return false;
@@ -2488,6 +2510,8 @@ function painelDaFicha(){
       ${sim_nao("Vale-refeição?", "c-refeicao", c.vale_refeicao)}
       ${sim_nao("Adicional de transferência?", "c-adictransf", c.adicional_transferencia)}
       ${sim_nao("Solicitar salário-família?", "c-salfam", c.solicitar_salario_familia)}
+      {# 10/12/2026: quem está com "Não" sai do relatório do seguro de vida. #}
+      ${sim_nao("Seguro de vida?", "c-seguro", c.seguro_vida !== false)}
       <div class="campo" style="grid-column:span 4"><label>Observação da ajuda de custo</label>
         <textarea id="c-obsaux" rows="2">${escapar(c.observacao_auxilio || "")}</textarea></div>
     </div>
@@ -2994,6 +3018,7 @@ function corpoDoCadastro(){
     "c-parcela": "parcela_unica", "c-viasp": "recebe_via_sp",
     "c-cesta": "cesta_basica_extra", "c-refeicao": "vale_refeicao",
     "c-adictransf": "adicional_transferencia", "c-salfam": "solicitar_salario_familia",
+    "c-seguro": "seguro_vida",
     "c-obsaux": "observacao_auxilio",
   };
   // SÓ O QUE ESTÁ NA TELA VAI. Mandar campo de aba fechada como vazio apagaria
@@ -3512,7 +3537,7 @@ document.querySelectorAll("input[name=vinc]").forEach(i =>
 
 els("btn-limpar").addEventListener("click", () => {
   els("f-busca").value = "";
-  ["bl-obra", "bl-cargo", "bl-convencao"].forEach(id => {
+  ["bl-obra", "bl-cargo", "bl-convencao", "bl-empresa"].forEach(id => {
     const bloco = els(id);
     if (!bloco) return;
     bloco.querySelectorAll("input[type=checkbox]").forEach(i => i.checked = false);
@@ -3606,5 +3631,397 @@ else carregar().then(abrirPeloEndereco);
 
 // Excel e PDF do que está na tela, com os filtros no cabeçalho.
 botoesDeExportar("exportar");
+
+{# ---------------------------------------------------------------------------
+   ⚑ O SEGURO DE VIDA POR PROJETO (09/12/2026) — `core/seguro_vida.py`.
+
+   Ele: *"listar para a seguradora os colaboradores e que seja gerada a
+   cobrança do seguro de vida por projeto (…) visualizar isso em tela antes de
+   gerar (…) a partir das filtragens eu poderia eliminar alguém."*
+
+   QUEM ENTRA: os filtros desta tela (empresa, obra, cargo, vínculo, convenção,
+   pagamento, busca) — MENOS a situação e a etapa, porque a regra é dele: entra
+   quem esteve contratado em algum dia da COMPETÊNCIA (o mês anterior), e quem
+   saiu no meio do mês já não está "ativo". Por isso a lista vem inteira do
+   servidor (`?todos=1`), e o servidor aplica a competência.
+
+   ⚑ 10/12/2026 — QUEM SOME É REGRA DO SERVIDOR, não filtro da tela. Ele: *"quem
+   é que não é para aparecer? Pessoas desligadas, pessoas canceladas e as que a
+   gente cadastrou como não no benefício de seguro. (…) Os demais têm que
+   aparecer"* — o afastado inclusive. Por isso a Situação da tela continua
+   ignorada aqui: "Só ativos" tiraria o afastado.
+   --------------------------------------------------------------------------- #}
+function passaNosFiltrosDoSeguro(c){
+  const b = (els("f-busca").value||"").trim().toLowerCase();
+  const vinc = (document.querySelector("input[name=vinc]:checked") || {}).value;
+  const pag = (document.querySelector("input[name=pag]:checked") || {}).value;
+  const obras = marcadosDe("bl-obra", "fobra"), cargos = marcadosDe("bl-cargo", "fcargo");
+  const convs = marcadosDe("bl-convencao", "fconvencao"), empresas = marcadosDe("bl-empresa", "fempresa");
+  if (b && !`${c.nome} ${c.cpf} ${c.empresa||""} ${c.matricula||""} ${c.id_fortes||""}`.toLowerCase().includes(b)) return false;
+  if (vinc && (c.vinculo||"CTPS") !== vinc) return false;
+  if (obras.length && !obras.includes(String(c.obra_id||""))) return false;
+  if (cargos.length && !cargos.includes(String(c.cargo_id||""))) return false;
+  if (convs.length && !convs.includes(String(c.convencao_id||""))) return false;
+  if (empresas.length && !empresas.includes(String(c.empresa_id || 0))) return false;
+  if (pag === "MENSALISTA" && !c.salario) return false;
+  if (pag === "DIARISTA" && !c.valor_diaria) return false;
+  return true;
+}
+
+{# ⚑ 10/12/2026 — o que ele pediu depois de usar a primeira versão:
+   · a DATA DE SAÍDA na lista, com ALERTA para quem já saiu — e quem já saiu
+     começa DESMARCADO (ele decide se entra);
+   · o NOME abre o cadastro da pessoa (o modal-ponte: cadastro, ponto…);
+   · os NÚMEROS no alto, para diagnóstico: exibidos, selecionados, fora, com
+     ponto, sem ponto (definida à mão / a definir), sem projeto, já saíram;
+   · o "sem ponto" diz o PORQUÊ (PJ/pró-labore, obra que não bate, última batida);
+   · SALVAR a tela: a seleção em andamento (rascunho), e cada geração fica
+     registrada com o retrato do que saiu (`seguro_vida.salvar`). #}
+const SEGURO = {ids: [], tirados: new Set(), dados: null, empresa: "", filtros: "",
+                salvo_id: null, retrato: null, recolhidos: new Set(), filtro_kpi: null};
+// Os últimos 24 meses, em [valor AAAA-MM, rótulo MM/AAAA], do mais recente para trás.
+function mesesDoSeguro(){
+  const d = new Date(); d.setDate(1);
+  return Array.from({length: 24}, () => {
+    d.setMonth(d.getMonth() - 1);
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    return [`${d.getFullYear()}-${m}`, `${m}/${d.getFullYear()}`];
+  });
+}
+function mesAnteriorISO(){ return mesesDoSeguro()[0][0]; }
+
+function filtrosDoSeguroEmTexto(){
+  const partes = [];
+  const rotulos = (id) => [...(els(id) || document).querySelectorAll("input:checked")]
+    .map(i => i.closest("label").textContent.trim());
+  const emp = rotulos("bl-empresa"); partes.push("empresa: " + (emp.length ? emp.join(", ") : "todas"));
+  const ob = rotulos("bl-obra"); if (ob.length) partes.push("obra: " + ob.join(", "));
+  const cg = rotulos("bl-cargo"); if (cg.length) partes.push("cargo: " + cg.join(", "));
+  const vinc = (document.querySelector("input[name=vinc]:checked") || {}).value;
+  if (vinc) partes.push("vínculo: " + (vinc === "CTPS" ? "carteira" : "prestador"));
+  const b = (els("f-busca").value || "").trim(); if (b) partes.push(`busca: “${b}”`);
+  return partes.join(" · ");
+}
+
+async function abrirSeguro(){
+  const dlg = els("dlg-seguro");
+  const emp = marcadosDe("bl-empresa", "fempresa");
+  SEGURO.empresa = emp.length ? [...els("bl-empresa").querySelectorAll("input:checked")]
+    .map(i => i.closest("label").textContent.trim()).join(", ") : "todas as empresas";
+  SEGURO.filtros = filtrosDoSeguroEmTexto();
+  SEGURO.salvo_id = null; SEGURO.retrato = null; SEGURO.filtro_kpi = null;
+  dlg.innerHTML = `<div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px; flex-wrap:wrap">
+      <h3 style="flex:1; margin:0">Seguro de vida</h3>
+      <label style="display:flex; gap:6px; align-items:center">competência
+        <select id="seg-comp" data-sem-busca>${mesesDoSeguro().map(([v, r]) =>
+          `<option value="${v}" ${v === mesAnteriorISO() ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+      <button class="btn secundario" type="button" data-seg-salvar>💾 Salvar seleção</button>
+      <button class="btn secundario" type="button" data-seg-baixar="xlsx">⬇ Excel</button>
+      <button class="btn secundario" type="button" data-seg-baixar="pdf">⬇ PDF</button>
+      <button class="topo-btn" type="button" data-seg-fechar>Fechar</button></div>
+    <div class="dlg-corpo" id="seg-corpo" style="max-height:74vh; overflow:auto">carregando…</div>`;
+  dlg.querySelector("[data-seg-fechar]").addEventListener("click", () => dlg.close());
+  dlg.querySelector("[data-seg-salvar]").addEventListener("click", salvarSeguro);
+  dlg.querySelectorAll("[data-seg-baixar]").forEach(b =>
+    b.addEventListener("click", () => baixarSeguro(b.dataset.segBaixar)));
+  els("seg-comp").addEventListener("change", () => { SEGURO.salvo_id = null; SEGURO.retrato = null;
+    SEGURO.tirados = null; montarSeguro(); });
+  els("dlg-seguro").showModal();
+  try {
+    const todos = (await api("/erp/api/colaboradores?todos=1")).colaboradores || [];
+    SEGURO.ids = todos.filter(passaNosFiltrosDoSeguro).map(c => c.id);
+  } catch(e) { els("seg-corpo").textContent = e.message; return; }
+  SEGURO.tirados = null;              // null = ainda não decidido: quem já saiu começa fora
+  montarSeguro();
+}
+
+async function montarSeguro(){
+  const corpo = els("seg-corpo");
+  corpo.textContent = "carregando…";
+  try {
+    SEGURO.dados = await api("/erp/api/dp/seguro-vida", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({competencia: els("seg-comp").value, ids: SEGURO.ids})});
+  } catch(e) { corpo.textContent = e.message; return; }
+  // começa DESMARCADO só quem já saiu. Afastado e "Desativar" começam MARCADOS
+  // (10/12/2026, ele: "os desativados têm carteira assinada, mas deixaram de
+  // trabalhar (…) ainda estão com vínculo com a empresa, então precisa deixar
+  // marcado").
+  if (SEGURO.tirados === null)
+    SEGURO.tirados = new Set(SEGURO.dados.grupos.flatMap(g => g.pessoas)
+      .filter(p => p.ja_saiu).map(p => p.id));
+  pintarSeguro();
+}
+
+function quandoSalvo(x){
+  return `${quandoBR(x.salvo_em)} · ${escapar(x.salvo_por)}`;       // hora de Fortaleza
+}
+
+function pintarSeguro(){
+  const d = SEGURO.retrato || SEGURO.dados, corpo = els("seg-corpo");
+  const congelado = !!SEGURO.retrato;
+  const [ano, mes] = (d.competencia || "").split("-");
+  const todas = d.grupos.flatMap(g => g.pessoas);
+  const marcado = p => congelado || !SEGURO.tirados.has(p.id);
+  const vivos = g => g.pessoas.filter(marcado).length;
+  const opcoesObra = sel => `<option value="">— escolha a obra —</option>` + OBRAS.map(o =>
+    `<option value="${o.id}" ${String(o.id) === String(sel || "") ? "selected" : ""}>${escapar(rotuloObra(o))}</option>`).join("");
+  // 10/12/2026 — a ordem dele: ponto do mês › última obra em que vinha batendo ›
+  // cadastro › manual (só para quem não tem obra nenhuma). O seletor só aparece
+  // onde a escolha à mão vale; nos outros, acertar é no cadastro (clique no nome).
+  const seletor = p => congelado ? "" : `<select data-seg-obra="${p.id}" style="max-width:220px">${opcoesObra(p.origem === "MANUAL" ? p.obra_id : "")}</select>`;
+  const situ = p => p.desativar ? ` · <b style="color:#B4580A">marcado para desativar</b>`
+                  : p.afastado ? ` · <b style="color:#5B3FA0">afastado</b>` : "";
+  const aMao = p => p.manual_ignorado ? " · ⚠️ tinha obra definida à mão; agora vale esta" : "";
+  const origem = p => p.origem === "PONTO"
+      ? `<small class="desc">ponto · ${p.dias_ponto} dia(s)${aMao(p)}</small>`
+    : p.origem === "ULTIMO_PONTO"
+      ? `<small style="color:#7C5E10">sem ponto no mês · pela <b>última obra em que bateu</b> (até ${escapar(p.ultima_ate)})${situ(p)}${aMao(p)}</small>`
+    : p.origem === "CADASTRO"
+      ? `<small style="color:#7C5E10">${escapar(p.porque_sem_ponto || "sem ponto")} · pela <b>obra do cadastro</b> (para trocar, acerte o cadastro)${aMao(p)}</small>`
+    : p.origem === "MANUAL"
+      ? `<small style="color:#7C5E10">✎ sem obra no ponto e no cadastro · obra definida à mão (${escapar(p.manual_quem)})${situ(p)}</small> ${seletor(p)}`
+      : `<small style="color:#A32020"><b>⚠️ sem obra nenhuma — defina aqui ou acerte o cadastro</b> (${escapar(p.porque_sem_ponto || "")})${situ(p)}</small> ${seletor(p)}`;
+  // OS NÚMEROS, para diagnóstico (ele: "quantos estão exibidos, quantos selecionados (…) sem ponto")
+  // 10/12/2026 — ele: "clicar no KPI e a tela filtrar" (para achar, por exemplo, os
+  // "sem ponto · a definir", que em geral são gente a desligar). Clicar de novo, ou
+  // em "Exibidos", mostra todos.
+  const FILTROS = {
+    selecionados: {rot: "Selecionados", f: p => marcado(p)},
+    fora: {rot: "Fora (desmarcados)", f: p => !marcado(p)},
+    com_ponto: {rot: "Com ponto", f: p => p.origem === "PONTO"},
+    ultima: {rot: "Sem ponto · última obra", f: p => p.origem === "ULTIMO_PONTO"},
+    cadastro: {rot: "Sem ponto · pelo cadastro", f: p => p.origem === "CADASTRO"},
+    a_mao: {rot: "Sem obra · à mão", f: p => p.origem === "MANUAL"},
+    a_definir: {rot: "Sem obra · a definir", f: p => p.origem === "NENHUMA"},
+    afastados: {rot: "Afastados", f: p => p.afastado},
+    desativar: {rot: "Desativar", f: p => p.desativar},
+    sem_projeto: {rot: "Sem projeto", f: (p, g) => g.sem_projeto},
+    ja_sairam: {rot: "Já saíram", f: p => p.ja_saiu},
+    nao: {rot: "Fora · “Seguro de vida: Não”", f: () => false},
+  };
+  const filtro = FILTROS[SEGURO.filtro_kpi] || null;
+  const passa = (p, g) => !filtro || filtro.f(p, g);
+  const conta = chave => d.grupos.reduce((n, g) => n + g.pessoas.filter(p => FILTROS[chave].f(p, g)).length, 0);
+  const k = (chave, n, cor, estilo) => `<div class="kpi ${cor || ""}" data-seg-kpi="${chave}" role="button" tabindex="0"
+      title="clique para ver só estes${SEGURO.filtro_kpi === chave ? " (clique de novo para ver todos)" : ""}"
+      style="min-width:110px; cursor:pointer; ${estilo || ""}${SEGURO.filtro_kpi === chave ? "; outline:3px solid #31507F; outline-offset:1px" : ""}">
+      <div class="kpi-rotulo">${chave === "exibidos" ? "Exibidos" : FILTROS[chave].rot}</div><div class="kpi-valor">${n}</div></div>`;
+  const kpis = () => {
+    const aDefinir = conta("a_definir");
+    return `<div class="kpis" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px">
+      ${k("exibidos", todas.length)}${k("selecionados", conta("selecionados"), "verde")}${k("fora", conta("fora"))}
+      ${k("com_ponto", conta("com_ponto"))}${k("ultima", conta("ultima"), "ambar")}${k("cadastro", conta("cadastro"), "ambar")}
+      ${conta("a_mao") ? k("a_mao", conta("a_mao"), "ambar") : ""}
+      ${k("a_definir", aDefinir, aDefinir ? "vermelho" : "")}
+      ${todas.some(p => p.afastado) ? k("afastados", conta("afastados"), "", "border-left-color:#5B3FA0") : ""}
+      ${todas.some(p => p.desativar) ? k("desativar", conta("desativar"), "", "border-left-color:#B4580A") : ""}
+      ${k("sem_projeto", conta("sem_projeto"))}
+      ${k("ja_sairam", conta("ja_sairam"), "vermelho")}
+      ${(d.sem_seguro || []).length ? k("nao", d.sem_seguro.length) : ""}</div>`
+      + (filtro ? `<div class="cartao-dica" style="border-left:4px solid #31507F; margin-bottom:10px">
+          <b>Mostrando só: ${filtro.rot}</b> — clique no número de novo, ou <a href="#" data-seg-kpi-limpar>mostre todos</a>.
+          A seleção e o arquivo continuam valendo para a lista inteira.</div>` : "");
+  };
+  const salvos = (SEGURO.dados.salvos || []);
+  corpo.innerHTML = `<div id="seg-kpis"></div>`
+    + (congelado ? `<div class="cartao-dica" style="border-left:4px solid #31507F">
+        <b>Gerado em ${quandoSalvo(SEGURO.retrato_info)}</b> (${escapar(SEGURO.retrato_info.formato.toUpperCase())}) —
+        é o que saiu para a seguradora na época, congelado. Filtros: ${escapar(SEGURO.retrato_info.filtros || "—")}.
+        <a href="#" data-seg-atual>voltar à lista de hoje</a></div>` : "")
+    + (salvos.length ? `<div class="cartao-dica" style="margin-bottom:8px"><b>Salvos desta competência:</b>
+        ${salvos.map(x => `<a href="#" data-seg-abrir="${x.id}" style="margin-left:8px">${x.situacao === "GERADO" ? "📄 gerado" : "💾 rascunho"}
+          ${quandoSalvo(x)} · ${x.vidas} vida(s)</a>`).join("")}</div>`
+      : (SEGURO.dados.pode_salvar === false ? `<div class="cartao-dica"><b>Falta aplicar a atualização do banco (143)</b> para salvar.</div>` : ""))
+    + (!congelado && d.sem_ponto ? `<div class="cartao-dica" style="border-left:4px solid ${d.a_definir ? "#A32020" : "#F4B942"}; margin-bottom:10px">
+      <b>${d.sem_ponto} pessoa(s) não bateram ponto em ${mes}/${ano}.</b>
+      Elas vão pela <b>última obra em que bateram</b>; quem nunca bateu, pela <b>obra do cadastro</b>.
+      ${d.a_definir ? `<b style="color:#A32020">${d.a_definir} sem obra nenhuma</b> — escolha a obra ao lado do nome (fica gravada) ou acerte o cadastro.` : ""}
+      O motivo provável de cada uma está ao lado do nome.</div>` : "")
+    + `<p class="desc" style="margin-top:0">Quem esteve contratado em algum dia de
+      <b>${mes}/${ano}</b> (admitido até ${dataBR(d.fim)} e sem saída antes de ${dataBR(d.inicio)}).
+      ${congelado ? "" : `Filtros: <b>${escapar(SEGURO.filtros)}</b>. <b>Quem já saiu começa desmarcado</b>; marque se deve entrar. Afastados e “Desativar” entram marcados (ainda têm vínculo).`}
+      Clique no nome para abrir o cadastro. <b>Não entram:</b> desligados${d.fora_desligados ? ` (${d.fora_desligados})` : ""},
+      cancelados${d.fora_cancelados ? ` (${d.fora_cancelados})` : ""} e quem está com <b>“Seguro de vida: Não”</b> no cadastro.
+      Afastados entram.</p>`
+    + (d.grupos.length > 1 ? `<p style="margin:4px 0"><a href="#" data-seg-todos="1">expandir todos</a> ·
+        <a href="#" data-seg-todos="0">recolher todos</a></p>` : "")
+    + (d.grupos.length ? d.grupos.map((g, gi) => !g.pessoas.some(p => passa(p, g)) ? "" : `
+      <details data-seg-grupo="${gi}" ${SEGURO.recolhidos.has(g.projeto) ? "" : "open"}>
+      <summary style="cursor:pointer; margin:14px 0 6px; font-weight:700; ${g.sem_projeto ? "color:#A32020" : ""}">${g.sem_projeto ? "⚠️ " : ""}${escapar(g.projeto)} ·
+        <span data-seg-conta="${gi}">${vivos(g)}</span> vida(s)${g.sem_projeto && g.obras_sem_projeto.length
+          ? ` — obras sem projeto: ${escapar(g.obras_sem_projeto.join(", "))} (associe o projeto na obra)` : ""}</summary>
+      <div class="tabela-rolagem"><table><thead><tr><th></th><th>Nome</th><th>CPF</th><th>Nascimento</th>
+        <th>Função</th><th>Empresa</th><th>Obra</th><th>Etapa</th><th>Admissão ou início</th><th>Saída</th></tr></thead><tbody>${g.pessoas.filter(p => passa(p, g)).map(p => `
+        <tr data-seg-linha="${p.id}" style="${marcado(p) ? "" : "opacity:.45"}${p.ja_saiu ? "; background:#FDECEC" : p.desativar ? "; background:#FFF1E3" : p.afastado ? "; background:#F1ECFB" : ""}">
+          <td>${congelado ? "" : `<input type="checkbox" data-seg-pessoa="${p.id}" data-grupo="${gi}" ${marcado(p) ? "checked" : ""}>`}</td>
+          <td><a href="#" data-seg-pessoa-abrir="${p.id}">${escapar(p.nome)}</a>${p.contrato
+              ? ` <span style="background:#E8EDF5; color:#31507F; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:600; white-space:nowrap">${escapar(p.contrato)}</span>` : ""}${p.afastado
+              ? ` <span style="background:#5B3FA0; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">AFASTADO</span>` : ""}${p.desativar
+              ? ` <span style="background:#B4580A; color:#fff; border-radius:4px; padding:1px 6px; font-size:11px; font-weight:700">DESATIVAR</span>` : ""}
+            <div>${origem(p)}</div></td>
+          <td class="dados" style="white-space:nowrap">${escapar(documento(p.cpf))}</td><td class="dados">${escapar(p.nascimento)}</td>
+          <td>${escapar(p.funcao)}</td><td>${p.empresa ? escapar(p.empresa) : `<small style="color:#A32020">sem empresa</small>`}</td>
+          <td class="dados" style="white-space:nowrap">${escapar(p.obra)}</td>
+          <td style="white-space:nowrap${p.afastado ? "; color:#5B3FA0; font-weight:700" : p.desativar ? "; color:#B4580A; font-weight:700" : ""}">${escapar(p.etapa || "")}</td>
+          <td class="dados">${escapar(p.admissao)}</td>
+          <td class="dados" style="white-space:nowrap">${p.demissao ? `${p.ja_saiu ? "⚠️ " : ""}${escapar(p.demissao)}${p.ja_saiu ? `<br><small style="color:#A32020">já saiu</small>` : ""}` : ""}</td></tr>`).join("")}</tbody></table></div></details>`).join("")
+      : `<div class="vazio"><b>Ninguém</b>com estes filtros nesta competência.</div>`)
+    + (filtro && SEGURO.filtro_kpi !== "nao" && !d.grupos.some(g => g.pessoas.some(p => passa(p, g)))
+        ? `<div class="vazio"><b>Ninguém</b> em “${filtro.rot}”.</div>` : "")
+    + ((d.sem_seguro_pessoas || []).length && (!filtro || SEGURO.filtro_kpi === "nao") ? `<details data-seg-grupo="sem-seguro" ${SEGURO.recolhidos.has("__sem_seguro") ? "" : "open"}
+        style="margin-top:14px; color:#6B7280">
+      <summary style="cursor:pointer; font-weight:700">Fora da lista · “Seguro de vida: Não” no cadastro · ${d.sem_seguro_pessoas.length} pessoa(s)</summary>
+      <p class="desc" style="margin:4px 0">Não entram no seguro. Se alguém estiver aqui por engano, abra o cadastro (aba Benefícios) e marque Sim.</p>
+      <ul style="margin:4px 0 0 18px">${d.sem_seguro_pessoas.map(p => `<li><a href="#" data-seg-pessoa-abrir="${p.id}" style="color:#6B7280">${escapar(p.nome)}</a>
+        ${p.obra ? `<small>· ${escapar(p.obra)}</small>` : ""}</li>`).join("")}</ul></details>` : "")
+    + `<p id="seg-resumo" class="cartao-dica" style="margin-top:12px"></p>`;
+  const resumo = () => {
+    const partes = d.grupos.map(g => `${escapar(g.projeto)}: ${vivos(g)}`);
+    const total = d.grupos.reduce((n, g) => n + vivos(g), 0);
+    els("seg-resumo").innerHTML = `<b>Resumo:</b> ${partes.join(" · ")} · <b>Total: ${total} vida(s)</b>`;
+    els("seg-kpis").innerHTML = kpis();
+    els("seg-kpis").querySelectorAll("[data-seg-kpi]").forEach(el => {
+      const ir = () => {
+        const c = el.dataset.segKpi;
+        SEGURO.filtro_kpi = (c === "exibidos" || SEGURO.filtro_kpi === c) ? null : c;
+        pintarSeguro();
+        if (SEGURO.filtro_kpi === "nao") {
+          const cinza = corpo.querySelector('details[data-seg-grupo="sem-seguro"]');
+          if (cinza) { cinza.open = true; cinza.scrollIntoView({block: "start"}); }
+        }
+      };
+      el.addEventListener("click", ir);
+      el.addEventListener("keydown", ev => { if (ev.key === "Enter") ir(); });
+    });
+    const limpar = els("seg-kpis").querySelector("[data-seg-kpi-limpar]");
+    if (limpar) limpar.addEventListener("click", ev => { ev.preventDefault(); SEGURO.filtro_kpi = null; pintarSeguro(); });
+  };
+  // recolher/expandir por projeto — a escolha sobrevive ao refazer da lista
+  const chaveGrupo = el => el.dataset.segGrupo === "sem-seguro" ? "__sem_seguro" : d.grupos[+el.dataset.segGrupo].projeto;
+  corpo.querySelectorAll("details[data-seg-grupo]").forEach(el => el.addEventListener("toggle", () => {
+    el.open ? SEGURO.recolhidos.delete(chaveGrupo(el)) : SEGURO.recolhidos.add(chaveGrupo(el));
+  }));
+  corpo.querySelectorAll("[data-seg-todos]").forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault();
+    corpo.querySelectorAll("details[data-seg-grupo]").forEach(el => { el.open = a.dataset.segTodos === "1"; });
+  }));
+  corpo.querySelectorAll("[data-seg-pessoa-abrir]").forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault();
+    abrirPessoa(Number(a.dataset.segPessoaAbrir));       // o modal-ponte: cadastro, ponto…
+  }));
+  corpo.querySelectorAll("[data-seg-abrir]").forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault(); abrirSalvoDoSeguro(Number(a.dataset.segAbrir)); }));
+  const atual = corpo.querySelector("[data-seg-atual]");
+  if (atual) atual.addEventListener("click", ev => { ev.preventDefault(); SEGURO.retrato = null; pintarSeguro(); });
+  corpo.querySelectorAll("[data-seg-obra]").forEach(sel => sel.addEventListener("change", async () => {
+    // 10/12/2026 ("ta meio que travando"): antes, cada escolha refazia a lista
+    // inteira e a tela voltava ao topo. Agora troca só a linha desta pessoa,
+    // no grupo certo, e a tela fica onde estava.
+    sel.disabled = true;
+    try {
+      const r = await api("/erp/api/dp/seguro-vida/obra", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({colaborador_id: Number(sel.dataset.segObra), obra_id: sel.value || null,
+                              competencia: els("seg-comp").value})});
+      if (r.linha) trocarLinhaDoSeguro(r.linha); else montarSeguro();
+    } catch(e) { sel.disabled = false; aviso("mensagem", e.message, "erro"); }
+  }));
+  corpo.querySelectorAll("[data-seg-pessoa]").forEach(c => c.addEventListener("change", () => {
+    const id = Number(c.dataset.segPessoa);
+    c.checked ? SEGURO.tirados.delete(id) : SEGURO.tirados.add(id);
+    corpo.querySelector(`[data-seg-linha="${id}"]`).style.opacity = c.checked ? "" : ".45";
+    const g = d.grupos[+c.dataset.grupo];
+    corpo.querySelector(`[data-seg-conta="${c.dataset.grupo}"]`).textContent = vivos(g);
+    resumo();
+  }));
+  resumo();
+}
+
+// Põe a linha nova de UMA pessoa no grupo certo e repinta mantendo a rolagem.
+function trocarLinhaDoSeguro(linha){
+  const d = SEGURO.dados, p = linha.pessoa, gNovo = linha.grupo;
+  d.grupos.forEach(g => { g.pessoas = g.pessoas.filter(x => x.id !== p.id); });
+  let g = d.grupos.find(x => (x.projeto_id || 0) === (gNovo.projeto_id || 0));
+  if (!g) { g = {...gNovo, pessoas: []}; d.grupos.push(g); }
+  gNovo.obras_sem_projeto.forEach(o => { if (!g.obras_sem_projeto.includes(o)) g.obras_sem_projeto.push(o); });
+  g.pessoas.push(p);
+  g.pessoas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  d.grupos = d.grupos.filter(x => x.pessoas.length);
+  d.grupos.sort((a, b) => (a.sem_projeto - b.sem_projeto) || a.projeto.localeCompare(b.projeto, "pt-BR"));
+  const todas = d.grupos.flatMap(x => x.pessoas);
+  d.sem_ponto = todas.filter(x => x.origem !== "PONTO").length;
+  d.a_definir = todas.filter(x => x.origem === "NENHUMA").length;
+  const dlg = els("dlg-seguro"), corpo = els("seg-corpo");
+  const rolagem = [dlg.scrollTop, corpo.scrollTop];
+  pintarSeguro();
+  [dlg.scrollTop, corpo.scrollTop] = rolagem;
+}
+
+async function abrirSalvoDoSeguro(id){
+  let x;
+  try { x = (await api(`/erp/api/dp/seguro-vida/salvos/${id}`)).salvo; }
+  catch(e) { aviso("mensagem", e.message, "erro"); return; }
+  if (x.situacao === "GERADO" && x.retrato) {
+    SEGURO.retrato = x.retrato; SEGURO.retrato_info = x;
+    pintarSeguro();
+    return;
+  }
+  // rascunho: a lista daquela seleção, com os dados de hoje, e quem estava fora
+  SEGURO.retrato = null; SEGURO.salvo_id = x.id;
+  SEGURO.ids = x.ids; SEGURO.tirados = new Set(x.tirados); SEGURO.filtros = x.filtros;
+  montarSeguro();
+}
+
+async function salvarSeguro(){
+  if (!SEGURO.dados || SEGURO.retrato) return;
+  try {
+    const r = await api("/erp/api/dp/seguro-vida/salvos", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({competencia: els("seg-comp").value, id: SEGURO.salvo_id,
+        ids: SEGURO.ids, tirados: [...SEGURO.tirados], filtros: SEGURO.filtros})});
+    SEGURO.salvo_id = r.id;
+    await montarSeguro();
+    aviso("mensagem", "Seleção salva. Para continuar depois, abra a competência e clique no rascunho.", "ok");
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function baixarSeguro(formato){
+  if (!SEGURO.dados) return;
+  const [aa, mm] = els("seg-comp").value.split("-");
+  try {
+    let r;
+    if (SEGURO.retrato)          // o que foi gerado na época, como saiu
+      r = await fetch(`/erp/api/dp/seguro-vida/salvos/${SEGURO.retrato_info.id}?formato=${formato}`);
+    else
+      r = await fetch("/erp/api/dp/seguro-vida", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({competencia: els("seg-comp").value, ids: SEGURO.ids,
+                              tirados: [...SEGURO.tirados], formato, filtros: SEGURO.filtros,
+                              empresa: SEGURO.empresa === "todas as empresas" ? "" : SEGURO.empresa})});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || "não consegui gerar o arquivo");
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `seguro-de-vida-${mm}-${aa}.${formato}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    if (!SEGURO.retrato) montarSeguro();        // a geração entra na lista de salvos
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+}
+els("btn-seguro").addEventListener("click", abrirSeguro);
+{# ⚑ 10/12/2026 — ele: "quando marco não (…) salvo o cadastro e a pessoa
+   permanece". O cadastro aberto por cima da janela do seguro gravava, mas a
+   lista não se refazia. Agora, ao salvar o cadastro (mensagem "gravou") e ao
+   fechar a janela da pessoa, a lista do seguro é montada de novo — mantendo
+   quem foi desmarcado. #}
+function refazerSeguroSeAberto(){
+  if (els("dlg-seguro").open && SEGURO.dados && !SEGURO.retrato) montarSeguro();
+}
+if (els("dlg-ambiente")) els("dlg-ambiente").addEventListener("close", refazerSeguroSeAberto);
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin === location.origin && d.tipo === "bws-cadastro" && d.acao === "gravou")
+    refazerSeguroSeAberto();
+});
 </script>
 {% endblock %}

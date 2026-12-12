@@ -1,0 +1,189 @@
+{% extends "analisesps_base.html" %}
+{% from "_folha_macros.html" import bloco, qtd %}
+{% block titulo %}Histórico de pagamentos — Análise de SPs{% endblock %}
+
+{# ---------------------------------------------------------------------------
+   O HISTÓRICO DE PAGAMENTOS (09/12/2026) — ver `historico_pagamentos.py`.
+
+   Tudo o que a folha já GEROU (folha da contabilidade e complementares,
+   alimentação, transporte, diárias, DC, avulso, gratificados, via SP), uma linha
+   por pessoa × obra × geração, com o cadastro ao lado do nome. A lateral filtra, o
+   "Agrupar por" soma, o Excel leva o que está filtrado.
+   --------------------------------------------------------------------------- #}
+
+{% block filtros %}
+{% set url_tela = url_for('analisesps.tela_historico_pagamentos') %}
+{% if m %}
+<div class="cartao lateral-folha">
+  <b class="lateral-titulo">Pago no período</b>
+  <div class="lat-num"><span>{{ 'Filtrado' if m.lista.filtrando else 'Total' }}</span>
+    <b>{{ totais.total|moeda }}</b>
+    <small>{{ totais.pessoas }} pessoa(s) · {{ totais.linhas }} linha(s)</small></div>
+  {% if m.lista.filtrando %}
+    <p class="cartao-dica lat-estado">De {{ totais_do_periodo.total|moeda }} no período inteiro.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="get" action="{{ url_tela }}" id="form-filtros" class="lateral-filtros">
+  {% if agrupamento %}<input type="hidden" name="agrupar" value="{{ agrupamento }}">{% endif %}
+  <input type="hidden" name="de" value="{{ de_txt }}">
+  <input type="hidden" name="ate" value="{{ ate_txt }}">
+  <div class="filtros-cab">
+    <h2>Filtros</h2>
+    <a class="link-btn" href="{{ url_tela }}?de={{ de_txt }}&ate={{ ate_txt }}">Limpar</a>
+  </div>
+  <div class="busca">
+    <span class="lupa">⌕</span>
+    <input type="search" name="q" value="{{ m.lista.filtros.q if m else '' }}" autocomplete="off"
+           placeholder="Nome, CPF ou obra…" aria-label="Pesquisar">
+  </div>
+  {% if m %}
+    {% for chave, _, titulo in filtros_da_lateral %}
+      {{ bloco(titulo, chave, m.lista.opcoes[chave], m.lista.filtros[chave]) }}
+    {% endfor %}
+  {% endif %}
+  <noscript><button class="btn" type="submit" style="width:100%; margin-top:14px">Aplicar filtros</button></noscript>
+</form>
+{% include "analisesps_filtros_aplicam_sozinhos.html" %}
+{% endblock %}
+
+{% block conteudo %}
+{% include "analisesps_folha_abas.html" %}
+
+<h2>Histórico de pagamentos</h2>
+
+<form class="barra-mes" method="get" action="{{ url_for('analisesps.tela_historico_pagamentos') }}" id="form-periodo">
+  {% for chave, valores in request.args.lists() %}{% if chave not in ('de', 'ate') %}
+    {% for v in valores %}<input type="hidden" name="{{ chave }}" value="{{ v }}">{% endfor %}
+  {% endif %}{% endfor %}
+  <label class="campo-mes"><span>Competência de</span>
+    <input type="month" name="de" value="{{ de_txt }}" aria-label="Competência inicial"></label>
+  <label class="campo-mes"><span>até</span>
+    <input type="month" name="ate" value="{{ ate_txt }}" aria-label="Competência final"></label>
+  <button class="btn secundario" type="submit">Consultar</button>
+  <span class="cartao-dica">até 12 meses de uma vez</span>
+</form>
+
+<p class="cartao-dica" style="margin:0 0 12px">
+  O que já foi <b>gerado</b> em todas as folhas — uma linha por pessoa, obra e pagamento, com a obra
+  do rateio. Pagamento excluído em <a href="{{ url_for('analisesps.tela_folha_pagamento') }}">Arquivos
+  gerados</a> não aparece. Clique no nome para abrir o cadastro e o ponto do mês.
+</p>
+
+{% if erro %}
+  <div class="aviso erro"><b>Não foi possível montar o histórico.</b> {{ erro }}</div>
+{% elif not m.todas %}
+  <div class="aviso atencao">Nenhum pagamento gerado com competência de {{ m.de[1] }}/{{ m.de[0] }}
+    a {{ m.ate[1] }}/{{ m.ate[0] }}.</div>
+{% else %}
+
+<div class="kpis">
+  <div class="kpi estatico"><div class="kpi-rotulo">Pago{{ ' (filtrado)' if m.lista.filtrando }}</div>
+    <div class="kpi-valor">{{ totais.total|moeda }}</div></div>
+  <div class="kpi estatico"><div class="kpi-rotulo">Pessoas</div><div class="kpi-valor">{{ totais.pessoas }}</div></div>
+  <div class="kpi estatico"><div class="kpi-rotulo">Obras</div><div class="kpi-valor">{{ totais.obras }}</div></div>
+  <div class="kpi estatico"><div class="kpi-rotulo">Linhas</div><div class="kpi-valor">{{ totais.linhas }}</div></div>
+</div>
+
+{% if totais.por_natureza %}
+<div class="hist-naturezas">
+  {% for n in totais.por_natureza %}
+    <span class="hist-natureza"><b>{{ n.rotulo }}</b> {{ n.total|moeda }}
+      <span class="cartao-dica">{{ n.linhas }} linha(s)</span></span>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="cab-com-acoes" style="margin-top:14px">
+  <h3>Pagamentos <small>{{ linhas|length }}{% if m.lista.filtrando %} · filtrado{% endif %}</small></h3>
+  <span class="sobra">
+    <a class="btn secundario" href="{{ url_excel }}">Exportar Excel</a>
+  </span>
+</div>
+
+<form class="agrupar-lista" method="get" action="{{ url_for('analisesps.tela_historico_pagamentos') }}">
+  {% for chave, valores in request.args.lists() %}{% if chave != 'agrupar' %}
+    {% for v in valores %}<input type="hidden" name="{{ chave }}" value="{{ v }}">{% endfor %}
+  {% endif %}{% endfor %}
+  {% if not request.args.get('de') %}<input type="hidden" name="de" value="{{ de_txt }}"><input type="hidden" name="ate" value="{{ ate_txt }}">{% endif %}
+  <span class="cartao-dica">Agrupar por</span>
+  {% for chave, rotulo in agrupamentos %}
+    <button type="submit" name="agrupar" value="{{ chave }}"
+            class="aba-folha {{ 'ativa' if agrupamento == chave }}"
+            {% if agrupamento == chave %}aria-current="true"{% endif %}>{{ rotulo }}</button>
+  {% endfor %}
+  {% if agrupamento %}<button type="button" class="link-btn" id="abrir-fechar-grupos">abrir todos</button>{% endif %}
+</form>
+
+{% if cortadas %}
+  <div class="aviso atencao">A tela mostra as primeiras {{ maximo }} linhas; {{ cortadas }} ficaram de fora.
+    Filtre pela lateral ou exporte o Excel, que leva todas. Os totais acima e os dos grupos contam todas.</div>
+{% endif %}
+
+<div class="tabela-wrap"><div class="tabela-rolagem livre">
+<table class="sps" id="tabela-historico">
+  <thead><tr>
+    <th>Pago em</th><th>Competência</th><th>Natureza</th><th>Colaborador</th>
+    <th>Obra</th><th>Conta</th><th class="num">Dias</th><th class="num">Valor</th>
+  </tr></thead>
+  {% for g in grupos_da_lista %}
+  <tbody class="grupo-lista {{ 'fechado' if agrupamento }}">
+    {% if agrupamento %}
+      <tr class="grupo-cab"><td colspan="7"><span class="grupo-seta">▾</span> <b>{{ g.rotulo }}</b>
+        <span class="cartao-dica">· {{ g.linhas|length }} linha(s) · {{ g.pessoas }} pessoa(s)</span></td>
+        <td class="num"><b>{{ g.total|moeda }}</b></td></tr>
+    {% endif %}
+    {% for l in g.visiveis %}
+    <tr>
+      <td>{{ l.pago_em|momento_br }}{% if l.pago_por %}<br><span class="cartao-dica">{{ l.pago_por }}</span>{% endif %}</td>
+      <td>{{ l.competencia }}<br><span class="cartao-dica">{{ l.rotulo_periodo }}</span></td>
+      <td>{{ l.rotulo_natureza }}{% if l.rotulo_verba != l.rotulo_natureza %}<br><span class="cartao-dica">{{ l.rotulo_verba }}</span>{% endif %}
+        {% if l.detalhe %}<br><span class="cartao-dica">{{ l.detalhe }}</span>{% endif %}</td>
+      <td>{% if l.cpf %}<button type="button" class="link-btn nome-pessoa abrir-ficha" data-cpf="{{ l.cpf }}"
+            data-ano="{{ l.ano }}" data-mes="{{ l.mes }}" title="Cadastro, valores e o ponto do mês"><b>{{ l.nome or l.cpf }}</b></button>{% else %}<b>{{ l.nome or '—' }}</b>{% endif %}
+        {% set qe = quem_e(l.cpf, l.natureza in ('diaria', 'diaria_complementar')) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) · desligamento — do cadastro">{{ qe }}</span>{% endif %}
+        {% if l.situacao == 'desligado' %} <span class="selo cancelado">desligado</span>{% elif l.situacao == 'fora do cadastro' %} <span class="selo risco">fora do cadastro</span>{% endif %}</td>
+      <td>{{ l.obra or '—' }}</td>
+      <td>{{ l.conta or '—' }}</td>
+      <td class="num">{{ qtd(l.dias) if l.dias else '' }}</td>
+      <td class="num"><b>{{ l.valor|moeda }}</b></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  {% endfor %}
+  <tfoot><tr><th colspan="7">Total{{ ' filtrado' if m.lista.filtrando }}</th><th class="num">{{ totais.total|moeda }}</th></tr></tfoot>
+</table>
+</div></div>
+{% endif %}
+
+{% include "_folha_ficha_js.html" %}
+<script>
+document.querySelectorAll(".abrir-ficha").forEach(b => b.addEventListener("click",
+  () => abrirFichaDoFuncionario(b.dataset.cpf, b.dataset.ano, b.dataset.mes)));
+(function () {
+  const tabela = document.getElementById("tabela-historico");
+  if (!tabela) return;
+  tabela.querySelectorAll("tr.grupo-cab").forEach(cab => cab.addEventListener("click", e => {
+    if (e.target.closest("a, button")) return;
+    cab.closest("tbody").classList.toggle("fechado");
+  }));
+  const abrirFechar = document.getElementById("abrir-fechar-grupos");
+  if (abrirFechar) abrirFechar.addEventListener("click", () => {
+    const fechar = abrirFechar.textContent.startsWith("fechar");
+    tabela.querySelectorAll("tbody.grupo-lista").forEach(c => c.classList.toggle("fechado", fechar));
+    abrirFechar.textContent = fechar ? "abrir todos" : "fechar todos";
+  });
+})();
+</script>
+<style>
+  .agrupar-lista { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin:4px 0 10px; }
+  .agrupar-lista .aba-folha { border:0; background:none; cursor:pointer; font:inherit; }
+  #tabela-historico tr.grupo-cab > td { background: rgba(127,127,127,.08); cursor:pointer; }
+  #tabela-historico tr.grupo-cab .grupo-seta { display:inline-block; width:1em; transition:transform .15s; }
+  #tabela-historico tbody.fechado tr.grupo-cab .grupo-seta { transform: rotate(-90deg); }
+  #tabela-historico tbody.fechado tr:not(.grupo-cab) { display:none; }
+  .hist-naturezas { display:flex; flex-wrap:wrap; gap:6px 14px; margin:8px 0 4px; font-size:13px; }
+  .hist-natureza { padding:4px 10px; border:1px solid var(--borda); border-radius:8px; }
+</style>
+{% endblock %}

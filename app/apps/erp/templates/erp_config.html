@@ -29,6 +29,11 @@
      porque é lá que ela morde: sem chave válida, nenhuma senha de e-mail é
      guardada — e até hoje isso só aparecia no momento de salvar. #}
   <a class="subaba" href="#chavesegredos" data-ir="chavesegredos">Chave de segredos</a>
+  {# ⚑ ETAPA EM LOTE (10/12/2026) — ele: "desligar dezenas de colaboradores (…)
+     só mudar a fase, sem processo (…) colar o CPF das pessoas e designar a
+     fase". Fica aqui, e não em Pessoal, porque é ferramenta de ADMINISTRADOR:
+     passa por cima do processo de desligamento. #}
+  <a class="subaba" href="#etapalote" data-ir="etapalote">Etapa em lote</a>
   <a class="subaba" href="#diarias" data-ir="diarias">Diárias</a>
   <a class="subaba" href="#documentos" data-ir="documentos">Tipos de documento</a>
   <a class="subaba" href="#ia" data-ir="ia">Consumo de IA</a>
@@ -302,6 +307,36 @@
     para colar num WhatsApp ou num e-mail. Copiar campo por campo é onde se erra
     um dígito.</div>
   <div id="pix-msg"></div>
+</div>
+
+<div class="cartao" id="bloco-etapa-lote" data-secao="etapalote">
+  <div class="cartao-cab"><h3>Mudar a etapa de várias pessoas</h3>
+    <small>cole os CPFs, escolha a etapa, confira e aplique</small></div>
+  <div class="cartao-dica">
+    <b>Só muda a etapa — não faz o processo.</b> Ir para <b>Desligado</b> por aqui
+    não abre o desligamento: não manda aviso, não pede nada à contabilidade e não
+    grava data de saída. A pessoa sai do ponto e do seguro de vida. Cada mudança
+    fica no histórico da pessoa, com o seu nome e o motivo.
+    <b>Afastado</b> por aqui é para acertar quem já estava afastado no sistema antigo:
+    entra sem tipo e sem data do afastamento. Afastamento novo, faça pela ficha
+    (“Afastar”), que guarda o tipo e confere o retorno.
+  </div>
+  <div class="grade" style="display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-top:10px">
+    <div class="campo"><label>CPFs — um por linha, com ou sem pontuação</label>
+      <textarea id="lote-cpfs" rows="8" data-sem-mascara placeholder="123.456.789-09&#10;98765432100"></textarea></div>
+    <div>
+      <div class="campo"><label>Mudar para a etapa</label>
+        <select id="lote-para" data-sem-busca><option value="">— escolha —</option>
+          {% for valor, rotulo in etapas_lote %}<option value="{{ valor }}">{{ rotulo }}</option>{% endfor %}
+        </select></div>
+      <div class="campo" style="margin-top:8px"><label>Motivo (vai para o histórico)</label>
+        <input id="lote-motivo" placeholder="ex.: deixaram de comparecer em novembro"></div>
+      <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn secundario" type="button" id="btn-lote-previa">Ver o que vai mudar</button>
+        <button class="btn amarelo" type="button" id="btn-lote-aplicar" disabled>Aplicar</button></div>
+    </div>
+  </div>
+  <div id="lote-resultado" style="margin-top:10px"></div>
 </div>
 
 <div class="cartao" id="bloco-zerar" data-secao="manutencao">
@@ -640,6 +675,41 @@ function mostrarSecao(chave){
     banco.hidden = false;
   }
 }
+
+// ---------------------------------------------------------------- etapa em lote
+// Prévia primeiro, sempre: o "Aplicar" só acende depois de ver a lista, e
+// qualquer mudança nos CPFs ou na etapa apaga de novo.
+async function etapaEmLote(aplicar){
+  const corpo = {cpfs: els("lote-cpfs").value, para: els("lote-para").value,
+                 motivo: els("lote-motivo").value, aplicar};
+  const saida = els("lote-resultado");
+  if (aplicar && !confirm("Mudar a etapa dessas pessoas agora? Não abre processo de desligamento.")) return;
+  saida.textContent = aplicar ? "aplicando…" : "conferindo…";
+  let r;
+  try {
+    r = await api("/erp/api/config/etapa-em-lote", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+  } catch(e) { saida.innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+  const lista = (itens, extra) => itens.map(i => `<li>${escapar(i.nome)} <small class="desc">· ${escapar(documento(i.cpf))}
+      ${i.obra ? "· " + escapar(i.obra) : ""} · hoje: ${escapar(i.de_rotulo)}${extra ? " · " + escapar(extra(i)) : ""}</small></li>`).join("");
+  saida.innerHTML = (aplicar
+      ? `<div class="aviso ok"><b>${r.mudados} pessoa(s) movida(s) para ${escapar(r.para_rotulo)}.</b></div>`
+      : `<div class="cartao-dica"><b>${r.lidos} CPF(s) lidos.</b> ${r.vao.length} vão para
+           <b>${escapar(r.para_rotulo)}</b>. Confira e clique em Aplicar.</div>`)
+    + (r.vao.length && !aplicar ? `<h4>Vão mudar (${r.vao.length})</h4><ul>${lista(r.vao)}</ul>` : "")
+    + (r.ja_estao.length ? `<h4>Já estão em ${escapar(r.para_rotulo)} (${r.ja_estao.length})</h4><ul>${lista(r.ja_estao)}</ul>` : "")
+    + (r.barrados.length ? `<h4 style="color:#A32020">Não mudam (${r.barrados.length})</h4><ul>${lista(r.barrados, i => i.porque)}</ul>` : "")
+    + (r.nao_achados.length ? `<h4 style="color:#A32020">CPF não encontrado (${r.nao_achados.length})</h4>
+        <p class="dados">${r.nao_achados.map(c => escapar(documento(c))).join(" · ")}</p>` : "")
+    + (r.ruins.length ? `<h4 style="color:#A32020">Não parece CPF (${r.ruins.length})</h4>
+        <p class="dados">${r.ruins.map(escapar).join(" · ")}</p>` : "");
+  els("btn-lote-aplicar").disabled = aplicar || !r.vao.length;
+}
+els("btn-lote-previa").addEventListener("click", () => etapaEmLote(false));
+els("btn-lote-aplicar").addEventListener("click", () => etapaEmLote(true));
+["lote-cpfs", "lote-para"].forEach(id => els(id).addEventListener("input", () => {
+  els("btn-lote-aplicar").disabled = true; }));
+els("lote-para").addEventListener("change", () => { els("btn-lote-aplicar").disabled = true; });
 
 window.addEventListener("hashchange", () =>
   mostrarSecao((location.hash || "").replace("#", "")));

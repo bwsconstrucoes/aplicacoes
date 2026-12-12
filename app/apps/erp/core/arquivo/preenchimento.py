@@ -59,8 +59,12 @@ CAMPOS: dict[str, tuple[str, str, str]] = {
     "art_rrt": ("ART / RRT", "texto", "número da ART ou RRT"),
     "responsavel_tecnico": ("Responsável técnico", "texto",
                             "nome do engenheiro/arquiteto responsável técnico"),
-    "crea_obra": ("CREA/CAU da obra", "texto",
-                  "registro CREA ou CAU do responsável técnico"),
+    # ⚑ VAI PARA `rt_registro` DESDE 08/12/2026, e isto não é detalhe: o campo
+    # antigo `crea_obra` saiu da tela de cadastro quando os dois lados da
+    # folha passaram a ter os mesmos quatro campos. Lendo uma ART para o campo
+    # velho, o número entraria no banco e NÃO apareceria em lugar nenhum.
+    "rt_registro": ("Registro do responsável técnico", "texto",
+                    "número do registro no CREA, no CAU ou o RNP"),
     "contrato": ("Número do contrato", "texto",
                  "número do contrato, no formato em que o órgão escreve"),
     "valor_contrato": ("Valor do contrato", "dinheiro", "valor global do contrato"),
@@ -112,7 +116,7 @@ CAMPOS: dict[str, tuple[str, str, str]] = {
 POR_TIPO: dict[str, tuple[str, ...]] = {
     "MATRICULA-CEI-CNO": ("cno", "cei_obra", "endereco", "numero_endereco",
                           "bairro", "cep", "municipio", "uf"),
-    "ART": ("art_rrt", "responsavel_tecnico", "crea_obra", "endereco",
+    "ART": ("art_rrt", "responsavel_tecnico", "rt_registro", "endereco",
             "numero_endereco", "bairro", "cep", "municipio", "uf", "valor_contrato"),
     "CONTRATO-OBRA": ("contrato", "valor_contrato", "objeto", "cliente",
                       "cnpj_cliente", "vigencia_inicio", "vigencia_fim",

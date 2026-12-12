@@ -206,9 +206,31 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         # deste pedido — e por isso o desligamento só fecha quando ela chega.
         "exige": ("nome", "cpf", "admissao", "ultimo_dia", "forma_desligamento"),
         "espera": "RESCISAO",
-        "prazo": 5, "cobrancas": 3, "intervalo": 3,
+        # ⚑ 10/12/2026 — o prazo de volta é a DATA LIMITE do desligamento (o
+        # último dia), e não 5 dias úteis do envio: com aviso de 30 dias,
+        # cobrar na semana seguinte é cobrar o que ainda não pode existir.
+        # Ver `prazo_da_rescisao`. E o intervalo caiu para 1 dia útil: depois
+        # do último dia, a empresa tem 10 dias para PAGAR — cobrança de 3 em 3
+        # dias comeria o prazo inteiro.
+        "prazo": 5, "cobrancas": 3, "intervalo": 1,
         "conferir": ("nome", "cpf", "admissao", "data_saida"),
         "etapa_ao_concluir": "DESLIGADO",
+    },
+    # ⚑ A SEGUNDA ETAPA DO DESLIGAMENTO COM AVISO (10/12/2026). Ele: *"a gente
+    # está informando para fazer o registro (…) de que aquele colaborador está
+    # com aviso, e quando estiver chegando próximo à data de saída dele, aí a
+    # gente vai informar das faltas e cobrar a documentação rescisória."* É um
+    # complemento do pedido de rescisão: a cobrança continua no pedido
+    # original (que espera a RESCISAO); este fecha ao sair.
+    "DESLIGAMENTO_FALTAS": {
+        "nome": "Faltas do período e pedido da documentação rescisória",
+        "explicacao": "perto da saída: as faltas a descontar e a rescisão",
+        "exige": ("nome", "cpf"),
+        "espera": "RESCISAO",
+        "prazo": 1, "cobrancas": 0, "intervalo": 1,
+        "conferir": ("nome", "cpf"),
+        "etapa_ao_concluir": "",
+        "sem_retorno": True,
     },
     # ⚑ A SOLICITAÇÃO DIVERSA, EM TEXTO (26/11/2026). Ele: *"é algo que é
     # muito raro de acontecer. Permitir que a solicitação diversa
@@ -501,9 +523,55 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
                  _linha("Nome", d.get("conjuge_nome")),
                  _linha("Nascimento", d.get("conjuge_nascimento")),
                  _linha("CPF", d.get("conjuge_cpf"))]
+    elif template == "DESLIGAMENTO" and d.get("duas_etapas"):
+        # ⚑ 10/12/2026 — ele: "a gente precisa deixar mais claro que esse
+        # e-mail está informando a contabilidade que aquela pessoa entrou de
+        # aviso prévio (…) ela tem que fazer o registro da demissão futura, e
+        # no momento oportuno retorne a documentação rescisória."
+        limite = svc_pessoas._data(d.get("data_limite"), "data limite")
+        miolo = ["COMUNICAÇÃO DE AVISO PRÉVIO — registro do desligamento futuro.", "",
+                 "O colaborador abaixo está cumprindo aviso prévio. Pedimos que "
+                 "registrem desde já o desligamento, com as datas abaixo.", "",
+                 "AINDA NÃO é preciso enviar a documentação rescisória. Perto da "
+                 "data de saída mandaremos outro e-mail, com as faltas do período "
+                 "a descontar, pedindo a documentação"
+                 + (f" — que precisa chegar até {dia(limite)}, para o pagamento "
+                    "sair dentro do prazo legal de 10 dias" if limite else "")
+                 + ".", "",
+                 _linha("Forma do desligamento",
+                        svc_pessoas.FORMA_DESLIGAMENTO_ROTULOS.get(
+                            d.get("forma_desligamento") or "",
+                            d.get("forma_desligamento") or "")),
+                 _linha("Aviso prévio dado em", dia(aviso)),
+                 _linha("Último dia trabalhado", dia(ultimo)),
+                 _linha("Data de saída", dia(saida) or dia(
+                     svc_pessoas._data(d.get("data_saida"), "data de saída"))),
+                 _linha("Continua trabalhando como prestador de serviço",
+                        "sim" if (str(d.get("continua_prestador") or "") == "1"
+                                  or saiu is not None) else "")]
+    elif template == "DESLIGAMENTO_FALTAS":
+        limite = svc_pessoas._data(d.get("data_limite"), "data limite")
+        miolo = ["FALTAS DO PERÍODO E PEDIDO DA DOCUMENTAÇÃO RESCISÓRIA.", "",
+                 "Complementando o pedido "
+                 + (d.get("pedido_original") or "de rescisão") + ", em que "
+                 "comunicamos o aviso prévio do colaborador abaixo: seguem as "
+                 "faltas a descontar, e pedimos agora a documentação rescisória.", "",
+                 _linha("Faltas a descontar (dias inteiros)", d.get("faltas")),
+                 _linha("Período conferido no ponto", d.get("periodo")),
+                 _linha("Último dia trabalhado", dia(ultimo)),
+                 _linha("Data de saída", dia(saida)),
+                 "",
+                 ("Por favor, enviem a documentação rescisória até "
+                  f"{dia(limite)}: a partir do último dia, a empresa tem 10 "
+                  "dias para pagar a rescisão." if limite else
+                  "Por favor, enviem a documentação rescisória com a maior "
+                  "brevidade: a empresa tem 10 dias do último dia para pagar.")]
     elif template == "DESLIGAMENTO":
+        limite = svc_pessoas._data(d.get("data_limite"), "data limite")
         miolo = ["Solicitamos a rescisão do contrato de trabalho abaixo, e o "
-                 "envio da documentação rescisória.", "",
+                 "envio da documentação rescisória"
+                 + (f" até {dia(prazo_da_rescisao(limite))}" if limite else "")
+                 + " — a empresa tem 10 dias do último dia para pagar.", "",
                  _linha("Forma do desligamento",
                         svc_pessoas.FORMA_DESLIGAMENTO_ROTULOS.get(
                             d.get("forma_desligamento") or "",
@@ -616,7 +684,9 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
     # e-mail dela não devolve o In-Reply-To. Formato fixo `[SDP-000001]` (ou
     # `[CT-00001]`, sem solicitação), porque quem vai procurar é uma expressão
     # regular, não uma pessoa.
-    assunto = f"[{numero}] {regra['nome']} — {c.nome} ({c.cpf})"
+    nome_ = ("Aviso prévio — registrar o desligamento futuro"
+             if template == "DESLIGAMENTO" and d.get("duas_etapas") else regra["nome"])
+    assunto = f"[{numero}] {nome_} — {c.nome} ({c.cpf})"
     return assunto, "\n".join([l for l in corpo.split("\n")]).replace("\n\n\n", "\n\n")
 
 
@@ -696,6 +766,14 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Optional[Usuario],
             s, int(dados["solicitacao_id"]))
         if motivo_:
             raise ErroValidacao(motivo_)
+        # ⚑ 10/12/2026 — EM DUAS ETAPAS quando o último dia está longe: agora
+        # o registro do aviso; perto da saída, as faltas e a documentação.
+        dados = {**dados, "dados": {**(dados.get("dados") or {}),
+                                    **svc_desl.etapas_da_rescisao(
+                                        s, int(dados["solicitacao_id"]))}}
+        if (dados["dados"] or {}).get("duas_etapas"):
+            # as faltas ainda não existem: vão na segunda etapa
+            dados["dados"].pop("faltas", None)
         assinado = svc_desl.aviso_assinado(s, int(dados["solicitacao_id"]))
         if assinado:
             dados = {**dados, "dados": {**(dados.get("dados") or {}),
@@ -960,7 +1038,7 @@ def enviar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
         return {"enviado": True, "erro": None, "copia_nos_enviados": copia,
                 "prazo": p.get("prazo")}
     if deu:
-        prazo = dias_uteis_depois(date.today(), regra["prazo"])
+        prazo = prazo_do_envio(p, regra)
         s.execute(text("""
             UPDATE dp_pedidos SET situacao = 'ENVIADO', para = :para,
                    prazo = :prazo, message_id = COALESCE(:mid, message_id),
@@ -983,8 +1061,36 @@ def enviar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
                 {"para": destinos}, usuario, pelo_agente)
     s.flush()
     return {"enviado": deu, "erro": registro.erro, "copia_nos_enviados": copia,
-            "prazo": None if not deu else str(dias_uteis_depois(
-                date.today(), regra["prazo"]))}
+            "prazo": None if not deu else str(prazo_do_envio(p, regra))}
+
+
+def prazo_da_rescisao(limite: Optional[date], hoje: Optional[date] = None) -> date:
+    """PURA. Até quando a documentação rescisória deve voltar.
+
+    ⚑ 10/12/2026 — ele: *"a data limite para receber a documentação
+    rescisória seria a data de saída (…) não adianta cobrar com muita
+    antecipação a contabilidade, que ela pode esquecer no meio do caminho."*
+    É o último dia; se ele já passou ou está a menos de 2 dias úteis (aviso
+    indenizado, pedido de saída imediata), 2 dias úteis a partir de hoje —
+    a contabilidade precisa de algum tempo, e os 10 dias para pagar correm."""
+    hoje = hoje or date.today()
+    minimo = dias_uteis_depois(hoje, 2)
+    return max(limite, minimo) if limite else minimo
+
+
+def prazo_do_envio(p: dict[str, Any], regra: dict[str, Any]) -> date:
+    """O prazo que o pedido ganha ao sair. O da rescisão é a data limite do
+    desligamento; o resto, os dias úteis do modelo."""
+    if p.get("template") == "DESLIGAMENTO":
+        d = p.get("dados") or {}
+        try:
+            limite = date.fromisoformat(str(d.get("data_limite"))[:10]) \
+                if d.get("data_limite") else None
+        except ValueError:
+            limite = None
+        if limite is not None:
+            return prazo_da_rescisao(limite)
+    return dias_uteis_depois(date.today(), regra["prazo"])
 
 
 def reenviar(s: Session, pedido_id: int, usuario: Optional[Usuario]) -> dict[str, Any]:

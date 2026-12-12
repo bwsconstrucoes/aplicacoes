@@ -542,6 +542,8 @@ def test_admissao_de_prestador_volta_para_inicial_e_espera_o_registro(mundo):
     s.flush()
     p = svc.abrir(s, {"tipo": "ADMISSAO_PRESTADOR", "colaborador_id": prest.id,
                       "num_ctps": "1234567", "salario_familia": "Não",
+                      "empresa_id": mundo["empresa_id"],
+                      "cargo_pleiteado_id": mundo["cargo_id"],
                       "documentos": ["CTPS-FOTO", "CTPS-INFORMACOES"]},
                   mundo["obra_user"])
     r = svc.atender(s, p["id"], {}, mundo["dp"])
@@ -550,6 +552,40 @@ def test_admissao_de_prestador_volta_para_inicial_e_espera_o_registro(mundo):
     assert c.vinculo == "CTPS" and c.etapa == "CADASTRO_INICIAL"
     assert c.ctps_numero == "1234567"
     assert r["situacao"] == "EM_ANDAMENTO"
+
+
+@pytestmark_banco
+def test_assinar_carteira_de_prestador_monta_o_pedido_a_contabilidade(mundo):
+    """04/12/2026 — a operadora do DP: "assinar carteira de prestador não tá
+    criando o pedido à contabilidade". O vínculo novo levava empresa e cargo só
+    para o histórico, e o pedido de Assinatura de CTPS (que lê o cadastro)
+    recusava por "falta cargo, empresa de registro". Agora a obra informa os
+    dois (se o cadastro não tiver) e o que o vínculo novo diz vale no cadastro."""
+    from app.apps.erp.core import contabil_processo as cp
+    s = mundo["s"]
+    prest = svc_pessoas.salvar(s, {"cpf": "11144477735", "nome": "Prestador Vira CTPS",
+                                   "admissao": "2025-01-10", "obra_id": mundo["obra"].id,
+                                   "vinculo": "PRESTADOR", "etapa": "CONCLUIDO",
+                                   **PESSOA}, mundo["dp"])
+    s.flush()
+    base = {"tipo": "ADMISSAO_PRESTADOR", "colaborador_id": prest.id,
+            "num_ctps": "1234567", "salario_familia": "Não", "ctps_digital": "1",
+            "documentos": ["CTPS-INFORMACOES"]}
+    # sem empresa e função no cadastro, o pedido não sai sem elas
+    with pytest.raises(ErroValidacao, match="Empresa para registro"):
+        svc.abrir(s, dict(base), mundo["obra_user"])
+    p = svc.abrir(s, {**base, "empresa_id": mundo["empresa_id"],
+                      "cargo_pleiteado_id": mundo["cargo_id"]}, mundo["obra_user"])
+    svc.atender(s, p["id"], {"dados": {"salario": "2000"}}, mundo["dp"])
+    s.flush()
+    c = s.get(svc_pessoas.Colaborador, prest.id)
+    assert c.empresa_id == mundo["empresa_id"] and c.cargo_id == mundo["cargo_id"]
+    sol = svc.ler(s, p["id"])
+    ped = s.execute(text("SELECT numero FROM dp_pedidos WHERE solicitacao_id = :s "
+                         "AND template = 'ASSINATURA_CTPS'"), {"s": p["id"]}).scalar()
+    if ped is None:     # o despacho do agente pode estar desligado: o botão do DP monta
+        ped = cp.montar_pedido(s, sol, mundo["dp"])["numero"]
+    assert ped
 
 
 @pytestmark_banco
@@ -899,6 +935,7 @@ def test_a_analise_aponta_experiencia_no_pedido_de_demissao_com_aviso(mundo):
     p = svc.abrir(s, {"tipo": "DESLIGAMENTO", "colaborador_id": c.id,
                       "forma_desligamento": "Demissão com Aviso Indenizado",
                       "aviso_previo": _dia(0),
+                      "trabalha_ate": _dia(0),     # 04/12/2026: a obra diz o último dia
                       "continua_prestador": "Não, está saindo da empresa"},
                   mundo["obra_user"])
     a = svc.ler(s, p["id"])["analise"]
@@ -1958,3 +1995,48 @@ def test_ctps_digital_nao_pede_a_pagina_com_a_foto():
     assert "CTPS-FOTO" in papeis("CADASTRO", tipo_documentacao="CTPS", ctps_digital="0")
     assert "CTPS-FOTO" in papeis("ADMISSAO_PRESTADOR"), "sem resposta, vale o de sempre"
     assert svc.traduzir_do_pipe({"ctps_digital": "De papel"})["ctps_digital"] == "0"
+
+
+@pytestmark_banco
+def test_o_que_o_cadastro_tem_aparece_e_o_campo_vazio_nao_trava(mundo):
+    """08/12/2026 — ele: *"está dizendo que já tem no cadastro, empresa para
+    registro, mas ao mesmo tempo critica (…) era para aparecer e eu poder
+    mudar."* O campo ia VAZIO e o servidor não o completava. Agora vazio é
+    completado com o cadastro, e o valor digitado vale mais que o cadastro."""
+    s = mundo["s"]
+    prest = svc_pessoas.salvar(s, {"cpf": "11144477735", "nome": "Prestador Com Empresa",
+                                   "admissao": "2025-01-10", "obra_id": mundo["obra"].id,
+                                   "vinculo": "PRESTADOR", "etapa": "CONCLUIDO",
+                                   "empresa_id": mundo["empresa_id"], "cargo_id": mundo["cargo_id"],
+                                   **PESSOA}, mundo["dp"])
+    s.flush()
+    base = {"tipo": "ADMISSAO_PRESTADOR", "colaborador_id": prest.id,
+            "num_ctps": "1234567", "salario_familia": "Não", "ctps_digital": "1",
+            "documentos": ["CTPS-INFORMACOES"]}
+    # a tela mandava os campos em branco: agora o cadastro completa
+    p = svc.abrir(s, {**base, "empresa_id": "", "cargo_pleiteado_id": "",
+                      "nome_mae": ""}, mundo["obra_user"])
+    assert str(p["dados"]["empresa_id"]) == str(mundo["empresa_id"])
+    assert p["dados"]["nome_mae"] == PESSOA["nome_mae"]
+    assert str(p["dados"]["cargo_pleiteado_id"]) == str(mundo["cargo_id"])
+
+
+@pytestmark_banco
+def test_os_valores_do_cadastro_so_descem_de_quem_se_alcanca(mundo):
+    """A tela recebe os VALORES (RG, mãe, endereço) só da pessoa escolhida e
+    alcançável — a busca continua mandando só a marca."""
+    from app.apps.erp.core import portal as svc_portal
+    from app.apps.erp.core.comum.auditoria import ErroNaoEncontrado
+    s = mundo["s"]
+    volta = mundo["volta"]
+    # readmissão: o desligado, pelo id ou pelo CPF
+    v = svc_portal.valores_do_cadastro(s, mundo["dp"], "CADASTRO", colaborador_id=volta.id)
+    assert v["nome_mae"] == "Ana Antiga"
+    v2 = svc_portal.valores_do_cadastro(s, mundo["dp"], "CADASTRO", cpf=CPF_VOLTA)
+    assert v2 == v
+    # quem está ativo não é readmissão: nada desce por esse caminho
+    ativo = svc_pessoas.salvar(s, {"cpf": "11144477735", "nome": "Ativo Qualquer",
+                                   "obra_id": mundo["obra"].id, "nome_mae": "Mae X"}, mundo["dp"])
+    s.flush()
+    with pytest.raises(ErroNaoEncontrado):
+        svc_portal.valores_do_cadastro(s, mundo["dp"], "CADASTRO", colaborador_id=ativo.id)

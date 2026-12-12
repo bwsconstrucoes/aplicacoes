@@ -30,6 +30,10 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 10/12/2026 — Configurações ganhou a seção "Etapa em lote" (chat ERP · Pessoal e DP)
+
+Arquivos compartilhados: `erp_config.html` (subaba e cartão novos), `routes.py` (rota `/erp/api/config/etapa-em-lote` e `pagina_config` passando as etapas). Ferramenta de administrador para mudar a etapa de muitas pessoas pelo CPF, sem o processo. Detalhes em `HISTORICO_PESSOAL.md`, 10/12/2026 (4).
+
 ## Onde o trabalho está
 
 ERP financeiro em `/erp`, Flask + Postgres no Render, 15 módulos no mesmo
@@ -39,6 +43,77 @@ serviço. Contas a pagar completo; Pessoal, Empreitas e Locações em uso;
 ---
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
+
+### 07/12/2026 — ⚠️ A `MAIN` ESTÁ VERMELHA NO GITHUB, E NÃO É DE NENHUMA LEVA RECENTE
+
+**Cinco testes falham no GitHub e PASSAM aqui na máquina do chat.** Falharam
+igual em `e176d18e` (Análise de SPs), em `836f11d1` (Obras) e no `17a27bbc`
+que juntou os dois — ou seja, **já estavam vermelhos antes**. Quem publicar
+depois herda o vermelho e não consegue mais distinguir o que quebrou agora;
+por isso fica escrito aqui, e não no histórico de uma área só.
+
+São DOIS problemas, de áreas diferentes:
+
+**1. Dois testes procuram um arquivo que só existe na pasta de um chat.**
+`tests/test_analisesps_folha_decimo.py` aponta para
+`/root/.claude/uploads/…/*.xls` (planilhas do Fortes com dados pessoais, que
+de propósito não vão para o repositório). O teste tenta PULAR quando o arquivo
+não está lá — mas no GitHub a pasta `/root/.claude` existe e é de outro dono,
+então a checagem estoura com "permissão negada" em vez de responder "não
+existe". Conserto: uma linha no teste (engolir o erro de permissão como se
+fosse arquivo ausente). Área: **Análise de SPs**.
+
+**2. Três testes da CHAVE DE SEGREDOS, e este tem risco de produção.**
+`test_chave_de_segredos.py` garante que uma chave colada **com aspas em volta**
+ou com lixo no fim continua funcionando. Isso era verdade com a biblioteca
+`cryptography` **50**; o GitHub já instala a **51.0.1**, que ficou rígida e
+RECUSA. O `requirements.txt` traz `cryptography` **sem versão fixada**, então
+o Render pega a 51 na próxima reconstrução do serviço.
+
+⚠️ **Efeito prático:** se o valor de `ERP_CHAVE_SEGREDOS` no Render estiver
+com aspas em volta (coisa comum ao copiar e colar), o cofre para de abrir — e
+o sintoma é senha de SMTP e token de emissão que não abrem mais. Dá para
+conferir sem ver o valor, em **Configurações › Chave de segredos**.
+
+Dois caminhos, e a escolha é do dono: **fixar a versão** da biblioteca no
+`requirements.txt` (segura o problema, mas congela correção de segurança) ou
+**limpar aspas e lixo antes de usar a chave** (conserto de verdade, e aí o
+teste volta a dizer a verdade). O segundo é o recomendado.
+
+### 07/12/2026 — (chat de Obras) ⚠️ `largura` NOS DIÁLOGOS É EM QUARTOS, NÃO EM DOZE AVOS
+
+**Atravessa as quatro áreas: mexe em `erp_base.html`, o ajudante que monta
+todo diálogo do ERP.** Relato completo em `HISTORICO_OBRAS.md`; aqui fica o
+que morde qualquer tela.
+
+A grade dos diálogos (`.form-grade`) se monta com `auto-fit` de 200px: na
+janela de 940px ela cabe em **QUATRO** colunas. Um campo que declara
+`largura: 6` ou `largura: 12` **não fica mais largo** — ele OBRIGA a grade a
+inventar as colunas que faltam, e as inventadas têm o tamanho do **conteúdo**.
+
+Medido no navegador, na janela "Quem assina o diário desta obra" antes do
+conserto: empresa **860px**, responsável técnico **135px**, conselho **55px**
+e contratante **1007px** dentro de uma janela de **940** — ou seja, régua de
+rolagem na horizontal e campo cortado. Foi assim que o dono encontrou:
+*"ficou bem largo (…) está aparecendo bem pequenininho (…) tenho que rolar o
+modal."*
+
+**A regra:** `largura` vale **1, 2, 3 ou 4** (um quarto, metade, três quartos,
+a linha inteira). Acima de 4, quebra.
+
+⚠️ **ONDE AINDA ESTÁ ERRADO (não foi mexido, é área de outros chats):** 37
+campos com largura acima de 4, em `erp_dp_solicitacoes.html` (19),
+`erp_colaboradores.html` (6), `erp_acompanhamento.html` (3),
+`erp_suprimentos_fornecedores.html` (2), `erp_config.html` (2),
+`erp_agenda.html` (2), `erp_dp_contabilidade.html`, `erp_cargos.html` e o
+próprio `erp_base.html`. **Quase sempre todos os campos do mesmo diálogo
+pedem a MESMA largura, e aí o estrago não aparece** (todos saem com a linha
+inteira). A janela só quebra quando MISTURA larguras. Varrer isso depende do
+"pode" do dono.
+
+**Novo no ajudante:** `{tipo: "secao", rotulo: "..."}` em `perguntar()` —
+título de bloco que ocupa a linha inteira, não tem valor e não viaja de volta.
+Serve para separar assuntos dentro de um diálogo longo.
 
 ### 27/11/2026 (3) — (chat do DP) ⚠️ SEM PERFIL DE ACESSO, A PESSOA NÃO ENTRA EM NADA
 

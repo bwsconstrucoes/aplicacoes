@@ -1318,8 +1318,19 @@ document.addEventListener("DOMContentLoaded", () => {
 // isso, todo diálogo montado por aqui — e são dezenas no ERP — ficava de fora
 // da formatação, que foi justamente a queixa do dono de que "todas as telas
 // têm algum detalhe assim".
-function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
-                   botoes, semOk}) {
+function perguntar({titulo, campos = [], textoOk = "Confirmar",
+                   aviso: avisoTexto, botoes, semOk}) {
+  {# ⚠️ `campos` NASCE VAZIO, e isto é CONSERTO de 08/12/2026 — um defeito de
+     uma linha que derrubava SEIS telas em silêncio.
+
+     Uma janela que só CONFIRMA não tem campo nenhum: "apagar este aditivo?",
+     "cancelar o pedido?". Sem o valor padrão, `campos.map(...)` estourava
+     antes de a janela abrir, e o efeito na tela era o pior possível: o botão
+     não fazia NADA. Sem erro, sem janela, sem recado.
+
+     Foi assim que o dono encontrou: *"tá aparecendo o botão de apagar, mas
+     não apaga."* As outras cinco (empreitas, colaboradores, solicitações do
+     DP, contabilidade e cargos) tinham o mesmo buraco esperando. #}
   return new Promise(resolve => {
     {# ⚑ A JANELA NASCE NOVA A CADA PERGUNTA, e isto é CONSERTO de 15/11/2026.
 
@@ -1344,7 +1355,17 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
       <div class="dlg-corpo">
         ${avisoTexto ? `<div class="aviso info">${avisoTexto}</div>` : ""}
         <div class="form-grade">
-          ${campos.map((c, i) => `
+          {# ⛑ TÍTULO DE BLOCO DENTRO DO DIÁLOGO (07/12/2026). Nasceu da janela
+             "Quem assina o diário desta obra", que tem DOIS lados — a empresa
+             contratada e a fiscalização — e dez campos. Sem separador, a pessoa
+             precisa adivinhar se "Registro profissional" é do engenheiro da BWS
+             ou do fiscal do órgão, e os dois blocos se misturam na mesma linha
+             quando um campo não aparece (a empresa só vem para quem pode vê-la).
+
+             Ocupa a linha inteira, por isso cada bloco COMEÇA em linha nova,
+             existam 8, 9 ou 10 campos. Não tem valor e não viaja de volta. #}
+          ${campos.map((c, i) => c.tipo === "secao" ? `
+            <h4 data-pg-campo="${i}" style="grid-column:1/-1; margin:8px 0 0">${c.rotulo}</h4>` : `
             <div class="campo" data-pg-campo="${i}"
                  style="grid-column:span ${c.largura || 3}">
               {# O ASTERISCO PODE MUDAR DE LUGAR enquanto a pessoa preenche:
@@ -1461,7 +1482,7 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
     function valoresAgora(){
       const v = {__pessoa: pessoaEscolhida};
       campos.forEach((c, i) => {
-        if (c.tipo === "leitura") return;          // só mostra; não viaja
+        if (c.tipo === "leitura" || c.tipo === "secao") return;  // só mostra; não viaja
         const e = els(`pg-${i}`);
         if (!e || !c.nome) return;
         if (c.tipo === "pessoa") { v[c.nome] = (els(`pg-${i}-id`) || {}).value || ""; }
@@ -1505,7 +1526,7 @@ function perguntar({titulo, campos, textoOk = "Confirmar", aviso: avisoTexto,
         // "null is not an object" dentro do clique — e o efeito na tela era
         // dos piores: a janela ficava aberta, o botão não fazia nada e NÃO
         // aparecia erro nenhum. Achado dirigindo a tela, não por teste.
-        if (campos[i].tipo === "leitura") continue;
+        if (campos[i].tipo === "leitura" || campos[i].tipo === "secao") continue;
         // CAMPO DE ARQUIVO devolve o arquivo, não o texto: `.value` num input
         // de arquivo é um caminho falso ("C:\\fakepath\\nota.pdf") que não
         // serve para nada, e mandá-lo como se fosse o arquivo é o tipo de
@@ -1848,6 +1869,50 @@ document.addEventListener("click", ev => {
   if (!a) return;
   ev.preventDefault();
   abrirSolicitacaoNaJanela(a.dataset.abrirSdp);
+});
+
+{# ⚑ O CADASTRO DA OBRA POR CIMA DA TELA QUE VOCÊ ESTÁ (08/12/2026).
+
+   Ele, no diário: *"quando eu clico abrir o cadastro desta obra, ele está
+   abrindo uma nova aba para poder abrir o modal, quando ele deveria abrir o
+   modal aqui mesmo, em cima da tela do diário."*
+
+   ⚠️ É A MESMA QUEIXA DE 17/11, a que criou o modo embutido — ali era o
+   ponto mandando para a tela de Pessoal. A obra tinha ficado de fora.
+
+   Reusa o que já existe, não inventa tela nova: a PRÓPRIA tela de Obras,
+   servida com `?embutido=1` dentro de um quadro. Quem manda na ficha
+   continua sendo ela; aqui só se abre a janela e se escuta o "fechei". #}
+let _JANELA_DA_OBRA = null;
+
+function abrirCadastroDeObraNaJanela(obraId, aba){
+  if (!obraId) return;
+  if (!_JANELA_DA_OBRA) {
+    _JANELA_DA_OBRA = document.createElement("dialog");
+    _JANELA_DA_OBRA.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DA_OBRA);
+    _JANELA_DA_OBRA.addEventListener("close", () => {
+      _JANELA_DA_OBRA.innerHTML = "";
+      document.dispatchEvent(new CustomEvent("bws-obra-fechou"));
+    });
+  }
+  {# Sem cabeçalho próprio: a ficha da obra lá dentro já tem título e
+     "Fechar" — duas molduras uma dentro da outra confundem. #}
+  const q = aba ? `&aba=${encodeURIComponent(aba)}` : "";
+  _JANELA_DA_OBRA.innerHTML = `<iframe src="/erp/obras?obra=${encodeURIComponent(obraId)}&embutido=1${q}"
+    title="cadastro da obra" style="width:100%; height:100%; border:0; background:#fff"></iframe>`;
+  _JANELA_DA_OBRA.showModal();
+}
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || d.tipo !== "bws-obra" || d.acao !== "fechar") return;
+  if (_JANELA_DA_OBRA && _JANELA_DA_OBRA.open) _JANELA_DA_OBRA.close();
+});
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-abrir-obra]");
+  if (!a) return;
+  ev.preventDefault();
+  abrirCadastroDeObraNaJanela(a.dataset.abrirObra, a.dataset.obraAba);
 });
 
 function blocoDoQueVoltou(p){

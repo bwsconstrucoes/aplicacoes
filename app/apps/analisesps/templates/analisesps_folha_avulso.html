@@ -306,7 +306,7 @@
             <b>{{ p.nome or 'fora do cadastro' }}</b>
             {% if p.repetido and p.rateio %} <span class="selo saindo" title="Esta pessoa aparece em {{ p.vezes }} obras: no arquivo, um pagamento só por conta">RATEIO {{ p.vez }}/{{ p.vezes }}</span>
             {% elif p.repetido %} <span class="selo risco" title="Esta pessoa aparece {{ p.vezes }} vezes na lista">REPETIDO {{ p.vez }}/{{ p.vezes }}</span>{% endif %}
-            {% if p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
+            {% set qe = quem_e(p.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
             {% for motivo in p.motivos %}
               <br><span class="cartao-dica">⚠ {{ motivo }}</span>
             {% endfor %}

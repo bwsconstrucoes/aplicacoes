@@ -577,7 +577,7 @@ descartável direto:
 
 ```bash
 D=/tmp/pgteste && rm -rf $D && mkdir -p $D && chown postgres:postgres $D
-su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D -U erp --auth=trust --no-locale"
+su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D -U erp --auth=trust -E UTF8 --locale=C.UTF-8"
 su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D -l /tmp/pg.log \
   -o '-p 5432 -c fsync=off -c synchronous_commit=off -c listen_addresses=localhost' start"
 su postgres -c "/usr/lib/postgresql/16/bin/createdb -p 5432 -U erp erp_teste"
@@ -587,6 +587,22 @@ ERP_TEST_DATABASE_URL=postgresql://erp:erp@localhost:5432/erp_teste \
 
 **Antes de juntar na `main`, rode ASSIM** — é a única forma de ver aqui o mesmo
 que o GitHub vê.
+
+⚠️ **O BANCO NASCE EM UTF-8 COM IDIOMA (`-E UTF8 --locale=C.UTF-8`), NUNCA `--no-locale`.**
+Até 09/12/2026 a receita dizia `--no-locale`, e isso cria o banco sem idioma: o Postgres não
+sabe que "Ã" e "ã" são a mesma letra, a busca por "joão" não acha "JOÃO", e dois testes do
+cadastro pela planilha (`test_ponto_registro_banco`) falham **aqui e não no GitHub** —
+parecendo defeito de outro chat. Sem o `-E UTF8`, pior: centenas de erros de preparo por
+acento (`UnicodeEncodeError`). Descoberto pelo chat do Ponto em 09/12/2026; com a receita
+certa, a suíte inteira passou (RC=0).
+
+⚠️ **COMECE SEMPRE DE UM CONJUNTO NOVO** (o `rm -rf $D` acima), e isto não é
+zelo: o `conftest.py` cria **um banco por trabalhador** (`erp_teste_gw0`,
+`erp_teste_gw1`, …) e os DEIXA de pé entre rodadas, de propósito, para não
+encher o disco de bancos órfãos. Rodar de novo sobre eles dá **centenas de
+erros de preparo** — telas de `E` no lugar dos pontos — que não têm nada a ver
+com o código. Apagar só o `erp_teste` não resolve: os `_gw*` continuam lá.
+Descoberto em 07/12/2026, depois de duas rodadas inteiras perdidas por isso.
 
 Dois detalhes que custaram tempo quando isto foi descoberto:
 
@@ -624,6 +640,32 @@ publicar.
 | obra que "começou há dois dias" | no dia 1º o início cai no mês anterior |
 | admissão em data fixa | ao completar 6 dias, um aviso novo entrou na trilha |
 | "o diário de ontem" perto da virada | mês errado |
+
+#### ⚠️ A SEGUNDA FORMA DA BOMBA: data relativa que cai num dia DIFERENTE
+
+**Três estouraram em 07/12/2026, todas no Ponto, e nenhuma tinha data fixa.**
+Usavam "os últimos dias úteis antes de hoje" — relativo, como manda a regra
+acima — e mesmo assim quebraram, porque **nem todo dia útil é igual**:
+
+| O que o teste fazia | Por que quebrou |
+|---|---|
+| batia 7, 11, 12 e 17 e esperava "dia normal" | a escala da obra é 9 h de segunda a quinta e mais curta na SEXTA: as mesmas batidas numa sexta viram 1 h de hora extra, e o dia muda de lista |
+| pedia ajuste da saída às 17:00 e esperava "crível" | numa sexta o mesmo horário cria extra — e ajuste que gera extra não é crível |
+| fechava `seg.strftime("%Y-%m")` | a folha não fecha por mês do calendário, fecha por COMPETÊNCIA: dia depois do corte (25) já é do mês seguinte, e "a segunda passada" caiu no dia 30 |
+
+**A regra que falta, então:** data relativa não basta. Pergunte também **de
+que TIPO de dia o teste precisa** — e peça esse tipo, não "um dia qualquer":
+
+- precisa de jornada cheia? **segunda a quinta** (`dias_da_semana=(0,1,2,3)`),
+  porque sexta tem escala diferente;
+- precisa de um mês fechado? pergunte a **competência** ao código que a
+  calcula, nunca `%Y-%m` da data;
+- precisa de dias seguidos? sexta e segunda não são seguidos para quem mede
+  "o dia e o seguinte".
+
+⚑ **Como reconhecer:** o teste passa meses e quebra sozinho num dia específico
+do mês ou da semana. **Nada no código mudou — o calendário andou.** O
+`KeyError` costuma ser de um dia que EXISTE, só que na lista errada.
 
 **A regra, e ela é curta: em teste, data é SEMPRE relativa a hoje.**
 `date.today() + timedelta(days=30)` para o futuro, `- timedelta(days=3)` para o

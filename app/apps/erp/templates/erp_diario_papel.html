@@ -191,9 +191,20 @@
   .org .duas-org > div:first-child { border-right: .6pt solid #000; }
   .org .assin-org { display: flex; padding: 10pt 6pt 6pt; font-size: 8.4pt; }
   .org .assin-org > div { flex: 1; padding: 0 10pt; }
-  .org .assin-org .quem { text-align: center; font-weight: 700;
-                          margin-bottom: 20pt; }
-  .org .assin-org .campo-assin { border-top: .6pt solid #000; padding-top: 2pt; }
+  .org .assin-org > div { text-align: center; }
+  .org .assin-org .quem { font-weight: 700; margin-bottom: 34pt; }
+  /* ⚑ UM CARIMBO, NÃO QUATRO LINHAS DE PREENCHER — conserto de 08/12/2026.
+     Ele, vendo a folha do órgão sair com um traço por campo ("Empresa: …",
+     "Responsável técnico: …", "Nº de Registro profissional: …"): *"meu Deus,
+     o carimbo no modelo do órgão tá saindo errado (…) várias linhas pra
+     assinar, não tá como um carimbo."*
+     Agora é UM traço para assinar em cima e o carimbo embaixo, igual aos
+     outros dois modelos. O espaço para a assinatura vem do `margin-bottom`
+     do título do bloco. */
+  .org .assin-org .carimbo-org { border-top: .6pt solid #000;
+                                 padding-top: 2.6pt; }
+  .org .assin-org .carimbo-org b { display: block; font-size: 8.4pt; }
+  .org .assin-org .carimbo-org small { display: block; font-size: 7.4pt; }
 {% endif %}
 
   /* =====================================================================
@@ -408,8 +419,14 @@
   <div class="dica">
     Esta obra está cadastrada no modelo
     <b>{% for m in r.modelos %}{% if m.valor == r.modelo_da_obra %}{{ m.rotulo }}{% endif %}{% endfor %}</b>.
-    Trocar aqui é só para ver — o modelo que vale sai do cadastro da obra, aba
-    Contrato, porque é cláusula do contrato.
+    {# ⚠️ O TEXTO MUDOU EM 07/12/2026, e o anterior virou mentira: ele dizia
+       "trocar aqui é só para ver". Desde que o modelo passou a ser ESCOLHIDO
+       no diálogo de gerar (pedido dele), trocar aqui vale de verdade para
+       esta folha. O do cadastro continua sendo o PADRÃO — e o aviso da glosa
+       continua valendo, porque é ele que o contrato exige. #}
+    Trocar aqui vale para <b>esta folha</b>; o cadastro não muda. O do
+    cadastro é o que o contrato da obra exige — RDO fora dele é motivo de
+    glosa em medição.
   </div>
 </div>
 

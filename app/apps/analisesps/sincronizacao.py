@@ -276,6 +276,11 @@ def gravar_registros(conn, registros: list[dict]) -> int:
     registros = [r for r in registros if str(r.get("id", "")).strip()]
     if not registros:
         return 0
+    # A DESCRIÇÃO QUE CHEGOU EM BASE64 (07/12/2026) entra já traduzida — e assim aparece
+    # certa em toda tela, relatório e PDF. Ver `formatos.texto_de_base64`.
+    for r in registros:
+        if r.get("descricao"):
+            r["descricao"] = formatos.texto_de_base64(r["descricao"])
     conn.executemany(_sql_upsert(), [_valores_da_linha(r) for r in registros])
     conn.commit()
     return len(registros)
@@ -595,6 +600,8 @@ def sincronizar_delta(anotar=None) -> dict:
                 cur.close()
             conn.commit()
 
+    corrigir_descricoes_em_base64()
+
     with conexao() as conn:
         if maior and maior != ultimo:
             # Um segundo atrás do maior visto — ver `_marca_dagua`.
@@ -611,6 +618,40 @@ def sincronizar_delta(anotar=None) -> dict:
     return {"alteradas": novas, "removidas": removidas,
             "sem_carimbo": pelo_conteudo,
             "conferidas": len(ids_na_planilha)}
+
+
+META_BASE64 = "descricao_base64_corrigida"
+
+
+def corrigir_descricoes_em_base64() -> int:
+    """As descrições em base64 que JÁ estavam na base (07/12/2026), traduzidas UMA vez
+    (marca no `meta`). As que chegam depois entram traduzidas (`gravar_registros`).
+    Uma consulta só, filtrada no banco pelo formato. Nunca derruba a sincronização."""
+    from .db import conexao
+    try:
+        with conexao() as conn:
+            if _meta_ler(conn, META_BASE64, "") == "1":
+                return 0
+            cur = conn.execute(
+                "SELECT id, descricao FROM analisesps.sps "
+                " WHERE descricao ~ '^[A-Za-z0-9+/]{8,}={0,2}$'")
+            achadas = cur.fetchall()
+            cur.close()
+            corrigidas = 0
+            for sp_id, descricao in achadas:
+                novo = formatos.texto_de_base64(descricao)
+                if novo != descricao:
+                    conn.execute("UPDATE analisesps.sps SET descricao = ? WHERE id = ?",
+                                 (novo, sp_id))
+                    corrigidas += 1
+            conn.commit()
+            _meta_gravar(conn, META_BASE64, "1")
+    except Exception:  # noqa: BLE001
+        logger.exception("Análise de SPs: não consegui corrigir as descrições em base64")
+        return 0
+    if corrigidas:
+        logger.info("Análise de SPs: %d descrição(ões) em base64 traduzida(s) na base.", corrigidas)
+    return corrigidas
 
 
 # ---------------------------------------------------------------------------

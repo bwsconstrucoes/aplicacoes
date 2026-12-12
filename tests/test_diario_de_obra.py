@@ -491,7 +491,10 @@ def test_os_campos_novos_sao_da_obra_e_a_fiscalizacao_continua_de_fora():
 
 
 def test_os_tres_modelos_existem_e_cada_um_se_explica():
-    assert set(svc.MODELOS) == {"completo", "bws", "orgao"}
+    # ⚑ QUATRO desde 04/12/2026: entrou o `pmf`, o formulário da Prefeitura de
+    # Fortaleza, para as duas obras que ela fiscaliza. A lista é fechada de
+    # propósito — modelo é cláusula de contrato, não enfeite de tela.
+    assert set(svc.MODELOS) == {"completo", "bws", "orgao", "pmf"}
     for nome, m in svc.MODELOS.items():
         assert m["rotulo"] and m["descricao"], f"{nome} sem texto de gente"
     assert svc.MODELO_PADRAO in svc.MODELOS

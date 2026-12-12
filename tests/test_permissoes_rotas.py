@@ -233,6 +233,7 @@ def test_o_conjunto_de_rotas_publicas_e_pequeno_e_conhecido():
         "erp.api_comprovantes_lote", "erp.manifesto_pwa", "erp.service_worker",
         "erp.pagina_primeiro_acesso", "erp.pagina_esqueci_a_senha",
         "erp.api_portal_pessoas", "erp.api_portal_ler_documento",
+        "erp.api_portal_cadastro_da_pessoa",   # 08/12/2026: valores da pessoa escolhida
         # 19/11/2026: a leitura de VÁRIOS papéis numa chamada só (admissão).
         "erp.api_portal_ler_documentos",
         "erp.api_portal_conferir_cpf",
