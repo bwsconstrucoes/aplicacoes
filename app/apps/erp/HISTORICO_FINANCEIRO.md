@@ -57,8 +57,8 @@ passando a data, como o caso do BLOQUEADO já fazia.
 
 Publicado na `main` em 27/11/2026 com o "pode" dele. **Tem a migração 132** —
 avisado para apertar "Aplicar atualizações do banco" no mesmo momento.
-**Confirmar com ele que apertou** (sem ela, a assinatura pelo sistema fica
-indisponível e a tela avisa; o resto funciona). Pendências que continuam com
+✔ **Ele confirmou em 12/12/2026 que aplicou a 132** — a assinatura pelo sistema
+está no ar. Pendências que continuam com
 ele: advogado no texto do contrato, contador na retenção de INSS de PF, e se
 quer limitar quem pode assinar por cada empresa.
 
