@@ -1930,6 +1930,53 @@ nem qual número ela devolve. A primeira emissão de verdade é a primeira prova
 
 ## Incidentes
 
+### O campo da troca de nota não existia na tela — 03/12/2026
+
+**A pergunta dele:** *"me orienta novamente como é que eu devo cancelar a nota. É
+o mesmo botão de substituição? Ou eu tenho que emitir uma nova nota? (…) Eu acho
+que a ativação é a partir do botão de substituição."*
+
+Ele estava certo no desenho, e a resposta honesta era embaraçosa: **o campo não
+existia na tela.** O nº da nota que sai de cena só entrava pelo **endereço**
+(`?nota_substituida=...`), então começar a troca exigia editar a URL à mão. Todo
+o fluxo construído em 17/11 e 03/12 — decidir pelo valor, perguntar, cancelar ou
+substituir na prefeitura, marcar os três lugares — estava lá e **inalcançável
+para quem não sabe montar o endereço**.
+
+**É a terceira vez nesta área que a função existe e a porta não:** o diagnóstico
+sem link (07/10), a explicação da substituição inalcançável (07/10) e agora esta.
+A assinatura é sempre a mesma — **quem escreveu alcança pelo endereço e não
+sente falta do campo**.
+
+**Conserto:** a primeira tela da emissão ganhou o campo *"Nº da nota que vai sair
+de cena"*, com uma linha explicando que trocar uma nota por outra começa ali e
+que a emissão normal deixa o campo vazio.
+
+**A regra que fica:** funcionalidade cuja entrada é um parâmetro de endereço
+**não está pronta**. Se não há campo, botão ou link na tela, ela não existe para
+quem usa o sistema.
+
+### E a confirmação que ele pediu, para o registro
+
+> *"na verdade, o efeito no pipe, o efeito na planilha, o efeito no Omie é para
+> ser o mesmo da substituição. Só que no sistema da Prefeitura de Eusébio, ele vai
+> cancelar, ao invés de substituir e gerar uma nova. Confirma se é assim."*
+
+**É assim, e é exatamente como está construído.** Vale deixar escrito porque é o
+desenho da área:
+
+| | Substituir | Cancelar e emitir nova |
+|---|---|---|
+| **na prefeitura** | a nota nova declara que substitui a antiga (grupo `subst`), e a plataforma cancela a antiga | evento `e101101` cancela a antiga, e **só depois** a nova é emitida |
+| slot do card | vira **Cancelada** | vira **Cancelada** |
+| planilha 'Notas BWS' | observação **CANCELADA** | observação **CANCELADA** |
+| nº no título do Omie | o antigo sai, o novo entra | o antigo sai, o novo entra |
+| retenções do título | regravadas quando a nova fica sendo a única válida | idem |
+
+**Só a primeira linha muda.** Daí para baixo é igual — e é por isso que é um
+botão só, com uma pergunta.
+
+
 ### O tomador era a própria BWS, e o ISS foi para o município errado — 03/12/2026
 
 **O que aconteceu, no relato dele:** uma nota saiu com o **CNPJ da BWS no lugar do

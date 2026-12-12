@@ -2523,9 +2523,19 @@ def _pagina_pedir_card(token):
           <label class='lbl'>ID do card (Pipefy):
             <input name='card_id' style='padding:8px;border:1px solid #c8d0da;border-radius:6px'>
           </label>
+          <label class='lbl'>Nº da nota que vai <b>sair de cena</b> — só quando esta nota
+            nova entra no lugar de outra (deixe vazio na emissão normal):
+            <input name='nota_substituida' placeholder='ex.: 3377 ou 2600000003377'
+                   style='padding:8px;border:1px solid #c8d0da;border-radius:6px'>
+          </label>
           <input type='hidden' name='token' value='{t}'>
           <button type='submit'>Carregar</button>
         </form>
+        <p class='sub'><b>Trocar uma nota por outra começa aqui</b>, preenchendo o campo
+        acima. Ao clicar em Emitir, eu confiro os valores e pergunto se é para
+        <b>substituir</b> ou para <b>cancelar e emitir nova</b> — e faço as duas pontas:
+        a prefeitura e os nossos registros (slot do card, planilha e título do Omie).
+        Se a nota não vai ser trocada, deixe o campo vazio.</p>
         <p class='sub'>Ou abra direto com <code>?card_id=NUMERO&amp;token=...</code></p>
       </div>
       <p class='sub' style='text-align:center'>

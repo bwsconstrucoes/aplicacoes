@@ -246,8 +246,11 @@ def financeiro_do_pedido(pedido: PedidoCompra, base: dict[str, Any]) -> dict[str
     notas_sem_titulo = 0
     proximo: Optional[date] = None
     numeros = []
+    vistos: set[int] = set()
+
     def somar(titulo: Titulo) -> None:
         nonlocal em_titulo, pago, proximo
+        vistos.add(titulo.id)
         numeros.append(titulo.numero_sp)
         em_titulo += _d(titulo.valor_liquido)
         for parcela in base["parcelas"].get(titulo.id, []):
@@ -266,6 +269,11 @@ def financeiro_do_pedido(pedido: PedidoCompra, base: dict[str, Any]) -> dict[str
     # jogada na tela de Lançar), então conta também como "tem nota".
     diretos = base.get("titulos_diretos", {}).get(pedido.id, [])
     for titulo in diretos:
+        # Desde 24/11/2026 o recebimento GRAVA a nota e a liga ao pedido e ao
+        # título: aí o mesmo título chega pelos dois caminhos, e somá-lo duas
+        # vezes dobraria a conta do pedido.
+        if titulo.id in vistos:
+            continue
         somar(titulo)
         em_nota += _d(titulo.valor_bruto)
     return {"notas": len(notas) + len(diretos), "em_nota": em_nota.quantize(_CENT),
@@ -514,6 +522,8 @@ ETAPAS = {
     "A_AUTORIZAR":  "Pedido aguardando autorização",
     "A_CAMINHO":    "Comprado, aguardando entrega",
     "EM_PARTE":     "Chegou em parte",
+    # Vem do estoque, sem compra (24/11/2026). Antes aparecia como "sem cotação".
+    "DO_ALMOXARIFADO": "Vem do almoxarifado — a obra confirma quando chegar",
 }
 ORDEM_DAS_ETAPAS = list(ETAPAS)
 _PESO_PRIORIDADE = {"ALTA": 0, "MEDIA": 1, "NORMAL": 2}
@@ -591,6 +601,8 @@ def planejamento(s: Session, usuario: Optional[Usuario] = None, *,
             etapa = "A_AUTORIZAR"
         elif cotacao is not None:
             etapa = "EM_COTACAO"
+        elif sup.status is StatusItemSuprimento.ENTREGUE:
+            etapa = "DO_ALMOXARIFADO"
         else:
             etapa = "SEM_COTACAO"
         previsto = pedido.previsao_entrega if pedido is not None else None

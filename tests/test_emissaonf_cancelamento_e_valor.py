@@ -634,3 +634,14 @@ def test_sem_a_chave_nada_e_cancelado_nem_marcado(cliente, mundo, monkeypatch):
                          ).get_data(as_text=True)
     assert enviou == [] and feito["pipefy"] == [] and aba.escrito == []
     assert "chave de acesso" in corpo
+
+
+def test_a_troca_de_nota_comeca_na_primeira_tela(cliente):
+    """⚠️ Em 03/12/2026 o dono perguntou "é o mesmo botão de substituição?" e a
+    resposta honesta era: o campo não existia na tela. O número da nota que sai de
+    cena só entrava pelo ENDEREÇO, então começar a troca exigia editar a URL à
+    mão — e quem não sabe disso conclui que a função não existe."""
+    corpo = cliente.get(f"/emissao/?token={TOKEN}").get_data(as_text=True)
+    assert "name='nota_substituida'" in corpo
+    assert "sair de cena" in corpo
+    assert "deixe o campo vazio" in corpo        # a emissão normal segue igual
