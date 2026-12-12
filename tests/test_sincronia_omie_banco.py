@@ -81,6 +81,12 @@ def cenario(sessao_real):
     for comando in COPIA.split(";"):
         if comando.strip():
             s.execute(text(comando))
+    # Outro arquivo de teste do mesmo trabalhador pode ter deixado a cópia do
+    # Painel com linhas (a do Painel grava de verdade). Limpa DENTRO da
+    # transação do teste — é desfeito no fim, como o resto.
+    s.execute(text("TRUNCATE painel.titulos, painel.rateio, painel.movimentos, "
+                   "painel.movimentos_sem_titulo, painel.cat, painel.clientes, "
+                   "painel.contas_correntes, painel.sync_state"))
     quem = Usuario(nome="Financeiro", email="sinc@teste.local", ativo=True,
                    senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
     emp = Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161")
