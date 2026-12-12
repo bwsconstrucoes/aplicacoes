@@ -603,6 +603,8 @@ regra de 18/11 continua: sem pedido à contabilidade em aberto vai para
 **Concluído**; com pedido em aberto (o próprio comunicado do afastamento, se a
 contabilidade não respondeu) vai para **Na contabilidade**. O ponto libera nos
 dois casos. Ele esperava "Concluído"; não foi mudado sem perguntar.
+**Respondido em 12/12/2026: manter como está** — com pedido aberto à
+contabilidade, a pessoa fica em "Na contabilidade".
 
 **O caso de produção** (o rapaz do INSS): o conserto só age em pedido novo, ou
 na virada do dia para pedido ainda aberto. Hoje, até publicar, o caminho é o
