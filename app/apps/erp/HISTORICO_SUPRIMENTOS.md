@@ -38,7 +38,19 @@ está escrito não foi conferido por ninguém usando.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-**⚠ NO RAMO, NÃO PUBLICADO (24/11/2026):** a correção da crítica B1 (ver a
+**✔ PUBLICADO em 12/12/2026**, com o "pode" dele (dado pelo chat geral): tudo
+de 24/11 e de 02/12 — a nota gravada no recebimento, a trava da compra por fora
+nascendo ligada (para toda conta de 3.1 Materiais aplicados), "Esperando por
+você" no portal, o almoxarifado, o administrador podendo tudo, a Prontidão e a
+caminhada como teste. Sem migração. **A CONFERIR COM ELE no próximo chat:**
+(1) o financeiro foi avisado de que conta de material sem pedido nasce
+travada? (2) abriu Suprimentos › Prontidão em produção? (3) o portal ficou com
+dois blocos parecidos — "Esperando por você" (suprimentos) e "Pendências"
+(DP); ele ainda não disse se quer juntar.
+
+O retrato de antes da publicação:
+
+**No ramo desde 24/11/2026:** a correção da crítica B1 (ver a
 "caminhada" logo abaixo, em Decisões). Mexe em `core/titulos/service.py`, que é
 do **Financeiro**. Sem migração.
 
