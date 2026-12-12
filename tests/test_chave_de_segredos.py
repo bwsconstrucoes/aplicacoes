@@ -197,3 +197,47 @@ def test_trocar_a_chave_invalida_o_que_ja_estava_guardado(monkeypatch):
         segredos.decifrar(cifrado)
     assert "trocada" in str(e.value)
     assert "digite a senha de novo" in str(e.value).lower()
+
+
+# ---------------------------------------------------------------------------
+# A LIMPEZA É DO SISTEMA, NÃO DA BIBLIOTECA — conserto de 08/12/2026
+#
+# ⚠️ OS TRÊS TESTES DE "aspas e lixo no fim" ACIMA PASSAVAM POR SORTE: quem
+# engolia a sujeira era a `cryptography` **50**, que ignorava o que não fosse
+# do alfabeto e parava na "=" do fim. O GitHub já instala a **51**, que ficou
+# rígida e RECUSA — e o `requirements.txt` não fixa a versão, então o Render
+# pega a 51 na próxima vez que reconstruir o serviço.
+#
+# O que isso ia causar: chave com aspas em volta no Render (coisa comum ao
+# copiar e colar) e o cofre PARANDO DE ABRIR sozinho, sem ninguém mexer em
+# nada — senha de e-mail e token de emissão deixando de funcionar.
+#
+# Os testes abaixo não dependem da versão da biblioteca: eles olham o TEXTO
+# que o sistema entrega ao cofre.
+# ---------------------------------------------------------------------------
+def test_as_aspas_sao_tiradas_pelo_SISTEMA(monkeypatch):
+    """O que chega ao cofre é a chave limpa, não a suja que a 50 tolerava."""
+    assert segredos.limpar(f'"{VALIDA}"') == VALIDA
+    assert segredos.limpar(f"'{VALIDA}'") == VALIDA
+    assert segredos.limpar(f"  {VALIDA}\n") == VALIDA
+
+
+def test_o_lixo_depois_da_chave_e_cortado():
+    """A chave tem tamanho fixo: o que passa de 44 não é chave, é sujeira."""
+    assert segredos.chave_utilizavel(VALIDA + "lixo") == VALIDA
+    assert segredos.chave_utilizavel(f'"{VALIDA}"') == VALIDA
+
+
+def test_chave_curta_continua_sendo_RECUSADA():
+    """A limpeza não completa o que falta — chave cortada ao copiar é erro de
+    verdade, e o recado tem de continuar dizendo quantos caracteres faltam."""
+    assert segredos.chave_utilizavel(VALIDA[:-4]) == ""
+    assert "faltam" in segredos._porque_nao_serve(VALIDA[:-4])
+
+
+def test_o_diagnostico_mede_a_chave_JA_LIMPA(monkeypatch):
+    """Dizer "a chave tem 46 caracteres" quando dois eram as aspas que o
+    sistema já tira manda arrumar o que não é o problema."""
+    _com(monkeypatch, f'"{VALIDA}"')
+    e = segredos.situacao()
+    assert e["serve"] is True and e["problema"] == ""

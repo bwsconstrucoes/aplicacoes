@@ -802,6 +802,142 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 10/12/2026 — o limite da conferência do GitHub subiu de 15 para 25 minutos (atravessa áreas)
+
+A suíte passou de 13 minutos de testes, e a rodada da publicação `2416e96c` foi interrompida
+pelo limite de 15 minutos sem acusar falha nenhuma — e rodada interrompida não diz se algo
+quebrou. `.github/workflows/testes.yml` passou a `timeout-minutes: 25`, com a autorização do dono.
+Nenhum código do sistema mudou. Se voltar a encostar no limite, olhar o que está deixando a suíte
+lenta antes de subir de novo.
+
+### 09/12/2026 — a receita do banco de teste criava o banco sem idioma (atravessa áreas)
+
+O `CLAUDE.md` mandava criar o Postgres de teste com `initdb --no-locale`. Isso o deixa sem idioma
+(e, sem `-E UTF8`, em ASCII): "JOÃO" e "joão" não batem, e dois testes do cadastro pela planilha
+(`test_ponto_registro_banco`) falhavam no chat e não no GitHub — o chat do Ponto chegou a suspeitar
+de defeito de outra área. Conferido com um banco criado em `C.UTF-8`: os 7 testes passam, e a suíte
+inteira também. A receita passou a `-E UTF8 --locale=C.UTF-8`, com a autorização do dono. Nenhum
+código mudou.
+
+### 08/12/2026 — a chave de segredos e a biblioteca que ficou rígida (atravessa áreas)
+
+⚠️ **Achado por acaso, e tinha risco de produção.** Três testes garantiam que
+aspas em volta de `ERP_CHAVE_SEGREDOS` e lixo colado no fim **não
+atrapalhavam**. Era verdade com a `cryptography` **50**, que ignorava o que
+não fosse do alfabeto e parava na "=" do fim. O GitHub já instala a **51**,
+que recusa — e o `requirements.txt` **não fixa a versão**, então o Render
+pega a 51 na próxima reconstrução do serviço.
+
+**O que ia acontecer sozinho:** chave colada com aspas no Render (coisa comum
+ao copiar e colar) e o cofre parando de abrir numa reconstrução qualquer, sem
+ninguém mexer em nada. O sintoma seria senha de e-mail e token de emissão de
+nota deixando de funcionar, com a causa escondida num detalhe invisível de
+uma variável de ambiente. Dá para conferir sem ver o valor, em
+**Configurações › Chave de segredos**.
+
+**O conserto foi na ORIGEM, não no teste:** `core/comum/segredos.py` agora
+limpa o que veio antes de usar — espaço, um par de aspas, e o que passar dos
+44 caracteres. Chave CURTA continua recusada (limpeza não completa o que
+falta), e o diagnóstico passou a medir a chave já limpa, senão diria "a chave
+tem 46 caracteres" para duas aspas que o próprio sistema tira.
+
+⚑ **A ordem das tentativas é de propósito:** o pedaço exato de 44 vem ANTES do
+texto inteiro, para a 50 e a 51 usarem exatamente a mesma chave — o sistema
+não pode mudar de comportamento numa reconstrução.
+
+**A versão da biblioteca NÃO foi fixada**, de propósito: congelar
+`cryptography` congela correção de segurança junto. O conserto tira o risco
+em vez de adiá-lo.
+
+⚑ **E a lição que vale além deste caso:** teste que passa porque uma
+biblioteca é TOLERANTE não está testando o sistema — está testando a
+biblioteca. Os três antigos olhavam o resultado final; os novos olham o TEXTO
+que o sistema entrega ao cofre, e não dependem de versão nenhuma.
+
+
+### 07/12/2026 — A `main` está vermelha porque vários testes de banco DEPENDEM DA DATA DE HOJE (atravessa áreas)
+
+> ✔ **RESOLVIDO em 07/12/2026, à tarde** (chat de Obras, a mando do dono:
+> *"conserta e publica"*). Os quatro vermelhos desta rodada eram do PONTO e
+> **nenhum tinha data fixa** — todos usavam "os últimos dias úteis antes de
+> hoje". O que faltava era a segunda metade da regra: **nem todo dia útil é
+> igual.** A escala da obra é 9 h de segunda a quinta e mais curta na SEXTA,
+> então as mesmas batidas numa sexta viram hora extra e o dia muda de lista;
+> e a folha fecha por COMPETÊNCIA, não pelo mês do calendário (do dia 26 em
+> diante o dia já é do mês seguinte). Os consertos foram **nos testes** —
+> nenhuma regra do Ponto mudou. A lição virou seção no `CLAUDE.md`: *data
+> relativa não basta; pergunte de que TIPO de dia o teste precisa.* Detalhe
+> em `app/apps/ponto/HISTORICO.md`, 07/12/2026.
+
+
+Correção de um diagnóstico meu de 28/11, que dizia "ou são instáveis ou
+dependem do ambiente". **São dependentes do calendário**, e a prova é a lista
+de falhas mudando sozinha entre duas rodadas do MESMO código:
+
+| Rodada | Falhas reais |
+|---|---|
+| 28/11 (sábado) | 2 de `test_relatorios_especie_banco.py` + 2 do ponto |
+| 07/12 (segunda) | `test_contabilidade_e_agente.py`, `test_paginacao_banco.py`, `test_ponto_fechamento_calendario_banco.py`, `test_ponto_relatorios_banco.py` + 2 do ponto. **As duas de `relatorios_especie` passaram.** |
+
+O sinal mais claro está em `test_ponto_relatorios_banco.py::test_faltas_sugeridas_no_desligamento_vem_do_espelho`:
+o valor ESPERADO por ele mudou de `['2026-11-23','2026-11-24']` para
+`['2026-11-30','2026-12-01']` entre as duas rodadas. Ou seja, o teste calcula a
+expectativa a partir de **hoje** — e em alguns dias ela bate com a janela que o
+código usa, em outros não. O `test_ponto_fechamento_calendario_banco.py` falha
+com `KeyError: '2026-12-04'`, que era a sexta passada.
+
+**Por que isso é pior que teste quebrado:** a bateria fica vermelha e verde sem
+ninguém mexer em nada, então a cor para de significar algo — e foi assim que
+quatro publicações seguidas passaram sem ninguém notar. Já houve precedente
+nesta base: um teste da fila tardia do BaixaBradesco quebrou sozinho dois dias
+depois de escrito, por descarte por idade, e foi corrigido em 14/11 para derivar
+a data de hoje em vez de fixá-la.
+
+**A regra que vale para teste novo:** data fixa no teste envelhece. Derive de
+hoje — e, se a regra sob teste depende de dia útil, feriado ou virada de mês,
+**fixe o calendário no teste** (congele a data) em vez de confiar no dia em que
+a bateria roda.
+
+**Nada disso é do BaixaBradesco** — a área passou inteira nas duas rodadas. As
+áreas donas foram avisadas em 28/11 (chats "erp ponto" e "erp financeiro"); o
+aviso falava de instabilidade, e a explicação certa é esta.
+
+### 03/12/2026 — Um teste da Mensageria vermelho na `main`, e o dublê de banco engolindo rotinas do ERP (atravessa áreas)
+
+Achado pelo chat da **Emissão de NFS-e** ao rodar a suíte inteira antes de
+publicar. Nenhum dos dois é da emissão, e **nada foi mexido** — registrado aqui
+porque atravessa áreas, e o aviso detalhado ficou no histórico de cada uma.
+
+**1. Teste vermelho (Mensageria), e já estava.**
+`tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone`
+espera 400 e recebe 500. Conferido numa árvore limpa em `origin/main`: falha
+igual, sem alteração nenhuma da emissão. A rota `/erp/api/mensagens/teste`
+consulta a `mensageria.telegram_cadastros` para decidir se o valor digitado é ID
+de Telegram ou telefone; sem banco, `_montar_url()` levanta e a rota devolve 500.
+O teste dubla `mdb.disponivel`, mas não `mdb.conexao`. Detalhe e as duas saídas
+possíveis em `app/apps/mensageria/HISTORICO.md`, no topo.
+
+**2. O dublê de banco não tem `.mappings()`, e isso esconde rotinas do ERP.**
+Não derruba teste nenhum — é pior que isso: derruba em silêncio. Rodando qualquer
+teste de tela do ERP aparecem dois avisos,
+
+```
+ERP/desligamentos: a virada do dia não rodou
+ERP/readmissão: a liberação dos pedidos antigos não rodou
+AttributeError: 'ResultadoFalso' object has no attribute 'mappings'
+```
+
+porque `desligamentos_do_dia.aplicar` e `pessoal_solicitacoes.liberar_readmissoes_ja_pedidas`
+passaram a usar `.mappings().all()` e o `ResultadoFalso` do `tests/conftest.py`
+não implementa isso. As duas rodam **antes de toda rota do ERP**, e as duas são
+engolidas pelo `except` que registra o aviso. Ou seja: **nenhum teste exercita
+essas duas rotinas**, e um erro dentro delas passa batido até produção.
+
+⚠️ **Isto é do chat do ERP**, e o arquivo é compartilhado (`tests/conftest.py`).
+Acrescentar `mappings()` ao `ResultadoFalso` é mudança que atravessa áreas —
+decidir e medir o estrago é de lá.
+
+
 ### 01/12/2026 — Contar falhas pela linha "FAILED" mente; o código de saída não (atravessa áreas)
 
 Continuação direta da entrada de 28/11 logo abaixo, e pelo mesmo mecanismo:

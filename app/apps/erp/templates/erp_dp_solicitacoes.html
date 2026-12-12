@@ -20,12 +20,20 @@
     <button class="filtro-cab" type="button"><span>Situação</span>
       <span class="seta">▾</span></button>
     <div class="filtro-cont">
+      {# ⚑ 02/12/2026 — ele: "quando eu coloco só as abertas, aparece aberta e as
+         que estão em andamento. Aberta a gente entende que é as que não teve
+         ação nenhuma (…) Desligamento em andamento (…) está misturando." O
+         rótulo dizia "desligamentos", mas o filtro pegava TODO pedido em
+         andamento (admissão inclusive). Agora: as duas juntas (o padrão, que é a
+         fila de trabalho), só as abertas (ninguém mexeu) e só as em andamento. #}
       <label class="opcao"><input type="radio" name="sit" value="ABERTAS" checked>
-        <span class="rotulo">Só as abertas</span></label>
+        <span class="rotulo">Abertas e em andamento</span></label>
+      <label class="opcao"><input type="radio" name="sit" value="SO_ABERTAS">
+        <span class="rotulo">Abertas (ainda não atendidas)</span></label>
+      <label class="opcao"><input type="radio" name="sit" value="EM_ANDAMENTO">
+        <span class="rotulo">Em andamento</span></label>
       <label class="opcao"><input type="radio" name="sit" value="">
         <span class="rotulo">Todas</span></label>
-      <label class="opcao"><input type="radio" name="sit" value="EM_ANDAMENTO">
-        <span class="rotulo">Desligamentos em andamento</span></label>
       <label class="opcao"><input type="radio" name="sit" value="ATENDIDA">
         <span class="rotulo">Atendidas</span></label>
       <label class="opcao"><input type="radio" name="sit" value="RECUSADA">
@@ -78,7 +86,6 @@
 <h2>Solicitações <small>o que a obra pede e o DP resolve</small></h2>
 <div id="mensagem"></div>
 <div id="readmissoes"></div>
-<div id="desligamentos"></div>
 
 <div class="kpis" id="kpis" style="margin-bottom:12px"></div>
 
@@ -90,7 +97,7 @@
   </div>
   <div class="tabela-rolagem">
   <table><thead><tr><th>Nº</th><th>Tipo</th><th>Pessoa</th><th>CPF</th><th>Obra</th>
-    <th>Quem pediu</th><th>Quando</th><th>Parada</th><th>Checklist</th>
+    <th>Quem pediu</th><th>Quando</th><th>Parada</th><th>Andamento e alertas</th>
     <th>Situação</th></tr></thead>
     <tbody id="corpo"></tbody></table>
 </div><div class="vazio oculto" id="vazio"></div></div>
@@ -111,6 +118,8 @@ const PODE_REVISAR_AGENTE = {{ 'true' if pode.pedir_contabilidade else 'false' }
 let DADOS = {solicitacoes: [], tipos: [], indicadores: {}};
 let ABERTA = null;
 let SO_AGENTE = false;   // o cartão "🤖 Feito pelo agente" filtra a lista
+// 10/12/2026: os cartões "Críticos" e "Precisam de alguém" filtram a lista.
+let SO_ALERTA = "";      // "" · "critico" · "humano"
 
 // ===========================================================================
 // OS PASSOS DE CADA TIPO (18/11/2026)
@@ -234,7 +243,7 @@ async function carregar(){
   const sit = situacaoEscolhida();
   // "Atendidas", "Recusadas" e "Canceladas" vêm da lista inteira e são
   // recortadas aqui — a API só conhece "abertas" e "todas".
-  if (sit === "ABERTAS") q.set("situacao", "ABERTAS");
+  if (["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit)) q.set("situacao", "ABERTAS");
   try { DADOS = await api(`/erp/api/dp/solicitacoes?${q}`); }
   catch(e){ aviso("mensagem", e.message, "erro"); return; }
   montarFiltrosLaterais();
@@ -285,7 +294,8 @@ function visiveis(){
     if (b && !`${x.numero} ${x.pessoa||""} ${x.obra||""} ${x.tipo_rotulo}`
               .toLowerCase().includes(b)) return false;
     if (sit === "ABERTAS" && !ABERTAS.includes(x.situacao)) return false;
-    if (sit && sit !== "ABERTAS" && x.situacao !== sit) return false;
+    if (sit === "SO_ABERTAS" && !["ABERTA", "EM_ANALISE"].includes(x.situacao)) return false;
+    if (sit && !["ABERTAS", "SO_ABERTAS"].includes(sit) && x.situacao !== sit) return false;
     if (tipos.size && !tipos.has(x.tipo)) return false;
     if (obra && x.obra !== obra) return false;
     if (quem && x.solicitante !== quem) return false;
@@ -295,8 +305,12 @@ function visiveis(){
     if (els("f-parada").checked
         && !(ABERTAS.includes(x.situacao) && diasAberta(x) > 3)) return false;
     if (SO_AGENTE && !x.agente_a_revisar) return false;
+    if (SO_ALERTA === "critico" && !(x.gravidade >= 3)) return false;
+    if (SO_ALERTA === "humano" && !(x.precisa_de_alguem && x.aberta)) return false;
     return true;
-  });
+  // ⚑ O mais grave primeiro, entre os abertos (10/12/2026): o crítico não
+  // pode ficar na terceira página. Fechados continuam pela data.
+  }).sort((a, b) => (b.aberta - a.aberta) || ((b.gravidade || 0) - (a.gravidade || 0)));
 }
 
 function desenhar(){
@@ -315,12 +329,24 @@ function desenhar(){
       <div class="kpi-valor">${i.atendidas || 0}</div></div>
     <div class="kpi estatico"><div class="kpi-rotulo">Recusadas</div>
       <div class="kpi-valor">${i.recusadas || 0}</div></div>
+    ${i.criticos ? `<div class="kpi vermelho ${SO_ALERTA === "critico" ? "ativo" : ""}"
+      id="kpi-criticos" style="cursor:pointer" title="Mostra só estes">
+      <div class="kpi-rotulo">🔴 Críticos</div><div class="kpi-valor">${i.criticos}</div>
+      <div class="kpi-sub">prazo vencido, e-mail que não saiu…</div></div>` : ""}
+    ${i.precisam_de_alguem ? `<div class="kpi ambar ${SO_ALERTA === "humano" ? "ativo" : ""}"
+      id="kpi-humano" style="cursor:pointer" title="Mostra só estes">
+      <div class="kpi-rotulo">✋ Precisam de alguém</div><div class="kpi-valor">${i.precisam_de_alguem}</div>
+      <div class="kpi-sub">não andam sozinhos</div></div>` : ""}
     ${i.agente_a_revisar ? `<div class="kpi ambar" id="kpi-agente" style="cursor:pointer"
       title="Mostra só estas"><div class="kpi-rotulo">🤖 Feito pelo agente</div>
       <div class="kpi-valor">${i.agente_a_revisar}</div>
       <div class="kpi-sub">abra e confira</div></div>` : ""}`;
   if (els("kpi-agente")) els("kpi-agente").addEventListener("click", () => {
     SO_AGENTE = !SO_AGENTE; desenhar(); });
+  [["kpi-criticos", "critico"], ["kpi-humano", "humano"]].forEach(([id, v]) => {
+    if (els(id)) els(id).addEventListener("click", () => {
+      SO_ALERTA = SO_ALERTA === v ? "" : v; desenhar(); });
+  });
   {# ⚑ AS READMISSÕES QUE NINGUÉM FEZ, EM CIMA DE TUDO (15/11/2026).
 
      Ele: *"o colaborador que é desligado da carteira e continua como
@@ -348,36 +374,11 @@ function desenhar(){
         <small>(${escapar(x.numero)})</small></li>`).join("")}</ul>
     </div>` : "";
 
-  {# ⚑ OS DESLIGAMENTOS EM ANDAMENTO (19/11/2026). Ele: *"tem que haver toda
-     essa cadeia de ações para poder se encerrar (…) e nada dessas ações se
-     perderem."* Cada um com o próximo passo — e a continuidade a confirmar
-     em destaque, porque enquanto ela não for confirmada a pessoa segue de
-     carteira no cadastro. #}
-  const desl = DADOS.desligamentos_em_andamento || [];
-  const confirmar = desl.filter(x => x.continuidade_a_confirmar);
-  els("desligamentos").innerHTML = desl.length ? `
-    <div class="aviso ${confirmar.length ? "alerta" : "info"}">
-      <b>${desl.length === 1 ? "Um desligamento em andamento"
-                              : desl.length + " desligamentos em andamento"}</b>
-      — o pedido só se encerra com a rescisão e a multa pagas.
-      ${confirmar.length ? `<br><b>${confirmar.length} esperando você confirmar
-        se a pessoa continua como prestador</b> — até confirmar, ela segue de
-        carteira no cadastro.` : ""}
-      <ul style="margin:6px 0 0 18px">${desl.map(x => `<li>
-        <a href="#" class="link-btn" data-desl="${x.id}">${escapar(x.numero)}</a>
-        · ${escapar(x.pessoa)}${x.obra ? " · obra " + escapar(x.obra) : ""}
-        · ${x.cumpridos}/${x.total} passos
-        · <b>${x.pode_encerrar ? "pronto para encerrar"
-               : "próximo: " + escapar(x.proximo)}</b>
-        ${x.atrasado || x.continuidade_a_confirmar
-          ? ` <span class="etiqueta ambar">atrasado</span>` : ""}
-        ${x.assinada_a_validar
-          ? ` <span class="etiqueta ambar">assinada chegou — validar</span>` : ""}</li>`).join("")}</ul>
-    </div>` : "";
-  els("desligamentos").querySelectorAll("[data-desl]").forEach(a =>
-    a.addEventListener("click", ev => { ev.preventDefault();
-                                        abrirPedido(+a.dataset.desl); }));
-
+  {# ⚑ O QUADRO "DESLIGAMENTOS EM ANDAMENTO" SAIU DAQUI (10/12/2026). Ele:
+     *"essa tela está quebrada em duas (…) a gente está meio que repetindo as
+     informações."* O andamento, o próximo passo e os alertas foram para a
+     própria linha da lista (`andamentoDaLinha`), e a confirmação de
+     continuidade virou alerta crítico. #}
   // A conta de cada tipo, dentro do filtro lateral.
   els("f-tipos").querySelectorAll("[data-conta-tipo]").forEach(s => {
     const n = l.filter(x => x.tipo === s.dataset.contaTipo).length;
@@ -390,7 +391,9 @@ function desenhar(){
   els("vazio").classList.toggle("oculto", l.length > 0);
   if (!l.length) els("vazio").innerHTML =
     "<b>Nada neste recorte</b>Troque o filtro ao lado, ou use Limpar.";
-  els("corpo").innerHTML = l.map(x => `<tr data-s="${x.id}" style="cursor:pointer">
+  els("corpo").innerHTML = l.map(x => `<tr data-s="${x.id}" style="cursor:pointer${
+    x.gravidade >= 3 ? ";box-shadow:inset 4px 0 0 var(--vermelho)"
+    : x.gravidade === 2 ? ";box-shadow:inset 4px 0 0 var(--ambar)" : ""}">
     <td class="dados">${escapar(x.numero)}</td>
     <td><b>${escapar(x.tipo_rotulo)}</b>${x.agente_a_revisar
       ? ` <span class="etiqueta azul" title="O agente fez ${x.agente_a_revisar} coisa(s) aqui sozinho — abra e confira">🤖 agente</span>` : ""}${x.resumo
@@ -404,13 +407,29 @@ function desenhar(){
       ? (diasAberta(x) > 3 ? `<b class="aviso-texto">${diasAberta(x)} dias</b>`
                            : `${diasAberta(x)} dia(s)`)
       : "—"}</td>
-    <td class="dados">${x.total_itens ? `${x.feitos}/${x.total_itens}` : "—"}</td>
+    <td>${andamentoDaLinha(x)}</td>
     <td><span class="selo ${x.situacao === "ATENDIDA" ? "aprovado"
       : x.situacao === "RECUSADA" || x.situacao === "CANCELADA" ? "bloqueado"
       : "aguardando"}">${escapar(x.situacao_rotulo)}</span></td>
   </tr>`).join("");
   els("corpo").querySelectorAll("[data-s]").forEach(tr =>
     tr.addEventListener("click", () => abrirPedido(+tr.dataset.s)));
+}
+
+// A coluna "Andamento e alertas" (10/12/2026): passos cumpridos, o próximo, e
+// as etiquetas — vermelho é crítico, âmbar é atenção, ✋ é "precisa de alguém".
+function andamentoDaLinha(x){
+  const partes = [];
+  const a = x.andamento;
+  if (a) partes.push(`<span class="dados">${a.cumpridos}/${a.total} passos</span>`
+    + (a.pode_encerrar ? "" : a.proximo
+       ? `<br><small>próximo: <b>${escapar(a.proximo)}</b></small>` : ""));
+  else if (x.total_itens) partes.push(`<span class="dados">checklist ${x.feitos}/${x.total_itens}</span>`);
+  const tags = (x.alertas || []).map(t => `<span class="etiqueta ${
+      t.nivel === "CRITICO" ? "vermelho" : t.nivel === "ATENCAO" ? "ambar" : "verde"}"
+      title="${escapar(t.dica || "")}" style="margin:2px 2px 0 0">${t.humano ? "✋ " : ""}${escapar(t.texto)}</span>`);
+  if (tags.length) partes.push(`<div style="margin-top:3px">${tags.join("")}</div>`);
+  return partes.join("") || "—";
 }
 
 async function abrirPedido(id){
@@ -643,8 +662,16 @@ function blocoDoProcesso(p){
     if (x.termo_a_validar)
       b.push(`<button class="btn" data-pr-termo-ok="${x.termo.id}">Validar</button>
         <button class="btn secundario" data-pr-termo-nao="${x.termo.id}">Devolver à obra…</button>`);
+    {# ⚑ 02/12/2026 — ele: "cliquei aqui sem querer gerar de novo, eu não sei
+       o que isso faz (…) no máximo é alertar a pessoa novamente, não precisa
+       gerar outro." O botão de todo dia passa a ser LEMBRAR a obra (o mesmo
+       documento, o mesmo número); refazer o documento fica para quando a data
+       ou a forma mudou, e pergunta antes. E o PDF para imprimir. #}
+    if (x.termo && x.termo.situacao === "ABERTO")
+      b.push(`<a class="link-btn" target="_blank" href="/erp/api/dp/termos/${x.termo.id}/imprimir">baixar ${escapar(x.termo.numero)} para imprimir</a>`);
     if (x.termo && x.estado === "AGUARDANDO")
-      b.push(`<button class="link-btn" data-pr-termo="1">gerar de novo</button>`);
+      b.push(`<button class="link-btn" data-pr-lembrar="1">lembrar a obra</button>
+        <button class="link-btn" data-pr-termo-refazer="1">refazer o documento…</button>`);
     {# ⚑ O PLANO B (23/11/2026): o papel assinado chegou ao escritório — a
        obra sem internet, a pessoa que assinou à mão. O DP anexa e o processo
        segue igual ao do portal. #}
@@ -672,6 +699,11 @@ function blocoDoProcesso(p){
       b.push(`<button class="btn" data-pr-cont="1">Confirmar…</button>`);
     if (x.codigo === "CONTABILIDADE" && x.estado !== "FEITO" && !x.pedido)
       b.push(`<button class="btn" data-pr-ct="1">Montar o pedido à contabilidade</button>`);
+    // 10/12/2026: a segunda etapa — faltas confirmadas e documentação pedida.
+    if (x.codigo === "FALTAS" && x.na_janela && !x.pedido)
+      b.push(`<button class="btn" data-pr-faltas="1">Conferir as faltas e pedir a documentação…</button>`);
+    if (x.codigo === "FALTAS" && x.estado === "AGUARDANDO" && x.abre_em)
+      b.push(`<button class="link-btn" data-pr-faltas="1">pedir agora (antes da hora)…</button>`);
     if (x.pedido)
       b.push(`<button class="${x.estado === "FEITO" ? "link-btn" : "btn"}"
         data-pr-pedido="${x.pedido.id}">${x.estado === "FEITO"
@@ -692,6 +724,10 @@ function blocoDoProcesso(p){
         x.titulo ? "Trocar a SP…" : "Informar a SP…"}</button>`);
     if (x.como === "titulo" && x.estado === "PENDENTE")
       b.push(`<button class="link-btn" data-pr-dispensa="${x.codigo}">não se aplica…</button>`);
+    // 10/12/2026: SP ligada que ainda não aparece como paga no ERP — quem
+    // conferiu o pagamento por fora (Omie, banco) consegue dar o passo por cumprido.
+    if (x.como === "titulo" && x.estado === "AGUARDANDO")
+      b.push(`<button class="link-btn" data-pr-mao="${x.codigo}">já foi paga (conferido por fora)…</button>`);
     if (x.como === "lido" && x.codigo !== "REGISTRADO" && x.estado === "PENDENTE"
         && !x.sem_marca_manual)
       b.push(`<button class="link-btn" data-pr-mao="${x.codigo}">feito por fora do sistema…</button>`);
@@ -732,7 +768,7 @@ function blocoDoProcesso(p){
           `<br>${a.ok === true ? "✔" : a.ok === false ? "⚠️" : "•"} ${escapar(a.texto)}`).join("") : ""}
         ${x.observacao ? `<br><i>${escapar(x.observacao)}</i>` : ""}
         ${x.por ? `<br>${escapar(x.por)}${x.em ? " · " + dataBR(x.em.slice(0, 10)) : ""}` : ""}</small></td>
-      <td style="white-space:nowrap">${botoes(x)}</td></tr>`).join("")}</tbody></table>
+      <td style="min-width:220px">${botoes(x)}</td></tr>`).join("")}</tbody></table>
     ${vivo && !deslig && !admissao && (p.emails_contabilidade || []).every(e => ["RASCUNHO", "CANCELADO"].includes(e.situacao))
       ? `<div style="margin-top:10px"><button class="link-btn" type="button" id="pr-sem-contab"
           title="Nenhum e-mail deste pedido saiu. Fecha como atendido, com o motivo, e cancela o e-mail montado.">fechar sem mandar à contabilidade…</button></div>` : ""}
@@ -822,12 +858,17 @@ async function janelaParaAObra(p, {titulo, explicacao, rescisao}){
     {nome: "o_que", rotulo: "Recado para a obra (opcional)", tipo: "textarea",
      largura: 6, linhas: 2},
   ];
-  if (rescisao) campos.push({nome: "sem_arquivo", tipo: "select", largura: 6,
-    rotulo: "Sem arquivo marcado",
-    opcoes: [{valor: "", rotulo: "não mandar sem arquivo"},
-             {valor: "1", rotulo: "mandar assim mesmo (o papel vai por outro caminho)"}]});
+  {# ⚑ 02/12/2026 — ele: "tem um campo aqui sem arquivo marcado (…) não mandar
+     sem arquivo, mandar assim mesmo. Eu acho que isso aqui é desnecessário, a
+     gente marca o que quer e envia." O campo saiu: marca e envia. Só no caso
+     raro de nada marcado a tela pergunta uma vez, na hora. #}
   const r = await perguntar({titulo, aviso: explicacao, textoOk: "Mandar para a obra", campos});
   if (!r) return;
+  if (rescisao && !(r.documentos || []).length) {
+    if (!confirm("Nenhum arquivo marcado. Mandar para a obra mesmo assim "
+        + "(o papel vai por outro caminho)?")) return;
+    r.sem_arquivo = "1";
+  }
   if (rescisao) { acao("assinar", r); return; }
   try {
     const x = await api(`/erp/api/dp/solicitacoes/${p.id}/para_obra`,
@@ -844,7 +885,15 @@ async function janelaParaAObra(p, {titulo, explicacao, rescisao}){
 function blocoDaConversa(p){
   const l = p.conversa || [];
   if (!l.length) return "";
+  {# ⚑ 02/12/2026: quando a última mensagem é DELA, a vez é nossa — e o agente
+     não cobra enquanto isso (`contabilidade.a_vez_e_nossa`). #}
+  const ultima = l[l.length - 1];
+  const vezNossa = ultima.sentido === "CHEGOU" && ultima.entrada_id;
   return `<h4>A conversa com a contabilidade (${l.length})</h4>
+    ${vezNossa ? `<p class="cartao-dica" style="border-left:4px solid var(--amarelo, #F4B942)">
+      <b>A contabilidade escreveu por último — a vez é nossa.</b> O agente não cobra enquanto
+      não respondermos. Responda pelo botão <b>Responder</b> na mensagem dela: sai pela conta
+      do DP, fica nos Enviados e a resposta dela volta para cá.</p>` : ""}
     <div class="tabela-rolagem" style="max-height:360px"><table><tbody>${l.map(m => `<tr>
       <td style="white-space:nowrap" class="dados">${m.sentido === "SAIU" ? "⬆ saiu" : "⬇ chegou"}<br>
         <small>${quandoBR(m.quando)}</small></td>
@@ -855,7 +904,10 @@ function blocoDaConversa(p){
           m.anexos_qtd ? ` · 📎 ${m.anexos_qtd} anexo(s)${m.arquivados ? `, ${m.arquivados} guardado(s) na pessoa` : ""}` : ""}</small></summary>
         <div class="cartao-dica" style="white-space:pre-wrap; max-height:260px; overflow:auto; margin-top:6px">${
           escapar(m.corpo || (m.sentido === "CHEGOU" ? "(o texto desta resposta não foi guardado — chegou antes de 26/11/2026)" : ""))}</div>
-      </details></td></tr>`).join("")}</tbody></table></div>`;
+      </details>
+      ${m.sentido === "CHEGOU" && m.entrada_id && m.pedido_id && PODE_ATENDER
+        ? `<button class="btn secundario" type="button" style="margin-top:4px"
+             data-responder-email="${m.entrada_id}">Responder…</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 {# ⚑ O QUE O AGENTE FEZ NESTA SOLICITAÇÃO (26/11/2026), com ✔ Certo / ✘ Errado.
@@ -898,7 +950,15 @@ function ligarBotoesDoProcesso(p){
   });
   um("[data-pr-pedido]", b => verPedidoContabil(+b.dataset.prPedido));
   um("[data-pr-termo]", () => acao("termo", {}));
+  um("[data-pr-lembrar]", () => acao("lembrar_termo", {}));
+  um("[data-pr-termo-refazer]", () => {
+    if (confirm("Refazer o documento CANCELA o que está com a obra e cria outro, "
+        + "com número novo — use só se a data de saída ou a forma do desligamento "
+        + "mudou. Para só avisar a obra de novo, use “lembrar a obra”.\n\nRefazer mesmo assim?"))
+      acao("termo", {});
+  });
   um("[data-pr-papel]", b => anexarPapel(b.dataset.prPapel, b.dataset.id));
+  um("[data-responder-email]", b => responderEmail(+b.dataset.responderEmail));
   um("[data-pr-termo-ok]", b => {
     if (confirm("Você abriu o documento e confere que está certo e assinado?"))
       acao("termo_validar", {termo_id: +b.dataset.prTermoOk, aceitar: true});
@@ -937,15 +997,33 @@ function ligarBotoesDoProcesso(p){
     if (confirm("Desfazer este passo?"))
       acao("passo", {passo: b.dataset.prDesfaz, acao: "desfazer"});
   });
+  // ⚑ 10/12/2026 — ele: "a gente informa (…) o botão [Ligar], na verdade é
+  // melhor gravar (…) não está gravando e a gente não está conseguindo
+  // finalizar." Agora: o botão diz "Gravar"; a SP que não está no ERP (lançada
+  // no Pipefy/Omie) não é mais beco sem saída — a tela pergunta e grava como
+  // de fora, com o passo cumprido; e o erro aparece onde se está olhando.
   um("[data-pr-sp]", async b => {
-    const r = await perguntar({titulo: "Lançamento deste passo",
-      aviso: "Informe o número da SP. O passo se cumpre sozinho quando o "
-           + "lançamento estiver pago.",
-      textoOk: "Ligar",
+    const r = await perguntar({titulo: "SP deste passo",
+      aviso: "Informe o número da SP. Se ela estiver no ERP, o passo se cumpre "
+           + "quando estiver paga; se foi lançada fora (Pipefy/Omie), o sistema "
+           + "pergunta e grava assim mesmo.",
+      textoOk: "Gravar",
       campos: [{nome: "numero_sp", rotulo: "Número da SP", obrigatorio: true,
                 largura: 4}]});
-    if (r) acao("passo", {passo: b.dataset.prSp, acao: "lancamento",
-                          numero_sp: r.numero_sp});
+    if (!r) return;
+    const corpo = {passo: b.dataset.prSp, acao: "lancamento", numero_sp: r.numero_sp};
+    try {
+      const resp = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/passo`,
+        {method: "POST", headers: {"Content-Type": "application/json"},
+         body: JSON.stringify(corpo)});
+      ABERTA = resp.solicitacao; pintarPedido(); carregar();
+    } catch(e) {
+      if (/Não achei o lançamento/.test(e.message)) {
+        if (confirm(`A SP ${r.numero_sp} não está no ERP — deve ter sido lançada no Pipefy/Omie.\n\n`
+                    + "Gravar assim mesmo e dar este passo por cumprido? (Use só se o pagamento já foi conferido.)"))
+          acao("passo", {...corpo, externa: true});
+      } else mostrarErroDoPedido(e.message);
+    }
   });
   um("[data-pr-dispensa]", async b => {
     const r = await perguntar({titulo: "Este passo não se aplica",
@@ -955,6 +1033,35 @@ function ligarBotoesDoProcesso(p){
                 obrigatorio: true, largura: 6, linhas: 2}]});
     if (r) acao("passo", {passo: b.dataset.prDispensa, acao: "nao_se_aplica",
                           observacao: r.observacao});
+  });
+  // ⚑ 10/12/2026 — o agente levanta as faltas no ponto; o DP confirma (ou
+  // corrige) e o e-mail sai como rascunho para ler e enviar.
+  um("[data-pr-faltas]", async () => {
+    let sug = null;
+    try {
+      const r = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/faltas_sugeridas`,
+        {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      sug = r.solicitacao && r.solicitacao.faltas_sugeridas;
+    } catch(e) { sug = {disponivel: false, motivo: e.message}; }
+    const ok = sug && sug.disponivel;
+    const r = await perguntar({titulo: "Faltas do período e documentação rescisória",
+      aviso: (ok ? `O agente levantou: ${sug.texto}`
+                 : `Não deu para ler o ponto (${(sug && sug.motivo) || "sem resposta"}) — informe à mão.`)
+           + " Confirme ou corrija o número. O e-mail sai como rascunho: você lê e envia.",
+      textoOk: "Confirmar e montar o e-mail",
+      campos: [{nome: "faltas", rotulo: "Faltas a descontar (dias inteiros)", tipo: "number",
+                valor: ok ? String(sug.integrais) : "", obrigatorio: true, largura: 3},
+               {nome: "observacao", rotulo: "Observação para a contabilidade (opcional)",
+                tipo: "textarea", largura: 6, linhas: 2}]});
+    if (!r) return;
+    try {
+      const resp = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/faltas`,
+        {method: "POST", headers: {"Content-Type": "application/json"},
+         body: JSON.stringify({faltas: r.faltas, observacao: r.observacao,
+                               periodo: ok ? sug.periodo : ""})});
+      ABERTA = resp.solicitacao; pintarPedido(); carregar();
+      if (resp.solicitacao && resp.solicitacao.pedido_id) verPedidoContabil(resp.solicitacao.pedido_id);
+    } catch(e) { mostrarErroDoPedido(e.message); }
   });
   um("[data-pr-mao]", async b => {
     const r = await perguntar({titulo: "Feito por fora do sistema",
@@ -983,18 +1090,31 @@ async function confirmarContinuidade(p){
          + "de saída. <b>Não</b>: vira um desligamento comum, com a data de saída "
          + "do pedido — e a pessoa sai do ponto no dia seguinte a ela.",
     textoOk: "Confirmar",
+    {# ⚑ 02/12/2026 — ele: "pergunta o tipo de vínculo, mas não coloca como
+       obrigatório. Aí você coloca confirmar, pensa que resolveu e na verdade
+       não resolveu (…) tem que colocar os campos mínimos obrigatórios." Com
+       "Sim", o primeiro dia, o tipo de contrato e um dos dois valores passam a
+       ser exigidos AQUI, antes de sair — o servidor recusava, mas o recado ficava
+       escondido atrás da janela. Com "Não", esses campos nem aparecem. #}
     campos: [
       {nome: "continua", rotulo: "Continua?", tipo: "select", obrigatorio: true,
-       largura: 3, opcoes: [{valor: "1", rotulo: "Sim, continua como prestador"},
+       largura: 3, opcoes: [{valor: "", rotulo: "escolha…"},
+                            {valor: "1", rotulo: "Sim, continua como prestador"},
                             {valor: "0", rotulo: "Não continua"}]},
       {nome: "inicio", rotulo: "Primeiro dia como prestador", tipo: "date",
        largura: 3, valor: passo.inicio_padrao || "",
-       dica: "o dia seguinte ao último dia de carteira — só vale se continua"},
+       mostrar_se: v => v.continua === "1", obrigatorio_se: v => v.continua === "1",
+       dica: "o dia seguinte ao último dia de carteira"},
       {nome: "tipo_contrato", rotulo: "Tipo de contrato do prestador",
        tipo: "select", largura: 3,
-       opcoes: [{valor: "", rotulo: "—"}].concat(passo.tipos_contrato || [])},
-      {nome: "valor_diaria", rotulo: "Valor da diária (se diarista)", largura: 3},
-      {nome: "valor_mes", rotulo: "Valor do mês (se mensalista)", largura: 3},
+       mostrar_se: v => v.continua === "1", obrigatorio_se: v => v.continua === "1",
+       opcoes: [{valor: "", rotulo: "escolha…"}].concat(passo.tipos_contrato || [])},
+      {nome: "valor_diaria", rotulo: "Valor da diária (se diarista)", largura: 3,
+       mostrar_se: v => v.continua === "1",
+       obrigatorio_se: v => v.continua === "1" && !(v.valor_mes || "").trim()},
+      {nome: "valor_mes", rotulo: "Valor do mês (se mensalista)", largura: 3,
+       mostrar_se: v => v.continua === "1",
+       obrigatorio_se: v => v.continua === "1" && !(v.valor_diaria || "").trim()},
       {nome: "observacao", rotulo: "Observação", tipo: "textarea", largura: 6,
        linhas: 2},
     ]});
@@ -1097,7 +1217,15 @@ async function acao(caminho, corpo){
     ABERTA = r.solicitacao;
     pintarPedido();
     carregar();
-  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  } catch(e){ mostrarErroDoPedido(e.message); }
+}
+
+// O recado de erro mora no alto da janela; com a janela rolada até os passos,
+// ele aparecia fora da vista e parecia que "não gravou" (10/12/2026).
+function mostrarErroDoPedido(msg){
+  aviso("dlg-msg", msg, "erro");
+  const m = els("dlg-msg");
+  if (m && m.scrollIntoView) m.scrollIntoView({block: "nearest"});
 }
 
 {# ⚑ O E-MAIL À CONTABILIDADE SE LÊ, SE CORRIGE E SAI DAQUI (23/11/2026).
@@ -1284,6 +1412,31 @@ function verPontoDaPessoa(id, competencia){
 }
 
 {# O papel assinado que chegou ao escritório (plano B, 23/11/2026). #}
+{# ⚑ RESPONDER A CONTABILIDADE DAQUI (02/12/2026) — `contabilidade.responder`.
+   Ele: *"o ambiente de tratar as informações ficaria um só. A gente não ficava
+   em e-mail e na plataforma ao mesmo tempo."* #}
+async function responderEmail(entradaId){
+  const m = (ABERTA.conversa || []).find(x => x.entrada_id === entradaId) || {};
+  const r = await perguntar({titulo: "Responder à contabilidade",
+    aviso: `Para <b>${escapar(m.quem || "")}</b> — ${escapar(m.assunto || "")}.<br>
+      Sai pela conta do DP como resposta a este e-mail (com a mensagem dela citada embaixo),
+      fica na pasta Enviados e na conversa desta solicitação. O prazo dela recomeça.`,
+    textoOk: "Enviar a resposta",
+    campos: [{nome: "texto", rotulo: "Sua resposta", tipo: "textarea", obrigatorio: true,
+              largura: 6, linhas: 7},
+             {nome: "arquivo", rotulo: "Anexo (opcional)", tipo: "arquivo", largura: 6}]});
+  if (!r) return;
+  const fd = new FormData();
+  fd.append("entrada_id", entradaId);
+  fd.append("texto", r.texto || "");
+  if (r.arquivo) fd.append("arquivo", r.arquivo);
+  try {
+    const x = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/responder_email`,
+      {method: "POST", body: fd});
+    ABERTA = x.solicitacao; pintarPedido();
+  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+}
+
 function anexarPapel(caminho, id){
   const ent = document.createElement("input");
   ent.type = "file";
@@ -1974,6 +2127,14 @@ carregar().then(() => {
   const n = new URLSearchParams(location.search).get("pedido");
   if (/^\d+$/.test(n || "")) abrirPedido(Number(n));
 });
+{# 02/12/2026: aberta DENTRO de outra tela (`abrirSolicitacaoNaJanela`, no
+   erp_base), fechar o pedido fecha a janela de fora — senão sobraria a tela
+   vazia. #}
+{% if embutido %}
+els("dlg").addEventListener("close", () => {
+  if (window.parent !== window) window.parent.postMessage({tipo: "bws-sdp", acao: "fechar"}, location.origin);
+});
+{% endif %}
 botoesDeExportar("exportar");
 </script>
 {% endblock %}

@@ -42,21 +42,7 @@
       Todos os lotes em Excel</a>
   {% endif %}
 
-  {% if pode_operar %}
-    <form id="form-comprovantes" class="solta-lote so-computador" method="post"
-          enctype="multipart/form-data"
-          action="{{ url_for('analisesps.enviar_comprovantes') }}">
-      <input type="hidden" name="voltar" value="lote">
-      <label id="area-solta" class="solta" for="campo-comprovantes"
-             title="Solte (ou cole com Ctrl+V) os PDFs dos comprovantes — cada página é um comprovante. O resultado aparece na tela Comprovantes.">
-        <span class="solta-titulo">Solte os comprovantes aqui</span>
-        <input type="file" id="campo-comprovantes" name="arquivos"
-               accept="application/pdf" multiple hidden>
-      </label>
-      <span id="escolhidos" hidden></span>
-      <button class="btn" type="submit" id="btn-enviar" disabled>Mandar para a baixa</button>
-    </form>
-  {% endif %}
+  {% include "_soltar_comprovantes.html" %}
 </div>
 
 {% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
@@ -351,8 +337,23 @@
     <p id="rc-etapa" class="cartao-dica"></p>
     <p id="rc-pronto" hidden>
       <a class="btn" id="rc-baixar" href="#">Baixar o PDF</a>
-      <button type="button" class="btn secundario" id="rc-compartilhar" hidden>Compartilhar (WhatsApp)</button>
+      {% if pode_operar %}<button type="button" class="btn" id="rc-enviar-abrir">Enviar pelo WhatsApp</button>{% endif %}
+      <button type="button" class="btn secundario" id="rc-compartilhar" hidden>Compartilhar (do celular)</button>
     </p>
+    {# ENVIAR DIRETO AO GRUPO (07/12/2026) — sem baixar e copiar para o WhatsApp. A
+       lista junta os grupos e pessoas do "Encaminhar comprovantes" (Mensageria) e os
+       contatos do Encaminhar. Sai pelo WhatsApp da empresa. Ver `enviar_relatorio.py`. #}
+    <div id="rc-enviar" hidden>
+      <span class="rotulo-campo">Para quem (grupos e contatos)</span>
+      <input type="search" id="rc-enviar-busca" placeholder="buscar…" class="campo-largo" data-sem-busca>
+      <div id="rc-enviar-lista" class="rc-obras" style="max-height:220px"></div>
+      <p class="cartao-dica" style="margin:2px 0 6px">Os grupos vêm de ERP › Mensagens ›
+        Encaminhar comprovantes; os contatos, do Encaminhar das Solicitações.</p>
+      <label class="rotulo-campo" for="rc-legenda">Mensagem junto do PDF <span class="cartao-dica">(opcional)</span></label>
+      <textarea id="rc-legenda" rows="2" class="campo-largo"></textarea>
+      <div class="gd-botoes"><button type="button" class="btn" id="rc-enviar-ir">Enviar</button></div>
+      <div id="rc-enviar-resultado" class="cartao-dica"></div>
+    </div>
   </div>
 </dialog>
 <style>
@@ -446,6 +447,7 @@ async function rcAcompanhar(endereco) {
 }
 function rcPronto(d) {
   document.getElementById("rc-pronto").hidden = false;
+  rcEnviarPreparar(d);
   const baixar = document.getElementById("rc-baixar");
   baixar.href = d.arquivo;
   baixar.setAttribute("download", d.nome);
@@ -460,6 +462,57 @@ function rcPronto(d) {
       if (navigator.canShare({files: [arquivo]})) await navigator.share({files: [arquivo], title: d.nome});
       else location.href = d.arquivo;
     } catch (e) { if (e.name !== "AbortError") alert("Não consegui compartilhar: " + e.message); }
+  };
+}
+</script>
+<script>
+// ENVIAR O RELATÓRIO PELO WHATSAPP (07/12/2026).
+function rcEnviarPreparar(d) {
+  const abrir = document.getElementById("rc-enviar-abrir");
+  const painel = document.getElementById("rc-enviar");
+  if (!abrir || !painel) return;
+  painel.hidden = true;
+  document.getElementById("rc-enviar-resultado").textContent = "";
+  const lista = document.getElementById("rc-enviar-lista");
+  const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g,
+      c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  abrir.onclick = async () => {
+    painel.hidden = false;
+    lista.innerHTML = '<span class="cartao-dica">Carregando…</span>';
+    const legenda = document.getElementById("rc-legenda");
+    if (!legenda.value) legenda.value = (document.getElementById("rc-titulo").value
+        || document.getElementById("rc-para").value || d.nome.replace(/\.pdf$/i, ""));
+    try {
+      const r = await fetch("{{ url_for('analisesps.lote_relatorio_completo_destinos') }}");
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.erro);
+      lista.innerHTML = j.destinos.length ? j.destinos.map(x =>
+        '<label><input type="checkbox" value="' + esc(x.id) + '"> ' + esc(x.nome) +
+        ' <span class="rc-valor">' + esc(x.tipo) + '</span></label>').join("")
+        : '<span class="cartao-dica">Nenhum grupo ou contato cadastrado.</span>';
+    } catch (e) { lista.innerHTML = '<span class="cartao-dica">Não consegui a lista: ' + esc(e.message) + '</span>'; }
+  };
+  document.getElementById("rc-enviar-busca").oninput = ev => {
+    const t = ev.target.value.trim().toLowerCase();
+    lista.querySelectorAll("label").forEach(l => { l.hidden = t && !l.textContent.toLowerCase().includes(t); });
+  };
+  document.getElementById("rc-enviar-ir").onclick = async ev => {
+    const ids = Array.from(lista.querySelectorAll("input:checked")).map(c => c.value);
+    const saida = document.getElementById("rc-enviar-resultado");
+    if (!ids.length) { saida.textContent = "Marque ao menos um grupo ou contato."; return; }
+    const b = ev.currentTarget; b.disabled = true; saida.textContent = "Enviando…";
+    try {
+      const r = await fetch(d.arquivo.replace(/\/arquivo$/, "/enviar"), {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({destinos: ids, legenda: document.getElementById("rc-legenda").value})});
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.erro);
+      const nomes = {ENVIADO: "enviado ✓", FALHOU: "falhou", LIMITE: "teto de mensagens atingido",
+                     DESLIGADO: "WhatsApp desligado para este tipo", BARRADO: "barrado"};
+      saida.innerHTML = j.destinos.map(x => "<b>" + esc(x.nome) + "</b>: " + esc(nomes[x.status] || x.status)
+        + (x.status === "ENVIADO" || !x.detalhe ? "" : " — " + esc(x.detalhe))).join("<br>");
+    } catch (e) { saida.textContent = "Não enviei: " + e.message; }
+    finally { b.disabled = false; }
   };
 }
 </script>

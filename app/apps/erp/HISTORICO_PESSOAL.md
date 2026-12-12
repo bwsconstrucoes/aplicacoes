@@ -568,6 +568,602 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 11/12/2026 — O retorno de afastamento vale quando o pedido entra
+
+**O que o DP relatou:** um retorno do INSS. *"Eu já fiz o processo no portal.
+Só que eu acho que ele já deveria voltar o card do rapaz pra concluído e
+liberar o ponto dele — ele voltou hoje."*
+
+**Por que não liberava (lido no código, não no banco de produção):** o pedido
+de retorno só registrava a volta quando alguém do DP clicava em **Atender** na
+fila. Até lá a pessoa continuava AFASTADA, e o ponto recusa quem está
+afastado. E havia uma segunda trava: afastamento de 30 dias ou mais (o do INSS
+sempre) exige o **ASO de retorno** na ficha, e o formulário do portal **não
+tinha onde anexar o exame**. Então, mesmo atendendo, o DP batia na trava se o
+ASO não tivesse sido jogado antes na aba Arquivos.
+
+**O que mudou:**
+- O pedido de retorno (portal ou tela do DP) **registra a volta assim que
+  entra**, com as mesmas travas de sempre (`pessoal_solicitacoes.efetivar_retorno`).
+  O pedido continua na fila: o Atender ainda confere o exame e comunica a
+  contabilidade. A diferença é que a pessoa já está trabalhando.
+- O portal ganhou o campo **"ASO de retorno ao trabalho"** no pedido de retorno.
+  Com ele, a volta vale na hora; o recado depois de enviar diz se o ponto
+  liberou ou o que o segura.
+- Travada, a volta **não some**: o motivo fica gravado no pedido e a fila
+  mostra em vermelho *"voltou, mas o ponto está travado"* (`dp_alertas`).
+- **A virada do dia** (primeira requisição do ERP no dia) cumpre as voltas
+  marcadas para o futuro e destrava as que estavam presas quando o ASO chegou
+  à ficha depois (`retornos_do_dia`, chamado por `desligamentos_do_dia`).
+- Volta registrada por qualquer porta apaga o alerta dos pedidos de retorno
+  da pessoa (`afastamentos.retornar`).
+
+**Decisão que ficou com ele:** para onde a pessoa vai depois da volta. A
+regra de 18/11 continua: sem pedido à contabilidade em aberto vai para
+**Concluído**; com pedido em aberto (o próprio comunicado do afastamento, se a
+contabilidade não respondeu) vai para **Na contabilidade**. O ponto libera nos
+dois casos. Ele esperava "Concluído"; não foi mudado sem perguntar.
+
+**O caso de produção** (o rapaz do INSS): o conserto só age em pedido novo, ou
+na virada do dia para pedido ainda aberto. Hoje, até publicar, o caminho é o
+DP jogar o ASO na aba Arquivos da ficha e clicar em Atender na fila.
+
+**Testado:** `tests/test_retorno_pelo_pedido_banco.py` (7 casos, banco de
+verdade) e o portal aberto no navegador: sem ASO, recado de "ponto continua
+travado"; com ASO, "já pode bater ponto", situação ATIVO.
+
+**Arquivos compartilhados mexidos:** `routes.py` (as duas rotas que abrem
+pedido chamam a volta). **Sem migração de banco.**
+
+---
+### 10/12/2026 (7) — Solicitações: a fila virou uma tela só, com os alertas na linha
+
+Ele: *"essa tela está quebrada em duas (…) a gente está meio que repetindo as
+informações (…) precisa visualmente enxergar o que é que está crítico, o que é
+urgente, o que precisa de uma ação humana."*
+
+- O quadro azul "desligamentos em andamento" **saiu** de cima. A coluna
+  "Checklist" virou **"Andamento e alertas"**: passos cumpridos, o próximo, e
+  etiquetas (vermelho crítico, âmbar atenção, ✋ precisa de alguém). A linha
+  crítica ganha uma faixa vermelha à esquerda, e os abertos vêm do mais grave
+  para o menos grave.
+- Dois cartões novos que filtram: **Críticos** e **Precisam de alguém**.
+- A regra mora em `core/dp_alertas.py` (vale para todo processo, não só
+  desligamento): prazo legal da rescisão (10 dias do último dia, CLT 477 §6),
+  e-mail à contabilidade que não saiu, contabilidade sem retorno (cobrada 2x
+  = crítico; o agente parou de cobrar = "é hora de ligar"), retorno divergente,
+  documento que voltou e precisa ser validado, continuidade de prestador,
+  obra atrasada com a rescisão assinada, pedido parado há mais de 3/7 dias.
+- O quadro das **readmissões esquecidas ficou em cima**: não é pedido em
+  andamento, é gente que o ponto vai recusar amanhã.
+- ⚠️ Não detecta e-mail que SAI e volta (endereço errado): só falha no envio.
+- Custo: os passos de cada pedido em andamento (3 a 6 idas ao banco cada —
+  antes só os desligamentos pagavam isso, agora todos os processos) + uma
+  consulta para os e-mails da fila inteira. O quadro antigo saiu, e com ele a
+  segunda leitura dos desligamentos.
+
+### 10/12/2026 (10) — Juntar cargos repetidos
+
+Ele: *"tem servente, servente de obra e servente de obras. Era para ter só um.
+Não sei porquê."*
+
+**Por que repetiu:** os caminhos que criam cargo comparavam o nome de jeitos
+diferentes — a importação ignorava acento; o cadastro rápido
+(`/erp/api/funcoes`) e a junção de função com cargo (migração 105) só caixa e
+espaço; e nenhum sabe que "obra" e "obras" são a mesma coisa.
+
+**O que foi feito:** Configurações › Cargos › **"Juntar cargos repetidos"**
+(`core/cadastros/cargos_juntar.py`, ação `configurar`). Mostra os grupos
+parecidos (sem acento, sem "de/da/do", sem plural, sem "obra/obras/civil"),
+com pessoas ativas e total por cargo; em cada grupo, marca-se o que FICA e os
+que se juntam. Passam para o que fica: cadastro das pessoas, histórico de
+vínculos, alterações de cargo, pisos por convenção (se o que fica já tem a
+convenção, o do que sai é desativado) e os cargos guardados nos pedidos do DP.
+Os que saem ficam **inativos, não apagados**; a trilha guarda quem foi movido.
+Há também "outro caso" — juntar dois cargos que o sistema não achou parecidos.
+
+O cadastro rápido de cargo passou a comparar sem acento, como a importação.
+⚠️ Não desfaz sozinho: desfazer é à mão, pela trilha (`CARGOS_JUNTADOS`).
+
+### 10/12/2026 (9) — O e-mail do desligamento em duas etapas
+
+Ele: *"está gerando uma confusão (…) esse e-mail está informando a
+contabilidade que aquela pessoa entrou de aviso prévio (…) ela tem que fazer o
+registro da demissão futura, e no momento oportuno retorne a documentação
+rescisória (…) quando estiver chegando próximo à data de saída, aí a gente vai
+informar das faltas e cobrar a documentação rescisória (…) o agente pode fazer
+esse levantamento das faltas (…) o DP vai confirmar e enviar."*
+
+**Como ficou:**
+
+| Quando o pedido sai | O que vai |
+|---|---|
+| último dia a **mais de 7 dias** | 1º e-mail: "Aviso prévio — registrar o desligamento futuro". Diz que a documentação AINDA NÃO é para mandar, e a data limite. Sem faltas. |
+| a 7 dias do último dia | o passo novo **"Faltas confirmadas e documentação rescisória pedida"** abre; a fila mostra "✋ confirmar faltas e pedir a rescisão". O DP aperta, o agente levanta as faltas no ponto (mesma conta do atendimento), o DP confirma ou corrige, e sai o 2º e-mail (`DESLIGAMENTO_FALTAS`) com as faltas e o pedido da documentação até a data limite |
+| último dia a **7 dias ou menos** (indenizado, saída imediata) | um e-mail só, como antes, com as faltas e a data limite |
+
+- **Data limite = o último dia trabalhado** (ou a saída, sem ele). Se já
+  passou, 2 dias úteis a partir do envio. É o prazo do pedido — a cobrança
+  não começa antes dele.
+- **O agente não cobra a rescisão enquanto as faltas não foram** (a vez é
+  nossa); quem é avisado é o DP, pelo alerta. Mandadas as faltas, cobra.
+- **Cobrança de 1 em 1 dia útil** (era de 3 em 3): depois do último dia a
+  empresa tem 10 dias para pagar.
+- Se o último dia chega e as faltas não foram, o alerta fica vermelho.
+- O DP pode pedir antes da hora ("pedir agora…"), para quem sai antes.
+- Pedidos já enviados antes disto continuam como estavam (o passo novo aparece
+  como cumprido, "pedida junto").
+- O passo "Rescisão pedida à contabilidade" virou "Desligamento comunicado à
+  contabilidade".
+
+⚠️ Escolhas que são dele e podem mudar: a janela de **7 dias** e as faltas
+contadas **até a véspera** do envio (os dias depois dele não entram; se houver
+falta na última semana, vai na observação ou num e-mail à parte).
+
+### 10/12/2026 (8) — Assinar carteira de prestador: "não tem vínculo aberto"
+
+SDP-000105. A pessoa era prestador ativo, mas veio pela importação e nunca
+ganhou a linha do vínculo no histórico — a troca recusava com "use a
+readmissão", para quem nunca saiu. Agora o vínculo de antes nasce a partir do
+cadastro (mesma solução que "continua como prestador" já usava). Quem está
+desligado de verdade continua indo à readmissão, com a data na mensagem.
+
+### 10/12/2026 (6) — Desligamento: a SP da rescisão/multa não gravava
+
+Ele: *"a gente informa [o número da SP], aí tem o botão Ligar (…) mas ele não
+está gravando a informação e a gente não está conseguindo finalizar."*
+Três causas, três consertos (`core/desligamento_processo.py`,
+`erp_dp_solicitacoes.html`):
+
+1. **O número.** O ERP guarda `000123`; quem digitava `123` ou `SP 123` levava
+   "não achei". Agora a busca compara os dígitos sem os zeros da frente.
+2. **A SP de fora.** Enquanto o financeiro roda no Pipefy/Omie, a SP pode não
+   existir no ERP — e a recusa era um beco sem saída. Agora a tela pergunta
+   ("foi lançada fora? o pagamento foi conferido?") e, confirmado, grava o
+   número e dá o passo por cumprido, marcado "lançada fora do ERP".
+3. **O erro invisível.** O recado aparecia no alto da janela, fora da vista de
+   quem estava rolado até os passos. Agora a janela rola até ele.
+
+Mais: o botão virou **"Gravar"**, e o passo com SP do ERP ainda não paga ganhou
+"já foi paga (conferido por fora)…", com motivo obrigatório — antes ele só
+fechava quando o título do ERP ficasse PAGO.
+
+⚠️ Risco aceito: a SP "de fora" é palavra de quem gravou; o sistema não confere
+o pagamento. Quando o financeiro estiver todo no ERP, essa porta deve sair.
+
+### 10/12/2026 (5) — Seguro: a ordem da obra para quem não bateu ponto no mês
+
+Ele: *"foi cadastrado numa obra, mas passou a bater em outra (…) deixou de bater ponto. A obra que é para ele se manter seria essa, a última obra que ele vinha batendo. Se não tiver nem essa, vai para a obra de cadastro. E se não tiver obra de cadastro, aí a gente coloca manual. Ou ajusta no cadastro."*
+
+A ordem agora é: **1)** a obra de mais dias no ponto no mês da competência; **2)** a ÚLTIMA obra em que vinha batendo (régua: os 30 dias que terminam na última batida até o fim da competência; empate, a mais recente); **3)** a obra do cadastro; **4)** a definida à mão — só para quem não tem nenhuma das anteriores. Sem nenhuma: vermelho "sem obra — defina ou acerte o cadastro".
+
+Consequências: o alarme "a definir" encolhe para quem não tem obra NENHUMA; o seletor de obra só aparece para MANUAL/sem obra (os outros acertam no cadastro, clicando no nome); quem já tinha obra definida à mão E tem obra no cadastro passa a ir pelo cadastro, com o aviso "tinha obra definida à mão; agora vale esta". Números novos: "Sem ponto · última obra", "Sem ponto · pelo cadastro", "Sem obra · a definir" (e "Sem obra · à mão" só se houver). Nesta leva saiu também "Desativar" desmarcado — desfeito logo depois (ver (4)).
+
+**PDF do seguro (mesmo dia)**: ele reclamou que obra e admissão se invadiam e que não dava para ver a troca de projeto. Larguras refeitas (somam a página), texto que não cabe ganha letra menor (até 6,5) e só então é cortado com "...", e cada projeto abre com uma faixa azul-escura com nome e vidas, repetida com "(continuação)" quando vira a página; linhas zebradas; resumo em tabela.
+
+Obs.: a "obra atual" (`core/obra_atual.py`, últimos 15 dias até HOJE) não é usada aqui de propósito — a régua do seguro é presa à competência, para o relatório de um mês passado não mudar com batidas de depois.
+
+## 10/12/2026 (4) — Etapa "Desativar" e "Etapa em lote" (Configurações)
+
+**Etapa nova "Desativar"**, logo depois de Concluído. Ele: *"a gente corriqueiramente identifica colaboradores que deixaram de trabalhar (…) não foi solicitado desligamento, eles simplesmente sumiram."* É a fila de quem precisa ser desligado. A situação continua ATIVO (o desligamento ainda não aconteceu — o ponto continua aceitando a pessoa). Sai para Desligado ou de volta a Concluído. Não precisou de migração: a coluna `etapa` é texto livre, sem trava no banco.
+
+No **seguro de vida** ela tem destaque próprio em laranja (o afastado é roxo): selo "DESATIVAR", linha laranja-clara, número "Desativar" no topo (clicável, filtra). Como o afastado, não entra no alarme vermelho "a definir obra". Começa MARCADA, como o afastado. ⚠️ Houve um vai-e-volta: o "deixa o desativar desmarcado no seguro, não!" dele foi lido como pedido para desmarcar e foi publicado assim; ele corrigiu: *"os desativados têm carteira assinada, mas deixaram de trabalhar (…) ainda estão com vínculo com a empresa, então a gente precisa deixar ele marcado."* Lição: frase com "não!" no fim é ambígua — perguntar.
+
+**Etapa em lote** — Configurações › Etapa em lote (`core/cadastros/etapa_em_lote.py`, rota `/erp/api/config/etapa-em-lote`, ação `configurar`). Ele: *"desligar dezenas de colaboradores. Desligar, que eu digo, é só mudar a fase. Só que sem processo (…) colar o CPF das pessoas e designar a fase."* Cola os CPFs (com ou sem pontuação; CPF que perdeu o zero na planilha é completado), escolhe a etapa, vê a PRÉVIA (vão mudar / já estão / não mudam / CPF não encontrado / não parece CPF) e só então aplica, com motivo obrigatório. Cada mudança passa por `mover_etapa` com `sem_travas=True` (parâmetro novo: pula a trava de Concluir e a do afastamento) e fica no histórico da pessoa com "Mudança em lote por <nome>: <motivo>".
+  · **Não faz o processo**: Desligado por aqui não manda aviso, não pede nada à contabilidade e NÃO grava data de saída.
+  · **Afastado fica de fora** da lista (precisa do tipo e da data); quem tem afastamento em curso não sai dele em lote para etapa ativa — só para Desligado ou Cancelado.
+  · **Afastado entrou no lote no mesmo dia** (ele: *"pessoas afastadas (…) do sistema antigo, preciso só colocar em afastado. Também em lote"*): vai SEM registro de afastamento (sem tipo, sem data); a volta dessas pessoas é mover de novo (quadro ou lote), porque não há afastamento em curso para "Registrar o retorno". Afastamento novo continua pela ficha.
+  · Teto de 500 CPFs por vez. Custo: uma consulta para achar todos e uma para os afastamentos; uma gravação por pessoa mudada.
+
+## 10/12/2026 (3) — Seguro: a lista se refaz ao salvar o cadastro; janela mais larga
+
+O dono marcou "Seguro de vida: Não", salvou o cadastro aberto por cima da lista, e a pessoa continuou lá: a lista não se refazia. Agora ela se refaz sozinha quando o cadastro grava ou quando a janela dele fecha (só se for a prévia, não um salvo aberto). A janela do seguro passou de largura fixa para até 1400 px, porque cortava a coluna Saída.
+
+No mesmo dia, a pedido dele: cada projeto recolhe e expande (com "expandir todos / recolher todos"; a escolha sobrevive quando a lista se refaz), e no fim aparece, em cinza, quem ficou fora por "Seguro de vida: Não" — com o nome clicável, para desfazer engano.
+
+Ainda em 10/12, três pedidos: (1) **escolher a obra "travava"** — cada escolha refazia a lista inteira ("carregando…" e a tela voltando ao topo); agora a rota da obra devolve só a linha daquela pessoa (`seguro_vida.uma_pessoa`) e a tela a muda de grupo no lugar, sem perder a rolagem; (2) **coluna Etapa** na tela (não vai para o Excel/PDF da seguradora — decisão minha, ela não precisa disso; se quiser, entra); (3) **Afastado em destaque**: selo roxo, número próprio, e afastado sem ponto NÃO entra no alarme vermelho "a definir" (ficar sem ponto é o esperado; continua pela obra do cadastro, com a escolha à mão disponível).
+
+Depois de publicado, ele pediu a **etapa também no Excel** (coluna "Etapa" no fim de cada aba de projeto; o PDF ficou como estava). Os 4 testes com data vencida do Análise de SPs foram avisados ao chat daquela área.
+
+E o **tipo de contrato ao lado do nome** (selo azul: o tipo do prestador — PJ, Autônomo (RPA)… —, ou "CTPS"/"Prestador de Serviço" quando não há tipo). Só na tela.
+
+**Números que filtram** (ele: "muitas pessoas sem obra (…) muita gente que precisa ser desligada. Preciso filtrar somente eles — clicar no KPI e a tela filtrar"): cada número do topo do seguro mostra só as pessoas dele; clicar de novo ou em "Exibidos" volta a todos. O filtro só esconde linhas — a seleção, o salvar e o arquivo continuam valendo para a lista inteira.
+
+**Quem some do seguro virou regra do servidor** (ele: *"quem é que não é para aparecer? Pessoas desligadas, pessoas canceladas e as que a gente cadastrou como não no benefício de seguro. (…) Os demais têm que aparecer"* — e o afastado entra). Antes a tela ignorava a Situação de propósito (regra da competência: quem saiu no meio do mês entrava); agora `seguro_vida.montar` tira quem tem situação ou etapa DESLIGADO e etapa CANCELADO, e a tela diz quantos saíram por isso. ⚠️ Consequência: quem trabalhou parte do mês e já foi desligado não vai no arquivo daquele mês — decisão dele. O filtro "Só ativos" da tela continua sem efeito no seguro (ele tiraria o afastado). E a coluna **Empresa** (de registro) entrou na tela.
+
+## 10/12/2026 (2) — "Seguro de vida?" no cadastro da pessoa
+
+**Publicado em 10/12/2026, às 07h55**, com a **migração 144**.
+
+Ele: *"preciso que dentro do cadastro do funcionário exista um campo que pergunte Seguro de Vida? Daí eu
+possa colocar Não e essa pessoa não aparecer na lista de seguro. Todo cadastro poderia registrar com
+Sim."*
+
+- Coluna `colaboradores.seguro_vida` (padrão **Sim** para todos). No formulário do cadastro, bloco de
+  auxílios: **"Seguro de vida?"**. O "—" da caixinha não mexe no que está gravado.
+- **Fora do modelo `Colaborador` do ORM, de propósito:** o código sobe antes de o botão ser apertado, e
+  coluna no modelo sem a coluna no banco derrubaria as telas do Pessoal nesse intervalo. A coluna é lida e
+  gravada por SQL direto (`pessoas.tem_seguro_vida` e `gravar_seguro_vida`, com registro no histórico da
+  pessoa). Sem a migração, vale Sim para todos.
+- No relatório, quem está com **Não** não entra. Um número no alto, **"Fora · Seguro de vida: Não"**,
+  mostra quantos e, ao passar o mouse, quem.
+- Teste: `test_seguro_de_vida_nao_no_cadastro_tira_da_lista`.
+
+### 10/12/2026 — Seguro de vida: saída e quem já saiu, nome abre o cadastro, números de diagnóstico, salvar a tela
+
+**Publicado em 09/12/2026, às 23h40**, com a **migração 143** (o dono aperta "Aplicar atualizações do banco"). Na suíte, só as 4 falhas do Análise de SPs que já falham na `main` (data fixa vencida no teste da ciência de NF-e, área do Análise de SPs).
+
+Ele, usando a primeira versão: a data de demissão e alerta para quem já saiu (começando desmarcado);
+clicar no nome e abrir o cadastro (com o ponto); números no alto para diagnóstico; *"tem muita gente
+aparecendo sem ponto"*; e *"salvar a tela (…) iniciar um trabalho de seleção (…) depois precisar voltar ou
+algum dia abrir a competência e entender o que foi informado e gerado na época."*
+
+- **Saída:** coluna "Saída" com a data. Quem **já saiu** (saída antes de hoje) tem linha avermelhada,
+  "⚠️ já saiu", e **começa desmarcado**; ele marca se deve entrar.
+- **Nome** abre o modal da pessoa (cadastro, ponto…), por cima da janela do seguro.
+- **Números:** exibidos, selecionados, fora, com ponto, sem ponto (à mão / a definir), sem projeto, já
+  saíram. Atualizam a cada caixinha.
+- **"Sem ponto" diz o porquê:** PJ/pró-labore (não batem por regra, 16/11), obra que não bate (ESCRUSSAS),
+  "última batida em …" ou "nunca bateu ponto no sistema". A causa provável do "muita gente sem ponto" é
+  essa (PJ, pró-labore, quem nunca usou o ponto). Não deu para medir na produção daqui; o motivo na tela é
+  o diagnóstico.
+- **Salvar (migração 143, `seguro_vida_salvos`):**
+  - **💾 Salvar seleção** grava um RASCUNHO: a lista e os desmarcados. Reaberto, remonta com os dados de
+    hoje.
+  - **Gerar Excel/PDF** registra um GERADO com o **retrato** do que saiu, congelado. Reaberto, mostra a
+    época e baixa o mesmo arquivo de novo.
+  - Os dois aparecem em "Salvos desta competência", com quem e quando (hora de Fortaleza).
+- Rotas: `POST /erp/api/dp/seguro-vida/salvos`, `GET /erp/api/dp/seguro-vida/salvos/<id>`
+  (`?formato=` baixa o gerado). Teste: `test_saida_motivo_sem_ponto_e_salvar_a_tela`.
+
+### 09/12/2026 (3) — Seguro de vida: a obra é a do PONTO; quem não bate ponto tem a obra definida à mão e gravada
+
+**Publicado em 09/12/2026, às 10h.** Com a **migração 141** (o dono aperta "Aplicar atualizações do banco"). Na mesma leva: a competência em MM/AAAA (lista de meses).
+
+Ele: *"a lista do seguro precisa se basear na obra do ponto, e não na do cadastro"* e *"as pessoas
+que não baterem ponto precisam ter destaque pra então podermos definir em qual obra elas entram e
+precisa ainda fazer de uma forma que essa informação fique gravada pro mês seguinte. São pessoas com
+menos rotatividade. Precisa definir manual, mas precisa acompanhar."*
+
+- **A obra do seguro, em ordem:**
+  1. a do **ponto** no mês da competência (a obra com mais dias batidos; empate, a mais recente);
+  2. se não bateu ponto, a **definida à mão** (tabela `seguro_obra_definida`, **migração 141**), que
+     vale de um mês para o outro até alguém trocar;
+  3. sem nenhuma das duas, a do **cadastro**, com destaque vermelho "sem ponto no mês — defina a obra".
+- Na janela, um aviso no alto diz quantos não bateram ponto e quantos ainda estão sem obra definida. Cada
+  um tem uma caixinha de obra; escolher grava (com quem e quando), e a pessoa muda de projeto na hora.
+  Quem bateu ponto e tinha definição à mão segue o ponto, e a tela avisa.
+- Rota `POST /erp/api/dp/seguro-vida/obra` (`editar_colaboradores`, alcance da pessoa). Testes:
+  `test_seguro_vida_banco` (manual e mês seguinte) e `test_seguro_vida_ponto_banco` (a obra do ponto).
+- ⚠️ **Migração 141**: apertar "Aplicar atualizações do banco" ao publicar. Sem ela o relatório funciona,
+  mas não grava a escolha, e a tela diz isso.
+
+### 09/12/2026 (2) — O texto do "Mensal" passa a dizer a conta que é feita
+
+Ele: *"em relação à regra do menos 3, mantenha."* A dica embaixo da categoria dizia "o valor vezes os
+dias do mês (30 ou 31)", mas o Análise de SPs paga **dias do mês menos 3** na alimentação e trata o
+"Mensal" do **transporte** como valor do mês, sem multiplicar (decisão dele de 03/10/2026). As duas
+dicas foram corrigidas; o cálculo não mudou. A pendência do e-mail de rescisão cancelado foi
+**encerrada por ele** ("ignora").
+
+### 09/12/2026 — Relatório do seguro de vida por projeto (e o filtro de Empresa em Colaboradores)
+
+**Publicado em 09/12/2026.** Sem migração. Sem admissão (prestador), vale a data de início (pedido dele no mesmo dia).
+
+Ele: *"preciso gerar um relatório para seguro de vida dos colaboradores separado (…) por projeto (…)
+para efeito de apropriação financeira e pagamento correto (…) visualizar isso em tela antes de gerar (…)
+a partir das filtragens eu poderia eliminar alguém."* Cada projeto vai à seguradora e vira um boleto. A
+prévia (imagens de como ficaria) foi aprovada por ele antes da construção: *"CONSTRUA"*.
+
+- **Onde:** Pessoal › Colaboradores, botão **"🛡️ Seguro de vida…"** ao lado do Excel/PDF. Filtro novo
+  **Empresa** na barra lateral (nenhuma marcada = todas), que vale também para a lista.
+- **Quem entra (regra dele):** a competência é o **mês anterior**, trocável na janela. Entra quem esteve
+  contratado em algum dia do mês: início até o último dia, sem saída antes do primeiro. Quem saiu no meio
+  do mês entra, com "(saiu em …)". Os filtros da tela valem (empresa, obra, cargo, vínculo, convenção,
+  pagamento, busca), **menos situação e etapa**, que a regra da competência substitui.
+- **Projeto:** o da obra de cadastro **no mês da competência** (a obra do mês, `colaborador_obra_mes`,
+  quando já calculada; senão a de hoje). Obra sem projeto cai no grupo **"Sem projeto"**, com as obras
+  listadas para ele associar.
+- **Colunas:** nome, CPF, nascimento, função, obra, admissão. Sem valor e sem conta de pagamento (ele:
+  não precisa).
+- **Conferência:** uma janela agrupada por projeto, com uma caixinha por pessoa (desmarcar tira) e a conta
+  de vidas e o resumo se ajustando na hora. **Excel:** aba de resumo e uma aba por projeto. **PDF:** uma
+  seção por projeto, cada uma em página nova, mais o resumo.
+- Código: `core/seguro_vida.py`, rota `POST /erp/api/dp/seguro-vida` (`ver_pessoal`, alcance pelas obras
+  do Pessoal). Custo: duas consultas ao banco, nada de internet.
+- Teste: `tests/test_seguro_vida_banco.py`. Perguntas em `PERGUNTAS.md`. Sem migração. Arquivo
+  compartilhado: `routes.py`.
+
+### 08/12/2026 — O que o cadastro já tem aparece preenchido e se edita (e o "já está no cadastro" que travava)
+
+**Publicado em 08/12/2026, às 17h40.** Sem migração.
+
+Ele: *"está dizendo que já tem no cadastro, empresa para registro, mas ao mesmo tempo critica (…) era
+para aparecer e eu poder mudar (…) isso vale para os outros dados também. Ele vai puxar o que está no
+cadastro, mas a gente precisa exibir em tela e permitir a edição."*
+
+- **O defeito:** a tela escondia o campo ("✓ já está no cadastro — não precisa digitar") e o mandava
+  **vazio**. O servidor completava com o cadastro só o campo que **não vinha** (`setdefault`), e o que vinha
+  em branco era recusado por "Falta preencher: Empresa para registro". Agora vazio também é completado
+  (`abrir`).
+- **A tela não esconde mais nada.** Escolhida a pessoa (pela busca, pelo nome ou pelo CPF na readmissão),
+  os valores do cadastro vêm para os campos com "✓ veio do cadastro — confira; se mudou, corrija aqui". O
+  que se digitar ou o documento ler vale mais que o cadastro, e atualiza o cadastro no atendimento.
+- ⚠️ **Muda a decisão de 19/11** ("dado pessoal desce só como 'tem'"), e de forma estreita:
+  - os valores (RG, mãe, endereço) descem só da pessoa **escolhida**, por uma consulta própria
+    (`portal.valores_do_cadastro`, rota `/erp/portal/api/cadastro-da-pessoa`);
+  - essa consulta exige a mesma régua do envio (alcançar a pessoa); na readmissão, só de quem está
+    desligado;
+  - a **busca** continua mandando só a marca, então procurar um nome não traz o RG de ninguém.
+- Readmissão: a empresa e a função do cadastro antigo também vêm, como sugestão editável.
+- Testes: `test_o_que_o_cadastro_tem_aparece_e_o_campo_vazio_nao_trava`,
+  `test_os_valores_do_cadastro_so_descem_de_quem_se_alcanca`. Sem migração.
+
+### 04/12/2026 (3) — A categoria "Mês" do auxílio virou "Valor Único Mensal"
+
+**Publicado em 04/12/2026, às 17h.** Sem migração.
+
+Ele: *"ela gera confusão, porque a gente tem a outra que é mensal (…) Valor Único Mensal."* Também pediu
+a mudança "na base de dados de todos os que estejam com a informação Mês".
+
+- O banco guarda o **código** `MES`, não a palavra "Mês". Por isso trocar o nome (rótulos da tela e a
+  palavra que vai à folha, em `cadastros/pessoas.py`) já faz **todas** as fichas que tinham "Mês"
+  aparecerem como "Valor Único Mensal". Não houve regravação nem migração, e o resultado para ele é o
+  mesmo que regravar.
+- Vale para a alimentação e para o transporte (os dois tinham "Mês"). Os importadores (planilha,
+  Pipefy) aceitam os dois nomes.
+- **Análise de SPs** ajustado aqui mesmo, com a decisão dele de "encaminhar direto": o cálculo reconhece
+  as duas palavras. Registrado em `analisesps/HISTORICO.md`, com a divergência da conta do "Mensal"
+  achada de passagem.
+
+### 04/12/2026 (2) — Desligamento sem trabalhar o aviso: a obra informa o último dia trabalhado
+
+**Publicado em 04/12/2026, às 17h.** Sem migração.
+
+Ele: *"o problema é quando não se vai trabalhar o aviso ou quando o aviso é indenizado (…) impacta no
+último dia trabalhado. Consequentemente, impacta em alimentação e transporte (…) a pessoa está
+encerrando as atividades naquele dia que está sendo avisada."*
+
+**O que já estava certo:** a conta do DP (`dp_analise.sugestoes_do_desligamento`) põe o último dia no
+dia do aviso no indenizado e no pedido com saída imediata. O ponto para pelo último dia trabalhado desde
+30/11 (`LEAST(demissao, ultimo_dia)`). O auxílio de alimentação e transporte do Análise de SPs também
+usa o último dia, não a data de saída.
+
+**O buraco:** o sistema **supunha** que a pessoa trabalhava o dia do aviso. Quem é avisado de manhã e
+vai embora não trabalha, e só a obra sabe disso. O dia a mais vira ponto cobrado e auxílio pago.
+
+- Pergunta nova da obra: **"Último dia em que trabalhou (ou vai trabalhar) na obra"** (`trabalha_ate`).
+  Aparece e é obrigatória no **aviso indenizado** e no **pedido de demissão com saída imediata**. Some no
+  pedido em que a pessoa trabalha os 30 dias, no aviso trabalhado e no fim de experiência.
+- A janela de atendimento do DP já vem com esse dia no "último dia trabalhado", e a explicação diz que
+  foi a obra que informou. No pedido sem aviso, a data de saída é o mesmo dia. No indenizado, a saída
+  continua sendo a projeção do aviso.
+- A conferência do agente compara com o dia da obra, e avisa se a obra informar um dia **depois** do
+  aviso.
+- Testes: `test_sem_trabalhar_o_aviso_a_obra_diz_o_ultimo_dia_trabalhado`,
+  `test_no_pedido_de_demissao_que_trabalha_o_aviso_a_pergunta_nao_e_exigida`. Sem migração.
+
+### 04/12/2026 — "Assinar Carteira de Prestador" não montava o pedido à contabilidade
+
+**Publicado em 04/12/2026, às 08h56.** Sem migração.
+
+A operadora do DP, contado por ele: *"assinar carteira de prestador não tá criando o pedido à
+contabilidade."* Reproduzido no teste: o atendimento registrava "o agente não montou o pedido à
+contabilidade: falta no cadastro cargo, empresa de registro", e o botão "Montar" dava o mesmo erro.
+
+Eram duas causas somadas:
+1. **`pessoas.trocar_vinculo`** gravava empresa, cargo, convenção, obra e matrícula só no **vínculo
+   novo** (o histórico), e o cadastro da pessoa ficava com os de antes. No prestador eles quase sempre
+   estão vazios, e o pedido de Assinatura de CTPS lê o cadastro. Agora o que o vínculo novo diz passa a
+   valer no cadastro. Vale para toda troca de vínculo.
+2. **O pedido não perguntava** a empresa de registro nem a função, ao contrário da Admissão de
+   Colaborador. Entraram `empresa_id` e `cargo_pleiteado_id`, obrigatórios, mas só perguntados quando o
+   cadastro não tem (`ja_no_cadastro`). A função informada vira o cargo, se o DP não trocar ao atender.
+
+- Teste: `test_assinar_carteira_de_prestador_monta_o_pedido_a_contabilidade`; dois testes antigos ganharam
+  empresa e cargo. Sem migração. Arquivo compartilhado: `core/cadastros/pessoas.py`.
+- ⚠️ Os pedidos já atendidos antes da correção continuam com o cadastro sem empresa e cargo. Para eles:
+  preencher os dois na ficha da pessoa e clicar em "Montar o pedido à contabilidade" na SDP.
+
+### 02/12/2026 (10) — Saiu o "Já trabalhou conosco?": quem já trabalhou aqui aparece nos próprios campos Nome e CPF
+
+**Publicado em 03/12/2026, às 07h16** (depois da batida das 7h, como ele pediu). Sem migração.
+
+Ele: *"pode tirar o 'Já trabalhou conosco?' (…) na parte do CPF, na hora de digitar o CPF também, aí ou o
+nome, ele já relacionar as pessoas. Fica melhor (…) Vamos botar no campo normal."*
+
+- O bloco à parte saiu da Admissão de Colaborador. A procura foi para os campos do próprio formulário
+  (`ligarReadmissao`, no `erp_portal.html`):
+  - com 3 letras no **Nome**, ou de 3 a 10 números no **CPF**, aparecem embaixo do campo as pessoas
+    **desligadas** que batem, com o CPF inteiro para conferir;
+  - tocar numa delas faz a admissão seguir como readmissão, igual a antes: o nome vira o do cadastro, o
+    pedaço de CPF digitado sai, e os campos que o cadastro já tem somem com "já está no cadastro";
+  - com o CPF inteiro continua valendo a crítica do CPF (ativo barra; desligado vira readmissão).
+- O nome é **sugestão, nunca decisão**: homônimo existe, por isso a escolha é de quem preenche, com o CPF à
+  vista. A regra de 15/11 ("o nome não é procurado") muda só nisso: o nome passa a sugerir, mas quem decide
+  é a pessoa.
+- Manual do portal atualizado. Sem mudança no servidor, sem migração.
+
+### 02/12/2026 (9) — Portal: quem bateu ponto na obra nos últimos 30 dias também aparece para o administrativo dela
+
+**Publicado em 02/12/2026**, junto com (7) e (8). Sem migração.
+
+O caso: a pessoa bateu dois dias numa obra (23 e 24/11) e o resto do mês noutra. No dia 01/12 a obra de
+cadastro mudou sozinha (`obra_do_mes`: a obra com mais dias no mês anterior), e o administrativo da primeira
+obra não achava mais a pessoa no portal, embora ainda tivesse o que pedir sobre aqueles dias. A busca olhava
+só a obra de cadastro. Decisão dele: *"pode fazer a 2 com 30 dias"*.
+
+- `portal._da_obra_sql`: a pessoa é da obra pelo cadastro **ou** por ter batida válida nela nos últimos
+  `DIAS_DE_PASSAGEM` = 30 dias. Vale na busca do pedido (`procurar_pessoas`), na lista de quem se alcança
+  (`pessoas_ao_alcance`) e na conferência do envio (`_pode_pela_pessoa`), para a tela e o servidor
+  concordarem. A busca de desligados (readmissão) continua como era.
+- Custo aceito: por até 30 dias, duas obras conseguem abrir pedido para a mesma pessoa.
+- Teste: `tests/test_portal_passagem_pela_obra_banco.py`.
+
+### 02/12/2026 (8) — "Continua como prestador": os campos mínimos passam a ser obrigatórios
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele: *"pergunta o tipo de vínculo, mas não coloca como obrigatório. Aí você coloca confirmar, pensa que
+resolveu e na verdade não resolveu. Não fica ticado, mas gera dúvida."* O servidor já recusava sem o tipo
+de contrato, mas o recado ficava atrás da janela.
+
+- A janela "continua como prestador?" começa em "escolha…". Com **Sim**, aparecem e passam a ser exigidos
+  o primeiro dia como prestador, o tipo de contrato e **um** dos dois valores (diária ou mês). Com **Não**,
+  esses campos nem aparecem.
+- O servidor (`confirmar_continuidade`) diz tudo o que falta de uma vez: o tipo de contrato, o valor e o
+  primeiro dia (este só quando não há o padrão, o dia seguinte ao último de carteira).
+- Teste: `test_passar_a_prestador_exige_os_minimos_de_uma_vez`. Sem migração.
+
+### 02/12/2026 (7) — Ponto: aviso na troca de escala (registrado em `ponto/HISTORICO.md`)
+
+**Publicado em 02/12/2026.** Sem migração.
+
+A escala "Escritório 4 horas" seguia dando falta porque a troca valia "a partir de hoje", e os dias já batidos
+ficavam pela escala antiga. A troca agora avisa e oferece valer desde o começo do período em aberto.
+
+### 02/12/2026 (6) — Responder a contabilidade de dentro da SDP; o agente não cobra quando a vez é nossa; filtro de situação; "Mandar para a obra" sem o campo estranho
+
+**Publicado em 02/12/2026.** Sem migração.
+
+- **Responder pelo ERP** (`contabilidade.responder`, ação `responder_email`). Ele: *"esse e-mail que
+  ela solicitou dúvida, eu queria responder ele a partir da plataforma (…) tem que estar gravada
+  dentre os e-mails enviados, sair da mesma forma que sai um e-mail tradicional, e ela responderia
+  aqui nele de novo."*
+  - Cada mensagem que chegou, na "conversa com a contabilidade" da SDP, ganhou **Responder…**: texto e
+    um anexo opcional.
+  - A resposta sai pela conta do DP, para quem mandou, com "Re:" e o número no assunto, e com
+    In-Reply-To/References apontando para a mensagem dela, para o leitor de e-mail juntar na mesma
+    conversa (`email.enviar(em_resposta_a=…)`). A mensagem dela vai citada embaixo.
+  - A resposta fica na pasta Enviados e na conversa da SDP. O prazo do pedido recomeça.
+- **O agente não cobra quando a vez é nossa** (`contabilidade.a_vez_e_nossa`, filtro em
+  `agente_dp.rodar_cobranca`). Se a última mensagem da conversa é dela (uma dúvida), cobrar é
+  indevido: foi o caso que ele viu. A SDP mostra o aviso "a contabilidade escreveu por último — a vez é
+  nossa".
+- **Filtro de situação em Solicitações.** "Só as abertas" trazia abertas e em andamento juntas, e
+  "Desligamentos em andamento" pegava QUALQUER pedido em andamento (admissão inclusive), apesar do
+  nome. Agora as opções são:
+  - Abertas e em andamento (o padrão: a fila de trabalho);
+  - Abertas (ainda não atendidas);
+  - Em andamento;
+  - Todas, Atendidas, Recusadas e Canceladas, como antes.
+- **"Mandar para a obra assinar…"** perdeu o campo "Sem arquivo marcado: não mandar / mandar assim
+  mesmo". Ele: *"a gente marca o que quer e envia."* Só se nada for marcado a tela pergunta uma vez,
+  na hora.
+- Teste: `test_responder_a_contabilidade_de_dentro_da_sdp`. Sem migração. Arquivo compartilhado:
+  `core/comum/email.py` (parâmetro novo, opcional).
+
+### 02/12/2026 (5) — A SDP abre por cima da Contabilidade, sem sair da tela
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele, no Diário do Agente: *"quando eu clico na SDP, ele está remetendo para a tela de solicitações
+(…) quando deveria abrir o modal com a SDP aqui dentro mesmo."*
+
+- `abrirSolicitacaoNaJanela(id)` e o atalho `data-abrir-sdp`, no `erp_base.html` (arquivo compartilhado).
+  Abrem a MESMA tela de Solicitações em modo `embutido` (`?embutido=1`) dentro de uma janela. É a regra
+  de 17/11 da ficha da pessoa: reusar a tela, não fazer outra. No modo embutido a janela do pedido ocupa
+  o quadro todo, e fechar o pedido fecha a janela de fora (mensagem `bws-sdp`).
+- Ligado no Diário do Agente e na Caixa de entrada da tela Contabilidade e agente. Outra tela que
+  mostre o número de uma SDP pode ganhar o mesmo comportamento com `data-abrir-sdp="<id>"`.
+
+### 02/12/2026 (4) — Desligamento: o aviso prévio corre em paralelo com a rescisão; papel para imprimir; "lembrar a obra"
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Pedido dele, num caso real de aviso esperando assinatura:
+
+- **"Gerar de novo" virou "lembrar a obra".** Ele clicou sem querer e perguntou o que fazia. Fazia isto:
+  cancelava o aviso que estava com a obra e criava outro, com número novo. *"Como é uma coisa de
+  sistema, no máximo é alertar a pessoa novamente, não precisa gerar outro."* Agora:
+  - **lembrar a obra** manda o aviso de novo a quem pediu (WhatsApp ou Telegram), com o mesmo documento e
+    o mesmo número (ação `lembrar_termo`, registrada na trilha);
+  - **refazer o documento…** continua existindo para quando a data ou a forma mudou, e pergunta antes,
+    explicando que cancela o atual.
+- **Papel para imprimir** (`termos.papel_para_imprimir`). É o mesmo texto do termo, com linhas para local
+  e data, para o colaborador e para o empregador, mais o número e o lacre. Fica no DP (link "baixar
+  TA-… para imprimir", rota `/erp/api/dp/termos/<id>/imprimir`) e no portal da obra (bloco "Assinar no
+  papel", rota `/erp/portal/api/termos/<id>/imprimir`). Só lê o termo: não muda número nem situação.
+- **A volta do papel já existia pelos dois lados**, e foi o que eu disse a ele: a obra envia a foto no
+  mesmo documento pelo portal (e o DP valida), e o DP anexa pelo "Chegou no papel? Anexar…" (já entra
+  validado).
+- **O aviso prévio não trava mais a rescisão.** Isto muda a decisão de 20/11 ("já com o aviso assinado").
+  Ele: *"enquanto a gente aguarda a assinatura do aviso, a gente já poder mandar um e-mail à
+  contabilidade solicitando a rescisão."*
+  - O e-mail da rescisão sai com a linha "Aviso prévio: está com a obra para a assinatura (TA-…) — segue
+    assinado em seguida".
+  - O despacho do agente monta a rescisão já no atendimento.
+  - Quando o aviso volta: se a rescisão ainda é rascunho, a linha vira "Aviso prévio assinado: … (segue
+    anexo)" e o anexo vai junto. Se já foi enviada, nasce o complemento **AVISO_ASSINADO**: rascunho
+    para o DP ler e enviar, que leva o aviso anexo e fecha ao sair, sem esperar resposta. Ele aparece
+    como passo extra do processo.
+  - **O pedido de demissão continua esperando a carta** (decisão de 25/11).
+  - Regra em `desligamento_processo.aviso_corre_em_paralelo` / `aviso_em_coleta` /
+    `complemento_do_aviso`.
+- Testes: `test_o_aviso_nasce_no_atendimento_e_corre_em_paralelo_com_a_rescisao` (substitui o "trava a
+  rescisão"), `..._em_rascunho_troca_a_linha`, `test_o_pedido_de_demissao_continua_esperando_a_carta`,
+  `test_o_papel_para_imprimir_...`. Sem migração.
+
+### 02/12/2026 (3) — Retorno de Afastamento não achava o afastado; a "página com a foto" explica que depende da resposta
+
+**Publicado em 02/12/2026.** Sem migração.
+
+- **A busca de pessoa do pedido só oferecia situação ATIVO**, e o afastado tem situação AFASTADO
+  (`SITUACAO_DA_ETAPA`). Ele: *"coloco o CPF dele ou o nome, ele não reconhece (…) está dentro da etapa
+  afastado."* Por isso o afastado sumia de todos os pedidos, inclusive do Retorno de Afastamento, que só
+  existe para ele. Agora a busca oferece ativo ou afastado (`portal.SITUACOES_DA_BUSCA`). O tipo que vale
+  só para um dos dois declara `so_situacao`: o Retorno só oferece afastados, e a Comunicação de
+  Afastamento só oferece ativos. A regra é conferida no servidor (`situacoes_do_tipo`), igual ao
+  `so_vinculo`. Teste: `test_o_retorno_de_afastamento_acha_quem_esta_afastado`.
+- **Assinar Carteira: "continua aparecendo CTPS, página com foto".** A regra funcionava: respondendo
+  "Digital", a linha sai (conferido na tela). O problema era a ordem. A lista de documentos fica no alto
+  e a pergunta "A carteira de trabalho é…" fica mais abaixo; sem a resposta, a linha parecia obrigatória
+  para todos. Agora, enquanto não há resposta, a linha diz: "só se a carteira for de papel — responda
+  abaixo; sendo digital, esta linha sai".
+- **"Já trabalhou conosco?" na Admissão de Colaborador:** ele achou que eu tinha mexido. Não mexi: o
+  bloco é de 19/11/2026, a pedido dele, para readmitir sem mandar os documentos de novo. Ele agora acha
+  desnecessário, porque o CPF dos documentos já identifica quem volta. Perguntei se tira.
+
+### 02/12/2026 (2) — "Assinar Carteira de Prestador" e o filtro "Sem ID Fortes"
+
+- **Nome do pedido.** "Admissão de Prestador de Serviço" virou **"Assinar
+  Carteira de Prestador"** (nome dele). O nome do Pipe dava a entender
+  "admitir alguém como prestador", que é a Admissão de Colaborador com vínculo
+  prestador. Só o texto muda: o código continua `ADMISSAO_PRESTADOR`, e os
+  pedidos antigos aparecem com o nome novo. Manual do portal acompanhou.
+- **Os tipos de admissão, combinados com ele:** Admissão de Colaborador (o
+  formulário pergunta o vínculo, CLT ou prestador; se o CPF é de alguém
+  desligado, vira readmissão sozinho, desde 15/11), Assinar Carteira de
+  Prestador (quem já é prestador passa à CLT). Readmissão não é tipo à parte
+  (`oculto`).
+- **Documentos do Assinar Carteira:** ele confirmou que identidade, CPF e
+  comprovante já são exigidos na Admissão de Colaborador (os dois vínculos),
+  então não se exigem de novo. Ressalva dita a ele: prestador que entrou antes
+  do ERP (vindo do Pipefy) pode não ter esses papéis no Arquivo.
+- **Colaboradores › "O que está pendente" › Sem ID Fortes** (só na tela; não
+  mexe em servidor).
+- **Ponto › Relatórios › Ausências justificadas** ganhou o dia trabalhado da
+  compensação e passou a incluir a compensação pelo dia trabalhado (registrado
+  em `ponto/HISTORICO.md`).
+
+**Publicado em 02/12/2026.** Sem migração.
+
+### 02/12/2026 — CTPS digital: sem a "página com a foto"
+
+**Publicado em 02/12/2026.** Sem migração.
+
+Ele: *"tá exigindo CTPS página com foto, mas como a maioria das CTPS são
+digital, essa página não existe."* Valia nos dois pedidos: Admissão de
+Colaborador (vínculo CTPS) e Admissão de Prestador de Serviço (prestador que
+passa à carteira).
+
+- Pergunta nova **"A carteira de trabalho é…"** (Digital / De papel), campo
+  `ctps_digital`. Digital: só "CTPS — página com as informações (na digital:
+  o PDF ou print do aplicativo)". De papel **ou sem resposta**: as duas
+  páginas, como antes — pedido sem a resposta não trava nem muda
+  (`exigencias`). A resposta vai para o cadastro (`ctps_digital`).
+- A mesma regra na tela do portal (`papeisExigidos`).
+
 ### 01/12/2026 (7) — Pedido que corrige outro só vai à contabilidade se o outro foi; saída à mão
 
 **Publicado em 01/12/2026 às 17h15** (hora pedida por ele, depois da batida do ponto). Sem migração.

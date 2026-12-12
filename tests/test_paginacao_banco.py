@@ -68,8 +68,18 @@ def _titulo(cenario, n, *, status=StatusTitulo.APROVADO, valor="1000.00",
                solicitante_id=cenario["usuario"].id)
     s.add(t)
     s.flush()
+    # ⚠️ VENCIMENTO PADRÃO RELATIVO A HOJE, e isto é CONSERTO de 02/12/2026.
+    #
+    # Era `date(2026, 12, 1)`, data fixa, e funcionou enquanto esse dia foi
+    # futuro. No dia 02/12 ele virou passado: os 40 títulos "aprovados" do
+    # teste dos quadrinhos passaram a contar como ATRASADOS de uma vez, e a
+    # conta deu 41 onde esperava 1. Nada no código tinha mudado.
+    #
+    # Trinta dias à frente mantém o que o teste quer dizer — "não vencido" —
+    # em qualquer dia em que ele rode. Quem precisa de vencido passa a data,
+    # como o caso do BLOQUEADO logo abaixo já faz.
     s.add(Parcela(titulo_id=t.id, numero=1,
-                  vencimento=vencimento or (date.today() + timedelta(days=60)),
+                  vencimento=vencimento or (date.today() + timedelta(days=30)),
                   valor=Decimal(valor), status=StatusParcela.ABERTA))
     s.add(Rateio(titulo_id=t.id, obra_id=(obra or cenario["obra_a"]).id,
                  valor=Decimal(valor), percentual=Decimal("100")))

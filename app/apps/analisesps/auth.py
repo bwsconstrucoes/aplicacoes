@@ -281,7 +281,11 @@ def telas_permitidas() -> set[str] | None:
 # saem do menu e respondem "não encontrado". Tela nova só entra aqui quando
 # todas as consultas dela passarem pelo recorte, com teste provando.
 # ---------------------------------------------------------------------------
-TELAS_COM_RECORTE_DE_CONTA = frozenset({"solicitacoes"})
+TELAS_COM_RECORTE_DE_CONTA = frozenset({"solicitacoes", "calendario"})
+# ⚑ O CALENDÁRIO ENTROU em 11/12/2026 (o dono criou um usuário para Solicitações e
+# Calendário e só via Solicitações): ele lê pelo mesmo filtro das Solicitações
+# (`consultas._condicoes`, que aplica o recorte no mês, nos totais, na janela do dia e
+# nas opções do filtro). Provado em `test_analisesps_recorte_conta_banco.py`.
 
 # Rotas de uma tela com recorte que mesmo assim olham além dele: o cadastro
 # BeeVale procura gente por CPF em todas as SPs. Fechadas para quem está preso.
@@ -426,6 +430,9 @@ SO_DO_MESTRE = frozenset({
     "analisesps.conferir_certificado",
     "analisesps.remover_certificado",
     "analisesps.tela_credores",          # conserta nome de credor na base
+    "analisesps.tela_repetidas",         # SPs repetidas na SPsBD (04/12/2026)
+    "analisesps.limpar_repetidas",       # APAGA linhas da planilha
+    "analisesps.folha_dc_limpar_repetidas",  # APAGA linhas da aba Data da DC
     "analisesps.aplicar_credor",
     "analisesps.consultar_cnpj_credor",
     "analisesps.sps_do_nome_credor",
@@ -486,6 +493,7 @@ TELA_DA_ROTA = {
     "analisesps.beevale_gerar": ("solicitacoes", "lote"),
     "analisesps.beevale_executar": ("solicitacoes", "lote"),
     "analisesps.codigos": ("solicitacoes", "lote"),
+    "analisesps.gerar_pix": ("solicitacoes", "lote"),
     "analisesps.tela_lote": ("lote",),
     "analisesps.lote_telegram": ("lote",),
     "analisesps.exportar_lote": ("lote",),
@@ -498,13 +506,19 @@ TELA_DA_ROTA = {
     "analisesps.lote_relatorio_completo_iniciar": ("lote",),
     "analisesps.lote_relatorio_completo_estado": ("lote",),
     "analisesps.lote_relatorio_completo_arquivo": ("lote",),
+    "analisesps.lote_relatorio_completo_destinos": ("lote",),
+    "analisesps.lote_relatorio_completo_enviar": ("lote",),
     "analisesps.tela_comprovantes": ("comprovantes",),
     "analisesps.tela_dda": ("dda",),
     "analisesps.dda_colar": ("dda",),
     "analisesps.dda_vincular": ("dda",),
     "analisesps.pagina_do_comprovante": ("comprovantes",),
+    "analisesps.comprovantes_pendentes": ("comprovantes",),
     "analisesps.reenviar_comprovantes": ("comprovantes",),
-    "analisesps.enviar_comprovantes": ("comprovantes",),
+    # 08/12/2026: o campo de soltar comprovantes mora também no Lote, nas
+    # Solicitações e nos QR Codes (que abrem com uma das duas). Só com a tela
+    # Comprovantes, quem tinha só aquelas via o campo e levava "não encontrado".
+    "analisesps.enviar_comprovantes": ("comprovantes", "solicitacoes", "lote"),
     "analisesps.estado_comprovantes": ("comprovantes",),
     "analisesps.reprocessar_comprovante": ("comprovantes",),
     "analisesps.relatorio": ("relatorio",),
@@ -541,6 +555,9 @@ TELA_DA_ROTA = {
     # escreve nada — o dado nasce no Pipefy. O RATEIO, que decide para qual obra
     # vai o salário, continua só do mestre.
     "analisesps.tela_folha": ("folha",),
+    # 09/12/2026: o histórico de tudo o que a folha já pagou (só leitura).
+    "analisesps.tela_historico_pagamentos": ("folha",),
+    "analisesps.historico_pagamentos_planilha": ("folha",),
     # ⚠️ IMPORTAR E APAGAR A FOLHA SÃO DE OPERADOR, não só do mestre: é o DP que
     # traz o arquivo da contabilidade. Decisão do dono em 26/09/2026 — *"vai ter
     # o usuário do DP que vai estar fazendo a leitura, mas o usuário master, que
@@ -577,6 +594,7 @@ TELA_DA_ROTA = {
     "analisesps.folha_cadastro_planilha": ("folha",),
     # Despesas com colaboradores (03/10/2026): tela, relatório, seleção e obra.
     "analisesps.tela_folha_dc": ("folha",),
+    "analisesps.folha_dc_limpar_repetidas": ("folha",),
     "analisesps.tela_folha_avulso": ("folha",),
     "analisesps.folha_dc_relatorio": ("folha",),
     "analisesps.folha_dc_selecao": ("folha",),
@@ -642,6 +660,11 @@ TELA_DA_ROTA = {
     "analisesps.tela_folha_centros_de_custo": ("folha",),
     "analisesps.folha_centros_de_custo_planilha": ("folha",),
     # 11/11/2026: a complementar das diárias (a diferença de uma quinzena já paga).
+    # 09/12/2026: a complementar do auxílio (alimentação e transporte).
+    "analisesps.tela_folha_auxilio_complementar": ("folha",),
+    "analisesps.folha_auxilio_complementar_relatorio": ("folha",),
+    "analisesps.folha_auxilio_complementar_selecao": ("folha",),
+    "analisesps.folha_auxilio_complementar_a_descontar": ("folha",),
     "analisesps.tela_folha_diaristas_complementar": ("folha",),
     "analisesps.folha_diaristas_complementar_relatorio": ("folha",),
     "analisesps.folha_diaristas_complementar_selecao": ("folha",),

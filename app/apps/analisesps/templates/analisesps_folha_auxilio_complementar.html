@@ -1,0 +1,86 @@
+{% extends "analisesps_base.html" %}
+{# ---------------------------------------------------------------------------
+   A COMPLEMENTAR DO AUXÍLIO (09/12/2026) — ver `auxilio_complementar.py`.
+
+   Alimentação ou transporte de um mês já pago, recalculado agora, contra o que foi
+   pago: quem não foi pago antes (a pessoa nova — vem desmarcada; marque quem vai), a
+   receber (a diferença de quem já recebeu — vem marcado), pago a mais (vai para "a
+   descontar") e sem mudança. O corpo é o das outras complementares.
+   --------------------------------------------------------------------------- #}
+{% block titulo %}Auxílio complementar — Análise de SPs{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{% block conteudo %}
+{% include "analisesps_folha_abas.html" %}
+
+<h2>{{ (tipos|selectattr(0, 'equalto', tipo)|map(attribute=1)|first) or tipo }} · {{ '%02d'|format(mes) }}/{{ ano }} · Complementar</h2>
+<nav class="faixa-folha">
+  <a href="{{ url_for('analisesps.tela_folha_auxilio', **qs) }}">{{ 'Alimentação' if tipo == 'alimentacao' else 'Transporte' }}</a>
+  <a href="{{ url_for('analisesps.tela_folha_auxilio_complementar', **qs) }}" class="ativa">Complementar</a>
+</nav>
+
+<form class="barra-mes" method="get" action="{{ url_for('analisesps.tela_folha_auxilio_complementar') }}">
+  <label class="campo-mes"><span>Auxílio</span>
+    <select name="tipo" aria-label="Auxílio">
+      {% for chave, rotulo in tipos %}<option value="{{ chave }}" {% if tipo == chave %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="campo-mes"><span>Mês trabalhado</span>
+    <select name="mes" aria-label="Mês">
+      {% for n, nome_mes in [(1,'janeiro'),(2,'fevereiro'),(3,'março'),(4,'abril'),
+                             (5,'maio'),(6,'junho'),(7,'julho'),(8,'agosto'),
+                             (9,'setembro'),(10,'outubro'),(11,'novembro'),
+                             (12,'dezembro')] %}
+        <option value="{{ n }}" {% if mes == n %}selected{% endif %}>{{ nome_mes }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="campo-mes"><span>Ano</span>
+    <select name="ano" class="ano" aria-label="Ano">
+      {% for a in range(ano_padrao - 3, ano_padrao + 2) %}
+        <option value="{{ a }}" {% if ano == a %}selected{% endif %}>{{ a }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% set emp_opcoes, emp_atual = ((montado.empresas if montado else []) or []), empresa %}
+  {% include "_empresa_da_folha.html" %}
+  <button class="btn secundario" type="submit">Consultar</button>
+</form>
+
+{% set comp_titulo_pago = "Este auxílio já foi pago no mês" %}
+{% set comp_rotulo_novo = "Conta de hoje" %}
+{% set comp_rotulo_arquivo = rotulo_arquivo %}
+{% set comp_url_pdf = url_for('analisesps.folha_auxilio_complementar_relatorio', formato='pdf', **qs) %}
+{% set comp_url_xlsx = url_for('analisesps.folha_auxilio_complementar_relatorio', formato='xlsx', **qs) %}
+{% set comp_url_selecao = url_for('analisesps.folha_auxilio_complementar_selecao') %}
+{% set comp_url_a_descontar = url_for('analisesps.folha_auxilio_complementar_a_descontar') %}
+{% set comp_corpo = qs %}
+{% set comp_ficha = True %}
+{% set gd_origem = 'auxilio_complementar' %}
+{% set gd_dados = qs %}
+
+<p class="cartao-dica" style="margin:0 0 14px">
+  A <b>conta de hoje</b> é a da tela do auxílio, com o cadastro e o ponto como estão agora.
+  O <b>pago antes</b> é a soma do que saiu nos arquivos já gerados deste mês — juntas ou por
+  empresa, e as complementares anteriores. <b>Quem entrou depois</b> (cadastro novo) vem em
+  "Não foi pago antes", desmarcado: marque quem é para ir, salve a seleção e gere.
+</p>
+
+{% if erro %}
+  <div class="aviso erro"><b>Não foi possível montar a complementar.</b> {{ erro }}</div>
+{% elif not montado.ja_paga %}
+  <div class="aviso atencao"><b>Este auxílio ainda não foi pago neste mês.</b> A complementar só
+    existe depois do pagamento: gere o arquivo na própria tela do
+    <a href="{{ url_for('analisesps.tela_folha_auxilio', **qs) }}">auxílio</a>.</div>
+{% else %}
+{% include "_complementar_corpo.html" %}
+{% endif %}
+
+{% include "_complementar_fim.html" %}
+
+{% include "_folha_ficha_js.html" %}
+<script>
+document.querySelectorAll(".abrir-ficha").forEach(b => b.addEventListener("click",
+  () => abrirFichaDoFuncionario(b.dataset.cpf, {{ ano }}, {{ mes }})));
+</script>
+{% endblock %}

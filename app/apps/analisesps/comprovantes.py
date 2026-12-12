@@ -356,7 +356,8 @@ def _leitura_do_omie(plano: dict) -> dict:
     return {"estado": "parou", "motivo": ""}
 
 
-def _situacao_do_plano(plano: dict, ensaio: bool = False) -> tuple[str, str]:
+def _situacao_do_plano(plano: dict, ensaio: bool = False,
+                       so_planilha: bool = False) -> tuple[str, str]:
     """A situação de uma página e o motivo, em português.
 
     O robô responde em três níveis: o `match.status` diz se achou a SP, os
@@ -384,6 +385,17 @@ def _situacao_do_plano(plano: dict, ensaio: bool = False) -> tuple[str, str]:
     if ensaio:
         return ERRO, ("O robô rodou em modo de ENSAIO e não gravou nada. "
                       "Nada foi baixado — reenvie este comprovante.")
+
+    if so_planilha:
+        # O Omie não foi chamado DE PROPÓSITO: quem diz se deu certo é a planilha.
+        planilha = (plano.get("responses") or {}).get("sheets") or {}
+        if planilha.get("ok"):
+            return BAIXADO, ("Marcado como pago SÓ NA PLANILHA (data, comprovante e "
+                             "conta) — o Omie e o card não foram mexidos, como pedido.")
+        erros = "; ".join(_texto(e) for e in (planilha.get("erros") or []) if _texto(e))
+        return ERRO, ("A planilha NÃO foi marcada como paga"
+                      + (f": {erros}" if erros else ".")
+                      + " O robô guardou a pendência na fila dele para tentar de novo.")
 
     omie = _leitura_do_omie(plano)
 
@@ -463,7 +475,8 @@ def _conversa_com_o_omie(plano: dict) -> str:
     return "\n".join(linhas)[:TETO_DA_CONVERSA]
 
 
-def ler_resposta(resposta: dict, primeira_pagina: int = 1) -> list[dict]:
+def ler_resposta(resposta: dict, primeira_pagina: int = 1,
+                 so_planilha: bool = False) -> list[dict]:
     """A resposta do robô virando linhas para o banco, uma por comprovante.
 
     `primeira_pagina` desloca a numeração: dentro da leva a página 1 é a
@@ -540,7 +553,8 @@ def ler_resposta(resposta: dict, primeira_pagina: int = 1) -> list[dict]:
                      "nenhuma baixa foi gravada. Confira o pedido enviado.")
 
     for plano in resposta.get("planos") or []:
-        situacao, motivo = _situacao_do_plano(plano, ensaio=ensaio)
+        situacao, motivo = _situacao_do_plano(plano, ensaio=ensaio,
+                                              so_planilha=so_planilha)
         acrescentar(situacao, plano, motivo)
 
     return linhas
@@ -549,7 +563,24 @@ def ler_resposta(resposta: dict, primeira_pagina: int = 1) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Guardar o arquivo até a vez dele
 # ---------------------------------------------------------------------------
-def guardar(conteudo: bytes, nome: str, pessoa: str, quem: str) -> int:
+# O envio que é "SÓ NA PLANILHA" (01/12/2026) fica marcado no `meta`, na mesma
+# transação em que o envio nasce — sem coluna nova (nada de migração). O processo
+# separado lê a marca e manda o robô NÃO chamar o Omie nem o Pipefy.
+META_SO_PLANILHA = "comprovantes.so_planilha.{}"
+
+
+def e_so_planilha(lote_id: int) -> bool:
+    from .db import consultar_um
+    try:
+        linha = consultar_um("SELECT valor FROM analisesps.meta WHERE chave = ?",
+                             (META_SO_PLANILHA.format(int(lote_id)),))
+    except Exception:  # noqa: BLE001 — sem a marca, a baixa é a completa, como sempre
+        return False
+    return bool(linha and linha[0] == "1")
+
+
+def guardar(conteudo: bytes, nome: str, pessoa: str, quem: str,
+            so_planilha: bool = False) -> int:
     """Põe o arquivo em disco e abre o lote. Devolve o número do lote.
 
     O lote nasce ESPERANDO: quem faz o trabalho é o processo separado, porque
@@ -588,6 +619,11 @@ def guardar(conteudo: bytes, nome: str, pessoa: str, quem: str) -> int:
             "UPDATE analisesps.comprovantes_lote SET caminho = ? WHERE id = ?",
             (caminho, lote_id))
         _aguardar(conn, lote_id, paginas)
+        if so_planilha:
+            conn.execute(
+                "INSERT INTO analisesps.meta (chave, valor) VALUES (?, '1') "
+                "ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor",
+                (META_SO_PLANILHA.format(lote_id),))
         conn.commit()
 
     logger.info("Análise de SPs: comprovante %r recebido — lote %d, %d página(s), "
@@ -611,7 +647,8 @@ def _apagar_arquivo(caminho: str) -> None:
 # ---------------------------------------------------------------------------
 # O trabalho
 # ---------------------------------------------------------------------------
-def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str) -> dict:
+def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str,
+                          so_planilha: bool = False) -> dict:
     """`_mandar_ao_robo`, esperando o minuto virar quando o Google limita.
 
     O erro 429 do Google ("Quota exceeded … Read requests per minute") não diz
@@ -621,7 +658,7 @@ def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str) -> dict:
     import time
     for tentativa in range(1, TENTATIVAS_NA_COTA + 1):
         try:
-            return _mandar_ao_robo(pedaco, nome)
+            return _mandar_ao_robo(pedaco, nome, **({"so_planilha": True} if so_planilha else {}))
         except Exception as e:  # noqa: BLE001
             if not e_limite_de_cota(e) or tentativa == TENTATIVAS_NA_COTA:
                 raise
@@ -635,7 +672,7 @@ def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str) -> dict:
     raise RuntimeError("inalcançável")
 
 
-def _mandar_ao_robo(pedaco: bytes, nome: str) -> dict:
+def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False) -> dict:
     """Entrega uma leva ao `baixabradesco` e devolve a resposta dele.
 
     CHAMADA DIRETA, e não por HTTP. O processo separado poderia falar com a
@@ -666,9 +703,18 @@ def _mandar_ao_robo(pedaco: bytes, nome: str) -> dict:
     # baixado, mas na planilha eles não ficaram como pagos."*
     #
     # AS OPÇÕES TAMBÉM VÃO ESCRITAS, pelo mesmo motivo: um padrão que muda do
-    # outro lado muda o que esta tela faz, sem ninguém aqui saber. WhatsApp
-    # fica DESLIGADO de propósito — mandar mensagem para fornecedor é efeito
-    # para fora da empresa, e ninguém pediu isso a partir daqui.
+    # outro lado muda o que esta tela faz, sem ninguém aqui saber.
+    #
+    # ⚑ O AVISO DE PAGAMENTO VAI LIGADO (09/12/2026, chat da Mensageria). Desde
+    # 13/09 ia DESLIGADO, com o motivo "mandar mensagem para fornecedor é
+    # efeito para fora da empresa" — e a premissa estava errada: a
+    # "Informação de Pagamento" vai para QUEM PEDIU A SP (o "Responsável pela
+    # Solicitação" do card) e para o requerente, gente da BWS, nunca para o
+    # fornecedor. Desligada, quem pedia a SP deixou de saber que foi paga
+    # quando a baixa era feita por esta tela. O dono achou pelo relato de um
+    # colaborador: *"recebe msg do telegram, mas não recebe a informação de
+    # pagamento das SPs"*. O canal segue o de sempre da baixa: Telegram; o
+    # WhatsApp só se a variável NOTIFICAR_WHATSAPP estiver ligada no Render.
     pedido = {
         "attachments": [{
             "filename": nome,
@@ -676,11 +722,14 @@ def _mandar_ao_robo(pedaco: bytes, nome: str) -> dict:
         }],
         "modo_teste": False,
         "opcoes": {
-            "executar_omie": True,
+            # SÓ NA PLANILHA (01/12/2026): o Omie já baixou; o robô grava a SPsBD
+            # (Pago, data, comprovante, conta) e arquiva o comprovante, sem chamar
+            # o Omie nem mexer no card.
+            "executar_omie": not so_planilha,
             "atualizar_spsbd": True,
-            "atualizar_pipefy": True,
+            "atualizar_pipefy": not so_planilha,
             "salvar_comprovante": True,
-            "enviar_whatsapp": False,
+            "enviar_whatsapp": True,
         },
     }
     return processar_baixabradesco(pedido) or {}
@@ -810,13 +859,17 @@ def processar_um(lote_id: int, anotar=None) -> dict:
         return {"ok": False, "erro": "arquivo sumiu"}
 
     feitas, contagem = 0, {}
+    so_planilha = e_so_planilha(lote_id)
     try:
         for primeira, pedaco in separar_em_levas(conteudo):
             anotar("dando baixa nos comprovantes",
                    f"{nome}: leva {feitas + 1} de {levas}")
+            # A opção só vai quando é "só na planilha": a baixa completa segue
+            # exatamente o caminho de sempre.
             resposta = _mandar_com_paciencia(pedaco, nome, anotar,
-                                             f"{nome}: leva {feitas + 1} de {levas}")
-            itens = ler_resposta(resposta, primeira)
+                                             f"{nome}: leva {feitas + 1} de {levas}",
+                                             **({"so_planilha": True} if so_planilha else {}))
+            itens = ler_resposta(resposta, primeira, so_planilha=so_planilha)
             ultima = min(primeira + POR_LEVA - 1, int(paginas or 0) or primeira)
             with conexao() as conn:
                 # As linhas destas páginas (o "aguardando", ou o resultado de uma
@@ -854,6 +907,7 @@ def processar_um(lote_id: int, anotar=None) -> dict:
         _encerrar_aguardando(lote_id, "O envio parou antes de chegar a esta página: "
                              + (explicar_erro(str(e)) or str(e))[:300])
         guardar_paginas_no_drive(lote_id, conteudo)
+        guardar_inteiro_no_drive(lote_id, conteudo)
         return {"ok": False, "erro": str(e), "levas_feitas": feitas}
 
     with conexao() as conn:
@@ -864,8 +918,10 @@ def processar_um(lote_id: int, anotar=None) -> dict:
     if _encerrar_aguardando(lote_id, "O robô não devolveu resultado para esta página. "
                             "Use \"Baixar de novo\"."):
         contagem[ERRO] = contagem.get(ERRO, 0) + 1
-    # O que não baixou vai para o Drive ANTES de o PDF poder sair do disco.
+    # O que não baixou vai para o Drive ANTES de o PDF poder sair do disco — e o PDF
+    # inteiro também (02/12/2026), para a página baixada poder ser vista e refeita.
     guardar_paginas_no_drive(lote_id, conteudo)
+    guardar_inteiro_no_drive(lote_id, conteudo)
     # Só sai do disco quando não sobrou nada a refazer.
     if not any(contagem.get(s) for s in PEDEM_NOVA_TENTATIVA):
         _apagar_arquivo(caminho)
@@ -1197,6 +1253,88 @@ def paginas_no_drive(lote_id: int) -> dict:
     return {int(k): v for k, v in (dado or {}).items() if str(k).isdigit() and v}
 
 
+# ---------------------------------------------------------------------------
+# O PDF INTEIRO DE CADA ENVIO, NO DRIVE (02/12/2026)
+#
+# O dono, com um comprovante baixado no Omie e não na planilha: *"eu não consigo
+# selecionar ele para poder baixar na planilha (…) não tem botão nenhum"*. A página
+# BAIXADA não ficava em lugar nenhum: o PDF sai do servidor assim que nada pede nova
+# tentativa (e o Render apaga o disco a cada reinício), e o Drive só recebia as
+# páginas que NÃO baixaram. Agora cada envio deixa UMA cópia do PDF inteiro no Drive
+# (uma subida por envio, não uma por página): qualquer página dele pode ser vista e
+# mandada de novo — inclusive a baixa só na planilha.
+# ---------------------------------------------------------------------------
+PASTA_DOS_ENVIOS_NO_DRIVE = "Comprovantes enviados"
+
+
+def _drive_do_lote(lote_id: int) -> dict:
+    """O que está guardado no Drive deste envio, cru: `{"1": link, …, "inteiro": link}`."""
+    import json
+    from .db import consultar_um
+    try:
+        linha = consultar_um("SELECT paginas_no_drive FROM analisesps.comprovantes_lote "
+                             " WHERE id = ?", (int(lote_id),))
+        return json.loads(linha[0]) if linha and linha[0] else {}
+    except Exception:  # noqa: BLE001 — migração 057 ainda não aplicada
+        return {}
+
+
+def _gravar_drive_do_lote(lote_id: int, mudancas: dict) -> None:
+    """Junta `mudancas` ao que já está guardado — as páginas e o inteiro convivem."""
+    import json
+    from .db import conexao
+    atual = _drive_do_lote(lote_id)
+    atual.update({str(k): v for k, v in mudancas.items()})
+    with conexao() as conn:
+        conn.execute("UPDATE analisesps.comprovantes_lote SET paginas_no_drive = ? "
+                     " WHERE id = ?", (json.dumps(atual), int(lote_id)))
+        conn.commit()
+
+
+def inteiro_no_drive(lote_id: int) -> str:
+    return str(_drive_do_lote(lote_id).get("inteiro") or "")
+
+
+def guardar_inteiro_no_drive(lote_id: int, conteudo: bytes | None = None) -> str:
+    """Sobe o PDF inteiro do envio ao Drive, uma vez. Devolve o link ('' se não deu).
+    Nunca levanta erro: a baixa já terminou, isto é a garantia de poder refazer."""
+    from .db import consultar_um
+    try:
+        ja = inteiro_no_drive(lote_id)
+        if ja:
+            return ja
+        lote = consultar_um("SELECT arquivo, caminho, recebido_em "
+                            "  FROM analisesps.comprovantes_lote WHERE id = ?",
+                            (int(lote_id),))
+        if not lote:
+            return ""
+        if conteudo is None:
+            with open(lote[1], "rb") as arquivo:
+                conteudo = arquivo.read()
+        from . import drive
+        from .beevale import pasta_do_drive
+        pasta, _ = pasta_do_drive()
+        if not pasta:
+            return ""
+        destino = drive.pasta_filha(pasta, PASTA_DOS_ENVIOS_NO_DRIVE)
+        quando = lote[2].strftime("%Y-%m-%d") if hasattr(lote[2], "strftime") else ""
+        base = os.path.splitext(os.path.basename(lote[0] or f"lote {lote_id}"))[0][:80]
+        subido = drive.subir_arquivo(conteudo, f"{quando} - {base} - lote {lote_id}.pdf",
+                                     destino, mime="application/pdf")
+        _gravar_drive_do_lote(lote_id, {"inteiro": subido["link"]})
+        return subido["link"]
+    except Exception:  # noqa: BLE001
+        logger.exception("Comprovantes: o PDF inteiro do lote %s não subiu ao Drive", lote_id)
+        return ""
+
+
+def pagina_para_ver(lote_id: int, pagina: int) -> bytes:
+    """A página, de onde ela estiver: o servidor, a cópia da página no Drive, ou o
+    PDF inteiro no Drive."""
+    return _bytes_da_pagina(lote_id, pagina, paginas_no_drive(lote_id),
+                            inteiro_no_drive(lote_id))
+
+
 def recortar_pagina(conteudo: bytes, pagina: int) -> bytes:
     """A página `pagina` (1, 2, …) do PDF, sozinha num PDF."""
     from pypdf import PdfReader, PdfWriter
@@ -1260,12 +1398,9 @@ def guardar_paginas_no_drive(lote_id: int, conteudo: bytes | None = None) -> dic
             continue
         ja[pagina] = subido["link"]
         saida["guardadas"] += 1
-        # Grava a cada página: se cair no meio, a próxima vez não reenvia.
-        with conexao() as conn:
-            conn.execute("UPDATE analisesps.comprovantes_lote SET paginas_no_drive = ? "
-                         " WHERE id = ?", (json.dumps({str(k): v for k, v in ja.items()}),
-                                           int(lote_id)))
-            conn.commit()
+        # Grava a cada página: se cair no meio, a próxima vez não reenvia. Junta ao
+        # que já está lá (o PDF inteiro, 02/12/2026).
+        _gravar_drive_do_lote(lote_id, {pagina: subido["link"]})
     if saida["guardadas"]:
         logger.info("Comprovantes: lote %s — %d página(s) não baixada(s) guardada(s) no Drive.",
                     lote_id, saida["guardadas"])
@@ -1289,6 +1424,47 @@ TETO_DA_LISTA = 300
 DIAS_PADRAO = 30
 
 
+# ---------------------------------------------------------------------------
+# O STATUS DA SP AO LADO DO NÚMERO, E A BAIXA PELA METADE (01/12/2026)
+#
+# O dono: *"ao lado da SP aparece uma tag com o status dela, se pago, agendado,
+# agendar, pagar, falha agendar… além disso, para contornar o problema de algumas
+# baixas que acontecem no Omie e não acontecem na planilha, quero poder visualizar
+# essa situação: baixado no Omie e não pago na planilha. Daí esses serão
+# selecionáveis para que eu possa novamente realizar a baixa somente na planilha.
+# Seriam dois tipos de baixa, a total e a somente da planilha."*
+#
+# O status é o da BASE (a cópia da SPsBD, conferida de 5 em 5 minutos): uma baixa
+# feita agora pode levar esses minutos para sair da lista "Omie sem planilha".
+# ---------------------------------------------------------------------------
+def status_da_sp(status_pgt, agendado) -> tuple:
+    """`(rótulo, classe do selo)` do status da SP — a mesma regra do
+    `consultas.SQL_STATUS_AGEND`: quando está "Pagar", vale o agendamento."""
+    pgt = " ".join(str(status_pgt or "").split()).lower()
+    agend = " ".join(str(agendado or "").split()).lower()
+    if pgt == "pago":
+        return "Pago", "pago"
+    if pgt == "cancelado":
+        return "Cancelado", "cancelado"
+    if pgt != "pagar":
+        return (str(status_pgt or "").strip(), "outro") if pgt else ("", "")
+    if "falha" in agend:
+        return "Falha Agendar", "falha"
+    if agend == "agendado":
+        return "Agendado", "agendado"
+    if agend == "agendar":
+        return "Agendar", "pagar"
+    if agend == "verificar":
+        return "Verificar", "outro"
+    return "Pagar", "pagar"
+
+
+# O Omie confirmou (baixou agora, ou já estava pago), e a planilha não diz "Pago".
+SQL_OMIE_SEM_PLANILHA = (
+    "i.situacao IN ('BAIXADO', 'DUPLICADO') AND i.sp_id <> '' AND s.id IS NOT NULL "
+    "AND lower(btrim(coalesce(s.status_pgt,''))) NOT IN ('pago', 'cancelado')")
+
+
 def filtros_da_tela(args) -> dict:
     import datetime as _dt
 
@@ -1305,6 +1481,7 @@ def filtros_da_tela(args) -> dict:
                   if q][:20],
          "de": data(args.get("de")), "ate": data(args.get("ate")),
          "lote": int(lote) if lote.isdigit() else None,
+         "omie_sem_planilha": bool(args.get("omie_sem_planilha")),
          "aplicado": bool(args.get("f"))}
     # Sem filtro de data nem envio escolhido: os últimos DIAS_PADRAO dias.
     if not f["aplicado"] and not f["lote"]:
@@ -1315,6 +1492,8 @@ def filtros_da_tela(args) -> dict:
 
 def _onde(f: dict, com_situacao: bool = True) -> tuple:
     partes, params = [], []
+    if com_situacao and f.get("omie_sem_planilha"):
+        partes.append(SQL_OMIE_SEM_PLANILHA)
     if com_situacao and f.get("situacoes"):
         partes.append("i.situacao IN (" + ",".join("?" for _ in f["situacoes"]) + ")")
         params += list(f["situacoes"])
@@ -1353,7 +1532,8 @@ def listar(f: dict) -> dict:
             "SELECT i.lote_id, i.pagina, i.situacao, i.sp_id, i.valor, i.recebedor, "
             "       i.motivo, i.conversa_omie, l.arquivo, l.quem, l.recebido_em, "
             "       l.paginas_no_drive, coalesce(s.comprovante, ''), "
-            "       l.situacao, l.levas, l.levas_feitas "
+            "       l.situacao, l.levas, l.levas_feitas, "
+            "       coalesce(s.status_pgt, ''), coalesce(s.agendado, '') "
             "  FROM analisesps.comprovantes_item i "
             "  JOIN analisesps.comprovantes_lote l ON l.id = i.lote_id "
             "  LEFT JOIN analisesps.sps s ON s.id = i.sp_id AND i.sp_id <> '' "
@@ -1365,7 +1545,8 @@ def listar(f: dict) -> dict:
         linhas = [tuple(l[:11]) + ("{}",) + tuple(l[11:]) for l in consultar(
             "SELECT i.lote_id, i.pagina, i.situacao, i.sp_id, i.valor, i.recebedor, "
             "       i.motivo, i.conversa_omie, l.arquivo, l.quem, l.recebido_em, "
-            "       coalesce(s.comprovante, ''), l.situacao, l.levas, l.levas_feitas "
+            "       coalesce(s.comprovante, ''), l.situacao, l.levas, l.levas_feitas, "
+            "       coalesce(s.status_pgt, ''), coalesce(s.agendado, '') "
             "  FROM analisesps.comprovantes_item i "
             "  JOIN analisesps.comprovantes_lote l ON l.id = i.lote_id "
             "  LEFT JOIN analisesps.sps s ON s.id = i.sp_id AND i.sp_id <> '' "
@@ -1377,6 +1558,14 @@ def listar(f: dict) -> dict:
         "SELECT i.situacao, count(*) FROM analisesps.comprovantes_item i "
         "  JOIN analisesps.comprovantes_lote l ON l.id = i.lote_id"
         + onde_sem + " GROUP BY i.situacao", tuple(params_sem)))
+    # Quantos o Omie baixou e a planilha não — no mesmo período, sem o filtro de
+    # situação (é o atalho para a lista deles).
+    omie_sem_planilha = consultar(
+        "SELECT count(*) FROM analisesps.comprovantes_item i "
+        "  JOIN analisesps.comprovantes_lote l ON l.id = i.lote_id "
+        "  LEFT JOIN analisesps.sps s ON s.id = i.sp_id AND i.sp_id <> '' "
+        + (onde_sem + " AND " if onde_sem else " WHERE ") + SQL_OMIE_SEM_PLANILHA,
+        tuple(params_sem))[0][0]
     quem = [q for (q,) in consultar(
         "SELECT DISTINCT quem FROM analisesps.comprovantes_lote WHERE quem <> '' "
         " ORDER BY quem")]
@@ -1390,6 +1579,13 @@ def listar(f: dict) -> dict:
         if l[0] not in no_disco:
             no_disco[l[0]] = _tem_arquivo(l[0])
         arquivado = (links_da_celula(l[12]) or [""])[0]
+        status_sp, classe_sp = status_da_sp(l[16], l[17]) if l[3] else ("", "")
+        # Baixado (ou já pago) no Omie e a planilha sem "Pago": dá para refazer só a
+        # planilha, ou a baixa inteira.
+        sem_planilha = (l[2] in (BAIXADO, DUPLICADO) and bool(l[3]) and bool(status_sp)
+                        and status_sp not in ("Pago", "Cancelado"))
+        tem_pagina = bool(l[1] and (no_disco[l[0]] or drive_.get(str(l[1]))
+                                    or drive_.get("inteiro")))
         itens.append({
             "lote_id": l[0], "pagina": l[1], "situacao": l[2],
             "rotulo": ROTULOS.get(l[2], l[2]), "sp_id": l[3], "valor": l[4],
@@ -1400,17 +1596,22 @@ def listar(f: dict) -> dict:
             "andamento": ("" if l[2] != AGUARDANDO else
                           (f"baixando agora — leva {min((l[15] or 0) + 1, l[14] or 1)} de "
                            f"{l[14] or 1}" if l[13] == "RODANDO" else "na fila")),
-            "pode_reenviar": l[2] in PEDEM_NOVA_TENTATIVA and bool(
-                l[1] and (no_disco[l[0]] or drive_.get(str(l[1])))),
+            "pode_reenviar": (l[2] in PEDEM_NOVA_TENTATIVA or sem_planilha) and tem_pagina,
+            "status_sp": status_sp, "classe_sp": classe_sp,
+            "omie_sem_planilha": sem_planilha,
+            "pode_so_planilha": sem_planilha and tem_pagina,
             # O comprovante, na ordem do que vale mais: o arquivado na SP pelo robô;
             # a cópia no Drive; a página ainda no servidor.
             "link_arquivado": arquivado if l[2] in (BAIXADO, DUPLICADO) else "",
             "link_drive": drive_.get(str(l[1]) if l[1] is not None else "", ""),
             "no_servidor": bool(l[1] and no_disco[l[0]]),
+            # A página pode ser vista e mandada de novo (servidor ou Drive).
+            "tem_pagina": tem_pagina,
         })
     return {"itens": itens, "mais": len(linhas) > TETO_DA_LISTA,
             "contagem": [(s, ROTULOS[s], int(contagem.get(s, 0))) for s in ORDEM],
-            "total": sum(int(v) for v in contagem.values()), "quem": quem}
+            "total": sum(int(v) for v in contagem.values()), "quem": quem,
+            "omie_sem_planilha": int(omie_sem_planilha or 0)}
 
 
 # ---------------------------------------------------------------------------
@@ -1431,21 +1632,34 @@ MAXIMO_NO_REENVIO = 50
 _ID_DO_DRIVE = re.compile(r"[?&]id=([\w-]+)|/d/([\w-]+)")
 
 
-def _bytes_da_pagina(lote_id: int, pagina: int, no_drive: dict) -> bytes:
+def _bytes_da_pagina(lote_id: int, pagina: int, no_drive: dict, inteiro: str = "",
+                     guardados: dict | None = None) -> bytes:
+    """A página: do servidor; da cópia dela no Drive; ou recortada do PDF inteiro no
+    Drive (`guardados` evita baixar o mesmo PDF inteiro duas vezes num reenvio)."""
     caminho = os.path.join(PASTA, f"lote-{int(lote_id)}.pdf")
     if os.path.exists(caminho):
         with open(caminho, "rb") as arquivo:
             return recortar_pagina(arquivo.read(), int(pagina))
-    link = no_drive.get(int(pagina))
-    achado = _ID_DO_DRIVE.search(link or "")
+    from . import drive
+    achado = _ID_DO_DRIVE.search(no_drive.get(int(pagina)) or "")
+    if achado:
+        return drive.baixar_arquivo(next(g for g in achado.groups() if g))
+    achado = _ID_DO_DRIVE.search(inteiro or "")
     if not achado:
         raise ErroDeComprovante("a página não está mais no servidor nem no Drive")
-    from . import drive
-    return drive.baixar_arquivo(next(g for g in achado.groups() if g))
+    guardados = guardados if guardados is not None else {}
+    if lote_id not in guardados:
+        guardados[lote_id] = drive.baixar_arquivo(next(g for g in achado.groups() if g))
+    return recortar_pagina(guardados[lote_id], int(pagina))
 
 
-def reenviar(paginas, pessoa: str, quem: str) -> dict:
+def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False) -> dict:
     """Manda de novo para a baixa as páginas `[(lote, página)]`, num envio novo.
+
+    `so_planilha` (01/12/2026): a baixa SÓ NA PLANILHA — só para a página que o
+    Omie já confirmou (baixada, ou já paga lá); as outras ficam de fora, dizendo
+    por quê, porque marcar "Pago" na planilha sem o Omie é o desencontro ao
+    contrário.
     Devolve `{"lote": id, "paginas": n, "faltaram": [...]}`; levanta
     `ErroDeComprovante` quando nenhuma página pôde ser lida."""
     from pypdf import PdfReader, PdfWriter
@@ -1460,7 +1674,17 @@ def reenviar(paginas, pessoa: str, quem: str) -> dict:
     nomes = dict(consultar("SELECT id, arquivo FROM analisesps.comprovantes_lote WHERE id IN ("
                            + ",".join("?" for _ in lotes) + ")", tuple(lotes)))
     escritor, entraram, faltaram = PdfWriter(), [], []
+    if so_planilha:
+        confirmadas = {(int(l), int(p)) for l, p in consultar(
+            "SELECT lote_id, pagina FROM analisesps.comprovantes_item "
+            " WHERE lote_id IN (" + ",".join("?" for _ in lotes) + ") "
+            "   AND situacao IN (?, ?)", tuple(lotes) + (BAIXADO, DUPLICADO))}
+        for par in [x for x in pedidas if x not in confirmadas]:
+            faltaram.append(f"{nomes.get(par[0], f'envio {par[0]}')} pág. {par[1]}: o Omie "
+                            "não confirmou esta baixa — só na planilha não vale para ela")
+        pedidas = [x for x in pedidas if x in confirmadas]
     drive_por_lote: dict = {}
+    inteiros: dict = {}
     for lote_id, pagina in pedidas:
         if lote_id not in nomes:
             faltaram.append(f"envio {lote_id}: não existe mais")
@@ -1468,7 +1692,8 @@ def reenviar(paginas, pessoa: str, quem: str) -> dict:
         if lote_id not in drive_por_lote:
             drive_por_lote[lote_id] = paginas_no_drive(lote_id)
         try:
-            pedaco = _bytes_da_pagina(lote_id, pagina, drive_por_lote[lote_id])
+            pedaco = _bytes_da_pagina(lote_id, pagina, drive_por_lote[lote_id],
+                                      inteiro_no_drive(lote_id), inteiros)
             for folha in PdfReader(io.BytesIO(pedaco)).pages:
                 escritor.add_page(folha)
             entraram.append((lote_id, pagina))
@@ -1481,12 +1706,13 @@ def reenviar(paginas, pessoa: str, quem: str) -> dict:
                                 + "; ".join(faltaram))
     saida = io.BytesIO()
     escritor.write(saida)
+    prefixo = "Só planilha" if so_planilha else "Reenvio"
     if len(entraram) == 1:
         l, p = entraram[0]
-        nome = f"Reenvio - {os.path.splitext(nomes[l])[0]} - pág {p}.pdf"
+        nome = f"{prefixo} - {os.path.splitext(nomes[l])[0]} - pág {p}.pdf"
     else:
-        nome = f"Reenvio - {len(entraram)} comprovantes.pdf"
-    novo = guardar(saida.getvalue(), nome[:200], pessoa, quem)
+        nome = f"{prefixo} - {len(entraram)} comprovantes.pdf"
+    novo = guardar(saida.getvalue(), nome[:200], pessoa, quem, so_planilha=so_planilha)
     with conexao() as conn:
         for l, p in entraram:
             conn.execute(

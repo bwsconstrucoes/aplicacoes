@@ -122,3 +122,51 @@ def test_dp_abre_o_espelho_e_as_sugestoes_pelo_pedido_de_desligamento(app, mundo
     assert pagina.status_code == 200
     assert como(app, mundo["fin"]).get(
         f"/erp/api/dp/solicitacoes/{sid}/sugestoes").status_code in (302, 403, 404)
+
+
+def test_os_relatorios_saem_em_excel(app, mundo):
+    """01/12/2026, o dono: "prefiro que saiam todos os relatórios em Excel, porque senão tenho que converter depois"."""
+    import io as _io
+    from openpyxl import load_workbook
+    dp = como(app, mundo["dp"])
+    r = dp.post("/erp/api/ponto/relatorios/planilha", json={
+        "nome": "ponto-faltas-2026-11", "titulo": "Faltas — 01/11 a 25/11", "aba": "faltas",
+        "colunas": ["Pessoa", "CPF", "Faltas", "Horas"],
+        "linhas": [["Ana", "000.111.222-33", "3", "1,5"], ["Bia", "0123", "0", "9h00"]]})
+    assert r.status_code == 200 and "ponto-faltas-2026-11.xlsx" in r.headers["Content-Disposition"]
+    ws = load_workbook(_io.BytesIO(r.data)).active
+    linhas = [[c.value for c in x] for x in ws.iter_rows()]
+    assert linhas[0][0] == "Faltas — 01/11 a 25/11" and linhas[1] == ["Pessoa", "CPF", "Faltas", "Horas"]
+    assert linhas[2] == ["Ana", "000.111.222-33", 3, 1.5]          # número vira número
+    assert linhas[3] == ["Bia", "0123", 0, "9h00"]                  # o zero à esquerda (ID) fica texto
+    assert dp.post("/erp/api/ponto/relatorios/planilha", json={"colunas": [], "linhas": []}).status_code == 400
+    # o "Exportar mês" do Espelho também
+    x = dp.get("/erp/api/ponto/exportar.xlsx")
+    assert x.status_code == 200 and x.headers["Content-Disposition"].endswith('.xlsx"')
+    cab = [c.value for c in list(load_workbook(_io.BytesIO(x.data)).active.iter_rows())[1]]
+    assert cab[:4] == ["CPF", "Nome", "Obra", "Dias"]
+
+
+def test_compensacao_entra_pelo_dia_trabalhado_e_mostra_os_dois_dias(app, mundo):
+    """02/12/2026 — o dono: a lista de compensações do mês tem de mostrar o DIA TRABALHADO, e incluir
+    a compensação cujo dia trabalhado cai no mês mesmo com a folga fora dele (é esse o dia que poderia
+    virar extra pago a mais). Datas relativas a hoje (regra do CLAUDE.md)."""
+    import datetime as dt
+    from app.apps.ponto import db
+    seg = _segunda_passada()
+    trabalhou = seg                                   # no período
+    folga = seg + dt.timedelta(days=40)               # fora do período
+    with db.conexao() as conn:
+        db.executar(conn, """
+            INSERT INTO ponto.ocorrencias (colaborador_id, tipo, data_inicio, data_fim, dia_trabalhado,
+                                           descricao, status, origem, solicitado_por)
+            VALUES (:c, 'COMPENSACAO', :f, :f, :t, 'teste', 'APROVADA', 'GESTAO', 'teste')""",
+                    c=mundo["joao"], f=folga, t=trabalhou)
+    dp = como(app, mundo["dp"])
+    j = _rel(dp, "justificadas", seg, dia_util(seg, 1))
+    comp = [l for l in j["linhas"] if l["tipo"] == "COMPENSACAO"]
+    assert len(comp) == 1 and comp[0]["trabalhado"] == trabalhou.isoformat()
+    assert comp[0]["de"] == folga.isoformat() and comp[0]["dias"] == 0      # a folga não cai no período
+    # no período da folga ela também aparece, com o dia trabalhado ao lado
+    j2 = _rel(dp, "justificadas", folga, folga)
+    assert [l["trabalhado"] for l in j2["linhas"] if l["tipo"] == "COMPENSACAO"] == [trabalhou.isoformat()]

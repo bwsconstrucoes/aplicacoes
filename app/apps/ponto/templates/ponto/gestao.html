@@ -171,11 +171,11 @@
   <button class="btn" id="e-ver" type="button" style="width:100%; margin-top:14px">Ver espelho</button>
   <button class="btn secundario" id="e-imprimir" type="button" style="width:100%; margin-top:8px"
           title="Abre o espelho em outra aba, pronto para imprimir e assinar">Imprimir</button>
-  <a class="btn secundario" id="e-csv" href="/erp/api/ponto/exportar.csv"
+  <a class="btn secundario" id="e-csv" href="/erp/api/ponto/exportar.xlsx"
      style="display:block; text-align:center; text-decoration:none; margin-top:8px"
-     title="Totais do mês de todas as pessoas que você enxerga">Exportar mês (CSV)</a>
+     title="Totais do mês de todas as pessoas que você enxerga">Exportar mês (Excel)</a>
   <div class="cartao-dica" style="margin-top:16px">
-    O CSV traz os <b>totais do mês de todas as pessoas</b> que você enxerga,
+    A planilha traz os <b>totais do mês de todas as pessoas</b> que você enxerga,
     em horas decimais — é o que vai para a folha. O espelho da tela é de uma
     pessoa só.
   </div>
@@ -935,7 +935,7 @@
   <span class="espaco" style="flex:1"></span>
   <button class="btn secundario" type="button" id="rl-folhas" title="a folha de ponto de cada pessoa do recorte (o mesmo filtro, vínculo e empresa), uma por página">🗂️ Folhas de ponto do recorte</button>
   <button class="btn secundario" type="button" id="rl-imprimir">🖨️ Imprimir</button>
-  <button class="btn secundario" type="button" id="rl-csv">⬇️ Baixar planilha</button>
+  <button class="btn secundario" type="button" id="rl-csv">⬇️ Baixar planilha (Excel)</button>
 </div>
 <div class="tabela-wrap"><div class="tabela-rolagem" style="max-height:72vh"><div id="rl-tabela">
   <div class="vazio"><b>Nada montado ainda</b>Escolha o relatório e o período e aperte “Montar o relatório”.</div></div></div></div>
@@ -1187,6 +1187,7 @@
     <div class="acoes"><button class="btn secundario" type="button" id="q-atencao">Precisam de atenção</button>
       <button class="btn secundario" type="button" id="q-melhores">As melhores</button></div></div>
   <div class="suave" id="q-limite" style="font-size:13px; margin-bottom:6px"></div>
+  <div id="q-janelas" style="font-size:13px; margin-bottom:8px"></div>
   <div class="tabela-rolagem"><div id="q-pessoas">carregando…</div></div>
 </div>
 <dialog id="dlg-zap" class="dlg-pessoa"><div class="dlg-topo"><h3>Mensagem para o WhatsApp</h3>
@@ -3217,6 +3218,27 @@ async function revogarQr(p) {
   } catch (e) { falhou(e, "pe-qr-msg"); }
 }
 
+// ⚑ O AVISO NA TROCA DE ESCALA (02/12/2026, o dono: "pode fazer o aviso na troca de escala"). A data
+// "a partir de" vinha HOJE e os dias já batidos do período em aberto continuavam pela escala antiga — foi
+// assim que a "Escritório 4 horas" seguiu dando falta. Antes de gravar, o servidor conta esses dias; havendo,
+// a pergunta oferece valer desde o começo do período em aberto. Devolve a data escolhida, ou null (desistiu).
+async function conferirInicioDaEscala(ids, desde) {
+  let c;
+  try { c = await postar("/erp/api/ponto/escalas/conferir-troca", {colaboradores: ids, vigencia_inicio: desde}); }
+  catch (e) { return desde; }          // sem a conta, segue como antes
+  if (!c.dias) return desde;
+  const r = await perguntar({titulo: "Os dias de antes continuam pela escala antiga",
+    aviso: `${ids.length > 1 ? `${contar(c.pessoas, "pessoa já tem", "pessoas já têm")}` : "Esta pessoa já tem"}
+      <b>${contar(c.dias, "dia batido", "dias batidos")}</b> entre ${dataBR(c.inicio_aberto)} (começo do período
+      em aberto) e ${dataBR(desde)}. Se a escala nova valer só a partir de ${dataBR(desde)}, esses dias continuam
+      julgados pela escala antiga — podem aparecer falta, batida faltando ou hora a menos que não existem.`,
+    campos: [{nome: "desde", rotulo: "A escala nova vale a partir de", tipo: "select", largura: 6, valor: c.inicio_aberto,
+              opcoes: [{valor: c.inicio_aberto, rotulo: `${dataBR(c.inicio_aberto)} — o período em aberto inteiro (recalcula esses dias)`},
+                       {valor: desde, rotulo: `${dataBR(desde)} — manter a data escolhida (os dias de antes ficam como estão)`}]}],
+    textoOk: "Continuar"});
+  return r ? r.desde : null;
+}
+
 async function trocarEscala(p) {
   try {
     if (!ESCALAS_DO_CADASTRO) ESCALAS_DO_CADASTRO = (await api("/erp/api/ponto/escalas")).escalas.filter(e => e.ativo);
@@ -3243,9 +3265,11 @@ async function trocarEscala(p) {
   if (!r) return;
   const escolhida = ESCALAS_DO_CADASTRO.find(e => String(e.id) === r.escala_id);
   const base = null;    // o 12x36 descobre o ciclo pelas batidas (30/10/2026)
+  const desde = await conferirInicioDaEscala([p.id], r.vigencia_inicio);
+  if (!desde) return;
   try {
     await postar(`/erp/api/ponto/pessoas/${p.id}/escala`, {
-      escala_id: Number(r.escala_id), vigencia_inicio: r.vigencia_inicio, ciclo_data_base: base});
+      escala_id: Number(r.escala_id), vigencia_inicio: desde, ciclo_data_base: base});
     await depoisDoCadastro(p.id);
     aviso("dp-msg", "Escala trocada.", "ok");
     if (typeof carregarPessoas === "function") carregarPessoas();
@@ -5060,7 +5084,7 @@ const doUrl = nome => new URLSearchParams(location.search).get(nome);
 
 function atualizarLinksDoEspelho() {
   const comp = els("e-mes").value || mesAtual();
-  els("e-csv").href = `/erp/api/ponto/exportar.csv?competencia=${encodeURIComponent(comp)}`;
+  els("e-csv").href = `/erp/api/ponto/exportar.xlsx?competencia=${encodeURIComponent(comp)}`;
 }
 
 // As obras com batida no mês, e as pessoas: as que bateram na obra escolhida no
@@ -6564,6 +6588,9 @@ function rlColunas() {
     ? [["Tipo", l => l.rotulo], ["Pedidos", l => l.pedidos, "num"], ["Dias no período", l => l.dias, "num"],
        ["Horas abonadas (declaração)", l => hmCelula(l.horas), "num"], ["Pessoas", l => l.pessoas, "num"]]
     : [...pessoa, ["Tipo", l => l.rotulo], ["De", l => dataBR(l.de), "dados"], ["Até", l => dataBR(l.ate), "dados"],
+       // 02/12/2026: o dia trabalhado da compensação — a coluna só aparece quando há compensação na lista
+       ...((RL.linhas || []).some(l => l.trabalhado)
+           ? [["Dia trabalhado (compensação)", l => l.trabalhado ? dataBR(l.trabalhado) : "", "dados"]] : []),
        ["Dias no período", l => l.dias, "num"], ["Horas abonadas", l => hmCelula(l.horas), "num"],
        ["Horário", l => l.periodo || ""], ...(PODE_DP ? [["CID", l => l.cid || ""]] : []),
        ["Lançado por", l => l.lancado_por || ""], ["Aprovado por", l => l.aprovado_por || ""]];
@@ -6604,7 +6631,7 @@ function rlDesenhar() {
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_extras">📄 .ps de horas extras (${t.ps_extras})</button>
-        <button class="btn secundario" type="button" data-fech-baixar="parte">⬇️ Só esta aba (Excel)</button></div>
+</div>
       <div class="barra-acoes" style="margin:0 0 8px">
         <b style="align-self:center">Para a supervisão conferir:</b>
         <button class="btn secundario" type="button" id="fech-sup-imprimir">📋 Horas extras por obra — imprimir (paisagem)</button>
@@ -6643,14 +6670,26 @@ function rlDesenhar() {
       ? ` <button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(l.documento_id, l.sigiloso))}" data-legenda="${escapar(`${l.nome} — ${l.rotulo}`)}">📎</button>` : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`
     : `<div class="vazio"><b>Nada neste período</b>com estes filtros.</div>`;
 }
-function rlCsv() {
+// TODOS OS RELATÓRIOS EM EXCEL, UM BOTÃO SÓ (01/12/2026, o dono: "prefiro que saiam todos os relatórios em Excel (…)
+// não precisa dos dois botões, basta um em Excel"). No fechamento, o Excel completo da parte (as somas por pessoa
+// primeiro); nos outros, as mesmas colunas e linhas da tela, montadas em .xlsx no servidor.
+async function rlCsv() {
+  if (!RL) return;
+  if (RL.tipo === "fechamento")
+    return fechBaixar(RL_VISAO === "supervisao" ? "supervisao" : (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO));
   const cols = rlColunas(), linhas = rlLinhas();
-  const cel = v => { const t = String(v ?? ""); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const texto = [cols.map(c => cel(c[0] || " ")).join(";"), ...linhas.map(l => cols.map(c => cel(c[1](l))).join(";"))].join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["﻿" + texto], {type: "text/csv;charset=utf-8"}));
-  a.download = `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
+  const b = els("rl-csv"), txt = b.textContent; b.disabled = true; b.textContent = "gerando…";
+  try {
+    const resp = await fetch("/erp/api/ponto/relatorios/planilha", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({nome: `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}`, aba: RL.tipo,
+        titulo: `${(els("rl-tipos").querySelector("input:checked")?.closest("label")?.innerText || RL.tipo).trim()} — ${dataBR(RL.de)} a ${dataBR(RL.ate)}`,
+        colunas: cols.map(c => c[0] || ""), linhas: linhas.map(l => cols.map(c => String(c[1](l) ?? "")))})});
+    if (!resp.ok) { let m = "não deu para gerar a planilha"; try { m = (await resp.json()).erro || m; } catch (e) { /* */ } throw new Error(m); }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await resp.blob()); a.download = `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { aviso("mensagem", escapar(e.message), "erro"); }
+  finally { b.disabled = false; b.textContent = txt; }
 }
 function rlImprimir() {
   const cols = rlColunas(), linhas = rlLinhas();
@@ -8050,6 +8089,7 @@ function desenharPessoasDaQualidade() {
   els("q-limite").innerHTML = `Limite de ajustes: <b>${QUAL.limite_ajustes} por mês</b> — acima dele, a pessoa ganha o aviso
     “muitos ajustes”. Todo ajuste tira 5 pontos, desde o primeiro.${PODE_CONFIGURAR ? ` <button class="link-btn" type="button" id="q-mudar-limite">mudar</button>` : ""}`;
   if (els("q-mudar-limite")) els("q-mudar-limite").onclick = mudarLimite;
+  desenharJanelasDoRanking();
   // "Precisam de atenção": os menores pontos primeiro; quem não teve dia de trabalho, no fim.
   const lista = Q_ORDEM === "atencao"
     ? [...QUAL.pessoas].sort((a, b) => (a.pontos ?? 101) - (b.pontos ?? 101)) : [...QUAL.pessoas];
@@ -8069,6 +8109,45 @@ function desenharPessoasDaQualidade() {
         : `<span class="suave">nenhum</span>`}
         <small>${eloEspelho(p.id, QUAL.competencia)}</small></td></tr>`).join("")}</tbody></table>`
     : `<div class="cartao-dica">Ninguém com dia de trabalho no mês.</div>`;
+}
+
+// HORÁRIOS DESCONSIDERADOS NO RANKING (09/12/2026, o dono: "no dia 11/11, a primeira batida, houve um problema no
+// sistema (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) eu determinar: essa batida aqui
+// desconsidera do ranking. E isso seria replicado para todo mundo"). Só o ranking: a folha não muda.
+let Q_JANELAS = null;
+async function desenharJanelasDoRanking() {
+  if (Q_JANELAS === null) { try { Q_JANELAS = (await api("/erp/api/ponto/qualidade/janelas")).janelas || []; } catch (e) { Q_JANELAS = []; } }
+  const linhas = Q_JANELAS.map(j => `<span class="etq" style="display:inline-block; margin:2px 4px 2px 0">
+      ${dataBR(j.data).slice(0, 5)} das ${escapar(j.de)} às ${escapar(j.ate)} — ${escapar(j.motivo)}
+      ${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-q-janela-tirar="${escapar(j.id)}" title="voltar a contar">✕</button>` : ""}</span>`).join("");
+  els("q-janelas").innerHTML = `⏸️ <b>Horários desconsiderados no ranking</b>
+    <small class="suave">(falha do sistema: dentro deles, batida faltando, ajuste, foto e batida fora da obra não contam para ninguém — a folha não muda)</small>
+    ${PODE_CONFIGURAR ? ` <button class="link-btn" type="button" id="q-janela-nova">＋ desconsiderar um horário…</button>` : ""}
+    <div>${linhas || `<span class="suave">nenhum</span>`}</div>`;
+  if (els("q-janela-nova")) els("q-janela-nova").onclick = novaJanelaDoRanking;
+  els("q-janelas").querySelectorAll("[data-q-janela-tirar]").forEach(b => b.onclick = async () => {
+    if (!confirm("Voltar a contar este horário no ranking?")) return;
+    try { Q_JANELAS = (await postar(`/erp/api/ponto/qualidade/janelas/${encodeURIComponent(b.dataset.qJanelaTirar)}/remover`, {})).janelas;
+          await carregarQualidade(); }
+    catch (e) { falhou(e); }
+  });
+}
+async function novaJanelaDoRanking() {
+  const r = await perguntar({titulo: "Desconsiderar um horário no ranking",
+    aviso: "Para uma falha do sistema que atrapalhou a batida de muita gente: dentro do horário, <b>para todo mundo</b>, a batida que " +
+           "faltou, o ajuste pedido, a batida incluída por ajuste, a foto e a batida fora da obra <b>não contam no ranking</b>. " +
+           "A folha não muda: a batida que faltou continua faltando até alguém ajustar. O ranking do mês é refeito em seguida.",
+    campos: [{nome: "data", rotulo: "Dia", tipo: "date", obrigatorio: true, largura: 2},
+             {nome: "de", rotulo: "Das", exemplo: "06:00", valor: "06:00", obrigatorio: true, largura: 2},
+             {nome: "ate", rotulo: "Às", exemplo: "08:30", valor: "08:30", obrigatorio: true, largura: 2},
+             {nome: "motivo", rotulo: "O que aconteceu", tipo: "textarea", obrigatorio: true, largura: 6,
+              exemplo: "ex.: falha do sistema na entrada de 11/11 — o aplicativo não abriu para várias obras"}],
+    textoOk: "Desconsiderar"});
+  if (!r) return;
+  try { Q_JANELAS = (await postar("/erp/api/ponto/qualidade/janelas", {data: r.data, de: r.de, ate: r.ate, motivo: r.motivo})).janelas;
+        aviso("mensagem", "Horário desconsiderado no ranking. Os números abaixo já saem sem ele.", "ok");
+        await carregarQualidade(); }
+  catch (e) { falhou(e); }
 }
 
 async function mudarLimite() {
@@ -8421,7 +8500,8 @@ function epContar() {
 async function epAplicar() {
   const escala = (ESCALAS || []).find(e => String(e.id) === els("ep-nova").value);
   if (!escala || !EP_MARCADAS.size) return;
-  const desde = els("ep-desde").value;
+  const desde = await conferirInicioDaEscala([...EP_MARCADAS], els("ep-desde").value);
+  if (!desde) return;
   let base = null;
   const campos = [];
   const r = await perguntar({titulo: `Aplicar a escala ${escapar(escala.nome)} — ${contar(EP_MARCADAS.size, "pessoa", "pessoas")}`,

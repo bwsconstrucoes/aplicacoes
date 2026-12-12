@@ -224,13 +224,20 @@ CONTRATOS_EXPERIENCIA = (
 # tinha valor e passou a "não recebe" não pode mandar o número velho para a
 # folha, porque do outro lado não há nada que o barre.
 _SEM_AUXILIO = ""
+# ⚑ 04/12/2026 — "MÊS" VIROU "VALOR ÚNICO MENSAL". Ele: *"ela gera confusão,
+# porque a gente tem a outra que é mensal (…) Valor Único Mensal."* Só o NOME
+# muda: o código guardado no banco continua MES, então nenhuma ficha precisa
+# ser reescrita — todas as que tinham "Mês" passam a mostrar o nome novo. A
+# folha do Análise de SPs aceita as duas palavras (`folha_auxilio.valor_fechado`),
+# porque meses já guardados lá foram gerados com "Mês".
+VALOR_UNICO_MENSAL = "Valor Único Mensal"
 CATEGORIA_ALIMENTACAO_PARA_FOLHA = {
     "SEG_QUI": "Segunda à Quinta", "SEG_SEX": "Segunda à Sexta",
-    "MENSAL": "Mensal", "MES": "Mês",
+    "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     "NAO_RECEBE": _SEM_AUXILIO,
 }
 CATEGORIA_TRANSPORTE_PARA_FOLHA = {
-    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": "Mês",
+    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     "SEG_E_SEX": "Segunda e Sexta", "VALE_TRANSPORTE": "Vale Transporte",
     "DIARIO_E_VT": "Diário e Vale Transporte", "VEICULO": "Veículo",
     "MOTOCICLETA": "Motocicleta", "BICICLETA": "Bicicleta",
@@ -249,7 +256,7 @@ NAO_RECEBE = "NAO_RECEBE"
 CATEGORIAS_ALIMENTACAO = ("SEG_QUI", "SEG_SEX", "MENSAL", "MES", NAO_RECEBE)
 CATEGORIA_ALIMENTACAO_ROTULOS = {
     "SEG_QUI": "Segunda à quinta", "SEG_SEX": "Segunda à sexta",
-    "MENSAL": "Mensal", "MES": "Mês",
+    "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     NAO_RECEBE: "Não recebe",
 }
 # ⚑ "MES" ENTROU EM 15/11/2026, para o transporte ter o mesmo vocabulário da
@@ -275,7 +282,7 @@ CATEGORIAS_TRANSPORTE = ("DIARIO", "MENSAL", "MES", "SEG_E_SEX",
 # apenas das caixinhas de cadastro NOVO.
 CATEGORIAS_TRANSPORTE_FORA_DE_USO = ("CARTAO",)
 CATEGORIA_TRANSPORTE_ROTULOS = {
-    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": "Mês",
+    "DIARIO": "Diário", "MENSAL": "Mensal", "MES": VALOR_UNICO_MENSAL,
     "SEG_E_SEX": "Segunda e sexta",
     "VALE_TRANSPORTE": "Vale-transporte", "DIARIO_E_VT": "Diário e vale-transporte",
     "VEICULO": "Veículo", "MOTOCICLETA": "Motocicleta", "BICICLETA": "Bicicleta",
@@ -1323,8 +1330,31 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
         raise ErroValidacao("Informe a partir de quando o vínculo novo vale.")
     atual = vinculo_aberto(s, c.id)
     if atual is None:
-        raise ErroValidacao(
-            f"{c.nome} não tem vínculo aberto. Use a readmissão em vez da troca.")
+        # ⚑ 10/12/2026 — SDP-000105, "Assinar Carteira de Prestador": a
+        # pessoa trabalhava como prestador, mas veio pela importação (Pipefy,
+        # planilha) e o HISTÓRICO de vínculos nunca foi criado — só o cadastro
+        # diz que ela está ativa. A troca recusava com "use a readmissão", e o
+        # DP não tinha como entender: a pessoa não saiu. Mesma solução que
+        # `continuar_como_prestador` já usa: o vínculo de hoje nasce aqui, a
+        # partir do cadastro. Desligado de verdade continua indo à readmissão.
+        if c.situacao in ("DESLIGADO", "CANCELADO") or (
+                c.demissao is not None and ja_saiu(c.demissao)):
+            raise ErroValidacao(
+                f"{c.nome} está desligado"
+                + (f" desde {c.demissao:%d/%m/%Y}" if c.demissao else "")
+                + ". Para voltar com outro vínculo, use a readmissão.")
+        atual = ColaboradorVinculo(
+            colaborador_id=c.id, vinculo=c.vinculo or "PRESTADOR",
+            tipo_contrato=c.tipo_contrato, empresa_id=c.empresa_id,
+            cnpj_admissao=c.cnpj_admissao, cargo_id=c.cargo_id,
+            convencao_id=c.convencao_id, obra_id=c.obra_id, salario=c.salario,
+            matricula=c.matricula,
+            admissao=(c.admissao or c.data_inicio
+                      or inicio - timedelta(days=1)),
+            motivo="vínculo de antes da importação, guardado na troca",
+            usuario_id=usuario.id if usuario else None)
+        s.add(atual)
+        s.flush()
     if atual.vinculo == destino:
         raise ErroValidacao(
             f"{c.nome} já está como {VINCULO_ROTULOS.get(destino, destino)}.")
@@ -1332,7 +1362,6 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
         raise ErroValidacao(
             f"O vínculo atual começou em {atual.admissao:%d/%m/%Y}. O novo precisa "
             "começar depois disso.")
-    from datetime import timedelta
     atual.demissao = inicio - timedelta(days=1)
     # ⚑ "passou a TER VÍNCULO X" (17/11/2026): com o rótulo encurtado para
     # "CTPS", a frase antiga virava "passou a CTPS", que não se lê. A palavra é
@@ -1357,6 +1386,17 @@ def trocar_vinculo(s: Session, colaborador_id: int, dados: dict[str, Any],
     c.admissao = inicio
     if novo.salario:
         c.salario = novo.salario
+    # ⚑ 04/12/2026: o vínculo novo levava empresa, cargo, convenção, obra e
+    # matrícula só para o HISTÓRICO, e o cadastro da pessoa ficava com os de
+    # antes (no prestador, quase sempre vazios). O pedido de Assinatura de CTPS
+    # lê o cadastro — e recusava por "falta cargo, empresa de registro". A
+    # operadora do DP: "assinar carteira de prestador não tá criando o pedido
+    # à contabilidade". O que o vínculo novo diz passa a valer no cadastro.
+    for campo in ("empresa_id", "cnpj_admissao", "cargo_id", "convencao_id",
+                  "obra_id", "matricula"):
+        valor = getattr(novo, campo, None)
+        if valor not in (None, ""):
+            setattr(c, campo, valor)
     s.flush()
     registrar_evento(s, "colaborador", c.id, "VINCULO_TROCADO",
                      {"de": atual.vinculo, "para": destino, "desde": str(inicio)},
@@ -1678,6 +1718,8 @@ def ficha(s: Session, colaborador_id: int) -> dict[str, Any]:
                         else float(v) if isinstance(v, Decimal) else v)
     dados["cargo"] = cargos.get(c.cargo_id or 0, "")
     dados["convencao"] = convs.get(c.convencao_id or 0, "")
+    # 10/12/2026: "Seguro de vida?" (migração 144) — fora do ORM, ver `tem_seguro_vida`.
+    dados["seguro_vida"] = tem_seguro_vida(s, c.id)
     dados["dependentes"] = [{
         "id": d.id, "nome": d.nome, "parentesco": d.parentesco,
         "parentesco_rotulo": PARENTESCO_ROTULOS.get(d.parentesco, d.parentesco),
@@ -2262,7 +2304,13 @@ def para_folha(s: Session, *, so_ativos: bool = True,
 # dela."* O nome brigava com a tela "Solicitações", e a posição contava a
 # história ao contrário: o registro da carteira vem ANTES de concluir.
 ETAPAS = ("CADASTRO_INICIAL", "CONTRATO_A_ASSINAR", "NA_CONTABILIDADE",
-          "CONCLUIDO", "AFASTADO", "DESLIGADO", "CANCELADO")
+          "CONCLUIDO", "DESATIVAR", "AFASTADO", "DESLIGADO", "CANCELADO")
+# ⚑ "DESATIVAR" (10/12/2026), logo depois de Concluído — pedido dele: *"a gente
+# corriqueiramente identifica colaboradores que deixaram de trabalhar,
+# simplesmente não estão mais indo trabalhar, e não foi solicitado
+# desligamento, eles simplesmente sumiram."* É a fila de quem precisa ser
+# desligado. A pessoa CONTINUA ATIVA (situação ATIVO): o desligamento de
+# verdade ainda não aconteceu, e o seguro de vida a mostra em destaque.
 # ⚑ OS NOMES PERDERAM A PALAVRA "CADASTRO" em 16/11/2026, por pedido dele:
 # *"por exemplo, cadastro inicial. Aí tem cadastro concluído. Mas as outras
 # você não utilizou cadastro. Enfim, eu acho que esse nome cadastro pode ser
@@ -2291,6 +2339,7 @@ ETAPA_ROTULOS = {
     # para ganhar zero — ninguém vê o código, só o rótulo. Quem ler
     # "NA_CONTABILIDADE" no banco está lendo "Solicitações".
     "NA_CONTABILIDADE": "Contabilidade",
+    "DESATIVAR": "Desativar",
     "AFASTADO": "Afastado",
     "DESLIGADO": "Desligado",
     "CANCELADO": "Cancelado",
@@ -2387,6 +2436,7 @@ ETAPA_O_QUE_FAZER = {
     "CONCLUIDO": "Nada pendente.",
     "NA_CONTABILIDADE": "Solicitação em aberto: a contabilidade está tratando, "
                         "ou é alguém que já saiu com o cadastro por finalizar.",
+    "DESATIVAR": "Deixou de vir trabalhar sem pedir desligamento: desligar.",
     "AFASTADO": "Acompanhar o afastamento; a pessoa continua cadastrada.",
     "DESLIGADO": "Pessoa fora da folha.",
     "CANCELADO": "Cadastro abandonado antes de virar gente na empresa.",
@@ -2412,8 +2462,9 @@ ETAPAS_SEGUINTES = {
     "CADASTRO_INICIAL": ("CONTRATO_A_ASSINAR", "NA_CONTABILIDADE", "CONCLUIDO",
                          "CANCELADO"),
     "CONTRATO_A_ASSINAR": ("CONCLUIDO", "NA_CONTABILIDADE", "CANCELADO"),
-    "CONCLUIDO": ("NA_CONTABILIDADE", "AFASTADO", "DESLIGADO",
+    "CONCLUIDO": ("NA_CONTABILIDADE", "DESATIVAR", "AFASTADO", "DESLIGADO",
                   "CADASTRO_INICIAL"),
+    "DESATIVAR": ("DESLIGADO", "CONCLUIDO"),
     "NA_CONTABILIDADE": ("CONCLUIDO", "AFASTADO", "DESLIGADO", "CANCELADO"),
     "AFASTADO": ("CONCLUIDO", "DESLIGADO"),
     # Readmissão não é mudança de etapa: é vínculo novo (ver `readmitir`), e ela
@@ -2462,6 +2513,7 @@ SITUACAO_DA_ETAPA = {
     "EM_CONFERENCIA": "ATIVO",     # etapa antiga, mantida para histórico
     "CONTRATO_A_ASSINAR": "ATIVO",
     "CONCLUIDO": "ATIVO",
+    "DESATIVAR": "ATIVO",          # ainda não foi desligado de verdade
     "NA_CONTABILIDADE": "ATIVO",
     "AFASTADO": "AFASTADO",
     "DESLIGADO": "DESLIGADO",
@@ -2529,7 +2581,7 @@ def _o_que_impede_concluir(s: Session, c: Colaborador) -> str:
 
 def mover_etapa(s: Session, colaborador_id: int, para: str,
                 usuario: Optional[Usuario], *, motivo: str = "",
-                automatico: bool = False) -> Colaborador:
+                automatico: bool = False, sem_travas: bool = False) -> Colaborador:
     """Move o cadastro de etapa, guardando de onde veio.
 
     Recusa o salto que a lista de etapas seguintes não prevê — é o que impede
@@ -2581,7 +2633,10 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # desligado (pedido da própria pessoa, fim de contrato, justa causa).
     # Travar isso prenderia gente num limbo — e a estabilidade, que é o que
     # pesa de verdade, é AVISO na tela do desligamento, não trava.
-    if not automatico:
+    # `sem_travas`: a mudança EM LOTE do administrador (10/12/2026) — "só mudar a
+    # fase, sem processo". Quem chama (`etapa_em_lote`) já recusou entrar em
+    # Afastado e sair de afastamento em curso; o resto passa, registrado.
+    if not (automatico or sem_travas):
         from app.apps.erp.core.cadastros import afastamentos as svc_afast
         if para == "AFASTADO":
             raise ErroValidacao(
@@ -2601,7 +2656,7 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # recusa do registro formal ("falta o pedido de Assinatura de CTPS") — uma
     # frase verdadeira e inútil, porque o caminho dessa pessoa não é concluir,
     # é registrar o retorno. A recusa que ensina o caminho tem de vir primeiro.
-    if para == "CONCLUIDO" and not automatico:
+    if para == "CONCLUIDO" and not (automatico or sem_travas):
         falta = _o_que_impede_concluir(s, c)
         if falta:
             raise ErroValidacao(falta)
@@ -2918,3 +2973,49 @@ def remover_cadastro(s: Session, colaborador_id: int,
             f"{nome} não pode ser apagada: ainda há registro ligado a ela no "
             "sistema. Me mande este recado que eu descubro o que é.")
     return {"nome": nome, "cpf": cpf, "levou_junto": levou}
+
+
+# ---------------------------------------------------------------------------
+# ⚑ "SEGURO DE VIDA?" (10/12/2026, migração 144). Ele: *"dentro do cadastro do
+# funcionário, exista um campo que pergunte Seguro de Vida? Daí eu possa colocar
+# Não e essa pessoa não aparecer na lista de seguro. Todo cadastro poderia
+# registrar com Sim."* Fora do ORM de propósito (ver o .sql): sem a coluna, vale
+# SIM e nada quebra.
+# ---------------------------------------------------------------------------
+_coluna_seguro: dict[str, bool] = {}
+
+
+def tem_coluna_seguro(s: Session) -> bool:
+    if not _coluna_seguro.get("existe"):
+        _coluna_seguro["existe"] = s.execute(text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' "
+            "AND table_name = 'colaboradores' AND column_name = 'seguro_vida'")).first() is not None
+    return _coluna_seguro["existe"]
+
+
+def tem_seguro_vida(s: Session, colaborador_id: int) -> bool:
+    if not tem_coluna_seguro(s):
+        return True
+    v = s.execute(text("SELECT seguro_vida FROM colaboradores WHERE id = :i"),
+                  {"i": colaborador_id}).scalar()
+    return True if v is None else bool(v)
+
+
+def gravar_seguro_vida(s: Session, colaborador_id: int, valor: Any,
+                       usuario: Optional[Usuario] = None) -> None:
+    from app.apps.erp.core.comum.auditoria import ErroValidacao as _Erro
+    if not tem_coluna_seguro(s):
+        raise _Erro("Falta aplicar a atualização do banco (144) para gravar o "
+                    "“Seguro de vida?” — Configurações › Aplicar atualizações do banco.")
+    if valor is None or str(valor).strip() == "":
+        return                      # "—" na caixinha: não mexe
+    novo = str(valor).strip().lower() not in ("0", "false", "nao", "não", "n")
+    antes = tem_seguro_vida(s, colaborador_id)
+    if novo == antes:
+        return
+    s.execute(text("UPDATE colaboradores SET seguro_vida = :v WHERE id = :i"),
+              {"v": novo, "i": colaborador_id})
+    registrar_evento(s, "colaborador", colaborador_id, "ALTERADO",
+                     {"mudou": [{"campo": "seguro_vida", "de": "Sim" if antes else "Não",
+                                 "para": "Sim" if novo else "Não"}]},
+                     usuario.id if usuario else None)

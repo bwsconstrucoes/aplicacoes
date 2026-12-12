@@ -85,8 +85,18 @@ def test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa(app, mundo, banco):
         return (f"{d:%Y-%m}" if d.day <= 25
                 else f"{(d.replace(day=28) + dt.timedelta(days=4)):%Y-%m}")
 
+    # ⚠️ SEM SEXTA, e isto é bomba-relógio desarmada em 07/12/2026. A escala
+    # da obra é 07:00–12:00 · 13:00–17:00 de segunda a quinta (9 h) e mais
+    # curta na SEXTA. O teste bate 7, 11, 12 e 17 em três dias e espera que
+    # dois deles saiam como dia NORMAL (`trab_dias`) — numa sexta, as mesmas
+    # batidas viram 1 h de hora extra e o dia vai para `he_dias`.
+    #
+    # Nada no código mudou: só o calendário. Enquanto "os últimos dias de
+    # trabalho" não caíam numa sexta, o teste passava. Em 07/12 caiu, e deu
+    # `KeyError: '2026-12-04'` — um dia que existia, mas na lista errada.
     por_competencia: dict[str, list] = {}
-    for d in dias_de_trabalho_antes(banco, hoje, quantos=30, limite=70):
+    for d in dias_de_trabalho_antes(banco, hoje, quantos=30, limite=70,
+                                    dias_da_semana=(0, 1, 2, 3)):
         por_competencia.setdefault(_competencia(d), []).append(d)
     comp = next((c for c in sorted(por_competencia, reverse=True)
                  if len(por_competencia[c]) >= 4), None)

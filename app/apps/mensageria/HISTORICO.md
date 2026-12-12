@@ -7,6 +7,173 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 10/12/2026 — cópias para o grupo "uns chegam, outros não": três causas, consertadas
+
+Ele: *"no grupo que a gente criou (…) não chega tudo. Uns chegam, outros não
+chegam."* E nada aparecia em Enviadas para os que não chegavam.
+
+1. **A cópia morria junto com o processo.** A baixa pela tela de Comprovantes
+   do Análise de SPs roda em `analisesps/executar_sync.py`, um processo
+   separado que ENCERRA ao fim do lote. A cópia saía numa thread de fundo
+   ("para não atrasar a baixa") e morria com ele, antes de registrar qualquer
+   coisa. Chegavam as do meio do lote, sumiam as do fim. **Conserto:** a cópia
+   sai NA HORA, dentro da baixa (`encaminhar` deixou de usar thread). Custo:
+   alguns segundos por destinatário, a mesma espera do aviso a quem pediu a SP.
+2. **SP paga em mais de um comprovante** (parcelas): a trava contra repetição
+   era por SP, e o segundo comprovante nunca era copiado. **Conserto:** a
+   trava passou a ser por SP + impressão digital do PDF (`comprovante=`).
+   O mesmo PDF processado de novo continua não repetindo.
+3. **Centro de custo que não vira obra** ficava sem cópia e sem rastro.
+   **Conserto:** fica anotado (os 40 mais recentes, no parâmetro
+   `comprovantes.sem_obra`) e aparece na aba Encaminhar comprovantes, em
+   "Centros de custo que não viraram obra". Se lá aparecer o centro de uma obra
+   que tem grupo, o código da obra no ERP está diferente.
+
+De passagem: um destinatário com erro não impede mais os outros (cada envio
+tem a própria proteção).
+
+**Não verificado com uma baixa real.** A prova é o próximo lote: os
+comprovantes do FIM do lote também têm de chegar ao grupo.
+
+## 09/12/2026 — quem pede a SP não recebia a "Informação de Pagamento"; e o teste vermelho resolvido
+
+**O relato:** um colaborador *"recebe msg do telegram, mas não recebe a
+informação de pagamento das SPs"*.
+
+**A causa, que vale para TODOS e não só para ele:** a tela de Comprovantes do
+Análise de SPs faz a baixa com `enviar_whatsapp: False` desde 13/09/2026. O
+motivo escrito era "mandar mensagem para fornecedor é efeito para fora da
+empresa", e a premissa estava errada: a "Informação de Pagamento" vai para
+QUEM PEDIU A SP ("Responsável pela Solicitação" do card) e para o requerente,
+gente da BWS. Com a baixa feita por essa tela, ninguém era avisado, nem pelo
+Telegram, que é o espelho dentro do mesmo envio.
+
+**Conserto:** a opção passou a `True` em `analisesps/comprovantes.py` (outra
+área, registrado no histórico dela). O canal é o de sempre da baixa: Telegram;
+o WhatsApp só se `NOTIFICAR_WHATSAPP` estiver ligada no Render (hoje está `0`).
+Não foi verificado com uma baixa real.
+
+**Ficou de fora, e é custo (relatado ao dono, não mexido, porque é da área
+BaixaBradesco):** quando quem pediu NÃO tem Telegram, a falha vai para a fila
+de novas tentativas da baixa, que mora numa PLANILHA do Google. São uma linha
+escrita e até 5 novas tentativas, cada uma atualizando a planilha. Falta de
+cadastro no Telegram não se resolve tentando de novo; é cota do Google gasta à
+toa. A fila já teve 1.943 linhas (08/10/2026).
+
+**O teste vermelho de 03/12** (recado do chat da Emissão de NFS-e):
+`test_teste_de_envio_valida_canal_e_telefone`. Fiz a leitura 2 sugerida por
+ele: menos de 5 algarismos não é telefone nem ID de Telegram, então a rota
+recusa pelo FORMATO antes de consultar o banco. Conserta o teste (que dependia
+da ordem da suíte) e a produção (banco fora + valor errado dava "erro
+interno").
+
+---
+
+## 02/12/2026 (tarde) — a cópia NÃO SAÍA pela tela de Comprovantes do Análise de SPs; e o "Enviar ao grupo"
+
+**O defeito, achado pelo dono no primeiro uso:** grupo cadastrado, teste
+chegou, comprovante baixado e pago, e nenhuma cópia, nem registro dela em
+Enviadas. **Ele suspeitou do nome da obra (ERP com nome + objeto, Análise de SPs
+só com o código). Não era isso.** A tela de Comprovantes do Análise de SPs
+manda a baixa com `enviar_whatsapp: False` (de propósito: não manda mensagem a
+fornecedor). E a cópia estava pendurada DENTRO da fase do WhatsApp, então não
+rodava. Sem rodar, não registrava nada, e por isso Enviadas estava vazia.
+
+**Conserto:**
+- A cópia virou a **fase 6** da baixa: roda para toda SP confirmada, com
+  qualquer valor de `enviar_whatsapp`.
+- **A obra também vem do centro de custo da SPsBD** (o código, como o Análise
+  de SPs usa), além do card do Pipefy. Na baixa "só na planilha" o card nem é
+  lido. A célula da SPsBD pode ter várias obras ("A, B", ";" ou "/"), e o
+  separador é o mesmo do Análise de SPs.
+- A descrição da mensagem cai para a da SPsBD quando o card não foi lido.
+
+**"Enviar ao grupo" a partir do registro pago** (pedido dele, mesmo dia). O
+BOTÃO é do Análise de SPs, e o dono leva a instrução ao chat dele. O ENVIO é
+daqui:
+- `comprovantes.quem_recebe(centros)`: com a lista vazia, o botão não aparece;
+- `comprovantes.enviar_agora(sp=, centros=, mensagem=, arquivo_url=, por=)`:
+  manda já, inclusive para quem já recebeu, e devolve o resultado por
+  destinatário;
+- o texto vem de `baixabradesco.zapi.texto_informacao_de_pagamento(...)`, um
+  lugar só para a baixa, a cópia e o botão.
+
+## 02/12/2026 — ENCAMINHAR COMPROVANTES: a cópia do comprovante para quem acompanha a obra (migração 135)
+
+Ele: *"para algumas obras específicas, eu gostaria de que toda vida que fosse
+encaminhado um comprovante (…) esse comprovante também fosse enviado pelo
+WhatsApp para um determinado grupo."* Três jeitos de receber, como ele
+descreveu: **colaborador do cadastro** (Telegram ou WhatsApp, escolhido na
+busca), **pessoa de fora** (nome e telefone, só WhatsApp) e **grupo do
+WhatsApp** (nome e o ID do grupo).
+
+**Decisões (com o motivo):**
+- **Cadastro POR DESTINATÁRIO, com as obras dele.** Recomendação aceita: "este
+  grupo acompanha as obras A e B" é como se pensa na prática. A tela filtra por
+  obra para responder "quem recebe da obra A?".
+- **A obra vem do CENTRO DE CUSTO da SP** (o texto do card do Pipefy, campos
+  "Centro de Custo 1–5"): pelo código da obra, pelo nome igual ou por um pedaço
+  do nome. O pedaço só vale com 6 letras ou mais e se apontar UMA obra. Centro
+  de custo que não vira obra = sem cópia.
+- **Uma mensagem por destinatário**: o PDF com o texto do pagamento na legenda.
+  O responsável recebe duas (texto + PDF); a cópia gasta metade do teto do
+  WhatsApp e não enche o grupo.
+- **O texto é EXATAMENTE o do responsável**: a baixa passou a montá-lo numa
+  função só (`baixabradesco/zapi.dados_do_pagamento`). Se ele ajustar o texto,
+  muda para os dois. ⚠️ A linha "Solicitante" leva o telefone de quem pediu a
+  SP, e ele vai para o grupo junto. Mostrado na tela e dito a ele.
+- **Não passa pelo `notificador.notificar`**, porque ele deixa só dígitos no
+  destino e o ID do grupo termina em "-group". Usa as peças de baixo, com o
+  mesmo registro, o mesmo teto e a mesma trava de desligados.
+- **Interruptor:** o tipo "Cópia de comprovante para a obra" (Tipos e canais),
+  nascendo "Telegram ou WhatsApp". Desligado para tudo. O canal de cada
+  destinatário é o do cadastro. Depende também do WhatsApp ligado na tela.
+- **Sem cópia repetida:** `comprovante_copias` guarda (SP, destinatário).
+  Processar o mesmo comprovante de novo não manda de novo.
+- **Botão "testar"** em cada destinatário: manda um texto de teste pelo mesmo
+  caminho. É o jeito de saber se o ID do grupo está certo e se o número da BWS
+  está no grupo.
+- **Quando sai:** no mesmo momento em que a baixa manda o comprovante ao
+  responsável (fase 5 da baixa, `enviar_whatsapp` ligado no pedido do Make),
+  em segundo plano. Nunca atrasa nem derruba a baixa. Sai mesmo se o
+  responsável não tiver telefone.
+
+**Sobre o bloqueio do WhatsApp**, a leitura dele: o que mais bloqueia é
+mandar para desconhecido que nunca interagiu. Grupo em que o número da BWS
+está é "conhecido". Ele vai aumentar o teto por hora e por dia.
+
+**Descobrir o ID do grupo** (pergunta dele no mesmo dia: *"antigamente eu
+utilizava um webhook do make.com (…) tem outra forma de eu descobrir o ID do
+grupo?"*). O robô do WhatsApp (webhook "ao receber" do Z-API →
+`/api/chatbot/webhook`) IGNORA mensagem de grupo, de propósito, para não
+responder no grupo. Por isso o ID não aparece por ali. O botão **"Grupos do
+número da BWS"** pergunta ao Z-API as conversas do número (`GET /chats`, até 5
+páginas de 200) e lista só os grupos, com "usar", que já preenche nome e ID.
+Uma ida ao Z-API por clique. ⚠️ **Não verificado contra o Z-API de verdade:**
+o formato da resposta foi suposto (lista com `phone`/`name`/`isGroup`). Se
+vier diferente, a tela mostra o erro em vez de inventar.
+
+**Custo:** por comprovante, algumas leituras do banco (centros → obras →
+destinatários). Por destinatário, UMA mensagem. Obra sem destinatário não
+custa nada além da leitura.
+
+**Arquivos de outras áreas tocados:** `baixabradesco/zapi.py` (o texto foi
+para `dados_do_pagamento`, sem mudar uma letra) e `baixabradesco/core.py` (uma
+chamada protegida depois do envio ao responsável). Migração 135 (sequência
+comum do ERP).
+
+### Pendente AGORA
+1. ✔ Publicado em 02/12/2026 (~13h35 UTC), depois da publicação do chat do DP,
+   como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
+2. Cadastrar os grupos e usar **testar** em cada um.
+3. Ele aumentar o teto do WhatsApp (Tipos e canais).
+4. ✔ **Verificado em produção em 02/12/2026:** depois da correção da fase 6,
+   o dono confirmou "deu certo", ou seja, a cópia do comprovante chegou ao grupo
+   pelo Z-API. A lista "Grupos do número da BWS" também funcionou com o Z-API de
+   verdade (foi por ela que ele cadastrou o grupo).
+5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
+   ali: a regra é por obra do ERP e serve igual.
+
 ## 01/12/2026 — O CONTRACHEQUE DO 13º NOS DOIS ROBÔS
 
 Ele: *"Quero que os robôs de contracheque (Telegram e WhatsApp) entreguem o

@@ -145,6 +145,125 @@ def gravar_limite(conn: Connection, valor, por: str) -> int:
 
 
 # ---------------------------------------------------------------------------
+# HORÁRIOS DESCONSIDERADOS NO RANKING (09/12/2026, o dono: "no dia 11/11, a primeira batida, houve um problema no
+# sistema de ponto (…) isso acaba afetando o ranking (…) tem que estar nivelado para todo mundo (…) alguma forma de
+# eliminar do ranking um determinado dia e hora (…) e se em algum outro momento houver algum problema do tipo, eu
+# determinar: essa batida aqui desconsidera do ranking. E isso seria replicado para todo mundo").
+#
+# Uma JANELA é um dia e um intervalo de horas (11/11, das 06:00 às 08:30). Dentro dela, para TODO MUNDO, nada conta
+# no ranking: a batida que devia ter sido batida e faltou, o ajuste pedido para aquele horário, a batida incluída por
+# ajuste, a foto que não saiu e a batida fora da obra. O dia em que SÓ isso deu errado conta como dia em dia. Vale só
+# para a qualidade e o ranking — a FOLHA não muda (a falta continua falta até alguém ajustar). Guardadas em
+# `ponto.parametros` (sem migração); mudar uma refaz o ranking guardado do mês dela.
+# ---------------------------------------------------------------------------
+PARAMETRO_JANELAS = "qualidade.janelas_desconsideradas"
+
+
+def _hhmm_para_min(texto) -> int:
+    from ..erros import ErroDeValidacao
+    try:
+        h, m = (int(x) for x in str(texto).strip().split(":")[:2])
+        assert 0 <= h <= 23 and 0 <= m <= 59
+    except (ValueError, AssertionError, TypeError):
+        raise ErroDeValidacao(f"hora ilegível: {texto!r} (use HH:MM)", campo="hora") from None
+    return h * 60 + m
+
+
+def janelas(conn: Connection) -> list[dict]:
+    """As janelas cadastradas, da mais recente para a mais antiga."""
+    import json
+    try:
+        lista = json.loads(parametros.ler(conn, PARAMETRO_JANELAS, "[]") or "[]")
+    except ValueError:
+        lista = []
+    return sorted([j for j in lista if isinstance(j, dict) and j.get("data")],
+                  key=lambda j: (j["data"], j.get("de") or ""), reverse=True)
+
+
+def _gravar_janelas(conn: Connection, lista: list[dict], por: str) -> None:
+    import json
+    parametros.gravar(conn, PARAMETRO_JANELAS, json.dumps(lista, ensure_ascii=False), por)
+    esquecer()
+
+
+def _refazer_ranking_do_mes(conn: Connection, data: str, por: str) -> None:
+    """O ranking guardado do mês da janela fica vencido: a linha que calcula refaz na próxima volta."""
+    from . import ranking
+    parametros.gravar(conn, ranking.CHAVE.format(str(data)[:7]), "", por)
+
+
+def incluir_janela(conn: Connection, *, data, de, ate, motivo: str, por: str) -> list[dict]:
+    from ..erros import ErroDeValidacao
+    import uuid
+    try:
+        dia = dt.date.fromisoformat(str(data)[:10])
+    except ValueError:
+        raise ErroDeValidacao("data ilegível (AAAA-MM-DD)", campo="data") from None
+    m_de, m_ate = _hhmm_para_min(de), _hhmm_para_min(ate)
+    if m_ate <= m_de:
+        raise ErroDeValidacao("a hora final tem de ser depois da inicial", campo="ate")
+    motivo = " ".join(str(motivo or "").split())
+    if len(motivo) < 10:
+        raise ErroDeValidacao("diga o que aconteceu (ao menos 10 letras)", campo="motivo")
+    from .. import horario
+    lista = janelas(conn)
+    lista.append({"id": uuid.uuid4().hex[:10], "data": dia.isoformat(), "de": f"{m_de // 60:02d}:{m_de % 60:02d}",
+                  "ate": f"{m_ate // 60:02d}:{m_ate % 60:02d}", "motivo": motivo[:300], "por": por[:120],
+                  "em": horario.texto(horario.agora())})
+    _gravar_janelas(conn, lista, por)
+    _refazer_ranking_do_mes(conn, dia.isoformat(), por)
+    return janelas(conn)
+
+
+def remover_janela(conn: Connection, janela_id: str, por: str) -> list[dict]:
+    from ..erros import ErroDeValidacao
+    lista = janelas(conn)
+    alvo = next((j for j in lista if j.get("id") == janela_id), None)
+    if not alvo:
+        raise ErroDeValidacao("horário desconsiderado não encontrado", campo="id")
+    _gravar_janelas(conn, [j for j in lista if j.get("id") != janela_id], por)
+    _refazer_ranking_do_mes(conn, alvo["data"], por)
+    return janelas(conn)
+
+
+def _por_dia(lista: Optional[list[dict]]) -> dict[str, list[tuple[int, int]]]:
+    """PURA. {data: [(minuto inicial, minuto final)]}."""
+    saida: dict = defaultdict(list)
+    for j in lista or []:
+        try:
+            saida[j["data"]].append((_hhmm_para_min(j["de"]), _hhmm_para_min(j["ate"])))
+        except Exception:  # noqa: BLE001 — janela mal gravada não derruba o ranking
+            continue
+    return dict(saida)
+
+
+def _na_janela(por_dia: dict, data: str, minuto: int) -> bool:
+    """PURA. O minuto do dia de trabalho `data` cai numa janela? Passou da meia-noite (o turno da noite), vale o
+    dia seguinte do calendário."""
+    if not por_dia:
+        return False
+    if minuto >= 1440:
+        data, minuto = (dt.date.fromisoformat(data) + dt.timedelta(days=minuto // 1440)).isoformat(), minuto % 1440
+    return any(de <= minuto <= ate for de, ate in por_dia.get(data, ()))
+
+
+def _minuto_da_batida(b: dict, data: str) -> Optional[int]:
+    """PURA. Os minutos da batida contados do começo do dia de trabalho `data` (a da madrugada passa de 1440)."""
+    quando = b.get("data_hora")
+    try:
+        momento = dt.datetime.fromisoformat(quando) if quando else None
+    except ValueError:
+        momento = None
+    if momento is not None:
+        return int((momento.replace(tzinfo=None) - dt.datetime.combine(dt.date.fromisoformat(data),
+                                                                       dt.time(0))).total_seconds() // 60)
+    try:
+        return _hhmm_para_min(b.get("hora"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ---------------------------------------------------------------------------
 # As contas (PURAS: recebem o espelho já montado)
 # ---------------------------------------------------------------------------
 def _pct(parte: int, todo: int) -> Optional[int]:
@@ -183,9 +302,10 @@ def pontos_da_obra(gente: list[tuple[Optional[int], int]]) -> Optional[int]:
     return round(sum(p * d for p, d in validos) / total) if total else None
 
 
-def avaliar_dias(dias: list[dict], obra_principal: Optional[str]) -> dict:
+def avaliar_dias(dias: list[dict], obra_principal: Optional[str], janelas_: Optional[list[dict]] = None) -> dict:
     """PURA. Lê os dias do espelho e devolve os números e os problemas, dia a dia,
-    com a obra de cada dia (para o ranking por obra)."""
+    com a obra de cada dia (para o ranking por obra). `janelas_`: os horários desconsiderados no ranking."""
+    fora = _por_dia(janelas_)
     t = defaultdict(int)
     problemas, por_obra = [], defaultdict(lambda: defaultdict(int))
     frequencia = defaultdict(int)
@@ -196,6 +316,9 @@ def avaliar_dias(dias: list[dict], obra_principal: Optional[str]) -> dict:
     da_falta = max(frequencia, key=frequencia.get) if frequencia else (obra_principal or "—")
     for d in dias:
         batidas = d.get("batidas") or []
+        # a batida dentro de um horário desconsiderado não conta para nada no ranking (09/12/2026)
+        if d["data"] in fora or (dt.date.fromisoformat(d["data"]) + dt.timedelta(days=1)).isoformat() in fora:
+            batidas = [b for b in batidas if not _na_janela(fora, d["data"], _minuto_da_batida(b, d["data"]) or -1)]
         app = [b for b in batidas if b.get("origem") == "PWA"]
         t["batidas_app"] += len(app)
         for b in app:
@@ -223,16 +346,28 @@ def avaliar_dias(dias: list[dict], obra_principal: Optional[str]) -> dict:
                 por_obra[obra][chave] += n
         if d.get("situacao") not in DIAS_DE_TRABALHO:
             continue
+        # o que faltou bater DENTRO de um horário desconsiderado não é culpa de ninguém (09/12/2026)
+        faltando = [f for f in d.get("faltando") or []
+                    if not _na_janela(fora, d["data"], int(f.get("minuto") if f.get("minuto") is not None else -1))]
+        so_na_janela = bool(d.get("faltando")) and not faltando
+        if d["situacao"] == "FALTA" and fora:
+            previstas = []
+            for x in d.get("previstas") or []:
+                try:
+                    previstas.append(_hhmm_para_min(x.get("hora")))
+                except Exception:  # noqa: BLE001
+                    pass
+            if previstas and all(_na_janela(fora, d["data"], m) for m in previstas):
+                continue                    # o dia inteiro caiu na janela: não entra na conta
         o = por_obra[obra]
         t["dias_trabalho"] += 1
         o["dias_trabalho"] += 1
         # A batida incluída em lote pela gestão (falha do sistema) não pesa contra a pessoa (acima).
-        faltando = d.get("faltando") or []
         if d["situacao"] == "FALTA":
             t["faltas"] += 1
             o["faltas"] += 1
             problemas.append({"data": d["data"], "tipo": "FALTA", "texto": "faltou — sem batida e sem justificativa"})
-        elif d["situacao"] in ("FALTA_PARCIAL", "INCOMPLETO") or faltando:
+        elif (d["situacao"] in ("FALTA_PARCIAL", "INCOMPLETO") and not so_na_janela) or faltando:
             t["incompletos"] += 1
             o["incompletos"] += 1
             quais = ", ".join(f["rotulo"] for f in faltando) or "uma batida"
@@ -267,13 +402,33 @@ def _numeros(t: dict, ajustes: int, limite: int) -> dict:
 # ---------------------------------------------------------------------------
 # Com o banco
 # ---------------------------------------------------------------------------
-def _ajustes_pedidos(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.date) -> dict[int, int]:
-    return {int(l["c"]): int(l["n"]) for l in db.todos(conn, """
-        SELECT colaborador_id AS c, count(*) AS n FROM ponto.ocorrencias
-         WHERE tipo = 'AJUSTE_BATIDA' AND status <> 'CANCELADA' AND colaborador_id = ANY(:ids)
-           AND subtipo IS DISTINCT FROM 'LOTE_GESTAO'    -- a inclusão em lote da gestão não é da pessoa
-           AND data_inicio BETWEEN :i AND :f
-         GROUP BY colaborador_id""", ids=ids, i=inicio, f=fim)} if ids else {}
+def _ajustes_pedidos(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.date,
+                     janelas_: Optional[list[dict]] = None) -> dict[int, int]:
+    if not ids:
+        return {}
+    fora = _por_dia(janelas_)
+    if not fora:
+        return {int(l["c"]): int(l["n"]) for l in db.todos(conn, """
+            SELECT colaborador_id AS c, count(*) AS n FROM ponto.ocorrencias
+             WHERE tipo = 'AJUSTE_BATIDA' AND status <> 'CANCELADA' AND colaborador_id = ANY(:ids)
+               AND subtipo IS DISTINCT FROM 'LOTE_GESTAO'    -- a inclusão em lote da gestão não é da pessoa
+               AND data_inicio BETWEEN :i AND :f
+             GROUP BY colaborador_id""", ids=ids, i=inicio, f=fim)}
+    # com horário desconsiderado (09/12/2026): o ajuste pedido para dentro dele não conta
+    from .. import horario
+    saida: dict = defaultdict(int)
+    for l in db.todos(conn, """
+            SELECT colaborador_id AS c, data_inicio AS d, horario AS h FROM ponto.ocorrencias
+             WHERE tipo = 'AJUSTE_BATIDA' AND status <> 'CANCELADA' AND colaborador_id = ANY(:ids)
+               AND subtipo IS DISTINCT FROM 'LOTE_GESTAO'
+               AND data_inicio BETWEEN :i AND :f""", ids=ids, i=inicio, f=fim):
+        if l["h"] is not None:
+            local = horario.para_local(l["h"])
+            minuto = int((local.replace(tzinfo=None) - dt.datetime.combine(l["d"], dt.time(0))).total_seconds() // 60)
+            if _na_janela(fora, l["d"].isoformat(), minuto):
+                continue
+        saida[int(l["c"])] += 1
+    return dict(saida)
 
 
 def _responsaveis(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.date) -> dict[int, set]:
@@ -292,17 +447,18 @@ def _responsaveis(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.dat
 
 
 def da_pessoa(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
-              limite: Optional[int] = None) -> dict:
+              limite: Optional[int] = None, janelas_: Optional[list[dict]] = None) -> dict:
     """Os números e os problemas de UMA pessoa no período."""
     limite = limite_de_ajustes(conn) if limite is None else limite
+    janelas_ = janelas(conn) if janelas_ is None else janelas_
     from . import vigencia
     inicio, fim = vigencia.recortar(conn, inicio, fim)
     if fim < inicio:                       # o mês inteiro é antes do ponto valer
         inicio = fim
     esp = espelho.montar(conn, colaborador_id, inicio, fim)
     p = esp["pessoa"]
-    av = avaliar_dias(esp["dias"], p.get("obra"))
-    ajustes = _ajustes_pedidos(conn, [colaborador_id], inicio, fim).get(colaborador_id, 0)
+    av = avaliar_dias(esp["dias"], p.get("obra"), janelas_)
+    ajustes = _ajustes_pedidos(conn, [colaborador_id], inicio, fim, janelas_).get(colaborador_id, 0)
     return {"id": colaborador_id, "nome": p["nome"], "obra": p.get("obra"),
             **_numeros(av["totais"], ajustes, limite), "problemas": av["problemas"],
             "_por_obra": av["por_obra"], "limite_ajustes": limite}
@@ -343,9 +499,10 @@ def avaliar(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.date, esp
 
 def _avaliar(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.date, chave) -> dict:
     limite = limite_de_ajustes(conn)
+    janelas_ = janelas(conn)                # lidas uma vez para o grupo inteiro
     pessoas = []
     for cid in sorted(set(ids)):
-        pessoas.append(da_pessoa(conn, cid, inicio, fim, limite))
+        pessoas.append(da_pessoa(conn, cid, inicio, fim, limite, janelas_))
         time.sleep(0.005)                  # cede a vez às batidas entre uma pessoa e outra
     pessoas = [p for p in pessoas if p["dias_trabalho"] or p["batidas_app"]]
     resp = _responsaveis(conn, [p["id"] for p in pessoas], inicio, fim)
@@ -414,6 +571,7 @@ def _avaliar(conn: Connection, ids: list[int], inicio: dt.date, fim: dt.date, ch
         "minimos": {"dias_pessoa": MINIMO_DIAS_PESSOA, "pessoas_obra": MINIMO_PESSOAS_OBRA},
         "por_obra": sorted(por_obra, key=ordem),
         "por_responsavel": sorted(por_responsavel, key=ordem),
+        "janelas": [j for j in janelas_ if inicio.isoformat() <= j["data"] <= fim.isoformat()],
     }
     _guardar(chave, resultado)
     return resultado

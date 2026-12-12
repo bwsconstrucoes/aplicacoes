@@ -403,8 +403,11 @@
 
 {# A TROCA DE COMPETÊNCIA, compacta. Não é `.barra-acoes` (grade de 3 colunas, que
    estica campo de ponta a ponta) — é a `.barra-mes` das outras telas da folha. #}
-<form class="barra-mes" method="get" onchange="this.submit()"
-      action="{{ url_for('analisesps.tela_folha_aberta', folha_id=folha.id) }}">
+{# ⚠️ SÓ O `onchange` DO SELETOR LEVA À FOLHA (03/12/2026). O formulário também se
+   enviava na mesma troca, para a folha ABERTA — e vencia: escolher a fim de mês com o
+   13º aberto voltava para o 13º. O dono: *"toda vida que eu clico nela, ele altera
+   sozinho para a folha do 13º"*. #}
+<form class="barra-mes" onsubmit="return false">
   <label class="campo-mes"><span>Folha</span>
     <select name="ir" aria-label="Competência"
             onchange="location.href=this.value">
@@ -654,6 +657,7 @@
               <button type="button" class="link-btn abrir-ponto nome-pessoa"
                       data-cpf="{{ p.cpf }}" data-nome="{{ p.nome_na_tela }}"
                       title="Abrir o analítico do colaborador">{{ p.nome_na_tela }}</button>
+              {% set qe = quem_e(p.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
             {% else %}
               {# Quem não casou com o cadastro: o nome abre o DIAGNÓSTICO — o que o
                  sistema tem guardado para esse código e esse nome, e o que fazer. #}

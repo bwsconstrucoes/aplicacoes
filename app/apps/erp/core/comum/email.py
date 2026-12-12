@@ -263,7 +263,8 @@ def enviar(s: Session, *, empresa: Empresa, para: list[str], assunto: str,
            destinatario_id: Optional[int] = None,
            corpo_registrado: Optional[str] = None,
            corpo_html: Optional[str] = None,
-           guardar_nos_enviados: bool = False) -> EnvioEmail:
+           guardar_nos_enviados: bool = False,
+           em_resposta_a: Optional[str] = None) -> EnvioEmail:
     """Manda, e registra o que aconteceu — deu certo ou não.
 
     Nunca levanta por falha de envio: devolve o registro com situação FALHOU e
@@ -308,6 +309,11 @@ def enviar(s: Session, *, empresa: Empresa, para: list[str], assunto: str,
     try:
         msg = _montar(empresa, para, _texto(assunto), corpo, copia,
                       responder_para, anexos, corpo_html)
+        # 02/12/2026: a resposta feita de dentro do ERP entra na MESMA conversa
+        # do outro lado (o leitor de e-mail agrupa por estes dois cabeçalhos).
+        if _texto(em_resposta_a):
+            msg["In-Reply-To"] = _texto(em_resposta_a)
+            msg["References"] = _texto(em_resposta_a)
         # Guardado no registro para quem chamou poder casar a resposta depois.
         registro.message_id = msg["Message-ID"]
         _entregar(dona, msg, para + copia)

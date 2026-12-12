@@ -105,26 +105,38 @@ def test_sem_nome_nao_gera(cena, sessao_real):
         _gerar(sessao_real, cena, fiscal_nome="  ")
 
 
-def test_abrir_traz_o_periodo_e_o_relato(cena, sessao_real):
+def test_o_cabecalho_traz_a_obra_e_o_periodo(cena, sessao_real):
+    """⚑ A TELA PEDE UM DIA POR VEZ desde 02/12/2026.
+
+    Antes havia um `abrir()` que trazia o período INTEIRO com as fotos
+    embutidas — medido num mês real: 427 idas ao banco, 2,35 s e 464 KB numa
+    tacada. O dono sentiu: *"está bem lento o carregamento."* Hoje a tela é a
+    do diário, que pede o dia ao trocar de data no calendário.
+    """
     from app.apps.erp.core import diario_fiscal as svc
 
     r = _gerar(sessao_real, cena)
-    visto = svc.abrir(sessao_real, r["token"], ip="203.0.113.7")
-    assert visto["fiscal_nome"] == "João da Silva"
-    datas = {d["data"] for d in visto["dias"]}
-    assert str(DIA) in datas
-    assert str(FORA) not in datas, "o link trouxe dia de fora do período"
-    dia = next(d for d in visto["dias"] if d["data"] == str(DIA))
-    assert "Concretagem" in dia["relato"]
+    cab = svc.cabecalho_do_link(sessao_real, r["token"])
+    assert cab["fiscal_nome"] == "João da Silva"
+    assert cab["de"] == "2026-11-01" and cab["ate"] == "2026-11-30"
+    assert cab["obra"]["codigo"] == "FISC-1"
+    # e o dia de DENTRO do período responde; o de fora, não
+    assert svc.dia(sessao_real, r["token"], DIA)["diario"]["relato"]
+    with pytest.raises(ErroValidacao, match="fora do período"):
+        svc.dia(sessao_real, r["token"], FORA)
 
 
 def test_a_abertura_fica_registrada(cena, sessao_real):
-    """É o rastro que sobra num acesso sem login, e por isso é guardado."""
+    """É o rastro que sobra num acesso sem login, e por isso é guardado.
+
+    Conta-se no CABEÇALHO, que é o primeiro pedido da tela — contar em cada
+    dia mediria cliques no calendário, não visitas.
+    """
     from app.apps.erp.core import diario_fiscal as svc
 
     r = _gerar(sessao_real, cena)
-    svc.abrir(sessao_real, r["token"], ip="203.0.113.7")
-    svc.abrir(sessao_real, r["token"], ip="203.0.113.7")
+    svc.registrar_abertura(sessao_real, r["token"], ip="203.0.113.7")
+    svc.registrar_abertura(sessao_real, r["token"], ip="203.0.113.7")
     linha = sessao_real.execute(text(
         "SELECT aberturas, ultimo_ip FROM diario_links WHERE id = :i"),
         {"i": r["id"]}).mappings().first()
@@ -166,6 +178,132 @@ def test_o_fiscal_nao_mexe_no_relato_da_obra(cena, sessao_real, app_real):
     assert dia["obs_fiscalizacao"] == "Visita realizada."
 
 
+def test_o_dia_chega_inteiro_para_quem_fiscaliza(cena, sessao_real):
+    """⚑ TUDO O QUE ESTÁ PREENCHIDO (02/12/2026), a pedido do dono.
+
+    A primeira versão mandava um resumo, e ele cortou: *"todas as informações
+    do Diário que estão preenchidas, cabeçalho, tempo, relato, equipe e
+    etc."* Resumo de documento é documento pela metade — quem fiscaliza
+    precisa do dia inteiro para assinar embaixo.
+    """
+    from app.apps.erp.core import diario as svc, diario_fiscal as fiscal
+
+    svc.salvar(sessao_real, cena["obra"], DIA, {
+        "tempo_manha": "BOM", "tempo_tarde": "CHUVOSO",
+        "relato": "Concretagem da laje do bloco A.",
+        "ocorrencias": "Paralisação por chuva das 14h às 17h.",
+        "historico": "Estrutura concluída até o 2º pavimento.",
+        "horario_trabalho": "7:00 às 17:00",
+        "fiscalizacao_esteve": True, "fiscalizacao_quem": "Eng. Ana"}, None)
+    r = _gerar(sessao_real, cena)
+    visto = fiscal.dia(sessao_real, r["token"], DIA)
+    dia = visto["diario"]
+    for campo in ("tempo_manha", "tempo_tarde", "relato", "ocorrencias",
+                  "historico", "horario_trabalho", "fiscalizacao_quem"):
+        assert dia[campo], f"o campo {campo} não chegou à tela do fiscal"
+    assert dia["fiscalizacao_esteve"] is True
+    # ⚑ É O MESMO CORPO que a tela do diário recebe por dentro — é isso que
+    # permite a MESMA tela servir aos dois. Se um dia divergir, a tela do
+    # fiscal quebra sem ninguém ter mexido nela.
+    for chave in ("diario", "fotos", "efetivo", "tempos", "existe"):
+        assert chave in visto, f"a tela do diário espera `{chave}`"
+
+
+def test_as_fotos_do_dia_chegam_ao_fiscal(cena, sessao_real):
+    """*"Visualizar as fotos também."* Embutidas, como no papel."""
+    import io as _io
+
+    from PIL import Image
+
+    from app.apps.erp.core import diario_fotos as fotos, diario_fiscal as fiscal
+
+    buf = _io.BytesIO()
+    Image.new("RGB", (60, 45), (120, 140, 160)).save(buf, format="JPEG")
+    fotos.anexar(sessao_real, cena["obra"], DIA, buf.getvalue(), "laje.jpg",
+                 legenda="Laje do bloco A", usuario=None)
+    r = _gerar(sessao_real, cena)
+    visto = fiscal.dia(sessao_real, r["token"], DIA)
+    assert len(visto["fotos"]) == 1
+    assert visto["fotos"][0]["legenda"] == "Laje do bloco A"
+    # ⚑ A FOTO VEM POR ENDEREÇO, não embutida (02/12/2026). Embutir todas era
+    # o que fazia o link do mês pesar 464 KB. A porta dela confere que a foto
+    # é DAQUELE diário, naquele período — ver `diario_fiscal.foto`.
+    assert "id" in visto["fotos"][0]
+
+
+def test_a_foto_so_abre_pelo_link_a_que_ela_pertence(cena, sessao_real, app_real):
+    """⚑ A PORTA DE MAIOR RISCO DO LINK, e por isso ela é estreita.
+
+    A foto é servida como ARQUIVO, por número. Sem conferência, bastaria
+    trocar o número na barra de endereço para o link virar uma porta para o
+    arquivo inteiro do ERP. São três perguntas, e as três têm de bater: é foto
+    de DIÁRIO, de um diário DAQUELA obra, num dia DENTRO do período.
+    """
+    import io as _io
+
+    from PIL import Image
+    from sqlalchemy import text as _t
+
+    from app.apps.erp.core import diario as d, diario_fiscal as svc, diario_fotos as fotos
+
+    buf = _io.BytesIO()
+    Image.new("RGB", (40, 30), (10, 20, 30)).save(buf, format="JPEG")
+    minha = fotos.anexar(sessao_real, cena["obra"], DIA, buf.getvalue(), "a.jpg",
+                         legenda="Dentro", usuario=None)
+    # uma foto de um dia FORA do período, na mesma obra
+    d.salvar(sessao_real, cena["obra"], FORA,
+             {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Outro mês."},
+             None)
+    buf2 = _io.BytesIO()
+    Image.new("RGB", (40, 30), (90, 90, 90)).save(buf2, format="JPEG")
+    de_fora = fotos.anexar(sessao_real, cena["obra"], FORA, buf2.getvalue(),
+                           "b.jpg", legenda="Fora", usuario=None)
+    # e um anexo que NÃO é foto de diário
+    import hashlib as _h
+
+    outro = sessao_real.execute(_t(
+        "INSERT INTO anexos (entidade_tipo, entidade_id, nome_arquivo, "
+        "                    mime_type, conteudo, hash_sha256) "
+        "VALUES ('titulo', 1, 'nota.pdf', 'application/pdf', :c, :h) "
+        "RETURNING id"),
+        {"c": b"%PDF-1.4",
+         "h": _h.sha256(b"%PDF-1.4").hexdigest()}).scalar()
+    sessao_real.flush()
+
+    r = _gerar(sessao_real, cena)
+    assert svc.foto(sessao_real, r["token"], minha["id"])[0]
+    for alheio, porque in ((de_fora["id"], "dia fora do período"),
+                           (outro, "anexo que não é foto de diário")):
+        with pytest.raises(ErroNaoEncontrado):
+            svc.foto(sessao_real, r["token"], alheio)
+
+
+def test_a_folha_impressa_e_a_mesma_da_obra(cena, sessao_real, app_real):
+    """*"Do mesmo jeito que aparece no outro, mesma situação."*
+
+    Não existe uma segunda folha "do fiscal": é o mesmo `relatorio` e o mesmo
+    modelo. Duas folhas com o mesmo nome divergiriam no primeiro ajuste.
+    """
+    r = _gerar(sessao_real, cena)
+    sessao_real.commit()
+    resposta = app_real.test_client().get(f"/erp/fiscal/{r['token']}/papel")
+    assert resposta.status_code == 200
+    folha = resposta.get_data(as_text=True)
+    assert "DIÁRIO DE OBRA" in folha
+    assert "Imprimir / salvar em PDF" in folha, "sumiu o botão de imprimir"
+
+
+def test_a_folha_impressa_respeita_prazo_e_revogacao(cena, sessao_real, app_real):
+    """A folha é uma porta como as outras — não pode ser a frouxa."""
+    from app.apps.erp.core import diario_fiscal as svc
+
+    r = _gerar(sessao_real, cena)
+    svc.revogar(sessao_real, r["id"], None)
+    sessao_real.commit()
+    resposta = app_real.test_client().get(f"/erp/fiscal/{r['token']}/papel")
+    assert resposta.status_code == 403
+
+
 def test_dia_fora_do_periodo_nao_aceita(cena, sessao_real):
     """Link de novembro não comenta outubro."""
     from app.apps.erp.core import diario_fiscal as svc
@@ -193,7 +331,7 @@ def test_link_errado(cena, sessao_real):
     from app.apps.erp.core import diario_fiscal as svc
 
     with pytest.raises(ErroNaoEncontrado):
-        svc.abrir(sessao_real, "isto-nao-e-um-link")
+        svc.cabecalho_do_link(sessao_real, "isto-nao-e-um-link")
 
 
 def test_link_vencido(cena, sessao_real):
@@ -204,7 +342,7 @@ def test_link_vencido(cena, sessao_real):
         "UPDATE diario_links SET expira_em = now() - interval '1 day' "
         " WHERE id = :i"), {"i": r["id"]})
     with pytest.raises(ErroValidacao, match="venceu"):
-        svc.abrir(sessao_real, r["token"])
+        svc.cabecalho_do_link(sessao_real, r["token"])
 
 
 def test_link_revogado(cena, sessao_real):
@@ -213,7 +351,7 @@ def test_link_revogado(cena, sessao_real):
     r = _gerar(sessao_real, cena)
     svc.revogar(sessao_real, r["id"], None)
     with pytest.raises(ErroValidacao, match="cancelado"):
-        svc.abrir(sessao_real, r["token"])
+        svc.cabecalho_do_link(sessao_real, r["token"])
 
 
 # ------------------------------------------------- a tela de ver e revogar

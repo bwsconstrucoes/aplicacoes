@@ -175,6 +175,7 @@ def test_tela_que_soma_todas_as_contas_fica_FECHADA_mesmo_marcada(duas_contas):
     """Relatório, Agenda, Lote… somam as contas juntas. Marcadas no cadastro de
     quem está presa, elas saem do menu e respondem "não encontrado"."""
     criar_preso(telas=("solicitacoes", "relatorio", "lote", "agenda"))
+    # (o Calendário saiu desta lista em 11/12/2026: ele respeita o recorte)
     with duas_contas.test_client() as cliente:
         entrar_presa(cliente)
         assert cliente.get("/analisesps/relatorio").status_code == 404
@@ -220,3 +221,22 @@ def test_a_presa_nao_ENVENENA_os_filtros_guardados_dos_outros(duas_contas):
         tela = cliente.get("/analisesps/solicitacoes",
                            follow_redirects=True).get_data(as_text=True)
     assert CONTA_B in tela
+
+
+def test_o_CALENDARIO_abre_para_quem_esta_presa_e_so_mostra_a_conta_DELA(duas_contas):
+    """O dono, 11/12/2026: *"criei um usuario pra visualizacao solicitacoes e calendario,
+    mas nao tá dando certo, só aparece solicitacoes."* O calendário lê pelo mesmo filtro
+    das Solicitações (`consultas._condicoes`, que aplica o recorte) — o mês, os totais, a
+    janela do dia e as opções do filtro."""
+    criar_preso(telas=("solicitacoes", "calendario"))
+    with duas_contas.test_client() as cliente:
+        entrar_presa(cliente)
+        menu = cliente.get("/analisesps/solicitacoes", follow_redirects=True).get_data(as_text=True)
+        assert "/analisesps/calendario" in menu, "aparece no menu"
+        tela = cliente.get("/analisesps/calendario?f=1&ano=2026&mes=10").get_data(as_text=True)
+        assert "9.999" not in tela and CONTA_B not in tela and "SEGREDO" not in tela
+        assert "150,00" in tela, "o total do mês é só o da conta dela (100 + 50)"
+        dia = cliente.get("/analisesps/calendario/dia?dia=2026-10-12").get_data(as_text=True)
+        assert "900003" not in dia and "SEGREDO" not in dia
+        dela = cliente.get("/analisesps/calendario/dia?dia=2026-10-10").get_data(as_text=True)
+        assert "900001" in dela

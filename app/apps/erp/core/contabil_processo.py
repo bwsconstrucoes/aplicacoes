@@ -495,7 +495,7 @@ def em_andamento(s: Session, *, limite: int = 300) -> list[dict[str, Any]]:
 #     ciência. O passo aparece na lista, e o agente cobra.
 #   · nada foi à contabilidade: corrige ou cancela aqui, e pronto.
 # ===========================================================================
-EXTRAS = ("RETIFICACAO", "CANCELAMENTO_SOLICITACAO")
+EXTRAS = ("RETIFICACAO", "CANCELAMENTO_SOLICITACAO", "AVISO_ASSINADO")
 
 
 def _pedidos(s: Session, solicitacao_id: int) -> list[dict[str, Any]]:
@@ -519,8 +519,12 @@ def passos_extras(s: Session, solicitacao_id: int) -> list[dict[str, Any]]:
         cancel = p["template"] == "CANCELAMENTO_SOLICITACAO"
         rotulo = ("Cancelamento comunicado à contabilidade, com a ciência dela"
                   if cancel else
+                  "Aviso prévio assinado enviado à contabilidade"
+                  if p["template"] == "AVISO_ASSINADO" else
                   "Correção comunicada à contabilidade, com a ciência dela")
-        if p["situacao"] == "CONCLUIDO":
+        if p["template"] == "AVISO_ASSINADO" and p["situacao"] == "CONCLUIDO":
+            estado, det = "FEITO", f"{p['marca']}: enviado"
+        elif p["situacao"] == "CONCLUIDO":
             estado, det = "FEITO", f"{p['marca']}: a contabilidade confirmou"
         elif p["situacao"] == "RASCUNHO":
             estado, det = "PENDENTE", f"{p['marca']} montado e ainda não enviado"

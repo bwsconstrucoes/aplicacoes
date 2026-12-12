@@ -3,7 +3,12 @@
 {% block classe_corpo %}sem-filtros{% endblock %}
 
 {% block conteudo %}
-<h2>Códigos de pagamento <small>{{ blocos|length }} SP(s)</small></h2>
+{# O TÍTULO E O CAMPO DE SOLTAR COMPROVANTES NA MESMA LINHA (07/12/2026): paga-se com o
+   QR desta tela e o comprovante já volta daqui para a baixa. #}
+<div class="faixa-codigos">
+  <h2>Códigos de pagamento <small>{{ blocos|length }} SP(s)</small></h2>
+  {% include "_soltar_comprovantes.html" %}
+</div>
 
 <p class="cartao-dica" style="margin-bottom:14px">
   Substitui abrir card por card no Pipefy para copiar a chave: está tudo numa

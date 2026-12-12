@@ -316,6 +316,14 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
     duplicados: List[Dict[str, Any]] = []  # páginas que já haviam sido baixadas
     completados: List[Dict[str, Any]] = []  # reenvios aceitos para concluir baixa pela metade
 
+    # SP -> impressão digital do comprovante que já baixou nela. É só uma volta
+    # no que `load_fingerprints_processados` já trouxe; nenhuma leitura nova.
+    sps_com_comprovante: Dict[str, str] = {}
+    for _fp, _sp in (fingerprints_processados or {}).items():
+        _sp = as_string(_sp).strip()
+        if _sp and _sp not in sps_com_comprovante:
+            sps_com_comprovante[_sp] = as_string(_fp)
+
     for att in attachments:
         pdf_bytes = load_attachment_bytes(att)
         fp_file   = fingerprint_bytes(pdf_bytes, att.filename)
@@ -448,6 +456,43 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
                     match_pendente = match_omie_pendente(rec, sps_omie_pendente)
                     if match_pendente.status == 'localizado':
                         match = match_pendente
+
+            # ⚠️ SP QUE JÁ TEM COMPROVANTE NÃO RECEBE OUTRO — 07/12/2026.
+            #
+            # Segunda trava do mesmo caso (a primeira está em
+            # `matcher._so_as_abertas`): o dono tinha duas SPs do mesmo credor
+            # e do mesmo valor, pagas em 01/12 e 07/12, e o comprovante do dia
+            # 07 foi gravado na SP do dia 01 — que já tinha o comprovante do
+            # dia 01 pendurado nela.
+            #
+            # Esta trava usa o registro de comprovantes baixados, que já está
+            # em memória: se a SP escolhida já tem um comprovante DIFERENTE
+            # registrado, a baixa não acontece. Fica pendente, com o motivo
+            # escrito, para alguém olhar.
+            #
+            # Por que isso não atrapalha o caso legítimo: o casamento exige
+            # valor IGUAL ao da SP, então dois comprovantes distintos para a
+            # mesma SP seriam dois pagamentos do valor inteiro — ou seja,
+            # pagamento dobrado, não parcelado. E o reenvio do MESMO
+            # comprovante passa, porque a impressão digital é a mesma (é o
+            # caminho da "baixa pela metade", que continua funcionando).
+            if match.status == 'localizado' and match.id:
+                ja_registrado = sps_com_comprovante.get(as_string(match.id))
+                if ja_registrado and ja_registrado != rec.fingerprint:
+                    # ⚠️ `candidatos=[]` É PROPOSITAL, e sem isso a trava não
+                    # valeria nada: o desempate por lote, que roda logo abaixo,
+                    # pega justamente os pendentes QUE TÊM candidatos e pode
+                    # devolvê-los a "localizado". Sem lista de candidatos ele
+                    # não mexe — a recusa fica de pé.
+                    match = MatchResult(
+                        status='pendente_validacao', metodo=match.metodo,
+                        id=match.id, sp=match.sp, candidatos=[],
+                        motivo=(f'A SP {match.id} JÁ TEM outro comprovante registrado. '
+                                'Este comprovante é diferente daquele, então a baixa '
+                                'não foi feita — gravar aqui marcaria um pagamento na '
+                                'SP errada. Confira se não existe outra SP do mesmo '
+                                'credor e do mesmo valor esperando este pagamento.'),
+                    )
 
             analisadas.append({'page_num': page_num, 'rec': rec, 'match': match})
 
@@ -1124,6 +1169,17 @@ def _executar_em_fases(plans: List[ExecutionPlan], card_data: dict, payload: dic
                 plan.responses['fila_zapi'] = enqueue_failure(plan, 'zapi', 'zapi_exception', str(e), payload)
                 plan.whatsapp_messages = []
 
+    # ── Fase 6: a cópia do comprovante para quem acompanha a obra ─────────────
+    #
+    # ⚑ FORA DO `enviar_whatsapp`, DE PROPÓSITO (02/12/2026). Na primeira versão
+    # a cópia ficava dentro da fase 5 — e a tela de Comprovantes do Análise de
+    # SPs manda a baixa com `enviar_whatsapp: False` (não quer mensagem para
+    # fornecedor). Resultado, achado pelo dono no mesmo dia: comprovante baixado,
+    # grupo cadastrado, e nenhuma cópia — nem registro dela. A cópia é outro
+    # efeito, ligado só pelo cadastro em Mensagens › Encaminhar comprovantes.
+    for plan in confirmados:
+        _copiar_comprovante_para_a_obra(plan)
+
     return saida
 
 
@@ -1312,6 +1368,27 @@ def _executar_pipefy_batch(mutations: List[str]) -> List[dict]:
         except Exception as e:
             resultados.append({'ok': False, 'error': str(e)})
     return resultados
+
+
+def _copiar_comprovante_para_a_obra(plan) -> None:
+    """A cópia do comprovante para quem acompanha a obra (02/12/2026, área
+    Mensageria — Mensagens › Encaminhar comprovantes), com o MESMO texto que o
+    responsável recebe. Sai NA HORA, e não em segundo plano (10/12/2026): a
+    baixa do Análise de SPs roda num processo que encerra ao fim do lote, e a
+    cópia em segundo plano morria junto. Nunca derruba a baixa: qualquer falha
+    vai para o log e a baixa segue."""
+    try:
+        from .zapi import dados_do_pagamento
+        from app.apps.mensageria import comprovantes
+        pagamento = dados_do_pagamento(plan)
+        if not pagamento['centros']:
+            return
+        r = comprovantes.encaminhar(sp=str(plan.match.id), centros=pagamento['centros'],
+                                    mensagem=pagamento['mensagem'], arquivo_url=pagamento['link'],
+                                    comprovante=getattr(plan.receipt, 'fingerprint', '') or '')
+        plan.responses['copia_obra'] = r or {}
+    except Exception as e:  # noqa: BLE001
+        plan.responses['copia_obra'] = f'falhou: {str(e)[:200]}'
 
 
 def _executar_zapi(msgs: list, payload: dict):
