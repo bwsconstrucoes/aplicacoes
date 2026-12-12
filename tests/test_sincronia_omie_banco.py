@@ -242,3 +242,68 @@ def test_numero_do_card():
     assert so.numero_do_card("SP12345") == "12345"
     assert so.numero_do_card(" sp987 ") == "987"
     assert so.numero_do_card("NF 123") is None
+
+
+# ---------------------------------------------------------------------------
+# A GESTÃO DA RODADA (12/12/2026): "tem que entender se está indo, se não está
+# indo, se travou, se deu certo."
+# ---------------------------------------------------------------------------
+def test_a_rodada_vai_para_a_fila_e_uma_de_cada_vez(cenario, monkeypatch):
+    from app.apps.erp.core.comum import tarefas
+    monkeypatch.setenv("ERP_TAREFAS", "0")         # a fila não anda sozinha no teste
+    tarefas.registrar("sincronia_omie", so.tarefa)
+    s = cenario["s"]
+    a = so.pedir_rodada(s, cenario["id"], cenario["quem"], ensaio=False)
+    b = so.pedir_rodada(s, cenario["id"], cenario["quem"], ensaio=True)
+    assert not a["ja_havia"] and b["ja_havia"] and b["tarefa_id"] == a["tarefa_id"], \
+        "com uma rodada na fila, apertar de novo mostra a que já está lá"
+    atual = so.trabalho_atual(s)
+    assert atual["situacao"] == "PENDENTE" and not atual["terminou"]
+    tarefas.executar_agora(s, a["tarefa_id"])
+    feito = so.trabalho_atual(s)
+    assert feito["situacao"] == "CONCLUIDA", feito.get("erro")
+    assert feito["resultado"]["titulos_novos"] == 2
+    assert feito["total"] and feito["passo"] == feito["total"], \
+        "o andamento chegou ao fim: N de N títulos"
+    assert _titulo(s, "SP12345") is not None
+
+
+def test_rodada_sem_sinal_aparece_como_travada(cenario, monkeypatch):
+    from app.apps.erp.core.comum import tarefas
+    monkeypatch.setenv("ERP_TAREFAS", "0")
+    tarefas.registrar("sincronia_omie", so.tarefa)
+    s = cenario["s"]
+    a = so.pedir_rodada(s, cenario["id"], cenario["quem"], ensaio=False)
+    s.execute(text("""UPDATE tarefas SET situacao = 'EXECUTANDO',
+                             iniciado_em = now() - interval '10 minutes',
+                             batida_em = now() - interval '5 minutes' WHERE id = :i"""),
+              {"i": a["tarefa_id"]})
+    s.expire_all()
+    t = so.trabalho_atual(s)
+    assert t["parece_travada"] and t["sem_sinal_segundos"] >= 290
+
+
+def test_o_desde_traz_o_aberto_atrasado_e_o_pago_no_periodo(cenario):
+    """Com data de início: entra o que está em aberto mesmo vencido antes, e o
+    que venceu antes mas foi pago depois; fica de fora o que foi pago antes."""
+    s = cenario["s"]
+    antes = _hoje() - timedelta(days=60)
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             data_emissao, data_vencimento)
+      VALUES (7101, 'P', 10, '2.01.01', 55, :cc, 'SP20001', 'ATRASADO', :a, :a),
+             (7102, 'P', 20, '2.01.01', 55, :cc, 'SP20002', 'PAGO', :a, :a),
+             (7103, 'P', 30, '2.01.01', 55, :cc, 'SP20003', 'PAGO', :a, :a);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (7101, 1, 'D1', 'Obra', 100, 10), (7102, 1, 'D1', 'Obra', 100, 20),
+             (7103, 1, 'D1', 'Obra', 100, 30);
+      INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, cliquidado, nvalpago)
+      VALUES (7102, 'P', :cc, :a, 'S', 20), (7103, 'P', :cc, :pg, 'S', 30);
+    """), {"cc": CC, "a": br(antes), "pg": br(_pago_em())})
+    s.execute(text("UPDATE sincronia_omie_contas SET desde = :d WHERE id = :i"),
+              {"d": _hoje() - timedelta(days=30), "i": cenario["id"]})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP20001") is not None, "em aberto e atrasado: entra"
+    assert _titulo(s, "SP20002") is None, "pago antes do início: fica de fora"
+    assert _titulo(s, "SP20003") is not None, "venceu antes mas foi pago no período: entra"

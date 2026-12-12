@@ -4250,19 +4250,31 @@ def api_sincronia_omie_depara():
 @login_obrigatorio
 @permissao("importar")
 def api_sincronia_omie_rodar(conta_id: int):
-    """Com `ensaio`, mostra o que mudaria e desfaz; sem, grava."""
+    """Põe a rodada na fila de trabalhos e volta na hora; a tela acompanha pelo
+    andamento. Com `ensaio`, mostra o que mudaria e desfaz."""
+    from app.apps.erp.core.comum import trabalhos
     from app.apps.erp.core.titulos import sincronia_omie as so
     d = request.get_json(silent=True) or {}
     try:
+        trabalhos.registrar_todos()
         with get_session() as s:
-            r = so.sincronizar(s, conta_id, _usuario_logado(s), ensaio=bool(d.get("ensaio")))
+            r = so.pedir_rodada(s, conta_id, _usuario_logado(s), ensaio=bool(d.get("ensaio")))
             s.commit()
-            return jsonify({"ok": True, "resumo": r})
+            return jsonify({"ok": True, **r})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
-    except Exception as e:
-        logger.exception("ERP: falha na sincronia com o OMIE")
-        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/sincronia-omie/andamento")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_andamento():
+    """O estado da rodada agora: na fila, rodando (em que passo), parou de dar
+    sinal, terminou bem ou mal — e se a cópia do OMIE está em dia."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    with get_session() as s:
+        return jsonify({"ok": True, "trabalho": so.trabalho_atual(s),
+                        "copia": so.situacao_da_copia(s)})
 
 
 @bp.route("/erp/api/sincronia-omie/<int:conta_id>/encerrar", methods=["POST"])

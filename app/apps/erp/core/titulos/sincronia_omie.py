@@ -230,20 +230,33 @@ def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario
 # O que o OMIE tem desta conta
 # ---------------------------------------------------------------------------
 def _titulos_do_omie(s: Session, cc: int, desde: Optional[date]) -> list[dict[str, Any]]:
-    """Os títulos desta conta — os que estão nela, e os que foram pagos por ela."""
+    """Os títulos desta conta — os que estão nela, e os que foram pagos por ela.
+    TODOS: a pagar, pagos, pagos em parte, a receber, recebidos e cancelados.
+
+    Com "desde": entra o que vence a partir dele, o que ainda está em aberto
+    (seja qual for o vencimento — conta atrasada é justamente a que importa), e
+    o que vencia antes mas foi pago a partir dele (a baixa aconteceu no período).
+    """
     linhas = s.execute(text("""
         SELECT t.* FROM painel.titulos t
          WHERE t.id_conta_corrente = :cc
             OR t.codigo_lancamento_omie IN (SELECT ncodtitulo FROM painel.movimentos
                                              WHERE ncodcc = :cc)"""), {"cc": cc}).mappings().all()
+    if not desde:
+        return [dict(l) for l in linhas]
+    pagos_no_periodo = {l[0] for l in s.execute(text(
+        "SELECT ncodtitulo, ddtpagamento FROM painel.movimentos WHERE ncodtitulo = ANY(:c)"),
+        {"c": [l["codigo_lancamento_omie"] for l in linhas] or [0]}).all()
+        if (_data(l[1]) or date.min) >= desde}
     saida = []
     for l in linhas:
         d = dict(l)
         ref = _data(d.get("data_vencimento")) or _data(d.get("data_emissao"))
-        if desde and ref and ref < desde:
-            # vencido antes do corte só entra se tiver baixa depois dele
-            continue
-        saida.append(d)
+        em_aberto = not re.search(r"pago|recebido|conciliado|liquidado|cancel",
+                                  str(d.get("status_titulo") or ""), re.I)
+        if ref is None or ref >= desde or em_aberto \
+                or d["codigo_lancamento_omie"] in pagos_no_periodo:
+            saida.append(d)
     return saida
 
 
@@ -287,10 +300,21 @@ def _forma(codigo_tipo_documento: Any) -> str:
 # ---------------------------------------------------------------------------
 # A rodada
 # ---------------------------------------------------------------------------
+def _sem_andamento(passo, total=None, mensagem=""):
+    return None
+
+
 def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
-                disparo: str = "TELA") -> dict[str, Any]:
+                disparo: str = "TELA", andamento=None) -> dict[str, Any]:
     """Uma rodada completa. Com `ensaio`, calcula tudo e desfaz — mostra o que
-    ACONTECERIA, sem gravar (e sem ir ao Pipefy)."""
+    ACONTECERIA, sem gravar (e sem ir ao Pipefy).
+
+    `andamento(passo, total, mensagem)` é o da fila de trabalhos: é ele que deixa
+    a tela dizer "título 37 de 120" e que mantém o sinal de vida da rodada.
+    Ele dá a GESTÃO que o dono pediu em 12/12/2026: *"se for só um botão, você
+    aperta e não sabe o que é que está acontecendo (…) tem que entender se está
+    indo, se não está indo, se travou, se deu certo."*"""
+    andamento = andamento or _sem_andamento
     cfg = _conta(s, conta_id)
     if not cfg["ativa"] and not ensaio:
         raise ErroValidacao("A sincronia desta conta está desligada.")
@@ -304,32 +328,55 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
         "movimentos_novos": 0, "movimentos_atualizados": 0, "movimentos_removidos": 0,
         "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0,
         "pendentes": [], "avisos": [], "copia_do_omie_em": copia_atualizada_em(s)}
-    ponto = s.begin_nested()
+    # O ENSAIO trabalha dentro de um ponto de retorno e desfaz tudo no fim — e
+    # por isso não pode dar sinal de vida no meio: o sinal da fila GRAVA no
+    # banco, e gravar fecharia o ponto de retorno (o ensaio passaria a gravar
+    # de verdade). Ensaio só lê a cópia, é rápido; o sinal vai antes e depois.
+    # A rodada DE VERDADE não usa ponto de retorno: cada título gravado fica,
+    # e uma rodada que cair no meio é completada pela seguinte (o vínculo e a
+    # assinatura impedem duplicar). É isso que deixa o andamento aparecer ao vivo.
+    if ensaio:
+        andamento(0, None, "Ensaio: calculando o que entraria (nada é gravado)")
+        ponto = s.begin_nested()
+        sinal = _sem_andamento
+    else:
+        s.commit()          # a rodada fica no histórico mesmo se der erro adiante
+        ponto = None
+        sinal = andamento
     try:
         solicitante = getattr(usuario, "id", None) or cfg["criado_por"]
         if not solicitante:
             raise ErroValidacao("Sem usuário para assinar os títulos trazidos.")
         dp = _depara(s)
+        sinal(0, None, "Lendo a cópia do OMIE")
         titulos = _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"])
         codigos = [t["codigo_lancamento_omie"] for t in titulos]
         rateios, movs = _rateio(s, codigos), _movimentos(s, codigos)
         vistos_t: set[str] = set()
-        for t in titulos:
+        total = len(titulos)
+        for i, t in enumerate(titulos, start=1):
+            if i == 1 or i % 10 == 0 or i == total:
+                sinal(i, total, f"Títulos: {i} de {total} ({t.get('numero_documento') or ''})")
             _um_titulo(s, cfg, t, rateios.get(t["codigo_lancamento_omie"], []),
                        movs.get(t["codigo_lancamento_omie"], []), dp, solicitante, r, vistos_t)
+        sinal(total, total, "Conferindo o que foi excluído no OMIE")
         _remover_sumidos(s, cfg, "TITULO", vistos_t, r)
+        sinal(total, total, "Transferências, tarifas e outros movimentos sem título")
         _movimentos_sem_titulo(s, cfg, dp, solicitante, r)
         if ensaio:
             ponto.rollback()
+            andamento(1, 1, "Ensaio concluído")
         else:
-            ponto.commit()
+            s.commit()
             if cfg["buscar_anexos"]:
-                _anexos_do_pipefy(s, cfg, usuario, r)
+                _anexos_do_pipefy(s, cfg, usuario, r, andamento)
             s.execute(text("UPDATE sincronia_omie_contas SET ultima_rodada_em = now() WHERE id = :i"),
                       {"i": conta_id})
     except Exception as e:
-        if ponto.is_active:
+        if ponto is not None and ponto.is_active:
             ponto.rollback()
+        elif ponto is None:
+            s.rollback()    # desfaz só o pedaço em curso; o que já foi gravado fica
         s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), erro = :e, resumo = CAST(:r AS jsonb) "
                        "WHERE id = :i"), {"e": str(e)[:500], "r": json.dumps(r, default=str), "i": rodada_id})
         raise
@@ -730,7 +777,8 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
 # ---------------------------------------------------------------------------
 # Os anexos do Pipefy — uma vez por título, com teto por rodada
 # ---------------------------------------------------------------------------
-def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any]) -> None:
+def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=None) -> None:
+    andamento = andamento or _sem_andamento
     from app.apps.erp.core.importadores import pipefy_cards
     pendentes = s.execute(text("""
         SELECT v.chave_omie, v.erp_id, t.ref_pipefy
@@ -748,7 +796,8 @@ def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any]) -> None:
     por_card: dict[str, list[tuple[str, int]]] = {}
     for chave, titulo_id, card in pendentes:
         por_card.setdefault(card, []).append((chave, titulo_id))
-    for card, titulos in por_card.items():
+    for k, (card, titulos) in enumerate(por_card.items(), start=1):
+        andamento(k, len(por_card), f"Anexos do Pipefy: card {k} de {len(por_card)}")
         try:
             achados = pipefy_cards.buscar_cards([card])
             r["anexos_cards"] += 1
@@ -821,7 +870,19 @@ def conferencia(s: Session, conta_id: int) -> dict[str, Any]:
 
 
 def rodadas(s: Session, conta_id: int, limite: int = 15) -> list[dict[str, Any]]:
+    agora = datetime.now(timezone.utc)
+
+    def situacao(l) -> str:
+        if l["erro"]:
+            return "DEU_ERRO"
+        if l["fim"]:
+            return "TERMINOU"
+        # sem fim e sem erro: está rodando, ou o serviço reiniciou no meio
+        return "RODANDO" if (agora - l["inicio"]).total_seconds() < 3600 else "INTERROMPIDA"
+
     return [{"id": l["id"], "inicio": str(l["inicio"]), "fim": str(l["fim"]) if l["fim"] else None,
+             "segundos": int((l["fim"] - l["inicio"]).total_seconds()) if l["fim"] else None,
+             "situacao": situacao(l),
              "ensaio": l["ensaio"], "disparo": l["disparo"], "resumo": l["resumo"],
              "erro": l["erro"]}
             for l in s.execute(text("""SELECT * FROM sincronia_omie_rodadas WHERE conta_id = :c
@@ -901,12 +962,26 @@ def tique_do_relogio() -> None:
 
 
 def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
-    """Executor da fila: uma rodada por conta ligada."""
+    """Executor da fila. Com `conta_id` (o botão da tela), uma conta — e pode ser
+    ensaio; sem (o relógio das 6h40), todas as contas ligadas."""
+    from app.apps.erp.db.models.cadastros import Usuario
+    usuario = s.get(Usuario, int(parametros["usuario_id"])) if parametros.get("usuario_id") else None
+    if parametros.get("conta_id"):
+        try:
+            r = sincronizar(s, int(parametros["conta_id"]), usuario,
+                            ensaio=bool(parametros.get("ensaio")), disparo="TELA",
+                            andamento=andamento)
+        except Exception:
+            # guarda a rodada com o erro no histórico antes de a fila desfazer
+            s.commit()
+            raise
+        s.commit()
+        return {k: v for k, v in r.items()}
     saida = {}
     for (conta_id,) in s.execute(text("SELECT id FROM sincronia_omie_contas WHERE ativa "
                                       "ORDER BY id")).all():
         try:
-            r = sincronizar(s, conta_id, None, disparo="RELOGIO")
+            r = sincronizar(s, conta_id, None, disparo="RELOGIO", andamento=andamento)
             s.commit()
             saida[str(conta_id)] = {k: v for k, v in r.items() if k not in ("pendentes", "avisos")}
         except Exception as e:  # noqa: BLE001 — uma conta não derruba a outra
@@ -914,3 +989,71 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
             logger.exception("Sincronia OMIE: a rodada da conta %s falhou", conta_id)
             saida[str(conta_id)] = {"erro": str(e)[:300]}
     return saida
+
+
+# ---------------------------------------------------------------------------
+# ⚑ A GESTÃO DA RODADA (12/12/2026). O dono: *"existe alguma gestão em cima
+# dela? Porque se for só um botão, você aperta e não sabe o que é que está
+# acontecendo, não sabe quando é que vai terminar, não sabe o que é que já
+# foi, o que é que não foi (…) tem que entender se está indo, se não está
+# indo, se travou, se deu certo."*
+#
+# A rodada vai para a FILA DE TRABALHOS do ERP, que já dá: situação, "passo X
+# de Y", mensagem, sinal de vida a cada poucos segundos, resultado e erro. A
+# tela pergunta o estado a cada dois segundos.
+# ---------------------------------------------------------------------------
+TRAVADA_SEM_SINAL_SEGUNDOS = 120
+COPIA_VELHA_HORAS = 30
+
+
+def pedir_rodada(s: Session, conta_id: int, usuario, *, ensaio: bool) -> dict[str, Any]:
+    """Põe a rodada na fila. Uma de cada vez: se já há uma na fila ou rodando
+    (inclusive a automática), devolve ESSA, em vez de criar outra."""
+    from app.apps.erp.core.comum import tarefas
+    _conta(s, conta_id)
+    atual = trabalho_atual(s)
+    if atual and not atual["terminou"]:
+        return {"tarefa_id": atual["id"], "ja_havia": True}
+    t = tarefas.enfileirar(s, "sincronia_omie",
+                           {"conta_id": conta_id, "ensaio": ensaio,
+                            "usuario_id": getattr(usuario, "id", None)},
+                           rotulo=("Ensaio da sincronia OMIE" if ensaio
+                                   else "Sincronia OMIE → ERP"), usuario=usuario)
+    return {"tarefa_id": t.id, "ja_havia": False}
+
+
+def trabalho_atual(s: Session) -> Optional[dict[str, Any]]:
+    """A rodada mais recente da fila (andando ou a última que terminou), com o
+    diagnóstico: está indo, parou de dar sinal, terminou bem ou mal."""
+    from app.apps.erp.core.comum import tarefas
+    from app.apps.erp.db.models.financeiro import Tarefa
+    t = s.execute(text("SELECT id FROM tarefas WHERE tipo = 'sincronia_omie' "
+                       "ORDER BY id DESC LIMIT 1")).first()
+    if t is None:
+        return None
+    obj = s.get(Tarefa, t[0])
+    d = tarefas.ler(s, t[0])
+    agora = datetime.now(timezone.utc)
+    sinal = obj.batida_em or obj.iniciado_em
+    d["sem_sinal_segundos"] = int((agora - sinal).total_seconds()) if sinal else None
+    d["parece_travada"] = bool(d["situacao"] == "EXECUTANDO" and d["sem_sinal_segundos"] is not None
+                              and d["sem_sinal_segundos"] > TRAVADA_SEM_SINAL_SEGUNDOS)
+    d["ensaio"] = bool((obj.parametros or {}).get("ensaio"))
+    d["automatica"] = not (obj.parametros or {}).get("conta_id")
+    return d
+
+
+def situacao_da_copia(s: Session) -> dict[str, Any]:
+    """A cópia do OMIE (do Painel) está em dia? Se ela parou, a sincronia roda
+    "certinho" sobre dado velho — e isso também é travar."""
+    em = copia_atualizada_em(s)
+    velha = False
+    if em:
+        try:
+            quando = datetime.fromisoformat(str(em)[:19])
+            if quando.tzinfo is None:
+                quando = quando.replace(tzinfo=timezone.utc)
+            velha = (datetime.now(timezone.utc) - quando).total_seconds() > COPIA_VELHA_HORAS * 3600
+        except ValueError:
+            velha = False
+    return {"em": em, "velha": velha or not em}

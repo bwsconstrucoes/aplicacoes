@@ -127,6 +127,53 @@ ano que vem" ele encerra o OMIE e o Pipe para estas.
 - **Editar no ERP um título espelhado** é perdido na próxima mudança vinda do
   OMIE — durante a sincronia, o OMIE manda.
 
+### A GESTÃO DA RODADA (12/12/2026, segunda parte)
+
+A pergunta dele, depois do "pode": *"existe alguma gestão em cima dela? (…)
+tem que entender se está indo, se não está indo, se travou, se deu certo."*
+Antes era um botão que segurava a tela até acabar. Agora:
+
+- **A rodada vai para a fila de trabalhos em segundo plano** (a mesma das outras
+  tarefas longas do ERP). A pessoa pode fechar a tela; a rodada segue.
+- **A tela mostra ao vivo:** na fila / rodando, com barra "título 37 de 120",
+  a etapa (títulos, excluídos, transferências e tarifas, anexos do Pipefy card
+  k de K) e "último sinal há N s".
+- **Travou?** Sem sinal há mais de 2 minutos, a tela avisa em vermelho que
+  parece travada. A fila também recupera sozinha o trabalho órfão (10 min).
+- **Deu certo / deu erro:** o resumo aparece no fim; o histórico de rodadas
+  mostra ✅ terminou, ❌ deu erro (com o erro), ⏳ rodando, ⚠️ interrompida
+  (o serviço reiniciou no meio), e quanto tempo levou.
+- **Uma de cada vez:** apertar de novo com uma rodada na fila mostra a que já
+  está lá, em vez de abrir outra.
+- **Cópia do OMIE velha:** se a cópia do Painel tem mais de 30 h, a tela avisa
+  (o cron da madrugada falhou e a sincronia estaria trazendo dado velho).
+- ⚠️ **A fila tenta de novo uma rodada que falhou, até 3 vezes** (é regra da
+  fila). Aqui é seguro — a rodada é idempotente —, mas o histórico pode mostrar
+  ❌ seguido de ✅.
+
+**Mudança de desenho que veio junto, e por quê:** a rodada DE VERDADE deixou de
+rodar dentro de um ponto de retorno — cada título gravado fica, e uma rodada
+que cair no meio é completada pela seguinte (vínculo + assinatura impedem
+duplicar). Sem isso o andamento não podia aparecer ao vivo: o sinal de vida da
+fila grava no banco, e gravar fechava o ponto de retorno. O **Ensaiar**
+continua num ponto de retorno e desfaz tudo; por isso ele só dá sinal no
+começo e no fim (é rápido, só lê a cópia).
+
+**Defeito achado e corrigido no filtro "desde":** com data de início, só
+entravam títulos com vencimento a partir dela. Ficavam de fora o que está **em
+aberto** com vencimento anterior (atrasado) e o que **venceu antes mas foi pago
+depois**. Agora entram: vencimento ≥ início, OU ainda em aberto, OU pago a
+partir do início. Fica de fora só o que já estava pago antes do início.
+
+**Resposta dada a ele: entram TODOS os títulos**, não só os pagos — a pagar
+(como APROVADO, fora da agenda de pagamentos do ERP), pagos com a baixa,
+parcialmente pagos, a receber e cancelados.
+
+**Defeito que só a tela mostrou:** um trecho do JavaScript do histórico
+(cifrão seguido de duas chaves) era lido pelo Jinja como expressão dele e a
+página caía com erro 500 — com a suíte inteira verde. Corrigido, e criado
+`tests/test_telas_compilam.py`, que compila todas as telas do ERP.
+
 ### Arquivos de outras áreas mexidos (registrado em `HISTORICO.md`)
 
 `routes.py` (aba nova no menu Financeiro, 7 rotas, filtro na agenda de
@@ -135,7 +182,8 @@ pagamentos), `core/comum/trabalhos.py` (registra a rodada diária), e leitura
 
 ### Verificação
 
-- `tests/test_sincronia_omie_banco.py`: 9 testes com banco (ensaio não grava;
+- `tests/test_sincronia_omie_banco.py`: 12 testes com banco (+3 da gestão:
+  fila e uma de cada vez; travada sem sinal; o filtro "desde") (ensaio não grava;
   título, IR, rateio, baixa e movimentos fiéis; rodar de novo não duplica;
   mudança no OMIE chega; excluído vira cancelado; tradução destrava;
   espelho não se paga; conferência bate; encerrar devolve ao ERP).

@@ -37,7 +37,7 @@ async function carregar(){
     }
     if (!ATUAL && D.configuradas.length) ATUAL = D.configuradas[0].id;
     desenhar();
-    if (ATUAL) carregarDetalhe();
+    if (ATUAL) { carregarDetalhe(); acompanhar(); }
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
@@ -74,6 +74,8 @@ function desenhar(){
         <small>o ensaio mostra o que mudaria sem gravar nada</small></div>
       <button class="btn secundario" id="s-ensaio">Ensaiar (não grava)</button>
       <button class="btn amarelo" id="s-rodar" style="margin-left:6px">Sincronizar agora</button>
+      <div class="cartao-dica">A rodada corre em segundo plano: pode sair da tela e voltar — o andamento continua aqui.</div>
+      <div id="s-andamento"></div>
       <div id="s-resultado"></div></div>
     <div class="cartao" id="s-traducao"></div>
     <div class="cartao" id="s-conferencia"></div>
@@ -101,17 +103,69 @@ async function salvar(){
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
+// ---------------------------------------------------------------------------
+// ⚑ A GESTÃO DA RODADA (12/12/2026). Ele: "se for só um botão, você aperta e
+// não sabe o que é que está acontecendo (…) tem que entender se está indo, se
+// não está indo, se travou, se deu certo." A rodada corre na fila de trabalhos;
+// esta tela pergunta o estado a cada 2 segundos enquanto ela anda.
+// ---------------------------------------------------------------------------
+let VIGIA = null, MOSTRAR_RESULTADO_DE = null;
+
 async function rodar(ensaio){
-  const b = els(ensaio ? "s-ensaio" : "s-rodar"); b.disabled = true;
-  els("s-resultado").innerHTML = `<div class="cartao-dica">${ensaio ? "Ensaiando" : "Sincronizando"}… pode levar um minuto
-    ${ensaio ? "" : "(os anexos do Pipefy são buscados em lotes de até 40 cards por rodada)"}.</div>`;
   try {
     const d = await api(`/erp/api/sincronia-omie/${ATUAL}/rodar`, {method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({ensaio})});
-    els("s-resultado").innerHTML = resumoHtml(d.resumo, ensaio);
-    if (!ensaio) { carregarDetalhe(); els("s-ultima").textContent = "Última rodada: agora mesmo"; }
-  } catch(e){ els("s-resultado").innerHTML = ""; aviso("mensagem", e.message, "erro"); }
-  b.disabled = false;
+    if (d.ja_havia) aviso("mensagem", "Já há uma rodada na fila ou rodando — acompanhando a que está aí.", "info");
+    MOSTRAR_RESULTADO_DE = d.tarefa_id;
+    els("s-resultado").innerHTML = "";
+    acompanhar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+const duracao = sg => sg == null ? "—" : sg < 60 ? `${sg} s` : `${Math.floor(sg / 60)} min ${sg % 60} s`;
+
+async function acompanhar(){
+  clearTimeout(VIGIA);
+  let d;
+  try { d = await api("/erp/api/sincronia-omie/andamento"); }
+  catch(e){ VIGIA = setTimeout(acompanhar, 5000); return; }
+  const t = d.trabalho, alvo = els("s-andamento");
+  if (!alvo) return;
+  const copia = d.copia.velha ? `<div class="aviso alerta" style="margin-top:8px">A cópia do OMIE (do Painel) está
+      parada desde <b>${escapar(d.copia.em || "nunca")}</b>. A sincronia roda, mas sobre dado velho — confira a
+      atualização do Painel OMIE.</div>` : "";
+  const andando = t && !t.terminou;
+  ["s-ensaio", "s-rodar"].forEach(id => { if (els(id)) els(id).disabled = !!andando; });
+  if (!t) { alvo.innerHTML = copia; return; }
+  const nome = `${t.ensaio ? "Ensaio" : "Rodada"}${t.automatica ? " automática" : ""}`;
+  let corpo = "";
+  if (t.situacao === "PENDENTE") {
+    corpo = `<b>${nome} na fila</b> — começa em instantes (pedida às ${escapar(t.criado_em || "")}).`;
+  } else if (t.situacao === "EXECUTANDO") {
+    const pct = t.total ? Math.round(100 * t.passo / t.total) : null;
+    corpo = `<b>${nome} rodando</b> há ${duracao(t.segundos)} — ${escapar(t.mensagem || "começando")}
+      ${pct != null ? `<div style="background:var(--borda);border-radius:6px;height:8px;margin-top:6px">
+        <div style="width:${pct}%;background:var(--azul-claro);height:8px;border-radius:6px"></div></div>` : ""}
+      <small>último sinal há ${duracao(t.sem_sinal_segundos)}${t.tentativas > 1 ? ` · tentativa ${t.tentativas}` : ""}</small>
+      ${t.parece_travada ? `<div style="color:var(--vermelho);margin-top:6px"><b>Sem sinal há mais de 2 minutos —
+        pode ter travado.</b> Se o serviço reiniciou, a fila retoma sozinha; senão, peça de novo daqui a pouco.</div>` : ""}`;
+  } else if (t.situacao === "CONCLUIDA") {
+    corpo = `<b>${nome} terminou bem</b> às ${escapar(t.concluido_em || "")}, em ${duracao(t.segundos)}.`;
+  } else if (t.situacao === "FALHADA") {
+    corpo = `<b style="color:var(--vermelho)">${nome} deu erro</b> às ${escapar(t.concluido_em || "")}:
+      ${escapar(t.erro || "sem detalhe")}. Nada pela metade foi gravado — a rodada é desfeita inteira.`;
+  } else {
+    corpo = `<b>${nome} cancelada.</b>`;
+  }
+  alvo.innerHTML = `<div class="aviso ${t.situacao === "FALHADA" || t.parece_travada ? "alerta"
+      : t.situacao === "CONCLUIDA" ? "ok" : "info"}" style="margin-top:10px">${corpo}</div>${copia}`;
+  if (t.terminou && t.id === MOSTRAR_RESULTADO_DE && t.situacao === "CONCLUIDA" && t.resultado
+      && t.resultado.pendentes) {
+    els("s-resultado").innerHTML = resumoHtml(t.resultado, t.ensaio);
+    MOSTRAR_RESULTADO_DE = null;
+    if (!t.ensaio) { carregarDetalhe(); if (els("s-ultima")) els("s-ultima").textContent = "Última rodada: agora mesmo"; }
+  }
+  if (andando) VIGIA = setTimeout(acompanhar, 2000);
 }
 
 function resumoHtml(r, ensaio){
@@ -180,10 +234,15 @@ function desenharConferencia(c){
         || `<tr><td colspan="8">Nada ainda.</td></tr>`}</tbody></table></div>`;
 }
 
+// Cifrão seguido de duas chaves confunde o Jinja (ele lê como o começo de uma expressão dele): por isso a tabela fica fora do texto.
+const SITUACAO_DA_RODADA = {TERMINOU: "✅ terminou", DEU_ERRO: "❌ deu erro", RODANDO: "⏳ rodando",
+  INTERROMPIDA: "⚠️ interrompida (o serviço reiniciou no meio)"};
 function desenharRodadas(rs){
   els("s-rodadas").innerHTML = `<div class="cartao-cab"><h3>As últimas rodadas</h3></div>
     <table><tbody>${rs.map(r => `<tr><td>${momentoBR(r.inicio)}</td>
       <td>${r.ensaio ? "ensaio" : r.disparo === "RELOGIO" ? "automática" : "pela tela"}</td>
+      <td>${SITUACAO_DA_RODADA[r.situacao] || ""}
+        ${r.segundos != null ? `<small>· ${duracao(r.segundos)}</small>` : ""}</td>
       <td>${r.erro ? `<span style="color:var(--vermelho)">${escapar(r.erro)}</span>`
         : `${r.resumo.titulos_novos || 0} novos · ${r.resumo.titulos_atualizados || 0} atualizados ·
            ${r.resumo.baixas_novas || 0} baixas · ${r.resumo.movimentos_novos || 0} movimentos ·
