@@ -98,7 +98,9 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     # ---------------------------------------------------------------- 1 RECEITAS
     ("1", "Receitas", "1.1", "Receita operacional", [
         ("1.1.01", "Receita de obras (medições)", "RESULTADO", True, [],
-         "Medição aprovada e faturada da obra. É a receita principal."),
+         "Medição aprovada e faturada ao cliente da obra — é a receita "
+         "principal da empresa. Entra pela nota emitida; reajuste e "
+         "aditivo vão em 1.1.02."),
         ("1.1.02", "Receita de aditivos e reajustes", "RESULTADO", True, [],
          "Faturamento decorrente de aditivo contratual ou reajuste de índice."),
     ]),
@@ -130,6 +132,18 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "O dinheiro entrando aparece no fluxo, no grupo 9."),
     ]),
 
+    # 1.5 nasceu em 13/12/2026: o dono confirmou que a BWS pode receber lucro de
+    # outra empresa em que é sócia ("não é comum, mas é possível"). Antes, o
+    # "Dividendos Recebidos" do OMIE caía em juros (1.3.02) — errado.
+    ("1", "Receitas", "1.5", "Participações em outras empresas", [
+        ("1.5.01", "Lucros e dividendos recebidos", "RESULTADO", True, [],
+         "Lucro que a BWS RECEBE por ser sócia de outra empresa: sociedade, "
+         "consórcio, SCP ou empresa criada para uma obra (SPE) repassando a parte "
+         "da BWS no lucro. Não é receita de obra (1.1.01) nem rendimento de "
+         "aplicação (1.3.01). Em regra é isento de imposto — confirmar com a "
+         "contabilidade. Lucro que a BWS PAGA aos sócios dela vai em 9.5.01."),
+    ]),
+
     # -------------------------------------------------- 2 TRIBUTOS (conta única)
     ("2", "Tributos", "2.1", "Tributos sobre receita e serviços", [
         ("2.1.01", "ISS sobre serviços", "RESULTADO", True, [GUI],
@@ -152,9 +166,13 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "A retenção conjunta (DARF 5952) é rateada entre esta conta, a 2.1.04 "
          "e a 2.2.02."),
         ("2.1.07", "CPRB — contribuição sobre a receita bruta", "RESULTADO", True, [GUI],
-         "Desoneração da folha, quando aplicável à obra."),
+         "CPRB: contribuição previdenciária sobre a receita bruta, no "
+         "lugar do INSS patronal sobre a folha, quando a empresa está na "
+         "desoneração. Paga em DARF."),
         ("2.1.08", "RET — regime especial de tributação", "RESULTADO", True, [GUI],
-         "Incorporação com patrimônio de afetação."),
+         "RET: tributo único do regime especial de incorporação, para obra "
+         "com patrimônio de afetação. Só usar se a obra estiver nesse "
+         "regime."),
         ("2.1.09", "CBS — contribuição sobre bens e serviços", "RESULTADO", True, [GUI],
          "Reforma tributária: substitui PIS/COFINS a partir da transição."),
         ("2.1.10", "IBS — imposto sobre bens e serviços", "RESULTADO", True, [GUI],
@@ -334,7 +352,9 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
         # 3.2.05 (limpeza) e 3.2.07 (segurança) SAÍRAM em 13/12/2026: viraram
         # 5.1.05 e 5.1.06, uma conta só para obra e sede — quem separa é o rateio.
         ("3.2.06", "Alimentação de equipe em obra", "RESULTADO", True, [SRV, FFX, REE],
-         "Fornecimento terceirizado de refeições no canteiro."),
+         "Refeição da equipe da OBRA fornecida por restaurante ou empresa "
+         "terceirizada (marmita, refeitório). Benefício em cartão ou cesta "
+         "básica do empregado vai em 4.3.02."),
     ]),
     ("3", "Custos de obra", "3.3", "Locações", [
         ("3.3.01", "Locação de Máquinas, Veículos e Equipamentos", "RESULTADO", True, [LOC],
@@ -372,7 +392,8 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "equipe de obra."),
         ("3.4.04", "Exames ocupacionais e medicina do trabalho",
          "RESULTADO", True, [SRV],
-         "ASO, exame admissional e demissional, PCMSO e PGR."),
+         "Exames de saúde do trabalhador exigidos por lei: ASO "
+         "admissional, periódico e demissional, PCMSO e PGR."),
         ("3.4.05", "Mobilização, desmobilização e canteiro",
          "RESULTADO", True, [MAT, SRV, EXC],
          "Montagem e desmontagem do canteiro, tapume, placa de obra, ligação "
@@ -412,31 +433,45 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
 
     # ------------------------------------------------------------- 4 PESSOAL
     ("4", "Pessoal", "4.1", "Remuneração", [
-        ("4.1.01", "Salários e ordenados", "RESULTADO", True, [FOL], ""),
-        ("4.1.02", "Férias e 13º salário", "RESULTADO", True, [FOL], ""),
-        ("4.1.03", "Horas extras, gratificações e produção", "RESULTADO", True, [FOL], ""),
-        ("4.1.04", "Rescisões e verbas indenizatórias", "RESULTADO", True, [FOL], ""),
-        ("4.1.05", "Participação nos lucros e resultados", "RESULTADO", True, [FOL], ""),
-        ("4.1.06", "Pró-labore", "RESULTADO", True, [FOL], ""),
+        ("4.1.01", "Salários e ordenados", "RESULTADO", True, [FOL], "Salário mensal dos empregados registrados (CLT), pela folha. "
+                                                                     "Pró-labore de sócio vai em 4.1.06; autônomo sem registro, em "
+                                                                     "3.2.03."),
+        ("4.1.02", "Férias e 13º salário", "RESULTADO", True, [FOL], "Férias (com o terço) e 13º salário dos empregados, pagos pela "
+                                                                     "folha."),
+        ("4.1.03", "Horas extras, gratificações e produção", "RESULTADO", True, [FOL], "Hora extra, gratificação, prêmio e pagamento por produção dos "
+                                                                                       "empregados, pela folha."),
+        ("4.1.04", "Rescisões e verbas indenizatórias", "RESULTADO", True, [FOL], "Verbas da rescisão do empregado desligado: saldo de salário, "
+                                                                                  "aviso prévio, férias e 13º proporcionais, multa do FGTS. Acordo "
+                                                                                  "na Justiça vai em 4.4.02."),
+        ("4.1.05", "Participação nos lucros e resultados", "RESULTADO", True, [FOL], "Participação nos lucros e resultados (PLR) paga aos empregados, "
+                                                                                     "conforme acordo."),
+        ("4.1.06", "Pró-labore", "RESULTADO", True, [FOL], "Retirada mensal dos sócios que trabalham na empresa "
+                                                           "(pró-labore), com INSS. Distribuição de lucro aos sócios não é "
+                                                           "isto: vai em 9.5.01."),
     ]),
     ("4", "Pessoal", "4.2", "Encargos", [
         ("4.2.01", "INSS patronal sobre folha", "RESULTADO", True, [FOL, GUI],
          "Encargo da EMPRESA sobre a folha de pagamento. Não confundir com "
          "2.1.02, que é o INSS da obra ou do serviço (matrícula CEI/CNO), "
          "retido na nota ou pago em GPS da obra."),
-        ("4.2.02", "FGTS", "RESULTADO", True, [FOL, GUI], ""),
+        ("4.2.02", "FGTS", "RESULTADO", True, [FOL, GUI], "FGTS mensal e o da rescisão, recolhido em guia (FGTS Digital)."),
         ("4.2.03", "IRRF sobre a folha", "RESULTADO", True, [FOL, GUI],
          "IR descontado DO EMPREGADO no contracheque e recolhido pela empresa. "
          "Não confundir com 2.1.03, que é o IRRF do serviço prestado."),
-        ("4.2.04", "Contribuição sindical e assistencial", "RESULTADO", True, [GUI, FOL], ""),
+        ("4.2.04", "Contribuição sindical e assistencial", "RESULTADO", True, [GUI, FOL], "Contribuição ao sindicato da categoria (sindical, assistencial, "
+                                                                                          "confederativa), quando devida."),
     ]),
     ("4", "Pessoal", "4.3", "Benefícios", [
-        ("4.3.01", "Vale-transporte e deslocamento", "RESULTADO", True, [FOL, SRV], ""),
+        ("4.3.01", "Vale-transporte e deslocamento", "RESULTADO", True, [FOL, SRV], "Vale-transporte do empregado e outras ajudas de deslocamento de "
+                                                                                    "casa ao trabalho. Viagem a trabalho vai em 5.3.05."),
         ("4.3.02", "Vale-alimentação e cesta básica", "RESULTADO", True, [FOL, SRV],
          "Benefício em cartão ou cesta entregue ao empregado. Refeição servida "
          "no canteiro por empresa terceirizada vai em 3.2.06."),
-        ("4.3.03", "Plano de saúde e seguro de vida", "RESULTADO", True, [FOL, SRV], ""),
-        ("4.3.04", "Outros benefícios", "RESULTADO", True, [FOL, SRV], ""),
+        ("4.3.03", "Plano de saúde e seguro de vida", "RESULTADO", True, [FOL, SRV], "Plano de saúde, plano odontológico e seguro de vida dos "
+                                                                                     "empregados."),
+        ("4.3.04", "Outros benefícios", "RESULTADO", True, [FOL, SRV], "Benefício ao empregado que não cabe nos outros: auxílio-creche, "
+                                                                       "ajuda de custo, auxílio-educação. Usar com moderação; benefício "
+                                                                       "que se repete merece conta própria."),
     ]),
     ("4", "Pessoal", "4.4", "Desenvolvimento e contencioso", [
         ("4.4.01", "Cursos, treinamentos e certificações", "RESULTADO", True, [SRV],
@@ -471,11 +506,13 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "escritório. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
     ]),
     ("5", "Despesas administrativas", "5.2", "Serviços profissionais", [
-        ("5.2.01", "Contabilidade", "RESULTADO", True, [SRV], ""),
+        ("5.2.01", "Contabilidade", "RESULTADO", True, [SRV], "Honorários do escritório de contabilidade e serviços contábeis "
+                                                              "avulsos (abertura, alteração, balanço)."),
         ("5.2.02", "Assessoria jurídica e advogados", "RESULTADO", True, [SRV],
          "Honorários de advogado e assessoria. Custas do processo ressarcidas "
          "depois aparecem em 3.5.03."),
-        ("5.2.03", "Auditoria e consultorias", "RESULTADO", True, [SRV], ""),
+        ("5.2.03", "Auditoria e consultorias", "RESULTADO", True, [SRV], "Auditoria externa e consultoria de gestão, tributária ou de "
+                                                                         "processos. Consultoria de engenharia de uma obra vai em 3.2.02."),
         ("5.2.04", "Cartórios, CREA, taxas, licenças e ART/RRT",
          "RESULTADO", True, [GUI, REE, EXC],
          "Cartório, certidão, junta comercial, anuidade do CREA/CAU, taxa de "
@@ -500,10 +537,15 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Conserto e peça de reposição de ferramenta e equipamento. A COMPRA "
          "da ferramenta vai em 3.1.19 (consumo) ou 8.1.04 (durável)."),
         ("5.3.05", "Viagens, hospedagem e deslocamento",
-         "RESULTADO", True, [REE, SRV, FFX], ""),
-        ("5.3.06", "Taxas, licenciamento e IPVA de veículos", "RESULTADO", True, [GUI], ""),
+         "RESULTADO", True, [REE, SRV, FFX], "Viagem a trabalho: passagem, hotel, pedágio, táxi e aplicativo, "
+                                             "alimentação na viagem. Combustível vai em 5.3.02; "
+                                             "vale-transporte do dia a dia, em 4.3.01."),
+        ("5.3.06", "Taxas, licenciamento e IPVA de veículos", "RESULTADO", True, [GUI], "Licenciamento anual, IPVA e taxas do DETRAN dos veículos da "
+                                                                                        "empresa. Multa de trânsito vai em 5.3.07."),
         ("5.3.07", "Multas de trânsito", "RESULTADO", False, [GUI, REE],
-         "Indedutível por natureza (infração)."),
+         "Multa de trânsito dos veículos da empresa. Indedutível por "
+         "natureza (é infração). Se o motorista ressarcir, a volta entra "
+         "em 3.5.02."),
         ("5.3.08", "Marketing, brindes e relacionamento", "RESULTADO", True, [SRV, MAT],
          "Brinde sem vínculo com a atividade tende a ser indedutível — verificar."),
         ("5.3.99", "Outras despesas administrativas",
@@ -521,12 +563,17 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "devolução de dinheiro emprestado — e vai em 9.4.02. Juros de "
          "parcelamento de tributo vão em 2.3.02."),
         ("6.1.02", "Juros e multas por atraso a fornecedores", "RESULTADO", False, [EXC],
-         "Apurar quem deu causa antes de aceitar."),
+         "Juros e multa pagos por atrasar a conta de um fornecedor. Antes "
+         "de aceitar, apurar quem deu causa ao atraso. Multa e juros de "
+         "TRIBUTO vão em 2.3.01."),
         ("6.1.03", "Descontos concedidos e antecipação de recebíveis",
-         "RESULTADO", True, [EXC], ""),
+         "RESULTADO", True, [EXC], "Desconto que DAMOS ao cliente para receber antes e o custo de "
+                                   "antecipar recebíveis (desconto de duplicata, antecipação de "
+                                   "medição no banco)."),
     ]),
     ("6", "Despesas financeiras", "6.2", "Serviços bancários e garantias", [
-        ("6.2.01", "Tarifas bancárias e IOF", "RESULTADO", True, [EXC], ""),
+        ("6.2.01", "Tarifas bancárias e IOF", "RESULTADO", True, [EXC], "Tarifa cobrada pelo banco (manutenção de conta, TED, boleto, PIX "
+                                                                        "empresarial) e o IOF. Juros de empréstimo vão em 6.1.01."),
         ("6.2.02", "Seguro-garantia e fiança bancária", "RESULTADO", True, [SRV, EXC],
          "Garantia contratual exigida do contrato. Seguro de risco de "
          "engenharia da obra vai em 3.4.07."),
@@ -563,7 +610,8 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     ]),
     ("8", "Investimentos (ativo)", "8.2", "Imóveis e benfeitorias", [
         ("8.2.01", "Aquisição de imóveis", "RESULTADO", True, [EXC],
-         "Compra de terreno ou imóvel, com ITBI e escritura."),
+         "Compra de terreno ou imóvel para a empresa, com ITBI, escritura "
+         "e registro. Aluguel de imóvel vai em 5.1.01."),
         ("8.2.02", "Benfeitorias e reformas que valorizam o imóvel",
          "RESULTADO", True, [SRV, MAT],
          "Obra que VALORIZA o imóvel e aumenta a vida útil: ampliação, troca "
@@ -579,7 +627,11 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     # ------------------------------------------- 9 MOVIMENTAÇÕES FINANCEIRAS
     ("9", "Movimentações financeiras", "9.1", "Transferências", [
         ("9.1.01", "Transferência entre contas da empresa", "FLUXO", True, [EXC],
-         "Saída de uma conta e entrada em outra — não é despesa."),
+         "Dinheiro que sai de uma conta bancária da empresa e entra em "
+         "OUTRA conta da mesma empresa. As duas pontas usam esta conta e "
+         "se anulam: não é receita nem despesa. Dinheiro da BWS indo para "
+         "a conta de uma obra em parceria não é transferência: é aporte "
+         "(9.3.04 na saída, 9.3.07 na entrada)."),
         ("9.1.02", "Valores de terceiros recebidos e devolvidos", "FLUXO", True, [EXC],
          "Dinheiro que NÃO É NOSSO passando pela nossa conta: o que caiu por "
          "engano e foi devolvido, e o recurso de terceiro que passa pela conta "
@@ -598,14 +650,17 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "banco, fornecedor devolveu). A MESMA conta registra as duas pontas: o "
          "pagamento original é reclassificado para cá e a devolução entra aqui. "
          "Saldo diferente de zero = devolução pendente. Abatimento de despesa "
-         "que existiu vai em 3.5.02."),
+         "que existiu vai em 3.5.02. NÃO se lança direto aqui: use o botão "
+         "'Pagamento devolvido' no título pago, que faz as duas pontas — "
+         "inclusive quando só parte do dinheiro volta. Fica fora da DRE."),
     ]),
     ("9", "Movimentações financeiras", "9.2", "Aplicações", [
         ("9.2.01", "Aplicação financeira — saída", "FLUXO", True, [EXC],
          "Dinheiro que sai da conta corrente para a aplicação. O rendimento é "
          "receita e vai em 1.3.01."),
         ("9.2.02", "Resgate de aplicação — entrada", "FLUXO", True, [],
-         "Dinheiro que volta da aplicação para a conta corrente."),
+         "Dinheiro que volta da aplicação financeira para a conta corrente "
+         "(o principal). O rendimento é receita e vai em 1.3.01."),
     ]),
     # A DIREÇÃO é o que confunde no grupo 9.3. Leia o nome inteiro antes de
     # escolher: RECEBIDO é dinheiro ENTRANDO na empresa; CONCEDIDO é dinheiro
@@ -613,18 +668,35 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     # ciclo — o aporte vai, a devolução volta.
     ("9", "Movimentações financeiras", "9.3", "Aportes e parcerias", [
         ("9.3.01", "Aporte recebido de sócio", "FLUXO", True, [],
-         "ENTRA dinheiro: o sócio põe recurso na empresa."),
+         "ENTRA dinheiro na empresa: o sócio põe recurso dele na BWS. A "
+         "devolução ao sócio, mais tarde, é 9.3.06."),
         ("9.3.02", "Aporte recebido de parceiro em obra", "FLUXO", True, [],
          "ENTRA dinheiro: o parceiro aporta na obra em parceria. A obra é dita "
          "no rateio."),
         ("9.3.03", "Aporte concedido a obra própria", "FLUXO", True, [EXC],
-         "SAI dinheiro: a empresa injeta recurso em obra própria (o rateio "
-         "indica a obra)."),
+         "SAI dinheiro da conta da BWS para a conta de uma obra PRÓPRIA (o "
+         "rateio indica a obra). Na conta da obra, o mesmo dinheiro entra como "
+         "9.3.07. Se a obra não tem conta bancária própria, não há aporte: a "
+         "despesa é paga direto da conta da BWS."),
         ("9.3.04", "Aporte concedido a obra em parceria", "FLUXO", True, [EXC],
-         "SAI dinheiro: a nossa parte no aporte da obra em parceria."),
+         "SAI dinheiro da conta da BWS para a conta da obra em parceria: a "
+         "parte da BWS no aporte. Na conta da obra, o mesmo dinheiro entra "
+         "como 9.3.07. O rateio indica a obra."),
         ("9.3.05", "Devolução de aporte recebida", "FLUXO", True, [],
          "ENTRA dinheiro: a obra ou o parceiro devolve à empresa o que ela "
          "havia aportado. É a volta de 9.3.03 ou 9.3.04."),
+        # 9.3.07 nasceu em 13/12/2026. O dono descreveu: "a BWS está aportando
+        # um dinheiro dela naquela conta [da obra em parceria]. Ele sai da
+        # conta principal como aporte e entra na outra conta como aporte
+        # também (…) é o mesmo recurso." Por isso NÃO é transferência (9.1.01):
+        # transferência some no saldo e não diz que a BWS contribuiu com X para
+        # a parceria — e é isso que se precisa para dividir com o parceiro.
+        ("9.3.07", "Aporte da BWS recebido na conta da obra", "FLUXO", True, [],
+         "ENTRA dinheiro na conta bancária da OBRA (própria ou em parceria) "
+         "vindo da conta da BWS. É a outra ponta de 9.3.03 ou 9.3.04: o mesmo "
+         "dinheiro sai de uma conta e entra na outra, e somando as duas contas "
+         "o aporte se anula. Aporte do PARCEIRO entrando na conta da obra vai "
+         "em 9.3.02."),
         ("9.3.06", "Devolução de aporte concedida", "FLUXO", True, [EXC],
          "SAI dinheiro: a empresa devolve ao sócio ou ao parceiro o aporte que "
          "ele fez. É a volta de 9.3.01 ou 9.3.02."),
@@ -634,15 +706,21 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     # vai para a conta do próprio tributo, no grupo 2; os juros, em 2.3.02.
     ("9", "Movimentações financeiras", "9.4", "Empréstimos e financiamentos", [
         ("9.4.01", "Captação de empréstimo — entrada", "FLUXO", True, [],
-         "ENTRA dinheiro: o empréstimo caiu na conta."),
+         "ENTRA dinheiro: o empréstimo ou financiamento caiu na conta. As "
+         "parcelas depois se dividem em principal (9.4.02) e juros "
+         "(6.1.01)."),
         ("9.4.02", "Pagamento de principal de empréstimo", "FLUXO", True, [FIN],
          "SÓ o principal — a devolução do dinheiro emprestado, que não é "
          "despesa. Os juros da parcela vão em 6.1.01."),
     ]),
     ("9", "Movimentações financeiras", "9.5", "Sócios", [
-        ("9.5.01", "Distribuição de lucros e dividendos", "FLUXO", True, [EXC], ""),
+        ("9.5.01", "Distribuição de lucros e dividendos", "FLUXO", True, [EXC], "Lucro distribuído aos SÓCIOS da BWS. Não é despesa: é a divisão "
+                                                                                "do resultado. Pró-labore (retirada mensal de quem trabalha) vai "
+                                                                                "em 4.1.06."),
         ("9.5.02", "Adiantamento a fornecedor (encontro de contas)", "FLUXO", True, [ADI],
-         "Trânsito até a entrega; baixa contra a nota definitiva."),
+         "Pagamento ANTECIPADO a fornecedor antes de receber o material ou "
+         "serviço. Fica em trânsito aqui até a nota chegar; aí a nota é "
+         "lançada na conta certa e este adiantamento é abatido."),
     ]),
 ]
 

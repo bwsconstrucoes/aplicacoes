@@ -185,8 +185,8 @@ MAPA_PADRAO: dict[str, str] = {
     "Patrimônio Venda": "1.4.03",
     "Veículos, Máquinas e Equipamentos": "1.4.02",
     "Venda de Ativos": "1.4.03",
-    # "Dividendos Recebidos" ficou SEM conta de propósito em 13/12/2026, até o
-    # dono decidir — ver SEM_CONTA_PROPOSITAL.
+    # Decidido pelo dono em 13/12/2026 ("não é comum, mas é possível").
+    "Dividendos Recebidos": "1.5.01",
 }
 
 # código Omie → conta nova (rede de segurança quando o card traz o código)
@@ -211,15 +211,18 @@ SEM_CONTA_PROPOSITAL = {
     "pagamento beevale": "BeeVale é forma de pagamento — informe o que foi comprado.",
     "solicitacao de pagamento": "Categoria provisória do OMIE, não é natureza de despesa "
                                 "— diga o que foi pago.",
-    "dividendos recebidos": "Sem conta até o dono decidir onde entra (13/12/2026).",
 }
 
 # Nome que existe na ENTRADA e na SAÍDA do OMIE e que, na ENTRADA, fica sem
 # conta. O OMIE numera receita com "1." e despesa com "2." — é o código que
 # separa os dois, porque o nome é igual.
-SEM_CONTA_NA_ENTRADA = {
-    "aportes bws": "Aporte BWS de ENTRADA: sem conta até o dono decidir (13/12/2026). "
-                   "A saída com o mesmo nome vai em 9.3.03.",
+SEM_CONTA_NA_ENTRADA: dict[str, str] = {}
+
+# Nome que existe na ENTRADA e na SAÍDA do OMIE e que, na ENTRADA, vai para
+# OUTRA conta. "Aportes BWS" saindo da conta da BWS é 9.3.03/9.3.04; entrando
+# na conta da obra é 9.3.07 — a outra ponta do mesmo dinheiro (dono, 13/12/2026).
+NA_ENTRADA_VAI_PARA = {
+    "aportes bws": "9.3.07",
 }
 
 # Categorias do OMIE que no ERP viram MAIS DE UMA conta. A Sincronia usa a
@@ -401,6 +404,12 @@ def sugerir(s: Session, nome: str, codigo_omie: str = "") -> dict[str, Any]:
     r = achou(tabela(chave, True), "tradução da BWS")
     if r:
         return r
+    if entrada and chave in NA_ENTRADA_VAI_PARA:
+        r = achou(viva(getattr(por_codigo.get(NA_ENTRADA_VAI_PARA[chave]), "id", None)),
+                  "mapa padrão (entrada)")
+        if r:
+            r["revisar"] = False
+            return r
     if entrada and chave in SEM_CONTA_NA_ENTRADA:
         return {"categoria_id": None, "como": None, "revisar": False,
                 "sem_conta": SEM_CONTA_NA_ENTRADA[chave]}
