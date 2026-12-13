@@ -125,7 +125,7 @@ class Gerente:
             with db.conexao() as conn:
                 numeros = armazem.numeros_ligados(conn)
         except Exception:  # noqa: BLE001
-            logger.exception("Ponte: não consegui ler os números (a migração 146 foi aplicada?)")
+            logger.exception("Ponte: não consegui ler os números (a migração 147 foi aplicada?)")
             return
         for n in numeros:
             self._abrir(n)

@@ -36,7 +36,7 @@ ValidaSP, emissão de NFS-e) passaram a perguntar a `app/apps/zapi_base.py`.
 **Sem a variável `ZAPI_BASE_URL`, o endereço é idêntico ao de antes** (há teste).
 
 **Pendente AGORA (tudo depende dele):**
-1. Publicar (o "pode" dele) e apertar "Aplicar atualizações do banco" (146).
+1. Publicar (o "pode" dele) e apertar "Aplicar atualizações do banco" (147).
 2. `PONTE_WHATSAPP=1` no Render.
 3. Cadastrar um número de TESTE primeiro (não o pessoal, não o da BWS), parear,
    e mandar texto, imagem e PDF pela tela e pelo endereço. **Nada disso foi

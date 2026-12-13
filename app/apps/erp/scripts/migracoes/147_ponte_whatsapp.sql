@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migração 146 — a PONTE DO WHATSAPP: os números conectados pelo próprio
+-- Migração 147 — a PONTE DO WHATSAPP: os números conectados pelo próprio
 -- sistema, sem o Z-API
 --
 -- Pedido do dono em 13/12/2026: "eu gostaria que essa ponte fosse construída e

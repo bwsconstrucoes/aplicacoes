@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""A ponte do WhatsApp com banco de verdade: a migração 146 e o armazém
+"""A ponte do WhatsApp com banco de verdade: a migração 147 e o armazém
 (senha guardada só em resumo, mensagem repetida ignorada, conversas)."""
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def conn(banco):
         trans.rollback()
 
 
-def test_a_migracao_146_criou_as_tabelas_e_o_schema_das_sessoes(conn):
+def test_a_migracao_147_criou_as_tabelas_e_o_schema_das_sessoes(conn):
     tabelas = {r[0] for r in conn.execute(text(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'mensageria'"))}
     assert {"ponte_numeros", "ponte_mensagens"} <= tabelas

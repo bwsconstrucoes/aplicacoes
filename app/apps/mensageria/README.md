@@ -292,7 +292,7 @@ vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsA
 
 | Peça | Arquivo | O que faz |
 |---|---|---|
-| Armazém | `ponte/armazem.py` | números (com a senha de uso guardada só em resumo) e mensagens. Migração **146** |
+| Armazém | `ponte/armazem.py` | números (com a senha de uso guardada só em resumo) e mensagens. Migração **147** |
 | Motor | `ponte/motor.py` | uma conexão por número, numa thread; religa sozinho; traduz o que chega; manda texto, imagem, documento, áudio e vídeo. Biblioteca `neonize` (o motor `whatsmeow`, em Go, já compilado) |
 | Gerente | `ponte/gerente.py` | liga e desliga as conexões; **só um processo conecta**, quem segura a trava no Postgres |
 | Endereço | `ponte/api_zapi.py` | `/ponte/instances/<inst>/token/<senha>/…` com os MESMOS caminhos do Z-API: `send-text`, `send-image`, `send-document/<ext>`, `send-audio`, `send-video`, `status`, `chats` |
@@ -301,7 +301,7 @@ vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsA
 
 **Como liga, passo a passo (nada disso acontece sozinho):**
 
-1. Publicar e apertar "Aplicar atualizações do banco" (migração 146).
+1. Publicar e apertar "Aplicar atualizações do banco" (migração 147).
 2. No Render, `PONTE_WHATSAPP=1`. Sem ela, a ponte não conecta nada; o endereço
    existe, mas responde "não conectado".
 3. Na tela, **+ Número**, anotar instância e senha (aparecem uma vez só), e

@@ -35,7 +35,7 @@ logger = logging.getLogger("mensageria.ponte.tela")
 ABA = ("msg_ponte", "Números do WhatsApp", "erp.mensagens_pagina_ponte")
 NAO_INSTALADA = ("A ponte do WhatsApp ainda não está instalada no banco. Um administrador precisa abrir "
                  "Configurações › Manutenção do banco e apertar “Aplicar atualizações do banco” "
-                 "(atualização 146).")
+                 "(atualização 147).")
 
 _PASTA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
 

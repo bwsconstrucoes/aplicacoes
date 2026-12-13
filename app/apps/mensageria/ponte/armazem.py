@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-O banco da ponte: os números e as mensagens (migração 146, schema `mensageria`).
+O banco da ponte: os números e as mensagens (migração 147, schema `mensageria`).
 
 Tudo aqui recebe uma conexão aberta (`db.conexao()`), como o resto da
 mensageria, para a tela e a ponte poderem juntar operações numa transação só.

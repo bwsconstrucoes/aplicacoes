@@ -824,7 +824,7 @@ encosta em arquivo compartilhado:
   uma pasta `tests` com `__init__.py` — e ela tomava o lugar da nossa (~600 testes
   com "No module named tests.conftest", aqui e no GitHub). O `conftest.py` agora
   afirma que `tests` é a pasta do repositório.
-- **Migração 146** e o schema `ponte_sessoes`, que a biblioteca preenche sozinha
+- **Migração 147** e o schema `ponte_sessoes`, que a biblioteca preenche sozinha
   (exceção cercada à regra das migrações numeradas).
 
 ### 10/12/2026 — o limite da conferência do GitHub subiu de 15 para 25 minutos (atravessa áreas)

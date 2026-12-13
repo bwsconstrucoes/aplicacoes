@@ -401,4 +401,4 @@ def test_sem_a_migracao_a_api_explica(app_erp, monkeypatch):
     monkeypatch.setattr(tela.db, "conexao", contextlib.nullcontext)
     monkeypatch.setattr(tela.armazem, "instalado", lambda conn: False)
     d = _como(app_erp, monkeypatch, P.ADMIN).get("/erp/api/mensagens/ponte").get_json()
-    assert d["ok"] is True and d["nao_instalada"] is True and "146" in d["erro"]
+    assert d["ok"] is True and d["nao_instalada"] is True and "147" in d["erro"]

@@ -177,7 +177,7 @@ def traduzir_mensagem(ev: Any) -> Optional[dict]:
 
 def url_das_sessoes() -> str:
     """O endereço do banco para a biblioteca guardar as sessões: o mesmo Postgres
-    do ERP, mas no schema `ponte_sessoes` (migração 146), separado do resto."""
+    do ERP, mas no schema `ponte_sessoes` (migração 147), separado do resto."""
     url = os.environ.get("DATABASE_URL", "").strip()
     if not url:
         raise RuntimeError("DATABASE_URL não definida: a ponte precisa do banco para guardar as sessões")
