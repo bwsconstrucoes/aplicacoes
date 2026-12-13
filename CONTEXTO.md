@@ -820,6 +820,10 @@ encosta em arquivo compartilhado:
   Z-API ou a ponte. Os cinco clientes do Z-API (notificador, chatbot, baixa
   Bradesco, ValidaSP, emissão de NFS-e) passaram a perguntar a ele — uma linha em
   cada. Sem `ZAPI_BASE_URL`, o endereço é o mesmo de antes.
+- **`tests/conftest.py`**: a `neonize` traz a `linkpreview`, que instala no Python
+  uma pasta `tests` com `__init__.py` — e ela tomava o lugar da nossa (~600 testes
+  com "No module named tests.conftest", aqui e no GitHub). O `conftest.py` agora
+  afirma que `tests` é a pasta do repositório.
 - **Migração 146** e o schema `ponte_sessoes`, que a biblioteca preenche sozinha
   (exceção cercada à regra das migrações numeradas).
 
