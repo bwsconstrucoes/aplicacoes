@@ -346,6 +346,13 @@ def executar(tarefa_id: int, sessao: Optional[Session] = None) -> None:
                 _encerrar(s, t, "FALHADA", erro=str(e)[:2000])
                 logger.error("ERP/tarefas: #%s falhou e NÃO se repete sozinho",
                              tarefa_id, exc_info=True)
+            elif _erro_de_dado(e):
+                # Erro de DADO (regra recusada, chave duplicada, valor inválido)
+                # dá o mesmo resultado toda vez: repetir só gasta tempo e enche
+                # a tela de "tentativa 3" (ensaio da Sincronia OMIE, 13/12/2026).
+                _encerrar(s, t, "FALHADA", erro=str(e)[:2000])
+                logger.error("ERP/tarefas: #%s falhou por erro de dado — não se repete",
+                             tarefa_id, exc_info=True)
             elif t.tentativas < MAX_TENTATIVAS:
                 t.situacao = "PENDENTE"
                 t.erro = str(e)[:2000]
@@ -357,6 +364,12 @@ def executar(tarefa_id: int, sessao: Optional[Session] = None) -> None:
                 logger.error("ERP/tarefas: #%s desistiu depois de %s tentativas",
                              tarefa_id, t.tentativas, exc_info=True)
             s.commit()
+
+
+def _erro_de_dado(e: BaseException) -> bool:
+    """Erro que se repete igual a cada tentativa: vem do dado, não da rede."""
+    from sqlalchemy.exc import DataError, IntegrityError, PendingRollbackError
+    return isinstance(e, (ErroValidacao, IntegrityError, DataError, PendingRollbackError))
 
 
 def _encerrar(s: Session, t: Tarefa, situacao: str, *,

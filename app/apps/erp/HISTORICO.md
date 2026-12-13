@@ -30,6 +30,14 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 13/12/2026 (noite) — Fila de trabalhos não repete erro de dado (chat ERP · Financeiro)
+
+`core/comum/tarefas.py` (comum a todas as áreas): trabalho que falha por erro
+de DADO (ErroValidacao, chave duplicada, valor inválido, sessão desfeita) vai
+direto para FALHADA, sem as três tentativas — o resultado seria o mesmo. Erro
+de rede continua tentando. Também: `pipefy_cards.buscar_cards` busca em lote de
+25 (usado pela importação de cards). Detalhe em `HISTORICO_FINANCEIRO.md`.
+
 ## 13/12/2026 (tarde) — Botão "Pagamento devolvido" e contas 1.5.01 / 9.3.07 (chat ERP · Financeiro)
 
 Atravessa áreas sem migração: `routes.py` (rota

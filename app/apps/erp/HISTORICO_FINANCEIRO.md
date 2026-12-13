@@ -37,6 +37,83 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 3) — ENSAIO DA SICREDI LC QUEBRAVA COM "PAGAMENTO DUPLICADO" — ✔ PUBLICADO em 13/12 (sem migração)
+
+Pedido escrito dele (ensaio falhou 3× às 14h40: `uq_pagamento_por_parcela`,
+parcela 45, TED de R$ 895,24 em 08/06/2026). Três itens, feitos em fila.
+
+**1. A causa e o caso.** A sincronia nunca casa título do OMIE com título que
+já existia no ERP (só pelo vínculo dela) e cada parcela do OMIE vira um título
+de UMA parcela — então não era (a) nem (c): era **(b), título do OMIE com duas
+baixas**, as duas indo para a mesma parcela, que só aceita um pagamento (062).
+A SP não dá para ver daqui (sem acesso ao banco de produção); depois do deploy
+o próprio ensaio a nomeia — agora o título entra certo, e se algo não couber
+vira aviso com a SP. **O conserto:** cada baixa ganha a sua parcela (a de valor
+igual, senão a de vencimento mais próximo); pagamento menor que a parcela a
+divide em duas (a paga e o resto em aberto) — é o "pago em partes" que o modelo
+permite; parcela já paga pelo ERP não ganha segundo pagamento: valor e dia
+iguais → a baixa só se liga ao pagamento existente (vínculo com assinatura
+CASADA, que nunca apaga o pagamento do ERP se a baixa sumir do OMIE); diferente
+→ aviso. E **cada título roda no seu ponto de retorno**: o que quebrar vira
+aviso "SP X: não entrou nesta rodada — motivo", e a rodada segue.
+`_parcelas`, `_acertar_parcelas`, `_baixas` em `core/titulos/sincronia_omie.py`.
+
+**2. Rodada pendurada e "tentativa 3".** Depois do erro a sessão ficava
+quebrada e o registro do erro falhava — a rodada ficava sem fim. Agora: a
+rodada é gravada no histórico assim que começa, o erro desfaz a sessão antes de
+ser escrito, e **toda rodada aberta é fechada quando a próxima começa** (as três
+de hoje se fecham no primeiro ensaio depois do deploy). Na fila de trabalhos
+(`core/comum/tarefas.py`, arquivo comum): erro de DADO (regra recusada, chave
+duplicada, valor inválido) não volta para a fila — vale para todo trabalho.
+
+**3. A rodada das 14h28.** O relógio disparava a rodada de qualquer hora depois
+das 6h40 se o dia ainda não tivesse uma, e ele recomeça do zero a cada
+publicação — a publicação das 14h28 disparou a rodada "perdida". Agora só na
+janela das 6h40 às 7h (antes das batidas do ponto); perdeu, fica para o dia
+seguinte ou para a tela. Não há mais rodada automática fora da hora.
+
+### 13/12/2026 (noite, 2) — PIPEFY EM LOTE NA SINCRONIA — ✔ PUBLICADO em 13/12 (sem migração)
+
+Ele: *"como é que vai ser as chamadas de API do Pipefy? O ideal é que não seja
+uma por uma."* Não era: a busca de anexos da sincronia fazia UMA chamada por
+card (até 40 por rodada, com 0,25 s de espera entre elas = 10 s parados).
+`pipefy_cards.buscar_cards` passou a pedir 25 cards por chamada (apelidos do
+GraphQL): 40 cards = 2 chamadas. Card apagado faz o Pipefy recusar o lote; aí
+só aquele lote é refeito um a um. Vale também para a importação de cards do
+ERP (`trabalhos.py`), que usa a mesma função. O que continua sendo um por um:
+o DOWNLOAD de cada arquivo anexo (cada um tem o seu endereço — não há como
+juntar). Os módulos do Análise de SPs, BaixaBradesco e o cliente Pipefy do ERP
+já buscavam em lote; a Emissão de NFS-e busca um card por nota (é uma nota por
+vez, não cabe lote).
+
+### 13/12/2026 (noite) — NOMES DO OMIE DE VOLTA + CONTA DESDOBRADA ESCOLHIDA PELO SISTEMA — ✔ PUBLICADO em 13/12 (sem migração)
+
+**Nomes.** Ele: *"não sei por que o Claude Code criou essa nomenclatura tão
+diferente do que vínhamos usando. Isso não é bom (…) O nome antigo já atende,
+não? Fica mais fácil pra operar."* 33 contas voltaram ao nome do OMIE (4.3.01
+"Despesas com Transporte" e as 32 em que o nome do OMIE tem o mesmo sentido —
+Receita de Obras, Fundo Fixo, Encargos Sociais FGTS, Taxas, Tarifas Bancárias
+e IOF…). Onde o nome do OMIE enganaria (Bonificações, Seguro de Vida,
+Consultoria, Cesta Básica, Imposto de Renda, Aportes BWS, Fretes e Postagens,
+Despesas com Alimentação…) e onde a conta junta dois nomes (Férias e 13º),
+**ficou o nome do ERP — decisão dele: "pode manter"**. Os nomes anteriores
+ficaram em APELIDOS. A 4.3.01 passou a cobrir também a van/ônibus da equipe.
+
+**Conta desdobrada.** Pergunta dele: com categoria do OMIE que vira várias
+contas, como a sincronia decide? E a regra: *"eu não posso perder tempo fazendo
+isso. Aí você tem que fazer ou a IA tem que fazer."* `core/titulos/desdobrar.py`
+escolhe, nesta ordem: (1) REGRA — palavra na descrição do lançamento no OMIE
+("cesta", "RPA", "multa", "passagem"…) ou dado do título (credor pessoa física
+→ RPA; ferramenta acima de R$ 1.200 → bem durável); (2) HISTÓRICO do credor
+entre as contas candidatas; (3) IA, só entre as candidatas, **só no título
+novo e nunca no ensaio**; (4) nada resolveu → conta padrão e fila "Revisar
+categoria", como antes. Decidido pelo sistema sai da fila e fica na trilha do
+título (evento CATEGORIA_ESCOLHIDA, com o motivo). Custo: zero chamada de rede
+nos casos 1 e 2; no máximo UMA chamada de IA por título novo das 14 categorias
+desdobradas, e nenhuma nas rodadas seguintes.
+
+Depois do deploy: reinstalar o plano (nomes).
+
 ### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **O que espera dele:** (1) o "pode publicar"; (2) depois do deploy,

@@ -3983,6 +3983,10 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - Quanto tem de pagamento devolvido pendente? *(saldo da 9.1.04 — ⚠️ só faz
   sentido quando as duas pontas são lançadas; diferente de zero = devolução
   que não voltou)*
+- Por que este título da sincronia caiu nesta conta? *(evento CATEGORIA_ESCOLHIDA:
+  regra da descrição, histórico do credor ou IA, com o motivo)*
+- Quantos títulos a IA classificou na sincronia, e quantos ficaram para revisar?
+  *(eventos CATEGORIA_ESCOLHIDA com como=IA; fila "Revisar categoria")*
 - Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
   tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*
 - Quanto do pagamento da SP X continua como custo depois da devolução?

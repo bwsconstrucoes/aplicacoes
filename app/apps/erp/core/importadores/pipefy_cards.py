@@ -478,17 +478,46 @@ def extrair_dados(card: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Busca
 # ---------------------------------------------------------------------------
+# Quantos cards vão numa chamada só. O Pipefy aceita várias consultas `card`
+# numa requisição (com apelidos); 25 fica folgado no limite de complexidade
+# dele, e a resposta não passa de algumas centenas de KB.
+CARDS_POR_CHAMADA = 25
+
+_CAMPOS_CARD = "id title createdAt current_phase { name } " \
+               "fields { field { id label type } name value report_value }"
+
+
 def buscar_cards(ids: list[str]) -> list[dict[str, Any]]:
-    cards = []
-    for cid in ids:
-        cid = somente_digitos(str(cid))
-        if not cid:
-            continue
-        d = _gql(Q_CARD, {"id": cid})
-        card = d.get("card")
-        if card:
-            cards.append(card)
-        time.sleep(0.25)
+    """Os cards pedidos, em LOTES de 25 por chamada ao Pipefy — não um por um.
+
+    Dono, 13/12/2026: *"como é que vai ser as chamadas de API do Pipefy? O
+    ideal é que não seja uma por uma."* Antes eram 40 cards = 40 chamadas (e
+    10 s só de espera entre elas); agora 40 cards = 2 chamadas.
+
+    Se o lote falhar (um card apagado faz o Pipefy recusar a consulta inteira),
+    aquele lote é refeito card a card, para os outros não se perderem."""
+    limpos = list(dict.fromkeys(somente_digitos(str(c)) for c in ids if somente_digitos(str(c))))
+    cards: list[dict[str, Any]] = []
+    for i in range(0, len(limpos), CARDS_POR_CHAMADA):
+        lote = limpos[i:i + CARDS_POR_CHAMADA]
+        if i:
+            time.sleep(0.25)
+        consulta = "query { " + " ".join(
+            f'c{j}: card(id: "{cid}") {{ {_CAMPOS_CARD} }}' for j, cid in enumerate(lote)) + " }"
+        try:
+            d = _gql(consulta)
+            cards.extend(d[f"c{j}"] for j in range(len(lote)) if d.get(f"c{j}"))
+        except ErroPipefy as e:
+            logger.warning("Pipefy: lote de %d cards recusado (%s); refazendo um a um", len(lote), e)
+            for cid in lote:
+                try:
+                    card = _gql(Q_CARD, {"id": cid}).get("card")
+                except ErroPipefy as e1:
+                    logger.warning("Pipefy: card %s não veio (%s)", cid, e1)
+                    continue
+                if card:
+                    cards.append(card)
+                time.sleep(0.25)
     return cards
 
 
