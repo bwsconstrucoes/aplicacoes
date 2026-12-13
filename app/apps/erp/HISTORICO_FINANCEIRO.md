@@ -37,6 +37,17 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite) — 4.3.01 VOLTOU A SE CHAMAR "Despesas com Transporte" — no ramo, AGUARDA O "PODE"
+
+Ele: *"não sei por que o Claude Code criou essa nomenclatura tão diferente do
+que vínhamos usando. Isso não é bom (…) O nome antigo já atende, não? Fica mais
+fácil pra operar."* A 4.3.01 ("Vale-transporte e deslocamento") voltou ao nome
+do OMIE, e a explicação passou a cobrir a van/ônibus contratado para levar a
+equipe à obra (que não tinha conta certa). O nome anterior ficou em APELIDOS.
+**Em aberto:** cerca de 50 contas têm nome diferente do OMIE (lista na conversa
+de 13/12); perguntado se alinha as que dá para alinhar sem perder o sentido.
+Depois do deploy: reinstalar o plano.
+
 ### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **O que espera dele:** (1) o "pode publicar"; (2) depois do deploy,

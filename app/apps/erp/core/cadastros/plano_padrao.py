@@ -462,8 +462,15 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
                                                                                           "confederativa), quando devida."),
     ]),
     ("4", "Pessoal", "4.3", "Benefícios", [
-        ("4.3.01", "Vale-transporte e deslocamento", "RESULTADO", True, [FOL, SRV], "Vale-transporte do empregado e outras ajudas de deslocamento de "
-                                                                                    "casa ao trabalho. Viagem a trabalho vai em 5.3.05."),
+        # 13/12/2026 — voltou ao nome que a equipe já usa no OMIE, a pedido do
+        # dono ("o nome antigo já atende (…) fica mais fácil pra operar"). O nome
+        # anterior ficou em APELIDOS, para continuar achando a conta.
+        ("4.3.01", "Despesas com Transporte", "RESULTADO", True, [FOL, SRV],
+         "Levar o empregado de casa ao trabalho: vale-transporte, ajuda de "
+         "transporte paga ao empregado e van ou ônibus contratado para levar a "
+         "equipe à obra todo dia (o rateio diz a obra). Viagem a trabalho "
+         "(passagem, hotel, pedágio) vai em 5.3.05; frete de MATERIAL, em "
+         "3.2.04; transporte da equipe só na montagem do canteiro, em 3.4.05."),
         ("4.3.02", "Vale-alimentação e cesta básica", "RESULTADO", True, [FOL, SRV],
          "Benefício em cartão ou cesta entregue ao empregado. Refeição servida "
          "no canteiro por empresa terceirizada vai em 3.2.06."),
@@ -749,6 +756,8 @@ APELIDOS: dict[str, str] = {
     # renomeadas em 10/09/2026 por decisão de nomenclatura
     "Internet, telefonia e software": "5.1.03",
     "Limpeza e copa da sede": "5.1.05",
+    # 13/12/2026 — voltou ao nome do OMIE
+    "Vale-transporte e deslocamento": "4.3.01",
     # contas que mudaram de código ao mudar de grupo
     "Locação de andaimes, escoramentos e formas": "3.3.06",
     # 13/12/2026 — obra × sede viraram uma conta só (o rateio separa). Os

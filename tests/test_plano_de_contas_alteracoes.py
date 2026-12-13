@@ -361,3 +361,10 @@ def test_toda_conta_explica_quando_usar():
     explicação é conta que cada um usa do seu jeito."""
     curtas = [c for c, v in CONTAS.items() if len(v["uso"].strip()) < 60]
     assert curtas == [], f"contas sem explicação de uso: {curtas}"
+
+
+def test_transporte_voltou_ao_nome_do_omie_e_o_antigo_ainda_acha():
+    """Dono, 13/12/2026: "o nome antigo já atende (…) fica mais fácil pra operar"."""
+    assert CONTAS["4.3.01"]["descricao"] == "Despesas com Transporte"
+    assert APELIDOS["Vale-transporte e deslocamento"] == "4.3.01"
+    assert "van" in CONTAS["4.3.01"]["uso"]
