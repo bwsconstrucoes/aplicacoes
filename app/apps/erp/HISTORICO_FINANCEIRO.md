@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — no ramo, AGUARDA O "PODE" (sem migração)
+### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **O que espera dele:** (1) o "pode publicar"; (2) depois do deploy,
 **reinstalar o plano** e **reinstalar o de-para padrão** de novo (criam 1.5.01 e
