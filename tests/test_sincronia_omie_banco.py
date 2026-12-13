@@ -755,3 +755,112 @@ def test_diagnostico_tem_rota_e_so_le(cenario):
     from app.main import app
     regras = [r.rule for r in app.url_map.iter_rules()]
     assert "/erp/api/sincronia-omie/<int:conta_id>/diagnostico" in regras
+
+
+# ---------------------------------------------------------------------------
+# Obras que entram INTEIRAS (13/12/2026): "também precisarei importar dados de
+# determinadas obras, mesmo que de outras contas."
+# ---------------------------------------------------------------------------
+OUTRA_CC = 900333
+
+
+def _titulo_de_outra_conta(s, codigo, sp, valor, dep="D7", cdesdep="Obra sete", pago=True):
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             codigo_tipo_documento, data_emissao, data_vencimento)
+      VALUES (:k, 'P', :v, '2.01.01', 55, :cc, :sp, :st, 'TED', :em, :vc);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (:k, 1, :dep, :cd, 100, :v);
+    """), {"k": codigo, "v": valor, "cc": OUTRA_CC, "sp": sp, "st": "PAGO" if pago else "A VENCER",
+           "em": br(_pago_em() - timedelta(days=20)), "vc": br(_pago_em()), "dep": dep, "cd": cdesdep})
+    if pago:
+        _baixa(s, codigo, _pago_em(), valor, cc=OUTRA_CC)
+
+
+@pytest.fixture
+def obra_sete(cenario):
+    s = cenario["s"]
+    s.execute(text("INSERT INTO painel.contas_correntes (codigo, descricao, codigo_banco, agencia, "
+                   "numero_conta, inativa) VALUES (:c, 'Itaú da obra sete', '341', '1', '8', 'N')"),
+              {"c": OUTRA_CC})
+    obra7 = Obra(codigo="SETE01", nome="Obra sete", empresa_id=cenario["conta"].empresa_id)
+    s.add(obra7)
+    s.flush()
+    so.definir_depara(s, "DEPARTAMENTO", "D7", obra7.id, cenario["quem"])
+    _titulo_de_outra_conta(s, 7701, "SP70001", 700)
+    _titulo_de_outra_conta(s, 7702, "SP70002", 250, pago=False)
+    return {**cenario, "obra7": obra7}
+
+
+def test_sem_a_obra_na_lista_o_titulo_de_outra_conta_nao_vem(obra_sete):
+    s = obra_sete["s"]
+    so.sincronizar(s, obra_sete["id"], obra_sete["quem"])
+    assert _titulo(s, "SP70001") is None
+
+
+def test_obra_inteira_traz_titulo_de_outra_conta_e_espera_a_conta_ser_ligada(obra_sete):
+    s, quem = obra_sete["s"], obra_sete["quem"]
+    so.incluir_obra(s, obra_sete["id"], "D7", None, quem)
+    r = so.sincronizar(s, obra_sete["id"], quem)
+    # o em aberto entra; o pago por conta sem ligação espera — nada pela metade
+    assert _titulo(s, "SP70002") is not None
+    assert _titulo(s, "SP70001") is None
+    pend = [p for p in r["pendentes"] if "SP70001" in p["sp"]]
+    assert pend and "Itaú da obra sete" in pend[0]["falta"]
+    contas = so.pendencias_de_traducao(s, obra_sete["id"])["contas"]
+    assert [c["codigo"] for c in contas] == [OUTRA_CC]
+
+    # liga a conta do OMIE a uma conta do ERP: o título entra pago, nela
+    itau = ContaBancaria(descricao="Itaú obra sete", banco_codigo="341", agencia="1", conta="8",
+                         empresa_id=obra_sete["conta"].empresa_id)
+    s.add(itau)
+    s.flush()
+    so.definir_depara(s, "CONTA", str(OUTRA_CC), itau.id, quem)
+    assert so.pendencias_de_traducao(s, obra_sete["id"])["contas"] == []
+    so.sincronizar(s, obra_sete["id"], quem)
+    t = _titulo(s, "SP70001")
+    assert t is not None and t["status"] == "PAGO"
+    contas_pg = s.execute(text("""SELECT pg.conta_bancaria_id FROM pagamentos pg
+                                    JOIN parcelas p ON p.id = pg.parcela_id
+                                   WHERE p.titulo_id = :t"""), {"t": t["id"]}).scalars().all()
+    assert contas_pg == [itau.id]
+
+
+def test_obra_so_entra_inteira_por_uma_sincronia_e_ligacao_nao_se_repete(obra_sete):
+    s, quem = obra_sete["s"], obra_sete["quem"]
+    so.incluir_obra(s, obra_sete["id"], "D7", None, quem)
+    outra = ContaBancaria(descricao="Outra conta", banco_codigo="1", agencia="1", conta="2",
+                          empresa_id=obra_sete["conta"].empresa_id)
+    s.add(outra)
+    s.flush()
+    so.configurar(s, {"conta_bancaria_id": outra.id, "codigo_omie_cc": OUTRA_CC,
+                      "buscar_anexos": False}, quem)
+    outra_id = s.execute(text("SELECT id FROM sincronia_omie_contas WHERE conta_bancaria_id = :c"),
+                         {"c": outra.id}).scalar()
+    with pytest.raises(ErroValidacao, match="já entra inteira"):
+        so.incluir_obra(s, outra_id, "D7", None, quem)
+    with pytest.raises(ErroValidacao):
+        so.incluir_obra(s, obra_sete["id"], "NAO-EXISTE", None, quem)
+    # a conta do ERP da sincronia já tem o código do OMIE dela
+    with pytest.raises(ErroValidacao, match="já está ligada"):
+        so.definir_depara(s, "CONTA", "123456", obra_sete["conta"].id, quem)
+
+
+def test_retirar_a_obra_nao_cancela_o_que_ja_entrou(obra_sete):
+    s, quem = obra_sete["s"], obra_sete["quem"]
+    so.incluir_obra(s, obra_sete["id"], "D7", None, quem)
+    so.sincronizar(s, obra_sete["id"], quem)
+    assert _titulo(s, "SP70002")["status"] != "CANCELADO"
+    so.retirar_obra(s, obra_sete["id"], "D7", quem)
+    r = so.sincronizar(s, obra_sete["id"], quem)
+    assert _titulo(s, "SP70002")["status"] != "CANCELADO"
+    assert r["titulos_removidos"] == 0
+
+
+def test_obra_com_desde_so_traz_o_periodo(obra_sete):
+    s, quem = obra_sete["s"], obra_sete["quem"]
+    # pago antes do "desde": fica de fora; o em aberto entra sempre
+    so.incluir_obra(s, obra_sete["id"], "D7", (_pago_em() + timedelta(days=1)).isoformat(), quem)
+    codigos = {x["numero_documento"] for x in so._escopo(s, so._conta(s, obra_sete["id"]))}
+    assert "SP70002" in codigos and "SP70001" not in codigos

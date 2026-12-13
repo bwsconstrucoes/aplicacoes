@@ -30,6 +30,13 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 13/12/2026 (noite, 3) — Migração 148 e rota de obras da Sincronia OMIE (chat ERP · Financeiro)
+
+Migração `148_sincronia_obras_inteiras.sql` (tabela nova, só da sincronia) e, no `routes.py`
+(compartilhado), `POST /erp/api/sincronia-omie/<id>/obras`. A sincronia também passou a gravar
+`contas_bancarias.codigo_omie` quando o Financeiro liga uma conta do OMIE a uma do ERP. Detalhe em
+`HISTORICO_FINANCEIRO.md`.
+
 ## 13/12/2026 (noite, 2) — Rota de diagnóstico da Sincronia OMIE (chat ERP · Financeiro)
 
 `routes.py` (compartilhado) ganhou `GET /erp/api/sincronia-omie/<id>/diagnostico`

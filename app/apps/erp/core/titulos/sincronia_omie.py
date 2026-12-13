@@ -115,6 +115,7 @@ def disponivel(s: Session) -> dict[str, bool]:
         "AND table_name = 'sincronia_omie_vinculos' AND column_name = 'revisar_categoria'"
     )).first() is not None
     return {"migracao": existe("public", "sincronia_omie_contas") and revisao,
+            "obras_inteiras": existe("public", "sincronia_omie_obras"),       # migração 148
             "copia_do_omie": existe("painel", "titulos") and existe("painel", "movimentos")}
 
 
@@ -214,6 +215,7 @@ def _depara(s: Session) -> dict[str, dict[str, int]]:
         m["DEPARTAMENTO"][str(l[1])] = l[0]
     for l in s.execute(text("SELECT tipo, codigo_omie, erp_id FROM sincronia_omie_depara")).all():
         m[l[0]][str(l[1])] = l[2]
+    m["CONTAS"] = _contas_ligadas(s)
     # Categorias do OMIE que viram MAIS DE UMA conta: o título entra na conta
     # padrão e vai para a fila "revisar categoria" (decisão do dono, 13/12/2026).
     from app.apps.erp.core.cadastros import depara
@@ -228,6 +230,9 @@ def _depara(s: Session) -> dict[str, dict[str, int]]:
 def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario,
                    *, veio_de_sugestao: bool = False) -> None:
     tipo = (tipo or "").upper()
+    if tipo == "CONTA":
+        ligar_conta(s, codigo_omie, erp_id, usuario)
+        return
     if tipo not in ("CATEGORIA", "DEPARTAMENTO"):
         raise ErroValidacao("Tradução inválida.")
     tabela = "categorias" if tipo == "CATEGORIA" else "obras"
@@ -250,35 +255,163 @@ def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario
 # ---------------------------------------------------------------------------
 # O que o OMIE tem desta conta
 # ---------------------------------------------------------------------------
-def _titulos_do_omie(s: Session, cc: int, desde: Optional[date]) -> list[dict[str, Any]]:
-    """Os títulos desta conta — os que estão nela, e os que foram pagos por ela.
-    TODOS: a pagar, pagos, pagos em parte, a receber, recebidos e cancelados.
+def _titulos_do_omie(s: Session, cc: int, desde: Optional[date],
+                     obras: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
+    """Os títulos desta sincronia. TODOS: a pagar, pagos, pagos em parte, a
+    receber, recebidos e cancelados. Entram:
 
-    Com "desde": entra o que vence a partir dele, o que ainda está em aberto
-    (seja qual for o vencimento — conta atrasada é justamente a que importa), e
-    o que vencia antes mas foi pago a partir dele (a baixa aconteceu no período).
-    """
+      · os da CONTA — os que estão nela e os que foram pagos por ela;
+      · os das OBRAS QUE ENTRAM INTEIRAS (13/12/2026) — todo título com
+        rateio no departamento, de qualquer conta. O dono: "também precisarei
+        importar dados de determinadas obras, mesmo que de outras contas."
+
+    Com "desde" (o da conta, ou o de cada obra): entra o que vence a partir
+    dele, o que ainda está em aberto (seja qual for o vencimento — conta
+    atrasada é justamente a que importa), e o que vencia antes mas foi pago a
+    partir dele (a baixa aconteceu no período)."""
     linhas = s.execute(text("""
         SELECT t.* FROM painel.titulos t
          WHERE t.id_conta_corrente = :cc
             OR t.codigo_lancamento_omie IN (SELECT ncodtitulo FROM painel.movimentos
                                              WHERE ncodcc = :cc)"""), {"cc": cc}).mappings().all()
+    saida = {l["codigo_lancamento_omie"]: dict(l) for l in _no_periodo(s, linhas, desde)}
+    por_desde: dict[Optional[date], list[str]] = {}
+    for o in obras or []:
+        por_desde.setdefault(o.get("desde"), []).append(str(o["codigo_dep"]))
+    for d, deps in por_desde.items():
+        linhas = s.execute(text("""
+            SELECT t.* FROM painel.titulos t
+             WHERE t.codigo_lancamento_omie IN (SELECT codigo_lancamento_omie FROM painel.rateio
+                                                 WHERE ccoddep = ANY(:d))"""),
+            {"d": deps}).mappings().all()
+        for l in _no_periodo(s, linhas, d):
+            saida.setdefault(l["codigo_lancamento_omie"], dict(l))
+    return list(saida.values())
+
+
+def _no_periodo(s: Session, linhas, desde: Optional[date]) -> list[Any]:
     if not desde:
-        return [dict(l) for l in linhas]
+        return list(linhas)
     pagos_no_periodo = {l[0] for l in s.execute(text(
         "SELECT ncodtitulo, ddtpagamento FROM painel.movimentos WHERE ncodtitulo = ANY(:c)"),
         {"c": [l["codigo_lancamento_omie"] for l in linhas] or [0]}).all()
         if (_data(l[1]) or date.min) >= desde}
     saida = []
     for l in linhas:
-        d = dict(l)
-        ref = _data(d.get("data_vencimento")) or _data(d.get("data_emissao"))
+        ref = _data(l.get("data_vencimento")) or _data(l.get("data_emissao"))
         em_aberto = not re.search(r"pago|recebido|conciliado|liquidado|cancel",
-                                  str(d.get("status_titulo") or ""), re.I)
+                                  str(l.get("status_titulo") or ""), re.I)
         if ref is None or ref >= desde or em_aberto \
-                or d["codigo_lancamento_omie"] in pagos_no_periodo:
-            saida.append(d)
+                or l["codigo_lancamento_omie"] in pagos_no_periodo:
+            saida.append(l)
     return saida
+
+
+def _escopo(s: Session, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Os títulos da sincronia: os da conta e os das obras que entram inteiras."""
+    return _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"], obras_inteiras(s, cfg["id"]))
+
+
+# ---------------------------------------------------------------------------
+# AS OBRAS QUE ENTRAM INTEIRAS (migração 148)
+# ---------------------------------------------------------------------------
+def _tem_obras(s: Session) -> bool:
+    return bool(s.execute(text("SELECT to_regclass('public.sincronia_omie_obras')")).scalar())
+
+
+def obras_inteiras(s: Session, conta_id: int) -> list[dict[str, Any]]:
+    if not _tem_obras(s):
+        return []
+    return [dict(l) for l in s.execute(text("""
+        SELECT codigo_dep, descricao, desde FROM sincronia_omie_obras
+         WHERE conta_id = :c ORDER BY descricao"""), {"c": conta_id}).mappings().all()]
+
+
+def departamentos_do_omie(s: Session) -> list[dict[str, Any]]:
+    """Os departamentos (obras) que a cópia do OMIE conhece, com quantos títulos."""
+    return [dict(l) for l in s.execute(text("""
+        SELECT ccoddep AS codigo, max(cdesdep) AS descricao,
+               count(DISTINCT codigo_lancamento_omie) AS quantos
+          FROM painel.rateio WHERE ccoddep IS NOT NULL
+         GROUP BY ccoddep ORDER BY max(cdesdep)""")).mappings().all()]
+
+
+def incluir_obra(s: Session, conta_id: int, codigo_dep: str, desde: Any, usuario) -> dict[str, Any]:
+    if not _tem_obras(s):
+        raise ErroValidacao("Falta a atualização do banco (148): peça a um administrador para "
+                            "apertar Aplicar atualizações do banco.")
+    _conta(s, conta_id)
+    codigo_dep = str(codigo_dep or "").strip()
+    nome = s.execute(text("SELECT max(cdesdep), count(*) FROM painel.rateio WHERE ccoddep = :d"),
+                     {"d": codigo_dep}).first()
+    if not codigo_dep or not nome[1]:
+        raise ErroValidacao("Escolha o departamento (obra) do OMIE.")
+    outra = s.execute(text("""SELECT o.conta_id, cb.descricao FROM sincronia_omie_obras o
+                                JOIN sincronia_omie_contas c ON c.id = o.conta_id
+                                JOIN contas_bancarias cb ON cb.id = c.conta_bancaria_id
+                               WHERE o.codigo_dep = :d"""), {"d": codigo_dep}).first()
+    if outra and outra[0] != conta_id:
+        raise ErroValidacao(f"Essa obra já entra inteira pela sincronia da conta {outra[1]}.")
+    d = _data(desde)
+    s.execute(text("""
+        INSERT INTO sincronia_omie_obras (codigo_dep, conta_id, descricao, desde, incluida_por)
+        VALUES (:d, :c, :n, :ds, :u)
+        ON CONFLICT (codigo_dep) DO UPDATE SET desde = EXCLUDED.desde, descricao = EXCLUDED.descricao"""),
+        {"d": codigo_dep, "c": conta_id, "n": nome[0], "ds": d, "u": getattr(usuario, "id", None)})
+    registrar_evento(s, "sincronia_omie", conta_id, "OBRA_INTEIRA_INCLUIDA",
+                     {"departamento": codigo_dep, "descricao": nome[0],
+                      "desde": d.isoformat() if d else None}, getattr(usuario, "id", None))
+    return {"ok": True}
+
+
+def retirar_obra(s: Session, conta_id: int, codigo_dep: str, usuario) -> dict[str, Any]:
+    """Tira a obra da lista. O que já entrou FICA no ERP (não é apagado nem
+    cancelado) — só deixa de ser atualizado, a não ser que também passe pela conta."""
+    if not _tem_obras(s):
+        return {"ok": True}
+    n = s.execute(text("DELETE FROM sincronia_omie_obras WHERE conta_id = :c AND codigo_dep = :d"),
+                  {"c": conta_id, "d": str(codigo_dep)}).rowcount
+    if n:
+        registrar_evento(s, "sincronia_omie", conta_id, "OBRA_INTEIRA_RETIRADA",
+                         {"departamento": str(codigo_dep)}, getattr(usuario, "id", None))
+    return {"ok": True}
+
+
+def _contas_ligadas(s: Session) -> dict[int, int]:
+    """Conta do OMIE → conta do ERP (pelo `codigo_omie` do cadastro)."""
+    return {int(l[0]): l[1] for l in s.execute(text(
+        "SELECT codigo_omie, id FROM contas_bancarias WHERE codigo_omie IS NOT NULL")).all()}
+
+
+def contas_ligadas_lista(s: Session) -> list[dict[str, Any]]:
+    """As contas do ERP já ligadas a uma conta do OMIE — para a tela mostrar."""
+    return [dict(l) for l in s.execute(text("""
+        SELECT cb.id, cb.descricao, cb.codigo_omie, cc.descricao AS conta_omie
+          FROM contas_bancarias cb LEFT JOIN painel.contas_correntes cc ON cc.codigo = cb.codigo_omie
+         WHERE cb.codigo_omie IS NOT NULL ORDER BY cb.descricao""")).mappings().all()]
+
+
+def ligar_conta(s: Session, codigo_omie: Any, conta_bancaria_id: int, usuario) -> None:
+    """Diz que a conta X do OMIE é a conta Y do ERP — para que o pagamento
+    que saiu dela entre no ERP na conta certa. Uma conta de cada lado."""
+    from app.apps.erp.db.models.cadastros import ContaBancaria
+    try:
+        cc = int(codigo_omie)
+    except (TypeError, ValueError):
+        raise ErroValidacao("Conta do OMIE inválida.")
+    conta = s.get(ContaBancaria, int(conta_bancaria_id or 0))
+    if conta is None:
+        raise ErroValidacao("Escolha a conta do ERP.")
+    if conta.codigo_omie and int(conta.codigo_omie) != cc:
+        raise ErroValidacao(f"A conta {conta.descricao} do ERP já está ligada a outra conta do OMIE.")
+    outra = s.execute(text("SELECT descricao FROM contas_bancarias WHERE codigo_omie = :c AND id <> :i"),
+                      {"c": cc, "i": conta.id}).first()
+    if outra:
+        raise ErroValidacao(f"Essa conta do OMIE já está ligada à conta {outra[0]} do ERP.")
+    conta.codigo_omie = cc
+    s.flush()
+    registrar_evento(s, "conta_bancaria", conta.id, "CONTA_OMIE_LIGADA", {"codigo_omie": cc},
+                     getattr(usuario, "id", None))
 
 
 def _rateio(s: Session, codigos: list[int]) -> dict[int, list[dict[str, Any]]]:
@@ -432,7 +565,7 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
         dp = _depara(s)
         dp["ENSAIO"] = ensaio     # o ensaio não chama a IA: custa e é desfeito
         sinal(0, None, "Lendo a cópia do OMIE")
-        titulos = _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"])
+        titulos = _escopo(s, cfg)
         codigos = [t["codigo_lancamento_omie"] for t in titulos]
         rateios, movs = _rateio(s, codigos), _movimentos(s, codigos)
         vistos_t: set[str] = set()
@@ -567,6 +700,17 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
         falta.append("sem departamento (obra) no OMIE")
     elif any(o is None for o, _ in deps):
         falta.append("departamento " + ", ".join(str(x.get("ccoddep")) for o, x in deps if o is None))
+    # Pagamento que saiu de uma conta do OMIE sem conta no ERP: o título NÃO
+    # entra pela metade (sem a baixa) — fica pendente até a conta ser ligada
+    # (13/12/2026: "não posso simplesmente sincronizar isso aí e ficar à parte").
+    ligadas = dp.get("CONTAS", {})
+    soltas = sorted({m.get("ncodcc") for m in _pernas_reais(movs, _liquido_do_omie(t))
+                     if m.get("ncodcc") and m.get("ncodcc") != cfg["codigo_omie_cc"]
+                     and int(m["ncodcc"]) not in ligadas and _dec(m.get("nvalpago")) > 0
+                     and _data(m.get("ddtpagamento"))})
+    if soltas:
+        falta.append("pago pela conta " + ", ".join(_nome_cc(s, dp, c) for c in soltas)
+                     + " do OMIE, que não está ligada a nenhuma conta do ERP")
     if falta:
         vistos.add(chave)              # não remove o que já existe por causa disso
         r["pendentes"].append({"sp": rot, "falta": "; ".join(falta)})
@@ -632,6 +776,14 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
     _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r, sp=sp, quitado=quitado)
     _ajustar_situacao(s, titulo_id, quitado, cancelado)
     r["titulos_atualizados" if v else "titulos_novos"] += 1
+
+
+def _nome_cc(s: Session, dp, cc: Any) -> str:
+    nomes = dp.setdefault("NOMES_CC", {})
+    if cc not in nomes:
+        nomes[cc] = s.execute(text("SELECT descricao FROM painel.contas_correntes WHERE codigo = :c"),
+                              {"c": cc}).scalar() or f"{cc}"
+    return f"'{nomes[cc]}' ({cc})"
 
 
 def _numero_sp_livre(s: Session, sp: str, t: dict[str, Any], titulo_id: Optional[int]) -> str:
@@ -927,10 +1079,16 @@ def _remover_sumidos(s: Session, cfg, tipo: str, vistos: set[str], r: dict[str, 
     """Título que estava no ERP pela sincronia e não existe mais no OMIE (foi
     excluído lá): é CANCELADO aqui, com o motivo — não apagado, porque pode ter
     sido conciliado ou consultado."""
-    for l in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
-                            "WHERE tipo = :t AND conta_id = :c"),
-                       {"t": tipo, "c": cfg["id"]}).all():
-        if l[0] in vistos:
+    candidatos = [l for l in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
+                                            "WHERE tipo = :t AND conta_id = :c"),
+                                       {"t": tipo, "c": cfg["id"]}).all() if l[0] not in vistos]
+    # Saiu do alcance da sincronia (obra retirada da lista, "desde" mudado) mas
+    # continua no OMIE: fica como está. Cancelar é só para o que o OMIE apagou.
+    ainda_no_omie = {str(l[0]) for l in s.execute(text(
+        "SELECT codigo_lancamento_omie FROM painel.titulos WHERE codigo_lancamento_omie = ANY(:c)"),
+        {"c": [int(l[0]) for l in candidatos if str(l[0]).isdigit()] or [0]}).all()}
+    for l in candidatos:
+        if l[0] in ainda_no_omie:
             continue
         s.execute(text("UPDATE titulos SET status = 'CANCELADO' WHERE id = :i AND status <> 'CANCELADO'"),
                   {"i": l[1]})
@@ -1164,7 +1322,7 @@ def conferencia(s: Session, conta_id: int) -> dict[str, Any]:
 def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
     cfg = _conta(s, conta_id)
     cc = cfg["codigo_omie_cc"]
-    titulos = _titulos_do_omie(s, cc, cfg["desde"])
+    titulos = _escopo(s, cfg)
     codigos = [x["codigo_lancamento_omie"] for x in titulos]
     movs, rateios = _movimentos(s, codigos), _rateio(s, codigos)
     nomes_omie = {l[0]: l[1] for l in s.execute(text(
@@ -1277,6 +1435,8 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
         "sem_obra": sem_obra,
         "por_obra": sorted(({"obra": k, **{c: float(v) for c, v in o.items()}}
                             for k, o in por_obra.items()), key=lambda o: -o["valor"]),
+        "obras_inteiras": [{**o, "desde": o["desde"].isoformat() if o["desde"] else None}
+                           for o in obras_inteiras(s, conta_id)],
         "copia_do_omie_em": copia_atualizada_em(s),
     }
 
@@ -1330,20 +1490,38 @@ def pendencias_de_traducao(s: Session, conta_id: int) -> dict[str, list[dict[str
     cfg = _conta(s, conta_id)
     dp = _depara(s)
     cc = cfg["codigo_omie_cc"]
+    # O alcance é o da rodada: a conta E as obras que entram inteiras.
+    escopo = _escopo(s, cfg)
+    codigos = [x["codigo_lancamento_omie"] for x in escopo] or [0]
     cats = s.execute(text("""
         SELECT x.codigo, c.descricao, count(*) AS quantos FROM (
-            SELECT codigo_categoria AS codigo FROM painel.titulos WHERE id_conta_corrente = :cc
+            SELECT codigo_categoria AS codigo FROM painel.titulos
+             WHERE codigo_lancamento_omie = ANY(:cod)
             UNION ALL
             SELECT ccodcateg FROM painel.movimentos_sem_titulo WHERE ncodcc = :cc
         ) x LEFT JOIN painel.cat c ON c.codigo = x.codigo
         WHERE x.codigo IS NOT NULL AND COALESCE(c.transferencia, '') <> 'S'
-        GROUP BY x.codigo, c.descricao ORDER BY count(*) DESC"""), {"cc": cc}).mappings().all()
+        GROUP BY x.codigo, c.descricao ORDER BY count(*) DESC"""),
+        {"cc": cc, "cod": codigos}).mappings().all()
     deps = s.execute(text("""
         SELECT r.ccoddep AS codigo, max(r.cdesdep) AS descricao, count(*) AS quantos
-          FROM painel.rateio r JOIN painel.titulos t
-            ON t.codigo_lancamento_omie = r.codigo_lancamento_omie
-         WHERE t.id_conta_corrente = :cc AND r.ccoddep IS NOT NULL
-         GROUP BY r.ccoddep ORDER BY count(*) DESC"""), {"cc": cc}).mappings().all()
+          FROM painel.rateio r
+         WHERE r.codigo_lancamento_omie = ANY(:cod) AND r.ccoddep IS NOT NULL
+         GROUP BY r.ccoddep ORDER BY count(*) DESC"""), {"cod": codigos}).mappings().all()
+    # As contas do OMIE de onde saiu (ou entrou) dinheiro destes títulos e que
+    # não estão ligadas a nenhuma conta do ERP: os títulos delas não entram.
+    ligadas = _contas_ligadas(s)
+    movs = _movimentos(s, codigos)
+    soltas: dict[int, int] = {}
+    for x in escopo:
+        for m in _pernas_reais(movs.get(x["codigo_lancamento_omie"], []), _liquido_do_omie(x)):
+            c = m.get("ncodcc")
+            if c and c != cc and int(c) not in ligadas and _dec(m.get("nvalpago")) > 0 \
+                    and _data(m.get("ddtpagamento")):
+                soltas[c] = soltas.get(c, 0) + 1
+    nomes_cc = {l[0]: l[1] for l in s.execute(text(
+        "SELECT codigo, descricao FROM painel.contas_correntes WHERE codigo = ANY(:c)"),
+        {"c": list(soltas) or [0]}).all()}
     obras = [(l[0], l[1]) for l in s.execute(text("SELECT id, codigo FROM obras")).all()]
 
     def categoria(x) -> dict[str, Any]:
@@ -1365,7 +1543,11 @@ def pendencias_de_traducao(s: Session, conta_id: int) -> dict[str, list[dict[str
         return linha
 
     return {"categorias": [categoria(x) for x in cats],
-            "departamentos": [departamento(x) for x in deps]}
+            "departamentos": [departamento(x) for x in deps],
+            "contas": [{"codigo": c, "descricao": nomes_cc.get(c) or str(c), "quantos": n,
+                        "erp_id": None, "sugerido_id": None, "sugerido_como": None,
+                        "sem_conta": None}
+                       for c, n in sorted(soltas.items(), key=lambda x: -x[1])]}
 
 
 def confirmar_sugestoes(s: Session, conta_id: int, usuario) -> dict[str, Any]:

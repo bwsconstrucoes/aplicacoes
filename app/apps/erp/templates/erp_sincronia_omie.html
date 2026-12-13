@@ -70,7 +70,8 @@ function desenhar(){
       <button class="btn" id="s-salvar">Salvar a conta</button>
       ${c.id ? `<span class="cartao-dica" style="margin-left:10px" id="s-ultima">Última rodada: ${c.ultima_rodada_em ? momentoBR(c.ultima_rodada_em) : "nenhuma"}</span>` : ""}
     </div>
-    ${c.id ? `<div class="cartao"><div class="cartao-cab"><h3>2 · Rodar</h3>
+    ${c.id ? `<div class="cartao" id="s-obras"></div>
+    <div class="cartao"><div class="cartao-cab"><h3>2 · Rodar</h3>
         <small>o ensaio mostra o que mudaria sem gravar nada</small></div>
       <button class="btn secundario" id="s-ensaio">Ensaiar (não grava)</button>
       <button class="btn amarelo" id="s-rodar" style="margin-left:6px">Sincronizar agora</button>
@@ -196,9 +197,61 @@ function resumoHtml(r, ensaio){
 async function carregarDetalhe(){
   try {
     const d = await api(`/erp/api/sincronia-omie/${ATUAL}`);
-    desenharTraducao(d.traducao); desenharConferencia(d.conferencia); desenharRodadas(d.rodadas);
+    desenharObras(d); desenharTraducao(d.traducao); desenharConferencia(d.conferencia);
+    desenharRodadas(d.rodadas);
     desenharRevisar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+// ---------------------------------------------------------------------------
+// AS OBRAS QUE ENTRAM INTEIRAS (13/12/2026). O dono: "também precisarei
+// importar dados de determinadas obras, mesmo que de outras contas." Cada obra
+// escolhida aqui traz TODOS os títulos dela, de qualquer conta do OMIE.
+// ---------------------------------------------------------------------------
+function desenharObras(d){
+  if (!D.disponivel.obras_inteiras) {
+    els("s-obras").innerHTML = `<div class="cartao-cab"><h3>Obras que entram inteiras</h3></div>
+      <div class="aviso alerta">Falta a atualização do banco (148). Peça a um administrador para apertar
+      <b>Aplicar atualizações do banco</b> em Configurações.</div>`;
+    return;
+  }
+  const ja = new Set(d.obras_inteiras.map(o => o.codigo_dep));
+  els("s-obras").innerHTML = `<div class="cartao-cab"><h3>Obras que entram inteiras</h3>
+      <small>além do que passou por esta conta, TODOS os títulos destas obras — de qualquer conta</small></div>
+    <div class="cartao-dica">Use para fechar uma obra 100%. O pagamento que saiu de outra conta entra no ERP na conta
+      ligada a ela; se a conta ainda não estiver ligada, o título espera (aparece em "Contas do OMIE" na tradução).
+      Retirar uma obra não apaga o que já entrou.</div>
+    <table><tbody>${d.obras_inteiras.map(o => `<tr><td><b>${escapar(o.descricao || o.codigo_dep)}</b>
+        <small>(${escapar(o.codigo_dep)})</small></td>
+      <td>${o.desde ? "desde " + dataBR(o.desde) : "desde o início"}</td>
+      <td><button class="btn secundario" data-retirar="${escapar(o.codigo_dep)}">Retirar</button></td></tr>`).join("")
+      || "<tr><td>Nenhuma — esta sincronia traz só o que passou pela conta.</td></tr>"}</tbody></table>
+    <div class="form-grade" style="margin-top:8px">
+      <div class="campo"><label>Obra (departamento no OMIE)</label><select id="s-obra-dep">
+        <option value="">— escolher —</option>${d.departamentos_omie.filter(x => !ja.has(x.codigo)).map(x =>
+          `<option value="${escapar(x.codigo)}">${escapar(x.descricao || x.codigo)} (${x.quantos} títulos)</option>`).join("")}
+      </select></div>
+      <div class="campo"><label>Desde</label><input type="date" id="s-obra-desde">
+        <div class="dica">Em branco, a obra inteira, desde o início.</div></div>
+    </div>
+    <button class="btn" id="s-obra-incluir">Incluir a obra</button>`;
+  els("s-obra-incluir").addEventListener("click", async () => {
+    if (!els("s-obra-dep").value) return aviso("mensagem", "Escolha a obra.", "erro");
+    try {
+      await api(`/erp/api/sincronia-omie/${ATUAL}/obras`, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({codigo_dep: els("s-obra-dep").value, desde: els("s-obra-desde").value || null})});
+      aviso("mensagem", "Obra incluída. Rode o ensaio para ver o que ela traz.", "ok");
+      carregarDetalhe();
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  });
+  document.querySelectorAll("#s-obras [data-retirar]").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Retirar esta obra? O que já entrou no ERP fica; só deixa de ser atualizado.")) return;
+    try {
+      await api(`/erp/api/sincronia-omie/${ATUAL}/obras`, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({codigo_dep: b.dataset.retirar, retirar: true})});
+      carregarDetalhe();
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  }));
 }
 
 function desenharTraducao(t){
@@ -221,7 +274,9 @@ function desenharTraducao(t){
   const cats = D.categorias.map(c => ({id: c.id, rotulo: `${c.codigo} · ${c.descricao}`}));
   // Só a sigla no select; o nome comprido da obra fica na dica (tooltip).
   const obras = D.obras.map(o => ({id: o.id, rotulo: (o.codigo || o.nome || "").trim(), dica: rotuloObra(o)}));
-  const todas = [...t.categorias, ...t.departamentos];
+  const contasErp = D.contas_erp.map(c => ({id: c.id, rotulo: c.descricao}));
+  const contas = t.contas || [];
+  const todas = [...t.categorias, ...t.departamentos, ...contas];
   const faltam = todas.filter(x => !x.erp_id).length;
   const sugeridas = todas.filter(x => !x.erp_id && x.sugerido_id).length;
   els("s-traducao").innerHTML = `<div class="cartao-cab"><h3>3 · A tradução OMIE → ERP</h3>
@@ -232,7 +287,12 @@ function desenharTraducao(t){
       O que vem marcado <b>sugerido</b> é o palpite do ERP — só vale depois de confirmado.</div>
     ${sugeridas ? `<div class="acoes"><button class="btn" id="s-confirmar-sugestoes">Confirmar todas as sugestões (${sugeridas})</button></div>` : ""}
     <h4>Categorias</h4><table><tbody>${t.categorias.map(x => linha("CATEGORIA", x, cats)).join("") || "<tr><td>—</td></tr>"}</tbody></table>
-    <h4>Departamentos (obras)</h4><table><tbody>${t.departamentos.map(x => linha("DEPARTAMENTO", x, obras)).join("") || "<tr><td>—</td></tr>"}</tbody></table>`;
+    <h4>Departamentos (obras)</h4><table><tbody>${t.departamentos.map(x => linha("DEPARTAMENTO", x, obras)).join("") || "<tr><td>—</td></tr>"}</tbody></table>
+    ${contas.length ? `<h4>Contas do OMIE que pagaram estes títulos e não estão no ERP</h4>
+      <div class="cartao-dica">O dinheiro destes títulos saiu (ou entrou) por estas contas. Diga qual conta do ERP é
+        cada uma — se ainda não existe, cadastre-a em Contas bancárias e volte aqui. Até lá, esses títulos não
+        entram (o número entre parênteses é quantos pagamentos).</div>
+      <table><tbody>${contas.map(x => linha("CONTA", x, contasErp)).join("")}</tbody></table>` : ""}`;
   document.querySelectorAll("#s-traducao select").forEach(sel => sel.addEventListener("change", async () => {
     if (!sel.value) return;
     try {
@@ -361,7 +421,9 @@ function desenharDiagnostico(d){
   els("s-diag-corpo").innerHTML = `
     <div class="aviso info" style="margin-top:10px"><b>${escapar(d.conta.nome)}</b>
       ${d.conta.desde ? ` · desde ${dataBR(d.conta.desde)}` : ""} · ${T.titulos} título(s):
-      a pagar ${moeda(T.pagar)} · a receber ${moeda(T.receber)}<br>
+      a pagar ${moeda(T.pagar)} · a receber ${moeda(T.receber)}
+      ${(d.obras_inteiras || []).length ? `<br>Inclui as obras inteiras: <b>${d.obras_inteiras.map(o =>
+        escapar(o.descricao || o.codigo_dep)).join(", ")}</b>` : ""}<br>
       Pago <b>por esta conta</b>: ${moeda(T.pago_aqui)} · pago <b>por outras contas</b>:
       <b style="color:var(--vermelho)">${moeda(T.pago_fora)}</b> · em aberto: ${moeda(T.em_aberto)}
       <div style="margin-top:6px"><button class="btn secundario" id="s-diag-csv">Baixar tudo em planilha</button></div></div>

@@ -37,6 +37,52 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 5) — OBRAS QUE ENTRAM INTEIRAS NA SINCRONIA + CONTAS DO OMIE LIGADAS — ⏳ NO RAMO (MIGRAÇÃO 148: apertar o botão na junção)
+
+**O pedido, com as palavras dele:** *"Na sincronização, também precisarei importar dados de
+determinadas obras, mesmo que de outras contas. Para isso, claro, precisarei criar elas. A
+sincronização precisa prever isso também."*
+
+**O que foi feito:**
+
+- **Obras inteiras.** Cada sincronia de conta ganhou uma lista "Obras que entram inteiras",
+  gravada na tabela `sincronia_omie_obras`, migração 148. Cada obra da lista traz TODOS os
+  títulos com rateio naquele departamento do OMIE, de qualquer conta. Isso vem além do que já
+  passou pela própria conta. Cada obra pode ter o seu "desde"; em branco, vem a obra inteira.
+- **Uma obra pertence a uma sincronia só.** A chave da tabela é o departamento. Assim, duas
+  sincronias não disputam o mesmo título.
+- **Conta do OMIE ligada a conta do ERP.** O dinheiro de um título de obra pode ter saído de
+  outra conta. Na tradução apareceu a seção "Contas do OMIE que pagaram estes títulos e não estão
+  no ERP", com uma caixa para escolher a conta do ERP. Escolher grava o `contas_bancarias.codigo_omie`.
+  Valem as mesmas travas do `configurar`: uma conta do OMIE para uma conta do ERP, e vice-versa.
+  A conta que ainda não existe ele cadastra em Contas bancárias e depois liga.
+- **Nada pela metade.** Título pago por conta do OMIE que ainda não está ligada agora fica
+  PENDENTE, com o nome da conta. Antes ele entrava sem a baixa e só gerava um aviso, que era
+  exatamente o "ficar à parte" que ele recusou.
+- **Retirar uma obra não cancela nada.** Ao retirar uma obra da lista, os títulos que já
+  entraram ficam como estão: só deixam de ser atualizados. O "remover sumidos" agora só cancela
+  o título que o OMIE apagou de fato, ou seja, que não está mais na cópia. Antes cancelava tudo o
+  que saía do alcance da rodada.
+- **O alcance vale em todo lugar.** A tradução (categorias, departamentos e contas) e o
+  diagnóstico usam o mesmo alcance da rodada: a conta mais as obras.
+
+**O que fica de fora, e é preciso saber:**
+
+1. A conta ligada que NÃO tem sincronia própria recebe no ERP só os pagamentos desses títulos. O
+   extrato dela no ERP não fica completo: faltam as tarifas, as transferências e os títulos de
+   outras obras. Para fechar a conta também, ela precisa da sua própria sincronia.
+2. Movimento sem título (tarifa, transferência) não tem obra no OMIE, então "obra inteira" não o
+   traz. Ele só vem pela sincronia da conta.
+3. A conferência mês a mês continua sendo da conta (o extrato). A obra se confere no
+   diagnóstico, na seção "Por obra".
+
+**Custo:** zero idas à internet. Por rodada, uma consulta a mais por grupo de obras com o mesmo
+"desde". A tela consulta a lista de departamentos uma vez.
+
+Arquivos: `core/titulos/sincronia_omie.py`, `templates/erp_sincronia_omie.html`, `routes.py`
+(compartilhado: `POST /erp/api/sincronia-omie/<id>/obras`, ação `importar`),
+`scripts/migracoes/148_sincronia_obras_inteiras.sql`, `tests/test_sincronia_omie_banco.py`.
+
 ### 13/12/2026 (noite, 4) — O MESMO PAGAMENTO EM DUAS LINHAS DO OMIE + DIAGNÓSTICO DA CONTA — ⏳ NO RAMO, esperando o "pode" (sem migração)
 
 **O que ele mandou:** o ensaio da Sicredi LC ("se gravasse: 1315 títulos, 1323 baixas, 23

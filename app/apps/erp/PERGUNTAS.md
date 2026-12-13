@@ -3995,8 +3995,12 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - Quais títulos do OMIE estão pagos acima do valor, e por quais movimentos? *(Diagnóstico,
   grupo 3; já sem as linhas repetidas consolidada + banco)*
 - Quais títulos desta conta estão sem obra no OMIE? *(Diagnóstico, grupo 4)*
-- ❌ AINDA NÃO: "a obra Y está 100% fechada, de todas as contas?" — a sincronia é por
-  conta; fechar por obra pede sincronizar por departamento (decisão pendente do dono)
+- A obra Y está 100% no ERP, de todas as contas? *(Sincronia › "Obras que entram inteiras";
+  pendentes da rodada com "pago pela conta … não ligada" dizem o que falta)* — ⚠️ só vale para
+  obra incluída na lista; movimento sem título (tarifa, transferência) não tem obra no OMIE
+- Quais contas do OMIE pagaram títulos desta sincronia e ainda não estão no ERP? *(tradução ›
+  "Contas do OMIE…")*
+- A conta X do OMIE é qual conta no ERP? *(`contas_bancarias.codigo_omie`; evento CONTA_OMIE_LIGADA)*
 - Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
   tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*
 - Quanto do pagamento da SP X continua como custo depois da devolução?

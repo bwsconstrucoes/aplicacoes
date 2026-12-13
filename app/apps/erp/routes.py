@@ -4225,7 +4225,11 @@ def api_sincronia_omie_detalhe(conta_id: int):
         with get_session() as s:
             return jsonify({"ok": True, "traducao": so.pendencias_de_traducao(s, conta_id),
                             "conferencia": so.conferencia(s, conta_id),
-                            "rodadas": so.rodadas(s, conta_id)})
+                            "rodadas": so.rodadas(s, conta_id),
+                            "obras_inteiras": [{**o, "desde": o["desde"].isoformat() if o["desde"]
+                                                else None} for o in so.obras_inteiras(s, conta_id)],
+                            "departamentos_omie": so.departamentos_do_omie(s),
+                            "contas_ligadas": so.contas_ligadas_lista(s)})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 404
 
@@ -4242,6 +4246,27 @@ def api_sincronia_omie_diagnostico(conta_id: int):
             return jsonify({"ok": True, "diagnostico": so.diagnostico(s, conta_id)})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/obras", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_obras(conta_id: int):
+    """Inclui (ou retira, com `retirar`) uma obra que entra INTEIRA nesta
+    sincronia: todos os títulos do departamento, de qualquer conta."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            if d.get("retirar"):
+                r = so.retirar_obra(s, conta_id, d.get("codigo_dep"), _usuario_logado(s))
+            else:
+                r = so.incluir_obra(s, conta_id, d.get("codigo_dep"), d.get("desde"),
+                                    _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/sincronia-omie/depara", methods=["POST"])
