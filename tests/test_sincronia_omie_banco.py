@@ -731,6 +731,8 @@ def test_diagnostico_mostra_quem_pagou_o_que_esta_sem_obra_e_cada_obra(cenario):
       INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
       VALUES (7602, 1, 'D1', 'Obra piloto', 50, 100), (7602, 2, 'D2', 'Obra dois', 50, 100);
     """), {"cc": CC, "em": br(_pago_em() - timedelta(days=5)), "vc": br(_vence())})
+    # a 7601 é prevista aqui, mas paga por outra conta: só entra pela obra
+    so.incluir_obra(s, cenario["id"], "D1", None, cenario["quem"])
     d = so.diagnostico(s, cenario["id"])
 
     fora = {g["conta_omie"]: g for g in d["pagos_por_outra_conta"]}
@@ -925,3 +927,28 @@ def test_tarifa_lancada_no_erp_exige_centro_de_custo(cenario):
         criar_movimentacao(s, base, cenario["quem"])
     mov = criar_movimentacao(s, {**base, "obra_id": cenario["obra"].id}, cenario["quem"])
     assert mov.obra_id == cenario["obra"].id
+
+
+
+def test_o_que_decide_e_a_conta_da_baixa_nao_a_prevista(cenario):
+    """13/12/2026: "o que importa é conta de baixa e/ou centro de custo, para
+    todos os aspectos." Pago por outra conta não é desta; pago por esta é."""
+    s = cenario["s"]
+    OUTRA = 900444
+    _titulo_com_baixas(s, 7901, "SP79001", 500, [], status="PAGO")      # prevista aqui
+    _baixa(s, 7901, _pago_em(), 500, cc=OUTRA)                          # paga lá
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             codigo_tipo_documento, data_emissao, data_vencimento)
+      VALUES (7902, 'P', 600, '2.01.01', 55, :o, 'SP79002', 'PAGO', 'TED', :em, :vc);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (7902, 1, 'D1', 'Obra piloto', 100, 600);"""),
+              {"o": OUTRA, "em": br(_pago_em() - timedelta(days=5)), "vc": br(_pago_em())})
+    _baixa(s, 7902, _pago_em(), 600)                                    # prevista lá, paga aqui
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP79001") is None
+    assert not [p for p in r["pendentes"] if "SP79001" in p["sp"]], "não é desta conta: nem pendente"
+    assert _titulo(s, "SP79002")["status"] == "PAGO"
+    # o título ainda sem pagamento continua vindo pela conta prevista (única pista)
+    assert _titulo(s, "SP12347") is not None

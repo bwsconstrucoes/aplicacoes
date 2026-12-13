@@ -37,6 +37,33 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 7) — O QUE DECIDE É A CONTA DA BAIXA, NÃO A PREVISTA — ⏳ NO RAMO (sem migração)
+
+**O pedido:** *"Uma coisa que não importa (…) o que importa é conta de baixa e/ou centro de custo,
+para todos os aspectos."*
+
+**O que mudou:**
+
+- **Título pago:** entra na sincronia da conta só se a conta de onde o dinheiro saiu (ou por onde
+  entrou) for ela. A conta *prevista* no título do OMIE (`id_conta_corrente`) deixou de valer para
+  isso; a regra está em `_da_conta`, que usa as linhas reais do `_pernas_reais`.
+  - **Antes:** um título previsto na Sicredi LC e pago por outra conta entrava e ficava pendente
+    ("pago pela conta X, não ligada").
+  - **Agora:** ele não é da Sicredi LC; vem só se a obra dele estiver em "obras inteiras".
+  - **O contrário também mudou:** título previsto em outra conta e pago pela Sicredi LC agora entra.
+- **Título sem nenhum pagamento:** a conta prevista continua escolhendo, porque é a única pista que
+  ele tem. **Escolha minha, e é dele mudar:** a alternativa é o aberto vir só pela obra.
+- **Diagnóstico:** saiu o grupo "pago aqui, previsto em outra" e a coluna "Prevista em", inclusive
+  da planilha.
+
+**Custo:** uma consulta a mais à cópia local por rodada (os movimentos dos candidatos). Nenhuma ida
+à internet.
+
+**Na suíte inteira, uma falha que NÃO é desta mudança:**
+`test_tarefas_banco::test_quem_enxerga_o_sistema_inteiro_ve_a_fila_toda`. Durante esse teste, a
+rodada diária do agente de DP entrou na fila por causa do horário em que rodou. O arquivo sozinho
+passa, e a segunda rodada inteira deu RC=0. É teste que depende da hora: fica para o chat do DP.
+
 ### 13/12/2026 (noite, 6) — NADA SEM CENTRO DE CUSTO — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 148: confirmar que ele apertou o botão)
 
 **O pedido:** *"Preciso colocar uma regra no ERP: nada pode ficar sem centro de custo. Isso é uma

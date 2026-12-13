@@ -280,6 +280,13 @@ def _titulos_do_omie(s: Session, cc: int, desde: Optional[date],
          WHERE t.id_conta_corrente = :cc
             OR t.codigo_lancamento_omie IN (SELECT ncodtitulo FROM painel.movimentos
                                              WHERE ncodcc = :cc)"""), {"cc": cc}).mappings().all()
+    # ⚑ O QUE DECIDE É A CONTA DA BAIXA (13/12/2026, dono): "o que importa é
+    # conta de baixa e/ou centro de custo, para todos os aspectos." A conta
+    # PREVISTA no título do OMIE não vale para título pago: ele é desta conta
+    # só se o dinheiro saiu (ou entrou) por ela. A prevista só escolhe o título
+    # ainda sem nenhum pagamento — é a única pista que ele tem.
+    movs = _movimentos(s, [l["codigo_lancamento_omie"] for l in linhas])
+    linhas = [l for l in linhas if _da_conta(l, movs.get(l["codigo_lancamento_omie"], []), cc)]
     saida = {l["codigo_lancamento_omie"]: dict(l) for l in _no_periodo(s, linhas, desde)}
     por_desde: dict[Optional[date], list[str]] = {}
     for o in obras or []:
@@ -293,6 +300,14 @@ def _titulos_do_omie(s: Session, cc: int, desde: Optional[date],
         for l in _no_periodo(s, linhas, d):
             saida.setdefault(l["codigo_lancamento_omie"], dict(l))
     return list(saida.values())
+
+
+def _da_conta(t: Any, movs: list[dict[str, Any]], cc: int) -> bool:
+    reais = [m for m in _pernas_reais(movs, _liquido_do_omie(t))
+             if _dec(m.get("nvalpago")) > 0 and _data(m.get("ddtpagamento"))]
+    if reais:
+        return any(m.get("ncodcc") == cc for m in reais)
+    return t.get("id_conta_corrente") == cc
 
 
 def _no_periodo(s: Session, linhas, desde: Optional[date]) -> list[Any]:
@@ -1475,7 +1490,6 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
                  _dec(r.get("nperdep")) / total) for r in linhas] or [("(sem departamento)", Decimal("1"))]
 
     outras: dict[Any, dict[str, Any]] = {}
-    previstas_fora: dict[Any, dict[str, Any]] = {}
     acima, sem_obra = [], []
     por_obra: dict[str, dict[str, Decimal]] = {}
     tot = {"titulos": 0, "pagar": Decimal("0"), "receber": Decimal("0"),
@@ -1493,7 +1507,7 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
         rotulo_obra = obras[0][0] if len(obras) == 1 else f"{obras[0][0]} e mais {len(obras) - 1}"
         credor = credores.get(x.get("codigo_cliente_fornecedor")) or ""
         base = {"sp": sp, "natureza": nat, "credor": credor, "obra": rotulo_obra,
-                "valor": float(liquido), "prevista_em": nome_conta(x.get("id_conta_corrente"))}
+                "valor": float(liquido)}
         tot["titulos"] += 1
         tot[nat] += liquido
         aqui = sum((_dec(m["nvalpago"]) for m in pernas if m.get("ncodcc") == cc), Decimal("0"))
@@ -1524,12 +1538,6 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
             dia = _data(m.get("ddtpagamento"))
             g["itens"].append({**base, "pago": float(_dec(m["nvalpago"])),
                                "dia": dia.isoformat() if dia else None})
-        if x.get("id_conta_corrente") != cc and aqui > 0:
-            c = x.get("id_conta_corrente")
-            g = previstas_fora.setdefault(c, {"conta_omie": c, "nome": nome_conta(c),
-                                              "total": Decimal("0"), "itens": []})
-            g["total"] += aqui
-            g["itens"].append({**base, "pago": float(aqui)})
         if aqui + fora > liquido + Decimal("0.10"):
             acima.append({**base, "pago": float(aqui + fora), "linhas": [
                 {"dia": (_data(m.get("ddtpagamento")) or date.min).isoformat(),
@@ -1558,8 +1566,6 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
                   "desde": cfg["desde"].isoformat() if cfg["desde"] else None},
         "totais": {k: (float(v) if isinstance(v, Decimal) else v) for k, v in tot.items()},
         "pagos_por_outra_conta": sorted((fechar(g) for g in outras.values()), key=lambda g: -g["total"]),
-        "pagos_aqui_previstos_em_outra": sorted((fechar(g) for g in previstas_fora.values()),
-                                                key=lambda g: -g["total"]),
         "pagamento_acima_do_titulo": acima,
         "sem_obra": sem_obra,
         "por_obra": sorted(({"obra": k, **{c: float(v) for c, v in o.items()}}

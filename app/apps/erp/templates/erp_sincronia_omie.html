@@ -467,11 +467,10 @@ async function gerarDiagnostico(){
 
 function tabelaItens(itens, comDia){
   return `<div class="tabela-rolagem" style="max-height:320px;overflow:auto"><table><thead><tr>
-    <th>SP</th><th>Tipo</th><th>Credor</th><th>Obra</th>${comDia ? "<th>Dia</th>" : ""}
-    <th>Prevista em</th><th class="direita">Valor do título</th><th class="direita">Pago</th></tr></thead>
+    <th>SP</th><th>Tipo</th><th>Credor</th><th>Obra</th>${comDia ? "<th>Dia</th>" : ""}<th class="direita">Valor do título</th><th class="direita">Pago</th></tr></thead>
     <tbody>${itens.map(i => `<tr><td>${escapar(i.sp)}</td><td>${i.natureza === "receber" ? "a receber" : "a pagar"}</td>
       <td>${escapar(i.credor || "")}</td><td>${escapar(i.obra)}</td>
-      ${comDia ? `<td>${i.dia ? dataBR(i.dia) : ""}</td>` : ""}<td>${escapar(i.prevista_em)}</td>
+      ${comDia ? `<td>${i.dia ? dataBR(i.dia) : ""}</td>` : ""}
       <td class="direita dados">${moeda(i.valor)}</td><td class="direita dados">${moeda(i.pago ?? 0)}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
@@ -499,17 +498,13 @@ function desenharDiagnostico(d){
       <b style="color:var(--vermelho)">${moeda(T.pago_fora)}</b> · em aberto: ${moeda(T.em_aberto)}
       <div style="margin-top:6px"><button class="btn secundario" id="s-diag-csv">Baixar tudo em planilha</button></div></div>
 
-    <h4 style="margin-top:14px">1 · Títulos desta conta que OUTRA conta pagou</h4>
-    <div class="cartao-dica">Estavam previstos (ou rateados) aqui, mas o dinheiro saiu de outra conta. Numa obra em
-      parceria, é dinheiro que o parceiro não pôs. Para entrar no ERP, a outra conta precisa existir aqui —
-      ou o lançamento no OMIE estava errado e deve ser corrigido lá.</div>
+    <h4 style="margin-top:14px">1 · Pagamentos que saíram de OUTRA conta</h4>
+    <div class="cartao-dica">Títulos desta sincronia (das obras inteiras, ou pagos em parte por aqui) cujo dinheiro saiu
+      de outra conta. Numa obra em parceria, é dinheiro que o parceiro não pôs. Para entrar no ERP, a outra conta
+      precisa estar ligada a uma conta do ERP — ou o lançamento no OMIE estava errado e deve ser corrigido lá.</div>
     ${d.pagos_por_outra_conta.map(g => grupoConta(g, true)).join("") || "<p>Nenhum.</p>"}
 
-    <h4 style="margin-top:14px">2 · Esta conta pagou, mas estava previsto em outra</h4>
-    <div class="cartao-dica">O dinheiro saiu daqui para título que o OMIE dizia ser de outra conta.</div>
-    ${d.pagos_aqui_previstos_em_outra.map(g => grupoConta(g, false)).join("") || "<p>Nenhum.</p>"}
-
-    <h4 style="margin-top:14px">3 · Pagamento maior que o título (${d.pagamento_acima_do_titulo.length})</h4>
+    <h4 style="margin-top:14px">2 · Pagamento maior que o título (${d.pagamento_acima_do_titulo.length})</h4>
     <div class="cartao-dica">Mesmo depois de descontar as linhas repetidas do OMIE, saiu mais dinheiro do que o título
       vale: pagamento em dobro, juros não lançados ou baixa errada. Cada linha mostra os movimentos do OMIE.</div>
     ${d.pagamento_acima_do_titulo.map(i => `<details style="margin:4px 0"><summary>${escapar(i.sp)} ·
@@ -519,10 +514,10 @@ function desenharDiagnostico(d){
         <td>${l.liquidado === "S" ? "baixa consolidada" : l.liquidado === "N" ? "previsão" : "saída do banco"}</td></tr>`).join("")}
       </tbody></table></details>`).join("") || "<p>Nenhum.</p>"}
 
-    <h4 style="margin-top:14px">4 · Sem obra no OMIE (${d.sem_obra.length})</h4>
+    <h4 style="margin-top:14px">3 · Sem obra no OMIE (${d.sem_obra.length})</h4>
     ${d.sem_obra.length ? tabelaItens(d.sem_obra, false) : "<p>Nenhum.</p>"}
 
-    <h4 style="margin-top:14px">5 · Por obra</h4>
+    <h4 style="margin-top:14px">4 · Por obra</h4>
     <div class="cartao-dica">Por que aparecem várias obras: esta conta pagou ou recebeu por todas elas. Título rateado
       entre obras entra em cada uma pela sua parte.</div>
     <div class="tabela-rolagem"><table><thead><tr><th>Obra (departamento no OMIE)</th><th class="direita">Títulos</th>
@@ -537,18 +532,17 @@ function desenharDiagnostico(d){
 }
 
 function baixarDiagnostico(){
-  const d = DIAG, linhas = [["Grupo", "Conta", "SP", "Tipo", "Credor", "Obra", "Dia", "Prevista em",
+  const d = DIAG, linhas = [["Grupo", "Conta", "SP", "Tipo", "Credor", "Obra", "Dia",
                              "Valor do título", "Pago"]];
   const num = v => String((v || 0).toFixed(2)).replace(".", ",");
   const add = (grupo, conta, i) => linhas.push([grupo, conta, i.sp, i.natureza, i.credor || "", i.obra,
-    i.dia || "", i.prevista_em, num(i.valor), num(i.pago)]);
+    i.dia || "", num(i.valor), num(i.pago)]);
   d.pagos_por_outra_conta.forEach(g => g.itens.forEach(i => add("Pago por outra conta", g.nome, i)));
-  d.pagos_aqui_previstos_em_outra.forEach(g => g.itens.forEach(i => add("Pago aqui, previsto em outra", g.nome, i)));
   d.pagamento_acima_do_titulo.forEach(i => add("Pagamento maior que o título", "", i));
   d.sem_obra.forEach(i => add("Sem obra no OMIE", "", i));
   linhas.push([]);
-  linhas.push(["Por obra", "", "", "", "", "Obra", "", "", "Valor", "Pago por esta conta", "Pago por outras", "Em aberto"]);
-  d.por_obra.forEach(o => linhas.push(["Por obra", "", "", "", "", o.obra, "", "", num(o.valor),
+  linhas.push(["Por obra", "", "", "", "", "Obra", "", "Valor", "Pago por esta conta", "Pago por outras", "Em aberto"]);
+  d.por_obra.forEach(o => linhas.push(["Por obra", "", "", "", "", o.obra, "", num(o.valor),
     num(o.pago_aqui), num(o.pago_fora), num(o.em_aberto)]));
   const csv = "\ufeff" + linhas.map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
   const a = document.createElement("a");
