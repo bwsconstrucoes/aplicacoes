@@ -37,16 +37,33 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (noite) — 4.3.01 VOLTOU A SE CHAMAR "Despesas com Transporte" — no ramo, AGUARDA O "PODE"
+### 13/12/2026 (noite) — NOMES DO OMIE DE VOLTA + CONTA DESDOBRADA ESCOLHIDA PELO SISTEMA — no ramo, AGUARDA O "PODE" (sem migração)
 
-Ele: *"não sei por que o Claude Code criou essa nomenclatura tão diferente do
-que vínhamos usando. Isso não é bom (…) O nome antigo já atende, não? Fica mais
-fácil pra operar."* A 4.3.01 ("Vale-transporte e deslocamento") voltou ao nome
-do OMIE, e a explicação passou a cobrir a van/ônibus contratado para levar a
-equipe à obra (que não tinha conta certa). O nome anterior ficou em APELIDOS.
-**Em aberto:** cerca de 50 contas têm nome diferente do OMIE (lista na conversa
-de 13/12); perguntado se alinha as que dá para alinhar sem perder o sentido.
-Depois do deploy: reinstalar o plano.
+**Nomes.** Ele: *"não sei por que o Claude Code criou essa nomenclatura tão
+diferente do que vínhamos usando. Isso não é bom (…) O nome antigo já atende,
+não? Fica mais fácil pra operar."* 33 contas voltaram ao nome do OMIE (4.3.01
+"Despesas com Transporte" e as 32 em que o nome do OMIE tem o mesmo sentido —
+Receita de Obras, Fundo Fixo, Encargos Sociais FGTS, Taxas, Tarifas Bancárias
+e IOF…). Onde o nome do OMIE enganaria (Bonificações, Seguro de Vida,
+Consultoria, Cesta Básica, Imposto de Renda, Aportes BWS, Fretes e Postagens,
+Despesas com Alimentação…) e onde a conta junta dois nomes (Férias e 13º),
+**ficou o nome do ERP — decisão dele: "pode manter"**. Os nomes anteriores
+ficaram em APELIDOS. A 4.3.01 passou a cobrir também a van/ônibus da equipe.
+
+**Conta desdobrada.** Pergunta dele: com categoria do OMIE que vira várias
+contas, como a sincronia decide? E a regra: *"eu não posso perder tempo fazendo
+isso. Aí você tem que fazer ou a IA tem que fazer."* `core/titulos/desdobrar.py`
+escolhe, nesta ordem: (1) REGRA — palavra na descrição do lançamento no OMIE
+("cesta", "RPA", "multa", "passagem"…) ou dado do título (credor pessoa física
+→ RPA; ferramenta acima de R$ 1.200 → bem durável); (2) HISTÓRICO do credor
+entre as contas candidatas; (3) IA, só entre as candidatas, **só no título
+novo e nunca no ensaio**; (4) nada resolveu → conta padrão e fila "Revisar
+categoria", como antes. Decidido pelo sistema sai da fila e fica na trilha do
+título (evento CATEGORIA_ESCOLHIDA, com o motivo). Custo: zero chamada de rede
+nos casos 1 e 2; no máximo UMA chamada de IA por título novo das 14 categorias
+desdobradas, e nenhuma nas rodadas seguintes.
+
+Depois do deploy: reinstalar o plano (nomes).
 
 ### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — ✔ PUBLICADO em 13/12 (sem migração)
 

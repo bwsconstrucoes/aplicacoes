@@ -369,6 +369,7 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
         if not solicitante:
             raise ErroValidacao("Sem usuário para assinar os títulos trazidos.")
         dp = _depara(s)
+        dp["ENSAIO"] = ensaio     # o ensaio não chama a IA: custa e é desfeito
         sinal(0, None, "Lendo a cópia do OMIE")
         titulos = _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"])
         codigos = [t["codigo_lancamento_omie"] for t in titulos]
@@ -500,6 +501,18 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
         r["pendentes"].append({"sp": rot, "falta": "fornecedor sem CNPJ/CPF na cópia do OMIE"})
         return
     vistos.add(chave)
+    # Categoria do OMIE que vira mais de uma conta: o sistema escolhe (regra,
+    # histórico do credor, IA) — o dono não tem tempo de revisar título a
+    # título (13/12/2026). A IA só roda no título NOVO e fora do ensaio.
+    cod_cat = str(t.get("codigo_categoria") or "")
+    escolha = None
+    if cod_cat in dp.get("REVISAR", {}) and not (v and v.get("categoria_revisada_id")):
+        from app.apps.erp.core.titulos import desdobrar
+        escolha = desdobrar.escolher(
+            s, dp["REVISAR"][cod_cat], padrao_id=cat_id, fornecedor_id=forn,
+            descricao=t.get("observacao") or "", valor=t.get("valor_documento"),
+            usar_ia=v is None and not dp.get("ENSAIO"))
+        cat_id = escolha["categoria_id"]
     bruto = _dec(t.get("valor_documento"))
     ret = {"IRRF": _dec(t.get("valor_ir")), "ISS": _dec(t.get("valor_iss")),
            "INSS": _dec(t.get("valor_inss")),
@@ -525,12 +538,21 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
     titulo_id = _gravar_titulo(s, cfg, v["erp_id"] if v else None, t, desejo, liquido, total_ret,
                                ret, venc, emissao, deps, solicitante)
     _gravar_vinculo(s, "TITULO", chave, titulo_id, cfg["id"], ass)
-    cod_cat = str(t.get("codigo_categoria") or "")
     s.execute(text("""UPDATE sincronia_omie_vinculos
                          SET revisar_categoria = :r, categoria_omie = :n
                        WHERE tipo = 'TITULO' AND chave_omie = :c"""),
               {"r": cod_cat in dp.get("REVISAR", {}), "c": chave,
                "n": f"{cod_cat} · {dp.get('REVISAR', {}).get(cod_cat) or ''}".strip(" ·")})
+    if escolha and escolha["origem"] != "PADRAO":
+        # Decidido pelo sistema: vale como revisado (sai da fila) e as próximas
+        # rodadas não decidem de novo. `revisada_por` vazio = foi o sistema.
+        s.execute(text("""UPDATE sincronia_omie_vinculos
+                             SET categoria_revisada_id = :k, revisada_em = now()
+                           WHERE tipo = 'TITULO' AND chave_omie = :c"""),
+                  {"k": escolha["categoria_id"], "c": chave})
+        registrar_evento(s, "titulo", titulo_id, "CATEGORIA_ESCOLHIDA", {
+            "categoria_omie": dp["REVISAR"][cod_cat], "categoria_id": escolha["categoria_id"],
+            "como": escolha["origem"], "motivo": escolha["motivo"]}, None)
     _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r)
     _ajustar_situacao(s, titulo_id, quitado, cancelado)
     r["titulos_atualizados" if v else "titulos_novos"] += 1

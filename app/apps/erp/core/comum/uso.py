@@ -170,6 +170,7 @@ POR_ACAO: dict[tuple[str, str], str] = {
     ("titulo", "BAIXA_DESFEITA"): "pagamento",
     ("titulo", "ESTORNADO"): "pagamento",
     ("titulo", "CATEGORIA_REVISADA"): "analise",
+    ("titulo", "CATEGORIA_ESCOLHIDA"): "analise",
     ("titulo", "MEDICAO_LANCADA"): "medicao",
     ("titulo", "MEDICAO_CLASSIFICADA"): "medicao",
     ("titulo", "PROTOCOLADA"): "medicao",

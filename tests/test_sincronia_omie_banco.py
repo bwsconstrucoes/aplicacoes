@@ -419,7 +419,7 @@ def test_aposentadoria_com_titulos_remaneja_e_preserva_o_historico(cenario):
     aplicar_plano(s, cenario["quem"])
     assert s.execute(text("SELECT count(*) FROM categorias WHERE codigo = '3.4.08' AND ativo")).scalar() == 0
     assert s.execute(text("SELECT descricao FROM categorias WHERE codigo = '5.3.10'")).scalar() \
-        == "Fundo fixo — prestação de contas"
+        == "Fundo Fixo"
 
 
 def test_aportes_bws_separa_entrada_de_saida_pelo_codigo_e_os_sem_conta_tem_motivo(cenario):
@@ -441,3 +441,101 @@ def test_aportes_bws_separa_entrada_de_saida_pelo_codigo_e_os_sem_conta_tem_moti
         assert r["categoria_id"] is None and r["sem_conta"], nome
     assert s.execute(text("SELECT count(*) FROM categoria_depara")).scalar() == 0, \
         "sugerir só lê — não abre pendência nem conta ocorrência"
+
+
+# ---------------------------------------------------------------------------
+# 13/12/2026 — a conta da categoria que se desdobra é escolhida pelo SISTEMA.
+# Dono: "eu não posso perder tempo fazendo isso. Aí você tem que fazer ou a IA
+# tem que fazer."
+# ---------------------------------------------------------------------------
+def _desdobra(s, codigo, cat_omie, sp, obs, valor=200):
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             observacao, data_emissao, data_vencimento)
+      VALUES (:k, 'P', :v, :cat, 55, :cc, :sp, 'A VENCER', :obs, :em, :vc);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (:k, 1, 'D1', 'Obra piloto', 100, :v);
+    """), {"k": codigo, "cat": cat_omie, "cc": CC, "sp": sp, "obs": obs, "v": valor,
+           "em": br(_hoje()), "vc": br(_vence())})
+
+
+@pytest.fixture
+def alimentacao(cenario):
+    s = cenario["s"]
+    obra_c = Categoria(codigo="3.2.06", descricao="Alimentação de equipe em obra", ativo=True)
+    cesta = Categoria(codigo="4.3.02", descricao="Vale-alimentação e cesta básica", ativo=True)
+    s.add_all([obra_c, cesta])
+    s.flush()
+    s.execute(text("INSERT INTO painel.cat (codigo, descricao, transferencia) "
+                   "VALUES ('2.03.10', 'Despesas com Alimentação', 'N')"))
+    so.definir_depara(s, "CATEGORIA", "2.03.10", obra_c.id, cenario["quem"])
+    return {**cenario, "marmita": obra_c, "cesta": cesta}
+
+
+def test_a_descricao_decide_a_conta_e_o_titulo_nao_vai_para_a_fila(alimentacao):
+    d, s = alimentacao, alimentacao["s"]
+    _desdobra(s, 7401, "2.03.10", "SP40001", "Cesta básica dos funcionários - dezembro")
+    so.sincronizar(s, d["id"], d["quem"])
+    t = _titulo(s, "SP40001")
+    assert t["categoria_id"] == d["cesta"].id, "a palavra 'cesta' leva à 4.3.02, não à padrão"
+    assert so.a_revisar(s, d["id"]) == [], "decidido pelo sistema não pede revisão"
+    ev = s.execute(text("SELECT detalhe FROM eventos WHERE entidade_tipo = 'titulo' "
+                        "AND entidade_id = :t AND acao = 'CATEGORIA_ESCOLHIDA'"),
+                   {"t": t["id"]}).scalar()
+    assert ev["como"] == "REGRA" and "cesta" in ev["motivo"], "a escolha fica na trilha, com o motivo"
+
+
+def test_sem_pista_na_descricao_vale_o_historico_do_credor(alimentacao):
+    d, s = alimentacao, alimentacao["s"]
+    _desdobra(s, 7401, "2.03.10", "SP40001", "Cesta básica")
+    so.sincronizar(s, d["id"], d["quem"])
+    _desdobra(s, 7402, "2.03.10", "SP40002", "")
+    so.sincronizar(s, d["id"], d["quem"])
+    assert _titulo(s, "SP40002")["categoria_id"] == d["cesta"].id, \
+        "o mesmo credor já recebeu na 4.3.02"
+
+
+def test_a_ia_so_roda_no_titulo_novo_e_nunca_no_ensaio(alimentacao, monkeypatch):
+    d, s = alimentacao, alimentacao["s"]
+    from app.apps.erp.core.cadastros import sugestao
+    chamadas = []
+
+    def falsa(_s, documento, permitidas):
+        chamadas.append(documento)
+        assert set(permitidas) == {d["marmita"].id, d["cesta"].id}, "a IA só escolhe entre as candidatas"
+        return {"categoria_id": d["marmita"].id, "confianca": "ALTA", "motivo": "fornecimento à obra"}
+    monkeypatch.setattr(sugestao, "por_ia", falsa)
+    _desdobra(s, 7403, "2.03.10", "SP40003", "Fornecimento semana 2 canteiro")
+    so.sincronizar(s, d["id"], d["quem"], ensaio=True)
+    assert chamadas == [], "o ensaio é desfeito: não gasta IA"
+    so.sincronizar(s, d["id"], d["quem"])
+    assert len(chamadas) == 1 and _titulo(s, "SP40003")["categoria_id"] == d["marmita"].id
+    s.execute(text("UPDATE painel.titulos SET valor_documento = 250 WHERE codigo_lancamento_omie = 7403"))
+    s.execute(text("UPDATE painel.rateio SET nvaldep = 250 WHERE codigo_lancamento_omie = 7403"))
+    so.sincronizar(s, d["id"], d["quem"])
+    assert len(chamadas) == 1, "título já decidido não volta para a IA a cada rodada"
+
+
+def test_sem_regra_historico_nem_ia_fica_na_padrao_e_na_fila(alimentacao, monkeypatch):
+    d, s = alimentacao, alimentacao["s"]
+    from app.apps.erp.core.cadastros import sugestao
+    monkeypatch.setattr(sugestao, "por_ia", lambda *a, **k: None)
+    _desdobra(s, 7404, "2.03.10", "SP40004", "Pagamento semanal")
+    so.sincronizar(s, d["id"], d["quem"])
+    assert _titulo(s, "SP40004")["categoria_id"] == d["marmita"].id
+    assert [x["numero_sp"] for x in so.a_revisar(s, d["id"])] == ["SP40004"]
+
+
+def test_ferramenta_cara_vira_bem_duravel(cenario):
+    s = cenario["s"]
+    consumo = Categoria(codigo="3.1.19", descricao="Ferramentas", ativo=True)
+    duravel = Categoria(codigo="8.1.04", descricao="Ferramentas e equipamentos duráveis", ativo=True)
+    s.add_all([consumo, duravel])
+    s.flush()
+    s.execute(text("INSERT INTO painel.cat (codigo, descricao, transferencia) "
+                   "VALUES ('2.01.95', 'Ferramentas', 'N')"))
+    so.definir_depara(s, "CATEGORIA", "2.01.95", consumo.id, cenario["quem"])
+    _desdobra(s, 7405, "2.01.95", "SP40005", "Martelete", valor=3500)
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP40005")["categoria_id"] == duravel.id
