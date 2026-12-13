@@ -61,6 +61,21 @@ def _forcar_saida(log) -> None:
         os._exit(0)
 
 
+def post_worker_init(worker):
+    """A PONTE DO WHATSAPP (13/12/2026) sobe aqui, dentro do worker — e só nele.
+
+    Não sobe no import do app porque outros processos importam o app (os lotes
+    do Análise de SPs, por exemplo) e não podem conectar número nenhum. Sem
+    PONTE_WHATSAPP=1 no Render, não faz nada. Protegido: falha aqui não impede
+    o serviço de atender. Ver app/apps/mensageria/ponte/gerente.py.
+    """
+    try:
+        from app.apps.mensageria.ponte.gerente import iniciar_se_ligada
+        iniciar_se_ligada()
+    except Exception:  # noqa: BLE001
+        worker.log.exception("Ponte do WhatsApp não iniciou; o serviço segue")
+
+
 def worker_exit(server, worker):
     """Arma o cronômetro de saída no próprio processo do worker.
 
@@ -69,6 +84,13 @@ def worker_exit(server, worker):
     """
     if os.getpid() != worker.pid:
         return
+    # A ponte do WhatsApp derruba as conexões e solta a trava ANTES do
+    # cronômetro: assim o worker seguinte assume os números sem esperar.
+    try:
+        from app.apps.mensageria.ponte.gerente import parar_se_ligada
+        parar_se_ligada()
+    except Exception:  # noqa: BLE001
+        server.log.warning("Ponte do WhatsApp: erro ao encerrar", exc_info=True)
     cronometro = threading.Timer(PRAZO_SAIDA_S, _forcar_saida, args=(server.log,))
     cronometro.daemon = True
     cronometro.name = "prazo-de-saida"

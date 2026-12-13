@@ -58,10 +58,9 @@ def _get_config(override: dict = None) -> dict:
 
 
 def _base_url(cfg: dict) -> str:
-    return ZAPI_BASE_URL.format(
-        instance_id=cfg['instance_id'],
-        api_token=cfg['api_token'],
-    )
+    # Z-API ou a ponte própria: decidido em app/apps/zapi_base.py
+    from app.apps.zapi_base import url_da_instancia
+    return url_da_instancia(cfg['instance_id'], cfg['api_token'])
 
 
 def _headers(cfg: dict) -> dict:

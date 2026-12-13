@@ -339,8 +339,12 @@ class TestEncaixeNoErp:
 
     def test_o_menu_ganhou_o_modulo_e_toda_aba_exige_ver_mensagens(self):
         assert any(m["chave"] == "mensagens" for m in routes.MODULOS)
-        for _, _, endpoint in gestao.ABAS:
-            assert routes._REGISTRO_PERMISSOES[endpoint]["GET"] == "ver_mensagens"
+        for aba, _, endpoint in gestao.ABAS:
+            # A aba da ponte do WhatsApp (13/12/2026) é a exceção, de propósito:
+            # mostra os números conectados (o pessoal do dono entre eles), então
+            # nem abrir é para quem só acompanha os envios.
+            esperado = "configurar_mensagens" if aba == "msg_ponte" else "ver_mensagens"
+            assert routes._REGISTRO_PERMISSOES[endpoint]["GET"] == esperado
         mapa = routes._REGISTRO_PERMISSOES
         assert mapa["erp.mensagens_api_politica"]["POST"] == "configurar_mensagens"
         assert mapa["erp.mensagens_api_parametros"]["POST"] == "configurar_mensagens"
