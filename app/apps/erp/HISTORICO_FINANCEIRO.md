@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (noite) — NOMES DO OMIE DE VOLTA + CONTA DESDOBRADA ESCOLHIDA PELO SISTEMA — no ramo, AGUARDA O "PODE" (sem migração)
+### 13/12/2026 (noite) — NOMES DO OMIE DE VOLTA + CONTA DESDOBRADA ESCOLHIDA PELO SISTEMA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **Nomes.** Ele: *"não sei por que o Claude Code criou essa nomenclatura tão
 diferente do que vínhamos usando. Isso não é bom (…) O nome antigo já atende,
