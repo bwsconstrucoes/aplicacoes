@@ -7,6 +7,35 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 13/12/2026 (tarde) — o Z-API FICA; a ponte é para os OUTROS números, um por área; ver por número
+
+**O que ele decidiu, com as palavras dele:**
+- *"Inicialmente vou trabalhar um segundo número. Não é o número que eu trabalho no ZAPI."*
+- **O Z-API não sai agora:** *"tem mensagens que eu mando utilizando o make.com. E o make.com, ele
+  não sabe dessa solução do ERP. Então, eu não posso simplesmente desligar."* → `ZAPI_BASE_URL`
+  NÃO deve ser posta no Render enquanto o Make mandar pelo Z-API. A troca continua pronta para o dia
+  em que o Make sair.
+- **Um número por área:** *"o número do financeiro, o número do suprimento e etc"*, cada um com as
+  suas automações e rotinas.
+- **Ver por número:** *"eu tenho que cadastrar um número e definir qual é o número que eu quero
+  analisar, até para poder ver."*
+- **Ideia para depois, ainda não pedida como obra:** um número "agente" nos grupos, que acompanha o
+  que chega e responde quem pede uma informação. Não é o do Telegram nem o do contracheque.
+
+**O que foi feito em seguida:** cada número ganhou uma **área** (texto livre: Financeiro,
+Suprimentos, Agente, Pessoal…), e a aba ganhou **"Ver o número"**: as conversas daquele número
+(com o nome do grupo, buscado no WhatsApp no máximo a cada 10 min) e as mensagens, por conversa ou
+todas, com busca por trecho, nome ou arquivo. Um número de cada vez, nunca todos misturados.
+
+**O que NÃO foi feito, e por quê:** fazer as mensagens automáticas do ERP saírem por um número
+escolhido (hoje tudo que o ERP manda sai pelo Z-API). Isso é escolher, para cada tipo de mensagem
+da tela "Tipos e canais", POR QUAL número ele sai — decisão dele, tipo a tipo. O Painel e Enviadas
+da mensageria só ganham filtro por número quando isso existir.
+
+**A migração virou 147:** o Financeiro publicou a 146 na `main` no mesmo dia.
+
+---
+
 ## 13/12/2026 — A PONTE PRÓPRIA DO WHATSAPP: números conectados sem o Z-API (em ramo, não publicada)
 
 **O pedido, com as palavras dele:** *"eu gostaria que essa ponte fosse construída

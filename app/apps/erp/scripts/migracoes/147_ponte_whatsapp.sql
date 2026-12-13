@@ -35,6 +35,10 @@ CREATE SCHEMA IF NOT EXISTS ponte_sessoes;
 CREATE TABLE IF NOT EXISTS mensageria.ponte_numeros (
     id                  SERIAL PRIMARY KEY,
     apelido             TEXT NOT NULL UNIQUE,              -- "BWS", "Marcelo pessoal"
+    -- Para que serve o número (13/12/2026, pedido do dono: "o número do
+    -- financeiro, o número do suprimento…", e um "agente" nos grupos). Texto
+    -- livre por enquanto; é por ele que a tela agrupa e filtra.
+    area                TEXT NOT NULL DEFAULT '',
     instancia           TEXT NOT NULL UNIQUE,              -- identificador público, vai no endereço
     token_resumo        TEXT NOT NULL,                     -- sha256 do token; o token só é mostrado uma vez
     telefone            TEXT NOT NULL DEFAULT '',          -- preenchido ao conectar

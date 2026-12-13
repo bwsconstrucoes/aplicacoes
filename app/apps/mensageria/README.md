@@ -296,7 +296,7 @@ vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsA
 | Motor | `ponte/motor.py` | uma conexão por número, numa thread; religa sozinho; traduz o que chega; manda texto, imagem, documento, áudio e vídeo. Biblioteca `neonize` (o motor `whatsmeow`, em Go, já compilado) |
 | Gerente | `ponte/gerente.py` | liga e desliga as conexões; **só um processo conecta**, quem segura a trava no Postgres |
 | Endereço | `ponte/api_zapi.py` | `/ponte/instances/<inst>/token/<senha>/…` com os MESMOS caminhos do Z-API: `send-text`, `send-image`, `send-document/<ext>`, `send-audio`, `send-video`, `status`, `chats` |
-| Tela | `ponte/tela.py` + `templates/ponte.html` | cadastrar número, ler o QR Code, desligar, desconectar, nova senha, testar, repasse |
+| Tela | `ponte/tela.py` + `templates/ponte.html` | cadastrar número (com a ÁREA dele), ler o QR Code, desligar, desconectar, nova senha, testar, repasse; **"Ver o número"**: conversas e mensagens de um número, com busca |
 | Troca | `app/apps/zapi_base.py` | o ÚNICO lugar que decide se "o Z-API" é o Z-API ou a ponte |
 
 **Como liga, passo a passo (nada disso acontece sozinho):**
@@ -306,7 +306,9 @@ vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsA
    existe, mas responde "não conectado".
 3. Na tela, **+ Número**, anotar instância e senha (aparecem uma vez só), e
    **conectar (QR Code)** lendo pelo celular em *Aparelhos conectados*.
-4. Para largar o Z-API: no Render, `ZAPI_BASE_URL=https://<serviço>/ponte` e
+4. ⚠️ **Decisão do dono em 13/12/2026: o número da empresa FICA no Z-API**, porque o
+   Make manda mensagens por lá. A ponte serve os OUTROS números. Só quando o Make
+   sair, para largar o Z-API: no Render, `ZAPI_BASE_URL=https://<serviço>/ponte` e
    `ZAPI_INSTANCE_ID`/`ZAPI_API_TOKEN` com os do número na ponte. Os cinco que
    falam com o Z-API (notificador, chatbot, baixa Bradesco, ValidaSP, emissão
    de NFS-e) passam a falar com a ponte. **Voltar é desfazer as três.**

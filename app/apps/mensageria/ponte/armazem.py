@@ -21,7 +21,7 @@ from .. import db
 SITUACOES = ("NOVO", "AGUARDANDO_QR", "CONECTADO", "DESCONECTADO", "SAIU", "BANIDO", "ERRO")
 TIPOS_MSG = ("texto", "imagem", "documento", "audio", "video", "figurinha", "outro")
 
-_CAMPOS = """id, apelido, instancia, telefone, sessao_jid, nome_no_whatsapp, ligado, guardar_mensagens,
+_CAMPOS = """id, apelido, area, instancia, telefone, sessao_jid, nome_no_whatsapp, ligado, guardar_mensagens,
              situacao, detalhe, webhook_recebidas, criado_em, criado_por, conectado_em,
              ultima_mensagem_em"""
 
@@ -38,7 +38,11 @@ def resumo_do_token(token: str) -> str:
 # ---------------------------------------------------------------------------
 # Números
 # ---------------------------------------------------------------------------
-def criar_numero(conn: Connection, apelido: str, quem: str = "") -> tuple[dict, str]:
+def _area(area) -> str:
+    return re.sub(r"\s+", " ", str(area or "").strip())[:40]
+
+
+def criar_numero(conn: Connection, apelido: str, quem: str = "", area: str = "") -> tuple[dict, str]:
     """Cadastra um número novo (ainda sem parear). Devolve o número e o TOKEN,
     que só existe neste momento: o banco guarda apenas o resumo dele."""
     apelido = re.sub(r"\s+", " ", (apelido or "").strip())[:60]
@@ -48,9 +52,9 @@ def criar_numero(conn: Connection, apelido: str, quem: str = "") -> tuple[dict, 
         raise ValueError(f"já existe um número chamado “{apelido}”")
     instancia = secrets.token_hex(8).upper()
     token = secrets.token_hex(16).upper()
-    linha = db.um(conn, f"""INSERT INTO mensageria.ponte_numeros (apelido, instancia, token_resumo, criado_por)
-                            VALUES (:a, :i, :t, :q) RETURNING {_CAMPOS}""",
-                  a=apelido, i=instancia, t=resumo_do_token(token), q=(quem or "")[:80])
+    linha = db.um(conn, f"""INSERT INTO mensageria.ponte_numeros (apelido, area, instancia, token_resumo, criado_por)
+                            VALUES (:a, :ar, :i, :t, :q) RETURNING {_CAMPOS}""",
+                  a=apelido, ar=_area(area), i=instancia, t=resumo_do_token(token), q=(quem or "")[:80])
     return linha, token
 
 
@@ -87,13 +91,15 @@ def numeros_ligados(conn: Connection) -> list[dict]:
 
 
 def alterar(conn: Connection, numero_id: int, **campos) -> None:
-    """Muda o que a tela deixa mudar: apelido, ligado, guardar_mensagens, webhook_recebidas."""
-    permitidos = {"apelido", "ligado", "guardar_mensagens", "webhook_recebidas"}
+    """Muda o que a tela deixa mudar: apelido, área, ligado, guardar_mensagens, webhook_recebidas."""
+    permitidos = {"apelido", "area", "ligado", "guardar_mensagens", "webhook_recebidas"}
     campos = {k: v for k, v in campos.items() if k in permitidos and v is not None}
     if "apelido" in campos:
         campos["apelido"] = re.sub(r"\s+", " ", str(campos["apelido"]).strip())[:60]
         if not campos["apelido"]:
             raise ValueError("o nome do número não pode ficar vazio")
+    if "area" in campos:
+        campos["area"] = _area(campos["area"])
     if "webhook_recebidas" in campos:
         w = str(campos["webhook_recebidas"]).strip()[:500]
         if w and not w.startswith("https://"):
@@ -165,3 +171,30 @@ def conversas(conn: Connection, numero_id: int, limite: int = 200) -> list[dict]
                    AS ultimo_nome
           FROM mensageria.ponte_mensagens WHERE numero_id = :n
          GROUP BY conversa ORDER BY ultima DESC LIMIT :lim""", n=numero_id, lim=max(1, min(limite, 1000)))
+
+
+def areas(conn: Connection) -> list[str]:
+    """As áreas já usadas, para a tela sugerir (e não nascer "Financeiro" e "financeiro")."""
+    return [l["area"] for l in db.todos(conn, """SELECT DISTINCT area FROM mensageria.ponte_numeros
+                                                  WHERE area <> '' ORDER BY area""")]
+
+
+def mensagens(conn: Connection, numero_id: int, conversa: str = "", busca: str = "",
+              limite: int = 200) -> list[dict]:
+    """As mensagens de um número, da mais nova para a mais velha. Com `conversa`,
+    só as dela; com `busca`, só as que têm o trecho no texto, no nome de quem
+    mandou ou no nome do arquivo (sem diferenciar maiúscula nem acento)."""
+    filtros, params = ["numero_id = :n"], {"n": numero_id, "lim": max(1, min(int(limite or 200), 1000))}
+    if conversa:
+        filtros.append("conversa = :c")
+        params["c"] = str(conversa)[:80]
+    if busca and busca.strip():
+        filtros.append("""(texto ILIKE :b OR remetente_nome ILIKE :b OR nome_arquivo ILIKE :b
+                           OR remetente ILIKE :b OR conversa ILIKE :b)""")
+        params["b"] = "%" + busca.strip()[:80].replace("%", r"\%").replace("_", r"\_") + "%"
+    return db.todos(conn, f"""
+        SELECT id, mensagem_id, conversa, eh_grupo, remetente, remetente_nome, de_mim, tipo, texto,
+               nome_arquivo, momento
+          FROM mensageria.ponte_mensagens
+         WHERE {" AND ".join(filtros)}
+         ORDER BY momento DESC, id DESC LIMIT :lim""", **params)

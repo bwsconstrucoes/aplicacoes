@@ -8,9 +8,9 @@ ABRIR a aba: um número pessoal passa por aqui, e quem só acompanha os envios
 (`ver_mensagens`, que o DP tem) não tem por que ver os números conectados. O
 menu esconde a aba de quem não pode.
 
-O conteúdo das mensagens NÃO aparece nesta tela — só a situação de cada número
-e a contagem. A leitura das conversas é assunto do conector dos chats, que vem
-numa entrega seguinte.
+"Ver o número" (13/12/2026) mostra as conversas e as mensagens de UM número de
+cada vez — pedido do dono. Por isso a aba inteira continua presa a
+`configurar_mensagens`.
 """
 from __future__ import annotations
 
@@ -109,6 +109,7 @@ def mensagens_api_ponte():
     with db.conexao() as conn:
         numeros = armazem.listar_numeros(conn)
         contagem = armazem.contar_mensagens(conn)
+        areas = armazem.areas(conn)
     saida = []
     for n in numeros:
         c = GERENTE.conexao(n["id"])
@@ -121,7 +122,7 @@ def mensagens_api_ponte():
             "mensagens": contagem.get(n["id"], 0),
         })
     biblioteca, erro_biblioteca = motor.biblioteca_disponivel() if GERENTE.ativo else (None, "")
-    return jsonify({"ok": True, "numeros": saida,
+    return jsonify({"ok": True, "numeros": saida, "areas": areas,
                     "ponte": {"ligada_no_ambiente": ligada_no_ambiente(), "ativa": GERENTE.ativo,
                               "motivo": GERENTE.motivo_inativo, "biblioteca": biblioteca,
                               "erro_biblioteca": erro_biblioteca, "endereco": _endereco_base()}})
@@ -134,7 +135,7 @@ def mensagens_api_ponte():
 def mensagens_api_ponte_novo():
     d = _corpo()
     with db.conexao() as conn:
-        numero, token = armazem.criar_numero(conn, str(d.get("apelido") or ""), _quem())
+        numero, token = armazem.criar_numero(conn, str(d.get("apelido") or ""), _quem(), str(d.get("area") or ""))
     return jsonify({"ok": True, "numero": {"id": numero["id"], "apelido": numero["apelido"],
                                            "instancia": numero["instancia"]},
                     "token": token, "endereco": _endereco_base()})
@@ -147,7 +148,7 @@ def mensagens_api_ponte_novo():
 def mensagens_api_ponte_alterar():
     d = _corpo()
     nid = _id(d)
-    campos = {"apelido": d.get("apelido"), "webhook_recebidas": d.get("webhook_recebidas")}
+    campos = {"apelido": d.get("apelido"), "area": d.get("area"), "webhook_recebidas": d.get("webhook_recebidas")}
     for chave in ("ligado", "guardar_mensagens"):
         if chave in d:
             campos[chave] = str(d[chave]) in ("1", "true", "True", "sim")
@@ -267,3 +268,54 @@ def mensagens_api_ponte_teste():
     except Exception as e:  # noqa: BLE001
         raise ValueError(f"o envio falhou: {type(e).__name__}: {str(e)[:160]}")
     return jsonify({"ok": True, "mensagem_id": mid})
+
+
+# ---------------------------------------------------------------------------
+# VER POR NÚMERO (13/12/2026) — pedido do dono: *"eu tenho que cadastrar um
+# número e definir qual é o número que eu quero analisar, até para poder ver."*
+# As conversas e as mensagens de UM número de cada vez; nunca de todos juntos.
+# ---------------------------------------------------------------------------
+def _numero_ou_erro(conn, nid) -> dict:
+    numero = armazem.numero(conn, nid) if nid else None
+    if not numero:
+        raise ValueError("escolha um número")
+    return numero
+
+
+@bp.route("/erp/api/mensagens/ponte/conversas")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_conversas():
+    nid = request.args.get("id", type=int)
+    with db.conexao() as conn:
+        _numero_ou_erro(conn, nid)
+        conversas = armazem.conversas(conn, nid, limite=300)
+    nomes = {}
+    c = GERENTE.conexao(nid)
+    if c is not None and c.conectado:
+        try:
+            nomes = c.nomes_dos_grupos()
+        except Exception:  # noqa: BLE001 — sem o nome, a tela mostra o número do grupo
+            logger.warning("Ponte: não consegui os nomes dos grupos", exc_info=True)
+    saida = [{"conversa": v["conversa"], "eh_grupo": bool(v["eh_grupo"]), "mensagens": v["mensagens"],
+              "ultima": v["ultima"].isoformat() if v["ultima"] else None,
+              "nome": nomes.get(v["conversa"]) or ("" if v["eh_grupo"] else (v.get("ultimo_nome") or ""))}
+             for v in conversas]
+    return jsonify({"ok": True, "conversas": saida})
+
+
+@bp.route("/erp/api/mensagens/ponte/mensagens")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_mensagens():
+    a = request.args
+    nid = a.get("id", type=int)
+    with db.conexao() as conn:
+        _numero_ou_erro(conn, nid)
+        linhas = armazem.mensagens(conn, nid, conversa=(a.get("conversa") or "").strip(),
+                                   busca=(a.get("busca") or "").strip(), limite=a.get("limite", 200, type=int))
+    for m in linhas:
+        m["momento"] = m["momento"].isoformat() if m["momento"] else None
+    return jsonify({"ok": True, "mensagens": linhas})

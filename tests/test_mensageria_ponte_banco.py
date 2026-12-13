@@ -102,3 +102,27 @@ def test_alterar_valida_o_repasse_e_apagar_leva_as_mensagens(conn):
     assert conn.execute(text("SELECT count(*) FROM mensageria.ponte_mensagens")).scalar() == 0
     with pytest.raises(ValueError):
         armazem.apagar_numero(conn, n["id"])
+
+
+def test_area_do_numero_e_ver_as_mensagens_de_um_numero_so(conn):
+    fin, _ = armazem.criar_numero(conn, "Financeiro", area="  Financeiro ")
+    sup, _ = armazem.criar_numero(conn, "Suprimentos", area="Suprimentos")
+    assert armazem.numero(conn, fin["id"])["area"] == "Financeiro"
+    armazem.alterar(conn, sup["id"], area="Compras")
+    assert armazem.areas(conn) == ["Compras", "Financeiro"]
+    agora = dt.datetime.now(dt.timezone.utc)
+    for i, (n, conv, txt, nome) in enumerate([
+            (fin, "5585999990000", "boleto da JOÃO materiais", "Fulano"),
+            (fin, "1203-group", "comprovante pago", "Beltrano"),
+            (fin, "1203-group", "100% conferido", "Beltrano"),
+            (sup, "5585911112222", "boleto do cimento", "Sicrano")]):
+        armazem.guardar_mensagem(conn, n["id"], {"mensagem_id": f"M{i}", "conversa": conv, "texto": txt,
+                                                 "remetente_nome": nome, "tipo": "texto",
+                                                 "momento": agora - dt.timedelta(minutes=10 - i)})
+    # Um número de cada vez: o boleto do Suprimentos não aparece no Financeiro
+    assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"])] == ["M2", "M1", "M0"]
+    assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], conversa="1203-group")] == ["M2", "M1"]
+    assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="joão")] == ["M0"]   # sem caixa
+    assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="beltrano")] == ["M2", "M1"]
+    assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="100%")] == ["M2"]  # % é letra
+    assert len(armazem.mensagens(conn, fin["id"], limite=1)) == 1

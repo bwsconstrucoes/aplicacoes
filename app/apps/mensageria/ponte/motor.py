@@ -412,6 +412,16 @@ class Conexao:
         r = self._pronto().send_video(self._jid(destino), dados, caption=legenda or None)
         return self._registrar_saida(r, destino, "video", legenda)
 
+    def nomes_dos_grupos(self, validade_s: float = 600) -> dict[str, str]:
+        """{"120363…-group": "Obra X"}, guardado por 10 minutos. Cada pedido de
+        lista de grupos é uma ida ao WhatsApp; a tela pede a cada abertura, e
+        não faz sentido ir lá toda vez para nomes que quase nunca mudam."""
+        agora = time.time()
+        if agora - getattr(self, "_grupos_em", 0) > validade_s or not hasattr(self, "_grupos_nomes"):
+            self._grupos_nomes = {g["id"]: g["nome"] for g in self.grupos()}
+            self._grupos_em = agora
+        return self._grupos_nomes
+
     def grupos(self) -> list[dict]:
         saida = []
         for g in self._pronto().get_joined_groups():

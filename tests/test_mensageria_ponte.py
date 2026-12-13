@@ -378,7 +378,7 @@ def test_a_aba_entrou_no_menu_e_toda_rota_exige_configurar():
     assert any(a[0] == "msg_ponte" for a in gestao.ABAS)
     rotas = [e for e in routes._REGISTRO_PERMISSOES if e.startswith("erp.mensagens_api_ponte")
              or e == "erp.mensagens_pagina_ponte"]
-    assert len(rotas) >= 9
+    assert len(rotas) >= 11
     for e in rotas:
         assert set(routes._REGISTRO_PERMISSOES[e].values()) == {"configurar_mensagens"}, e
 
@@ -402,3 +402,37 @@ def test_sem_a_migracao_a_api_explica(app_erp, monkeypatch):
     monkeypatch.setattr(tela.armazem, "instalado", lambda conn: False)
     d = _como(app_erp, monkeypatch, P.ADMIN).get("/erp/api/mensagens/ponte").get_json()
     assert d["ok"] is True and d["nao_instalada"] is True and "147" in d["erro"]
+
+
+def test_ver_por_numero_mostra_o_nome_do_grupo_e_exige_numero(app_erp, monkeypatch):
+    from app.apps.mensageria.ponte import tela
+    monkeypatch.setattr(tela.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(tela.armazem, "instalado", lambda conn: True)
+    monkeypatch.setattr(tela.armazem, "numero", lambda conn, nid: {"id": 1} if nid == 1 else None)
+    agora = dt.datetime.now(dt.timezone.utc)
+    monkeypatch.setattr(tela.armazem, "conversas", lambda conn, nid, limite: [
+        {"conversa": "1203-group", "eh_grupo": True, "ultima": agora, "mensagens": 4, "ultimo_nome": "Beltrano"},
+        {"conversa": "5585999990000", "eh_grupo": False, "ultima": agora, "mensagens": 1, "ultimo_nome": "Fulano"}])
+    cx = types.SimpleNamespace(conectado=True, nomes_dos_grupos=lambda: {"1203-group": "Obra X"})
+    monkeypatch.setattr(tela.GERENTE, "conexao", lambda nid: cx)
+    c = _como(app_erp, monkeypatch, P.ADMIN)
+    d = c.get("/erp/api/mensagens/ponte/conversas?id=1").get_json()
+    assert [(v["conversa"], v["nome"]) for v in d["conversas"]] == [("1203-group", "Obra X"),
+                                                                    ("5585999990000", "Fulano")]
+    r = c.get("/erp/api/mensagens/ponte/conversas?id=99")
+    assert r.status_code == 400 and "escolha um número" in r.get_json()["erro"]
+    pedidos = []
+    monkeypatch.setattr(tela.armazem, "mensagens", lambda conn, nid, **kw: pedidos.append((nid, kw)) or [])
+    c.get("/erp/api/mensagens/ponte/mensagens?id=1&conversa=1203-group&busca=boleto")
+    assert pedidos == [(1, {"conversa": "1203-group", "busca": "boleto", "limite": 200})]
+
+
+def test_nomes_dos_grupos_nao_vai_ao_whatsapp_toda_vez():
+    idas = []
+    cx = motor.Conexao({"id": 1, "instancia": "A"}, ouvinte=None)
+    cx.grupos = lambda: idas.append(1) or [{"id": "1203-group", "nome": "Obra X"}]
+    assert cx.nomes_dos_grupos() == {"1203-group": "Obra X"}
+    cx.nomes_dos_grupos(); cx.nomes_dos_grupos()
+    assert idas == [1]
+    cx.nomes_dos_grupos(validade_s=0)
+    assert idas == [1, 1]
