@@ -34,6 +34,12 @@ da mensageria só ganham filtro por número quando isso existir.
 
 **A migração virou 147:** o Financeiro publicou a 146 na `main` no mesmo dia.
 
+**PUBLICADA em 13/12/2026**, com o "pode" dele ("não tem nada rodando"). Suíte inteira com banco de
+verdade antes de juntar: RC=0. **Pendente AGORA, com ele:** apertar "Aplicar atualizações do banco"
+(147), pôr `PONTE_WHATSAPP=1` no Render, cadastrar o segundo número com a área e ler o QR Code. A
+primeira conexão real é a prova que falta — conferir se a tela mostra "conectado", mandar um teste
+pela tela e ver uma mensagem recebida aparecer em "Ver o número".
+
 ---
 
 ## 13/12/2026 — A PONTE PRÓPRIA DO WHATSAPP: números conectados sem o Z-API (em ramo, não publicada)
