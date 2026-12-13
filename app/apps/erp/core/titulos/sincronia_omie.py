@@ -1592,7 +1592,7 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
                  "liquidado": m.get("cliquidado") or ""} for m in movs.get(cod, [])
                 if _data(m.get("ddtpagamento"))]})
         if not rateios.get(cod):
-            sem_obra.append(base)
+            sem_obra.append({**base, "pago": float(aqui + fora)})
 
     def fechar(g):
         g = dict(g)

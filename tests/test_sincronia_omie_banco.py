@@ -962,3 +962,20 @@ def test_o_que_decide_e_a_conta_da_baixa_nao_a_prevista(cenario):
     _titulo_extra(s, 7903, "2.01.01", "SP79003", dep="D5", cdesdep="Outra obra")
     so.sincronizar(s, cenario["id"], cenario["quem"])
     assert _titulo(s, "SP79003") is None
+
+
+
+def test_diagnostico_sem_obra_mostra_o_que_foi_recebido(cenario):
+    """O CSV de 13/12 mostrou o recebível de 1,13 mi sem obra com "pago 0,00",
+    embora recebido inteiro pela conta."""
+    s = cenario["s"]
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             codigo_tipo_documento, data_emissao, data_vencimento)
+      VALUES (7951, 'R', 900, '2.01.01', 55, :cc, 'SP79501', 'RECEBIDO', 'TED', :em, :vc)"""),
+              {"cc": CC, "em": br(_pago_em() - timedelta(days=5)), "vc": br(_pago_em())})
+    _baixa(s, 7951, _pago_em(), 900)
+    d = so.diagnostico(s, cenario["id"])
+    item = next(i for i in d["sem_obra"] if i["sp"] == "SP79501")
+    assert item["pago"] == pytest.approx(900)
