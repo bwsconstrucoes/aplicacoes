@@ -142,6 +142,9 @@ def cenario(sessao_real):
     so.definir_depara(s, "DEPARTAMENTO", "D1", obra.id, quem)
     conta_id = s.execute(text("SELECT id FROM sincronia_omie_contas WHERE conta_bancaria_id = :c"),
                          {"c": conta.id}).scalar()
+    # O título EM ABERTO chega pela obra (a conta prevista no OMIE não vale —
+    # 13/12/2026): a obra piloto entra inteira nesta sincronia.
+    so.incluir_obra(s, conta_id, "D1", None, quem)
     return {"s": s, "quem": quem, "conta": conta, "obra": obra, "cat": cat, "id": conta_id}
 
 
@@ -313,6 +316,8 @@ def test_o_desde_traz_o_aberto_atrasado_e_o_pago_no_periodo(cenario):
     """), {"cc": CC, "a": br(antes), "pg": br(_pago_em())})
     s.execute(text("UPDATE sincronia_omie_contas SET desde = :d WHERE id = :i"),
               {"d": _hoje() - timedelta(days=30), "i": cenario["id"]})
+    # o aberto chega pela obra: ela tem o mesmo "desde"
+    so.incluir_obra(s, cenario["id"], "D1", (_hoje() - timedelta(days=30)).isoformat(), cenario["quem"])
     so.sincronizar(s, cenario["id"], cenario["quem"])
     assert _titulo(s, "SP20001") is not None, "em aberto e atrasado: entra"
     assert _titulo(s, "SP20002") is None, "pago antes do início: fica de fora"
@@ -364,6 +369,8 @@ def test_departamento_e_sugerido_pela_sigla_da_obra(cenario):
     s = cenario["s"]
     _titulo_extra(s, 7302, "2.01.01", "SP30002", dep="D9", cdesdep="sinc01 · Construção de algo")
     _titulo_extra(s, 7303, "2.01.01", "SP30003", dep="D8", cdesdep="ESCABREU")
+    _baixa(s, 7302, _pago_em(), 100)        # pagos por esta conta: são dela
+    _baixa(s, 7303, _pago_em(), 100)
     deps = {x["codigo"]: x for x in so.pendencias_de_traducao(s, cenario["id"])["departamentos"]}
     assert deps["D9"]["sugerido_id"] == cenario["obra"].id, "a sigla bate ignorando caixa e o nome"
     assert deps["D8"]["sugerido_id"] is None, "obra que não existe no ERP fica pendente"
@@ -743,11 +750,12 @@ def test_diagnostico_mostra_quem_pagou_o_que_esta_sem_obra_e_cada_obra(cenario):
     assert g["por_obra"][0]["obra"] == "Obra piloto"
     assert d["totais"]["pago_fora"] == pytest.approx(800)
 
-    assert [i["sp"] for i in d["sem_obra"]] == ["SP60003"]
+    # o recebível sem obra e sem baixa não é de conta nenhuma: espera a obra
+    assert d["sem_obra"] == []
+    assert "SP60003" in [x["sp"] for x in so.sem_centro_de_custo(s, cenario["id"])]
     obras = {o["obra"]: o for o in d["por_obra"]}
     assert obras["Obra dois"]["valor"] == pytest.approx(100)
     assert obras["Obra dois"]["titulos"] == pytest.approx(0.5)
-    assert obras["(sem departamento)"]["valor"] == pytest.approx(1170414.14, abs=0.1)
     assert not d["pagamento_acima_do_titulo"]
 
 
@@ -883,9 +891,8 @@ def test_titulo_sem_obra_espera_tem_sugestao_e_entra_quando_definido(cenario):
              codigo_tipo_documento, data_emissao, data_vencimento)
       VALUES (7801, 'P', 330, '2.01.01', 55, :cc, 'SP78001', 'A VENCER', 'TED', :em, :vc)"""),
               {"cc": CC, "em": br(_pago_em()), "vc": br(_vence())})
-    r = so.sincronizar(s, cenario["id"], quem)
+    so.sincronizar(s, cenario["id"], quem)
     assert _titulo(s, "SP78001") is None
-    assert any("SP78001" in p["sp"] and "centro de custo" in p["falta"] for p in r["pendentes"])
 
     lista = so.sem_centro_de_custo(s, cenario["id"])
     assert [x["sp"] for x in lista] == ["SP78001"]
@@ -935,8 +942,8 @@ def test_o_que_decide_e_a_conta_da_baixa_nao_a_prevista(cenario):
     todos os aspectos." Pago por outra conta não é desta; pago por esta é."""
     s = cenario["s"]
     OUTRA = 900444
-    _titulo_com_baixas(s, 7901, "SP79001", 500, [], status="PAGO")      # prevista aqui
-    _baixa(s, 7901, _pago_em(), 500, cc=OUTRA)                          # paga lá
+    _titulo_extra(s, 7901, "2.01.01", "SP79001", dep="D5", cdesdep="Outra obra")  # prevista aqui
+    _baixa(s, 7901, _pago_em(), 100, cc=OUTRA)                                     # paga lá
     s.execute(text("""
       INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
              codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
@@ -950,5 +957,8 @@ def test_o_que_decide_e_a_conta_da_baixa_nao_a_prevista(cenario):
     assert _titulo(s, "SP79001") is None
     assert not [p for p in r["pendentes"] if "SP79001" in p["sp"]], "não é desta conta: nem pendente"
     assert _titulo(s, "SP79002")["status"] == "PAGO"
-    # o título ainda sem pagamento continua vindo pela conta prevista (única pista)
-    assert _titulo(s, "SP12347") is not None
+    # nem o título em aberto vem pela conta prevista ("está sempre a mesma
+    # conta"): sem a obra na lista, ele não é desta sincronia
+    _titulo_extra(s, 7903, "2.01.01", "SP79003", dep="D5", cdesdep="Outra obra")
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP79003") is None

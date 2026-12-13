@@ -282,9 +282,10 @@ def _titulos_do_omie(s: Session, cc: int, desde: Optional[date],
                                              WHERE ncodcc = :cc)"""), {"cc": cc}).mappings().all()
     # ⚑ O QUE DECIDE É A CONTA DA BAIXA (13/12/2026, dono): "o que importa é
     # conta de baixa e/ou centro de custo, para todos os aspectos." A conta
-    # PREVISTA no título do OMIE não vale para título pago: ele é desta conta
-    # só se o dinheiro saiu (ou entrou) por ela. A prevista só escolhe o título
-    # ainda sem nenhum pagamento — é a única pista que ele tem.
+    # PREVISTA no título do OMIE não vale para nada: "a conta prevista no OMIE
+    # está sempre a mesma conta, então ela vai dar uma informação errada." O
+    # título é desta conta só se o dinheiro saiu (ou entrou) por ela; o que
+    # ainda não foi pago chega pela OBRA (obras inteiras).
     movs = _movimentos(s, [l["codigo_lancamento_omie"] for l in linhas])
     linhas = [l for l in linhas if _da_conta(l, movs.get(l["codigo_lancamento_omie"], []), cc)]
     saida = {l["codigo_lancamento_omie"]: dict(l) for l in _no_periodo(s, linhas, desde)}
@@ -305,9 +306,7 @@ def _titulos_do_omie(s: Session, cc: int, desde: Optional[date],
 def _da_conta(t: Any, movs: list[dict[str, Any]], cc: int) -> bool:
     reais = [m for m in _pernas_reais(movs, _liquido_do_omie(t))
              if _dec(m.get("nvalpago")) > 0 and _data(m.get("ddtpagamento"))]
-    if reais:
-        return any(m.get("ncodcc") == cc for m in reais)
-    return t.get("id_conta_corrente") == cc
+    return any(m.get("ncodcc") == cc for m in reais)
 
 
 def _no_periodo(s: Session, linhas, desde: Optional[date]) -> list[Any]:
@@ -329,8 +328,38 @@ def _no_periodo(s: Session, linhas, desde: Optional[date]) -> list[Any]:
 
 
 def _escopo(s: Session, cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Os títulos da sincronia: os da conta e os das obras que entram inteiras."""
-    return _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"], obras_inteiras(s, cfg["id"]))
+    """Os títulos da sincronia: os da conta (pela baixa), os das obras que
+    entram inteiras, e os que vieram do OMIE sem obra e tiveram a obra dita no
+    ERP — quando é uma dessas obras (a definição vale como o rateio)."""
+    obras = obras_inteiras(s, cfg["id"])
+    saida = {x["codigo_lancamento_omie"]: x for x in
+             _titulos_do_omie(s, cfg["codigo_omie_cc"], cfg["desde"], obras)}
+    if not obras:
+        return list(saida.values())
+    deps = _departamentos_traduzidos(s)
+    desde_da_obra = {deps[str(o["codigo_dep"])]: o.get("desde") for o in obras
+                     if str(o["codigo_dep"]) in deps}
+    definidos = {int(k): v for k, v in _centros_definidos(s).items()
+                 if k.isdigit() and v in desde_da_obra}
+    if definidos:
+        linhas = s.execute(text("SELECT * FROM painel.titulos WHERE codigo_lancamento_omie = ANY(:c)"),
+                           {"c": list(definidos)}).mappings().all()
+        por_desde: dict[Any, list[Any]] = {}
+        for l in linhas:
+            por_desde.setdefault(desde_da_obra[definidos[l["codigo_lancamento_omie"]]], []).append(l)
+        for d, ls in por_desde.items():
+            for l in _no_periodo(s, ls, d):
+                saida.setdefault(l["codigo_lancamento_omie"], dict(l))
+    return list(saida.values())
+
+
+def _departamentos_traduzidos(s: Session) -> dict[str, int]:
+    """Departamento do OMIE → obra do ERP (o que a tradução já sabe)."""
+    m = {str(l[1]): l[0] for l in s.execute(text(
+        "SELECT id, codigo_omie_depto FROM obras WHERE codigo_omie_depto IS NOT NULL")).all()}
+    m.update({str(l[0]): l[1] for l in s.execute(text(
+        "SELECT codigo_omie, erp_id FROM sincronia_omie_depara WHERE tipo = 'DEPARTAMENTO'")).all()})
+    return m
 
 
 # ---------------------------------------------------------------------------
@@ -452,6 +481,24 @@ def sem_centro_de_custo(s: Session, conta_id: int) -> list[dict[str, Any]]:
         "SELECT DISTINCT codigo_lancamento_omie FROM painel.rateio "
         "WHERE codigo_lancamento_omie = ANY(:c)"), {"c": codigos}).all()}
     sem = [x for x in escopo if x["codigo_lancamento_omie"] not in com_rateio]
+    # E os que não são de conta nenhuma ainda: sem obra no OMIE e sem baixa.
+    # Sem obra não chegam por "obras inteiras"; sem baixa, por conta nenhuma —
+    # ficariam invisíveis. Aparecem aqui para alguém dizer a obra.
+    orfaos = s.execute(text("""
+        SELECT t.* FROM painel.titulos t
+         WHERE NOT EXISTS (SELECT 1 FROM painel.rateio r
+                            WHERE r.codigo_lancamento_omie = t.codigo_lancamento_omie)
+           AND COALESCE(t.status_titulo, '') !~* 'cancel'""")).mappings().all()
+    ja = {x["codigo_lancamento_omie"] for x in sem}
+    movs_o = _movimentos(s, [o["codigo_lancamento_omie"] for o in orfaos])
+    for o in orfaos:
+        k = o["codigo_lancamento_omie"]
+        if k in ja or str(k) in definidos:
+            continue
+        reais = [m for m in _pernas_reais(movs_o.get(k, []), _liquido_do_omie(o))
+                 if _dec(m.get("nvalpago")) > 0 and _data(m.get("ddtpagamento"))]
+        if not reais:
+            sem.append(dict(o))
     if not sem:
         return []
     clientes = list({x.get("codigo_cliente_fornecedor") for x in sem if x.get("codigo_cliente_fornecedor")})

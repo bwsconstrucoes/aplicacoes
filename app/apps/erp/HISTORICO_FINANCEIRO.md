@@ -51,8 +51,13 @@ para todos os aspectos."*
     ("pago pela conta X, não ligada").
   - **Agora:** ele não é da Sicredi LC; vem só se a obra dele estiver em "obras inteiras".
   - **O contrário também mudou:** título previsto em outra conta e pago pela Sicredi LC agora entra.
-- **Título sem nenhum pagamento:** a conta prevista continua escolhendo, porque é a única pista que
-  ele tem. **Escolha minha, e é dele mudar:** a alternativa é o aberto vir só pela obra.
+- **Título sem nenhum pagamento:** também NÃO vem pela conta prevista. Ele explicou, no mesmo dia:
+  *"a conta prevista no OMIE está sempre a mesma conta, então ela vai dar uma informação errada."*
+  O aberto chega **pela obra**, em "obras inteiras".
+- **O aberto sem obra no OMIE não fica invisível.** Ele não chega por conta nenhuma (não tem baixa)
+  nem por obra (não tem departamento). Por isso aparece na lista "Sem centro de custo" de toda
+  sincronia. Depois que a obra é definida, ele entra pela sincronia que tem essa obra inteira: a
+  definição vale como rateio (`_escopo`).
 - **Diagnóstico:** saiu o grupo "pago aqui, previsto em outra" e a coluna "Prevista em", inclusive
   da planilha.
 

@@ -277,7 +277,9 @@ function desenharSemCentro(lista){
   els("s-semcc").innerHTML = `<div class="cartao-cab"><h3>Sem centro de custo</h3>
       <small><b style="color:var(--vermelho)">${lista.length} título(s) sem obra no OMIE</b> — não entram até a obra ser definida</small></div>
     <div class="cartao-dica">Diga de qual obra (ou da sede) é cada um. Vale para as próximas rodadas e fica registrado quem
-      definiu. A <b>sugestão</b> vem do próprio credor: para onde ele foi nos outros títulos do OMIE.</div>
+      definiu. A <b>sugestão</b> vem do próprio credor: para onde ele foi nos outros títulos do OMIE.
+      Estão aqui os pagos por esta conta e os <b>ainda sem pagamento</b> de qualquer conta — a conta prevista do OMIE não
+      vale. Definida a obra, o título entra pela sincronia que tem essa obra em "Obras que entram inteiras".</div>
     <div class="acoes" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       ${sugeridos.length ? `<button class="btn" id="cc-sugestoes">Confirmar as ${sugeridos.length} sugestões</button>` : ""}
       <span>Marcados vão para</span> <select id="cc-lote" style="max-width:320px"><option value="">— escolher —</option>${opcoes(null)}</select>
