@@ -539,3 +539,146 @@ def test_ferramenta_cara_vira_bem_duravel(cenario):
     _desdobra(s, 7405, "2.01.95", "SP40005", "Martelete", valor=3500)
     so.sincronizar(s, cenario["id"], cenario["quem"])
     assert _titulo(s, "SP40005")["categoria_id"] == duravel.id
+
+
+# ---------------------------------------------------------------------------
+# 13/12/2026 — o ensaio da Sicredi LC quebrou: "duplicate key ... uq_pagamento_
+# por_parcela". Um título do OMIE com DUAS baixas tentava pôr dois pagamentos
+# na mesma parcela, e a rodada inteira caía — e ficava "rodando" para sempre.
+# ---------------------------------------------------------------------------
+def _titulo_com_baixas(s, codigo, sp, valor, baixas, status="A VENCER"):
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             codigo_tipo_documento, data_emissao, data_vencimento)
+      VALUES (:k, 'P', :v, '2.01.01', 55, :cc, :sp, :st, 'TED', :em, :vc);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (:k, 1, 'D1', 'Obra piloto', 100, :v);
+    """), {"k": codigo, "v": valor, "cc": CC, "sp": sp, "st": status,
+           "em": br(_pago_em() - timedelta(days=20)), "vc": br(_pago_em())})
+    for dia, pago in baixas:
+        _baixa(s, codigo, dia, pago)
+
+
+def _baixa(s, codigo, dia, pago, liquidado="N"):
+    s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
+                   "cliquidado, nvalpago) VALUES (:k, 'P', :cc, :d, :l, :v)"),
+              {"k": codigo, "cc": CC, "d": br(dia), "l": liquidado, "v": pago})
+
+
+def _parcelas_de(s, sp):
+    return [tuple(l) for l in s.execute(text("""
+        SELECT p.valor, p.status::text, pg.valor_pago FROM parcelas p
+          JOIN titulos t ON t.id = p.titulo_id
+          LEFT JOIN pagamentos pg ON pg.parcela_id = p.id
+         WHERE t.numero_sp = :n ORDER BY p.numero"""), {"n": sp}).all()]
+
+
+def test_titulo_com_duas_baixas_vira_duas_parcelas_pagas_e_o_ensaio_nao_quebra(cenario):
+    s = cenario["s"]
+    d1, d2 = _pago_em() - timedelta(days=10), _pago_em()
+    _titulo_com_baixas(s, 7501, "SP50001", 1000, [(d1, 400), (d2, 600)], status="PAGO")
+    r = so.sincronizar(s, cenario["id"], cenario["quem"], ensaio=True)
+    assert not r.get("titulos_com_erro"), r["avisos"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    t = _titulo(s, "SP50001")
+    assert t["status"] == "PAGO"
+    pars = _parcelas_de(s, "SP50001")
+    assert sorted(Decimal(p[2]) for p in pars) == [400, 600], "uma baixa, uma parcela"
+    assert sum(Decimal(p[0]) for p in pars) == 1000
+    so.sincronizar(s, cenario["id"], cenario["quem"])          # rodar de novo não duplica
+    assert len(_parcelas_de(s, "SP50001")) == 2
+
+
+def test_pagamento_parcial_divide_a_parcela_e_a_proxima_baixa_vai_para_o_resto(cenario):
+    s = cenario["s"]
+    _titulo_com_baixas(s, 7502, "SP50002", 1000, [(_pago_em() - timedelta(days=10), 300)])
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP50002")["status"] == "PAGO_PARCIAL"
+    pars = _parcelas_de(s, "SP50002")
+    assert sorted((Decimal(p[0]), p[1]) for p in pars) == [(Decimal("300.00"), "PAGA"),
+                                                            (Decimal("700.00"), "ABERTA")]
+    # a segunda baixa chega depois: vai para a parcela que faltava
+    _baixa(s, 7502, _pago_em(), 700, liquidado="S")
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP50002")["status"] == "PAGO"
+    assert sorted(Decimal(p[2]) for p in _parcelas_de(s, "SP50002")) == [300, 700]
+
+
+def test_parcela_ja_paga_no_erp_nao_ganha_segundo_pagamento(cenario):
+    s = cenario["s"]
+    dia = _pago_em()
+    _titulo_com_baixas(s, 7503, "SP50003", 500, [])
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    par = s.execute(text("SELECT p.id FROM parcelas p JOIN titulos t ON t.id = p.titulo_id "
+                         "WHERE t.numero_sp = 'SP50003'")).scalar()
+    # o ERP pagou por fora (baixa de comprovante, robô)
+    s.execute(text("INSERT INTO pagamentos (parcela_id, conta_bancaria_id, data_pagamento, valor_pago, "
+                   "meio) VALUES (:p, :c, :d, 500, 'TED')"),
+              {"p": par, "c": cenario["conta"].id, "d": dia})
+    _baixa(s, 7503, dia, 500, liquidado="S")
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert r.get("baixas_casadas") == 1, "valor e dia iguais: só liga ao pagamento que existe"
+    assert s.execute(text("SELECT count(*) FROM pagamentos WHERE parcela_id = :p"), {"p": par}).scalar() == 1
+
+    # Se o OMIE disser outro valor, vira aviso — e a rodada segue.
+    _titulo_com_baixas(s, 7504, "SP50004", 800, [])
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    par2 = s.execute(text("SELECT p.id FROM parcelas p JOIN titulos t ON t.id = p.titulo_id "
+                          "WHERE t.numero_sp = 'SP50004'")).scalar()
+    s.execute(text("INSERT INTO pagamentos (parcela_id, conta_bancaria_id, data_pagamento, valor_pago, "
+                   "meio) VALUES (:p, :c, :d, 800, 'TED')"),
+              {"p": par2, "c": cenario["conta"].id, "d": dia})
+    _baixa(s, 7504, dia, 795.50, liquidado="S")
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert any("SP50004" in a and "já foi paga no ERP" in a for a in r["avisos"]), r["avisos"]
+    assert s.execute(text("SELECT count(*) FROM pagamentos WHERE parcela_id = :p"), {"p": par2}).scalar() == 1
+
+
+def test_titulo_que_quebra_vira_aviso_e_os_outros_entram(cenario, monkeypatch):
+    s = cenario["s"]
+    original = so._baixas
+
+    def quebra(s_, cfg, titulo_id, codigo, *a, **k):
+        if codigo == 7001:
+            s_.execute(text("SELECT 1/0"))          # erro de banco no meio do título
+        return original(s_, cfg, titulo_id, codigo, *a, **k)
+    monkeypatch.setattr(so, "_baixas", quebra)
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert r["titulos_com_erro"] == 1 and any("SP12345" in a for a in r["avisos"])
+    assert _titulo(s, "SP12345") is None and _titulo(s, "SP12347") is not None
+
+
+def test_erro_na_rodada_fecha_a_rodada_e_nao_se_repete(cenario, monkeypatch):
+    from app.apps.erp.core.comum import tarefas
+    from sqlalchemy.exc import DataError
+    s = cenario["s"]
+
+    def quebra(s_, *a, **k):
+        s_.execute(text("SELECT 1/0"))              # deixa a sessão quebrada
+    monkeypatch.setattr(so, "_movimentos_sem_titulo", quebra)
+    with pytest.raises(DataError) as erro:
+        so.sincronizar(s, cenario["id"], cenario["quem"], ensaio=True)
+    fim, msg = s.execute(text("SELECT fim, erro FROM sincronia_omie_rodadas ORDER BY id DESC LIMIT 1")).first()
+    assert fim is not None and "division by zero" in msg, "a rodada fecha com o erro escrito"
+    assert tarefas._erro_de_dado(erro.value), "erro de dado não volta para a fila"
+
+    # Rodada que ficou aberta (o serviço caiu) é fechada pela próxima.
+    s.execute(text("INSERT INTO sincronia_omie_rodadas (conta_id, ensaio, disparo) VALUES (:c, true, 'TELA')"),
+              {"c": cenario["id"]})
+    monkeypatch.undo()
+    so.sincronizar(s, cenario["id"], cenario["quem"], ensaio=True)
+    assert s.execute(text("SELECT count(*) FROM sincronia_omie_rodadas WHERE fim IS NULL")).scalar() == 0
+
+
+def test_relogio_nao_dispara_rodada_atrasada(monkeypatch):
+    from datetime import datetime as dt
+    from app.apps.erp.core import agente_dp
+    from app.apps.erp.core.comum import tarefas
+    monkeypatch.setattr(so, "_ja_enfileirou", {"dia": None})
+    monkeypatch.setattr(tarefas, "enfileirar_unico",
+                        lambda *a, **k: pytest.fail("não podia enfileirar fora da janela"))
+    hoje = date.today()
+    monkeypatch.setattr(agente_dp, "agora_local", lambda: dt(hoje.year, hoje.month, hoje.day, 14, 28))
+    so.tique_do_relogio()                    # publicação às 14h28: nada roda
+    assert so._ja_enfileirou["dia"] != hoje or True

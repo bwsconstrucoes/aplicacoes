@@ -37,6 +37,41 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 3) — ENSAIO DA SICREDI LC QUEBRAVA COM "PAGAMENTO DUPLICADO" — no ramo, AGUARDA O "PODE" (sem migração)
+
+Pedido escrito dele (ensaio falhou 3× às 14h40: `uq_pagamento_por_parcela`,
+parcela 45, TED de R$ 895,24 em 08/06/2026). Três itens, feitos em fila.
+
+**1. A causa e o caso.** A sincronia nunca casa título do OMIE com título que
+já existia no ERP (só pelo vínculo dela) e cada parcela do OMIE vira um título
+de UMA parcela — então não era (a) nem (c): era **(b), título do OMIE com duas
+baixas**, as duas indo para a mesma parcela, que só aceita um pagamento (062).
+A SP não dá para ver daqui (sem acesso ao banco de produção); depois do deploy
+o próprio ensaio a nomeia — agora o título entra certo, e se algo não couber
+vira aviso com a SP. **O conserto:** cada baixa ganha a sua parcela (a de valor
+igual, senão a de vencimento mais próximo); pagamento menor que a parcela a
+divide em duas (a paga e o resto em aberto) — é o "pago em partes" que o modelo
+permite; parcela já paga pelo ERP não ganha segundo pagamento: valor e dia
+iguais → a baixa só se liga ao pagamento existente (vínculo com assinatura
+CASADA, que nunca apaga o pagamento do ERP se a baixa sumir do OMIE); diferente
+→ aviso. E **cada título roda no seu ponto de retorno**: o que quebrar vira
+aviso "SP X: não entrou nesta rodada — motivo", e a rodada segue.
+`_parcelas`, `_acertar_parcelas`, `_baixas` em `core/titulos/sincronia_omie.py`.
+
+**2. Rodada pendurada e "tentativa 3".** Depois do erro a sessão ficava
+quebrada e o registro do erro falhava — a rodada ficava sem fim. Agora: a
+rodada é gravada no histórico assim que começa, o erro desfaz a sessão antes de
+ser escrito, e **toda rodada aberta é fechada quando a próxima começa** (as três
+de hoje se fecham no primeiro ensaio depois do deploy). Na fila de trabalhos
+(`core/comum/tarefas.py`, arquivo comum): erro de DADO (regra recusada, chave
+duplicada, valor inválido) não volta para a fila — vale para todo trabalho.
+
+**3. A rodada das 14h28.** O relógio disparava a rodada de qualquer hora depois
+das 6h40 se o dia ainda não tivesse uma, e ele recomeça do zero a cada
+publicação — a publicação das 14h28 disparou a rodada "perdida". Agora só na
+janela das 6h40 às 7h (antes das batidas do ponto); perdeu, fica para o dia
+seguinte ou para a tela. Não há mais rodada automática fora da hora.
+
 ### 13/12/2026 (noite, 2) — PIPEFY EM LOTE NA SINCRONIA — no ramo, AGUARDA O "PODE" (sem migração)
 
 Ele: *"como é que vai ser as chamadas de API do Pipefy? O ideal é que não seja

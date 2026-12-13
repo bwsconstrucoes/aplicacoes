@@ -339,10 +339,21 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
     cfg = _conta(s, conta_id)
     if not cfg["ativa"] and not ensaio:
         raise ErroValidacao("A sincronia desta conta está desligada.")
+    # Rodada que ficou sem fim (o serviço caiu, ou o erro não pôde ser gravado)
+    # é fechada aqui: só roda uma de cada vez, então toda rodada aberta antes
+    # desta já morreu. Sem isto ela aparecia para sempre como "rodando".
+    s.execute(text("""UPDATE sincronia_omie_rodadas
+                         SET fim = COALESCE(fim, now()),
+                             erro = COALESCE(erro, 'Interrompida sem registro de fim — fechada '
+                                                   'na rodada seguinte.')
+                       WHERE conta_id = :c AND fim IS NULL"""), {"c": conta_id})
     rodada_id = s.execute(text("""
         INSERT INTO sincronia_omie_rodadas (conta_id, ensaio, disparo, usuario_id)
         VALUES (:c, :e, :d, :u) RETURNING id"""),
         {"c": conta_id, "e": ensaio, "d": disparo, "u": getattr(usuario, "id", None)}).scalar()
+    # A rodada entra no histórico JÁ (também o ensaio): se algo quebrar adiante,
+    # o erro tem onde ser escrito depois de a sessão ser desfeita.
+    s.commit()
     r: dict[str, Any] = {
         "titulos_novos": 0, "titulos_atualizados": 0, "titulos_iguais": 0,
         "titulos_removidos": 0, "baixas_novas": 0, "baixas_removidas": 0,
@@ -379,8 +390,21 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
         for i, t in enumerate(titulos, start=1):
             if i == 1 or i % 10 == 0 or i == total:
                 sinal(i, total, f"Títulos: {i} de {total} ({t.get('numero_documento') or ''})")
-            _um_titulo(s, cfg, t, rateios.get(t["codigo_lancamento_omie"], []),
-                       movs.get(t["codigo_lancamento_omie"], []), dp, solicitante, r, vistos_t)
+            # Cada título no seu ponto de retorno: um que não entra vira aviso
+            # com a SP, e a rodada segue (13/12/2026 — um título com duas
+            # baixas derrubava o ensaio inteiro da Sicredi LC).
+            try:
+                with s.begin_nested():
+                    _um_titulo(s, cfg, t, rateios.get(t["codigo_lancamento_omie"], []),
+                               movs.get(t["codigo_lancamento_omie"], []), dp, solicitante,
+                               r, vistos_t)
+            except Exception as e:  # noqa: BLE001 — um título não derruba a rodada
+                logger.warning("Sincronia OMIE: título %s não entrou (%s)",
+                               t.get("numero_documento"), e)
+                vistos_t.add(str(t["codigo_lancamento_omie"]))   # não é "sumido"
+                r["titulos_com_erro"] = r.get("titulos_com_erro", 0) + 1
+                r["avisos"].append(f"{t.get('numero_documento') or t['codigo_lancamento_omie']}: "
+                                   f"não entrou nesta rodada — {str(e).splitlines()[0][:200]}")
         sinal(total, total, "Conferindo o que foi excluído no OMIE")
         _remover_sumidos(s, cfg, "TITULO", vistos_t, r)
         sinal(total, total, "Transferências, tarifas e outros movimentos sem título")
@@ -395,12 +419,14 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
             s.execute(text("UPDATE sincronia_omie_contas SET ultima_rodada_em = now() WHERE id = :i"),
                       {"i": conta_id})
     except Exception as e:
-        if ponto is not None and ponto.is_active:
-            ponto.rollback()
-        elif ponto is None:
-            s.rollback()    # desfaz só o pedaço em curso; o que já foi gravado fica
+        # ⚑ 13/12/2026: depois de um erro de gravação a sessão fica QUEBRADA e
+        # recusa qualquer comando. Antes, o registro do erro tentava usar essa
+        # sessão, falhava, e a rodada ficava sem fim ("rodando" para sempre).
+        # Desfaz tudo o que não foi confirmado e só então escreve o erro.
+        s.rollback()
         s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), erro = :e, resumo = CAST(:r AS jsonb) "
                        "WHERE id = :i"), {"e": str(e)[:500], "r": json.dumps(r, default=str), "i": rodada_id})
+        s.commit()
         raise
     r["pendentes"] = r["pendentes"][:300]
     s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), resumo = CAST(:r AS jsonb) WHERE id = :i"),
@@ -523,7 +549,7 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
     emissao = _data(t.get("data_emissao"))
     quitado = _quitado(t, movs)
     cancelado = "CANCEL" in str(t.get("status_titulo") or "").upper()
-    desejo = {"sp": sp, "natureza": t["natureza"], "fornecedor": forn, "categoria": cat_id,
+    desejo = {"sp": sp, "quitado": quitado, "natureza": t["natureza"], "fornecedor": forn, "categoria": cat_id,
               "bruto": str(bruto), "ret": {k: str(v) for k, v in ret.items()},
               "venc": str(venc), "emissao": str(emissao), "obs": t.get("observacao") or "",
               "rateio": [(o, str(x.get("nperdep")), str(x.get("nvaldep"))) for o, x in deps],
@@ -553,7 +579,7 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
         registrar_evento(s, "titulo", titulo_id, "CATEGORIA_ESCOLHIDA", {
             "categoria_omie": dp["REVISAR"][cod_cat], "categoria_id": escolha["categoria_id"],
             "como": escolha["origem"], "motivo": escolha["motivo"]}, None)
-    _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r)
+    _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r, sp=sp, quitado=quitado)
     _ajustar_situacao(s, titulo_id, quitado, cancelado)
     r["titulos_atualizados" if v else "titulos_novos"] += 1
 
@@ -612,14 +638,9 @@ def _gravar_titulo(s: Session, cfg, titulo_id, t, desejo, liquido, total_ret, re
     # refeitos do zero a cada mudança — eles são do OMIE, não do ERP
     s.execute(text("DELETE FROM rateios WHERE titulo_id = :i"), {"i": tit.id})
     s.execute(text("DELETE FROM retencoes WHERE titulo_id = :i"), {"i": tit.id})
-    par = s.execute(text("SELECT id FROM parcelas WHERE titulo_id = :i ORDER BY numero LIMIT 1"),
-                    {"i": tit.id}).first()
-    if par:
-        s.execute(text("UPDATE parcelas SET vencimento = :v, valor = :x WHERE id = :p"),
-                  {"v": venc, "x": liquido, "p": par[0]})
-    else:
-        s.add(Parcela(titulo_id=tit.id, numero=1, vencimento=venc, valor=liquido,
-                      status=StatusParcela.ABERTA))
+    # Aqui nunca como quitado: a parte em aberto precisa existir para a baixa
+    # que chega agora caber nela. Quem fecha a conta é o fim de `_baixas`.
+    _acertar_parcelas(s, tit.id, liquido, venc, quitado=False)
     soma, linhas = Decimal("0.00"), []
     total_pct = sum((_dec(x.get("nperdep")) for _, x in deps), Decimal("0")) or Decimal("100")
     for i, (obra_id, x) in enumerate(deps):
@@ -649,14 +670,86 @@ def _gravar_titulo(s: Session, cfg, titulo_id, t, desejo, liquido, total_ret, re
     return tit.id
 
 
+def _parcelas(s: Session, titulo_id: int) -> list[dict[str, Any]]:
+    """As parcelas do título com o pagamento de cada uma (no máximo um — regra
+    "uma parcela, um pagamento", migração 062) e se esse pagamento é uma baixa
+    trazida pela sincronia ou foi feito pelo próprio ERP."""
+    return [dict(l) for l in s.execute(text("""
+        SELECT p.id, p.numero, p.valor, p.vencimento,
+               pg.id AS pagamento_id, pg.valor_pago, pg.data_pagamento,
+               EXISTS (SELECT 1 FROM sincronia_omie_vinculos v
+                        WHERE v.tipo = 'BAIXA' AND v.erp_id = pg.id
+                          AND v.assinatura <> 'CASADA') AS da_sincronia
+          FROM parcelas p
+          LEFT JOIN pagamentos pg ON pg.parcela_id = p.id AND pg.estorna_pagamento_id IS NULL
+         WHERE p.titulo_id = :i ORDER BY p.numero"""), {"i": titulo_id}).mappings().all()]
+
+
+def _acertar_parcelas(s: Session, titulo_id: int, liquido: Decimal, venc: Optional[date],
+                      *, quitado: bool) -> None:
+    """Deixa as parcelas do título iguais ao que o OMIE diz.
+
+    ⚑ POR QUE MAIS DE UMA PARCELA (13/12/2026): no OMIE um título pode ter DUAS
+    baixas (pago em partes). No ERP cada parcela aceita UM pagamento — é a
+    trava contra pagar em dobro (migração 062). Então cada baixa ganha a sua
+    parcela, do valor que foi pago, e o que falta pagar fica numa parcela em
+    aberto. Foi a falta disto que derrubou o ensaio da Sicredi LC em 13/12."""
+    from app.apps.erp.db.models.financeiro import Parcela, StatusParcela
+    pars = _parcelas(s, titulo_id)
+    pagas = [p for p in pars if p["pagamento_id"]]
+    abertas = [p for p in pars if not p["pagamento_id"]]
+    if not pagas:
+        if abertas:
+            primeira = abertas[0]
+            s.execute(text("UPDATE parcelas SET vencimento = COALESCE(:v, vencimento), valor = :x "
+                           "WHERE id = :p"), {"v": venc, "x": liquido, "p": primeira["id"]})
+            for p in abertas[1:]:
+                s.execute(text("DELETE FROM parcelas WHERE id = :p"), {"p": p["id"]})
+        else:
+            s.add(Parcela(titulo_id=titulo_id, numero=1, vencimento=venc or date.today(),
+                          valor=liquido, status=StatusParcela.ABERTA))
+            s.flush()
+        return
+    # Parcela paga pela sincronia vale o que foi pago nela (as que o ERP pagou
+    # ficam como estão: não são da sincronia para mexer).
+    for p in pagas:
+        if p["da_sincronia"] and Decimal(p["valor"]) != Decimal(p["valor_pago"]):
+            s.execute(text("UPDATE parcelas SET valor = :x WHERE id = :p"),
+                      {"x": p["valor_pago"], "p": p["id"]})
+            p["valor"] = p["valor_pago"]
+    resto = (Decimal(liquido) - sum((Decimal(p["valor"]) for p in pagas), Decimal("0"))).quantize(_CENT)
+    if quitado or resto <= _CENT:
+        for p in abertas:
+            s.execute(text("DELETE FROM parcelas WHERE id = :p"), {"p": p["id"]})
+        return
+    if abertas:
+        s.execute(text("UPDATE parcelas SET valor = :x, vencimento = COALESCE(:v, vencimento) "
+                       "WHERE id = :p"), {"x": resto, "v": venc, "p": abertas[0]["id"]})
+        for p in abertas[1:]:
+            s.execute(text("DELETE FROM parcelas WHERE id = :p"), {"p": p["id"]})
+    else:
+        s.add(Parcela(titulo_id=titulo_id, numero=max(p["numero"] for p in pars) + 1,
+                      vencimento=venc or max(p["vencimento"] for p in pars),
+                      valor=resto, status=StatusParcela.ABERTA))
+        s.flush()
+
+
 def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, Any]],
-            forma: str, r: dict[str, Any]) -> None:
+            forma: str, r: dict[str, Any], *, sp: str = "", quitado: bool = False) -> None:
     """As baixas do título como o OMIE as tem — as que sumiram lá saem daqui,
-    menos as já conciliadas no ERP (essas viram aviso)."""
+    menos as já conciliadas no ERP (essas viram aviso).
+
+    Regras (13/12/2026, depois do ensaio da Sicredi LC quebrar):
+      · cada baixa vai para a SUA parcela — a de valor igual, senão a de
+        vencimento mais próximo; pagamento menor que a parcela a divide em
+        duas (a paga e o resto em aberto);
+      · parcela que o ERP já pagou NÃO ganha um segundo pagamento: com valor e
+        dia iguais, a baixa do OMIE só se liga ao pagamento que existe; sem
+        isso, vira aviso;
+      · nada disto derruba a rodada: o que não couber vira aviso, com a SP."""
     from app.apps.erp.db.models.cadastros import FormaPagamento
-    from app.apps.erp.db.models.financeiro import Pagamento
-    par = s.execute(text("SELECT id FROM parcelas WHERE titulo_id = :i ORDER BY numero LIMIT 1"),
-                    {"i": titulo_id}).first()
+    from app.apps.erp.db.models.financeiro import Pagamento, Parcela, StatusParcela
+    rot = sp or str(codigo)
     desejadas: dict[str, dict[str, Any]] = {}
     for m in movs:
         pago, dia = _dec(m.get("nvalpago")), _data(m.get("ddtpagamento"))
@@ -664,40 +757,90 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
             continue
         chave = f"{codigo}|{dia}|{pago}|{m.get('ncodcc') or ''}"
         desejadas[chave] = {"dia": dia, "pago": pago, "cc": m.get("ncodcc")}
-    atuais = {l[0]: l[1] for l in s.execute(text(
-        "SELECT chave_omie, erp_id FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' "
-        "AND chave_omie LIKE :p"), {"p": f"{codigo}|%"}).all()}
+    linhas = s.execute(text(
+        "SELECT chave_omie, erp_id, assinatura FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' "
+        "AND chave_omie LIKE :p"), {"p": f"{codigo}|%"}).all()
+    atuais = {l[0]: l[1] for l in linhas}
+    casadas = {l[0] for l in linhas if l[2] == "CASADA"}
     for chave, pag_id in atuais.items():
         if chave in desejadas:
+            continue
+        if chave in casadas:
+            # o pagamento é do ERP (a baixa do OMIE só se ligou a ele): sai o
+            # vínculo, o pagamento fica
+            s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' "
+                           "AND chave_omie = :c"), {"c": chave})
             continue
         conc = s.execute(text("SELECT 1 FROM conciliacoes WHERE pagamento_id = :p "
                               "AND desfeita_em IS NULL"), {"p": pag_id}).first()
         if conc:
-            r["avisos"].append(f"Baixa {chave} sumiu no OMIE, mas já está conciliada no ERP — "
-                               "confira.")
+            r["avisos"].append(f"{rot}: a baixa {chave} sumiu no OMIE, mas já está conciliada "
+                               "no ERP — confira.")
             continue
         s.execute(text("DELETE FROM pagamentos WHERE id = :p"), {"p": pag_id})
         s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' AND chave_omie = :c"),
                   {"c": chave})
         r["baixas_removidas"] += 1
-    for chave, d in desejadas.items():
-        if chave in atuais:
-            continue
+    liquido = s.execute(text("SELECT valor_liquido FROM titulos WHERE id = :i"),
+                        {"i": titulo_id}).scalar() or Decimal("0")
+    if any(c not in desejadas for c in atuais):
+        _acertar_parcelas(s, titulo_id, liquido, None, quitado=quitado)
+    novas = sorted(((c, d) for c, d in desejadas.items() if c not in atuais),
+                   key=lambda x: (x[1]["dia"], x[1]["pago"]))
+    for chave, d in novas:
         conta = cfg["conta_bancaria_id"] if d["cc"] == cfg["codigo_omie_cc"] else None
         if conta is None and d["cc"]:
             l = s.execute(text("SELECT id FROM contas_bancarias WHERE codigo_omie = :c"),
                           {"c": d["cc"]}).first()
             conta = l[0] if l else None
         if conta is None:
-            r["avisos"].append(f"Baixa de {d['pago']} em {d['dia']:%d/%m/%Y} saiu de uma conta do "
-                               f"OMIE que não está no ERP — o título fica pago sem essa baixa.")
+            r["avisos"].append(f"{rot}: baixa de {d['pago']} em {d['dia']:%d/%m/%Y} saiu de uma "
+                               "conta do OMIE que não está no ERP — o título fica sem essa baixa.")
             continue
-        p = Pagamento(parcela_id=par[0], conta_bancaria_id=conta, data_pagamento=d["dia"],
+        pars = _parcelas(s, titulo_id)
+        # 1. O ERP já pagou esta parcela (pagamento que não veio da sincronia)?
+        do_erp = [p for p in pars if p["pagamento_id"] and not p["da_sincronia"]]
+        igual = next((p for p in do_erp if Decimal(p["valor_pago"]) == d["pago"]
+                      and p["data_pagamento"] == d["dia"]), None)
+        if igual:
+            _gravar_vinculo(s, "BAIXA", chave, igual["pagamento_id"], cfg["id"], "CASADA")
+            r["baixas_casadas"] = r.get("baixas_casadas", 0) + 1
+            continue
+        livres = [p for p in pars if not p["pagamento_id"]]
+        if not livres:
+            if do_erp:
+                x = do_erp[0]
+                r["avisos"].append(
+                    f"{rot}: a parcela já foi paga no ERP ({x['valor_pago']} em "
+                    f"{x['data_pagamento']:%d/%m/%Y}) e o OMIE diz {d['pago']} em "
+                    f"{d['dia']:%d/%m/%Y} — a baixa do OMIE não entrou; confira qual vale.")
+            else:
+                r["avisos"].append(
+                    f"{rot}: o OMIE tem mais baixas do que o valor do título comporta "
+                    f"({d['pago']} em {d['dia']:%d/%m/%Y} ficou de fora) — confira no OMIE.")
+            continue
+        # 2. A parcela certa: a de valor igual; senão a de vencimento mais perto.
+        alvo = next((p for p in livres if Decimal(p["valor"]) == d["pago"]), None) or \
+            min(livres, key=lambda p: abs((p["vencimento"] - d["dia"]).days))
+        parcela_id = alvo["id"]
+        if d["pago"] < Decimal(alvo["valor"]) - _CENT:
+            # pagamento parcial: a parcela se divide — a paga e o resto em aberto
+            s.execute(text("UPDATE parcelas SET valor = valor - :x WHERE id = :p"),
+                      {"x": d["pago"], "p": alvo["id"]})
+            nova = Parcela(titulo_id=titulo_id, numero=max(p["numero"] for p in pars) + 1,
+                           vencimento=alvo["vencimento"], valor=d["pago"],
+                           status=StatusParcela.ABERTA)
+            s.add(nova)
+            s.flush()
+            parcela_id = nova.id
+            r["baixas_parciais"] = r.get("baixas_parciais", 0) + 1
+        p = Pagamento(parcela_id=parcela_id, conta_bancaria_id=conta, data_pagamento=d["dia"],
                       valor_pago=d["pago"], meio=FormaPagamento(forma), executado_por_robo=True)
         s.add(p)
         s.flush()
         _gravar_vinculo(s, "BAIXA", chave, p.id, cfg["id"], chave)
         r["baixas_novas"] += 1
+    _acertar_parcelas(s, titulo_id, liquido, None, quitado=quitado)
 
 
 def _ajustar_situacao(s: Session, titulo_id: int, quitado: bool, cancelado: bool) -> None:
@@ -716,8 +859,16 @@ def _ajustar_situacao(s: Session, titulo_id: int, quitado: bool, cancelado: bool
         st, sp = "APROVADO", "ABERTA"
     s.execute(text("UPDATE titulos SET status = CAST(:s AS status_titulo) WHERE id = :i"),
               {"s": st, "i": titulo_id})
-    s.execute(text("UPDATE parcelas SET status = CAST(:s AS status_parcela) WHERE titulo_id = :i"),
-              {"s": sp, "i": titulo_id})
+    if st in ("CANCELADO", "PAGO"):
+        s.execute(text("UPDATE parcelas SET status = CAST(:s AS status_parcela) WHERE titulo_id = :i"),
+                  {"s": sp, "i": titulo_id})
+    else:
+        # pago em partes: cada parcela diz a sua situação
+        s.execute(text("""UPDATE parcelas p SET status = CAST(CASE WHEN EXISTS (
+                                SELECT 1 FROM pagamentos pg WHERE pg.parcela_id = p.id
+                                   AND pg.estorna_pagamento_id IS NULL)
+                              THEN 'PAGA' ELSE 'ABERTA' END AS status_parcela)
+                         WHERE p.titulo_id = :i"""), {"i": titulo_id})
 
 
 def _remover_sumidos(s: Session, cfg, tipo: str, vistos: set[str], r: dict[str, Any]) -> None:
@@ -1111,6 +1262,14 @@ def encerrar(s: Session, conta_id: int, usuario) -> dict[str, Any]:
 # trabalhos em segundo plano, fora de qualquer requisição.
 # ---------------------------------------------------------------------------
 HORA_DA_RODADA = (6, 40)
+# ⚑ SEM RODADA "ATRASADA" (13/12/2026). Antes, o relógio disparava a qualquer
+# hora depois das 6h40 se o dia ainda não tivesse rodada — e, como ele começa
+# do zero a cada publicação, uma publicação às 14h28 disparou uma rodada DE
+# VERDADE às 14h28, sem ninguém pedir. O dono: "se o relógio dispara a rodada
+# perdida ao subir o serviço, quero ser avisado antes." Agora a automática só
+# sai na janela das 6h40 às 7h (antes das batidas do ponto); perdeu a janela,
+# fica para o dia seguinte — ou alguém roda pela tela.
+FIM_DA_JANELA = (7, 0)
 _ja_enfileirou = {"dia": None}
 
 
@@ -1121,6 +1280,8 @@ def tique_do_relogio() -> None:
     agora = agora_local()
     if (agora.hour, agora.minute) < HORA_DA_RODADA or _ja_enfileirou["dia"] == agora.date():
         return
+    if (agora.hour, agora.minute) >= FIM_DA_JANELA:
+        return          # passou da janela: nada de rodada atrasada
     _ja_enfileirou["dia"] = agora.date()
     with get_session() as s:
         if not disponivel(s)["migracao"]:
