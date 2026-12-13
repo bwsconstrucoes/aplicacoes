@@ -37,9 +37,9 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 — PLANO SEM "OBRA × SEDE", 9.1.04, SUGESTÕES NA SINCRONIA (no ramo, NÃO publicado; MIGRAÇÃO 146)
+### 13/12/2026 — PLANO SEM "OBRA × SEDE", 9.1.04, SUGESTÕES NA SINCRONIA — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 146: confirmar o botão)
 
-**O que espera dele:** (1) o "pode" para publicar e apertar o botão da **146**;
+**O que espera dele:** (1) apertar o botão da **146** (publicado em 13/12);
 (2) depois do deploy, **reinstalar o plano** em Configurações — a janela de
 confirmação mostra, ANTES, quantos títulos cada conta que sai tem (é a contagem
 que ele pediu; daqui não há acesso ao banco de produção); (3) **reinstalar o
