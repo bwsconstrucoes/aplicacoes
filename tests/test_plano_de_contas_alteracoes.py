@@ -368,3 +368,17 @@ def test_transporte_voltou_ao_nome_do_omie_e_o_antigo_ainda_acha():
     assert CONTAS["4.3.01"]["descricao"] == "Despesas com Transporte"
     assert APELIDOS["Vale-transporte e deslocamento"] == "4.3.01"
     assert "van" in CONTAS["4.3.01"]["uso"]
+
+
+@pytest.mark.parametrize("codigo,nome", [
+    ("1.1.01", "Receita de Obras"), ("6.2.01", "Taxas, Tarifas Bancárias e IOF"),
+    ("5.3.10", "Fundo Fixo"), ("4.2.02", "Encargos Sociais FGTS"),
+    ("9.5.01", "Pagamento de Dividendos")])
+def test_contas_voltaram_ao_nome_do_omie(codigo, nome):
+    """Dono, 13/12/2026: o nome que a equipe já usa no OMIE é o que fica."""
+    assert CONTAS[codigo]["descricao"] == nome
+
+
+def test_nome_antigo_do_erp_continua_achando_a_conta():
+    assert APELIDOS["Receita de obras (medições)"] == "1.1.01"
+    assert APELIDOS["Fundo fixo — prestação de contas"] == "5.3.10"

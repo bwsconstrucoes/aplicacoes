@@ -97,7 +97,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
 
     # ---------------------------------------------------------------- 1 RECEITAS
     ("1", "Receitas", "1.1", "Receita operacional", [
-        ("1.1.01", "Receita de obras (medições)", "RESULTADO", True, [],
+        ("1.1.01", "Receita de Obras", "RESULTADO", True, [],
          "Medição aprovada e faturada ao cliente da obra — é a receita "
          "principal da empresa. Entra pela nota emitida; reajuste e "
          "aditivo vão em 1.1.02."),
@@ -115,13 +115,13 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "é outra coisa e vai em 3.5.01."),
     ]),
     ("1", "Receitas", "1.3", "Receitas financeiras", [
-        ("1.3.01", "Rendimentos de aplicações financeiras", "RESULTADO", True, [],
+        ("1.3.01", "Rendimentos de Aplicações", "RESULTADO", True, [],
          "Rendimento creditado pelo banco. O resgate do principal é 9.2."),
         ("1.3.02", "Juros e descontos obtidos", "RESULTADO", True, [],
          "Juros recebidos por atraso de cliente; desconto obtido em compra."),
     ]),
     ("1", "Receitas", "1.4", "Resultado na venda de ativos", [
-        ("1.4.01", "Venda de imóveis", "RESULTADO", True, [],
+        ("1.4.01", "Imóveis Venda", "RESULTADO", True, [],
          "O que entra aqui é o RESULTADO da venda (o ganho ou a perda), não o "
          "preço recebido. O dinheiro entrando aparece no fluxo, no grupo 9."),
         ("1.4.02", "Venda de veículos, máquinas e equipamentos", "RESULTADO", True, [],
@@ -136,7 +136,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     # outra empresa em que é sócia ("não é comum, mas é possível"). Antes, o
     # "Dividendos Recebidos" do OMIE caía em juros (1.3.02) — errado.
     ("1", "Receitas", "1.5", "Participações em outras empresas", [
-        ("1.5.01", "Lucros e dividendos recebidos", "RESULTADO", True, [],
+        ("1.5.01", "Dividendos Recebidos", "RESULTADO", True, [],
          "Lucro que a BWS RECEBE por ser sócia de outra empresa: sociedade, "
          "consórcio, SCP ou empresa criada para uma obra (SPE) repassando a parte "
          "da BWS no lucro. Não é receita de obra (1.1.01) nem rendimento de "
@@ -157,15 +157,15 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "IR retido sobre o que NOS pagam pelo serviço prestado, ou recolhido "
          "por nós sobre serviço de terceiro. Não confundir com 4.2.03, que é o "
          "IRRF descontado do salário do empregado, nem com o IRPJ (2.2.01)."),
-        ("2.1.04", "PIS sobre faturamento", "RESULTADO", True, [GUI],
+        ("2.1.04", "PIS", "RESULTADO", True, [GUI],
          "PIS do regime atual, apurado sobre o faturamento OU retido na nota "
          "pelo tomador. A retenção conjunta (DARF 5952) é rateada entre esta "
          "conta, a 2.1.05 e a 2.2.02. Convive com a CBS durante a transição."),
-        ("2.1.05", "COFINS sobre faturamento", "RESULTADO", True, [GUI],
+        ("2.1.05", "COFINS", "RESULTADO", True, [GUI],
          "COFINS do regime atual, apurada sobre o faturamento OU retida na nota. "
          "A retenção conjunta (DARF 5952) é rateada entre esta conta, a 2.1.04 "
          "e a 2.2.02."),
-        ("2.1.07", "CPRB — contribuição sobre a receita bruta", "RESULTADO", True, [GUI],
+        ("2.1.07", "CPRB", "RESULTADO", True, [GUI],
          "CPRB: contribuição previdenciária sobre a receita bruta, no "
          "lugar do INSS patronal sobre a folha, quando a empresa está na "
          "desoneração. Paga em DARF."),
@@ -179,7 +179,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Reforma tributária: substitui ICMS/ISS a partir da transição."),
         ("2.1.11", "Imposto Seletivo", "RESULTADO", True, [GUI],
          "Reforma tributária: incidência específica, quando aplicável."),
-        ("2.1.12", "ICMS — diferencial de alíquota (DIFAL)", "RESULTADO", True, [GUI],
+        ("2.1.12", "ICMS (Diferencial de Alíquota)", "RESULTADO", True, [GUI],
          "DIFAL de material comprado em outro estado. Compõe o custo da obra."),
     ]),
     ("2", "Tributos", "2.2", "Tributos sobre o lucro", [
@@ -194,7 +194,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "para cá. Indedutível por natureza."),
     ]),
     ("2", "Tributos", "2.3", "Penalidades tributárias", [
-        ("2.3.01", "Multas e juros tributários", "RESULTADO", False, [GUI],
+        ("2.3.01", "Juros e Multas Tributárias", "RESULTADO", False, [GUI],
          "Multa e juros de mora de tributo. Multa punitiva é indedutível."),
         ("2.3.02", "Parcelamentos tributários — juros", "RESULTADO", True, [GUI, FIN],
          "SÓ a parcela de juros do parcelamento. O PRINCIPAL vai para a conta "
@@ -390,7 +390,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
         ("3.4.03", "EPI (Equipamento de Proteção Individual)", "RESULTADO", True, [MAT, SRV],
          "Capacete, bota, luva, óculos, protetor, cinto e o fardamento da "
          "equipe de obra."),
-        ("3.4.04", "Exames ocupacionais e medicina do trabalho",
+        ("3.4.04", "Exames Médicos",
          "RESULTADO", True, [SRV],
          "Exames de saúde do trabalhador exigidos por lei: ASO "
          "admissional, periódico e demissional, PCMSO e PGR."),
@@ -423,7 +423,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "período. Pagamento que voltou porque a despesa NÃO aconteceu (o banco "
          "estornou, o fornecedor não tinha o material) vai em 9.1.04.",
          True),
-        ("3.5.03", "Reembolso de custas e despesas processuais",
+        ("3.5.03", "Reembolso de Custas processuais",
          "RESULTADO", True, [EXC, REE],
          "Custas processuais e despesas de processo que nos foram ressarcidas "
          "por terceiro ou pelo judiciário. ABATE o custo. Multa ou indenização "
@@ -440,7 +440,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
                                                                      "folha."),
         ("4.1.03", "Horas extras, gratificações e produção", "RESULTADO", True, [FOL], "Hora extra, gratificação, prêmio e pagamento por produção dos "
                                                                                        "empregados, pela folha."),
-        ("4.1.04", "Rescisões e verbas indenizatórias", "RESULTADO", True, [FOL], "Verbas da rescisão do empregado desligado: saldo de salário, "
+        ("4.1.04", "Rescisões e Indenizações Trabalhistas", "RESULTADO", True, [FOL], "Verbas da rescisão do empregado desligado: saldo de salário, "
                                                                                   "aviso prévio, férias e 13º proporcionais, multa do FGTS. Acordo "
                                                                                   "na Justiça vai em 4.4.02."),
         ("4.1.05", "Participação nos lucros e resultados", "RESULTADO", True, [FOL], "Participação nos lucros e resultados (PLR) paga aos empregados, "
@@ -450,15 +450,15 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
                                                            "isto: vai em 9.5.01."),
     ]),
     ("4", "Pessoal", "4.2", "Encargos", [
-        ("4.2.01", "INSS patronal sobre folha", "RESULTADO", True, [FOL, GUI],
+        ("4.2.01", "Encargos Sociais INSS", "RESULTADO", True, [FOL, GUI],
          "Encargo da EMPRESA sobre a folha de pagamento. Não confundir com "
          "2.1.02, que é o INSS da obra ou do serviço (matrícula CEI/CNO), "
          "retido na nota ou pago em GPS da obra."),
-        ("4.2.02", "FGTS", "RESULTADO", True, [FOL, GUI], "FGTS mensal e o da rescisão, recolhido em guia (FGTS Digital)."),
+        ("4.2.02", "Encargos Sociais FGTS", "RESULTADO", True, [FOL, GUI], "FGTS mensal e o da rescisão, recolhido em guia (FGTS Digital)."),
         ("4.2.03", "IRRF sobre a folha", "RESULTADO", True, [FOL, GUI],
          "IR descontado DO EMPREGADO no contracheque e recolhido pela empresa. "
          "Não confundir com 2.1.03, que é o IRRF do serviço prestado."),
-        ("4.2.04", "Contribuição sindical e assistencial", "RESULTADO", True, [GUI, FOL], "Contribuição ao sindicato da categoria (sindical, assistencial, "
+        ("4.2.04", "Contribuição Sindical", "RESULTADO", True, [GUI, FOL], "Contribuição ao sindicato da categoria (sindical, assistencial, "
                                                                                           "confederativa), quando devida."),
     ]),
     ("4", "Pessoal", "4.3", "Benefícios", [
@@ -481,10 +481,10 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
                                                                        "que se repete merece conta própria."),
     ]),
     ("4", "Pessoal", "4.4", "Desenvolvimento e contencioso", [
-        ("4.4.01", "Cursos, treinamentos e certificações", "RESULTADO", True, [SRV],
+        ("4.4.01", "Cursos e Treinamentos", "RESULTADO", True, [SRV],
          "NR-35, NR-10, NR-18 e demais treinamentos obrigatórios, cursos e "
          "certificações da equipe."),
-        ("4.4.02", "Acordos e condenações trabalhistas", "RESULTADO", True, [EXC, SRV],
+        ("4.4.02", "Multas e Processos Trabalhistas", "RESULTADO", True, [EXC, SRV],
          "Verba indenizatória de acordo; multa punitiva costuma ser indedutível."),
     ]),
 
@@ -515,19 +515,19 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     ("5", "Despesas administrativas", "5.2", "Serviços profissionais", [
         ("5.2.01", "Contabilidade", "RESULTADO", True, [SRV], "Honorários do escritório de contabilidade e serviços contábeis "
                                                               "avulsos (abertura, alteração, balanço)."),
-        ("5.2.02", "Assessoria jurídica e advogados", "RESULTADO", True, [SRV],
+        ("5.2.02", "Advogados", "RESULTADO", True, [SRV],
          "Honorários de advogado e assessoria. Custas do processo ressarcidas "
          "depois aparecem em 3.5.03."),
-        ("5.2.03", "Auditoria e consultorias", "RESULTADO", True, [SRV], "Auditoria externa e consultoria de gestão, tributária ou de "
+        ("5.2.03", "Auditorias e Consultorias", "RESULTADO", True, [SRV], "Auditoria externa e consultoria de gestão, tributária ou de "
                                                                          "processos. Consultoria de engenharia de uma obra vai em 3.2.02."),
-        ("5.2.04", "Cartórios, CREA, taxas, licenças e ART/RRT",
+        ("5.2.04", "Cartórios, Crea, Taxas",
          "RESULTADO", True, [GUI, REE, EXC],
          "Cartório, certidão, junta comercial, anuidade do CREA/CAU, taxa de "
          "alvará, licença ambiental, habite-se e a ART/RRT do responsável "
          "técnico. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
     ]),
     ("5", "Despesas administrativas", "5.3", "Operação administrativa", [
-        ("5.3.10", "Fundo fixo — prestação de contas", "RESULTADO", True, [FFX],
+        ("5.3.10", "Fundo Fixo", "RESULTADO", True, [FFX],
          "Reembolso a quem fez a despesa miúda, mediante prestação de contas "
          "com os comprovantes anexados. Item de valor relevante e com nota "
          "própria vai na sua conta específica; o fundo fixo cobre a miudeza. "
@@ -543,7 +543,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
         ("5.3.04", "Manutenção (Ferramentas e Equipamentos)", "RESULTADO", True, [SRV, MAT],
          "Conserto e peça de reposição de ferramenta e equipamento. A COMPRA "
          "da ferramenta vai em 3.1.19 (consumo) ou 8.1.04 (durável)."),
-        ("5.3.05", "Viagens, hospedagem e deslocamento",
+        ("5.3.05", "Despesas com Viagens e Estadia",
          "RESULTADO", True, [REE, SRV, FFX], "Viagem a trabalho: passagem, hotel, pedágio, táxi e aplicativo, "
                                              "alimentação na viagem. Combustível vai em 5.3.02; "
                                              "vale-transporte do dia a dia, em 4.3.01."),
@@ -555,7 +555,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "em 3.5.02."),
         ("5.3.08", "Marketing, brindes e relacionamento", "RESULTADO", True, [SRV, MAT],
          "Brinde sem vínculo com a atividade tende a ser indedutível — verificar."),
-        ("5.3.99", "Outras despesas administrativas",
+        ("5.3.99", "Outras Despesas",
          "RESULTADO", True, [MAT, SRV, REE, EXC],
          "ÚLTIMO RECURSO: use só quando nenhuma conta administrativa servir. "
          "Deve ser revisada de tempos em tempos — item que se repete aqui "
@@ -565,7 +565,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
 
     # --------------------------------------------------------- 6 FINANCEIRAS
     ("6", "Despesas financeiras", "6.1", "Custo do dinheiro", [
-        ("6.1.01", "Juros sobre empréstimos e financiamentos", "RESULTADO", True, [FIN],
+        ("6.1.01", "Juros sobre Empréstimos", "RESULTADO", True, [FIN],
          "SÓ os juros e encargos da parcela. O PRINCIPAL não é despesa — é "
          "devolução de dinheiro emprestado — e vai em 9.4.02. Juros de "
          "parcelamento de tributo vão em 2.3.02."),
@@ -579,7 +579,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
                                    "medição no banco)."),
     ]),
     ("6", "Despesas financeiras", "6.2", "Serviços bancários e garantias", [
-        ("6.2.01", "Tarifas bancárias e IOF", "RESULTADO", True, [EXC], "Tarifa cobrada pelo banco (manutenção de conta, TED, boleto, PIX "
+        ("6.2.01", "Taxas, Tarifas Bancárias e IOF", "RESULTADO", True, [EXC], "Tarifa cobrada pelo banco (manutenção de conta, TED, boleto, PIX "
                                                                         "empresarial) e o IOF. Juros de empréstimo vão em 6.1.01."),
         ("6.2.02", "Seguro-garantia e fiança bancária", "RESULTADO", True, [SRV, EXC],
          "Garantia contratual exigida do contrato. Seguro de risco de "
@@ -616,7 +616,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "que um ano. Abaixo disso é ferramenta de consumo e vai em 3.1.19."),
     ]),
     ("8", "Investimentos (ativo)", "8.2", "Imóveis e benfeitorias", [
-        ("8.2.01", "Aquisição de imóveis", "RESULTADO", True, [EXC],
+        ("8.2.01", "Imóveis Aquisição", "RESULTADO", True, [EXC],
          "Compra de terreno ou imóvel para a empresa, com ITBI, escritura "
          "e registro. Aluguel de imóvel vai em 5.1.01."),
         ("8.2.02", "Benfeitorias e reformas que valorizam o imóvel",
@@ -662,10 +662,10 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "inclusive quando só parte do dinheiro volta. Fica fora da DRE."),
     ]),
     ("9", "Movimentações financeiras", "9.2", "Aplicações", [
-        ("9.2.01", "Aplicação financeira — saída", "FLUXO", True, [EXC],
+        ("9.2.01", "Aplicações Financeiras", "FLUXO", True, [EXC],
          "Dinheiro que sai da conta corrente para a aplicação. O rendimento é "
          "receita e vai em 1.3.01."),
-        ("9.2.02", "Resgate de aplicação — entrada", "FLUXO", True, [],
+        ("9.2.02", "Resgate de Aplicações Financeiras", "FLUXO", True, [],
          "Dinheiro que volta da aplicação financeira para a conta corrente "
          "(o principal). O rendimento é receita e vai em 1.3.01."),
     ]),
@@ -677,7 +677,7 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
         ("9.3.01", "Aporte recebido de sócio", "FLUXO", True, [],
          "ENTRA dinheiro na empresa: o sócio põe recurso dele na BWS. A "
          "devolução ao sócio, mais tarde, é 9.3.06."),
-        ("9.3.02", "Aporte recebido de parceiro em obra", "FLUXO", True, [],
+        ("9.3.02", "Aportes Parceiros", "FLUXO", True, [],
          "ENTRA dinheiro: o parceiro aporta na obra em parceria. A obra é dita "
          "no rateio."),
         ("9.3.03", "Aporte concedido a obra própria", "FLUXO", True, [EXC],
@@ -712,16 +712,16 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
     # 10/09/2026: gerava confusão sem necessidade. O principal do parcelamento
     # vai para a conta do próprio tributo, no grupo 2; os juros, em 2.3.02.
     ("9", "Movimentações financeiras", "9.4", "Empréstimos e financiamentos", [
-        ("9.4.01", "Captação de empréstimo — entrada", "FLUXO", True, [],
+        ("9.4.01", "Empréstimos para Capital de Giro", "FLUXO", True, [],
          "ENTRA dinheiro: o empréstimo ou financiamento caiu na conta. As "
          "parcelas depois se dividem em principal (9.4.02) e juros "
          "(6.1.01)."),
-        ("9.4.02", "Pagamento de principal de empréstimo", "FLUXO", True, [FIN],
+        ("9.4.02", "Empréstimos (Pgt. do Principal)", "FLUXO", True, [FIN],
          "SÓ o principal — a devolução do dinheiro emprestado, que não é "
          "despesa. Os juros da parcela vão em 6.1.01."),
     ]),
     ("9", "Movimentações financeiras", "9.5", "Sócios", [
-        ("9.5.01", "Distribuição de lucros e dividendos", "FLUXO", True, [EXC], "Lucro distribuído aos SÓCIOS da BWS. Não é despesa: é a divisão "
+        ("9.5.01", "Pagamento de Dividendos", "FLUXO", True, [EXC], "Lucro distribuído aos SÓCIOS da BWS. Não é despesa: é a divisão "
                                                                                 "do resultado. Pró-labore (retirada mensal de quem trabalha) vai "
                                                                                 "em 4.1.06."),
         ("9.5.02", "Adiantamento a fornecedor (encontro de contas)", "FLUXO", True, [ADI],
@@ -756,8 +756,41 @@ APELIDOS: dict[str, str] = {
     # renomeadas em 10/09/2026 por decisão de nomenclatura
     "Internet, telefonia e software": "5.1.03",
     "Limpeza e copa da sede": "5.1.05",
-    # 13/12/2026 — voltou ao nome do OMIE
+    # 13/12/2026 — voltaram ao nome do OMIE, que é o que a equipe usa (dono:
+    # "fica mais fácil pra operar"). Os nomes que o ERP tinha dado ficam aqui.
     "Vale-transporte e deslocamento": "4.3.01",
+    "Receita de obras (medições)": "1.1.01",
+    "Rendimentos de aplicações financeiras": "1.3.01",
+    "Venda de imóveis": "1.4.01",
+    "Lucros e dividendos recebidos": "1.5.01",
+    "PIS sobre faturamento": "2.1.04",
+    "COFINS sobre faturamento": "2.1.05",
+    "CPRB — contribuição sobre a receita bruta": "2.1.07",
+    "ICMS — diferencial de alíquota (DIFAL)": "2.1.12",
+    "Multas e juros tributários": "2.3.01",
+    "Exames ocupacionais e medicina do trabalho": "3.4.04",
+    "Reembolso de custas e despesas processuais": "3.5.03",
+    "Rescisões e verbas indenizatórias": "4.1.04",
+    "INSS patronal sobre folha": "4.2.01",
+    "FGTS": "4.2.02",
+    "Contribuição sindical e assistencial": "4.2.04",
+    "Cursos, treinamentos e certificações": "4.4.01",
+    "Acordos e condenações trabalhistas": "4.4.02",
+    "Assessoria jurídica e advogados": "5.2.02",
+    "Auditoria e consultorias": "5.2.03",
+    "Cartórios, CREA, taxas, licenças e ART/RRT": "5.2.04",
+    "Viagens, hospedagem e deslocamento": "5.3.05",
+    "Fundo fixo — prestação de contas": "5.3.10",
+    "Outras despesas administrativas": "5.3.99",
+    "Juros sobre empréstimos e financiamentos": "6.1.01",
+    "Tarifas bancárias e IOF": "6.2.01",
+    "Aquisição de imóveis": "8.2.01",
+    "Aplicação financeira — saída": "9.2.01",
+    "Resgate de aplicação — entrada": "9.2.02",
+    "Aporte recebido de parceiro em obra": "9.3.02",
+    "Captação de empréstimo — entrada": "9.4.01",
+    "Pagamento de principal de empréstimo": "9.4.02",
+    "Distribuição de lucros e dividendos": "9.5.01",
     # contas que mudaram de código ao mudar de grupo
     "Locação de andaimes, escoramentos e formas": "3.3.06",
     # 13/12/2026 — obra × sede viraram uma conta só (o rateio separa). Os
