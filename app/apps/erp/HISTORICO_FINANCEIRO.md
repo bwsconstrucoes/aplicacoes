@@ -37,6 +37,20 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 2) — PIPEFY EM LOTE NA SINCRONIA — no ramo, AGUARDA O "PODE" (sem migração)
+
+Ele: *"como é que vai ser as chamadas de API do Pipefy? O ideal é que não seja
+uma por uma."* Não era: a busca de anexos da sincronia fazia UMA chamada por
+card (até 40 por rodada, com 0,25 s de espera entre elas = 10 s parados).
+`pipefy_cards.buscar_cards` passou a pedir 25 cards por chamada (apelidos do
+GraphQL): 40 cards = 2 chamadas. Card apagado faz o Pipefy recusar o lote; aí
+só aquele lote é refeito um a um. Vale também para a importação de cards do
+ERP (`trabalhos.py`), que usa a mesma função. O que continua sendo um por um:
+o DOWNLOAD de cada arquivo anexo (cada um tem o seu endereço — não há como
+juntar). Os módulos do Análise de SPs, BaixaBradesco e o cliente Pipefy do ERP
+já buscavam em lote; a Emissão de NFS-e busca um card por nota (é uma nota por
+vez, não cabe lote).
+
 ### 13/12/2026 (noite) — NOMES DO OMIE DE VOLTA + CONTA DESDOBRADA ESCOLHIDA PELO SISTEMA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **Nomes.** Ele: *"não sei por que o Claude Code criou essa nomenclatura tão

@@ -849,12 +849,21 @@ def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=Non
     por_card: dict[str, list[tuple[str, int]]] = {}
     for chave, titulo_id, card in pendentes:
         por_card.setdefault(card, []).append((chave, titulo_id))
+    # Os cards vêm do Pipefy em LOTES (25 por chamada), não um por um: 40 cards
+    # = 2 chamadas. O que custa uma ida por arquivo é só o download do anexo,
+    # que cada um tem o seu endereço (dono, 13/12/2026).
+    andamento(0, len(por_card), f"Anexos do Pipefy: buscando {len(por_card)} card(s) em lote")
+    try:
+        achados = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(list(por_card))}
+    except Exception as e:
+        r["avisos"].append(f"Anexos do Pipefy não buscados: {e}")
+        return
     for k, (card, titulos) in enumerate(por_card.items(), start=1):
         andamento(k, len(por_card), f"Anexos do Pipefy: card {k} de {len(por_card)}")
         try:
-            achados = pipefy_cards.buscar_cards([card])
             r["anexos_cards"] += 1
-            campos = pipefy_cards._mapa_campos(achados[0]) if achados else {}
+            achado = achados.get(pipefy_cards.somente_digitos(str(card)))
+            campos = pipefy_cards._mapa_campos(achado) if achado else {}
             for chave, titulo_id in titulos:
                 with s.begin_nested():
                     trazidos = pipefy_cards.baixar_anexos_do_card(s, campos, titulo_id, usuario) \
