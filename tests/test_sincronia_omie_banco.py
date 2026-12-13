@@ -133,8 +133,10 @@ def cenario(sessao_real):
     """), {"cc": CC, "em": br(_pago_em() - timedelta(days=5)), "pg": br(_pago_em()),
            "vc": br(_vence())})
     s.flush()
+    # a conta diz o centro de custo das tarifas (o OMIE não diz) — 13/12/2026
     so.configurar(s, {"conta_bancaria_id": conta.id, "codigo_omie_cc": CC,
-                      "saldo_inicial": "10000", "buscar_anexos": False}, quem)
+                      "saldo_inicial": "10000", "buscar_anexos": False,
+                      "obra_padrao_id": obra.id}, quem)
     so.definir_depara(s, "CATEGORIA", "2.01.01", cat.id, quem)
     so.definir_depara(s, "CATEGORIA", "2.10.01", tarifa.id, quem)
     so.definir_depara(s, "DEPARTAMENTO", "D1", obra.id, quem)
@@ -864,3 +866,62 @@ def test_obra_com_desde_so_traz_o_periodo(obra_sete):
     so.incluir_obra(s, obra_sete["id"], "D7", (_pago_em() + timedelta(days=1)).isoformat(), quem)
     codigos = {x["numero_documento"] for x in so._escopo(s, so._conta(s, obra_sete["id"]))}
     assert "SP70002" in codigos and "SP70001" not in codigos
+
+
+
+# ---------------------------------------------------------------------------
+# NADA SEM CENTRO DE CUSTO (13/12/2026): "Isso é uma falha do OMIE. O que não
+# tiver precisa ser definido onde."
+# ---------------------------------------------------------------------------
+def test_titulo_sem_obra_espera_tem_sugestao_e_entra_quando_definido(cenario):
+    s, quem = cenario["s"], cenario["quem"]
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             codigo_tipo_documento, data_emissao, data_vencimento)
+      VALUES (7801, 'P', 330, '2.01.01', 55, :cc, 'SP78001', 'A VENCER', 'TED', :em, :vc)"""),
+              {"cc": CC, "em": br(_pago_em()), "vc": br(_vence())})
+    r = so.sincronizar(s, cenario["id"], quem)
+    assert _titulo(s, "SP78001") is None
+    assert any("SP78001" in p["sp"] and "centro de custo" in p["falta"] for p in r["pendentes"])
+
+    lista = so.sem_centro_de_custo(s, cenario["id"])
+    assert [x["sp"] for x in lista] == ["SP78001"]
+    # o credor 55 foi, nos outros títulos do OMIE, sempre para a obra piloto
+    assert lista[0]["sugerido_id"] == cenario["obra"].id
+
+    so.definir_centro(s, [lista[0]["chave"]], cenario["obra"].id, quem)
+    assert so.sem_centro_de_custo(s, cenario["id"]) == []
+    so.sincronizar(s, cenario["id"], quem)
+    t = _titulo(s, "SP78001")
+    assert t is not None
+    rat = s.execute(text("SELECT obra_id, valor FROM rateios WHERE titulo_id = :t"),
+                    {"t": t["id"]}).all()
+    assert [(o, Decimal(v)) for o, v in rat] == [(cenario["obra"].id, Decimal("330.00"))]
+
+
+def test_tarifa_sem_obra_espera_e_a_padrao_da_conta_resolve(cenario):
+    s, quem = cenario["s"], cenario["quem"]
+    s.execute(text("UPDATE sincronia_omie_contas SET obra_padrao_id = NULL WHERE id = :i"),
+              {"i": cenario["id"]})
+    r = so.sincronizar(s, cenario["id"], quem)
+    assert any("movimento sem título de 12.5" in p["sp"] for p in r["pendentes"]), r["pendentes"]
+    assert not s.execute(text("SELECT 1 FROM movimentacoes WHERE tipo = 'TARIFA'")).first()
+    s.execute(text("UPDATE sincronia_omie_contas SET obra_padrao_id = :o WHERE id = :i"),
+              {"o": cenario["obra"].id, "i": cenario["id"]})
+    so.sincronizar(s, cenario["id"], quem)
+    assert s.execute(text("SELECT obra_id FROM movimentacoes WHERE tipo = 'TARIFA'")).scalar() \
+        == cenario["obra"].id
+    # a transferência continua sem obra: não é receita nem despesa
+    assert s.execute(text("SELECT obra_id FROM movimentacoes WHERE tipo = 'TRANSFERENCIA'")).scalar() is None
+
+
+def test_tarifa_lancada_no_erp_exige_centro_de_custo(cenario):
+    from app.apps.erp.core.titulos.receber import criar_movimentacao
+    s = cenario["s"]
+    base = {"tipo": "TARIFA", "valor": "9,90", "conta_origem_id": cenario["conta"].id,
+            "data_movimento": _pago_em().isoformat()}
+    with pytest.raises(ErroValidacao, match="centro de custo"):
+        criar_movimentacao(s, base, cenario["quem"])
+    mov = criar_movimentacao(s, {**base, "obra_id": cenario["obra"].id}, cenario["quem"])
+    assert mov.obra_id == cenario["obra"].id

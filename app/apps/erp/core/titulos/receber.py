@@ -294,6 +294,11 @@ TIPOS_MOVIMENTO = {
     "PAGAMENTO_DEVOLVIDO": ("Pagamento devolvido (a despesa não aconteceu)", "9.1.04", False, True),
 }
 
+# NADA SEM CENTRO DE CUSTO (13/12/2026, dono): o que é receita ou despesa — e o
+# aporte, que se conta por obra — diz de qual obra (ou da sede) é.
+TIPOS_COM_CENTRO_DE_CUSTO = {"TARIFA", "RENDIMENTO", "APORTE_CONCEDIDO_PARCERIA",
+                             "APORTE_BWS_NA_OBRA"}
+
 # tipos cuja natureza é neutra por definição: o par se anula
 TIPOS_NEUTROS = {"RECEBIMENTO_INDEVIDO", "DEVOLUCAO_INDEVIDO",
                  "PAGAMENTO_INDEVIDO", "RESSARCIMENTO"}
@@ -332,6 +337,13 @@ def criar_movimentacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> M
         if cid and s.get(ContaBancaria, int(cid)) is None:
             raise ErroValidacao("Conta bancária inexistente.")
 
+    obra_id = dados.get("obra_id") or None
+    if tipo in TIPOS_COM_CENTRO_DE_CUSTO and not obra_id:
+        raise ErroValidacao(f"{rotulo}: informe o centro de custo (a obra, ou a sede) — "
+                            "nada fica sem centro de custo.")
+    if obra_id and s.get(Obra, int(obra_id)) is None:
+        raise ErroValidacao("Centro de custo (obra) inexistente.")
+
     categoria = None
     if dados.get("categoria_id"):
         categoria = s.get(Categoria, int(dados["categoria_id"]))
@@ -355,7 +367,7 @@ def criar_movimentacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> M
         valor=valor, data_movimento=data_mov,
         descricao=(dados.get("descricao") or rotulo).strip(),
         categoria_id=categoria.id if categoria else None,
-        obra_id=dados.get("obra_id") or None,
+        obra_id=int(obra_id) if obra_id else None,
         extrato_saida_id=dados.get("extrato_saida_id") or None,
         extrato_entrada_id=dados.get("extrato_entrada_id") or None,
         criado_por=usuario.id)

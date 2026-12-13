@@ -63,6 +63,10 @@ function desenhar(){
         <div class="campo"><label>Ligada</label><select id="s-ativa">
           <option value="1" ${c.ativa !== false ? "selected" : ""}>Sim — roda todo dia às 6h40</option>
           <option value="0" ${c.ativa === false ? "selected" : ""}>Não</option></select></div>
+        <div class="campo"><label>Centro de custo das tarifas e rendimentos</label><select id="s-obra-padrao">
+          <option value="">— nenhum: cada um espera ser definido —</option>${D.obras.map(o =>
+            `<option value="${o.id}" ${o.id === c.obra_padrao_id ? "selected" : ""}>${escapar(rotuloObra(o))}</option>`).join("")}</select>
+          <div class="dica">Usado só quando o OMIE não diz a obra da tarifa ou do rendimento.</div></div>
         <div class="campo"><label>Anexos do Pipefy</label><select id="s-anexos">
           <option value="1" ${c.buscar_anexos !== false ? "selected" : ""}>Buscar (pelo número da SP)</option>
           <option value="0" ${c.buscar_anexos === false ? "selected" : ""}>Não buscar</option></select></div>
@@ -84,6 +88,7 @@ function desenhar(){
       <button class="btn secundario" id="s-diag-gerar">Gerar o diagnóstico</button>
       <div id="s-diag-corpo"></div></div>
     <div class="cartao" id="s-traducao"></div>
+    <div class="cartao" id="s-semcc"></div>
     <div class="cartao" id="s-revisar"></div>
     <div class="cartao" id="s-conferencia"></div>
     <div class="cartao" id="s-rodadas"></div>
@@ -105,7 +110,8 @@ async function salvar(){
     await api("/erp/api/sincronia-omie/conta", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({conta_bancaria_id: +els("s-erp").value || null, codigo_omie_cc: els("s-omie").value,
         desde: els("s-desde").value || null, saldo_inicial: els("s-saldo").value || null,
-        ativa: els("s-ativa").value === "1", buscar_anexos: els("s-anexos").value === "1"})});
+        ativa: els("s-ativa").value === "1", buscar_anexos: els("s-anexos").value === "1",
+        obra_padrao_id: +els("s-obra-padrao").value || null})});
     aviso("mensagem", "Conta salva.", "ok");
     ATUAL = null; carregar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
@@ -197,7 +203,7 @@ function resumoHtml(r, ensaio){
 async function carregarDetalhe(){
   try {
     const d = await api(`/erp/api/sincronia-omie/${ATUAL}`);
-    desenharObras(d); desenharTraducao(d.traducao); desenharConferencia(d.conferencia);
+    desenharObras(d); desenharSemCentro(d.sem_centro_de_custo || []); desenharTraducao(d.traducao); desenharConferencia(d.conferencia);
     desenharRodadas(d.rodadas);
     desenharRevisar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
@@ -252,6 +258,71 @@ function desenharObras(d){
       carregarDetalhe();
     } catch(e){ aviso("mensagem", e.message, "erro"); }
   }));
+}
+
+// ---------------------------------------------------------------------------
+// NADA SEM CENTRO DE CUSTO (13/12/2026). O dono: "nada pode ficar sem centro de
+// custo. Isso é uma falha do OMIE. O que não tiver precisa ser definido onde."
+// O título sem obra no OMIE espera aqui. A sugestão vem do próprio credor (para
+// onde ele foi nos outros títulos); dá para resolver em lote.
+// ---------------------------------------------------------------------------
+function desenharSemCentro(lista){
+  if (!lista.length) {
+    els("s-semcc").innerHTML = `<div class="cartao-cab"><h3>Sem centro de custo</h3>
+      <small>nenhum título desta sincronia está sem obra</small></div>`;
+    return;
+  }
+  const opcoes = sel => D.obras.map(o => `<option value="${o.id}" ${o.id === sel ? "selected" : ""}>${escapar(rotuloObra(o))}</option>`).join("");
+  const sugeridos = lista.filter(x => x.sugerido_id);
+  els("s-semcc").innerHTML = `<div class="cartao-cab"><h3>Sem centro de custo</h3>
+      <small><b style="color:var(--vermelho)">${lista.length} título(s) sem obra no OMIE</b> — não entram até a obra ser definida</small></div>
+    <div class="cartao-dica">Diga de qual obra (ou da sede) é cada um. Vale para as próximas rodadas e fica registrado quem
+      definiu. A <b>sugestão</b> vem do próprio credor: para onde ele foi nos outros títulos do OMIE.</div>
+    <div class="acoes" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      ${sugeridos.length ? `<button class="btn" id="cc-sugestoes">Confirmar as ${sugeridos.length} sugestões</button>` : ""}
+      <span>Marcados vão para</span> <select id="cc-lote" style="max-width:320px"><option value="">— escolher —</option>${opcoes(null)}</select>
+      <button class="btn secundario" id="cc-aplicar">Aplicar aos marcados</button></div>
+    <div class="tabela-rolagem" style="max-height:420px;overflow:auto"><table><thead><tr>
+      <th><input type="checkbox" id="cc-todos"></th><th>SP</th><th>Credor</th><th>Vencimento</th>
+      <th class="direita">Valor</th><th>Obra</th></tr></thead><tbody>
+      ${lista.map(x => `<tr><td><input type="checkbox" class="cc-marca" value="${escapar(x.chave)}"></td>
+        <td>${escapar(x.sp)} <small>${x.natureza === "receber" ? "a receber" : ""}</small>
+          ${x.observacao ? `<br><small>${escapar(x.observacao)}</small>` : ""}</td>
+        <td>${escapar(x.credor)}</td><td>${dataBR(x.vencimento)}</td>
+        <td class="direita dados">${moeda(x.valor)}</td>
+        <td><select data-cc="${escapar(x.chave)}" style="max-width:260px${x.sugerido_id ? ";border-color:var(--amarelo,#d9a400)" : ""}"
+            title="${escapar(x.sugerido_como || "")}"><option value="">—</option>${opcoes(x.sugerido_id)}</select>
+          ${x.sugerido_id ? `<span class="etiqueta" title="${escapar(x.sugerido_como)}">sugerido</span>` : ""}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  const gravar = async (chaves, obra) => {
+    await api("/erp/api/sincronia-omie/centro", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({chaves, obra_id: +obra})});
+  };
+  document.querySelectorAll("#s-semcc select[data-cc]").forEach(sel => sel.addEventListener("change", async () => {
+    if (!sel.value) return;
+    try { await gravar([sel.dataset.cc], sel.value); sel.style.borderColor = "var(--verde)";
+          const m = sel.parentElement.querySelector(".etiqueta"); if (m) m.remove(); }
+    catch(e){ aviso("mensagem", e.message, "erro"); }
+  }));
+  els("cc-todos").addEventListener("change", e =>
+    document.querySelectorAll(".cc-marca").forEach(c => c.checked = e.target.checked));
+  els("cc-aplicar").addEventListener("click", async () => {
+    const chaves = [...document.querySelectorAll(".cc-marca:checked")].map(c => c.value);
+    if (!chaves.length || !els("cc-lote").value) return aviso("mensagem", "Marque os títulos e escolha a obra.", "erro");
+    try { await gravar(chaves, els("cc-lote").value); aviso("mensagem", `${chaves.length} título(s) com obra definida.`, "ok");
+          carregarDetalhe(); } catch(e){ aviso("mensagem", e.message, "erro"); }
+  });
+  const bs = els("cc-sugestoes");
+  if (bs) bs.addEventListener("click", async () => {
+    if (!confirm(`Gravar as ${sugeridos.length} sugestões? Fica registrado quem confirmou.`)) return;
+    bs.disabled = true;
+    try {
+      const porObra = {};
+      sugeridos.forEach(x => (porObra[x.sugerido_id] = porObra[x.sugerido_id] || []).push(x.chave));
+      for (const [obra, chaves] of Object.entries(porObra)) await gravar(chaves, obra);
+      aviso("mensagem", `${sugeridos.length} sugestão(ões) confirmada(s).`, "ok"); carregarDetalhe();
+    } catch(e){ aviso("mensagem", e.message, "erro"); bs.disabled = false; }
+  });
 }
 
 function desenharTraducao(t){

@@ -184,6 +184,11 @@ def configurar(s: Session, dados: dict[str, Any], usuario) -> dict[str, Any]:
         {"cb": conta.id, "cc": cc, "d": desde, "sd": saldo,
          "a": bool(dados.get("ativa", True)), "an": bool(dados.get("buscar_anexos", True)),
          "u": getattr(usuario, "id", None)})
+    if "obra_padrao_id" in dados and _tem_obras(s):          # migração 148
+        s.execute(text("UPDATE sincronia_omie_contas SET obra_padrao_id = :o "
+                       "WHERE conta_bancaria_id = :cb"),
+                  {"o": int(dados["obra_padrao_id"]) if dados.get("obra_padrao_id") else None,
+                   "cb": conta.id})
     registrar_evento(s, "conta_bancaria", conta.id, "SINCRONIA_OMIE_CONFIGURADA",
                      {"codigo_omie_cc": cc, "desde": str(desde) if desde else None,
                       "saldo_inicial": str(saldo) if saldo is not None else None},
@@ -216,6 +221,7 @@ def _depara(s: Session) -> dict[str, dict[str, int]]:
     for l in s.execute(text("SELECT tipo, codigo_omie, erp_id FROM sincronia_omie_depara")).all():
         m[l[0]][str(l[1])] = l[2]
     m["CONTAS"] = _contas_ligadas(s)
+    m["CENTRO"] = _centros_definidos(s)
     # Categorias do OMIE que viram MAIS DE UMA conta: o título entra na conta
     # padrão e vai para a fila "revisar categoria" (decisão do dono, 13/12/2026).
     from app.apps.erp.core.cadastros import depara
@@ -381,6 +387,116 @@ def _contas_ligadas(s: Session) -> dict[int, int]:
     """Conta do OMIE → conta do ERP (pelo `codigo_omie` do cadastro)."""
     return {int(l[0]): l[1] for l in s.execute(text(
         "SELECT codigo_omie, id FROM contas_bancarias WHERE codigo_omie IS NOT NULL")).all()}
+
+
+# ---------------------------------------------------------------------------
+# NADA SEM CENTRO DE CUSTO (13/12/2026). O dono: "nada pode ficar sem centro
+# de custo. Isso é uma falha do OMIE. O que não tiver precisa ser definido onde."
+# O título do OMIE sem departamento não entra até alguém dizer a obra — aqui,
+# com sugestão (o que o mesmo credor teve nos outros títulos) e em lote, porque
+# ele não tem tempo de ir título a título.
+# ---------------------------------------------------------------------------
+def _centros_definidos(s: Session) -> dict[str, int]:
+    if not s.execute(text("SELECT to_regclass('public.sincronia_omie_centro_definido')")).scalar():
+        return {}
+    return {l[0]: l[1] for l in s.execute(text(
+        "SELECT chave, obra_id FROM sincronia_omie_centro_definido")).all()}
+
+
+def _obra_do_movimento(s: Session, cfg, dp, chave: str, tipo: str,
+                       bruto: Any) -> tuple[Optional[int], Optional[str]]:
+    """(obra, o que falta). Tarifa, rendimento e aporte precisam de obra: a do
+    OMIE (departamento do movimento), a definida no ERP, ou a padrão da conta."""
+    from app.apps.erp.core.titulos.receber import TIPOS_COM_CENTRO_DE_CUSTO
+    from app.apps.painel.sync.fato import _departamentos_do_bruto
+    if tipo not in TIPOS_COM_CENTRO_DE_CUSTO:
+        return None, None
+    deps = sorted(_departamentos_do_bruto(bruto or "{}"), key=lambda x: -x[1])
+    if deps:
+        obra = dp["DEPARTAMENTO"].get(str(deps[0][0]))
+        return (obra, None) if obra else (None, f"departamento {deps[0][0]}")
+    if dp.get("CENTRO", {}).get(chave):
+        return dp["CENTRO"][chave], None
+    if cfg.get("obra_padrao_id"):
+        return cfg["obra_padrao_id"], None
+    return None, ("sem centro de custo no OMIE — defina a obra em \"Sem centro de custo\", "
+                  "ou o centro de custo das tarifas e rendimentos da conta")
+
+
+def sem_centro_de_custo(s: Session, conta_id: int) -> list[dict[str, Any]]:
+    """O que esta sincronia traria e não tem obra: títulos sem departamento no
+    OMIE e ainda sem definição no ERP. Cada um com a SUGESTÃO, quando o mesmo
+    credor foi, nos outros títulos do OMIE, quase sempre para a mesma obra."""
+    cfg = _conta(s, conta_id)
+    definidos = _centros_definidos(s)
+    escopo = [x for x in _escopo(s, cfg)
+              if "CANCEL" not in str(x.get("status_titulo") or "").upper()
+              and str(x["codigo_lancamento_omie"]) not in definidos]
+    codigos = [x["codigo_lancamento_omie"] for x in escopo] or [0]
+    com_rateio = {l[0] for l in s.execute(text(
+        "SELECT DISTINCT codigo_lancamento_omie FROM painel.rateio "
+        "WHERE codigo_lancamento_omie = ANY(:c)"), {"c": codigos}).all()}
+    sem = [x for x in escopo if x["codigo_lancamento_omie"] not in com_rateio]
+    if not sem:
+        return []
+    clientes = list({x.get("codigo_cliente_fornecedor") for x in sem if x.get("codigo_cliente_fornecedor")})
+    dp = _depara(s)
+    historico: dict[Any, dict[int, int]] = {}
+    for cli, dep, n in s.execute(text("""
+            SELECT t.codigo_cliente_fornecedor, r.ccoddep, count(*) FROM painel.titulos t
+              JOIN painel.rateio r ON r.codigo_lancamento_omie = t.codigo_lancamento_omie
+             WHERE t.codigo_cliente_fornecedor = ANY(:c) GROUP BY 1, 2"""),
+            {"c": clientes or [0]}).all():
+        obra = dp["DEPARTAMENTO"].get(str(dep))
+        if obra:
+            h = historico.setdefault(cli, {})
+            h[obra] = h.get(obra, 0) + n
+    nomes = {l[0]: l[1] for l in s.execute(text(
+        "SELECT codigo, razao_social FROM painel.clientes WHERE codigo = ANY(:c)"),
+        {"c": clientes or [0]}).all()}
+    saida = []
+    for x in sem:
+        cli = x.get("codigo_cliente_fornecedor")
+        h = historico.get(cli) or {}
+        total = sum(h.values())
+        obra, n = max(h.items(), key=lambda kv: kv[1]) if h else (None, 0)
+        # só sugere quando o credor é de UMA obra (80% ou mais das vezes)
+        sugerido = obra if total and n / total >= 0.8 else None
+        saida.append({
+            "chave": str(x["codigo_lancamento_omie"]),
+            "sp": str(x.get("numero_documento") or "").strip() or f"OMIE-{x['codigo_lancamento_omie']}",
+            "natureza": "receber" if x.get("natureza") == "R" else "pagar",
+            "credor": nomes.get(cli) or "", "valor": float(_liquido_do_omie(x)),
+            "vencimento": (_data(x.get("data_vencimento")) or date.min).isoformat(),
+            "observacao": (x.get("observacao") or "")[:200],
+            "sugerido_id": sugerido,
+            "sugerido_como": f"o credor foi para esta obra em {n} de {total} títulos no OMIE"
+                             if sugerido else None})
+    return sorted(saida, key=lambda i: -i["valor"])
+
+
+def definir_centro(s: Session, chaves: list[str], obra_id: int, usuario) -> dict[str, Any]:
+    """Diz a obra de um ou de vários títulos (ou movimentos) que vieram sem
+    centro de custo. Vale para as próximas rodadas; fica registrado quem disse."""
+    if not s.execute(text("SELECT to_regclass('public.sincronia_omie_centro_definido')")).scalar():
+        raise ErroValidacao("Falta a atualização do banco (148): peça a um administrador para "
+                            "apertar Aplicar atualizações do banco.")
+    if not s.execute(text("SELECT 1 FROM obras WHERE id = :i"), {"i": int(obra_id or 0)}).first():
+        raise ErroValidacao("Escolha a obra (ou a sede).")
+    chaves = [str(c).strip() for c in chaves or [] if str(c).strip()]
+    if not chaves:
+        raise ErroValidacao("Marque ao menos um título.")
+    for c in chaves:
+        s.execute(text("""
+            INSERT INTO sincronia_omie_centro_definido (chave, obra_id, definido_por)
+            VALUES (:c, :o, :u)
+            ON CONFLICT (chave) DO UPDATE SET obra_id = EXCLUDED.obra_id,
+                   definido_por = EXCLUDED.definido_por, definido_em = now()"""),
+            {"c": c, "o": int(obra_id), "u": getattr(usuario, "id", None)})
+    registrar_evento(s, "sincronia_omie", 0, "CENTRO_DE_CUSTO_DEFINIDO",
+                     {"obra_id": int(obra_id), "quantos": len(chaves), "chaves": chaves[:500]},
+                     getattr(usuario, "id", None))
+    return {"ok": True, "definidos": len(chaves)}
 
 
 def contas_ligadas_lista(s: Session) -> list[dict[str, Any]]:
@@ -692,12 +808,18 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
         # Alguém já revisou a conta deste título (categoria 1:N do OMIE): a
         # escolha dele vale, e a rodada não volta para a conta padrão.
         cat_id = v["categoria_revisada_id"]
-    deps = [(dp["DEPARTAMENTO"].get(str(x.get("ccoddep") or "")), x) for x in rateio]
+    if not rateio and dp.get("CENTRO", {}).get(chave):
+        # o OMIE não disse a obra; o ERP disse (fila "sem centro de custo")
+        rateio = [{"ccoddep": None, "cdesdep": "definido no ERP", "nperdep": 100,
+                   "nvaldep": t.get("valor_documento")}]
+        deps = [(dp["CENTRO"][chave], rateio[0])]
+    else:
+        deps = [(dp["DEPARTAMENTO"].get(str(x.get("ccoddep") or "")), x) for x in rateio]
     falta = []
     if not cat_id:
         falta.append(f"categoria {t.get('codigo_categoria') or '(vazia)'}")
     if not rateio:
-        falta.append("sem departamento (obra) no OMIE")
+        falta.append("sem centro de custo no OMIE — defina a obra em \"Sem centro de custo\"")
     elif any(o is None for o, _ in deps):
         falta.append("departamento " + ", ".join(str(x.get("ccoddep")) for o, x in deps if o is None))
     # Pagamento que saiu de uma conta do OMIE sem conta no ERP: o título NÃO
@@ -1148,13 +1270,19 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
                                    "falta": f"categoria {m['ccodcateg'] or '(vazia)'}"})
             continue
         natureza = str(m["cnatureza"] or "P").upper()
+        tipo = _tipo_do_movimento(s, cat_id, transf, natureza)
+        obra_id, falta_obra = _obra_do_movimento(s, cfg, dp, chave, tipo, m.get("bruto"))
+        if falta_obra:
+            r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
+                                   "falta": falta_obra})
+            continue
         desejo = {"dia": str(dia), "valor": str(valor), "cat": cat_id, "nat": natureza,
-                  "transf": transf, "obs": bruto.get("cObs") or bruto.get("cObservacao") or ""}
+                  "transf": transf, "obs": bruto.get("cObs") or bruto.get("cObservacao") or "",
+                  "obra": obra_id}
         ass = _assinatura(desejo)
         v = _vinculo(s, "MOVIMENTO", chave)
         if v and v["assinatura"] == ass:
             continue
-        tipo = _tipo_do_movimento(s, cat_id, transf, natureza)
         descricao = (desejo["obs"] or f"{m['categoria_omie'] or tipo} (OMIE)")[:500]
         if v:
             mov = s.get(Movimentacao, v["erp_id"])
@@ -1169,6 +1297,7 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
         mov.data_movimento = dia
         mov.descricao = descricao
         mov.categoria_id = cat_id
+        mov.obra_id = obra_id
         mov.contraparte = (m["razao_social"] or ("outra conta (OMIE)" if transf else None))
         s.flush()
         _gravar_vinculo(s, "MOVIMENTO", chave, mov.id, cfg["id"], ass)

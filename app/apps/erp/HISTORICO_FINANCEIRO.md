@@ -37,6 +37,47 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 6) — NADA SEM CENTRO DE CUSTO — ⏳ NO RAMO (vai na MIGRAÇÃO 148, junto com as obras inteiras)
+
+**O pedido:** *"Preciso colocar uma regra no ERP: nada pode ficar sem centro de custo. Isso é uma
+falha do OMIE. O que não tiver precisa ser definido onde."*
+
+**O que já valia antes:** o título lançado no ERP já exige rateio por obra (`service.py`: "todo gasto
+precisa de centro de custo"), e a medição exige a obra. Os buracos estavam em dois lugares.
+
+1. **A sincronia.** O título do OMIE sem departamento ficava pendente PARA SEMPRE: não havia onde
+   dizer a obra. Agora existe o cartão **"Sem centro de custo"** na tela da Sincronia:
+   - mostra a lista dos títulos que estão parados por falta de obra;
+   - cada título tem uma caixa para escolher a obra;
+   - dá para marcar vários e mandar todos de uma vez para a mesma obra;
+   - traz uma **sugestão**, que vem do próprio credor. Ele só sugere quando o credor foi para a mesma obra
+     em 80% ou mais dos outros títulos do OMIE, e tem o botão "Confirmar as sugestões".
+     Sugestão não vale até ser confirmada; é a mesma regra da tradução.
+   - A definição fica na tabela `sincronia_omie_centro_definido` (migração 148), vale para as próximas
+     rodadas e gera o evento CENTRO_DE_CUSTO_DEFINIDO.
+2. **Tarifa, rendimento e aporte em obra.** Isso vale para os tipos APORTE_CONCEDIDO_PARCERIA e
+   APORTE_BWS_NA_OBRA, e para o lançamento manual na Conciliação. Antes, esses lançamentos entravam
+   sem obra, e a tela nem tinha o campo. Agora:
+   - Esses quatro tipos estão em `receber.TIPOS_COM_CENTRO_DE_CUSTO`. O ERP recusa o lançamento sem obra,
+     e o campo "Centro de custo (obra ou sede)" aparece nos dois formulários só para esses tipos.
+   - Na sincronia, a obra do movimento sem título vem, nesta ordem:
+     - do departamento que o OMIE mandou no movimento, lido pela mesma função do painel
+       (`_departamentos_do_bruto`); se houver vários, vale o maior;
+     - da definição feita no ERP;
+     - do novo campo da conta "Centro de custo das tarifas e rendimentos" (`obra_padrao_id`).
+   - Sem nenhum dos três, o movimento fica pendente.
+
+**Escolha que fiz e que é dele mudar:** transferência entre contas, aplicação, resgate, empréstimo e as
+movimentações neutras continuam SEM centro de custo. São dinheiro mudando de lugar, não receita nem
+despesa, e não entram no custo de nenhuma obra. Se ele quiser também nelas, basta pôr o tipo no conjunto.
+
+**O que NÃO foi feito:** procurar, no banco de produção, o que já está gravado sem centro de custo
+(títulos antigos e movimentações). Não há acesso por aqui. Fica oferecido como próximo passo: uma lista
+na tela, com o mesmo jeito de definir em lote.
+
+**Custo:** zero idas à internet. A lista "sem centro de custo" usa três consultas à cópia local por
+carregamento da tela.
+
 ### 13/12/2026 (noite, 5) — OBRAS QUE ENTRAM INTEIRAS NA SINCRONIA + CONTAS DO OMIE LIGADAS — ⏳ NO RAMO (MIGRAÇÃO 148: apertar o botão na junção)
 
 **O pedido, com as palavras dele:** *"Na sincronização, também precisarei importar dados de

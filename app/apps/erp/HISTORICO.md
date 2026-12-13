@@ -30,6 +30,14 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 13/12/2026 (noite, 4) — Nada sem centro de custo (chat ERP · Financeiro)
+
+A Conciliação passou a recusar tarifa, rendimento e aporte em obra sem obra, e os formulários
+dela ganharam o campo `receber.TIPOS_COM_CENTRO_DE_CUSTO`. A migração 148 ganhou
+`sincronia_omie_centro_definido` e `sincronia_omie_contas.obra_padrao_id`. No `routes.py`
+(compartilhado): `POST /erp/api/sincronia-omie/centro`, e o GET de `/erp/api/movimentacoes` passou
+a devolver as obras. Detalhe em `HISTORICO_FINANCEIRO.md`.
+
 ## 13/12/2026 (noite, 3) — Migração 148 e rota de obras da Sincronia OMIE (chat ERP · Financeiro)
 
 Migração `148_sincronia_obras_inteiras.sql` (tabela nova, só da sincronia) e, no `routes.py`

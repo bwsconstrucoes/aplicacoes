@@ -4000,6 +4000,11 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   obra incluída na lista; movimento sem título (tarifa, transferência) não tem obra no OMIE
 - Quais contas do OMIE pagaram títulos desta sincronia e ainda não estão no ERP? *(tradução ›
   "Contas do OMIE…")*
+- Quais títulos do OMIE estão sem centro de custo, e quem definiu a obra dos que estavam?
+  *(Sincronia › "Sem centro de custo"; evento CENTRO_DE_CUSTO_DEFINIDO)*
+- De qual obra é a tarifa / o rendimento X? *(movimentacoes.obra_id — obrigatório desde 13/12/2026
+  para tarifa, rendimento e aporte em obra)* — ⚠️ transferência não tem obra, de propósito
+- ❌ AINDA NÃO: "o que já está gravado no ERP sem centro de custo?" — não há lista pronta
 - A conta X do OMIE é qual conta no ERP? *(`contas_bancarias.codigo_omie`; evento CONTA_OMIE_LIGADA)*
 - Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
   tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*

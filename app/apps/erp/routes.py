@@ -4229,7 +4229,8 @@ def api_sincronia_omie_detalhe(conta_id: int):
                             "obras_inteiras": [{**o, "desde": o["desde"].isoformat() if o["desde"]
                                                 else None} for o in so.obras_inteiras(s, conta_id)],
                             "departamentos_omie": so.departamentos_do_omie(s),
-                            "contas_ligadas": so.contas_ligadas_lista(s)})
+                            "contas_ligadas": so.contas_ligadas_lista(s),
+                            "sem_centro_de_custo": so.sem_centro_de_custo(s, conta_id)})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 404
 
@@ -4266,6 +4267,22 @@ def api_sincronia_omie_obras(conta_id: int):
             s.commit()
             return jsonify(r)
     except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/centro", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_centro():
+    """Diz a obra (centro de custo) de títulos que vieram do OMIE sem ela."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = so.definir_centro(s, d.get("chaves") or [], d.get("obra_id") or 0, _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except (ErroValidacao, ValueError) as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
@@ -6874,15 +6891,20 @@ def api_candidatos(extrato_id: int):
 @permissao(GET="conciliar", POST="conciliar")
 def api_movimentacoes():
     from app.apps.erp.core.titulos.receber import (
-        TIPOS_MOVIMENTO, criar_movimentacao, listar_movimentacoes,
+        TIPOS_COM_CENTRO_DE_CUSTO, TIPOS_MOVIMENTO, criar_movimentacao, listar_movimentacoes,
     )
     if request.method == "GET":
         try:
             with get_session() as s:
+                from sqlalchemy import text as _t
                 return jsonify({"ok": True, "movimentacoes": listar_movimentacoes(s),
                                 "tipos": [{"chave": k, "rotulo": v[0], "conta": v[1],
-                                           "exige_origem": v[2], "exige_destino": v[3]}
-                                          for k, v in TIPOS_MOVIMENTO.items()]})
+                                           "exige_origem": v[2], "exige_destino": v[3],
+                                           "exige_obra": k in TIPOS_COM_CENTRO_DE_CUSTO}
+                                          for k, v in TIPOS_MOVIMENTO.items()],
+                                "obras": [dict(l) for l in s.execute(_t(
+                                    "SELECT id, codigo, nome FROM obras ORDER BY codigo"
+                                )).mappings().all()]})
         except ErroNaoEncontrado:
             raise        # recusa de escopo vira 404, nunca 500
         except Exception as e:
