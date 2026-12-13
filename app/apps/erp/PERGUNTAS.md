@@ -3976,6 +3976,17 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - Quais títulos da conta piloto vieram sem anexo do Pipefy? *(título com
   `ref_pipefy` e nenhum anexo)*
 - Quando foi a última sincronia, e o que ela trouxe? *(as rodadas)*
+- Quantos títulos da sincronia estão esperando revisão de categoria? E de qual
+  categoria do OMIE? *(fila "Revisar categoria")*
+- Quais traduções foram confirmadas a partir de sugestão do ERP, e por quem?
+  *(evento SUGESTOES_CONFIRMADAS; `veio_de_sugestao`)*
+- Quanto tem de pagamento devolvido pendente? *(saldo da 9.1.04 — ⚠️ só faz
+  sentido quando as duas pontas são lançadas; diferente de zero = devolução
+  que não voltou)*
+- Quanto a obra X gastou de aluguel / água / combustível? *(⚠️ desde
+  13/12/2026 é a MESMA conta da sede — a resposta tem de filtrar pelo CENTRO DE
+  CUSTO do rateio, nunca pela conta. "Custo da obra" na DRE: aluguel, água,
+  combustível e fundo fixo aparecem em "Despesas" (grupo 5), não em "Custos")*
 - Qual o saldo da conta piloto segundo o ERP? *(saldo de abertura informado +
   entradas − saídas; **só vale a partir do dia informado** e só se o saldo de
   abertura tiver sido digitado)*

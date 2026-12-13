@@ -1646,11 +1646,23 @@ els("busca-cat").addEventListener("input", desenhar);
 els("ver-inativas").addEventListener("change", desenhar);
 
 els("btn-instalar-plano").addEventListener("click", async () => {
+  // A CONTA ANTES DE APLICAR (13/12/2026): quantos títulos cada conta que sai
+  // tem, e quais o dono já mandou remanejar — o "continuar?" é dado sabendo.
+  let previa = [];
+  try { previa = (await api("/erp/api/config/plano/previa")).contas.filter(x => x.ativa); }
+  catch(e) { /* sem a prévia, o aviso geral abaixo continua valendo */ }
+  const vaiRemanejar = previa.filter(x => x.remanejamento_decidido && x.total);
+  const linhasPrevia = previa.map(x => `  ${x.codigo} · ${x.descricao} → ${x.destino || "você decide"}: ` +
+    `${x.total} título(s)` + (x.so_no_rateio ? ` (${x.so_no_rateio} só no rateio)` : "") +
+    (x.total ? (x.remanejamento_decidido ? " — SERÃO REMANEJADOS" : " — fica ativa até você decidir") : " — sem uso, sai"));
   if (!confirm("Grava o plano financeiro padrão da BWS no banco.\n\n" +
-               "Contas que já existem são atualizadas e nenhum título muda de conta.\n" +
-               "Conta que saiu do plano só é desativada se NUNCA tiver sido usada — " +
-               "a que tem lançamento continua funcionando e aparece na lista do que " +
-               "falta remanejar.\n\nContinuar?")) return;
+               "Contas que já existem são atualizadas.\n" +
+               (previa.length ? "Contas que saem do plano:\n" + linhasPrevia.join("\n") + "\n\n" : "") +
+               (vaiRemanejar.length
+                 ? "As marcadas 'SERÃO REMANEJADOS' foram decididas por você: os títulos, o rateio e o " +
+                   "resto vão para a conta de destino, e o histórico guarda a mudança.\n"
+                 : "") +
+               "Conta que saiu do plano sem decisão só é desativada se NUNCA tiver sido usada.\n\nContinuar?")) return;
   const b = els("btn-instalar-plano"); b.disabled = true; b.textContent = "Instalando…";
   try {
     const d = await api("/erp/api/config/plano/instalar", {method:"POST"});
@@ -1659,6 +1671,9 @@ els("btn-instalar-plano").addEventListener("click", async () => {
     let msg = `Plano aplicado: ${r.criadas.length} conta(s) criada(s), ` +
       `${r.atualizadas.length} atualizada(s) — ${r.total_no_plano} no plano.`;
     if (apo.length) msg += ` ${apo.length} conta(s) sem uso foram desativadas.`;
+    const rem = r.remanejadas || [];
+    if (rem.length) msg += ` ${rem.length} conta(s) remanejada(s): ` +
+      rem.map(x => `${x.codigo} → ${x.destino} (${x.total} título(s))`).join("; ") + ".";
     if (pend.length) msg += ` ${pend.length} conta(s) com lançamento precisam ser remanejadas.`;
     aviso("mensagem", msg, pend.length ? "erro" : "ok");
     // A pendência é mostrada em janela própria de propósito: é a única coisa

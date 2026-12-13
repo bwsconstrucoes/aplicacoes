@@ -37,6 +37,16 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 — PLANO SEM "OBRA × SEDE", 9.1.04, SUGESTÕES NA SINCRONIA — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 146: confirmar o botão)
+
+**O que espera dele:** (1) apertar o botão da **146** (publicado em 13/12);
+(2) depois do deploy, **reinstalar o plano** em Configurações — a janela de
+confirmação mostra, ANTES, quantos títulos cada conta que sai tem (é a contagem
+que ele pediu; daqui não há acesso ao banco de produção); (3) **reinstalar o
+de-para padrão**, para os códigos do OMIE (2.01.73, 2.01.93) passarem a levar à
+conta nova; (4) decidir: Aportes BWS de ENTRADA, Dividendos Recebidos e se a
+9.1.04 aceita todo tipo de documento (ver abaixo).
+
 ### 12/12/2026 — A SINCRONIA OMIE → ERP DA CONTA PILOTO — ✔ PUBLICADO em 12/12 (MIGRAÇÃO 145: confirmar que ele apertou o botão)
 
 **O que espera dele:** (1) apertar "Aplicar atualizações do banco" (145) —
@@ -44,6 +54,152 @@ sem isso a tela da Sincronia avisa que falta a atualização;
 (2) dizer QUAL conta corrente é a piloto e, se quiser, o saldo do banco no dia
 de início; (3) na primeira rodada, traduzir as categorias e departamentos que
 aparecerem e conferir o mês a mês contra o OMIE.
+
+## 13/12/2026 — PLANO FINANCEIRO × SINCRONIA OMIE (pedido escrito do dono, quatro blocos)
+
+O pedido veio num arquivo ("Pedido para o Claude Code — plano financeiro e
+sincronia OMIE"), depois de ele revisar à mão as 115 categorias ativas do OMIE
+da conta piloto **Sicredi LC** contra o plano do ERP. Regra dele: tudo o que é
+dado mora no CÓDIGO (`plano_padrao.py`, `depara.py`), e reinstalar o plano não
+pode desfazer nada.
+
+### Bloco 1 — obra × sede deixou de ser separado no plano
+
+Decisão dele: separar a mesma despesa em "da obra" e "da sede" não faz sentido;
+**quem diz de quem é a despesa é o centro de custo do rateio** (a sede tem o
+seu). **Revoga o item 6 de `PLANO_CONTAS_alteracoes.md`** ("casa de apoio em
+3.3.04", "ART/RRT na 3.4.06") — anotado lá.
+
+| Fica (nome novo) | Sai (aposentada, com destino) |
+|---|---|
+| 5.1.01 Aluguéis e condomínios | 3.3.04 |
+| 5.1.02 Água e energia | 3.4.01 |
+| 5.3.02 Combustíveis | 3.4.02 |
+| 5.3.10 Fundo fixo — prestação de contas | 3.4.08 |
+| 5.2.04 Cartórios, CREA, taxas, licenças e ART/RRT | 3.4.06 |
+| 5.1.05 Limpeza (material e serviço) | 3.2.05 |
+| 5.1.06 Segurança e vigilância | 3.2.07 |
+
+- Nomes antigos (das que ficam e das que saem) em `APELIDOS`; a conta que fica
+  aceita a **união** dos tipos de documento das duas; a descrição de uso diz
+  "vale para obra e sede, quem separa é o rateio".
+- **Reinstalar o plano agora SOMA tipos** (antes só preenchia lista vazia — a
+  5.2.04 nunca ganharia o tipo da 3.4.06). Nunca tira tipo.
+- As sete saem com **remanejamento já decidido** (`REMANEJAR_AO_APLICAR`): ao
+  reinstalar, os lançamentos vão para o destino e a conta antiga fica inativa
+  apontando para ele, com evento `SUBSTITUIDA` (quantos e onde). A regra geral
+  ("conta com lançamento não some sozinha") continua para as outras.
+- **`substituir_categoria` passou a levar TUDO**, não só a conta do título:
+  rateio (é o que soma o custo da obra), itens, movimentações, itens de
+  prestação, insumos, contratos de locação e de empreita, as traduções do
+  Pipefy e da Sincronia, e libera no destino quem podia lançar na antiga.
+  ⚠️ Era um defeito de antes: a "Aposentar conta" da tela deixava o rateio
+  apontando para a conta morta.
+- **Contagem de títulos por conta aposentada:** não dá para contar daqui (sem
+  acesso à produção). A janela de "Instalar plano padrão" agora mostra, antes
+  do "continuar?", quantos títulos cada uma tem (direto e só no rateio) e quais
+  serão remanejadas — rota nova `GET /erp/api/config/plano/previa`.
+- `conta_por_nome` segue a conta aposentada até a viva (sem isso, "Material p/
+  Limpeza" acharia a 3.2.05 morta antes do apelido para a 5.1.05).
+
+**O que dependia do grupo 3 — conferido:**
+
+| Ponto | O que fazia | O que mudou |
+|---|---|---|
+| `duplicidade.py` D5 (recorrente) | subgrupo 3.3 ou nome com "alug"/"loca" | + código 5.1.01 explícito (não depende do nome) |
+| `prestacao.py` (fundo fixo sem conta) | caía em 3.4.08 | cai em 5.3.10 |
+| `enquadramento.py` (fundo fixo "já certo") | 3.4.08 ou 5.3.10 | igual (3.4.08 fica para títulos antigos) |
+| `suprimentos/exemplo.py` (insumo "Material p/ Limpeza") | 3.2.05 | 5.1.05 — **arquivo da área Suprimentos** |
+| `suprimentos/fora_do_fluxo.py` | subgrupo 3.1 (material) | nada: nenhuma conta de 3.1 mudou |
+| custo da obra (pergunta ao assistente, relatório por obra) | natureza RESULTADO **pelo rateio, todos os grupos** | nada — certo como estava |
+| **DRE gerencial** (`relatorios.py`) | linha "Custos" = grupos 2 e 3; "Despesas" = 4 a 8 | **NÃO mexido — decisão dele.** O RESULTADO do período não muda, mas aluguel de canteiro, água, combustível, fundo fixo, taxas/ART, limpeza e vigilância **passam da linha "Custos" para "Despesas"**. Ele pediu aviso antes de mudar |
+
+### Bloco 2 — pagamento devolvido e valores de terceiros (fluxo, fora da DRE)
+
+- **9.1.04 Pagamentos devolvidos** (FLUXO, tipo EXC) — despesa que NUNCA
+  aconteceu; a 3.5.02 (abatimento, despesa que existiu) aponta para ela e
+  vice-versa. A 9.1.03 não foi reaproveitada.
+- **9.1.02** ampliada: vale também para recurso de terceiro que passa pela
+  conta a pedido (entra e sai igual).
+- De-para: "Pagamento Estornado"/"Estorno de Pagamento" → 9.1.04; "Entrada/Saída
+  não Contabilizada" → 9.1.02.
+
+**Como fica HOJE reclassificar o pagamento original quando o dinheiro volta**
+(relatado, NÃO construído — pedido dele):
+- Existe **Reclassificar** (`core/titulos/ajustes.py`): troca a conta de um
+  título PAGO e conciliado sem mexer na baixa. Serve para a volta TOTAL: o
+  título vai inteiro para 9.1.04 e a entrada do dinheiro é lançada em 9.1.04.
+- ⚠️ **Trava:** Reclassificar recusa conta que não aceita o tipo do título. A
+  9.1.04 aceita só EXC (como ele pediu) — um título de material (T1) ou de
+  serviço (T2) **não pode** ir para ela. Decisão dele: 9.1.04 aceitar todos os
+  tipos (lista vazia), ou Reclassificar ignorar o tipo quando o destino é FLUXO.
+- **Volta PARCIAL não tem caminho simples:** o Reclassificar troca a conta do
+  título inteiro e o rateio só por obra. O banco JÁ aceita conta por linha de
+  rateio (`rateios.categoria_id`, e a DRE já respeita). **Proposta:** botão
+  "Pagamento devolvido" no título pago, que pergunta o valor e a data da volta,
+  divide o rateio (a parte devolvida vai para 9.1.04, mesma obra) e lança a
+  entrada em 9.1.04 — o saldo da 9.1.04 fecha em zero sozinho.
+
+### Bloco 3 — a Sincronia usa o que o ERP já sabe
+
+- **Sugestão** (`depara.sugerir`, só LÊ — não abre pendência nem conta
+  ocorrência, diferente de `resolver`). Ordem: tradução da BWS (USUARIO) →
+  sem conta de propósito → mapa por nome → mapa por código do OMIE → tabela →
+  apelidos do plano → nome parecido (≥ 86%). Conta aposentada é seguida até a
+  viva.
+- Na tela: select já vem com a conta e a marca **sugerido**; sugestão **não
+  grava título** até confirmar; botão **"Confirmar todas as sugestões"** grava
+  em `sincronia_omie_depara` (`veio_de_sugestao`) com evento
+  `SUGESTOES_CONFIRMADAS` (uma linha por tradução). Tradução feita à mão também
+  passou a ser auditada (`TRADUCAO_DEFINIDA`).
+- **Departamento → obra pela sigla** (sem caixa, sem acento, sem o que vem
+  depois de " · "); duas obras com a mesma sigla = não sugere.
+- **Categorias 1:N** (`UM_PARA_VARIOS`, as 13 da lista dele): entram na conta
+  padrão e vão para a fila **"Revisar categoria"** na própria tela, filtrável
+  pela categoria do OMIE. A conta escolhida na revisão vale daí em diante (a
+  próxima rodada não volta para a padrão). Não existia marca parecida no título;
+  ela mora no vínculo da Sincronia (**migração 146**), e não em coluna nova de
+  `titulos` (derrubaria o ERP antes do botão).
+- **Sem conta de propósito, com motivo na tela:** Despesa com Cartão,
+  Solicitação de Pagamento, Dividendos Recebidos, e Aportes BWS de ENTRADA
+  (separado da saída pelo código do OMIE: "1." é entrada, "2." é saída).
+- Select de obra mostra **só a sigla**; o nome comprido vai na dica.
+
+### Bloco 4 — de-para
+
+Serviços de Terceiros → 3.2.01 (+ revisar); Alimentação → 3.2.06 (+ revisar);
+Fundo Fixo → 5.3.10; Material p/ Limpeza → 5.1.05; estornos → 9.1.04;
+Entrada/Saída não Contabilizada → 9.1.02; Devolução de Aportes BWS → 9.3.05;
+Aportes BWS de entrada sem conta; códigos 2.01.73 → 5.3.10 e 2.01.93 → 5.1.05.
+**Reinstalar o de-para agora ATUALIZA a linha do código** (antes só inseria: o
+2.01.73 continuaria levando à 3.4.08) e tira a conta do padrão antigo de quem
+ficou sem conta de propósito. Tradução feita pelo usuário nunca é tocada.
+
+### ⚠️ O que não foi verificado
+
+- **A conta da Sicredi LC** ("todas traduzidas ou sugeridas menos quatro; 12
+  departamentos sugeridos") não dá para conferir daqui — depende da cópia real
+  do OMIE. A tela vai mostrar na primeira abertura depois do deploy.
+- Quantos títulos as sete contas aposentadas têm em produção (ver acima).
+
+### Arquivos de outras áreas mexidos (registrado em `HISTORICO.md`)
+
+`routes.py` (4 rotas novas), `templates/erp_config.html` (prévia antes de
+instalar o plano), `core/comum/uso.py` (classificação das ações novas),
+`core/suprimentos/exemplo.py` (Suprimentos), migração 146.
+
+### Verificação
+
+- Suíte inteira com banco, de um banco novo: **RC=0**.
+- Testes novos: sugestão sem confirmação não grava título; confirmação grava
+  com auditoria; departamento pela sigla; 1:N marca revisar e a revisão vale na
+  rodada seguinte; aposentadoria com título remaneja título + rateio, deixa a
+  conta inativa apontando para o destino e guarda o evento, e reinstalar de novo
+  não recria nem renomeia; Aportes BWS entrada × saída; testes do plano
+  reescritos para a decisão nova.
+- Tela percorrida no navegador (banco descartável): sugestões marcadas,
+  "Confirmar todas" (5 de uma vez), select de obra estreito com o nome na dica,
+  fila "Revisar categoria" com o título na conta padrão.
 
 ## 12/12/2026 — A SINCRONIA OMIE → ERP DE UMA CONTA, COM OS ANEXOS DO PIPEFY
 

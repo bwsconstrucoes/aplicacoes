@@ -136,6 +136,7 @@ POR_ENTIDADE: dict[str, str] = {
     # junto com as perguntas dele no relatório de uso.
     "pergunta_agendada": "pergunta",
     "categoria": "configuracao",
+    "sincronia_omie": "configuracao",   # tradução OMIE → ERP (13/12/2026)
     "categoria_depara": "configuracao",
     "parametro": "configuracao",
     "usuario": "configuracao",
@@ -168,6 +169,7 @@ POR_ACAO: dict[tuple[str, str], str] = {
     ("titulo", "BAIXA_CONFIRMADA_COM_COMPROVANTE"): "pagamento",
     ("titulo", "BAIXA_DESFEITA"): "pagamento",
     ("titulo", "ESTORNADO"): "pagamento",
+    ("titulo", "CATEGORIA_REVISADA"): "analise",
     ("titulo", "MEDICAO_LANCADA"): "medicao",
     ("titulo", "MEDICAO_CLASSIFICADA"): "medicao",
     ("titulo", "PROTOCOLADA"): "medicao",
@@ -180,6 +182,7 @@ POR_ACAO: dict[tuple[str, str], str] = {
 # "insumo_categoria" e "contrato_locacao", que é o banco falando.
 NOME_DA_ENTIDADE: dict[str, str] = {
     "titulo": "título", "pagamento": "pagamento", "lote": "lote de pagamento",
+    "sincronia_omie": "sincronia com o OMIE",
     "conciliacao": "conciliação", "extrato": "extrato", "movimentacao": "movimentação",
     "contrato_servico": "contrato de obra", "nota_emitida": "nota emitida",
     "documento": "documento", "documento_fiscal": "nota fiscal recebida",
