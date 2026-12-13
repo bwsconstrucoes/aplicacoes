@@ -30,6 +30,13 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 13/12/2026 (noite, 2) — Rota de diagnóstico da Sincronia OMIE (chat ERP · Financeiro)
+
+`routes.py` (compartilhado) ganhou `GET /erp/api/sincronia-omie/<id>/diagnostico`
+(ação `importar`, só leitura). A sincronia passou a contar o pagamento do OMIE uma
+vez só, reusando a regra do painel (`painel/sync/fato.py`). Detalhe em
+`HISTORICO_FINANCEIRO.md`.
+
 ## 13/12/2026 (noite) — Fila de trabalhos não repete erro de dado (chat ERP · Financeiro)
 
 `core/comum/tarefas.py` (comum a todas as áreas): trabalho que falha por erro

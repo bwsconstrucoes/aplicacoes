@@ -4230,6 +4230,20 @@ def api_sincronia_omie_detalhe(conta_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 404
 
 
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/diagnostico")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_diagnostico(conta_id: int):
+    """O raio-x da conta: o que outra conta pagou, o que passa do valor, o que
+    está sem obra, e o resumo por obra. Só lê a cópia do OMIE."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "diagnostico": so.diagnostico(s, conta_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
 @bp.route("/erp/api/sincronia-omie/depara", methods=["POST"])
 @login_obrigatorio
 @permissao("importar")

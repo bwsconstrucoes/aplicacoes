@@ -37,6 +37,60 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 4) — O MESMO PAGAMENTO EM DUAS LINHAS DO OMIE + DIAGNÓSTICO DA CONTA — ⏳ NO RAMO, esperando o "pode" (sem migração)
+
+**O que ele mandou:** o ensaio da Sicredi LC ("se gravasse: 1315 títulos, 1323 baixas, 23
+transferências"), com cerca de 160 avisos de dois tipos — "a baixa saiu de uma conta do OMIE
+que não está no ERP" e "o OMIE tem mais baixas do que o valor do título comporta" — e 5
+pendentes. Nas palavras dele: *"isso é um problemão do ponto de vista financeiro (…) Preciso
+fechar 100% algumas obras e uma determinada conta (…) tem que estar detalhado para a gente
+entender o que é que está acontecendo e sanar a pane."*
+
+**A descoberta, e ela explica a maior parte dos "mais baixas do que o título":** o OMIE guarda
+o MESMO pagamento em mais de uma linha de movimento:
+
+- a **previsão** (sem data, `cliquidado='N'`);
+- a **baixa consolidada** (`cliquidado='S'`, o total, na conta do título);
+- as **linhas do banco** (`cliquidado` vazio, `nvalliquido=0`), uma por saída real, na conta de onde
+  o dinheiro saiu de fato.
+
+Somar tudo dobra o valor. O **painel já tinha resolvido isso** (`painel/sync/fato.py ·
+_escolher_recebimentos`): prefere as linhas do banco quando elas fecham com a consolidada, senão
+fica com a consolidada. A sincronia agora **reusa essa mesma regra** (`_pernas_reais`), não uma cópia.
+Isso vale para as baixas, para o "está quitado?" e para a conferência mês a mês, que também contava
+em dobro.
+
+**"Quitado" ficou mais estrito:**
+
+- o status do OMIE "parcial" nunca conta como quitado;
+- pago, recebido, conciliado e liquidado contam;
+- fora disso, exige a baixa consolidada E as saídas reais, somadas ao desconto, cobrindo o líquido.
+
+**O diagnóstico da conta (novo, só lê):** um cartão na tela da Sincronia, botão "Gerar o diagnóstico",
+com download em planilha. Ele mostra:
+
+1. Títulos desta conta que OUTRA conta pagou, agrupados por conta, dizendo se ela existe no ERP e,
+   se não existir, o código do OMIE para cadastrar. Mostra ainda por obra e a lista de SPs.
+2. O que esta conta pagou mas estava previsto em outra.
+3. Pagamento maior que o título, já descontadas as linhas repetidas, com cada movimento do OMIE.
+4. Títulos sem obra (departamento).
+5. Resumo por obra, com o rateio repartido: valor, pago por esta conta, pago por outras e em aberto.
+
+**Por que aparecem tantas obras numa conta:** a seleção é "título previsto nesta conta OU com
+movimento nela". A conta pagou ou recebeu por todos esses departamentos, e o resumo por obra mostra isso.
+
+**Custo:** zero idas à internet. O diagnóstico lê só a cópia local do OMIE (o schema `painel`),
+num punhado de consultas, qualquer que seja o tamanho da conta.
+
+**O que ficou para decisão dele (não construído):** "fechar 100% algumas obras" pede sincronizar
+por DEPARTAMENTO, ou seja, todos os títulos da obra, de qualquer conta, e não só pela conta. Isso
+muda o desenho e exige cadastrar as outras contas no ERP. Perguntado a ele quais obras e se as
+outras contas entram.
+
+Arquivos: `core/titulos/sincronia_omie.py`, `templates/erp_sincronia_omie.html`, `routes.py`
+(compartilhado: rota `GET /erp/api/sincronia-omie/<id>/diagnostico`, ação `importar`),
+`tests/test_sincronia_omie_banco.py`.
+
 ### 13/12/2026 (noite, 3) — ENSAIO DA SICREDI LC QUEBRAVA COM "PAGAMENTO DUPLICADO" — ✔ PUBLICADO em 13/12 (sem migração)
 
 Pedido escrito dele (ensaio falhou 3× às 14h40: `uq_pagamento_por_parcela`,

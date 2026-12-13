@@ -3987,6 +3987,16 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   regra da descrição, histórico do credor ou IA, com o motivo)*
 - Quantos títulos a IA classificou na sincronia, e quantos ficaram para revisar?
   *(eventos CATEGORIA_ESCOLHIDA com como=IA; fila "Revisar categoria")*
+- Quanto do que estava previsto na conta X foi pago por OUTRA conta, e por qual?
+  *(Sincronia › Diagnóstico, grupo 1; mostra se a outra conta existe no ERP)* — ⚠️ a resposta
+  vem da cópia do OMIE, não do ERP: vale ANTES de gravar
+- Na obra Y, quanto foi pago por esta conta e quanto por outras? *(Diagnóstico › Por obra;
+  título rateado entra pela parte da obra)* — ⚠️ "por esta conta" depende da conta escolhida
+- Quais títulos do OMIE estão pagos acima do valor, e por quais movimentos? *(Diagnóstico,
+  grupo 3; já sem as linhas repetidas consolidada + banco)*
+- Quais títulos desta conta estão sem obra no OMIE? *(Diagnóstico, grupo 4)*
+- ❌ AINDA NÃO: "a obra Y está 100% fechada, de todas as contas?" — a sincronia é por
+  conta; fechar por obra pede sincronizar por departamento (decisão pendente do dono)
 - Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
   tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*
 - Quanto do pagamento da SP X continua como custo depois da devolução?

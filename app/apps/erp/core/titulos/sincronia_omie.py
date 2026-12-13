@@ -299,10 +299,60 @@ def _movimentos(s: Session, codigos: list[int]) -> dict[int, list[dict[str, Any]
     return m
 
 
+def _liquido_do_omie(t: dict[str, Any]) -> Decimal:
+    ret = sum((_dec(t.get(k)) for k in ("valor_ir", "valor_iss", "valor_inss", "valor_pis",
+                                        "valor_cofins", "valor_csll")), Decimal("0.00"))
+    return _dec(t.get("valor_documento")) - ret
+
+
+def _pernas_reais(movs: list[dict[str, Any]], liquido: Decimal) -> list[dict[str, Any]]:
+    """Das linhas de movimento do OMIE, as que são DINHEIRO SAINDO OU ENTRANDO.
+
+    ⚑ 13/12/2026 — O OMIE guarda o MESMO pagamento em mais de uma linha: a
+    previsão (sem data), a BAIXA CONSOLIDADA (cLiquidado = S, o total numa
+    linha, na conta do título) e os DÉBITOS/CRÉDITOS BANCÁRIOS (um por saída
+    real, na conta de onde o dinheiro saiu). A sincronia contava todas — e o
+    ensaio da Sicredi LC encheu de "o OMIE tem mais baixas do que o valor do
+    título comporta", que era o mesmo pagamento contado duas vezes.
+
+    A regra de qual linha vale NÃO é escrita de novo aqui: é a do Painel
+    (`_escolher_recebimentos`), que já resolveu isto em 2026 com o dono —
+    prefere as linhas do banco quando elas fecham com a consolidada (é a conta
+    REAL de onde o dinheiro saiu), senão fica com a consolidada. Regra repetida
+    é regra que diverge na próxima mudança."""
+    from app.apps.painel.sync.fato import _escolher_recebimentos
+    detalhe = [{"data": str(m.get("ddtpagamento") or ""), "valor": float(_dec(m.get("nvalpago"))),
+                "liquido": float(_dec(m.get("nvalliquido"))),
+                "desconto": float(_dec(m.get("ndesconto"))),
+                "liquidado": str(m.get("cliquidado") or "").strip(),
+                "conta": m.get("ncodcc"), "_linha": m} for m in movs]
+    pago = sum((Decimal(str(d["valor"])) for d in detalhe if d["liquidado"] == "S"), Decimal("0"))
+    desconto = sum((Decimal(str(d["desconto"])) for d in detalhe if d["liquidado"] == "S"),
+                   Decimal("0"))
+    base = pago if pago > 0 else liquido
+    realizado = max((min(base, liquido) if liquido >= 0 else base) - desconto, Decimal("0"))
+    escolhidas, _origem = _escolher_recebimentos(detalhe, float(realizado))
+    return [dict(d["_linha"], nvalpago=_dec(d["valor"])) for d in escolhidas]
+
+
 def _quitado(t: dict[str, Any], movs: list[dict[str, Any]]) -> bool:
+    """Quitado pela situação do OMIE ("pago", "recebido"… — mas não "parcial"),
+    ou porque o dinheiro que saiu, com o desconto, fecha o valor do título.
+
+    ⚑ 13/12/2026: antes bastava UMA linha marcada como liquidada, e o título
+    pago em parte entrava como pago inteiro — a parte que faltava sumia."""
     status = str(t.get("status_titulo") or "")
-    return bool(re.search(r"pago|recebido|conciliado|liquidado", status, re.I)) or \
-        any(str(m.get("cliquidado") or "").upper() == "S" for m in movs)
+    if re.search(r"parcial", status, re.I):
+        return False
+    if re.search(r"pago|recebido|conciliado|liquidado", status, re.I):
+        return True
+    if not any(str(m.get("cliquidado") or "").upper() == "S" for m in movs):
+        return False
+    liquido = _liquido_do_omie(t)
+    pago = sum((_dec(m.get("nvalpago")) for m in _pernas_reais(movs, liquido)), Decimal("0"))
+    desconto = sum((_dec(m.get("ndesconto")) for m in movs
+                    if str(m.get("cliquidado") or "").upper() == "S"), Decimal("0"))
+    return pago + desconto >= liquido - _CENT
 
 
 def _forma(codigo_tipo_documento: Any) -> str:
@@ -750,8 +800,10 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
     from app.apps.erp.db.models.cadastros import FormaPagamento
     from app.apps.erp.db.models.financeiro import Pagamento, Parcela, StatusParcela
     rot = sp or str(codigo)
+    liquido_omie = s.execute(text("SELECT valor_liquido FROM titulos WHERE id = :i"),
+                             {"i": titulo_id}).scalar() or Decimal("0")
     desejadas: dict[str, dict[str, Any]] = {}
-    for m in movs:
+    for m in _pernas_reais(movs, Decimal(liquido_omie)):
         pago, dia = _dec(m.get("nvalpago")), _data(m.get("ddtpagamento"))
         if pago <= 0 or dia is None:
             continue
@@ -1045,9 +1097,23 @@ def conferencia(s: Session, conta_id: int) -> dict[str, Any]:
         meses.setdefault(mes, {k: Decimal("0.00") for k in
                                ("omie_entra", "omie_sai", "erp_entra", "erp_sai")})[campo] += valor
 
+    # Títulos: só as linhas que são dinheiro de verdade (`_pernas_reais`) — o
+    # OMIE repete o mesmo pagamento em duas linhas, e somar as duas dobrava a
+    # coluna do OMIE nesta conferência (13/12/2026).
+    titulos = {l["codigo_lancamento_omie"]: dict(l) for l in s.execute(text("""
+        SELECT t.* FROM painel.titulos t WHERE t.codigo_lancamento_omie IN
+               (SELECT ncodtitulo FROM painel.movimentos WHERE ncodcc = :cc)"""),
+        {"cc": cc}).mappings().all()}
+    for cod, movs in _movimentos(s, list(titulos)).items():
+        for m in _pernas_reais(movs, _liquido_do_omie(titulos[cod])):
+            if m.get("ncodcc") != cc:
+                continue
+            dia, valor = _data(m.get("ddtpagamento")), abs(_dec(m.get("nvalpago")))
+            if dia is None or valor <= 0 or (desde and dia < desde):
+                continue
+            soma(f"{dia:%Y-%m}", "omie_entra" if str(m.get("cnatureza")).upper() == "R"
+                 else "omie_sai", valor)
     for m in s.execute(text("""
-            SELECT ddtpagamento, nvalpago, cnatureza FROM painel.movimentos WHERE ncodcc = :cc
-            UNION ALL
             SELECT ddtpagamento, nvalpago, cnatureza FROM painel.movimentos_sem_titulo
              WHERE ncodcc = :cc"""), {"cc": cc}).all():
         dia, valor = _data(m[0]), abs(_dec(m[1]))
@@ -1080,6 +1146,139 @@ def conferencia(s: Session, conta_id: int) -> dict[str, Any]:
     return {"linhas": linhas, "saldo_inicial": float(cfg["saldo_inicial"] or 0),
             "tem_saldo_inicial": cfg["saldo_inicial"] is not None,
             "copia_do_omie_em": copia_atualizada_em(s)}
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O DIAGNÓSTICO DA CONTA (13/12/2026). O dono, depois do primeiro ensaio da
+# Sicredi LC (1.315 títulos, 160 avisos): *"Isso é um problemão do ponto de
+# vista financeiro (…) são contas que foram pagas e o parceiro dessa obra não
+# participou, que foi conta que saiu de outro canto. (…) Não posso
+# simplesmente sincronizar isso aí e ficar à parte. (…) Ele tem que estar
+# detalhado para a gente entender o que é que está acontecendo e sanar a pane."*
+#
+# Só LÊ a cópia do OMIE: não grava nada, não chama ninguém lá fora. Responde,
+# para a conta: o que ela previu e OUTRA conta pagou (e se essa outra conta já
+# existe no ERP); o que ela pagou e estava previsto em outra; pagamento que
+# passa do valor do título; título sem obra; e o resumo por obra.
+# ---------------------------------------------------------------------------
+def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
+    cfg = _conta(s, conta_id)
+    cc = cfg["codigo_omie_cc"]
+    titulos = _titulos_do_omie(s, cc, cfg["desde"])
+    codigos = [x["codigo_lancamento_omie"] for x in titulos]
+    movs, rateios = _movimentos(s, codigos), _rateio(s, codigos)
+    nomes_omie = {l[0]: l[1] for l in s.execute(text(
+        "SELECT codigo, descricao FROM painel.contas_correntes")).all()}
+    no_erp = {l[0]: l[1] for l in s.execute(text(
+        "SELECT codigo_omie, descricao FROM contas_bancarias WHERE codigo_omie IS NOT NULL")).all()}
+    no_erp[cc] = no_erp.get(cc) or s.execute(text(
+        "SELECT descricao FROM contas_bancarias WHERE id = :i"), {"i": cfg["conta_bancaria_id"]}).scalar()
+    credores = {l[0]: l[1] for l in s.execute(text(
+        "SELECT codigo, razao_social FROM painel.clientes WHERE codigo = ANY(:c)"),
+        {"c": list({x.get("codigo_cliente_fornecedor") for x in titulos if x.get(
+            "codigo_cliente_fornecedor")}) or [0]}).all()}
+
+    def nome_conta(c) -> str:
+        return nomes_omie.get(c) or (f"conta {c} do OMIE" if c else "(sem conta)")
+
+    def obras_do(cod) -> list[tuple[str, Decimal]]:
+        linhas = rateios.get(cod) or []
+        total = sum((_dec(r.get("nperdep")) for r in linhas), Decimal("0")) or Decimal("100")
+        return [((r.get("cdesdep") or r.get("ccoddep") or "(sem nome)").strip(),
+                 _dec(r.get("nperdep")) / total) for r in linhas] or [("(sem departamento)", Decimal("1"))]
+
+    outras: dict[Any, dict[str, Any]] = {}
+    previstas_fora: dict[Any, dict[str, Any]] = {}
+    acima, sem_obra = [], []
+    por_obra: dict[str, dict[str, Decimal]] = {}
+    tot = {"titulos": 0, "pagar": Decimal("0"), "receber": Decimal("0"),
+           "pago_aqui": Decimal("0"), "pago_fora": Decimal("0"), "em_aberto": Decimal("0")}
+
+    for x in titulos:
+        cod = x["codigo_lancamento_omie"]
+        if "CANCEL" in str(x.get("status_titulo") or "").upper():
+            continue
+        nat = "receber" if x.get("natureza") == "R" else "pagar"
+        sp = str(x.get("numero_documento") or "").strip() or f"OMIE-{cod}"
+        liquido = _liquido_do_omie(x)
+        pernas = _pernas_reais(movs.get(cod, []), liquido)
+        obras = obras_do(cod)
+        rotulo_obra = obras[0][0] if len(obras) == 1 else f"{obras[0][0]} e mais {len(obras) - 1}"
+        credor = credores.get(x.get("codigo_cliente_fornecedor")) or ""
+        base = {"sp": sp, "natureza": nat, "credor": credor, "obra": rotulo_obra,
+                "valor": float(liquido), "prevista_em": nome_conta(x.get("id_conta_corrente"))}
+        tot["titulos"] += 1
+        tot[nat] += liquido
+        aqui = sum((_dec(m["nvalpago"]) for m in pernas if m.get("ncodcc") == cc), Decimal("0"))
+        fora = sum((_dec(m["nvalpago"]) for m in pernas if m.get("ncodcc") != cc), Decimal("0"))
+        aberto = max(liquido - aqui - fora, Decimal("0")) if not _quitado(x, movs.get(cod, [])) \
+            else Decimal("0")
+        tot["pago_aqui"] += aqui
+        tot["pago_fora"] += fora
+        tot["em_aberto"] += aberto
+        for nome, fr in obras:
+            o = por_obra.setdefault(nome, {"titulos": Decimal("0"), "valor": Decimal("0"),
+                                           "pago_aqui": Decimal("0"), "pago_fora": Decimal("0"),
+                                           "em_aberto": Decimal("0")})
+            o["titulos"] += fr
+            o["valor"] += liquido * fr
+            o["pago_aqui"] += aqui * fr
+            o["pago_fora"] += fora * fr
+            o["em_aberto"] += aberto * fr
+        for m in pernas:
+            c = m.get("ncodcc")
+            if c == cc:
+                continue
+            g = outras.setdefault(c, {"conta_omie": c, "nome": nome_conta(c),
+                                      "no_erp": no_erp.get(c), "total": Decimal("0"),
+                                      "titulos": set(), "itens": []})
+            g["total"] += _dec(m["nvalpago"])
+            g["titulos"].add(cod)
+            dia = _data(m.get("ddtpagamento"))
+            g["itens"].append({**base, "pago": float(_dec(m["nvalpago"])),
+                               "dia": dia.isoformat() if dia else None})
+        if x.get("id_conta_corrente") != cc and aqui > 0:
+            c = x.get("id_conta_corrente")
+            g = previstas_fora.setdefault(c, {"conta_omie": c, "nome": nome_conta(c),
+                                              "total": Decimal("0"), "itens": []})
+            g["total"] += aqui
+            g["itens"].append({**base, "pago": float(aqui)})
+        if aqui + fora > liquido + Decimal("0.10"):
+            acima.append({**base, "pago": float(aqui + fora), "linhas": [
+                {"dia": (_data(m.get("ddtpagamento")) or date.min).isoformat(),
+                 "valor": float(_dec(m.get("nvalpago"))), "conta": nome_conta(m.get("ncodcc")),
+                 "liquidado": m.get("cliquidado") or ""} for m in movs.get(cod, [])
+                if _data(m.get("ddtpagamento"))]})
+        if not rateios.get(cod):
+            sem_obra.append(base)
+
+    def fechar(g):
+        g = dict(g)
+        g["total"] = float(g["total"])
+        if "titulos" in g:
+            g["titulos"] = len(g["titulos"])
+        g["itens"].sort(key=lambda i: (i.get("obra") or "", i.get("dia") or ""))
+        obras = {}
+        for i in g["itens"]:
+            o = obras.setdefault(i["obra"], {"obra": i["obra"], "qtd": 0, "total": 0.0})
+            o["qtd"] += 1
+            o["total"] += i["pago"]
+        g["por_obra"] = sorted(obras.values(), key=lambda o: -o["total"])
+        return g
+
+    return {
+        "conta": {"omie": cc, "nome": nome_conta(cc), "erp": no_erp.get(cc),
+                  "desde": cfg["desde"].isoformat() if cfg["desde"] else None},
+        "totais": {k: (float(v) if isinstance(v, Decimal) else v) for k, v in tot.items()},
+        "pagos_por_outra_conta": sorted((fechar(g) for g in outras.values()), key=lambda g: -g["total"]),
+        "pagos_aqui_previstos_em_outra": sorted((fechar(g) for g in previstas_fora.values()),
+                                                key=lambda g: -g["total"]),
+        "pagamento_acima_do_titulo": acima,
+        "sem_obra": sem_obra,
+        "por_obra": sorted(({"obra": k, **{c: float(v) for c, v in o.items()}}
+                            for k, o in por_obra.items()), key=lambda o: -o["valor"]),
+        "copia_do_omie_em": copia_atualizada_em(s),
+    }
 
 
 def rodadas(s: Session, conta_id: int, limite: int = 15) -> list[dict[str, Any]]:

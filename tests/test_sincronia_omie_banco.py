@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS painel.rateio (codigo_lancamento_omie BIGINT, seq INT
   ccoddep TEXT, cdesdep TEXT, nperdep REAL, nvaldep REAL, PRIMARY KEY (codigo_lancamento_omie, seq));
 CREATE TABLE IF NOT EXISTS painel.movimentos (id BIGSERIAL PRIMARY KEY, ncodtitulo BIGINT,
   cnatureza TEXT, ncodcc BIGINT, ddtpagamento TEXT, cliquidado TEXT, nvalpago REAL);
+ALTER TABLE painel.movimentos ADD COLUMN IF NOT EXISTS nvalliquido REAL;
+ALTER TABLE painel.movimentos ADD COLUMN IF NOT EXISTS ndesconto REAL;
 CREATE TABLE IF NOT EXISTS painel.movimentos_sem_titulo (id BIGSERIAL PRIMARY KEY,
   cnatureza TEXT, ccodcateg TEXT, ncodcc BIGINT, ncodcliente BIGINT, ddtpagamento TEXT,
   ddtregistro TEXT, nvalortitulo NUMERIC(16,2), nvalpago NUMERIC(16,2),
@@ -560,10 +562,13 @@ def _titulo_com_baixas(s, codigo, sp, valor, baixas, status="A VENCER"):
         _baixa(s, codigo, dia, pago)
 
 
-def _baixa(s, codigo, dia, pago, liquidado="N"):
+def _baixa(s, codigo, dia, pago, liquidado="S", cc=CC, liquido=None):
+    """Uma linha de movimento do OMIE. `liquidado="S"` é a baixa consolidada;
+    `liquidado=""` (com líquido zero) é a linha do banco, a saída real."""
     s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
-                   "cliquidado, nvalpago) VALUES (:k, 'P', :cc, :d, :l, :v)"),
-              {"k": codigo, "cc": CC, "d": br(dia), "l": liquidado, "v": pago})
+                   "cliquidado, nvalpago, nvalliquido) VALUES (:k, 'P', :cc, :d, :l, :v, :lq)"),
+              {"k": codigo, "cc": cc, "d": br(dia), "l": liquidado, "v": pago,
+               "lq": pago if liquido is None else liquido})
 
 
 def _parcelas_de(s, sp):
@@ -599,7 +604,7 @@ def test_pagamento_parcial_divide_a_parcela_e_a_proxima_baixa_vai_para_o_resto(c
     assert sorted((Decimal(p[0]), p[1]) for p in pars) == [(Decimal("300.00"), "PAGA"),
                                                             (Decimal("700.00"), "ABERTA")]
     # a segunda baixa chega depois: vai para a parcela que faltava
-    _baixa(s, 7502, _pago_em(), 700, liquidado="S")
+    _baixa(s, 7502, _pago_em(), 700)
     so.sincronizar(s, cenario["id"], cenario["quem"])
     assert _titulo(s, "SP50002")["status"] == "PAGO"
     assert sorted(Decimal(p[2]) for p in _parcelas_de(s, "SP50002")) == [300, 700]
@@ -616,7 +621,7 @@ def test_parcela_ja_paga_no_erp_nao_ganha_segundo_pagamento(cenario):
     s.execute(text("INSERT INTO pagamentos (parcela_id, conta_bancaria_id, data_pagamento, valor_pago, "
                    "meio) VALUES (:p, :c, :d, 500, 'TED')"),
               {"p": par, "c": cenario["conta"].id, "d": dia})
-    _baixa(s, 7503, dia, 500, liquidado="S")
+    _baixa(s, 7503, dia, 500)
     r = so.sincronizar(s, cenario["id"], cenario["quem"])
     assert r.get("baixas_casadas") == 1, "valor e dia iguais: só liga ao pagamento que existe"
     assert s.execute(text("SELECT count(*) FROM pagamentos WHERE parcela_id = :p"), {"p": par}).scalar() == 1
@@ -629,7 +634,7 @@ def test_parcela_ja_paga_no_erp_nao_ganha_segundo_pagamento(cenario):
     s.execute(text("INSERT INTO pagamentos (parcela_id, conta_bancaria_id, data_pagamento, valor_pago, "
                    "meio) VALUES (:p, :c, :d, 800, 'TED')"),
               {"p": par2, "c": cenario["conta"].id, "d": dia})
-    _baixa(s, 7504, dia, 795.50, liquidado="S")
+    _baixa(s, 7504, dia, 795.50)
     r = so.sincronizar(s, cenario["id"], cenario["quem"])
     assert any("SP50004" in a and "já foi paga no ERP" in a for a in r["avisos"]), r["avisos"]
     assert s.execute(text("SELECT count(*) FROM pagamentos WHERE parcela_id = :p"), {"p": par2}).scalar() == 1
@@ -682,3 +687,71 @@ def test_relogio_nao_dispara_rodada_atrasada(monkeypatch):
     monkeypatch.setattr(agente_dp, "agora_local", lambda: dt(hoje.year, hoje.month, hoje.day, 14, 28))
     so.tique_do_relogio()                    # publicação às 14h28: nada roda
     assert so._ja_enfileirou["dia"] != hoje or True
+
+
+def test_o_mesmo_pagamento_em_duas_linhas_do_omie_conta_uma_vez(cenario):
+    """O caso do ensaio de 13/12: a baixa consolidada (o total) e as linhas do
+    banco (cada saída real) são o MESMO dinheiro. Vale a do banco, que diz de
+    que conta saiu — e nenhum aviso de "mais baixas do que o título comporta"."""
+    s = cenario["s"]
+    d1, d2 = _pago_em() - timedelta(days=10), _pago_em()
+    _titulo_com_baixas(s, 7505, "SP50005", 1000, [], status="PAGO")
+    _baixa(s, 7505, d2, 1000)                              # consolidada
+    _baixa(s, 7505, d1, 400, liquidado="", liquido=0)      # saída real 1
+    _baixa(s, 7505, d2, 600, liquidado="", liquido=0)      # saída real 2
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert not [a for a in r["avisos"] if "SP50005" in a], r["avisos"]
+    assert sorted(Decimal(p[2]) for p in _parcelas_de(s, "SP50005")) == [400, 600]
+    assert _titulo(s, "SP50005")["status"] == "PAGO"
+    conf = so.conferencia(s, cenario["id"])
+    assert sum(l["omie_sai"] for l in conf["linhas"]) == pytest.approx(
+        sum(l["erp_sai"] for l in conf["linhas"])), "a conferência também conta uma vez só"
+
+
+def test_diagnostico_mostra_quem_pagou_o_que_esta_sem_obra_e_cada_obra(cenario):
+    """O pedido de 13/12: "fechar 100% algumas obras e uma determinada conta".
+    O diagnóstico diz que OUTRA conta pagou título desta (e se ela existe no
+    ERP), o título sem obra, e reparte o rateio entre as obras."""
+    s = cenario["s"]
+    OUTRA = 900222
+    s.execute(text("INSERT INTO painel.contas_correntes (codigo, descricao, codigo_banco, agencia, "
+                   "numero_conta, inativa) VALUES (:c, 'Caixa da obra X', '104', '1', '7', 'N')"),
+              {"c": OUTRA})
+    _titulo_com_baixas(s, 7601, "SP60001", 800, [], status="PAGO")
+    _baixa(s, 7601, _pago_em(), 800, cc=OUTRA)
+    # rateado meio a meio entre duas obras
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             codigo_tipo_documento, data_emissao, data_vencimento)
+      VALUES (7602, 'P', 200, '2.01.01', 55, :cc, 'SP60002', 'A VENCER', 'TED', :em, :vc),
+             (7603, 'R', 1170414.14, '2.01.01', 55, :cc, 'SP60003', 'A VENCER', 'TED', :em, :vc);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (7602, 1, 'D1', 'Obra piloto', 50, 100), (7602, 2, 'D2', 'Obra dois', 50, 100);
+    """), {"cc": CC, "em": br(_pago_em() - timedelta(days=5)), "vc": br(_vence())})
+    d = so.diagnostico(s, cenario["id"])
+
+    fora = {g["conta_omie"]: g for g in d["pagos_por_outra_conta"]}
+    assert OUTRA in fora
+    g = fora[OUTRA]
+    assert g["nome"] == "Caixa da obra X" and g["no_erp"] is None, "a conta não existe no ERP"
+    assert g["total"] == pytest.approx(800) and [i["sp"] for i in g["itens"]] == ["SP60001"]
+    assert g["por_obra"][0]["obra"] == "Obra piloto"
+    assert d["totais"]["pago_fora"] == pytest.approx(800)
+
+    assert [i["sp"] for i in d["sem_obra"]] == ["SP60003"]
+    obras = {o["obra"]: o for o in d["por_obra"]}
+    assert obras["Obra dois"]["valor"] == pytest.approx(100)
+    assert obras["Obra dois"]["titulos"] == pytest.approx(0.5)
+    assert obras["(sem departamento)"]["valor"] == pytest.approx(1170414.14, abs=0.1)
+    assert not d["pagamento_acima_do_titulo"]
+
+
+def test_diagnostico_tem_rota_e_so_le(cenario):
+    s = cenario["s"]
+    antes = s.execute(text("SELECT count(*) FROM titulos")).scalar()
+    so.diagnostico(s, cenario["id"])
+    assert s.execute(text("SELECT count(*) FROM titulos")).scalar() == antes
+    from app.main import app
+    regras = [r.rule for r in app.url_map.iter_rules()]
+    assert "/erp/api/sincronia-omie/<int:conta_id>/diagnostico" in regras
