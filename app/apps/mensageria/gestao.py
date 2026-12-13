@@ -644,3 +644,11 @@ def mensagens_api_comprovantes_teste():
     return jsonify({"ok": True, **r})
 
 _registrar_no_menu()
+
+# 13/12/2026 — A PONTE DO WHATSAPP: a aba "Números do WhatsApp" (app/apps/mensageria/ponte/tela.py).
+# Protegida como o resto: se a ponte não carregar, a tela de Mensagens sobe sem a aba.
+try:
+    from .ponte import tela as _tela_da_ponte
+    _tela_da_ponte.registrar_aba(ABAS, R._MODULO_DA_ABA)
+except Exception:  # noqa: BLE001
+    logger.exception("Mensagens: a aba da ponte do WhatsApp não carregou; o resto da tela segue")

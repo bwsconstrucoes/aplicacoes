@@ -3982,3 +3982,16 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - **Ainda não sabe:** o saldo do banco de verdade em cada dia — o ERP só sabe o
   que o OMIE lançou e o saldo de abertura digitado. Para o saldo do banco,
   falta importar o extrato (OFX) na conciliação.
+
+## A ponte do WhatsApp (13/12/2026)
+
+- O WhatsApp da BWS está conectado agora? Desde quando? *(situação do número na
+  ponte; "conectado" = a ponte está com a conexão aberta, não que o celular esteja ligado)*
+- Quais números estão na ponte, e quais caíram? *(⚠ responde só a quem tem
+  `configurar_mensagens`: o número pessoal do dono está ali)*
+- Quantas mensagens chegaram pelo número X hoje? Qual foi a última? *("hoje" =
+  hora da mensagem no WhatsApp, fuso de Fortaleza; só conta se a guarda estiver ligada)*
+- As mensagens estão saindo pela ponte ou pelo Z-API? *(variável `ZAPI_BASE_URL`)*
+- **Ainda não sabe:** o que foi CONVERSADO num grupo ou com uma pessoa, por
+  assunto — a leitura das conversas é do conector dos chats, que não existe ainda.
+  Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).

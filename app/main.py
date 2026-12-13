@@ -49,6 +49,17 @@ except Exception as _erro_ponto:                           # noqa: BLE001
         "Ponto eletrônico não carregou (%s). Os demais módulos seguem normalmente.",
         _erro_ponto)
 
+# Mesma proteção: a ponte do WhatsApp (13/12/2026) depende de uma biblioteca
+# compilada (neonize). O endereço dela é importado aqui; a biblioteca, só
+# quando um número conecta. Se algo faltar, a ponte fica fora sozinha.
+try:
+    from app.apps.mensageria.ponte.api_zapi import bp as ponte_bp   # ← Ponte do WhatsApp (imita o Z-API)
+except Exception as _erro_ponte:                                   # noqa: BLE001
+    ponte_bp = None
+    logging.getLogger(__name__).exception(
+        "Ponte do WhatsApp não carregou (%s). Os demais módulos seguem normalmente.",
+        _erro_ponte)
+
 
 def create_app():
     app = Flask(__name__)
@@ -81,6 +92,10 @@ def create_app():
     # SEM url_prefix: as rotas já trazem /ponto embutido no módulo.
     if ponto_bp is not None:
         app.register_blueprint(ponto_bp)
+    # As rotas já trazem /ponte embutido. Registrar o endereço NÃO conecta
+    # número nenhum: quem conecta é o gancho do gunicorn, e só com PONTE_WHATSAPP=1.
+    if ponte_bp is not None:
+        app.register_blueprint(ponte_bp)
 
     # A medição da lentidão (31/10/2026, app/lentidao.py): só escreve no log o pedido que passa de 3 s e quando as
     # 4 linhas de atendimento estão tomadas — nada muda nas telas.
@@ -99,6 +114,7 @@ def create_app():
             ] + (["painel"] if painel_bp is not None else [])
               + (["analisesps"] if analisesps_bp is not None else [])
               + (["ponto"] if ponto_bp is not None else [])
+              + (["ponte_whatsapp"] if ponte_bp is not None else [])
         }
 
     return app

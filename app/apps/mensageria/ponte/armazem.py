@@ -1,0 +1,167 @@
+# -*- coding: utf-8 -*-
+"""
+O banco da ponte: os números e as mensagens (migração 146, schema `mensageria`).
+
+Tudo aqui recebe uma conexão aberta (`db.conexao()`), como o resto da
+mensageria, para a tela e a ponte poderem juntar operações numa transação só.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import hmac
+import re
+import secrets
+from typing import Optional
+
+from sqlalchemy.engine import Connection
+
+from .. import db
+
+SITUACOES = ("NOVO", "AGUARDANDO_QR", "CONECTADO", "DESCONECTADO", "SAIU", "BANIDO", "ERRO")
+TIPOS_MSG = ("texto", "imagem", "documento", "audio", "video", "figurinha", "outro")
+
+_CAMPOS = """id, apelido, instancia, telefone, sessao_jid, nome_no_whatsapp, ligado, guardar_mensagens,
+             situacao, detalhe, webhook_recebidas, criado_em, criado_por, conectado_em,
+             ultima_mensagem_em"""
+
+
+def instalado(conn: Connection) -> bool:
+    return db.um(conn, """SELECT 1 AS x FROM information_schema.tables
+                           WHERE table_schema = 'mensageria' AND table_name = 'ponte_numeros'""") is not None
+
+
+def resumo_do_token(token: str) -> str:
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Números
+# ---------------------------------------------------------------------------
+def criar_numero(conn: Connection, apelido: str, quem: str = "") -> tuple[dict, str]:
+    """Cadastra um número novo (ainda sem parear). Devolve o número e o TOKEN,
+    que só existe neste momento: o banco guarda apenas o resumo dele."""
+    apelido = re.sub(r"\s+", " ", (apelido or "").strip())[:60]
+    if not apelido:
+        raise ValueError("dê um nome ao número (ex.: BWS, Marcelo pessoal)")
+    if db.um(conn, "SELECT 1 AS x FROM mensageria.ponte_numeros WHERE lower(apelido) = lower(:a)", a=apelido):
+        raise ValueError(f"já existe um número chamado “{apelido}”")
+    instancia = secrets.token_hex(8).upper()
+    token = secrets.token_hex(16).upper()
+    linha = db.um(conn, f"""INSERT INTO mensageria.ponte_numeros (apelido, instancia, token_resumo, criado_por)
+                            VALUES (:a, :i, :t, :q) RETURNING {_CAMPOS}""",
+                  a=apelido, i=instancia, t=resumo_do_token(token), q=(quem or "")[:80])
+    return linha, token
+
+
+def trocar_token(conn: Connection, numero_id: int) -> str:
+    token = secrets.token_hex(16).upper()
+    if not db.executar(conn, "UPDATE mensageria.ponte_numeros SET token_resumo = :t WHERE id = :id",
+                       t=resumo_do_token(token), id=numero_id):
+        raise ValueError("número não encontrado")
+    return token
+
+
+def listar_numeros(conn: Connection) -> list[dict]:
+    return db.todos(conn, f"SELECT {_CAMPOS} FROM mensageria.ponte_numeros ORDER BY id")
+
+
+def numero(conn: Connection, numero_id: int) -> Optional[dict]:
+    return db.um(conn, f"SELECT {_CAMPOS} FROM mensageria.ponte_numeros WHERE id = :id", id=numero_id)
+
+
+def numero_pela_instancia(conn: Connection, instancia: str, token: str) -> Optional[dict]:
+    """O número dono deste endereço, SE o token confere. Token errado e
+    instância inexistente respondem igual (None): não se confirma que existe."""
+    linha = db.um(conn, f"SELECT {_CAMPOS}, token_resumo FROM mensageria.ponte_numeros WHERE instancia = :i",
+                  i=(instancia or "").strip().upper()[:40])
+    if not linha:
+        return None
+    if not hmac.compare_digest(linha.pop("token_resumo"), resumo_do_token((token or "").strip().upper())):
+        return None
+    return linha
+
+
+def numeros_ligados(conn: Connection) -> list[dict]:
+    return db.todos(conn, f"SELECT {_CAMPOS} FROM mensageria.ponte_numeros WHERE ligado ORDER BY id")
+
+
+def alterar(conn: Connection, numero_id: int, **campos) -> None:
+    """Muda o que a tela deixa mudar: apelido, ligado, guardar_mensagens, webhook_recebidas."""
+    permitidos = {"apelido", "ligado", "guardar_mensagens", "webhook_recebidas"}
+    campos = {k: v for k, v in campos.items() if k in permitidos and v is not None}
+    if "apelido" in campos:
+        campos["apelido"] = re.sub(r"\s+", " ", str(campos["apelido"]).strip())[:60]
+        if not campos["apelido"]:
+            raise ValueError("o nome do número não pode ficar vazio")
+    if "webhook_recebidas" in campos:
+        w = str(campos["webhook_recebidas"]).strip()[:500]
+        if w and not w.startswith("https://"):
+            raise ValueError("o endereço de repasse precisa começar com https://")
+        campos["webhook_recebidas"] = w
+    if not campos:
+        return
+    sets = ", ".join(f"{k} = :{k}" for k in campos)
+    if not db.executar(conn, f"UPDATE mensageria.ponte_numeros SET {sets} WHERE id = :id", id=numero_id, **campos):
+        raise ValueError("número não encontrado")
+
+
+def anotar_situacao(conn: Connection, numero_id: int, situacao: str, detalhe: str = "",
+                    telefone: str | None = None, nome: str | None = None,
+                    sessao_jid: str | None = None) -> None:
+    """`sessao_jid=""` apaga o pareamento (o número saiu: só volta com QR Code)."""
+    if situacao not in SITUACOES:
+        raise ValueError(f"situação desconhecida: {situacao}")
+    db.executar(conn, """UPDATE mensageria.ponte_numeros
+                            SET situacao = :s, detalhe = :d,
+                                telefone = COALESCE(:tel, telefone),
+                                nome_no_whatsapp = COALESCE(:nome, nome_no_whatsapp),
+                                sessao_jid = COALESCE(:jid, sessao_jid),
+                                conectado_em = CASE WHEN :s = 'CONECTADO' THEN now() ELSE conectado_em END
+                          WHERE id = :id""",
+                s=situacao, d=(detalhe or "")[:400], tel=telefone, nome=nome, jid=sessao_jid, id=numero_id)
+
+
+def apagar_numero(conn: Connection, numero_id: int) -> None:
+    if not db.executar(conn, "DELETE FROM mensageria.ponte_numeros WHERE id = :id", id=numero_id):
+        raise ValueError("número não encontrado")
+
+
+# ---------------------------------------------------------------------------
+# Mensagens
+# ---------------------------------------------------------------------------
+def guardar_mensagem(conn: Connection, numero_id: int, m: dict) -> bool:
+    """Guarda uma mensagem (recebida ou enviada). A mesma mensagem duas vezes
+    (o WhatsApp reenvia ao reconectar) é ignorada. Devolve se era nova."""
+    momento = m.get("momento") or dt.datetime.now(dt.timezone.utc)
+    tipo = m.get("tipo") if m.get("tipo") in TIPOS_MSG else "outro"
+    novas = db.executar(conn, """
+        INSERT INTO mensageria.ponte_mensagens
+               (numero_id, mensagem_id, conversa, eh_grupo, remetente, remetente_nome, de_mim,
+                tipo, texto, nome_arquivo, momento)
+        VALUES (:n, :mid, :conv, :g, :rem, :rnome, :mim, :tipo, :texto, :arq, :momento)
+        ON CONFLICT (numero_id, mensagem_id) DO NOTHING""",
+        n=numero_id, mid=str(m.get("mensagem_id") or "")[:120], conv=str(m.get("conversa") or "")[:80],
+        g=bool(m.get("eh_grupo")), rem=str(m.get("remetente") or "")[:80],
+        rnome=str(m.get("remetente_nome") or "")[:120], mim=bool(m.get("de_mim")), tipo=tipo,
+        texto=str(m.get("texto") or "")[:20000], arq=str(m.get("nome_arquivo") or "")[:255], momento=momento)
+    if novas:
+        db.executar(conn, """UPDATE mensageria.ponte_numeros
+                                SET ultima_mensagem_em = GREATEST(COALESCE(ultima_mensagem_em, :m), :m)
+                              WHERE id = :id""", m=momento, id=numero_id)
+    return bool(novas)
+
+
+def contar_mensagens(conn: Connection) -> dict[int, int]:
+    return {l["numero_id"]: l["n"] for l in db.todos(
+        conn, "SELECT numero_id, count(*) AS n FROM mensageria.ponte_mensagens GROUP BY numero_id")}
+
+
+def conversas(conn: Connection, numero_id: int, limite: int = 200) -> list[dict]:
+    """As conversas com mensagem guardada, da mais recente para a mais antiga."""
+    return db.todos(conn, """
+        SELECT conversa, bool_or(eh_grupo) AS eh_grupo, max(momento) AS ultima, count(*) AS mensagens,
+               (array_agg(remetente_nome ORDER BY momento DESC) FILTER (WHERE NOT de_mim AND remetente_nome <> ''))[1]
+                   AS ultimo_nome
+          FROM mensageria.ponte_mensagens WHERE numero_id = :n
+         GROUP BY conversa ORDER BY ultima DESC LIMIT :lim""", n=numero_id, lim=max(1, min(limite, 1000)))

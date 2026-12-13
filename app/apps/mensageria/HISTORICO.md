@@ -7,6 +7,58 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 13/12/2026 — A PONTE PRÓPRIA DO WHATSAPP: números conectados sem o Z-API (em ramo, não publicada)
+
+**O pedido, com as palavras dele:** *"eu gostaria que essa ponte fosse construída
+e hospedada na própria conta de aplicações (…) prevendo que eu possa adicionar
+novos números, e inclusive me livrando do Z-API, que é um custo a menos."* E no
+meio do trabalho: *"lembrando que a gente precisaria também permitir o envio de
+mensagens, né? Mensagens, imagens, etc."*
+
+**De onde veio:** ele usa o WhatsApp pessoal pelos chats do Claude através da
+extensão do Chrome, e só cabe uma aba do WhatsApp aberta. Quer os chats
+acessando o WhatsApp sem aba, organizar contatos e grupos por assunto, e mais
+adiante um vigia que avise de mensagens importantes. A conversa antes do pedido
+desenhou três peças: **ponte** (esta entrega), **conector para os chats** e
+**vigia**. As duas últimas não foram feitas.
+
+**O que ficou pronto:** a ponte, descrita no `README.md` (seção "A ponte do
+WhatsApp"). Em uma frase: números pareados pelo QR Code na tela ERP › Mensagens
+› Números do WhatsApp, conectados dentro do serviço, com um endereço que imita
+os caminhos do Z-API — texto, imagem, documento, áudio e vídeo.
+
+**A descoberta que encolheu a troca:** o sistema inteiro usa só QUATRO caminhos
+do Z-API (`send-text`, `send-image`, `send-document`, `chats`; o `status` também
+foi feito). Com a ponte respondendo igual, largar o Z-API é trocar três
+variáveis no Render, e voltar é desfazer as três. Os cinco arquivos que tinham
+o endereço `api.z-api.io` escrito à mão (notificador, chatbot, baixa Bradesco,
+ValidaSP, emissão de NFS-e) passaram a perguntar a `app/apps/zapi_base.py`.
+**Sem a variável `ZAPI_BASE_URL`, o endereço é idêntico ao de antes** (há teste).
+
+**Pendente AGORA (tudo depende dele):**
+1. Publicar (o "pode" dele) e apertar "Aplicar atualizações do banco" (146).
+2. `PONTE_WHATSAPP=1` no Render.
+3. Cadastrar um número de TESTE primeiro (não o pessoal, não o da BWS), parear,
+   e mandar texto, imagem e PDF pela tela e pelo endereço. **Nada disso foi
+   visto funcionando com WhatsApp de verdade**: a máquina do chat não alcança
+   o WhatsApp.
+4. Só então decidir se o número da BWS sai do Z-API (as três variáveis) e se o
+   pessoal entra.
+
+**Decisões tomadas sem perguntar (padrão sensato, ele pode trocar):**
+- a tela exige `configurar_mensagens` até para abrir (o pessoal dele passa ali);
+- as mensagens são guardadas por padrão (desliga por número), sem faxina ainda;
+- a biblioteca é a `neonize` 0.12.4, fixa no `requirements.txt` (dependência
+  nova, avisada a ele nesta entrega);
+- com a ponte, as credenciais que o Make manda no corpo são ignoradas.
+
+**O que fica para a próxima, na ordem combinada:** o conector para os chats do
+Claude (ler conversas por assunto, mandar com confirmação) e o vigia (regras e
+aviso pelo Telegram). A organização "por assunto" vai morar no sistema, porque
+WhatsApp comum não tem etiqueta.
+
+---
+
 ## 10/12/2026 — cópias para o grupo "uns chegam, outros não": três causas, consertadas
 
 Ele: *"no grupo que a gente criou (…) não chega tudo. Uns chegam, outros não

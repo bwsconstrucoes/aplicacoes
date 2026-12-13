@@ -1,0 +1,269 @@
+# -*- coding: utf-8 -*-
+"""
+A aba "Números do WhatsApp" em ERP › Mensagens — a gestão da ponte.
+
+Penduradas no blueprint do ERP (como o resto da mensageria): login, guarda de
+permissão e menu vêm de lá. TUDO aqui exige `configurar_mensagens`, inclusive
+ABRIR a aba: um número pessoal passa por aqui, e quem só acompanha os envios
+(`ver_mensagens`, que o DP tem) não tem por que ver os números conectados. O
+menu esconde a aba de quem não pode.
+
+O conteúdo das mensagens NÃO aparece nesta tela — só a situação de cada número
+e a contagem. A leitura das conversas é assunto do conector dos chats, que vem
+numa entrega seguinte.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import logging
+import os
+import re
+
+from flask import jsonify, render_template_string, request
+
+from app.apps.erp import routes as R
+from app.apps.erp.routes import bp, login_obrigatorio, permissao
+
+from .. import db
+from ..gestao import _corpo, _quem
+from . import armazem, motor
+from .gerente import GERENTE, ligada_no_ambiente
+
+logger = logging.getLogger("mensageria.ponte.tela")
+
+ABA = ("msg_ponte", "Números do WhatsApp", "erp.mensagens_pagina_ponte")
+NAO_INSTALADA = ("A ponte do WhatsApp ainda não está instalada no banco. Um administrador precisa abrir "
+                 "Configurações › Manutenção do banco e apertar “Aplicar atualizações do banco” "
+                 "(atualização 146).")
+
+_PASTA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
+
+
+def registrar_aba(abas: list, modulo_da_aba: dict) -> None:
+    if not any(a[0] == ABA[0] for a in abas):
+        abas.append(ABA)
+    modulo_da_aba[ABA[0]] = "mensagens"
+
+
+def _api(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def _envolta(*a, **kw):
+        try:
+            with db.conexao() as conn:
+                if not armazem.instalado(conn):
+                    return jsonify({"ok": True, "nao_instalada": True, "erro": NAO_INSTALADA}), 200
+            return fn(*a, **kw)
+        except ValueError as e:
+            return jsonify({"ok": False, "erro": str(e)}), 400
+        except Exception:  # noqa: BLE001
+            logger.exception("Ponte: erro em %s", request.path)
+            return jsonify({"ok": False, "erro": "erro interno; o detalhe está no log"}), 500
+    return _envolta
+
+
+def _id(d: dict) -> int:
+    try:
+        return int(d.get("id"))
+    except (TypeError, ValueError):
+        raise ValueError("número não informado")
+
+
+def _qr_em_imagem(texto: str) -> str:
+    import qrcode
+    img = qrcode.make(texto, box_size=7, border=2)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _endereco_base() -> str:
+    # No Render o pedido chega ao serviço como http (o https termina no
+    # balanceador, que avisa no X-Forwarded-Proto). O endereço mostrado na tela
+    # vai para a variável ZAPI_BASE_URL, então tem de sair com o https.
+    base = request.host_url.rstrip("/")
+    if request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() == "https":
+        base = "https://" + base.split("://", 1)[-1]
+    return base + "/ponte"
+
+
+# ---------------------------------------------------------------------------
+@bp.route("/erp/mensagens/ponte")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+def mensagens_pagina_ponte():
+    from ..gestao import ACOES_DA_TELA
+    ctx = R._contexto(ABA[0])
+    ctx["pode"] = {**ctx.get("pode", {}), **R._pode_agora(*ACOES_DA_TELA)}
+    with open(os.path.join(_PASTA, "ponte.html"), encoding="utf-8") as f:
+        return render_template_string(f.read(), aba_msg=ABA[0], **ctx)
+
+
+@bp.route("/erp/api/mensagens/ponte")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte():
+    with db.conexao() as conn:
+        numeros = armazem.listar_numeros(conn)
+        contagem = armazem.contar_mensagens(conn)
+    saida = []
+    for n in numeros:
+        c = GERENTE.conexao(n["id"])
+        saida.append({
+            **{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in n.items() if k != "sessao_jid"},
+            "pareado": bool(n["sessao_jid"]),
+            "conexao_viva": bool(c and c.viva()),
+            "conectado_agora": bool(c and c.conectado),
+            "tem_qr": bool(c and c.qr),
+            "mensagens": contagem.get(n["id"], 0),
+        })
+    biblioteca, erro_biblioteca = motor.biblioteca_disponivel() if GERENTE.ativo else (None, "")
+    return jsonify({"ok": True, "numeros": saida,
+                    "ponte": {"ligada_no_ambiente": ligada_no_ambiente(), "ativa": GERENTE.ativo,
+                              "motivo": GERENTE.motivo_inativo, "biblioteca": biblioteca,
+                              "erro_biblioteca": erro_biblioteca, "endereco": _endereco_base()}})
+
+
+@bp.route("/erp/api/mensagens/ponte/numero", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_novo():
+    d = _corpo()
+    with db.conexao() as conn:
+        numero, token = armazem.criar_numero(conn, str(d.get("apelido") or ""), _quem())
+    return jsonify({"ok": True, "numero": {"id": numero["id"], "apelido": numero["apelido"],
+                                           "instancia": numero["instancia"]},
+                    "token": token, "endereco": _endereco_base()})
+
+
+@bp.route("/erp/api/mensagens/ponte/alterar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_alterar():
+    d = _corpo()
+    nid = _id(d)
+    campos = {"apelido": d.get("apelido"), "webhook_recebidas": d.get("webhook_recebidas")}
+    for chave in ("ligado", "guardar_mensagens"):
+        if chave in d:
+            campos[chave] = str(d[chave]) in ("1", "true", "True", "sim")
+    with db.conexao() as conn:
+        armazem.alterar(conn, nid, **campos)
+        numero = armazem.numero(conn, nid)
+    GERENTE.atualizar_config(numero)
+    if numero and not numero["ligado"]:
+        GERENTE.desligar(nid)
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/conectar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_conectar():
+    nid = _id(_corpo())
+    with db.conexao() as conn:
+        numero = armazem.numero(conn, nid)
+        if not numero:
+            raise ValueError("número não encontrado")
+        if not numero["ligado"]:
+            armazem.alterar(conn, nid, ligado=True)
+            numero["ligado"] = True
+    ok, erro = motor.biblioteca_disponivel()
+    if not ok:
+        raise ValueError(f"a biblioteca do WhatsApp não carregou neste servidor: {erro}")
+    GERENTE.ligar(numero)
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/qr")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_qr():
+    nid = request.args.get("id", type=int)
+    c = GERENTE.conexao(nid) if nid else None
+    if c is None:
+        return jsonify({"ok": True, "qr": None, "conectado": False})
+    return jsonify({"ok": True, "conectado": c.conectado,
+                    "qr": _qr_em_imagem(c.qr) if c.qr else None})
+
+
+@bp.route("/erp/api/mensagens/ponte/desligar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_desligar():
+    nid = _id(_corpo())
+    with db.conexao() as conn:
+        armazem.alterar(conn, nid, ligado=False)
+        armazem.anotar_situacao(conn, nid, "DESCONECTADO", "desligado pela tela")
+    GERENTE.desligar(nid)
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/sair", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_sair():
+    nid = _id(_corpo())
+    if GERENTE.conexao(nid) is not None:
+        GERENTE.sair(nid)
+    else:
+        with db.conexao() as conn:
+            armazem.anotar_situacao(conn, nid, "SAIU", "desconectado pela tela (a ponte não estava com ele)",
+                                    sessao_jid="")
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/token", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_token():
+    nid = _id(_corpo())
+    with db.conexao() as conn:
+        token = armazem.trocar_token(conn, nid)
+        numero = armazem.numero(conn, nid)
+    return jsonify({"ok": True, "token": token, "instancia": numero["instancia"], "endereco": _endereco_base()})
+
+
+@bp.route("/erp/api/mensagens/ponte/apagar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_apagar():
+    nid = _id(_corpo())
+    if GERENTE.conexao(nid) is not None:
+        GERENTE.sair(nid)
+    with db.conexao() as conn:
+        armazem.apagar_numero(conn, nid)
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/teste", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_teste():
+    d = _corpo()
+    nid = _id(d)
+    destino = re.sub(r"\D", "", str(d.get("telefone") or ""))
+    if 10 <= len(destino) <= 11:
+        destino = "55" + destino
+    if not 12 <= len(destino) <= 13:
+        raise ValueError("informe o telefone com DDD")
+    c = GERENTE.conexao(nid)
+    if c is None or not c.conectado:
+        raise ValueError("este número não está conectado agora")
+    texto = str(d.get("texto") or "").strip() or "Teste da ponte do WhatsApp do sistema BWS."
+    try:
+        mid = c.enviar_texto(destino, texto[:1000])
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"o envio falhou: {type(e).__name__}: {str(e)[:160]}")
+    return jsonify({"ok": True, "mensagem_id": mid})
