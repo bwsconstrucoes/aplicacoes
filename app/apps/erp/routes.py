@@ -6955,6 +6955,34 @@ def api_reclassificar(titulo_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/titulos/<int:titulo_id>/pagamento-devolvido", methods=["POST"])
+@login_obrigatorio
+@permissao("reclassificar")
+def api_pagamento_devolvido(titulo_id: int):
+    """O dinheiro de um pagamento voltou porque a despesa não aconteceu — todo
+    ou parte. A parte devolvida sai do custo e vai para 9.1.04, e a entrada do
+    dinheiro é lançada na mesma conta (13/12/2026)."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos.ajustes import pagamento_devolvido
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            rel = pagamento_devolvido(s, titulo_id, valor=d.get("valor"), data=d.get("data"),
+                                      conta_bancaria_id=d.get("conta_bancaria_id"),
+                                      motivo=d.get("motivo", ""), usuario=usuario)
+            s.commit()
+        return jsonify({"ok": True, "relatorio": rel})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha no pagamento devolvido")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/titulos/<int:titulo_id>/desfazer", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("desfazer")

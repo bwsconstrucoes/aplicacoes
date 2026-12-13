@@ -426,12 +426,17 @@ def test_aportes_bws_separa_entrada_de_saida_pelo_codigo_e_os_sem_conta_tem_moti
     from app.apps.erp.core.cadastros import depara
     s = cenario["s"]
     saida = Categoria(codigo="9.3.03", descricao="Aporte concedido a obra própria", ativo=True)
-    s.add(saida)
+    na_obra = Categoria(codigo="9.3.07", descricao="Aporte da BWS recebido na conta da obra", ativo=True)
+    dividendos = Categoria(codigo="1.5.01", descricao="Lucros e dividendos recebidos", ativo=True)
+    s.add_all([saida, na_obra, dividendos])
     s.flush()
     assert depara.sugerir(s, "Aportes BWS", "2.11.02")["categoria_id"] == saida.id
+    # 13/12/2026: a ENTRADA do aporte (o dinheiro chegando na conta da obra)
+    # deixou de ficar sem conta — vai para 9.3.07, o outro lado do mesmo recurso.
     entrada = depara.sugerir(s, "Aportes BWS", "1.04.02")
-    assert entrada["categoria_id"] is None and "ENTRADA" in entrada["sem_conta"]
-    for nome in ("Solicitação de Pagamento", "Despesa com Cartão", "Dividendos Recebidos"):
+    assert entrada["categoria_id"] == na_obra.id and not entrada["sem_conta"]
+    assert depara.sugerir(s, "Dividendos Recebidos", "1.05.01")["categoria_id"] == dividendos.id
+    for nome in ("Solicitação de Pagamento", "Despesa com Cartão"):
         r = depara.sugerir(s, nome, "2.99.99")
         assert r["categoria_id"] is None and r["sem_conta"], nome
     assert s.execute(text("SELECT count(*) FROM categoria_depara")).scalar() == 0, \

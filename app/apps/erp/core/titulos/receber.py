@@ -285,6 +285,13 @@ TIPOS_MOVIMENTO = {
     "DEVOLUCAO_INDEVIDO": ("Devolução de valor recebido por engano", "9.1.02", True, False),
     "PAGAMENTO_INDEVIDO": ("Pagamento feito pela conta errada", "9.1.03", True, False),
     "RESSARCIMENTO": ("Ressarcimento recebido de outra conta/empresa", "9.1.03", False, True),
+    # 13/12/2026 (dono): o aporte da BWS numa conta de obra tem as duas pontas
+    # — sai da conta da BWS (9.3.03/9.3.04) e entra na conta da obra (9.3.07).
+    "APORTE_CONCEDIDO_PARCERIA": ("Aporte concedido a obra em parceria", "9.3.04", True, False),
+    "APORTE_BWS_NA_OBRA": ("Aporte da BWS recebido na conta da obra", "9.3.07", False, True),
+    # A volta do dinheiro de um pagamento cuja despesa não aconteceu. Nasce do
+    # botão "Pagamento devolvido" no título pago (core/titulos/ajustes.py).
+    "PAGAMENTO_DEVOLVIDO": ("Pagamento devolvido (a despesa não aconteceu)", "9.1.04", False, True),
 }
 
 # tipos cuja natureza é neutra por definição: o par se anula

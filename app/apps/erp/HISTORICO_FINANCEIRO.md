@@ -37,6 +37,58 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — no ramo, AGUARDA O "PODE" (sem migração)
+
+**O que espera dele:** (1) o "pode publicar"; (2) depois do deploy,
+**reinstalar o plano** e **reinstalar o de-para padrão** de novo (criam 1.5.01 e
+9.3.07 e passam a sugerir Dividendos e a ENTRADA do Aporte BWS).
+
+**As decisões dele, com as palavras dele, e o que foi feito:**
+
+- **Dividendos recebidos** — *"isso é possível acontecer. Não é comum, mas é
+  possível."* Conta nova **1.5.01 Lucros e dividendos recebidos**, no subgrupo
+  novo 1.5 "Participações em outras empresas" (receita, entra na DRE, mas fora
+  da receita de obra). O de-para "Dividendos Recebidos" → 1.5.01 voltou.
+- **Aporte BWS** — *"um é saída e outro é entrada. E é o mesmo recurso (…)
+  veja aí qual é a melhor forma de fazer, inclusive em termos de
+  nomenclatura."* Ficou: SAI da conta da BWS em **9.3.03** (obra própria) ou
+  **9.3.04** (parceria); ENTRA na conta bancária da obra em **9.3.07 Aporte da
+  BWS recebido na conta da obra** (nova). As duas fora da DRE; somando as duas
+  contas bancárias, o aporte se anula. **Por que NÃO é "transferência entre
+  contas" (9.9):** a transferência é neutra e some dos relatórios, e o que ele
+  quer ver é quanto a BWS pôs em cada obra — em parceria isso é a parte dela no
+  negócio. Aporte do PARCEIRO entrando na conta da obra continua em 9.3.02. No
+  de-para, `NA_ENTRADA_VAI_PARA` leva "Aportes BWS" de código 1.x para 9.3.07
+  (`SEM_CONTA_NA_ENTRADA` ficou vazio). Movimentações ganharam os tipos
+  `APORTE_CONCEDIDO_PARCERIA`, `APORTE_BWS_NA_OBRA` e `PAGAMENTO_DEVOLVIDO`.
+- **Pagamento devolvido, total ou parcial** — *"senão não atende todas as
+  possibilidades"*. Botão **↩ Pagamento devolvido** na lista de títulos, ao
+  lado de Reclassificar (permissão `reclassificar`, escopo do título). Pede
+  quanto voltou, o dia, a conta em que entrou e o motivo. Efeito: a parte
+  devolvida sai das linhas de custo do rateio (na proporção de cada obra, o
+  centavo do arredondamento na maior) e vira linha **9.1.04** na mesma obra;
+  cria a movimentação de ENTRADA em 9.1.04 na conta escolhida; registra na
+  trilha do título o rateio antes e depois. Saída e volta ficam na mesma conta,
+  fora da DRE, e se anulam; só o que de fato foi gasto continua como custo.
+  Recusa: valor acima do que ainda pode voltar, título não pago, motivo vazio
+  e **título espelhado da sincronia** (esse se registra no OMIE enquanto a
+  sincronia durar). `core/titulos/ajustes.py::pagamento_devolvido`.
+- **Explicação de cada conta** — *"o que significa cada coisa dessa é
+  importante estar registrado (…) revisa para poder instruir melhor o operador
+  financeiro."* 32 contas que tinham explicação curta ou nenhuma ganharam texto
+  completo (quando usar, quando NÃO usar e qual a conta vizinha certa). Teste
+  novo: nenhuma conta do plano com explicação abaixo de 60 letras. O texto
+  aparece no Plano de contas e no lançamento — é o "manual" que ele pediu.
+
+**Defeito achado pelo teste, antes de chegar a ele:** a segunda devolução no
+mesmo título não enxergava a primeira quando as duas corriam na mesma conexão
+(lia a lista de rateio guardada). Corrigido lendo do banco.
+
+**Conferido:** testes novos (`test_pagamento_devolvido_banco.py`, três do plano,
+o de Aportes atualizado), suíte inteira com banco novo, e o botão dirigido no
+navegador (R$ 1.000 pago, R$ 300 devolvido → 700 em custo, 300 em 9.1.04, uma
+movimentação de entrada, sem erro na tela).
+
 ### 13/12/2026 — PLANO SEM "OBRA × SEDE", 9.1.04, SUGESTÕES NA SINCRONIA — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 146: confirmar o botão)
 
 **O que espera dele:** (1) apertar o botão da **146** (publicado em 13/12);
@@ -44,8 +96,8 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 confirmação mostra, ANTES, quantos títulos cada conta que sai tem (é a contagem
 que ele pediu; daqui não há acesso ao banco de produção); (3) **reinstalar o
 de-para padrão**, para os códigos do OMIE (2.01.73, 2.01.93) passarem a levar à
-conta nova; (4) decidir: Aportes BWS de ENTRADA, Dividendos Recebidos e se a
-9.1.04 aceita todo tipo de documento (ver abaixo).
+conta nova; (4) ✔ decididos em 13/12 à tarde: Aportes BWS de ENTRADA (9.3.07) e
+Dividendos (1.5.01) — ver o item acima.
 
 ### 12/12/2026 — A SINCRONIA OMIE → ERP DA CONTA PILOTO — ✔ PUBLICADO em 12/12 (MIGRAÇÃO 145: confirmar que ele apertou o botão)
 

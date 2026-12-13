@@ -3983,6 +3983,16 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - Quanto tem de pagamento devolvido pendente? *(saldo da 9.1.04 — ⚠️ só faz
   sentido quando as duas pontas são lançadas; diferente de zero = devolução
   que não voltou)*
+- Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
+  tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*
+- Quanto do pagamento da SP X continua como custo depois da devolução?
+  *(rateio do título fora da 9.1.04)*
+- Quanto a BWS já aportou na obra em parceria Y? *(9.3.04 na conta da BWS
+  com o centro de custo da obra; ⚠️ NÃO somar com a 9.3.07 da conta da obra —
+  é o mesmo dinheiro, somar conta duas vezes)*
+- Quanto o parceiro aportou na obra Y? *(9.3.02 — diferente da 9.3.07, que é
+  o dinheiro da BWS)*
+- Quanto a BWS recebeu de lucro de outras empresas/consórcios? *(1.5.01)*
 - Quanto a obra X gastou de aluguel / água / combustível? *(⚠️ desde
   13/12/2026 é a MESMA conta da sede — a resposta tem de filtrar pelo CENTRO DE
   CUSTO do rateio, nunca pela conta. "Custo da obra" na DRE: aluguel, água,

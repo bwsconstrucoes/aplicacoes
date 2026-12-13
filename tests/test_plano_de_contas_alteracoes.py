@@ -336,3 +336,28 @@ def test_nenhum_codigo_repetido():
 # BANCO DE VERDADE, em `test_plano_aposentadoria_banco.py`: ela depende de
 # achar a conta pelo código e de contar lançamentos, e a sessão dublada ignora
 # `WHERE`. Aqui fica só a coerência das tabelas, acima.
+
+
+# ---------------------------------------------------------------------------
+# 13/12/2026 (segunda rodada) — dividendos, aporte na conta da obra e o manual
+# ---------------------------------------------------------------------------
+def test_dividendos_recebidos_e_receita_fora_da_operacao():
+    c = CONTAS["1.5.01"]
+    assert c["natureza"] == "RESULTADO" and c["grupo"] == "1"
+    assert MAPA_PADRAO.get("Dividendos Recebidos") == "1.5.01"
+
+
+def test_aporte_tem_as_duas_pontas_e_nenhuma_e_transferencia():
+    """Sai da conta da BWS como 9.3.03/9.3.04 e entra na conta da obra como
+    9.3.07 — o mesmo dinheiro, fora da DRE nas duas pontas."""
+    entra = CONTAS["9.3.07"]
+    assert entra["natureza"] == "FLUXO"
+    assert "9.3.03" in entra["uso"] and "9.3.04" in entra["uso"]
+    assert "9.3.07" in CONTAS["9.3.03"]["uso"] and "9.3.07" in CONTAS["9.3.04"]["uso"]
+
+
+def test_toda_conta_explica_quando_usar():
+    """Pedido do dono: o plano é o manual do operador financeiro. Conta sem
+    explicação é conta que cada um usa do seu jeito."""
+    curtas = [c for c, v in CONTAS.items() if len(v["uso"].strip()) < 60]
+    assert curtas == [], f"contas sem explicação de uso: {curtas}"

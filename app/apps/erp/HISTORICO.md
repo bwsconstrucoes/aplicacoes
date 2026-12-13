@@ -30,6 +30,12 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 13/12/2026 (tarde) — Botão "Pagamento devolvido" e contas 1.5.01 / 9.3.07 (chat ERP · Financeiro)
+
+Atravessa áreas sem migração: `routes.py` (rota
+`POST /erp/api/titulos/<id>/pagamento-devolvido`), `templates/erp_titulos.html`
+(o botão), `core/titulos/receber.py` (três tipos novos de movimentação). Detalhe em `HISTORICO_FINANCEIRO.md`, 13/12 tarde.
+
 ## 13/12/2026 — Plano financeiro sem "obra × sede" e sugestões na Sincronia OMIE (chat ERP · Financeiro)
 
 Atravessa áreas: **migração 146** (colunas em `sincronia_omie_vinculos` e
