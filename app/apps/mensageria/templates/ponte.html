@@ -80,7 +80,7 @@ async function carregarPonte(){
       sit = `<div class="aviso erro">A ponte está ligada, mas a biblioteca do WhatsApp não carregou neste servidor:
              ${escapar(p.erro_biblioteca)}</div>`;
     else if (p.ativa)
-      sit = `<div class="aviso ok">A ponte está <b>ativa</b> neste servidor. Endereço da ponte:
+      sit = `<div class="aviso ok">A ponte está <b>ativa</b> neste servidor. Endereço para usar no lugar do Z-API:
              <code>${escapar(p.endereco)}</code></div>`;
     else if (!p.ligada_no_ambiente)
       sit = `<div class="aviso alerta">A ponte está <b>desligada</b>. Para ligar, ponha a variável
@@ -190,13 +190,10 @@ function mostrarSenha(titulo, r){
   els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>${escapar(titulo)}</h3></div>
     <div class="aviso alerta" style="margin-top:0">Anote a senha agora: ela <b>não aparece de novo</b>. Se perder, gere outra
       (a anterior deixa de valer).</div>
-    <div class="cartao-dica" style="margin-top:0">Endereço, instância e senha são a <b>chave de uso</b> deste número:
-      é com elas que outro sistema (uma automação, o Make no futuro) manda mensagem por ele. Para usar o número
-      só por esta tela, <b>não precisa fazer nada com elas</b>.</div>
     <table class="tabela"><tbody>
-      <tr><td>Endereço da ponte</td><td><code>${escapar(r.endereco)}</code></td></tr>
-      <tr><td>Instância</td><td><code>${escapar(r.instancia)}</code></td></tr>
-      <tr><td>Senha</td><td><code>${escapar(r.token)}</code></td></tr>
+      <tr><td>Endereço (<code>ZAPI_BASE_URL</code>)</td><td><code>${escapar(r.endereco)}</code></td></tr>
+      <tr><td>Instância (<code>ZAPI_INSTANCE_ID</code>)</td><td><code>${escapar(r.instancia)}</code></td></tr>
+      <tr><td>Senha (<code>ZAPI_API_TOKEN</code>)</td><td><code>${escapar(r.token)}</code></td></tr>
     </tbody></table></div>`;
 }
 
