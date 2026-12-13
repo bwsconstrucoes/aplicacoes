@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (noite, 3) — ENSAIO DA SICREDI LC QUEBRAVA COM "PAGAMENTO DUPLICADO" — no ramo, AGUARDA O "PODE" (sem migração)
+### 13/12/2026 (noite, 3) — ENSAIO DA SICREDI LC QUEBRAVA COM "PAGAMENTO DUPLICADO" — ✔ PUBLICADO em 13/12 (sem migração)
 
 Pedido escrito dele (ensaio falhou 3× às 14h40: `uq_pagamento_por_parcela`,
 parcela 45, TED de R$ 895,24 em 08/06/2026). Três itens, feitos em fila.
@@ -72,7 +72,7 @@ publicação — a publicação das 14h28 disparou a rodada "perdida". Agora só
 janela das 6h40 às 7h (antes das batidas do ponto); perdeu, fica para o dia
 seguinte ou para a tela. Não há mais rodada automática fora da hora.
 
-### 13/12/2026 (noite, 2) — PIPEFY EM LOTE NA SINCRONIA — no ramo, AGUARDA O "PODE" (sem migração)
+### 13/12/2026 (noite, 2) — PIPEFY EM LOTE NA SINCRONIA — ✔ PUBLICADO em 13/12 (sem migração)
 
 Ele: *"como é que vai ser as chamadas de API do Pipefy? O ideal é que não seja
 uma por uma."* Não era: a busca de anexos da sincronia fazia UMA chamada por
