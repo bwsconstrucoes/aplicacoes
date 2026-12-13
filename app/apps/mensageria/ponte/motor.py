@@ -31,7 +31,6 @@ from typing import Any, Callable, Optional, Protocol
 logger = logging.getLogger("mensageria.ponte.motor")
 
 SCHEMA_SESSOES = "ponte_sessoes"
-CONEXOES_SESSOES = 3
 # Espera entre religadas quando a conexão cai por erro (segundos): 30 s, 1 min,
 # 2 min, 5 min… e fica em 5 min. O whatsmeow já religa sozinho as quedas
 # comuns de rede; isto aqui é para quando a própria conexão estoura.
@@ -182,11 +181,12 @@ def url_das_sessoes() -> str:
     if not url:
         raise RuntimeError("DATABASE_URL não definida: a ponte precisa do banco para guardar as sessões")
     url = re.sub(r"^postgres(ql)?(\+\w+)?://", "postgres://", url)
-    # pool_max_conns: a biblioteca abre um pool próprio de conexões; sem teto,
-    # ela poderia disputar o banco com o ERP (que tem 10). Três bastam para
-    # guardar chaves e sessões de vários números.
-    return (f"{url}{'&' if '?' in url else '?'}search_path={SCHEMA_SESSOES}"
-            f"&pool_max_conns={CONEXOES_SESSOES}")
+    # ⚠️ NADA DE `pool_max_conns` AQUI (defeito de 13/12/2026, primeira subida no
+    # Render): o motor fala com o Postgres pelo driver `lib/pq`, que manda todo
+    # parâmetro desconhecido do endereço ao banco como configuração — e o
+    # Postgres recusou ("unrecognized configuration parameter pool_max_conns").
+    # O `search_path` passa porque É uma configuração do Postgres.
+    return f"{url}{'&' if '?' in url else '?'}search_path={SCHEMA_SESSOES}"
 
 
 # ---------------------------------------------------------------------------

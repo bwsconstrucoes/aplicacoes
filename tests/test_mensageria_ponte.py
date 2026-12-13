@@ -148,10 +148,12 @@ def test_timestamp_em_milissegundos():
 
 
 def test_url_das_sessoes_vai_para_o_schema_proprio(monkeypatch):
+    # Só parâmetros que o PostgreSQL conhece: o driver repassa tudo ao banco, e o
+    # "pool_max_conns" derrubou a primeira subida no Render (13/12/2026).
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:s@h:5432/erp")
-    assert motor.url_das_sessoes() == "postgres://u:s@h:5432/erp?search_path=ponte_sessoes&pool_max_conns=3"
+    assert motor.url_das_sessoes() == "postgres://u:s@h:5432/erp?search_path=ponte_sessoes"
     monkeypatch.setenv("DATABASE_URL", "postgres://u:s@h/erp?sslmode=require")
-    assert motor.url_das_sessoes() == "postgres://u:s@h/erp?sslmode=require&search_path=ponte_sessoes&pool_max_conns=3"
+    assert motor.url_das_sessoes() == "postgres://u:s@h/erp?sslmode=require&search_path=ponte_sessoes"
 
 
 def test_formato_zapi_do_repasse_e_o_que_o_chatbot_le():
