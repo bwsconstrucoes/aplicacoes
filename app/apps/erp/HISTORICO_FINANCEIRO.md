@@ -37,6 +37,51 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 13/12/2026 (noite, 8) — O DIAGNÓSTICO DA SICREDI LC, OBRAS DA CONTA, TARIFA NA BAIXA — ⏳ NO RAMO (sem migração)
+
+**O que o diagnóstico real mostrou** (o CSV que ele mandou, depois das correções de hoje):
+
+- Os cerca de 160 avisos viraram 3 casos: 1 pagamento por outra conta, 1 diferença de R$ 13 e 1 recebimento
+  sem obra. O resto era a contagem em dobro e a conta prevista.
+- Por obra, a Sicredi LC movimentou cerca de R$ 21 mi. ESCPE18, CRECHESUAPE, ESCPLANALTO e ESCALFREDAO
+  somam R$ 19,9 mi. A ESCGUARUJA, a quinta obra dela, tem R$ 191 mil. Mais oito obras somam cerca de R$ 20 mil.
+
+**O que ele respondeu**, e cada resposta virou uma regra:
+
+1. *"As obras que digo realmente são as 5 (PE18, Suape, Planalto, Alfredão e Guarujá). As demais é errado
+   (…) foi pago errado. Isso aí a gente precisa de destaque para depois ver como é que a gente faz essa
+   compensação."*
+   - O cartão "Obras que entram inteiras" virou **"Obras desta conta"**, com as mesmas regras, mais uma.
+   - **A regra nova:** o que a conta pagou para obra FORA da lista aparece no diagnóstico como
+     "Pago por esta conta para obra que NÃO é dela — a compensar". Vem por obra, com as SPs, e entra na planilha.
+   - No resumo por obra, essas obras levam a marca "não é obra desta conta".
+   - Lista vazia: nada se destaca.
+   - **Reusa a lista em vez de criar outra:** as obras da conta são as mesmas que ele quer fechar 100%.
+2. *"Esses R$ 13 a mais, na verdade foi tarifa (…) para pagamento de funcionário (SomaPay)."*
+   - Quando a baixa do OMIE passa do título em **até R$ 50**, a baixa fica com o valor do título.
+   - A diferença vira uma **movimentação TARIFA** (6.2.01), na mesma conta e no mesmo dia, na obra principal
+     do rateio do título. O extrato e a conferência continuam batendo.
+   - O vínculo é `TAR|…`, que a limpeza dos movimentos sem título não toca.
+   - Acima de R$ 50 continua sendo aviso, porque aí é pagamento em dobro, não tarifa.
+   - Só vale para conta a pagar. **O limite de R$ 50 foi escolha minha**, e ele pode mudar.
+3. *"Esse recebimento sem obra (…) tem que ficar tipo pendente."* Já está assim: ele está na lista
+   "Sem centro de custo" e não entra até a obra ser dita.
+4. **O título de R$ 2,1 mi (SP1446742305, Leonardo Arruda Costa):**
+   - **Os R$ 1.647.962,93 saídos da Sicredi LC são DEVOLUÇÃO ao parceiro**, feita em cerca de 5
+     transferências.
+   - **Os R$ 500 mil** foram pagos por ele "de outra forma". No OMIE, isso foi lançado pela conta improvisada
+     **"Distribuição"**, que ele chama de gambiarra e que foi usada em muitas situações diferentes.
+   - **A causa da confusão:** o parceiro pagou cerca de 40 contas da obra, e a devolução foi em 5
+     transferências que não casam com elas.
+   - **Proposta feita (NÃO construída, esperando o "pode" e duas respostas): conta de acerto com o parceiro.**
+     - Não é conta bancária: não tem extrato, não entra na conciliação nem no caixa.
+     - Uma conta por PARCEIRO, não por obra. Cada lançamento nela leva a sua obra pelo rateio, então serve a
+       uma ou a várias obras.
+     - O que ele pagou pela obra é saída dela, com fornecedor, categoria e obra de verdade.
+     - A devolução da BWS e o que ele recebeu em nome da obra são entradas.
+     - O saldo é o acerto: ele deve à obra, ou a obra deve a ele. As 40 contas e as 5 transferências não
+       precisam casar uma a uma, porque o saldo fecha.
+
 ### 13/12/2026 (noite, 7) — O QUE DECIDE É A CONTA DA BAIXA, NÃO A PREVISTA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **O pedido:** *"Uma coisa que não importa (…) o que importa é conta de baixa e/ou centro de custo,

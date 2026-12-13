@@ -979,3 +979,51 @@ def test_diagnostico_sem_obra_mostra_o_que_foi_recebido(cenario):
     d = so.diagnostico(s, cenario["id"])
     item = next(i for i in d["sem_obra"] if i["sp"] == "SP79501")
     assert item["pago"] == pytest.approx(900)
+
+
+def test_pago_a_mais_pouco_vira_tarifa_na_obra_do_titulo(cenario):
+    """SP1473033735 (13/12): título de 15.716,89 pago com 15.729,89 — "foi tarifa"."""
+    s = cenario["s"]
+    s.execute(text("INSERT INTO categorias (codigo, descricao, natureza, ativo) "
+                   "VALUES ('6.2.01', 'Tarifas', 'RESULTADO', true) ON CONFLICT DO NOTHING"))
+    _titulo_com_baixas(s, 8001, "SP80001", 1000, [], status="PAGO")
+    _baixa(s, 8001, _pago_em(), 1013)
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert not [a for a in r["avisos"] if "SP80001" in a], r["avisos"]
+    t = _titulo(s, "SP80001")
+    assert t["status"] == "PAGO"
+    assert [Decimal(p[2]) for p in _parcelas_de(s, "SP80001")] == [Decimal("1000.00")]
+    tar = s.execute(text("SELECT valor, obra_id FROM movimentacoes WHERE tipo = 'TARIFA' "
+                         "AND descricao LIKE '%SP80001%'")).all()
+    assert [(Decimal(v), o) for v, o in tar] == [(Decimal("13.00"), cenario["obra"].id)]
+    # rodar de novo não duplica, e a conferência bate
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert s.execute(text("SELECT count(*) FROM movimentacoes WHERE descricao LIKE '%SP80001%'")).scalar() == 1
+    conf = so.conferencia(s, cenario["id"])
+    assert sum(l["omie_sai"] for l in conf["linhas"]) == pytest.approx(
+        sum(l["erp_sai"] for l in conf["linhas"]))
+
+
+def test_pago_a_mais_muito_continua_aviso(cenario):
+    s = cenario["s"]
+    _titulo_com_baixas(s, 8002, "SP80002", 1000, [], status="PAGO")
+    _baixa(s, 8002, _pago_em() - timedelta(days=3), 1000)
+    _baixa(s, 8002, _pago_em(), 400)
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert [a for a in r["avisos"] if "SP80002" in a]
+    assert not s.execute(text("SELECT 1 FROM movimentacoes WHERE descricao LIKE '%SP80002%'")).first()
+
+
+def test_diagnostico_destaca_o_pago_para_obra_que_nao_e_da_conta(cenario):
+    """13/12: "As demais é errado (…) a gente precisa de destaque para depois ver
+    como é que a gente faz essa compensação." A conta é da obra piloto (D1)."""
+    s = cenario["s"]
+    _titulo_extra(s, 8101, "2.01.01", "SP81001", dep="D6", cdesdep="ESCABREU")
+    _baixa(s, 8101, _pago_em(), 200)
+    d = so.diagnostico(s, cenario["id"])
+    fora = {g["obra"]: g for g in d["fora_das_obras_da_conta"]}
+    assert list(fora) == ["ESCABREU"]
+    assert fora["ESCABREU"]["total"] == pytest.approx(200)
+    assert [i["sp"] for i in fora["ESCABREU"]["itens"]] == ["SP81001"]
+    obras = {o["obra"]: o for o in d["por_obra"]}
+    assert obras["ESCABREU"]["fora_da_conta"] and not obras["Obra piloto"]["fora_da_conta"]

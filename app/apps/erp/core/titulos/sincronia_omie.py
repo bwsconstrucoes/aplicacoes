@@ -957,7 +957,8 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
         registrar_evento(s, "titulo", titulo_id, "CATEGORIA_ESCOLHIDA", {
             "categoria_omie": dp["REVISAR"][cod_cat], "categoria_id": escolha["categoria_id"],
             "como": escolha["origem"], "motivo": escolha["motivo"]}, None)
-    _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r, sp=sp, quitado=quitado)
+    _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r, sp=sp, quitado=quitado,
+            natureza=t["natureza"])
     _ajustar_situacao(s, titulo_id, quitado, cancelado)
     r["titulos_atualizados" if v else "titulos_novos"] += 1
 
@@ -1120,8 +1121,12 @@ def _acertar_parcelas(s: Session, titulo_id: int, liquido: Decimal, venc: Option
         s.flush()
 
 
+LIMITE_TARIFA = Decimal("50.00")   # pago a mais até isto = tarifa; acima, é erro a conferir
+
+
 def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, Any]],
-            forma: str, r: dict[str, Any], *, sp: str = "", quitado: bool = False) -> None:
+            forma: str, r: dict[str, Any], *, sp: str = "", quitado: bool = False,
+            natureza: str = "P") -> None:
     """As baixas do título como o OMIE as tem — as que sumiram lá saem daqui,
     menos as já conciliadas no ERP (essas viram aviso).
 
@@ -1145,6 +1150,20 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
             continue
         chave = f"{codigo}|{dia}|{pago}|{m.get('ncodcc') or ''}"
         desejadas[chave] = {"dia": dia, "pago": pago, "cc": m.get("ncodcc")}
+    # PAGO A MAIS, POUCO: é TARIFA (13/12/2026 — o dono, sobre R$ 13 num título de
+    # R$ 15.716,89: "foi tarifa (…) para pagamento de funcionário"). A baixa fica
+    # com o valor do título e a diferença sai como tarifa, na mesma conta e dia,
+    # na obra do título — o extrato continua batendo. Acima do limite, é erro e
+    # vira aviso ("mais baixas do que o título comporta").
+    tarifa = None
+    excesso = sum((d["pago"] for d in desejadas.values()), Decimal("0")) - Decimal(liquido_omie)
+    if natureza != "R" and desejadas and _CENT <= excesso <= LIMITE_TARIFA:
+        ult_chave, ult = max(desejadas.items(), key=lambda kv: (kv[1]["dia"], kv[1]["pago"]))
+        del desejadas[ult_chave]
+        resto = ult["pago"] - excesso
+        if resto > 0:
+            desejadas[f"{codigo}|{ult['dia']}|{resto}|{ult['cc'] or ''}"] = {**ult, "pago": resto}
+        tarifa = {"dia": ult["dia"], "valor": excesso, "cc": ult["cc"]}
     linhas = s.execute(text(
         "SELECT chave_omie, erp_id, assinatura FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' "
         "AND chave_omie LIKE :p"), {"p": f"{codigo}|%"}).all()
@@ -1229,6 +1248,45 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
         _gravar_vinculo(s, "BAIXA", chave, p.id, cfg["id"], chave)
         r["baixas_novas"] += 1
     _acertar_parcelas(s, titulo_id, liquido, None, quitado=quitado)
+    _tarifa_da_baixa(s, cfg, titulo_id, codigo, tarifa, r, sp=rot)
+
+
+def _tarifa_da_baixa(s: Session, cfg, titulo_id: int, codigo: int, tarifa: Optional[dict[str, Any]],
+                     r: dict[str, Any], *, sp: str) -> None:
+    """A tarifa que o OMIE pôs DENTRO da baixa vira movimentação própria. O
+    vínculo é "TAR|…" — fica fora da limpeza dos movimentos sem título."""
+    from app.apps.erp.db.models.financeiro import Movimentacao
+    chave = f"TAR|{codigo}|{tarifa['dia']}|{tarifa['valor']}|{tarifa['cc'] or ''}" if tarifa else None
+    for c, mov_id in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
+                                    "WHERE tipo = 'MOVIMENTO' AND chave_omie LIKE :p"),
+                               {"p": f"TAR|{codigo}|%"}).all():
+        if c == chave:
+            return                               # já está como deve
+        conc = s.execute(text("SELECT extrato_saida_id FROM movimentacoes WHERE id = :i"),
+                         {"i": mov_id}).scalar()
+        if conc:
+            r["avisos"].append(f"{sp}: a tarifa da baixa mudou no OMIE, mas a antiga já está "
+                               "conciliada no ERP — confira.")
+            continue
+        s.execute(text("DELETE FROM movimentacoes WHERE id = :i"), {"i": mov_id})
+        s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE tipo = 'MOVIMENTO' AND chave_omie = :c"),
+                  {"c": c})
+    if not tarifa:
+        return
+    conta = cfg["conta_bancaria_id"] if tarifa["cc"] == cfg["codigo_omie_cc"] \
+        else _contas_ligadas(s).get(int(tarifa["cc"] or 0))
+    if not conta:
+        return
+    obra = s.execute(text("SELECT obra_id FROM rateios WHERE titulo_id = :t ORDER BY valor DESC LIMIT 1"),
+                     {"t": titulo_id}).scalar()
+    cat = s.execute(text("SELECT id FROM categorias WHERE codigo = '6.2.01' AND ativo")).scalar()
+    mov = Movimentacao(tipo="TARIFA", conta_origem_id=conta, sentido="SAIDA", valor=tarifa["valor"],
+                       data_movimento=tarifa["dia"], categoria_id=cat, obra_id=obra,
+                       descricao=f"Tarifa paga junto com {sp} (diferença a mais na baixa do OMIE)"[:500])
+    s.add(mov)
+    s.flush()
+    _gravar_vinculo(s, "MOVIMENTO", chave, mov.id, cfg["id"], chave)
+    r["tarifas_na_baixa"] = r.get("tarifas_na_baixa", 0) + 1
 
 
 def _ajustar_situacao(s: Session, titulo_id: int, quitado: bool, cancelado: bool) -> None:
@@ -1366,7 +1424,7 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
         r["movimentos_atualizados" if v else "movimentos_novos"] += 1
     for l in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
                             "WHERE tipo = 'MOVIMENTO' AND conta_id = :c"), {"c": cfg["id"]}).all():
-        if l[0] in vistos:
+        if l[0] in vistos or l[0].startswith("TAR|"):     # tarifa da baixa: é do título
             continue
         conc = s.execute(text("SELECT extrato_saida_id, extrato_entrada_id FROM movimentacoes "
                               "WHERE id = :i"), {"i": l[1]}).first()
@@ -1530,11 +1588,20 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
     def nome_conta(c) -> str:
         return nomes_omie.get(c) or (f"conta {c} do OMIE" if c else "(sem conta)")
 
-    def obras_do(cod) -> list[tuple[str, Decimal]]:
+    def obras_do(cod) -> list[tuple[str, Decimal, Optional[str]]]:
         linhas = rateios.get(cod) or []
         total = sum((_dec(r.get("nperdep")) for r in linhas), Decimal("0")) or Decimal("100")
         return [((r.get("cdesdep") or r.get("ccoddep") or "(sem nome)").strip(),
-                 _dec(r.get("nperdep")) / total) for r in linhas] or [("(sem departamento)", Decimal("1"))]
+                 _dec(r.get("nperdep")) / total, str(r.get("ccoddep") or ""))
+                for r in linhas] or [("(sem departamento)", Decimal("1"), None)]
+
+    # As obras DESTA conta (13/12/2026, dono, sobre a Sicredi LC: "as obras que
+    # digo, realmente são as 5 (…) As demais é errado (…) Se foi pago alguma
+    # coisa nessa conta, foi pago errado. Isso aí a gente precisa de destaque
+    # para depois ver como é que faz essa compensação.") — é a lista "Obras
+    # desta conta" (as que entram inteiras). Lista vazia: nada se destaca.
+    da_conta = {str(o["codigo_dep"]) for o in obras_inteiras(s, conta_id)}
+    fora_da_conta: dict[str, dict[str, Any]] = {}
 
     outras: dict[Any, dict[str, Any]] = {}
     acima, sem_obra = [], []
@@ -1564,7 +1631,14 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
         tot["pago_aqui"] += aqui
         tot["pago_fora"] += fora
         tot["em_aberto"] += aberto
-        for nome, fr in obras:
+        for nome, fr, cod_dep in obras:
+            if da_conta and cod_dep and cod_dep not in da_conta and aqui > 0:
+                g = fora_da_conta.setdefault(nome, {"obra": nome, "total": Decimal("0"), "itens": []})
+                g["total"] += aqui * fr
+                g["itens"].append({**base, "pago": float((aqui * fr).quantize(_CENT)),
+                                   "dia": max((_data(m["ddtpagamento"]).isoformat() for m in pernas
+                                               if m.get("ncodcc") == cc and _data(m["ddtpagamento"])),
+                                              default=None)})
             o = por_obra.setdefault(nome, {"titulos": Decimal("0"), "valor": Decimal("0"),
                                            "pago_aqui": Decimal("0"), "pago_fora": Decimal("0"),
                                            "em_aberto": Decimal("0")})
@@ -1586,7 +1660,9 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
             g["itens"].append({**base, "pago": float(_dec(m["nvalpago"])),
                                "dia": dia.isoformat() if dia else None})
         if aqui + fora > liquido + Decimal("0.10"):
-            acima.append({**base, "pago": float(aqui + fora), "linhas": [
+            acima.append({**base, "pago": float(aqui + fora),
+                          "vira_tarifa": nat == "pagar" and aqui + fora - liquido <= LIMITE_TARIFA,
+                          "linhas": [
                 {"dia": (_data(m.get("ddtpagamento")) or date.min).isoformat(),
                  "valor": float(_dec(m.get("nvalpago"))), "conta": nome_conta(m.get("ncodcc")),
                  "liquidado": m.get("cliquidado") or ""} for m in movs.get(cod, [])
@@ -1614,8 +1690,13 @@ def diagnostico(s: Session, conta_id: int) -> dict[str, Any]:
         "totais": {k: (float(v) if isinstance(v, Decimal) else v) for k, v in tot.items()},
         "pagos_por_outra_conta": sorted((fechar(g) for g in outras.values()), key=lambda g: -g["total"]),
         "pagamento_acima_do_titulo": acima,
+        "fora_das_obras_da_conta": sorted(
+            ({**g, "total": float(g["total"]), "itens": sorted(g["itens"], key=lambda i: i["sp"])}
+             for g in fora_da_conta.values()), key=lambda g: -g["total"]),
+        "obras_da_conta": sorted(da_conta),
         "sem_obra": sem_obra,
-        "por_obra": sorted(({"obra": k, **{c: float(v) for c, v in o.items()}}
+        "por_obra": sorted(({"obra": k, "fora_da_conta": k in fora_da_conta,
+                             **{c: float(v) for c, v in o.items()}}
                             for k, o in por_obra.items()), key=lambda o: -o["valor"]),
         "obras_inteiras": [{**o, "desde": o["desde"].isoformat() if o["desde"] else None}
                            for o in obras_inteiras(s, conta_id)],

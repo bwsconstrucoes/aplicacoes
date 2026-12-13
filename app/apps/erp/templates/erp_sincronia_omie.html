@@ -216,22 +216,23 @@ async function carregarDetalhe(){
 // ---------------------------------------------------------------------------
 function desenharObras(d){
   if (!D.disponivel.obras_inteiras) {
-    els("s-obras").innerHTML = `<div class="cartao-cab"><h3>Obras que entram inteiras</h3></div>
+    els("s-obras").innerHTML = `<div class="cartao-cab"><h3>Obras desta conta</h3></div>
       <div class="aviso alerta">Falta a atualização do banco (148). Peça a um administrador para apertar
       <b>Aplicar atualizações do banco</b> em Configurações.</div>`;
     return;
   }
   const ja = new Set(d.obras_inteiras.map(o => o.codigo_dep));
-  els("s-obras").innerHTML = `<div class="cartao-cab"><h3>Obras que entram inteiras</h3>
-      <small>além do que passou por esta conta, TODOS os títulos destas obras — de qualquer conta</small></div>
-    <div class="cartao-dica">Use para fechar uma obra 100%. O pagamento que saiu de outra conta entra no ERP na conta
-      ligada a ela; se a conta ainda não estiver ligada, o título espera (aparece em "Contas do OMIE" na tradução).
+  els("s-obras").innerHTML = `<div class="cartao-cab"><h3>Obras desta conta</h3>
+      <small>as obras cujo dinheiro é esta conta — entram INTEIRAS, de qualquer conta</small></div>
+    <div class="cartao-dica">Todos os títulos destas obras entram, mesmo os pagos por outra conta (o pagamento entra na
+      conta ligada a ela; sem conta ligada, o título espera). E o que <b>esta conta pagou para obra fora da lista</b>
+      aparece destacado no diagnóstico, como pagamento pela conta errada, a compensar.
       Retirar uma obra não apaga o que já entrou.</div>
     <table><tbody>${d.obras_inteiras.map(o => `<tr><td><b>${escapar(o.descricao || o.codigo_dep)}</b>
         <small>(${escapar(o.codigo_dep)})</small></td>
       <td>${o.desde ? "desde " + dataBR(o.desde) : "desde o início"}</td>
       <td><button class="btn secundario" data-retirar="${escapar(o.codigo_dep)}">Retirar</button></td></tr>`).join("")
-      || "<tr><td>Nenhuma — esta sincronia traz só o que passou pela conta.</td></tr>"}</tbody></table>
+      || "<tr><td>Nenhuma — esta sincronia traz só o que passou pela conta, e nada é destacado como pago para obra errada.</td></tr>"}</tbody></table>
     <div class="form-grade" style="margin-top:8px">
       <div class="campo"><label>Obra (departamento no OMIE)</label><select id="s-obra-dep">
         <option value="">— escolher —</option>${d.departamentos_omie.filter(x => !ja.has(x.codigo)).map(x =>
@@ -279,7 +280,7 @@ function desenharSemCentro(lista){
     <div class="cartao-dica">Diga de qual obra (ou da sede) é cada um. Vale para as próximas rodadas e fica registrado quem
       definiu. A <b>sugestão</b> vem do próprio credor: para onde ele foi nos outros títulos do OMIE.
       Estão aqui os pagos por esta conta e os <b>ainda sem pagamento</b> de qualquer conta — a conta prevista do OMIE não
-      vale. Definida a obra, o título entra pela sincronia que tem essa obra em "Obras que entram inteiras".</div>
+      vale. Definida a obra, o título entra pela sincronia que tem essa obra em "Obras desta conta".</div>
     <div class="acoes" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       ${sugeridos.length ? `<button class="btn" id="cc-sugestoes">Confirmar as ${sugeridos.length} sugestões</button>` : ""}
       <span>Marcados vão para</span> <select id="cc-lote" style="max-width:320px"><option value="">— escolher —</option>${opcoes(null)}</select>
@@ -506,26 +507,37 @@ function desenharDiagnostico(d){
       precisa estar ligada a uma conta do ERP — ou o lançamento no OMIE estava errado e deve ser corrigido lá.</div>
     ${d.pagos_por_outra_conta.map(g => grupoConta(g, true)).join("") || "<p>Nenhum.</p>"}
 
-    <h4 style="margin-top:14px">2 · Pagamento maior que o título (${d.pagamento_acima_do_titulo.length})</h4>
+    <h4 style="margin-top:14px">2 · Pago por esta conta para obra que NÃO é dela
+      ${(d.fora_das_obras_da_conta || []).length ? `<span style="color:var(--vermelho)">— ${moeda(d.fora_das_obras_da_conta.reduce((a, g) => a + g.total, 0))} a compensar</span>` : ""}</h4>
+    <div class="cartao-dica">${(d.obras_da_conta || []).length
+      ? "Obras fora da lista \"Obras desta conta\" que receberam dinheiro daqui: foi pago pela conta errada. Fica aqui para a compensação."
+      : "Inclua as obras desta conta (no alto da tela) para o ERP apontar o que foi pago para outras."}</div>
+    ${(d.fora_das_obras_da_conta || []).map(g => `<details style="margin:6px 0"><summary><b>${escapar(g.obra)}</b> —
+        <b style="color:var(--vermelho)">${moeda(g.total)}</b> · ${g.itens.length} título(s)</summary>
+      ${tabelaItens(g.itens, true)}</details>`).join("") || ((d.obras_da_conta || []).length ? "<p>Nenhum.</p>" : "")}
+
+    <h4 style="margin-top:14px">3 · Pagamento maior que o título (${d.pagamento_acima_do_titulo.length})</h4>
     <div class="cartao-dica">Mesmo depois de descontar as linhas repetidas do OMIE, saiu mais dinheiro do que o título
       vale: pagamento em dobro, juros não lançados ou baixa errada. Cada linha mostra os movimentos do OMIE.</div>
     ${d.pagamento_acima_do_titulo.map(i => `<details style="margin:4px 0"><summary>${escapar(i.sp)} ·
-        ${escapar(i.credor || "")} · ${escapar(i.obra)} — título ${moeda(i.valor)}, pago ${moeda(i.pago)}</summary>
+        ${escapar(i.credor || "")} · ${escapar(i.obra)} — título ${moeda(i.valor)}, pago ${moeda(i.pago)}
+        ${i.vira_tarifa ? ` · <span class="etiqueta">a diferença (${moeda(i.pago - i.valor)}) entra como tarifa</span>` : ""}</summary>
       <table style="margin-left:14px"><tbody>${i.linhas.map(l => `<tr><td>${dataBR(l.dia)}</td>
         <td class="direita dados">${moeda(l.valor)}</td><td>${escapar(l.conta)}</td>
         <td>${l.liquidado === "S" ? "baixa consolidada" : l.liquidado === "N" ? "previsão" : "saída do banco"}</td></tr>`).join("")}
       </tbody></table></details>`).join("") || "<p>Nenhum.</p>"}
 
-    <h4 style="margin-top:14px">3 · Sem obra no OMIE (${d.sem_obra.length})</h4>
+    <h4 style="margin-top:14px">4 · Sem obra no OMIE (${d.sem_obra.length})</h4>
     ${d.sem_obra.length ? tabelaItens(d.sem_obra, false) : "<p>Nenhum.</p>"}
 
-    <h4 style="margin-top:14px">4 · Por obra</h4>
+    <h4 style="margin-top:14px">5 · Por obra</h4>
     <div class="cartao-dica">Por que aparecem várias obras: esta conta pagou ou recebeu por todas elas. Título rateado
       entre obras entra em cada uma pela sua parte.</div>
     <div class="tabela-rolagem"><table><thead><tr><th>Obra (departamento no OMIE)</th><th class="direita">Títulos</th>
       <th class="direita">Valor</th><th class="direita">Pago por esta conta</th>
       <th class="direita">Pago por outras</th><th class="direita">Em aberto</th></tr></thead>
-      <tbody>${d.por_obra.map(o => `<tr><td>${escapar(o.obra)}</td>
+      <tbody>${d.por_obra.map(o => `<tr><td>${escapar(o.obra)}${o.fora_da_conta
+        ? ' <span class="etiqueta" style="color:var(--vermelho)">não é obra desta conta</span>' : ""}</td>
         <td class="direita dados">${Math.round(o.titulos * 10) / 10}</td><td class="direita dados">${moeda(o.valor)}</td>
         <td class="direita dados">${moeda(o.pago_aqui)}</td>
         <td class="direita dados" style="${o.pago_fora > 0.01 ? "color:var(--vermelho);font-weight:700" : ""}">${moeda(o.pago_fora)}</td>
@@ -540,7 +552,8 @@ function baixarDiagnostico(){
   const add = (grupo, conta, i) => linhas.push([grupo, conta, i.sp, i.natureza, i.credor || "", i.obra,
     i.dia || "", num(i.valor), num(i.pago)]);
   d.pagos_por_outra_conta.forEach(g => g.itens.forEach(i => add("Pago por outra conta", g.nome, i)));
-  d.pagamento_acima_do_titulo.forEach(i => add("Pagamento maior que o título", "", i));
+  (d.fora_das_obras_da_conta || []).forEach(g => g.itens.forEach(i => add("Pago para obra que não é desta conta (a compensar)", "", i)));
+  d.pagamento_acima_do_titulo.forEach(i => add(i.vira_tarifa ? "Pago a mais — diferença vira tarifa" : "Pagamento maior que o título", "", i));
   d.sem_obra.forEach(i => add("Sem obra no OMIE", "", i));
   linhas.push([]);
   linhas.push(["Por obra", "", "", "", "", "Obra", "", "Valor", "Pago por esta conta", "Pago por outras", "Em aberto"]);

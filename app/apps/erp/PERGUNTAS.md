@@ -4005,6 +4005,10 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - De qual obra é a tarifa / o rendimento X? *(movimentacoes.obra_id — obrigatório desde 13/12/2026
   para tarifa, rendimento e aporte em obra)* — ⚠️ transferência não tem obra, de propósito
 - ❌ AINDA NÃO: "o que já está gravado no ERP sem centro de custo?" — não há lista pronta
+- Quanto a conta X pagou para obras que não são dela, e quais SPs? *(Sincronia › diagnóstico, grupo 2
+  "a compensar"; depende da lista "Obras desta conta")* — ⚠️ lista vazia = nada destacado
+- Quais tarifas entraram embutidas em baixa do OMIE? *(movimentações TARIFA com descrição "Tarifa paga
+  junto com SP…"; até R$ 50 por título)*
 - A conta X do OMIE é qual conta no ERP? *(`contas_bancarias.codigo_omie`; evento CONTA_OMIE_LIGADA)*
 - Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
   tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*
