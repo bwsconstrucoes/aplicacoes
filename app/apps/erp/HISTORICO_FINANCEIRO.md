@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (noite, 7) — O QUE DECIDE É A CONTA DA BAIXA, NÃO A PREVISTA — ⏳ NO RAMO (sem migração)
+### 13/12/2026 (noite, 7) — O QUE DECIDE É A CONTA DA BAIXA, NÃO A PREVISTA — ✔ PUBLICADO em 13/12 (sem migração)
 
 **O pedido:** *"Uma coisa que não importa (…) o que importa é conta de baixa e/ou centro de custo,
 para todos os aspectos."*
