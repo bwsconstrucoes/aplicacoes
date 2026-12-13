@@ -78,6 +78,7 @@ function desenhar(){
       <div id="s-andamento"></div>
       <div id="s-resultado"></div></div>
     <div class="cartao" id="s-traducao"></div>
+    <div class="cartao" id="s-revisar"></div>
     <div class="cartao" id="s-conferencia"></div>
     <div class="cartao" id="s-rodadas"></div>
     <div class="cartao"><div class="cartao-cab"><h3>O corte</h3>
@@ -190,22 +191,40 @@ async function carregarDetalhe(){
   try {
     const d = await api(`/erp/api/sincronia-omie/${ATUAL}`);
     desenharTraducao(d.traducao); desenharConferencia(d.conferencia); desenharRodadas(d.rodadas);
+    desenharRevisar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
 function desenharTraducao(t){
-  const linha = (tipo, x, opcoes) => `<tr><td><code>${escapar(x.codigo)}</code> ${escapar(x.descricao || "")}
-      <small>(${x.quantos})</small></td>
-    <td><select data-tipo="${tipo}" data-codigo="${escapar(x.codigo)}"><option value="">— ainda sem tradução —</option>
-      ${opcoes.map(o => `<option value="${o.id}" ${o.id === x.erp_id ? "selected" : ""}>${escapar(o.rotulo)}</option>`).join("")}
-    </select></td></tr>`;
+  // Sugestão (13/12/2026): vem marcada e NÃO vale até ser confirmada — o
+  // select mostra a conta sugerida, mas a rodada só usa o que foi gravado.
+  const linha = (tipo, x, opcoes) => {
+    const escolhido = x.erp_id || x.sugerido_id;
+    const marca = x.erp_id ? ""
+      : x.sugerido_id ? `<span class="etiqueta" style="background:var(--amarelo-claro,#fff4cc)" title="${escapar(x.sugerido_como || "")}">sugerido</span>`
+      : x.sem_conta ? `<small style="color:var(--texto-fraco)">${escapar(x.sem_conta)}</small>` : "";
+    const revisar = x.revisar ? ` <span class="etiqueta" title="Esta categoria do OMIE vira mais de uma conta no ERP: os títulos entram na conta escolhida e vão para a fila 'revisar categoria'.">1:N · revisar</span>` : "";
+    return `<tr><td><code>${escapar(x.codigo)}</code> ${escapar(x.descricao || "")}
+      <small>(${x.quantos})</small>${revisar}</td>
+    <td><select data-tipo="${tipo}" data-codigo="${escapar(x.codigo)}" ${x.erp_id ? "" : 'data-pendente="1"'}
+        style="max-width:360px${x.sugerido_id && !x.erp_id ? ";border-color:var(--amarelo,#d9a400)" : ""}">
+      <option value="">— ainda sem tradução —</option>
+      ${opcoes.map(o => `<option value="${o.id}" title="${escapar(o.dica || "")}" ${o.id === escolhido ? "selected" : ""}>${escapar(o.rotulo)}</option>`).join("")}
+    </select> ${marca}</td></tr>`;
+  };
   const cats = D.categorias.map(c => ({id: c.id, rotulo: `${c.codigo} · ${c.descricao}`}));
-  const obras = D.obras.map(o => ({id: o.id, rotulo: rotuloObra(o)}));
-  const faltam = t.categorias.filter(x => !x.erp_id).length + t.departamentos.filter(x => !x.erp_id).length;
+  // Só a sigla no select; o nome comprido da obra fica na dica (tooltip).
+  const obras = D.obras.map(o => ({id: o.id, rotulo: (o.codigo || o.nome || "").trim(), dica: rotuloObra(o)}));
+  const todas = [...t.categorias, ...t.departamentos];
+  const faltam = todas.filter(x => !x.erp_id).length;
+  const sugeridas = todas.filter(x => !x.erp_id && x.sugerido_id).length;
   els("s-traducao").innerHTML = `<div class="cartao-cab"><h3>3 · A tradução OMIE → ERP</h3>
-      <small>${faltam ? `<b style="color:var(--vermelho)">${faltam} sem tradução</b> — os títulos delas não entram` : "tudo traduzido"}</small></div>
+      <small>${faltam ? `<b style="color:var(--vermelho)">${faltam} sem tradução</b>` +
+        (sugeridas ? ` (${sugeridas} com sugestão)` : "") + " — os títulos delas não entram" : "tudo traduzido"}</small></div>
     <div class="cartao-dica">O plano de contas do OMIE e o do ERP não são iguais. Diga, uma vez, para onde vai cada
-      categoria e cada departamento (obra) que esta conta usa. Vale para as próximas rodadas.</div>
+      categoria e cada departamento (obra) que esta conta usa. Vale para as próximas rodadas.
+      O que vem marcado <b>sugerido</b> é o palpite do ERP — só vale depois de confirmado.</div>
+    ${sugeridas ? `<div class="acoes"><button class="btn" id="s-confirmar-sugestoes">Confirmar todas as sugestões (${sugeridas})</button></div>` : ""}
     <h4>Categorias</h4><table><tbody>${t.categorias.map(x => linha("CATEGORIA", x, cats)).join("") || "<tr><td>—</td></tr>"}</tbody></table>
     <h4>Departamentos (obras)</h4><table><tbody>${t.departamentos.map(x => linha("DEPARTAMENTO", x, obras)).join("") || "<tr><td>—</td></tr>"}</tbody></table>`;
   document.querySelectorAll("#s-traducao select").forEach(sel => sel.addEventListener("change", async () => {
@@ -214,6 +233,52 @@ function desenharTraducao(t){
       await api("/erp/api/sincronia-omie/depara", {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({tipo: sel.dataset.tipo, codigo_omie: sel.dataset.codigo, erp_id: +sel.value})});
       sel.style.borderColor = "var(--verde)";
+      delete sel.dataset.pendente;
+      const m = sel.parentElement.querySelector(".etiqueta"); if (m) m.remove();
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  }));
+  const bc = els("s-confirmar-sugestoes");
+  if (bc) bc.addEventListener("click", async () => {
+    if (!confirm(`Gravar as ${sugeridas} sugestões como tradução? Fica registrado quem confirmou.`)) return;
+    bc.disabled = true;
+    try {
+      const r = await api(`/erp/api/sincronia-omie/${ATUAL}/confirmar-sugestoes`, {method: "POST"});
+      aviso("mensagem", `${r.confirmadas} tradução(ões) confirmada(s).`, "ok");
+      await carregarDetalhe();
+    } catch(e){ aviso("mensagem", e.message, "erro"); bc.disabled = false; }
+  });
+}
+
+async function desenharRevisar(){
+  const filtro = (els("s-revisar-filtro") || {}).value || "";
+  let lista = [];
+  try { lista = (await api(`/erp/api/sincronia-omie/${ATUAL}/revisar?categoria=${encodeURIComponent(filtro)}`)).titulos; }
+  catch(e){ els("s-revisar").innerHTML = ""; return; }
+  const grupos = [...new Set(lista.map(x => x.categoria_omie))];
+  const cats = D.categorias;
+  els("s-revisar").innerHTML = `<div class="cartao-cab"><h3>Revisar categoria</h3>
+      <small>${lista.length ? `<b>${lista.length}</b> título(s)` : "nada a revisar"}</small></div>
+    <div class="cartao-dica">Categorias do OMIE que no ERP viram mais de uma conta (Serviços de Terceiros, Alimentação,
+      Ferramentas…). O título entrou na conta padrão; escolha a certa. A escolha vale para as próximas rodadas.</div>
+    <label class="rotulo">Categoria do OMIE <select id="s-revisar-filtro"><option value="">todas</option>
+      ${grupos.map(g => `<option value="${escapar((g || "").split(" · ")[0])}" ${filtro && (g || "").startsWith(filtro) ? "selected" : ""}>${escapar(g || "")}</option>`).join("")}
+    </select></label>
+    <div class="tabela-rolagem"><table><thead><tr><th>SP</th><th>Credor</th><th>Competência</th>
+      <th class="direita">Valor</th><th>Conta</th></tr></thead><tbody>
+      ${lista.map(x => `<tr><td>${escapar(x.numero_sp)}<br><small>${escapar(x.descricao || "")}</small></td>
+        <td>${escapar(x.credor || "")}</td><td>${escapar((x.competencia || "").slice(0, 7))}</td>
+        <td class="direita dados">${moeda(x.valor_bruto)}</td>
+        <td><select data-titulo="${x.id}" style="max-width:320px">
+          ${cats.map(c => `<option value="${c.id}" ${c.codigo === x.conta_codigo ? "selected" : ""}>${escapar(c.codigo + " · " + c.descricao)}</option>`).join("")}
+        </select> <button class="btn btn-secundario" data-ok="${x.id}">Confirmar</button></td></tr>`).join("")}
+    </tbody></table></div>`;
+  els("s-revisar-filtro").addEventListener("change", desenharRevisar);
+  document.querySelectorAll("#s-revisar [data-ok]").forEach(b => b.addEventListener("click", async () => {
+    const sel = document.querySelector(`#s-revisar select[data-titulo="${b.dataset.ok}"]`);
+    try {
+      await api(`/erp/api/sincronia-omie/revisar/${b.dataset.ok}`, {method: "POST",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({categoria_id: +sel.value})});
+      b.closest("tr").remove();
     } catch(e){ aviso("mensagem", e.message, "erro"); }
   }));
 }

@@ -108,7 +108,13 @@ def disponivel(s: Session) -> dict[str, bool]:
         return s.execute(text(
             "SELECT 1 FROM information_schema.tables WHERE table_schema = :s "
             "AND table_name = :t"), {"s": schema, "t": tabela}).first() is not None
-    return {"migracao": existe("public", "sincronia_omie_contas"),
+    # A 146 (fila "revisar categoria") entra na mesma conta: sem ela a tela
+    # diz que falta a atualização, em vez de cair no meio de uma rodada.
+    revisao = s.execute(text(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' "
+        "AND table_name = 'sincronia_omie_vinculos' AND column_name = 'revisar_categoria'"
+    )).first() is not None
+    return {"migracao": existe("public", "sincronia_omie_contas") and revisao,
             "copia_do_omie": existe("painel", "titulos") and existe("painel", "movimentos")}
 
 
@@ -208,10 +214,19 @@ def _depara(s: Session) -> dict[str, dict[str, int]]:
         m["DEPARTAMENTO"][str(l[1])] = l[0]
     for l in s.execute(text("SELECT tipo, codigo_omie, erp_id FROM sincronia_omie_depara")).all():
         m[l[0]][str(l[1])] = l[2]
+    # Categorias do OMIE que viram MAIS DE UMA conta: o título entra na conta
+    # padrão e vai para a fila "revisar categoria" (decisão do dono, 13/12/2026).
+    from app.apps.erp.core.cadastros import depara
+    m["REVISAR"] = {}
+    if s.execute(text("SELECT to_regclass('painel.cat')")).scalar():
+        for cod, nome in s.execute(text("SELECT codigo, descricao FROM painel.cat")).all():
+            if depara.eh_um_para_varios(nome or ""):
+                m["REVISAR"][str(cod)] = nome
     return m
 
 
-def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario) -> None:
+def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario,
+                   *, veio_de_sugestao: bool = False) -> None:
     tipo = (tipo or "").upper()
     if tipo not in ("CATEGORIA", "DEPARTAMENTO"):
         raise ErroValidacao("Tradução inválida.")
@@ -219,11 +234,17 @@ def definir_depara(s: Session, tipo: str, codigo_omie: str, erp_id: int, usuario
     if not s.execute(text(f"SELECT 1 FROM {tabela} WHERE id = :i"), {"i": int(erp_id)}).first():
         raise ErroValidacao("Escolha para onde vai no ERP.")
     s.execute(text("""
-        INSERT INTO sincronia_omie_depara (tipo, codigo_omie, erp_id, definido_por)
-        VALUES (:t, :c, :e, :u)
+        INSERT INTO sincronia_omie_depara (tipo, codigo_omie, erp_id, definido_por, veio_de_sugestao)
+        VALUES (:t, :c, :e, :u, :v)
         ON CONFLICT (tipo, codigo_omie) DO UPDATE SET erp_id = EXCLUDED.erp_id,
-               definido_por = EXCLUDED.definido_por, definido_em = now()"""),
-        {"t": tipo, "c": str(codigo_omie), "e": int(erp_id), "u": getattr(usuario, "id", None)})
+               definido_por = EXCLUDED.definido_por, definido_em = now(),
+               veio_de_sugestao = EXCLUDED.veio_de_sugestao"""),
+        {"t": tipo, "c": str(codigo_omie), "e": int(erp_id), "u": getattr(usuario, "id", None),
+         "v": bool(veio_de_sugestao)})
+    if not veio_de_sugestao:
+        registrar_evento(s, "sincronia_omie", 0, "TRADUCAO_DEFINIDA",
+                         {"tipo": tipo, "codigo_omie": str(codigo_omie), "erp_id": int(erp_id)},
+                         getattr(usuario, "id", None))
 
 
 # ---------------------------------------------------------------------------
@@ -456,6 +477,11 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
     sp = str(t.get("numero_documento") or "").strip() or f"OMIE-{codigo}"
     rot = f"{sp} ({'a receber' if t['natureza'] == 'R' else 'a pagar'}, {_dec(t.get('valor_documento'))})"
     cat_id = dp["CATEGORIA"].get(str(t.get("codigo_categoria") or ""))
+    v = _vinculo(s, "TITULO", chave)
+    if v and v.get("categoria_revisada_id"):
+        # Alguém já revisou a conta deste título (categoria 1:N do OMIE): a
+        # escolha dele vale, e a rodada não volta para a conta padrão.
+        cat_id = v["categoria_revisada_id"]
     deps = [(dp["DEPARTAMENTO"].get(str(x.get("ccoddep") or "")), x) for x in rateio]
     falta = []
     if not cat_id:
@@ -493,13 +519,18 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
               "movs": [(m.get("ddtpagamento"), str(m.get("nvalpago")), m.get("ncodcc"),
                         m.get("cliquidado")) for m in movs]}
     ass = _assinatura(desejo)
-    v = _vinculo(s, "TITULO", chave)
     if v and v["assinatura"] == ass:
         r["titulos_iguais"] += 1
         return
     titulo_id = _gravar_titulo(s, cfg, v["erp_id"] if v else None, t, desejo, liquido, total_ret,
                                ret, venc, emissao, deps, solicitante)
     _gravar_vinculo(s, "TITULO", chave, titulo_id, cfg["id"], ass)
+    cod_cat = str(t.get("codigo_categoria") or "")
+    s.execute(text("""UPDATE sincronia_omie_vinculos
+                         SET revisar_categoria = :r, categoria_omie = :n
+                       WHERE tipo = 'TITULO' AND chave_omie = :c"""),
+              {"r": cod_cat in dp.get("REVISAR", {}), "c": chave,
+               "n": f"{cod_cat} · {dp.get('REVISAR', {}).get(cod_cat) or ''}".strip(" ·")})
     _baixas(s, cfg, titulo_id, codigo, movs, desejo["forma"], r)
     _ajustar_situacao(s, titulo_id, quitado, cancelado)
     r["titulos_atualizados" if v else "titulos_novos"] += 1
@@ -890,9 +921,31 @@ def rodadas(s: Session, conta_id: int, limite: int = 15) -> list[dict[str, Any]]
                                {"c": conta_id, "n": limite}).mappings().all()]
 
 
+def _sigla(texto: str) -> str:
+    """A sigla de uma obra para comparar com o departamento do OMIE: sem
+    maiúsculas, sem acento e sem o que vem depois de " · " (o nome comprido)."""
+    from app.apps.erp.core.cadastros.depara import normalizar
+    return normalizar((texto or "").split(" · ")[0])
+
+
+def _sugestao_de_obra(obras: list[tuple[int, str]], descricao: str) -> Optional[int]:
+    alvo = _sigla(descricao)
+    if not alvo:
+        return None
+    achadas = [i for i, cod in obras if _sigla(cod) == alvo]
+    return achadas[0] if len(achadas) == 1 else None      # duas iguais = não chuta
+
+
 def pendencias_de_traducao(s: Session, conta_id: int) -> dict[str, list[dict[str, Any]]]:
-    """As categorias e os departamentos do OMIE que esta conta usa e que o ERP
-    ainda não sabe traduzir — com quantos títulos cada um trava."""
+    """As categorias e os departamentos do OMIE que esta conta usa — com a
+    tradução gravada (erp_id) ou, na falta dela, a SUGESTÃO do ERP.
+
+    Sugestão é só sugestão (13/12/2026, decisão do dono): aparece na tela
+    marcada, e NÃO vale para gravar título até ser confirmada — a regra "nada
+    pela metade" continua. Ela vem do de-para que o ERP já tem (mapa padrão,
+    código do OMIE, apelidos, nome parecido) e, para obra, da sigla igual ao
+    departamento do OMIE."""
+    from app.apps.erp.core.cadastros import depara
     cfg = _conta(s, conta_id)
     dp = _depara(s)
     cc = cfg["codigo_omie_cc"]
@@ -910,10 +963,99 @@ def pendencias_de_traducao(s: Session, conta_id: int) -> dict[str, list[dict[str
             ON t.codigo_lancamento_omie = r.codigo_lancamento_omie
          WHERE t.id_conta_corrente = :cc AND r.ccoddep IS NOT NULL
          GROUP BY r.ccoddep ORDER BY count(*) DESC"""), {"cc": cc}).mappings().all()
-    return {
-        "categorias": [{**dict(c), "erp_id": dp["CATEGORIA"].get(str(c["codigo"]))} for c in cats],
-        "departamentos": [{**dict(d), "erp_id": dp["DEPARTAMENTO"].get(str(d["codigo"]))}
-                          for d in deps]}
+    obras = [(l[0], l[1]) for l in s.execute(text("SELECT id, codigo FROM obras")).all()]
+
+    def categoria(x) -> dict[str, Any]:
+        linha = {**dict(x), "erp_id": dp["CATEGORIA"].get(str(x["codigo"])),
+                 "revisar": str(x["codigo"]) in dp["REVISAR"],
+                 "sugerido_id": None, "sugerido_como": None, "sem_conta": None}
+        if not linha["erp_id"]:
+            sug = depara.sugerir(s, x["descricao"] or "", str(x["codigo"]))
+            linha.update(sugerido_id=sug["categoria_id"], sugerido_como=sug["como"],
+                         sem_conta=sug["sem_conta"])
+        return linha
+
+    def departamento(x) -> dict[str, Any]:
+        linha = {**dict(x), "erp_id": dp["DEPARTAMENTO"].get(str(x["codigo"])),
+                 "sugerido_id": None, "sugerido_como": None, "sem_conta": None}
+        if not linha["erp_id"]:
+            linha["sugerido_id"] = _sugestao_de_obra(obras, x["descricao"] or "")
+            linha["sugerido_como"] = "sigla da obra" if linha["sugerido_id"] else None
+        return linha
+
+    return {"categorias": [categoria(x) for x in cats],
+            "departamentos": [departamento(x) for x in deps]}
+
+
+def confirmar_sugestoes(s: Session, conta_id: int, usuario) -> dict[str, Any]:
+    """Grava como tradução TODAS as sugestões que estão na tela desta conta.
+    Registra na auditoria o que foi confirmado — uma linha por tradução."""
+    p = pendencias_de_traducao(s, conta_id)
+    feitas = []
+    for tipo, lista in (("CATEGORIA", p["categorias"]), ("DEPARTAMENTO", p["departamentos"])):
+        for x in lista:
+            if x["erp_id"] or not x["sugerido_id"]:
+                continue
+            definir_depara(s, tipo, str(x["codigo"]), int(x["sugerido_id"]), usuario,
+                           veio_de_sugestao=True)
+            feitas.append({"tipo": tipo, "codigo_omie": str(x["codigo"]),
+                           "descricao_omie": x.get("descricao"), "erp_id": int(x["sugerido_id"]),
+                           "como": x["sugerido_como"]})
+    if feitas:
+        registrar_evento(s, "sincronia_omie", conta_id, "SUGESTOES_CONFIRMADAS",
+                         {"quantas": len(feitas), "traducoes": feitas},
+                         getattr(usuario, "id", None))
+    return {"confirmadas": len(feitas), "traducoes": feitas}
+
+
+def a_revisar(s: Session, conta_id: int, categoria_omie: str = "") -> list[dict[str, Any]]:
+    """A fila "revisar categoria": títulos que entraram na conta PADRÃO de uma
+    categoria do OMIE que vira mais de uma conta no ERP, e ninguém revisou."""
+    filtro = "AND v.categoria_omie LIKE :f" if categoria_omie else ""
+    linhas = s.execute(text(f"""
+        SELECT t.id, t.numero_sp, t.descricao, t.valor_bruto, t.competencia,
+               c.codigo AS conta_codigo, c.descricao AS conta_descricao,
+               f.razao_social AS credor, v.categoria_omie
+          FROM sincronia_omie_vinculos v
+          JOIN titulos t ON t.id = v.erp_id
+          JOIN categorias c ON c.id = t.categoria_id
+          LEFT JOIN fornecedores f ON f.id = t.fornecedor_id
+         WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.revisar_categoria
+           AND v.categoria_revisada_id IS NULL {filtro}
+         ORDER BY v.categoria_omie, t.competencia DESC, t.numero_sp"""),
+        {"c": conta_id, "f": f"{categoria_omie}%"}).mappings().all()
+    return [{**dict(l), "valor_bruto": float(l["valor_bruto"] or 0),
+             "competencia": l["competencia"].isoformat() if l["competencia"] else None}
+            for l in linhas]
+
+
+def revisar_categoria(s: Session, titulo_id: int, categoria_id: int, usuario) -> dict[str, Any]:
+    """A conta certa de um título da fila. Vale daqui em diante: a próxima
+    rodada usa esta conta, não a padrão (manter a padrão também é revisar)."""
+    v = s.execute(text("""SELECT v.chave_omie, t.categoria_id FROM sincronia_omie_vinculos v
+                            JOIN titulos t ON t.id = v.erp_id
+                           WHERE v.tipo = 'TITULO' AND v.erp_id = :t"""),
+                  {"t": int(titulo_id)}).first()
+    if v is None:
+        raise ErroValidacao("Este título não veio da Sincronia OMIE.")
+    nova = s.execute(text("SELECT codigo, descricao FROM categorias WHERE id = :i AND ativo"),
+                     {"i": int(categoria_id)}).first()
+    if nova is None:
+        raise ErroValidacao("Escolha uma conta ativa do plano.")
+    antiga = v[1]
+    s.execute(text("""UPDATE sincronia_omie_vinculos
+                         SET categoria_revisada_id = :c, revisada_por = :u, revisada_em = now()
+                       WHERE tipo = 'TITULO' AND erp_id = :t"""),
+              {"c": int(categoria_id), "u": getattr(usuario, "id", None), "t": int(titulo_id)})
+    s.execute(text("UPDATE titulos SET categoria_id = :c WHERE id = :t"),
+              {"c": int(categoria_id), "t": int(titulo_id)})
+    s.execute(text("UPDATE rateios SET categoria_id = :c WHERE titulo_id = :t AND categoria_id = :a"),
+              {"c": int(categoria_id), "t": int(titulo_id), "a": antiga})
+    registrar_evento(s, "titulo", int(titulo_id), "CATEGORIA_REVISADA",
+                     {"de_id": antiga, "para": f"{nova[0]} · {nova[1]}",
+                      "motivo": "categoria do OMIE que vira mais de uma conta no ERP"},
+                     getattr(usuario, "id", None))
+    return {"ok": True, "conta": f"{nova[0]} · {nova[1]}"}
 
 
 def encerrar(s: Session, conta_id: int, usuario) -> dict[str, Any]:

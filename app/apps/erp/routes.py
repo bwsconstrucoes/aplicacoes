@@ -4246,6 +4246,54 @@ def api_sincronia_omie_depara():
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/confirmar-sugestoes", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_confirmar_sugestoes(conta_id: int):
+    """Grava como tradução todas as sugestões da tela desta conta (auditado)."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.confirmar_sugestoes(s, conta_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/revisar", methods=["GET"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_a_revisar(conta_id: int):
+    """A fila "revisar categoria" desta conta; `?categoria=` filtra pelo código do OMIE."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "titulos": so.a_revisar(
+                s, conta_id, (request.args.get("categoria") or "").strip())})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/revisar/<int:titulo_id>", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_revisar(titulo_id: int):
+    """A conta certa de um título da fila "revisar categoria"."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            r = so.revisar_categoria(s, titulo_id, int(d.get("categoria_id") or 0), usuario)
+            s.commit()
+            return jsonify(r)
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/api/sincronia-omie/<int:conta_id>/rodar", methods=["POST"])
 @login_obrigatorio
 @permissao("importar")
@@ -5438,6 +5486,21 @@ def api_instalar_plano():
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao instalar plano financeiro")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/config/plano/previa", methods=["GET"])
+@login_obrigatorio
+@permissao("configurar")
+def api_previa_do_plano():
+    """O que reinstalar o plano vai fazer com as contas que saem — sem fazer.
+    Conta os títulos de cada uma (direto e pelo rateio) ANTES de aplicar."""
+    from app.apps.erp.core.cadastros.plano_padrao import previa_das_aposentadorias
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "contas": previa_das_aposentadorias(s)})
+    except Exception as e:
+        logger.exception("ERP: falha na prévia do plano")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 

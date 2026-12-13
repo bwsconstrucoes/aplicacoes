@@ -331,31 +331,25 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
         ("3.2.04", "Fretes, carretos e transporte de material", "RESULTADO", True, [FRE, EXC],
          "Frete, carreto e transporte de material até a obra, com CT-e ou nota "
          "do transportador."),
-        ("3.2.05", "Material p/ Limpeza", "RESULTADO", True, [SRV, MAT, EXC],
-         "Material e serviço de limpeza DA OBRA e do canteiro, inclusive a "
-         "limpeza final de entrega. A limpeza da sede vai em 5.1.05."),
+        # 3.2.05 (limpeza) e 3.2.07 (segurança) SAÍRAM em 13/12/2026: viraram
+        # 5.1.05 e 5.1.06, uma conta só para obra e sede — quem separa é o rateio.
         ("3.2.06", "Alimentação de equipe em obra", "RESULTADO", True, [SRV, FFX, REE],
          "Fornecimento terceirizado de refeições no canteiro."),
-        ("3.2.07", "Segurança e vigilância de obra", "RESULTADO", True, [SRV],
-         "Vigilância e portaria do canteiro. A da sede vai em 5.1.06."),
     ]),
     ("3", "Custos de obra", "3.3", "Locações", [
         ("3.3.01", "Locação de Máquinas, Veículos e Equipamentos", "RESULTADO", True, [LOC],
          "Conta GENÉRICA de locação. Use quando o mesmo contrato junta máquina, "
          "veículo e equipamento num aluguel só, ou quando o item não couber nas "
-         "específicas: máquina pesada em 3.3.02, veículo em 3.3.03, imóvel de "
-         "apoio em 3.3.04, equipamento de obra em 3.3.06. Exige contrato "
-         "vigente."),
+         "específicas: máquina pesada em 3.3.02, veículo em 3.3.03, equipamento "
+         "de obra em 3.3.06. Imóvel (casa de apoio, alojamento, galpão, sede) "
+         "vai em 5.1.01. Exige contrato vigente."),
         ("3.3.02", "Locação de Máquinas Pesadas", "RESULTADO", True, [LOC],
          "Escavadeira, retroescavadeira, pá-carregadeira, rolo compactador, "
          "guindaste e motoniveladora — com operador ou por hora-máquina."),
         ("3.3.03", "Locação de Veículos", "RESULTADO", True, [LOC],
          "Caminhão, caminhonete, van e carro alugados por mês ou por diária."),
-        ("3.3.04", "Locação de imóveis para obra (canteiro/alojamento)",
-         "RESULTADO", True, [LOC],
-         "É AQUI que entra a CASA DE APOIO À OBRA: alojamento, barracão, "
-         "galpão e terreno de canteiro. Não em 5.1.01, que é o aluguel da "
-         "sede da empresa."),
+        # 3.3.04 (imóvel para obra) SAIU em 13/12/2026: virou 5.1.01, uma
+        # conta só para o aluguel da obra e da sede — quem separa é o rateio.
         # 3.3.06 substituiu a antiga 3.3.05 ("Locação de andaimes, escoramentos
         # e formas") em 10/09/2026: é o nome que a planilha de insumos da BWS
         # usa, e ele cobre também betoneira, gerador e compactador, que na
@@ -365,13 +359,14 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "compactador, gerador, martelete, bomba, container. Máquina pesada "
          "vai em 3.3.02; veículo, em 3.3.03."),
     ]),
+    # 13/12/2026 — OBRA × SEDE DEIXOU DE SER SEPARADO NO PLANO (decisão do
+    # dono). A mesma despesa tinha duas contas, "da obra" e "da sede"; agora
+    # tem UMA, no grupo 5, e quem diz de quem é a despesa é o CENTRO DE CUSTO
+    # do rateio (a sede tem o seu). Saíram daqui: 3.4.01 (água e energia),
+    # 3.4.02 (combustível), 3.4.06 (taxas e ART/RRT) e 3.4.08 (fundo fixo).
+    # O custo da obra continua certo porque é somado PELO RATEIO, em todos os
+    # grupos — não pelo grupo 3.
     ("3", "Custos de obra", "3.4", "Despesas indiretas de obra", [
-        ("3.4.01", "Água e energia da obra", "RESULTADO", True, [CON, EXC],
-         "Conta de concessionária do canteiro. A da sede vai em 5.1.02."),
-        ("3.4.02", "Combustível de veículos e máquinas em obra",
-         "RESULTADO", True, [MAT, FFX, REE],
-         "Diesel, gasolina e arla de veículo e máquina A SERVIÇO DA OBRA. "
-         "Combustível do administrativo vai em 5.3.02."),
         ("3.4.03", "EPI (Equipamento de Proteção Individual)", "RESULTADO", True, [MAT, SRV],
          "Capacete, bota, luva, óculos, protetor, cinto e o fardamento da "
          "equipe de obra."),
@@ -382,20 +377,11 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "RESULTADO", True, [MAT, SRV, EXC],
          "Montagem e desmontagem do canteiro, tapume, placa de obra, ligação "
          "provisória e transporte de equipe para a mobilização."),
-        ("3.4.06", "Taxas, licenças e ART/RRT da obra", "RESULTADO", True, [GUI, EXC],
-         "Taxa de alvará, licença ambiental, habite-se e a ART/RRT do "
-         "responsável técnico DESTA obra — que é custo da obra. A ANUIDADE do "
-         "CREA/CAU da empresa e do profissional é administrativa e vai em "
-         "5.2.04."),
         ("3.4.07", "Seguros da obra (risco de engenharia, garantia)",
          "RESULTADO", True, [SRV, EXC],
          "Seguro ligado a ESTA obra: risco de engenharia, garantia de execução, "
          "responsabilidade civil da obra. Seguro de frota e patrimônio da "
          "empresa vai em 6.2.03."),
-        ("3.4.08", "Fundo fixo da obra — prestação de contas", "RESULTADO", True, [FFX],
-         "Reembolso ao administrativo da obra mediante prestação de contas com os "
-         "comprovantes anexados. Item de valor relevante e com nota própria deve ser "
-         "lançado na sua conta específica; o fundo fixo cobre a miudeza do canteiro."),
     ]),
     # ------------------------------------------------- 3.5 REDUÇÕES DE CUSTO
     # Nasceu em 10/09/2026. Estas três contas estavam em 1.2 como "outras
@@ -411,8 +397,10 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Não estorne o lançamento da compra — as duas linhas ficam no histórico.",
          True),
         ("3.5.02", "Estorno de despesas", "RESULTADO", True, [EXC, REE],
-         "Devolução de valor pago a maior, serviço cancelado com dinheiro de "
-         "volta, cobrança indevida ressarcida. ABATE o custo do período.",
+         "Devolução de valor pago a maior, desconto, cobrança indevida "
+         "ressarcida — a despesa EXISTIU e parte dela voltou. ABATE o custo do "
+         "período. Pagamento que voltou porque a despesa NÃO aconteceu (o banco "
+         "estornou, o fornecedor não tinha o material) vai em 9.1.04.",
          True),
         ("3.5.03", "Reembolso de custas e despesas processuais",
          "RESULTADO", True, [EXC, REE],
@@ -460,12 +448,13 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
 
     # ------------------------------------------------- 5 DESPESAS ADMINISTRATIVAS
     ("5", "Despesas administrativas", "5.1", "Estrutura", [
-        ("5.1.01", "Aluguel e condomínio da sede", "RESULTADO", True, [LOC],
-         "Aluguel, condomínio e IPTU do ESCRITÓRIO. Casa de apoio à obra, "
-         "alojamento, barracão ou terreno de canteiro NÃO entram aqui: vão em "
-         "3.3.04."),
-        ("5.1.02", "Água e energia da sede", "RESULTADO", True, [CON],
-         "Concessionária do escritório. A da obra vai em 3.4.01."),
+        ("5.1.01", "Aluguéis e condomínios", "RESULTADO", True, [LOC],
+         "Aluguel, condomínio e IPTU de IMÓVEL: o escritório, a casa de apoio à "
+         "obra, o alojamento, o barracão, o galpão e o terreno de canteiro. "
+         "Vale para a obra e para a sede: quem separa é o centro de custo do rateio. Máquina, veículo e equipamento alugados vão em 3.3."),
+        ("5.1.02", "Água e energia", "RESULTADO", True, [CON, EXC],
+         "Conta de concessionária de água e de energia, do canteiro ou do "
+         "escritório. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
         ("5.1.03", "Internet, telefonia e sistemas", "RESULTADO", True, [CON, SRV],
          "ASSINATURA MENSAL: link de internet, telefonia, plano de celular e "
          "sistema pago por mensalidade (nuvem, licença mensal). Compra de "
@@ -474,12 +463,12 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Reparo que MANTÉM o imóvel como está: conserto, troca de peça, "
          "pintura de manutenção, desentupimento. Reforma que VALORIZA o bem e "
          "aumenta a vida útil vai em 8.2.02."),
-        ("5.1.05", "Limpeza da sede", "RESULTADO", True, [SRV, MAT],
-         "Serviço e material de limpeza do escritório. A limpeza da obra e do "
-         "canteiro vai em 3.2.05."),
-        ("5.1.06", "Segurança e vigilância da sede", "RESULTADO", True, [SRV],
-         "Alarme, monitoramento e portaria do escritório. A do canteiro vai em "
-         "3.2.07."),
+        ("5.1.05", "Limpeza (material e serviço)", "RESULTADO", True, [SRV, MAT, EXC],
+         "Material e serviço de limpeza, inclusive a limpeza final de entrega "
+         "da obra. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
+        ("5.1.06", "Segurança e vigilância", "RESULTADO", True, [SRV],
+         "Vigilância, portaria, alarme e monitoramento, do canteiro ou do "
+         "escritório. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
     ]),
     ("5", "Despesas administrativas", "5.2", "Serviços profissionais", [
         ("5.2.01", "Contabilidade", "RESULTADO", True, [SRV], ""),
@@ -487,20 +476,23 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Honorários de advogado e assessoria. Custas do processo ressarcidas "
          "depois aparecem em 3.5.03."),
         ("5.2.03", "Auditoria e consultorias", "RESULTADO", True, [SRV], ""),
-        ("5.2.04", "Cartórios, CREA e taxas administrativas", "RESULTADO", True, [GUI, REE],
-         "Cartório, certidão, junta comercial e a ANUIDADE do CREA/CAU da "
-         "empresa e dos profissionais — que é despesa administrativa, não de "
-         "obra. A ART/RRT de uma obra específica vai em 3.4.06."),
+        ("5.2.04", "Cartórios, CREA, taxas, licenças e ART/RRT",
+         "RESULTADO", True, [GUI, REE, EXC],
+         "Cartório, certidão, junta comercial, anuidade do CREA/CAU, taxa de "
+         "alvará, licença ambiental, habite-se e a ART/RRT do responsável "
+         "técnico. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
     ]),
     ("5", "Despesas administrativas", "5.3", "Operação administrativa", [
-        ("5.3.10", "Fundo fixo administrativo — prestação de contas",
-         "RESULTADO", True, [FFX],
-         "Mesmo rito do fundo fixo de obra, para despesas miúdas da sede."),
+        ("5.3.10", "Fundo fixo — prestação de contas", "RESULTADO", True, [FFX],
+         "Reembolso a quem fez a despesa miúda, mediante prestação de contas "
+         "com os comprovantes anexados. Item de valor relevante e com nota "
+         "própria vai na sua conta específica; o fundo fixo cobre a miudeza. "
+         "Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
         ("5.3.01", "Material de Escritório", "RESULTADO", True, [MAT, FFX],
          "Papel, caneta, cartucho, impressão, pasta e miudeza do escritório."),
-        ("5.3.02", "Combustível administrativo", "RESULTADO", True, [MAT, FFX, REE],
-         "Combustível de veículo do administrativo e da diretoria. O de "
-         "veículo e máquina a serviço da obra vai em 3.4.02."),
+        ("5.3.02", "Combustíveis", "RESULTADO", True, [MAT, FFX, REE],
+         "Diesel, gasolina e arla de veículo e máquina, a serviço da obra ou do "
+         "administrativo. Vale para a obra e para a sede: quem separa é o centro de custo do rateio."),
         ("5.3.03", "Manutenção (Veículos e Máquinas)", "RESULTADO", True, [SRV, MAT],
          "Peça, óleo, pneu, revisão e serviço de oficina da frota e das "
          "máquinas. A COMPRA do veículo ou da máquina vai em 8.1.01."),
@@ -589,13 +581,24 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
         ("9.1.01", "Transferência entre contas da empresa", "FLUXO", True, [EXC],
          "Saída de uma conta e entrada em outra — não é despesa."),
         ("9.1.02", "Valores de terceiros recebidos e devolvidos", "FLUXO", True, [EXC],
-         "Dinheiro que caiu na NOSSA conta por engano e foi devolvido. A MESMA "
-         "conta registra as duas pontas: a entrada e a devolução. Saldo "
+         "Dinheiro que NÃO É NOSSO passando pela nossa conta: o que caiu por "
+         "engano e foi devolvido, e o recurso de terceiro que passa pela conta "
+         "a pedido dele (entra e sai igual, sem ser receita nem despesa). A "
+         "MESMA conta registra as duas pontas: a entrada e a saída. Saldo "
          "diferente de zero significa que alguma devolução ficou pendente."),
         ("9.1.03", "Pagamentos por conta errada e ressarcimentos", "FLUXO", True, [EXC],
          "Conta NOSSA paga pela conta bancária errada (a da outra empresa, a do "
          "sócio) e o ressarcimento feito depois. As duas pontas na mesma conta; "
          "saldo zero é o caso encerrado, saldo diferente de zero é pendência."),
+        # 13/12/2026 (decisão do dono). Não confundir com 3.5.02: lá a despesa
+        # EXISTIU e parte voltou (abatimento, entra na DRE); aqui a despesa
+        # NUNCA aconteceu, e o pagamento deixa de ser despesa.
+        ("9.1.04", "Pagamentos devolvidos", "FLUXO", True, [EXC],
+         "Pagamento que voltou porque a despesa não aconteceu (estorno do "
+         "banco, fornecedor devolveu). A MESMA conta registra as duas pontas: o "
+         "pagamento original é reclassificado para cá e a devolução entra aqui. "
+         "Saldo diferente de zero = devolução pendente. Abatimento de despesa "
+         "que existiu vai em 3.5.02."),
     ]),
     ("9", "Movimentações financeiras", "9.2", "Aplicações", [
         ("9.2.01", "Aplicação financeira — saída", "FLUXO", True, [EXC],
@@ -670,6 +673,22 @@ APELIDOS: dict[str, str] = {
     "Limpeza e copa da sede": "5.1.05",
     # contas que mudaram de código ao mudar de grupo
     "Locação de andaimes, escoramentos e formas": "3.3.06",
+    # 13/12/2026 — obra × sede viraram uma conta só (o rateio separa). Os
+    # nomes antigos das que FICARAM e das que SAÍRAM apontam para a que ficou.
+    "Aluguel e condomínio da sede": "5.1.01",
+    "Locação de imóveis para obra (canteiro/alojamento)": "5.1.01",
+    "Água e energia da sede": "5.1.02",
+    "Água e energia da obra": "5.1.02",
+    "Combustível administrativo": "5.3.02",
+    "Combustível de veículos e máquinas em obra": "5.3.02",
+    "Fundo fixo administrativo — prestação de contas": "5.3.10",
+    "Fundo fixo da obra — prestação de contas": "5.3.10",
+    "Cartórios, CREA e taxas administrativas": "5.2.04",
+    "Taxas, licenças e ART/RRT da obra": "5.2.04",
+    "Limpeza da sede": "5.1.05",
+    "Material p/ Limpeza": "5.1.05",
+    "Segurança e vigilância da sede": "5.1.06",
+    "Segurança e vigilância de obra": "5.1.06",
     "Devolução de material a fornecedor": "3.5.01",
     "Estorno de despesas": "3.5.02",
     "Reembolso de custas e despesas processuais": "3.5.03",
@@ -688,6 +707,10 @@ APELIDOS: dict[str, str] = {
 # antiga se reparte entre várias, e só uma pessoa pode dizer como. Nesse caso a
 # conta nunca é aposentada sozinha.
 # ---------------------------------------------------------------------------
+_OBRA_E_SEDE = ("A mesma despesa tinha uma conta 'da obra' e outra 'da sede'. "
+                "Agora é uma só, e quem diz de quem é a despesa é o centro de "
+                "custo do rateio — a sede tem o seu.")
+
 APOSENTADORIAS: dict[str, tuple[Optional[str], str]] = {
     "1.2.01": ("3.5.01", "Devolução de material não é receita: virou conta "
                          "redutora de custo, no grupo 3."),
@@ -708,7 +731,27 @@ APOSENTADORIAS: dict[str, tuple[Optional[str], str]] = {
     "3.3.05": ("3.3.06", "Substituída por 'Locação de Equipamentos', que é o "
                          "nome da planilha da BWS e cobre também betoneira, "
                          "gerador e compactador."),
+    # 13/12/2026 — obra × sede deixou de ser separado no plano (decisão do
+    # dono): o centro de custo do rateio diz de quem é a despesa.
+    "3.3.04": ("5.1.01", _OBRA_E_SEDE),
+    "3.4.01": ("5.1.02", _OBRA_E_SEDE),
+    "3.4.02": ("5.3.02", _OBRA_E_SEDE),
+    "3.4.08": ("5.3.10", _OBRA_E_SEDE),
+    "3.4.06": ("5.2.04", _OBRA_E_SEDE),
+    "3.2.05": ("5.1.05", _OBRA_E_SEDE),
+    "3.2.07": ("5.1.06", _OBRA_E_SEDE),
 }
+
+# Aposentadorias que o DONO JÁ DECIDIU remanejar, com lançamento e tudo.
+#
+# A regra geral continua de pé — conta com lançamento não some sozinha, é
+# relatada para alguém decidir. Para estas a decisão foi tomada (13/12/2026,
+# "se houver títulos, remaneje"): ao reinstalar o plano, os lançamentos vão
+# para o destino pelo `substituir_categoria` (título, rateio, item, movimento e
+# o que mais aponta para a conta), a conta antiga fica inativa apontando para o
+# destino, e o evento guarda quantos foram — o histórico da decisão fica.
+REMANEJAR_AO_APLICAR = frozenset({"3.3.04", "3.4.01", "3.4.02", "3.4.08",
+                                  "3.4.06", "3.2.05", "3.2.07"})
 
 
 def _tipos(lista: list[str]) -> list[TipoTitulo]:
@@ -776,23 +819,82 @@ def aplicar_plano(s: Session, usuario: Optional[Usuario] = None,
                     if (cat.descricao_uso or "") != (uso or ""):
                         cat.descricao_uso = uso or None
                         mudou = True
-                if not cat.tipos_permitidos and tipos:
-                    cat.tipos_permitidos = _tipos(tipos)
+                # Os tipos SÓ SE SOMAM: o que o plano diz entra, e o que alguém
+                # acrescentou na tela fica. Até 13/12/2026 isto só preenchia a
+                # lista vazia — e a conta que passou a aceitar mais tipos (a
+                # 5.2.04, ao receber a ART/RRT da 3.4.06) não os ganhava nunca.
+                atuais = [t.value if hasattr(t, "value") else str(t)
+                          for t in (cat.tipos_permitidos or [])]
+                faltam = [t for t in tipos if t not in atuais]
+                if faltam and (atuais or tipos):
+                    cat.tipos_permitidos = _tipos(atuais + faltam)
                     mudou = True
                 if mudou:
                     atualizadas.append(cod)
     s.flush()
 
+    remanejadas = _remanejar_decididas(s, usuario)
     aposentadas, pendentes = _aposentar(s)
     s.flush()
     registrar_evento(s, "categoria", 0, "PLANO_APLICADO",
                      {"criadas": len(criadas), "atualizadas": len(atualizadas),
                       "aposentadas": len(aposentadas),
+                      "remanejadas": remanejadas,
                       "pendentes_de_migracao": len(pendentes)},
                      usuario.id if usuario else None)
     return {"criadas": criadas, "atualizadas": atualizadas,
-            "aposentadas": aposentadas, "pendentes_de_migracao": pendentes,
+            "aposentadas": aposentadas, "remanejadas": remanejadas,
+            "pendentes_de_migracao": pendentes,
             "total_no_plano": ordem}
+
+
+def contar_lancamentos(s: Session, categoria_id: int) -> dict[str, int]:
+    """Quantos títulos usam a conta: direto (a conta do título), só pelo
+    rateio, e o total sem repetir. É a conta que o dono pede ANTES de remanejar."""
+    l = s.execute(text("""
+        SELECT COUNT(*) FILTER (WHERE t.categoria_id = :c),
+               COUNT(*) FILTER (WHERE t.categoria_id <> :c),
+               COUNT(*)
+          FROM titulos t
+         WHERE t.categoria_id = :c
+            OR EXISTS (SELECT 1 FROM rateios r WHERE r.titulo_id = t.id AND r.categoria_id = :c)
+    """), {"c": categoria_id}).first()
+    return {"direto": int(l[0] or 0), "so_no_rateio": int(l[1] or 0), "total": int(l[2] or 0)}
+
+
+def previa_das_aposentadorias(s: Session) -> list[dict[str, Any]]:
+    """O que a reinstalação do plano vai fazer com cada conta que sai — SEM
+    fazer. Serve para contar antes de aplicar."""
+    saida = []
+    for cod, (destino_cod, motivo) in APOSENTADORIAS.items():
+        cat = s.scalars(select(Categoria).where(Categoria.codigo == cod)).first()
+        if cat is None or cat.codigo != cod:
+            continue
+        saida.append({"codigo": cod, "descricao": cat.descricao, "ativa": bool(cat.ativo),
+                      "destino": destino_cod, "motivo": motivo,
+                      "remanejamento_decidido": cod in REMANEJAR_AO_APLICAR,
+                      **contar_lancamentos(s, cat.id)})
+    return saida
+
+
+def _remanejar_decididas(s: Session, usuario: Optional[Usuario]) -> list[dict[str, Any]]:
+    """As aposentadorias que o dono já mandou remanejar: leva os lançamentos
+    para o destino e aposenta a conta, mesmo com movimento."""
+    feitas = []
+    for cod in sorted(REMANEJAR_AO_APLICAR):
+        destino_cod = APOSENTADORIAS[cod][0]
+        origem = s.scalars(select(Categoria).where(Categoria.codigo == cod)).first()
+        destino = s.scalars(select(Categoria).where(Categoria.codigo == destino_cod)).first()
+        if (origem is None or origem.codigo != cod or not origem.ativo
+                or destino is None or destino.codigo != destino_cod):
+            continue
+        antes = contar_lancamentos(s, origem.id)
+        if antes["total"] == 0:
+            continue            # sem lançamento: a aposentadoria comum resolve
+        r = substituir_categoria(s, origem.id, destino.id, usuario)
+        feitas.append({"codigo": cod, "descricao": origem.descricao, "destino": destino_cod,
+                       **antes, "detalhe": r["detalhe"]})
+    return feitas
 
 
 def _aposentar(s: Session) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -844,19 +946,46 @@ def conta_por_nome(s: Session, nome: str) -> Optional[Categoria]:
     if not alvo:
         return None
     contas = s.scalars(select(Categoria)).all()
-    por_descricao = {chave(c.descricao): c for c in contas}
+    por_id = {c.id: c for c in contas}
+
+    def viva(c: Optional[Categoria]) -> Optional[Categoria]:
+        # Conta aposentada aponta para a que a substituiu: segue até a ativa.
+        # Sem isto, "Material p/ Limpeza" (o nome da 3.2.05 aposentada) acharia
+        # a conta morta antes de chegar ao apelido que leva à 5.1.05.
+        vistos = set()
+        while c is not None and not c.ativo and c.substituida_por_id \
+                and c.id not in vistos:
+            vistos.add(c.id)
+            c = por_id.get(c.substituida_por_id)
+        return c
+
+    ativas_primeiro = sorted(contas, key=lambda c: not c.ativo)
+    por_descricao: dict[str, Categoria] = {}
+    for c in ativas_primeiro:
+        por_descricao.setdefault(chave(c.descricao), c)
     achada = por_descricao.get(alvo)
-    if achada is not None:
+    if achada is not None and achada.ativo:
         return achada
     codigo = {chave(k): v for k, v in APELIDOS.items()}.get(alvo)
-    if not codigo:
-        return None
-    por_codigo = {c.codigo: c for c in contas}
-    return por_codigo.get(codigo)
+    if codigo:
+        por_codigo = {c.codigo: c for c in contas}
+        if por_codigo.get(codigo) is not None:
+            return viva(por_codigo.get(codigo))
+    return viva(achada)
+
+
+# Onde mais uma conta do plano é citada, além do título. Até 13/12/2026 a
+# substituição só mexia na conta do título: o RATEIO (que é o que soma o custo
+# da obra) continuava apontando para a conta aposentada, e o relatório por
+# conta mostrava a conta morta. Tabela que não existir ainda (migração não
+# aplicada) é pulada.
+_ONDE_A_CONTA_APARECE = ("rateios", "titulo_itens", "movimentacoes",
+                         "despesa_colaborador_itens", "insumos",
+                         "contratos_locacao", "contratos_servico")
 
 
 def substituir_categoria(s: Session, origem_id: int, destino_id: int,
-                         usuario: Usuario) -> dict[str, Any]:
+                         usuario: Optional[Usuario]) -> dict[str, Any]:
     """Aposenta uma conta e manda TODOS os lançamentos dela para outra —
     sem editar título por título. A origem fica inativa e aponta para o
     destino, preservando o histórico da decisão."""
@@ -872,14 +1001,48 @@ def substituir_categoria(s: Session, origem_id: int, destino_id: int,
         raise ErroValidacao(f"A categoria de destino ({destino.codigo}) está inativa.")
 
     titulos = s.scalars(select(Titulo).where(Titulo.categoria_id == origem.id)).all()
+    titulos = [t for t in titulos if t.categoria_id == origem.id]
     for t in titulos:
         t.categoria_id = destino.id
+    s.flush()
+    detalhe: dict[str, int] = {"titulos": len(titulos)}
+    existentes = {r[0] for r in s.execute(text(
+        "SELECT table_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND column_name = 'categoria_id'")).all()}
+    for tabela in _ONDE_A_CONTA_APARECE:
+        if tabela in existentes:
+            n = s.execute(text(f"UPDATE {tabela} SET categoria_id = :d WHERE categoria_id = :o"),
+                          {"d": destino.id, "o": origem.id}).rowcount
+            if n:
+                detalhe[tabela] = n
+    # As traduções (do Pipefy e da Sincronia OMIE) passam a levar ao destino.
+    for sql, chave in (
+            ("UPDATE categoria_depara SET categoria_id = :d WHERE categoria_id = :o",
+             "traducoes"),
+            ("UPDATE sincronia_omie_depara SET erp_id = :d "
+             "WHERE tipo = 'CATEGORIA' AND erp_id = :o", "traducoes_sincronia")):
+        tabela = sql.split()[1]
+        if tabela in existentes or s.execute(text(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() "
+                "AND table_name = :t"), {"t": tabela}).first():
+            n = s.execute(text(sql), {"d": destino.id, "o": origem.id}).rowcount
+            if n:
+                detalhe[chave] = n
+    # Quem podia lançar na conta antiga passa a poder no destino.
+    if "usuario_categorias" in existentes:
+        n = s.execute(text("""
+            INSERT INTO usuario_categorias (usuario_id, categoria_id)
+            SELECT usuario_id, :d FROM usuario_categorias WHERE categoria_id = :o
+            ON CONFLICT DO NOTHING"""), {"d": destino.id, "o": origem.id}).rowcount
+        if n:
+            detalhe["operadores_liberados_no_destino"] = n
     origem.ativo = False
     origem.substituida_por_id = destino.id
     s.flush()
     registrar_evento(s, "categoria", origem.id, "SUBSTITUIDA", {
         "origem": f"{origem.codigo} · {origem.descricao}",
         "destino": f"{destino.codigo} · {destino.descricao}",
-        "titulos_remanejados": len(titulos)}, usuario.id)
-    return {"titulos_remanejados": len(titulos),
+        "titulos_remanejados": len(titulos), "detalhe": detalhe},
+        usuario.id if usuario else None)
+    return {"titulos_remanejados": len(titulos), "detalhe": detalhe,
             "origem": origem.codigo, "destino": destino.codigo}

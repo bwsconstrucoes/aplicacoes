@@ -30,6 +30,17 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 13/12/2026 — Plano financeiro sem "obra × sede" e sugestões na Sincronia OMIE (chat ERP · Financeiro)
+
+Atravessa áreas: **migração 146** (colunas em `sincronia_omie_vinculos` e
+`sincronia_omie_depara`, só a Sincronia lê); `routes.py` (prévia do plano,
+confirmar sugestões, fila revisar categoria); `templates/erp_config.html`
+(a janela de instalar o plano mostra antes quantos títulos cada conta que sai
+tem); `core/comum/uso.py`; `core/suprimentos/exemplo.py` ("Material p/ Limpeza"
+→ 5.1.05). **`substituir_categoria` agora leva rateio, itens, insumos e
+contratos junto** — antes o rateio ficava na conta aposentada. Detalhe em
+`HISTORICO_FINANCEIRO.md`, 13/12/2026.
+
 ## 10/12/2026 — Configurações ganhou a seção "Etapa em lote" (chat ERP · Pessoal e DP)
 
 Arquivos compartilhados: `erp_config.html` (subaba e cartão novos), `routes.py` (rota `/erp/api/config/etapa-em-lote` e `pagina_config` passando as etapas). Ferramenta de administrador para mudar a etapa de muitas pessoas pelo CPF, sem o processo. Detalhes em `HISTORICO_PESSOAL.md`, 10/12/2026 (4).

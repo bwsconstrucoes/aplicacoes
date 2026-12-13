@@ -313,3 +313,126 @@ def test_o_desde_traz_o_aberto_atrasado_e_o_pago_no_periodo(cenario):
     assert _titulo(s, "SP20001") is not None, "em aberto e atrasado: entra"
     assert _titulo(s, "SP20002") is None, "pago antes do início: fica de fora"
     assert _titulo(s, "SP20003") is not None, "venceu antes mas foi pago no período: entra"
+
+
+# ---------------------------------------------------------------------------
+# 13/12/2026 — A SINCRONIA USA O QUE O ERP JÁ SABE (sugestão), a fila "revisar
+# categoria" das categorias 1:N, e o plano com obra × sede numa conta só.
+# ---------------------------------------------------------------------------
+def _titulo_extra(s, codigo, cat_omie, sp, dep="D1", cdesdep="Obra piloto"):
+    s.execute(text("""
+      INSERT INTO painel.titulos (codigo_lancamento_omie, natureza, valor_documento, codigo_categoria,
+             codigo_cliente_fornecedor, id_conta_corrente, numero_documento, status_titulo,
+             data_emissao, data_vencimento)
+      VALUES (:k, 'P', 200, :cat, 55, :cc, :sp, 'A VENCER', :em, :vc);
+      INSERT INTO painel.rateio (codigo_lancamento_omie, seq, ccoddep, cdesdep, nperdep, nvaldep)
+      VALUES (:k, 1, :dep, :ddep, 100, 200);
+    """), {"k": codigo, "cat": cat_omie, "cc": CC, "sp": sp, "dep": dep, "ddep": cdesdep,
+           "em": br(_hoje()), "vc": br(_vence())})
+
+
+def test_sugestao_aparece_mas_nao_grava_titulo_ate_ser_confirmada(cenario):
+    s = cenario["s"]
+    ff = Categoria(codigo="5.3.10", descricao="Fundo fixo — prestação de contas", ativo=True)
+    s.add(ff)
+    s.flush()
+    s.execute(text("INSERT INTO painel.cat (codigo, descricao, transferencia) "
+                   "VALUES ('2.01.73', 'Fundo Fixo', 'N')"))
+    _titulo_extra(s, 7301, "2.01.73", "SP30001")
+    linha = next(x for x in so.pendencias_de_traducao(s, cenario["id"])["categorias"]
+                 if x["codigo"] == "2.01.73")
+    assert linha["erp_id"] is None and linha["sugerido_id"] == ff.id, linha
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP30001") is None, "sugestão sem confirmação NÃO vale para gravar título"
+
+    r = so.confirmar_sugestoes(s, cenario["id"], cenario["quem"])
+    assert any(t["codigo_omie"] == "2.01.73" and t["erp_id"] == ff.id for t in r["traducoes"])
+    ev = s.execute(text("SELECT detalhe FROM eventos WHERE entidade_tipo = 'sincronia_omie' "
+                        "AND acao = 'SUGESTOES_CONFIRMADAS'")).first()
+    assert ev is not None, "a confirmação fica na auditoria"
+    assert s.execute(text("SELECT veio_de_sugestao FROM sincronia_omie_depara "
+                          "WHERE tipo = 'CATEGORIA' AND codigo_omie = '2.01.73'")).scalar() is True
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert _titulo(s, "SP30001")["categoria_id"] == ff.id
+
+
+def test_departamento_e_sugerido_pela_sigla_da_obra(cenario):
+    s = cenario["s"]
+    _titulo_extra(s, 7302, "2.01.01", "SP30002", dep="D9", cdesdep="sinc01 · Construção de algo")
+    _titulo_extra(s, 7303, "2.01.01", "SP30003", dep="D8", cdesdep="ESCABREU")
+    deps = {x["codigo"]: x for x in so.pendencias_de_traducao(s, cenario["id"])["departamentos"]}
+    assert deps["D9"]["sugerido_id"] == cenario["obra"].id, "a sigla bate ignorando caixa e o nome"
+    assert deps["D8"]["sugerido_id"] is None, "obra que não existe no ERP fica pendente"
+
+
+def test_categoria_que_vira_varias_contas_marca_revisar_e_a_revisao_vale(cenario):
+    s = cenario["s"]
+    outra = Categoria(codigo="3.1.78", descricao="Outra conta piloto", ativo=True)
+    s.add(outra)
+    s.flush()
+    s.execute(text("INSERT INTO painel.cat (codigo, descricao, transferencia) "
+                   "VALUES ('2.01.95', 'Ferramentas', 'N')"))
+    so.definir_depara(s, "CATEGORIA", "2.01.95", cenario["cat"].id, cenario["quem"])
+    _titulo_extra(s, 7304, "2.01.95", "SP30004")
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    t = _titulo(s, "SP30004")
+    assert t["categoria_id"] == cenario["cat"].id, "entra na conta padrão"
+    fila = so.a_revisar(s, cenario["id"])
+    assert [x["numero_sp"] for x in fila] == ["SP30004"], "e vai para a fila revisar"
+    assert so.a_revisar(s, cenario["id"], "2.01.01") == [], "o filtro pela categoria do OMIE funciona"
+
+    so.revisar_categoria(s, t["id"], outra.id, cenario["quem"])
+    assert so.a_revisar(s, cenario["id"]) == []
+    s.execute(text("UPDATE painel.titulos SET valor_documento = 210 WHERE codigo_lancamento_omie = 7304"))
+    s.execute(text("UPDATE painel.rateio SET nvaldep = 210 WHERE codigo_lancamento_omie = 7304"))
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    t = _titulo(s, "SP30004")
+    assert Decimal(t["valor_bruto"]) == 210 and t["categoria_id"] == outra.id, \
+        "mudança no OMIE chega, mas a conta revisada não volta para a padrão"
+
+
+def test_aposentadoria_com_titulos_remaneja_e_preserva_o_historico(cenario):
+    from app.apps.erp.core.cadastros.plano_padrao import aplicar_plano
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    t = _titulo(s, "SP12345")
+    velha = Categoria(codigo="3.4.08", descricao="Fundo fixo da obra — prestação de contas", ativo=True)
+    s.add(velha)
+    s.flush()
+    s.execute(text("UPDATE titulos SET categoria_id = :c WHERE id = :t"), {"c": velha.id, "t": t["id"]})
+    s.execute(text("UPDATE rateios SET categoria_id = :c WHERE titulo_id = :t"), {"c": velha.id, "t": t["id"]})
+
+    rel = aplicar_plano(s, cenario["quem"])
+    nova = s.execute(text("SELECT id, descricao FROM categorias WHERE codigo = '5.3.10'")).first()
+    feita = next(x for x in rel["remanejadas"] if x["codigo"] == "3.4.08")
+    assert feita["total"] == 1 and feita["direto"] == 1
+    assert _titulo(s, "SP12345")["categoria_id"] == nova[0]
+    assert s.execute(text("SELECT DISTINCT categoria_id FROM rateios WHERE titulo_id = :t"),
+                     {"t": t["id"]}).scalars().all() == [nova[0]], "o rateio vai junto"
+    v = s.execute(text("SELECT ativo, substituida_por_id FROM categorias WHERE id = :i"),
+                  {"i": velha.id}).first()
+    assert v == (False, nova[0]), "a conta antiga fica inativa apontando para o destino"
+    assert s.execute(text("SELECT 1 FROM eventos WHERE entidade_tipo = 'categoria' AND entidade_id = :i "
+                          "AND acao = 'SUBSTITUIDA'"), {"i": velha.id}).first(), "histórico guardado"
+
+    # Reinstalar de novo não recria a aposentada nem desfaz o nome novo.
+    aplicar_plano(s, cenario["quem"])
+    assert s.execute(text("SELECT count(*) FROM categorias WHERE codigo = '3.4.08' AND ativo")).scalar() == 0
+    assert s.execute(text("SELECT descricao FROM categorias WHERE codigo = '5.3.10'")).scalar() \
+        == "Fundo fixo — prestação de contas"
+
+
+def test_aportes_bws_separa_entrada_de_saida_pelo_codigo_e_os_sem_conta_tem_motivo(cenario):
+    from app.apps.erp.core.cadastros import depara
+    s = cenario["s"]
+    saida = Categoria(codigo="9.3.03", descricao="Aporte concedido a obra própria", ativo=True)
+    s.add(saida)
+    s.flush()
+    assert depara.sugerir(s, "Aportes BWS", "2.11.02")["categoria_id"] == saida.id
+    entrada = depara.sugerir(s, "Aportes BWS", "1.04.02")
+    assert entrada["categoria_id"] is None and "ENTRADA" in entrada["sem_conta"]
+    for nome in ("Solicitação de Pagamento", "Despesa com Cartão", "Dividendos Recebidos"):
+        r = depara.sugerir(s, nome, "2.99.99")
+        assert r["categoria_id"] is None and r["sem_conta"], nome
+    assert s.execute(text("SELECT count(*) FROM categoria_depara")).scalar() == 0, \
+        "sugerir só lê — não abre pendência nem conta ocorrência"

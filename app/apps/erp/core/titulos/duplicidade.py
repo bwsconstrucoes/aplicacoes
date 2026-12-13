@@ -157,7 +157,10 @@ def checar(s: Session, dados: dict[str, Any]) -> dict[str, Any]:
     if cat_id and competencia:
         from app.apps.erp.db.models.cadastros import Categoria
         cat = s.get(Categoria, int(cat_id))
+        # 5.1.01 pelo CÓDIGO (13/12/2026): o aluguel da obra saiu de 3.3.04 e
+        # foi para lá; a detecção não pode depender de o nome conter "alug".
         recorrente = bool(cat and (cat.subgrupo_codigo or "").startswith("3.3")
+                          or (cat and cat.codigo == "5.1.01")
                           or (cat and "alug" in (cat.descricao or "").lower())
                           or (cat and "loca" in (cat.descricao or "").lower()))
         if recorrente:
