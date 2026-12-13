@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (noite, 6) — NADA SEM CENTRO DE CUSTO — ⏳ NO RAMO (vai na MIGRAÇÃO 148, junto com as obras inteiras)
+### 13/12/2026 (noite, 6) — NADA SEM CENTRO DE CUSTO — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 148: confirmar que ele apertou o botão)
 
 **O pedido:** *"Preciso colocar uma regra no ERP: nada pode ficar sem centro de custo. Isso é uma
 falha do OMIE. O que não tiver precisa ser definido onde."*
@@ -78,7 +78,7 @@ na tela, com o mesmo jeito de definir em lote.
 **Custo:** zero idas à internet. A lista "sem centro de custo" usa três consultas à cópia local por
 carregamento da tela.
 
-### 13/12/2026 (noite, 5) — OBRAS QUE ENTRAM INTEIRAS NA SINCRONIA + CONTAS DO OMIE LIGADAS — ⏳ NO RAMO (MIGRAÇÃO 148: apertar o botão na junção)
+### 13/12/2026 (noite, 5) — OBRAS QUE ENTRAM INTEIRAS NA SINCRONIA + CONTAS DO OMIE LIGADAS — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 148)
 
 **O pedido, com as palavras dele:** *"Na sincronização, também precisarei importar dados de
 determinadas obras, mesmo que de outras contas. Para isso, claro, precisarei criar elas. A
@@ -124,7 +124,7 @@ Arquivos: `core/titulos/sincronia_omie.py`, `templates/erp_sincronia_omie.html`,
 (compartilhado: `POST /erp/api/sincronia-omie/<id>/obras`, ação `importar`),
 `scripts/migracoes/148_sincronia_obras_inteiras.sql`, `tests/test_sincronia_omie_banco.py`.
 
-### 13/12/2026 (noite, 4) — O MESMO PAGAMENTO EM DUAS LINHAS DO OMIE + DIAGNÓSTICO DA CONTA — ⏳ NO RAMO, esperando o "pode" (sem migração)
+### 13/12/2026 (noite, 4) — O MESMO PAGAMENTO EM DUAS LINHAS DO OMIE + DIAGNÓSTICO DA CONTA — ✔ PUBLICADO em 13/12
 
 **O que ele mandou:** o ensaio da Sicredi LC ("se gravasse: 1315 títulos, 1323 baixas, 23
 transferências"), com cerca de 160 avisos de dois tipos — "a baixa saiu de uma conta do OMIE
