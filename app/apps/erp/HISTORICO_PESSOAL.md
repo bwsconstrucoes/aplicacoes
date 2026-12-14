@@ -568,6 +568,48 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 14/12/2026 — Prestador achado em "Desligado": a trilha escondia, a readmissão travava
+
+**O que o DP relatou:** um prestador (RPA, pintor, admitido em 23/11) apareceu
+em "Desligado" sem ninguém saber como, e sem nada no histórico da ficha. O DP o
+trouxe de volta; o pedido de readmissão então recusava com *"ainda está com
+vínculo aberto desde 23/11. Desligue antes de readmitir"*. E a janela de
+atender pedia **convenção e salário** de um prestador, que é pago por diária
+ou valor do mês (o que explica a "alteração" de 09/12 com convenção 2 e
+salário 2.406,80 no cadastro dele).
+
+**O que estava errado — três coisas:**
+1. **A trilha da ficha mostrava só três tipos de evento** (criado, alterado,
+   lido de documento). Mudança de etapa, desligamento pela data, desligamento
+   no lugar de exclusão (quando a pessoa tem batida), readmissão, afastamento:
+   tudo GRAVADO e nada VISÍVEL. Agora a trilha mostra todos, em português
+   (`pessoas.alteracoes_do_cadastro`, `ROTULO_DO_EVENTO`).
+2. **Dois caminhos desligavam sem fechar o vínculo**: a virada do dia pela
+   data de saída (`desligamentos_do_dia`) e a exclusão recusada por haver
+   batida de ponto. Os dois passaram a fechar o vínculo na mesma data. E a
+   readmissão ficou tolerante ao estado incoerente que já existe:
+   - cadastro em Desligado com vínculo aberto → fecha o vínculo (na data de
+     saída do cadastro, ou na véspera da readmissão) e segue, com registro;
+   - pessoa já ATIVA que voltou de Desligado pelo quadro → não abre segundo
+     vínculo: o que o pedido trouxe atualiza o cadastro, e a trilha diz;
+   - pessoa ativa que nunca saiu → continua recusado (readmitir é engano).
+3. **Prestador na janela de atender** (admissão e readmissão): sai convenção e
+   salário, entra o valor da diária ou do mês que a obra informou. O servidor
+   também não grava mais convenção/salário em prestador readmitido.
+
+**O que NÃO se sabe:** como o pintor foi para Desligado. Não há acesso ao banco
+de produção daqui. Com a publicação, a trilha da ficha dele passa a mostrar o
+evento — a resposta estará lá. Suspeitas pelo código: a exclusão de um
+cadastro com batida de ponto (o cadastro dele nasceu "pelo sistema" em 08/12,
+cara de importação) ou o quadro de etapas.
+
+**Testado:** `test_cadastro_de_pessoas.py` (3 casos novos, um reescrito) e a
+ficha aberta no navegador com a trilha completa.
+
+**Arquivos compartilhados mexidos:** nenhum (`pessoas.py`, telas do DP e de
+colaboradores, `desligamentos_do_dia.py`). **Sem migração de banco.**
+
+---
 ### 11/12/2026 — O retorno de afastamento vale quando o pedido entra
 
 **O que o DP relatou:** um retorno do INSS. *"Eu já fiz o processo no portal.

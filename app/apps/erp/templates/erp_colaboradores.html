@@ -2581,8 +2581,9 @@ function painelDaFicha(){
          eventos não aparecia em tela nenhuma. #}
       <h4 style="margin-top:16px">Alterações no cadastro</h4>
       <div class="cartao-dica">Quem mexeu, quando, e o valor de antes e o de
-        agora — campo por campo. É a trilha do cadastro: ela não se apaga e
-        não se edita.</div>
+        agora — campo por campo —, e também o que aconteceu com a pessoa:
+        mudança de etapa, desligamento, readmissão, afastamento. É a trilha do
+        cadastro: ela não se apaga e não se edita.</div>
       <div class="tabela-rolagem" style="max-height:340px">
       <table><thead><tr><th>Quando</th><th>Quem</th><th>Campo</th>
         <th>De</th><th>Para</th></tr></thead>
@@ -2591,7 +2592,9 @@ function painelDaFicha(){
         <td class="desc">${escapar(m.quem || "")}</td>
         <td><b>${escapar(m.rotulo || "—")}</b>${m.por_documento
             ? `<br><small>lido de um documento</small>` : ""}</td>
-        ${m.criacao || m.sem_detalhe
+        ${m.evento
+          ? `<td colspan="2" class="desc">${escapar(m.descricao || "")}</td>`
+          : m.criacao || m.sem_detalhe
           ? `<td colspan="2" class="desc"><small>${escapar(
               m.sem_detalhe || "o cadastro nasceu aqui")}</small></td>`
           : `<td class="desc">${m.de ? escapar(m.de) : "<i>(vazio)</i>"}</td>

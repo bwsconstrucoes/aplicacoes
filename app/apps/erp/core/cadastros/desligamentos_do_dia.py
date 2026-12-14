@@ -114,6 +114,13 @@ def aplicar(s: Session, *, hoje: Optional[date] = None) -> dict[str, Any]:
         s.execute(text("""
             UPDATE colaboradores SET situacao = 'DESLIGADO', etapa = 'DESLIGADO'
              WHERE id = :i"""), {"i": p["id"]})
+        # ⚑ 14/12/2026: o vínculo fecha junto, na mesma data. Antes ficava
+        # aberto, e a readmissão recusava ("desligue antes de readmitir")
+        # quem o cadastro já dizia desligado.
+        s.execute(text("""
+            UPDATE colaborador_vinculos SET demissao = :d
+             WHERE colaborador_id = :i AND demissao IS NULL
+               AND admissao <= :d"""), {"i": p["id"], "d": p["demissao"]})
         if (p["etapa"] or "").upper() != "DESLIGADO":
             s.execute(text("""
                 INSERT INTO colaborador_etapas (colaborador_id, de, para, motivo,
