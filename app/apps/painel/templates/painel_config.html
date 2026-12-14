@@ -161,6 +161,7 @@
         <button class="btn {% if chave == 'carga_inicial' %}amarelo{% elif chave != 'rapida' %}secundario{% endif %}"
                 data-modo="{{ chave }}" style="width:100%">
           {% if chave == 'rapida' %}Atualizar agora
+          {% elif chave == 'receitas' %}Atualizar só as receitas
           {% elif chave == 'completa' %}Atualização completa
           {% elif chave == 'so_numeros' %}Só refazer os números
           {% elif chave == 'observacoes' %}Buscar as observações
