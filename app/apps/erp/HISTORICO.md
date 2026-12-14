@@ -128,6 +128,22 @@ Duas mudanças do chat de Suprimentos que o **Financeiro** vai sentir:
    título. A tela de Notas vai mostrar essas notas. A mesma nota (emitente +
    número, ou chave) não entra em dois títulos.
 
+### ⚑ 14/12/2026 — O PORTAL TEM UM BLOCO SÓ DE PENDÊNCIAS (registro entre áreas — moldura do portal)
+
+Havia dois: "Esperando por você" (suprimentos e aval, no alto) e "Pendências da
+obra" (documentos do DP para assinar e devolver, abaixo dos botões). Nasceram
+no mesmo dia, 24/11, em chats diferentes. O dono, depois de eu apontar a
+duplicidade: *"junta os dois blocos de pendências do portal num só."*
+
+Ficou **um bloco "Pendências"**, na posição que ele fixou em 24/11 (abaixo dos
+botões de solicitação): primeiro as linhas que levam a outra tela, com a
+contagem; depois os documentos do DP, recolhidos. O bloco do alto saiu.
+
+**Para as outras áreas:** pendência que se resolve em OUTRA tela entra como
+contagem em `core/suprimentos/esperando.py::comigo`; a que se resolve no próprio
+portal entra como mais um `<details>` dentro de `#bloco-pendencias`. **Não criar
+um terceiro bloco.** Feito pelo chat de Suprimentos.
+
 ### ⚑ 24/11/2026 — O PORTAL GANHOU "ESPERANDO POR VOCÊ" — E É DE TODAS AS ÁREAS (registro entre áreas)
 
 Decisão do dono: **o portal é o lugar onde cada pessoa vê o que está pendente
