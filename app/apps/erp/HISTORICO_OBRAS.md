@@ -33,6 +33,34 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 14/12/2026 (2ª volta) — a nota da planilha antiga saiu do papel, e o rodapé não vai mais sozinho
+
+Ele gerou de novo depois da primeira correção: *"melhorou, mas ainda saindo
+algumas páginas somente com rodapé"*. E sobre a nota embaixo do efetivo
+("Informado na planilha antiga para este dia, fora da contagem acima…"): *"essa
+informação é completamente desnecessária."*
+
+- **A nota saiu da folha**, nos três modelos. Ela existia desde 13/11 para "não
+  esconder registro" — interpretação de chat, não pedido dele. O dado continua
+  guardado no diário e a tela ainda mostra; só não vai para o papel.
+- **O rodapé nunca fica sozinho numa página.** A primeira correção resolvia os
+  dias que cabiam por pouco. Sobravam os dias MAIORES que a página por pouco:
+  nenhum quadro tinha mais o que ceder. Agora as assinaturas não se partem e o
+  rodapé não se separa delas — se o dia precisa de duas páginas, passam para a
+  segunda as assinaturas COM o rodapé.
+- **Modelo da Prefeitura:** o bloco de assinaturas se partia no meio (o nome
+  numa página, o resto do carimbo na outra). Também não se parte mais.
+
+**Medido com uma varredura, imprimindo em PDF:** 276 combinações por modelo
+(efetivo de 0 a 20 funções × relato de 1 a 46 linhas). Página só de rodapé:
+**zero** nos três modelos. A mesma varredura SEM a regra nova acusa 5 casos no
+BWS ampliado — a medição enxerga o defeito. Os roteiros da varredura ficaram no
+rascunho da sessão (`varrer_diario.js`, `ler_varredura.py`), não no repositório.
+
+**O que NÃO foi medido:** dia com material recebido, com histórico, com
+ocorrência longa ou com anexo de fotos. A regra é de quebra de página e vale
+para qualquer conteúdo, mas a varredura só variou efetivo e relato.
+
 ### 14/12/2026 — o diário saía com uma página só de rodapé depois de cada dia (feito pelo chat de SUPRIMENTOS)
 
 O dono mandou o PDF de um período no chat errado e pediu para ver ali mesmo:
