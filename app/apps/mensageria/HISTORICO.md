@@ -45,6 +45,14 @@ do Telegram e o notificador funcionam. Este aqui explica
    segundo número (atender/avisar pessoas × acompanhar grupos). **Sem resposta: é a pergunta que
    decide.**
 
+**Resposta dele (14/12):** *"É o meu número pessoal. E quero fazer um monitoramento completo dele
+com várias vertentes."* Isso **descarta a via oficial** (exige WhatsApp Business e não lê as
+conversas e grupos de um número pessoal) e pede leitura de TUDO, grupos inclusive. Saída nova
+proposta: **um navegador de verdade no servidor abrindo o WhatsApp Web** (o mesmo que a extensão do
+Chrome usa hoje, e que já pareia com o iPhone dele), no lugar do motor `neonize`. Mais pesado
+(memória) e talvez exija serviço separado no Render. Não verificado se o Chromium roda no serviço
+atual.
+
 **Estado agora:** o número deve ficar **desligado** na tela (para a ponte não gerar QR à toa). O
 Z-API, o Make e o resto seguem intactos. A ponte publicada funciona com Android (não testado).
 
