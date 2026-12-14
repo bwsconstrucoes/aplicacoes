@@ -285,7 +285,19 @@ TIPOS_MOVIMENTO = {
     "DEVOLUCAO_INDEVIDO": ("Devolução de valor recebido por engano", "9.1.02", True, False),
     "PAGAMENTO_INDEVIDO": ("Pagamento feito pela conta errada", "9.1.03", True, False),
     "RESSARCIMENTO": ("Ressarcimento recebido de outra conta/empresa", "9.1.03", False, True),
+    # 13/12/2026 (dono): o aporte da BWS numa conta de obra tem as duas pontas
+    # — sai da conta da BWS (9.3.03/9.3.04) e entra na conta da obra (9.3.07).
+    "APORTE_CONCEDIDO_PARCERIA": ("Aporte concedido a obra em parceria", "9.3.04", True, False),
+    "APORTE_BWS_NA_OBRA": ("Aporte da BWS recebido na conta da obra", "9.3.07", False, True),
+    # A volta do dinheiro de um pagamento cuja despesa não aconteceu. Nasce do
+    # botão "Pagamento devolvido" no título pago (core/titulos/ajustes.py).
+    "PAGAMENTO_DEVOLVIDO": ("Pagamento devolvido (a despesa não aconteceu)", "9.1.04", False, True),
 }
+
+# NADA SEM CENTRO DE CUSTO (13/12/2026, dono): o que é receita ou despesa — e o
+# aporte, que se conta por obra — diz de qual obra (ou da sede) é.
+TIPOS_COM_CENTRO_DE_CUSTO = {"TARIFA", "RENDIMENTO", "APORTE_CONCEDIDO_PARCERIA",
+                             "APORTE_BWS_NA_OBRA"}
 
 # tipos cuja natureza é neutra por definição: o par se anula
 TIPOS_NEUTROS = {"RECEBIMENTO_INDEVIDO", "DEVOLUCAO_INDEVIDO",
@@ -325,6 +337,13 @@ def criar_movimentacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> M
         if cid and s.get(ContaBancaria, int(cid)) is None:
             raise ErroValidacao("Conta bancária inexistente.")
 
+    obra_id = dados.get("obra_id") or None
+    if tipo in TIPOS_COM_CENTRO_DE_CUSTO and not obra_id:
+        raise ErroValidacao(f"{rotulo}: informe o centro de custo (a obra, ou a sede) — "
+                            "nada fica sem centro de custo.")
+    if obra_id and s.get(Obra, int(obra_id)) is None:
+        raise ErroValidacao("Centro de custo (obra) inexistente.")
+
     categoria = None
     if dados.get("categoria_id"):
         categoria = s.get(Categoria, int(dados["categoria_id"]))
@@ -348,7 +367,7 @@ def criar_movimentacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> M
         valor=valor, data_movimento=data_mov,
         descricao=(dados.get("descricao") or rotulo).strip(),
         categoria_id=categoria.id if categoria else None,
-        obra_id=dados.get("obra_id") or None,
+        obra_id=int(obra_id) if obra_id else None,
         extrato_saida_id=dados.get("extrato_saida_id") or None,
         extrato_entrada_id=dados.get("extrato_entrada_id") or None,
         criado_por=usuario.id)

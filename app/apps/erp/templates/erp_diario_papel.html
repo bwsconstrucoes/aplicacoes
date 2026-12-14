@@ -189,7 +189,11 @@
   .org .duas-org { display: flex; }
   .org .duas-org > div { flex: 1; }
   .org .duas-org > div:first-child { border-right: .6pt solid #000; }
-  .org .assin-org { display: flex; padding: 10pt 6pt 6pt; font-size: 8.4pt; }
+  /* As assinaturas do modelo do órgão também não se partem entre duas páginas
+     (14/12/2026): medido, o nome de quem assina ficava numa página e o resto
+     do carimbo na outra. */
+  .org .assin-org { display: flex; padding: 10pt 6pt 6pt; font-size: 8.4pt;
+                    break-inside: avoid; page-break-inside: avoid; }
   .org .assin-org > div { flex: 1; padding: 0 10pt; }
   .org .assin-org > div { text-align: center; }
   .org .assin-org .quem { font-weight: 700; margin-bottom: 34pt; }
@@ -311,9 +315,33 @@
   h2 small { float: right; font-weight: 400; text-transform: none;
              letter-spacing: 0; color: var(--rotulo); font-size: 6.8pt; }
   .quadro { border: .5pt solid var(--fio); padding: 5pt 6pt; }
-  .quadro.alto { min-height: 92pt; }
-  .quadro.medio { min-height: 46pt; }
-  .quadro.baixo { min-height: 26pt; }
+  /* ⚑ OS QUADROS CEDEM ESPAÇO EM VEZ DE EMPURRAR O RODAPÉ PARA OUTRA PÁGINA
+     (14/12/2026). O dono gerou um período e saiu, depois de CADA dia, uma
+     página inteira só com a linha do rodapé: *"ficou só um rodapé mínimo
+     ocupando uma página inteira."*
+
+     A causa, medida imprimindo de verdade: a página útil tem 278 mm e a folha
+     do dia dele dava 277 a 284 mm. Os quadros tinham altura mínima FIXA (92 pt
+     o relato, 46 pt ocorrências e fiscalização) — espaço em branco garantido
+     mesmo quando faltava página. Bastou o carimbo da fiscalização ganhar
+     linhas (07/12) e o efetivo trazer a nota da planilha antiga para a soma
+     passar da conta por milímetros.
+
+     Agora o mínimo é menor e o que SOBRAR de página é repartido entre os
+     quadros (`flex-grow`). Dia curto: os quadros crescem e a folha continua
+     cheia, com as assinaturas no pé. Dia cheio: eles encolhem até o mínimo, e
+     são uns 22 mm que voltam antes de a folha precisar de outra página.
+     `.folha >` de propósito: só os quadros que são filhos diretos da folha
+     entram na partilha; os de dentro das duas colunas têm a regra deles.
+
+     ⚠ MEXEU NESTES NÚMEROS, IMPRIMA E CONTE AS PÁGINAS — ler o CSS não prova
+     nada aqui; esta é a segunda vez que o rodapé cai sozinho numa página. */
+  .quadro.alto { min-height: 60pt; }
+  .quadro.medio { min-height: 30pt; }
+  .quadro.baixo { min-height: 22pt; }
+  .folha > .quadro.alto { flex: 4 0 auto; }
+  .folha > .quadro.medio { flex: 2 0 auto; }
+  .folha > .quadro.baixo { flex: 1 0 auto; }
   .texto { white-space: pre-wrap; }
   .vazio { color: #94a3b8; font-style: italic; }
 
@@ -338,7 +366,20 @@
   .assinou { font-size: 7pt; color: var(--rotulo); margin-top: 3pt; }
 
   /* ======================= ASSINATURAS ======================= */
-  .assinaturas { display: flex; gap: 20pt; margin-top: auto; padding-top: 20pt; }
+  /* ⚑ O RODAPÉ NUNCA VAI SOZINHO PARA OUTRA PÁGINA (14/12/2026, 2ª volta).
+     A primeira correção fez os quadros cederem espaço e resolveu a maioria
+     dos dias; ele voltou: "melhorou, mas ainda saindo algumas páginas somente
+     com rodapé". Sobravam os dias em que o conteúdo é MAIOR que a página por
+     pouco — aí não há quadro que ceda, e a única coisa que cabia na página
+     seguinte era a linha do rodapé.
+     Duas regras fecham isso: as assinaturas não se partem
+     (`break-inside: avoid`) e o rodapé não se separa delas
+     (`break-before: avoid`). Se o dia não couber numa página, o que passa
+     para a segunda é o bloco de assinaturas COM o rodapé — nunca o rodapé só.
+     E o respiro acima das assinaturas caiu de 20pt para 10pt: 3,5 mm a mais
+     antes de precisar da segunda página. */
+  .assinaturas { display: flex; gap: 20pt; margin-top: auto; padding-top: 10pt;
+                 break-inside: avoid; page-break-inside: avoid; }
   .assinaturas > div { flex: 1; text-align: center; }
   .linha-assin { border-top: .7pt solid var(--tinta); margin-top: 28pt;
                  padding-top: 2.6pt; font-size: 8pt; }
@@ -353,6 +394,7 @@
      milímetros e saía com uma SEGUNDA PÁGINA contendo só o rodapé — papel com
      página em branco atrás é papel que a fiscalização devolve. */
   .rodape { margin-top: auto; padding-top: 3pt;
+            break-before: avoid; page-break-before: avoid;
             border-top: .4pt solid var(--fio); font-size: 6.8pt;
             color: var(--rotulo); display: flex; justify-content: space-between; }
   .rascunho { color: #9a3412; font-weight: 700; }

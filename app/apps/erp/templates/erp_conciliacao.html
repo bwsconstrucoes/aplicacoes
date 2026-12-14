@@ -58,7 +58,7 @@
 
 {% block scripts %}
 <script>
-let LINHAS = [], CONTAS = [], TIPOS_MOV = [], SEL = new Set();
+let LINHAS = [], CONTAS = [], TIPOS_MOV = [], OBRAS_MOV = [], SEL = new Set();
 const ESTADOS = {CONCILIADO: "Conciliado", SEM_TITULO: "Sem título",
                  MOVIMENTACAO: "Movimentação"};
 const rotuloEstado = e => ESTADOS[e] || e;
@@ -78,7 +78,7 @@ async function carregar(){
         CONTAS.map(c=>`<option value="${c.id}">${escapar(c.descricao)}${
           c.empresa_nome ? " · " + escapar(c.empresa_nome) : " · sem empresa"}</option>`).join("");
       const m = await api("/erp/api/movimentacoes");
-      TIPOS_MOV = m.tipos;
+      TIPOS_MOV = m.tipos; OBRAS_MOV = m.obras || [];
     }
     const conta = els("conta").value;
     const d = await api("/erp/api/conciliacao/extrato" + (conta?`?conta_id=${conta}`:""));
@@ -214,6 +214,8 @@ async function resolver(extratoId){
       <div class="campo"><label>Conta de entrada</label><select id="m-destino">
         <option value="">—</option>${CONTAS.map(c=>`<option value="${c.id}" ${c.id===linha.conta_id&&linha.valor>0?"selected":""}>${c.descricao}</option>`).join("")}</select></div>
       <div class="campo"><label>Descrição</label><input id="m-desc" value="${(linha.historico||"").slice(0,60)}"></div>
+      <div class="campo" id="m-obra-campo"><label>Centro de custo (obra ou sede) *</label>
+        <select id="m-obra">${opcoesCentroDeCusto()}</select></div>
       <div class="campo" style="grid-column:span 2"><label>Motivo (obrigatório nas neutras)</label>
         <input id="m-motivo" placeholder="ex.: parceiro depositou na conta errada; será devolvido"></div>
       <div class="campo"><label>Contraparte</label>
@@ -248,6 +250,7 @@ async function resolver(extratoId){
       els("dlg").close(); aviso("mensagem","Lançamento conciliado.","ok"); carregar();
     } catch(e){ aviso("dlg-msg", e.message, "erro"); }
   });
+  ligarCentroDeCusto("m");
   els("b-mov").addEventListener("click", async () => {
     try {
       await api("/erp/api/movimentacoes", {method:"POST",
@@ -256,7 +259,7 @@ async function resolver(extratoId){
           conta_origem_id: els("m-origem").value || null,
           conta_destino_id: els("m-destino").value || null,
           valor: Math.abs(linha.valor), data_movimento: linha.data,
-          descricao: els("m-desc").value,
+          descricao: els("m-desc").value, obra_id: els("m-obra").value || null,
           motivo_neutra: els("m-motivo").value, contraparte: els("m-contra").value,
           par_id: els("m-par").value || null,
           extrato_saida_id: linha.valor < 0 ? extratoId : null,
@@ -319,6 +322,20 @@ els("btn-par").addEventListener("click", () => {
   els("dlg").showModal();
 });
 
+// NADA SEM CENTRO DE CUSTO (13/12/2026): tarifa, rendimento e aporte em obra
+// dizem de qual obra (ou da sede) são. O campo aparece só para esses tipos.
+function opcoesCentroDeCusto(){
+  return `<option value="">— escolher —</option>` +
+    OBRAS_MOV.map(o => `<option value="${o.id}">${escapar(rotuloObra(o))}</option>`).join("");
+}
+function ligarCentroDeCusto(p){
+  const mostrar = () => {
+    const t = TIPOS_MOV.find(x => x.chave === els(`${p}-tipo`).value);
+    els(`${p}-obra-campo`).style.display = t && t.exige_obra ? "" : "none";
+  };
+  els(`${p}-tipo`).addEventListener("change", mostrar); mostrar();
+}
+
 els("btn-mov").addEventListener("click", () => {
   els("dlg-titulo").textContent = "Movimentação entre contas";
   els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
@@ -334,15 +351,19 @@ els("btn-mov").addEventListener("click", () => {
       <div class="campo"><label>Conta de entrada</label><select id="n-destino"><option value="">—</option>
         ${CONTAS.map(c=>`<option value="${c.id}">${c.descricao}</option>`).join("")}</select></div>
       <div class="campo" style="grid-column:span 2"><label>Descrição</label><input id="n-desc"></div>
+      <div class="campo" id="n-obra-campo"><label>Centro de custo (obra ou sede) *</label>
+        <select id="n-obra">${opcoesCentroDeCusto()}</select></div>
     </div>
     <div style="margin-top:14px"><button class="btn" id="n-salvar">Registrar</button></div>`;
+  ligarCentroDeCusto("n");
   els("n-salvar").addEventListener("click", async () => {
     try {
       await api("/erp/api/movimentacoes", {method:"POST",
         headers:{"Content-Type":"application/json"},
         body: JSON.stringify({tipo: els("n-tipo").value, valor: els("n-valor").value,
           data_movimento: els("n-data").value, conta_origem_id: els("n-origem").value||null,
-          conta_destino_id: els("n-destino").value||null, descricao: els("n-desc").value})});
+          conta_destino_id: els("n-destino").value||null, descricao: els("n-desc").value,
+          obra_id: els("n-obra").value || null})});
       els("dlg").close(); aviso("mensagem","Movimentação registrada.","ok"); carregar();
     } catch(e){ aviso("dlg-msg", e.message, "erro"); }
   });

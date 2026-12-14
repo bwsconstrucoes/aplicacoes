@@ -38,6 +38,57 @@ está escrito não foi conferido por ninguém usando.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+**✔ PUBLICADO em 12/12/2026**, com o "pode" dele (dado pelo chat geral): tudo
+de 24/11 e de 02/12 — a nota gravada no recebimento, a trava da compra por fora
+nascendo ligada (para toda conta de 3.1 Materiais aplicados), "Esperando por
+você" no portal, o almoxarifado, o administrador podendo tudo, a Prontidão e a
+caminhada como teste. Sem migração. **A CONFERIR COM ELE no próximo chat:**
+(1) o financeiro foi avisado de que conta de material sem pedido nasce
+travada? (2) abriu Suprimentos › Prontidão em produção? (3) o portal ficou com
+dois blocos parecidos — "Esperando por você" (suprimentos) e "Pendências"
+(DP); ele ainda não disse se quer juntar.
+
+O retrato de antes da publicação:
+
+**No ramo desde 24/11/2026:** a correção da crítica B1 (ver a
+"caminhada" logo abaixo, em Decisões). Mexe em `core/titulos/service.py`, que é
+do **Financeiro**. Sem migração.
+
+**⚑ O QUE ELE DISSE SOBRE LIBERAR PARA PRODUÇÃO (24/11):** *"sofri muito com o
+DP. Passei de uma semana pra conseguir liberar no portal (...) o maior
+problema no DP foi o FLUXO INCOMPLETO."* É o critério desta área daqui em
+diante: antes de dizer "pronto", PERCORRER o caminho inteiro com perfis
+diferentes, pelas rotas de verdade, e procurar onde ele morre. Teste de regra
+isolada não acha isso.
+
+**OS BECOS DA CAMINHADA, DEPOIS DA RESPOSTA DELE (24/11, 2ª conversa):**
+1. ~~Ninguém é avisado~~ — **FEITO:** bloco "Esperando por você" no portal.
+   Decisão dele: o aviso É o portal ("padronizar ele como local de fazer
+   solicitações e visualizar o que tem de pendente, para todos" — menos o
+   ponto, que é do pessoal da produção).
+2. ~~Almoxarifado não fecha~~ — **FEITO:** a obra confirma que chegou, sem
+   nota. Estoque, remessa e baixa de verdade ficam **para depois, dito por ele**.
+3. **A crítica A10 continua** (é do Financeiro). Expliquei a ele; não decidiu.
+4. Compra por fora pula o aval — **é assim mesmo, decidido por ele**: "ela tem
+   que pular, porque já foi comprada (...) depois de avalizada [a ciência], vai
+   para o financeiro."
+5. Só o administrador liga a trava — fica assim. E **o administrador pode
+   tudo** (ver a 8ª rodada).
+6. ~~Pré-requisitos~~ — **FEITO:** tela Suprimentos › Prontidão.
+7. A porta do portal: "só está fechada porque não está em produção ainda o
+   suprimento. Assim que a gente libera, [abre] o portal."
+
+**FEITO em 24/11 (3ª conversa):** a caminhada virou teste permanente
+(`tests/test_suprimentos_caminhada_banco.py`); a crítica A10 morreu porque o
+recebimento passou a gravar a nota; a trava da compra por fora nasce ligada.
+
+**⚠ A TRAVA NASCE LIGADA A PARTIR DA PRÓXIMA PUBLICAÇÃO.** Toda conta de
+material lançada sem pedido de compra vai pedir o motivo e ficar bloqueada até
+a ciência — inclusive as que hoje são lançadas direto no financeiro, porque as
+compras ainda não passam pelo ERP. Ele foi avisado três vezes e decidiu: *"a
+trava da compra por fora é pra estar sempre ligada."* **NÃO PERGUNTAR DE NOVO.**
+O administrador ainda pode desligar ou pôr em "só avisar" pelo Painel.
+
 **✔ PUBLICADO em 23/11/2026 (2ª conversa), com o "pode" dele:** a porta do portal para
 material virou **"Suprimentos" e está FECHADA de propósito** — ele: *"manter
 desativado por enquanto, da mesma forma que pagamentos."* NÃO REABRIR sem ele
@@ -227,6 +278,132 @@ clique. Relatada a ele.
 tem conta de e-mail; vi a autorização ficar e o motivo aparecer); a liberação
 feita por um supervisor de verdade pelo celular (vi o selo no portal e a
 liberação pela tela do ERP).
+
+### ⚑ 02/12/2026 — "MATERIAL" É O QUE ESTÁ EM 3.1 DO PLANO FINANCEIRO
+
+Ele perguntou como o sistema sabe que uma conta é de material e não de energia,
+e se era a IA que decidia. Não é: é a conta do plano financeiro. E ele mesmo
+apontou a regra: *"já tem uma divisão do que é material: tudo que está dentro
+de 3 · Custos de obra => 3.1 Materiais aplicados."*
+
+`fora_do_fluxo.eh_material`: é material o título de tipo material com nota OU
+com conta em 3.1 (a do título ou a de qualquer linha do rateio). **Fechou um
+furo:** as contas de 3.1 aceitam também "despesa sem nota"; lançar cimento sem
+informar o número da nota virava esse tipo e escapava da trava.
+
+**Furo que continua, dito a ele:** material lançado numa conta de fora de 3.1
+(cimento em "serviços") não é visto. É erro de classificação; fica para quem
+aprova.
+
+**Neste dia a `main` tinha 309 mudanças à frente** (o ramo estava parado desde
+24/11). Conflitos resolvidos: `routes.py` (a rota de lançar virou
+`_gravar_lancamento`; recoloquei lá o bloco que grava a nota), `erp_portal.html`
+(o DP criou "Pendências" com os documentos; o bloco "Esperando por você" ficou
+no alto, logo abaixo do alerta de recusas) e `HISTORICO.md` (os dois lados
+mantidos). Consertei também `tests/test_paginacao_banco.py`, de outra área, que
+tinha 01/12/2026 escrito à mão e quebrou com a virada do dia.
+
+### ⚑ 24/11/2026 (9ª rodada) — O RECEBIMENTO GRAVA A NOTA, A TRAVA NASCE LIGADA, A CAMINHADA É TESTE
+
+**1. O recebimento grava a nota** (`lancamento.gravar_a_nota`). Ele: *"o
+recebimento precisa anexar a nota e o sistema gravar a nota. Não tem sentido eu
+fazer isso novamente no financeiro se já poderia fazer no recebimento."* No
+receber-e-lançar (e ao lançar pela tela de Lançar a conta de um pedido), nasce
+um registro em Financeiro › Notas — `documentos_fiscais`, origem `RECEBIMENTO`
+— ligado ao pedido de compra e ao título. Com isso a crítica A10 ("exige
+documento fiscal vinculado") deixa de aparecer, porque deixou de ser verdade.
+- Nota que já existe (chave de acesso, ou emitente + número) é reaproveitada —
+  é o que vai acontecer quando o monitoramento por API trouxer o XML antes.
+- **Nota que já pertence a outro título é recusada**: "já está lançada no
+  título X. Lançar de novo seria pagar duas vezes." Trava nova, de brinde.
+- `acompanhamento.financeiro_do_pedido` deixou de somar duas vezes o título que
+  agora chega pelos dois caminhos (pela nota e pelo vínculo direto).
+- A situação da nota nasce `DESCONHECIDA`: não houve consulta à Sefaz.
+
+**2. A trava da compra por fora NASCE LIGADA** (`fora_do_fluxo.estado`). Sem a
+chave gravada, vale TRAVAR — desde que a tabela da migração 122 exista (banco
+atrasado = desligada, para não quebrar todo lançamento). Chave gravada pelo
+administrador (desligar, só avisar) continua valendo como escolha dele.
+
+**3. A caminhada é teste permanente**
+(`tests/test_suprimentos_caminhada_banco.py`, marcado `banco`). Quatro
+caminhos pelas rotas, com cinco pessoas: compra normal até o pagamento; compra
+direta, recusa, cancelamento e almoxarifado; material fora do cadastro; compra
+por fora até o pedido tardio. Cada passo tem nome, e a falha diz qual quebrou.
+⚠ O `mundo` desse arquivo troca o `get_session` por um que DESFAZ quando a rota
+termina em erro, como na produção — o `app_real` comum não desfaz, e o resto de
+um passo recusado vazava para o seguinte.
+**Mudou uma etapa do fluxo de propósito? Atualize a caminhada junto.**
+
+### ⚑ 24/11/2026 (8ª rodada) — O PORTAL AVISA, O ALMOXARIFADO FECHA, O ADMINISTRADOR PODE TUDO, E A PRONTIDÃO
+
+**1. "Esperando por você", no portal** (`core/suprimentos/esperando.py`, rota
+`/erp/api/pendencias-comigo`). Uma linha por assunto, com a contagem e o link
+para a tela que resolve — e não a lista, porque o portal já ficou grande demais
+uma vez. Cada linha só existe para quem tem a ação: liberar o pedido da obra,
+autorizar pedido de compra, dar ciência de compra por fora, informar o que
+comprou por fora, confirmar material do almoxarifado, material sem nota,
+cadastrar insumo, dar aval em pagamento. Carrega DEPOIS do resto do portal, em
+chamada própria: até oito consultas, que não seguram a abertura da tela.
+⚠ Hoje só conta o que é de suprimentos e o aval. As outras áreas (DP,
+financeiro) podem acrescentar a contagem delas na mesma função — é o lugar.
+
+**2. O almoxarifado fecha** (`recebimento.do_almoxarifado` /
+`confirmar_do_almoxarifado`). O comprador marca "almoxarifado" e depois
+"entregue"; a obra confirma "chegou na obra" em Receber material ou no portal,
+sem nota e sem conta. Só para item SEM pedido de compra. No acompanhamento o
+item aparece como "vem do almoxarifado" (antes: "sem cotação").
+
+**3. O administrador pode tudo.** Ele: *"é bom que o administrador possa fazer
+tudo (...) pode ser que tenha uma obra que tem alguma coisa que tem que
+autorizar, mas não tem ninguém cadastrado ainda."* O perfil ADMIN ficou fora de
+"quem fechou não autoriza" e de "quem lançou não dá a ciência". Para os outros
+perfis as duas regras continuam. O evento registra quem fez o quê.
+
+**4. Suprimentos › Prontidão** (`core/suprimentos/prontidao.py`). Catorze
+conferências dos cadastros, com o que falta, por que importa e onde acertar:
+e-mail da empresa, conta do plano nos insumos, e-mail e conta conferida dos
+fornecedores, endereço/CNO/empresa das obras, obra ligada a quem pede, quem
+libera em cada obra, quem compra e autoriza, condições de pagamento, histórico
+de preços, chave da IA, e a trava da compra por fora. Só lê.
+
+**Respostas que dei a ele e convém saber:**
+- "A obra pode receber sem lançamento financeiro?" — em dois casos: material
+  do almoxarifado (não tem nota) e "a nota não veio" (com motivo escrito).
+- A trava da compra por fora vale desde o lançamento, mas a chave nasce
+  desligada e só o administrador liga, em Suprimentos › Painel.
+
+### ⚑ 24/11/2026 — A CAMINHADA DE PONTA A PONTA (e o defeito que ela achou)
+
+Depois de ele dizer que o problema do DP foi fluxo incompleto, percorri a compra
+inteira pelas ROTAS, num banco limpo, com cinco pessoas: administrativo de
+obra, supervisor (engenharia), comprador (admin), diretor e financeiro. Quatro
+caminhos: (A) pedido da obra → liberação → cotação → pedido → autorização →
+recebimento parcial com nota → resto sem nota → lançamento ligado ao pedido →
+aval → aprovação → pagamento; (B) compra direta, recusa do diretor,
+cancelamento, almoxarifado; (C) material fora do cadastro; (D) compra por fora
+com a trava ligada, até o pedido tardio.
+
+**O caminho A fecha.** Todas as recusas esperadas aconteceram (obra pedindo
+para obra alheia, comprador cotando antes do ok, comprador autorizando o
+próprio pedido, receber sem lançar sem motivo, nota solta de fornecedor com
+material recebido, financeiro pagando conta travada).
+
+**DEFEITO ACHADO E CORRIGIDO — a crítica B1.** A conta lançada no recebimento
+de um pedido de compra chegava ao financeiro com "B1: título do tipo exige
+pedido vinculado" — o título que TEM pedido. `criar_titulo` só conhecia o campo
+antigo `pedido_id`; o vínculo do suprimento (`pedido_compra_id`) é gravado
+depois, na mesma transação. Toda conta de material levava 15 pontos de risco e
+uma crítica mentirosa para quem aprova. Corrigido em
+`core/titulos/service.py`; há teste (`test_a_conta_do_pedido_nao_chega_ao_
+financeiro_como_sem_pedido`).
+
+**O que NÃO percorri:** as telas com clique de gente (percorri as rotas que as
+telas chamam); o e-mail e a IA de verdade; volume real.
+
+O roteiro está em `/tmp/.../scratchpad/caminhada.py` desta sessão e NÃO foi
+para o repositório — ele zera o banco em que roda. Vale reescrevê-lo como
+teste com banco (`@pytest.mark.banco`) para virar guarda permanente.
 
 ### ⚑ 23/11/2026 (7ª rodada) — O PEDIDO NÃO ESPERA O CADASTRO DO INSUMO, E O COLAR LISTA NO PORTAL
 
