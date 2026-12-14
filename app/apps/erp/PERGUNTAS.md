@@ -2734,6 +2734,16 @@ simples retorno?"*
 - **"O fulano entrou no portal esta semana?"** — não há registro de último
   acesso em `usuarios`. Faltaria uma coluna e a gravação no login.
 
+### A trilha completa da ficha (14/12/2026)
+
+- "Como o fulano foi parar em Desligado?" → a trilha da ficha (eventos
+  DESLIGADO e ETAPA_MUDOU, com quem e o motivo). ⚠️ Antes de 14/12 o evento
+  existia e não aparecia na tela — a pergunta tinha resposta, a tela é que
+  escondia.
+- "Quem tem vínculo aberto e o cadastro diz desligado?" → `colaborador_vinculos`
+  com `demissao` nula e `colaboradores.situacao = 'DESLIGADO'`. É incoerência
+  herdada; a readmissão já corrige uma a uma.
+
 ### O retorno pelo pedido (11/12/2026)
 
 - "O fulano voltou do INSS — o ponto dele já está liberado?" → olhar a
