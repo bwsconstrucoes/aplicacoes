@@ -653,7 +653,15 @@ sai.
 
 ## "Atualizar só as receitas" — o botão rápido — 14/12/2026
 
-**NÃO PUBLICADO** — no ramo, à espera do "pode" do dono. Sem migração.
+**PUBLICADO em 14/12/2026, 23:05 UTC** (`5095c01f`), com o "pode" do dono. Sem
+migração. Suíte local inteira, com a `main` dentro: 14.255 passaram, nenhuma
+falha.
+
+⚠️ **Lição deste dia, para quem começar num computador novo:** a cópia do
+repositório pode vir com o histórico CORTADO (`git rev-parse
+--is-shallow-repository` = true). Com ele cortado, a junção com a `main` deu
+conflito em dezenas de arquivos de outras áreas e pareceu que a `main` tinha
+sido reescrita — não tinha. `git fetch --unshallow origin` antes de juntar.
 
 O dono: *"queria um botão que eu pudesse atualizar somente receitas, que é
 rápido."* A atualização do dia lê os títulos a pagar (a maior parte da base),
