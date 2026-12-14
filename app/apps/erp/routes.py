@@ -6697,11 +6697,16 @@ def api_conciliacao_painel():
             from app.apps.erp.db.models.cadastros import Empresa as _EmpC
             _nome_emp = {e.id: (e.nome_fantasia or e.razao_social)
                          for e in s.scalars(select(_EmpC)).all()}
+            # A CONTA DE ACERTO COM O PARCEIRO não tem extrato de banco
+            # (migração 149): fica fora da escolha da conciliação.
+            from app.apps.erp.core.cadastros.contas import contas_de_acerto
+            _acerto = contas_de_acerto(s)
             contas = [{"id": c.id, "descricao": c.descricao,
                        "empresa_id": c.empresa_id,
                        "empresa_nome": _nome_emp.get(c.empresa_id, "")}
                       for c in s.scalars(select(ContaBancaria)
-                                         .where(ContaBancaria.ativo.is_(True))).all()]
+                                         .where(ContaBancaria.ativo.is_(True))).all()
+                      if c.id not in _acerto]
             return jsonify({"ok": True, "painel": painel(s, conta), "contas": contas})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -7087,6 +7092,20 @@ def api_contas_detalhe():
     with get_session() as s:
         return jsonify({"ok": True, "contas": svc_contas.listar(s),
                         "tipos_pix": svc_contas.TIPOS_PIX})
+
+
+@bp.route("/erp/api/contas/<int:conta_id>/acerto")
+@login_obrigatorio
+@permissao("ver_relatorios")
+def api_conta_acerto(conta_id: int):
+    """Extrato da conta de acerto com o parceiro (migração 149).
+
+    O que o parceiro pagou pela BWS, o que a BWS devolveu, o saldo corrido e o
+    total por obra. Só lê. Conta que não é de acerto responde 404.
+    """
+    from app.apps.erp.core.cadastros import acerto_parceiro
+    with get_session() as s:
+        return jsonify({"ok": True, **acerto_parceiro.extrato(s, conta_id)})
 
 
 @bp.route("/erp/api/contas/<int:conta_id>/empresa", methods=["POST"])

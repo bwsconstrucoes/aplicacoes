@@ -4043,3 +4043,17 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - **Ainda não sabe:** o que foi CONVERSADO num grupo ou com uma pessoa, por
   assunto — a leitura das conversas é do conector dos chats, que não existe ainda.
   Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).
+
+
+## A conta de acerto com o parceiro (14/12/2026)
+
+- "Quanto a BWS ainda deve ao Leonardo?" → a conta de acerto dele, "Falta devolver".
+- "Quanto o parceiro pagou de contas da obra PE18?" → extrato da conta de acerto, por obra.
+  ⚠️ Palavra ambígua: **"pagou"** — aqui é o que ELE pagou pela BWS, não o que a BWS pagou a ele.
+- "Quanto já devolvemos ao parceiro, e quando?" → as transferências que entraram na conta de acerto.
+- "Quais SPs foram pagas pelo parceiro?" → os pagamentos que saíram da conta de acerto.
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- "Quanto o parceiro pagou pela antiga conta Distribuição do OMIE?" — a Distribuição não foi ligada
+  ao ERP, por decisão do dono ("o que ficou para trás ficou"). A resposta está só no OMIE.

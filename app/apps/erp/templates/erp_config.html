@@ -1474,7 +1474,16 @@ els("btn-nova-cat").addEventListener("click", () => formulario("Nova categoria",
 els("btn-nova-conta").addEventListener("click", () => {
   els("dlg-titulo").textContent = "Nova conta da empresa";
   els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
+    {# CONTA DE ACERTO COM O PARCEIRO (migração 149, 14/12/2026): mesma porta,
+       outro tipo. Não é banco — guarda o que o parceiro pagou pela BWS e o que
+       a BWS devolveu a ele. Por isso some o bloco de banco e de Pix. #}
     <div class="form-grade">
+      <div class="campo" style="grid-column:span 2"><label>Tipo de conta</label>
+        <select id="cb-tipo">
+          <option value="BANCARIA">Conta de banco</option>
+          <option value="ACERTO_PARCEIRO">Conta de acerto com o parceiro</option>
+        </select>
+        <div class="dica" id="cb-tipo-dica">A conta onde o dinheiro da empresa está.</div></div>
       <div class="campo" style="grid-column:span 2"><label>Descrição *</label>
         <input id="cb-descricao" placeholder="Bradesco BWS principal"></div>
       {# A EMPRESA DONA é obrigatória desde 22/09/2026 (migração 080). Sem ela
@@ -1488,6 +1497,9 @@ els("btn-nova-conta").addEventListener("click", () => {
         </select>
         <div class="dica">É o CNPJ de onde o dinheiro sai. O sistema usa isso para
           oferecer só as contas certas na hora de pagar.</div></div>
+    </div>
+    <div id="cb-bloco-banco">
+    <div class="form-grade">
       <div class="campo" style="grid-column:span 2"><label>Banco *</label>
         <select id="cb-banco">
           <option value="">escolha o banco…</option>
@@ -1514,8 +1526,20 @@ els("btn-nova-conta").addEventListener("click", () => {
     <div class="cartao-dica">A chave é para <b>copiar e mandar</b> quando pedem os
       dados da empresa — não se paga por aqui. Pode deixar vazia e acrescentar
       depois pelo botão <b>+ Pix</b>.</div>
+    </div>
     <div style="margin-top:14px"><button class="btn" id="cb-salvar">Criar conta</button></div>`;
   comBusca("cb-banco", "escolha o banco…");
+  els("cb-tipo").addEventListener("change", () => {
+    const acerto = els("cb-tipo").value === "ACERTO_PARCEIRO";
+    els("cb-bloco-banco").classList.toggle("oculto", acerto);
+    els("cb-descricao").placeholder = acerto ? "Acerto com Fulano (parceiro da obra X)"
+                                             : "Bradesco BWS principal";
+    els("cb-tipo-dica").innerHTML = acerto
+      ? "Não é banco. Quando o <b>parceiro paga uma conta da BWS</b> do bolso dele, o " +
+        "pagamento sai por aqui; quando a BWS <b>devolve</b>, entra por transferência. " +
+        "O saldo é quanto falta devolver, com o total por obra. Uma conta por parceiro."
+      : "A conta onde o dinheiro da empresa está.";
+  });
   els("cb-salvar").addEventListener("click", async () => {
     const b = els("cb-salvar");
     b.disabled = true;
@@ -1523,6 +1547,7 @@ els("btn-nova-conta").addEventListener("click", () => {
       await api("/erp/api/config/conta", {method:"POST",
         headers:{"Content-Type":"application/json"},
         body: JSON.stringify({
+          tipo: els("cb-tipo").value,
           descricao: els("cb-descricao").value,
           empresa_id: els("cb-empresa").value,
           banco_codigo: els("cb-banco-livre").value.trim() || els("cb-banco").value,
@@ -1962,7 +1987,16 @@ function desenharContas(){
   if (!alvo) return;
   const lista = CONTAS_PIX.length ? CONTAS_PIX : (DADOS.contas || []).map(c => ({
     ...c, banco_codigo: c.banco, chaves_pix: [], texto_para_copiar: ""}));
-  alvo.innerHTML = lista.map(c => `
+  alvo.innerHTML = lista.map(c => c.tipo === "ACERTO_PARCEIRO" ? `
+    <tr data-conta="${c.id}">
+      <td>${escapar(c.descricao)}</td>
+      <td>${escapar(c.empresa_nome || "")}</td>
+      <td colspan="4" class="desc"><b>Conta de acerto com o parceiro</b>
+        <small>não é banco — o saldo é quanto falta devolver a ele</small></td>
+      <td><span class="selo ${c.ativo?"aprovado":"outro"}">${c.ativo?"Ativa":"Inativa"}</span></td>
+      <td style="white-space:nowrap">
+        <button class="btn secundario" data-acerto="${c.id}">Ver acerto</button></td>
+    </tr>` : `
     <tr data-conta="${c.id}">
       <td>${c.descricao}</td>
       <td>${c.empresa_nome ? escapar(c.empresa_nome)
@@ -2015,6 +2049,44 @@ function desenharContas(){
       CONTAS_PIX = d.contas || CONTAS_PIX;
       desenharContas();
       aviso("pix-msg", "Pronto — a conta agora tem dona.", "ok");
+    } catch(e){ aviso("pix-msg", e.message, "erro"); }
+  }));
+
+  // CONTA DE ACERTO COM O PARCEIRO (migração 149): o extrato que diz quanto
+  // ele pagou pela BWS, quanto já foi devolvido e o que falta — por obra.
+  document.querySelectorAll("[data-acerto]").forEach(b => b.addEventListener("click", async () => {
+    try {
+      const d = await api(`/erp/api/contas/${b.dataset.acerto}/acerto`);
+      const tt = d.totais;
+      els("dlg-titulo").textContent = d.conta.descricao;
+      els("dlg-corpo").innerHTML = `
+        <div class="cartao-dica">${d.conta.parceiro ? `Parceiro: <b>${escapar(d.conta.parceiro)}</b>. ` : ""}
+          O que ele pagou de contas da BWS sai daqui (pagamento normal, com a SP);
+          o que a BWS devolveu entra aqui (transferência da conta do banco para esta).</div>
+        <p>Pago pelo parceiro: <b>${moeda(tt.pago_pelo_parceiro)}</b> ·
+           Devolvido: <b>${moeda(tt.devolvido)}</b> ·
+           <b>${paraNumero(tt.a_devolver) > 0 ? "Falta devolver" :
+                paraNumero(tt.a_devolver) < 0 ? "Devolvido a mais" : "Acerto feito"}:
+           ${moeda(Math.abs(paraNumero(tt.a_devolver)))}</b></p>
+        <h4>Por obra</h4>
+        <table><thead><tr><th>Obra</th><th>Pago pelo parceiro</th><th>Devolvido</th>
+          <th>Falta devolver</th></tr></thead><tbody>${
+          d.por_obra.map(o => `<tr><td>${escapar(o.obra)}</td>
+            <td class="num">${moeda(o.pago_pelo_parceiro)}</td>
+            <td class="num">${moeda(o.devolvido)}</td>
+            <td class="num">${moeda(o.a_devolver)}</td></tr>`).join("")
+          || `<tr><td colspan="4" class="cartao-dica">Nada lançado ainda.</td></tr>`}</tbody></table>
+        <h4>Lançamentos</h4>
+        <table><thead><tr><th>Data</th><th>O quê</th><th>Fornecedor / conta</th>
+          <th>Obra</th><th>Valor</th><th>Saldo</th></tr></thead><tbody>${
+          d.lancamentos.map(l => `<tr><td>${dataBR(l.data)}</td>
+            <td class="desc">${escapar(l.descricao)}<small>${
+              l.tipo === "PAGO_PELO_PARCEIRO" ? "pago pelo parceiro" :
+              l.tipo === "DEVOLVIDO_AO_PARCEIRO" ? "devolvido ao parceiro" : "saída"}</small></td>
+            <td>${escapar(l.contraparte || "")}</td><td>${escapar(l.obra)}</td>
+            <td class="num">${moeda(l.valor)}</td><td class="num">${moeda(l.saldo)}</td></tr>`).join("")
+          || `<tr><td colspan="6" class="cartao-dica">Nada lançado ainda.</td></tr>`}</tbody></table>`;
+      els("dlg").showModal();
     } catch(e){ aviso("pix-msg", e.message, "erro"); }
   }));
 

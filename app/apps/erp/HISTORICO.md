@@ -30,6 +30,14 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 14/12/2026 — Conta de acerto com o parceiro, migração 149 (chat ERP · Financeiro)
+
+A tabela `contas_bancarias` ganhou `tipo` ('BANCARIA' | 'ACERTO_PARCEIRO') e
+`parceiro_fornecedor_id` — **fora do modelo do ORM**, lidas por SQL (`contas.tipos_das_contas`).
+Quem lista conta para escolher pode usar `contas.contas_de_acerto(s)` para tirar as de acerto; hoje
+só a conciliação tira (a agenda de pagamentos mantém, de propósito). No `routes.py`: `GET
+/erp/api/contas/<id>/acerto` e o filtro no painel da conciliação. Detalhe em `HISTORICO_FINANCEIRO.md`.
+
 ## 13/12/2026 (noite, 4) — Nada sem centro de custo (chat ERP · Financeiro)
 
 A Conciliação passou a recusar tarifa, rendimento e aporte em obra sem obra, e os formulários

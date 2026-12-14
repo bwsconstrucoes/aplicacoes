@@ -37,6 +37,40 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 14/12/2026 — A CONTA DE ACERTO COM O PARCEIRO — em ramo, aguardando o "pode" (migração 149)
+
+**O pedido, nas palavras dele:** *"Essa conta de distribuição a gente não vai ligar no ERP. E vai só
+utilizar essa conta de acerto com o parceiro em situações bem específicas. Até porque o que ficou para
+trás ficou."*
+
+**O que é:** um TIPO de conta, dentro do mesmo cadastro (Configurações › Contas bancárias › "+ Nova
+conta" › Tipo de conta). Não é banco: não tem banco, agência, conta, Pix nem "copiar dados", e **não
+aparece na escolha de conta da conciliação** (não tem extrato). Aparece, sim, na escolha de conta para
+pagar — é por ela que se registra que o PARCEIRO pagou uma conta da BWS do bolso dele.
+
+- O que o parceiro pagou **sai** dela (pagamento normal da SP, com fornecedor e rateio por obra).
+- O que a BWS devolveu **entra** nela (transferência da conta do banco para a de acerto; a perna do
+  banco se concilia normalmente no extrato do banco).
+- **"Ver acerto"** mostra pago pelo parceiro, devolvido, quanto falta devolver, o total **por obra**
+  (o pagamento se reparte pelo rateio do título) e os lançamentos com saldo corrido.
+
+**Decisões:**
+- **Uma conta por parceiro, não por obra** — ele disse que o parceiro pode pagar coisa de uma obra ou
+  de várias; a obra mora em cada lançamento.
+- A coluna `tipo` **não entrou no modelo do ORM**: é lida por SQL, conferindo se a 149 já rodou. O
+  código sobe antes do botão, e `ContaBancaria` é lido por meio sistema.
+- O parceiro pode ser ligado a um cadastro de fornecedor (`parceiro_fornecedor_id`), mas **a tela
+  ainda não oferece esse campo** (não há um seletor de fornecedor reaproveitável na tela de
+  configurações); por ora o nome dele vai na descrição. A regra e o extrato já aceitam.
+
+**O que ficou de fora, de propósito:** nada do passado é refeito (a "Distribuição" do OMIE continua
+desligada). Consequência que ele precisa saber: a SP1446742305 (Leonardo, R$ 2,1 mi) **fica pendente
+para sempre na sincronia**, porque 500 mil dela saíram pela Distribuição. Opção oferecida a ele, não
+construída: marcar a Distribuição como "conta histórica, não ligar" para a sincronia aceitar esses
+títulos só com as pernas das contas ligadas.
+
+**Custo:** o extrato faz 3 consultas ao banco por abertura; nenhuma ida à internet.
+
 ### 13/12/2026 (noite, 8) — O DIAGNÓSTICO DA SICREDI LC, OBRAS DA CONTA, TARIFA NA BAIXA — ✔ PUBLICADO em 14/12 (sem migração)
 
 **O que o diagnóstico real mostrou** (o CSV que ele mandou, depois das correções de hoje):
