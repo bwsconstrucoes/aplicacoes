@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 13/12/2026 (noite, 8) — O DIAGNÓSTICO DA SICREDI LC, OBRAS DA CONTA, TARIFA NA BAIXA — ⏳ NO RAMO (sem migração)
+### 13/12/2026 (noite, 8) — O DIAGNÓSTICO DA SICREDI LC, OBRAS DA CONTA, TARIFA NA BAIXA — ✔ PUBLICADO em 14/12 (sem migração)
 
 **O que o diagnóstico real mostrou** (o CSV que ele mandou, depois das correções de hoje):
 
@@ -81,6 +81,9 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
      - A devolução da BWS e o que ele recebeu em nome da obra são entradas.
      - O saldo é o acerto: ele deve à obra, ou a obra deve a ele. As 40 contas e as 5 transferências não
        precisam casar uma a uma, porque o saldo fecha.
+   - **Resposta dele (14/12):** o entendimento dos R$ 2,1 mi está certo. *"Essa conta de distribuição a
+     gente não vai ligar no ERP. E vai só utilizar essa conta de acerto com o parceiro em situações bem
+     específicas. Até porque o que ficou para trás ficou."*
 
 ### 13/12/2026 (noite, 7) — O QUE DECIDE É A CONTA DA BAIXA, NÃO A PREVISTA — ✔ PUBLICADO em 13/12 (sem migração)
 
