@@ -81,6 +81,7 @@
       <button class="btn perigo" data-acao="cancelar">✕ Cancelar SP</button>
       {% endif %}
       <button class="btn secundario" data-acao="reclassificar">↔ Reclassificar</button>
+      <button class="btn secundario" data-acao="devolvido" title="O fornecedor ou o banco devolveu o dinheiro (todo ou parte) porque a despesa não aconteceu">↩ Pagamento devolvido</button>
       <button class="btn secundario" data-acao="desfazer">⟲ Desfazer baixa</button>
     </span>
   </div>
@@ -565,7 +566,7 @@ function montarFicha(t){
           <td><b>${c.nome}</b><small>${documento(c.cpf)}</small></td>
           <td class="direita dados">${c.valor!==null&&c.valor!==undefined?numero(c.valor):"—"}</td>
           <td><small>${c.observacao||""}</small></td>
-          <td><a class="btn secundario" href="/erp/colaboradores">Ver ficha</a></td>
+          <td>${c.id ? `<a class="btn secundario" href="#" data-abrir-ambiente="${c.id}">Ver ficha</a>` : ""}</td>
         </tr>`).join("")}</tbody></table></div>`:""}
 
       ${blocoDeDocumentos(c)}
@@ -824,6 +825,7 @@ els("marca-todos").addEventListener("change", ev => {
 document.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => {
   const a = b.dataset.acao;
   if (a === "reclassificar") return reclassificar();
+  if (a === "devolvido") return pagamentoDevolvido();
   if (a === "desfazer") return desfazer();
   executar(a);
 }));
@@ -859,6 +861,44 @@ function editarParcelas(id, parcelas){
     } catch(e){ aviso("dlg-msg", e.message, "erro"); }
   });
   els("dlg").showModal();
+}
+
+// PAGAMENTO DEVOLVIDO (13/12/2026). O fornecedor não tinha o material e
+// devolveu o dinheiro — todo ou parte. A parte que voltou deixa de ser custo
+// (vai para a conta 9.1.04, fora da DRE) e a entrada do dinheiro é lançada na
+// mesma conta: uma anula a outra. Abatimento de despesa que EXISTIU não é isto.
+async function pagamentoDevolvido(){
+  if (SELECAO.size !== 1) { aviso("mensagem","Selecione um título pago.","erro"); return; }
+  const id = [...SELECAO][0];
+  const t = TITULOS.find(x => x.id === id);
+  let contas = [];
+  try { contas = (await api("/erp/api/contas")).contas || []; }
+  catch(e){ aviso("mensagem", e.message, "erro"); return; }
+  const resp = await perguntar({
+    titulo: `Pagamento devolvido · ${t.numero_sp}`,
+    aviso: "Use quando o dinheiro VOLTOU porque a despesa não aconteceu (o fornecedor não tinha " +
+           "o material, o banco estornou). A parte devolvida sai do custo da obra; o resto continua. " +
+           "Se a despesa aconteceu e só houve desconto ou cobrança a maior, use Reclassificar com a conta 3.5.02.",
+    campos: [
+      {nome: "valor", rotulo: `Quanto voltou (o pagamento foi ${moeda(t.valor_liquido)})`, tipo: "text",
+       valor: String(t.valor_liquido).replace(".", ",")},
+      {nome: "data", rotulo: "Dia em que o dinheiro entrou", tipo: "date",
+       valor: new Date().toISOString().slice(0, 10)},
+      {nome: "conta_bancaria_id", rotulo: "Conta em que entrou", tipo: "select",
+       opcoes: contas.map(c => ({valor: String(c.id), rotulo: c.descricao}))},
+      {nome: "motivo", rotulo: "O que aconteceu", tipo: "textarea", obrigatorio: true}],
+    textoOk: "Registrar a devolução"});
+  if (!resp) return;
+  try {
+    const d = await api(`/erp/api/titulos/${id}/pagamento-devolvido`, {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({valor: resp.valor, data: resp.data,
+                            conta_bancaria_id: +resp.conta_bancaria_id, motivo: resp.motivo})});
+    const r = d.relatorio;
+    aviso("mensagem", `${r.numero_sp}: ${moeda(+r.devolvido)} registrado como devolvido. ` +
+      `Continua como custo: ${moeda(+r.ficou_como_custo)}.`, "ok");
+    carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
 async function reclassificar(){

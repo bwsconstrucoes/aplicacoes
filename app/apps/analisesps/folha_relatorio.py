@@ -97,6 +97,95 @@ def datas_txt(pessoa) -> str:
     return "Dias: " + "; ".join(partes)
 
 
+# ---------------------------------------------------------------------------
+# O 13º É CONTADO EM MESES (30/11/2026)
+# ---------------------------------------------------------------------------
+# No 13º cada mês vale 1/12 (os avos): o dinheiro de cada obra é a fração dos MESES em
+# que a pessoa esteve nela — e o mês que veio do relatório anual é UMA entrada (o dia
+# 1), não trinta dias. Contado em "dias", o relatório misturava as duas coisas: oito
+# meses do relatório anual viravam "8 dias" ao lado de 44 dias reais, e o número não
+# explicava o dinheiro. O dono: *"vai para uma parceria, ele vai estranhar. Tem que
+# colocar direito isso aí."* A tela continua como está (decisão dele, 30/11/2026).
+
+_MES_CURTO = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out",
+              "nov", "dez")
+
+
+def e_decimo(folha) -> bool:
+    from .folha_sintetica import DECIMOS
+    return str((folha or {}).get("tipo") or "") in DECIMOS
+
+
+def meses(valor) -> Decimal:
+    """Os meses arredondados em duas casas (1/3 de mês → 0,33)."""
+    return _dias(valor).quantize(Decimal("0.01"))
+
+
+def meses_txt(valor) -> str:
+    """8 → "8"; 1,5 → "1,5"; 1/3 → "0,33"."""
+    return dias_txt(meses(valor))
+
+
+def _faixas(numeros) -> str:
+    """[1,2,3,5] → "jan a mar, mai"."""
+    saida, i = [], 0
+    numeros = sorted(set(numeros))
+    while i < len(numeros):
+        j = i
+        while j + 1 < len(numeros) and numeros[j + 1] == numeros[j] + 1:
+            j += 1
+        if j - i >= 2:
+            saida.append(f"{_MES_CURTO[numeros[i] - 1]} a {_MES_CURTO[numeros[j] - 1]}")
+        else:
+            saida.extend(_MES_CURTO[n - 1] for n in numeros[i:j + 1])
+        i = j + 1
+    return ", ".join(saida)
+
+
+def meses_do_ano_txt(pessoa) -> str:
+    """Os meses que contaram no 13º: "Meses: jan a ago (relatório anual); set a nov
+    (ponto)". O relatório anual diz a obra do mês inteiro; o ponto, dia a dia."""
+    do_anual, do_ponto = set(), set()
+    for d in pessoa.get("por_dia") or []:
+        data = d.get("data")
+        if not hasattr(data, "month"):
+            continue
+        (do_anual if d.get("mes_inteiro") else do_ponto).add(data.month)
+    do_ponto -= do_anual
+    partes = []
+    if do_anual:
+        partes.append(f"{_faixas(do_anual)} (relatório anual)")
+    if do_ponto:
+        partes.append(f"{_faixas(do_ponto)} (ponto)")
+    return ("Meses: " + "; ".join(partes)) if partes else ""
+
+
+def _com_meses(p: dict) -> dict:
+    """A pessoa do 13º com os meses: em cada obra (`meses`, o peso da apropriação) e no
+    total; o resumo das obras e o valor por mês. Obra sem peso (regra de rateio,
+    ajuste de mão) fica sem meses — e o total também, para não contar pela metade."""
+    partes = [dict(x, meses=meses(x["peso"])) if x.get("peso") is not None else dict(x)
+              for x in (p.get("por_obra") or [])]
+    com = [x for x in partes if "meses" in x]
+    total = (sum((_dias(x["peso"]) for x in partes if x.get("peso") is not None),
+                 Decimal("0")) if com and len(com) == len(partes) else None)
+    return {**p, "por_obra": partes,
+            "meses": meses(total) if total is not None else None,
+            "valor_por_mes": ((_dinheiro(p.get("valor")) / total).quantize(Decimal("0.01"))
+                              if total else None),
+            "obras_resumo": _resumo_em_meses(partes) or p.get("obras_resumo") or ""}
+
+
+def _resumo_em_meses(partes) -> str:
+    """"ABC (8 meses), DEF (1,5 mês)"."""
+    def um(x):
+        if "meses" not in x:
+            return str(x.get("obra") or SEM_OBRA)
+        m = x["meses"]
+        return f"{x.get('obra') or SEM_OBRA} ({meses_txt(m)} {'mês' if m <= 1 else 'meses'})"
+    return ", ".join(um(x) for x in partes)
+
+
 def _dinheiro(valor) -> Decimal:
     try:
         return Decimal(str(valor or 0)).quantize(CENTAVO)
@@ -153,9 +242,11 @@ def agrupamentos(pessoas, contas_por_obra) -> dict:
             valor = _dinheiro(parte.get("valor"))
             o = obras.setdefault(obra or SEM_OBRA, {
                 "obra": obra or SEM_OBRA, "conta": conta or SEM_CONTA,
-                "pessoas": set(), "dias": Decimal("0"), "valor": Decimal("0.00")})
+                "pessoas": set(), "dias": Decimal("0"), "meses": Decimal("0"),
+                "valor": Decimal("0.00")})
             o["pessoas"].add(p.get("cpf") or p.get("id_fortes"))
             o["dias"] += _dias(parte.get("dias"))
+            o["meses"] += _dias(parte.get("meses"))      # só o 13º tem (`_com_meses`)
             o["valor"] += valor
             c = contas.setdefault(conta or SEM_CONTA, {
                 "conta": conta or SEM_CONTA, "obras": set(), "pessoas": set(),
@@ -237,6 +328,12 @@ def recortar_por_conta(pessoas, conta: str, contas_por_obra) -> list:
             continue
         valor = sum((_dinheiro(x.get("valor")) for x in dela), Decimal("0.00"))
         obras_dela = {" ".join(str(x.get("obra") or "").split()).upper() for x in dela}
+        # O 13º (`_com_meses`): os meses e o resumo são os da conta, não os da pessoa.
+        do_13 = {}
+        if "meses" in p:
+            soma = (sum((_dias(x["meses"]) for x in dela), Decimal("0"))
+                    if all("meses" in x for x in dela) else None)
+            do_13 = {"meses": soma, "obras_resumo": _resumo_em_meses(dela)}
         saida.append({
             **p, "por_obra": dela, "valor": valor,
             "dias_no_ponto": sum((_dias(x.get("dias")) for x in dela), Decimal("0")),
@@ -248,7 +345,7 @@ def recortar_por_conta(pessoas, conta: str, contas_por_obra) -> list:
             "por_dia": [d for d in (p.get("por_dia") or [])
                         if " ".join(str(d.get("obra") or "").split()).upper()
                         in obras_dela],
-            "contas": [conta]})
+            "contas": [conta], **do_13})
     return saida
 
 
@@ -258,13 +355,19 @@ def montar(montado: dict, contas_por_obra: dict, conta: str = "") -> dict:
     from .folha_gestao import ROTULO_DA_SITUACAO
 
     folha = montado.get("folha") or {}
-    pessoas = [p for p in (montado.get("pessoas") or []) if p.get("entra")]
+    decimo = e_decimo(folha)
+    todas = list(montado.get("pessoas") or [])
+    if decimo:
+        todas = [_com_meses(p) for p in todas]
+    pessoas = [p for p in todas if p.get("entra")]
     if conta:
         pessoas = recortar_por_conta(pessoas, conta, contas_por_obra)
     lista = sum((_dinheiro(p.get("valor")) for p in pessoas), Decimal("0.00"))
     titulo = montado.get("titulo") or f"Folha da contabilidade {folha.get('competencia', '')}"
     return {
         "conta": conta,
+        # O 13º conta em MESES, não em dias (ver `_com_meses`).
+        "decimo": decimo,
         "prefixo_arquivo": montado.get("prefixo_arquivo") or "Folha",
         "titulo": titulo + (f" — conta {conta}" if conta else ""),
         "subtitulo": str(folha.get("rotulo_do_tipo") or ""),
@@ -291,8 +394,7 @@ def montar(montado: dict, contas_por_obra: dict, conta: str = "") -> dict:
         # (pago a mais, não pago antes), que é a informação do relatório. No recorte
         # por conta, só quem recebe por aquela conta.
         "pessoas_do_detalhe": (
-            [p for p in (montado.get("pessoas") or [])]
-            if montado.get("detalhe_todos") and not conta else pessoas),
+            todas if montado.get("detalhe_todos") and not conta else pessoas),
     }
 
 
@@ -323,6 +425,12 @@ def _aviso_de_origem(dados) -> str:
             if not dados["fechada"] else
             "Gerado com os valores atuais, conforme a tela (apropriação "
             "fechada; o arquivo de pagamento é gerado a partir do fechamento).")
+    if dados.get("decimo"):
+        return base + (" Os totais por obra e por conta consideram apenas os valores a "
+                       "pagar. No 13º cada colaborador é rateado pelos MESES (avos) em "
+                       "cada obra: cada mês trabalhado vale o mesmo; no mês em mais de "
+                       "uma obra, ele se divide entre elas pelos dias do ponto. Os meses "
+                       "sem o ponto diário vêm do relatório anual de presenças.")
     return base + (" Os totais por obra e por conta consideram apenas os valores a "
                    "pagar; cada colaborador é rateado pelos dias em cada obra.")
 
@@ -343,6 +451,26 @@ def _total_do_rateio(p) -> Decimal:
     a parte daquela conta; o quadro mostra o rateio inteiro."""
     return sum((_dinheiro(r["valor"]) for r in p.get("rateio_entre_obras") or []),
                Decimal("0.00"))
+
+
+def _cadastro_de(p) -> dict:
+    """Cargo, contrato, admissão e início da pessoa, do cadastro (04/12/2026: *"tudo
+    que envolve pagamento (…) o cargo, a data de admissão ou a data de início (…) e o
+    tipo de contrato"*). Uma consulta por relatório (`resumos_cadastrais`)."""
+    from . import colaboradores
+    from .folha_rateio import so_digitos
+    try:
+        return colaboradores.resumos_cadastrais().get(so_digitos(p.get("cpf") or "")) or {}
+    except Exception:  # noqa: BLE001 — o relatório sai sem as colunas do cadastro
+        return {}
+
+
+def _celulas_do_cadastro(p) -> list:
+    from .formatos import data_br
+    c = _cadastro_de(p)
+    return [p.get("cargo") or c.get("cargo") or "", c.get("contrato") or "",
+            data_br(c.get("admissao")) if c.get("admissao") else "",
+            data_br(c.get("inicio")) if c.get("inicio") else ""]
 
 
 def _sim_nao(p) -> str:
@@ -403,11 +531,15 @@ def excel(dados: dict) -> bytes:
     detalhe = dados.get("detalhe")
     if detalhe:
         espec = detalhe["excel"]
-        aba = aba_nova(detalhe.get("aba") or "Lançamentos", espec["cabecalho"])
+        # O cadastro da pessoa no fim de cada linha (04/12/2026) — as colunas próprias
+        # do detalhamento ficam onde estavam.
+        aba = aba_nova(detalhe.get("aba") or "Lançamentos",
+                       list(espec["cabecalho"]) + ["Cargo", "Tipo de contrato",
+                                                   "Admissão", "Início"])
         for p in dados.get("pessoas_do_detalhe") or dados["pessoas"]:
-            aba.append(list(p.get("detalhe_excel") or []))
+            aba.append(list(p.get("detalhe_excel") or []) + _celulas_do_cadastro(p))
         moeda(aba, espec.get("moeda") or ())
-        larguras(aba, espec.get("larguras") or [])
+        larguras(aba, list(espec.get("larguras") or []) + [22, 16, 11, 11])
 
     # --- A LISTA DA TELA ----------------------------------------------
     if not detalhe:
@@ -415,30 +547,43 @@ def excel(dados: dict) -> bytes:
         # *"Não precisa ter a informação de obra da contabilidade (…) nem o setor
         # (…) eu quero que seja adicionada a função da pessoa (…) para facilitar a
         # identificação"*, e os dias trabalhados.
+        decimo = dados.get("decimo")
         lista = aba_nova("Pessoas", [
-            "Nome", "Função", "CPF", "Fase Atual", "Obra do ponto (dias)",
-            "Obra do cadastro", "Conta(s)", "Dias", "Dias trabalhados", "Valor x dia",
+            "Nome", "Função", "Tipo de contrato", "Admissão", "Início", "CPF", "Fase Atual",
+            "Obra do ponto (meses)" if decimo else "Obra do ponto (dias)",
+            "Obra do cadastro", "Conta(s)",
+            *(("Meses", "Meses trabalhados", "Valor x mês") if decimo else
+              ("Dias", "Dias trabalhados", "Valor x dia")),
             "Valor", "Situação"])
         for p in dados["pessoas"]:
+            if decimo:
+                quantos = float(p["meses"]) if p.get("meses") is not None else None
+                quais = meses_do_ano_txt(p).replace("Meses: ", "")
+                por_um = p.get("valor_por_mes")
+            else:
+                quantos = float(_dias(p.get("dias_no_ponto")))
+                quais = datas_txt(p).replace("Dias: ", "")
+                por_um = p.get("valor_por_dia")
             lista.append([
-                p.get("nome_na_tela") or "", p.get("cargo") or "",
+                p.get("nome_na_tela") or "", *_celulas_do_cadastro(p),
                 cpf_bonito(p.get("cpf") or "") if p.get("cpf") else "",
                 p.get("fase") or "",
                 p.get("obras_resumo") or "", p.get("obra_do_cadastro") or "",
                 ", ".join(c for c in (p.get("contas") or []) if c),
-                float(_dias(p.get("dias_no_ponto"))),
-                datas_txt(p).replace("Dias: ", ""),
-                float(p["valor_por_dia"]) if p.get("valor_por_dia") is not None else None,
+                quantos, quais,
+                float(por_um) if por_um is not None else None,
                 float(_dinheiro(p.get("valor"))), p.get("situacao_rotulo") or ""])
-        moeda(lista, (9, 10))
-        larguras(lista, [38, 22, 15, 18, 34, 18, 18, 6, 30, 12, 13, 18])
+        moeda(lista, (12, 13))
+        larguras(lista, [38, 22, 16, 11, 11, 15, 18, 34, 18, 18, 6, 30, 12, 13, 18])
 
     # --- OS AGRUPAMENTOS ----------------------------------------------
     g = dados["grupos"]
-    aba = aba_nova("Por obra", ["Obra", "Conta", "Pessoas", "Dias", "Valor",
+    aba = aba_nova("Por obra", ["Obra", "Conta", "Pessoas",
+                                "Meses" if dados.get("decimo") else "Dias", "Valor",
                                 "% do total a pagar"])
     for o in g["por_obra"]:
-        aba.append([o["obra"], o["conta"], o["pessoas"], float(o["dias"]),
+        aba.append([o["obra"], o["conta"], o["pessoas"],
+                    float(meses(o["meses"]) if dados.get("decimo") else o["dias"]),
                     float(o["valor"]), float(o["percentual"])])
     aba.append(["Total", "", "", "", float(g["total_pago"]), 100.0])
     moeda(aba, (4,))
@@ -530,8 +675,10 @@ def pdf(dados: dict) -> bytes:
                larguras=[x * k for x in (24, 104, 18, 26, 18)], direita=(2, 3, 4), linhas_max=3)
 
     doc.titulo_secao("Por obra (do ponto)")
-    doc.tabela(["Obra", "Conta", "Pessoas", "Dias", "Valor", "%"],
-               [[o["obra"], o["conta"], str(o["pessoas"]), dias_txt(o["dias"]),
+    decimo = dados.get("decimo")
+    doc.tabela(["Obra", "Conta", "Pessoas", "Meses" if decimo else "Dias", "Valor", "%"],
+               [[o["obra"], o["conta"], str(o["pessoas"]),
+                 meses_txt(o["meses"]) if decimo else dias_txt(o["dias"]),
                  _moeda_br(o["valor"]), _pct_br(o["percentual"])]
                 for o in g["por_obra"]]
                + [["Total", "", "", "", _moeda_br(g["total_pago"]), "100,00%"]],
@@ -549,11 +696,14 @@ def pdf(dados: dict) -> bytes:
     else:
         doc.titulo_secao(f"Pessoa por pessoa ({dados['quantas']})")
         doc.tabela(["Nome", "Função", "Obra do ponto", "Conta",
-                    "Dias", "Valor", "Situação"],
-                   [[(p.get("nome_na_tela") or "", datas_txt(p)), p.get("cargo") or "",
+                    "Meses" if decimo else "Dias", "Valor", "Situação"],
+                   [[(p.get("nome_na_tela") or "",
+                      meses_do_ano_txt(p) if decimo else datas_txt(p)),
+                     p.get("cargo") or "",
                      p.get("obras_resumo") or "-",
                      ", ".join(c for c in (p.get("contas") or []) if c) or "-",
-                     dias_txt(p.get("dias_no_ponto")),
+                     ((meses_txt(p["meses"]) if p.get("meses") is not None else "-")
+                      if decimo else dias_txt(p.get("dias_no_ponto"))),
                      _moeda_br(p.get("valor")), p.get("situacao_rotulo") or ""]
                     for p in dados["pessoas"]],
                    larguras=[x * k for x in (54, 32, 40, 18, 10, 20, 16)], direita=(4, 5),
@@ -611,8 +761,10 @@ def pdf(dados: dict) -> bytes:
             if not cc:
                 continue
             obras = "; ".join(
-                f"{o.get('obra') or '-'}: {dias_txt(o.get('dias'))} dia(s), "
-                f"R$ {_moeda_br(o.get('valor'))}" for o in (p.get("por_obra") or []))
+                f"{o.get('obra') or '-'}: "
+                + (f"{meses_txt(o['meses'])} mês(es), " if "meses" in o else
+                   "" if decimo else f"{dias_txt(o.get('dias'))} dia(s), ")
+                + f"R$ {_moeda_br(o.get('valor'))}" for o in (p.get("por_obra") or []))
             doc.subtitulo_secao(
                 f"{p.get('nome_na_tela') or ''} - código {p.get('id_fortes') or '-'}",
                 " · ".join(x for x in [

@@ -82,3 +82,23 @@ class TestTravas:
 
     def test_motivos_tem_texto(self):
         assert "CELULAR" in ajustes.MOTIVOS and all(ajustes.MOTIVOS.values())
+
+
+def test_qual_batida_do_almoco_faltou_pela_melhor_combinacao():
+    """01/12/2026, o dono, no Quadro: "tem vários que não identifica corretamente de qual ponto se trata, se volta ou
+    saída". 06:58 12:57 16:59 dizia "falta a volta 13:00" — o 12:57 é a volta (3 min), faltou a saída das 12:00."""
+    from app.apps.ponto.core import ajustes, apuracao
+    periodos = [(420, 720), (780, 1020)]                                  # 07–12 / 13–17
+    prev = ajustes.marcas_previstas(periodos)
+    m = lambda s: [int(x[:2]) * 60 + int(x[3:]) for x in s.split()]     # noqa: E731
+    casos = {"06:55 11:55 16:54": ["Volta do intervalo"], "06:54 12:02 17:04": ["Volta do intervalo"],
+             "07:15 13:14 16:51": ["Saída para o intervalo"], "06:57 12:56 16:46": ["Saída para o intervalo"],
+             "06:58 13:01 17:14": ["Saída para o intervalo"], "06:58 12:57 16:59": ["Saída para o intervalo"],
+             "11:52 13:02 16:54": ["Entrada"], "07:01 11:54": ["Volta do intervalo", "Saída"],
+             "17:02": ["Entrada", "Saída para o intervalo", "Volta do intervalo"]}
+    for batidas, esperado in casos.items():
+        assert [f["rotulo"] for f in ajustes.faltantes(prev, m(batidas))] == esperado, batidas
+    # a sugestão e o desconto falam do mesmo período: sem a saída do almoço, a manhã é que fica sem prova
+    assert apuracao.pares_comprovados(m("06:58 12:57 16:59"), periodos) == [(777, 1019)]
+    # o dia completo continua sem nada faltando
+    assert ajustes.faltantes(prev, m("06:58 12:01 12:57 16:59")) == []

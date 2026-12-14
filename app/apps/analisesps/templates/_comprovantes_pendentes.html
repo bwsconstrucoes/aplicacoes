@@ -1,0 +1,59 @@
+{# O QUE A PLANILHA TEM PENDENTE DE BAIXA (02/12/2026) — a janela aberta pela tela de
+   Comprovantes. A fonte é a aba que o robô lê; ver `pendentes_da_baixa.py`. #}
+<div class="pendentes-baixa">
+  <div class="previa-cab">
+    <b>Pendentes de baixa na planilha
+      <small class="cartao-dica">— a aba que o robô da baixa lê (SPs em Agendar, Agendado e Falha)</small></b>
+    <span class="previa-botoes"><button type="button" class="btn pendentes-fechar">Fechar</button></span>
+  </div>
+
+  {% if erro %}
+    <div class="aviso atencao">Não consegui ler a aba do robô agora: {{ erro }}</div>
+  {% endif %}
+
+  {% if comprovante %}
+    <div class="cartao">
+      <h3 style="margin:0 0 6px">O comprovante</h3>
+      <p style="margin:0">
+        <b>{{ comprovante.arquivo }}</b>, pág. {{ comprovante.pagina }} ·
+        <span class="etiqueta">{{ comprovante.rotulo }}</span> ·
+        valor <b>{{ comprovante.valor or '—' }}</b> ·
+        quem recebeu <b>{{ comprovante.recebedor or '—' }}</b>
+        {% if comprovante.sp_id %}· SP {{ comprovante.sp_id }}{% endif %}
+      </p>
+      {% if comprovante.motivo %}<p class="cartao-dica" style="margin:4px 0 0">{{ comprovante.motivo }}</p>{% endif %}
+    </div>
+
+    <h3 style="margin:12px 0 6px">Na planilha, o que pode ser dele ({{ candidatos|length }})
+      <small class="cartao-dica">mesmo valor, ou um nome em comum com quem recebeu</small></h3>
+    <p style="margin:0 0 8px">
+      <button type="button" class="btn" data-copiar="texto-candidatos">Copiar para o chat</button>
+      <span class="cartao-dica">o comprovante, o link dele e estas linhas, num texto só — é colar no chat</span>
+    </p>
+    <textarea id="texto-candidatos" hidden readonly>{{ texto_candidatos }}</textarea>
+    {% if candidatos %}
+      <div class="tabela-rolagem livre"><table class="sps pendentes-tabela">
+        <thead><tr><th>Por que entrou</th>{% for chave, _ in colunas %}<th>{{ rotulos[chave] }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for l in candidatos %}<tr>
+          <td><span class="selo {{ 'pago' if l.mesmo_valor else 'outro' }}">{{ l.porque }}</span></td>
+          {% for chave, _ in colunas %}<td>{{ l[chave] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    {% else %}
+      <p class="cartao-dica">Nenhuma linha pendente com o mesmo valor ou um nome em comum —
+        a SP pode não estar em Agendar/Agendado/Falha, ou o valor dela é outro.</p>
+    {% endif %}
+  {% endif %}
+
+  <h3 style="margin:14px 0 6px">Todas as pendentes ({{ linhas|length }})</h3>
+  <p style="margin:0 0 8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+    <input type="search" class="pendentes-busca" placeholder="buscar: SP, credor, valor, conta…"
+           aria-label="Buscar nas pendentes" style="min-width:260px">
+    <button type="button" class="btn secundario" data-copiar="texto-todas">Copiar a tabela</button>
+  </p>
+  <textarea id="texto-todas" hidden readonly>{{ texto_todas }}</textarea>
+  <div class="tabela-rolagem livre"><table class="sps pendentes-tabela pendentes-todas">
+    <thead><tr>{% for chave, _ in colunas %}<th>{{ rotulos[chave] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for l in linhas %}<tr>{% for chave, _ in colunas %}<td>{{ l[chave] }}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ colunas|length }}" class="cartao-dica">Nada pendente na aba.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>

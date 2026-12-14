@@ -1,0 +1,33 @@
+{# O DIA A DIA DE UM DIARISTA — a tela dos Diaristas e a Complementar das diárias
+   (08/12/2026: as duas mostram o mesmo, para a conferência ser a mesma). Quem inclui
+   passa `p` (a pessoa de `folha_diaristas.calcular_pessoa`). #}
+{% from "_folha_macros.html" import qtd %}
+            <details class="dia-a-dia">
+              <summary class="cartao-dica">Detalhamento diário ({{ p.dias|length }} dia(s) de diária{% if p.dias_de_ctps %}, {{ p.dias_de_ctps }} de CTPS{% endif %})</summary>
+              <table class="sps mini">
+                <thead><tr><th>Dia</th><th>Obra</th><th>Situação no ponto</th>
+                  <th>Horas</th><th class="num">Diária</th><th class="num">Adicional</th>
+                  <th class="num">Valor</th></tr></thead>
+                <tbody>
+                {% for d in p.dias %}
+                  <tr class="{{ 'nao-vai' if not d.quantidade }}">
+                    <td>{{ d.data|data_br }}</td><td>{{ d.obra or '—' }}</td>
+                    <td>{{ d.presenca or '—' }}{% if d.motivo %}<br><span class="cartao-dica">{{ d.motivo }}</span>{% endif %}</td>
+                    <td>{{ d.horas or '—' }}</td>
+                    <td class="num">{{ qtd(d.quantidade) }}</td>
+                    <td class="num">{% if d.adicional %}{{ d.adicional|moeda }} <span class="cartao-dica">{{ d.porque_adicional }}</span>{% endif %}</td>
+                    <td class="num">{{ d.valor|moeda }}</td>
+                  </tr>
+                {% endfor %}
+                </tbody>
+              </table>
+              {% if p.plantao %}
+                <p class="cartao-dica"><b>Vigia:</b> 1 diária por plantão (o dobrado, dia e noite,
+                  vale 2), pelo valor da diária do cadastro, sem acréscimo de sábado, domingo ou feriado.</p>
+              {% endif %}
+              {% if p.data_inicio or p.data_admissao %}
+                <p class="cartao-dica">Início {{ p.data_inicio|data_br if p.data_inicio else '—' }}
+                  · Admissão {{ p.data_admissao|data_br if p.data_admissao else '—' }}
+                  · {{ p.tipo_contrato or 'contrato não informado' }}</p>
+              {% endif %}
+            </details>

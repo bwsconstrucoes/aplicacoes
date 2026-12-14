@@ -253,14 +253,71 @@ def test_readmitir_abre_vinculo_novo_e_guarda_o_anterior(sessao_real, dono):
 
 
 @banco_
-def test_readmitir_sem_desligar_antes_e_recusado(sessao_real, dono):
-    """Dois contratos abertos fariam a folha pagar os dois."""
+def test_readmitir_quem_ja_esta_ativo_nao_abre_segundo_vinculo(sessao_real, dono):
+    """Dois contratos abertos fariam a folha pagar os dois. ⚑ 14/12/2026: em
+    vez de recusar (o DP ficava sem saída: "desligue antes de readmitir" quem
+    já tinha voltado pelo quadro), o vínculo aberto continua, e a trilha diz."""
     c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José Ativo",
                                  "admissao": "2026-01-05"}, dono)
     sessao_real.flush()
+    # Quem nunca saiu: readmitir é engano, e continua recusado.
     with pytest.raises(ErroValidacao) as e:
         svc.readmitir(sessao_real, c.id, {"admissao": "2026-03-01"}, dono)
-    assert "vínculo aberto" in str(e.value)
+    assert "não há o que readmitir" in str(e.value)
+    # Quem foi a Desligado e voltou pelo quadro: a readmissão não trava mais.
+    svc.mover_etapa(sessao_real, c.id, "DESLIGADO", dono, motivo="teste")
+    svc.mover_etapa(sessao_real, c.id, "CADASTRO_INICIAL", dono, motivo="voltou")
+    sessao_real.flush()
+    svc.readmitir(sessao_real, c.id, {"admissao": "2026-03-01"}, dono)
+    sessao_real.flush()
+    f = svc.ficha(sessao_real, c.id)
+    assert len(f["vinculos"]) == 1 and f["vinculos"][0]["aberto"]
+    assert any(m.get("rotulo") == "Readmissão sem vínculo novo"
+               for m in svc.alteracoes_do_cadastro(sessao_real, c.id))
+
+
+@banco_
+def test_readmitir_quem_o_cadastro_diz_desligado_fecha_o_vinculo_esquecido(
+        sessao_real, dono):
+    """O caso do prestador de 14/12/2026: o cadastro foi para Desligado por um
+    caminho que não fechou o vínculo. A readmissão fecha e segue."""
+    from app.apps.erp.db.models.cadastros import Colaborador
+    hoje = dt.date.today()
+    c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "Pintor Prestador",
+                                 "vinculo": "PRESTADOR",
+                                 "admissao": str(hoje - dt.timedelta(days=20))}, dono)
+    sessao_real.flush()
+    col = sessao_real.get(Colaborador, c.id)
+    col.situacao, col.etapa = "DESLIGADO", "DESLIGADO"    # sem fechar o vínculo
+    sessao_real.flush()
+
+    svc.readmitir(sessao_real, c.id, {"admissao": str(hoje), "vinculo": "PRESTADOR",
+                                      "valor_diaria": "120", "salario": "2406.80",
+                                      "convencao_id": None}, dono)
+    sessao_real.flush()
+
+    f = svc.ficha(sessao_real, c.id)
+    assert f["situacao"] == "ATIVO" and len(f["vinculos"]) == 2
+    novo, antigo = f["vinculos"]
+    assert antigo["demissao"] == str(hoje - dt.timedelta(days=1))
+    assert novo["aberto"] and novo["salario"] in (None, 0)
+    assert f["valor_diaria"] == 120.0 and not f["salario"]
+    rotulos = [m.get("rotulo") for m in svc.alteracoes_do_cadastro(sessao_real, c.id)]
+    assert "Vínculo antigo fechado" in rotulos and "Readmitido" in rotulos
+
+
+@banco_
+def test_a_trilha_mostra_a_mudanca_de_etapa(sessao_real, dono):
+    """Antes só apareciam as alterações campo a campo; a ida para Desligado
+    pelo quadro ficava gravada e invisível."""
+    c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José Visível",
+                                 "vinculo": "PRESTADOR",
+                                 "admissao": str(dt.date.today())}, dono)
+    sessao_real.flush()
+    svc.mover_etapa(sessao_real, c.id, "DESLIGADO", dono, motivo="teste")
+    linhas = svc.alteracoes_do_cadastro(sessao_real, c.id)
+    etapa = [m for m in linhas if m.get("rotulo") == "Etapa mudou"]
+    assert etapa and "Desligado" in etapa[0]["descricao"]
 
 
 @banco_
@@ -303,6 +360,42 @@ def test_prestador_que_vira_CTPS_mantem_o_periodo_de_prestador(sessao_real, dono
     # porque "passou a CTPS" não se lê.
     assert "ctps" in antigo["motivo"].lower()
     assert "vínculo" in antigo["motivo"].lower()
+
+
+@banco_
+def test_prestador_importado_sem_historico_de_vinculo_vira_CTPS(sessao_real, dono):
+    """10/12/2026 (SDP-000105): quem veio pela importação não tinha a linha
+    do vínculo — a troca dizia "não tem vínculo aberto, use a readmissão" para
+    uma pessoa que nunca saiu. O vínculo de antes nasce a partir do cadastro."""
+    from sqlalchemy import text as _t
+    c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José Importado",
+                                 "vinculo": "PRESTADOR", "admissao": "2025-03-01"}, dono)
+    sessao_real.flush()
+    sessao_real.execute(_t("DELETE FROM colaborador_vinculos WHERE colaborador_id = :c"),
+                        {"c": c.id})
+    sessao_real.expire_all()
+    svc.trocar_vinculo(sessao_real, c.id, {
+        "vinculo": "CTPS", "tipo_contrato": "CLT_INDETERMINADO",
+        "admissao": "2026-02-01"}, dono)
+    sessao_real.flush()
+    f = svc.ficha(sessao_real, c.id)
+    assert f["vinculo"] == "CTPS"
+    novo, antigo = f["vinculos"]
+    assert antigo["vinculo"] == "PRESTADOR" and antigo["admissao"] == "2025-03-01"
+    assert antigo["demissao"] == "2026-01-31"
+
+
+@banco_
+def test_desligado_sem_vinculo_continua_indo_para_a_readmissao(sessao_real, dono):
+    c = svc.salvar(sessao_real, {"cpf": CPF_A, "nome": "José Saiu",
+                                 "vinculo": "PRESTADOR", "admissao": "2024-03-01"}, dono)
+    sessao_real.flush()
+    svc.desligar(sessao_real, c.id, {"data_saida": "2025-06-30"}, dono)
+    sessao_real.flush()
+    with pytest.raises(ErroValidacao) as e:
+        svc.trocar_vinculo(sessao_real, c.id, {"vinculo": "CTPS",
+                                               "admissao": "2026-02-01"}, dono)
+    assert "readmissão" in str(e.value)
 
 
 @banco_
@@ -727,3 +820,18 @@ def test_a_listagem_nao_quebra_se_as_tabelas_novas_nao_existirem(sessao_real, do
     # `rollback` da consulta que falhava desfazia o cadastro criado acima.
     assert eu["nome"] == "Sobrevive Sem Tabela"
     sessao_real.execute(text("ALTER TABLE dp_pedidos_guardada RENAME TO dp_pedidos"))
+
+
+def test_o_mes_do_auxilio_se_chama_valor_unico_mensal():
+    """04/12/2026 — ele: *"ela gera confusão, porque a gente tem a outra que é
+    mensal (…) Valor Único Mensal."* O código guardado continua MES (nenhuma
+    ficha precisa ser reescrita); a tela e a folha mostram o nome novo, e a
+    folha do Análise de SPs continua reconhecendo o valor fechado."""
+    from app.apps.erp.core.cadastros import pessoas as p_
+    from app.apps.analisesps import folha_auxilio as fx
+    for mapa in (p_.CATEGORIA_ALIMENTACAO_ROTULOS, p_.CATEGORIA_TRANSPORTE_ROTULOS,
+                 p_.CATEGORIA_ALIMENTACAO_PARA_FOLHA, p_.CATEGORIA_TRANSPORTE_PARA_FOLHA):
+        assert mapa["MES"] == "Valor Único Mensal"
+        assert "Mês" not in mapa.values()
+    assert fx.valor_fechado(p_.CATEGORIA_ALIMENTACAO_PARA_FOLHA["MES"], fx.ALIMENTACAO)
+    assert fx.valor_fechado(p_.CATEGORIA_TRANSPORTE_PARA_FOLHA["MES"], fx.TRANSPORTE)

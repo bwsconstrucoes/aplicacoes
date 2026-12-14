@@ -198,10 +198,11 @@ DE_PARA_VALOR: dict[str, dict[str, str]] = {
     },
     "categoria_alimentacao": {
         "segunda a quinta": "SEG_QUI", "segunda a sexta": "SEG_SEX",
-        "mensal": "MENSAL", "mes": "MES",
+        "mensal": "MENSAL", "mes": "MES", "valor unico mensal": "MES",
     },
     "categoria_transporte": {
         "diario": "DIARIO", "mensal": "MENSAL", "mes": "MES",
+        "valor unico mensal": "MES",
         "segunda e sexta": "SEG_E_SEX",
         "vale transporte": "VALE_TRANSPORTE", "vale-transporte": "VALE_TRANSPORTE",
         "diario e vale transporte": "DIARIO_E_VT", "veiculo": "VEICULO",

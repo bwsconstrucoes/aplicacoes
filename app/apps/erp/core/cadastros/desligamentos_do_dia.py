@@ -114,6 +114,13 @@ def aplicar(s: Session, *, hoje: Optional[date] = None) -> dict[str, Any]:
         s.execute(text("""
             UPDATE colaboradores SET situacao = 'DESLIGADO', etapa = 'DESLIGADO'
              WHERE id = :i"""), {"i": p["id"]})
+        # ⚑ 14/12/2026: o vínculo fecha junto, na mesma data. Antes ficava
+        # aberto, e a readmissão recusava ("desligue antes de readmitir")
+        # quem o cadastro já dizia desligado.
+        s.execute(text("""
+            UPDATE colaborador_vinculos SET demissao = :d
+             WHERE colaborador_id = :i AND demissao IS NULL
+               AND admissao <= :d"""), {"i": p["id"], "d": p["demissao"]})
         if (p["etapa"] or "").upper() != "DESLIGADO":
             s.execute(text("""
                 INSERT INTO colaborador_etapas (colaborador_id, de, para, motivo,
@@ -170,6 +177,17 @@ def aplicar_se_preciso(s: Session, *, hoje: Optional[date] = None) -> dict[str, 
             _ultima["dia"] = hoje.isoformat()
             return {"pulou": "já rodou hoje"}
         feito = aplicar(s, hoje=hoje)
+        # ⚑ E AS VOLTAS DO DIA (11/12/2026): o retorno de afastamento marcado
+        # para hoje, ou que estava travado e foi destravado (o ASO chegou à
+        # ficha), passa a valer — e o ponto libera a pessoa. Falha aqui não
+        # segura os desligamentos.
+        try:
+            from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+            with s.begin_nested():
+                feito["retornos"] = svc_sp.retornos_do_dia(s)
+        except Exception:                           # noqa: BLE001
+            logger.warning("ERP/desligamentos: as voltas do dia não rodaram",
+                           exc_info=True)
         _marcar(s, hoje)
         s.commit()
         _ultima["dia"] = hoje.isoformat()

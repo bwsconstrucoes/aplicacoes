@@ -18,14 +18,15 @@ from functools import wraps
 
 from flask import (
     Blueprint, g, jsonify, make_response, redirect, render_template, request,
-    session, url_for,
+    send_from_directory, session, url_for,
 )
 
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from app.apps.erp.core.auth.permissoes import (
     ACAO_ROTULOS, PERMISSOES, PROTEGIDAS_DO_ADMIN, ROTULOS,
-    acoes_do_perfil_no_banco, decidir, pode, so_portal,
+    acoes_do_perfil_no_banco, acoes_e_portal, decidir, entra_pelo_portal,
+    pode,
 )
 from app.apps.erp.core.auth.service import ErroAutenticacao, autenticar
 from app.apps.erp.core.comum.auditoria import (
@@ -97,6 +98,19 @@ def _saude_comecou():
                 desligamentos_do_dia.aplicar_se_preciso(s)
     except Exception:                               # noqa: BLE001
         logger.warning("ERP/desligamentos: a virada do dia não rodou", exc_info=True)
+    # ⚑ AS READMISSÕES PEDIDAS ANTES DE 27/11/2026 passam a bater ponto — uma
+    # vez por processo (depois de publicar), uma consulta curta.
+    global _READMISSOES_CONFERIDAS
+    if not _READMISSOES_CONFERIDAS:
+        _READMISSOES_CONFERIDAS = True
+        try:
+            from app.apps.erp.core import pessoal_solicitacoes as _ps
+            with get_session() as s:
+                if _ps.liberar_readmissoes_ja_pedidas(s) + _ps.fechar_cancelamentos_sem_contabilidade(s):
+                    s.commit()
+        except Exception:                           # noqa: BLE001
+            logger.warning("ERP/readmissão: a liberação dos pedidos antigos não rodou",
+                           exc_info=True)
     # ⚑ A RODADA DIÁRIA DO AGENTE DE DP (20/11/2026) — vai para a fila de
     # trabalhos, uma vez por dia. Ver `agente_dp.rodada_do_dia_se_preciso`.
     try:
@@ -109,6 +123,7 @@ def _saude_comecou():
 
 
 _FILA_ACORDADA = False
+_READMISSOES_CONFERIDAS = False
 
 
 @bp.after_request
@@ -152,6 +167,8 @@ MODULOS = [
             ("receber", "Receber", "erp.pagina_receber"),
             ("relatorios", "Relatórios", "erp.pagina_relatorios"),
             ("importar", "Importar", "erp.pagina_importar"),
+            # 12/12/2026: a conta piloto espelhada do OMIE durante a validação.
+            ("sincronia_omie", "Sincronia OMIE", "erp.pagina_sincronia_omie"),
             # PERGUNTAR SAIU DAQUI EM 11/09/2026, a pedido do dono: *"o
             # perguntar que está na barra lá em cima é ser acessado de forma
             # geral, e não por exemplo dentro do financeiro"*. Ele tem razão —
@@ -238,6 +255,8 @@ MODULOS = [
             # Os relatórios de GESTÃO (21/11/2026): economia da cotação, preço
             # contra a compra anterior, desempenho do fornecedor, tempo do ciclo.
             ("sup_relatorios", "Relatórios", "erp.pagina_suprimentos_relatorios"),
+            # O que falta nos cadastros para o suprimento rodar (24/11/2026).
+            ("sup_prontidao", "Prontidão", "erp.pagina_suprimentos_prontidao"),
             ("sup_cadastros", "Cadastros", "erp.pagina_suprimentos_insumos"),
         ],
     },
@@ -266,6 +285,8 @@ MODULOS = [
 # Repetir a lista aqui é de propósito: `_contexto` roda em TODA página, e
 # perguntar por 20 ações a cada carregamento seria desperdício.
 ACOES_NA_TELA = (
+                 # 26/11/2026: o modal-ponte da pessoa (`abrirPessoa`, erp_base).
+                 "abrir_pessoa",
                  # Pedir à contabilidade: decide se a tela mostra o botão de
                  # enviar, cobrar e conferir o retorno.
                  "pedir_contabilidade","administrar_insumos", "administrar_fornecedores", "comprar",
@@ -283,6 +304,11 @@ ACOES_NA_TELA = (
                  # a primeira foto mostrou, com o formulário inteiro na tela e
                  # nenhum botão de gravar embaixo dele.
                  "lancar_diario",
+                 # ⚑ A OBSERVAÇÃO DA FISCALIZAÇÃO (08/12/2026): decide se a
+                 # caixa de escrever e o botão de apagar aparecem. Sem isto a
+                 # tela esconderia os dois do ADMIN também — e era justamente
+                 # ele quem precisava apagar um registro indevido.
+                 "observar_fiscalizacao",
                  # ⚑ VER REMUNERAÇÃO (17/11/2026): decide se a tela de Pessoal
                  # mostra as colunas de salário e diária. O corte de verdade é
                  # no servidor (`pessoal._sem_remuneracao`) — isto aqui é para
@@ -299,6 +325,9 @@ ACOES_NA_TELA = (
                  # pediu acesso pelo ponto. É ação PRÓPRIA, mais estreita que
                  # `gerir_usuarios` — ver o comentário dela em `permissoes.py`.
                  "liberar_acesso_portal",
+                 # 25/11/2026: o DP VÊ a fila (sem os botões); só o
+                 # administrador libera.
+                 "ver_pedidos_de_acesso",
                  # ⚑ CONFIGURAR MENSAGENS (17/11/2026): o bloco "Mensagens" da
                  # ficha da pessoa mora no `erp_base.html` (é o mesmo na ficha
                  # do Pessoal e na do ponto) e oferece "Mandar um teste agora".
@@ -358,6 +387,20 @@ def _acao_da_aba(rota: str) -> str:
     return (_REGISTRO_PERMISSOES.get(rota) or {}).get("GET", "ver_erp")
 
 
+def _menu_para_o_catalogo() -> list[dict]:
+    """O menu do ERP em forma de dado, para o catálogo de seções se agrupar nele.
+
+    ⚑ 27/11/2026, pedido dele: *"a divisão dessas seções tá totalmente solta,
+    sem conexão entre cada área e cada tela."* A conexão é esta — e ela mora
+    aqui, e não no `secoes.py`, porque aquele arquivo é carregado pela guarda
+    que roda antes de TODA rota: importar as rotas de lá derrubaria o ERP.
+    """
+    return [{"nome": m["nome"],
+             "telas": [{"nome": rotulo, "acao": _acao_da_aba(rota)}
+                       for _, rotulo, rota in m["abas"]]}
+            for m in MODULOS]
+
+
 def _menu_da_pessoa(pode: dict[str, bool]) -> tuple[list[dict], dict[str, list]]:
     """Os módulos e abas que esta pessoa PODE abrir.
 
@@ -404,7 +447,7 @@ def _contexto(aba: str) -> dict:
     modulos_visiveis, abas_por_modulo = _menu_da_pessoa(pode)
     # Quem é da obra só abre o diário fora do portal (24/11/2026): o menu não
     # oferece os módulos do escritório, que só o levariam de volta ao portal.
-    if so_portal(session.get("erp_usuario_perfil", "")):
+    if session.get("erp_so_portal"):
         modulos_visiveis = []
         abas_por_modulo = {chave: [a for a in modulo["abas"] if a[0] == aba]}
     return {"modulos": modulos_visiveis, "modulo": modulo,
@@ -676,8 +719,21 @@ def _guarda_permissao():
         # O PERFIL CADASTRADO (migração 065) decide, quando existe. Devolve
         # None enquanto a migração não rodou ou a pessoa não foi apontada para
         # perfil nenhum — e aí vale o cargo, como antes.
-        acoes = (acoes_do_perfil_no_banco(s, session["erp_usuario_id"])
-                 if perfil else None)
+        # ⚑ AS DUAS PERGUNTAS NUMA LEITURA SÓ (27/11/2026): o que o perfil
+        # concede, e se a pessoa entra pelo portal — ver
+        # `permissoes.acoes_e_portal`. Quem decide o portal passou a ser o
+        # PERFIL, e não o cargo base, a pedido dele. O resultado fica na
+        # sessão porque `_contexto` roda em TODA página montada e não abre
+        # banco.
+        acoes = None
+        if perfil:
+            acoes, pelo_portal = acoes_e_portal(
+                s, session["erp_usuario_id"], perfil)
+            session["erp_so_portal"] = pelo_portal
+            # Quem não tem perfil nenhum não é "sem permissão para esta tela":
+            # é gente que ainda não foi liberada. A recusa precisa dizer isso,
+            # senão a pessoa fica tentando telas até desistir.
+            session["erp_sem_perfil"] = acoes is not None and not acoes
     if not perfil:
         return None          # usuário sumiu do banco: a rota responde
     try:
@@ -694,7 +750,7 @@ def _guarda_permissao():
     # `permissoes.PERFIS_SO_PORTAL`. TELA do ERP fora das do portal leva para o
     # portal; o que o portal chama (as APIs) continua valendo pela ação de cada
     # uma, e o alcance delas é o das obras da pessoa.
-    if so_portal(perfil_enum) and request.method == "GET" \
+    if session.get("erp_so_portal") and request.method == "GET" \
             and not request.path.startswith("/erp/api/") \
             and not request.path.startswith("/erp/portal") \
             and endpoint not in TELAS_DE_QUEM_E_DA_OBRA:
@@ -737,7 +793,8 @@ def _recusa_de_acesso(perfil_enum):
                         "erro": "Seu perfil não tem permissão para esta operação."}), 403
     from app.apps.erp.core.auth.permissoes import ROTULOS
     return render_template("erp_sem_acesso.html",
-                           perfil=ROTULOS.get(perfil_enum, perfil_enum.value)), 403
+                           perfil=ROTULOS.get(perfil_enum, perfil_enum.value),
+                           sem_perfil=bool(session.get("erp_sem_perfil"))), 403
 
 
 def _destino_seguro(bruto: str | None) -> str | None:
@@ -962,8 +1019,20 @@ def pagina_inicio():
     # inteira — é aqui que ela escolhe para onde ir, e oferecer uma área que
     # responde 403 é pior do que não mostrá-la.
     modulos_visiveis, _ = _menu_da_pessoa(pode)
+    # ⚑ OS PEDIDOS DE ACESSO AO PORTAL, para quem libera (25/11/2026). Ele:
+    # *"como é que a gente vai ver que tem pendente na hora que entrar"* —
+    # um cartão aqui, na porta de entrada, como o da agenda. Uma contagem.
+    pedidos_de_acesso = 0
+    if pode.get("liberar_acesso_portal"):
+        try:
+            from app.apps.erp.core.auth import pedidos_de_portal as _fila
+            with get_session() as s:
+                pedidos_de_acesso = _fila.quantos_pendentes(s.connection())
+        except Exception:
+            logger.warning("ERP: contagem dos pedidos de acesso indisponível")
     return render_template("erp_inicio.html", modulos=modulos_visiveis, modulo=None,
                            abas=[], aba_ativa="", agenda=agenda,
+                           pedidos_de_acesso=pedidos_de_acesso,
                            usuario_nome=session.get("erp_usuario_nome", ""),
                            usuario_perfil=session.get("erp_usuario_perfil", ""),
                            # `pode` é do molde comum a todas as telas: o
@@ -1083,6 +1152,47 @@ def pagina_colaborador_embutido(colaborador_id: int):
         ve_pessoal = "PESSOAL" in sigilos_visiveis(usuario)
     return render_template("erp_colaboradores.html", ve_pessoal=ve_pessoal,
                            embutido=True, abrir_cadastro=colaborador_id,
+                           mostrar=_mostrar_valido(request.args.get("mostrar")),
+                           ambiente=bool(request.args.get("ambiente")),
+                           **_contexto("colaboradores"))
+
+
+# O que uma tela embutida da pessoa pode mostrar (26/11/2026, o modal-ponte):
+# as abas do formulário (cadastro, arquivos, demandas) e os painéis da ficha
+# de consulta (resumo, documentos, pagamentos, mensagens, operador).
+_MOSTRAR = ("cadastro", "arquivos", "demandas", "resumo", "documentos",
+            "pagamentos", "mensagens", "operador")
+
+
+def _mostrar_valido(v) -> str:
+    v = str(v or "").strip().lower()
+    return v if v in _MOSTRAR else ""
+
+
+@bp.route("/erp/colaboradores/pessoa/<int:colaborador_id>")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def pagina_pessoa_embutida(colaborador_id: int):
+    """OS PAINÉIS DE CONSULTA DA PESSOA, sozinhos, para o modal-ponte
+    (26/11/2026): resumo, documentos, pagamentos, mensagens e operador. É a
+    mesma ficha da tela de Colaboradores (`ficha`), sem lista e sem cabeçalho —
+    quem mostra o nome é o modal. Cada painel continua com a permissão dele."""
+    from app.apps.erp.core.arquivo.service import sigilos_visiveis
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    from app.apps.erp.core.comum.auditoria import ErroNaoEncontrado
+    with get_session() as _s:
+        usuario = _usuario_logado(_s)
+        try:
+            exigir_colaborador_no_escopo(_s, usuario, colaborador_id)
+        except ErroNaoEncontrado:
+            return ("<!doctype html><meta charset=utf-8>"
+                    "<div style=\"font:15px system-ui; padding:24px\">"
+                    "Esta pessoa não está entre as que você acompanha.</div>"), 404
+        ve_pessoal = "PESSOAL" in sigilos_visiveis(usuario)
+    return render_template("erp_colaboradores.html", ve_pessoal=ve_pessoal,
+                           embutido=True, abrir_painel=colaborador_id,
+                           mostrar=_mostrar_valido(request.args.get("mostrar")) or "resumo",
+                           ambiente=bool(request.args.get("ambiente")),
                            **_contexto("colaboradores"))
 
 
@@ -1172,8 +1282,15 @@ def pagina_obras():
     # core/diario.py e é a mesma que o papel usa. Repetida aqui, um modelo
     # novo apareceria na impressão e não no cadastro.
     from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
+    # 08/12/2026: `?embutido=1` — só a ficha da obra, para abrir POR CIMA de
+    # outra tela (`abrirCadastroDeObraNaJanela`, no erp_base). Ele, vendo o
+    # diário mandá-lo para outra aba: *"quando eu clico abrir o cadastro
+    # desta obra, ele está abrindo uma nova aba (…) quando ele deveria abrir
+    # o modal aqui mesmo, em cima da tela do diário."* É a mesma queixa de
+    # 17/11, que criou o modo embutido — faltava a obra entrar nele.
     return render_template(
         "erp_obras.html",
+        embutido=request.args.get("embutido") == "1",
         modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
         **_contexto("obras"))
 
@@ -3722,6 +3839,46 @@ def api_perguntar_obras():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+# ===========================================================================
+# A PERGUNTA MONTADA NA HORA — Pessoal (27/11/2026)
+#
+# Ele, depois de o assistente responder bobagem a "quantos funcionários temos
+# hoje na obra de CRECHESUAPE?": *"a pergunta que a gente vai fazer é algo
+# meio que infinito. Não tem como ser previsto tudo (…) nessa lógica nunca vai
+# funcionar (…) se a gente não poderia construir algo dinâmico."*
+#
+# ⚑ A AÇÃO É `ver_pessoal`, e não `ver_erp` como os outros grupos. Aqui a
+# resposta é sobre GENTE — salário não sai nas visões, mas nome, obra, cargo
+# e vínculo saem, e isso não é informação de todo operador. O recorte por
+# obra é o MESMO das telas do Pessoal (`obras_no_pessoal`), aplicado dentro
+# das visões; ver `core/perguntas/mapa.py`.
+#
+# ⚠️ O CATÁLOGO TENTA PRIMEIRO. Pergunta conhecida é código testado, exata e
+# sem custo de IA; só o que ele não conhece desce para cá. Quem decide isso é
+# a tela, que já chama `entender` antes.
+# ===========================================================================
+@bp.route("/erp/api/perguntar/pessoal", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_perguntar_pessoal():
+    from app.apps.erp.core.perguntas import na_hora
+    d = request.get_json(silent=True) or {}
+    pergunta = (d.get("pergunta") or "").strip()
+    try:
+        with get_session() as s:
+            atual = _usuario_logado(s)
+            if atual is None:
+                return jsonify({"ok": False, "erro": "Sessão expirada."}), 401
+            resposta = na_hora.responder(s, pergunta, atual)
+            s.commit()
+        return jsonify({"ok": True, "resposta": resposta})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao responder pergunta montada na hora")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/perguntas/documentos")
 @login_obrigatorio
 @permissao("ver_arquivo")
@@ -4010,11 +4167,243 @@ def pagina_importar():
     return render_template("erp_importar.html", **_contexto("importar"))
 
 
+# ---------------------------------------------------------------------------
+# ⚑ A SINCRONIA OMIE → ERP DA CONTA PILOTO (12/12/2026). Regra em
+# `core/titulos/sincronia_omie.py`. Ação `importar` (seção "Conciliação e
+# importação"): é importação, e quem concilia é quem precisa conferir.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/sincronia-omie")
+@login_obrigatorio
+@permissao("importar")
+def pagina_sincronia_omie():
+    return render_template("erp_sincronia_omie.html", **_contexto("sincronia_omie"))
+
+
+@bp.route("/erp/api/sincronia-omie")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie():
+    from sqlalchemy import text as _t
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    with get_session() as s:
+        disp = so.disponivel(s)
+        if not (disp["migracao"] and disp["copia_do_omie"]):
+            return jsonify({"ok": True, "disponivel": disp})
+        return jsonify({
+            "ok": True, "disponivel": disp, "copia_do_omie_em": so.copia_atualizada_em(s),
+            "contas_omie": so.contas_do_omie(s), "configuradas": so.contas_configuradas(s),
+            "contas_erp": [dict(l) for l in s.execute(_t(
+                "SELECT id, descricao, banco_codigo, agencia, conta FROM contas_bancarias "
+                "WHERE ativo ORDER BY descricao")).mappings().all()],
+            "categorias": [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, descricao FROM categorias WHERE ativo "
+                "ORDER BY codigo")).mappings().all()],
+            "obras": [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, nome FROM obras ORDER BY codigo")).mappings().all()]})
+
+
+@bp.route("/erp/api/sincronia-omie/conta", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_conta():
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.configurar(s, request.get_json(silent=True) or {}, _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_detalhe(conta_id: int):
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "traducao": so.pendencias_de_traducao(s, conta_id),
+                            "conferencia": so.conferencia(s, conta_id),
+                            "rodadas": so.rodadas(s, conta_id),
+                            "obras_inteiras": [{**o, "desde": o["desde"].isoformat() if o["desde"]
+                                                else None} for o in so.obras_inteiras(s, conta_id)],
+                            "departamentos_omie": so.departamentos_do_omie(s),
+                            "contas_ligadas": so.contas_ligadas_lista(s),
+                            "sem_centro_de_custo": so.sem_centro_de_custo(s, conta_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/diagnostico")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_diagnostico(conta_id: int):
+    """O raio-x da conta: o que outra conta pagou, o que passa do valor, o que
+    está sem obra, e o resumo por obra. Só lê a cópia do OMIE."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "diagnostico": so.diagnostico(s, conta_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/obras", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_obras(conta_id: int):
+    """Inclui (ou retira, com `retirar`) uma obra que entra INTEIRA nesta
+    sincronia: todos os títulos do departamento, de qualquer conta."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            if d.get("retirar"):
+                r = so.retirar_obra(s, conta_id, d.get("codigo_dep"), _usuario_logado(s))
+            else:
+                r = so.incluir_obra(s, conta_id, d.get("codigo_dep"), d.get("desde"),
+                                    _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/centro", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_centro():
+    """Diz a obra (centro de custo) de títulos que vieram do OMIE sem ela."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = so.definir_centro(s, d.get("chaves") or [], d.get("obra_id") or 0, _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/depara", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_depara():
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            so.definir_depara(s, d.get("tipo"), d.get("codigo_omie"), d.get("erp_id") or 0,
+                              _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True})
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/confirmar-sugestoes", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_confirmar_sugestoes(conta_id: int):
+    """Grava como tradução todas as sugestões da tela desta conta (auditado)."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.confirmar_sugestoes(s, conta_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/revisar", methods=["GET"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_a_revisar(conta_id: int):
+    """A fila "revisar categoria" desta conta; `?categoria=` filtra pelo código do OMIE."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "titulos": so.a_revisar(
+                s, conta_id, (request.args.get("categoria") or "").strip())})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/revisar/<int:titulo_id>", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_revisar(titulo_id: int):
+    """A conta certa de um título da fila "revisar categoria"."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            r = so.revisar_categoria(s, titulo_id, int(d.get("categoria_id") or 0), usuario)
+            s.commit()
+            return jsonify(r)
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/rodar", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_rodar(conta_id: int):
+    """Põe a rodada na fila de trabalhos e volta na hora; a tela acompanha pelo
+    andamento. Com `ensaio`, mostra o que mudaria e desfaz."""
+    from app.apps.erp.core.comum import trabalhos
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        trabalhos.registrar_todos()
+        with get_session() as s:
+            r = so.pedir_rodada(s, conta_id, _usuario_logado(s), ensaio=bool(d.get("ensaio")))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/andamento")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_andamento():
+    """O estado da rodada agora: na fila, rodando (em que passo), parou de dar
+    sinal, terminou bem ou mal — e se a cópia do OMIE está em dia."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    with get_session() as s:
+        return jsonify({"ok": True, "trabalho": so.trabalho_atual(s),
+                        "copia": so.situacao_da_copia(s)})
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/encerrar", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_encerrar(conta_id: int):
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.encerrar(s, conta_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/configuracoes")
 @login_obrigatorio
 @permissao("configurar")
 def pagina_config():
-    return render_template("erp_config.html", **_contexto("config"))
+    from app.apps.erp.core.cadastros.etapa_em_lote import NAO_PODE_EM_LOTE
+    from app.apps.erp.core.cadastros.pessoas import ETAPAS, ETAPA_ROTULOS
+    # as etapas da "Etapa em lote" (10/12/2026) — Afastado fica de fora, ver o módulo
+    etapas_lote = [(e, ETAPA_ROTULOS[e]) for e in ETAPAS if e not in NAO_PODE_EM_LOTE]
+    return render_template("erp_config.html", **_contexto("config"), etapas_lote=etapas_lote)
 
 
 # ---------------------------------------------------------------------------
@@ -5156,6 +5545,21 @@ def api_instalar_plano():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/config/plano/previa", methods=["GET"])
+@login_obrigatorio
+@permissao("configurar")
+def api_previa_do_plano():
+    """O que reinstalar o plano vai fazer com as contas que saem — sem fazer.
+    Conta os títulos de cada uma (direto e pelo rateio) ANTES de aplicar."""
+    from app.apps.erp.core.cadastros.plano_padrao import previa_das_aposentadorias
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "contas": previa_das_aposentadorias(s)})
+    except Exception as e:
+        logger.exception("ERP: falha na prévia do plano")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/config/categoria/substituir", methods=["POST"])
 @login_obrigatorio
 @permissao("configurar")
@@ -5661,12 +6065,22 @@ def _credor_para_lancamento(s, forn) -> dict:
 def api_dados_lancamento():
     """Cadastros necessários ao formulário, já filtrados para uso."""
     from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+    from app.apps.erp.core.titulos import pleitos
     from app.apps.erp.db.models.cadastros import (
         Categoria, Fornecedor, Obra, StatusConta,
     )
     try:
         with get_session() as s:
-            forns = s.scalars(select(Fornecedor).where(Fornecedor.ativo.is_(True))
+            # ⚑ AS CONTAS VÊM JUNTO, NUMA CONSULTA SÓ (30/11/2026). Sem isto,
+            # `f.contas` lá embaixo busca as contas de CADA fornecedor, uma
+            # consulta por fornecedor: com 300 fornecedores medimos **318 idas
+            # ao banco** nesta única tela. Era a rota mais cara do sistema
+            # inteiro na tela de Saúde — 234 chamadas, 7,3 s de média, 1.716 s
+            # de tempo de pista, todas as 234 marcadas como lentas.
+            forns = s.scalars(select(Fornecedor)
+                              .options(selectinload(Fornecedor.contas))
+                              .where(Fornecedor.ativo.is_(True))
                               .order_by(Fornecedor.razao_social)).all()
             obras = s.scalars(select(Obra).where(Obra.status == "ATIVA")
                               .order_by(Obra.codigo)).all()
@@ -5693,6 +6107,9 @@ def api_dados_lancamento():
                     "tipos": [(t.value if hasattr(t, "value") else str(t))
                               for t in (c.tipos_permitidos or [])],
                 } for c in cats],
+                # ⚑ 27/11/2026: os subtipos, as formas e os campos de cada um —
+                # o MESMO catálogo do portal (`core/titulos/pleitos.py`).
+                "pleitos": pleitos.catalogo("erp"),
             }
         return jsonify({"ok": True, "dados": dados})
     except ErroNaoEncontrado:
@@ -5788,119 +6205,10 @@ def api_checar_duplicidade():
 def api_criar_titulo():
     """Grava o título. A crítica de duplicidade roda de novo aqui — o que
     bloqueia na tela não pode passar por chamada direta."""
-    from app.apps.erp.core.titulos import service as svc
-    from app.apps.erp.core.titulos.duplicidade import checar
     d = request.get_json(silent=True) or {}
     try:
         with get_session() as s:
-            critica = checar(s, {
-                "fornecedor_id": d.get("fornecedor_id"),
-                "valor": d.get("valor_bruto"), "parcelas": d.get("parcelas") or [],
-                "competencia": d.get("competencia"), "descricao": d.get("descricao"),
-                "categoria_id": d.get("categoria_id"),
-                "documento_numero": d.get("documento_numero")})
-            if critica["bloqueios"] and not d.get("forcar"):
-                return jsonify({"ok": False, "erro": "Lançamento bloqueado por duplicidade.",
-                                "critica": critica}), 409
-            usuario = _usuario_logado(s)
-            # credor lido do documento e ainda não cadastrado: cadastra agora,
-            # no salvamento — não antes, para não criar fornecedor de rascunho
-            if not d.get("fornecedor_id") and d.get("emitente_documento"):
-                from app.apps.erp.core.cadastros import fornecedores as svc_forn
-                from app.apps.erp.core.cadastros.validadores import somente_digitos
-                from app.apps.erp.db.models.cadastros import Fornecedor as _F
-                from sqlalchemy import select as _sel
-                doc = somente_digitos(d["emitente_documento"])
-                existente = s.scalars(_sel(_F).where(_F.cnpj_cpf == doc)).first()
-                if existente is not None:
-                    d["fornecedor_id"] = existente.id
-                else:
-                    try:
-                        novo = svc_forn.criar(s, {
-                            "tipo_pessoa": "PJ" if len(doc) == 14 else "PF",
-                            "cnpj_cpf": doc,
-                            "razao_social": (d.get("emitente_nome") or "").strip(),
-                            "municipio": d.get("municipio_emissao") or None,
-                        }, usuario)
-                        s.flush()
-                        d["fornecedor_id"] = novo.id
-                        logger.info("ERP: credor %s cadastrado no salvamento do título", doc)
-                    except ErroValidacao as e:
-                        return jsonify({"ok": False,
-                                        "erro": f"Não foi possível cadastrar o credor "
-                                                f"automaticamente: {e}"}), 400
-            if not d.get("tipo"):
-                from app.apps.erp.core.titulos.derivacao import derivar_por_contexto
-                from app.apps.erp.db.models.cadastros import Categoria
-                cat = s.get(Categoria, int(d.get("categoria_id") or 0))
-                if cat is None:
-                    return jsonify({"ok": False,
-                                    "erro": "Escolha a conta do plano financeiro."}), 400
-                tipo = derivar_por_contexto(cat, d)
-                d["tipo"] = tipo.value
-                if tipo.value == "T14_EXCECAO_SEM_NOTA" and not d.get("justificativa_excecao"):
-                    d["justificativa_excecao"] = (
-                        f"Lançamento sem documento fiscal vinculado — "
-                        f"registrado por {usuario.email}.")
-            # ⚑ A NOTA NÃO ENTRA SOLTA SE HÁ MATERIAL DESTE FORNECEDOR RECEBIDO
-            # E SEM CONTA (21/11/2026, noite). A pergunta do dono: "ficou o
-            # pedido recebido, pendente de lançamento de nota, e se alguém
-            # tentar lançar a nota sem o pedido, como é que a gente vai
-            # garantir que esse pedido seja vinculado depois?" Assim: a tela
-            # já oferecia o pedido; agora o servidor EXIGE a resposta — ou a
-            # pessoa escolhe o pedido, ou declara que a nota não é de nenhum
-            # deles (e a declaração fica registrada).
-            pedidos_sem_conta = []
-            if not d.get("pedido_compra_id") and d.get("fornecedor_id"):
-                try:
-                    with s.begin_nested():
-                        from app.apps.erp.core.suprimentos import lancamento as _lanc
-                        pedidos_sem_conta = [
-                            p for p in _lanc.pedidos_do_fornecedor_a_lancar(
-                                s, usuario, int(d["fornecedor_id"])) if p["chegou"]]
-                except Exception:      # suprimentos fora de uso: o lançamento segue
-                    logger.exception("ERP: não consegui procurar pedidos do credor")
-                    pedidos_sem_conta = []
-                if pedidos_sem_conta and not d.get("nao_e_de_pedido"):
-                    return jsonify({
-                        "ok": False, "escolher_pedido": True, "pedidos": pedidos_sem_conta,
-                        "erro": "Este fornecedor tem material recebido e ainda sem conta "
-                                "lançada. Diga de qual pedido é esta nota."}), 409
-            titulo = svc.criar_titulo(s, d, usuario)
-            if pedidos_sem_conta:
-                from app.apps.erp.core.comum.auditoria import registrar_evento
-                registrar_evento(s, "titulo", titulo.id, "NOTA_DECLARADA_SEM_PEDIDO",
-                                 {"pedidos_recusados": [p["numero"] for p in pedidos_sem_conta],
-                                  "declarado_por": usuario.email}, usuario.id)
-            # ⚑ LANÇADO A PARTIR DO RECEBIMENTO DE UM PEDIDO DE COMPRA
-            # (20/11/2026): o título nasce pelo caminho de sempre, e SÓ ENTÃO
-            # é ligado ao pedido — a previsão de pagamento do pedido é baixada
-            # e o coordenador passa a ver a conta. Erro aqui desfaz o título
-            # inteiro (mesma transação): vínculo pela metade seria pior.
-            if d.get("pedido_compra_id"):
-                from app.apps.erp.core.suprimentos import lancamento as svc_lanc
-                svc_lanc.vincular(s, titulo, int(d["pedido_compra_id"]), usuario,
-                                  recebimento_id=d.get("recebimento_id") or None)
-            # ⚑ MATERIAL SEM PEDIDO DE COMPRA (21/11/2026): com a chave ligada
-            # em Suprimentos › Painel, o lançamento exige o motivo e nasce
-            # bloqueado até alguém com alçada autorizar. Desligada, não faz nada.
-            from app.apps.erp.core.suprimentos import fora_do_fluxo
-            retido = fora_do_fluxo.conferir(s, titulo, d, usuario)
-            if d.get("chave_acesso"):
-                titulo.chave_acesso_nfe = str(d["chave_acesso"])[:44] or None
-            if d.get("cno_documento"):
-                titulo.cno_documento = str(d["cno_documento"])[:30] or None
-            if critica["alertas"]:
-                from app.apps.erp.core.comum.auditoria import registrar_evento
-                registrar_evento(s, "titulo", titulo.id, "ALERTAS_DUPLICIDADE_ACEITOS",
-                                 {"alertas": critica["alertas"],
-                                  "confirmado_por": usuario.email}, usuario.id)
-            s.commit()
-            return jsonify({"ok": True, "titulo": {
-                "id": titulo.id, "numero_sp": titulo.numero_sp,
-                "status": titulo.status.value, "risco": titulo.score_risco,
-                "fora_do_fluxo": bool(retido),
-                "fora_do_fluxo_trava": bool(retido) and fora_do_fluxo.estado(s)[0] == "TRAVAR"}})
+            return _gravar_lancamento(s, d, _usuario_logado(s), porta="erp")
     except ErroValidacao as e:
         from app.apps.erp.core.suprimentos.fora_do_fluxo import PrecisaDoMotivo
         if isinstance(e, PrecisaDoMotivo):
@@ -5914,6 +6222,168 @@ def api_criar_titulo():
     except Exception as e:
         logger.exception("ERP: falha ao criar título")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+
+
+def _gravar_lancamento(s, d: dict, usuario, *, porta: str, apos_criar=None,
+                       documentos: list | None = None):
+    """Grava o título — o MESMO caminho para a tela Lançar do ERP e para o
+    portal da obra (27/11/2026). Duas portas, uma regra: a conferência do
+    subtipo (`pleitos`), a duplicidade, o credor cadastrado no salvamento, o
+    pedido de compra e o material fora do fluxo moram aqui, e só aqui.
+
+    `apos_criar(s, titulo)` roda antes do commit, na mesma transação — é por
+    onde o portal guarda os documentos junto do título que eles criaram.
+    Devolve a resposta pronta (jsonify, código). Erro de regra sobe como
+    exceção, e quem chama responde.
+    """
+    from app.apps.erp.core.titulos import pleitos
+    from app.apps.erp.core.titulos import service as svc
+    from app.apps.erp.core.titulos.duplicidade import checar
+    # ⚑ A COERÊNCIA DOS CAMPOS (27/11/2026). Com subtipo, confere tudo o que o
+    # subtipo exige e descarta o que ele não mostra; sem subtipo (quem chama a
+    # rota por fora das telas), ao menos o que a forma de pagamento não usa.
+    if d.get("subtipo"):
+        if documentos is None and isinstance(d.get("documentos_anexos"), list):
+            documentos = d["documentos_anexos"]
+        d = pleitos.conferir_pagamento(d, porta=porta, documentos=documentos)
+    else:
+        d = pleitos.limpar_pela_forma(d)
+    # O portal manda UMA obra; o título guarda o rateio. Valor inteiro nela.
+    if d.get("obra_id") and not d.get("rateios"):
+        bruto = pleitos._dec(d.get("valor_bruto")) or 0
+        d["rateios"] = [{"obra_id": int(d["obra_id"]), "valor": str(bruto)}]
+    # ⚑ QUEM É DA OBRA SÓ LANÇA NAS OBRAS DELE. O rateio não era conferido
+    # contra o alcance: o administrativo de obra lançaria na obra de outro.
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo, so_portal
+    if so_portal(usuario.perfil):
+        for r in (d.get("rateios") or []):
+            if r.get("obra_id"):
+                exigir_obra_no_escopo(s, usuario, int(r["obra_id"]))
+    critica = checar(s, {
+        "fornecedor_id": d.get("fornecedor_id"),
+        "valor": d.get("valor_bruto"), "parcelas": d.get("parcelas") or [],
+        "competencia": d.get("competencia"), "descricao": d.get("descricao"),
+        "categoria_id": d.get("categoria_id"),
+        "documento_numero": d.get("documento_numero")})
+    if critica["bloqueios"] and not d.get("forcar"):
+        return jsonify({"ok": False, "erro": "Lançamento bloqueado por duplicidade.",
+                        "critica": critica}), 409
+    # credor lido do documento e ainda não cadastrado: cadastra agora,
+    # no salvamento — não antes, para não criar fornecedor de rascunho
+    if not d.get("fornecedor_id") and d.get("emitente_documento"):
+        from app.apps.erp.core.cadastros import fornecedores as svc_forn
+        from app.apps.erp.core.cadastros.validadores import somente_digitos
+        from app.apps.erp.db.models.cadastros import Fornecedor as _F
+        from sqlalchemy import select as _sel
+        doc = somente_digitos(d["emitente_documento"])
+        existente = s.scalars(_sel(_F).where(_F.cnpj_cpf == doc)).first()
+        if existente is not None:
+            d["fornecedor_id"] = existente.id
+        else:
+            try:
+                novo = svc_forn.criar(s, {
+                    "tipo_pessoa": "PJ" if len(doc) == 14 else "PF",
+                    "cnpj_cpf": doc,
+                    "razao_social": (d.get("emitente_nome") or "").strip(),
+                    "municipio": d.get("municipio_emissao") or None,
+                }, usuario)
+                s.flush()
+                d["fornecedor_id"] = novo.id
+                logger.info("ERP: credor %s cadastrado no salvamento do título", doc)
+            except ErroValidacao as e:
+                return jsonify({"ok": False,
+                                "erro": f"Não foi possível cadastrar o credor "
+                                        f"automaticamente: {e}"}), 400
+    if not d.get("tipo"):
+        from app.apps.erp.core.titulos.derivacao import derivar_por_contexto
+        from app.apps.erp.db.models.cadastros import Categoria
+        cat = s.get(Categoria, int(d.get("categoria_id") or 0))
+        if cat is None:
+            return jsonify({"ok": False,
+                            "erro": "Escolha a conta do plano financeiro."}), 400
+        tipo = derivar_por_contexto(cat, d)
+        d["tipo"] = tipo.value
+        if tipo.value == "T14_EXCECAO_SEM_NOTA" and not d.get("justificativa_excecao"):
+            d["justificativa_excecao"] = (
+                f"Lançamento sem documento fiscal vinculado — "
+                f"registrado por {usuario.email}.")
+    # ⚑ A NOTA NÃO ENTRA SOLTA SE HÁ MATERIAL DESTE FORNECEDOR RECEBIDO
+    # E SEM CONTA (21/11/2026, noite). A pergunta do dono: "ficou o
+    # pedido recebido, pendente de lançamento de nota, e se alguém
+    # tentar lançar a nota sem o pedido, como é que a gente vai
+    # garantir que esse pedido seja vinculado depois?" Assim: a tela
+    # já oferecia o pedido; agora o servidor EXIGE a resposta — ou a
+    # pessoa escolhe o pedido, ou declara que a nota não é de nenhum
+    # deles (e a declaração fica registrada).
+    # ⚑ A NOTA É GRAVADA JUNTO (24/11/2026): lançando a conta de um pedido de
+    # compra pela tela de Lançar (a nota que veio depois), ela passa a existir
+    # em Notas, ligada ao pedido e ao título — como no recebimento. Ninguém
+    # cadastra a nota duas vezes.
+    if (d.get("pedido_compra_id") and not d.get("documento_fiscal_id")
+            and str(d.get("documento_numero") or "").strip()):
+        from app.apps.erp.core.suprimentos import lancamento as _lanc_nota
+        from app.apps.erp.db.models.cadastros import PedidoCompra as _PC
+        _pedido = s.get(_PC, int(d["pedido_compra_id"]))
+        if _pedido is not None and _pedido.fornecedor_id == int(d.get("fornecedor_id") or 0):
+            d["documento_fiscal_id"] = _lanc_nota.gravar_a_nota(
+                s, _pedido, numero=d.get("documento_numero"),
+                valor=d.get("valor_bruto"), emissao=d.get("data_emissao_doc"),
+                chave=d.get("chave_acesso")).id
+    pedidos_sem_conta = []
+    if not d.get("pedido_compra_id") and d.get("fornecedor_id"):
+        try:
+            with s.begin_nested():
+                from app.apps.erp.core.suprimentos import lancamento as _lanc
+                pedidos_sem_conta = [
+                    p for p in _lanc.pedidos_do_fornecedor_a_lancar(
+                        s, usuario, int(d["fornecedor_id"])) if p["chegou"]]
+        except Exception:      # suprimentos fora de uso: o lançamento segue
+            logger.exception("ERP: não consegui procurar pedidos do credor")
+            pedidos_sem_conta = []
+        if pedidos_sem_conta and not d.get("nao_e_de_pedido"):
+            return jsonify({
+                "ok": False, "escolher_pedido": True, "pedidos": pedidos_sem_conta,
+                "erro": "Este fornecedor tem material recebido e ainda sem conta "
+                        "lançada. Diga de qual pedido é esta nota."}), 409
+    titulo = svc.criar_titulo(s, d, usuario)
+    if pedidos_sem_conta:
+        from app.apps.erp.core.comum.auditoria import registrar_evento
+        registrar_evento(s, "titulo", titulo.id, "NOTA_DECLARADA_SEM_PEDIDO",
+                         {"pedidos_recusados": [p["numero"] for p in pedidos_sem_conta],
+                          "declarado_por": usuario.email}, usuario.id)
+    # ⚑ LANÇADO A PARTIR DO RECEBIMENTO DE UM PEDIDO DE COMPRA
+    # (20/11/2026): o título nasce pelo caminho de sempre, e SÓ ENTÃO
+    # é ligado ao pedido — a previsão de pagamento do pedido é baixada
+    # e o coordenador passa a ver a conta. Erro aqui desfaz o título
+    # inteiro (mesma transação): vínculo pela metade seria pior.
+    if d.get("pedido_compra_id"):
+        from app.apps.erp.core.suprimentos import lancamento as svc_lanc
+        svc_lanc.vincular(s, titulo, int(d["pedido_compra_id"]), usuario,
+                          recebimento_id=d.get("recebimento_id") or None)
+    # ⚑ MATERIAL SEM PEDIDO DE COMPRA (21/11/2026): com a chave ligada
+    # em Suprimentos › Painel, o lançamento exige o motivo e nasce
+    # bloqueado até alguém com alçada autorizar. Desligada, não faz nada.
+    from app.apps.erp.core.suprimentos import fora_do_fluxo
+    retido = fora_do_fluxo.conferir(s, titulo, d, usuario)
+    if d.get("chave_acesso"):
+        titulo.chave_acesso_nfe = str(d["chave_acesso"])[:44] or None
+    if d.get("cno_documento"):
+        titulo.cno_documento = str(d["cno_documento"])[:30] or None
+    if critica["alertas"]:
+        from app.apps.erp.core.comum.auditoria import registrar_evento
+        registrar_evento(s, "titulo", titulo.id, "ALERTAS_DUPLICIDADE_ACEITOS",
+                         {"alertas": critica["alertas"],
+                          "confirmado_por": usuario.email}, usuario.id)
+    if apos_criar is not None:
+        apos_criar(s, titulo)
+    s.commit()
+    return jsonify({"ok": True, "titulo": {
+        "id": titulo.id, "numero_sp": titulo.numero_sp,
+        "status": titulo.status.value, "risco": titulo.score_risco,
+        "fora_do_fluxo": bool(retido),
+        "fora_do_fluxo_trava": bool(retido) and fora_do_fluxo.estado(s)[0] == "TRAVAR"}})
 
 
 # ---------------------------------------------------------------------------
@@ -5935,7 +6405,9 @@ def api_agenda():
             parcelas = s.scalars(
                 select(Parcela).join(Titulo, Parcela.titulo_id == Titulo.id)
                 .where(Parcela.status.in_([StatusParcela.ABERTA, StatusParcela.AGENDADA]),
-                       Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]))
+                       Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]),
+                       # o espelho do OMIE não entra na agenda: paga-se lá
+                       Titulo.origem != "OMIE_SINCRONIA")
                 .options(selectinload(Parcela.titulo).selectinload(Titulo.fornecedor),
                          selectinload(Parcela.titulo).selectinload(Titulo.rateios))
                 .order_by(Parcela.vencimento)).all()
@@ -6225,11 +6697,16 @@ def api_conciliacao_painel():
             from app.apps.erp.db.models.cadastros import Empresa as _EmpC
             _nome_emp = {e.id: (e.nome_fantasia or e.razao_social)
                          for e in s.scalars(select(_EmpC)).all()}
+            # A CONTA DE ACERTO COM O PARCEIRO não tem extrato de banco
+            # (migração 149): fica fora da escolha da conciliação.
+            from app.apps.erp.core.cadastros.contas import contas_de_acerto
+            _acerto = contas_de_acerto(s)
             contas = [{"id": c.id, "descricao": c.descricao,
                        "empresa_id": c.empresa_id,
                        "empresa_nome": _nome_emp.get(c.empresa_id, "")}
                       for c in s.scalars(select(ContaBancaria)
-                                         .where(ContaBancaria.ativo.is_(True))).all()]
+                                         .where(ContaBancaria.ativo.is_(True))).all()
+                      if c.id not in _acerto]
             return jsonify({"ok": True, "painel": painel(s, conta), "contas": contas})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -6419,15 +6896,20 @@ def api_candidatos(extrato_id: int):
 @permissao(GET="conciliar", POST="conciliar")
 def api_movimentacoes():
     from app.apps.erp.core.titulos.receber import (
-        TIPOS_MOVIMENTO, criar_movimentacao, listar_movimentacoes,
+        TIPOS_COM_CENTRO_DE_CUSTO, TIPOS_MOVIMENTO, criar_movimentacao, listar_movimentacoes,
     )
     if request.method == "GET":
         try:
             with get_session() as s:
+                from sqlalchemy import text as _t
                 return jsonify({"ok": True, "movimentacoes": listar_movimentacoes(s),
                                 "tipos": [{"chave": k, "rotulo": v[0], "conta": v[1],
-                                           "exige_origem": v[2], "exige_destino": v[3]}
-                                          for k, v in TIPOS_MOVIMENTO.items()]})
+                                           "exige_origem": v[2], "exige_destino": v[3],
+                                           "exige_obra": k in TIPOS_COM_CENTRO_DE_CUSTO}
+                                          for k, v in TIPOS_MOVIMENTO.items()],
+                                "obras": [dict(l) for l in s.execute(_t(
+                                    "SELECT id, codigo, nome FROM obras ORDER BY codigo"
+                                )).mappings().all()]})
         except ErroNaoEncontrado:
             raise        # recusa de escopo vira 404, nunca 500
         except Exception as e:
@@ -6539,6 +7021,34 @@ def api_reclassificar(titulo_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/titulos/<int:titulo_id>/pagamento-devolvido", methods=["POST"])
+@login_obrigatorio
+@permissao("reclassificar")
+def api_pagamento_devolvido(titulo_id: int):
+    """O dinheiro de um pagamento voltou porque a despesa não aconteceu — todo
+    ou parte. A parte devolvida sai do custo e vai para 9.1.04, e a entrada do
+    dinheiro é lançada na mesma conta (13/12/2026)."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos.ajustes import pagamento_devolvido
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            rel = pagamento_devolvido(s, titulo_id, valor=d.get("valor"), data=d.get("data"),
+                                      conta_bancaria_id=d.get("conta_bancaria_id"),
+                                      motivo=d.get("motivo", ""), usuario=usuario)
+            s.commit()
+        return jsonify({"ok": True, "relatorio": rel})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha no pagamento devolvido")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/titulos/<int:titulo_id>/desfazer", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("desfazer")
@@ -6582,6 +7092,20 @@ def api_contas_detalhe():
     with get_session() as s:
         return jsonify({"ok": True, "contas": svc_contas.listar(s),
                         "tipos_pix": svc_contas.TIPOS_PIX})
+
+
+@bp.route("/erp/api/contas/<int:conta_id>/acerto")
+@login_obrigatorio
+@permissao("ver_relatorios")
+def api_conta_acerto(conta_id: int):
+    """Extrato da conta de acerto com o parceiro (migração 149).
+
+    O que o parceiro pagou pela BWS, o que a BWS devolveu, o saldo corrido e o
+    total por obra. Só lê. Conta que não é de acerto responde 404.
+    """
+    from app.apps.erp.core.cadastros import acerto_parceiro
+    with get_session() as s:
+        return jsonify({"ok": True, **acerto_parceiro.extrato(s, conta_id)})
 
 
 @bp.route("/erp/api/contas/<int:conta_id>/empresa", methods=["POST"])
@@ -6767,6 +7291,17 @@ def api_obra(obra_id: int):
                          # pessoa. Obra sem ele faz a ficha entrar sem obra.
                          "centro_custo_contabil "
                          "engenheiro_fiscal ordem_servico indice_reajuste regime_obra "
+                         # ⚑ OS QUATRO CAMPOS DE QUEM ASSINA, IGUAIS DOS DOIS
+                         # LADOS (migração 137, 08/12/2026): profissional,
+                         # título, conselho e registro. Ele: *"não tem sentido
+                         # tratar o mesmo assunto com campos diferentes (…)
+                         # somente Profissional, Título, Conselho e Registro."*
+                         # `fiscal_rnp` continua na lista para não apagar o que
+                         # já estava gravado — a tela não o mostra mais, porque
+                         # o RNP virou uma opção de conselho.
+                         "rt_titulo rt_conselho rt_registro rt_linha_extra "
+                         "fiscal_titulo fiscal_conselho fiscal_registro "
+                         "fiscal_rnp fiscal_linha_extra "
                          "observacoes_fiscais orgao_resumido status seguro_garantia "
                          # O CONTRATANTE NO PAPEL DO DIÁRIO (09/11/2026): a
                          # unidade é a linha abaixo do órgão ("Secretaria de
@@ -6926,6 +7461,12 @@ def api_obra(obra_id: int):
                 # salvamento seguinte APAGA — o defeito do seguro-garantia.
                 "centro_custo_contabil "
                 "engenheiro_fiscal ordem_servico indice_reajuste regime_obra status "
+                # ⚠️ VOLTAM JUNTO, senão o formulário remonta vazio e o
+                # salvamento seguinte APAGA — o defeito do seguro-garantia,
+                # pela quarta vez. Campo que entra no POST tem de sair no GET.
+                "rt_titulo rt_conselho rt_registro rt_linha_extra "
+                "fiscal_titulo fiscal_conselho fiscal_registro "
+                "fiscal_rnp fiscal_linha_extra "
                 "observacoes_fiscais orgao_resumido codigo_omie_depto ref_pipefy "
                 # Voltam junto, senão o formulário remonta vazio e o
                 # salvamento seguinte apaga — o defeito do seguro-garantia.
@@ -6971,11 +7512,19 @@ def api_obra(obra_id: int):
             dados["valor_vigente"] = round(float(obra.valor_contrato or 0) + acrescimo, 2)
             dados["aditivos"] = [{
                 "id": a.id, "numero": a.numero, "tipo": a.tipo, "valor": float(a.valor),
+                "valor_acrescimo": float(a.valor_acrescimo or 0),
+                "valor_supressao": float(a.valor_supressao or 0),
+                "valor_reajuste": float(a.valor_reajuste or 0),
                 "dias": a.dias, "objeto": a.objeto,
+                "dias_execucao": a.dias_execucao,
                 "data_assinatura": a.data_assinatura.isoformat() if a.data_assinatura else None,
                 "nova_vigencia_fim": (a.nova_vigencia_fim.isoformat()
-                                      if a.nova_vigencia_fim else None)} for a in aditivos]
+                                      if a.nova_vigencia_fim else None),
+                "nova_data_termino": (a.nova_data_termino.isoformat()
+                                      if a.nova_data_termino else None)} for a in aditivos]
             dados["dias_aditivados"] = dias_extra
+            dados["dias_aditivados_execucao"] = sum(
+                a.dias_execucao for a in aditivos)
         return jsonify({"ok": True, "obra": dados})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -7013,15 +7562,17 @@ def api_obra_responsaveis(obra_id: int):
 def api_aditivo(obra_id: int):
     from decimal import Decimal
     from datetime import date as _date
+    from app.apps.erp.core import aditivos as _ad
     from app.apps.erp.core.comum.auditoria import registrar_evento
     from app.apps.erp.db.models.cadastros import Obra, ObraAditivo
+    # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
+    # (migração 142, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
+    # pode ter supressão, pode ter vigência, execução."*
     d = request.get_json(silent=True) or {}
     numero = (d.get("numero") or "").strip()
-    tipo = (d.get("tipo") or "VALOR").upper()
     if not numero:
         return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
-    if tipo not in ("VALOR", "PRAZO", "VALOR_E_PRAZO", "REAJUSTE", "SUPRESSAO"):
-        return jsonify({"ok": False, "erro": f"Tipo inválido: {tipo}"}), 400
     try:
         with get_session() as s:
             from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
@@ -7030,29 +7581,159 @@ def api_aditivo(obra_id: int):
             obra = s.get(Obra, obra_id)
             if obra is None:
                 return jsonify({"ok": False, "erro": "Obra não encontrada."}), 404
-            valor = Decimal(str(d.get("valor") or 0).replace(".", "").replace(",", "."))
-            if tipo == "SUPRESSAO" and valor > 0:
-                valor = -valor                      # supressão reduz o contrato
+            # As três partes são POSITIVAS; o `valor` é o LÍQUIDO, que é o
+            # que soma no contrato vigente.
+            def _dinheiro(c):
+                return abs(Decimal(str(d.get(c) or 0)
+                                   .replace(".", "").replace(",", ".")))
+            acrescimo = _dinheiro("valor_acrescimo")
+            supressao = _dinheiro("valor_supressao")
+            reajuste = _dinheiro("valor_reajuste")
+            valor = _ad.liquido(acrescimo, supressao, reajuste)
             nova_vig = (_date.fromisoformat(d["nova_vigencia_fim"])
                         if d.get("nova_vigencia_fim") else None)
-            s.add(ObraAditivo(
+            # ⚑ O PRAZO DE EXECUÇÃO É OUTRO (migração 140, 08/12/2026). Ele:
+            # *"tem de vigência e de execução. O de execução impacta no diário
+            # de obras, na contabilidade do término da obra. E o de vigência
+            # não."* Vigência é até quando o CONTRATO vale; execução é até
+            # quando se TRABALHA — e é a execução que o diário conta.
+            novo_termino = (_date.fromisoformat(d["nova_data_termino"])
+                            if d.get("nova_data_termino") else None)
+            tipo = _ad.tipo_pelo_conteudo(
+                acrescimo, supressao, reajuste,
+                bool(novo_termino or d.get("dias_execucao")),
+                bool(nova_vig or d.get("dias")))
+            novo = ObraAditivo(
                 obra_id=obra.id, numero=numero, tipo=tipo, valor=valor,
+                valor_acrescimo=acrescimo, valor_supressao=supressao,
+                valor_reajuste=reajuste,
                 dias=int(d.get("dias") or 0), nova_vigencia_fim=nova_vig,
+                dias_execucao=int(d.get("dias_execucao") or 0),
+                nova_data_termino=novo_termino,
                 data_assinatura=(_date.fromisoformat(d["data_assinatura"])
                                  if d.get("data_assinatura") else None),
-                objeto=(d.get("objeto") or "").strip() or None, criado_por=usuario.id))
+                objeto=(d.get("objeto") or "").strip() or None,
+                criado_por=usuario.id)
+            s.add(novo)
+            # ⚑ A VIGÊNCIA QUE HAVIA ANTES É ANOTADA (08/12/2026), e isto é o
+            # que torna o DESFAZER exato: o aditivo de prazo SOBRESCREVE
+            # `vigencia_fim`, e sem este registro a data antiga sumiria para
+            # sempre. Ver `core/aditivos.py`.
+            vigencia_antes = obra.vigencia_fim
+            termino_antes = obra.data_termino
             if nova_vig:
-                obra.vigencia_fim = nova_vig       # o aditivo de prazo move a vigência
+                obra.vigencia_fim = nova_vig       # até quando o contrato vale
+            if novo_termino:
+                # ⚠️ É ESTA QUE O DIÁRIO LÊ. Sem ela, quem aditivava a
+                # execução via a folha continuar contando contra o término
+                # antigo — "faltam 12 dias" numa obra com prazo esticado.
+                obra.data_termino = novo_termino
             s.flush()
             registrar_evento(s, "obra", obra.id, "ADITIVO_REGISTRADO", {
-                "numero": numero, "tipo": tipo, "valor": str(valor),
-                "dias": int(d.get("dias") or 0)}, usuario.id)
+                "aditivo_id": int(novo.id), "numero": numero, "tipo": tipo,
+                "valor": str(valor), "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "vigencia_fim_anterior": (str(vigencia_antes)
+                                          if vigencia_antes else None),
+                "data_termino_anterior": (str(termino_antes)
+                                          if termino_antes else None)},
+                usuario.id)
             s.commit()
         return jsonify({"ok": True})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao registrar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["PUT"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_editar(obra_id: int, aditivo_id: int):
+    """CORRIGIR um aditivo já registrado.
+
+    Ele: *"o que pode ser apagado é para poder ser editado também. Cadê a
+    lógica de sistema?"* Apagar e recadastrar resolve, mas joga fora o
+    registro e obriga a redigitar tudo por um dígito errado.
+    """
+    from datetime import date as _date
+    from decimal import Decimal
+
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    # ⚑ O TIPO NÃO É MAIS ESCOLHIDO, é DERIVADO do que o aditivo tem
+    # (migração 142, 09/12/2026). Ele: *"não tem limite para o que pode ser
+    # colocado dentro do aditivo (…) um único aditivo ele pode ter acréscimo,
+    # pode ter supressão, pode ter vigência, execução."*
+    d = request.get_json(silent=True) or {}
+    numero = (d.get("numero") or "").strip()
+    if not numero:
+        return jsonify({"ok": False, "erro": "Informe o número do aditivo."}), 400
+    try:
+        def _dinheiro(c):
+            return abs(Decimal(str(d.get(c) or 0)
+                               .replace(".", "").replace(",", ".")))
+        acrescimo = _dinheiro("valor_acrescimo")
+        supressao = _dinheiro("valor_supressao")
+        reajuste = _dinheiro("valor_reajuste")
+        valor = svc.liquido(acrescimo, supressao, reajuste)
+        dia = lambda c: (_date.fromisoformat(d[c]) if d.get(c) else None)  # noqa: E731
+        tipo = svc.tipo_pelo_conteudo(
+            acrescimo, supressao, reajuste,
+            bool(d.get("nova_data_termino") or d.get("dias_execucao")),
+            bool(d.get("nova_vigencia_fim") or d.get("dias")))
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.editar(s, obra_id, aditivo_id, {
+                "numero": numero, "tipo": tipo, "valor": valor,
+                "valor_acrescimo": acrescimo, "valor_supressao": supressao,
+                "valor_reajuste": reajuste,
+                "dias": int(d.get("dias") or 0),
+                "dias_execucao": int(d.get("dias_execucao") or 0),
+                "nova_vigencia_fim": dia("nova_vigencia_fim"),
+                "nova_data_termino": dia("nova_data_termino"),
+                "data_assinatura": dia("data_assinatura"),
+                "objeto": (d.get("objeto") or "").strip() or None,
+            }, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao editar aditivo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/obras/<int:obra_id>/aditivos/<int:aditivo_id>",
+          methods=["DELETE"])
+@login_obrigatorio
+@permissao("configurar")
+def api_aditivo_apagar(obra_id: int, aditivo_id: int):
+    """APAGAR um aditivo registrado errado.
+
+    Ele, em 08/12/2026: *"eu adicionei um aditivo, registrei um aditivo numa
+    determinada obra, mas eu fiz errado e não consigo excluir."* O registro
+    existia desde a migração 009 e nunca teve o par.
+
+    ⚑ O VALOR se conserta sozinho (é soma feita na hora); a VIGÊNCIA, não —
+    ver `core/aditivos.py`, que também devolve se deu para trazê-la de volta.
+    """
+    from app.apps.erp.core import aditivos as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.apagar(s, obra_id, aditivo_id, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar aditivo")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
@@ -9283,7 +9964,8 @@ def _gravar_perfis_extras(s, u, pedidos, autor) -> None:
 def api_usuarios():
     """Cadastro de operadores. Só o ADMIN mexe."""
     from sqlalchemy import select
-    from app.apps.erp.core.auth.permissoes import ROTULOS, escopo_visao, exigir
+    from app.apps.erp.core.auth.permissoes import (ROTULOS, escopo_visao,
+                                                   exigir)
     from app.apps.erp.core.auth.service import criar_usuario
     from app.apps.erp.core.comum import ia_custo as _ia_custo
     from app.apps.erp.core.cadastros.validadores import cpf_valido, somente_digitos
@@ -9305,8 +9987,14 @@ def api_usuarios():
                         obra.codigo if obra else str(v.obra_id))
                     if v.responsavel:
                         responde_por.setdefault(v.usuario_id, []).append(v.obra_id)
+                # 26/11/2026: o colaborador de cada operador, para a lista abrir
+                # a pessoa no modal-ponte (uma consulta para todos).
+                from sqlalchemy import text as _texto
+                pessoa_do_operador = {r[0]: r[1] for r in s.execute(_texto(
+                    "SELECT usuario_id, id FROM colaboradores WHERE usuario_id IS NOT NULL")).all()}
                 return jsonify({"ok": True, "usuarios": [{
                     "id": u.id, "nome": u.nome, "email": u.email,
+                    "colaborador_id": pessoa_do_operador.get(u.id),
                     "cpf": u.cpf, "telefone": u.telefone,
                     "ff_autorizado": u.ff_autorizado,
                     "ff_teto_item": float(u.ff_teto_item) if u.ff_teto_item else None,
@@ -9822,7 +10510,7 @@ def api_colaborador_acesso(colaborador_id: int):
 # ===========================================================================
 @bp.route("/erp/api/portal/pedidos-de-acesso")
 @login_obrigatorio
-@permissao("liberar_acesso_portal")
+@permissao("ver_pedidos_de_acesso")
 def api_pedidos_de_acesso():
     from app.apps.erp.core.auth import pedidos_de_portal as fila
     try:
@@ -10432,6 +11120,17 @@ def api_permissoes_do_usuario(usuario_id: int):
                 return acao in base if base is not None else u.perfil in PERMISSOES[acao]
 
             if request.method == "GET":
+                # Cada ação ganha o MÓDULO a que ela pertence, tirado do mesmo
+                # catálogo que monta a tela de perfis (27/11/2026). Sem isto o
+                # "ajuste fino" era uma lista alfabética de 64 caixinhas, em
+                # que "Fechar e reabrir o mês do ponto" caía entre "Encaminhar
+                # por WhatsApp" e "Guardar documento no arquivo".
+                from app.apps.erp.core.auth import secoes as cat
+                modulo_da_acao = {}
+                for grupo in cat.para_a_tela_pelo_menu(_menu_para_o_catalogo()):
+                    for secao in (*grupo["telas"], *grupo["dentro"]):
+                        for a_ in (*secao["ler"], *secao["editar"]):
+                            modulo_da_acao.setdefault(a_, grupo["modulo"])
                 acoes = []
                 for acao in sorted(PERMISSOES):
                     do_cargo = _da_base(acao)
@@ -10439,15 +11138,35 @@ def api_permissoes_do_usuario(usuario_id: int):
                     acoes.append({
                         "acao": acao,
                         "rotulo": ACAO_ROTULOS.get(acao, acao),
+                        "modulo": modulo_da_acao.get(acao, "Em várias telas"),
                         "do_cargo": do_cargo,
                         "marcada": marcada,
                         "efetiva": decidir(u.perfil, acao, marcadas, base),
                         "travada": u.perfil is PerfilUsuario.ADMIN and acao in PROTEGIDAS_DO_ADMIN,
                     })
+                # ⚑ "O QUE ESTA PESSOA VÊ" (27/11/2026). Nasceu de um
+                # prejuízo real: uma pessoa do DP passou dias sendo jogada
+                # para o portal e depois sem as telas do DP, e a única forma
+                # de descobrir por quê era ler código. Agora o cadastro
+                # RESPONDE: estes são os módulos e as telas que ela abre, e
+                # este é o aviso de que o cargo base a prende no portal.
+                from app.apps.erp.core.auth.permissoes import entra_pelo_portal
+                efetivas = {a: decidir(u.perfil, a, marcadas, base)
+                            for a in PERMISSOES}
+                modulos, _ = _menu_da_pessoa(efetivas)
                 return jsonify({"ok": True, "usuario": {"id": u.id, "nome": u.nome,
                                                         "perfil": u.perfil.value,
                                                         "perfil_rotulo": ROTULOS.get(u.perfil, u.perfil.value),
-                                                        "tem_perfil_cadastrado": base is not None},
+                                                        # 27/11/2026: "conjunto
+                                                        # vazio" deixou de
+                                                        # querer dizer "não
+                                                        # sei" — quem responde
+                                                        # agora é o cadastro.
+                                                        "tem_perfil_cadastrado": bool(u.perfil_id),
+                                                        "so_portal": entra_pelo_portal(s, u.id, u.perfil)},
+                                "ve": [{"modulo": m["nome"],
+                                        "telas": [rot for _, rot, _ in m["abas"]]}
+                                       for m in modulos],
                                 "acoes": acoes})
 
             pedido = (request.get_json(silent=True) or {}).get("permissoes") or {}
@@ -10574,7 +11293,7 @@ def api_perfis():
                     "ok": True,
                     "perfis": svc_perfis.listar(
                         s, incluir_arquivados=request.args.get("todos") == "1"),
-                    "catalogo": cat.para_a_tela(),
+                    "catalogo": cat.para_a_tela_pelo_menu(_menu_para_o_catalogo()),
                     "niveis": [{"chave": n, "rotulo": cat.NIVEL_ROTULOS[n]}
                                for n in cat.NIVEIS],
                 })
@@ -11032,6 +11751,15 @@ def api_listar_obras():
                     "fase": o.fase, "fase_rotulo": fases.get(o.fase, o.fase),
                     "status": o.status,
                     "numeros": ve_numeros,
+                    # ⚑ ESTA OBRA ESTÁ NO ALCANCE DESTA PESSOA PARA REGISTRO
+                    # SEM AUTOR? (30/11/2026) Mesmo cálculo dos números, outro
+                    # uso: a tela do DIÁRIO monta a lista de escolher obra com
+                    # esta rota, e oferecia obras que o diário depois recusava
+                    # com "Obra não encontrada" — o dono tropeçou nisso ao
+                    # tentar imprimir. Quem precisa escolher obra para
+                    # ARQUIVAR documento continua com a lista larga; quem
+                    # precisa ABRIR o registro da obra filtra por aqui.
+                    "no_meu_alcance": ve_numeros,
                     "valor_contrato": contrato if ve_numeros else None,
                     "aditivos": aditivos.get(o.id, 0.0) if ve_numeros else None,
                     "valor_vigente": vigente if ve_numeros else None,
@@ -11284,6 +12012,16 @@ def api_criar_prestacao():
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
+            # ⚑ OS CAMPOS DO FUNDO FIXO (27/11/2026): a mesma conferência do
+            # portal — ver `core/titulos/pleitos.py`. E a obra de cada despesa
+            # dentro do alcance de quem presta contas.
+            from app.apps.erp.core.titulos import pleitos
+            from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo, so_portal
+            d = pleitos.conferir_fundo_fixo(d)
+            if so_portal(usuario.perfil):
+                for item in (d.get("itens") or []):
+                    if item.get("obra_id"):
+                        exigir_obra_no_escopo(s, usuario, int(item["obra_id"]))
             titulo = criar_prestacao(s, d, usuario)
             # vincula os comprovantes ao título criado
             for item in (d.get("itens") or []):
@@ -11545,7 +12283,21 @@ def api_empreitas():
             usuario = _usuario_logado(s)
             if request.method == "GET":
                 return jsonify({"ok": True, "contratos": listar(s, usuario)})
-            contrato = criar_contrato(s, request.get_json(silent=True) or {}, usuario)
+            # ⚑ OS CAMPOS DO CONTRATO (27/11/2026), os mesmos do portal — ver
+            # `core/titulos/pleitos.py`. E a obra dentro do alcance: o cadastro
+            # do contrato não conferia, e quem é preso a obra cadastraria na
+            # obra de outro.
+            from app.apps.erp.core.titulos import pleitos
+            from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+            corpo = pleitos.conferir_contrato(request.get_json(silent=True) or {})
+            exigir_obra_no_escopo(s, usuario, int(corpo["obra_id"]))
+            contrato = criar_contrato(s, corpo, usuario)
+            # ⚑ O CONTRATO GERADO PELO SISTEMA nasce JUNTO, na mesma gravação
+            # (27/11/2026): se o documento não puder ser gerado (obra sem
+            # empresa, assinante sem contato), o contrato também não fica.
+            if corpo.get("contrato_gerado"):
+                from app.apps.erp.core.titulos import contrato_assinatura
+                contrato_assinatura.preparar(s, contrato.id, corpo["contrato_gerado"], usuario)
             s.commit()
             return jsonify({"ok": True, "contrato": {
                 "id": contrato.id, "numero": contrato.numero,
@@ -11582,12 +12334,19 @@ def api_empreita_detalhe(contrato_id: int):
 @login_obrigatorio
 @permissao("aprovar")
 def api_aprovar_empreita(contrato_id: int):
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
     from app.apps.erp.core.titulos.empreita import aprovar_contrato
     try:
         with get_session() as s:
-            c = aprovar_contrato(s, contrato_id, _usuario_logado(s))
+            usuario = _usuario_logado(s)
+            c = aprovar_contrato(s, contrato_id, usuario)
+            # ⚑ 27/11/2026: contrato gerado pelo sistema espera as assinaturas
+            # em vez de ficar vigente — e os links saem agora, no aval.
+            r = assinatura.ao_aprovar(s, c, _url_publica(), usuario) \
+                if assinatura.disponivel(s) else {"assinatura": False}
+            status = c.status
             s.commit()
-        return jsonify({"ok": True, "status": c.status})
+        return jsonify({"ok": True, "status": status, "assinatura": r})
     except ErroPermissao as e:
         return jsonify({"ok": False, "erro": str(e)}), 403
     except ErroValidacao as e:
@@ -11658,6 +12417,15 @@ def api_medir(contrato_id: int):
             from app.apps.erp.core.auth.permissoes import exigir_empreita_no_escopo
             exigir_empreita_no_escopo(s, _usuario_logado(s), contrato_id)
             usuario = _usuario_logado(s)
+            # ⚑ OS CAMPOS DA MEDIÇÃO (27/11/2026), os mesmos do portal: o
+            # período passou a ser obrigatório (é ele que pega medir duas vezes
+            # o mesmo serviço), e o contrato decide se mede por serviço ou por
+            # valor. Ver `core/titulos/pleitos.py`.
+            if not d.get("apenas_criticar"):
+                from app.apps.erp.core.titulos import pleitos
+                from app.apps.erp.core.titulos.empreita import jeito_de_medir
+                d = pleitos.conferir_medicao(d, jeito=jeito_de_medir(s, contrato_id),
+                                            contrato_id=contrato_id)
             if d.get("apenas_criticar"):
                 return jsonify({"ok": True,
                                 "criticas": criticar_medicao(s, contrato_id, d)})
@@ -11676,6 +12444,264 @@ def api_medir(contrato_id: int):
     except Exception as e:
         logger.exception("ERP: falha ao medir")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O CONTRATO DE EMPREITA GERADO E ASSINADO À DISTÂNCIA (27/11/2026)
+# Regra em `core/titulos/contrato_assinatura.py`. As mesmas rotas servem a tela
+# de Empreitas do ERP e o portal da obra.
+# ---------------------------------------------------------------------------
+def _url_publica() -> str:
+    """O endereço que vai no link. Atrás do Render o pedido chega em http; o
+    link que sai para fora tem de ser https (menos no computador de teste)."""
+    base = request.host_url
+    if base.startswith("http://") and not any(
+            h in base for h in ("localhost", "127.0.0.1", "0.0.0.0")):
+        base = "https://" + base[len("http://"):]
+    return base
+
+
+@bp.route("/erp/api/empreitas/contrato-modelo")
+@login_obrigatorio
+@permissao("lancar")
+def api_contrato_modelo():
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    with get_session() as s:
+        return jsonify({"ok": True, "modelo": assinatura.catalogo(),
+                        "disponivel": assinatura.disponivel(s)})
+
+
+@bp.route("/erp/api/empreitas/assinantes")
+@login_obrigatorio
+@permissao("lancar")
+def api_contrato_assinantes():
+    """Quem pode assinar pela empresa: um colaborador ATIVO, procurado pelo
+    nome. Devolve só nome, cargo e se tem contato — nada da ficha."""
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 3:
+        return jsonify({"ok": True, "pessoas": []})
+    from sqlalchemy import text as _t
+    with get_session() as s:
+        linhas = s.execute(_t("""
+            SELECT c.id, c.nome, g.nome AS cargo,
+                   (COALESCE(c.telefone, '') <> '' OR COALESCE(c.email, '') <> '') AS tem_contato
+              FROM colaboradores c LEFT JOIN cargos g ON g.id = c.cargo_id
+             WHERE upper(c.nome) LIKE upper(:q)
+               AND upper(COALESCE(c.situacao, '')) <> 'DESLIGADO'
+             ORDER BY c.nome LIMIT 10"""), {"q": f"%{q}%"}).mappings().all()
+        return jsonify({"ok": True, "pessoas": [dict(l) for l in linhas]})
+
+
+# ⚑ OS DADOS DO EMPREITEIRO PELO DOCUMENTO (27/11/2026) — Cartão CNPJ, RG,
+# CNH, comprovante. Regra em `core/titulos/empreiteiro.py`.
+@bp.route("/erp/api/empreitas/empreiteiro")
+@login_obrigatorio
+@permissao("lancar")
+def api_empreiteiro_dados():
+    """O que o credor já tem — o formulário abre preenchido. Procura pelo
+    CPF/CNPJ (que a busca já mostrou), e não pelo número interno: número em
+    sequência no endereço deixaria varrer o cadastro de credores."""
+    from sqlalchemy import select as _sel
+    from app.apps.erp.core.cadastros.validadores import somente_digitos
+    from app.apps.erp.core.titulos import empreiteiro
+    from app.apps.erp.db.models.cadastros import Fornecedor
+    doc = somente_digitos(request.args.get("documento") or "")
+    if len(doc) not in (11, 14):
+        return jsonify({"ok": False, "erro": "Informe o CPF ou o CNPJ."}), 400
+    with get_session() as s:
+        f = s.scalars(_sel(Fornecedor).where(Fornecedor.cnpj_cpf == doc)).first()
+        if f is None:
+            return jsonify({"ok": False, "erro": "Empreiteiro não encontrado."}), 404
+        return jsonify({"ok": True, "empreiteiro": empreiteiro.do_cadastro(s, f.id)})
+
+
+@bp.route("/erp/api/empreitas/empreiteiro/ler", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar")
+def api_empreiteiro_ler():
+    from app.apps.erp.core.comum.fotos import heic_para_jpeg
+    from app.apps.erp.core.comum.ia_custo import contexto
+    from app.apps.erp.core.documentos.leitor import ErroLeitura
+    from app.apps.erp.core.titulos import empreiteiro
+    arquivos = [heic_para_jpeg(f.read(), f.filename or "documento")
+                for f in request.files.getlist("arquivos")]
+    if not arquivos:
+        return jsonify({"ok": False, "erro": "Escolha o documento."}), 400
+    _exigir_saldo_de_ia()
+    try:
+        with get_session() as s, contexto(operacao="leitura_documento_empreiteiro"):
+            return jsonify({"ok": True, **empreiteiro.ler(
+                s, arquivos, request.form.get("tipo_pessoa") or "")})
+    except (ErroLeitura, ErroValidacao) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP/empreitas: falha ao ler o documento do empreiteiro")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/empreitas/empreiteiro", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar")
+def api_empreiteiro_gravar():
+    """Cria ou completa o empreiteiro com o que foi CONFERIDO na tela, e arquiva
+    os documentos lidos nele — na mesma gravação."""
+    import json as _json
+    from app.apps.erp.core.comum.fotos import heic_para_jpeg
+    from app.apps.erp.core.titulos import empreiteiro
+    try:
+        d = _json.loads(request.form.get("dados") or "{}")
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Dados ilegíveis."}), 400
+    arquivos = [heic_para_jpeg(f.read(), f.filename or "documento")
+                for f in request.files.getlist("arquivos")]
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            r = empreiteiro.gravar(s, d, arquivos, usuario)
+            from app.apps.erp.db.models.cadastros import Fornecedor
+            credor = _credor_para_lancamento(s, s.get(Fornecedor, r["fornecedor_id"]))
+            s.commit()
+            return jsonify({"ok": True, **r, "credor": credor})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/empreitas/contrato-ia", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar")
+def api_contrato_ia():
+    """A IA revisa as cláusulas digitadas. Sugere; quem decide é a pessoa."""
+    from app.apps.erp.core.comum.ia_custo import contexto
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    d = request.get_json(silent=True) or {}
+    _exigir_saldo_de_ia()
+    try:
+        with contexto(operacao="contrato_clausulas"):
+            return jsonify({"ok": True, **assinatura.ajustar_com_ia(
+                d.get("texto") or "", d.get("contexto") or "")})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/empreitas/<int:contrato_id>/contrato", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("lancar")
+def api_contrato_documento(contrato_id: int):
+    """GET: em que pé está a assinatura (e o texto). POST: gera o contrato pelo
+    modelo — ainda rascunho; os links saem no aval."""
+    from app.apps.erp.core.auth.permissoes import exigir_empreita_no_escopo
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_empreita_no_escopo(s, usuario, contrato_id)
+            if request.method == "GET":
+                doc = assinatura.documento_vivo(s, contrato_id)
+                return jsonify({"ok": True, "situacao": assinatura.situacao(s, contrato_id),
+                                "texto": doc["texto"] if doc else None,
+                                "titulo": doc["titulo"] if doc else None})
+            from sqlalchemy import text as _t
+            st = s.execute(_t("SELECT status FROM contratos_servico WHERE id = :i"),
+                           {"i": contrato_id}).first()
+            if st and st[0] not in ("AGUARDANDO_AVAL", "RASCUNHO"):
+                return jsonify({"ok": False, "erro": "O contrato já passou do aval; o "
+                                "texto não muda mais."}), 400
+            r = assinatura.preparar(s, contrato_id, request.get_json(silent=True) or {}, usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+
+
+@bp.route("/erp/api/empreitas/<int:contrato_id>/contrato/reenviar", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar")
+def api_contrato_reenviar(contrato_id: int):
+    from app.apps.erp.core.auth.permissoes import exigir_empreita_no_escopo
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_empreita_no_escopo(s, usuario, contrato_id)
+            r = assinatura.reenviar(s, contrato_id, d.get("papel") or "", _url_publica(), usuario)
+            s.commit()
+            r.pop("link", None)          # o link é de quem assina, não de quem reenvia
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+
+
+# --- a página de quem assina: pelo link, sem login --------------------------
+@bp.route("/erp/assinar/<token>")
+@permissao_publica("quem assina o contrato é de fora (o empreiteiro) e não tem "
+                   "login — o token do link e o código de 6 dígitos identificam")
+def pagina_assinar_contrato(token: str):
+    return render_template("erp_assinar_contrato.html", token=token)
+
+
+@bp.route("/erp/assinar/<token>/dados")
+@permissao_publica("os dados do contrato para quem tem o link — ver pagina_assinar_contrato")
+def api_assinar_dados(token: str):
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    if not _dentro_do_teto("assinar-abrir", 120):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    with get_session() as s:
+        d = assinatura.abrir(s, token)
+        s.commit()
+        return jsonify({"ok": True, **d})
+
+
+@bp.route("/erp/assinar/<token>/codigo", methods=["POST"])
+@permissao_publica("o código de confirmação de quem assina — ver pagina_assinar_contrato")
+def api_assinar_codigo(token: str):
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    if not _dentro_do_teto("assinar-codigo", 20):
+        return jsonify({"ok": False, "erro": "Muitos códigos pedidos. Espere um pouco."}), 429
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = assinatura.pedir_codigo(s, token, d.get("canal") or "whatsapp")
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/assinar/<token>", methods=["POST"])
+@permissao_publica("a assinatura de quem tem o link e o código — ver pagina_assinar_contrato")
+def api_assinar(token: str):
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    if not _dentro_do_teto("assinar", 30):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    d = request.get_json(silent=True) or {}
+    ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+    try:
+        with get_session() as s:
+            r = assinatura.assinar(s, token, codigo=d.get("codigo") or "",
+                                   documento=d.get("documento") or "",
+                                   assinatura=d.get("assinatura"), lacre_visto=d.get("lacre") or "",
+                                   ip=ip, navegador=request.headers.get("User-Agent", ""))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        # a tentativa errada de código conta: grava antes de responder
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/assinar/<token>/pdf")
+@permissao_publica("o contrato assinado, para quem assinou — ver pagina_assinar_contrato")
+def api_assinar_pdf(token: str):
+    from flask import Response
+    from app.apps.erp.core.titulos import contrato_assinatura as assinatura
+    with get_session() as s:
+        dados, nome = assinatura.pdf_assinado(s, token)
+    return Response(dados, mimetype="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{nome}"'})
 
 
 @bp.route("/erp/api/medicoes/<int:medicao_id>/autorizar", methods=["POST"])
@@ -11988,6 +13014,65 @@ def api_suprimentos_painel():
         return jsonify({"ok": True, **svc.planejamento(s, usuario),
                         "compras": {"resumo": compras["resumo"],
                                     "destaques": compras["destaques"]}})
+
+
+@bp.route("/erp/suprimentos/prontidao")
+@login_obrigatorio
+@permissao("comprar")
+def pagina_suprimentos_prontidao():
+    return render_template("erp_suprimentos_prontidao.html",
+                           **_contexto("sup_prontidao"))
+
+
+@bp.route("/erp/api/suprimentos/prontidao")
+@login_obrigatorio
+@permissao("comprar")
+def api_suprimentos_prontidao():
+    """O que falta nos cadastros para o suprimento rodar sem parar no meio."""
+    from app.apps.erp.core.suprimentos import prontidao
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, **prontidao.conferir(s)})
+    except Exception as e:
+        logger.exception("ERP/suprimentos: falha na conferência de prontidão")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/pendencias-comigo")
+@login_obrigatorio
+@permissao("ver_erp")
+def api_pendencias_comigo():
+    """O que está esperando por ESTA pessoa — o portal mostra no alto. Cada
+    contagem só existe para quem tem a ação correspondente."""
+    from app.apps.erp.core.suprimentos import esperando
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "pendencias": esperando.comigo(s, _usuario_logado(s))})
+    except Exception as e:
+        logger.exception("ERP: falha ao contar as pendências da pessoa")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/suprimentos/itens/<int:item_id>/chegou-do-almoxarifado", methods=["POST"])
+@login_obrigatorio
+@permissao("receber_material")
+def api_chegou_do_almoxarifado(item_id: int):
+    """A obra confirma que o material vindo do almoxarifado chegou — sem nota,
+    porque não houve compra. O recorte por obra é conferido no serviço."""
+    from app.apps.erp.core.suprimentos import recebimento as svc
+    try:
+        with get_session() as s:
+            svc.confirmar_do_almoxarifado(s, item_id, _usuario_logado(s),
+                                          (request.get_json(silent=True) or {}).get("observacao") or "")
+            s.commit()
+            return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/suprimentos: falha ao confirmar material do almoxarifado")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
 @bp.route("/erp/suprimentos/relatorios")
@@ -12655,7 +13740,9 @@ def api_colaboradores():
                     s, request.args.get("obra_id", type=int),
                     ativos=request.args.get("todos") != "1",
                     usuario=usuario)})
-            c = salvar_colaborador(s, request.get_json(silent=True) or {}, usuario)
+            corpo = request.get_json(silent=True) or {}
+            _so_quem_ja_existe(s, corpo)            # 26/11/2026: novo é pelo portal
+            c = salvar_colaborador(s, corpo, usuario)
             s.commit()
             return jsonify({"ok": True, "colaborador_id": c.id})
     except ErroValidacao as e:
@@ -12664,6 +13751,176 @@ def api_colaboradores():
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha em colaboradores")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida():
+    """09/12/2026: o relatório do seguro de vida por projeto (`core/seguro_vida`).
+    Recebe as pessoas que os filtros da tela de Colaboradores deixaram e a
+    competência; devolve a pré-visualização, ou o Excel/PDF. O alcance de quem
+    pede é conferido lá dentro (as obras do Pessoal)."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        comp_txt = str(d.get("competencia") or "").strip()
+        competencia = (_date.fromisoformat(comp_txt[:7] + "-01") if comp_txt
+                       else seguro_vida.competencia_padrao())
+        formato = str(d.get("formato") or "").lower()
+        empresa = str(d.get("empresa") or "")[:80]
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            dados = seguro_vida.montar(s, usuario, d.get("ids") or [], competencia)
+            if formato in ("xlsx", "pdf"):
+                # 10/12/2026: o arquivo leva só os marcados, e a geração fica
+                # registrada com o retrato do que saiu (`seguro_vida.salvar`).
+                tirados = {int(x) for x in d.get("tirados") or []}
+                dados = seguro_vida.so_os_marcados(dados, tirados)
+                seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                   ids=d.get("ids") or [], tirados=list(tirados),
+                                   retrato={**dados, "empresa": empresa}, formato=formato)
+                s.commit()
+            else:
+                dados["salvos"] = seguro_vida.salvos(s, competencia, usuario)
+                dados["pode_salvar"] = seguro_vida.pode_salvar(s)
+        if formato in ("xlsx", "pdf"):
+            conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
+                        else seguro_vida.pdf(dados, empresa))
+            nome = f"seguro-de-vida-{competencia:%m-%Y}.{formato}"     # 09/12: MM/AAAA, como no Brasil
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = f'attachment; filename="{nome}"'
+            return resp
+        return jsonify({"ok": True, **dados})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível (use AAAA-MM)."}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha no relatório do seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvar():
+    """10/12/2026: salva a seleção em andamento (rascunho) da competência."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        competencia = _date.fromisoformat(str(d.get("competencia") or "")[:7] + "-01")
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if not seguro_vida.pode_salvar(s):
+                raise ErroValidacao("Falta aplicar a atualização do banco (143) — "
+                                    "Configurações › Aplicar atualizações do banco.")
+            sid = seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                     ids=d.get("ids") or [], tirados=d.get("tirados") or [],
+                                     salvo_id=d.get("id"))
+            s.commit()
+        return jsonify({"ok": True, "id": sid})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao salvar o seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos/<int:salvo_id>")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvo(salvo_id: int):
+    """10/12/2026: o salvo — rascunho (para continuar) ou gerado (o retrato da
+    época). Com `?formato=xlsx|pdf`, o arquivo do gerado, como saiu."""
+    from app.apps.erp.core import seguro_vida
+    try:
+        with get_session() as s:
+            seguro_vida.exigir_salvo_no_escopo(s, _usuario_logado(s), salvo_id)
+            salvo = seguro_vida.ler_salvo(s, salvo_id)
+        formato = (request.args.get("formato") or "").lower()
+        if formato in ("xlsx", "pdf") and salvo.get("retrato"):
+            r = salvo["retrato"]
+            conteudo = (seguro_vida.excel(r, r.get("empresa") or "") if formato == "xlsx"
+                        else seguro_vida.pdf(r, r.get("empresa") or ""))
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = (
+                f'attachment; filename="seguro-de-vida-{salvo["competencia"][5:7]}-'
+                f'{salvo["competencia"][:4]}-gerado-{salvo_id}.{formato}"')
+            return resp
+        return jsonify({"ok": True, "salvo": salvo})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao abrir o seguro de vida salvo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/config/etapa-em-lote", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_config_etapa_em_lote():
+    """10/12/2026: o administrador cola CPFs, escolhe a etapa e muda todos de uma
+    vez, sem o processo (`core/cadastros/etapa_em_lote`). Sem `aplicar`, só a
+    prévia; com `aplicar`, grava e devolve o que mudou."""
+    from app.apps.erp.core.cadastros import etapa_em_lote
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            texto, para = str(d.get("cpfs") or ""), str(d.get("para") or "")
+            if d.get("aplicar"):
+                r = etapa_em_lote.aplicar(s, usuario, texto, para, str(d.get("motivo") or ""))
+                s.commit()
+            else:
+                r = etapa_em_lote.previa(s, texto, para)
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na mudança de etapa em lote")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/obra", methods=["POST"])
+@login_obrigatorio
+@permissao("editar_colaboradores")
+def api_dp_seguro_vida_obra():
+    """09/12/2026: a obra do seguro de quem não bate ponto, definida à mão e
+    gravada para os meses seguintes (`seguro_vida.definir_obra`)."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    d = request.get_json(silent=True) or {}
+    try:
+        cid = int(d.get("colaborador_id") or 0)
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_colaborador_no_escopo(s, usuario, cid)
+            seguro_vida.definir_obra(s, usuario, cid, int(d["obra_id"]) if d.get("obra_id") else None)
+            s.commit()
+            # devolve só a linha desta pessoa, para a tela trocá-la sem refazer tudo
+            comp_txt = str(d.get("competencia") or "").strip()
+            linha = (seguro_vida.uma_pessoa(s, usuario, cid, _date.fromisoformat(comp_txt[:7] + "-01"))
+                     if comp_txt else None)
+        return jsonify({"ok": True, "linha": linha})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao definir a obra do seguro")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
@@ -12737,8 +13994,13 @@ def api_funcoes():
                     return jsonify({"ok": False, "erro": "Informe o nome do cargo."}), 400
                 # Mesmo nome é o mesmo cargo: duas listas paralelas foi
                 # exatamente o problema que a migração 105 acabou de resolver.
-                ja = s.scalars(select(Cargo).where(
-                    func.upper(func.btrim(Cargo.nome)) == nome.strip().upper())).first()
+                # ⚑ 10/12/2026: comparava só caixa e espaço — "ELETRICISTA" e
+                # "ELÉTRICISTA" viravam dois cargos. Agora compara como a
+                # importação compara (sem acento, `cargos.normalizar_nome`).
+                from app.apps.erp.core.cadastros.cargos import normalizar_nome
+                alvo = normalizar_nome(nome)
+                ja = next((c for c in s.scalars(select(Cargo)).all()
+                           if normalizar_nome(c.nome) == alvo), None)
                 diaria = (_D(str(d["valor_diaria"]).replace(",", "."))
                           if d.get("valor_diaria") else None)
                 if ja is not None:
@@ -12937,6 +14199,22 @@ def api_colaborador_ficha(colaborador_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 404
 
 
+def _so_quem_ja_existe(s, corpo: dict) -> None:
+    """Cadastro NOVO de colaborador é pelo portal (26/11/2026, ver
+    `api_colaborador_salvar_completo`). Pelo ERP só se edita quem já existe."""
+    from sqlalchemy import select as _sel
+    from app.apps.erp.db.models.cadastros import Colaborador as _C
+    ident = str(corpo.get("id") or "").strip()
+    if ident.isdigit() and s.get(_C, int(ident)) is not None:
+        return
+    cpf = "".join(x for x in str(corpo.get("cpf") or "") if x.isdigit())
+    if not cpf or s.scalars(_sel(_C.id).where(_C.cpf == cpf)).first() is None:
+        raise ErroValidacao(
+            "Pessoa nova entra pelo Portal da obra (Colaboradores › Admissão de "
+            "Colaborador) — é lá que ficam as regras do cadastro. Aqui se edita "
+            "quem já está no sistema.")
+
+
 @bp.route("/erp/api/colaboradores/completo", methods=["POST"])
 @login_obrigatorio
 @permissao("editar_colaboradores")
@@ -12945,7 +14223,17 @@ def api_colaborador_salvar_completo():
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
-            c = svc.salvar(s, request.get_json(silent=True) or {}, usuario)
+            corpo = request.get_json(silent=True) or {}
+            # ⚑ CADASTRO NOVO É PELO PORTAL (26/11/2026). Ele: *"Vamos eliminar
+            # essa possibilidade de cadastro colaborador dentro do ERP e deixar
+            # apenas no portal. E a gente concentra o regramento todo lá."*
+            # Esta rota só EDITA quem já existe (o CPF é a identidade). As
+            # importações (planilha, Fortes) seguem por outro caminho.
+            _so_quem_ja_existe(s, corpo)
+            c = svc.salvar(s, corpo, usuario)
+            # 10/12/2026: "Seguro de vida?" (migração 144) — gravado à parte do ORM.
+            if "seguro_vida" in corpo:
+                svc.gravar_seguro_vida(s, c.id, corpo["seguro_vida"], usuario)
             lido = svc.ficha(s, c.id)
             s.commit()
         return jsonify({"ok": True, "colaborador": lido})
@@ -13038,7 +14326,10 @@ def api_colaborador_vinculo(colaborador_id: int, acao: str):
 @login_obrigatorio
 @permissao("solicitar_dp")
 def pagina_dp_solicitacoes():
+    # 02/12/2026: `?embutido=1` — só a janela do pedido, para abrir por cima de
+    # outra tela (`abrirSolicitacaoNaJanela`, no erp_base).
     return render_template("erp_dp_solicitacoes.html",
+                           embutido=request.args.get("embutido") == "1",
                            **_contexto("dp_solicitacoes"))
 
 
@@ -13076,7 +14367,11 @@ def api_dp_solicitacoes():
                     obra_ids=obras_no_pessoal(s, usuario),
                     usuario_id=usuario.id if usuario else None)})
             p = svc.abrir(s, request.get_json(silent=True) or {}, usuario)
+            # 11/12/2026: o retorno de afastamento vale já ao entrar.
+            volta = svc.efetivar_retorno(s, p["id"], usuario)
             s.commit()
+            if volta:
+                p = {**svc.ler(s, p["id"]), "retorno": volta}
             return jsonify({"ok": True, "solicitacao": p}), 201
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
@@ -13093,8 +14388,14 @@ def api_dp_solicitacao(solicitacao_id: int):
     from app.apps.erp.core.auth.permissoes import exigir_solicitacao_dp_no_escopo
     try:
         with get_session() as s:
-            exigir_solicitacao_dp_no_escopo(s, _usuario_logado(s), solicitacao_id)
-            return jsonify({"ok": True, "solicitacao": svc.ler(s, solicitacao_id)})
+            usuario = _usuario_logado(s)
+            exigir_solicitacao_dp_no_escopo(s, usuario, solicitacao_id)
+            sol = svc.ler(s, solicitacao_id)
+            # A conversa com a contabilidade (o texto dos e-mails, com salário
+            # e documentos) é do DP; a obra vê o pedido, não a correspondência.
+            if not pode(usuario, "pedir_contabilidade"):
+                sol["conversa"] = []
+            return jsonify({"ok": True, "solicitacao": sol})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 404
 
@@ -13118,6 +14419,19 @@ def api_dp_solicitacao_sugestoes(solicitacao_id: int):
             return jsonify({"ok": True, **sug})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/dp/solicitacoes/<int:solicitacao_id>/para-a-obra")
+@login_obrigatorio
+@permissao("atender_dp")
+def api_dp_solicitacao_para_a_obra(solicitacao_id: int):
+    """O que a janela "Mandar para a obra" mostra (30/11/2026): os documentos
+    ligados ao pedido e quem recebe."""
+    from app.apps.erp.core import pessoal_solicitacoes as svc
+    from app.apps.erp.core.auth.permissoes import exigir_solicitacao_dp_no_escopo
+    with get_session() as s:
+        exigir_solicitacao_dp_no_escopo(s, _usuario_logado(s), solicitacao_id)
+        return jsonify({"ok": True, **svc.para_a_obra(s, solicitacao_id)})
 
 
 @bp.route("/erp/api/dp/solicitacoes/<int:solicitacao_id>/<acao>", methods=["POST"])
@@ -13145,11 +14459,22 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "encerrar", "assinar", "assinada", "corrigir",
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
-                        "devolucao_papel") \
+                        "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
+                        "lembrar_termo", "responder_email") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
                                 "acompanhar o que abriu."}), 403
+            if acao == "fechar_sem_contabilidade":
+                p = svc.fechar_sem_contabilidade(s, solicitacao_id, str(d.get("motivo") or ""), usuario)
+                s.commit()
+                return jsonify({"ok": True, "solicitacao": p})
+            if acao == "para_obra":
+                # ⚑ 30/11/2026: mandar documentos escolhidos para a obra.
+                feito = svc.mandar_para_a_obra(s, svc.ler(s, solicitacao_id), d, usuario)
+                s.commit()
+                return jsonify({"ok": True, "feito": feito,
+                                "solicitacao": svc.ler(s, solicitacao_id)})
             if acao == "atender":
                 p = svc.atender(s, solicitacao_id, d, usuario)
             elif acao == "recusar":
@@ -13183,6 +14508,55 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                     svc_proc.gerar_termo(s, atual, usuario)
                 s.flush()
                 p = svc.ler(s, solicitacao_id)
+            elif acao == "responder_email":
+                # 02/12/2026: responder a contabilidade de dentro da SDP
+                # (`contabilidade.responder`). Multipart: o texto e, se houver,
+                # um arquivo anexo.
+                from sqlalchemy import text as _text
+                from app.apps.erp.core import contabilidade as svc_ct
+                entrada_id = int(request.form.get("entrada_id") or 0)
+                ped = s.execute(_text("""
+                    SELECT m.pedido_id FROM email_entrada_mensagens m
+                      JOIN dp_pedidos p ON p.id = m.pedido_id
+                     WHERE m.id = :m AND p.solicitacao_id = :s"""),
+                    {"m": entrada_id, "s": solicitacao_id}).scalar()
+                if not ped:
+                    raise ErroNaoEncontrado("E-mail não encontrado.")
+                anexos = []
+                for arq in request.files.getlist("arquivo"):
+                    conteudo = arq.read()
+                    if conteudo:
+                        anexos.append({"nome": arq.filename or "anexo",
+                                       "mime": arq.mimetype or "application/octet-stream",
+                                       "conteudo": conteudo})
+                r = svc_ct.responder(s, int(ped), entrada_id,
+                                     request.form.get("texto") or "", usuario,
+                                     anexos=anexos)
+                if not r["enviado"]:
+                    raise ErroValidacao(f"A resposta não saiu: {r['erro']}")
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = ("Resposta enviada" + (f" — {r['copia_nos_enviados']}"
+                                                    if r.get("copia_nos_enviados") else "")
+                              + ". O prazo da contabilidade recomeçou.")
+            elif acao == "lembrar_termo":
+                # 02/12/2026: avisa a obra de novo do MESMO documento — não
+                # cancela nem gera outro (ver o botão "lembrar a obra").
+                from app.apps.erp.core import termos
+                t_ = termos.do_pedido(s, solicitacao_id)
+                if t_ is None or t_["situacao"] != "ABERTO":
+                    raise ErroValidacao("Não há documento esperando a assinatura.")
+                if not svc.avisar_quem_pediu_que_tem_assinatura(
+                        s, solicitacao_id, t_["numero"], t_["titulo"]):
+                    raise ErroValidacao(
+                        "Não consegui avisar quem pediu: a pessoa não tem WhatsApp ou "
+                        "Telegram ligado. O documento continua no Portal da obra.")
+                svc._evento(s, solicitacao_id, "AVISO",
+                            {"texto": f"a obra foi lembrada de colher a assinatura de "
+                                      f"{t_['numero']}"}, usuario)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = f"A obra foi avisada de novo ({t_['numero']})."
             elif acao == "termo_validar":
                 from app.apps.erp.core import termos
                 tid = int(d.get("termo_id") or 0)
@@ -13190,6 +14564,11 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                     raise ErroNaoEncontrado("Documento não encontrado.")
                 termos.validar(s, tid, usuario, aceitar=bool(d.get("aceitar")),
                                motivo=str(d.get("motivo") or ""))
+                if not d.get("aceitar"):
+                    # 30/11/2026: a obra fica sabendo o que corrigir.
+                    svc.avisar_quem_pediu_que_voltou(
+                        s, solicitacao_id, termos.ler(s, tid).get("numero") or "",
+                        str(d.get("motivo") or ""))
                 svc.termo_voltou(s, tid, usuario)
                 s.flush()
                 p = svc.ler(s, solicitacao_id)
@@ -13233,10 +14612,15 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
             elif acao in ("passo", "continuidade", "encerrar", "assinar",
-                          "assinada"):
+                          "assinada", "faltas", "faltas_sugeridas"):
                 from app.apps.erp.core import desligamento_processo as svc_proc
                 atual = svc.ler(s, solicitacao_id)
-                if acao == "passo":
+                if acao == "faltas_sugeridas":
+                    # 10/12/2026: o levantamento do agente — só lê o ponto.
+                    feito = {"faltas_sugeridas": svc_proc.faltas_sugeridas(s, atual)}
+                elif acao == "faltas":
+                    feito = svc_proc.pedir_faltas(s, atual, d, usuario)
+                elif acao == "passo":
                     feito = svc_proc.marcar(s, atual, d, usuario)
                 elif acao == "assinar":
                     feito = svc_proc.mandar_para_assinar(s, atual, d, usuario)
@@ -13251,6 +14635,9 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 p = svc.ler(s, solicitacao_id)
                 if (feito or {}).get("aviso"):
                     p["aviso"] = feito["aviso"]
+                for k in ("faltas_sugeridas", "pedido_id"):
+                    if (feito or {}).get(k) is not None:
+                        p[k] = feito[k]
             else:
                 raise ErroNaoEncontrado(f"Ação desconhecida: {acao}")
             s.commit()
@@ -13314,6 +14701,27 @@ def api_cargos_historico(cargo_convencao_id: int):
     with get_session() as s:
         return jsonify({"ok": True,
                         "historico": svc.historico_do_piso(s, cargo_convencao_id)})
+
+
+@bp.route("/erp/api/cargos/repetidos", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_cargos_repetidos():
+    """Os cargos parecidos (GET) e juntar os escolhidos (POST) — 10/12/2026.
+    Ver `core/cadastros/cargos_juntar.py`."""
+    from app.apps.erp.core.cadastros import cargos_juntar as svc
+    try:
+        with get_session() as s:
+            if request.method == "GET":
+                return jsonify({"ok": True, **svc.listar(s)})
+            d = request.get_json(silent=True) or {}
+            r = svc.juntar(s, int(d.get("fica_id") or 0),
+                           [int(x) for x in d.get("sai_ids") or []],
+                           _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/cargos/novo", methods=["POST"])
@@ -13454,7 +14862,21 @@ def api_cargos_importar():
 @login_obrigatorio
 @permissao("ver_diario")
 def pagina_diario():
-    return render_template("erp_diario.html", **_contexto("diario"))
+    # ⚑ OS MODELOS VÊM PARA A TELA (07/12/2026), porque o modelo passou a ser
+    # ESCOLHIDO NA HORA DE GERAR. Ele: *"não preciso que você associe obra a
+    # modelo. Nós temos modelos e a gente escolhe o modelo que quiser na hora
+    # de gerar."* A lista é a mesma do papel — repetida aqui, um modelo novo
+    # apareceria na impressão e não na escolha.
+    from app.apps.erp.core.diario import CONSELHOS as CONSELHOS_DE_REGISTRO
+    from app.apps.erp.core.diario import MODELOS as MODELOS_DE_DIARIO
+    return render_template(
+        "erp_diario.html",
+        modelos_diario=[{"valor": k, **v} for k, v in MODELOS_DE_DIARIO.items()],
+        # ⚑ A LISTA DE CONSELHOS VEM DA REGRA, não escrita na tela: é ela que
+        # a gravação confere. Duas listas divergiriam no primeiro ajuste, e o
+        # sintoma seria uma escolha da tela recusada pelo servidor.
+        conselhos=list(CONSELHOS_DE_REGISTRO),
+        **_contexto("diario"))
 
 
 def _dia_do_pedido(bruto: str | None):
@@ -13549,17 +14971,26 @@ def api_diario_fechar(obra_id: int):
 
 @bp.route("/erp/api/diario/<int:obra_id>/fiscalizacao", methods=["POST"])
 @login_obrigatorio
-@permissao("ver_diario")
+@permissao("observar_fiscalizacao")
 def api_diario_fiscalizacao(obra_id: int):
-    """A observação da FISCALIZAÇÃO.
+    """A observação da FISCALIZAÇÃO, escrita de dentro do ERP.
 
-    ⚑ A ação exigida é `ver_diario`, NÃO `lancar_diario`, e isso é de
-    propósito: quem escreve aqui é a fiscalização do contratante, que entra
-    pelo perfil PARCEIRO e não lança diário nenhum. Exigir `lancar_diario`
-    trancaria justamente quem este campo existe para ouvir.
+    ⚠️ A AÇÃO ERA `ver_diario` ATÉ 08/12/2026, e o buraco era esse: qualquer
+    um que abrisse o diário via a caixa "escrever como fiscalização" e podia
+    escrever nela. Alguém de dentro da obra escreveu — no campo que existe
+    justamente para registrar a voz de FORA, e cujo valor inteiro vem de a
+    obra não poder mexer nele.
 
-    Quem escreve o quê é decidido em `core/diario.py`: esta função só pode
-    tocar no campo dela, e `salvar` não pode tocar nele de jeito nenhum.
+    Ele: *"esse registro ele só pode estar aberto para o administrador e para
+    mais ninguém, apenas para quando a gente disponibilizar o link para a
+    fiscalização, para ela fazer a anotação."*
+
+    ⚑ O CAMINHO NORMAL DA FISCALIZAÇÃO NÃO PASSA POR AQUI: desde 01/12/2026
+    ela entra pelo LINK nominal com prazo (`diario_fiscal.py`), sem conta no
+    ERP. Esta rota é a exceção do administrador.
+
+    Quem escreve o quê continua sendo decidido em `core/diario.py`: esta
+    função só pode tocar no campo dela, e `salvar` não pode tocar nele.
     """
     from app.apps.erp.core import diario as svc
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
@@ -13580,6 +15011,288 @@ def api_diario_fiscalizacao(obra_id: int):
     except Exception as e:
         logger.exception("ERP: falha na observação da fiscalização")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+# ---------------------------------------------------------------------------
+# O LINK DO DIÁRIO PARA A FISCALIZAÇÃO (01/12/2026)
+#
+# Duas rotas de DENTRO (gerar e revogar, por quem cuida do diário) e três de
+# FORA (a tela do fiscal, os dados e a observação). As de fora são públicas
+# com o motivo escrito — ver `permissao_publica` — porque quem fiscaliza é de
+# outro órgão e não tem login. A porta é estreita e a conferência é no
+# `core/diario_fiscal.py`, nunca na tela.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/api/diario/<int:obra_id>/fiscalizacao", methods=["DELETE"])
+@login_obrigatorio
+@permissao("observar_fiscalizacao")
+def api_diario_fiscalizacao_apagar(obra_id: int):
+    """APAGAR a observação da fiscalização de um dia. Só o administrador.
+
+    Ele: *"tem a informação que a obra não edita, ok, está correto, mas eu
+    como administrador, eu preciso poder apagar, e tem um determinado dia que
+    eu quero apagar."*
+
+    ⚑ O TEXTO APAGADO FICA NA TRILHA, inteiro — ver `core/diario.py`. Diário
+    é documento: registro que some sem explicação é pior que registro
+    indevido.
+    """
+    from app.apps.erp.core import diario as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            dados = request.get_json(silent=True) or {}
+            r = svc.apagar_observacao_da_fiscalizacao(
+                s, obra_id, _dia_do_pedido(dados.get("data")), usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao apagar a observação da fiscalização")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/diario/<int:obra_id>/links", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_links(obra_id: int):
+    """Os links da obra: lista (GET) e geração (POST).
+
+    Exige `lancar_diario` — quem só OLHA o diário não distribui acesso a ele.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            if request.method == "GET":
+                return jsonify({"ok": True,
+                                "links": svc.listar_da_obra(s, obra_id),
+                                "dias_padrao": svc.DIAS_PADRAO})
+            d = request.get_json(silent=True) or {}
+            r = svc.gerar(s, obra_id,
+                          _dia_do_pedido(d.get("de")),
+                          _dia_do_pedido(d.get("ate") or d.get("de")),
+                          fiscal_nome=d.get("fiscal_nome") or "",
+                          fiscal_orgao=d.get("fiscal_orgao") or "",
+                          dias=d.get("dias"), usuario=usuario)
+            s.commit()
+            # O endereço completo, montado aqui: é a única vez que o token
+            # existe fora do navegador de quem gerou.
+            return jsonify({"ok": True, **r,
+                            "url": _url_publica().rstrip("/")
+                                   + url_for("erp.pagina_diario_fiscal",
+                                             token=r["token"])})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha nos links do diário da obra %s", obra_id)
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/diario/links/<int:link_id>/revogar", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_link_revogar(link_id: int):
+    from sqlalchemy import text as _sql
+
+    from app.apps.erp.core import diario_fiscal as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            obra = s.execute(_sql(
+                "SELECT obra_id FROM diario_links WHERE id = :i"),
+                {"i": link_id}).scalar()
+            if obra is None:
+                raise ErroNaoEncontrado("Link não encontrado.")
+            # O escopo é o da OBRA do link: quem não alcança a obra não
+            # revoga o acesso dela.
+            exigir_obra_no_escopo(s, _usuario_logado(s), int(obra))
+            r = svc.revogar(s, link_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao revogar o link %s", link_id)
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/fiscal/<token>")
+@permissao_publica("quem fiscaliza a obra é de outro órgão e não tem login — "
+                   "o token do link abre UMA obra, UM período, ler e comentar")
+def pagina_diario_fiscal(token: str):
+    """A TELA DO DIÁRIO, em modo fiscal. Não existe tela própria.
+
+    ⚑ ISTO É CONSERTO DE DESENHO (02/12/2026), e foi preciso ele dizer duas
+    vezes. Eu entreguei duas telas inventadas antes de entender o pedido:
+
+    > *"A gente já tem uma plataforma pronta, que na minha opinião era para ter
+    > utilizado ela como referência. A única diferença é que as informações, na
+    > tela de preenchimento, não estariam da forma que é apresentada hoje —
+    > seriam já o diário meio que preenchido (…) e a caixa lá para registrar as
+    > informações da fiscalização, com o calendário no sidebar do mesmo jeito,
+    > mostrando o período que está liberado no link."*
+
+    O que `modo_fiscal` faz, e é só isso: tira o menu do ERP da moldura, zera
+    as permissões de escrita (a tela já sabe se desenhar só de leitura) e
+    manda as chamadas para as rotas do token. A tela é a mesma, o calendário é
+    o mesmo, o diário é o mesmo.
+    """
+    return render_template("erp_diario.html", token=token, modo_fiscal=True,
+                           # a tela lê `pode.*`; em modo fiscal tudo é falso,
+                           # e o Jinja já resolve isso antes de chegar lá
+                           pode={}, modulo=None, aba_ativa="diario",
+                           modulos=[], migracoes_pendentes=[])
+
+
+@bp.route("/erp/fiscal/<token>/cabecalho")
+@permissao_publica("a obra e o período do link — ver pagina_diario_fiscal")
+def api_diario_fiscal_cabecalho(token: str):
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-abrir", 120):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    try:
+        with get_session() as s:
+            r = svc.cabecalho_do_link(s, token)
+            # A ABERTURA SE CONTA AQUI, e só aqui: é o primeiro pedido da
+            # tela. Contar em cada dia mediria cliques no calendário, não
+            # visitas — e o número vira enfeite.
+            svc.registrar_abertura(s, token, ip=_ip_de_quem_pediu())
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/dia")
+@permissao_publica("UM dia do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_dia(token: str):
+    """O mesmo corpo de `/erp/api/diario/<obra>?data=`, pelo link.
+
+    ⚑ É O QUE DEIXA O FISCAL USAR A TELA DO DIÁRIO, e não uma tela inventada:
+    a tela pede um dia, esta rota devolve um dia, no mesmo formato.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-dia", 300):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    try:
+        with get_session() as s:
+            r = svc.dia(s, token, _dia_do_pedido(request.args.get("data")))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/calendario")
+@permissao_publica("o calendário do mês para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_calendario(token: str):
+    from datetime import date as _date
+
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-dia", 300):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    hoje = _date.today()
+    try:
+        with get_session() as s:
+            r = svc.calendario(s, token,
+                               request.args.get("ano", type=int) or hoje.year,
+                               request.args.get("mes", type=int) or hoje.month)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/fiscal/<token>/anexo/<int:anexo_id>")
+@permissao_publica("a foto do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal; a conferência de que a foto é "
+                   "DAQUELE diário, naquele período, está em diario_fiscal.foto")
+def api_diario_fiscal_foto(token: str, anexo_id: int):
+    from flask import Response
+
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-foto", 600):
+        return "Muitas tentativas. Espere um pouco.", 429
+    try:
+        with get_session() as s:
+            dados, mime, nome = svc.foto(s, token, anexo_id)
+        return Response(dados, mimetype=mime,
+                        headers={"Content-Disposition": f'inline; filename="{nome}"'})
+    except ErroValidacao as e:
+        return str(e), 403
+
+
+@bp.route("/erp/fiscal/<token>/papel")
+@permissao_publica("a folha impressa do diário para quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def pagina_diario_fiscal_papel(token: str):
+    """A MESMA folha que a obra imprime, para quem fiscaliza.
+
+    Pedido dele em 02/12/2026: *"era interessante que a gente pudesse
+    visualizar o diário para impressão. De repente a fiscalização quer ver
+    (…) gerar a impressão, imprimir, aí do mesmo jeito que aparece no outro,
+    mesma situação."*
+
+    Usa o `erp_diario_papel.html`, sem nenhuma versão paralela: duas folhas
+    com o mesmo nome divergiriam no primeiro ajuste, e ninguém saberia qual
+    vale. O modelo sai do cadastro da obra, como sempre — o `?modelo=` da
+    barra continua servindo só para espiar os três.
+    """
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-papel", 60):
+        return "Muitas tentativas. Espere um pouco.", 429
+    try:
+        with get_session() as s:
+            r = svc.papel(s, token)
+            if request.args.get("modelo"):
+                r["modelo"] = request.args.get("modelo")
+            s.commit()
+    except ErroValidacao as e:
+        # Recusa em TEXTO: esta rota devolve uma folha para imprimir, não uma
+        # tela. Mandar a tela do diário aqui faria o fiscal achar que clicou
+        # no lugar errado.
+        return str(e), 403
+    return render_template("erp_diario_papel.html", r=r)
+
+
+@bp.route("/erp/fiscal/<token>/observacao", methods=["POST"])
+@permissao_publica("a observação da fiscalização, de quem tem o link — "
+                   "ver pagina_diario_fiscal")
+def api_diario_fiscal_observacao(token: str):
+    from app.apps.erp.core import diario_fiscal as svc
+    if not _dentro_do_teto("fiscal-observar", 120):
+        return jsonify({"ok": False, "erro": "Muitas tentativas. Espere um pouco."}), 429
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            # `observacao` é o nome que a TELA DO DIÁRIO manda (ela não sabe
+            # por qual porta entrou); `texto` é o nome curto da rota. Aceitar
+            # os dois é o que deixa a mesma tela servir aos dois caminhos.
+            r = svc.observar(s, token, _dia_do_pedido(d.get("data")),
+                             d.get("texto") or d.get("observacao") or "",
+                             ip=_ip_de_quem_pediu())
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+def _ip_de_quem_pediu() -> str:
+    return (request.headers.get("X-Forwarded-For")
+            or request.remote_addr or "").split(",")[0].strip()
 
 
 @bp.route("/erp/api/diario/<int:obra_id>/extras", methods=["POST"])
@@ -13808,17 +15521,26 @@ def api_diario_quadro():
 
     ⚑ RESPEITA O ESCOPO: quem é preso a obras vê só as dele. Sem isto, o
     quadro seria a porta dos fundos para a lista inteira de obras da empresa.
+
+    ⚠️ E O ESCOPO É O DE REGISTRO SEM AUTOR (30/11/2026), não
+    `obras_do_usuario`. A diferença morde e era uma brecha: para quem o
+    cadastro marca como "só o que eu lancei", `obras_do_usuario` devolve None
+    — "sem filtro de obra" —, e o quadro mostrava o estado do diário de TODAS
+    as obras da empresa. Diário não tem autoria que sirva de recorte (quem
+    escreve o dia não é dono do dia), então o único recorte possível é a obra,
+    que é exatamente o que `abrir o dia` e `imprimir` já exigiam. É a mesma
+    armadilha das Locações (11/09/2026) e das obras (27/11/2026).
     """
     from datetime import date as _date
 
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         hoje = _date.today()
         ano = request.args.get("ano", type=int) or hoje.year
         mes = request.args.get("mes", type=int) or hoje.month
         with get_session() as s:
-            minhas = obras_do_usuario(s, _usuario_logado(s))
+            minhas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             # ⚑ ?todas=1 traz também as obras em fase de conclusão. A tela
             # inicial NÃO manda isso: ele, em 19/11/2026, *"a tela inicial
             # exibe só as obras ativas. As obras concluídas ficam ocultas. Aí
@@ -13995,6 +15717,76 @@ def pagina_diario_papel(obra_id: int):
     return render_template("erp_diario_papel.html", r=r)
 
 
+@bp.route("/erp/api/diario/<int:obra_id>/assinaturas", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar_diario")
+def api_diario_assinaturas(obra_id: int):
+    """Quem assina a folha — gravado por quem LANÇA o diário.
+
+    Ele (07/12/2026): *"os campos responsável técnico, registro profissional,
+    e os campos que fazem referência à fiscalização, quem manipula o diário de
+    obra deveria poder também editar (…) para não ficar essa informação
+    dependendo do administrador, visto que é já algo mais da prática da
+    obra."*
+
+    ⚑ PORTA ESTREITA DE PROPÓSITO: oito campos, e mais nenhum. A alternativa
+    seria dar `configurar` a quem lança o diário, e com isso viria o valor do
+    contrato, a tributação e o resto da ficha — que não é prática da obra.
+    O escopo por obra continua valendo.
+    """
+    from app.apps.erp.core import diario as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_obra_no_escopo(s, usuario, obra_id)
+            r = svc.gravar_assinaturas(
+                s, obra_id, request.get_json(silent=True) or {}, usuario)
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        logger.exception("ERP: falha ao gravar quem assina o diário")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/obras/diario/planilha/<int:obra_id>")
+@login_obrigatorio
+@permissao("ver_diario")
+def baixar_diario_planilha(obra_id: int):
+    """O diário do período em .xlsx — um dia por página, igual ao PDF.
+
+    ⚑ MESMA PORTA DO PAPEL (04/12/2026): o mesmo período, a mesma permissão e
+    o mesmo escopo por obra da rota de imprimir. O que muda é só o formato que
+    sai, e quem escolhe é um campo do diálogo que já perguntava o período —
+    não um botão novo ao lado.
+
+    Ele: *"preciso que os diários tb possam ser baixados em Excel."*
+    """
+    from flask import Response
+
+    from app.apps.erp.core import diario_planilha as svc
+    from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo
+    with get_session() as s:
+        exigir_obra_no_escopo(s, _usuario_logado(s), obra_id)
+        de = _dia_do_pedido(request.args.get("de"))
+        ate = _dia_do_pedido(request.args.get("ate") or request.args.get("de"))
+        conteudo, nome = svc.planilha(
+            s, obra_id, de, ate,
+            so_escritos=request.args.get("todos") != "1",
+            quem=session.get("erp_usuario_nome", ""),
+            # `modelo` é ESPIADA, não configuração — mesma regra do papel.
+            modelo=request.args.get("modelo"))
+    return Response(
+        conteudo,
+        mimetype=("application/vnd.openxmlformats-officedocument"
+                  ".spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 @bp.route("/erp/api/diario/procurar")
 @login_obrigatorio
 @permissao("ver_diario")
@@ -14008,12 +15800,19 @@ def api_diario_procurar():
     laje do bloco B foi concretada — lembra que foi concretada.
 
     O escopo vale aqui: quem é preso a obra só acha diário das obras dele.
+
+    ⚠️ E É O ESCOPO DE REGISTRO SEM AUTOR (30/11/2026). Com
+    `obras_do_usuario`, esta era a PIOR das quatro portas largas do diário:
+    quem o cadastro marca como "só o que eu lancei" não tinha recorte nenhum
+    aqui — e esta rota não devolve o estado do dia, devolve o TEXTO ESCRITO.
+    Procurar por "acidente", "atraso" ou pelo nome de um fiscal varria o
+    relato de todas as obras da BWS. Achada varrendo as três outras.
     """
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         with get_session() as s:
-            permitidas = obras_do_usuario(s, _usuario_logado(s))
+            permitidas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             obra = request.args.get("obra_id")
             return jsonify({"ok": True, **svc.procurar(
                 s, request.args.get("q") or "",
@@ -14034,12 +15833,17 @@ def api_diario_procurar():
 @login_obrigatorio
 @permissao("ver_diario")
 def api_diario_pendencias():
-    """Por qual obra começar — a visão de quem olha todas."""
+    """Por qual obra começar — a visão de quem olha todas.
+
+    O escopo é o de registro SEM AUTOR, pelo mesmo motivo do quadro do mês
+    (30/11/2026): com `obras_do_usuario`, quem o cadastro marca como "só o que
+    eu lancei" via a cobrança de diário da empresa inteira.
+    """
     from app.apps.erp.core import diario as svc
-    from app.apps.erp.core.auth.permissoes import obras_do_usuario
+    from app.apps.erp.core.auth.permissoes import obras_de_registro_sem_autor
     try:
         with get_session() as s:
-            permitidas = obras_do_usuario(s, _usuario_logado(s))
+            permitidas = obras_de_registro_sem_autor(s, _usuario_logado(s))
             return jsonify({"ok": True, "obras": svc.pendencias_por_obra(
                 s, obra_ids=list(permitidas) if permitidas is not None else None,
                 incluir_encerradas=request.args.get("todas") == "1")})
@@ -14078,11 +15882,298 @@ def pagina_portal():
     with get_session() as _s:
         quem = _usuario_logado(_s)
         from app.apps.erp.core.auth.permissoes import pode as _pode
-        mais = (quem is not None and not so_portal(quem.perfil)
+        mais = (quem is not None
+                and not entra_pelo_portal(_s, quem.id, quem.perfil)
                 and any(_pode(quem, a) for a in
                         ("ver_titulos", "ver_pessoal", "ver_obras", "ver_diario",
                          "ver_suprimentos", "configurar")))
     return render_template("erp_portal.html", pode_mais_que_o_portal=mais)
+
+
+# ===========================================================================
+# O MANUAL DO PORTAL DA OBRA (25/11/2026, pedido do dono: "preciso criar um
+# manual do portal de solicitações (…) no padrão do manual do ponto. Clique
+# pra visualizar online e ainda possibilidade de baixar pdf").
+#
+# ⚑ MESMO DESENHO DO MANUAL DO PONTO: página fixa em `manual_portal/`
+# (index.html + telas/ + o PDF impresso dela pelo Chromium), sem dado de
+# ninguém — as telas são de um banco de teste, com nomes inventados.
+#
+# ⚑ MAS, AO CONTRÁRIO DO MANUAL DO PONTO, **ELE EXIGE LOGIN** — e foi decisão
+# dele no mesmo dia em que o manual nasceu, depois de procurar o link e não
+# achar: *"eu acho que o ideal é na tela depois do login, né? (…) porque não
+# fica exposto esse manual. Só para quem tem acesso."*
+#
+# O manual do ponto é público porque qualquer colaborador precisa dele para o
+# PRIMEIRO acesso, e não há login a exigir. Aqui o cálculo é outro: o portal
+# descreve como a empresa trabalha por dentro — quem pede o quê, quem assina,
+# quem libera o quê —, e isso não precisa ficar aberto na internet. A ação é a
+# mais baixa que existe (`ver_erp`): qualquer um que entre no sistema lê.
+#
+# ⚠️ O QUE ISSO CUSTA, e ele sabe: quem está criando o primeiro acesso NÃO
+# consegue mais ler o manual, e é justamente a parte 1 que explica aquela
+# tela. Quem está travado na porta depende de alguém mandar o PDF.
+#
+# ⚠️ AO MUDAR UMA TELA OU UMA REGRA QUE A OBRA VÊ, o manual fica velho. A
+# parte correspondente precisa ser conferida, e o PDF, reimpresso.
+# ===========================================================================
+# ⚑ FORA DE `static/`, E ISSO É A TRAVA, NÃO ARRUMAÇÃO. A pasta `static/` do
+# blueprint é servida pelo Flask em `/erp/static/...` SEM passar por login
+# nenhum — é onde moram o CSS e os ícones. Manual guardado lá continuaria
+# aberto na internet por esse caminho, e o login destas rotas seria encenação.
+# Aqui dentro, só estas quatro rotas alcançam o arquivo.
+PASTA_MANUAL_PORTAL = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "manual_portal")
+
+
+@bp.route("/erp/portal/manual/")
+@login_obrigatorio
+@permissao("ver_erp")
+def pagina_manual_portal():
+    resposta = send_from_directory(PASTA_MANUAL_PORTAL, "index.html",
+                                   mimetype="text/html")
+    resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
+
+
+@bp.route("/erp/portal/manual")
+@bp.route("/erp/portal/manual.html")
+@login_obrigatorio
+@permissao("ver_erp")
+def pagina_manual_portal_sem_barra():
+    return redirect("/erp/portal/manual/", code=301)
+
+
+@bp.route("/erp/portal/manual/telas/<nome>")
+@login_obrigatorio
+@permissao("ver_erp")
+def manual_portal_tela(nome: str):
+    """Uma das telas do manual.
+
+    ⚑ O NOME É CONFERIDO CONTRA O QUE EXISTE NA PASTA, e não é zelo
+    decorativo: esta é a única rota do manual que recebe algo de fora. O
+    `send_from_directory` já barra `../`, mas depender de uma defesa só, numa
+    rota que monta caminho de arquivo, é apostar que ninguém vai trocar a
+    função um dia. Nome que não está na pasta responde **404**, como manda a
+    regra de escopo do ERP — e não 403, que confirmaria o que existe.
+    """
+    pasta = os.path.join(PASTA_MANUAL_PORTAL, "telas")
+    if nome not in set(os.listdir(pasta)):
+        raise ErroNaoEncontrado("Esta tela do manual não existe.")
+    resposta = send_from_directory(pasta, nome)
+    # ⚑ `private`: a imagem só vale para quem está logado, e um cache
+    # compartilhado (o proxy da obra) não pode servi-la a quem não está.
+    resposta.headers["Cache-Control"] = "private, max-age=86400"
+    return resposta
+
+
+@bp.route("/erp/portal/manual.pdf")
+@login_obrigatorio
+@permissao("ver_erp")
+def manual_portal_pdf():
+    return send_from_directory(PASTA_MANUAL_PORTAL, "manual-portal-da-obra.pdf",
+                               mimetype="application/pdf",
+                               download_name="Manual do Portal da Obra.pdf")
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O FINANCEIRO NO PORTAL (27/11/2026) — pedir pagamento, fundo fixo, contrato
+# e medição de empreita, cancelar e acompanhar. EM TESTE: só o administrador
+# (`portal_financeiro.EM_TESTE_SO_ADMIN`).
+#
+# Gravar passa pelas MESMAS rotas e funções do ERP — a prestação, o contrato e a
+# medição chamam direto as rotas de lá; o pedido de pagamento tem rota própria
+# só porque leva os documentos na MESMA transação do título que eles criam
+# (regra "documento lido é arquivado no cadastro que ele criou"). A regra dos
+# campos é uma só: `core/titulos/pleitos.py`.
+# ---------------------------------------------------------------------------
+def _exigir_financeiro_do_portal(s):
+    from app.apps.erp.core.titulos.portal_financeiro import liberado
+    usuario = _usuario_logado(s)
+    if not liberado(usuario):
+        raise ErroNaoEncontrado("Não encontrado.")
+    return usuario
+
+
+@bp.route("/erp/portal/financeiro")
+@login_obrigatorio
+@permissao("lancar")
+def pagina_portal_financeiro():
+    from app.apps.erp.core.titulos.portal_financeiro import liberado
+    with get_session() as s:
+        if not liberado(_usuario_logado(s)):
+            return redirect(url_for("erp.pagina_portal"))
+    return render_template("erp_portal_financeiro.html")
+
+
+@bp.route("/erp/portal/api/financeiro/inicio")
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_inicio():
+    from sqlalchemy import select
+    from app.apps.erp.core.cadastros.validadores import somente_digitos
+    from app.apps.erp.core.titulos import pleitos, portal_financeiro as pf
+    from app.apps.erp.db.models.cadastros import Fornecedor, StatusConta
+    try:
+        with get_session() as s:
+            usuario = _exigir_financeiro_do_portal(s)
+            # O FAVORECIDO DO FUNDO FIXO é a própria pessoa, pelo CPF — a mesma
+            # regra de /erp/api/meu-cadastro.
+            doc = somente_digitos(usuario.cpf or "")
+            eu = (s.scalars(select(Fornecedor).where(Fornecedor.cnpj_cpf == doc)).first()
+                  if doc else None)
+            homologada = next((c for c in (eu.contas if eu else [])
+                               if c.status == StatusConta.HOMOLOGADA), None)
+            pendente = next((c for c in (eu.contas if eu else [])
+                             if c.status == StatusConta.PENDENTE), None)
+            return jsonify({"ok": True,
+                            "nome": usuario.nome,
+                            "catalogo": pleitos.catalogo("portal"),
+                            "obras": pf.obras(s, usuario),
+                            "categorias": pf.categorias(s, usuario),
+                            "contratos": pf.contratos_para_medir(s, usuario),
+                            "lancamentos": pf.meus_lancamentos(s, usuario),
+                            "meu_cadastro": {
+                                "tem_cpf": bool(doc),
+                                "fornecedor_id": eu.id if eu else None,
+                                "conta": (f"{homologada.pix_tipo}: {homologada.pix_chave}"
+                                          if homologada and homologada.pix_chave else None),
+                                "conta_id": homologada.id if homologada else
+                                            (pendente.id if pendente else None),
+                                "pendente": homologada is None and pendente is not None}})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/portal: falha ao abrir o financeiro")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/financeiro/credores")
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_credores():
+    """Procura o credor pelo nome ou pelo CNPJ/CPF. Lista curta, de propósito:
+    carregar o cadastro inteiro no celular é o que a tela do ERP faz, e no
+    canteiro isso é espera."""
+    from sqlalchemy import or_, select
+    from app.apps.erp.core.cadastros.validadores import somente_digitos
+    from app.apps.erp.db.models.cadastros import Fornecedor
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return jsonify({"ok": True, "credores": []})
+    try:
+        with get_session() as s:
+            _exigir_financeiro_do_portal(s)
+            digitos = somente_digitos(q)
+            cond = [Fornecedor.razao_social.ilike(f"%{q}%"),
+                    Fornecedor.nome_fantasia.ilike(f"%{q}%")]
+            if len(digitos) >= 3:
+                cond.append(Fornecedor.cnpj_cpf.like(f"{digitos}%"))
+            achados = s.scalars(select(Fornecedor).where(
+                Fornecedor.ativo.is_(True), or_(*cond))
+                .order_by(Fornecedor.razao_social).limit(20)).all()
+            return jsonify({"ok": True,
+                            "credores": [_credor_para_lancamento(s, f) for f in achados]})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/portal: falha ao procurar credor")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/financeiro/pagamento", methods=["POST"])
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_pagamento():
+    """O pedido de pagamento do portal: os dados (campo `dados`, JSON) e os
+    documentos (`arquivos`, com a categoria de cada um em `categorias`), numa
+    gravação só. Mesmo caminho do ERP — `_gravar_lancamento`."""
+    import json as _json
+    from app.apps.erp.core.documentos.armazenamento import salvar
+    try:
+        d = _json.loads(request.form.get("dados") or "{}")
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Dados do pedido ilegíveis."}), 400
+    arquivos = request.files.getlist("arquivos")
+    categorias = request.form.getlist("categorias")
+    if len(categorias) < len(arquivos):
+        categorias += ["OUTRO"] * (len(arquivos) - len(categorias))
+    conteudos = [(a.read(), a.filename or "documento") for a in arquivos]
+    try:
+        with get_session() as s:
+            usuario = _exigir_financeiro_do_portal(s)
+
+            def guardar_documentos(s_, titulo):
+                for (conteudo, nome), cat in zip(conteudos, categorias):
+                    if conteudo:
+                        salvar(s_, conteudo, nome, entidade_tipo="titulo",
+                               entidade_id=titulo.id, categoria=cat or "OUTRO",
+                               usuario=usuario)
+
+            # A porta fica gravada no título: "o que entrou pelo portal?" é
+            # pergunta do assistente (PERGUNTAS.md, 27/11/2026).
+            d["origem"] = "PORTAL"
+            return _gravar_lancamento(
+                s, d, usuario, porta="portal", apos_criar=guardar_documentos,
+                documentos=[c for (conteudo, _), c in zip(conteudos, categorias)
+                            if conteudo])
+    except ErroValidacao as e:
+        from app.apps.erp.core.suprimentos.fora_do_fluxo import PrecisaDoMotivo
+        if isinstance(e, PrecisaDoMotivo):
+            return jsonify({"ok": False, "erro": str(e), "precisa_motivo": True}), 409
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroPermissao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 403
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/portal: falha ao pedir pagamento")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/financeiro/lancamentos")
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_lancamentos():
+    from app.apps.erp.core.titulos import portal_financeiro as pf
+    with get_session() as s:
+        usuario = _exigir_financeiro_do_portal(s)
+        return jsonify({"ok": True, "lancamentos": pf.meus_lancamentos(s, usuario)})
+
+
+@bp.route("/erp/portal/api/financeiro/contratos")
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_contratos():
+    """Todos os contratos de empreita das obras da pessoa (27/11/2026)."""
+    from app.apps.erp.core.titulos import portal_financeiro as pf
+    with get_session() as s:
+        usuario = _exigir_financeiro_do_portal(s)
+        return jsonify({"ok": True, "contratos": pf.contratos_da_obra(s, usuario)})
+
+
+@bp.route("/erp/portal/api/financeiro/contratos/<int:contrato_id>")
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_contrato(contrato_id: int):
+    from app.apps.erp.core.auth.permissoes import exigir_empreita_no_escopo
+    from app.apps.erp.core.titulos import portal_financeiro as pf
+    with get_session() as s:
+        usuario = _exigir_financeiro_do_portal(s)
+        exigir_empreita_no_escopo(s, usuario, contrato_id)
+        return jsonify({"ok": True, "contrato": pf.contrato_por_dentro(s, usuario, contrato_id)})
+
+
+@bp.route("/erp/portal/api/financeiro/titulo/<int:titulo_id>")
+@login_obrigatorio
+@permissao("lancar")
+def api_portal_financeiro_titulo(titulo_id: int):
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos import portal_financeiro as pf
+    with get_session() as s:
+        usuario = _exigir_financeiro_do_portal(s)
+        exigir_titulo_no_escopo(s, usuario, titulo_id)
+        return jsonify({"ok": True, "titulo": pf.detalhe(s, usuario, titulo_id)})
 
 
 @bp.route("/erp/portal/api/inicio")
@@ -14123,6 +16214,30 @@ def api_portal_inicio():
         return jsonify({"ok": False, "erro": str(e)}), 401
 
 
+@bp.route("/erp/portal/api/cadastro-da-pessoa")
+@permissao_publica("o portal tem autenticação própria, do ponto — ver "
+                   "core/portal.quem_esta")
+def api_portal_cadastro_da_pessoa():
+    """08/12/2026: os valores que o cadastro já tem, da pessoa ESCOLHIDA, para
+    a tela mostrar e deixar corrigir (`portal.valores_do_cadastro`)."""
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            valores = svc_portal.valores_do_cadastro(
+                s, usuario, request.args.get("tipo", ""),
+                colaborador_id=int(request.args.get("id") or 0) or None,
+                cpf="".join(c for c in request.args.get("cpf", "") if c.isdigit()))
+        return jsonify({"ok": True, "valores": valores})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/portal: falha ao trazer o cadastro da pessoa")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/portal/api/pessoas")
 @permissao_publica("o portal tem autenticação própria, do ponto — ver "
                    "core/portal.quem_esta")
@@ -14148,6 +16263,10 @@ def api_portal_pessoas():
                 # de prestador, por exemplo. A tela diz qual; o servidor
                 # confere contra a regra, para a tela não poder alargar.
                 so_vinculo=svc_portal.vinculo_do_tipo(
+                    request.args.get("tipo", "")),
+                # 02/12/2026: o afastado entra; o Retorno de Afastamento só
+                # oferece afastados (regra do tipo, conferida aqui).
+                situacoes=svc_portal.situacoes_do_tipo(
                     request.args.get("tipo", "")))
         return jsonify({"ok": True, "pessoas": achados})
     except svc_portal.SemAcesso as e:
@@ -14264,7 +16383,8 @@ def api_portal_ler_documentos():
             svc_portal.quem_esta(s, _usuario_logado(s))     # 401 se não entrou
     except svc_portal.SemAcesso as e:
         return jsonify({"ok": False, "erro": str(e)}), 401
-    arquivos = [(f.read(), f.filename or "documento")
+    from app.apps.erp.core.comum.fotos import heic_para_jpeg
+    arquivos = [heic_para_jpeg(f.read(), f.filename or "documento")
                 for f in request.files.getlist("arquivos")][:svc_doc.TETO_DE_ARQUIVOS]
     if not arquivos:
         return jsonify({"ok": False, "erro": "Nenhum arquivo."}), 400
@@ -14295,10 +16415,13 @@ def api_portal_abrir():
         if request.files:
             dados = _json.loads(request.form.get("pedido") or "{}")
             tipos_dos_papeis = request.form.getlist("tipos")
-            arquivos = [{"conteudo": f.read(), "nome": f.filename or "documento",
-                         "tipo": (tipos_dos_papeis[i] if i < len(tipos_dos_papeis)
-                                  else "")}
-                        for i, f in enumerate(request.files.getlist("papeis"))]
+            from app.apps.erp.core.comum.fotos import heic_para_jpeg
+            arquivos = []
+            for i, f in enumerate(request.files.getlist("papeis")):
+                conteudo, nome = heic_para_jpeg(f.read(), f.filename or "documento")
+                arquivos.append({"conteudo": conteudo, "nome": nome,
+                                 "tipo": (tipos_dos_papeis[i]
+                                          if i < len(tipos_dos_papeis) else "")})
         else:
             dados = request.get_json(silent=True) or {}
             arquivos = []
@@ -14310,6 +16433,11 @@ def api_portal_abrir():
                                       " WHERE id = :i"), {"i": r["id"]}).scalar()
                 r["papeis_guardados"] = svc_sp.guardar_papeis(
                     s, r["id"], cid, arquivos)
+            # ⚑ 11/12/2026: o retorno de afastamento vale já ao entrar — depois
+            # dos papéis, porque o ASO de retorno pode ter vindo junto.
+            volta = svc_sp.efetivar_retorno(s, r["id"], _usuario_logado(s))
+            if volta:
+                r["retorno"] = volta
             s.commit()
             return jsonify({"ok": True, **r})
     except svc_portal.SemAcesso as e:
@@ -14323,6 +16451,49 @@ def api_portal_abrir():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/portal/api/pedidos/<int:solicitacao_id>/ciente-da-recusa",
+          methods=["POST"])
+@login_obrigatorio
+@permissao("solicitar_dp")
+def api_portal_ciente_da_recusa(solicitacao_id: int):
+    """Quem pediu tocou em "Entendi" no alerta de recusa (25/11/2026). O
+    escopo é o próprio pedido: de outra pessoa responde "não encontrado"."""
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            svc_portal.ciente_da_recusa(s, solicitacao_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao registrar a ciência da recusa")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/devolucoes/<int:devolucao_id>/arquivo/<int:documento_id>")
+@login_obrigatorio
+@permissao("solicitar_dp")
+def api_portal_devolucao_arquivo(devolucao_id: int, documento_id: int):
+    """A obra baixa o que o DP mandou para assinar (30/11/2026). Antes o portal
+    mostrava a pendência e não mostrava o documento."""
+    from flask import Response
+    from app.apps.erp.core import portal as svc_portal
+    try:
+        with get_session() as s:
+            dados, mime, nome = svc_portal.arquivo_para_a_obra(
+                s, devolucao_id, documento_id, _usuario_logado(s))
+            if not dados:
+                return jsonify({"ok": False, "erro": "Arquivo sem conteúdo."}), 404
+            from urllib.parse import quote
+            return Response(dados, mimetype=mime, headers={
+                "Content-Disposition": f"inline; filename*=UTF-8''{quote(nome or 'documento')}"})
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+
+
 @bp.route("/erp/portal/api/devolucoes/<int:devolucao_id>", methods=["POST"])
 @login_obrigatorio
 @permissao("solicitar_dp")
@@ -14333,10 +16504,11 @@ def api_portal_devolver(devolucao_id: int):
     if arquivo is None:
         return jsonify({"ok": False, "erro": "Escolha o arquivo."}), 400
     try:
+        from app.apps.erp.core.comum.fotos import heic_para_jpeg
+        conteudo, nome = heic_para_jpeg(arquivo.read(), arquivo.filename or "documento")
         with get_session() as s:
-            r = svc_portal.devolver(s, devolucao_id, arquivo.read(),
-                                    _usuario_logado(s),
-                                    arquivo.filename or "documento")
+            r = svc_portal.devolver(s, devolucao_id, conteudo,
+                                    _usuario_logado(s), nome)
             s.commit()
             return jsonify({"ok": True, **r})
     except svc_portal.SemAcesso as e:
@@ -14368,17 +16540,23 @@ def api_portal_termo(termo_id: int):
             eu = svc_portal.quem_esta(s, usuario)
             obras = svc_portal.obras_que_alcanca(s, eu)
             if request.method == "GET":
-                return jsonify({"ok": True,
-                                "termo": termos.para_assinar(s, termo_id, obras)})
+                termo = termos.para_assinar(s, termo_id, obras)
+                # 25/11/2026: onde a recusa não vale, a tela nem a oferece.
+                termo["sem_recusa"] = svc_portal.recusa_nao_vale(
+                    termos.ler(s, termo_id).get("tipo"))
+                return jsonify({"ok": True, "termo": termo})
             conduz = {"colaborador_id": eu.get("colaborador_id"), "nome": eu["nome"]}
             if request.files.get("arquivo") is not None:
+                from app.apps.erp.core.comum.fotos import heic_para_jpeg
                 arq = request.files["arquivo"]
-                r = termos.enviar_papel(s, termo_id, obras, conteudo=arq.read(),
-                                        nome_arquivo=arq.filename or "assinado",
-                                        conduzido_por=conduz)
+                conteudo, nome = heic_para_jpeg(arq.read(), arq.filename or "assinado")
+                r = termos.enviar_papel(s, termo_id, obras, conteudo=conteudo,
+                                        nome_arquivo=nome, conduzido_por=conduz)
             else:
                 d = request.get_json(silent=True) or {}
                 if d.get("acao") == "recusa":
+                    # Onde a recusa não vale e as testemunhas com CPF e
+                    # assinatura: `termos.registrar_recusa` (25/11/2026).
                     r = termos.registrar_recusa(
                         s, termo_id, obras, motivo=str(d.get("motivo") or ""),
                         testemunhas=d.get("testemunhas") or [], conduzido_por=conduz)
@@ -14399,6 +16577,57 @@ def api_portal_termo(termo_id: int):
         raise
     except Exception as e:
         logger.exception("ERP: falha no documento para assinar")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/portal/api/termos/<int:termo_id>/imprimir")
+@login_obrigatorio
+@permissao("solicitar_dp")
+def api_portal_termo_imprimir(termo_id: int):
+    """02/12/2026: o documento em PDF, para imprimir e colher a assinatura à
+    mão. Mesmo alcance de quem conduz a assinatura (`termos._no_alcance`)."""
+    from app.apps.erp.core import portal as svc_portal
+    from app.apps.erp.core import termos
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            eu = svc_portal.quem_esta(s, usuario)
+            t = termos._no_alcance(s, termo_id, svc_portal.obras_que_alcanca(s, eu))
+            pdf = termos.papel_para_imprimir(t)
+        resp = make_response(pdf)
+        resp.headers["Content-Type"] = "application/pdf"
+        resp.headers["Content-Disposition"] = f'inline; filename="{t["numero"]}.pdf"'
+        return resp
+    except svc_portal.SemAcesso as e:
+        return jsonify({"ok": False, "erro": str(e)}), 401
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao gerar o papel para imprimir")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/termos/<int:termo_id>/imprimir")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_termo_imprimir(termo_id: int):
+    """02/12/2026: o mesmo PDF, pelo lado do DP (para mandar à obra ou imprimir
+    no escritório)."""
+    from app.apps.erp.core import termos
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    try:
+        with get_session() as s:
+            t = termos.ler(s, termo_id)
+            exigir_colaborador_no_escopo(s, _usuario_logado(s), int(t["colaborador_id"]))
+            pdf = termos.papel_para_imprimir(t)
+        resp = make_response(pdf)
+        resp.headers["Content-Type"] = "application/pdf"
+        resp.headers["Content-Disposition"] = f'inline; filename="{t["numero"]}.pdf"'
+        return resp
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao gerar o papel para imprimir")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
@@ -14467,18 +16696,14 @@ def api_dp_caixa():
         with get_session() as s:
             usuario = _usuario_logado(s)
             if request.method == "GET":
-                from sqlalchemy import text as _text
-                lidas = s.execute(_text("""
-                    SELECT message_id, de, assunto, situacao, motivo, anexos,
-                           arquivados, processado_em, pedido_id
-                      FROM email_entrada_mensagens
-                     ORDER BY processado_em DESC LIMIT 100""")).mappings().all()
+                # 01/12/2026: pesquisável, e cada uma com a solicitação dela.
+                a = request.args
                 return jsonify({
                     "ok": True,
                     "config": email_entrada.configuracao(s),
-                    "mensagens": [{**{k: (str(v) if k == "processado_em" else v)
-                                      for k, v in dict(l).items()}}
-                                  for l in lidas]})
+                    "mensagens": email_entrada.listar_mensagens(
+                        s, busca=a.get("busca") or "", situacao=a.get("situacao") or "",
+                        de=a.get("de") or None, ate=a.get("ate") or None)})
             r = email_entrada.configurar(
                 s, request.get_json(silent=True) or {}, usuario)
             s.commit()
@@ -14492,17 +16717,54 @@ def api_dp_caixa():
 
 @bp.route("/erp/api/dp/caixa/<acao>", methods=["POST"])
 @login_obrigatorio
-@permissao("configurar")
+@permissao("pedir_contabilidade")
 def api_dp_caixa_acao(acao: str):
-    """testar · ler (uma rodada agora) · conferir (uma rodada SEM gravar)."""
+    """testar · ler (uma rodada agora) · conferir (uma rodada SEM gravar).
+
+    26/11/2026: era só do administrador (`configurar`), e a tela mostrava o
+    "Ler agora" ao DP, que recebia "sem permissão". Ler a caixa é trabalho do
+    DP; configurá-la (servidor, senha) continua na rota de configuração."""
     from app.apps.erp.core.comum import email_entrada
+    # Quantas mensagens o "conferir" olha: o suficiente para a pessoa decidir,
+    # pouco o bastante para a espera caber numa tela. O "ler" não tem teto aqui
+    # porque roda na fila.
+    TETO_DA_CONFERENCIA = 10
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
             if acao == "testar":
                 r = email_entrada.testar(s)
-            elif acao in ("ler", "conferir"):
-                r = email_entrada.rodada(s, usuario, gravar=(acao == "ler"))
+            elif acao == "ler":
+                # ⚑ "LER AGORA" PEDE A LEITURA, NÃO SEGURA A TELA (30/11/2026).
+                #
+                # Antes, apertar o botão fazia a rodada inteira DENTRO do
+                # pedido: conectar no servidor de e-mail, baixar até 40
+                # mensagens com anexos, casar cada uma e gravar. A tela de
+                # Saúde mostrou o preço: **39,7 segundos de média e 106 no pior
+                # caso**. Com 4 pistas (1 worker × 4 threads), um clique
+                # prendia um quarto do sistema por quase dois minutos — e 106 s
+                # é perto demais do corte que a internet faz em conexão parada.
+                #
+                # A fila já existe e já lê essa caixa de hora em hora
+                # (`agente_dp_caixa`). O botão passou a ser "não quero esperar
+                # a hora": enfileira e devolve a tela na hora.
+                from app.apps.erp.core.comum import tarefas
+                tarefa = tarefas.enfileirar_unico(
+                    s, "agente_dp_caixa", rotulo="Ler a caixa do DP",
+                    usuario=usuario, frescor_minutos=0)
+                r = {"enfileirado": tarefa is not None,
+                     "tarefa_id": tarefa.id if tarefa is not None else None,
+                     "recado": ("Pedi a leitura da caixa. O resultado aparece "
+                                "aqui quando terminar."
+                                if tarefa is not None else
+                                "Já há uma leitura em andamento — espere ela "
+                                "terminar.")}
+            elif acao == "conferir":
+                # "Conferir" é conversa: mostra o que ENTRARIA, sem gravar, e a
+                # pessoa decide na hora. Fica no pedido, com teto menor, para a
+                # espera ser honesta.
+                r = email_entrada.rodada(s, usuario, gravar=False,
+                                         teto=TETO_DA_CONFERENCIA)
             else:
                 return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
             s.commit()
@@ -14757,6 +17019,17 @@ def api_dp_pedido_acao(pedido_id: int, acao: str):
             elif acao == "tirar-anexo":
                 r = svc_ct.tirar_anexo(s, pedido_id, int(d.get("documento_id") or 0),
                                        usuario)
+            elif acao == "retorno-arquivo":
+                # ⚑ 26/11/2026 — TELA ÚNICA: o documento que a contabilidade
+                # devolveu por fora (WhatsApp, pendrive, e-mail pessoal) entra
+                # pelo pedido e segue O MESMO caminho do que chega pela caixa:
+                # arquiva na pessoa e o agente confere.
+                arq = request.files.get("arquivo")
+                if arq is None:
+                    raise ErroValidacao("Escolha o arquivo que a contabilidade devolveu.")
+                r = svc_ct.receber_arquivo(s, pedido_id, conteudo=arq.read(),
+                                           nome_arquivo=arq.filename or "retorno",
+                                           usuario=usuario)
             elif acao == "cobrar":
                 r = svc_ct.cobrar(s, pedido_id, usuario)
             elif acao == "receber":
@@ -14850,6 +17123,54 @@ def api_dp_agente():
         return jsonify({"ok": False, "erro": str(e)}), 400
     except Exception as e:
         logger.exception("ERP: falha na configuração do agente de DP")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/agente/acoes")
+@login_obrigatorio
+@permissao("pedir_contabilidade")
+def api_dp_agente_acoes():
+    """O DIÁRIO DO AGENTE (26/11/2026): o que ele fez sozinho, para revisar.
+
+    `?pendentes=1` só o que ninguém revisou; `?solicitacao_id=` o de um pedido.
+    """
+    from app.apps.erp.core import agente_diario
+    try:
+        with get_session() as s:
+            sol = request.args.get("solicitacao_id", type=int)
+            if sol:
+                from app.apps.erp.core.auth.permissoes import exigir_solicitacao_dp_no_escopo
+                exigir_solicitacao_dp_no_escopo(s, _usuario_logado(s), sol)
+            return jsonify({"ok": True, "rotulos": agente_diario.ROTULOS,
+                            "acoes": agente_diario.listar(
+                                s, so_pendentes=request.args.get("pendentes") == "1",
+                                solicitacao_id=sol)})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha no diário do agente")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/agente/acoes/<int:acao_id>/revisao", methods=["POST"])
+@login_obrigatorio
+@permissao("pedir_contabilidade")
+def api_dp_agente_acao_revisao(acao_id: int):
+    """✔ Certo / ✘ Errado (com o que era para ter feito)."""
+    from app.apps.erp.core import agente_diario
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = agente_diario.revisar(s, acao_id, str(d.get("revisao") or ""),
+                                      str(d.get("comentario") or ""), _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao revisar ação do agente")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
@@ -15273,6 +17594,81 @@ def api_colaboradores_importar_fichas():
     except Exception as e:
         logger.exception("ERP: falha ao importar as fichas do Fortes")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O AMBIENTE DA PESSOA — O MODAL-PONTE (26/11/2026)
+#
+# Ele: *"todas as telas que têm relação com a pessoa, eu poder abrir de um
+# único local, e esse ambiente ser partilhado em todas as áreas que se
+# relacionem com o colaborador (…) Em resumo essa nova tela seria apenas uma
+# ponte para as demais telas. Abre um modal com todas as abas que podemos
+# clicar que se relacionam com o colaborador. Mas tudo abrindo dentro do mesmo
+# modal."*
+#
+# Esta rota NÃO monta tela nenhuma: diz o cabeçalho da pessoa e QUAIS abas quem
+# está olhando pode abrir, cada uma com o endereço da tela que já existe, no
+# modo embutido. O modal (`abrirPessoa`, em `erp_base.html`) é o mesmo em
+# todas as telas do ERP e do ponto. A regra de quem vê cada aba é a de cada
+# tela — aqui ela só é lida, para não oferecer aba que responderia "sem
+# permissão".
+#
+# Custo: uma consulta (a pessoa, com obra e cargo) e a leitura das permissões.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/api/pessoa/<int:colaborador_id>/ambiente")
+@login_obrigatorio
+@permissao("abrir_pessoa")
+def api_ambiente_da_pessoa(colaborador_id: int):
+    from sqlalchemy import text as _text
+    from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    pode_ = _pode_agora("ver_pessoal", "editar_colaboradores", "ver_ponto",
+                        "ver_mensagens", "gerir_usuarios")
+    with get_session() as s:
+        quem = _usuario_logado(s)
+        if not pode_["ver_ponto"]:
+            exigir_colaborador_no_escopo(s, quem, colaborador_id)
+        c = s.execute(_text("""
+            SELECT c.id, c.nome, c.cpf, c.vinculo, c.situacao, c.etapa,
+                   c.usuario_id, g.nome AS cargo, o.codigo AS obra, o.nome AS obra_nome
+              FROM colaboradores c
+              LEFT JOIN cargos g ON g.id = c.cargo_id
+              LEFT JOIN obras o ON o.id = c.obra_id
+             WHERE c.id = :i"""), {"i": colaborador_id}).mappings().first()
+        if c is None:
+            raise ErroNaoEncontrado("Pessoa não encontrada.")
+    i = colaborador_id
+    cad = f"/erp/colaboradores/cadastro/{i}?ambiente=1&mostrar="
+    ver = f"/erp/colaboradores/pessoa/{i}?ambiente=1&mostrar="
+    abas = []
+
+    def aba(chave, rotulo, url):
+        abas.append({"chave": chave, "rotulo": rotulo, "url": url})
+
+    if pode_["editar_colaboradores"]:
+        aba("cadastro", "👤 Cadastro", cad + "cadastro")
+        aba("documentos", "📎 Documentos", cad + "arquivos")
+        aba("demandas", "📨 Demandas", cad + "demandas")
+    elif pode_["ver_pessoal"]:
+        aba("cadastro", "👤 Cadastro", ver + "resumo")
+        aba("documentos", "📎 Documentos", ver + "documentos")
+    if pode_["ver_ponto"]:
+        aba("ponto", "🕐 Ponto", f"/erp/ponto/pessoa/{i}?area=ponto")
+    if pode_["ver_pessoal"]:
+        aba("pagamentos", "💰 Pagamentos", ver + "pagamentos")
+    if pode_["ver_mensagens"] and pode_["ver_pessoal"]:
+        aba("mensagens", "💬 Mensagens", ver + "mensagens")
+    if pode_["gerir_usuarios"] and pode_["ver_pessoal"]:
+        aba("operador", "🔑 Operador", ver + "operador")
+    return jsonify({"ok": True, "pessoa": {
+        "id": c["id"], "nome": c["nome"],
+        "cpf": (lambda d: f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}" if len(d) == 11 else d)(
+            "".join(x for x in str(c["cpf"] or "") if x.isdigit())),
+        "cargo": c["cargo"] or "", "obra": c["obra"] or "", "obra_nome": c["obra_nome"] or "",
+        "vinculo": svc_pessoas.VINCULO_ROTULOS.get(c["vinculo"] or "", c["vinculo"] or ""),
+        "situacao": (c["situacao"] or "").capitalize(),
+        "etapa": svc_pessoas.ETAPA_ROTULOS.get(c["etapa"] or "", c["etapa"] or ""),
+    }, "abas": abas})
 
 
 @bp.route("/erp/api/colaboradores/<int:colaborador_id>/historico")

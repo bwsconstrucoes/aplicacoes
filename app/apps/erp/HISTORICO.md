@@ -30,6 +30,65 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 14/12/2026 — Conta de acerto com o parceiro, migração 149 (chat ERP · Financeiro)
+
+A tabela `contas_bancarias` ganhou `tipo` ('BANCARIA' | 'ACERTO_PARCEIRO') e
+`parceiro_fornecedor_id` — **fora do modelo do ORM**, lidas por SQL (`contas.tipos_das_contas`).
+Quem lista conta para escolher pode usar `contas.contas_de_acerto(s)` para tirar as de acerto; hoje
+só a conciliação tira (a agenda de pagamentos mantém, de propósito). No `routes.py`: `GET
+/erp/api/contas/<id>/acerto` e o filtro no painel da conciliação. Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite, 4) — Nada sem centro de custo (chat ERP · Financeiro)
+
+A Conciliação passou a recusar tarifa, rendimento e aporte em obra sem obra, e os formulários
+dela ganharam o campo `receber.TIPOS_COM_CENTRO_DE_CUSTO`. A migração 148 ganhou
+`sincronia_omie_centro_definido` e `sincronia_omie_contas.obra_padrao_id`. No `routes.py`
+(compartilhado): `POST /erp/api/sincronia-omie/centro`, e o GET de `/erp/api/movimentacoes` passou
+a devolver as obras. Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite, 3) — Migração 148 e rota de obras da Sincronia OMIE (chat ERP · Financeiro)
+
+Migração `148_sincronia_obras_inteiras.sql` (tabela nova, só da sincronia) e, no `routes.py`
+(compartilhado), `POST /erp/api/sincronia-omie/<id>/obras`. A sincronia também passou a gravar
+`contas_bancarias.codigo_omie` quando o Financeiro liga uma conta do OMIE a uma do ERP. Detalhe em
+`HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite, 2) — Rota de diagnóstico da Sincronia OMIE (chat ERP · Financeiro)
+
+`routes.py` (compartilhado) ganhou `GET /erp/api/sincronia-omie/<id>/diagnostico`
+(ação `importar`, só leitura). A sincronia passou a contar o pagamento do OMIE uma
+vez só, reusando a regra do painel (`painel/sync/fato.py`). Detalhe em
+`HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite) — Fila de trabalhos não repete erro de dado (chat ERP · Financeiro)
+
+`core/comum/tarefas.py` (comum a todas as áreas): trabalho que falha por erro
+de DADO (ErroValidacao, chave duplicada, valor inválido, sessão desfeita) vai
+direto para FALHADA, sem as três tentativas — o resultado seria o mesmo. Erro
+de rede continua tentando. Também: `pipefy_cards.buscar_cards` busca em lote de
+25 (usado pela importação de cards). Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (tarde) — Botão "Pagamento devolvido" e contas 1.5.01 / 9.3.07 (chat ERP · Financeiro)
+
+Atravessa áreas sem migração: `routes.py` (rota
+`POST /erp/api/titulos/<id>/pagamento-devolvido`), `templates/erp_titulos.html`
+(o botão), `core/titulos/receber.py` (três tipos novos de movimentação). Detalhe em `HISTORICO_FINANCEIRO.md`, 13/12 tarde.
+
+## 13/12/2026 — Plano financeiro sem "obra × sede" e sugestões na Sincronia OMIE (chat ERP · Financeiro)
+
+Atravessa áreas: **migração 146** (colunas em `sincronia_omie_vinculos` e
+`sincronia_omie_depara`, só a Sincronia lê); `routes.py` (prévia do plano,
+confirmar sugestões, fila revisar categoria); `templates/erp_config.html`
+(a janela de instalar o plano mostra antes quantos títulos cada conta que sai
+tem); `core/comum/uso.py`; `core/suprimentos/exemplo.py` ("Material p/ Limpeza"
+→ 5.1.05). **`substituir_categoria` agora leva rateio, itens, insumos e
+contratos junto** — antes o rateio ficava na conta aposentada. Detalhe em
+`HISTORICO_FINANCEIRO.md`, 13/12/2026.
+
+## 10/12/2026 — Configurações ganhou a seção "Etapa em lote" (chat ERP · Pessoal e DP)
+
+Arquivos compartilhados: `erp_config.html` (subaba e cartão novos), `routes.py` (rota `/erp/api/config/etapa-em-lote` e `pagina_config` passando as etapas). Ferramenta de administrador para mudar a etapa de muitas pessoas pelo CPF, sem o processo. Detalhes em `HISTORICO_PESSOAL.md`, 10/12/2026 (4).
+
 ## Onde o trabalho está
 
 ERP financeiro em `/erp`, Flask + Postgres no Render, 15 módulos no mesmo
@@ -39,6 +98,322 @@ serviço. Contas a pagar completo; Pessoal, Empreitas e Locações em uso;
 ---
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
+
+### ⚑ 12/12/2026 — (chat do Financeiro) SINCRONIA OMIE → ERP; MIGRAÇÃO 145 (registro entre áreas)
+
+- **Migração 145**: `sincronia_omie_contas`, `_depara`, `_vinculos`, `_rodadas`.
+- `routes.py`: aba "Sincronia OMIE" no menu Financeiro (ação `importar`) e
+  filtro na agenda de pagamentos (título `origem = OMIE_SINCRONIA` fora).
+- `core/comum/trabalhos.py`: registra a tarefa `sincronia_omie` e o relógio
+  (todo dia às 6h40).
+- **Lê (só lê) o schema `painel`** — a cópia do OMIE do Painel. Quem mudar as
+  tabelas `painel.titulos`, `rateio`, `movimentos`, `movimentos_sem_titulo`,
+  `cat`, `clientes`, `contas_correntes` precisa olhar `core/titulos/sincronia_omie.py`.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 12/12/2026.
+
+### ⚑ 24/11/2026 — A TRAVA DA COMPRA POR FORA NASCE LIGADA, E O RECEBIMENTO GRAVA NOTA (registro entre áreas — FINANCEIRO, LEIA)
+
+Duas mudanças do chat de Suprimentos que o **Financeiro** vai sentir:
+
+1. **Toda conta de MATERIAL lançada sem pedido de compra passa a pedir o motivo
+   e nasce BLOQUEADA** até alguém dar a ciência (gestor, supervisor, diretor ou
+   administrador), em Suprimentos › Painel ou pelo portal. Antes a regra
+   existia desligada; decisão do dono: "é pra estar sempre ligada". Vale para o
+   que for lançado depois da publicação. Quem chama `/erp/api/lancamento` com
+   tipo de material e sem `pedido_compra_id` recebe 409 `precisa_motivo` e tem
+   de mandar `motivo_sem_pedido`. O administrador pode mudar em Suprimentos ›
+   Painel.
+2. **O recebimento de material cria um registro em `documentos_fiscais`**
+   (origem `RECEBIMENTO`, situação `DESCONHECIDA`), ligado ao pedido e ao
+   título. A tela de Notas vai mostrar essas notas. A mesma nota (emitente +
+   número, ou chave) não entra em dois títulos.
+
+### ⚑ 14/12/2026 — O PORTAL TEM UM BLOCO SÓ DE PENDÊNCIAS (registro entre áreas — moldura do portal)
+
+Havia dois: "Esperando por você" (suprimentos e aval, no alto) e "Pendências da
+obra" (documentos do DP para assinar e devolver, abaixo dos botões). Nasceram
+no mesmo dia, 24/11, em chats diferentes. O dono, depois de eu apontar a
+duplicidade: *"junta os dois blocos de pendências do portal num só."*
+
+Ficou **um bloco "Pendências"**, na posição que ele fixou em 24/11 (abaixo dos
+botões de solicitação): primeiro as linhas que levam a outra tela, com a
+contagem; depois os documentos do DP, recolhidos. O bloco do alto saiu.
+
+**Para as outras áreas:** pendência que se resolve em OUTRA tela entra como
+contagem em `core/suprimentos/esperando.py::comigo`; a que se resolve no próprio
+portal entra como mais um `<details>` dentro de `#bloco-pendencias`. **Não criar
+um terceiro bloco.** Feito pelo chat de Suprimentos.
+
+### ⚑ 24/11/2026 — O PORTAL GANHOU "ESPERANDO POR VOCÊ" — E É DE TODAS AS ÁREAS (registro entre áreas)
+
+Decisão do dono: **o portal é o lugar onde cada pessoa vê o que está pendente
+com ela**, de todas as áreas (menos o ponto). Hoje o bloco conta as pendências
+de suprimentos e o aval de pagamento. **DP e Financeiro: para a pendência de
+vocês aparecer ali, acrescentem uma `linha(...)` em
+`core/suprimentos/esperando.py::comigo`** — contagem, texto e link. A rota é
+`/erp/api/pendencias-comigo`; a tela (`erp_portal.html`) não precisa mudar.
+
+### ⚑ 24/11/2026 — SUPRIMENTOS MEXEU EM `core/titulos/service.py` (registro entre áreas)
+
+Uma linha, em `criar_titulo`: a exigência de "pedido vinculado" do tipo de
+título passou a ser satisfeita também por `pedido_compra_id` (o pedido de
+compra do suprimento), e não só pelo campo antigo `pedido_id`. Antes, toda
+conta nascida do recebimento de um pedido levava a crítica B1 dizendo que não
+tinha pedido. **Para o Financeiro:** a crítica A10 ("exige documento fiscal
+vinculado") continua aparecendo nessas contas, mesmo com número de nota e
+arquivo anexado — não mexi; é decisão dessa área.
+
+### 07/12/2026 — ⚠️ A `MAIN` ESTÁ VERMELHA NO GITHUB, E NÃO É DE NENHUMA LEVA RECENTE
+
+**Cinco testes falham no GitHub e PASSAM aqui na máquina do chat.** Falharam
+igual em `e176d18e` (Análise de SPs), em `836f11d1` (Obras) e no `17a27bbc`
+que juntou os dois — ou seja, **já estavam vermelhos antes**. Quem publicar
+depois herda o vermelho e não consegue mais distinguir o que quebrou agora;
+por isso fica escrito aqui, e não no histórico de uma área só.
+
+São DOIS problemas, de áreas diferentes:
+
+**1. Dois testes procuram um arquivo que só existe na pasta de um chat.**
+`tests/test_analisesps_folha_decimo.py` aponta para
+`/root/.claude/uploads/…/*.xls` (planilhas do Fortes com dados pessoais, que
+de propósito não vão para o repositório). O teste tenta PULAR quando o arquivo
+não está lá — mas no GitHub a pasta `/root/.claude` existe e é de outro dono,
+então a checagem estoura com "permissão negada" em vez de responder "não
+existe". Conserto: uma linha no teste (engolir o erro de permissão como se
+fosse arquivo ausente). Área: **Análise de SPs**.
+
+**2. Três testes da CHAVE DE SEGREDOS, e este tem risco de produção.**
+`test_chave_de_segredos.py` garante que uma chave colada **com aspas em volta**
+ou com lixo no fim continua funcionando. Isso era verdade com a biblioteca
+`cryptography` **50**; o GitHub já instala a **51.0.1**, que ficou rígida e
+RECUSA. O `requirements.txt` traz `cryptography` **sem versão fixada**, então
+o Render pega a 51 na próxima reconstrução do serviço.
+
+⚠️ **Efeito prático:** se o valor de `ERP_CHAVE_SEGREDOS` no Render estiver
+com aspas em volta (coisa comum ao copiar e colar), o cofre para de abrir — e
+o sintoma é senha de SMTP e token de emissão que não abrem mais. Dá para
+conferir sem ver o valor, em **Configurações › Chave de segredos**.
+
+Dois caminhos, e a escolha é do dono: **fixar a versão** da biblioteca no
+`requirements.txt` (segura o problema, mas congela correção de segurança) ou
+**limpar aspas e lixo antes de usar a chave** (conserto de verdade, e aí o
+teste volta a dizer a verdade). O segundo é o recomendado.
+
+### 07/12/2026 — (chat de Obras) ⚠️ `largura` NOS DIÁLOGOS É EM QUARTOS, NÃO EM DOZE AVOS
+
+**Atravessa as quatro áreas: mexe em `erp_base.html`, o ajudante que monta
+todo diálogo do ERP.** Relato completo em `HISTORICO_OBRAS.md`; aqui fica o
+que morde qualquer tela.
+
+A grade dos diálogos (`.form-grade`) se monta com `auto-fit` de 200px: na
+janela de 940px ela cabe em **QUATRO** colunas. Um campo que declara
+`largura: 6` ou `largura: 12` **não fica mais largo** — ele OBRIGA a grade a
+inventar as colunas que faltam, e as inventadas têm o tamanho do **conteúdo**.
+
+Medido no navegador, na janela "Quem assina o diário desta obra" antes do
+conserto: empresa **860px**, responsável técnico **135px**, conselho **55px**
+e contratante **1007px** dentro de uma janela de **940** — ou seja, régua de
+rolagem na horizontal e campo cortado. Foi assim que o dono encontrou:
+*"ficou bem largo (…) está aparecendo bem pequenininho (…) tenho que rolar o
+modal."*
+
+**A regra:** `largura` vale **1, 2, 3 ou 4** (um quarto, metade, três quartos,
+a linha inteira). Acima de 4, quebra.
+
+⚠️ **ONDE AINDA ESTÁ ERRADO (não foi mexido, é área de outros chats):** 37
+campos com largura acima de 4, em `erp_dp_solicitacoes.html` (19),
+`erp_colaboradores.html` (6), `erp_acompanhamento.html` (3),
+`erp_suprimentos_fornecedores.html` (2), `erp_config.html` (2),
+`erp_agenda.html` (2), `erp_dp_contabilidade.html`, `erp_cargos.html` e o
+próprio `erp_base.html`. **Quase sempre todos os campos do mesmo diálogo
+pedem a MESMA largura, e aí o estrago não aparece** (todos saem com a linha
+inteira). A janela só quebra quando MISTURA larguras. Varrer isso depende do
+"pode" do dono.
+
+**Novo no ajudante:** `{tipo: "secao", rotulo: "..."}` em `perguntar()` —
+título de bloco que ocupa a linha inteira, não tem valor e não viaja de volta.
+Serve para separar assuntos dentro de um diálogo longo.
+
+### 27/11/2026 (3) — (chat do DP) ⚠️ SEM PERFIL DE ACESSO, A PESSOA NÃO ENTRA EM NADA
+
+**Atravessa as quatro áreas e muda quem entra no sistema.** Relato completo em
+`HISTORICO_PESSOAL.md`, 27/11/2026 (4).
+
+Regra dele, sem meio-termo: *"se o cara não fez o cadastramento, ponto final,
+ele não tem absolutamente acesso a nada, ele é apenas um colaborador
+cadastrado (…) até então, absolutamente tudo bloqueado."* O cargo antigo
+**deixou de conceder acesso**.
+
+| Situação | O que vale |
+|---|---|
+| tabela de perfis ausente, ou pessoa não encontrada | o cargo — a rede entre publicar e aplicar a migração |
+| pessoa existe e **sem perfil** | **nada**, nem o portal |
+| ADMIN sem perfil | só entrar, Configurações e Operadores (`PROTEGIDAS_DO_ADMIN`) |
+
+⚠️ **AO PUBLICAR:** quem estiver sem perfil perde o acesso na hora. A lista em
+Configurações › Operadores avisa em vermelho quantos são e quem são.
+
+⚠️ **AO ESCREVER TESTE COM BANCO:** não precisa fazer nada — o `conftest.py`
+cola um **perfil equivalente ao cargo** em quem for gravado sem perfil
+(`perfis_equivalentes_aos_cargos`). Para testar gente SEM perfil, grave o
+usuário por **SQL direto**, que passa por fora disso.
+
+⚠️ **APERTO DE ESCOPO NO MESMO DIA:** quem enxerga "só os próprios
+lançamentos" abria o detalhe de **qualquer obra**; agora abre só as obras
+marcadas no cadastro dela. Obra não tem autor, então o único recorte possível
+é a própria obra (`pode_ver_obra`).
+
+### 27/11/2026 (2) — (chat do DP) O CARGO BASE NÃO MANDA MAIS; e a tela de Operadores foi repaginada
+
+**Atravessa as quatro áreas.** Mexe na guarda que roda antes de TODA rota, no
+menu, no catálogo de seções e no cadastro do operador — que é o mesmo
+formulário usado pela tela de Operadores e pela ficha da pessoa em Pessoal.
+Relato completo em `HISTORICO_PESSOAL.md`, 27/11/2026 (2) e (3).
+
+**A mudança de regra**, pedida por ele (*"o cargo base não deveria influenciar
+em nada. quem deve mandar é o perfil"*): quem tem **perfil de acesso**
+cadastrado tem tudo decidido pelo perfil — inclusive entrar pelo portal ou
+pelas telas de dentro. O **cargo** só vale para quem **não tem perfil nenhum**,
+e some sozinho quando todos tiverem. "Entrar pelo portal" virou uma **marcação no
+perfil** (migração **130**): *"Esta gente trabalha na obra: entra pelo
+portal"*. Deduzir pela permissão NÃO serve, e está registrado por quê — o
+portal lista colaboradores e abre solicitação ao DP, então quem é da obra
+precisa dessas permissões para usá-lo.
+
+⚠️ **MIGRAÇÃO 130 — apertar "Aplicar atualizações do banco" no mesmo momento
+da junção.** Enquanto ela não roda, ninguém entra pelo portal.
+
+⚠️ **AO MEXER EM PERMISSÃO, saiba que `so_portal(cargo)` não é mais a
+pergunta.** A pergunta é `permissoes.entra_pelo_portal(s, usuario_id, cargo)`.
+
+**A repaginação** (mesmo dia, pedido dele): o cadastro do operador virou quatro
+abas (Quem é · O que faz · Onde faz · Limites), passou a mostrar **"o que esta
+pessoa vê quando entra"**, e o cadastro de perfil passou a ser agrupado **pelo
+menu do ERP**, com o nome das telas que cada marcação abre, níveis em botão
+colorido e "o módulo todo" em um clique.
+
+**Arquivos compartilhados mexidos:** `routes.py`, `core/auth/permissoes.py`,
+`core/auth/secoes.py`, `templates/erp_config.html`,
+`templates/erp_operador_form.html`, `static/erp.css`.
+
+### 27/11/2026 — (chat do DP) AUTORIZAÇÃO: a tela passa a abrir para quem tem o trabalho dela
+
+**Atravessa as quatro áreas — está aqui por isso.** Mexe em
+`core/auth/permissoes.py` (a `ACOES_IMPLICADAS`), que decide quem entra em
+toda tela do ERP. O relato completo, com os números e o que ficou de fora,
+está em `HISTORICO_PESSOAL.md`, 27/11/2026.
+
+**O defeito:** **8 telas não abriam para quem tinha justamente o trabalho
+delas**, por **17 marcações** diferentes — quem podia "Cadastrar e editar
+colaboradores" não abria Pessoal; quem podia "Fechar e reabrir o mês do ponto"
+não abria o Ponto. Sem erro na tela: a área não existia no menu.
+
+**A causa:** há três caminhos que concedem ação, e só um passa pela seção. O
+**perfil cadastrado** sempre deu o "só olhar" junto com o "olhar e mexer"
+(`secoes.acoes_do_nivel`) — nunca teve o furo. O **cargo em código** e a
+**marcação por pessoa** entregam ação solta, e a tabela de implicações estava
+escrita à mão desde 13/09/2026, com 17 pares esquecidos.
+
+**O conserto:** a tabela nasce do **catálogo de seções** — toda ação do "olhar
+e mexer" implica o "só olhar" da mesma seção. Seção nova entra certa sozinha.
+Ninguém ganha verbo novo; desmarcar à mão continua fechando (teste próprio).
+Efeito nos cargos: gestor e supervisor de obra passam a ver Suprimentos ›
+Pedidos; os outros nove não mudam.
+
+⚠️ **Ao criar seção nova em `core/auth/secoes.py`**, ponha a ação de entrada da
+tela no `ler` dela. O teste `test_toda_aba_do_menu_tem_secao_que_a_abre` cobra
+isso, e é o que garante que o dono consiga montar o perfil pela tela, sem
+código.
+
+**Pendente, e é decisão dele:** o "método mais simples" que ele pediu para a
+tela de perfis. Levantamento feito: **59 telas no menu, 28 ações de entrada**
+(marcar uma seção do Ponto abre as 15 telas do Ponto) e **8 das 39 seções não
+abrem tela nenhuma** — são permissões dentro da tela, e na tela de cadastro
+parecem área. Três saídas propostas; nada feito.
+### ⚑ 02/12/2026 — (chat da Mensageria) MIGRAÇÃO 135, encaminhamento de comprovantes (registro entre áreas)
+
+A 135 cria duas tabelas no schema `mensageria` (`comprovante_destinos` e
+`comprovante_copias`) e não mexe em nada do ERP. Elas leem `public.obras` e
+`public.colaboradores` (chave estrangeira para o colaborador, com apagar em
+cascata). Detalhe em `app/apps/mensageria/HISTORICO.md`, 02/12/2026.
+
+### ⚑ 27/11/2026 (2) — (chat do Financeiro) ASSINATURA DE CONTRATO À DISTÂNCIA; MIGRAÇÃO 132 (registro entre áreas)
+
+- **Migração 132** (`contrato_documentos`, `contrato_assinaturas`): só tabelas novas.
+- **Mensageria:** tipo novo `erp.contrato_assinatura` (WhatsApp) em
+  `app/apps/mensageria/core.py`; `tests/test_mensageria.py` sabe dele.
+- **Cinco rotas públicas novas** (`/erp/assinar/<token>…`): quem assina é de
+  fora e não tem login. `tests/test_permissoes_rotas.py` lista as cinco com o
+  motivo.
+- `api_aprovar_empreita`: contrato com documento gerado vai para
+  `AGUARDANDO_ASSINATURA` no aval (não vigente) e os links saem.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026 (2).
+
+### ⚑ 27/11/2026 — (chat do Financeiro) O PORTAL GANHOU A ÁREA FINANCEIRO; `_gravar_lancamento` (registro entre áreas)
+
+- `core/portal.py` (`AREAS`): "Pagamentos" virou **"Financeiro"**, área-tela
+  (`/erp/portal/financeiro`), aberta só para quem `portal_financeiro.liberado()`
+  deixa — hoje só o ADMIN; para os outros aparece fechada como antes. Manual do
+  portal atualizado (a parte 5).
+- `routes.py`: o corpo de `api_criar_titulo` virou `_gravar_lancamento`, usado
+  pela tela Lançar E pelo portal. Ele confere os campos pelo catálogo
+  (`core/titulos/pleitos.py`) e, para quem é da obra, a obra do rateio contra o
+  alcance. As rotas de prestação, empreitas (POST) e medição também conferem
+  pelo catálogo — **o período da medição passou a ser obrigatório** no ERP.
+- `core/titulos/empreita.listar`: quem é da obra vê só os contratos das obras
+  dele (via `obras_de_registro_sem_autor`).
+- `core/documentos/armazenamento.CATEGORIAS`: + FATURA e RECIBO.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 27/11/2026.
+
+### 30/11/2026 — (chat do DP) `erp_base.html`: arquivo abre numa janela por cima (`data-ver-anexo`)
+
+`verArquivoNaJanela(anexoId, nome)` e um ouvinte global: qualquer link com
+`data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre o arquivo numa
+janela, com "Baixar", sem fechar a janela de baixo. Pedido dele: *"o correto é
+que ele abra no modal."* Outras áreas podem usar. E no portal (moldura de
+"A devolver"), a obra passou a ver e baixar o arquivo que o DP mandou.
+Detalhe em `HISTORICO_PESSOAL.md`, 30/11/2026.
+
+### 26/11/2026 (3) — (chat do DP) Relógio na fila de trabalhos (`core/comum/tarefas.py`)
+
+`tarefas.registrar_relogio(f)`: a linha de fundo chama `f` uma vez por minuto,
+para rotinas com hora marcada — elas só enfileiram. Primeiro uso: a caixa do
+DP de hora em hora fora das batidas do ponto. Regra do dono para TODAS as
+áreas: rotina pesada se abstém das batidas (7h, 12h, 13h, 16h, 17h) — ver
+`agente_dp.em_janela_de_batida`. Detalhe em `HISTORICO_PESSOAL.md` (12).
+
+### 26/11/2026 (2) — (chat do DP) `erp_base.html`: "Processando…" em todo botão, e o diário do agente
+
+Todo clique que chama o servidor (`api()`) desativa o botão, põe ⏳ e mostra
+"Processando…" no alto até a resposta — vale para as quatro áreas. E três
+funções novas compartilhadas: `blocoDoQueVoltou`, `desenharAcoesDoAgente` e
+`ligarRevisaoDoAgente` (usadas pelo DP). Sem migração de outra área; a 129 é
+do DP. Detalhe em `HISTORICO_PESSOAL.md`, 26/11/2026 (10) e (11).
+
+### 26/11/2026 — (chat do DP) O modal-ponte da pessoa atravessa o ERP inteiro
+
+`abrirPessoa` em `erp_base.html`, ação nova `abrir_pessoa` (permissoes.py,
+secoes.py — seção Colaboradores), rota `/erp/api/pessoa/<id>/ambiente`, e as
+portas de pessoa de Arquivo, Cargos, Títulos, Férias, Regras do DP, Pedidos ao
+DP e Configurações › Operadores passam por ele. Detalhe completo em
+`HISTORICO_PESSOAL.md`, 26/11/2026 (4).
+
+### ⚑ 25/11/2026 — ACESSO AO PORTAL: SÓ O ADMINISTRADOR LIBERA; MIGRAÇÃO 128 (registro entre áreas)
+
+`liberar_acesso_portal` virou só do ADMIN; `ver_pedidos_de_acesso` (ADMIN e
+DP) para ver a fila. Seção `pes_acesso_portal` com LER e EDITAR; migração 128
+desce o perfil "Departamento pessoal" para LER. A fila com os botões mora em
+Configurações › Operadores; tela de início com cartão para quem libera;
+aviso por Telegram/WhatsApp aos ADMIN pelo tipo novo `erp.acesso_portal` da
+mensageria. Detalhe em `HISTORICO_PESSOAL.md`, 25/11 (2).
+
+### ⚑ 24/11/2026 — `erp_base.html`: TODA LISTA DE CAIXINHAS LONGA GANHA BUSCA (registro entre áreas)
+
+`aplicarBuscaEmCaixinhas`: `.filtro-opcoes` com mais de 12 itens ganha o campo
+de filtro sozinha, em todas as telas do ERP, como já acontecia com `<select>`.
+Respeita quem já tem busca própria (campo de busca logo antes ou dentro) e
+`data-sem-busca`. Marcado nunca some ao filtrar. Telas de todas as áreas
+ganham isso nos filtros laterais longos. Detalhe em `HISTORICO_PESSOAL.md`.
 
 ### ⚑ 24/11/2026 — QUEM É DA OBRA SÓ TEM O PORTAL (registro entre áreas — vale para TODOS os módulos)
 
@@ -10484,6 +10859,96 @@ cadastrada em seguida já nasceu no grupo certo, na ordem certa.
    senha (`ERP_COMPROVANTE_SECRET`) já está no Render; falta o Make usá-la.
 
 ---
+
+## 30/11/2026 — O sistema estava lento, e a medição apontou o dedo (atravessa áreas)
+
+Registrado aqui, e não só no histórico de uma área, porque os três consertos
+são de áreas diferentes e o quarto (as threads) é de todo mundo. Detalhe de
+cada um: `HISTORICO_FINANCEIRO.md`, `app/apps/ponto/HISTORICO.md` e
+`CONTEXTO.md` §9.
+
+**A queixa dele:** *"eu continuo achando aqui muito lento o sistema como um
+todo. E principalmente nessas horas que começa a bater o ponto (…) o
+financeiro trabalhando aí nas solicitações. E não é legal trabalhar no sistema
+dessa forma."*
+
+**A medição que resolveu a discussão** foi a tela de **Configurações › Saúde do
+sistema**, que ele mandou. Ela mostrou que o tempo do ERP não está em CÁLCULO,
+está em **ESPERA** — e isso muda o que adianta fazer. As três piores, por
+tempo total de pista:
+
+| Rota | Chamadas | Média | Pista |
+|---|---|---|---|
+| `api_dados_lancamento` (Lançar) | 234 | 7.337 ms | 1.716,90 s |
+| `ponto_api_validacoes` (DP) | 51 | 14.768 ms | 753,20 s |
+| `api_dp_caixa_acao` (ler a caixa) | 4 | 39.672 ms | 158,70 s |
+
+**As duas primeiras eram o MESMO defeito em lugares diferentes:** uma consulta
+ao banco por item, dentro de um laço.
+
+- **Lançar** pedia as contas de cada fornecedor, uma por uma: **318 idas ao
+  banco** numa chamada só, com 300 fornecedores. Virou **19** (`selectinload`).
+- **Validações do ponto** perguntava as obras de cada pessoa, duas consultas
+  por ocorrência: até **2.000 por abertura de tela**. Virou **uma leitura em
+  bloco**.
+- **A caixa do DP** fazia a rodada inteira de e-mail dentro do clique — 39,7 s
+  de média, 106 s no pior caso, segurando um quarto do sistema. Agora o botão
+  **enfileira** o trabalho que já lia essa caixa de hora em hora e devolve a
+  tela na hora.
+
+Os três estão travados em `tests/test_telas_pesadas_banco.py`, que conta
+consultas em vez de medir tempo — tempo depende da máquina; a conta não.
+
+**E a quarta coisa, que é de configuração: `--threads` 4 → 6.** Faz sentido
+justamente porque o gargalo é espera (IA lendo documento, Drive, caixa de
+e-mail): thread que espera solta o processador para as outras. Não faria
+sentido se fosse cálculo. ⚠️ **Seis é o teto confortável** — o limite é o pool
+de 10 conexões (`pool_size=5 + max_overflow=5`), consumido pelas threads da web
+mais a fila de segundo plano e o relógio: 6 + 2 = 8 de 10. O dono trocou o
+Start Command do Render no mesmo dia (os dois lugares com 6). Detalhe e o
+caminho de volta em `CLAUDE.md` › Gunicorn.
+
+**RELATADO E NÃO CONSERTADO** (é decisão dele, e os números estão medidos):
+
+1. **Toda página do ERP paga 16 idas ao banco**, das quais **5 são repetidas** —
+   a mesma pergunta de permissão feita várias vezes no mesmo pedido.
+2. **`CREATE TABLE IF NOT EXISTS _migracoes` roda a cada página carregada.**
+   Com o item 1, é cerca de **um terço** das idas ao banco de cada página.
+
+**PARADO POR ESCOLHA DELE em 30/11/2026** — as duas formas de usar o segundo
+núcleo da máquina (hoje `--workers 1` usa 1 de 2): **(a)** um segundo SERVIÇO no
+Render, roteando por endereço (o webhook do WhatsApp, por exemplo), sem uma
+linha de código; **(b)** 2 workers, que exige tirar da memória quatro estados
+(sessão do chatbot, anti-repetição, `_sps_em_andamento` do botão do Pipefy e os
+trabalhos do Análise de SPs).
+
+**A conferência que falta, e ela é dele:** reabrir Saúde do sistema em um ou
+dois dias e ver se `api_dados_lancamento` saiu do topo, se `ponto_api_validacoes`
+caiu dos 14,8 s e se `api_dp_caixa_acao` desapareceu.
+
+## 25/11/2026 — O manual do Portal da Obra (atravessa áreas)
+
+Registrado aqui porque o portal é a porta de **todas** as áreas, e o manual
+descreve as quatro (o resto está em `HISTORICO_PESSOAL.md`):
+
+- Página fixa em `app/apps/erp/manual_portal/` (FORA de `static/`, que é
+  público), aberta em
+  `/erp/portal/manual/`, com PDF em `/erp/portal/manual.pdf`. Mesmo desenho do
+  manual do ponto (`app/apps/ponto/HISTORICO.md`, 15/10/2026).
+- **Quatro rotas novas** no `routes.py`, **todas exigindo login** (`ver_erp`)
+  — decisão dele no mesmo dia: *"não fica exposto esse manual. Só para quem
+  tem acesso."* ⚠️ Por isso o manual **não pode voltar para `static/`**: o
+  `static/` do blueprint é servido sem login, e o manual ficava aberto por
+  `/erp/static/manual_portal/...` (conferido: respondia 200). Há teste
+  travando isso em `tests/test_permissoes_rotas.py`.
+- O manual tem parte própria para **Suprimentos**, **Pagamentos** e **Diário
+  de obra**, inclusive fechadas. **Quem abrir uma dessas áreas precisa revisar
+  a parte dela** — `tests/test_manual_do_portal.py` quebra se a área ou um
+  tipo de pedido novo não aparecerem no manual, mas não lê o texto.
+- Dois utilitários para o manual não envelhecer:
+  `scripts/semear_manual_portal.py` (remonta o portal cheio num banco com
+  "teste" no nome — recusa os outros) e `scripts/imprimir_manual_portal.js`
+  (reimprime o PDF da própria página).
 
 ## 20/11/2026 — Mudança do ERP · Pessoal que encosta em arquivos comuns
 

@@ -99,6 +99,8 @@ def _candidatas(s: Session, *, valor: Decimal, data_pg: Optional[date],
     stmt = (select(Parcela).join(Titulo, Parcela.titulo_id == Titulo.id)
             .where(Parcela.status.in_([StatusParcela.ABERTA, StatusParcela.AGENDADA]),
                    Titulo.especie == EspecieTitulo.PAGAR,
+                   # o espelho do OMIE é baixado pelo OMIE (sincronia, 12/12/2026)
+                   Titulo.origem != "OMIE_SINCRONIA",
                    Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]))
             .options(selectinload(Parcela.titulo).selectinload(Titulo.fornecedor)))
     parcelas = list(s.scalars(stmt).all())

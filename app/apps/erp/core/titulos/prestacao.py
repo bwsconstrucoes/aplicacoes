@@ -408,7 +408,9 @@ def criar_prestacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> Titu
     total = _dec(critica["soma"], "total")
     categoria_id = dados.get("categoria_id")
     if not categoria_id:
-        codigo = "3.4.08" if modalidade == "FUNDO_FIXO" else "5.3.99"
+        # Fundo fixo: 5.3.10 desde 13/12/2026 (a 3.4.08 "da obra" virou a mesma
+        # conta — o rateio por obra, logo abaixo, é que diz de quem é).
+        codigo = "5.3.10" if modalidade == "FUNDO_FIXO" else "5.3.99"
         cat = s.scalars(select(Categoria).where(Categoria.codigo == codigo)).first()
         if cat is None:
             raise ErroValidacao(f"Conta {codigo} não encontrada — instale o plano financeiro.")

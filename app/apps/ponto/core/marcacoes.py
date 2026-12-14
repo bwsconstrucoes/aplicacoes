@@ -67,6 +67,9 @@ logger = logging.getLogger("ponto.marcacoes")
 ORIGENS = ("PWA", "IDFACE", "MANUAL")
 IDENTIFICACOES = ("SESSAO", "CPF", "QR_WHATSAPP", "QR_APP", "CHAVE")
 MOTIVO_SEM_FOTO_NO_TABLET = "sem foto no aparelho da obra"
+# A BRECHA DO "BATER SEM FOTO" (30/11/2026, o dono: "tem uma pessoa que curiosamente bate ponto sem foto (…) tem alguma
+# brecha?" — tinha: no celular próprio, o link ficava sempre à mão e a batida valia na hora). Agora vai para a conferência.
+MOTIVO_SEM_FOTO_NO_CELULAR = "sem foto no celular (a pessoa disse que a câmera não abriu)"
 # 06/11/2026: a câmera do ponto da obra travou (a imagem parou) — o aparelho a religou e ela continuou parada; a
 # batida vai sem foto, e não com a imagem de quem bateu antes (era o "a mesma foto de outra pessoa" dos alertas).
 MOTIVO_CAMERA_TRAVADA = "a câmera do aparelho da obra travou — batida sem foto"
@@ -85,11 +88,13 @@ _TRAVA_NSR = 7_671_2021
 def decidir(*, origem: str, dentro_da_cerca: Optional[bool], motivo_cerca: Optional[str],
             diferenca_relogio_s: Optional[float], situacao_pessoa: str,
             obra_na_lista_da_pessoa: bool,
-            sem_foto_no_tablet: bool = False) -> tuple[str, list[str]]:
+            sem_foto_no_tablet: bool = False, sem_foto_no_celular: bool = False) -> tuple[str, list[str]]:
     """Devolve (status, motivos). Só VALIDA quando não há motivo nenhum."""
     motivos: list[str] = []
     if sem_foto_no_tablet:
         motivos.append(MOTIVO_SEM_FOTO_NO_TABLET)
+    if sem_foto_no_celular:
+        motivos.append(MOTIVO_SEM_FOTO_NO_CELULAR)
     if dentro_da_cerca is False and motivo_cerca:
         motivos.append(motivo_cerca)
     elif dentro_da_cerca is None and motivo_cerca:
@@ -472,7 +477,8 @@ def registrar(conn: Connection, *, cpf, obra, origem: str = "PWA",
         origem=origem_ok, dentro_da_cerca=dentro, motivo_cerca=motivo_cerca,
         diferenca_relogio_s=diferenca, situacao_pessoa=pessoa["situacao"],
         obra_na_lista_da_pessoa=int(obra_ok["id"]) in cadastros.obras_da_pessoa(conn, pessoa["id"]),
-        sem_foto_no_tablet=(no_tablet and origem_ok == "PWA" and not foto_base64))
+        sem_foto_no_tablet=(no_tablet and origem_ok == "PWA" and not foto_base64),
+        sem_foto_no_celular=(not no_tablet and not via_chave and origem_ok == "PWA" and not foto_base64))
     # A obra escolhida na lista (não detectada) vem com a explicação da pessoa:
     # a batida não é a regular, e quem confere precisa saber por quê.
     if camera_travada and not foto_base64 and MOTIVO_SEM_FOTO_NO_TABLET in motivos:

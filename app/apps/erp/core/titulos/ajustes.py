@@ -215,3 +215,129 @@ def desfazer_em_cadeia(s: Session, titulo_id: int, motivo: str, usuario: Usuario
         "por": usuario.email}, usuario.id)
     logger.info("ERP: baixa de %s desfeita por %s", t.numero_sp, usuario.email)
     return {"numero_sp": t.numero_sp, "status": t.status.value, "passos": feito}
+
+
+# ---------------------------------------------------------------------------
+# PAGAMENTO DEVOLVIDO (13/12/2026, pedido do dono)
+#
+# O caso: a BWS pagou R$ 1.000 por um material, o fornecedor não tinha e
+# devolveu o dinheiro — todo, ou só R$ 300. Esse dinheiro NÃO foi gasto: a
+# despesa não aconteceu. Não é abatimento (3.5.02, despesa que existiu e parte
+# voltou), é pagamento que deixa de ser despesa.
+#
+# As duas pontas ficam na 9.1.04 (fluxo, fora da DRE):
+#   1. a parte devolvida do pagamento sai da conta de custo e vai para 9.1.04,
+#      NA MESMA OBRA — pelo rateio, que é o que os relatórios somam;
+#   2. a entrada do dinheiro na conta bancária é lançada também em 9.1.04.
+# Saída e entrada se anulam; o que sobra no custo é só o que foi gasto de
+# verdade (R$ 700 no exemplo). Baixa e conciliação do pagamento não mudam: o
+# dinheiro saiu daquele jeito, e voltou depois.
+# ---------------------------------------------------------------------------
+CONTA_DEVOLVIDOS = "9.1.04"
+
+
+def pagamento_devolvido(s: Session, titulo_id: int, *, valor: Any, data: Any,
+                        conta_bancaria_id: Optional[int], motivo: str,
+                        usuario: Usuario) -> dict[str, Any]:
+    from datetime import date as _date
+    from app.apps.erp.core.titulos.receber import criar_movimentacao
+
+    t = s.get(Titulo, titulo_id, options=[
+        selectinload(Titulo.rateios).selectinload(Rateio.obra),
+        selectinload(Titulo.parcelas)])
+    if t is None:
+        raise ErroValidacao("Título não encontrado.")
+    if t.origem == "OMIE_SINCRONIA":
+        raise ErroValidacao("Este título vem da sincronia com o OMIE: enquanto ela durar, "
+                            "registre a devolução no OMIE (categoria Pagamento Estornado) "
+                            "e ela chega aqui na próxima rodada.")
+    if t.status not in (StatusTitulo.PAGO, StatusTitulo.PAGO_PARCIAL):
+        raise ErroValidacao("Só título pago tem pagamento a devolver.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 5:
+        raise ErroValidacao("Diga o que aconteceu (ex.: fornecedor não tinha o material).")
+    try:
+        devolvido = Decimal(str(valor).replace(".", "").replace(",", ".")
+                            if isinstance(valor, str) and "," in valor else str(valor)
+                            ).quantize(Decimal("0.01"))
+    except Exception:
+        raise ErroValidacao("Valor devolvido inválido.")
+    if devolvido <= 0:
+        raise ErroValidacao("O valor devolvido tem de ser maior que zero.")
+    try:
+        quando = data if isinstance(data, _date) else _date.fromisoformat(str(data))
+    except Exception:
+        raise ErroValidacao("Informe a data em que o dinheiro voltou.")
+    if not conta_bancaria_id:
+        raise ErroValidacao("Informe a conta bancária em que o dinheiro voltou.")
+
+    conta = s.scalars(select(Categoria).where(Categoria.codigo == CONTA_DEVOLVIDOS)).first()
+    if conta is None or conta.codigo != CONTA_DEVOLVIDOS or not conta.ativo:
+        raise ErroValidacao("A conta 9.1.04 (Pagamentos devolvidos) não está no plano — "
+                            "reinstale o plano em Configurações.")
+
+    pago = Decimal("0.00")
+    for p in t.parcelas:
+        for pg in s.scalars(select(Pagamento).where(Pagamento.parcela_id == p.id)).all():
+            if pg.parcela_id == p.id:
+                pago += Decimal(pg.valor_pago or 0)
+    # Lidas direto do banco, e não de `t.rateios`: a coleção carregada antes não
+    # enxerga a linha 9.1.04 criada por uma devolução anterior na mesma sessão.
+    linhas = [r for r in s.scalars(select(Rateio).where(Rateio.titulo_id == t.id)
+                                   .options(selectinload(Rateio.obra))).all()
+              if r.titulo_id == t.id]
+    ja = sum((Decimal(r.valor) for r in linhas if r.categoria_id == conta.id), Decimal("0.00"))
+    custo = [r for r in linhas if r.categoria_id != conta.id]
+    base = sum((Decimal(r.valor) for r in custo), Decimal("0.00"))
+    limite = min(pago - ja, base)
+    if devolvido > limite:
+        raise ErroValidacao(f"O valor devolvido (R$ {devolvido}) passa do que ainda pode "
+                            f"voltar deste pagamento (R$ {limite}).")
+
+    antes = [{"obra": r.obra.codigo if r.obra else r.obra_id, "valor": str(r.valor),
+              "conta": r.categoria_id} for r in linhas]
+    # Reparte a devolução entre as linhas de custo, na proporção de cada uma;
+    # o centavo que sobra do arredondamento vai para a maior.
+    partes, soma = [], Decimal("0.00")
+    for r in custo:
+        parte = (devolvido * Decimal(r.valor) / base).quantize(Decimal("0.01")) if base else Decimal("0")
+        partes.append([r, parte])
+        soma += parte
+    if partes:
+        max(partes, key=lambda x: Decimal(x[0].valor))[1] += devolvido - soma
+    liquido = Decimal(t.valor_liquido) or Decimal("1")
+    for r, parte in partes:
+        if parte <= 0:
+            continue
+        r.valor = (Decimal(r.valor) - parte).quantize(Decimal("0.01"))
+        destino = next((x for x in linhas if x.obra_id == r.obra_id and x.categoria_id == conta.id), None)
+        if destino is None:
+            destino = Rateio(titulo_id=t.id, obra_id=r.obra_id, valor=Decimal("0.00"),
+                             percentual=Decimal("0"), categoria_id=conta.id)
+            s.add(destino)
+            linhas.append(destino)
+        destino.valor = (Decimal(destino.valor) + parte).quantize(Decimal("0.01"))
+        if r.valor <= 0:
+            s.delete(r)
+            linhas.remove(r)
+    for r in linhas:
+        r.percentual = (Decimal(r.valor) / liquido * 100).quantize(Decimal("0.0001"))
+    s.flush()
+
+    obras = {r.obra_id for r in linhas}
+    mov = criar_movimentacao(s, {
+        "tipo": "PAGAMENTO_DEVOLVIDO", "valor": str(devolvido),
+        "data_movimento": quando.isoformat(), "conta_destino_id": int(conta_bancaria_id),
+        "categoria_id": conta.id, "obra_id": next(iter(obras)) if len(obras) == 1 else None,
+        "descricao": f"Devolução do pagamento {t.numero_sp} — {motivo}"[:300]}, usuario)
+    total = devolvido + ja
+    registrar_evento(s, "titulo", t.id, "PAGAMENTO_DEVOLVIDO", {
+        "numero_sp": t.numero_sp, "valor_devolvido": str(devolvido),
+        "devolvido_no_total": str(total), "pago": str(pago),
+        "data": quando.isoformat(), "motivo": motivo, "movimentacao_id": mov.id,
+        "rateio_antes": antes,
+        "rateio_depois": [{"obra": r.obra_id, "valor": str(r.valor), "conta": r.categoria_id}
+                          for r in linhas]}, usuario.id)
+    return {"numero_sp": t.numero_sp, "devolvido": str(devolvido),
+            "devolvido_no_total": str(total), "ficou_como_custo": str(pago - total),
+            "movimentacao_id": mov.id}

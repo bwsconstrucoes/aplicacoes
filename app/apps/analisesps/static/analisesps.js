@@ -790,6 +790,15 @@ const LEMBRAR = {
     finally { btnValidar.disabled = false; }
   });
 
+  // --- Cancelar SP (26/11/2026): janela com o que vai, depois o card no Pipefy ---
+  const btnCancelarSP = document.getElementById("ba-cancelar-sp");
+  if (btnCancelarSP) btnCancelarSP.addEventListener("click", () => {
+    const ids = idsMarcados();
+    if (!ids) return;
+    selecaoConsumida();
+    window.abrirCancelarSP(ids, btnCancelarSP.dataset);
+  });
+
   // --- Tirar do lote o que esta marcado ------------------------------------
   //
   // Mexe SO na lista do lote: nao altera status, nao vai para a planilha.
@@ -818,6 +827,19 @@ const LEMBRAR = {
     form.querySelector("input[name=acao]").value = "mover_novo_lote";
     form.querySelector("input[name=ids]").value = ids.join(",");
     form.submit();
+  });
+
+  // --- Compartilhar o lote com outro usuário (03/12 e 07/12/2026) ------------
+  // Sem nada marcado, vai o lote inteiro (com os grupos); com marcadas, só elas.
+  const btnEnviarUsuario = document.getElementById("ba-enviar-usuario");
+  if (btnEnviarUsuario) btnEnviarUsuario.addEventListener("click", () => {
+    const ids = marcadas().map(c => c.value);
+    const dlg = document.getElementById("dialogo-enviar-usuario");
+    if (!dlg) return;
+    dlg.querySelector("input[name=ids]").value = ids.join(",");
+    dlg.querySelector("#enviar-usuario-quantas").textContent =
+      ids.length ? ids.length + " SP(s) marcada(s)" : "o lote inteiro";
+    dlg.showModal();
   });
 
   // --- Baixar os anexos das marcadas (26/10/2026) ---------------------------
@@ -1190,7 +1212,22 @@ document.addEventListener("DOMContentLoaded", () => window.ligarFicha(document))
   });
 
   area.addEventListener("drop", e => {
-    const soltos = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    receber(Array.from((e.dataTransfer && e.dataTransfer.files) || []));
+  });
+
+  // COLAR (Ctrl+V) os PDFs copiados na pasta (30/11/2026, tela do lote): so quando
+  // o que se colou sao ARQUIVOS e o cursor nao esta num campo de texto — colar a
+  // lista de SPs no lote continua igual.
+  document.addEventListener("paste", e => {
+    const alvo = e.target;
+    if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return;
+    const colados = Array.from((e.clipboardData && e.clipboardData.files) || []);
+    if (!colados.length) return;
+    e.preventDefault();
+    receber(colados);
+  });
+
+  function receber(soltos) {
     const pdfs = soltos.filter(a => /\.pdf$/i.test(a.name));
     if (!pdfs.length) {
       alert("Solte arquivos PDF. Comprovante em foto ou print ainda nao e "
@@ -1207,7 +1244,7 @@ document.addEventListener("DOMContentLoaded", () => window.ligarFicha(document))
     pdfs.forEach(a => saco.items.add(a));
     campo.files = saco.files;
     descrever();
-  });
+  }
 
   campo.addEventListener("change", descrever);
 
@@ -2783,11 +2820,15 @@ function resumoDoComplemento(c) {
     const a = e.target.closest("a[data-previa]");
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
     const url = a.dataset.previa;
-    if (!/^https?:\/\//i.test(url)) return;   // não é link: abre como antes
+    // Endereço DESTE sistema ("/analisesps/…", 02/12/2026: a página do comprovante):
+    // abre direto na janela.
+    const daqui = /^\/analisesps\//.test(url);
+    if (!daqui && !/^https?:\/\//i.test(url)) return;   // não é link: abre como antes
     const d = url.match(DRIVE);
     const doc = url.match(DOCS);
     let moldura = "";
-    if (d) moldura = "https://drive.google.com/file/d/" + (d[1] || d[2] || d[3]) + "/preview";
+    if (daqui) moldura = url;
+    else if (d) moldura = "https://drive.google.com/file/d/" + (d[1] || d[2] || d[3]) + "/preview";
     else if (doc) moldura = "https://docs.google.com/" + doc[1] + "/d/" + doc[2] + "/preview";
     else if (PELO_SERVIDOR.test(url)) moldura = urlVer + "?u=" + encodeURIComponent(url);
     // 13/10/2026 — o dono: *"que seja padrão, para anexos e para comprovante"*.
@@ -2848,3 +2889,140 @@ document.addEventListener("submit", async e => {
     botao.disabled = false;
   }
 });
+
+
+// ---------------------------------------------------------------------------
+// CANCELAR SP PELO SISTEMA (26/11/2026). O dono: *"antes de cancelar, abre um modal
+// listando o que vai ser cancelado, para a gente em seguida fazer a confirmação"*.
+// Uma janela só, para a barra (Solicitações e Lote) e para a ficha: ela mesma se
+// monta. `urls` traz `urlPrevia` e `urlConfirmar` (os data-* do botão).
+// ---------------------------------------------------------------------------
+window.abrirCancelarSP = async function (ids, urls) {
+  const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g,
+      c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  let dlg = document.getElementById("dialogo-cancelar-sp");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "dialogo-cancelar-sp";
+    dlg.className = "dialogo";
+    document.body.appendChild(dlg);
+  }
+  dlg.innerHTML = `<button type="button" class="btn secundario dialogo-fechar" data-fechar>Fechar</button>
+    <h3>Cancelar SP <small>${ids.length} marcada(s)</small></h3>
+    <div class="cs-corpo"><p class="cartao-dica">Conferindo as SPs…</p></div>
+    <div class="gd-botoes cs-botoes" hidden>
+      <span class="cartao-dica cs-resumo"></span>
+      <button type="button" class="btn secundario" data-fechar>Voltar</button>
+      <button type="button" class="btn perigo cs-confirmar">Confirmar o cancelamento</button>
+    </div>`;
+  dlg.querySelectorAll("[data-fechar]").forEach(b => b.addEventListener("click", () => dlg.close()));
+  if (!dlg.open) dlg.showModal();
+  const corpo = dlg.querySelector(".cs-corpo");
+  const post = async (url, corpoJson) => {
+    const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"},
+                                body: JSON.stringify(corpoJson)});
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.erro || ("HTTP " + r.status));
+    return d;
+  };
+  let vista;
+  try { vista = await post(urls.urlPrevia, {ids}); }
+  catch (e) { corpo.innerHTML = `<div class="aviso erro">Não consegui conferir: ${esc(e.message)}</div>`; return; }
+  const vao = vista.vao;
+  corpo.innerHTML = `
+    <p class="cartao-dica">Só vai a SP com status <b>Pagar</b> e <b>sem agendamento</b>; paga,
+      agendada ou já cancelada fica de fora — mude o status ou desagende antes.</p>
+    <p>Para cada SP abaixo será criado no Pipefy um <b>card de pedido de cancelamento</b>
+      (procedimento "Cancelar SP", motivo "Cancelado pelo Sistema AnaliseSPs"). A automação do
+      Make faz o cancelamento; a SP aparece como <b>Cancelado</b> depois, na sincronização.
+      <b>Não tem volta por aqui</b> — desfazer é no Pipefy.</p>
+    <div class="tabela-rolagem livre"><table class="tabela-omie">
+      <thead><tr><th>SP</th><th>Credor</th><th>Obra</th><th class="num">Valor</th><th>Venc.</th><th>Status</th><th>Agendado</th><th></th></tr></thead>
+      <tbody>${vista.sps.map(s => `<tr class="${vao.includes(s.id) ? "" : "cs-fora"}">
+        <td>${esc(s.id)}</td><td>${esc(s.credor) || "—"}</td><td>${esc(s.obra)}</td>
+        <td class="num">${esc(s.valor)}</td><td>${esc(s.vencimento)}</td><td>${esc(s.status) || "—"}</td>
+        <td>${esc(s.agendado) || "—"}</td>
+        <td>${!s.achada ? '<span class="omie-erro">não encontrada — não vai</span>'
+             : s.bloqueio ? `<span class="${s.cancelada ? "cartao-dica" : "omie-erro"}">${esc(s.bloqueio)} — não vai</span>`
+             : s.pedido ? `<span class="omie-erro" title="Confirmar cria OUTRO card">⚠ ${esc(s.pedido)}</span>` : ""}</td>
+      </tr>`).join("")}</tbody></table></div>`;
+  const botoes = dlg.querySelector(".cs-botoes");
+  const confirmar = dlg.querySelector(".cs-confirmar");
+  const resumo = dlg.querySelector(".cs-resumo");
+  botoes.hidden = false;
+  confirmar.disabled = !vao.length;
+  confirmar.textContent = vao.length ? `Confirmar o cancelamento (${vao.length})` : "Nada a cancelar";
+  confirmar.addEventListener("click", async () => {
+    confirmar.disabled = true;
+    resumo.textContent = "Criando os cards no Pipefy…";
+    try {
+      const d = await post(urls.urlConfirmar, {ids: vao});
+      const erros = Object.entries(d.erros || {});
+      corpo.innerHTML = `
+        ${d.criados.length ? `<div class="aviso">✓ ${d.criados.length} pedido(s) de cancelamento criado(s) no Pipefy.
+          O Make termina o cancelamento; a SP aparece como Cancelado na próxima sincronização.</div>` : ""}
+        ${erros.length ? `<div class="aviso erro"><b>${erros.length} não foram criados</b> — nada mudou nelas:
+          ${erros.map(([sp, e]) => `<br>SP ${esc(sp)}: ${esc(e)}`).join("")}</div>` : ""}
+        <ul class="cs-criados">${d.criados.map(c => `<li>SP ${esc(c.sp)} → <a href="${esc(c.link)}" target="_blank" rel="noopener">card ${esc(c.card)}</a></li>`).join("")}</ul>`;
+      resumo.textContent = "";
+      confirmar.hidden = true;
+    } catch (e) {
+      resumo.textContent = "Não deu certo: " + e.message;
+      confirmar.disabled = false;
+    }
+  });
+};
+
+// O "Cancelar SP" da ficha (na tela e na janela): o botão diz qual SP.
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-cancelar-sp]");
+  if (!b) return;
+  e.preventDefault();
+  window.abrirCancelarSP([b.dataset.cancelarSp], b.dataset);
+});
+
+
+// --- Gerar Pix (05/12/2026) -------------------------------------------------
+// O dono: *"eu vou adicionar uma chave Pix, um valor (…) se for um CPF, que gere o QR
+// Code e o Pix copia e cola. Se eu já tiver colocado um Pix copia e cola, aí gera só
+// o QR Code (…) abre um modal (…) e ele apresenta na própria tela."* A conta é do
+// servidor (`pix_brcode`, o mesmo dos pagamentos); aqui só a janela.
+(function () {
+  const botao = document.getElementById("ba-gerar-pix");
+  const dlg = document.getElementById("dialogo-gerar-pix");
+  if (!botao || !dlg) return;
+  const form = dlg.querySelector("#form-gerar-pix");
+  const saida = dlg.querySelector("#pix-resultado");
+  const aviso = dlg.querySelector("#pix-aviso");
+  botao.addEventListener("click", () => { dlg.showModal(); form.chave.focus(); });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const dados = new FormData(form);
+    const enviar = form.querySelector("button[type=submit]");
+    enviar.disabled = true;
+    try {
+      const r = await fetch(botao.dataset.url, {method: "POST", body: dados,
+                                                 headers: {"Accept": "application/json"}});
+      const j = await r.json();
+      if (!j.ok) { saida.hidden = false; aviso.hidden = false; aviso.textContent = j.erro;
+                   dlg.querySelector(".pix-saida").hidden = true; return; }
+      saida.hidden = false;
+      dlg.querySelector(".pix-saida").hidden = false;
+      aviso.hidden = !j.aviso;
+      aviso.textContent = j.aviso || "";
+      dlg.querySelector("#pix-qr").src = "data:image/png;base64," + j.qr;
+      dlg.querySelector("#pix-baixar").href = "data:image/png;base64," + j.qr;
+      dlg.querySelector("#pix-payload").value = j.payload;
+      dlg.querySelector("#pix-resumo").textContent = j.resumo || "";
+    } catch (err) {
+      saida.hidden = false; aviso.hidden = false; aviso.textContent = "Não consegui gerar: " + err;
+    } finally { enviar.disabled = false; }
+  });
+  dlg.querySelector("#pix-copiar").addEventListener("click", ev => {
+    const texto = dlg.querySelector("#pix-payload").value;
+    const b = ev.currentTarget, antes = b.textContent;
+    const feito = () => { b.textContent = "Copiado ✓"; setTimeout(() => { b.textContent = antes; }, 1800); };
+    if (navigator.clipboard) navigator.clipboard.writeText(texto).then(feito, () => prompt("Copie:", texto));
+    else prompt("Copie:", texto);
+  });
+})();

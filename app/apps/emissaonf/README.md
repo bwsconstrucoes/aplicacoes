@@ -556,6 +556,17 @@ e clique em **Emitir**. A tela:
 | **igual ou maior** | a nota nova é emitida com o grupo `subst` dentro da declaração, levando a chave da antiga; **a plataforma nacional cancela a antiga por conta dela** |
 | **menor** | o sistema manda o evento de cancelamento (`e101101`) da antiga e **só depois** emite a nova. Recusado o cancelamento, a nova **não** é emitida — duas notas válidas do mesmo serviço é pior que nenhuma |
 
+**A escolha é sua, e os dois aparecem na tela** (pedido dele em 03/12/2026): o
+padrão é **substituir**, e o **cancelar e emitir nova** fica ao lado. Quando o
+valor é menor, o padrão inverte, porque o município não aceita substituir por
+menor. Use cancelar+emitir também quando o que mudou **não foi o valor** — o caso
+do tomador errado: ali o certo é a nota errada sair por cancelamento.
+
+**Trava nova:** nota em que o tomador é a **própria BWS** é barrada antes de sair.
+Em 12/2026 isso passou e o ISS foi cobrado pelo município da BWS, não pelo do
+cliente. A tela da confirmação também mostra **para quem a nota nova sai** (nome,
+CNPJ, obra, medição).
+
 Nos dois casos, em seguida: slot → Cancelada, planilha → CANCELADA, número
 sai/entra no título do Omie, retenções regravadas quando for o caso.
 

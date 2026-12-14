@@ -65,6 +65,8 @@ def processar_mensagem(telefone: str, texto: str):
         _processar_cpf(telefone, texto_orig)
     elif estado == 'AGUARDANDO_COMPETENCIA':
         _processar_competencia(telefone, texto_orig, sess)
+    elif estado == 'AGUARDANDO_PARCELA_13':
+        _processar_parcela_13(telefone, texto_orig, sess)
     elif estado == 'MENU_PRINCIPAL':
         _processar_menu(telefone, texto_norm, sess)
     else:
@@ -176,6 +178,13 @@ def _processar_competencia(telefone: str, texto: str, sess: dict):
         _iniciar_fluxo(telefone)
         return
 
+    # O 13º é perguntado ANTES do mês: "13/2026" o parser do mês recusa.
+    from . import decimo_terceiro
+    pedido_13 = decimo_terceiro.parsear(texto)
+    if pedido_13:
+        _decimo_terceiro(telefone, colaborador, decimo_terceiro.resolver(pedido_13))
+        return
+
     from .paystub import parsear_competencia
     resultado = parsear_competencia(texto)
 
@@ -200,3 +209,44 @@ def _processar_competencia(telefone: str, texto: str, sess: dict):
         args=(telefone, colaborador, ano, mes),
         daemon=True,
     ).start()
+
+
+# ---------------------------------------------------------------------------
+# O 13º SALÁRIO (01/12/2026) — a decisão é do `decimo_terceiro`, comum aos
+# dois robôs; aqui só a conversa do WhatsApp.
+# ---------------------------------------------------------------------------
+def _decimo_terceiro(telefone: str, colaborador: dict, decisao: dict):
+    from . import decimo_terceiro
+    if decisao['acao'] == 'responder':
+        session.atualizar_session(telefone, estado='MENU_PRINCIPAL')
+        zapi_sender.enviar_texto(telefone, decisao['texto'])
+        return
+    if decisao['acao'] == 'perguntar':
+        session.atualizar_session(telefone, estado='AGUARDANDO_PARCELA_13',
+                                  dados_extra={'ano_13': decisao['ano'], 'opcoes_13': decisao['opcoes']})
+        zapi_sender.enviar_texto(telefone, decisao['texto'])
+        return
+    session.atualizar_session(telefone, estado='MENU_PRINCIPAL')
+    zapi_sender.enviar_texto(telefone, decimo_terceiro.aguarde(decisao['ano'], decisao['parcela']))
+    threading.Thread(
+        target=intent_contracheque.entregar_13_em_background,
+        args=(telefone, colaborador, decisao['ano'], decisao['parcela'], decisao['arquivo']),
+        daemon=True,
+    ).start()
+
+
+def _processar_parcela_13(telefone: str, texto: str, sess: dict):
+    from . import decimo_terceiro
+    dados = sess.get('dados', {})
+    colaborador = dados.get('colaborador')
+    if not colaborador:
+        session.destruir_session(telefone)
+        _iniciar_fluxo(telefone)
+        return
+    opcoes, ano = dados.get('opcoes_13') or {}, dados.get('ano_13')
+    parcela = decimo_terceiro.parsear_parcela(texto)
+    if parcela not in opcoes:
+        zapi_sender.enviar_texto(telefone, decimo_terceiro.pergunta_da_parcela(ano, opcoes))
+        return
+    _decimo_terceiro(telefone, colaborador,
+                     {'acao': 'entregar', 'ano': ano, 'parcela': parcela, 'arquivo': opcoes[parcela]})

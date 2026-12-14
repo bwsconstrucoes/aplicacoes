@@ -188,6 +188,8 @@ class Dia:
     batidas: int = 0
     situacao: str = "OK"            # OK | FALTA | FALTA_PARCIAL | ABONADO | DESCANSO | SEM_ESCALA
     alertas: list = field(default_factory=list)
+    # as batidas que o cálculo NÃO usou, para a tela mostrar riscadas (30/11/2026): [(minuto, por quê)]
+    desconsideradas: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -228,13 +230,27 @@ def sem_repetidas(marcas: list[int], janela: int = BATIDA_REPETIDA_MIN) -> tuple
     intervalo e o dia inteiro saía errado. A marcação continua no registro — o
     ponto eletrônico não pode impedir nem apagar marcação (Portaria 671); só o
     cálculo a desconsidera, e o dia ganha o aviso BATIDA_REPETIDA. Devolve
-    (marcas que contam, quantas ficaram de fora)."""
+    (marcas que contam, quantas ficaram de fora).
+
+    O INTERVALO CURTO NÃO É REPETIDA (30/11/2026, o dono: "a pessoa praticamente não tirou o almoço (…) bateu com um
+    intervalo de 5 minutos (…) está considerando batida repetida"): 07:00, 12:00, 12:05, 17:00 perdia o 12:05 e o
+    dia virava "batida faltando". A posição decide: com o número de batidas PAR, a diferença curta entre a SAÍDA de
+    um par e a ENTRADA do seguinte (a 2ª e a 3ª, a 4ª e a 5ª…) é intervalo — as duas contam, e o aviso de intervalo
+    curto avisa o DP. A diferença curta DENTRO de um par (a 1ª e a 2ª: um "período" de menos de 10 min) é toque
+    repetido, como antes."""
+    em_ordem = sorted(marcas)
+    curtas = [i for i in range(len(em_ordem) - 1) if em_ordem[i + 1] - em_ordem[i] < janela]
+    if curtas and len(em_ordem) % 2 == 0 and all(i % 2 == 1 for i in curtas):
+        return em_ordem, 0
     contam: list[int] = []
     for m in sorted(marcas):
         if contam and m - contam[-1] < janela:
             continue
         contam.append(m)
     return contam, len(marcas) - len(contam)
+
+
+PLANTAO_DO_DIA_ANTES_DA_NOITE_MIN = 4 * 60     # a 1ª batida 4 h ou mais antes da noite: é um plantão do dia
 
 
 def sem_batidas_no_meio_da_noite(marcas: list[int], periodos: list[tuple[int, int]],
@@ -251,6 +267,12 @@ def sem_batidas_no_meio_da_noite(marcas: list[int], periodos: list[tuple[int, in
     else:
         noite = escala.tipo == "CICLO_12X36" and bool(escala.periodo_ciclo) and escala.periodo_ciclo[1] > 1440
     if not noite:
+        return marcas, 0
+    # O PLANTÃO DO DIA EMENDADO NA NOITE (30/11/2026): o dia que começa de manhã, horas antes da noite (06:00, 17:43,
+    # 18:04 e 06:00 do dia seguinte), são dois turnos — a saída e a volta entre eles contam. A regra acima é para a
+    # batida no MEIO da noite, não para o plantão diurno que vem antes dela.
+    inicio_da_noite = periodos[0][0] if periodos else escala.periodo_ciclo[0]
+    if marcas[0] <= inicio_da_noite - PLANTAO_DO_DIA_ANTES_DA_NOITE_MIN:
         return marcas, 0
     return [marcas[0], marcas[-1]], len(marcas) - 2
 
@@ -312,6 +334,34 @@ def pares_comprovados(marcas: list[int], periodos: list[tuple[int, int]]) -> Opt
     return pares_em_sequencia
 
 
+def sem_a_batida_a_mais(marcas: list[int], periodos: list[tuple[int, int]]) -> tuple[list[int], Optional[int]]:
+    """PURA. A BATIDA A MAIS (30/11/2026, o dono: "a pessoa fez uma batida a mais (…) o sistema está considerando
+    falta parcial e reduzindo as horas quando, na verdade, a pessoa trabalhou normal"). Com UMA batida além das
+    previstas (5 numa escala de 4), sai a do MEIO que deixa o dia mais perto da escala — 06:54 12:02 13:00 16:19 17:01
+    perde o 16:19; 06:40 12:00 12:41 12:58 17:15 perde o 12:41 (o 12:58 é a volta). A primeira entrada e a ÚLTIMA
+    saída ficam sempre: com a saída dupla, vale a mais tarde ("cuidado só nas situações que geram extra, quando a
+    batida dupla for na saída, vamos considerar a mais tarde"). (marcas que contam, a descartada ou None)."""
+    esperadas = [m for p in periodos for m in p]
+    if len(periodos) < 2 or len(marcas) != len(esperadas) + 1:
+        return marcas, None
+    meio_esperado = esperadas[1:-1]
+    melhor = min(range(1, len(marcas) - 1),
+                 key=lambda i: (sum(abs(m - e) for m, e in zip(marcas[1:i] + marcas[i + 1:-1], meio_esperado)), -i))
+    return marcas[:melhor] + marcas[melhor + 1:], marcas[melhor]
+
+
+def _faltando_nas(todas: list[int], usadas: list[int]) -> list[int]:
+    """PURA. As de `todas` que não estão em `usadas` (contando repetidas)."""
+    resto = list(usadas)
+    fora = []
+    for m in todas:
+        if m in resto:
+            resto.remove(m)
+        else:
+            fora.append(m)
+    return fora
+
+
 def _comprovado(pares: list[tuple[int, int]], periodos: list[tuple[int, int]]) -> int:
     """PURA. O tempo dos pares DENTRO dos períodos da escala (a falta parcial não ganha extra), com a
     tolerância de 5 min de cada batida (art. 58, §1º) puxando-a para o horário previsto."""
@@ -333,17 +383,27 @@ def apurar_dia(dia: dt.date, escala: Optional[Escala], batidas: list[dt.datetime
     """Apura um dia. `batidas` são as marcações VÁLIDAS (ou ajustadas) cuja
     `data_referencia` é este dia, com fuso."""
     r = Dia(data=dia, feriado=feriado, batidas=len(batidas))
-    marcas, repetidas = sem_repetidas([minutos_desde(dia, b) for b in batidas])
+    todas = sorted(minutos_desde(dia, b) for b in batidas)
+    marcas, repetidas = sem_repetidas(todas)
     if repetidas:
         r.alertas.append("BATIDA_REPETIDA")
+        r.desconsideradas += [(m, "batida repetida (menos de 10 min da anterior) — contou uma vez")
+                              for m in _faltando_nas(todas, marcas)]
     periodos = [] if escala is None else escala.periodos(dia)
     if feriado and periodos and escala.tipo == "CICLO_12X36":
         r.feriado_compensado = True             # 12x36: o feriado já é compensado na escala (art. 59-A)
     elif feriado:
         periodos = []
+    antes_da_noite = list(marcas)
     marcas, no_meio = sem_batidas_no_meio_da_noite(marcas, periodos, escala)
     if no_meio:
         r.alertas.append("BATIDA_NO_MEIO_DO_TURNO")
+        r.desconsideradas += [(m, "no meio do turno da noite — não contou como saída")
+                              for m in _faltando_nas(antes_da_noite, marcas)]
+    marcas, a_mais = sem_a_batida_a_mais(marcas, periodos)
+    if a_mais is not None:
+        r.alertas.append("BATIDA_A_MAIS")
+        r.desconsideradas.append((a_mais, "batida a mais — desconsiderada; as outras batem com a escala"))
     if intervalo_pre_assinalado:
         marcas = completar_pre_assinalado(marcas, periodos)
     r.previsto = sum(max(0, s - e) for e, s in periodos)

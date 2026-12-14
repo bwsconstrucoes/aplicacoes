@@ -295,3 +295,73 @@ def test_o_mapa_conta_quem_bateu_em_cada_obra(app, mundo, banco):
     assert r["pontos"] == [{"lat": -3.731, "lon": -38.521, "fora": True, "obra": "PG-A", "data": seg.isoformat()}]
     assert "_ids" not in dp.post("/erp/api/ponto/quadro", json={"de": seg.isoformat()}).get_json()
     assert como(app, mundo["fin"]).post("/erp/api/ponto/quadro/mapa", json={"de": seg.isoformat()}).status_code == 403
+
+
+def test_incluir_a_saida_e_a_volta_do_intervalo_de_uma_vez(app, mundo):
+    """01/12/2026, o dono: "no Quadro, em incluir batida, precisa permitir bater saída e volta do intervalo" — entram as
+    do almoço que faltam pela escala de cada um: as duas, ou só a que falta."""
+    from tests.test_ponto_gestao_banco import dia_util
+    seg = _segunda_passada()
+    ter = dia_util(seg, 1)
+    for h in ((7, 0), (17, 0)):                                   # só entrada e saída: faltam as duas do almoço
+        bater_via_chave(app, CPF_JOAO, local(seg, *h))
+    for h in ((7, 0), (11, 0), (17, 0)):                          # falta só a volta
+        bater_via_chave(app, CPF_JOAO, local(ter, *h))
+    dp = como(app, mundo["dp"])
+    itens = [{"colaborador_id": mundo["joao"], "data": seg.isoformat()}, {"colaborador_id": mundo["joao"], "data": ter.isoformat()}]
+    motivo = "almoço pré-assinalado — esqueceram de bater o intervalo"
+    assert dp.post("/erp/api/ponto/quadro/incluir", json={"itens": itens, "rotulo": "INTERVALO", "hora": "12:00",
+                                                          "motivo": motivo}).status_code == 400
+    r = dp.post("/erp/api/ponto/quadro/incluir", json={"itens": itens, "rotulo": "INTERVALO", "motivo": motivo}).get_json()
+    assert r["feitas"] == 2, r
+    por_dia = {x["data"]: x for x in r["resultados"]}
+    assert por_dia[seg.isoformat()]["batidas"] == 2 and por_dia[ter.isoformat()]["batidas"] == 1
+    q = _quadro(dp, seg, ter, busca="joão")
+    assert all(len(l["batidas"]) == 4 and "COMPLETO" in l["etiquetas"] for l in q["linhas"])
+    # de novo: nada falta no intervalo
+    r2 = dp.post("/erp/api/ponto/quadro/incluir", json={"itens": itens, "rotulo": "INTERVALO", "motivo": motivo}).get_json()
+    assert r2["feitas"] == 0 and "não falta batida do intervalo" in r2["resultados"][0]["erro"]
+
+
+def test_incluir_as_batidas_escolhidas_no_quadro_do_calendario(app, mundo):
+    """01/12/2026, o dono: marcar no calendário os dias em laranja, ver num quadro cada pessoa e dia, a batida que falta
+    com o horário da escala, desmarcar o que não quer, trocar a hora e incluir tudo de uma vez."""
+    from tests.test_ponto_gestao_banco import dia_util
+    seg = _segunda_passada()
+    ter = dia_util(seg, 1)
+    for h in ((7, 0), (11, 0), (17, 0)):                          # falta a volta (12:00 na escala do mundo)
+        bater_via_chave(app, CPF_JOAO, local(seg, *h))
+    for h in ((7, 0), (17, 0)):                                   # faltam as duas do almoço
+        bater_via_chave(app, CPF_JOAO, local(ter, *h))
+    dp = como(app, mundo["dp"])
+    itens = [{"colaborador_id": mundo["joao"], "data": seg.isoformat()}, {"colaborador_id": mundo["joao"], "data": ter.isoformat()}]
+    assert como(app, mundo["fin"]).post("/erp/api/ponto/quadro/faltando", json={"itens": itens}).status_code == 403
+    lido = {x["data"]: x for x in dp.post("/erp/api/ponto/quadro/faltando", json={"itens": itens}).get_json()["itens"]}
+    assert [b["hora"] for b in lido[seg.isoformat()]["batidas"]] == ["07:00", "11:00", "17:00"]
+    assert [f["rotulo"] for f in lido[seg.isoformat()]["faltando"]] == ["Volta do intervalo"]
+    assert [f["rotulo"] for f in lido[ter.isoformat()]["faltando"]] == ["Saída para o intervalo", "Volta do intervalo"]
+    volta = lido[seg.isoformat()]["faltando"][0]["hora"]
+    motivo = "esqueceu de bater — conferido no fechamento"
+    # sem motivo, ou com a hora ilegível: não
+    assert dp.post("/erp/api/ponto/quadro/incluir-escolhidas", json={"itens": itens, "motivo": "x"}).status_code == 400
+    ruim = dp.post("/erp/api/ponto/quadro/incluir-escolhidas", json={"motivo": motivo, "itens": [
+        {**itens[0], "batidas": [{"rotulo": "Volta do intervalo", "hora": "25:99"}]}]}).get_json()
+    assert ruim["feitas"] == 0 and "hora ilegível" in ruim["resultados"][0]["erro"]
+    # a segunda: só a saída, com a hora trocada (a volta desmarcada)
+    r = dp.post("/erp/api/ponto/quadro/incluir-escolhidas", json={"motivo": motivo, "itens": [
+        {**itens[0], "batidas": [{"rotulo": "Volta do intervalo", "hora": volta}]},
+        {**itens[1], "batidas": [{"rotulo": "Saída para o intervalo", "hora": "11:10"}]}]}).get_json()
+    assert r["feitas"] == 2 and r["batidas"] == 2, r
+    depois = {x["data"]: x for x in dp.post("/erp/api/ponto/quadro/faltando", json={"itens": itens}).get_json()["itens"]}
+    assert depois[seg.isoformat()]["faltando"] == []
+    assert "11:10" in [b["hora"] for b in depois[ter.isoformat()]["batidas"]]
+    assert [f["rotulo"] for f in depois[ter.isoformat()]["faltando"]] == ["Volta do intervalo"]
+    # nada marcado no dia: recusado com o porquê
+    nada = dp.post("/erp/api/ponto/quadro/incluir-escolhidas", json={"motivo": motivo, "itens": [{**itens[1], "batidas": []}]}).get_json()
+    assert nada["feitas"] == 0 and "nenhuma batida marcada" in nada["resultados"][0]["erro"]
+    # o dia sem batida nenhuma também, quando quem lança escolhe as batidas ("permitir selecionar qualquer dia")
+    qua = dia_util(seg, 2)
+    vazio = dp.post("/erp/api/ponto/quadro/incluir-escolhidas", json={"motivo": motivo, "itens": [
+        {"colaborador_id": mundo["joao"], "data": qua.isoformat(),
+         "batidas": [{"rotulo": "Entrada", "hora": "07:00"}, {"rotulo": "Saída", "hora": "16:00"}]}]}).get_json()
+    assert vazio["feitas"] == 1 and vazio["batidas"] == 2, vazio

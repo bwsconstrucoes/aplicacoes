@@ -180,7 +180,9 @@ NAO_APROVEITADAS = {
 # agora são lidos. A frase "nenhuma planilha traz" vinha da planilha de
 # DIÁRIOS, onde vêm vazios mesmo; nunca tinha sido conferida contra esta.
 SO_NO_CADASTRO = [
-    ("crea_obra", "CREA"),
+    # ⚑ `rt_registro` desde 08/12/2026: o campo antigo `crea_obra` saiu da
+    # tela quando os dois lados da folha ganharam os mesmos quatro campos.
+    ("rt_registro", "Registro do responsável técnico"),
     ("data_ordem_servico", "Data da ordem de serviço"),
 ]
 

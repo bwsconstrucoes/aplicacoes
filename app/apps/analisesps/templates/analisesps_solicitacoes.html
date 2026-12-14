@@ -21,6 +21,13 @@
     <div class="kpi-valor">{{ resumo.total_pagar|moeda }}</div>
     <div class="kpi-sub">{{ '{:,}'.format(resumo.quantidade_pagar)|replace(',', '.') }} SP(s) com status Pagar</div>
   </div>
+  {# SOLTAR COMPROVANTES NA LINHA DOS NÚMEROS (07/12/2026) — não uma faixa a mais em cima. #}
+  {% if pode_operar %}
+    <div class="kpi estatico kpi-soltar so-computador">
+      <div class="kpi-rotulo">Mandar para a baixa</div>
+      {% with classe='solta-no-kpi' %}{% include "_soltar_comprovantes.html" %}{% endwith %}
+    </div>
+  {% endif %}
 </div>
 
 {% with origem='solicitacoes', com_pgt=true %}

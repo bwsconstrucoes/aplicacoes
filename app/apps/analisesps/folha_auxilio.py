@@ -55,6 +55,11 @@ CENTAVO = Decimal("0.01")
 # As modalidades que o cadastro usa, como a planilha as escreve. A comparação é
 # sem acento e sem caixa — o cadastro é digitado por gente.
 MODO_FIXO = "mes"                    # "Mês": valor fechado, não conta dia
+# ⚑ 04/12/2026 (feito pelo chat de Pessoal e DP, a pedido do dono): no ERP o
+# "Mês" passou a se chamar "Valor Único Mensal" — *"ela gera confusão, porque a
+# gente tem a outra que é mensal"*. É a MESMA modalidade (valor fechado); as
+# duas palavras valem, porque o que já foi guardado aqui veio com "Mês".
+MODOS_FIXOS = (MODO_FIXO, "valor unico mensal")
 MODO_MENSAL = "mensal"               # alimentação: dias do mês − 3; transporte: fixo
 MODO_SEG_SEX = "segunda a sexta"
 MODO_SEG_QUI = "segunda a quinta"
@@ -121,7 +126,7 @@ def valor_fechado(modo: str, tipo: str = "") -> bool:
     por ~27. Na alimentação a regra da planilha continua (lá "Mês" e "Mensal"
     convivem e são coisas diferentes)."""
     limpo = _sem_acento(modo)
-    return limpo == MODO_FIXO or (tipo == TRANSPORTE and limpo == MODO_MENSAL)
+    return limpo in MODOS_FIXOS or (tipo == TRANSPORTE and limpo == MODO_MENSAL)
 
 
 def dias_da_modalidade(modo: str, inicio, fim, tipo: str = "") -> tuple:

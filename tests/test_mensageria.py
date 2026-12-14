@@ -187,7 +187,11 @@ def test_todo_tipo_do_catalogo_tem_nome_modulo_e_politica_valida():
 # AINDA NÃO TEM ACESSO NENHUM. Se tivesse Telegram ligado ao cadastro, já
 # estaria dentro do sistema. O código só serve se chegar no WhatsApp do
 # telefone que está na ficha dela.
-DO_ERP_NO_WHATSAPP = {"erp.dp_devolucao", "erp.dp_pedido", "erp.codigo_portal"}
+DO_ERP_NO_WHATSAPP = {"erp.dp_devolucao", "erp.dp_pedido", "erp.codigo_portal",
+                      # 27/11/2026: o contrato vai para o EMPREITEIRO, que é de
+                      # fora e não tem o Telegram do bot. Decisão do dono:
+                      # "vai ser o WhatsApp mesmo".
+                      "erp.contrato_assinatura"}
 
 
 def test_ponto_nasce_liberado_no_whatsapp_e_o_resto_so_telegram():
@@ -335,8 +339,12 @@ class TestEncaixeNoErp:
 
     def test_o_menu_ganhou_o_modulo_e_toda_aba_exige_ver_mensagens(self):
         assert any(m["chave"] == "mensagens" for m in routes.MODULOS)
-        for _, _, endpoint in gestao.ABAS:
-            assert routes._REGISTRO_PERMISSOES[endpoint]["GET"] == "ver_mensagens"
+        for aba, _, endpoint in gestao.ABAS:
+            # A aba da ponte do WhatsApp (13/12/2026) é a exceção, de propósito:
+            # mostra os números conectados (o pessoal do dono entre eles), então
+            # nem abrir é para quem só acompanha os envios.
+            esperado = "configurar_mensagens" if aba == "msg_ponte" else "ver_mensagens"
+            assert routes._REGISTRO_PERMISSOES[endpoint]["GET"] == esperado
         mapa = routes._REGISTRO_PERMISSOES
         assert mapa["erp.mensagens_api_politica"]["POST"] == "configurar_mensagens"
         assert mapa["erp.mensagens_api_parametros"]["POST"] == "configurar_mensagens"

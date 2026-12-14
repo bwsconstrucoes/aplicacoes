@@ -691,3 +691,74 @@ def marcar_nas_linhas(linhas, pessoa: str) -> None:
         return
     for linha in linhas:
         linha["no_lote"] = onde.get(str(linha.get("id") or ""))
+
+
+# ---------------------------------------------------------------------------
+# MANDAR SPs DO MEU LOTE PARA O LOTE DE OUTRA PESSOA (03/12/2026)
+#
+# O dono: *"quando eu estivesse no lote, eu queria encaminhar o lote para um outro
+# usuário do sistema (…) selecionaria o lote, aí um botão para encaminhar para outro
+# usuário, aí listaria os usuários e selecionaria e enviaria."*
+#
+# As marcadas entram NO TOPO do lote da outra pessoa, num grupo que diz quem mandou
+# e quando — ela abre o Lote e vê. É uma CÓPIA: o meu lote fica como está, a não ser
+# que se peça para tirar. Não mexe em nada da SP (planilha, Pipefy).
+#
+# O nome na tela é "Enviar a outro usuário", e não "Encaminhar": "Encaminhar" já é o
+# do WhatsApp, na mesma barra.
+# ---------------------------------------------------------------------------
+def destinatarios(pessoa_atual: str) -> list[dict]:
+    """Quem pode receber: cadastrado, ativo, com a tela do Lote (ou mestre), e não eu.
+    `[{"chave", "nome"}]`, em ordem de nome. A chave é a mesma que guarda o lote."""
+    from . import auth, usuarios
+    vistos, saida = set(), []
+    for u in usuarios.listar():
+        if not u.get("ativo") or not (u.get("mestre") or "lote" in (u.get("telas") or [])):
+            continue
+        nome = auth.limpar_nome(u.get("nome") or u.get("usuario") or "")
+        chave = auth.chave_pessoa(nome)
+        if not chave or chave == pessoa_atual or chave in vistos:
+            continue
+        vistos.add(chave)
+        saida.append({"chave": chave, "nome": nome})
+    return sorted(saida, key=lambda d: d["nome"].lower())
+
+
+def enviar_a_outro(ids, para: str, quem: str, pessoa_atual: str,
+                   tirar_do_meu: bool = False) -> dict:
+    """Põe `ids` no topo do lote de `para`, num grupo "Enviado por <quem> em <quando>".
+    `para` tem de estar em `destinatarios` (a lista que a tela mostrou).
+
+    SEM `ids` (07/12/2026), vai O LOTE INTEIRO, com os grupos e os títulos dele — o
+    dono: *"às vezes eu tenho um lote e eu quero compartilhar com outro usuário. Aí um
+    botão compartilhar (…) a pessoa recebe aquelas informações."* Cada grupo chega com
+    "(de <quem>, <quando>)" no título."""
+    from .horario import agora
+    ids = [i for i in dict.fromkeys(str(i).strip() for i in ids or []) if i.isdigit()]
+    alvo = next((d for d in destinatarios(pessoa_atual) if d["chave"] == para), None)
+    if alvo is None:
+        raise ValueError("Escolha a pessoa na lista.")
+    quando = agora().strftime("%d/%m às %H:%M")
+    dela = ler(para)["conteudo"]
+    tirados = 0
+    if ids:
+        titulo = f"Enviado por {quem or 'alguém'} em {quando}"
+        conteudo, titulo = acrescentar_grupo(dela, ids, titulo)
+        quantas, grupos = len(ids), 1
+    else:
+        meus = [g for g in separar_grupos(ler(pessoa_atual)["conteudo"]) if g["ids"]]
+        if not meus:
+            raise ValueError("O seu lote está vazio — não há o que compartilhar.")
+        conteudo = dela
+        for g in reversed(meus):        # ao contrário: o primeiro grupo fica no topo
+            titulo = f"{g['titulo'] or 'Lote'} (de {quem or 'alguém'}, {quando})"
+            conteudo, _ = acrescentar_grupo(conteudo, g["ids"], titulo)
+        ids = [i for g in meus for i in g["ids"]]
+        quantas, grupos = len(ids), len(meus)
+        titulo = f"{grupos} grupo(s), com \"(de {quem or 'alguém'}, {quando})\" no título"
+    salvar(conteudo, quem, para)
+    if tirar_do_meu:
+        meu, tirados = remover_ids(ler(pessoa_atual)["conteudo"], ids)
+        salvar(meu, quem, pessoa_atual)
+    return {"para": alvo["nome"], "quantas": quantas, "grupos": grupos,
+            "titulo": titulo, "tirados": tirados}

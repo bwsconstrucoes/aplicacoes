@@ -66,3 +66,33 @@ def test_a_declaracao_e_o_abono_que_o_dp_escolhe(app, mundo):
                 "data_inicio": qui.isoformat(), "hora_inicio": "14:00", "hora_fim": "15:30", "abono": "PERIODO",
                 "aprovar_ja": True})
     assert r.status_code == 201 and r.get_json()["ocorrencia"]["status"] == "APROVADA", r.get_json()
+
+
+def test_corrigir_o_abono_da_declaracao_ja_aprovada(app, mundo):
+    """01/12/2026, o dono: "como corrijo esse abono? foi feito só de algumas horas e deveria ser o dia todo" — o abono a
+    mais pelo Quadro esbarrava em "já existe um pedido para esses dias". "O que falta no dia" cobre o débito sem que o
+    trabalhado vire extra; a troca fica no pedido."""
+    from tests.test_ponto_gestao_banco import CPF_MARIA, bater_via_chave, local
+    dp = como(app, mundo["dp"])
+    seg = _segunda_passada()
+    o = _declaracao(dp, mundo, seg).get_json()["ocorrencia"]               # 08:00 às 10:00
+    assert dp.post(f"/erp/api/ponto/afastamentos/{o['id']}/etapa-dp", json={"aprovar": True, "abono": "PERIODO"}).status_code == 200
+    for h in (10, 12, 13, 17):                                             # chegou às 10, almoço, saiu às 17
+        bater_via_chave(app, CPF_MARIA, local(seg, h, 0), obra="PG-B")
+    antes = _dia(seg, mundo)
+    assert antes["debito"] > 0 and antes["trabalhado"] > 0
+    url = f"/erp/api/ponto/ocorrencias/{o['id']}/corrigir-abono"
+    assert como(app, mundo["sup"]).post(url, json={"abono": "O_QUE_FALTA", "motivo": "a declaração cobre a manhã"}).status_code in (403, 404)
+    assert dp.post(url, json={"abono": "O_QUE_FALTA", "motivo": "curto"}).status_code == 400
+    r = dp.post(url, json={"abono": "O_QUE_FALTA", "motivo": "a declaração cobre a manhã inteira — abonar o que falta"})
+    assert r.status_code == 200, r.get_json()
+    p = r.get_json()["pedido"]
+    assert p["subtipo"] == "DECL_HORAS" and p["alteracoes"][-1]["campo"] == "abono"
+    assert p["alteracoes"][-1]["de"] == "só o período" and p["alteracoes"][-1]["para"].endswith("00")
+    depois = _dia(seg, mundo)
+    assert depois["debito"] == 0 and depois["extra"] == 0 and depois["trabalhado"] == antes["trabalhado"]
+    # de novo, a mesma escolha: o dia já não deve nada
+    assert dp.post(url, json={"abono": "O_QUE_FALTA", "motivo": "conferindo de novo o abono do dia"}).status_code == 400
+    # e o dia todo, se for o caso, também se escolhe
+    assert dp.post(url, json={"abono": "TOTAL", "motivo": "o DP decidiu abonar o dia inteiro"}).status_code == 200
+    assert _dia(seg, mundo)["situacao"] == "ABONADO"

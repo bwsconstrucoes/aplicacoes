@@ -147,13 +147,19 @@ class ErroDaGeracao(RuntimeError):
 # A COMPLEMENTAR DAS DIÁRIAS (11/11/2026; `diaristas_complementar`): "diaria_c1",
 # "diaria_c2"… — a mesma família da "diaria" para natureza, carteira e Pipefy.
 _DIARIA_COMPLEMENTAR = re.compile(r"diaria_c(\d+)")
+# A COMPLEMENTAR DO AUXÍLIO (09/12/2026; `auxilio_complementar`): "transporte_c1",
+# "alimentacao_c2"… — a mesma família da verba de origem.
+_AUXILIO_COMPLEMENTAR = re.compile(r"(alimentacao|transporte)_c(\d+)")
 
 
 def verba_base(verba: str) -> str:
     """A verba que decide natureza, carteira e grupo: sem a empresa
     (`empresa_da_folha`) e com a complementar das diárias virando "diaria"."""
     v = str(verba or "").strip().lower().split(".", 1)[0]
-    return "diaria" if _DIARIA_COMPLEMENTAR.fullmatch(v) else v
+    if _DIARIA_COMPLEMENTAR.fullmatch(v):
+        return "diaria"
+    achado = _AUXILIO_COMPLEMENTAR.fullmatch(v)
+    return achado.group(1) if achado else v
 
 
 def rotulo_da_verba(verba: str) -> str:
@@ -167,6 +173,9 @@ def rotulo_da_verba(verba: str) -> str:
     achado = _DIARIA_COMPLEMENTAR.fullmatch(verba)
     if achado:
         return f"Diárias complementar {achado.group(1)}"
+    achado = _AUXILIO_COMPLEMENTAR.fullmatch(verba)
+    if achado:
+        return f"{ROTULO_DA_VERBA[achado.group(1)]} complementar {achado.group(2)}"
     if verba.startswith("complementar"):
         # A folha complementar (10/11/2026): "complementar1" → "Folha complementar 1".
         return ("Folha complementar " + verba[len("complementar"):]).strip()
@@ -561,8 +570,9 @@ def nome_do_arquivo(lote, ano: int, mes: int, tipo: str) -> str:
         # o dia e a hora da geração, para um arquivo não se confundir com outro.
         from .horario import agora
         partes[1] = agora().strftime("%d-%m-%Y %Hh%M")
+    from .folha_sintetica import ROTULO_CURTO_DO_DECIMO
     rotulo_tipo = {"quinzena": "Quinzena", "fim_de_mes": "Fim de mes",
-                   "dc": "", "avulso": ""}.get(str(tipo or ""), str(tipo or ""))
+                   "dc": "", "avulso": "", **ROTULO_CURTO_DO_DECIMO}.get(str(tipo or ""), str(tipo or ""))
     if rotulo_tipo:
         partes.append(rotulo_tipo)
     verbas = [rotulo_da_verba(v) for v in (lote.get("verbas") or [])]
@@ -644,8 +654,10 @@ def analise_xlsx(lotes, pessoas=None, ano: int = 0, mes: int = 0,
     aba = planilha.active
     aba.title = "Resumo"
     competencia = f"{int(mes or 0):02d}/{int(ano or 0)}"
+    from .folha_sintetica import ROTULO_DO_DECIMO
     rotulo_tipo = {"quinzena": "Quinzena (dias 1 a 15)",
-                   "fim_de_mes": "Fim de mês (16 ao último dia)"}.get(
+                   "fim_de_mes": "Fim de mês (16 ao último dia)",
+                   **ROTULO_DO_DECIMO}.get(
                        str(tipo or ""), str(tipo or ""))
     aba.append(["Competência", competencia])
     aba.append(["Pagamento", rotulo_tipo])
@@ -737,6 +749,14 @@ def analise_xlsx(lotes, pessoas=None, ano: int = 0, mes: int = 0,
                               rotulo_da_verba(item.get("verba")),
                               item.get("obra", ""), 0,
                               float(_dinheiro(item.get("valor"))), ""])
+
+    # ⚠️ NO 13º A COLUNA "DIAS" SAI (30/11/2026): o 13º é rateado em MESES (avos), e o
+    # fechamento guarda só a contagem de entradas — um mês do relatório anual conta
+    # 1, ao lado de dias reais. O número não explicava o valor. Os meses de cada obra
+    # estão no relatório da folha (`folha_relatorio`).
+    from .folha_sintetica import DECIMOS
+    if str(tipo or "") in DECIMOS:
+        gente.delete_cols(6)
 
     # --- RATEIO ------------------------------------------------------------
     # É o que vai no card: obra e percentual com sete casas, fechando 100%.

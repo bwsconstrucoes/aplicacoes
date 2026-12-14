@@ -116,7 +116,7 @@ def obra(sessao_real):
 @pytest.fixture
 def dia(sessao_real, obra, dono):
     quando = _ontem()
-    svc.salvar(sessao_real, obra, quando, {"relato": "Concretagem."}, dono)
+    svc.salvar(sessao_real, obra, quando, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "Concretagem."}, dono)
     sessao_real.flush()
     return quando
 
@@ -290,7 +290,7 @@ def test_medido_uma_vez_nao_se_pergunta_de_novo(sessao_real, obra, dia,
 def test_nao_mede_o_futuro(sessao_real, obra, dono, monkeypatch):
     """Previsão não é prova."""
     amanha = date.today() + timedelta(days=1)
-    svc.salvar(sessao_real, obra, amanha, {"relato": "a fazer"}, dono)
+    svc.salvar(sessao_real, obra, amanha, {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "a fazer"}, dono)
     sessao_real.flush()
     _servico_falso(monkeypatch, {"chuva_mm": 9.9})
     assert svc_clima.medir(sessao_real, obra, amanha) is None
@@ -303,7 +303,7 @@ def test_obra_sem_coordenada_nao_mede(sessao_real, dono, monkeypatch):
         VALUES ('SEMGPS', 'Obra sem coordenada', 'ATIVA', 'EM_EXECUCAO')
         RETURNING id""")).scalar()
     sessao_real.flush()
-    svc.salvar(sessao_real, oid, _ontem(), {"relato": "x"}, dono)
+    svc.salvar(sessao_real, oid, _ontem(), {"tempo_manha": "BOM", "tempo_tarde": "BOM", "relato": "x"}, dono)
     sessao_real.flush()
     _servico_falso(monkeypatch, {"chuva_mm": 9.9})
     assert svc_clima.medir(sessao_real, oid, _ontem()) is None

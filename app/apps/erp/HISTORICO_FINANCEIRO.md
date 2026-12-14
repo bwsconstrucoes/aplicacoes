@@ -37,8 +37,986 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-Nada registrado nesta área desde a divisão dos chats (18/11/2026). O que estava
-pendente até então está em `HISTORICO.md`, na seção "PENDENTE AGORA".
+### 14/12/2026 — A CONTA DE ACERTO COM O PARCEIRO — ✔ PUBLICADO em 14/12 (migração 149: apertar o botão)
+
+**O pedido, nas palavras dele:** *"Essa conta de distribuição a gente não vai ligar no ERP. E vai só
+utilizar essa conta de acerto com o parceiro em situações bem específicas. Até porque o que ficou para
+trás ficou."*
+
+**O que é:** um TIPO de conta, dentro do mesmo cadastro (Configurações › Contas bancárias › "+ Nova
+conta" › Tipo de conta). Não é banco: não tem banco, agência, conta, Pix nem "copiar dados", e **não
+aparece na escolha de conta da conciliação** (não tem extrato). Aparece, sim, na escolha de conta para
+pagar — é por ela que se registra que o PARCEIRO pagou uma conta da BWS do bolso dele.
+
+- O que o parceiro pagou **sai** dela (pagamento normal da SP, com fornecedor e rateio por obra).
+- O que a BWS devolveu **entra** nela (transferência da conta do banco para a de acerto; a perna do
+  banco se concilia normalmente no extrato do banco).
+- **"Ver acerto"** mostra pago pelo parceiro, devolvido, quanto falta devolver, o total **por obra**
+  (o pagamento se reparte pelo rateio do título) e os lançamentos com saldo corrido.
+
+**Decisões:**
+- **Uma conta por parceiro, não por obra** — ele disse que o parceiro pode pagar coisa de uma obra ou
+  de várias; a obra mora em cada lançamento.
+- A coluna `tipo` **não entrou no modelo do ORM**: é lida por SQL, conferindo se a 149 já rodou. O
+  código sobe antes do botão, e `ContaBancaria` é lido por meio sistema.
+- O parceiro pode ser ligado a um cadastro de fornecedor (`parceiro_fornecedor_id`), mas **a tela
+  ainda não oferece esse campo** (não há um seletor de fornecedor reaproveitável na tela de
+  configurações); por ora o nome dele vai na descrição. A regra e o extrato já aceitam.
+
+**O que ficou de fora, de propósito:** nada do passado é refeito (a "Distribuição" do OMIE continua
+desligada). Consequência que ele precisa saber: a SP1446742305 (Leonardo, R$ 2,1 mi) **fica pendente
+para sempre na sincronia**, porque 500 mil dela saíram pela Distribuição. Opção oferecida a ele, não
+construída: marcar a Distribuição como "conta histórica, não ligar" para a sincronia aceitar esses
+títulos só com as pernas das contas ligadas.
+
+**Custo:** o extrato faz 3 consultas ao banco por abertura; nenhuma ida à internet.
+
+### 13/12/2026 (noite, 8) — O DIAGNÓSTICO DA SICREDI LC, OBRAS DA CONTA, TARIFA NA BAIXA — ✔ PUBLICADO em 14/12 (sem migração)
+
+**O que o diagnóstico real mostrou** (o CSV que ele mandou, depois das correções de hoje):
+
+- Os cerca de 160 avisos viraram 3 casos: 1 pagamento por outra conta, 1 diferença de R$ 13 e 1 recebimento
+  sem obra. O resto era a contagem em dobro e a conta prevista.
+- Por obra, a Sicredi LC movimentou cerca de R$ 21 mi. ESCPE18, CRECHESUAPE, ESCPLANALTO e ESCALFREDAO
+  somam R$ 19,9 mi. A ESCGUARUJA, a quinta obra dela, tem R$ 191 mil. Mais oito obras somam cerca de R$ 20 mil.
+
+**O que ele respondeu**, e cada resposta virou uma regra:
+
+1. *"As obras que digo realmente são as 5 (PE18, Suape, Planalto, Alfredão e Guarujá). As demais é errado
+   (…) foi pago errado. Isso aí a gente precisa de destaque para depois ver como é que a gente faz essa
+   compensação."*
+   - O cartão "Obras que entram inteiras" virou **"Obras desta conta"**, com as mesmas regras, mais uma.
+   - **A regra nova:** o que a conta pagou para obra FORA da lista aparece no diagnóstico como
+     "Pago por esta conta para obra que NÃO é dela — a compensar". Vem por obra, com as SPs, e entra na planilha.
+   - No resumo por obra, essas obras levam a marca "não é obra desta conta".
+   - Lista vazia: nada se destaca.
+   - **Reusa a lista em vez de criar outra:** as obras da conta são as mesmas que ele quer fechar 100%.
+2. *"Esses R$ 13 a mais, na verdade foi tarifa (…) para pagamento de funcionário (SomaPay)."*
+   - Quando a baixa do OMIE passa do título em **até R$ 50**, a baixa fica com o valor do título.
+   - A diferença vira uma **movimentação TARIFA** (6.2.01), na mesma conta e no mesmo dia, na obra principal
+     do rateio do título. O extrato e a conferência continuam batendo.
+   - O vínculo é `TAR|…`, que a limpeza dos movimentos sem título não toca.
+   - Acima de R$ 50 continua sendo aviso, porque aí é pagamento em dobro, não tarifa.
+   - Só vale para conta a pagar. **O limite de R$ 50 foi escolha minha**, e ele pode mudar.
+3. *"Esse recebimento sem obra (…) tem que ficar tipo pendente."* Já está assim: ele está na lista
+   "Sem centro de custo" e não entra até a obra ser dita.
+4. **O título de R$ 2,1 mi (SP1446742305, Leonardo Arruda Costa):**
+   - **Os R$ 1.647.962,93 saídos da Sicredi LC são DEVOLUÇÃO ao parceiro**, feita em cerca de 5
+     transferências.
+   - **Os R$ 500 mil** foram pagos por ele "de outra forma". No OMIE, isso foi lançado pela conta improvisada
+     **"Distribuição"**, que ele chama de gambiarra e que foi usada em muitas situações diferentes.
+   - **A causa da confusão:** o parceiro pagou cerca de 40 contas da obra, e a devolução foi em 5
+     transferências que não casam com elas.
+   - **Proposta feita (NÃO construída, esperando o "pode" e duas respostas): conta de acerto com o parceiro.**
+     - Não é conta bancária: não tem extrato, não entra na conciliação nem no caixa.
+     - Uma conta por PARCEIRO, não por obra. Cada lançamento nela leva a sua obra pelo rateio, então serve a
+       uma ou a várias obras.
+     - O que ele pagou pela obra é saída dela, com fornecedor, categoria e obra de verdade.
+     - A devolução da BWS e o que ele recebeu em nome da obra são entradas.
+     - O saldo é o acerto: ele deve à obra, ou a obra deve a ele. As 40 contas e as 5 transferências não
+       precisam casar uma a uma, porque o saldo fecha.
+   - **Resposta dele (14/12):** o entendimento dos R$ 2,1 mi está certo. *"Essa conta de distribuição a
+     gente não vai ligar no ERP. E vai só utilizar essa conta de acerto com o parceiro em situações bem
+     específicas. Até porque o que ficou para trás ficou."*
+
+### 13/12/2026 (noite, 7) — O QUE DECIDE É A CONTA DA BAIXA, NÃO A PREVISTA — ✔ PUBLICADO em 13/12 (sem migração)
+
+**O pedido:** *"Uma coisa que não importa (…) o que importa é conta de baixa e/ou centro de custo,
+para todos os aspectos."*
+
+**O que mudou:**
+
+- **Título pago:** entra na sincronia da conta só se a conta de onde o dinheiro saiu (ou por onde
+  entrou) for ela. A conta *prevista* no título do OMIE (`id_conta_corrente`) deixou de valer para
+  isso; a regra está em `_da_conta`, que usa as linhas reais do `_pernas_reais`.
+  - **Antes:** um título previsto na Sicredi LC e pago por outra conta entrava e ficava pendente
+    ("pago pela conta X, não ligada").
+  - **Agora:** ele não é da Sicredi LC; vem só se a obra dele estiver em "obras inteiras".
+  - **O contrário também mudou:** título previsto em outra conta e pago pela Sicredi LC agora entra.
+- **Título sem nenhum pagamento:** também NÃO vem pela conta prevista. Ele explicou, no mesmo dia:
+  *"a conta prevista no OMIE está sempre a mesma conta, então ela vai dar uma informação errada."*
+  O aberto chega **pela obra**, em "obras inteiras".
+- **O aberto sem obra no OMIE não fica invisível.** Ele não chega por conta nenhuma (não tem baixa)
+  nem por obra (não tem departamento). Por isso aparece na lista "Sem centro de custo" de toda
+  sincronia. Depois que a obra é definida, ele entra pela sincronia que tem essa obra inteira: a
+  definição vale como rateio (`_escopo`).
+- **Diagnóstico:** saiu o grupo "pago aqui, previsto em outra" e a coluna "Prevista em", inclusive
+  da planilha.
+
+**Custo:** uma consulta a mais à cópia local por rodada (os movimentos dos candidatos). Nenhuma ida
+à internet.
+
+**Na suíte inteira, uma falha que NÃO é desta mudança:**
+`test_tarefas_banco::test_quem_enxerga_o_sistema_inteiro_ve_a_fila_toda`. Durante esse teste, a
+rodada diária do agente de DP entrou na fila por causa do horário em que rodou. O arquivo sozinho
+passa, e a segunda rodada inteira deu RC=0. É teste que depende da hora: fica para o chat do DP.
+
+### 13/12/2026 (noite, 6) — NADA SEM CENTRO DE CUSTO — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 148: confirmar que ele apertou o botão)
+
+**O pedido:** *"Preciso colocar uma regra no ERP: nada pode ficar sem centro de custo. Isso é uma
+falha do OMIE. O que não tiver precisa ser definido onde."*
+
+**O que já valia antes:** o título lançado no ERP já exige rateio por obra (`service.py`: "todo gasto
+precisa de centro de custo"), e a medição exige a obra. Os buracos estavam em dois lugares.
+
+1. **A sincronia.** O título do OMIE sem departamento ficava pendente PARA SEMPRE: não havia onde
+   dizer a obra. Agora existe o cartão **"Sem centro de custo"** na tela da Sincronia:
+   - mostra a lista dos títulos que estão parados por falta de obra;
+   - cada título tem uma caixa para escolher a obra;
+   - dá para marcar vários e mandar todos de uma vez para a mesma obra;
+   - traz uma **sugestão**, que vem do próprio credor. Ele só sugere quando o credor foi para a mesma obra
+     em 80% ou mais dos outros títulos do OMIE, e tem o botão "Confirmar as sugestões".
+     Sugestão não vale até ser confirmada; é a mesma regra da tradução.
+   - A definição fica na tabela `sincronia_omie_centro_definido` (migração 148), vale para as próximas
+     rodadas e gera o evento CENTRO_DE_CUSTO_DEFINIDO.
+2. **Tarifa, rendimento e aporte em obra.** Isso vale para os tipos APORTE_CONCEDIDO_PARCERIA e
+   APORTE_BWS_NA_OBRA, e para o lançamento manual na Conciliação. Antes, esses lançamentos entravam
+   sem obra, e a tela nem tinha o campo. Agora:
+   - Esses quatro tipos estão em `receber.TIPOS_COM_CENTRO_DE_CUSTO`. O ERP recusa o lançamento sem obra,
+     e o campo "Centro de custo (obra ou sede)" aparece nos dois formulários só para esses tipos.
+   - Na sincronia, a obra do movimento sem título vem, nesta ordem:
+     - do departamento que o OMIE mandou no movimento, lido pela mesma função do painel
+       (`_departamentos_do_bruto`); se houver vários, vale o maior;
+     - da definição feita no ERP;
+     - do novo campo da conta "Centro de custo das tarifas e rendimentos" (`obra_padrao_id`).
+   - Sem nenhum dos três, o movimento fica pendente.
+
+**Escolha que fiz e que é dele mudar:** transferência entre contas, aplicação, resgate, empréstimo e as
+movimentações neutras continuam SEM centro de custo. São dinheiro mudando de lugar, não receita nem
+despesa, e não entram no custo de nenhuma obra. Se ele quiser também nelas, basta pôr o tipo no conjunto.
+
+**O que NÃO foi feito:** procurar, no banco de produção, o que já está gravado sem centro de custo
+(títulos antigos e movimentações). Não há acesso por aqui. Fica oferecido como próximo passo: uma lista
+na tela, com o mesmo jeito de definir em lote.
+
+**Custo:** zero idas à internet. A lista "sem centro de custo" usa três consultas à cópia local por
+carregamento da tela.
+
+### 13/12/2026 (noite, 5) — OBRAS QUE ENTRAM INTEIRAS NA SINCRONIA + CONTAS DO OMIE LIGADAS — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 148)
+
+**O pedido, com as palavras dele:** *"Na sincronização, também precisarei importar dados de
+determinadas obras, mesmo que de outras contas. Para isso, claro, precisarei criar elas. A
+sincronização precisa prever isso também."*
+
+**O que foi feito:**
+
+- **Obras inteiras.** Cada sincronia de conta ganhou uma lista "Obras que entram inteiras",
+  gravada na tabela `sincronia_omie_obras`, migração 148. Cada obra da lista traz TODOS os
+  títulos com rateio naquele departamento do OMIE, de qualquer conta. Isso vem além do que já
+  passou pela própria conta. Cada obra pode ter o seu "desde"; em branco, vem a obra inteira.
+- **Uma obra pertence a uma sincronia só.** A chave da tabela é o departamento. Assim, duas
+  sincronias não disputam o mesmo título.
+- **Conta do OMIE ligada a conta do ERP.** O dinheiro de um título de obra pode ter saído de
+  outra conta. Na tradução apareceu a seção "Contas do OMIE que pagaram estes títulos e não estão
+  no ERP", com uma caixa para escolher a conta do ERP. Escolher grava o `contas_bancarias.codigo_omie`.
+  Valem as mesmas travas do `configurar`: uma conta do OMIE para uma conta do ERP, e vice-versa.
+  A conta que ainda não existe ele cadastra em Contas bancárias e depois liga.
+- **Nada pela metade.** Título pago por conta do OMIE que ainda não está ligada agora fica
+  PENDENTE, com o nome da conta. Antes ele entrava sem a baixa e só gerava um aviso, que era
+  exatamente o "ficar à parte" que ele recusou.
+- **Retirar uma obra não cancela nada.** Ao retirar uma obra da lista, os títulos que já
+  entraram ficam como estão: só deixam de ser atualizados. O "remover sumidos" agora só cancela
+  o título que o OMIE apagou de fato, ou seja, que não está mais na cópia. Antes cancelava tudo o
+  que saía do alcance da rodada.
+- **O alcance vale em todo lugar.** A tradução (categorias, departamentos e contas) e o
+  diagnóstico usam o mesmo alcance da rodada: a conta mais as obras.
+
+**O que fica de fora, e é preciso saber:**
+
+1. A conta ligada que NÃO tem sincronia própria recebe no ERP só os pagamentos desses títulos. O
+   extrato dela no ERP não fica completo: faltam as tarifas, as transferências e os títulos de
+   outras obras. Para fechar a conta também, ela precisa da sua própria sincronia.
+2. Movimento sem título (tarifa, transferência) não tem obra no OMIE, então "obra inteira" não o
+   traz. Ele só vem pela sincronia da conta.
+3. A conferência mês a mês continua sendo da conta (o extrato). A obra se confere no
+   diagnóstico, na seção "Por obra".
+
+**Custo:** zero idas à internet. Por rodada, uma consulta a mais por grupo de obras com o mesmo
+"desde". A tela consulta a lista de departamentos uma vez.
+
+Arquivos: `core/titulos/sincronia_omie.py`, `templates/erp_sincronia_omie.html`, `routes.py`
+(compartilhado: `POST /erp/api/sincronia-omie/<id>/obras`, ação `importar`),
+`scripts/migracoes/148_sincronia_obras_inteiras.sql`, `tests/test_sincronia_omie_banco.py`.
+
+### 13/12/2026 (noite, 4) — O MESMO PAGAMENTO EM DUAS LINHAS DO OMIE + DIAGNÓSTICO DA CONTA — ✔ PUBLICADO em 13/12
+
+**O que ele mandou:** o ensaio da Sicredi LC ("se gravasse: 1315 títulos, 1323 baixas, 23
+transferências"), com cerca de 160 avisos de dois tipos — "a baixa saiu de uma conta do OMIE
+que não está no ERP" e "o OMIE tem mais baixas do que o valor do título comporta" — e 5
+pendentes. Nas palavras dele: *"isso é um problemão do ponto de vista financeiro (…) Preciso
+fechar 100% algumas obras e uma determinada conta (…) tem que estar detalhado para a gente
+entender o que é que está acontecendo e sanar a pane."*
+
+**A descoberta, e ela explica a maior parte dos "mais baixas do que o título":** o OMIE guarda
+o MESMO pagamento em mais de uma linha de movimento:
+
+- a **previsão** (sem data, `cliquidado='N'`);
+- a **baixa consolidada** (`cliquidado='S'`, o total, na conta do título);
+- as **linhas do banco** (`cliquidado` vazio, `nvalliquido=0`), uma por saída real, na conta de onde
+  o dinheiro saiu de fato.
+
+Somar tudo dobra o valor. O **painel já tinha resolvido isso** (`painel/sync/fato.py ·
+_escolher_recebimentos`): prefere as linhas do banco quando elas fecham com a consolidada, senão
+fica com a consolidada. A sincronia agora **reusa essa mesma regra** (`_pernas_reais`), não uma cópia.
+Isso vale para as baixas, para o "está quitado?" e para a conferência mês a mês, que também contava
+em dobro.
+
+**"Quitado" ficou mais estrito:**
+
+- o status do OMIE "parcial" nunca conta como quitado;
+- pago, recebido, conciliado e liquidado contam;
+- fora disso, exige a baixa consolidada E as saídas reais, somadas ao desconto, cobrindo o líquido.
+
+**O diagnóstico da conta (novo, só lê):** um cartão na tela da Sincronia, botão "Gerar o diagnóstico",
+com download em planilha. Ele mostra:
+
+1. Títulos desta conta que OUTRA conta pagou, agrupados por conta, dizendo se ela existe no ERP e,
+   se não existir, o código do OMIE para cadastrar. Mostra ainda por obra e a lista de SPs.
+2. O que esta conta pagou mas estava previsto em outra.
+3. Pagamento maior que o título, já descontadas as linhas repetidas, com cada movimento do OMIE.
+4. Títulos sem obra (departamento).
+5. Resumo por obra, com o rateio repartido: valor, pago por esta conta, pago por outras e em aberto.
+
+**Por que aparecem tantas obras numa conta:** a seleção é "título previsto nesta conta OU com
+movimento nela". A conta pagou ou recebeu por todos esses departamentos, e o resumo por obra mostra isso.
+
+**Custo:** zero idas à internet. O diagnóstico lê só a cópia local do OMIE (o schema `painel`),
+num punhado de consultas, qualquer que seja o tamanho da conta.
+
+**O que ficou para decisão dele (não construído):** "fechar 100% algumas obras" pede sincronizar
+por DEPARTAMENTO, ou seja, todos os títulos da obra, de qualquer conta, e não só pela conta. Isso
+muda o desenho e exige cadastrar as outras contas no ERP. Perguntado a ele quais obras e se as
+outras contas entram.
+
+Arquivos: `core/titulos/sincronia_omie.py`, `templates/erp_sincronia_omie.html`, `routes.py`
+(compartilhado: rota `GET /erp/api/sincronia-omie/<id>/diagnostico`, ação `importar`),
+`tests/test_sincronia_omie_banco.py`.
+
+### 13/12/2026 (noite, 3) — ENSAIO DA SICREDI LC QUEBRAVA COM "PAGAMENTO DUPLICADO" — ✔ PUBLICADO em 13/12 (sem migração)
+
+Pedido escrito dele (ensaio falhou 3× às 14h40: `uq_pagamento_por_parcela`,
+parcela 45, TED de R$ 895,24 em 08/06/2026). Três itens, feitos em fila.
+
+**1. A causa e o caso.** A sincronia nunca casa título do OMIE com título que
+já existia no ERP (só pelo vínculo dela) e cada parcela do OMIE vira um título
+de UMA parcela — então não era (a) nem (c): era **(b), título do OMIE com duas
+baixas**, as duas indo para a mesma parcela, que só aceita um pagamento (062).
+A SP não dá para ver daqui (sem acesso ao banco de produção); depois do deploy
+o próprio ensaio a nomeia — agora o título entra certo, e se algo não couber
+vira aviso com a SP. **O conserto:** cada baixa ganha a sua parcela (a de valor
+igual, senão a de vencimento mais próximo); pagamento menor que a parcela a
+divide em duas (a paga e o resto em aberto) — é o "pago em partes" que o modelo
+permite; parcela já paga pelo ERP não ganha segundo pagamento: valor e dia
+iguais → a baixa só se liga ao pagamento existente (vínculo com assinatura
+CASADA, que nunca apaga o pagamento do ERP se a baixa sumir do OMIE); diferente
+→ aviso. E **cada título roda no seu ponto de retorno**: o que quebrar vira
+aviso "SP X: não entrou nesta rodada — motivo", e a rodada segue.
+`_parcelas`, `_acertar_parcelas`, `_baixas` em `core/titulos/sincronia_omie.py`.
+
+**2. Rodada pendurada e "tentativa 3".** Depois do erro a sessão ficava
+quebrada e o registro do erro falhava — a rodada ficava sem fim. Agora: a
+rodada é gravada no histórico assim que começa, o erro desfaz a sessão antes de
+ser escrito, e **toda rodada aberta é fechada quando a próxima começa** (as três
+de hoje se fecham no primeiro ensaio depois do deploy). Na fila de trabalhos
+(`core/comum/tarefas.py`, arquivo comum): erro de DADO (regra recusada, chave
+duplicada, valor inválido) não volta para a fila — vale para todo trabalho.
+
+**3. A rodada das 14h28.** O relógio disparava a rodada de qualquer hora depois
+das 6h40 se o dia ainda não tivesse uma, e ele recomeça do zero a cada
+publicação — a publicação das 14h28 disparou a rodada "perdida". Agora só na
+janela das 6h40 às 7h (antes das batidas do ponto); perdeu, fica para o dia
+seguinte ou para a tela. Não há mais rodada automática fora da hora.
+
+### 13/12/2026 (noite, 2) — PIPEFY EM LOTE NA SINCRONIA — ✔ PUBLICADO em 13/12 (sem migração)
+
+Ele: *"como é que vai ser as chamadas de API do Pipefy? O ideal é que não seja
+uma por uma."* Não era: a busca de anexos da sincronia fazia UMA chamada por
+card (até 40 por rodada, com 0,25 s de espera entre elas = 10 s parados).
+`pipefy_cards.buscar_cards` passou a pedir 25 cards por chamada (apelidos do
+GraphQL): 40 cards = 2 chamadas. Card apagado faz o Pipefy recusar o lote; aí
+só aquele lote é refeito um a um. Vale também para a importação de cards do
+ERP (`trabalhos.py`), que usa a mesma função. O que continua sendo um por um:
+o DOWNLOAD de cada arquivo anexo (cada um tem o seu endereço — não há como
+juntar). Os módulos do Análise de SPs, BaixaBradesco e o cliente Pipefy do ERP
+já buscavam em lote; a Emissão de NFS-e busca um card por nota (é uma nota por
+vez, não cabe lote).
+
+### 13/12/2026 (noite) — NOMES DO OMIE DE VOLTA + CONTA DESDOBRADA ESCOLHIDA PELO SISTEMA — ✔ PUBLICADO em 13/12 (sem migração)
+
+**Nomes.** Ele: *"não sei por que o Claude Code criou essa nomenclatura tão
+diferente do que vínhamos usando. Isso não é bom (…) O nome antigo já atende,
+não? Fica mais fácil pra operar."* 33 contas voltaram ao nome do OMIE (4.3.01
+"Despesas com Transporte" e as 32 em que o nome do OMIE tem o mesmo sentido —
+Receita de Obras, Fundo Fixo, Encargos Sociais FGTS, Taxas, Tarifas Bancárias
+e IOF…). Onde o nome do OMIE enganaria (Bonificações, Seguro de Vida,
+Consultoria, Cesta Básica, Imposto de Renda, Aportes BWS, Fretes e Postagens,
+Despesas com Alimentação…) e onde a conta junta dois nomes (Férias e 13º),
+**ficou o nome do ERP — decisão dele: "pode manter"**. Os nomes anteriores
+ficaram em APELIDOS. A 4.3.01 passou a cobrir também a van/ônibus da equipe.
+
+**Conta desdobrada.** Pergunta dele: com categoria do OMIE que vira várias
+contas, como a sincronia decide? E a regra: *"eu não posso perder tempo fazendo
+isso. Aí você tem que fazer ou a IA tem que fazer."* `core/titulos/desdobrar.py`
+escolhe, nesta ordem: (1) REGRA — palavra na descrição do lançamento no OMIE
+("cesta", "RPA", "multa", "passagem"…) ou dado do título (credor pessoa física
+→ RPA; ferramenta acima de R$ 1.200 → bem durável); (2) HISTÓRICO do credor
+entre as contas candidatas; (3) IA, só entre as candidatas, **só no título
+novo e nunca no ensaio**; (4) nada resolveu → conta padrão e fila "Revisar
+categoria", como antes. Decidido pelo sistema sai da fila e fica na trilha do
+título (evento CATEGORIA_ESCOLHIDA, com o motivo). Custo: zero chamada de rede
+nos casos 1 e 2; no máximo UMA chamada de IA por título novo das 14 categorias
+desdobradas, e nenhuma nas rodadas seguintes.
+
+Depois do deploy: reinstalar o plano (nomes).
+
+### 13/12/2026 (tarde) — DIVIDENDOS, APORTE NA CONTA DA OBRA, BOTÃO "PAGAMENTO DEVOLVIDO", EXPLICAÇÃO EM TODA CONTA — ✔ PUBLICADO em 13/12 (sem migração)
+
+**O que espera dele:** (1) o "pode publicar"; (2) depois do deploy,
+**reinstalar o plano** e **reinstalar o de-para padrão** de novo (criam 1.5.01 e
+9.3.07 e passam a sugerir Dividendos e a ENTRADA do Aporte BWS).
+
+**As decisões dele, com as palavras dele, e o que foi feito:**
+
+- **Dividendos recebidos** — *"isso é possível acontecer. Não é comum, mas é
+  possível."* Conta nova **1.5.01 Lucros e dividendos recebidos**, no subgrupo
+  novo 1.5 "Participações em outras empresas" (receita, entra na DRE, mas fora
+  da receita de obra). O de-para "Dividendos Recebidos" → 1.5.01 voltou.
+- **Aporte BWS** — *"um é saída e outro é entrada. E é o mesmo recurso (…)
+  veja aí qual é a melhor forma de fazer, inclusive em termos de
+  nomenclatura."* Ficou: SAI da conta da BWS em **9.3.03** (obra própria) ou
+  **9.3.04** (parceria); ENTRA na conta bancária da obra em **9.3.07 Aporte da
+  BWS recebido na conta da obra** (nova). As duas fora da DRE; somando as duas
+  contas bancárias, o aporte se anula. **Por que NÃO é "transferência entre
+  contas" (9.9):** a transferência é neutra e some dos relatórios, e o que ele
+  quer ver é quanto a BWS pôs em cada obra — em parceria isso é a parte dela no
+  negócio. Aporte do PARCEIRO entrando na conta da obra continua em 9.3.02. No
+  de-para, `NA_ENTRADA_VAI_PARA` leva "Aportes BWS" de código 1.x para 9.3.07
+  (`SEM_CONTA_NA_ENTRADA` ficou vazio). Movimentações ganharam os tipos
+  `APORTE_CONCEDIDO_PARCERIA`, `APORTE_BWS_NA_OBRA` e `PAGAMENTO_DEVOLVIDO`.
+- **Pagamento devolvido, total ou parcial** — *"senão não atende todas as
+  possibilidades"*. Botão **↩ Pagamento devolvido** na lista de títulos, ao
+  lado de Reclassificar (permissão `reclassificar`, escopo do título). Pede
+  quanto voltou, o dia, a conta em que entrou e o motivo. Efeito: a parte
+  devolvida sai das linhas de custo do rateio (na proporção de cada obra, o
+  centavo do arredondamento na maior) e vira linha **9.1.04** na mesma obra;
+  cria a movimentação de ENTRADA em 9.1.04 na conta escolhida; registra na
+  trilha do título o rateio antes e depois. Saída e volta ficam na mesma conta,
+  fora da DRE, e se anulam; só o que de fato foi gasto continua como custo.
+  Recusa: valor acima do que ainda pode voltar, título não pago, motivo vazio
+  e **título espelhado da sincronia** (esse se registra no OMIE enquanto a
+  sincronia durar). `core/titulos/ajustes.py::pagamento_devolvido`.
+- **Explicação de cada conta** — *"o que significa cada coisa dessa é
+  importante estar registrado (…) revisa para poder instruir melhor o operador
+  financeiro."* 32 contas que tinham explicação curta ou nenhuma ganharam texto
+  completo (quando usar, quando NÃO usar e qual a conta vizinha certa). Teste
+  novo: nenhuma conta do plano com explicação abaixo de 60 letras. O texto
+  aparece no Plano de contas e no lançamento — é o "manual" que ele pediu.
+
+**Defeito achado pelo teste, antes de chegar a ele:** a segunda devolução no
+mesmo título não enxergava a primeira quando as duas corriam na mesma conexão
+(lia a lista de rateio guardada). Corrigido lendo do banco.
+
+**Conferido:** testes novos (`test_pagamento_devolvido_banco.py`, três do plano,
+o de Aportes atualizado), suíte inteira com banco novo, e o botão dirigido no
+navegador (R$ 1.000 pago, R$ 300 devolvido → 700 em custo, 300 em 9.1.04, uma
+movimentação de entrada, sem erro na tela).
+
+### 13/12/2026 — PLANO SEM "OBRA × SEDE", 9.1.04, SUGESTÕES NA SINCRONIA — ✔ PUBLICADO em 13/12 (MIGRAÇÃO 146: confirmar o botão)
+
+**O que espera dele:** (1) apertar o botão da **146** (publicado em 13/12);
+(2) depois do deploy, **reinstalar o plano** em Configurações — a janela de
+confirmação mostra, ANTES, quantos títulos cada conta que sai tem (é a contagem
+que ele pediu; daqui não há acesso ao banco de produção); (3) **reinstalar o
+de-para padrão**, para os códigos do OMIE (2.01.73, 2.01.93) passarem a levar à
+conta nova; (4) ✔ decididos em 13/12 à tarde: Aportes BWS de ENTRADA (9.3.07) e
+Dividendos (1.5.01) — ver o item acima.
+
+### 12/12/2026 — A SINCRONIA OMIE → ERP DA CONTA PILOTO — ✔ PUBLICADO em 12/12 (MIGRAÇÃO 145: confirmar que ele apertou o botão)
+
+**O que espera dele:** (1) apertar "Aplicar atualizações do banco" (145) —
+sem isso a tela da Sincronia avisa que falta a atualização;
+(2) dizer QUAL conta corrente é a piloto e, se quiser, o saldo do banco no dia
+de início; (3) na primeira rodada, traduzir as categorias e departamentos que
+aparecerem e conferir o mês a mês contra o OMIE.
+
+## 13/12/2026 — PLANO FINANCEIRO × SINCRONIA OMIE (pedido escrito do dono, quatro blocos)
+
+O pedido veio num arquivo ("Pedido para o Claude Code — plano financeiro e
+sincronia OMIE"), depois de ele revisar à mão as 115 categorias ativas do OMIE
+da conta piloto **Sicredi LC** contra o plano do ERP. Regra dele: tudo o que é
+dado mora no CÓDIGO (`plano_padrao.py`, `depara.py`), e reinstalar o plano não
+pode desfazer nada.
+
+### Bloco 1 — obra × sede deixou de ser separado no plano
+
+Decisão dele: separar a mesma despesa em "da obra" e "da sede" não faz sentido;
+**quem diz de quem é a despesa é o centro de custo do rateio** (a sede tem o
+seu). **Revoga o item 6 de `PLANO_CONTAS_alteracoes.md`** ("casa de apoio em
+3.3.04", "ART/RRT na 3.4.06") — anotado lá.
+
+| Fica (nome novo) | Sai (aposentada, com destino) |
+|---|---|
+| 5.1.01 Aluguéis e condomínios | 3.3.04 |
+| 5.1.02 Água e energia | 3.4.01 |
+| 5.3.02 Combustíveis | 3.4.02 |
+| 5.3.10 Fundo fixo — prestação de contas | 3.4.08 |
+| 5.2.04 Cartórios, CREA, taxas, licenças e ART/RRT | 3.4.06 |
+| 5.1.05 Limpeza (material e serviço) | 3.2.05 |
+| 5.1.06 Segurança e vigilância | 3.2.07 |
+
+- Nomes antigos (das que ficam e das que saem) em `APELIDOS`; a conta que fica
+  aceita a **união** dos tipos de documento das duas; a descrição de uso diz
+  "vale para obra e sede, quem separa é o rateio".
+- **Reinstalar o plano agora SOMA tipos** (antes só preenchia lista vazia — a
+  5.2.04 nunca ganharia o tipo da 3.4.06). Nunca tira tipo.
+- As sete saem com **remanejamento já decidido** (`REMANEJAR_AO_APLICAR`): ao
+  reinstalar, os lançamentos vão para o destino e a conta antiga fica inativa
+  apontando para ele, com evento `SUBSTITUIDA` (quantos e onde). A regra geral
+  ("conta com lançamento não some sozinha") continua para as outras.
+- **`substituir_categoria` passou a levar TUDO**, não só a conta do título:
+  rateio (é o que soma o custo da obra), itens, movimentações, itens de
+  prestação, insumos, contratos de locação e de empreita, as traduções do
+  Pipefy e da Sincronia, e libera no destino quem podia lançar na antiga.
+  ⚠️ Era um defeito de antes: a "Aposentar conta" da tela deixava o rateio
+  apontando para a conta morta.
+- **Contagem de títulos por conta aposentada:** não dá para contar daqui (sem
+  acesso à produção). A janela de "Instalar plano padrão" agora mostra, antes
+  do "continuar?", quantos títulos cada uma tem (direto e só no rateio) e quais
+  serão remanejadas — rota nova `GET /erp/api/config/plano/previa`.
+- `conta_por_nome` segue a conta aposentada até a viva (sem isso, "Material p/
+  Limpeza" acharia a 3.2.05 morta antes do apelido para a 5.1.05).
+
+**O que dependia do grupo 3 — conferido:**
+
+| Ponto | O que fazia | O que mudou |
+|---|---|---|
+| `duplicidade.py` D5 (recorrente) | subgrupo 3.3 ou nome com "alug"/"loca" | + código 5.1.01 explícito (não depende do nome) |
+| `prestacao.py` (fundo fixo sem conta) | caía em 3.4.08 | cai em 5.3.10 |
+| `enquadramento.py` (fundo fixo "já certo") | 3.4.08 ou 5.3.10 | igual (3.4.08 fica para títulos antigos) |
+| `suprimentos/exemplo.py` (insumo "Material p/ Limpeza") | 3.2.05 | 5.1.05 — **arquivo da área Suprimentos** |
+| `suprimentos/fora_do_fluxo.py` | subgrupo 3.1 (material) | nada: nenhuma conta de 3.1 mudou |
+| custo da obra (pergunta ao assistente, relatório por obra) | natureza RESULTADO **pelo rateio, todos os grupos** | nada — certo como estava |
+| **DRE gerencial** (`relatorios.py`) | linha "Custos" = grupos 2 e 3; "Despesas" = 4 a 8 | **NÃO mexido — decisão dele.** O RESULTADO do período não muda, mas aluguel de canteiro, água, combustível, fundo fixo, taxas/ART, limpeza e vigilância **passam da linha "Custos" para "Despesas"**. Ele pediu aviso antes de mudar |
+
+### Bloco 2 — pagamento devolvido e valores de terceiros (fluxo, fora da DRE)
+
+- **9.1.04 Pagamentos devolvidos** (FLUXO, tipo EXC) — despesa que NUNCA
+  aconteceu; a 3.5.02 (abatimento, despesa que existiu) aponta para ela e
+  vice-versa. A 9.1.03 não foi reaproveitada.
+- **9.1.02** ampliada: vale também para recurso de terceiro que passa pela
+  conta a pedido (entra e sai igual).
+- De-para: "Pagamento Estornado"/"Estorno de Pagamento" → 9.1.04; "Entrada/Saída
+  não Contabilizada" → 9.1.02.
+
+**Como fica HOJE reclassificar o pagamento original quando o dinheiro volta**
+(relatado, NÃO construído — pedido dele):
+- Existe **Reclassificar** (`core/titulos/ajustes.py`): troca a conta de um
+  título PAGO e conciliado sem mexer na baixa. Serve para a volta TOTAL: o
+  título vai inteiro para 9.1.04 e a entrada do dinheiro é lançada em 9.1.04.
+- ⚠️ **Trava:** Reclassificar recusa conta que não aceita o tipo do título. A
+  9.1.04 aceita só EXC (como ele pediu) — um título de material (T1) ou de
+  serviço (T2) **não pode** ir para ela. Decisão dele: 9.1.04 aceitar todos os
+  tipos (lista vazia), ou Reclassificar ignorar o tipo quando o destino é FLUXO.
+- **Volta PARCIAL não tem caminho simples:** o Reclassificar troca a conta do
+  título inteiro e o rateio só por obra. O banco JÁ aceita conta por linha de
+  rateio (`rateios.categoria_id`, e a DRE já respeita). **Proposta:** botão
+  "Pagamento devolvido" no título pago, que pergunta o valor e a data da volta,
+  divide o rateio (a parte devolvida vai para 9.1.04, mesma obra) e lança a
+  entrada em 9.1.04 — o saldo da 9.1.04 fecha em zero sozinho.
+
+### Bloco 3 — a Sincronia usa o que o ERP já sabe
+
+- **Sugestão** (`depara.sugerir`, só LÊ — não abre pendência nem conta
+  ocorrência, diferente de `resolver`). Ordem: tradução da BWS (USUARIO) →
+  sem conta de propósito → mapa por nome → mapa por código do OMIE → tabela →
+  apelidos do plano → nome parecido (≥ 86%). Conta aposentada é seguida até a
+  viva.
+- Na tela: select já vem com a conta e a marca **sugerido**; sugestão **não
+  grava título** até confirmar; botão **"Confirmar todas as sugestões"** grava
+  em `sincronia_omie_depara` (`veio_de_sugestao`) com evento
+  `SUGESTOES_CONFIRMADAS` (uma linha por tradução). Tradução feita à mão também
+  passou a ser auditada (`TRADUCAO_DEFINIDA`).
+- **Departamento → obra pela sigla** (sem caixa, sem acento, sem o que vem
+  depois de " · "); duas obras com a mesma sigla = não sugere.
+- **Categorias 1:N** (`UM_PARA_VARIOS`, as 13 da lista dele): entram na conta
+  padrão e vão para a fila **"Revisar categoria"** na própria tela, filtrável
+  pela categoria do OMIE. A conta escolhida na revisão vale daí em diante (a
+  próxima rodada não volta para a padrão). Não existia marca parecida no título;
+  ela mora no vínculo da Sincronia (**migração 146**), e não em coluna nova de
+  `titulos` (derrubaria o ERP antes do botão).
+- **Sem conta de propósito, com motivo na tela:** Despesa com Cartão,
+  Solicitação de Pagamento, Dividendos Recebidos, e Aportes BWS de ENTRADA
+  (separado da saída pelo código do OMIE: "1." é entrada, "2." é saída).
+- Select de obra mostra **só a sigla**; o nome comprido vai na dica.
+
+### Bloco 4 — de-para
+
+Serviços de Terceiros → 3.2.01 (+ revisar); Alimentação → 3.2.06 (+ revisar);
+Fundo Fixo → 5.3.10; Material p/ Limpeza → 5.1.05; estornos → 9.1.04;
+Entrada/Saída não Contabilizada → 9.1.02; Devolução de Aportes BWS → 9.3.05;
+Aportes BWS de entrada sem conta; códigos 2.01.73 → 5.3.10 e 2.01.93 → 5.1.05.
+**Reinstalar o de-para agora ATUALIZA a linha do código** (antes só inseria: o
+2.01.73 continuaria levando à 3.4.08) e tira a conta do padrão antigo de quem
+ficou sem conta de propósito. Tradução feita pelo usuário nunca é tocada.
+
+### ⚠️ O que não foi verificado
+
+- **A conta da Sicredi LC** ("todas traduzidas ou sugeridas menos quatro; 12
+  departamentos sugeridos") não dá para conferir daqui — depende da cópia real
+  do OMIE. A tela vai mostrar na primeira abertura depois do deploy.
+- Quantos títulos as sete contas aposentadas têm em produção (ver acima).
+
+### Arquivos de outras áreas mexidos (registrado em `HISTORICO.md`)
+
+`routes.py` (4 rotas novas), `templates/erp_config.html` (prévia antes de
+instalar o plano), `core/comum/uso.py` (classificação das ações novas),
+`core/suprimentos/exemplo.py` (Suprimentos), migração 146.
+
+### Verificação
+
+- Suíte inteira com banco, de um banco novo: **RC=0**.
+- Testes novos: sugestão sem confirmação não grava título; confirmação grava
+  com auditoria; departamento pela sigla; 1:N marca revisar e a revisão vale na
+  rodada seguinte; aposentadoria com título remaneja título + rateio, deixa a
+  conta inativa apontando para o destino e guarda o evento, e reinstalar de novo
+  não recria nem renomeia; Aportes BWS entrada × saída; testes do plano
+  reescritos para a decisão nova.
+- Tela percorrida no navegador (banco descartável): sugestões marcadas,
+  "Confirmar todas" (5 de uma vez), select de obra estreito com o nome na dica,
+  fila "Revisar categoria" com o título na conta padrão.
+
+## 12/12/2026 — A SINCRONIA OMIE → ERP DE UMA CONTA, COM OS ANEXOS DO PIPEFY
+
+### O pedido, com as palavras dele
+
+> *"eu quero iniciar com apenas uma conta corrente (…) eu queria que houvesse
+> uma sincronização entre OMIE e o ERP (…) as informações não estão somente no
+> Pipe, nem somente no OMIE. São os dois em conjunto. Os títulos financeiros
+> têm os anexos (…) dentro do Pipe. Mas a parte de conciliação bancária é feita
+> no OMIE. Então vai ter alguns registros que não vão estar no Pipe, como (…)
+> transferências, tarifas (…) vai manter essa sincronização durante alguns
+> dias, talvez uma semana, 2 semanas, enquanto a gente vai validando tudo (…)
+> o número do título, a gente chama de SP, e o número do registro no Pipefy
+> (…) do Pipe, eu acho que é só a questão dos anexos."*
+
+E o contexto que define o tamanho: a conta começou a ser usada **este ano**;
+as outras obras continuam no OMIE e no Pipefy até terminarem, "provavelmente
+ano que vem" ele encerra o OMIE e o Pipe para estas.
+
+### O desenho (`core/titulos/sincronia_omie.py`, tela Financeiro › Sincronia OMIE)
+
+- **Mão única, OMIE → ERP.** Durante a sincronia quem lança, paga e concilia é
+  o OMIE; o ERP é onde se confere. Dois sistemas escrevendo no mesmo título
+  seria divergência garantida.
+- **A fonte é a cópia do OMIE que o Painel já mantém** (schema `painel`,
+  atualizada toda madrugada pelo cron-job.org). **Custo de rede da sincronia:
+  zero chamadas ao OMIE.** O único custo é o Pipefy: **uma chamada por card**,
+  só na primeira vez que o título aparece (teto de 40 cards por rodada), mais
+  o download de cada anexo.
+- **O que vem:** os títulos da conta (e os pagos por ela), com retenções do
+  OMIE (IR, ISS, INSS, PIS+COFINS+CSLL → PCC), rateio por departamento → obra,
+  a baixa (data e valor reais do movimento), e os **movimentos sem título**
+  da conta (transferências, tarifas, rendimentos) como movimentações.
+- **A SP liga os três:** "SP12345" no OMIE → card 12345 no Pipefy (a mesma
+  regra do link do Painel). Os anexos do card vão para o título.
+- **Repetível:** `sincronia_omie_vinculos` guarda cada chave do OMIE e um resumo;
+  rodar de novo pula o igual, atualiza o mudado e trata o que sumiu (título
+  vira CANCELADO com o motivo; baixa e movimento saem, menos o já conciliado,
+  que vira aviso).
+- **Nada pela metade:** título sem tradução de categoria ou de departamento NÃO
+  entra — vira pendência listada na tela até alguém traduzir (tabela
+  `sincronia_omie_depara`; vale também o `codigo_omie` que o cadastro já tem).
+- **O espelho não se paga pelo ERP** (`origem = OMIE_SINCRONIA`): fora da
+  agenda de pagamentos, dos lotes e do casamento de comprovantes, e a baixa
+  manual é recusada com o motivo. Senão alguém pagaria pelo ERP o que já está
+  sendo pago pelo OMIE.
+- **Ensaio:** roda tudo e desfaz — mostra o que mudaria.
+- **Conferência:** mês a mês, o que entrou e saiu na conta segundo o OMIE
+  (cópia) e segundo o ERP, com a diferença e o saldo dos dois lados a partir
+  do saldo de abertura informado. É a tela da validação que ele quer fazer.
+- **Todo dia às 6h40** (depois da cópia da madrugada, antes das batidas das 7h)
+  uma rodada automática, pela fila de trabalhos (`trabalhos.py` registra).
+- **O corte:** "Encerrar" desliga a sincronia e os títulos trazidos viram do ERP
+  (`origem = OMIE`): voltam à agenda e aceitam baixa.
+
+### ESCOLHA MINHA, para ele confirmar
+
+1. **Número da SP no ERP = o documento do OMIE** ("SP12345"; parcela 2 de 3 vira
+   "SP12345-002/003"). Não usa a numeração do ERP, para não colidir com ela.
+2. **Tipo interno** sai da categoria (não muda número nenhum); título a receber
+   usa o mesmo tipo do "Receber" do ERP.
+3. **Forma de pagamento** pelo tipo de documento do OMIE (BOL→boleto, PIX,
+   guia, débito; o resto TED) — **não conferido contra dado real**: ver na
+   primeira rodada.
+4. **Fornecedor que não existe no ERP é cadastrado** com o que a cópia tem
+   (nome e CNPJ/CPF), sem conta bancária (o pagamento é no OMIE).
+5. **Título vencido antes do "desde"** fica de fora (entra se o "desde" ficar em
+   branco — o padrão, já que a conta é deste ano).
+6. **Baixa feita por outra conta do OMIE** que não está no ERP: o título fica
+   pago sem essa baixa, com aviso.
+
+### ⚠️ Riscos e o que não foi verificado
+
+- **Sem dado real do OMIE aqui.** O teste e a tela rodaram sobre uma cópia
+  montada à mão com as mesmas colunas. O formato real (tipo de documento,
+  status, departamento vazio) só aparece na primeira rodada — por isso existe
+  o **Ensaiar**.
+- **A cópia do Painel é de madrugada**: o que for lançado no OMIE durante o dia
+  só chega no dia seguinte (ou depois de "Atualizar" no Painel + "Sincronizar
+  agora" aqui).
+- **Os anexos do Pipefy** não foram exercitados contra o Pipefy de verdade.
+- **Editar no ERP um título espelhado** é perdido na próxima mudança vinda do
+  OMIE — durante a sincronia, o OMIE manda.
+
+### A GESTÃO DA RODADA (12/12/2026, segunda parte)
+
+A pergunta dele, depois do "pode": *"existe alguma gestão em cima dela? (…)
+tem que entender se está indo, se não está indo, se travou, se deu certo."*
+Antes era um botão que segurava a tela até acabar. Agora:
+
+- **A rodada vai para a fila de trabalhos em segundo plano** (a mesma das outras
+  tarefas longas do ERP). A pessoa pode fechar a tela; a rodada segue.
+- **A tela mostra ao vivo:** na fila / rodando, com barra "título 37 de 120",
+  a etapa (títulos, excluídos, transferências e tarifas, anexos do Pipefy card
+  k de K) e "último sinal há N s".
+- **Travou?** Sem sinal há mais de 2 minutos, a tela avisa em vermelho que
+  parece travada. A fila também recupera sozinha o trabalho órfão (10 min).
+- **Deu certo / deu erro:** o resumo aparece no fim; o histórico de rodadas
+  mostra ✅ terminou, ❌ deu erro (com o erro), ⏳ rodando, ⚠️ interrompida
+  (o serviço reiniciou no meio), e quanto tempo levou.
+- **Uma de cada vez:** apertar de novo com uma rodada na fila mostra a que já
+  está lá, em vez de abrir outra.
+- **Cópia do OMIE velha:** se a cópia do Painel tem mais de 30 h, a tela avisa
+  (o cron da madrugada falhou e a sincronia estaria trazendo dado velho).
+- ⚠️ **A fila tenta de novo uma rodada que falhou, até 3 vezes** (é regra da
+  fila). Aqui é seguro — a rodada é idempotente —, mas o histórico pode mostrar
+  ❌ seguido de ✅.
+
+**Mudança de desenho que veio junto, e por quê:** a rodada DE VERDADE deixou de
+rodar dentro de um ponto de retorno — cada título gravado fica, e uma rodada
+que cair no meio é completada pela seguinte (vínculo + assinatura impedem
+duplicar). Sem isso o andamento não podia aparecer ao vivo: o sinal de vida da
+fila grava no banco, e gravar fechava o ponto de retorno. O **Ensaiar**
+continua num ponto de retorno e desfaz tudo; por isso ele só dá sinal no
+começo e no fim (é rápido, só lê a cópia).
+
+**Defeito achado e corrigido no filtro "desde":** com data de início, só
+entravam títulos com vencimento a partir dela. Ficavam de fora o que está **em
+aberto** com vencimento anterior (atrasado) e o que **venceu antes mas foi pago
+depois**. Agora entram: vencimento ≥ início, OU ainda em aberto, OU pago a
+partir do início. Fica de fora só o que já estava pago antes do início.
+
+**Resposta dada a ele: entram TODOS os títulos**, não só os pagos — a pagar
+(como APROVADO, fora da agenda de pagamentos do ERP), pagos com a baixa,
+parcialmente pagos, a receber e cancelados.
+
+**Defeito que só a tela mostrou:** um trecho do JavaScript do histórico
+(cifrão seguido de duas chaves) era lido pelo Jinja como expressão dele e a
+página caía com erro 500 — com a suíte inteira verde. Corrigido, e criado
+`tests/test_telas_compilam.py`, que compila todas as telas do ERP.
+
+### Arquivos de outras áreas mexidos (registrado em `HISTORICO.md`)
+
+`routes.py` (aba nova no menu Financeiro, 7 rotas, filtro na agenda de
+pagamentos), `core/comum/trabalhos.py` (registra a rodada diária), e leitura
+— só leitura — do schema `painel` (área Painel OMIE).
+
+### Verificação
+
+- `tests/test_sincronia_omie_banco.py`: 12 testes com banco (+3 da gestão:
+  fila e uma de cada vez; travada sem sinal; o filtro "desde") (ensaio não grava;
+  título, IR, rateio, baixa e movimentos fiéis; rodar de novo não duplica;
+  mudança no OMIE chega; excluído vira cancelado; tradução destrava;
+  espelho não se paga; conferência bate; encerrar devolve ao ERP).
+- Tela percorrida no navegador contra banco descartável: configurar, traduzir,
+  ensaiar, sincronizar, conferência com diferença zero; título nas
+  Solicitações e fora da agenda de pagamentos.
+
+
+### 02/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário na soma dos quadrinhos
+
+`test_todos_os_quadrinhos_saem_da_mesma_conta` passou a falhar sozinho, e
+estava vermelho na `main`: o ajudante `_titulo` criava a parcela com vencimento
+**fixo** em `01/12/2026`. No dia 02/12 essa data virou passado, os 40 títulos
+"aprovados" do teste passaram a contar como **atrasados**, e a conta deu 41
+onde esperava 1.
+
+Não é defeito da soma — `somar_titulos` estava certo. O vencimento padrão
+passou a ser `hoje + 30 dias`, que é o que o teste sempre quis dizer ("não
+vencido") em qualquer dia em que ele rode. Quem precisa de vencido continua
+passando a data, como o caso do BLOQUEADO já fazia.
+
+⚑ É a **sexta** desta família em dois dias. A regra geral foi para o
+`CLAUDE.md` › "Antes de commitar": em teste, data é sempre relativa a hoje.
+
+### 27/11/2026 (2) e (3) — CONTRATO GERADO E ASSINADO, CONTRATOS DA OBRA, EMPREITEIRO PELO DOCUMENTO — ✔ PUBLICADO
+
+Publicado na `main` em 27/11/2026 com o "pode" dele. **Tem a migração 132** —
+avisado para apertar "Aplicar atualizações do banco" no mesmo momento.
+✔ **Ele confirmou em 12/12/2026 que aplicou a 132** — a assinatura pelo sistema
+está no ar. Pendências que continuam com
+ele: advogado no texto do contrato, contador na retenção de INSS de PF, e se
+quer limitar quem pode assinar por cada empresa.
+
+### 27/11/2026 — O FINANCEIRO NO PORTAL E A REGRA DOS CAMPOS — ✔ PUBLICADO
+
+**Publicado na `main` em 27/11/2026**, com o "pode" dele (*"não tem nada
+rodando, pode publicar"* — a pergunta da carga do painel e do Análise de SPs
+já foi respondida neste dia). **Sem migração.** Suíte inteira com banco de
+verdade verde (só `test_chave_de_segredos[lixo-no-fim]`, que falha igual sem
+esta mudança por falta da chave no ambiente de teste).
+
+**O que espera dele:**
+1. Revisar `PLEITOS_FINANCEIRO.md` (o mapa de tipos, subtipos, campos e
+   condições). Ele pediu exatamente isso: *"faça um mapeamento dos tipos,
+   subtipos e campos e condições para que eu possa revisar a lógica"*.
+2. Responder as decisões marcadas **ESCOLHA MINHA** abaixo.
+3. Testar no portal como administrador (só ele vê a área por enquanto).
+
+---
+
+## 27/11/2026 (3) — O EMPREITEIRO PELO DOCUMENTO (Cartão CNPJ, RG, CNH)
+
+Ele: *"vamos usar a mesma lógica de todo o resto do ERP, que é a importação de
+informações a partir da leitura dos documentos (…) utilizar um cartão CNPJ,
+uma identidade, RG."*
+
+- **Bloco "Empreiteiro"** no cadastro do contrato (portal e ERP, a mesma peça em
+  `_contrato_gerado.html`): pessoa física ou empresa; procura quem já está no
+  cadastro (abre preenchido); joga-se o documento no alto — RG/CNH/comprovante
+  pelo MESMO leitor da admissão (`documentos_de_pessoa.ler_varios`), Cartão
+  CNPJ pelo MESMO leitor das empresas (`arquivo.leitura`) — e ele preenche
+  CPF/CNPJ, nome, RG, endereço, telefone e e-mail, tudo editável.
+- **Ao cadastrar o contrato**, o empreiteiro é criado ou COMPLETADO com o que foi
+  conferido, e os documentos lidos ficam arquivados no cadastro dele
+  (`core/titulos/empreiteiro.py`). Substituiu a caixinha "Prestador" do ERP e a
+  busca de credor do portal — **é a mesma porta, agora com o documento dentro.**
+- **O RG SAIU no mesmo dia.** Ele: *"quando eu falei RG, na verdade eu me
+  referi a documento da pessoa de maneira geral (…) o documento para se fazer
+  esse tipo de coisa é o CPF e CNPJ."* Quem identifica é o CPF/CNPJ; qualquer
+  documento da pessoa serve para a LEITURA (dele saem CPF, nome, endereço) e
+  fica arquivado no cadastro. Não há campo de RG nem RG no contrato.
+- O dado do credor é procurado pelo **CPF/CNPJ**, não pelo número interno — a
+  vigia de escopo pegou: número em sequência no endereço permitiria varrer o
+  cadastro de credores.
+- Testes: 5 novos em `tests/test_contrato_assinatura_banco.py`. Percorrido no
+  navegador (preencher à mão, escolher do cadastro, RG no texto). **A leitura
+  com a IA de verdade não foi exercitada aqui** (sem a chave) — dublada no teste.
+
+## 27/11/2026 (2) — O CONTRATO DE EMPREITA GERADO E ASSINADO À DISTÂNCIA; OS CONTRATOS DA OBRA
+
+**Publicado em 27/11/2026. Tem migração: 132** (`contrato_documentos` e
+`contrato_assinaturas` — só tabelas novas, nenhuma coluna em tabela existente:
+sem o botão apertado, contrato, aval e medição funcionam como antes; só a
+assinatura pelo sistema fica indisponível, e a tela diz isso).
+
+### O pedido e as decisões dele (no mesmo dia)
+
+> *"a gente precisaria coletar uma assinatura (…) do empreiteiro (…) duas
+> pessoas assinariam. Seria o de fora e um de dentro."*
+
+| Pergunta | Resposta dele |
+|---|---|
+| quem assina pela empresa | *"uma pessoa do cadastro de colaboradores (…) só selecionar quem é (…) aproveitar já o telefone que tem lá"* |
+| por onde vai | *"Vai ser o WhatsApp mesmo. WhatsApp e e-mail"* — e o WhatsApp do sistema **está ligado** (eu tinha dito que nascia desligado; ele corrigiu) |
+| o texto | *"A parte jurídica do contrato você faz aí. Botar alguma coisa selecionável (…) e dê espaço também pra gente fazer a digitação (…) a IA deveria dar uma ajustada"* |
+| quem acompanha | *"ele vê todos os contratos. Da obra. É aquela mesma lógica do ponto"* |
+| fotos | *"fotos dos serviços, para poder demonstrar que aquele serviço está sendo executado"* |
+
+### Como ficou
+
+- **`core/titulos/contrato_assinatura.py`**: o texto-base (10 cláusulas, a partir
+  do rascunho `MODELO_CONTRATO_EMPREITA.md`), 8 cláusulas para marcar (multa por
+  atraso com o %, entregar limpo, não repassar, ajudantes identificados,
+  equipamento emprestado com a lista, material do empreiteiro, nota a cada
+  medição, autoriza fotos), dois prazos editáveis (pagar a medição em até X
+  dias, aviso de rescisão), o espaço livre que a IA revisa (ela sugere e aponta
+  risco — vínculo de emprego, contradição; a pessoa aceita ou mantém o dela).
+  Os dados vêm do cadastro: a empresa é a da OBRA, quem assina é um colaborador.
+- **O caminho:** cadastro (o documento nasce junto, na mesma gravação — se não
+  puder ser gerado, o contrato também não fica) → aval (os links saem AGORA, e
+  o contrato vai para **"Esperando as assinaturas"** em vez de vigente) →
+  cada um abre `/erp/assinar/<link>` no celular, sem login, pede o código de 6
+  dígitos (WhatsApp ou e-mail), confirma o CPF/CNPJ e assina com o dedo →
+  com as duas, o PDF final (texto + registro de cada assinatura: hora, canal,
+  IP, lacre SHA-256) vai para o arquivo do contrato e ele fica **vigente**.
+  Contrato "já tenho assinado" continua como sempre (aval = vigente); no portal
+  ele exige o documento anexado.
+- **Defesas da página pública:** token de 24 bytes guardado só como resumo e
+  trocado a cada reenvio; código vale 15 min, 5 tentativas, 5 códigos/hora;
+  CPF/CNPJ conferido; lacre conferido no momento de assinar (texto mudado =
+  recusa); teto por IP. Link inválido e vencido respondem igual.
+- **Portal › aba Contratos:** todos os contratos das obras da pessoa (saldo,
+  % medido, situação da assinatura com "reenviar o link", o texto do contrato,
+  os documentos, e cada medição com os serviços, as observações e as fotos).
+- **Medição:** foto e observação **por serviço**; com "exige foto", cada serviço
+  medido precisa da sua foto (a foto vai como anexo da medição, com a legenda
+  "Serviço: …").
+- **ERP › Empreitas:** a mesma peça no "Novo contrato" (é UM arquivo,
+  `templates/_contrato_gerado.html`, incluído nas duas telas) e o quadro da
+  assinatura na ficha, com "reenviar o link".
+
+### ⚠️ O que está escrito para ele ver
+
+- **Validade jurídica**: é assinatura eletrônica (Lei 14.063/2020, MP
+  2.200-2/2001 art. 10 §2º), aceita pelas partes na própria cláusula final — a
+  mesma base do ponto e dos termos do DP. **Não passou por advogado.** O texto
+  da cláusula de natureza civil não protege se a prática for de empregado.
+- **Retenção de INSS** do empreiteiro pessoa física: não tratada — confirmar
+  com o contador.
+- **A busca de quem assina pela empresa** procura qualquer colaborador ativo
+  pelo nome (devolve só nome e cargo). Não há lista de "quem pode assinar por
+  qual empresa"; se ele quiser restringir, é uma marcação nova no cadastro.
+- **A IA da revisão** usa a mesma chave da leitura de documentos
+  (OPENAI_API_KEY) e conta no teto de IA de cada pessoa. Não exercitada aqui.
+
+### Mexi em arquivo de outras áreas (registrado em `HISTORICO.md`)
+
+`app/apps/mensageria/core.py` (tipo novo `erp.contrato_assinatura`, WhatsApp),
+`tests/test_mensageria.py` e `tests/test_permissoes_rotas.py` (as listas
+fechadas: o tipo novo por WhatsApp e as 5 rotas públicas da assinatura, com o
+motivo escrito).
+
+### Verificação
+
+- 8 testes novos com banco (`tests/test_contrato_assinatura_banco.py`): o texto
+  puxa o cadastro e as cláusulas, o caminho inteiro até vigente com PDF, código
+  errado, CPF errado, texto mudado, reenvio invalida o link antigo, contrato sem
+  documento continua vigente no aval.
+- Percorrido no navegador (celular) contra banco descartável, com o WhatsApp
+  gravando em arquivo: cadastro com o contrato gerado → aba Contratos → aval
+  por outra pessoa → os dois links saem → cada um pede o código, confirma o
+  documento e assina → "assinado pelas duas partes", PDF baixa → contrato
+  vigente → medição recusada sem a foto do serviço, aceita com ela → a foto e a
+  observação aparecem na ficha do contrato.
+
+**Achado de passagem, de outra área:** desde as migrações 130/131 (chat do DP),
+usuário **sem perfil cadastrado** não entra em lugar nenhum — nem ADMIN. É a
+regra nova deles e está certa; anoto porque derrubou o meu teste no navegador
+até eu dar perfil aos usuários de teste.
+
+---
+
+## 27/11/2026 — O FINANCEIRO NO PORTAL, E OS CAMPOS COERENTES NAS DUAS PORTAS
+
+### O pedido, com as palavras dele
+
+> *"Pedir Pagamento, Fundo Fixo, Medição de Empreita e o Cadastro dela, Cancelar
+> um Pedido e uma forma de listar e visualizar todos esses lançamentos, devem
+> estar disponíveis no portal. O Administrativo de Obra fará esses lançamentos.
+> É importante revisar toda a lógica de condicionais dos campos (…) Não tem
+> sentido por exemplo exibir campo de boleto quando o tipo de pagamento for
+> pix."*
+
+E, no meio do trabalho, duas mensagens que mudaram o tamanho dele:
+*"a mesma lógica deve ser aplicada ao ERP também nos casos em que se mantenha
+lançamentos em ambos lugares"* e *"essa lógica e condições dos campos nunca foi
+revisada no ERP"*. Na véspera (26/11): *"vamos deixar ele ativo somente para o
+administrador."*
+
+### O desenho: UM catálogo, três leitores
+
+`core/titulos/pleitos.py` é a fonte única dos pleitos do financeiro: as formas
+de pagamento (o que cada uma pede), os subtipos de pagamento (tipo interno,
+formas que servem, nº e data do documento, campos próprios, documentos
+exigidos), o fundo fixo, o contrato e a medição de empreita, e o cancelamento.
+Quem lê:
+
+- **o portal** (`templates/erp_portal_financeiro.html`) desenha os formulários
+  a partir dele, sem decidir campo nenhum;
+- **a tela Lançar do ERP** recebe o catálogo em `/erp/api/lancamento/dados` e
+  ganhou o campo **"O que está sendo pago"** — ele filtra as formas, nomeia e
+  torna obrigatórios o nº e a data do documento, mostra a referência, a
+  justificativa e a chave de acesso só onde servem, filtra as contas do plano
+  pelo tipo e lista os documentos exigidos (cada arquivo agora diz o que é);
+- **o servidor** confere pelas `conferir_*` nas DUAS portas — campo que não
+  aparece para a escolha feita é DESCARTADO, obrigatório em branco é recusado
+  com a lista do que falta.
+
+`PLEITOS_FINANCEIRO.md` é **gerado** do catálogo
+(`python -m app.apps.erp.core.titulos.pleitos`), e há teste que recusa o
+arquivo diferente do código — mapa velho é revisar regra que não existe.
+
+### O que a obra faz no portal (área "Financeiro", antes "Pagamentos")
+
+| Pleito | Como grava |
+|---|---|
+| Pedir pagamento (7 subtipos) | rota própria `/erp/portal/api/financeiro/pagamento`, que leva os documentos **na mesma gravação** do título e passa por `_gravar_lancamento` — o MESMO caminho da rota do ERP (separado de `api_criar_titulo` para isso) |
+| Fundo fixo | a rota do ERP `/erp/api/prestacao` |
+| Contrato de empreita | a rota do ERP `/erp/api/empreitas` (nasce esperando o aval) |
+| Medir empreita | a rota do ERP `/erp/api/empreitas/<id>/medicoes` + fotos |
+| Cancelar | a rota do ERP `/erp/api/titulos/<id>/cancelar` (só o que é dele, sem dinheiro encostado) |
+| O que pedi | `/erp/portal/api/financeiro/lancamentos` e `/titulo/<id>`: pagamentos, fundo fixo, contratos e medições numa lista só, com filtro, o detalhe, **por que está parado** e o cancelamento |
+
+**Em teste: só o ADMIN.** `portal_financeiro.EM_TESTE_SO_ADMIN = True`; para
+os demais a área continua aparecendo fechada, com o aviso de sempre. Abrir para
+a obra é trocar para `False` — aí vale a ação `lancar`, que o administrativo de
+obra já tem.
+
+### O que mudou no ERP (é o que ele vai sentir)
+
+- **Lançar:** "O que está sendo pago" é obrigatório; as formas e os campos
+  seguem o subtipo; a conta do credor passou a ser **obrigatória** em Pix/TED
+  (conta pendente serve — o beco de 22/09 continua resolvido pelo "+ Cadastrar
+  credor"); os documentos exigidos são conferidos pela etiqueta de cada arquivo.
+- **Empreitas › Novo contrato:** "por medição" exige a planilha de serviços,
+  com unidade; "em parcelas" esconde a planilha e passa a pedir valor total e
+  nº de parcelas (antes o valor era a soma dos serviços nos dois casos).
+- **Empreitas › Medir:** o período passou a ser **obrigatório** — é ele que
+  pega medir duas vezes o mesmo serviço (crítica M3).
+- **Fundo fixo:** na prestação de **adiantamento** o período é obrigatório.
+
+### ⚠️ Buracos de alcance fechados de passagem (não foram pedidos, mas são defeito)
+
+- `_gravar_lancamento`: quem é da obra (`PERFIS_SO_PORTAL`) só lança em obra
+  dele. O rateio não era conferido contra o alcance.
+- `api_criar_prestacao`: a obra de cada despesa, idem.
+- `api_empreitas` (POST): o contrato não conferia a obra contra o alcance.
+- `empreita.listar`: para quem é da obra usava `obras_do_usuario`, que devolve
+  "todas" para quem enxerga por autoria — o administrativo de obra via os
+  contratos da empresa inteira. Passou a usar `obras_de_registro_sem_autor`.
+- `/erp/api/lancamento/dados` continua devolvendo **todas** as obras e todos
+  os credores (não toquei; quem é da obra não abre a tela, mas a API responde).
+
+### Decisões — ESCOLHA MINHA, para ele confirmar
+
+1. **Os subtipos do portal:** nota de material, nota de serviço, frete,
+   pessoa física (RPA), conta de consumo, guia, despesa sem nota. **Só no ERP:**
+   folha/encargos, financiamento, adiantamento a fornecedor. Locação fica no
+   caminho da Locação (o enquadramento já recusa lançar por fora).
+2. **Formas por subtipo** (o mapa tem a tabela): pessoa física só Pix/TED;
+   guia só Guia; conta de consumo Boleto, Débito automático ou Pix.
+3. **Documentos obrigatórios:** a nota (e o boleto, se a forma for boleto); o
+   RPA assinado; a fatura; a guia; na despesa sem nota, recibo OU comprovante.
+4. **Comprovante de cada despesa do fundo fixo continua NÃO obrigatório** —
+   vira crítica para o financeiro, como já era (decisão dele de 07/09/2026
+   trata a falta como problema de prestação de contas). Pergunta aberta.
+5. **O portal não lança retenção.** O pedido nasce com o valor do documento;
+   retenção (ISS, INSS do RPA) o financeiro acerta. No RPA isso quer dizer que
+   o líquido do pedido sai maior que o devido até alguém ajustar.
+6. **Cancelar** mantém o mínimo de 5 letras do motivo (regra de 12/09/2026).
+
+### Verificação
+
+- 28 testes novos em `tests/test_pleitos_financeiro.py` (regra, coerência do
+  catálogo, mapa, área só do admin).
+- Suíte das áreas tocadas com banco de verdade (Postgres local descartável):
+  verde. Suíte inteira: ver o commit.
+- **Percorrido no navegador**, em tamanho de celular, contra um banco
+  descartável: Pix mostra a conta e esconde a linha digitável, boleto o
+  contrário; credor sem conta → cadastra a chave na hora; sem a nota anexada →
+  "Falta anexar: Nota fiscal"; com ela → pedido criado; aparece em "O que
+  pedi", abre o detalhe e cancela. Fundo fixo de adiantamento sem período →
+  recusado; com período → criado. Contrato sem unidade → recusado; com → criado
+  esperando aval (e quem cadastrou **não** consegue aprovar). Medição sem foto
+  e sem período → recusada; com → registrada. No ERP, o Lançar com os seis
+  subtipos e o contrato "em parcelas" conferidos.
+- **NÃO verificado:** a leitura de documento por IA (não há chave aqui) — o
+  preenchimento automático pelo documento lido não foi exercitado de verdade.
+
+**Conserto achado pelo próprio teste:** a conferência da medição pedia o
+contrato no formulário, mas ele vem no endereço da rota — teria travado TODA
+medição do ERP. Corrigido antes do commit.
 
 ⚠️ **Perguntar ao dono** se o que está escrito lá já aconteceu — o estado do
 mundo muda entre uma sessão e outra, e ele é a única fonte disso.

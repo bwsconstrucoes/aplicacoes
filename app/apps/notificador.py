@@ -91,8 +91,10 @@ def _wa_credenciais():
 
 
 def _wa_url(sufixo):
+    # O endereço (Z-API ou a ponte própria) é decidido em app/apps/zapi_base.py.
+    from app.apps.zapi_base import url_da_instancia
     c = _wa_credenciais()
-    return f"{WA_BASE}/instances/{c['instancia']}/token/{c['token']}/{sufixo}"
+    return f"{url_da_instancia(c['instancia'], c['token'])}/{sufixo}"
 
 
 def _wa_configurado():

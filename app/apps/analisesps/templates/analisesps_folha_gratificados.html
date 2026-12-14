@@ -251,7 +251,7 @@
           {% endif %}
           <td>
             <b>{{ p.nome }}</b> <span class="cartao-dica cpf">{{ p.cpf_bonito }}</span>
-            <br><span class="cartao-dica">{{ p.tipo_contrato or '—' }}{% if p.cargo %} · {{ p.cargo }}{% endif %}</span>
+            {% set qe = quem_e(p.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif p.cargo %}<br><span class="cartao-dica">{{ p.cargo }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</span>{% endif %}
             {% for motivo in p.motivos %}
               <br><span class="cartao-dica">⚠ {{ motivo }}</span>
             {% endfor %}

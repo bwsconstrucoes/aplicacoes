@@ -59,6 +59,7 @@
 {% set comp_url_a_descontar = url_for('analisesps.folha_diaristas_complementar_a_descontar') %}
 {% set comp_corpo = qs %}
 {% set gd_origem = 'diaria_complementar' %}
+{% set comp_diarias = True %}
 {% set gd_dados = qs %}
 
 <p class="cartao-dica" style="margin:0 0 14px">
@@ -78,4 +79,22 @@
 {% endif %}
 
 {% include "_complementar_fim.html" %}
+
+{# O nome abre o cadastro e o ponto do mês, como na tela dos Diaristas (08/12/2026). #}
+{% include "_folha_ficha_js.html" %}
+<script>
+document.querySelectorAll(".abrir-ficha").forEach(b => b.addEventListener("click",
+  () => abrirFichaDoFuncionario(b.dataset.cpf, {{ ano }}, {{ mes }})));
+const botaoIguais = document.getElementById("mostrar-iguais");
+if (botaoIguais) botaoIguais.addEventListener("click", () => {
+  const linhas = [...document.querySelectorAll("#tabela-complementar tr.linha-igual")];
+  const mostrar = linhas.some(l => l.hidden);
+  linhas.forEach(l => { l.hidden = !mostrar; });
+  botaoIguais.textContent = mostrar ? "esconder" : "mostrar";
+});
+</script>
+<style>
+  details.fora-da-conta { margin:0 0 8px; }
+  details.fora-da-conta > summary { cursor:pointer; padding:6px 0; }
+</style>
 {% endblock %}

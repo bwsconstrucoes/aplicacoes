@@ -126,3 +126,28 @@ def test_a_tela_e_a_planilha_pela_rota(app, folha_de_outubro):
     r = c.get("/analisesps/folha/7/centros-de-custo.xlsx")
     assert r.status_code == 200 and r.data[:2] == b"PK"
     assert c.get("/analisesps/folha/999/centros-de-custo").status_code == 404
+
+
+def test_o_nome_abre_a_ficha_e_ao_lado_vem_o_cadastro_e_o_ultimo_dia(app, folha_de_outubro, monkeypatch):
+    """O dono, 09/12/2026: *"clicar na pessoa e abrir o cadastro dela para poder
+    visualizar a folha de ponto (…) ao lado da pessoa informações do tipo admissão, último
+    dia trabalhado (…) o cargo"*."""
+    import datetime as dt
+    from app.apps.analisesps import colaboradores, ponto as mod_ponto
+    cadastro = {"1" * 11: {"cargo": "PEDREIRO", "contrato": "CLT", "admissao": dt.date(2025, 2, 3),
+                           "inicio": None, "vinculo": "", "saida": dt.date(2026, 10, 30)}}
+    monkeypatch.setattr(colaboradores, "resumos_cadastrais", lambda: cadastro)
+    dias = [dict(_dia("CREPEOLINDA"), data=dt.date(2026, 10, d)) for d in (5, 6, 28)]
+    monkeypatch.setattr(mod_ponto, "dias_por_cpf", lambda a, m: {"1" * 11: dias})
+    m = cc.montar(7)
+    certo = next(p for p in m["pessoas"] if p["nome"] == "CERTO")
+    assert certo["ultimo_dia"] == dt.date(2026, 10, 28)
+    html = _como_mestre(app).get("/analisesps/folha/7/centros-de-custo").get_data(as_text=True)
+    assert f'class="link-btn nome-pessoa abrir-ficha" data-cpf="{"1" * 11}"' in html
+    assert "abrirFichaDoFuncionario" in html
+    assert "PEDREIRO · CLT · admissão 03/02/2025 · desligamento 30/10/2026" in html
+    assert "último dia trabalhado 28/10/2026" in html
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(cc.planilha(m)))
+    cab = [c.value for c in wb["Conferência"][3]]
+    assert {"Cargo", "Admissão", "Desligamento", "Último dia trabalhado"} <= set(cab)

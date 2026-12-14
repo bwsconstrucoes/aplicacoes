@@ -1,0 +1,16 @@
+-- ===========================================================================
+-- 144 — "SEGURO DE VIDA?" NO CADASTRO DA PESSOA (10/12/2026, Pessoal e DP)
+--
+-- O dono: *"preciso que dentro do cadastro do funcionário exista um campo que
+-- pergunte Seguro de Vida? Daí eu possa colocar Não e essa pessoa não aparecer
+-- na lista de seguro. Todo cadastro poderia registrar com Sim."*
+--
+-- Todo mundo nasce com SIM (o padrão). Quem estiver com NÃO sai do relatório
+-- do seguro de vida (Colaboradores › Seguro de vida…).
+--
+-- ⚠️ A coluna NÃO entra no modelo `Colaborador` do ORM, de propósito: o código
+-- sobe antes de o botão ser apertado, e coluna no modelo sem a coluna no banco
+-- derrubaria todas as telas do Pessoal nesse intervalo. Ela é lida e gravada
+-- por SQL direto, conferindo antes se existe (`cadastros/pessoas.py`).
+-- ===========================================================================
+ALTER TABLE colaboradores ADD COLUMN IF NOT EXISTS seguro_vida BOOLEAN NOT NULL DEFAULT TRUE;

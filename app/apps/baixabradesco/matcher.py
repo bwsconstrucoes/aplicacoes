@@ -4,7 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Dict, List
 from .models import ExtractedReceipt, SpRecord, MatchResult
-from .utils import money_to_decimal, normalize_text, normalize_compact, account_key, clean_account, only_digits
+from .utils import money_to_decimal, normalize_text, normalize_compact, account_key, clean_account, only_digits, as_string
 
 BEEVALE_MULTIPLICADOR = Decimal('1.015')
 BEEVALE_TOL = Decimal('0.02')
@@ -63,7 +63,7 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
         if cands:
             return _result_from_candidates(cands, 'boleto_codigo_barras_spsbd', 'Boleto localizado por código de barras + valor + status/agendamento na SPsBD.')
 
-    cands = match_valor_conta_tipo(receipt, sps_agendar)
+    cands = _so_as_abertas(match_valor_conta_tipo(receipt, sps_agendar), sps_index)
     if cands:
         return _result_from_candidates(cands, 'valor_conta_tipo', 'Comprovante sem ID localizado por valor + conta + tipo.')
 
@@ -77,6 +77,42 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
 
     return MatchResult(status='nao_localizado', metodo='sem_match',
                        motivo=MOTIVO_NAO_LOCALIZADO)
+
+
+def _so_as_abertas(cands: List[SpRecord], sps_index: Dict[str, SpRecord]) -> List[SpRecord]:
+    """Descarta candidata que NÃO está mais aberta. Trava de 07/12/2026.
+
+    ⚠️ ISTO É O CONSERTO DE UM PAGAMENTO GRAVADO NA SP ERRADA, e vale ler o
+    caso antes de mexer aqui.
+
+    O dono tinha duas SPs do MESMO credor, do MESMO valor (R$ 1.369,00), pagas
+    em datas diferentes: a 1485282031 em 01/12 e a 1487532712 em 07/12. A
+    primeira baixou certo. Quando o comprovante do dia 07 chegou, o robô gravou
+    o pagamento **na SP do dia 01** — que já estava PAGA — e trocou a data dela
+    para 07/12. A SP do dia 07 continuou em aberto, com o dinheiro já saído do
+    banco e sem registro em lugar nenhum.
+
+    **Por que isso passou:** o primeiro casador que roda para um Pix sem número
+    de SP é o `match_valor_conta_tipo`, contra a aba SPsAgendar. Ele compara
+    valor, tipo e conta — **e não olha o Status Pgt**. Nem poderia: a query que
+    alimenta a SPsAgendar não traz a coluna O, então o registro chega aqui com
+    o status em branco. Resultado: uma SP já paga, ainda listada na SPsAgendar,
+    era candidata como qualquer outra. O segundo casador
+    (`match_valor_conta_agendado`) exige "Pagar" + "agendado" e teria achado a
+    SP certa — mas ele nunca rodou, porque o primeiro já tinha "resolvido".
+
+    A trava usa o que já está em memória: o índice operacional só contém as SPs
+    **abertas** (Status Pgt "Pagar" e agendamento reconhecido). Candidata que
+    não está nele não está aberta, e baixa não entra em SP fechada.
+
+    ⚠️ Com o índice vazio (aba enxuta renomeada, apagada, fórmula com erro) a
+    trava NÃO filtra nada, de propósito: sem a lista das abertas não há como
+    saber quem está fechada, e barrar tudo pararia a baixa inteira por causa de
+    uma aba. Nesse caso vale o comportamento antigo.
+    """
+    if not cands or not sps_index:
+        return cands
+    return [c for c in cands if as_string(c.id) in sps_index]
 
 
 def _result_from_candidates(cands: List[SpRecord], metodo: str, motivo: str) -> MatchResult:

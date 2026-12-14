@@ -187,3 +187,66 @@ def test_nunca_duas_contas_pesadas_ao_mesmo_tempo(app, mundo):
             assert qualidade.da_pessoa_guardada(conn, mundo["joao"], hoje.replace(day=1), hoje) is a
         finally:
             qualidade._uma_por_vez.release()
+
+
+def test_o_horario_desconsiderado_nao_conta_no_ranking_puro():
+    """09/12/2026, o dono: a falha do sistema na entrada de 11/11 "acaba afetando o ranking (…) tem que estar nivelado
+    para todo mundo" — dentro do horário desconsiderado, nada conta no ranking. Datas relativas a hoje."""
+    from app.apps.ponto.core import qualidade as q
+    base = dt.date.today() - dt.timedelta(days=20)
+    d1, d2 = base.isoformat(), (base + dt.timedelta(days=1)).isoformat()
+    previstas = [{"hora": h, "rotulo": r} for h, r in (("07:00", "Entrada"), ("11:00", "Saída para o intervalo"),
+                                                       ("12:00", "Volta do intervalo"), ("17:00", "Saída"))]
+    def dia(data, batidas, faltando, situacao="FALTA_PARCIAL"):
+        return {"data": data, "situacao": situacao, "previstas": previstas, "faltando": faltando,
+                "batidas": [{"hora": h, "data_hora": f"{data}T{h}:00-03:00", "origem": "PWA", "tem_foto": foto,
+                             "obra": "AA"} for h, foto in batidas]}
+    falta_entrada = [{"rotulo": "Entrada", "minuto": 420}]
+    dias = [dia(d1, [("07:40", False), ("11:00", True), ("12:00", True), ("17:00", True)], falta_entrada),
+            dia(d2, [("11:00", True), ("12:00", True), ("17:00", True)], falta_entrada)]
+    janela = [{"id": "x", "data": d1, "de": "06:00", "ate": "08:30", "motivo": "falha"}]
+    sem = q.avaliar_dias(dias, "AA")["totais"]
+    com = q.avaliar_dias(dias, "AA", janela)["totais"]
+    assert sem["incompletos"] == 2 and sem["sem_foto"] == 1
+    assert com["incompletos"] == 1 and com["dias_em_dia"] == 1 and com.get("sem_foto", 0) == 0   # só o d1 é perdoado
+    assert com["dias_trabalho"] == 2
+    # a falta do dia inteiro não é explicada por uma falha de duas horas: continua
+    falta = [dia(d1, [], [{"rotulo": r, "minuto": m} for r, m in (("Entrada", 420), ("Saída", 1020))], "FALTA")]
+    assert q.avaliar_dias(falta, "AA", janela)["totais"]["faltas"] == 1
+    # a janela que cobre o dia inteiro tira o dia da conta
+    dia_todo = [{**janela[0], "de": "00:00", "ate": "23:59"}]
+    assert q.avaliar_dias(falta, "AA", dia_todo)["totais"].get("dias_trabalho", 0) == 0
+
+
+def test_o_horario_desconsiderado_no_ranking_da_gestao(app, mundo):
+    from app.apps.ponto import db
+    from app.apps.ponto.core import feriados
+    inicio, fim = _mes_passado()
+    with db.conexao() as conn:
+        cal = feriados.Calendario(conn, inicio, fim)
+        uteis = [d for d in (inicio + dt.timedelta(days=i) for i in range((fim - inicio).days + 1))
+                 if d.weekday() < 4 and not cal.feriado(d, mundo["obra_a"])][:3]
+    dp, sup = como(app, mundo["dp"]), como(app, mundo["sup"])
+    for d in uteis:                                     # três ajustes da entrada das 7h
+        r = dp.post("/erp/api/ponto/ocorrencias", json={"tipo": "AJUSTE_BATIDA", "colaborador_id": mundo["joao"],
+                    "data_inicio": d.isoformat(), "horario": f"{d.isoformat()}T07:00:00", "obra": "PG-A",
+                    "descricao": "o aplicativo não abriu na entrada"})
+        assert r.status_code in (200, 201), r.get_json()
+    comp = f"{inicio:%Y-%m}"
+    joao = lambda: next(p for p in dp.get(f"/erp/api/ponto/qualidade?competencia={comp}").get_json()["pessoas"]  # noqa: E731
+                        if p["id"] == mundo["joao"])
+    assert joao()["ajustes"] == 3
+    corpo = {"data": uteis[0].isoformat(), "de": "06:00", "ate": "08:30", "motivo": "falha do sistema na entrada"}
+    assert sup.post("/erp/api/ponto/qualidade/janelas", json=corpo).status_code in (403, 404)
+    assert dp.post("/erp/api/ponto/qualidade/janelas", json={**corpo, "ate": "05:00"}).status_code == 400
+    assert dp.post("/erp/api/ponto/qualidade/janelas", json={**corpo, "motivo": "x"}).status_code == 400
+    r = dp.post("/erp/api/ponto/qualidade/janelas", json=corpo)
+    assert r.status_code == 200 and len(r.get_json()["janelas"]) == 1
+    jid = r.get_json()["janelas"][0]["id"]
+    assert joao()["ajustes"] == 2                       # o ajuste das 7h daquele dia saiu da conta
+    q = dp.get(f"/erp/api/ponto/qualidade?competencia={comp}").get_json()
+    assert [j["data"] for j in q["janelas"]] == [uteis[0].isoformat()]
+    assert sup.get("/erp/api/ponto/qualidade/janelas").status_code == 200
+    # tirar a janela volta a contar
+    assert dp.post(f"/erp/api/ponto/qualidade/janelas/{jid}/remover", json={}).get_json()["janelas"] == []
+    assert joao()["ajustes"] == 3

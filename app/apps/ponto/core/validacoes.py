@@ -259,3 +259,62 @@ def listar(conn: Connection, quem: Quem, *, obra_id: Optional[int] = None, de=No
             "minhas": sum(1 for i in itens if i["pode_decidir"]),
             "motivos": motivos.rotulos(),
             "regra": validacao.ler(conn)}
+
+
+# ---------------------------------------------------------------------------
+# O HISTÓRICO (30/11/2026, o dono: "na parte de validações (…) só vejo o que está para validar. O que foi validado eu
+# não consigo mais ver. A gente precisa conseguir ver esse histórico")
+# ---------------------------------------------------------------------------
+PADRAO_DIAS_HISTORICO = 30
+MAX_DIAS_HISTORICO = 186
+
+
+def decididos(conn: Connection, quem: Quem, *, obra_id: Optional[int] = None, de=None, ate=None,
+              busca: str = "") -> dict:
+    """O que já foi decidido no período (a data da DECISÃO): os pedidos (aprovados, negados, cancelados) e as
+    batidas em conferência validadas ou rejeitadas — com quem decidiu e por quê. Padrão: os últimos 30 dias."""
+    from . import ocorrencias
+    hoje = horario.hoje()
+    fim = _data(ate, "ate") or hoje
+    inicio = _data(de, "de") or (fim - dt.timedelta(days=PADRAO_DIAS_HISTORICO - 1))
+    if inicio > fim:
+        raise ErroDeValidacao("o início vem depois do fim", campo="de")
+    if (fim - inicio).days + 1 > MAX_DIAS_HISTORICO:
+        raise ErroDeValidacao(f"escolha até {MAX_DIAS_HISTORICO} dias", campo="de")
+    pedidos = ocorrencias.listar_decididos(conn, quem, de=inicio, ate=fim, obra_id=obra_id)
+    sql = """
+        SELECT d.id AS decisao_id, d.marcacao_id, d.de_status, d.para_status, d.motivo, d.usuario_nome, d.criado_em,
+               m.timestamp_servidor, m.data_referencia, m.obra_id, m.colaborador_id, c.nome, o.codigo AS obra_codigo
+          FROM ponto.marcacao_decisoes d
+          JOIN ponto.marcacoes m ON m.id = d.marcacao_id
+          JOIN public.colaboradores c ON c.id = m.colaborador_id
+          LEFT JOIN public.obras o ON o.id = m.obra_id
+         WHERE (d.criado_em AT TIME ZONE 'America/Fortaleza')::date BETWEEN :de AND :ate"""
+    params = {"de": inicio, "ate": fim}
+    if obra_id:
+        sql += " AND m.obra_id = :ob"
+        params["ob"] = obra_id
+    if quem.colaborador_id is not None:
+        sql += " AND m.colaborador_id = :eu"
+        params["eu"] = quem.colaborador_id
+    elif quem.obras is not None:
+        sql += " AND m.obra_id = ANY(:obras)"
+        params["obras"] = list(quem.obras) or [0]
+    sql += " ORDER BY d.criado_em DESC LIMIT 500"
+    batidas = [{"decisao_id": l["decisao_id"], "marcacao_id": l["marcacao_id"], "colaborador_id": l["colaborador_id"],
+                "colaborador": l["nome"], "obra": l["obra_codigo"], "data": l["data_referencia"].isoformat(),
+                "hora": horario.para_local(l["timestamp_servidor"]).strftime("%H:%M"),
+                "de": l["de_status"], "para": l["para_status"], "motivo": l["motivo"],
+                "decidido_por": l["usuario_nome"], "decidido_em": horario.texto(l["criado_em"])}
+               for l in db.todos(conn, sql, **params)]
+    termo = (busca or "").strip().lower()
+    if termo:
+        so_digitos = "".join(ch for ch in termo if ch.isdigit())
+        pedidos = [p for p in pedidos if termo in (p["colaborador"] or "").lower()
+                   or termo in str((p.get("pedido_por") or {}).get("nome") or "").lower()
+                   or termo in (p.get("decidido_por") or "").lower()
+                   or (so_digitos and so_digitos in (p.get("cpf") or ""))]
+        batidas = [b for b in batidas if termo in (b["colaborador"] or "").lower()
+                   or termo in (b["decidido_por"] or "").lower()]
+    return {"de": inicio.isoformat(), "ate": fim.isoformat(), "pedidos": pedidos, "batidas": batidas,
+            "quantidade": len(pedidos) + len(batidas)}

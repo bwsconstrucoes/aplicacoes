@@ -21,6 +21,9 @@ qrcode[pil]
 SQLAlchemy>=2.0
 psycopg2-binary
 pillow
+# Foto de iPhone (HEIC) vira JPG na chegada do portal (25/11/2026, com o ok
+# do dono). Ver app/apps/erp/core/comum/fotos.py.
+pillow-heif
 # Código de barras do boleto (Análise de SPs). Python puro, sem nada
 # compilado — a tela que a usa vem numa entrega seguinte.
 python-barcode>=0.15
@@ -48,3 +51,14 @@ erpbrasil.assinatura==1.8.0
 # (CompareFaces). Importada só quando a conferência roda: sem ela instalada, ou
 # sem as chaves AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, o ponto segue igual.
 boto3
+
+# DEPENDENCIA NOVA, 13/12/2026 - pedida pelo dono ("eu gostaria que essa ponte
+# fosse construída e hospedada na própria conta (…) me livrando do Z-API").
+# A ponte própria do WhatsApp (app/apps/mensageria/ponte/) conversa com o
+# WhatsApp por esta biblioteca, que embrulha o `whatsmeow` (motor em Go, já
+# compilado dentro do pacote, ~20 MB). Importada SÓ quando um número conecta.
+# Precisa da `libmagic` do sistema; se faltar, a ponte avisa na tela e o resto
+# do serviço segue. VERSÃO FIXA DE PROPÓSITO: quando o WhatsApp muda o
+# protocolo, a correção chega como versão nova daqui — subir a versão é
+# decisão consciente, testada, não surpresa de publicação.
+neonize==0.12.4

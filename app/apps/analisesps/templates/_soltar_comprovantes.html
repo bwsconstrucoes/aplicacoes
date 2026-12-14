@@ -1,0 +1,25 @@
+{# O CAMPO PEQUENO DE SOLTAR COMPROVANTES — Lote (30/11/2026), Solicitações e QR Codes
+   (07/12/2026). O dono: *"na tela de solicitações também tem aquele botãozinho solte os
+   comprovantes aqui e mandar para baixa (…) alinhado com as informações em tela (…)
+   para não ficar mais outra coisa acima"*. O envio é o da tela Comprovantes
+   (`enviar_comprovantes`), que volta para ESTA página (`voltar`, o endereço dela) com o
+   recado em `comprovantes_aviso`. Uma vez por página: o `analisesps.js` acha pelos ids.
+   `classe`: o que o encaixa na tela de quem inclui. #}
+{% if pode_operar %}
+  <form id="form-comprovantes" class="solta-lote so-computador {{ classe or '' }}" method="post"
+        enctype="multipart/form-data" action="{{ url_for('analisesps.enviar_comprovantes') }}">
+    <input type="hidden" name="voltar" value="{{ endereco_de_volta() }}">
+    <label id="area-solta" class="solta" for="campo-comprovantes"
+           title="Solte (ou cole com Ctrl+V) os PDFs dos comprovantes — cada página é um comprovante. O resultado aparece na tela Comprovantes.">
+      <span class="solta-titulo">Solte os comprovantes aqui</span>
+      <input type="file" id="campo-comprovantes" name="arquivos"
+             accept="application/pdf" multiple hidden>
+    </label>
+    <span id="escolhidos" hidden></span>
+    <button class="btn" type="submit" id="btn-enviar" disabled>Mandar para a baixa</button>
+    {% if request.args.get('comprovantes_aviso') %}
+      <span class="solta-recado">{{ request.args.get('comprovantes_aviso') }}
+        {% if alcanca('comprovantes') %}<a href="{{ url_for('analisesps.tela_comprovantes') }}">ver em Comprovantes</a>{% endif %}</span>
+    {% endif %}
+  </form>
+{% endif %}

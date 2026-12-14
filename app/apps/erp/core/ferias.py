@@ -635,5 +635,8 @@ def gerar_aviso(s: Session, sol: dict[str, Any],
                      tipo="AVISO-FERIAS", titulo="Aviso de férias",
                      texto_=texto_, solicitacao_id=int(sol["id"]),
                      obra_id=sol.get("obra_id"), dias=3, usuario=usuario)
+    # Quem pediu fica sabendo que o aviso está no portal (30/11/2026).
+    from app.apps.erp.core.pessoal_solicitacoes import avisar_quem_pediu_que_tem_assinatura
+    avisar_quem_pediu_que_tem_assinatura(s, int(sol["id"]), r["numero"], "Aviso de férias")
     return r
 

@@ -131,6 +131,27 @@ def checar(card: dict, r, ignorar_numero=None) -> dict:
     if not _norm(card.get("banco")) and not eh_substituicao:
         bloqueios.append("'Banco para Recebimento' é obrigatório e está vazio.")
 
+    # ---- o tomador não pode ser a própria BWS ----
+    # ⚠️ **Isto aconteceu, e custou imposto.** Em dezembro/2026 uma nota saiu com o
+    # CNPJ da BWS no lugar do CNPJ do cliente: o tomador ficou sendo a própria
+    # empresa. A consequência não é cosmética — o ISS foi cobrado pelo município
+    # onde a BWS é estabelecida, e o órgão pagador (Goiânia) não percebeu. A nota
+    # teve de ser cancelada e refeita.
+    #
+    # Nota em que o prestador e o tomador são a mesma pessoa é SEMPRE erro de
+    # digitação, não existe caso legítimo — então barra, não avisa.
+    try:
+        from el_nfse_nacional import DadosDPS as _DadosDPS
+        _prest = "".join(c for c in _DadosDPS.prest_cnpj if c.isdigit())
+    except Exception:
+        _prest = ""
+    _toma = "".join(c for c in str(card.get("cnpj_contratante") or "") if c.isdigit())
+    if _prest and _toma and _toma == _prest:
+        bloqueios.append(
+            "O CNPJ do tomador é o da PRÓPRIA BWS — a nota sairia com a empresa "
+            "tomando serviço de si mesma. Isso faz o ISS ser cobrado pelo município "
+            "da BWS, e não pelo do cliente. Corrija o CNPJ do contratante no card.")
+
     # ---- os campos que a conclusão LIMPA, numa REEMISSÃO ----
     # ⚠️ Card que já teve nota tem doze campos de entrada apagados pela conclusão.
     # Dois deles BARRAM a emissão e a pessoa vê o motivo (Tipo de Medição, Banco).

@@ -252,13 +252,27 @@ def _log_pendencia(evento, telefone="", cpf="", chat_id="", nome="", obs=""):
 # Normalização de telefone/CPF
 # ---------------------------------------------------------------------------
 
+# ⚑ O "55" REPETIDO (25/11/2026). Um aviso de SP cancelada chegou pelo Make
+# para "55555581984262674" — o 55 do país três vezes na frente de (81)
+# 98426-2674. Nenhuma busca achava a pessoa, a mensagem caiu em "sem Telegram
+# cadastrado", e ela, que TEM Telegram e recebe os avisos do ERP, deixou de
+# receber os do Make. Número brasileiro tem no máximo 13 dígitos com o 55;
+# passou disso e começa com 55, é o mesmo número com o código repetido.
+# (O DDD 55, do interior do RS, não se confunde: "55 55 9xxxx-xxxx" tem 13.)
+def _sem_55_repetido(d):
+    while len(d) > 13 and d.startswith("55"):
+        d = d[2:]
+    return d
+
+
 def _variantes_telefone(bruto):
     """
     Variantes canônicas de um telefone BR para matching robusto.
     Canônico = DDD + número (sem o 55), com e sem o nono dígito.
-    Cobre: "+5585998322004", "5583999213393", "81 98790-7522".
+    Cobre: "+5585998322004", "5583999213393", "81 98790-7522" e o 55
+    repetido que chega do Make ("55555581984262674").
     """
-    d = re.sub(r"\D", "", bruto or "")
+    d = _sem_55_repetido(re.sub(r"\D", "", bruto or ""))
     if not d:
         return set()
     if d.startswith("55") and len(d) >= 12:
@@ -275,7 +289,7 @@ def _variantes_telefone(bruto):
 
 def _telefone_canonico(bruto):
     """Forma única para gravação: 55 + DDD + número (ex.: 5585998322004)."""
-    d = re.sub(r"\D", "", bruto or "")
+    d = _sem_55_repetido(re.sub(r"\D", "", bruto or ""))
     if d.startswith("55") and len(d) >= 12:
         return d
     return "55" + d if d else ""
@@ -693,8 +707,20 @@ def _assist_prompt_competencia(chat_id):
                "📄 *Solicitação de Contracheque*\n\n"
                "Para qual competência?\n\n"
                f"• `{mes_atual}` — mês atual\n"
-               f"• `{mes_ant}` — mês anterior\n\n"
+               f"• `{mes_ant}` — mês anterior\n"
+               + _linhas_do_13() + "\n"
                "Digite no formato *MM/AAAA*:")
+
+
+def _linhas_do_13():
+    """A opção do 13º no menu, só quando o arquivo está na pasta (01/12/2026).
+    Nunca derruba o menu do mês: falhou, some a linha."""
+    try:
+        from app.apps.chatbot import decimo_terceiro
+        return decimo_terceiro.linhas_do_menu()
+    except Exception as e:  # noqa: BLE001
+        print(f"[telegram_bot] 13º: menu sem a opção: {e!r}")
+        return ""
 
 
 def _colaborador_por_cpf(cpf, chat_sheets):
@@ -798,6 +824,13 @@ def _assist_competencia(chat_id, chave, texto, sess):
         _tg_enviar(chat_id, "Sessão perdida. Envie *contracheque* para recomeçar.")
         return
 
+    # O 13º é perguntado ANTES do mês: "13/2026" o parser do mês recusa.
+    from app.apps.chatbot import decimo_terceiro
+    pedido_13 = decimo_terceiro.parsear(texto)
+    if pedido_13:
+        _assist_decimo_terceiro(chat_id, chave, colaborador, decimo_terceiro.resolver(pedido_13))
+        return
+
     resultado = chat_paystub.parsear_competencia(texto)
     if not resultado:
         _tg_enviar(chat_id,
@@ -862,6 +895,70 @@ def _assist_entregar(chat_id, colaborador, ano, mes):
             pass
 
 
+# ---------------------------------------------------------------------------
+# O 13º SALÁRIO (01/12/2026) — a decisão é do `chatbot/decimo_terceiro`, comum
+# aos dois robôs; aqui só a conversa do Telegram.
+# ---------------------------------------------------------------------------
+def _assist_decimo_terceiro(chat_id, chave, colaborador, decisao):
+    chat_session, _, _, _, _ = _assist_modulos()
+    if decisao["acao"] == "responder":
+        chat_session.destruir_session(chave)
+        _tg_enviar(chat_id, decisao["texto"])
+        return
+    if decisao["acao"] == "perguntar":
+        chat_session.atualizar_session(chave, estado="AGUARDANDO_PARCELA_13",
+                                       dados_extra={"colaborador": colaborador, "ano_13": decisao["ano"],
+                                                    "opcoes_13": decisao["opcoes"]})
+        _tg_enviar(chat_id, decisao["texto"])
+        return
+    from app.apps.chatbot import decimo_terceiro
+    chat_session.destruir_session(chave)
+    _tg_enviar(chat_id, decimo_terceiro.aguarde(decisao["ano"], decisao["parcela"]))
+    threading.Thread(target=_assist_entregar_13,
+                     args=(chat_id, dict(colaborador), decisao["ano"], decisao["parcela"], decisao["arquivo"]),
+                     daemon=True).start()
+
+
+def _assist_parcela_13(chat_id, chave, texto, sess):
+    from app.apps.chatbot import decimo_terceiro
+    dados = sess.get("dados", {})
+    opcoes, ano = dados.get("opcoes_13") or {}, dados.get("ano_13")
+    parcela = decimo_terceiro.parsear_parcela(texto)
+    if parcela not in opcoes:
+        _tg_enviar(chat_id, decimo_terceiro.pergunta_da_parcela(ano, opcoes))
+        return
+    _assist_decimo_terceiro(chat_id, chave, dados.get("colaborador") or {},
+                            {"acao": "entregar", "ano": ano, "parcela": parcela, "arquivo": opcoes[parcela]})
+
+
+def _assist_entregar_13(chat_id, colaborador, ano, parcela, arquivo):
+    """Roda em background, como o do mês: baixa, recorta e envia."""
+    recorte = b64 = None
+    try:
+        from app.apps.chatbot import decimo_terceiro
+        nome = colaborador.get("nome", "Colaborador")
+        recorte, motivo = decimo_terceiro.recortar(arquivo, colaborador.get("cpf", ""))
+        if not recorte:
+            _tg_enviar(chat_id, decimo_terceiro.indisponivel(ano, parcela) if motivo == "sem_arquivo"
+                       else decimo_terceiro.nao_achado_no_arquivo(ano, parcela))
+            return
+        b64 = base64.b64encode(recorte).decode("ascii")
+        ok, detalhe = _tg_enviar_arquivo(chat_id, "documento", conteudo_b64=b64,
+                                         nome_arquivo=decimo_terceiro.nome_do_arquivo(ano, parcela, nome),
+                                         legenda=decimo_terceiro.legenda(ano, parcela, nome))
+        if ok:
+            _tg_enviar(chat_id, "✅ Contracheque enviado!\n\n"
+                                "Para outra solicitação, envie *1* ou `contracheque`.")
+        else:
+            print(f"[telegram_bot] contracheque do 13º: falha no envio: {detalhe}")
+            _tg_enviar(chat_id, "❌ Erro ao enviar o arquivo. Tente novamente.")
+    except Exception as e:  # noqa: BLE001
+        print(f"[telegram_bot] contracheque do 13º: erro inesperado: {e!r}")
+        _tg_enviar(chat_id, "❌ Erro ao processar. Tente novamente em instantes.")
+    finally:
+        del recorte, b64
+
+
 def _sessao_ativa(chat_id):
     """True se há sessão ativa do assistente (contracheque) p/ este chat."""
     try:
@@ -898,6 +995,9 @@ def _assistente_processar_texto(chat_id, texto, nome_tg):
             return True
         if estado == "AGUARDANDO_COMPETENCIA":
             _assist_competencia(chat_id, chave, texto, sess)
+            return True
+        if estado == "AGUARDANDO_PARCELA_13":
+            _assist_parcela_13(chat_id, chave, texto, sess)
             return True
         chat_session.destruir_session(chave)  # estado desconhecido
 

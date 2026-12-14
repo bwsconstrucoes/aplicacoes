@@ -62,7 +62,10 @@
     {% for p in pessoas %}
       <tr class="sit-{{ p.situacao }}">
         <td><span class="selo {{ {'ok': 'aprovado', 'coerente': 'aprovado', 'remanejar': 'risco', 'conferir': 'saindo'}[p.situacao] }}">{{ rotulos[p.situacao] }}</span></td>
-        <td><b>{{ p.nome }}</b><br><span class="cartao-dica">cód. {{ p.id_fortes }}</span></td>
+        <td>{% if p.cpf %}<button type="button" class="link-btn nome-pessoa abrir-ficha" data-cpf="{{ p.cpf }}"
+              title="Cadastro, valores e o ponto do mês (as batidas)"><b>{{ p.nome }}</b></button>{% else %}<b>{{ p.nome }}</b>{% endif %}
+          {% set qe = quem_e(p.cpf) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão · desligamento — do cadastro">{{ qe }}</span>{% endif %}
+          <br><span class="cartao-dica">cód. {{ p.id_fortes }}{% if p.ultimo_dia %} · último dia trabalhado {{ p.ultimo_dia|data_br }}{% endif %}</span></td>
         <td>{{ p.centro_folha or '—' }}</td>
         <td>{% for o in p.obras %}{{ o.obra }} <span class="cartao-dica">{{ o.dias }} dia(s)</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="cartao-dica">sem ponto</span>{% endfor %}</td>
         <td>{{ p.centro_esperado or '—' }}</td>
@@ -82,6 +85,12 @@
   {% endif %}
 {% endif %}
 
+{# O nome abre a ficha: cadastro e o ponto do mês com as batidas (09/12/2026). #}
+{% include "_folha_ficha_js.html" %}
+<script>
+document.querySelectorAll(".abrir-ficha").forEach(b => b.addEventListener("click",
+  () => abrirFichaDoFuncionario(b.dataset.cpf, {{ folha.ano }}, {{ folha.mes }})));
+</script>
 <style>
   .faixa-folha { display:flex; gap:6px; margin:4px 0 14px; }
   .faixa-folha a { padding:7px 14px; border-radius:8px; border:1px solid var(--borda); background:#fff;

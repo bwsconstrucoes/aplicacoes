@@ -182,15 +182,36 @@ def _local_da_foto(conteudo: bytes, do_aparelho: Optional[dict[str, Any]]
     return local
 
 
-def _diario(s: Session, obra_id: int, dia: date) -> dict[str, Any]:
+def _diario(s: Session, obra_id: int, dia: date, *,
+            comecar: bool = False,
+            usuario: Optional[Any] = None) -> dict[str, Any]:
+    """O diário do dia. Com `comecar`, cria o dia vazio em vez de recusar.
+
+    ⚑ ANTES DE 26/11/2026 ISTO RECUSAVA, e o dono explicou por que estava
+    errado: *"se a pessoa quiser colocar uma foto na hora, no dia, e alimentar
+    imediatamente, ela vai abrir o dia, adicionar a foto. E depois vai fazer o
+    relato, concluir o diário. E da forma que tá, não tá assim."*
+
+    Ele tem razão: quem está na obra fotografa primeiro e escreve depois. Exigir
+    o relato antes da foto obriga a pessoa a inventar um texto só para poder
+    guardar a imagem — ou a guardar a foto no celular e esquecer.
+
+    ⚠️ O DIA CRIADO ASSIM CONTINUA SENDO COBRADO. Ele nasce **começado** e segue
+    pendente no quadro do mês até alguém escrever o relato
+    (`diario.estado_do_dia`). A foto adianta o trabalho; não o conclui.
+    """
     linha = s.execute(text("""
         SELECT id, situacao FROM diarios_obra
          WHERE obra_id = :o AND data = :d"""),
         {"o": obra_id, "d": dia}).mappings().first()
     if linha is None:
-        raise ErroNaoEncontrado(
-            "Grave o diário deste dia antes de anexar foto — a foto fica "
-            "presa ao dia, não à data.")
+        if not comecar:
+            raise ErroNaoEncontrado(
+                "Grave o diário deste dia antes de anexar foto — a foto fica "
+                "presa ao dia, não à data.")
+        from app.apps.erp.core import diario as svc_diario
+        nova = svc_diario.comecar_o_dia(s, obra_id, dia, usuario)
+        return {"id": nova["id"], "situacao": nova["situacao"]}
     return dict(linha)
 
 
@@ -263,7 +284,9 @@ def anexar(s: Session, obra_id: int, dia: date, conteudo: bytes,
     """
     from app.apps.erp.core.documentos import armazenamento
 
-    d = _diario(s, obra_id, dia)
+    # ⚠️ A RECUSA VEM ANTES DE CRIAR O DIA. Desde 26/11/2026 anexar foto cria
+    # o dia; se a conferência viesse depois, um envio recusado deixaria para
+    # trás um diário vazio que ninguém pediu — e ele passaria a ser cobrado.
     if not conteudo:
         raise ErroValidacao("A foto chegou vazia.")
 
@@ -275,6 +298,12 @@ def anexar(s: Session, obra_id: int, dia: date, conteudo: bytes,
         raise ErroValidacao(
             "Aqui entra só foto (JPG, PNG ou WEBP). Documento da obra tem "
             "lugar próprio, no Arquivo.")
+
+    # ⚑ A FOTO CRIA O DIA (26/11/2026), e só depois de o arquivo ser aceito.
+    # Ele: *"se a pessoa quiser colocar uma foto na hora, no dia (…) ela vai
+    # abrir o dia, adicionar a foto. E depois vai fazer o relato."*
+    # Só aqui: legendar e tirar foto continuam exigindo que o dia exista.
+    d = _diario(s, obra_id, dia, comecar=True, usuario=usuario)
 
     ja = quantas(s, d["id"])
     if ja >= TETO_POR_DIA:
@@ -470,19 +499,24 @@ def carimbar(conteudo: bytes, *, quando, latitude, longitude,
         return conteudo
 
 
-def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str]:
+def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str, Optional[bool]]:
     """Encolhe a foto para caber num relatório de 90 dias.
 
     Falhando a redução, devolve a original: foto grande num PDF grande é pior
     que nada? Não — é melhor que folha em branco. Quem decide isso aqui é o
     bom senso de quem vai ter de explicar um anexo fotográfico vazio.
     """
+    em_pe: Optional[bool] = None
     try:
         import io as _io
 
         from PIL import Image
         im = Image.open(_io.BytesIO(conteudo))
         im.load()
+        # ⚑ O FORMATO SAI DAQUI DE GRAÇA (02/12/2026): a imagem já está
+        # aberta para ser encolhida. Pedi-lo depois custaria abrir tudo de
+        # novo — numa folha de 90 dias, centenas de vezes.
+        em_pe = im.height > im.width
         if im.mode not in ("RGB", "L"):
             im = im.convert("RGB")
         if max(im.size) > LADO_NO_PAPEL:
@@ -494,10 +528,69 @@ def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str]:
         im.save(saida, format="JPEG", quality=QUALIDADE_NO_PAPEL, optimize=True)
         menor = saida.getvalue()
         if menor and len(menor) < len(conteudo):
-            return menor, "image/jpeg"
+            return menor, "image/jpeg", em_pe
     except Exception as e:                              # noqa: BLE001
         logger.warning("ERP/diário: não consegui encolher a foto (%s)", e)
-    return conteudo, mime
+    return conteudo, mime, em_pe
+
+
+def quantas_por_dia(s: Session, obra_id: int, de: date,
+                    ate: date) -> dict[date, int]:
+    """Quantas fotos cada dia tem, no período inteiro, numa consulta só.
+
+    ⚑ UMA CONSULTA, NÃO UMA POR DIA (04/12/2026). A planilha dos diários
+    precisa do NÚMERO de fotos, não das imagens. Perguntar dia a dia num
+    trimestre seriam 92 idas ao banco para devolver 92 números — e as fotos
+    em si custam muito mais, porque vêm do Drive e viram texto.
+    """
+    linhas = s.execute(text(
+        """SELECT d.data AS dia, count(a.id) AS quantas
+             FROM diarios_obra d
+             JOIN anexos a ON a.entidade_tipo = :t AND a.entidade_id = d.id
+            WHERE d.obra_id = :o AND d.data BETWEEN :de AND :ate
+            GROUP BY d.data"""),
+        {"t": TIPO, "o": obra_id, "de": de, "ate": ate}).mappings().all()
+    return {l["dia"]: l["quantas"] for l in linhas}
+
+
+def folhas_do_anexo(fotos: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Reparte as fotos em folhas SEM encolher as que estão em pé.
+
+    ⚑ A MEDIÇÃO QUE DECIDIU ISTO (02/12/2026), feita em folha A4 de verdade.
+    O que define o tamanho impresso de uma foto não é o formato dela — é
+    **quantas fileiras** a folha tem:
+
+    | fotos na folha | em pé sai com | deitada sai com |
+    |---|---|---|
+    | 1 ou 2 (uma por fileira) | 8,3 × 11,1 cm | 14,7 × 11,1 cm |
+    | 3 ou 4 (duas colunas)    | 8,3 × 11,1 cm |  9,4 × 7,1 cm  |
+    | 5 ou 6 (três fileiras)   | **5,2 × 7,0 cm** | 9,3 × 7,0 cm |
+
+    A foto em pé NÃO muda de tamanho entre 2 e 4 por folha: ela é limitada
+    pela altura da fileira, não pela largura. Ela só encolhe quando a folha
+    vai para três fileiras — e aí cai para tamanho de foto de carteira.
+
+    Daí a regra, escolhida pelo dono: *"mais folha e foto maior"*. Folha que
+    tem ao menos uma foto em pé para em 4; folha só de fotos deitadas vai até
+    6, porque nelas a terceira fileira quase não custa tamanho.
+
+    ⚑ A ORDEM NUNCA MUDA. Agrupar por formato deixaria a foto 5 sair antes da
+    3, e a sequência das fotos conta a história do dia. Misturado na mesma
+    folha está certo: ninguém é cortado de qualquer jeito.
+    """
+    folhas: list[list[dict[str, Any]]] = []
+    i = 0
+    while i < len(fotos):
+        resto = len(fotos) - i
+        if resto <= 2:
+            quantas = resto
+        elif resto >= 5 and not any(f.get("em_pe") for f in fotos[i:i + 6]):
+            quantas = 6
+        else:
+            quantas = 4
+        folhas.append(fotos[i:i + quantas])
+        i += quantas
+    return folhas
 
 
 def para_o_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:
@@ -524,7 +617,7 @@ def para_o_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:
             dados = armazenamento.conteudo_de(s, anexo)
             if not dados:
                 continue
-            menor, mime = _menor(dados, linha["mime"])
+            menor, mime, em_pe = _menor(dados, linha["mime"])
             saida.append({
                 "legenda": linha["legenda"],
                 "nome": linha["nome"],
@@ -536,6 +629,10 @@ def para_o_papel(s: Session, diario_id: int) -> list[dict[str, Any]]:
                 "local_rotulo": linha["local_rotulo"],
                 "precisao_m": linha["precisao_m"],
                 "tem_local": linha["latitude"] is not None,
+                # Formato da foto: decide quantas cabem na folha sem
+                # encolher as em pé. `None` quando a imagem não abriu —
+                # e aí ela conta como em pé, que é o lado seguro.
+                "em_pe": em_pe is not False,
                 "dados": f"data:{mime};base64," + base64.b64encode(menor).decode(),
             })
         except Exception as e:                          # noqa: BLE001

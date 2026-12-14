@@ -254,6 +254,7 @@ LISTAS: dict[str, tuple[tuple[str, ...], dict[str, str]]] = {
     # por isso que a comparação é feita assim e não por igualdade de texto.
     "categoria_alimentacao": (("Categoria Auxílio Alimentação",), {
         "MES": "MES",                      # 121
+        "VALORUNICOMENSAL": "MES",         # o nome desde 04/12/2026
         "MENSAL": "MENSAL",                # 34
         "SEGUNDAASEXTA": "SEG_SEX",        # 21
         "SEGUNDAAQUINTA": "SEG_QUI",       # 15
@@ -266,7 +267,8 @@ LISTAS: dict[str, tuple[tuple[str, ...], dict[str, str]]] = {
         "VALETRANSPORTE": "VALE_TRANSPORTE",          # 8
         "DIARIOEVALETRANSPORTE": "DIARIO_E_VT",       # 1
         "CARTAO": "CARTAO",                           # 1
-        "MES": "MES", "VEICULO": "VEICULO", "BICICLETA": "BICICLETA",
+        "MES": "MES", "VALORUNICOMENSAL": "MES",
+        "VEICULO": "VEICULO", "BICICLETA": "BICICLETA",
     }),
     "pix_tipo": (("Chave Pix Tipo",), {
         "CPF": "CPF", "TELEFONE": "TELEFONE", "EMAIL": "EMAIL",

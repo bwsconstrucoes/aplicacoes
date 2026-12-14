@@ -106,6 +106,14 @@ A depreciação fica a cargo da contabilidade externa, no balanço.
 | 5.1.01 | descrição deve dizer que casa de apoio à obra vai em **3.3.04**, não aqui |
 | 5.2.04 e 3.4.06 | deixar explícito: **anuidade do CREA** é administrativa; **ART/RRT** é da obra |
 
+> ⚠️ **REVOGADO EM 13/12/2026, por decisão do dono:** as linhas de 5.1.01 e de
+> 5.2.04/3.4.06 acima (e o "Limpeza da sede" da 5.1.05) não valem mais. Separar
+> a mesma despesa em "da obra" e "da sede" deixou de existir no plano: há UMA
+> conta por natureza, e quem diz se é da obra ou da sede é o **centro de custo
+> do rateio** (a sede tem o seu). Saíram 3.3.04, 3.4.01, 3.4.02, 3.4.06, 3.4.08,
+> 3.2.05 e 3.2.07, remanejadas para 5.1.01, 5.1.02, 5.3.02, 5.2.04, 5.3.10,
+> 5.1.05 e 5.1.06. Ver `HISTORICO_FINANCEIRO.md`, 13/12/2026.
+
 ---
 
 ## 7. Descrições a acrescentar (evitar dúvida no lançamento)

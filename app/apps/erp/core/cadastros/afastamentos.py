@@ -596,6 +596,12 @@ def retornar(s: Session, colaborador_id: int, dados: dict[str, Any],
                 f"{volta:%d/%m/%Y}, {situacao['dias']} dias afastada"
                 + (" — segue em Contabilidade, há pedido à contabilidade em "
                    "aberto" if tem_pedido else "")))
+    # A volta aconteceu (por qualquer porta): o alerta de "voltou, mas o ponto
+    # está travado" dos pedidos de retorno desta pessoa deixa de ser verdade.
+    s.execute(text("""
+        UPDATE dp_solicitacoes SET dados = dados - 'retorno_travado'
+         WHERE colaborador_id = :c AND tipo = 'RETORNO_AFASTAMENTO'
+           AND dados ->> 'retorno_travado' IS NOT NULL"""), {"c": c.id})
     s.flush()
     logger.info("ERP: %s voltou do afastamento em %s (%s dias)",
                 c.nome, volta, situacao["dias"])

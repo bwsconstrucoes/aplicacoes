@@ -1,0 +1,69 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}SPs repetidas na planilha — Análise de SPs{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{# SPs REPETIDAS NA SPsBD (04/12/2026). O dono: *"algum problema no Make.com fez a
+   alimentação dela triplicar ou duplicar. Mesma pessoa, mesmo card e mesmo valor.
+   Seria interessante poder detectar e limpar essa falha."* Ver `repetidas_planilha.py`. #}
+{% block conteudo %}
+<h2>SPs repetidas na planilha
+  <small><a href="{{ url_for('analisesps.configuracoes') }}">voltar às Configurações</a></small></h2>
+
+{% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
+{% if erro %}<div class="aviso atencao">Não consegui ler a planilha: {{ erro }}</div>{% endif %}
+
+{% if achado %}
+  {% if not achado.grupos %}
+    <div class="aviso bom">Nenhuma SP repetida na SPsBD — cada número aparece numa linha só.</div>
+  {% else %}
+    <div class="cartao">
+      <p style="margin:0 0 6px"><b>{{ achado.grupos|length }} SP(s) repetida(s)</b>,
+        {{ achado.linhas_a_mais }} linha(s) a mais na planilha —
+        {{ achado.a_limpar }} delas em SPs idênticas (mesmo credor, CPF/CNPJ e valor), que podem ser apagadas.</p>
+      <p class="cartao-dica" style="margin:0">Fica a linha que andou mais (paga, com comprovante,
+        agendada); no empate, a de cima. <b>Apagar tira a linha da planilha</b> — não tem desfazer
+        por aqui (só pelo histórico de versões do Google). SP com credor, CPF/CNPJ ou valor
+        diferente entre as linhas não é apagada: confira na planilha.</p>
+    </div>
+
+    <form method="post" action="{{ url_for('analisesps.limpar_repetidas') }}"
+          onsubmit="return confirm('Apagar da planilha as linhas a mais das SPs marcadas?\n\nA linha que fica está destacada. Não tem desfazer por aqui.')">
+      {% if pode_operar and achado.a_limpar %}
+        <p><label class="cartao-dica"><input type="checkbox" id="marcar-todas-rep" checked> marcar todas as idênticas</label>
+          <button class="btn" type="submit">Apagar as linhas a mais das marcadas</button></p>
+      {% endif %}
+      <div class="tabela-rolagem livre"><table class="sps">
+        <thead><tr><th></th><th>SP</th><th>Linha</th><th>Fica?</th>
+          {% for c in mostrar %}<th>{{ c|replace('_', ' ')|capitalize }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for g in achado.grupos %}
+          {% for l in g.linhas %}
+            <tr class="{{ 'com-risco' if not g.identicas }}">
+              {% if loop.first %}<td rowspan="{{ g.linhas|length }}">
+                {% if g.identicas and pode_operar %}<input type="checkbox" class="marca-rep" name="sp" value="{{ g.id }}" checked
+                  aria-label="Apagar as linhas a mais da SP {{ g.id }}">{% endif %}</td>
+              <td rowspan="{{ g.linhas|length }}"><b>{{ g.id }}</b>
+                {% if not g.identicas %}<br><span class="selo falha">difere: {{ g.difere|join(', ') }}</span>{% endif %}</td>{% endif %}
+              <td>{{ l.linha }}</td>
+              <td>{% if l.linha == g.fica %}<span class="selo pago">fica</span>{% else %}<span class="selo cancelado">sai</span>{% endif %}</td>
+              {% for c in mostrar %}<td>{{ l[c] or '' }}</td>{% endfor %}
+            </tr>
+          {% endfor %}
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </form>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const todas = document.getElementById("marcar-todas-rep");
+  if (todas) todas.addEventListener("change", () => {
+    document.querySelectorAll(".marca-rep").forEach(c => { c.checked = todas.checked; });
+  });
+})();
+</script>
+{% endblock %}

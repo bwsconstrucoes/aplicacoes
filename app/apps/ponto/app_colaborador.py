@@ -598,7 +598,7 @@ def pessoa_do_espelho(p: dict) -> dict:
     o completo vai só na folha para imprimir, que é a que se assina."""
     return {"id": p["id"], "nome": p["nome"], "funcao": p.get("funcao"), "obra": p.get("obra_codigo"),
             "obra_nome": p.get("obra_nome"), "cpf_final": (p.get("cpf") or "")[-3:],
-            "tem_banco": p.get("regime_banco") not in (None, "SEM_BANCO")}
+            "tem_banco": banco.tem_banco(p.get("regime_banco"))}
 
 
 PERIODO_MAXIMO_DIAS = 62
@@ -875,7 +875,7 @@ def app_api_tablet_identificar():
                colaborador_id=int(pessoa["id"]),
                funcao=pessoa.get("funcao"), identificacao=identificacao, batida_recente=recente,
                validade_segundos=qr.BILHETE_PEDIDO_S if d.get("para_pedido") else qr.BILHETE_VALIDADE_S,
-               tem_banco=pessoa.get("regime_banco") not in (None, "SEM_BANCO"))
+               tem_banco=banco.tem_banco(pessoa.get("regime_banco")))
 
 
 # ---------------------------------------------------------------------------

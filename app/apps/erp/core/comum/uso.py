@@ -92,6 +92,8 @@ POR_ENTIDADE: dict[str, str] = {
     # O cruzamento cargo × convenção (migração 085): mexer no piso é manutenção
     # de TABELA, não de pessoa — por isso cadastro, e não pessoal.
     "cargo_convencao": "cadastro",
+    # Juntar cargos repetidos (10/12/2026): manutenção da tabela de cargos.
+    "cargo": "cadastro",
     # Excluir ou desativar a convenção (23/11/2026): manutenção da mesma tabela.
     "convencao": "cadastro",
     # O pedido formal à contabilidade (migração 090) é trabalho de PESSOAL: é o
@@ -122,6 +124,10 @@ POR_ENTIDADE: dict[str, str] = {
     # misturá-lo com cadastro esconderia justamente a pessoa que mais faz isso.
     "processo": "acompanhamento",
     "diario_obra": "diario",
+    # ⚑ O LINK DA FISCALIZAÇÃO É TRABALHO DE DIÁRIO (01/12/2026). Gerar,
+    # revogar e a observação que entra pelo link contam na mesma conta de quem
+    # cuida do diário — é a mesma obra, no mesmo dia, pelo mesmo motivo.
+    "diario_link": "diario",
     # Perguntar não é entrega — é consulta. Fica em categoria própria para
     # não inflar a produção de ninguém, e porque saber QUEM pergunta muito é
     # informação útil por si só.
@@ -130,6 +136,7 @@ POR_ENTIDADE: dict[str, str] = {
     # junto com as perguntas dele no relatório de uso.
     "pergunta_agendada": "pergunta",
     "categoria": "configuracao",
+    "sincronia_omie": "configuracao",   # tradução OMIE → ERP (13/12/2026)
     "categoria_depara": "configuracao",
     "parametro": "configuracao",
     "usuario": "configuracao",
@@ -162,6 +169,8 @@ POR_ACAO: dict[tuple[str, str], str] = {
     ("titulo", "BAIXA_CONFIRMADA_COM_COMPROVANTE"): "pagamento",
     ("titulo", "BAIXA_DESFEITA"): "pagamento",
     ("titulo", "ESTORNADO"): "pagamento",
+    ("titulo", "CATEGORIA_REVISADA"): "analise",
+    ("titulo", "CATEGORIA_ESCOLHIDA"): "analise",
     ("titulo", "MEDICAO_LANCADA"): "medicao",
     ("titulo", "MEDICAO_CLASSIFICADA"): "medicao",
     ("titulo", "PROTOCOLADA"): "medicao",
@@ -174,6 +183,7 @@ POR_ACAO: dict[tuple[str, str], str] = {
 # "insumo_categoria" e "contrato_locacao", que é o banco falando.
 NOME_DA_ENTIDADE: dict[str, str] = {
     "titulo": "título", "pagamento": "pagamento", "lote": "lote de pagamento",
+    "sincronia_omie": "sincronia com o OMIE",
     "conciliacao": "conciliação", "extrato": "extrato", "movimentacao": "movimentação",
     "contrato_servico": "contrato de obra", "nota_emitida": "nota emitida",
     "documento": "documento", "documento_fiscal": "nota fiscal recebida",
@@ -186,6 +196,7 @@ NOME_DA_ENTIDADE: dict[str, str] = {
     "locacao_conferencia": "conferência de locação",
     "despesa_colaborador": "despesa de colaborador", "colaborador": "colaborador",
     "cargo_convencao": "cargo na convenção", "convencao": "convenção",
+    "cargo": "cargo",
     "dp_pedido": "pedido à contabilidade", "agente_dp": "agente de DP",
     "dp_checklist": "passos de um tipo de solicitação",
     "fornecedor": "fornecedor", "fornecedor_conta": "conta do fornecedor",
@@ -196,6 +207,7 @@ NOME_DA_ENTIDADE: dict[str, str] = {
     "agenda": "agenda", "pergunta": "pergunta escrita", "categoria": "conta do plano",
     "processo": "processo de acompanhamento",
     "diario_obra": "diário de obra",
+    "diario_link": "link do diário para a fiscalização",
     "pergunta_agendada": "relatório automático",
     "categoria_depara": "tradução do plano antigo", "parametro": "parâmetro",
     "usuario": "operador", "perfil": "perfil de acesso", "projeto": "projeto",

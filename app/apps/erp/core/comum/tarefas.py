@@ -92,6 +92,30 @@ def registrar_sem_repeticao(tipo: str) -> None:
     """Marca um tipo cujo efeito é irreversível: falhou, não tenta de novo."""
     _SEM_REPETICAO.add(tipo)
 
+# ⚑ O RELÓGIO (26/11/2026): funções que a linha de fundo chama uma vez por
+# minuto, para rotinas com HORA marcada (a caixa do DP de hora em hora, fora
+# das batidas do ponto). Elas só ENFILEIRAM — o trabalho entra na fila como
+# qualquer outro, e respeita a linha única.
+_RELOGIO: list[Callable[[], None]] = []
+_ultimo_tique: dict[str, float] = {"em": 0.0}
+
+
+def registrar_relogio(funcao: Callable[[], None]) -> None:
+    if funcao not in _RELOGIO:
+        _RELOGIO.append(funcao)
+
+
+def _tique() -> None:
+    if time.monotonic() - _ultimo_tique["em"] < 60:
+        return
+    _ultimo_tique["em"] = time.monotonic()
+    for f in list(_RELOGIO):
+        try:
+            f()
+        except Exception:                            # noqa: BLE001
+            logger.warning("ERP/tarefas: o relógio falhou em %s", getattr(f, "__name__", f),
+                           exc_info=True)
+
 _trabalhador: Optional[threading.Thread] = None
 _trava = threading.Lock()
 _acordar = threading.Event()
@@ -208,6 +232,7 @@ def _laco() -> None:
             with get_session() as s:
                 recuperar_orfas(s)
                 s.commit()
+            _tique()
             feito = False
             while True:
                 tarefa_id = _pegar_proxima()
@@ -321,6 +346,13 @@ def executar(tarefa_id: int, sessao: Optional[Session] = None) -> None:
                 _encerrar(s, t, "FALHADA", erro=str(e)[:2000])
                 logger.error("ERP/tarefas: #%s falhou e NÃO se repete sozinho",
                              tarefa_id, exc_info=True)
+            elif _erro_de_dado(e):
+                # Erro de DADO (regra recusada, chave duplicada, valor inválido)
+                # dá o mesmo resultado toda vez: repetir só gasta tempo e enche
+                # a tela de "tentativa 3" (ensaio da Sincronia OMIE, 13/12/2026).
+                _encerrar(s, t, "FALHADA", erro=str(e)[:2000])
+                logger.error("ERP/tarefas: #%s falhou por erro de dado — não se repete",
+                             tarefa_id, exc_info=True)
             elif t.tentativas < MAX_TENTATIVAS:
                 t.situacao = "PENDENTE"
                 t.erro = str(e)[:2000]
@@ -332,6 +364,12 @@ def executar(tarefa_id: int, sessao: Optional[Session] = None) -> None:
                 logger.error("ERP/tarefas: #%s desistiu depois de %s tentativas",
                              tarefa_id, t.tentativas, exc_info=True)
             s.commit()
+
+
+def _erro_de_dado(e: BaseException) -> bool:
+    """Erro que se repete igual a cada tentativa: vem do dado, não da rede."""
+    from sqlalchemy.exc import DataError, IntegrityError, PendingRollbackError
+    return isinstance(e, (ErroValidacao, IntegrityError, DataError, PendingRollbackError))
 
 
 def _encerrar(s: Session, t: Tarefa, situacao: str, *,

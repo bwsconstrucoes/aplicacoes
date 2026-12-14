@@ -109,7 +109,8 @@ def test_dez_dias_numa_obra_so_vao_inteiros_para_ela():
         *[dia(n, "CREPETERRA") for n in range(1, 11)]))
     assert len(feito["por_obra"]) == 1
     assert feito["por_obra"][0] == {"obra": "CREPETERRA", "dias": 10,
-                                    "valor": D("958.90"), "origem": "ponto"}
+                                    "valor": D("958.90"), "origem": "ponto",
+                                    "peso": D("10")}
     assert sum(d["valor"] for d in feito["por_dia"]) == D("958.90")
 
 

@@ -25,7 +25,7 @@ from sqlalchemy.engine import Connection
 
 from .. import db, horario
 from ..erros import ErroDeValidacao, NaoEncontrado
-from . import ajustes, apuracao, cadastros, escalas, feriados
+from . import ajustes, apuracao, aviso_previo, cadastros, escalas, feriados
 from . import vigencia as vigencia_do_ponto
 
 MAX_DIAS = 400
@@ -134,6 +134,7 @@ class Lote:
         self.nao_abonam = _nao_abonam(conn)
         from . import he_negada
         self.he_negadas = he_negada.das_pessoas(conn, ids, inicio, fim)
+        self.avisos = aviso_previo.dos(conn, ids)          # a redução do aviso prévio trabalhado (30/11/2026)
         padrao = escalas.escala_padrao(conn)
         vig: dict[int, list[dict]] = {}
         for v in db.todos(conn, """
@@ -285,6 +286,7 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
         vigencias = lote.escalas[int(colaborador_id)]
         calendario = lote.calendario
         he_negadas = lote.he_negadas
+        aviso = getattr(lote, "avisos", {}).get(int(colaborador_id))
         rondas_do_periodo: dict = {}
     else:
         ocorrencias = db.todos(conn, """
@@ -302,6 +304,7 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
         calendario = feriados.Calendario(conn, inicio, fim)
         from . import he_negada
         he_negadas = he_negada.das_pessoas(conn, [int(colaborador_id)], inicio, fim)
+        aviso = aviso_previo.dos(conn, [int(colaborador_id)]).get(int(colaborador_id))
         # As rondas surpresa do vigia noturno (13/10/2026): ficam no dia da entrada do
         # turno. Não entram na conta da jornada — só aparecem.
         from . import rondas as _rondas
@@ -439,6 +442,12 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
         r = apuracao.apurar_dia(dia, escala, [horario.para_local(b["timestamp_servidor"]) for b in do_dia],
                                 feriado=bool(nome_feriado), ocorrencia=abono,
                                 intervalo_pre_assinalado=so_duas)
+        fora_do_calculo = _batidas_fora_do_calculo(dia, do_dia, r.desconsideradas)
+        # A REDUÇÃO DO AVISO PRÉVIO (30/11/2026, aviso_previo.py): as 2 h do dia ou os 7 dias do fim, abonados
+        aviso_min = aviso_previo.abono_do_dia(aviso, dia, r.previsto) if dia >= vale_desde and not r.abonado else 0
+        aviso_decl = ({"id": None, "rotulo": aviso_previo.ROTULO[aviso["tipo"]], "subtipo": aviso_previo.SUBTIPO,
+                       "minutos": aviso_min} if aviso_min else None)
+        abono_parcial += aviso_min
         pre_assinalado = (apuracao.intervalo_pre_assinalado(
             dia, escala, [horario.para_local(b["timestamp_servidor"]) for b in do_dia], bool(nome_feriado))
             if so_duas else [])
@@ -592,6 +601,7 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
                              "minutos": int(o.get("minutos") or 0)} for o in declaracoes]
                            + ([compensacao_falhou] if compensacao_falhou and julgavel else [])
                            + ([pagamento_falhou] if pagamento_falhou and julgavel else [])
+                           + ([aviso_decl] if aviso_decl and julgavel else [])
                            + (horas_aqui if julgavel else []),
             "compensacao_a_cumprir": (a_cumprir["dia_trabalhado"].isoformat()
                                       if a_cumprir and dia >= vale_desde else None),
@@ -613,6 +623,8 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
             "pre_assinalado": [f"{(m // 60) % 24:02d}:{m % 60:02d}" for m in pre_assinalado],
             "batidas": [{
                 "id": b["id"], "nsr": b["nsr"],
+                # a batida que o cálculo não usou (30/11/2026): a tela mostra riscada, com o porquê
+                "desconsiderada": fora_do_calculo.get(b["id"]),
                 "hora": horario.para_local(b["timestamp_servidor"]).strftime("%H:%M"),
                 "data_hora": horario.texto(b["timestamp_servidor"]),
                 "status": b["status"], "obra": b["obra_codigo"], "origem": b["origem"],
@@ -696,3 +708,19 @@ def do_mes(conn: Connection, colaborador_id: int, competencia, **kw) -> dict:
     esp["competencia"] = comp.strftime("%Y-%m")
     esp["competencia_fechada"] = competencias.esta_fechada(conn, comp)
     return esp
+
+
+def _batidas_fora_do_calculo(dia: dt.date, do_dia: list[dict], desconsideradas: list) -> dict:
+    """{id da batida: por quê} das que o cálculo não usou (a repetida, a do meio da noite, a batida a mais). A mesma
+    hora batida duas vezes: a segunda é a que sai."""
+    if not desconsideradas:
+        return {}
+    falta = [list(x) for x in desconsideradas]
+    saida = {}
+    for b in sorted(do_dia, key=lambda x: x["timestamp_servidor"], reverse=True):
+        m = apuracao.minutos_desde(dia, horario.para_local(b["timestamp_servidor"]))
+        achou = next((x for x in falta if x[0] == m), None)
+        if achou:
+            saida[b["id"]] = achou[1]
+            falta.remove(achou)
+    return saida

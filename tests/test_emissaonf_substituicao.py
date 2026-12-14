@@ -202,7 +202,7 @@ def test_nota_substituida_sem_completo_ainda_cancela_a_antiga(cliente, espiao):
     corpo = _recuperar(cliente, nota_substituida=CURTO)
     assert ch["efeitos"] == [(CURTO, "2600000003399")]
     assert ch["concluir"] == 0 and ch["completar"] == 1
-    assert "cancelada nos três lugares" in corpo
+    assert "cancelada em 3 lugares" in corpo
 
 
 def test_nota_substituida_com_completo_cancela_a_antiga(cliente, espiao):
