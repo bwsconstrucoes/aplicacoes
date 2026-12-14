@@ -33,6 +33,29 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 14/12/2026 — o diário saía com uma página só de rodapé depois de cada dia (feito pelo chat de SUPRIMENTOS)
+
+O dono mandou o PDF de um período no chat errado e pediu para ver ali mesmo:
+*"saíram muitas páginas desse jeito (...) ficou só um rodapé mínimo ocupando
+uma página inteira."* No modelo "BWS ampliado", cada dia virava duas páginas.
+
+**Causa, medida imprimindo:** a página útil tem 278 mm; a folha do dia dava de
+277 a 284 mm. Os quadros tinham altura mínima fixa (relato 92 pt, ocorrências e
+fiscalização 46 pt), e a soma passou da página depois que o carimbo da
+fiscalização ganhou linhas (07/12) e o efetivo passou a trazer a nota da
+planilha antiga. É o MESMO defeito que o modelo da Prefeitura já teve.
+
+**Conserto (`templates/erp_diario_papel.html`, só CSS):** mínimos menores
+(60/30/22 pt) e a sobra de página repartida entre os quadros. Dia curto: a
+folha continua cheia. Dia cheio: os quadros encolhem e devolvem uns 22 mm.
+
+**Medido depois:** efetivo de 8 funções com a nota e relato de 4 e de 9 linhas
+→ 1 página. Efetivo de 14 funções ou relato de 30 linhas → 2 páginas, de
+conteúdo (aí é legítimo).
+
+**Não coberto por teste automático:** contar páginas exige imprimir com
+navegador, que a suíte não tem. Mexeu nas alturas da folha, imprima e conte.
+
 ### 09/12/2026 — ⚠️ ABRIR UM PROJETO E SALVAR ESVAZIAVA O PROJETO
 
 Ele: *"não consigo remover uma obra de um projeto."* A queixa era o sintoma

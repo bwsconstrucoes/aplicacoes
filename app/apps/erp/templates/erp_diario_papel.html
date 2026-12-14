@@ -311,9 +311,33 @@
   h2 small { float: right; font-weight: 400; text-transform: none;
              letter-spacing: 0; color: var(--rotulo); font-size: 6.8pt; }
   .quadro { border: .5pt solid var(--fio); padding: 5pt 6pt; }
-  .quadro.alto { min-height: 92pt; }
-  .quadro.medio { min-height: 46pt; }
-  .quadro.baixo { min-height: 26pt; }
+  /* ⚑ OS QUADROS CEDEM ESPAÇO EM VEZ DE EMPURRAR O RODAPÉ PARA OUTRA PÁGINA
+     (14/12/2026). O dono gerou um período e saiu, depois de CADA dia, uma
+     página inteira só com a linha do rodapé: *"ficou só um rodapé mínimo
+     ocupando uma página inteira."*
+
+     A causa, medida imprimindo de verdade: a página útil tem 278 mm e a folha
+     do dia dele dava 277 a 284 mm. Os quadros tinham altura mínima FIXA (92 pt
+     o relato, 46 pt ocorrências e fiscalização) — espaço em branco garantido
+     mesmo quando faltava página. Bastou o carimbo da fiscalização ganhar
+     linhas (07/12) e o efetivo trazer a nota da planilha antiga para a soma
+     passar da conta por milímetros.
+
+     Agora o mínimo é menor e o que SOBRAR de página é repartido entre os
+     quadros (`flex-grow`). Dia curto: os quadros crescem e a folha continua
+     cheia, com as assinaturas no pé. Dia cheio: eles encolhem até o mínimo, e
+     são uns 22 mm que voltam antes de a folha precisar de outra página.
+     `.folha >` de propósito: só os quadros que são filhos diretos da folha
+     entram na partilha; os de dentro das duas colunas têm a regra deles.
+
+     ⚠ MEXEU NESTES NÚMEROS, IMPRIMA E CONTE AS PÁGINAS — ler o CSS não prova
+     nada aqui; esta é a segunda vez que o rodapé cai sozinho numa página. */
+  .quadro.alto { min-height: 60pt; }
+  .quadro.medio { min-height: 30pt; }
+  .quadro.baixo { min-height: 22pt; }
+  .folha > .quadro.alto { flex: 4 0 auto; }
+  .folha > .quadro.medio { flex: 2 0 auto; }
+  .folha > .quadro.baixo { flex: 1 0 auto; }
   .texto { white-space: pre-wrap; }
   .vazio { color: #94a3b8; font-style: italic; }
 
