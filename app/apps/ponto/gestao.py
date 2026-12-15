@@ -787,6 +787,19 @@ def ponto_api_corrigir_abono(ocorrencia_id: int):
     return _ok(pedido=p)
 
 
+@bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>/encerrar-antes", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_encerrar_antes(ocorrencia_id: int):
+    """O DP encerra o atestado de quem voltou a trabalhar antes do fim (15/12/2026)."""
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        p = ocorrencias.encerrar_antes(conn, ocorrencia_id, quem, voltou_em=d.get("voltou_em"),
+                                       motivo=d.get("motivo") or "")
+    return _ok(pedido=p)
+
+
 @bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>")
 @login_obrigatorio
 @permissao("ver_ponto")

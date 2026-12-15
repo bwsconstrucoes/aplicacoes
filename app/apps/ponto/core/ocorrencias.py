@@ -613,6 +613,12 @@ def obter(conn: Connection, ocorrencia_id: int, quem: Quem) -> dict:
     j["pode_corrigir_abono"] = bool(quem.dp and o["tipo"] == "ATESTADO" and o["status"] == "APROVADA"
                                     and o.get("subtipo") in DECLARACAO_ABONO.values()
                                     and db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"))
+    # e encerrar antes o atestado de quem voltou a trabalhar (15/12/2026)
+    j["pode_encerrar_antes"] = bool(quem.dp and pode_encerrar_antes(o)
+                                    and db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"))
+    if j["pode_encerrar_antes"]:
+        d = primeiro_dia_com_batida(conn, o)
+        j["primeiro_dia_com_batida"] = d.isoformat() if d else None
     return j
 
 
@@ -1081,6 +1087,74 @@ def cancelar_compensacao(conn: Connection, ocorrencia_id: int, quem: Quem, motiv
     logger.info("Ponto: compensação %d CANCELADA por %s", ocorrencia_id, quem.nome)
     anotar_termo_de_compensacao(int(o["colaborador_id"]))
     return obter(conn, ocorrencia_id, quem)
+
+
+# A PESSOA VOLTOU ANTES DO FIM DO ATESTADO (15/12/2026, o dono: "uma pessoa estava de atestado e veio trabalhar").
+# O DP diz o dia em que ela voltou: o atestado passa a terminar na véspera, e os dias dali em diante voltam a ser
+# julgados pelo ponto — trabalho, extra, feriado trabalhado, falta. Voltou no PRIMEIRO dia (o atestado lançado
+# errado, ou sem dia nenhum de ausência), o pedido inteiro é cancelado. Só atestado e afastamento: férias e licença
+# da lei não se interrompem assim. Mês fechado não muda; o que era, o que ficou, quem e por quê ficam no pedido.
+TIPOS_QUE_ENCERRAM_ANTES = ("ATESTADO", "AFASTAMENTO")
+
+
+def pode_encerrar_antes(o: dict) -> bool:
+    """PURA. O pedido aprovado que o DP pode encerrar antes do fim."""
+    return (o.get("tipo") in TIPOS_QUE_ENCERRAM_ANTES and o.get("status") == "APROVADA"
+            and not str(o.get("subtipo") or "").startswith("DECL"))
+
+
+def primeiro_dia_com_batida(conn: Connection, o: dict) -> Optional[dt.date]:
+    """O primeiro dia do período em que a pessoa bateu — a sugestão do "voltou em"."""
+    r = db.um(conn, """
+        SELECT min(data_referencia) AS d FROM ponto.marcacoes
+         WHERE colaborador_id = :c AND status <> 'REJEITADA' AND data_referencia BETWEEN :i AND :f""",
+              c=int(o["colaborador_id"]), i=o["data_inicio"], f=o["data_fim"])
+    return r["d"] if r else None
+
+
+def encerrar_antes(conn: Connection, ocorrencia_id: int, quem: Quem, *, voltou_em, motivo: str) -> dict:
+    if not quem.dp:
+        raise ErroDeValidacao("só o DP encerra um atestado antes do fim", campo="status")
+    if not db.tem_coluna(conn, "ocorrencia_alteracoes", "campo"):
+        raise ErroDeValidacao("aplique as atualizações do ponto (migração 016) antes")
+    o = _bruta(conn, ocorrencia_id)
+    if not pessoa_no_alcance(conn, quem, o["colaborador_id"]):
+        raise NaoEncontrado("pedido não encontrado")
+    if not pode_encerrar_antes(o):
+        raise ErroDeValidacao("só um atestado ou afastamento aprovado se encerra antes por aqui", campo="status")
+    volta = _data(voltou_em, "voltou_em")
+    if not o["data_inicio"] <= volta <= o["data_fim"]:
+        raise ErroDeValidacao(f"o dia da volta tem de estar dentro do período ({o['data_inicio']:%d/%m} a "
+                              f"{o['data_fim']:%d/%m})", campo="voltou_em")
+    motivo = " ".join(str(motivo or "").split())
+    if len(motivo) < MOTIVO_MINIMO_TROCA:
+        raise ErroDeValidacao("diga por que o atestado está sendo encerrado (ao menos 10 letras)", campo="motivo")
+    competencias.exigir_aberta(conn, volta, o["data_fim"])
+    de = f"{o['data_inicio']:%d/%m/%Y} a {o['data_fim']:%d/%m/%Y}"
+    if volta == o["data_inicio"]:
+        para = "cancelado — voltou no primeiro dia"
+        db.executar(conn, """UPDATE ponto.ocorrencias SET status = 'CANCELADA', motivo_negativa = :m,
+                                    atualizado_em = now() WHERE id = :id""",
+                    m=("ENCERRADO PELO DP — voltou no primeiro dia: " + motivo)[:500], id=ocorrencia_id)
+    else:
+        fim = volta - dt.timedelta(days=1)
+        para = f"{o['data_inicio']:%d/%m/%Y} a {fim:%d/%m/%Y} (voltou em {volta:%d/%m/%Y})"
+        db.executar(conn, "UPDATE ponto.ocorrencias SET data_fim = :f, atualizado_em = now() WHERE id = :id",
+                    f=fim, id=ocorrencia_id)
+    db.executar(conn, """
+        INSERT INTO ponto.ocorrencia_alteracoes (ocorrencia_id, campo, de, para, motivo, usuario_id, usuario_nome)
+        VALUES (:id, 'período', :de, :para, :m, :u, :n)""", id=ocorrencia_id, de=de, para=para,
+                 m=motivo[:500], u=quem.usuario_id, n=quem.nome[:120])
+    logger.info("Ponto: pedido %d (%s) encerrado antes por %s — %s", ocorrencia_id, o["tipo"], quem.nome, para)
+    j = obter(conn, ocorrencia_id, quem)
+    # o afastamento que este atestado abriu sozinho (afastamento_longo.py) pode não caber mais: fica o aviso
+    aberto = db.um(conn, """
+        SELECT id FROM ponto.ocorrencias
+         WHERE tipo = 'AFASTAMENTO' AND colaborador_id = :c AND status NOT IN ('NEGADA', 'CANCELADA')
+           AND solicitado_por = :por LIMIT 1""", c=int(o["colaborador_id"]), por=f"sistema (atestado nº {o['id']})")
+    j["aviso_afastamento"] = (f"Este atestado tinha aberto o afastamento nº {aberto['id']} (mais de 15 dias). "
+                              "Confira se ele ainda cabe." if aberto else "")
+    return j
 
 
 def cancelar(conn: Connection, ocorrencia_id: int, quem: Quem) -> dict:

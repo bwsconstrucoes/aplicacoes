@@ -4,6 +4,40 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026 — Quem está de atestado e bate o ponto: aviso na tela, WhatsApp à obra e ao DP, "voltou antes" — MIGRAÇÃO 029
+
+O dono, com um espelho de 07 a 15/12 todo "Abonado · bateu em dia abonado" (inclusive o feriado de 08/12, 9h52
+trabalhadas sem extra nenhuma): *"uma pessoa estava de atestado e veio trabalhar (…) eu acho que ele não deveria
+permitir que a pessoa batesse o ponto (…) talvez dar um alerta"*. Escolheu as três partes propostas, "aviso para os dois".
+
+- **A batida NÃO é bloqueada, e o motivo fica escrito:** a Portaria 671 não deixa o ponto restringir a marcação, e
+  bloquear não manda ninguém para casa — a pessoa trabalharia sem registro (horas devidas sem prova, acidente sem rastro).
+- **1. A tela avisa** (celular e tablet da obra, em âmbar, 9 s no tablet): "Você está de atestado até DD/MM. A batida
+  foi registrada, mas você não deveria estar trabalhando: procure o encarregado da obra antes de começar."
+- **2. WhatsApp ao responsável da obra e ao DP**, UMA vez por atestado e por pessoa avisada (a primeira batida do
+  período). Destinatários: os marcados como responsáveis da obra da batida (`usuario_obras.responsavel`) e o DP (perfil
+  DEPARTAMENTO_PESSOAL, mais quem ganhou `aprovar_afastamento` no cadastro, menos quem perdeu), ativos e com celular.
+  Sem CID: só o período. Vai pela fila do ponto (tipo `ABONADO`, das 6h às 22h) e aparece na tela Mensagens como
+  "Batida de quem está de atestado". A batida guardada sem internet também avisa quando chega.
+- **3. "Voltou antes — encerrar…"** no pedido aprovado de atestado ou afastamento (só o DP): diz o dia da volta (vem
+  sugerido o dia da primeira batida dentro do período) e o porquê; o pedido passa a terminar na véspera, e os dias
+  dali em diante voltam a contar pelo ponto (trabalho, extra, feriado trabalhado — e falta, sem batida). Voltou no
+  primeiro dia = o pedido inteiro é cancelado. Mês fechado não muda. Se o atestado tinha aberto sozinho o afastamento
+  dos 15 dias, a tela avisa para conferir. Férias e licença NÃO encerram por aqui (não se interrompem assim).
+- Vale para atestado, afastamento, licença e férias aprovados; a declaração de comparecimento fica de fora.
+- Código: `core/batida_em_abono.py` (novo), `ocorrencias.encerrar_antes`, rota `/ocorrencias/<id>/encerrar-antes`;
+  `mensageria/core.py` ganhou o tipo no catálogo (arquivo da Mensageria — uma entrada, sem mudar nada de lá).
+- **Migração 029:** a fila do WhatsApp aceita o tipo `ABONADO`. **Sem ela, a batida e o aviso na tela funcionam;
+  só o WhatsApp não sai** (fica no log). Ao publicar: "Aplicar atualizações do ponto".
+- Testes: `test_ponto_batida_em_abono_banco.py` (4). Conferido no navegador: o botão, a janela e o pedido encerrado.
+
+**Pergunta do mesmo dia, respondida no chat (afastamento aberto sozinho com atestados intercalados):** o sistema soma
+os dias de atestado aprovado em 60 dias SEM olhar o CID e abre o afastamento "aguardando o DP" pedindo para conferir
+— não comunica nada ao INSS. A lei só soma atestados da MESMA doença; falta sem atestado nunca entra na conta (é falta).
+No caso dele os CIDs eram T79.9, S91.3 e V22 (trauma de moto, ferimento no pé, complicação) — o mesmo evento, então a
+soma tende a valer; ficou a pergunta se o acidente foi no trajeto (muda para acidente de trabalho, CAT e estabilidade).
+Proposta pendente da decisão dele: o sistema comparar o CID sozinho antes de abrir o afastamento.
+
 ## 09/12/2026, 08h57 (Fortaleza) — PUBLICADO: horários desconsiderados no ranking + relatórios em Excel (um botão só)
 
 Com o "pode" do dono; suíte inteira com banco, RC=0, depois de trazer a `main` (o DP e o Análise de SPs tinham

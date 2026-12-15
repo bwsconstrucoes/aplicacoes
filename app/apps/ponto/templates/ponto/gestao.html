@@ -2921,7 +2921,7 @@ function htmlDoPedido(p) {
   if (p.dp) linhas.push(["DP", `${escapar(p.dp)} — ${escapar(quando(p.dp_em))}`]);
   if (p.motivo_negativa) linhas.push(["Por que foi negado", escapar(p.motivo_negativa)]);
   // o que o DP mudou antes de decidir (29/10/2026, migração 016): a pessoa pediu uma coisa, e fica escrito
-  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : `${escapar(a.campo)} corrigido`,
+  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : a.campo === "período" ? "Período encerrado pelo DP" : `${escapar(a.campo)} corrigido`,
     `de <b>${escapar(a.de || "—")}</b> para <b>${escapar(a.para || "—")}</b> — ${escapar(a.por)}, ${escapar(quando(a.em))}<small>${escapar(a.motivo)}</small>`]));
   if (p.tem_documento) linhas.push(["Documento", p.documento_id
     ? `<button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}"
@@ -2973,6 +2973,7 @@ async function abrirPedido(id) {
         : p.etapa_atual ? `<div class="aviso info">Esta etapa (${escapar(ETAPA_PEDIDO[p.status] || "")}) não é sua.</div>` : ""}
       ${p.pode_corrigir_abono ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-corrigir-abono">Corrigir o abono…</button></div>` : ""}
       ${p.pode_cancelar_compensacao ? `<div class="barra-acoes"><button class="btn perigo" type="button" id="mp-cancelar-comp">Cancelar a compensação…</button></div>` : ""}
+      ${p.pode_encerrar_antes ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-encerrar-antes">Voltou antes — encerrar…</button></div>` : ""}
       <p style="margin:10px 0 0"><button class="link-btn" type="button" data-abrir-pessoa="${p.colaborador_id}" data-dia="${p.data_inicio}">abrir a pessoa</button></p>`;
     if (p.decidir_em) {
       els("mp-aprovar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", true, "mp-msg", p)) abrirPedido(id); });
@@ -2993,6 +2994,28 @@ async function abrirPedido(id) {
         await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/cancelar-compensacao`, {motivo: r.motivo});
         await abrirPedido(id);
         aviso("mp-msg", "Compensação cancelada.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
+    // A PESSOA VOLTOU ANTES DO FIM DO ATESTADO (15/12/2026, o dono: "uma pessoa estava de atestado e veio trabalhar").
+    // O atestado passa a terminar na véspera da volta, e os dias dali em diante voltam a ser julgados pelo ponto.
+    if (p.pode_encerrar_antes && els("mp-encerrar-antes")) els("mp-encerrar-antes").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Encerrar antes o pedido nº ${p.id}`,
+        aviso: `O ${escapar((p.rotulo || "atestado").toLowerCase())} passa a terminar na véspera do dia da volta, e os dias dali em diante ` +
+               "voltam a contar pelo ponto: trabalho, hora extra, feriado trabalhado — e falta, se não houver batida. " +
+               "Se a volta foi no primeiro dia, o pedido inteiro é cancelado. A troca fica registrada no pedido, com o seu nome e o motivo." +
+               (p.primeiro_dia_com_batida ? `<br>A primeira batida dentro do período foi em <b>${escapar(dataBR(p.primeiro_dia_com_batida))}</b>.` : ""),
+        campos: [{nome: "voltou_em", rotulo: "Voltou a trabalhar em", tipo: "date", obrigatorio: true, largura: 3,
+                  valor: p.primeiro_dia_com_batida || p.data_inicio},
+                 {nome: "motivo", rotulo: "Por quê", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: liberado pelo médico do trabalho em 07/12 / o atestado era de 1 dia, foi lançado com 10"}],
+        textoOk: "Encerrar"});
+      if (!r) return;
+      try {
+        const resp = await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/encerrar-antes`,
+                                  {voltou_em: r.voltou_em, motivo: r.motivo});
+        await abrirPedido(id);
+        const af = resp && resp.pedido && resp.pedido.aviso_afastamento;
+        aviso("mp-msg", "Pedido encerrado — os dias a partir da volta já contam pelo ponto." + (af ? " " + escapar(af) : ""), "ok");
       } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
     });
     // CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "foi feito só de algumas horas e deveria ser o
