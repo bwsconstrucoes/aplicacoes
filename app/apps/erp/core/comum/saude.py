@@ -212,6 +212,51 @@ def banco(s) -> dict[str, Any]:
     }
 
 
+def conexoes(s) -> dict[str, Any]:
+    """AS LINHAS ABERTAS COM O BANCO — e quantas ainda sobram (15/12/2026).
+
+    ⚑ POR QUE ESTA MEDIDA EXISTE: o dono vinha sentindo "tudo lento sem
+    motivo", com processador e memória tranquilos. Esse é o retrato de pedido
+    ESPERANDO por uma linha livre com o banco, e não de pedido trabalhando —
+    e não havia como ver isso sem entrar no painel do Render.
+
+    São três números, e os três importam:
+      · o que o BANCO aceita e o que está em uso (o plano manda aqui);
+      · o que o NOSSO pool reserva — era 10 e virou 20 em 15/12;
+      · quantas estão ocupadas AGORA e quantas sobram.
+
+    ⚠️ NUNCA derruba a tela: banco antigo, sem permissão de ver a lista de
+    conexões ou engine ainda não criada devolvem o que der, e o resto fica
+    com traço. Medida que quebra a tela de diagnóstico é pior que medida
+    nenhuma.
+    """
+    saida: dict[str, Any] = {"teto_do_banco": None, "em_uso_no_banco": None,
+                             "reservadas": None, "ocupadas": None,
+                             "sobrando": None, "esperando": None}
+    try:
+        teto = _consultar(s, "SELECT setting::int FROM pg_settings "
+                             " WHERE name = 'max_connections'")
+        if teto:
+            saida["teto_do_banco"] = int(teto[0][0])
+        uso = _consultar(s, "SELECT count(*) FROM pg_stat_activity")
+        if uso:
+            saida["em_uso_no_banco"] = int(uso[0][0])
+    except Exception:  # noqa: BLE001 — diagnóstico nunca derruba a tela
+        pass
+    try:
+        from app.apps.erp.db.database import obter_engine
+        pool = obter_engine().pool
+        # `checkedout` é o que está na mão de alguém agora; `size` + overflow
+        # é o teto que reservamos.
+        reservadas = int(pool.size()) + int(getattr(pool, "_max_overflow", 0))
+        ocupadas = int(pool.checkedout())
+        saida.update(reservadas=reservadas, ocupadas=ocupadas,
+                     sobrando=max(0, reservadas - ocupadas))
+    except Exception:  # noqa: BLE001
+        pass
+    return saida
+
+
 def anexos(s) -> dict[str, Any]:
     """Onde estão os documentos, e quanto ocupam dentro do banco.
 
@@ -321,6 +366,7 @@ def panorama(s, *, dias: int = 7) -> dict[str, Any]:
     b = banco(s)
     t = telas(s, dias=dias)
     a = anexos(s)
+    c = conexoes(s)
 
     # Os avisos são o que transforma número em decisão. Sem eles a tela vira
     # um painel bonito que ninguém sabe interpretar.
@@ -338,6 +384,22 @@ def panorama(s, *, dias: int = 7) -> dict[str, Any]:
         avisos.append(f"Os documentos ocupam {a['mb_no_banco']} MB dentro do "
                       f"banco. Ligar o Google Drive em Configurações tira esse "
                       f"peso daqui.")
+    # ⚑ O AVISO QUE EXPLICA "lento sem motivo": linha de banco acabando é
+    # fila, não falta de força. Em 15/12/2026 o pool era de 10 e o banco
+    # aceitava 100 — a trava era nossa.
+    if c.get("reservadas") and c.get("ocupadas") is not None:
+        if c["ocupadas"] >= c["reservadas"] * 0.8:
+            avisos.append(
+                f"{c['ocupadas']} das {c['reservadas']} linhas com o banco "
+                f"estão ocupadas. Quando acabam, o pedido seguinte ESPERA — e "
+                f"o sistema parece lento com processador e memória tranquilos. "
+                f"O número é ajustável em ERP_POOL_CONEXOES, no Render.")
+    if (c.get("teto_do_banco") and c.get("em_uso_no_banco") is not None
+            and c["em_uso_no_banco"] >= c["teto_do_banco"] * 0.8):
+        avisos.append(
+            f"O banco está com {c['em_uso_no_banco']} conexões de "
+            f"{c['teto_do_banco']} que o plano aceita. Perto do teto, quem "
+            f"tentar abrir mais recebe recusa — e aí não é lentidão, é erro.")
     if not t["chamadas"]:
         avisos.append("Ainda não há medições — elas começam a aparecer conforme "
                       "as telas forem usadas.")
@@ -353,7 +415,7 @@ def panorama(s, *, dias: int = 7) -> dict[str, Any]:
                 f"para {i['nome']}.")
 
     return {"memoria": m, "banco": b, "telas": t, "anexos": a,
-            "versao": versao(), "integracoes": ligadas,
+            "conexoes": c, "versao": versao(), "integracoes": ligadas,
             "por_dia": por_dia(s), "avisos": avisos}
 
 

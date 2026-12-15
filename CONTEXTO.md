@@ -802,6 +802,61 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+### 15/12/2026 — as linhas com o banco eram 10, e a trava era NOSSA (atravessa áreas)
+
+O dono mandou o log do Render num pico de almoço. O que ele mostrou:
+
+> `AS 4 LINHAS OCUPADAS: GET /analisesps/solicitacoes há 84 s; há 79 s; há 39 s; há 10 s`
+
+e, meia hora depois, **37 pedidos acima de 3 s em 39 segundos**, todos do
+ponto. Batida de tablet levando **7,3 s** e **8,8 s** sem defeito nenhum no
+ponto: ele estava na FILA.
+
+⚠️ **O NÚMERO QUE FECHOU O DIAGNÓSTICO** veio do painel do banco no Render:
+**limite de 100 conexões, uso real parado em 12 a 18 o dia inteiro** — e o
+sistema se amarrando em **10** (`pool_size=5` mais 5 de folga). Uma central
+de 100 ramais com 10 habilitados, dividida por ERP, ponto, Análise de SPs,
+Painel, chatbot, trabalhos de fundo e relógio. E há rota que toma DUAS de uma
+vez (`ponto/app_documentos.py` abre a conexão do ponto e, com ela aberta,
+pede a do ERP).
+
+**Quando as 10 acabam, o pedido seguinte NÃO dá erro: ele ESPERA**, segurando
+uma das 6 linhas de atendimento do gunicorn. O sintoma é exatamente o que ele
+vinha descrevendo desde 31/10: tudo lento ao mesmo tempo, CPU e memória
+tranquilas.
+
+**O que mudou:** o pool passou a **20** (10 fixas + 10 de folga) e virou
+**ajustável pelo ambiente** — `ERP_POOL_CONEXOES`, padrão 10, com piso 2 e
+teto 50. O teto existe porque número absurdo ali derruba o BANCO, não o ERP.
+Ajustável porque o número confortável depende do PLANO do banco, que muda sem
+passar por código.
+
+⚑ **O QUE ISTO RESOLVE E O QUE NÃO, e a distinção é a parte importante:**
+acaba com a fila POR CONEXÃO. **Consulta lenta continua lenta** — com 20
+linhas cabem 20 consultas lentas ao mesmo tempo. O alívio é de quem só queria
+uma coisa rápida e estava na fila atrás delas. As causas de verdade ficaram
+registradas e foram despachadas para os chats das áreas:
+
+| O quê | Quanto | Área |
+|---|---|---|
+| `INSERT analisesps.sp_fiscal` | **979.271 chamadas** para gravar **582 linhas** | Análise de SPs |
+| busca livre das Solicitações | até **8 varreduras completas** por busca (concatena 10 colunas, inclusive `analise_ia TEXT`) | Análise de SPs |
+| `SELECT ... information_schema.columns` | **574.251 chamadas**, 23m48s (é o `tem_coluna` do ponto) | Ponto |
+| `SELECT DISTINCT obra_id FROM ponto.marcacoes` | **0,4 s por chamada**, 41m49s | Ponto |
+| `/app/api/eu` | uma consulta **por obra**, e lista as obras duas vezes | Ponto |
+| `INSERT INTO painel.fato` | **1,5 milhão** de inserções uma a uma, 33 min | Painel OMIE |
+
+**E a tela de Saúde ganhou o medidor** (`core/comum/saude.py`, função
+`conexoes`): quantas o banco aceita, quantas estão abertas nele, quantas o
+nosso pool reserva e quantas estão ocupadas agora — com aviso aos 80%. Antes
+disso não dava para ver nada disso sem entrar no painel do Render, e o
+diagnóstico de 31/10 ficou um mês e meio sendo suposição.
+
+⚠️ **Decisão de plano, do dono, no mesmo dia:** o banco era `Basic-256mb`.
+Com 256 MB, 20 linhas era o teto confortável — cada conexão consome memória
+do lado do banco. Ele optou por subir o plano (1 GB), o que torna 20
+tranquilo e dá cache de verdade para as tabelas quentes.
+
 ### 13/12/2026 — a ponte própria do WhatsApp entra no serviço (atravessa áreas; em ramo)
 
 Pedido do dono: largar o Z-API e conectar números de WhatsApp pelo próprio sistema
