@@ -4080,3 +4080,7 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   ("de 07/12 a 15/12 para 07/12 a 08/12 (voltou em 09/12)"), com nome e motivo.
 - "Em que dia a pessoa voltou a bater dentro do atestado?" → a primeira batida do período (aparece no próprio pedido).
 - **Ainda não sabe:** se a pessoa tinha liberação do médico do trabalho — isso só aparece se o DP escreveu no motivo.
+- "Esse afastamento que o sistema abriu sozinho é mesmo do INSS?" → a descrição do pedido traz a "COMPARAÇÃO DO
+  CID": se os atestados somados são da mesma doença, de doenças diferentes ou se falta CID. ⚠️ **"mesma doença"** aqui
+  é a mesma categoria do CID; lesão e causa externa (S, T, V–Y) contam como um acidente só. Quem decide é o DP.
+- **Ainda não sabe:** se o acidente foi no trajeto ou em serviço (muda para acidente de trabalho) — só a pessoa diz.

@@ -29,14 +29,23 @@ permitir que a pessoa batesse o ponto (…) talvez dar um alerta"*. Escolheu as 
   `mensageria/core.py` ganhou o tipo no catálogo (arquivo da Mensageria — uma entrada, sem mudar nada de lá).
 - **Migração 029:** a fila do WhatsApp aceita o tipo `ABONADO`. **Sem ela, a batida e o aviso na tela funcionam;
   só o WhatsApp não sai** (fica no log). Ao publicar: "Aplicar atualizações do ponto".
-- Testes: `test_ponto_batida_em_abono_banco.py` (4). Conferido no navegador: o botão, a janela e o pedido encerrado.
+- Testes: `test_ponto_batida_em_abono_banco.py` (4) e 4 novos em `test_ponto_atestado_longo_banco.py` (o CID).
+  Conferido no navegador: o botão, a janela e o pedido encerrado.
 
 **Pergunta do mesmo dia, respondida no chat (afastamento aberto sozinho com atestados intercalados):** o sistema soma
 os dias de atestado aprovado em 60 dias SEM olhar o CID e abre o afastamento "aguardando o DP" pedindo para conferir
 — não comunica nada ao INSS. A lei só soma atestados da MESMA doença; falta sem atestado nunca entra na conta (é falta).
 No caso dele os CIDs eram T79.9, S91.3 e V22 (trauma de moto, ferimento no pé, complicação) — o mesmo evento, então a
 soma tende a valer; ficou a pergunta se o acidente foi no trajeto (muda para acidente de trabalho, CAT e estabilidade).
-Proposta pendente da decisão dele: o sistema comparar o CID sozinho antes de abrir o afastamento.
+**Feito no mesmo dia, a pedido dele ("faz a comparação de CID também"):** o afastamento aberto sozinho agora compara
+os CIDs dos atestados somados (`afastamento_longo.comparar_cids`): mesma categoria (J11, J11.1) = mesma doença; lesão
+e causa externa (S, T, V, W, X, Y) = um acidente só; o resto = diferentes. **O pedido CONTINUA nascendo** quando a
+soma simples passa de 15 — o CID vem de IA ou digitação, e um CID errado que calasse o aviso deixaria escapar o caso do
+INSS —, mas nasce DIZENDO: "mesmo grupo, a soma vale", "CIDs DIFERENTES, provavelmente não soma (são N dias só do
+grupo do último)", "falta CID em X" ou "nenhum tem CID", a lista dos atestados com o CID de cada um e, quando é lesão,
+o alerta do trajeto (acidente de trabalho: CAT e estabilidade de 12 meses). **E a data de início foi corrigida:** era
+contada para trás em dias de calendário a partir do último atestado — com faltas no meio, caía errado; agora é o 16º
+dia DE ATESTADO. O afastamento que já tinha sido aberto antes desta mudança não é reescrito: o DP confere à mão.
 
 ## 09/12/2026, 08h57 (Fortaleza) — PUBLICADO: horários desconsiderados no ranking + relatórios em Excel (um botão só)
 
