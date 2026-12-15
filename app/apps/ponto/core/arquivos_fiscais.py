@@ -151,8 +151,7 @@ def gravar_configuracao(conn: Connection, dados: dict, por: str) -> dict:
 
 def empresas(conn: Connection) -> list[dict]:
     """As empresas (CNPJ) que executam obras em que alguém já bateu ponto."""
-    if not db.um(conn, """SELECT 1 AS x FROM information_schema.columns
-                           WHERE table_schema = 'public' AND table_name = 'obras' AND column_name = 'empresa_id'"""):
+    if not db.tem_coluna_em(conn, "public", "obras", "empresa_id"):
         return []
     return [dict(l) for l in db.todos(conn, """
         SELECT e.id, e.cnpj, e.razao_social, count(DISTINCT o.id) AS obras

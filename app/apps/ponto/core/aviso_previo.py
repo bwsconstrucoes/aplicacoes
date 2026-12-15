@@ -35,8 +35,7 @@ DIAS_DO_AVISO_TRABALHADO = 30
 
 
 def _tem_a_tabela(conn: Connection) -> bool:
-    return db.um(conn, """SELECT 1 AS x FROM information_schema.tables
-                           WHERE table_schema = 'public' AND table_name = 'dp_solicitacoes'""") is not None
+    return db.tem_tabela_em(conn, "public", "dp_solicitacoes")
 
 
 def dos(conn: Connection, ids: list[int]) -> dict[int, dict]:
