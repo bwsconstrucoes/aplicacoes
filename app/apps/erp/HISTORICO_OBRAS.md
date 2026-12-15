@@ -33,6 +33,66 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 15/12/2026 — a tela de Saúde ganhou HORA A HORA, as consultas do banco e um relatório para colar
+
+⚠️ **ATRAVESSA ÁREAS:** mexe em `routes.py`, `erp_config.html` e
+`core/comum/saude.py`, e traz a **migração 150**. Registro também em
+`CONTEXTO.md`.
+
+**De onde veio.** Ele abriu a tela às 13h47 de uma segunda, viu *"4 das 20
+linhas com o banco ocupadas"* e perguntou se dava para aumentar o pool. A
+resposta honesta foi que aquilo era **uma foto de um instante** — o pico das
+batidas é cedo e no fim da tarde. Daí a pergunta dele: *"tem algo a mais a ser
+colocado nela? (…) seria legal se a gente pudesse gerar um relatório dessa
+tela (…) e colava aqui para você fazer análise de tudo (…) o objetivo é
+entender onde é que estão os gargalos."*
+
+**O que entrou, e por quê:**
+
+1. **HORA A HORA (migração 150, tabela `saude_horas`).** A média do dia
+   esconde a hora que dói: dia que vai bem de manhã e trava às 17h tem média
+   boa e equipe irritada. Guarda 24 linhas por dia (~500 KB/ano) com
+   aberturas, média, pior, lentas, erros e o **pico de linhas com o banco**
+   daquela hora — número que o painel do Render não dá, porque lá só se vê o
+   agora. Não guarda a rota de propósito: com rota seriam 9.600 linhas/dia.
+
+2. **AS CONSULTAS MAIS PESADAS DO BANCO**, lidas de `pg_stat_statements` —
+   as mesmas "Top Queries" do painel do Render, agora dentro do sistema. Foi
+   essa lista que achou as três maiores ineficiências em 15/12 (uma gravação
+   repetida 979 mil vezes para 582 linhas úteis). **Nenhuma delas aparecia
+   como tela lenta** — o tempo estava espalhado em milhares de chamadas
+   rápidas. Sem a extensão, a tabela explica o que falta em vez de ficar
+   vazia. Mostra o sistema INTEIRO, não só o ERP.
+
+3. **O RELATÓRIO EM TEXTO** (botão "Copiar relatório completo"). Texto puro
+   porque o destino é uma conversa: PDF teria de ser aberto e convertido de
+   volta. Leva tudo que a tela mostra, com período e unidade em cada número, e
+   termina dizendo **em que ordem olhar** para achar gargalo.
+
+4. **Avisos novos:** a hora que mais dói quando ela passa de 1,5 s; o pico de
+   linhas com o banco acima de 80% em alguma hora; e a consulta rápida
+   chamada mais de 100 mil vezes — a ineficiência que não aparece como
+   lentidão.
+
+⚠️ **O DEFEITO QUE QUASE FOI PUBLICADO, e o jeito como apareceu importa mais
+que ele:** o servidor do Render roda em **UTC**, três horas à frente de
+Fortaleza. A medição por hora ia sair inteira deslocada — o pico das 17h
+apareceria às 20h, e a leitura "a equipe sofre no fim da tarde" viraria
+"sofre à noite", quando não tem ninguém trabalhando. **Nenhum teste pegaria
+isso**: o número estava certo, o rótulo é que mentia. Apareceu porque eu
+mandei o relatório imprimir e LI — ele dizia "gerado em 16:58" quando aqui
+eram 13:58. Ficou teste cobrando o fuso, e as janelas de dias também passaram
+a contar pelo dia de Fortaleza.
+
+**Verificado:** 26 testes novos e antigos da Saúde, RC=0; o sistema sobe e a
+rota `/erp/api/saude/relatorio` responde.
+
+**O que ficou de FORA, de propósito:** medir quanto tempo cada integração
+(IA, Drive, caixa de e-mail) gasta esperando — hoje a tela diz se estão
+ligadas, não quanto custam. Era a origem da lentidão de 30/11 e continua
+invisível. Pede instrumentar as chamadas externas uma a uma, e não foi
+pedido.
+
 ### 15/12/2026 — o diário impresso: a foto encolhe sem decodificar o que será jogado fora
 
 A tela de Saúde mostrou `pagina_diario_papel` com **44,6 s de média** (pior

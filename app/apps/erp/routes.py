@@ -9849,6 +9849,34 @@ def api_saude():
         return jsonify({"ok": True, **saude.panorama(s, dias=dias)})
 
 
+@bp.route("/erp/api/saude/relatorio")
+@login_obrigatorio
+@permissao("configurar")
+def api_saude_relatorio():
+    """O MESMO panorama, em texto puro, para copiar e colar numa conversa.
+
+    Pedido dele em 15/12/2026: *"seria legal se a gente pudesse gerar um
+    relatório dessa tela (…) e colava aqui para você fazer análise de tudo."*
+
+    ⚑ Devolve `text/plain`, e não JSON nem PDF: o destino é uma mensagem. O
+    período vem no endereço (`?dias=30`), igual ao da tela, para o relatório
+    falar do mesmo pedaço de tempo que ele está olhando.
+    """
+    from app.apps.erp.core.comum import saude
+    saude.gravar()
+    with get_session() as s:
+        dias = 7
+        try:
+            dias = max(1, min(int(request.args.get("dias") or 7), 90))
+        except ValueError:
+            pass
+        texto = saude.relatorio(saude.panorama(s, dias=dias))
+    resposta = make_response(texto)
+    resposta.mimetype = "text/plain"
+    resposta.headers["Content-Type"] = "text/plain; charset=utf-8"
+    return resposta
+
+
 def _perfis_cadastrados(s) -> list[dict]:
     """Os perfis de acesso cadastrados, para a caixa de escolha do operador.
 
