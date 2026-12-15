@@ -4,6 +4,59 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026 (3) — A lentidão no pico do almoço: quatro consertos e um alarme falso — MIGRAÇÃO 030
+
+**De onde veio:** o chat de Obras mandou o log do Render de 15/12 às 12h04 e o Top Queries do banco
+(nada do Ponto tinha sido alterado). No pico, as linhas de atendimento ficavam todas presas em
+`/app/api/eu`, `bater-sem-internet`, `identificar` e `meus-documentos`, com 37 pedidos acima de 3 s
+em 39 s — e um `meus-documentos` de 88 bytes levando 6,5 s, que é espera, não conta.
+
+**O que foi medido no código antes de mexer, item por item:**
+
+1. **"Esta coluna existe?" 574 mil vezes (24 min de banco).** O relato suspeitava do `db.tem_coluna`
+   repetindo o "não" a cada minuto. **Não era ele.** Eram SETE perguntas escritas à mão, fora dele,
+   sem memória nenhuma — sobre colunas de OUTRO schema (`public.colaboradores.tipo_contrato` e
+   `vinculo`, `public.obras.empresa_id`, `analisesps.colaborador.id_fortes`). A pior estava na montagem
+   do SELECT de pessoa (`cadastros._trechos_colaborador`): **3 perguntas por pessoa lida**, e a lista
+   de pessoas montava o trecho seis vezes (~18 perguntas). Como toda tela e toda batida lê pessoa,
+   somou meio milhão. Mais uma do mesmo tipo sobre TABELA, no espelho de cada pessoa
+   (`aviso_previo._tem_a_tabela`). **Conserto:** `db.tem_coluna_em(schema, tabela, coluna)` e
+   `db.tem_tabela_em(schema, tabela)`, com a mesma memória do `tem_coluna` ("sim" para sempre, "não"
+   por 60 s); os oito lugares passaram a usá-las. **Regra daqui em diante:** ninguém pergunta ao
+   `information_schema` direto — o docstring do `tem_coluna_em` diz isso.
+2. **A consulta mais cara da base era do tablet:** "as obras em que este aparelho bateu nos últimos 30
+   dias" (`papeis.alcance_do_aparelho`, a cada volta da tela inicial) — 6.128 chamadas, 0,4 s cada.
+   E "quem bateu neste aparelho nos últimos segundos" (o sinal de fila rápida, a cada batida no
+   tablet) — 5.126 chamadas, 92 ms. **Nenhum índice de `marcacoes` começava por `dispositivo_id`**: as
+   duas liam a tabela inteira. **Conserto:** migração 030, dois índices (aparelho+dia e aparelho+hora).
+   ⚠️ Criar índice trava a gravação de batidas por alguns segundos: aplicar FORA do pico.
+3. **`/app/api/eu` listava as obras duas vezes e consultava a regra da cerca obra por obra** — e, para
+   quem não tem obra no cadastro, uma consulta por obra ATIVA. **Conserto:** a lista sai uma vez e a
+   regra de todas numa consulta (`marcacoes.modos_fora_da_cerca`).
+4. **A página do app (290 KB) ia inteira a cada abertura, sempre 200.** **Conserto:** montada uma vez
+   por processo, com impressão digital (ETag): quem já tem a versão atual recebe 304 (sem corpo); quem
+   não tem recebe compactada (gzip, ~4× menor). Publicar reinicia o processo e troca a impressão junto —
+   ninguém fica com tela velha. O service worker (`sw.js`) não mudou: o `fetch` dele passa pelo cache do
+   navegador, que já manda o "If-None-Match" sozinho.
+5. **ALARME FALSO — "duas conexões por pedido" em `meus-documentos`.** O relato dizia que a rota abre a
+   conexão do Ponto e, com ela aberta, a do ERP. **Não abre:** o `with db.conexao()` fecha ANTES do
+   `_erp(...)`; as duas são em sequência, uma de cada vez. Os 6,5 s eram ela ESPERANDO uma conexão livre
+   no pool, presa atrás das consultas dos itens 1 e 2 — que é o que os consertos atacam. Nada mudou ali.
+
+**O robô do Facebook** (`facebookexternalhit`) baixando a tela do app é alguém colando o link do ponto
+no Facebook, Instagram ou Messenger — o robô busca a prévia. A página não tem dado nenhum; não foi
+bloqueado. Com o gzip, cada visita dele custa um quarto do que custava.
+
+**Testes:** `tests/test_ponto_desempenho_banco.py` (5) — zero `information_schema` na segunda leitura de
+pessoa e de lista; o "não" guardado; a regra da cerca de várias obras numa consulta, igual à de uma por
+uma; o `/api/eu` listando as obras uma vez; a página com gzip, ETag e 304.
+
+**O que NÃO foi medido aqui, e fica para conferir depois de publicar:** o tempo real no Render. O banco
+de teste é vazio, então o ganho dos índices não aparece nele. A prova é o Top Queries do dia seguinte:
+as duas consultas do tablet devem cair de 0,4 s e 92 ms para milissegundos, e a do `information_schema`
+deve sumir da lista.
+
+
 ## 15/12/2026, 12h20 (Fortaleza) — PUBLICADO: troca de escala programada (com o "pode" do dono, "após as 12:20"; `main` em `8b2a0624`) — SEM MIGRAÇÃO
 
 Suíte inteira com banco de verdade RC=0 antes; `main` não tinha andado desde `76102604`;
