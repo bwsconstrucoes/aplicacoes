@@ -4084,3 +4084,16 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   CID": se os atestados somados são da mesma doença, de doenças diferentes ou se falta CID. ⚠️ **"mesma doença"** aqui
   é a mesma categoria do CID; lesão e causa externa (S, T, V–Y) contam como um acidente só. Quem decide é o DP.
 - **Ainda não sabe:** se o acidente foi no trajeto ou em serviço (muda para acidente de trabalho) — só a pessoa diz.
+
+
+## Ponto: a troca de escala programada (15/12/2026, a redução da jornada)
+
+- "A troca para 42 horas já está ligada? Desde que dia?" → Ponto › Configuração › Escalas › Trocas de escala
+  programadas: situação (ligada/desligada) e a data.
+- "Quantas pessoas passaram para a escala nova? Quem ainda está na antiga?" → na troca: "N pessoa(s) na escala nova" e
+  "N ainda na antiga (entraram depois)". ⚠️ **"estar na escala"** é na DATA da troca, não hoje.
+- "Quem ficou de fora da troca, e por quê?" → "fora: …" — já tinham outra troca de escala marcada para o mesmo dia.
+- "Qual era a escala do João em novembro e qual é a de agora?" → o histórico de escalas da pessoa (a troca programada
+  aparece com a marca "TROCA PROGRAMADA nº N").
+- **Ainda não sabe:** se a escala nova respeita o limite da lei — o sistema mostra as horas por semana de cada escala,
+  mas não compara com as 42 h (40 h a partir de 16/12/2027) nem avisa.
