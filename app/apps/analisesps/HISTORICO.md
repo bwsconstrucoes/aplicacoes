@@ -12343,6 +12343,28 @@ somente Solicitações de uma conta especifica"*.
 - **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 15/12/2026 — Gravar só o que mudou: as SPs e as planilhas de apoio
+
+- O "Top Queries" do banco de produção, trazido pelo dono junto com a lentidão:
+  (2) `INSERT INTO analisesps.sp_fiscal … ON CONFLICT` — **979.271 chamadas para 582
+  linhas**, 5 min 42 s de banco; (3) `INSERT INTO analisesps.sps` — **285.787 chamadas,
+  42 min 28 s, 9 ms cada**, o maior consumo de escrita da base.
+- (2) **Quem:** `sincronizar_apoios` (de hora em hora no automático) lia a aba inteira da
+  documentação fiscal e mandava as 582 linhas ao banco, UMA POR UMA, toda vez (≈1.700
+  rodadas). O `IS DISTINCT FROM` de 10/09 já impedia a reescrita, não a ida ao banco.
+  Agora `so_o_que_mudou` lê o que está gravado (1 consulta) e só manda o novo ou mudado —
+  em geral nada. O mesmo para as contas da C. Diários.
+- (3) **Quem:** o `_sql_upsert` das SPs não tinha condição — toda SP relida da planilha
+  (carga e sincronização) era REESCRITA inteira, mesmo idêntica, com o texto da IA e
+  todos os índices, deixando uma linha morta a cada vez. Medido: regravar 5 mil SPs iguais
+  = 5 mil reescritas e 5 mil linhas mortas; com o `WHERE (…) IS DISTINCT FROM (…)` agora,
+  ZERO. O `atualizado_em` só anda quando a SP muda (nada o lê). As CHAMADAS continuam
+  (uma por SP lida); o que some é a escrita.
+- **Visto e NÃO mexido:** a lista de obras do rateio (`referencias_rateio`) é apagada e
+  regravada inteira a cada leitura de hora em hora — tabela pequena.
+- Teste: `test_analisesps_grava_so_o_que_mudou.py`. Um teste antigo
+  (`test_ATUALIZAR_SO_A_C_DIARIOS…`) ganhou uma conexão falsa que responde à leitura.
+
 #### 15/12/2026 — A busca das Solicitações varre a tabela uma vez por clique, não quatro
 
 - Diagnóstico do chat de Obras (log do Render de 15/12, 11h57), trazido pelo dono: quatro
