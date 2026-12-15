@@ -72,19 +72,19 @@
 </table>
 {%- elif e.indisponivel %}<div class="vazio">{{ e.indisponivel }}</div>
 {%- else %}<div class="vazio">Sem efetivo registrado neste dia.</div>{% endif -%}
-{#- ⚑ A LISTA DA PLANILHA QUE NÃO ENTROU NA SOMA (13/11/2026).
+{#- ⚑ A NOTA DA PLANILHA ANTIGA SAIU DO PAPEL (14/12/2026).
 
-    Dia que tem batida de ponto E efetivo importado da planilha antiga tem
-    DOIS registros da mesma gente. Somá-los inflava o efetivo do papel — foi o
-    que ele viu. Vale o ponto, que tem nome e hora. Mas a lista da planilha
-    não some do documento: ela é o que a obra informou na época, e apagá-la do
-    papel seria esconder registro. Sai embaixo, dita como é. -#}
-{%- if e.da_planilha_fora_da_soma %}
-<div class="vazio" style="margin-top:4pt">Informado na planilha antiga para
-  este dia, fora da contagem acima (o dia tem ponto registrado):
-  {{ e.da_planilha_fora_da_soma | map(attribute="funcao") | join(", ") }}
-  — {{ e.da_planilha_fora_da_soma | sum(attribute="quantidade") }} pessoa(s).</div>
-{%- endif -%}
+    Desde 13/11 a folha trazia, embaixo do efetivo, "Informado na planilha
+    antiga para este dia, fora da contagem acima (...)": o dia que tem batida
+    de ponto E efetivo importado da planilha tem dois registros da mesma
+    gente; vale o ponto, e a lista antiga era mostrada para "não esconder
+    registro". Era interpretação minha. O dono, ao ver no papel: *"essa
+    informação é completamente desnecessária."*
+
+    A lista NÃO foi apagada: continua guardada no diário (`da_planilha_fora_da_
+    soma`) e a tela ainda a mostra. Só não vai mais para a folha que a
+    fiscalização assina — onde ela confundia e ainda custava quatro linhas, que
+    ajudavam a empurrar o rodapé para outra página. -#}
 {% endmacro %}
 
 {# O MATERIAL RECEBIDO, que vem de Suprimentos e ninguém digita. #}

@@ -427,6 +427,10 @@ def registrar_todos() -> None:
     tarefas.registrar("agente_ponto_ajustes", agente_ponto_ajustes)
     from app.apps.erp.core import agente_dp
     tarefas.registrar_relogio(agente_dp.tique_do_relogio)
+    # 12/12/2026: a sincronia OMIE → ERP da conta piloto, todo dia às 6h40.
+    from app.apps.erp.core.titulos import sincronia_omie
+    tarefas.registrar("sincronia_omie", sincronia_omie.tarefa)
+    tarefas.registrar_relogio(sincronia_omie.tique_do_relogio)
     tarefas.registrar("importar_pipefy", importar_pipefy)
     tarefas.registrar("importar_cadastro_pipefy", importar_cadastro_pipefy)
     tarefas.registrar("importar_cadastro_planilha", importar_cadastro_planilha)

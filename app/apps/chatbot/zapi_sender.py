@@ -21,10 +21,9 @@ BASE_URL = "https://api.z-api.io/instances/{instance_id}/token/{api_token}"
 
 
 def _url(endpoint: str) -> str:
-    base = BASE_URL.format(
-        instance_id=INSTANCE_ID.strip(),
-        api_token=API_TOKEN.strip()
-    )
+    # Z-API ou a ponte própria: decidido em app/apps/zapi_base.py
+    from app.apps.zapi_base import url_da_instancia
+    base = url_da_instancia(INSTANCE_ID.strip(), API_TOKEN.strip())
     return f"{base}/{endpoint}"
 
 

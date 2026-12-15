@@ -1772,6 +1772,52 @@ def janela_de_movimentos(hoje, ultima_sync, margem_dias=2, revisar_dias=0):
     return inicio
 
 
+def _incremental_de_titulos(conn, entidade, natureza, metodo, margem_dias, hoje_str):
+    """Os títulos de UMA natureza alterados no OMIE desde a última leitura.
+
+    Era o corpo do laço de `sync_incremental`; virou função em 14/12/2026 para
+    o botão "Atualizar só as receitas" ler só os títulos a receber pelo mesmo
+    caminho — o mesmo filtro, a mesma guarda e o mesmo marcador de onde parou."""
+    ultima_dalt, _ = _ler_sync_state(conn, entidade)
+    if not ultima_dalt:
+        log.warning("%s sem ultima_dalt — rode --carga-inicial antes do incremental.", entidade)
+        return
+    cutoff = _dalt_para_data(ultima_dalt)
+    data_de = cutoff - dt.timedelta(days=margem_dias)
+    data_de_str = data_de.strftime("%d/%m/%Y")
+    # NOTA: nomes dos params de filtro por alteracao a confirmar no portal Omie.
+    # Se nao forem respeitados, a guarda client-side garante correcao (so mais paginas).
+    param = {"filtrar_por_data_de": data_de_str, "filtrar_por_data_ate": hoje_str,
+             "filtrar_apenas_alteracao": "S"}
+    log.info("=== Incremental %s: alterados desde %s ===", entidade, data_de_str)
+    tot = rat = ign = 0
+    maior = cutoff
+    t0 = time.time()
+    for pagina, total_paginas, total_registros, registros in metodo(param_extra=param):
+        # SINAL DE VIDA a cada página (o relator só grava de 10 em 10 s).
+        # Sem isto a tela dava a atualização por morta no meio da
+        # leitura — 06/10/2026, "Reler todos os pagamentos".
+        _progresso(f"lendo os títulos {'a pagar' if natureza == 'P' else 'a receber'} no OMIE",
+                   f"página {pagina} de {total_paginas}")
+        qt, qr, qi, mx, probs = aplicar_incremental_titulos(conn, natureza, registros, data_de)
+        tot += qt; rat += qr; ign += qi
+        if mx and (maior is None or mx > maior):
+            maior = mx
+        for cod, motivo in probs:
+            log.warning("  [%s] rateio: %s", cod, motivo)
+        if pagina % 20 == 0 or pagina == total_paginas:
+            log.info("  pag %d/%d | aplicados=%d ignorados=%d (%.0fs)",
+                     pagina, total_paginas, tot, ign, time.time() - t0)
+    conn.execute(
+        "UPDATE sync_state SET ultima_dalt=?, ultima_sync=?, total_registros="
+        "(SELECT COUNT(*) FROM titulos WHERE natureza=?) WHERE entidade=?",
+        (maior.strftime("%d/%m/%Y") if maior else ultima_dalt,
+         dt.datetime.now().isoformat(timespec="seconds"), natureza, entidade))
+    conn.commit()
+    log.info("OK %s -> %d aplicados, %d ignorados, ultima_dalt=%s.",
+             entidade, tot, ign, maior.strftime("%d/%m/%Y") if maior else ultima_dalt)
+
+
 def sync_incremental(env=".env", margem_dias=2, com_catalogos=True,
                      revisar_dias=DIAS_REVISADOS_NA_ATUALIZACAO):
     cli = OmieClient.de_ambiente(env)
@@ -1785,44 +1831,7 @@ def sync_incremental(env=".env", margem_dias=2, com_catalogos=True,
             ("contapagar", "P", cli.listar_contas_pagar),
             ("contareceber", "R", cli.listar_contas_receber),
         ):
-            ultima_dalt, _ = _ler_sync_state(conn, entidade)
-            if not ultima_dalt:
-                log.warning("%s sem ultima_dalt — rode --carga-inicial antes do incremental.", entidade)
-                continue
-            cutoff = _dalt_para_data(ultima_dalt)
-            data_de = cutoff - dt.timedelta(days=margem_dias)
-            data_de_str = data_de.strftime("%d/%m/%Y")
-            # NOTA: nomes dos params de filtro por alteracao a confirmar no portal Omie.
-            # Se nao forem respeitados, a guarda client-side garante correcao (so mais paginas).
-            param = {"filtrar_por_data_de": data_de_str, "filtrar_por_data_ate": hoje_str,
-                     "filtrar_apenas_alteracao": "S"}
-            log.info("=== Incremental %s: alterados desde %s ===", entidade, data_de_str)
-            tot = rat = ign = 0
-            maior = cutoff
-            t0 = time.time()
-            for pagina, total_paginas, total_registros, registros in metodo(param_extra=param):
-                # SINAL DE VIDA a cada página (o relator só grava de 10 em 10 s).
-                # Sem isto a tela dava a atualização por morta no meio da
-                # leitura — 06/10/2026, "Reler todos os pagamentos".
-                _progresso(f"lendo os títulos {'a pagar' if natureza == 'P' else 'a receber'} no OMIE",
-                           f"página {pagina} de {total_paginas}")
-                qt, qr, qi, mx, probs = aplicar_incremental_titulos(conn, natureza, registros, data_de)
-                tot += qt; rat += qr; ign += qi
-                if mx and (maior is None or mx > maior):
-                    maior = mx
-                for cod, motivo in probs:
-                    log.warning("  [%s] rateio: %s", cod, motivo)
-                if pagina % 20 == 0 or pagina == total_paginas:
-                    log.info("  pag %d/%d | aplicados=%d ignorados=%d (%.0fs)",
-                             pagina, total_paginas, tot, ign, time.time() - t0)
-            conn.execute(
-                "UPDATE sync_state SET ultima_dalt=?, ultima_sync=?, total_registros="
-                "(SELECT COUNT(*) FROM titulos WHERE natureza=?) WHERE entidade=?",
-                (maior.strftime("%d/%m/%Y") if maior else ultima_dalt,
-                 dt.datetime.now().isoformat(timespec="seconds"), natureza, entidade))
-            conn.commit()
-            log.info("OK %s -> %d aplicados, %d ignorados, ultima_dalt=%s.",
-                     entidade, tot, ign, maior.strftime("%d/%m/%Y") if maior else ultima_dalt)
+            _incremental_de_titulos(conn, entidade, natureza, metodo, margem_dias, hoje_str)
 
         # ---- Movimentos por janela de data de pagamento (delete+insert idempotente) ----
         _, ult_sync_mov = _ler_sync_state(conn, "movimentos")
@@ -1871,6 +1880,104 @@ def sync_incremental(env=".env", margem_dias=2, com_catalogos=True,
                 log.warning("depto->projeto nao atualizado (%s).", e)
 
         _resumo(conn)
+    finally:
+        conn.close()
+
+
+
+# ---------------------------------------------------------------------------
+# SÓ AS RECEITAS (14/12/2026)
+# ---------------------------------------------------------------------------
+# O dono: "queria um botão que eu pudesse atualizar somente receitas, que é
+# rápido." A atualização do dia lê os títulos A PAGAR (a maior parte da base),
+# um mês de pagamentos das DUAS naturezas, o cadastro de fornecedores, a
+# planilha de projetos, as obras dos lançamentos de conta, e refaz o fato
+# inteiro (~8 min). As receitas são uma fração disso.
+RECEBIMENTO = "R"
+
+
+def _e_recebimento_com_titulo(mv) -> bool:
+    """O movimento é de título A RECEBER? (O que não tem título — rendimento,
+    tarifa, transferência lançada direto na conta — fica para a atualização do
+    dia: ele tem leitura de obra própria, que este botão não faz.)"""
+    d = mv.get("detalhes") or {}
+    if str(d.get("cNatureza") or "").strip().upper() != RECEBIMENTO:
+        return False
+    return (d.get("nCodTitulo") or d.get("nCodTitRepet")) not in (None, "", 0)
+
+
+def _apagar_recebimentos_janela(conn, ini, fim):
+    """Apaga, na janela, SÓ os recebimentos de título — os pagamentos e os
+    lançamentos sem título ficam como estão. Mesma regra de
+    `_apagar_movimentos_janela`: quem chama regrava e confirma no fim."""
+    cur = conn.execute(
+        "DELETE FROM movimentos "
+        " WHERE UPPER(TRIM(COALESCE(cnatureza, ''))) = ? "
+        "   AND ddtpagamento ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' "
+        "   AND to_date(ddtpagamento, 'DD/MM/YYYY') BETWEEN ? AND ?",
+        (RECEBIMENTO, ini, fim))
+    apagados = cur.rowcount or 0
+    cur.close()
+    return apagados
+
+
+def _paginas_de_recebimentos(cli, ini_str, fim_str):
+    """As páginas de movimentos da janela, pedindo ao OMIE só os de receber.
+
+    ⚠️ O filtro `cNatureza` da listagem de movimentos NÃO foi confirmado contra
+    o OMIE real (a documentação não é alcançável daqui). Se o OMIE recusar o
+    campo logo na primeira página, a leitura segue SEM ele — mais páginas, o
+    mesmo resultado, porque quem grava filtra de novo (`_e_recebimento_com_titulo`).
+    Erro depois da primeira página não é isso: sobe, como em qualquer leitura."""
+    base = {"dDtPagtoDe": ini_str, "dDtPagtoAte": fim_str}
+    leu_alguma = False
+    try:
+        for pagina in cli.listar_movimentos(param_extra=dict(base, cNatureza=RECEBIMENTO)):
+            leu_alguma = True
+            yield pagina
+        return
+    except Exception as e:  # noqa: BLE001
+        if leu_alguma:
+            raise
+        log.warning("O OMIE recusou o filtro de natureza nos movimentos (%s) — "
+                    "lendo a janela inteira e separando aqui.", e)
+    yield from cli.listar_movimentos(param_extra=base)
+
+
+def sync_so_receitas(env=".env", margem_dias=2, revisar_dias=DIAS_REVISADOS_NA_ATUALIZACAO,
+                     cli=None) -> dict:
+    """Traz do OMIE só o que muda a receita: os títulos a receber alterados e
+    os recebimentos da mesma janela da atualização do dia (um mês).
+
+    NÃO mexe no que é das outras atualizações: os títulos a pagar, os
+    pagamentos, os lançamentos sem título, os cadastros e a planilha de
+    projetos ficam como a última atualização do dia os deixou. Também não
+    avança o marcador da janela de pagamentos — ela não foi relida inteira."""
+    cli = cli or OmieClient.de_ambiente(env)
+    conn = conectar()
+    try:
+        hoje = dt.date.today()
+        hoje_str = hoje.strftime("%d/%m/%Y")
+        _incremental_de_titulos(conn, "contareceber", RECEBIMENTO,
+                                cli.listar_contas_receber, margem_dias, hoje_str)
+
+        _, ult_sync_mov = _ler_sync_state(conn, "movimentos")
+        inicio = janela_de_movimentos(hoje, ult_sync_mov, margem_dias, revisar_dias)
+        ini_str = inicio.strftime("%d/%m/%Y")
+        apagados = _apagar_recebimentos_janela(conn, inicio, hoje)
+        gravados = 0
+        for pagina, total_paginas, _total, registros in _paginas_de_recebimentos(
+                cli, ini_str, hoje_str):
+            _progresso("lendo os recebimentos no OMIE",
+                       f"desde {ini_str}: página {pagina} de {total_paginas}")
+            so_receber = [mv for mv in registros if _e_recebimento_com_titulo(mv)]
+            if so_receber:
+                qm, _ = gravar_movimentos(conn, so_receber, confirmar=False)
+                gravados += qm
+        conn.commit()
+        log.info("OK só receitas -> janela desde %s apagou %d, regravou %d recebimentos.",
+                 ini_str, apagados, gravados)
+        return {"desde": inicio, "apagados": apagados, "gravados": gravados}
     finally:
         conn.close()
 

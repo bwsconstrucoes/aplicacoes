@@ -559,17 +559,22 @@ COLUNAS_FATO = (
 )
 
 
-def gerar_linhas_fato(conn):
+def gerar_linhas_fato(conn, natureza=None):
     """Percorre os titulos em blocos e entrega as linhas do fato, uma a uma.
 
     E um gerador de proposito: quem chama grava o bloco e segue. Nada da base
     inteira fica na memoria — a versao anterior montava um DataFrame de 185 mil
-    linhas antes de gravar qualquer coisa."""
+    linhas antes de gravar qualquer coisa.
+
+    `natureza` ("R" ou "P") restringe aos titulos dela — e o que o botao "so as
+    receitas" usa (14/12/2026). Sem ela, todos, como sempre."""
     cat, cli, proj_map, ccorr = carregar_catalogos(conn)
     mapa_log = carregar_de_para(conn)
     hoje = dt.date.today()
 
-    for bloco in _blocos_de_titulos(conn):
+    blocos = (_blocos_de_titulos(conn, "WHERE natureza = ?", (natureza,)) if natureza
+              else _blocos_de_titulos(conn))
+    for bloco in blocos:
         codigos = [linha[0] for linha in bloco]
         mov = _movimentos_do_bloco(conn, codigos)
         rateio = _rateio_do_bloco(conn, codigos)
@@ -1615,6 +1620,46 @@ def semear_de_para(conn, linhas):
         [(c, a, g, "log") for c, a, g in linhas])
     conn.commit()
     return len(linhas)
+
+
+def reconstruir_so_receitas(conn, tamanho_lote=2000):
+    """Refaz SÓ as linhas de receita do fato, e a tabela de recebimentos.
+
+    14/12/2026, o dono: "queria um botão que eu pudesse atualizar somente
+    receitas, que é rápido". O recálculo inteiro regrava as ~185 mil linhas do
+    fato (uns 8 minutos); as de títulos a receber são uma fração disso.
+
+    Saem e entram as linhas que vêm dos TÍTULOS A RECEBER — as mesmas que o
+    recálculo inteiro geraria para eles. As linhas de despesa e as dos
+    lançamentos de conta corrente (marcadas com `MARCA_LANCAMENTO_CC`) não são
+    tocadas: ficam como a última atualização do dia as deixou.
+
+    Mesma garantia do `reconstruir_fato`: uma transação só — enquanto não
+    termina, as telas continuam vendo as receitas de antes; se der erro, nada
+    muda."""
+    from ..db import conexao as _conexao_leitura
+
+    with _conexao_leitura() as leitura:
+        conn.execute("DELETE FROM fato WHERE tipo = ? AND observacao IS DISTINCT FROM ?",
+                     (REC, MARCA_LANCAMENTO_CC))
+        sql = _insert_de("fato", COLUNAS_FATO)
+        lote, total = [], 0
+        for linha in gerar_linhas_fato(leitura, natureza="R"):
+            lote.append(linha)
+            if len(lote) >= tamanho_lote:
+                conn.executemany(sql, lote)
+                total += len(lote)
+                lote = []
+                _sinal_de_vida(f"{total:,} linhas de receita".replace(",", "."))
+        if lote:
+            conn.executemany(sql, lote)
+            total += len(lote)
+        conn.commit()
+    conn.execute("ANALYZE fato")
+    conn.commit()
+    log.info("Receitas do fato refeitas: %s linhas.", f"{total:,}".replace(",", "."))
+    n_receb = reconstruir_recebimentos(conn)
+    return total, n_receb
 
 
 def reconstruir(conn):

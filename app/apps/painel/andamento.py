@@ -33,6 +33,7 @@ logger = logging.getLogger("painel.andamento")
 TITULOS_A_PAGAR = "lendo os títulos a pagar no OMIE"
 TITULOS_A_RECEBER = "lendo os títulos a receber no OMIE"
 PAGAMENTOS = "lendo os pagamentos no OMIE"
+RECEBIMENTOS = "lendo os recebimentos no OMIE"
 CADASTROS = "atualizando o plano de contas e os cadastros"
 PLANILHA = "lendo a planilha de projetos"
 EXCLUIDOS = "procurando títulos excluídos no OMIE"
@@ -48,6 +49,7 @@ PASSOS_POR_MODO = {
     "pagamentos": _LEITURA + [PAGAMENTOS_ANTIGOS, APROPRIACAO_CC, RECALCULO],
     "completa": _LEITURA + [EXCLUIDOS, APROPRIACAO_CC, RECALCULO],
     "so_numeros": [RECALCULO],
+    "receitas": [TITULOS_A_RECEBER, RECEBIMENTOS, RECALCULO],
     "obras_cc": [APROPRIACAO_CC, RECALCULO],
     "titulos": [TITULOS_TODOS, PLANILHA, RECALCULO],
     "periodo": [TITULOS_A_PAGAR, TITULOS_A_RECEBER, PAGAMENTOS, CADASTROS, PERIODO,

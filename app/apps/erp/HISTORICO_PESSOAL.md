@@ -568,6 +568,98 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 14/12/2026 — Prestador achado em "Desligado": a trilha escondia, a readmissão travava
+
+**O que o DP relatou:** um prestador (RPA, pintor, admitido em 23/11) apareceu
+em "Desligado" sem ninguém saber como, e sem nada no histórico da ficha. O DP o
+trouxe de volta; o pedido de readmissão então recusava com *"ainda está com
+vínculo aberto desde 23/11. Desligue antes de readmitir"*. E a janela de
+atender pedia **convenção e salário** de um prestador, que é pago por diária
+ou valor do mês (o que explica a "alteração" de 09/12 com convenção 2 e
+salário 2.406,80 no cadastro dele).
+
+**O que estava errado — três coisas:**
+1. **A trilha da ficha mostrava só três tipos de evento** (criado, alterado,
+   lido de documento). Mudança de etapa, desligamento pela data, desligamento
+   no lugar de exclusão (quando a pessoa tem batida), readmissão, afastamento:
+   tudo GRAVADO e nada VISÍVEL. Agora a trilha mostra todos, em português
+   (`pessoas.alteracoes_do_cadastro`, `ROTULO_DO_EVENTO`).
+2. **Dois caminhos desligavam sem fechar o vínculo**: a virada do dia pela
+   data de saída (`desligamentos_do_dia`) e a exclusão recusada por haver
+   batida de ponto. Os dois passaram a fechar o vínculo na mesma data. E a
+   readmissão ficou tolerante ao estado incoerente que já existe:
+   - cadastro em Desligado com vínculo aberto → fecha o vínculo (na data de
+     saída do cadastro, ou na véspera da readmissão) e segue, com registro;
+   - pessoa já ATIVA que voltou de Desligado pelo quadro → não abre segundo
+     vínculo: o que o pedido trouxe atualiza o cadastro, e a trilha diz;
+   - pessoa ativa que nunca saiu → continua recusado (readmitir é engano).
+3. **Prestador na janela de atender** (admissão e readmissão): sai convenção e
+   salário, entra o valor da diária ou do mês que a obra informou. O servidor
+   também não grava mais convenção/salário em prestador readmitido.
+
+**O que NÃO se sabe:** como o pintor foi para Desligado. Não há acesso ao banco
+de produção daqui. Com a publicação, a trilha da ficha dele passa a mostrar o
+evento — a resposta estará lá. Suspeitas pelo código: a exclusão de um
+cadastro com batida de ponto (o cadastro dele nasceu "pelo sistema" em 08/12,
+cara de importação) ou o quadro de etapas.
+
+**Testado:** `test_cadastro_de_pessoas.py` (3 casos novos, um reescrito) e a
+ficha aberta no navegador com a trilha completa.
+
+**Arquivos compartilhados mexidos:** nenhum (`pessoas.py`, telas do DP e de
+colaboradores, `desligamentos_do_dia.py`). **Sem migração de banco.**
+
+---
+### 11/12/2026 — O retorno de afastamento vale quando o pedido entra
+
+**O que o DP relatou:** um retorno do INSS. *"Eu já fiz o processo no portal.
+Só que eu acho que ele já deveria voltar o card do rapaz pra concluído e
+liberar o ponto dele — ele voltou hoje."*
+
+**Por que não liberava (lido no código, não no banco de produção):** o pedido
+de retorno só registrava a volta quando alguém do DP clicava em **Atender** na
+fila. Até lá a pessoa continuava AFASTADA, e o ponto recusa quem está
+afastado. E havia uma segunda trava: afastamento de 30 dias ou mais (o do INSS
+sempre) exige o **ASO de retorno** na ficha, e o formulário do portal **não
+tinha onde anexar o exame**. Então, mesmo atendendo, o DP batia na trava se o
+ASO não tivesse sido jogado antes na aba Arquivos.
+
+**O que mudou:**
+- O pedido de retorno (portal ou tela do DP) **registra a volta assim que
+  entra**, com as mesmas travas de sempre (`pessoal_solicitacoes.efetivar_retorno`).
+  O pedido continua na fila: o Atender ainda confere o exame e comunica a
+  contabilidade. A diferença é que a pessoa já está trabalhando.
+- O portal ganhou o campo **"ASO de retorno ao trabalho"** no pedido de retorno.
+  Com ele, a volta vale na hora; o recado depois de enviar diz se o ponto
+  liberou ou o que o segura.
+- Travada, a volta **não some**: o motivo fica gravado no pedido e a fila
+  mostra em vermelho *"voltou, mas o ponto está travado"* (`dp_alertas`).
+- **A virada do dia** (primeira requisição do ERP no dia) cumpre as voltas
+  marcadas para o futuro e destrava as que estavam presas quando o ASO chegou
+  à ficha depois (`retornos_do_dia`, chamado por `desligamentos_do_dia`).
+- Volta registrada por qualquer porta apaga o alerta dos pedidos de retorno
+  da pessoa (`afastamentos.retornar`).
+
+**Decisão que ficou com ele:** para onde a pessoa vai depois da volta. A
+regra de 18/11 continua: sem pedido à contabilidade em aberto vai para
+**Concluído**; com pedido em aberto (o próprio comunicado do afastamento, se a
+contabilidade não respondeu) vai para **Na contabilidade**. O ponto libera nos
+dois casos. Ele esperava "Concluído"; não foi mudado sem perguntar.
+**Respondido em 12/12/2026: manter como está** — com pedido aberto à
+contabilidade, a pessoa fica em "Na contabilidade".
+
+**O caso de produção** (o rapaz do INSS): o conserto só age em pedido novo, ou
+na virada do dia para pedido ainda aberto. Hoje, até publicar, o caminho é o
+DP jogar o ASO na aba Arquivos da ficha e clicar em Atender na fila.
+
+**Testado:** `tests/test_retorno_pelo_pedido_banco.py` (7 casos, banco de
+verdade) e o portal aberto no navegador: sem ASO, recado de "ponto continua
+travado"; com ASO, "já pode bater ponto", situação ATIVO.
+
+**Arquivos compartilhados mexidos:** `routes.py` (as duas rotas que abrem
+pedido chamam a volta). **Sem migração de banco.**
+
+---
 ### 10/12/2026 (7) — Solicitações: a fila virou uma tela só, com os alertas na linha
 
 Ele: *"essa tela está quebrada em duas (…) a gente está meio que repetindo as

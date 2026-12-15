@@ -269,6 +269,13 @@ def da_fila(s: Session, fila: list[dict[str, Any]],
                 alertas.append(_alerta(OK, "pronto para encerrar", True,
                                        "todos os passos cumpridos"))
         elif x["situacao"] in ("ABERTA", "EM_ANALISE"):
+            # ⚑ 11/12/2026: a pessoa voltou e o ponto continua recusando —
+            # a volta foi pedida, mas uma trava (o ASO de retorno) a segurou.
+            travado = (linhas.get(x["id"], {}).get("dados_do_pedido") or {}
+                       ).get("retorno_travado")
+            if x.get("tipo") == "RETORNO_AFASTAMENTO" and travado:
+                alertas.append(_alerta(CRITICO, "voltou, mas o ponto está travado",
+                                       True, str(travado)))
             dias = (hoje - _data(x["criado_em"])).days if x.get("criado_em") else 0
             if dias > PARADA_CRITICA:
                 alertas.append(_alerta(CRITICO, f"esperando o DP há {dias} dias", True))

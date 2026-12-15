@@ -1,0 +1,440 @@
+# -*- coding: utf-8 -*-
+"""A PONTE DO WHATSAPP (13/12/2026) — sem WhatsApp, sem banco: tudo dublado.
+
+O que estes testes travam:
+  · o endereço do Z-API só muda com ZAPI_BASE_URL, e sem ela é IDÊNTICO ao de antes;
+  · a tradução do que chega do WhatsApp para o formato do sistema (telefone, "-group");
+  · a ponte só sobe com PONTE_WHATSAPP=1, e só conecta quem segura a trava;
+  · o endereço que imita o Z-API: 404 para senha errada, 503 desconectado,
+    texto, imagem e documento chegando à conexão certa;
+  · a aba "Números do WhatsApp" só abre para quem configura as mensagens.
+
+O que NÃO dá para testar aqui: a conversa de verdade com o WhatsApp (o QR Code,
+o pareamento, a entrega). Isso só se vê com um número real, no Render.
+"""
+from __future__ import annotations
+
+import base64
+import contextlib
+import datetime as dt
+import types
+
+import pytest
+from flask import Flask
+
+from app.apps import zapi_base
+from app.apps.erp import routes
+from app.apps.erp.db.models.cadastros import PerfilUsuario as P
+from app.apps.mensageria import gestao  # noqa: F401 — pendura as rotas no ERP
+from app.apps.mensageria.ponte import api_zapi, gerente, motor
+
+from conftest import SessaoFalsa, novo_usuario
+
+
+# ---------------------------------------------------------------------------
+# O endereço: Z-API ou ponte
+# ---------------------------------------------------------------------------
+def test_sem_variavel_o_endereco_e_o_do_zapi_com_as_credenciais_de_quem_chama(monkeypatch):
+    monkeypatch.delenv("ZAPI_BASE_URL", raising=False)
+    monkeypatch.setenv("ZAPI_INSTANCE_ID", "DO-RENDER")
+    monkeypatch.setenv("ZAPI_API_TOKEN", "tok-render")
+    # O Make manda as próprias credenciais: sem a ponte, elas valem, como sempre valeram
+    assert zapi_base.url_da_instancia("DO-MAKE", "tok-make") == \
+        "https://api.z-api.io/instances/DO-MAKE/token/tok-make"
+    assert zapi_base.url_da_instancia() == "https://api.z-api.io/instances/DO-RENDER/token/tok-render"
+
+
+def test_com_a_ponte_valem_sempre_as_credenciais_do_render(monkeypatch):
+    monkeypatch.setenv("ZAPI_BASE_URL", "https://bws.onrender.com/ponte/")
+    monkeypatch.setenv("ZAPI_INSTANCE_ID", "PONTE1")
+    monkeypatch.delenv("ZAPI_API_TOKEN", raising=False)
+    monkeypatch.setenv("ZAPI_INSTANCE_TOKEN", "tok-ponte")          # o apelido antigo também vale
+    assert zapi_base.usando_ponte()
+    assert zapi_base.url_da_instancia("DO-MAKE", "tok-make") == \
+        "https://bws.onrender.com/ponte/instances/PONTE1/token/tok-ponte"
+
+
+def test_os_cinco_clientes_do_zapi_perguntam_o_endereco_no_mesmo_lugar(monkeypatch):
+    monkeypatch.setenv("ZAPI_BASE_URL", "https://x/ponte")
+    monkeypatch.setenv("ZAPI_INSTANCE_ID", "I")
+    monkeypatch.setenv("ZAPI_API_TOKEN", "T")
+    from app.apps import notificador
+    from app.apps.chatbot import zapi_sender
+    from app.apps.emissaonf import zapi as nf
+    from app.apps.validasp import zapi as vs
+    assert notificador._wa_url("send-text") == "https://x/ponte/instances/I/token/T/send-text"
+    assert zapi_sender._url("send-text") == "https://x/ponte/instances/I/token/T/send-text"
+    assert nf._base({"ZAPI_INSTANCE_ID": "a", "ZAPI_API_TOKEN": "b"}) == "https://x/ponte/instances/I/token/T"
+    assert vs._base_url({"instance_id": "a", "api_token": "b"}) == "https://x/ponte/instances/I/token/T"
+
+
+# ---------------------------------------------------------------------------
+# Tradução
+# ---------------------------------------------------------------------------
+def J(user, server="s.whatsapp.net", device=0):
+    return types.SimpleNamespace(User=user, Server=server, Device=device)
+
+
+def test_conversa_no_formato_do_sistema():
+    assert motor.conversa_de(J("5585999990000")) == "5585999990000"
+    assert motor.conversa_de(J("120363012345678901", "g.us")) == "120363012345678901-group"
+    assert motor.conversa_de(J("123456789", "lid")) == "123456789@lid"       # não vira telefone falso
+    assert motor.conversa_de(None) == ""
+    assert motor.jid_em_texto(J("5585999990000", device=12)) == "5585999990000:12@s.whatsapp.net"
+
+
+@pytest.mark.parametrize("destino,esperado", [
+    ("5585999990000", ("5585999990000", "s.whatsapp.net")),
+    ("+55 (85) 99999-0000", ("5585999990000", "s.whatsapp.net")),
+    ("120363012345678901-group", ("120363012345678901", "g.us")),
+    ("120363012345678901@g.us", ("120363012345678901", "g.us")),
+    ("558599990000-1612345678", ("558599990000-1612345678", "g.us")),
+])
+def test_destino_vira_jid(destino, esperado):
+    assert motor.jid_do_destino(destino) == esperado
+
+
+def test_destino_invalido_e_recusado():
+    for d in ("", "123", "abc"):
+        with pytest.raises(ValueError):
+            motor.jid_do_destino(d)
+
+
+class Msg:
+    """Imita a mensagem do protobuf: só os campos preenchidos 'existem'."""
+    def __init__(self, **campos):
+        self.conversation = ""
+        self.__dict__.update(campos)
+
+    def HasField(self, nome):
+        return nome in self.__dict__ and nome != "conversation"
+
+
+def _evento(msg, chat=None, sender=None, grupo=False, de_mim=False, ts=1765630000):
+    fonte = types.SimpleNamespace(Chat=chat or J("5585999990000"), Sender=sender or J("5585999990000"),
+                                  IsGroup=grupo, IsFromMe=de_mim, SenderAlt=J(""))
+    info = types.SimpleNamespace(MessageSource=fonte, ID="ABC123", Pushname="Fulano", Timestamp=ts)
+    return types.SimpleNamespace(Info=info, Message=msg)
+
+
+def test_traduz_texto_imagem_documento():
+    m = motor.traduzir_mensagem(_evento(Msg(conversation="oi")))
+    assert m["tipo"] == "texto" and m["texto"] == "oi" and m["conversa"] == "5585999990000"
+    assert m["momento"] == dt.datetime.fromtimestamp(1765630000, dt.timezone.utc)
+    m = motor.traduzir_mensagem(_evento(Msg(imageMessage=types.SimpleNamespace(caption="foto"))))
+    assert (m["tipo"], m["texto"]) == ("imagem", "foto")
+    m = motor.traduzir_mensagem(_evento(Msg(documentMessage=types.SimpleNamespace(caption="", fileName="nf.pdf")),
+                                        chat=J("1203", "g.us"), grupo=True))
+    assert (m["tipo"], m["nome_arquivo"], m["conversa"], m["eh_grupo"]) == ("documento", "nf.pdf", "1203-group", True)
+
+
+def test_mensagem_temporaria_e_desembrulhada_e_recibo_e_ignorado():
+    dentro = Msg(extendedTextMessage=types.SimpleNamespace(text="some em 7 dias"))
+    m = motor.traduzir_mensagem(_evento(Msg(ephemeralMessage=types.SimpleNamespace(message=dentro))))
+    assert m["texto"] == "some em 7 dias"
+    assert motor.traduzir_mensagem(_evento(Msg())) is None
+    assert motor.traduzir_mensagem(types.SimpleNamespace(Info=None)) is None
+
+
+def test_remetente_lid_em_grupo_usa_o_telefone_quando_vem():
+    ev = _evento(Msg(conversation="x"), chat=J("1203", "g.us"), sender=J("999", "lid"), grupo=True)
+    ev.Info.MessageSource.SenderAlt = J("5585988887777")
+    assert motor.traduzir_mensagem(ev)["remetente"] == "5585988887777"
+
+
+def test_timestamp_em_milissegundos():
+    m = motor.traduzir_mensagem(_evento(Msg(conversation="x"), ts=1765630000123))
+    assert m["momento"].year == dt.datetime.fromtimestamp(1765630000, dt.timezone.utc).year
+
+
+def test_url_das_sessoes_vai_para_o_schema_proprio(monkeypatch):
+    # Só parâmetros que o PostgreSQL conhece: o driver repassa tudo ao banco, e o
+    # "pool_max_conns" derrubou a primeira subida no Render (13/12/2026).
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:s@h:5432/erp")
+    assert motor.url_das_sessoes() == "postgres://u:s@h:5432/erp?search_path=ponte_sessoes"
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:s@h/erp?sslmode=require")
+    assert motor.url_das_sessoes() == "postgres://u:s@h/erp?sslmode=require&search_path=ponte_sessoes"
+
+
+def test_formato_zapi_do_repasse_e_o_que_o_chatbot_le():
+    msg = {"mensagem_id": "M1", "conversa": "5585999990000", "eh_grupo": False, "de_mim": False,
+           "remetente": "5585999990000", "remetente_nome": "Fulano", "tipo": "texto", "texto": "123.456.789-00",
+           "momento": dt.datetime(2026, 12, 13, tzinfo=dt.timezone.utc)}
+    p = gerente.no_formato_zapi("INST", msg)
+    # Os campos que app/apps/chatbot/routes.py lê
+    assert p["messageId"] == "M1" and p["phone"] == "5585999990000"
+    assert p["fromMe"] is False and p["isGroup"] is False and p["text"] == {"message": "123.456.789-00"}
+
+
+# ---------------------------------------------------------------------------
+# O gerente: ligado só com a variável, e só quem tem a trava conecta
+# ---------------------------------------------------------------------------
+class ClienteFalso:
+    def __init__(self, *a, **kw):
+        self.parado = False
+        self.enviados = []
+        import threading
+        self._fim = threading.Event()
+
+    def connect(self):
+        self._fim.wait(5)
+
+    def stop(self):
+        self.parado = True
+        self._fim.set()
+
+    def logout(self):
+        pass
+
+    def send_message(self, jid, texto):
+        self.enviados.append(("texto", jid, texto))
+        return types.SimpleNamespace(ID="SAIU1", Timestamp=0)
+
+
+def test_sem_a_variavel_a_ponte_nao_sobe(monkeypatch):
+    monkeypatch.delenv("PONTE_WHATSAPP", raising=False)
+    chamou = []
+    monkeypatch.setattr(gerente.GERENTE, "iniciar", lambda: chamou.append(1))
+    gerente.iniciar_se_ligada()
+    assert chamou == []
+    monkeypatch.setenv("PONTE_WHATSAPP", "1")
+    gerente.iniciar_se_ligada()
+    assert chamou == [1]
+
+
+def test_quem_nao_tem_a_trava_nao_conecta_nem_aceita_comando(monkeypatch):
+    g = gerente.Gerente(fabrica=ClienteFalso, abrir_trava=lambda: None, trava_viva=lambda c: True, nome_banco="x")
+    monkeypatch.setattr(gerente, "ESPERA_TRAVA_S", 0.05)
+    g.iniciar()
+    import time
+    time.sleep(0.2)
+    assert g.ativo is False and g.conexoes == {}
+    with pytest.raises(ValueError, match="não está ativa"):
+        g.ligar({"id": 1, "instancia": "A"})
+    g.parar_tudo()
+
+
+def test_com_a_trava_conecta_os_ligados_e_solta_tudo_na_saida(monkeypatch):
+    situacoes = []
+    monkeypatch.setattr(gerente.armazem, "numeros_ligados", lambda conn: [{"id": 7, "instancia": "A", "sessao_jid": ""}])
+    monkeypatch.setattr(gerente.armazem, "anotar_situacao",
+                        lambda conn, nid, sit, det="", **kw: situacoes.append((nid, sit)))
+    monkeypatch.setattr(gerente.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(motor.Conexao, "_ligar_eventos", lambda self, cli: None)
+    trava = types.SimpleNamespace(close=lambda: None)
+    g = gerente.Gerente(fabrica=ClienteFalso, abrir_trava=lambda: trava, trava_viva=lambda c: True, nome_banco="x")
+    g.iniciar()
+    import time
+    for _ in range(50):
+        if g.conexao(7) is not None and g.conexao(7).cliente is not None:
+            break
+        time.sleep(0.02)
+    assert g.ativo is True and g.conexao(7).viva()
+    assert (7, "AGUARDANDO_QR") in situacoes                 # sem pareamento: pede QR Code
+    cli = g.conexao(7).cliente
+    g.parar_tudo()
+    assert cli.parado is True and g.ativo is False and g.conexoes == {}
+
+
+def test_mensagem_recebida_e_guardada_e_repassada_so_se_configurado(monkeypatch):
+    guardadas, repasses = [], []
+    monkeypatch.setattr(gerente.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(gerente.armazem, "guardar_mensagem", lambda conn, nid, m: guardadas.append(m) or True)
+    monkeypatch.setattr(gerente, "repassar", lambda url, inst, m: repasses.append(url))
+    monkeypatch.setattr(gerente.threading, "Thread",
+                        lambda target, args, **kw: types.SimpleNamespace(start=lambda: target(*args)))
+    g = gerente.Gerente()
+    g.config[1] = {"instancia": "A", "guardar_mensagens": True, "webhook_recebidas": ""}
+    g.mensagem(1, {"mensagem_id": "1", "texto": "oi"})
+    assert len(guardadas) == 1 and repasses == []
+    g.config[1]["webhook_recebidas"] = "https://exemplo/webhook"
+    g.mensagem(1, {"mensagem_id": "2", "texto": "oi"})
+    g.mensagem(1, {"mensagem_id": "3", "texto": "eu mesmo", "de_mim": True})   # a própria não volta
+    assert repasses == ["https://exemplo/webhook"]
+    g.config[1]["guardar_mensagens"] = False
+    g.mensagem(1, {"mensagem_id": "4", "texto": "oi"})
+    assert len(guardadas) == 3                                                   # a 4 não foi guardada
+
+
+# ---------------------------------------------------------------------------
+# O endereço que imita o Z-API
+# ---------------------------------------------------------------------------
+class ConexaoFalsa:
+    def __init__(self, conectado=True):
+        self.conectado = conectado
+        self.feito = []
+
+    def viva(self):
+        return True
+
+    def enviar_texto(self, destino, texto):
+        self.feito.append(("texto", destino, texto)); return "M1"
+
+    def enviar_imagem(self, destino, dados, legenda=""):
+        self.feito.append(("imagem", destino, dados, legenda)); return "M2"
+
+    def enviar_documento(self, destino, dados, nome, legenda="", mimetype=None):
+        self.feito.append(("documento", destino, dados, nome, legenda)); return "M3"
+
+    def enviar_audio(self, destino, dados, gravado=False):
+        self.feito.append(("audio", destino, dados, gravado)); return "M4"
+
+    def enviar_video(self, destino, dados, legenda=""):
+        self.feito.append(("video", destino, dados, legenda)); return "M5"
+
+    def grupos(self):
+        return [{"id": "1203-group", "nome": "Obra X"}]
+
+
+@pytest.fixture
+def ponte(monkeypatch):
+    a = Flask(__name__)
+    a.register_blueprint(api_zapi.bp)
+    conexao = ConexaoFalsa()
+    numero = {"id": 1, "apelido": "BWS", "sessao_jid": "x", "situacao": "CONECTADO", "detalhe": ""}
+    monkeypatch.setattr(api_zapi, "_numero",
+                        lambda inst, tok: numero if (inst, tok) == ("INST", "TOK") else None)
+    monkeypatch.setattr(api_zapi.GERENTE, "conexao", lambda nid: conexao if nid == 1 else None)
+    monkeypatch.setattr(api_zapi.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(api_zapi.armazem, "conversas", lambda conn, nid, limite: [
+        {"conversa": "5585999990000", "eh_grupo": False, "ultimo_nome": "Fulano"}])
+    return a.test_client(), conexao
+
+
+B = "/ponte/instances/INST/token/TOK"
+
+
+def test_senha_errada_responde_como_inexistente(ponte):
+    c, _ = ponte
+    r = c.post("/ponte/instances/INST/token/ERRADO/send-text", json={"phone": "5585999990000", "message": "oi"})
+    assert r.status_code == 404
+
+
+def test_texto_imagem_documento_audio_video(ponte):
+    c, cx = ponte
+    r = c.post(f"{B}/send-text", json={"phone": "5585999990000", "message": "oi"})
+    assert r.status_code == 200 and r.get_json()["messageId"] == "M1"
+    png = base64.b64encode(b"\x89PNG-de-mentira").decode()
+    assert c.post(f"{B}/send-image", json={"phone": "5585999990000", "image": f"data:image/png;base64,{png}",
+                                           "caption": "foto"}).status_code == 200
+    pdf = base64.b64encode(b"%PDF-1.4 de mentira").decode()
+    # Exatamente o corpo que o notificador monta (app/apps/notificador.py, _wa_enviar_arquivo)
+    assert c.post(f"{B}/send-document/pdf", json={"phone": "1203-group", "document":
+                  f"data:application/pdf;base64,{pdf}", "fileName": "comprovante.pdf",
+                  "caption": "pago"}).status_code == 200
+    assert c.post(f"{B}/send-audio", json={"phone": "5585999990000", "audio": png}).status_code == 200
+    assert c.post(f"{B}/send-video", json={"phone": "5585999990000", "video": png}).status_code == 200
+    tipos = [f[0] for f in cx.feito]
+    assert tipos == ["texto", "imagem", "documento", "audio", "video"]
+    assert cx.feito[1][2] == b"\x89PNG-de-mentira" and cx.feito[1][3] == "foto"
+    assert cx.feito[2][1:] == ("1203-group", b"%PDF-1.4 de mentira", "comprovante.pdf", "pago")
+
+
+def test_pedido_mal_feito_e_400(ponte):
+    c, cx = ponte
+    assert c.post(f"{B}/send-text", json={"phone": "", "message": "oi"}).status_code == 400
+    assert c.post(f"{B}/send-text", json={"phone": "5585999990000", "message": "  "}).status_code == 400
+    assert c.post(f"{B}/send-image", json={"phone": "5585999990000", "image": "isto não é arquivo"}).status_code == 400
+    assert cx.feito == []
+
+
+def test_desconectado_responde_503_para_quem_chama_tentar_de_novo(ponte):
+    c, cx = ponte
+    cx.conectado = False
+    r = c.post(f"{B}/send-text", json={"phone": "5585999990000", "message": "oi"})
+    assert r.status_code == 503 and "não está conectado" in r.get_json()["message"]
+    assert c.get(f"{B}/status").get_json()["connected"] is False
+
+
+def test_status_e_chats_no_formato_do_zapi(ponte):
+    c, _ = ponte
+    assert c.get(f"{B}/status").get_json()["connected"] is True
+    itens = c.get(f"{B}/chats").get_json()
+    assert {"phone": "1203-group", "name": "Obra X", "isGroup": True} in itens
+    assert {"phone": "5585999990000", "name": "Fulano", "isGroup": False} in itens
+
+
+# ---------------------------------------------------------------------------
+# A aba dentro do ERP
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def app_erp():
+    a = Flask(__name__)
+    a.secret_key = "teste"
+    a.register_blueprint(routes.bp)
+    return a
+
+
+def _como(app, monkeypatch, perfil):
+    @contextlib.contextmanager
+    def _fake():
+        yield SessaoFalsa(novo_usuario(1, perfil, nome="Marcelo"))
+    monkeypatch.setattr(routes, "get_session", _fake)
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["erp_usuario_id"] = 1
+    return c
+
+
+def test_a_aba_entrou_no_menu_e_toda_rota_exige_configurar():
+    assert any(a[0] == "msg_ponte" for a in gestao.ABAS)
+    rotas = [e for e in routes._REGISTRO_PERMISSOES if e.startswith("erp.mensagens_api_ponte")
+             or e == "erp.mensagens_pagina_ponte"]
+    assert len(rotas) >= 11
+    for e in rotas:
+        assert set(routes._REGISTRO_PERMISSOES[e].values()) == {"configurar_mensagens"}, e
+
+
+@pytest.mark.parametrize("perfil", [P.DIRETOR_FINANCEIRO, P.DEPARTAMENTO_PESSOAL, P.CONSULTA])
+def test_quem_so_acompanha_os_envios_nao_ve_os_numeros(app_erp, monkeypatch, perfil):
+    c = _como(app_erp, monkeypatch, perfil)
+    assert c.get("/erp/mensagens/ponte").status_code == 403
+    assert c.get("/erp/api/mensagens/ponte").status_code == 403
+
+
+def test_a_aba_abre_para_o_admin(app_erp, monkeypatch):
+    c = _como(app_erp, monkeypatch, P.ADMIN)
+    r = c.get("/erp/mensagens/ponte")
+    assert r.status_code == 200 and "Números do WhatsApp" in r.get_data(as_text=True)
+
+
+def test_sem_a_migracao_a_api_explica(app_erp, monkeypatch):
+    from app.apps.mensageria.ponte import tela
+    monkeypatch.setattr(tela.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(tela.armazem, "instalado", lambda conn: False)
+    d = _como(app_erp, monkeypatch, P.ADMIN).get("/erp/api/mensagens/ponte").get_json()
+    assert d["ok"] is True and d["nao_instalada"] is True and "147" in d["erro"]
+
+
+def test_ver_por_numero_mostra_o_nome_do_grupo_e_exige_numero(app_erp, monkeypatch):
+    from app.apps.mensageria.ponte import tela
+    monkeypatch.setattr(tela.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(tela.armazem, "instalado", lambda conn: True)
+    monkeypatch.setattr(tela.armazem, "numero", lambda conn, nid: {"id": 1} if nid == 1 else None)
+    agora = dt.datetime.now(dt.timezone.utc)
+    monkeypatch.setattr(tela.armazem, "conversas", lambda conn, nid, limite: [
+        {"conversa": "1203-group", "eh_grupo": True, "ultima": agora, "mensagens": 4, "ultimo_nome": "Beltrano"},
+        {"conversa": "5585999990000", "eh_grupo": False, "ultima": agora, "mensagens": 1, "ultimo_nome": "Fulano"}])
+    cx = types.SimpleNamespace(conectado=True, nomes_dos_grupos=lambda: {"1203-group": "Obra X"})
+    monkeypatch.setattr(tela.GERENTE, "conexao", lambda nid: cx)
+    c = _como(app_erp, monkeypatch, P.ADMIN)
+    d = c.get("/erp/api/mensagens/ponte/conversas?id=1").get_json()
+    assert [(v["conversa"], v["nome"]) for v in d["conversas"]] == [("1203-group", "Obra X"),
+                                                                    ("5585999990000", "Fulano")]
+    r = c.get("/erp/api/mensagens/ponte/conversas?id=99")
+    assert r.status_code == 400 and "escolha um número" in r.get_json()["erro"]
+    pedidos = []
+    monkeypatch.setattr(tela.armazem, "mensagens", lambda conn, nid, **kw: pedidos.append((nid, kw)) or [])
+    c.get("/erp/api/mensagens/ponte/mensagens?id=1&conversa=1203-group&busca=boleto")
+    assert pedidos == [(1, {"conversa": "1203-group", "busca": "boleto", "limite": 200})]
+
+
+def test_nomes_dos_grupos_nao_vai_ao_whatsapp_toda_vez():
+    idas = []
+    cx = motor.Conexao({"id": 1, "instancia": "A"}, ouvinte=None)
+    cx.grupos = lambda: idas.append(1) or [{"id": "1203-group", "nome": "Obra X"}]
+    assert cx.nomes_dos_grupos() == {"1203-group": "Obra X"}
+    cx.nomes_dos_grupos(); cx.nomes_dos_grupos()
+    assert idas == [1]
+    cx.nomes_dos_grupos(validade_s=0)
+    assert idas == [1, 1]
