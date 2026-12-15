@@ -309,8 +309,7 @@ def arquivo_ps(linhas: list[str]) -> bytes:
 # A conta
 # ---------------------------------------------------------------------------
 def _ids_fortes(conn: Connection, cpfs: list[str]) -> dict[str, str]:
-    if not cpfs or not db.um(conn, """SELECT 1 AS x FROM information_schema.columns WHERE table_schema = 'analisesps'
-                                       AND table_name = 'colaborador' AND column_name = 'id_fortes'"""):
+    if not cpfs or not db.tem_coluna_em(conn, "analisesps", "colaborador", "id_fortes"):
         return {}
     return {r["cpf"]: r["id_fortes"] for r in db.todos(
         conn, "SELECT cpf, id_fortes FROM analisesps.colaborador WHERE cpf = ANY(:c)", c=cpfs)}

@@ -123,10 +123,7 @@ def _tem_tipo_contrato(conn: Connection) -> bool:
     ninguém fica de fora e o ponto segue — que é o desfecho seguro, porque o
     erro aqui é alguém bater quando não devia, não alguém ficar impedido.
     """
-    return db.um(conn, """SELECT 1 AS x FROM information_schema.columns
-                           WHERE table_schema = 'public'
-                             AND table_name = 'colaboradores'
-                             AND column_name = 'tipo_contrato'""") is not None
+    return db.tem_coluna_em(conn, "public", "colaboradores", "tipo_contrato")
 
 # ⚑ A SITUAÇÃO PELA BASE DO ERP PERGUNTA A DATA, NÃO SÓ A CAIXINHA (17/11/2026)
 #
@@ -198,9 +195,8 @@ def _trechos_colaborador(conn: Connection) -> dict:
     # Com a planilha, o "Tipo" vinha "CTPS"; com o cadastro do ERP como base (desde 17/11), vinha o TIPO DE CONTRATO
     # ("CLT_INDETERMINADO"…) — e `relatorios.conta_horas`, que só aceitava "CTPS", tirava todo mundo de carteira dos
     # relatórios e do fechamento. Agora vem o VÍNCULO do cadastro (CTPS / PRESTADOR) e, sem ele, o tipo de contrato.
-    if trechos.get("tipo_cadastro") == "c.tipo_contrato" and _tem_tipo_contrato(conn) and db.um(
-            conn, """SELECT 1 AS x FROM information_schema.columns WHERE table_schema = 'public'
-                      AND table_name = 'colaboradores' AND column_name = 'vinculo'"""):
+    if trechos.get("tipo_cadastro") == "c.tipo_contrato" and _tem_tipo_contrato(conn) and db.tem_coluna_em(
+            conn, "public", "colaboradores", "vinculo"):
         trechos["tipo_cadastro"] = "COALESCE(NULLIF(btrim(c.vinculo), ''), NULLIF(btrim(c.tipo_contrato), ''))"
     # O que a planilha diz, mesmo quando uma exceção passa por cima — a janela da pessoa mostra os dois.
     trechos["nao_bate_planilha"] = trechos["nao_bate"]

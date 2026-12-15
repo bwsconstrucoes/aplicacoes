@@ -98,8 +98,7 @@ def _cnpj(c) -> str:
 
 
 def _empresa(conn: Connection, obra_id: Optional[int]) -> Optional[dict]:
-    if not obra_id or not db.um(conn, """SELECT 1 AS x FROM information_schema.columns WHERE table_schema = 'public'
-                                         AND table_name = 'obras' AND column_name = 'empresa_id'"""):
+    if not obra_id or not db.tem_coluna_em(conn, "public", "obras", "empresa_id"):
         return None
     return db.um(conn, """SELECT e.razao_social, e.cnpj FROM public.obras o JOIN public.empresas e ON e.id = o.empresa_id
                            WHERE o.id = :o""", o=int(obra_id))

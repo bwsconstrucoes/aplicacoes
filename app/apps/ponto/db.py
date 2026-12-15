@@ -74,20 +74,51 @@ def schema_existe(conn: Connection) -> bool:
 # guardado para sempre (coluna não some); o "não" é perguntado de novo a cada
 # minuto, para o recurso ligar sozinho logo depois do botão.
 # ---------------------------------------------------------------------------
-_colunas_sim: set[tuple[str, str]] = set()
-_colunas_nao: dict[tuple[str, str], float] = {}
+_colunas_sim: set[tuple[str, str, str]] = set()
+_colunas_nao: dict[tuple[str, str, str], float] = {}
 
 
 def tem_coluna(conn: Connection, tabela: str, coluna: str) -> bool:
+    """A coluna existe no schema do ponto? (ver `tem_coluna_em`)"""
+    return tem_coluna_em(conn, SCHEMA, tabela, coluna)
+
+
+def tem_coluna_em(conn: Connection, schema: str, tabela: str, coluna: str) -> bool:
+    """A coluna existe em `schema.tabela`? Com a mesma memória para todo schema.
+
+    15/12/2026: sete lugares do ponto perguntavam isto ao banco SEM guardar a
+    resposta — cada pessoa lida no cadastro custava três perguntas, e a lista de
+    pessoas mais de quinze. No Top Queries do Render, 574 mil chamadas e 24
+    minutos de banco. Quem precisa saber de coluna de OUTRO schema (`public`,
+    `analisesps`) pergunta aqui, e nunca direto ao `information_schema`."""
     import time
-    chave = (tabela, coluna)
+    chave = (schema, tabela, coluna)
     if chave in _colunas_sim:
         return True
     if time.time() - _colunas_nao.get(chave, 0.0) < 60:
         return False
     existe = um(conn, """SELECT 1 AS x FROM information_schema.columns
                           WHERE table_schema = :s AND table_name = :t AND column_name = :c""",
-                s=SCHEMA, t=tabela, c=coluna) is not None
+                s=schema, t=tabela, c=coluna) is not None
+    if existe:
+        _colunas_sim.add(chave)
+        _colunas_nao.pop(chave, None)
+    else:
+        _colunas_nao[chave] = time.time()
+    return existe
+
+
+def tem_tabela_em(conn: Connection, schema: str, tabela: str) -> bool:
+    """A tabela existe? A mesma memória do `tem_coluna_em` (o espelho de cada
+    pessoa perguntava isto ao banco a cada montagem — 15/12/2026)."""
+    import time
+    chave = (schema, tabela, "")
+    if chave in _colunas_sim:
+        return True
+    if time.time() - _colunas_nao.get(chave, 0.0) < 60:
+        return False
+    existe = um(conn, """SELECT 1 AS x FROM information_schema.tables
+                          WHERE table_schema = :s AND table_name = :t""", s=schema, t=tabela) is not None
     if existe:
         _colunas_sim.add(chave)
         _colunas_nao.pop(chave, None)
