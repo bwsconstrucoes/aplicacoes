@@ -660,3 +660,17 @@ def test_o_grupo_NOVO_leva_a_DATA_E_A_HORA_e_o_compartilhar_nao_repete(monkeypat
     _, titulo = lote.acrescentar_grupo("", ["111"], "Enviado por ANA em 15/12 às 14:30",
                                        com_hora=False)
     assert titulo.count("14:30") == 1, "o Compartilhar já tem a hora: não repete"
+
+
+
+def test_as_LIMPEZAS_mantem_uma_linha_em_branco_entre_os_grupos():
+    """15/12/2026: *"conserta a linha em branco entre os grupos do lote"* — a limpeza
+    (Remover, pagas/canceladas, duplicados, Unificar) colava os grupos uns nos outros."""
+    texto = "Pagar hoje\n111\n222\n\nWhatsApp1\n333\n\nAguardando\n444"
+    novo, quantos = lote.remover_duplicados(texto)
+    assert quantos == 0 and novo == texto, "sem nada a tirar, o lote fica igual"
+    novo, _ = lote.remover_por_status(texto, {"pago"}, {"333": "Pago"})
+    assert novo == "Pagar hoje\n111\n222\n\nAguardando\n444", "o do meio sai, a linha fica"
+    # SP solta no alto (sem título) também fica separada do primeiro grupo
+    novo, _ = lote.remover_duplicados("111\n222\nGrupo\n111\n333")
+    assert novo == "111\n222\n\nGrupo\n333"

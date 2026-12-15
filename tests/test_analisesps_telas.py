@@ -1611,6 +1611,9 @@ def test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so():
         ("Novo Lote 1 (01/01 às 08:00)", ["1000000002", "1000000003", "1000000005"]),
         ("Pagar hoje", ["1000000001"]),
         ("Aguardando", ["1000000004"])], "o WhatsApp1, que esvaziou, saiu"
+    # e os grupos que ficam continuam separados por uma linha em branco (15/12/2026)
+    assert novo == ("Novo Lote 1 (01/01 às 08:00)\n1000000002\n1000000003\n1000000005\n\n"
+                    "Pagar hoje\n1000000001\n\nAguardando\n1000000004")
 
 
 def test_ORGANIZAR_POR_CONTA_pela_tela(app_lote, monkeypatch):

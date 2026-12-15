@@ -12372,9 +12372,11 @@ somente Solicitações de uma conta especifica"*.
 - Em vez de uma segunda porta para a mesma coisa (regra "o que ela SUBSTITUI?" do
   CLAUDE.md), o botão foi RENOMEADO para **"Unificar SPs"** — o nome dele, que diz o que
   faz — com a dica nova, e o recado depois do clique ("N SP(s) unificada(s) em …").
-- Visto de passagem, sem mexer: quando um grupo do MEIO esvazia, falta a linha em branco
-  entre os dois vizinhos no texto (`lote._limpar`, comum a todas as limpezas). Os grupos
-  continuam certos — é só espaçamento.
+- Visto de passagem: a limpeza do lote (`lote._limpar`, comum a Unificar, Remover,
+  pagas/canceladas e duplicados) jogava fora TODAS as linhas em branco e colava os grupos.
+  **Consertado no mesmo dia, a pedido do dono** (*"conserta a linha em branco entre os
+  grupos do lote"*): a remontagem põe uma linha em branco entre cada grupo que fica
+  (`test_as_LIMPEZAS_mantem_uma_linha_em_branco_entre_os_grupos`).
 - Teste: `test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so`.
 
 #### 15/12/2026 — Gravar só o que mudou: as SPs e as planilhas de apoio

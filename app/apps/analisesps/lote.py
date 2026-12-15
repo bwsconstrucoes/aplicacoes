@@ -267,13 +267,19 @@ def _limpar(texto: str, sai) -> tuple[str, int]:
         else:
             blocos.append({"titulo": linha, "linhas": [], "tinha": 0})
 
-    linhas_novas: list = []
+    # ⚑ UMA LINHA EM BRANCO ENTRE OS GRUPOS (15/12/2026). A quebra em blocos joga
+    # fora as linhas vazias, e a remontagem colava os grupos uns nos outros — o lote
+    # perdia TODA separação depois de qualquer limpeza (Unificar SPs, Remover,
+    # pagas/canceladas, duplicados). O dono: *"conserta a linha em branco entre os
+    # grupos do lote"*. Agora cada grupo que fica volta separado do anterior.
+    pedacos_novos: list = []
     for bloco in blocos:
-        if bloco["titulo"] is not None and bloco["linhas"]:
-            linhas_novas.append(bloco["titulo"])
-        linhas_novas.extend(bloco["linhas"])
+        if not bloco["linhas"]:
+            continue                      # grupo vazio (ou órfão) sai, com o título
+        corpo = ([bloco["titulo"]] if bloco["titulo"] is not None else []) + bloco["linhas"]
+        pedacos_novos.append("\n".join(corpo))
 
-    return "\n".join(linhas_novas).strip("\n"), removidos
+    return "\n\n".join(pedacos_novos), removidos
 
 
 def remover_por_status(texto: str, status_alvo: set[str],
