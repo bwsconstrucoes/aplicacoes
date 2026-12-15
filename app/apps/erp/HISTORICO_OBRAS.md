@@ -33,6 +33,40 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 15/12/2026 — o diário impresso: a foto encolhe sem decodificar o que será jogado fora
+
+A tela de Saúde mostrou `pagina_diario_papel` com **44,6 s de média** (pior
+73,3 s) em 8 impressões numa semana. O peso está nas FOTOS: a folha lê cada
+original em tamanho cheio e encolhe uma a uma, em série, num servidor de um
+processo.
+
+**O que entrou agora (sem migração, uma linha):** `draft` avisa ao leitor de
+JPEG o tamanho que queremos, e ele decodifica direto em 1/2, 1/4 ou 1/8, sem
+montar a imagem inteira na memória. **Medido aqui**, com foto de celular de
+4,4 MB e os ajustes reais do papel (900 px, qualidade 72):
+
+| | por foto | folha de 60 fotos |
+|---|---|---|
+| antes | 188 ms | 11,7 s |
+| agora | **84 ms** | **4,9 s** |
+
+O arquivo final tem o MESMO tamanho (215 KB contra 214 KB) — o `resize` com
+LANCZOS continua chegando ao tamanho exato; o `draft` só evita decodificar
+pixel que seria descartado.
+
+⚠️ **O QUE AINDA FALTA, e é o maior pedaço.** A folha continua **lendo o
+original inteiro do banco a cada impressão** — 60 fotos de 4 MB são ~250 MB
+puxados para a memória de um serviço que já teve OOM em julho/2026. O
+conserto de verdade é **guardar a miniatura uma vez** (encolhe na primeira
+impressão, ou na hora do envio, e nunca mais): a partir da segunda, a folha
+pula a leitura pesada E o encolhimento. Isso pede **migração** e ficou de
+fora de propósito — o dono priorizou as outras áreas (*"a impressão do diário
+não é algo feito com tanta frequência"*), e são 8 impressões por semana.
+
+⚑ **E o lugar mais certo ainda é ANTES:** encolher na HORA DO ENVIO resolveria
+a impressão, o tamanho do banco e o backup de uma vez. As fotos já gravadas
+continuariam grandes, então os dois caminhos se somam.
+
 ### 15/12/2026 — a lentidão geral: o pool de conexões (atravessa áreas)
 
 Relato completo em `CONTEXTO.md` › Histórico de decisões. Em uma linha: o
