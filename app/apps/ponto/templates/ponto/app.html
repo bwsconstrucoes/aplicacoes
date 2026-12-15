@@ -1301,7 +1301,7 @@ async function bater({obra, comFoto}) {
     if (local) { corpo.latitude = local.latitude; corpo.longitude = local.longitude; corpo.precisao = local.precisao; }
     const d = await chamar("/ponto/app/api/bater", corpo);
     aviso("");
-    mostrarComprovante(d.comprovante, d.repetida, d.status, d.motivo_analise);
+    mostrarComprovante(d.comprovante, d.repetida, d.status, d.motivo_analise, d.aviso_abono);
     carregarInicio();
   } catch (e) {
     aviso(e.status === 403 ? `Batida recusada: ${e.message}.` : e.message, "erro");
@@ -1312,12 +1312,14 @@ $("btn-bater").addEventListener("click", () => bater({obra: $("i-obra").value, c
 $("btn-sem-foto").addEventListener("click", () => bater({obra: $("i-obra").value, comFoto: false}));
 
 
-function mostrarComprovante(c, repetida, status, motivo) {
+function mostrarComprovante(c, repetida, status, motivo, avisoAbono) {
   const analise = status === "EM_ANALISE"
     ? `<div class="aviso ambar">⏳ Batida registrada e enviada para conferência: ${esc(motivo || "")}. Ela só vale depois que a administração da obra validar.</div>` : "";
+  // quem está de atestado e bateu (15/12/2026): a batida vale, mas a pessoa fica sabendo na hora
+  const abono = avisoAbono ? `<div class="aviso ambar">⚠️ ${esc(avisoAbono)}</div>` : "";
   $("dlg-corpo").innerHTML = `
     <h2 style="margin:0 0 6px">${repetida ? "Esta batida já tinha sido registrada" : "Ponto registrado ✔"}</h2>
-    ${analise}
+    ${abono}${analise}
     <dl class="comprovante">
       <dt>Data e hora</dt><dd>${esc(c.data)} às ${esc(c.hora)}</dd>
       <dt>Empregado</dt><dd>${esc(c.empregado)} · CPF ${esc(c.cpf)}</dd>
@@ -3392,8 +3394,11 @@ async function identificar(quem) {
     if (local) { corpo.latitude = local.latitude; corpo.longitude = local.longitude; corpo.precisao = local.precisao; }
     const r = await chamar("/ponto/app/api/bater", corpo, undefined, 20000);
     const c = r.comprovante;
-    avisarBatida(r.status === "EM_ANALISE" ? "ambar" : "ok");
-    if (r.status === "EM_ANALISE") {
+    avisarBatida(r.status === "EM_ANALISE" || r.aviso_abono ? "ambar" : "ok");
+    if (r.aviso_abono) {
+      // de atestado e bateu (15/12/2026): o aviso fica mais tempo na tela, em âmbar
+      cobrir("ambar", `<h2>Ponto registrado — ${esc(c.hora.slice(0, 5))}</h2><p>${esc(d.primeiro_nome)}: ${esc(r.aviso_abono)}</p><p>NSR ${esc(c.nsr)}</p>`, 9000);
+    } else if (r.status === "EM_ANALISE") {
       cobrir("ambar", `<h2>Ponto registrado — ${esc(c.hora.slice(0, 5))}</h2><p>${esc(d.primeiro_nome)}, a batida vai para conferência: ${esc(r.motivo_analise || "")}.</p><p>NSR ${esc(c.nsr)}</p>`, 4500);
     } else {
       cobrir("ok", `<h2>${r.repetida ? "Já registrado" : "Ponto registrado"} — ${esc(c.hora.slice(0, 5))}</h2><p>${esc(d.primeiro_nome)} · NSR ${esc(c.nsr)} · código ${esc(c.codigo_de_verificacao)}</p>`, 3000);
