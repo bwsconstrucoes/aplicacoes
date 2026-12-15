@@ -69,7 +69,7 @@ JANELA_ATENDIMENTO = (dt.time(6, 0), dt.time(22, 0))   # todos os dias
 TENTATIVAS_MAX = 3
 PRESO_MIN = 15          # ENVIANDO há mais que isso = o serviço caiu no meio
 
-PRIORIDADE = {("QR", "PEDIDO"): 1, ("QR", "GESTAO"): 1, ("MOSAICO", ""): 2, ("NEGATIVA", ""): 3,
+PRIORIDADE = {("QR", "PEDIDO"): 1, ("QR", "GESTAO"): 1, ("MOSAICO", ""): 2, ("NEGATIVA", ""): 3, ("ABONADO", ""): 2,
               ("AVISO_FOTO", ""): 5, ("QR", "ROTACAO"): 6, ("QR", "INICIAL"): 7}
 AUTOMATICOS = {("QR", "ROTACAO"), ("QR", "INICIAL"), ("AVISO_FOTO", "")}
 
@@ -318,7 +318,8 @@ def _texto_do_qr(nome: str, motivo: str) -> str:
 # O TIPO de cada mensagem na mensageria (tela Mensagens do ERP): é lá que o
 # dono decide se sai por WhatsApp. Pedido dele em 05/10/2026: ponto liberado.
 FINALIDADE = {"QR": "ponto.qr", "MOSAICO": "ponto.mosaico", "AVISO_FOTO": "ponto.aviso_foto",
-              "NEGATIVA": "ponto.pedido_negado"}      # a negativa avisada (28/10/2026, core/negativas.py)
+              "NEGATIVA": "ponto.pedido_negado",
+              "ABONADO": "ponto.batida_em_abono"}   # quem está de atestado e bateu (15/12/2026, batida_em_abono.py)      # a negativa avisada (28/10/2026, core/negativas.py)
 
 
 def _notificar_padrao(**kw) -> dict:

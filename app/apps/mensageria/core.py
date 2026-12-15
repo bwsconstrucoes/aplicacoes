@@ -77,6 +77,11 @@ CATALOGO: list[dict] = [
      "politica": WHATSAPP, "descricao": "Aviso ao encarregado quando a batida ficou sem foto."},
     {"chave": "ponto.pedido_negado", "nome": "Pedido do ponto negado", "modulo": "Ponto", "politica": WHATSAPP,
      "descricao": "Avisa a pessoa (e quem pediu por ela) que o ajuste, atestado ou licença foi negado, com o motivo."},
+    # 15/12/2026, pedido do dono: quem está de atestado e bate o ponto — avisa a obra e o DP na hora
+    {"chave": "ponto.batida_em_abono", "nome": "Batida de quem está de atestado", "modulo": "Ponto",
+     "politica": WHATSAPP,
+     "descricao": "Avisa o responsável da obra e o DP quando alguém de atestado, afastamento, licença ou férias "
+                  "bate o ponto (uma vez por atestado)."},
     {"chave": "ponto.resumo_dia", "nome": "Resumo diário do ponto", "modulo": "Ponto", "politica": WHATSAPP,
      "descricao": "O resumo do dia (quem bateu, quem faltou) para os telefones configurados no ponto."},
     # A ronda surpresa dos vigias noturnos (13/10/2026) — sai de madrugada, de propósito

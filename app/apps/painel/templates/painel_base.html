@@ -30,9 +30,16 @@
   <div class="topo-direita">
     {% if atualizacao %}
       <div class="topo-meta">
+        {% if atualizacao.so_receitas and atualizacao.ok %}
+        {# só as receitas foram atualizadas por último (14/12/2026): as duas datas #}
+        Receitas de {{ atualizacao.fim.strftime('%d/%m/%Y %H:%M') if atualizacao.fim else '—' }}
+        <small>(hora de Brasília)</small><br>
+        o resto de {{ atualizacao.resto_em.strftime('%d/%m/%Y %H:%M') if atualizacao.resto_em else '—' }}
+        {% else %}
         Dados de {{ atualizacao.fim.strftime('%d/%m/%Y %H:%M') if atualizacao.fim else '—' }}
         <small>(hora de Brasília)</small><br>
         {{ 'atualização ' + atualizacao.disparo if atualizacao.ok else 'última tentativa falhou' }}
+        {% endif %}
       </div>
     {% endif %}
     <a class="topo-btn" href="{{ url_for('painel.sair') }}">Sair</a>

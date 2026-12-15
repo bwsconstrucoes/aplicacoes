@@ -857,6 +857,38 @@ Com 256 MB, 20 linhas era o teto confortável — cada conexão consome memória
 do lado do banco. Ele optou por subir o plano (1 GB), o que torna 20
 tranquilo e dá cache de verdade para as tabelas quentes.
 
+### 13/12/2026 — a ponte própria do WhatsApp entra no serviço (atravessa áreas; em ramo)
+
+Pedido do dono: largar o Z-API e conectar números de WhatsApp pelo próprio sistema
+(detalhe em `app/apps/mensageria/HISTORICO.md` e no README da mensageria). O que
+encosta em arquivo compartilhado:
+
+- **`requirements.txt`**: dependência nova, `neonize==0.12.4` (motor do WhatsApp em
+  Go, ~20 MB, importado só quando um número conecta; precisa da `libmagic` do
+  sistema). Conferido: instala junto com o resto sem conflito (`pip check` limpo).
+- **`gunicorn.conf.py`**: gancho `post_worker_init` liga a ponte (só com
+  `PONTE_WHATSAPP=1`); o `worker_exit` a derruba antes do cronômetro de saída.
+  Nenhum parâmetro do comando mudou.
+- **`app/main.py`**: o endereço `/ponte/…` entra por importação protegida, como o
+  painel e o ponto.
+- **`app/apps/zapi_base.py`** (novo): o único lugar que decide se "o Z-API" é o
+  Z-API ou a ponte. Os cinco clientes do Z-API (notificador, chatbot, baixa
+  Bradesco, ValidaSP, emissão de NFS-e) passaram a perguntar a ele — uma linha em
+  cada. Sem `ZAPI_BASE_URL`, o endereço é o mesmo de antes.
+- **`tests/conftest.py`**: a `neonize` traz a `linkpreview`, que instala no Python
+  uma pasta `tests` com `__init__.py` — e ela tomava o lugar da nossa (~600 testes
+  com "No module named tests.conftest", aqui e no GitHub). O `conftest.py` agora
+  afirma que `tests` é a pasta do repositório.
+- **Migração 147** e o schema `ponte_sessoes`, que a biblioteca preenche sozinha
+  (exceção cercada à regra das migrações numeradas).
+
+### 10/12/2026 — o limite da conferência do GitHub subiu de 15 para 25 minutos (atravessa áreas)
+
+A suíte passou de 13 minutos de testes, e a rodada da publicação `2416e96c` foi interrompida
+pelo limite de 15 minutos sem acusar falha nenhuma — e rodada interrompida não diz se algo
+quebrou. `.github/workflows/testes.yml` passou a `timeout-minutes: 25`, com a autorização do dono.
+Nenhum código do sistema mudou. Se voltar a encostar no limite, olhar o que está deixando a suíte
+lenta antes de subir de novo.
 
 ### 09/12/2026 — a receita do banco de teste criava o banco sem idioma (atravessa áreas)
 

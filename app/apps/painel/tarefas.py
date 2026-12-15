@@ -45,6 +45,9 @@ SEGUNDOS_ENTRE_BATIMENTOS = 10
 
 MODOS = {
     "rapida": "Atualização do dia — baixa o que mudou e refaz os números",
+    # 14/12/2026, o dono: "queria um botão que eu pudesse atualizar somente
+    # receitas, que é rápido". Logo depois da do dia: é a mesma, recortada.
+    "receitas": "Só as receitas — lê no OMIE os títulos a receber e os recebimentos do último mês e refaz só a parte das receitas (rápido). Despesas, cadastros e obras de lançamento de conta ficam para a atualização do dia",
     "completa": "Atualização completa — inclui a varredura de títulos excluídos no OMIE",
     "so_numeros": "Só refazer os números, sem baixar nada do OMIE",
     "periodo": "Atualizar um período — um dia ou um mês: relê os pagamentos dele e refaz os números (rápido, para testar)",
@@ -59,6 +62,7 @@ MODOS = {
 # foi interrompida (06/10/2026, o dono: "não tem um aviso de qual era").
 ROTULOS = {
     "rapida": "Atualização do dia",
+    "receitas": "Só as receitas",
     "completa": "Atualização completa",
     "so_numeros": "Só refazer os números",
     "periodo": "Atualizar um período",
@@ -378,6 +382,11 @@ def executar_trabalho(modo: str, execucao_id: int) -> bool:
             except Exception as e:  # noqa: BLE001
                 falha_parcial = f"a planilha de projetos não foi lida ({e})"
                 logger.exception("Painel: %s — sigo para o recálculo", falha_parcial)
+        elif modo == "receitas":
+            # Só o que muda a receita (14/12/2026): os títulos a receber e os
+            # recebimentos do último mês. Nada de pagar, cadastro ou planilha.
+            _etapa(andamento.TITULOS_A_RECEBER)
+            espelho.sync_so_receitas()
         elif modo == "periodo":
             # Um dia ou um mês: o que mudou nos títulos (rápido) e os
             # pagamentos SÓ do período escolhido (dono, 07/10/2026).
@@ -474,16 +483,17 @@ def executar_trabalho(modo: str, execucao_id: int) -> bool:
 
         # ---- etapa 2: refazer os números que as telas leem ---------------
         # O relator continua ligado aqui: o recálculo também dá sinal de vida.
-        _etapa(andamento.RECALCULO)
+        _etapa(andamento.RECALCULO, "só as receitas" if modo == "receitas" else "")
         try:
             with conexao() as conn:
-                n_fato, n_receb = fato.reconstruir(conn)
+                n_fato, n_receb = (fato.reconstruir_so_receitas(conn) if modo == "receitas"
+                                   else fato.reconstruir(conn))
         finally:
             espelho.definir_progresso(None)
 
         duracao = (agora() - inicio).total_seconds()
-        mensagem = (f"{n_fato:,} linhas de lançamento e {n_receb:,} recebimentos "
-                    f"em {duracao/60:.1f} min.").replace(",", ".")
+        mensagem = (f"{n_fato:,} linhas {'de receita' if modo == 'receitas' else 'de lançamento'}"
+                    f" e {n_receb:,} recebimentos em {duracao/60:.1f} min.").replace(",", ".")
         # Falha parcial não pode sumir: a tela tem de dizer o que NÃO foi feito,
         # senão "concluída" vira meia-verdade.
         if observacoes_achadas is not None:

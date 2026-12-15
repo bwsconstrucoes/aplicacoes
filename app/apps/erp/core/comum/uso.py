@@ -92,6 +92,8 @@ POR_ENTIDADE: dict[str, str] = {
     # O cruzamento cargo × convenção (migração 085): mexer no piso é manutenção
     # de TABELA, não de pessoa — por isso cadastro, e não pessoal.
     "cargo_convencao": "cadastro",
+    # Juntar cargos repetidos (10/12/2026): manutenção da tabela de cargos.
+    "cargo": "cadastro",
     # Excluir ou desativar a convenção (23/11/2026): manutenção da mesma tabela.
     "convencao": "cadastro",
     # O pedido formal à contabilidade (migração 090) é trabalho de PESSOAL: é o
@@ -134,6 +136,7 @@ POR_ENTIDADE: dict[str, str] = {
     # junto com as perguntas dele no relatório de uso.
     "pergunta_agendada": "pergunta",
     "categoria": "configuracao",
+    "sincronia_omie": "configuracao",   # tradução OMIE → ERP (13/12/2026)
     "categoria_depara": "configuracao",
     "parametro": "configuracao",
     "usuario": "configuracao",
@@ -166,6 +169,8 @@ POR_ACAO: dict[tuple[str, str], str] = {
     ("titulo", "BAIXA_CONFIRMADA_COM_COMPROVANTE"): "pagamento",
     ("titulo", "BAIXA_DESFEITA"): "pagamento",
     ("titulo", "ESTORNADO"): "pagamento",
+    ("titulo", "CATEGORIA_REVISADA"): "analise",
+    ("titulo", "CATEGORIA_ESCOLHIDA"): "analise",
     ("titulo", "MEDICAO_LANCADA"): "medicao",
     ("titulo", "MEDICAO_CLASSIFICADA"): "medicao",
     ("titulo", "PROTOCOLADA"): "medicao",
@@ -178,6 +183,7 @@ POR_ACAO: dict[tuple[str, str], str] = {
 # "insumo_categoria" e "contrato_locacao", que é o banco falando.
 NOME_DA_ENTIDADE: dict[str, str] = {
     "titulo": "título", "pagamento": "pagamento", "lote": "lote de pagamento",
+    "sincronia_omie": "sincronia com o OMIE",
     "conciliacao": "conciliação", "extrato": "extrato", "movimentacao": "movimentação",
     "contrato_servico": "contrato de obra", "nota_emitida": "nota emitida",
     "documento": "documento", "documento_fiscal": "nota fiscal recebida",
@@ -190,6 +196,7 @@ NOME_DA_ENTIDADE: dict[str, str] = {
     "locacao_conferencia": "conferência de locação",
     "despesa_colaborador": "despesa de colaborador", "colaborador": "colaborador",
     "cargo_convencao": "cargo na convenção", "convencao": "convenção",
+    "cargo": "cargo",
     "dp_pedido": "pedido à contabilidade", "agente_dp": "agente de DP",
     "dp_checklist": "passos de um tipo de solicitação",
     "fornecedor": "fornecedor", "fornecedor_conta": "conta do fornecedor",

@@ -27,6 +27,7 @@
     <span id="exportar" style="display:flex; gap:6px"></span>
     <a class="btn secundario" href="/erp/api/cargos/modelo.xlsx">Baixar a planilha</a>
     <button class="btn secundario" id="btn-importar">Importar a planilha</button>
+    <button class="btn secundario" id="btn-repetidos">Juntar cargos repetidos</button>
     <button class="btn amarelo" id="btn-novo">+ Cargo na convenção</button>
   </div>
 </div>
@@ -339,6 +340,71 @@ async function importar(gravar){
 }
 
 els("btn-novo").addEventListener("click", novoCruzamento);
+els("btn-repetidos").addEventListener("click", abrirRepetidos);
+
+// ===========================================================================
+// ⚑ JUNTAR CARGOS REPETIDOS (10/12/2026). Ele: *"tem servente, servente de
+// obra e servente de obras. Era para ter só um."* Em cada grupo você marca
+// qual FICA; os outros marcados se juntam a ele: as pessoas, o histórico e os
+// pisos passam para o que fica, e os outros ficam inativos (nada é apagado).
+// ===========================================================================
+let REP = null;
+async function abrirRepetidos(){
+  try { REP = await api("/erp/api/cargos/repetidos"); }
+  catch(e){ aviso("mensagem", e.message, "erro"); return; }
+  els("dlg-titulo").textContent = "Juntar cargos repetidos";
+  const linha = (g, c) => `<tr>
+      <td><input type="radio" name="fica-${g}" value="${c.id}" ${c.id === REP.sugestoes[g]?.fica_id ? "checked" : ""}></td>
+      <td><input type="checkbox" data-junta="${g}" value="${c.id}" checked></td>
+      <td><b>${escapar(c.nome)}</b>${c.cbo ? ` <small class="desc">CBO ${escapar(c.cbo)}</small>` : ""}</td>
+      <td class="direita">${c.ativos}</td><td class="direita">${c.pessoas}</td>
+      <td class="direita">${c.convencoes}</td></tr>`;
+  const grupos = REP.sugestoes.map((g, i) => `<div class="cartao" style="margin-bottom:10px">
+      <table><thead><tr><th>Fica</th><th>Juntar</th><th>Cargo</th>
+        <th class="direita">Pessoas ativas</th><th class="direita">Total</th>
+        <th class="direita">Convenções</th></tr></thead>
+        <tbody>${g.cargos.map(c => linha(i, c)).join("")}</tbody></table>
+      <div style="margin-top:8px"><button class="btn" data-juntar-grupo="${i}">Juntar este grupo</button></div>
+    </div>`).join("");
+  const opc = REP.cargos.map(c => `<option value="${c.id}">${escapar(c.nome)} (${c.pessoas})</option>`).join("");
+  els("dlg-corpo").innerHTML = `<div id="rep-msg"></div>
+    <div class="cartao-dica" style="margin-bottom:10px">Em cada grupo, marque em
+      <b>Fica</b> o nome certo; os outros marcados em <b>Juntar</b> passam para ele —
+      as pessoas, o histórico e os pisos. Os que saem ficam <b>inativos</b>
+      (nada é apagado). Desmarque o que não for a mesma coisa.</div>
+    ${grupos || `<p class="desc">Nenhum grupo parecido encontrado pelo nome.</p>`}
+    <div class="cartao"><b>Outro caso</b> <small class="desc">— dois cargos que o sistema não reconheceu como parecidos</small>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px">
+        juntar <select id="rep-sai">${opc}</select> em <select id="rep-fica">${opc}</select>
+        <button class="btn secundario" id="rep-par">Juntar</button></div></div>`;
+  els("dlg-corpo").querySelectorAll("[data-juntar-grupo]").forEach(b =>
+    b.addEventListener("click", () => {
+      const g = +b.dataset.juntarGrupo;
+      const fica = +((document.querySelector(`input[name=fica-${g}]:checked`) || {}).value || 0);
+      const sai = [...document.querySelectorAll(`[data-junta="${g}"]:checked`)]
+        .map(x => +x.value).filter(x => x !== fica);
+      juntarCargos(fica, sai);
+    }));
+  els("rep-par").addEventListener("click", () =>
+    juntarCargos(+els("rep-fica").value, [+els("rep-sai").value]));
+  els("dlg").showModal();
+}
+
+async function juntarCargos(fica, sai){
+  if (!fica || !sai.length) { aviso("rep-msg", "Escolha o que fica e pelo menos um para juntar.", "erro"); return; }
+  const nome = id => (REP.cargos.find(c => c.id === id) || {}).nome || id;
+  if (!confirm(`Juntar ${sai.map(nome).join(", ")} em ${nome(fica)}?\n\n`
+               + "As pessoas e os pisos passam para o que fica, e os outros ficam inativos."))
+    return;
+  try {
+    const r = await api("/erp/api/cargos/repetidos", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({fica_id: fica, sai_ids: sai})});
+    await abrirRepetidos();
+    aviso("rep-msg", `${r.saem.join(", ")} juntado(s) em ${r.fica} — ${r.pessoas} pessoa(s) movida(s).`, "ok");
+    carregar();
+  } catch(e){ aviso("rep-msg", e.message, "erro"); }
+}
 els("btn-importar").addEventListener("click", abrirImportacao);
 els("busca").addEventListener("input", desenhar);
 els("f-convencao").addEventListener("change", desenhar);

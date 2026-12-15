@@ -254,11 +254,23 @@ def atualizado_em(so_concluidas: bool = False) -> dict | None:
         return None
     from .horario import para_brasilia
     tipo, disparo, inicio, fim, ok, mensagem, linhas = linha[0]
+    # SÓ AS RECEITAS NÃO É A BASE INTEIRA (14/12/2026). Depois do botão "só as
+    # receitas", "Dados de 14:00" no alto de toda tela diria que tudo foi
+    # atualizado às 14:00 — e as despesas são da última atualização inteira.
+    # Então, nesse caso, a resposta traz também QUANDO o resto foi atualizado.
+    resto_em = None
+    if tipo == "receitas" and ok:
+        resto = consultar(
+            "SELECT fim FROM execucoes WHERE fim IS NOT NULL AND ok AND etapa IS NULL"
+            "   AND tipo NOT IN ('receitas', 'observacoes', 'obras_cc')"
+            " ORDER BY inicio DESC LIMIT 1")
+        resto_em = para_brasilia(resto[0][0]) if resto else None
     # convertido aqui, na fonte: se cada tela convertesse por conta propria,
     # uma esqueceria e mostraria hora de Londres sem ninguem notar
     return {"tipo": tipo, "disparo": disparo,
             "inicio": para_brasilia(inicio), "fim": para_brasilia(fim),
-            "ok": ok, "mensagem": mensagem, "linhas": linhas}
+            "ok": ok, "mensagem": mensagem, "linhas": linhas,
+            "so_receitas": tipo == "receitas", "resto_em": resto_em}
 
 
 # Sem carimbo por mais que isto, a execucao e dada como morta. Generoso de

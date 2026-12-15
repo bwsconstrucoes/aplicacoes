@@ -787,6 +787,19 @@ def ponto_api_corrigir_abono(ocorrencia_id: int):
     return _ok(pedido=p)
 
 
+@bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>/encerrar-antes", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_encerrar_antes(ocorrencia_id: int):
+    """O DP encerra o atestado de quem voltou a trabalhar antes do fim (15/12/2026)."""
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        p = ocorrencias.encerrar_antes(conn, ocorrencia_id, quem, voltou_em=d.get("voltou_em"),
+                                       motivo=d.get("motivo") or "")
+    return _ok(pedido=p)
+
+
 @bp.route("/erp/api/ponto/ocorrencias/<int:ocorrencia_id>")
 @login_obrigatorio
 @permissao("ver_ponto")
@@ -3163,6 +3176,49 @@ def ponto_api_escalas_aplicar():
     logger.info("Ponto: escala %s aplicada a %d pessoa(s) desde %s por %s", d.get("escala_id"), n,
                 d.get("vigencia_inicio"), quem.nome)
     return _ok(aplicadas=n)
+
+
+# ---------------------------------------------------------------------------
+# A TROCA DE ESCALA PROGRAMADA (15/12/2026, a redução da jornada): quem está numa escala passa para outra a partir de
+# uma data, ligando e desligando (core/trocas_de_escala.py)
+# ---------------------------------------------------------------------------
+@bp.route("/erp/api/ponto/escalas/trocas", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao(GET="ver_ponto", POST="configurar_ponto")
+@_api
+def ponto_api_trocas_de_escala():
+    from .core import trocas_de_escala
+    quem = _quem()
+    with db.conexao() as conn:
+        if request.method == "POST":
+            d = _corpo()
+            trocas_de_escala.criar(conn, origem_id=d.get("origem_id"), destino_id=d.get("destino_id"),
+                                   data=d.get("data"), por=quem.nome)
+        return _ok(trocas=trocas_de_escala.listar(conn))
+
+
+@bp.route("/erp/api/ponto/escalas/trocas/<int:troca_id>/<acao>", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_ponto")
+@_api
+def ponto_api_troca_de_escala_acao(troca_id: int, acao: str):
+    from .core import trocas_de_escala
+    quem, d = _quem(), _corpo()
+    resultado: dict = {}
+    with db.conexao() as conn:
+        if acao == "ligar":
+            resultado = trocas_de_escala.ligar(conn, troca_id, quem.nome)
+        elif acao == "desligar":
+            resultado = trocas_de_escala.desligar(conn, troca_id, quem.nome)
+        elif acao == "data":
+            trocas_de_escala.mudar_data(conn, troca_id, d.get("data"), quem.nome)
+        elif acao == "apagar":
+            trocas_de_escala.apagar(conn, troca_id, quem.nome)
+        else:
+            raise NaoEncontrado("ação desconhecida")
+        trocas = trocas_de_escala.listar(conn)
+    resultado.pop("troca", None)
+    return _ok(trocas=trocas, **resultado)
 
 
 @bp.route("/erp/api/ponto/escalas", methods=["POST"])

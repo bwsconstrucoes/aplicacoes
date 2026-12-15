@@ -4,6 +4,92 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026, 12h20 (Fortaleza) — PUBLICADO: troca de escala programada (com o "pode" do dono, "após as 12:20"; `main` em `8b2a0624`) — SEM MIGRAÇÃO
+
+Suíte inteira com banco de verdade RC=0 antes; `main` não tinha andado desde `76102604`;
+a aplicação sobe com os 19 blueprints. Nada a apertar no banco por causa desta entrega.
+
+**Pendente com o dono:** fazer a troca para 16/12 (duplicar a escala de 44 h → seg–qui
+7h–16h30, sex 7h–16h = 42h00 → programar a troca a partir de 16/12 → Ligar), para cada
+escala de 44 h e para as que têm sábado. E, da publicação das 09h47, apertar "Aplicar
+atualizações do ponto" (migração 029), senão o WhatsApp do aviso de batida em atestado
+não sai. A 12x36 fica como está até 15/12/2027 (média de 42 h); o ajuste de 2027 é decisão
+dele (folga extra a cada 6 semanas, plantão menor, convenção ou pagar a diferença).
+
+
+## 15/12/2026 (2) — A troca de escala programada (a redução da jornada, EC 141/2026) — SEM MIGRAÇÃO
+
+O dono, na véspera: *"amanhã é 16 e com a nova legislação em relação à carga horária (…) o pessoal das escalas de
+produção, que atualmente trabalham de 7 às 17, vão passar a trabalhar de 7 às 16h30 a partir de amanhã (…) as escalas
+já cadastradas, a gente vai fazer uma espécie de migração delas a partir de uma determinada data (…) pode ser que isso
+não aconteça amanhã, aí por isso que eu quero essa data de ativação, a gente poder ligar ou desligar ela."*
+A lei (Emenda Constitucional 141/2026, promulgada em 16/10/2026): 42 h por semana a partir de 16/12/2026 e 40 h a
+partir de 16/12/2027, sem redução de salário.
+
+- **A ARMADILHA, e por que a escala antiga não se edita:** a escala vale para o passado e para o futuro. Trocar o
+  horário da "7h–17h" refaria os dias JÁ VIVIDOS de todo mundo nela (a meia hora trabalhada a mais viraria extra, ou
+  o contrário). Agora, ao editar o horário de uma escala com gente, a tela PERGUNTA antes e aponta o caminho certo.
+- **O caminho certo, em Ponto › Configuração › Escalas:** "duplicar" a escala atual (nasce "… (nova)", com o mesmo
+  horário, para só ajustar), e "＋ Programar troca de escala…": de qual escala, para qual, a partir de que dia. Nasce
+  **desligada**. **Ligar** grava a escala nova em cada pessoa que, na data, está na antiga (o mesmo registro da troca
+  feita à mão; quem segue a escala padrão entra também, se a padrão é a antiga); **desligar** apaga só o que a troca
+  gravou e todos voltam; desligada, muda-se a data ou apaga-se. Ligar de novo uma troca ligada só alcança quem entrou
+  na escala antiga depois. Quem já tem outra troca marcada para o MESMO dia fica de fora, com o nome na lista. Só entre
+  escalas semanais; mês fechado não muda. Na lista de pessoas aparece "a partir de 16/12/2026: Obra 42h".
+- Guardada em `ponto.parametros` ("escalas.trocas_programadas"); o registro de cada pessoa leva a marca
+  "TROCA PROGRAMADA nº N" em `definido_por`. Código: `core/trocas_de_escala.py`; rotas `/erp/api/ponto/escalas/trocas`.
+- Testes: `test_ponto_troca_de_escala_banco.py` (3). Conferido no navegador: duplicar, programar, ligar, a lista de
+  pessoas com a troca futura, e o aviso ao editar o horário de escala com gente.
+
+## 15/12/2026, 09h47 (Fortaleza) — PUBLICADO: aviso de quem bate de atestado, "voltou antes" e a comparação do CID
+
+Com o "pode" do dono ("faz a comparação de CID também e pode publicar ao atualizar tudo"); suíte inteira com banco,
+RC=0; a `main` não tinha andado. **MIGRAÇÃO 029 — falta o dono apertar "Aplicar atualizações do ponto"** (sem ela, só
+o WhatsApp do aviso não sai). Detalhes logo abaixo.
+
+## 15/12/2026 — Quem está de atestado e bate o ponto: aviso na tela, WhatsApp à obra e ao DP, "voltou antes" — MIGRAÇÃO 029
+
+O dono, com um espelho de 07 a 15/12 todo "Abonado · bateu em dia abonado" (inclusive o feriado de 08/12, 9h52
+trabalhadas sem extra nenhuma): *"uma pessoa estava de atestado e veio trabalhar (…) eu acho que ele não deveria
+permitir que a pessoa batesse o ponto (…) talvez dar um alerta"*. Escolheu as três partes propostas, "aviso para os dois".
+
+- **A batida NÃO é bloqueada, e o motivo fica escrito:** a Portaria 671 não deixa o ponto restringir a marcação, e
+  bloquear não manda ninguém para casa — a pessoa trabalharia sem registro (horas devidas sem prova, acidente sem rastro).
+- **1. A tela avisa** (celular e tablet da obra, em âmbar, 9 s no tablet): "Você está de atestado até DD/MM. A batida
+  foi registrada, mas você não deveria estar trabalhando: procure o encarregado da obra antes de começar."
+- **2. WhatsApp ao responsável da obra e ao DP**, UMA vez por atestado e por pessoa avisada (a primeira batida do
+  período). Destinatários: os marcados como responsáveis da obra da batida (`usuario_obras.responsavel`) e o DP (perfil
+  DEPARTAMENTO_PESSOAL, mais quem ganhou `aprovar_afastamento` no cadastro, menos quem perdeu), ativos e com celular.
+  Sem CID: só o período. Vai pela fila do ponto (tipo `ABONADO`, das 6h às 22h) e aparece na tela Mensagens como
+  "Batida de quem está de atestado". A batida guardada sem internet também avisa quando chega.
+- **3. "Voltou antes — encerrar…"** no pedido aprovado de atestado ou afastamento (só o DP): diz o dia da volta (vem
+  sugerido o dia da primeira batida dentro do período) e o porquê; o pedido passa a terminar na véspera, e os dias
+  dali em diante voltam a contar pelo ponto (trabalho, extra, feriado trabalhado — e falta, sem batida). Voltou no
+  primeiro dia = o pedido inteiro é cancelado. Mês fechado não muda. Se o atestado tinha aberto sozinho o afastamento
+  dos 15 dias, a tela avisa para conferir. Férias e licença NÃO encerram por aqui (não se interrompem assim).
+- Vale para atestado, afastamento, licença e férias aprovados; a declaração de comparecimento fica de fora.
+- Código: `core/batida_em_abono.py` (novo), `ocorrencias.encerrar_antes`, rota `/ocorrencias/<id>/encerrar-antes`;
+  `mensageria/core.py` ganhou o tipo no catálogo (arquivo da Mensageria — uma entrada, sem mudar nada de lá).
+- **Migração 029:** a fila do WhatsApp aceita o tipo `ABONADO`. **Sem ela, a batida e o aviso na tela funcionam;
+  só o WhatsApp não sai** (fica no log). Ao publicar: "Aplicar atualizações do ponto".
+- Testes: `test_ponto_batida_em_abono_banco.py` (4) e 4 novos em `test_ponto_atestado_longo_banco.py` (o CID).
+  Conferido no navegador: o botão, a janela e o pedido encerrado.
+
+**Pergunta do mesmo dia, respondida no chat (afastamento aberto sozinho com atestados intercalados):** o sistema soma
+os dias de atestado aprovado em 60 dias SEM olhar o CID e abre o afastamento "aguardando o DP" pedindo para conferir
+— não comunica nada ao INSS. A lei só soma atestados da MESMA doença; falta sem atestado nunca entra na conta (é falta).
+No caso dele os CIDs eram T79.9, S91.3 e V22 (trauma de moto, ferimento no pé, complicação) — o mesmo evento, então a
+soma tende a valer; ficou a pergunta se o acidente foi no trajeto (muda para acidente de trabalho, CAT e estabilidade).
+**Feito no mesmo dia, a pedido dele ("faz a comparação de CID também"):** o afastamento aberto sozinho agora compara
+os CIDs dos atestados somados (`afastamento_longo.comparar_cids`): mesma categoria (J11, J11.1) = mesma doença; lesão
+e causa externa (S, T, V, W, X, Y) = um acidente só; o resto = diferentes. **O pedido CONTINUA nascendo** quando a
+soma simples passa de 15 — o CID vem de IA ou digitação, e um CID errado que calasse o aviso deixaria escapar o caso do
+INSS —, mas nasce DIZENDO: "mesmo grupo, a soma vale", "CIDs DIFERENTES, provavelmente não soma (são N dias só do
+grupo do último)", "falta CID em X" ou "nenhum tem CID", a lista dos atestados com o CID de cada um e, quando é lesão,
+o alerta do trajeto (acidente de trabalho: CAT e estabilidade de 12 meses). **E a data de início foi corrigida:** era
+contada para trás em dias de calendário a partir do último atestado — com faltas no meio, caía errado; agora é o 16º
+dia DE ATESTADO. O afastamento que já tinha sido aberto antes desta mudança não é reescrito: o DP confere à mão.
+
 ## 09/12/2026, 08h57 (Fortaleza) — PUBLICADO: horários desconsiderados no ranking + relatórios em Excel (um botão só)
 
 Com o "pode" do dono; suíte inteira com banco, RC=0, depois de trazer a `main` (o DP e o Análise de SPs tinham

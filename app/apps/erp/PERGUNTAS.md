@@ -2734,6 +2734,31 @@ simples retorno?"*
 - **"O fulano entrou no portal esta semana?"** — não há registro de último
   acesso em `usuarios`. Faltaria uma coluna e a gravação no login.
 
+### A trilha completa da ficha (14/12/2026)
+
+- "Como o fulano foi parar em Desligado?" → a trilha da ficha (eventos
+  DESLIGADO e ETAPA_MUDOU, com quem e o motivo). ⚠️ Antes de 14/12 o evento
+  existia e não aparecia na tela — a pergunta tinha resposta, a tela é que
+  escondia.
+- "Quem tem vínculo aberto e o cadastro diz desligado?" → `colaborador_vinculos`
+  com `demissao` nula e `colaboradores.situacao = 'DESLIGADO'`. É incoerência
+  herdada; a readmissão já corrige uma a uma.
+
+### O retorno pelo pedido (11/12/2026)
+
+- "O fulano voltou do INSS — o ponto dele já está liberado?" → olhar a
+  SITUAÇÃO (ATIVO = libera), não a etapa. ⚠️ Pode estar em "Na contabilidade"
+  e com o ponto liberado ao mesmo tempo.
+- "Quem voltou e continua com o ponto travado?" → pedidos de retorno abertos
+  com `retorno_travado` (o alerta vermelho da fila). O motivo está escrito.
+- "Por que a volta do fulano não liberou?" → o `retorno_travado` do pedido:
+  quase sempre o ASO de retorno que não está na ficha.
+- "Quantas voltas estão marcadas para os próximos dias?" → pedidos de retorno
+  abertos com data futura e a pessoa ainda AFASTADA.
+- ⚠️ Ainda NÃO responde: "o ASO de retorno disse apto com restrição?" — o
+  sistema confere que o exame EXISTE, não o que ele diz.
+
+
 ## O desligamento como processo, e quem sai da carteira e continua (19/11/2026)
 
 Nasceu do pedido dele: *"É feita a solicitação, o DP analisa, o DP encaminha o
@@ -3508,6 +3533,19 @@ consulta inventada vai sendo usado cada vez menos.
 
 
 
+## 3ae. O QUE ESPERA POR MIM, O ALMOXARIFADO E A PRONTIDÃO (24/11/2026)
+
+- "O que está pendente comigo?" — `esperando.comigo`. ⚠ A RESPOSTA MUDA
+  INTEIRA conforme quem pergunta: é por ação e por obra. Hoje cobre
+  suprimentos e aval; pendência de DP ainda não entra — o assistente deve dizer.
+- "O que veio do almoxarifado para a obra X e ainda não foi confirmado?" —
+  `recebimento.do_almoxarifado`.
+- "Quanto material a obra recebeu do estoque este mês?" — evento
+  `RECEBIDO_DO_ALMOXARIFADO`. ⚠ É quantidade, não valor: **não há controle de
+  estoque nem custo do material de almoxarifado** — o assistente não deve
+  inventar valor.
+- "O que falta para o suprimento rodar?" — `prontidao.conferir`.
+
 ## 3ad. MATERIAL PEDIDO QUE ESPERA O CADASTRO DO INSUMO (23/11/2026)
 
 Sem pergunta escrita no assistente; responde-se pelo portal (Em andamento) e
@@ -3868,14 +3906,194 @@ existir separados no banco (antes a contratada tinha um campo de texto só).
 - Quem entra no seguro do mês passado da empresa X? *(muda conforme quem pergunta: só as obras que a
   pessoa alcança no Pessoal)*
 - Quais obras estão sem projeto e por isso caem em "Sem projeto"?
-- Fulano entra no seguro de novembro? Ele saiu em 11/11. *(sim: esteve contratado em algum dia do mês)*
+- Fulano entra no seguro de novembro? Ele saiu em 11/11. *(⚠️ mudou em 10/12/2026: se o desligamento já foi feito no sistema — situação ou etapa Desligado — NÃO entra, regra dele; se só tem a data de saída e ainda não foi desligado, aparece com o alerta "já saiu", desmarcado)*
+- Quem NÃO entra no seguro? *(desligados, cancelados e "Seguro de vida: Não"; afastados entram)*
+- Qual a empresa de registro de cada vida do seguro?
+- Quem está marcado para desativar (sumiu sem pedir desligamento)? Quantos estão no seguro deste mês?
+- Quem mudou a etapa do Fulano em lote, quando e com que motivo? *(histórico de etapas: "Mudança em lote por …")*
+- Quantas pessoas foram desligadas em lote, sem processo, e não têm data de saída? *(⚠️ desligado em lote não tem data de saída gravada)*
 - Qual o total de vidas do mês, somando todos os projetos?
 - Quem não bateu ponto em novembro e ainda está sem obra definida para o seguro?
-- Em que obra o Fulano entra no seguro, e por quê (ponto, definida à mão ou cadastro)?
+- Em que obra o Fulano entra no seguro, e por quê? *(desde 10/12/2026: ponto do mês › última obra em que bateu › cadastro › definida à mão)*
+- Quem não bateu ponto no mês e está no seguro pela última obra em que bateu? Até quando bateu?
 - Quem definiu à mão a obra do seguro do Fulano, e quando?
+- Quantas vidas foram mandadas à seguradora em novembro, e quem gerou o arquivo? *(o GERADO salvo, congelado)*
+- Quem foi tirado do seguro de novembro na hora de gerar? *(os desmarcados do salvo)*
+- Por que o Fulano aparece "sem ponto"? *(PJ/pró-labore, obra que não bate, última batida, nunca bateu)*
+- Quantos afastados estão no seguro de novembro, e em que projeto? *(afastado tem seguro e não tem ponto — é o esperado)*
+- Em que etapa do cadastro está cada vida do seguro?
+- Quem está com "Seguro de vida: Não" no cadastro e por isso ficou fora?
 
 ### Perguntas que o sistema AINDA NÃO responde
 
 - Quanto custa o seguro de cada projeto: o relatório não tem valor por vida (decisão dele, 09/12/2026).
 - Por qual conta cada projeto paga o boleto: o projeto não guarda a conta (decisão dele, 09/12/2026).
-- Quem foi tirado à mão do relatório de um mês: as caixinhas desmarcadas não ficam gravadas.
+- (resolvido em 10/12/2026: a seleção e cada geração ficam salvas — migração 143)
+
+## Os alertas da fila de solicitações do DP (10/12/2026)
+
+Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
+`alertas`, `gravidade` e `precisa_de_alguem`).
+
+- "Quais pedidos do DP estão críticos agora?" — vermelho: prazo legal da
+  rescisão vencido, e-mail à contabilidade que não saiu, contabilidade cobrada
+  2x sem retorno (ou o agente parou de cobrar), retorno com divergência, SP
+  cancelada, continuidade de prestador não confirmada, obra que não devolveu a
+  rescisão assinada mesmo cobrada 2x, pedido esperando o DP há mais de 7 dias.
+- "O que só anda se alguém do DP mexer?" — a marca ✋ (`precisa_de_alguem`).
+  ⚠ "atrasado" ≠ "precisa de alguém": atraso que o agente está cobrando é âmbar
+  sem ✋.
+- "Quantos dias faltam para pagar a rescisão de Fulano?" — 10 dias corridos do
+  ÚLTIMO DIA (ou da saída, sem ele). ⚠ No aviso indenizado a saída do cadastro
+  é PROJETADA; a conta usa o último dia trabalhado.
+- "Qual o próximo passo do desligamento de Fulano?" — `andamento.proximo`.
+- ⚑ AINDA NÃO RESPONDE: "o e-mail chegou mesmo à contabilidade?" — o sistema
+  sabe se o e-mail SAIU (falha no envio); e-mail que sai e volta do outro lado
+  (endereço errado, caixa cheia) não é lido. Falta ler as devoluções na caixa.
+- ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
+  "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
+
+## O desligamento em duas etapas (10/12/2026)
+
+- "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do
+  aviso) saiu: passo "Desligamento comunicado à contabilidade".
+- "Já mandamos as faltas de Fulano?" — passo "Faltas confirmadas e
+  documentação rescisória pedida"; o número fica em `faltas_a_descontar`.
+- "Até quando a contabilidade tem de devolver a rescisão de Fulano?" — a
+  data limite: o último dia trabalhado (⚠ não a saída projetada do
+  indenizado). Se já passou ao enviar, 2 dias úteis.
+- "Quem precisa ter as faltas confirmadas esta semana?" — o passo das faltas
+  aberto (`na_janela`), alerta ✋ na fila.
+- ⚑ AINDA NÃO RESPONDE: faltas da última semana (depois do 2º e-mail) — não
+  são levantadas de novo sozinhas.
+
+## Cargos repetidos (10/12/2026)
+
+- "Quais cargos parecem repetidos?" — `cargos_juntar.listar` (sugestões).
+  ⚠ "parecido" é pelo NOME: "MESTRE DE OBRAS" e "MESTRE" caem juntos — a
+  pessoa decide.
+- "Quem estava no cargo X antes de juntar?" — a trilha `CARGOS_JUNTADOS`
+  guarda os ids das pessoas movidas.
+
+## A conta piloto sincronizada com o OMIE (12/12/2026)
+
+- O ERP e o OMIE batem na conta piloto? Em que mês não batem, e por quanto?
+  *(a conferência mês a mês; "bater" = entradas e saídas da conta nos dois)*
+- Quais títulos do OMIE ainda não entraram no ERP, e por quê? *(pendências de
+  tradução de categoria ou departamento)*
+- Quanto foi gasto em tarifa bancária na conta piloto este mês? *("este mês" =
+  data do movimento; movimentações tipo TARIFA da conta)*
+- Quais títulos da conta piloto vieram sem anexo do Pipefy? *(título com
+  `ref_pipefy` e nenhum anexo)*
+- Quando foi a última sincronia, e o que ela trouxe? *(as rodadas)*
+- Quantos títulos da sincronia estão esperando revisão de categoria? E de qual
+  categoria do OMIE? *(fila "Revisar categoria")*
+- Quais traduções foram confirmadas a partir de sugestão do ERP, e por quem?
+  *(evento SUGESTOES_CONFIRMADAS; `veio_de_sugestao`)*
+- Quanto tem de pagamento devolvido pendente? *(saldo da 9.1.04 — ⚠️ só faz
+  sentido quando as duas pontas são lançadas; diferente de zero = devolução
+  que não voltou)*
+- Por que este título da sincronia caiu nesta conta? *(evento CATEGORIA_ESCOLHIDA:
+  regra da descrição, histórico do credor ou IA, com o motivo)*
+- Quantos títulos a IA classificou na sincronia, e quantos ficaram para revisar?
+  *(eventos CATEGORIA_ESCOLHIDA com como=IA; fila "Revisar categoria")*
+- Quanto do que estava previsto na conta X foi pago por OUTRA conta, e por qual?
+  *(Sincronia › Diagnóstico, grupo 1; mostra se a outra conta existe no ERP)* — ⚠️ a resposta
+  vem da cópia do OMIE, não do ERP: vale ANTES de gravar
+- Na obra Y, quanto foi pago por esta conta e quanto por outras? *(Diagnóstico › Por obra;
+  título rateado entra pela parte da obra)* — ⚠️ "por esta conta" depende da conta escolhida
+- Quais títulos do OMIE estão pagos acima do valor, e por quais movimentos? *(Diagnóstico,
+  grupo 3; já sem as linhas repetidas consolidada + banco)*
+- Quais títulos desta conta estão sem obra no OMIE? *(Diagnóstico, grupo 4)*
+- A obra Y está 100% no ERP, de todas as contas? *(Sincronia › "Obras que entram inteiras";
+  pendentes da rodada com "pago pela conta … não ligada" dizem o que falta)* — ⚠️ só vale para
+  obra incluída na lista; movimento sem título (tarifa, transferência) não tem obra no OMIE
+- Quais contas do OMIE pagaram títulos desta sincronia e ainda não estão no ERP? *(tradução ›
+  "Contas do OMIE…")*
+- Quais títulos do OMIE estão sem centro de custo, e quem definiu a obra dos que estavam?
+  *(Sincronia › "Sem centro de custo"; evento CENTRO_DE_CUSTO_DEFINIDO)*
+- De qual obra é a tarifa / o rendimento X? *(movimentacoes.obra_id — obrigatório desde 13/12/2026
+  para tarifa, rendimento e aporte em obra)* — ⚠️ transferência não tem obra, de propósito
+- ❌ AINDA NÃO: "o que já está gravado no ERP sem centro de custo?" — não há lista pronta
+- Quanto a conta X pagou para obras que não são dela, e quais SPs? *(Sincronia › diagnóstico, grupo 2
+  "a compensar"; depende da lista "Obras desta conta")* — ⚠️ lista vazia = nada destacado
+- Quais tarifas entraram embutidas em baixa do OMIE? *(movimentações TARIFA com descrição "Tarifa paga
+  junto com SP…"; até R$ 50 por título)*
+- A conta X do OMIE é qual conta no ERP? *(`contas_bancarias.codigo_omie`; evento CONTA_OMIE_LIGADA)*
+- Quanto voltou de pagamento devolvido este mês, e de quais SPs? *(movimentações
+  tipo PAGAMENTO_DEVOLVIDO; evento PAGAMENTO_DEVOLVIDO no título, com motivo)*
+- Quanto do pagamento da SP X continua como custo depois da devolução?
+  *(rateio do título fora da 9.1.04)*
+- Quanto a BWS já aportou na obra em parceria Y? *(9.3.04 na conta da BWS
+  com o centro de custo da obra; ⚠️ NÃO somar com a 9.3.07 da conta da obra —
+  é o mesmo dinheiro, somar conta duas vezes)*
+- Quanto o parceiro aportou na obra Y? *(9.3.02 — diferente da 9.3.07, que é
+  o dinheiro da BWS)*
+- Quanto a BWS recebeu de lucro de outras empresas/consórcios? *(1.5.01)*
+- Quanto a obra X gastou de aluguel / água / combustível? *(⚠️ desde
+  13/12/2026 é a MESMA conta da sede — a resposta tem de filtrar pelo CENTRO DE
+  CUSTO do rateio, nunca pela conta. "Custo da obra" na DRE: aluguel, água,
+  combustível e fundo fixo aparecem em "Despesas" (grupo 5), não em "Custos")*
+- Qual o saldo da conta piloto segundo o ERP? *(saldo de abertura informado +
+  entradas − saídas; **só vale a partir do dia informado** e só se o saldo de
+  abertura tiver sido digitado)*
+- **Ainda não sabe:** o saldo do banco de verdade em cada dia — o ERP só sabe o
+  que o OMIE lançou e o saldo de abertura digitado. Para o saldo do banco,
+  falta importar o extrato (OFX) na conciliação.
+
+## A ponte do WhatsApp (13/12/2026)
+
+- O WhatsApp da BWS está conectado agora? Desde quando? *(situação do número na
+  ponte; "conectado" = a ponte está com a conexão aberta, não que o celular esteja ligado)*
+- Quais números estão na ponte, e quais caíram? *(⚠ responde só a quem tem
+  `configurar_mensagens`: o número pessoal do dono está ali)*
+- Quantas mensagens chegaram pelo número X hoje? Qual foi a última? *("hoje" =
+  hora da mensagem no WhatsApp, fuso de Fortaleza; só conta se a guarda estiver ligada)*
+- As mensagens estão saindo pela ponte ou pelo Z-API? *(variável `ZAPI_BASE_URL`)*
+- **Ainda não sabe:** o que foi CONVERSADO num grupo ou com uma pessoa, por
+  assunto — a leitura das conversas é do conector dos chats, que não existe ainda.
+  Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).
+
+
+## A conta de acerto com o parceiro (14/12/2026)
+
+- "Quanto a BWS ainda deve ao Leonardo?" → a conta de acerto dele, "Falta devolver".
+- "Quanto o parceiro pagou de contas da obra PE18?" → extrato da conta de acerto, por obra.
+  ⚠️ Palavra ambígua: **"pagou"** — aqui é o que ELE pagou pela BWS, não o que a BWS pagou a ele.
+- "Quanto já devolvemos ao parceiro, e quando?" → as transferências que entraram na conta de acerto.
+- "Quais SPs foram pagas pelo parceiro?" → os pagamentos que saíram da conta de acerto.
+
+### Perguntas que o sistema AINDA NÃO responde
+
+- "Quanto o parceiro pagou pela antiga conta Distribuição do OMIE?" — a Distribuição não foi ligada
+  ao ERP, por decisão do dono ("o que ficou para trás ficou"). A resposta está só no OMIE.
+
+
+## Ponto: quem bate estando de atestado (15/12/2026)
+
+- "Quem bateu o ponto estando de atestado este mês?" → os dias "Abonado" com o aviso "bateu em dia abonado" no
+  espelho (alerta `BATIDA_EM_DIA_ABONADO`). ⚠️ **"de atestado"** aqui inclui afastamento, licença e férias aprovados;
+  a declaração de comparecimento fica de fora (é de horas). ⚠️ Muda conforme quem pergunta (escopo por obra).
+- "O responsável da obra e o DP foram avisados de que o João bateu de atestado?" → a fila de mensagens do ponto,
+  tipo `ABONADO` (uma por atestado e por destinatário), e a tela Mensagens (tipo "Batida de quem está de atestado").
+- "O atestado do João foi encerrado antes? Quem encerrou e por quê?" → as alterações do pedido, campo "período"
+  ("de 07/12 a 15/12 para 07/12 a 08/12 (voltou em 09/12)"), com nome e motivo.
+- "Em que dia a pessoa voltou a bater dentro do atestado?" → a primeira batida do período (aparece no próprio pedido).
+- **Ainda não sabe:** se a pessoa tinha liberação do médico do trabalho — isso só aparece se o DP escreveu no motivo.
+- "Esse afastamento que o sistema abriu sozinho é mesmo do INSS?" → a descrição do pedido traz a "COMPARAÇÃO DO
+  CID": se os atestados somados são da mesma doença, de doenças diferentes ou se falta CID. ⚠️ **"mesma doença"** aqui
+  é a mesma categoria do CID; lesão e causa externa (S, T, V–Y) contam como um acidente só. Quem decide é o DP.
+- **Ainda não sabe:** se o acidente foi no trajeto ou em serviço (muda para acidente de trabalho) — só a pessoa diz.
+
+
+## Ponto: a troca de escala programada (15/12/2026, a redução da jornada)
+
+- "A troca para 42 horas já está ligada? Desde que dia?" → Ponto › Configuração › Escalas › Trocas de escala
+  programadas: situação (ligada/desligada) e a data.
+- "Quantas pessoas passaram para a escala nova? Quem ainda está na antiga?" → na troca: "N pessoa(s) na escala nova" e
+  "N ainda na antiga (entraram depois)". ⚠️ **"estar na escala"** é na DATA da troca, não hoje.
+- "Quem ficou de fora da troca, e por quê?" → "fora: …" — já tinham outra troca de escala marcada para o mesmo dia.
+- "Qual era a escala do João em novembro e qual é a de agora?" → o histórico de escalas da pessoa (a troca programada
+  aparece com a marca "TROCA PROGRAMADA nº N").
+- **Ainda não sabe:** se a escala nova respeita o limite da lei — o sistema mostra as horas por semana de cada escala,
+  mas não compara com as 42 h (40 h a partir de 16/12/2027) nem avisa.

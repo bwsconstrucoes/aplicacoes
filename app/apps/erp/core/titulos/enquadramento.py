@@ -62,7 +62,7 @@ _TERMOS = {
 _CONTAS_ESPERADAS = {
     "LOCACAO": ("3.3.",),
     "EMPREITA": ("3.2.01",),
-    "FUNDO_FIXO": ("3.4.08", "5.3.10"),
+    "FUNDO_FIXO": ("5.3.10", "3.4.08"),   # 3.4.08 aposentada em 13/12/2026
 }
 
 

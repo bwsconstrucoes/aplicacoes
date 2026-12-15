@@ -197,3 +197,57 @@ def test_dias_sobrepostos_contam_UMA_vez(app, mundo):
     # Vinte dias se contasse duas vezes; dez, contando dias cobertos.
     assert conta["atestados"] == 2 and conta["dias"] == 10
     assert conta["passou"] is False
+
+
+# ---------------------------------------------------------------------------
+# ⚑ A COMPARAÇÃO DO CID (15/12/2026) — o caso do dono: atestados intercalados com faltas, CIDs T79.9, S91.3,
+# V22 e um sem CID (um acidente de moto). A soma só vale para a MESMA doença.
+# ---------------------------------------------------------------------------
+def test_o_cid_e_lido_como_o_dono_e_a_ia_escrevem():
+    assert al.categoria_do_cid("CID10 T799") == "T79"
+    assert al.categoria_do_cid("CID-10: s91.3") == "S91"
+    assert al.categoria_do_cid("CID V22") == "V22"
+    assert al.categoria_do_cid("") is None and al.categoria_do_cid(None) is None
+    # lesão e causa externa são um acidente só; fora disso, a categoria
+    assert al.grupo_do_cid("T79.9") == al.grupo_do_cid("S91.3") == al.grupo_do_cid("V22") == "LESAO"
+    assert al.grupo_do_cid("J11.1") == al.grupo_do_cid("J11") == "J11" != al.grupo_do_cid("M54")
+
+
+def test_o_veredito_da_comparacao():
+    l = lambda cid: {"cid": cid}  # noqa: E731
+    assert al.comparar_cids([l("J11"), l("J11.8")], "J11")["veredito"] == "MESMA"
+    assert al.comparar_cids([l("J11"), l("M54.5")], "M54")["veredito"] == "DIFERENTES"
+    r = al.comparar_cids([l("CID10 T799"), l("CID10 S913"), l("CID V22"), l(None)], "LESAO")
+    assert r["veredito"] == "INCOMPLETO" and r["sem_cid"] == 1 and r["lesao"]
+    assert al.comparar_cids([l(None), l("")], None)["veredito"] == "SEM_CID"
+
+
+def test_o_caso_do_dono_abre_dizendo_o_que_o_cid_mostra(app, mundo):
+    """Atestados intercalados com faltas: a conta é de dias DE ATESTADO, o afastamento começa no 16º deles (não
+    contando as faltas do meio), e o pedido nasce dizendo que os CIDs são de um acidente — e o alerta do trajeto."""
+    dp = como(app, mundo["dp"])
+    base = _passado(45)
+    cids = ["CID10 T799", "CID10 S913", "CID V22", ""]
+    for n, cid in enumerate(cids):                 # 4 × 5 dias, com 3 dias de falta entre um e outro
+        de = base + dt.timedelta(days=n * 8)
+        _aprovar(dp, _atestado(dp, mundo["maria"], de, de + dt.timedelta(days=4), cid=cid))
+    af = _afastamentos(mundo["maria"])
+    assert len(af) == 1, [dict(x) for x in af]
+    ultimo = base + dt.timedelta(days=24)
+    assert af[0]["data_inicio"] == ultimo and af[0]["data_fim"] == ultimo + dt.timedelta(days=4)
+    d = af[0]["descricao"]
+    assert "COMPARAÇÃO DO CID" in d and "1 atestado(s) estão sem CID" in d
+    assert "ACIDENTE DE TRABALHO" in d and "CAT" in d and "Falta sem atestado não entra" in d
+
+
+def test_cids_diferentes_abrem_dizendo_que_provavelmente_nao_soma(app, mundo):
+    dp = como(app, mundo["dp"])
+    base = _passado(40)
+    for n, cid in enumerate(["J11", "J11", "M54.5"]):   # gripe, gripe e coluna: 3 × 6 dias
+        de = base + dt.timedelta(days=n * 8)
+        _aprovar(dp, _atestado(dp, mundo["maria"], de, de + dt.timedelta(days=5), cid=cid))
+    af = _afastamentos(mundo["maria"])
+    assert len(af) == 1
+    d = af[0]["descricao"]
+    assert "CIDs DIFERENTES" in d and "6 dia(s)" in d and "negar" in d
+    assert "ACIDENTE" not in d

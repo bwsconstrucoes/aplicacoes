@@ -132,6 +132,18 @@ def anexos_da_sp(sp: dict) -> list:
     return saida
 
 
+def comprovantes_da_sp(sp: dict, ja: list = ()) -> list:
+    """O COMPROVANTE DE PAGAMENTO, quando a SP já tem (15/12/2026). O dono: *"no
+    relatório do grupo sai o comprovante de pagamento, se houver?"* — não saía; agora
+    entra DEPOIS dos anexos dela. A fonte é a coluna "Comprovante" da base (o link que
+    a baixa grava, em geral no Dropbox). Link que já está entre os anexos não repete."""
+    from .formatos import links_da_celula
+    vistos = {a["url"] for a in ja}
+    links = [u for u in links_da_celula(sp.get("comprovante")) if u not in vistos]
+    return [{"url": u, "rotulo": "Comprovante de pagamento" + (f" {i}" if len(links) > 1 else ""),
+             "origem": "comprovante"} for i, u in enumerate(links, start=1)]
+
+
 def descricao_para_o_parceiro(descricao: str, anexados: set) -> str:
     """A descrição sem os links: o que foi embutido vira "(anexado neste
     relatório)"; o resto, "(link interno, não incluído)"."""
@@ -375,7 +387,7 @@ def _preparar_anexo(conteudo: bytes):
 # OS DADOS
 # ---------------------------------------------------------------------------
 _EXTRAS = ["id", "solicitacao", "dt_autorizacao_d", "resp_autorizacao",
-           "status_anuencia", "parcela"]
+           "status_anuencia", "parcela", "comprovante"]
 
 
 def _extras(ids: list) -> dict:
@@ -387,6 +399,11 @@ def _extras(ids: list) -> dict:
     linhas = consultar(f"SELECT {', '.join(_EXTRAS)} FROM analisesps.sps "
                        f" WHERE id IN ({marcadores})", tuple(ids))
     return {str(l[0]): dict(zip(_EXTRAS, l)) for l in linhas}
+
+
+def _documentos(l: dict) -> list:
+    """Os anexos da SP sem o comprovante de pagamento."""
+    return [a for a in l.get("_anexos") or [] if a.get("origem") != "comprovante"]
 
 
 def _obra(sp: dict) -> str:
@@ -456,6 +473,7 @@ def montar_dados(montado: dict, *, titulo: str = "", para: str = "",
             l["_n"] = numero
             l["_grupo"] = g["titulo"]
             l["_anexos"] = anexos_da_sp(l)
+            l["_anexos"] += comprovantes_da_sp(l, l["_anexos"])
     total = sum((g["total"] for g in grupos), Decimal("0"))
     hoje = dt.date.today()
     hoje_sp = [l for l in todas if l.get("vence_hoje")]
@@ -472,7 +490,8 @@ def montar_dados(montado: dict, *, titulo: str = "", para: str = "",
         "por_credor": _agrupar(todas, lambda l: l.get("credor"))[:10],
         "vencidas": [l for l in todas if l.get("vencido")],
         "vence_hoje": hoje_sp,
-        "sem_anexo": [l for l in todas if not l["_anexos"]],
+        # "sem anexo" é sem o documento da SP: o comprovante sozinho não conta.
+        "sem_anexo": [l for l in todas if not _documentos(l)],
         "gerado_em": hoje,
     }
 
@@ -828,9 +847,11 @@ class _Relatorio:
                               6.6, "", TINTA_SUAVE)
             elif titulo == "SP":
                 self.escrever(x + 0.8, y + 0.9, w - 1, 3.8, v, 7.6, "", AZUL_CLARO)
-                n = len(l["_anexos"])
+                n = len(_documentos(l))
+                comprovante = len(l["_anexos"]) > n
                 self.escrever(x + 0.8, y + 4.6, w - 1, 3.4,
-                              f"{n} documento(s)" if n else "sem documento", 5.8, "",
+                              (f"{n} documento(s)" if n else "sem documento")
+                              + (" + comprovante" if comprovante else ""), 5.8, "",
                               TINTA_SUAVE if n else AMBAR)
             else:
                 estilo = "B" if titulo == "VALOR" else ""
@@ -1080,11 +1101,15 @@ def acrescentar_prestacao(dados: dict, ler=None, progresso=None) -> int:
     for l in dados["linhas"]:
         links = [u for u in achados.get(str(l["id"])) or []
                  if u not in {a["url"] for a in l["_anexos"]}]
+        # Antes do comprovante de pagamento, que fica sempre por último.
+        posicao = next((k for k, a in enumerate(l["_anexos"]) if a.get("origem") == "comprovante"),
+                       len(l["_anexos"]))
         for i, url in enumerate(links, start=1):
-            l["_anexos"].append({"url": url, "origem": "prestacao",
-                                 "rotulo": "Prestação de contas" + (f" {i}" if len(links) > 1 else "")})
+            l["_anexos"].insert(posicao + i - 1, {
+                "url": url, "origem": "prestacao",
+                "rotulo": "Prestação de contas" + (f" {i}" if len(links) > 1 else "")})
             entraram += 1
-    dados["sem_anexo"] = [l for l in dados["linhas"] if not l["_anexos"]]
+    dados["sem_anexo"] = [l for l in dados["linhas"] if not _documentos(l)]
     return entraram
 
 

@@ -167,6 +167,8 @@ MODULOS = [
             ("receber", "Receber", "erp.pagina_receber"),
             ("relatorios", "Relatórios", "erp.pagina_relatorios"),
             ("importar", "Importar", "erp.pagina_importar"),
+            # 12/12/2026: a conta piloto espelhada do OMIE durante a validação.
+            ("sincronia_omie", "Sincronia OMIE", "erp.pagina_sincronia_omie"),
             # PERGUNTAR SAIU DAQUI EM 11/09/2026, a pedido do dono: *"o
             # perguntar que está na barra lá em cima é ser acessado de forma
             # geral, e não por exemplo dentro do financeiro"*. Ele tem razão —
@@ -253,6 +255,8 @@ MODULOS = [
             # Os relatórios de GESTÃO (21/11/2026): economia da cotação, preço
             # contra a compra anterior, desempenho do fornecedor, tempo do ciclo.
             ("sup_relatorios", "Relatórios", "erp.pagina_suprimentos_relatorios"),
+            # O que falta nos cadastros para o suprimento rodar (24/11/2026).
+            ("sup_prontidao", "Prontidão", "erp.pagina_suprimentos_prontidao"),
             ("sup_cadastros", "Cadastros", "erp.pagina_suprimentos_insumos"),
         ],
     },
@@ -4163,11 +4167,243 @@ def pagina_importar():
     return render_template("erp_importar.html", **_contexto("importar"))
 
 
+# ---------------------------------------------------------------------------
+# ⚑ A SINCRONIA OMIE → ERP DA CONTA PILOTO (12/12/2026). Regra em
+# `core/titulos/sincronia_omie.py`. Ação `importar` (seção "Conciliação e
+# importação"): é importação, e quem concilia é quem precisa conferir.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/sincronia-omie")
+@login_obrigatorio
+@permissao("importar")
+def pagina_sincronia_omie():
+    return render_template("erp_sincronia_omie.html", **_contexto("sincronia_omie"))
+
+
+@bp.route("/erp/api/sincronia-omie")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie():
+    from sqlalchemy import text as _t
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    with get_session() as s:
+        disp = so.disponivel(s)
+        if not (disp["migracao"] and disp["copia_do_omie"]):
+            return jsonify({"ok": True, "disponivel": disp})
+        return jsonify({
+            "ok": True, "disponivel": disp, "copia_do_omie_em": so.copia_atualizada_em(s),
+            "contas_omie": so.contas_do_omie(s), "configuradas": so.contas_configuradas(s),
+            "contas_erp": [dict(l) for l in s.execute(_t(
+                "SELECT id, descricao, banco_codigo, agencia, conta FROM contas_bancarias "
+                "WHERE ativo ORDER BY descricao")).mappings().all()],
+            "categorias": [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, descricao FROM categorias WHERE ativo "
+                "ORDER BY codigo")).mappings().all()],
+            "obras": [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, nome FROM obras ORDER BY codigo")).mappings().all()]})
+
+
+@bp.route("/erp/api/sincronia-omie/conta", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_conta():
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.configurar(s, request.get_json(silent=True) or {}, _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_detalhe(conta_id: int):
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "traducao": so.pendencias_de_traducao(s, conta_id),
+                            "conferencia": so.conferencia(s, conta_id),
+                            "rodadas": so.rodadas(s, conta_id),
+                            "obras_inteiras": [{**o, "desde": o["desde"].isoformat() if o["desde"]
+                                                else None} for o in so.obras_inteiras(s, conta_id)],
+                            "departamentos_omie": so.departamentos_do_omie(s),
+                            "contas_ligadas": so.contas_ligadas_lista(s),
+                            "sem_centro_de_custo": so.sem_centro_de_custo(s, conta_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/diagnostico")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_diagnostico(conta_id: int):
+    """O raio-x da conta: o que outra conta pagou, o que passa do valor, o que
+    está sem obra, e o resumo por obra. Só lê a cópia do OMIE."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "diagnostico": so.diagnostico(s, conta_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/obras", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_obras(conta_id: int):
+    """Inclui (ou retira, com `retirar`) uma obra que entra INTEIRA nesta
+    sincronia: todos os títulos do departamento, de qualquer conta."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            if d.get("retirar"):
+                r = so.retirar_obra(s, conta_id, d.get("codigo_dep"), _usuario_logado(s))
+            else:
+                r = so.incluir_obra(s, conta_id, d.get("codigo_dep"), d.get("desde"),
+                                    _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/centro", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_centro():
+    """Diz a obra (centro de custo) de títulos que vieram do OMIE sem ela."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            r = so.definir_centro(s, d.get("chaves") or [], d.get("obra_id") or 0, _usuario_logado(s))
+            s.commit()
+            return jsonify(r)
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/depara", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_depara():
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            so.definir_depara(s, d.get("tipo"), d.get("codigo_omie"), d.get("erp_id") or 0,
+                              _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True})
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/confirmar-sugestoes", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_confirmar_sugestoes(conta_id: int):
+    """Grava como tradução todas as sugestões da tela desta conta (auditado)."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.confirmar_sugestoes(s, conta_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/revisar", methods=["GET"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_a_revisar(conta_id: int):
+    """A fila "revisar categoria" desta conta; `?categoria=` filtra pelo código do OMIE."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "titulos": so.a_revisar(
+                s, conta_id, (request.args.get("categoria") or "").strip())})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/sincronia-omie/revisar/<int:titulo_id>", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_revisar(titulo_id: int):
+    """A conta certa de um título da fila "revisar categoria"."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            r = so.revisar_categoria(s, titulo_id, int(d.get("categoria_id") or 0), usuario)
+            s.commit()
+            return jsonify(r)
+    except (ErroValidacao, ValueError) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/rodar", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_rodar(conta_id: int):
+    """Põe a rodada na fila de trabalhos e volta na hora; a tela acompanha pelo
+    andamento. Com `ensaio`, mostra o que mudaria e desfaz."""
+    from app.apps.erp.core.comum import trabalhos
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    d = request.get_json(silent=True) or {}
+    try:
+        trabalhos.registrar_todos()
+        with get_session() as s:
+            r = so.pedir_rodada(s, conta_id, _usuario_logado(s), ensaio=bool(d.get("ensaio")))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/sincronia-omie/andamento")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_andamento():
+    """O estado da rodada agora: na fila, rodando (em que passo), parou de dar
+    sinal, terminou bem ou mal — e se a cópia do OMIE está em dia."""
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    with get_session() as s:
+        return jsonify({"ok": True, "trabalho": so.trabalho_atual(s),
+                        "copia": so.situacao_da_copia(s)})
+
+
+@bp.route("/erp/api/sincronia-omie/<int:conta_id>/encerrar", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_encerrar(conta_id: int):
+    from app.apps.erp.core.titulos import sincronia_omie as so
+    try:
+        with get_session() as s:
+            r = so.encerrar(s, conta_id, _usuario_logado(s))
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/configuracoes")
 @login_obrigatorio
 @permissao("configurar")
 def pagina_config():
-    return render_template("erp_config.html", **_contexto("config"))
+    from app.apps.erp.core.cadastros.etapa_em_lote import NAO_PODE_EM_LOTE
+    from app.apps.erp.core.cadastros.pessoas import ETAPAS, ETAPA_ROTULOS
+    # as etapas da "Etapa em lote" (10/12/2026) — Afastado fica de fora, ver o módulo
+    etapas_lote = [(e, ETAPA_ROTULOS[e]) for e in ETAPAS if e not in NAO_PODE_EM_LOTE]
+    return render_template("erp_config.html", **_contexto("config"), etapas_lote=etapas_lote)
 
 
 # ---------------------------------------------------------------------------
@@ -5309,6 +5545,21 @@ def api_instalar_plano():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/config/plano/previa", methods=["GET"])
+@login_obrigatorio
+@permissao("configurar")
+def api_previa_do_plano():
+    """O que reinstalar o plano vai fazer com as contas que saem — sem fazer.
+    Conta os títulos de cada uma (direto e pelo rateio) ANTES de aplicar."""
+    from app.apps.erp.core.cadastros.plano_padrao import previa_das_aposentadorias
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "contas": previa_das_aposentadorias(s)})
+    except Exception as e:
+        logger.exception("ERP: falha na prévia do plano")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/config/categoria/substituir", methods=["POST"])
 @login_obrigatorio
 @permissao("configurar")
@@ -6066,6 +6317,20 @@ def _gravar_lancamento(s, d: dict, usuario, *, porta: str, apos_criar=None,
     # já oferecia o pedido; agora o servidor EXIGE a resposta — ou a
     # pessoa escolhe o pedido, ou declara que a nota não é de nenhum
     # deles (e a declaração fica registrada).
+    # ⚑ A NOTA É GRAVADA JUNTO (24/11/2026): lançando a conta de um pedido de
+    # compra pela tela de Lançar (a nota que veio depois), ela passa a existir
+    # em Notas, ligada ao pedido e ao título — como no recebimento. Ninguém
+    # cadastra a nota duas vezes.
+    if (d.get("pedido_compra_id") and not d.get("documento_fiscal_id")
+            and str(d.get("documento_numero") or "").strip()):
+        from app.apps.erp.core.suprimentos import lancamento as _lanc_nota
+        from app.apps.erp.db.models.cadastros import PedidoCompra as _PC
+        _pedido = s.get(_PC, int(d["pedido_compra_id"]))
+        if _pedido is not None and _pedido.fornecedor_id == int(d.get("fornecedor_id") or 0):
+            d["documento_fiscal_id"] = _lanc_nota.gravar_a_nota(
+                s, _pedido, numero=d.get("documento_numero"),
+                valor=d.get("valor_bruto"), emissao=d.get("data_emissao_doc"),
+                chave=d.get("chave_acesso")).id
     pedidos_sem_conta = []
     if not d.get("pedido_compra_id") and d.get("fornecedor_id"):
         try:
@@ -6140,7 +6405,9 @@ def api_agenda():
             parcelas = s.scalars(
                 select(Parcela).join(Titulo, Parcela.titulo_id == Titulo.id)
                 .where(Parcela.status.in_([StatusParcela.ABERTA, StatusParcela.AGENDADA]),
-                       Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]))
+                       Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]),
+                       # o espelho do OMIE não entra na agenda: paga-se lá
+                       Titulo.origem != "OMIE_SINCRONIA")
                 .options(selectinload(Parcela.titulo).selectinload(Titulo.fornecedor),
                          selectinload(Parcela.titulo).selectinload(Titulo.rateios))
                 .order_by(Parcela.vencimento)).all()
@@ -6430,11 +6697,16 @@ def api_conciliacao_painel():
             from app.apps.erp.db.models.cadastros import Empresa as _EmpC
             _nome_emp = {e.id: (e.nome_fantasia or e.razao_social)
                          for e in s.scalars(select(_EmpC)).all()}
+            # A CONTA DE ACERTO COM O PARCEIRO não tem extrato de banco
+            # (migração 149): fica fora da escolha da conciliação.
+            from app.apps.erp.core.cadastros.contas import contas_de_acerto
+            _acerto = contas_de_acerto(s)
             contas = [{"id": c.id, "descricao": c.descricao,
                        "empresa_id": c.empresa_id,
                        "empresa_nome": _nome_emp.get(c.empresa_id, "")}
                       for c in s.scalars(select(ContaBancaria)
-                                         .where(ContaBancaria.ativo.is_(True))).all()]
+                                         .where(ContaBancaria.ativo.is_(True))).all()
+                      if c.id not in _acerto]
             return jsonify({"ok": True, "painel": painel(s, conta), "contas": contas})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
@@ -6624,15 +6896,20 @@ def api_candidatos(extrato_id: int):
 @permissao(GET="conciliar", POST="conciliar")
 def api_movimentacoes():
     from app.apps.erp.core.titulos.receber import (
-        TIPOS_MOVIMENTO, criar_movimentacao, listar_movimentacoes,
+        TIPOS_COM_CENTRO_DE_CUSTO, TIPOS_MOVIMENTO, criar_movimentacao, listar_movimentacoes,
     )
     if request.method == "GET":
         try:
             with get_session() as s:
+                from sqlalchemy import text as _t
                 return jsonify({"ok": True, "movimentacoes": listar_movimentacoes(s),
                                 "tipos": [{"chave": k, "rotulo": v[0], "conta": v[1],
-                                           "exige_origem": v[2], "exige_destino": v[3]}
-                                          for k, v in TIPOS_MOVIMENTO.items()]})
+                                           "exige_origem": v[2], "exige_destino": v[3],
+                                           "exige_obra": k in TIPOS_COM_CENTRO_DE_CUSTO}
+                                          for k, v in TIPOS_MOVIMENTO.items()],
+                                "obras": [dict(l) for l in s.execute(_t(
+                                    "SELECT id, codigo, nome FROM obras ORDER BY codigo"
+                                )).mappings().all()]})
         except ErroNaoEncontrado:
             raise        # recusa de escopo vira 404, nunca 500
         except Exception as e:
@@ -6744,6 +7021,34 @@ def api_reclassificar(titulo_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/titulos/<int:titulo_id>/pagamento-devolvido", methods=["POST"])
+@login_obrigatorio
+@permissao("reclassificar")
+def api_pagamento_devolvido(titulo_id: int):
+    """O dinheiro de um pagamento voltou porque a despesa não aconteceu — todo
+    ou parte. A parte devolvida sai do custo e vai para 9.1.04, e a entrada do
+    dinheiro é lançada na mesma conta (13/12/2026)."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos.ajustes import pagamento_devolvido
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            rel = pagamento_devolvido(s, titulo_id, valor=d.get("valor"), data=d.get("data"),
+                                      conta_bancaria_id=d.get("conta_bancaria_id"),
+                                      motivo=d.get("motivo", ""), usuario=usuario)
+            s.commit()
+        return jsonify({"ok": True, "relatorio": rel})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha no pagamento devolvido")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/titulos/<int:titulo_id>/desfazer", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("desfazer")
@@ -6787,6 +7092,20 @@ def api_contas_detalhe():
     with get_session() as s:
         return jsonify({"ok": True, "contas": svc_contas.listar(s),
                         "tipos_pix": svc_contas.TIPOS_PIX})
+
+
+@bp.route("/erp/api/contas/<int:conta_id>/acerto")
+@login_obrigatorio
+@permissao("ver_relatorios")
+def api_conta_acerto(conta_id: int):
+    """Extrato da conta de acerto com o parceiro (migração 149).
+
+    O que o parceiro pagou pela BWS, o que a BWS devolveu, o saldo corrido e o
+    total por obra. Só lê. Conta que não é de acerto responde 404.
+    """
+    from app.apps.erp.core.cadastros import acerto_parceiro
+    with get_session() as s:
+        return jsonify({"ok": True, **acerto_parceiro.extrato(s, conta_id)})
 
 
 @bp.route("/erp/api/contas/<int:conta_id>/empresa", methods=["POST"])
@@ -12697,6 +13016,65 @@ def api_suprimentos_painel():
                                     "destaques": compras["destaques"]}})
 
 
+@bp.route("/erp/suprimentos/prontidao")
+@login_obrigatorio
+@permissao("comprar")
+def pagina_suprimentos_prontidao():
+    return render_template("erp_suprimentos_prontidao.html",
+                           **_contexto("sup_prontidao"))
+
+
+@bp.route("/erp/api/suprimentos/prontidao")
+@login_obrigatorio
+@permissao("comprar")
+def api_suprimentos_prontidao():
+    """O que falta nos cadastros para o suprimento rodar sem parar no meio."""
+    from app.apps.erp.core.suprimentos import prontidao
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, **prontidao.conferir(s)})
+    except Exception as e:
+        logger.exception("ERP/suprimentos: falha na conferência de prontidão")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/pendencias-comigo")
+@login_obrigatorio
+@permissao("ver_erp")
+def api_pendencias_comigo():
+    """O que está esperando por ESTA pessoa — o portal mostra no alto. Cada
+    contagem só existe para quem tem a ação correspondente."""
+    from app.apps.erp.core.suprimentos import esperando
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "pendencias": esperando.comigo(s, _usuario_logado(s))})
+    except Exception as e:
+        logger.exception("ERP: falha ao contar as pendências da pessoa")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/suprimentos/itens/<int:item_id>/chegou-do-almoxarifado", methods=["POST"])
+@login_obrigatorio
+@permissao("receber_material")
+def api_chegou_do_almoxarifado(item_id: int):
+    """A obra confirma que o material vindo do almoxarifado chegou — sem nota,
+    porque não houve compra. O recorte por obra é conferido no serviço."""
+    from app.apps.erp.core.suprimentos import recebimento as svc
+    try:
+        with get_session() as s:
+            svc.confirmar_do_almoxarifado(s, item_id, _usuario_logado(s),
+                                          (request.get_json(silent=True) or {}).get("observacao") or "")
+            s.commit()
+            return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP/suprimentos: falha ao confirmar material do almoxarifado")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/suprimentos/relatorios")
 @login_obrigatorio
 @permissao("ver_suprimentos")
@@ -13391,11 +13769,23 @@ def api_dp_seguro_vida():
         comp_txt = str(d.get("competencia") or "").strip()
         competencia = (_date.fromisoformat(comp_txt[:7] + "-01") if comp_txt
                        else seguro_vida.competencia_padrao())
+        formato = str(d.get("formato") or "").lower()
+        empresa = str(d.get("empresa") or "")[:80]
         with get_session() as s:
             usuario = _usuario_logado(s)
             dados = seguro_vida.montar(s, usuario, d.get("ids") or [], competencia)
-        formato = str(d.get("formato") or "").lower()
-        empresa = str(d.get("empresa") or "")[:80]
+            if formato in ("xlsx", "pdf"):
+                # 10/12/2026: o arquivo leva só os marcados, e a geração fica
+                # registrada com o retrato do que saiu (`seguro_vida.salvar`).
+                tirados = {int(x) for x in d.get("tirados") or []}
+                dados = seguro_vida.so_os_marcados(dados, tirados)
+                seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                   ids=d.get("ids") or [], tirados=list(tirados),
+                                   retrato={**dados, "empresa": empresa}, formato=formato)
+                s.commit()
+            else:
+                dados["salvos"] = seguro_vida.salvos(s, competencia, usuario)
+                dados["pode_salvar"] = seguro_vida.pode_salvar(s)
         if formato in ("xlsx", "pdf"):
             conteudo = (seguro_vida.excel(dados, empresa) if formato == "xlsx"
                         else seguro_vida.pdf(dados, empresa))
@@ -13416,12 +13806,100 @@ def api_dp_seguro_vida():
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/dp/seguro-vida/salvos", methods=["POST"])
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvar():
+    """10/12/2026: salva a seleção em andamento (rascunho) da competência."""
+    from datetime import date as _date
+    from app.apps.erp.core import seguro_vida
+    d = request.get_json(silent=True) or {}
+    try:
+        competencia = _date.fromisoformat(str(d.get("competencia") or "")[:7] + "-01")
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if not seguro_vida.pode_salvar(s):
+                raise ErroValidacao("Falta aplicar a atualização do banco (143) — "
+                                    "Configurações › Aplicar atualizações do banco.")
+            sid = seguro_vida.salvar(s, usuario, competencia, filtros=str(d.get("filtros") or ""),
+                                     ids=d.get("ids") or [], tirados=d.get("tirados") or [],
+                                     salvo_id=d.get("id"))
+            s.commit()
+        return jsonify({"ok": True, "id": sid})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Competência ilegível."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao salvar o seguro de vida")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/dp/seguro-vida/salvos/<int:salvo_id>")
+@login_obrigatorio
+@permissao("ver_pessoal")
+def api_dp_seguro_vida_salvo(salvo_id: int):
+    """10/12/2026: o salvo — rascunho (para continuar) ou gerado (o retrato da
+    época). Com `?formato=xlsx|pdf`, o arquivo do gerado, como saiu."""
+    from app.apps.erp.core import seguro_vida
+    try:
+        with get_session() as s:
+            seguro_vida.exigir_salvo_no_escopo(s, _usuario_logado(s), salvo_id)
+            salvo = seguro_vida.ler_salvo(s, salvo_id)
+        formato = (request.args.get("formato") or "").lower()
+        if formato in ("xlsx", "pdf") and salvo.get("retrato"):
+            r = salvo["retrato"]
+            conteudo = (seguro_vida.excel(r, r.get("empresa") or "") if formato == "xlsx"
+                        else seguro_vida.pdf(r, r.get("empresa") or ""))
+            resp = make_response(conteudo)
+            resp.headers["Content-Type"] = (
+                "application/pdf" if formato == "pdf" else
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            resp.headers["Content-Disposition"] = (
+                f'attachment; filename="seguro-de-vida-{salvo["competencia"][5:7]}-'
+                f'{salvo["competencia"][:4]}-gerado-{salvo_id}.{formato}"')
+            return resp
+        return jsonify({"ok": True, "salvo": salvo})
+    except ErroNaoEncontrado:
+        raise
+    except Exception as e:
+        logger.exception("ERP: falha ao abrir o seguro de vida salvo")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/config/etapa-em-lote", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_config_etapa_em_lote():
+    """10/12/2026: o administrador cola CPFs, escolhe a etapa e muda todos de uma
+    vez, sem o processo (`core/cadastros/etapa_em_lote`). Sem `aplicar`, só a
+    prévia; com `aplicar`, grava e devolve o que mudou."""
+    from app.apps.erp.core.cadastros import etapa_em_lote
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            texto, para = str(d.get("cpfs") or ""), str(d.get("para") or "")
+            if d.get("aplicar"):
+                r = etapa_em_lote.aplicar(s, usuario, texto, para, str(d.get("motivo") or ""))
+                s.commit()
+            else:
+                r = etapa_em_lote.previa(s, texto, para)
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na mudança de etapa em lote")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/dp/seguro-vida/obra", methods=["POST"])
 @login_obrigatorio
 @permissao("editar_colaboradores")
 def api_dp_seguro_vida_obra():
     """09/12/2026: a obra do seguro de quem não bate ponto, definida à mão e
     gravada para os meses seguintes (`seguro_vida.definir_obra`)."""
+    from datetime import date as _date
     from app.apps.erp.core import seguro_vida
     from app.apps.erp.core.auth.permissoes import exigir_colaborador_no_escopo
     d = request.get_json(silent=True) or {}
@@ -13432,7 +13910,11 @@ def api_dp_seguro_vida_obra():
             exigir_colaborador_no_escopo(s, usuario, cid)
             seguro_vida.definir_obra(s, usuario, cid, int(d["obra_id"]) if d.get("obra_id") else None)
             s.commit()
-        return jsonify({"ok": True})
+            # devolve só a linha desta pessoa, para a tela trocá-la sem refazer tudo
+            comp_txt = str(d.get("competencia") or "").strip()
+            linha = (seguro_vida.uma_pessoa(s, usuario, cid, _date.fromisoformat(comp_txt[:7] + "-01"))
+                     if comp_txt else None)
+        return jsonify({"ok": True, "linha": linha})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
     except ErroNaoEncontrado:
@@ -13512,8 +13994,13 @@ def api_funcoes():
                     return jsonify({"ok": False, "erro": "Informe o nome do cargo."}), 400
                 # Mesmo nome é o mesmo cargo: duas listas paralelas foi
                 # exatamente o problema que a migração 105 acabou de resolver.
-                ja = s.scalars(select(Cargo).where(
-                    func.upper(func.btrim(Cargo.nome)) == nome.strip().upper())).first()
+                # ⚑ 10/12/2026: comparava só caixa e espaço — "ELETRICISTA" e
+                # "ELÉTRICISTA" viravam dois cargos. Agora compara como a
+                # importação compara (sem acento, `cargos.normalizar_nome`).
+                from app.apps.erp.core.cadastros.cargos import normalizar_nome
+                alvo = normalizar_nome(nome)
+                ja = next((c for c in s.scalars(select(Cargo)).all()
+                           if normalizar_nome(c.nome) == alvo), None)
                 diaria = (_D(str(d["valor_diaria"]).replace(",", "."))
                           if d.get("valor_diaria") else None)
                 if ja is not None:
@@ -13744,6 +14231,9 @@ def api_colaborador_salvar_completo():
             # importações (planilha, Fortes) seguem por outro caminho.
             _so_quem_ja_existe(s, corpo)
             c = svc.salvar(s, corpo, usuario)
+            # 10/12/2026: "Seguro de vida?" (migração 144) — gravado à parte do ORM.
+            if "seguro_vida" in corpo:
+                svc.gravar_seguro_vida(s, c.id, corpo["seguro_vida"], usuario)
             lido = svc.ficha(s, c.id)
             s.commit()
         return jsonify({"ok": True, "colaborador": lido})
@@ -13877,7 +14367,11 @@ def api_dp_solicitacoes():
                     obra_ids=obras_no_pessoal(s, usuario),
                     usuario_id=usuario.id if usuario else None)})
             p = svc.abrir(s, request.get_json(silent=True) or {}, usuario)
+            # 11/12/2026: o retorno de afastamento vale já ao entrar.
+            volta = svc.efetivar_retorno(s, p["id"], usuario)
             s.commit()
+            if volta:
+                p = {**svc.ler(s, p["id"]), "retorno": volta}
             return jsonify({"ok": True, "solicitacao": p}), 201
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
@@ -14118,10 +14612,15 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
             elif acao in ("passo", "continuidade", "encerrar", "assinar",
-                          "assinada"):
+                          "assinada", "faltas", "faltas_sugeridas"):
                 from app.apps.erp.core import desligamento_processo as svc_proc
                 atual = svc.ler(s, solicitacao_id)
-                if acao == "passo":
+                if acao == "faltas_sugeridas":
+                    # 10/12/2026: o levantamento do agente — só lê o ponto.
+                    feito = {"faltas_sugeridas": svc_proc.faltas_sugeridas(s, atual)}
+                elif acao == "faltas":
+                    feito = svc_proc.pedir_faltas(s, atual, d, usuario)
+                elif acao == "passo":
                     feito = svc_proc.marcar(s, atual, d, usuario)
                 elif acao == "assinar":
                     feito = svc_proc.mandar_para_assinar(s, atual, d, usuario)
@@ -14136,6 +14635,9 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 p = svc.ler(s, solicitacao_id)
                 if (feito or {}).get("aviso"):
                     p["aviso"] = feito["aviso"]
+                for k in ("faltas_sugeridas", "pedido_id"):
+                    if (feito or {}).get(k) is not None:
+                        p[k] = feito[k]
             else:
                 raise ErroNaoEncontrado(f"Ação desconhecida: {acao}")
             s.commit()
@@ -14199,6 +14701,27 @@ def api_cargos_historico(cargo_convencao_id: int):
     with get_session() as s:
         return jsonify({"ok": True,
                         "historico": svc.historico_do_piso(s, cargo_convencao_id)})
+
+
+@bp.route("/erp/api/cargos/repetidos", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("configurar")
+def api_cargos_repetidos():
+    """Os cargos parecidos (GET) e juntar os escolhidos (POST) — 10/12/2026.
+    Ver `core/cadastros/cargos_juntar.py`."""
+    from app.apps.erp.core.cadastros import cargos_juntar as svc
+    try:
+        with get_session() as s:
+            if request.method == "GET":
+                return jsonify({"ok": True, **svc.listar(s)})
+            d = request.get_json(silent=True) or {}
+            r = svc.juntar(s, int(d.get("fica_id") or 0),
+                           [int(x) for x in d.get("sai_ids") or []],
+                           _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/cargos/novo", methods=["POST"])
@@ -15910,6 +16433,11 @@ def api_portal_abrir():
                                       " WHERE id = :i"), {"i": r["id"]}).scalar()
                 r["papeis_guardados"] = svc_sp.guardar_papeis(
                     s, r["id"], cid, arquivos)
+            # ⚑ 11/12/2026: o retorno de afastamento vale já ao entrar — depois
+            # dos papéis, porque o ASO de retorno pode ter vindo junto.
+            volta = svc_sp.efetivar_retorno(s, r["id"], _usuario_logado(s))
+            if volta:
+                r["retorno"] = volta
             s.commit()
             return jsonify({"ok": True, **r})
     except svc_portal.SemAcesso as e:

@@ -87,6 +87,9 @@ def acrescentar_pix(s: Session, conta_id: int, *, tipo: str, chave: str,
     conta = s.get(ContaBancaria, conta_id)
     if conta is None:
         raise ErroValidacao("Conta bancária não encontrada.")
+    if (tipos_das_contas(s).get(conta_id) or {}).get("tipo") == TIPO_ACERTO:
+        raise ErroValidacao("Conta de acerto com o parceiro não é conta de banco "
+                            "e não tem chave Pix.")
     tipo = _texto(tipo).upper()
     limpa = validar_chave(tipo, chave)
     ja = s.scalars(select(ContaChavePix).where(
@@ -174,6 +177,101 @@ def definir_empresa(s: Session, conta_id: int, empresa_id: Any,
     return conta
 
 
+# ---------------------------------------------------------------------------
+# CONTA DE ACERTO COM O PARCEIRO (migração 149, 14/12/2026)
+#
+# Não é banco. É o lugar onde se registra o que o PARCEIRO de uma obra pagou
+# de contas da BWS (sai dela como pagamento) e o que a BWS devolveu a ele
+# (entra nela por transferência). O saldo é o acerto: quanto falta devolver.
+#
+# Nasceu do diagnóstico da Sicredi LC: no OMIE isso era feito por uma conta
+# "Distribuição", sem dono nem regra. O dono decidiu que o passado fica como
+# está e que esta conta é para "situações bem específicas" daqui para a frente.
+#
+# A coluna `tipo` NÃO entra no modelo do ORM de propósito: o código sobe para
+# o Render antes de alguém apertar "Aplicar atualizações do banco", e o modelo
+# ContaBancaria é lido por meio sistema. Lê-se por SQL, conferindo a coluna.
+# ---------------------------------------------------------------------------
+TIPO_BANCARIA = "BANCARIA"
+TIPO_ACERTO = "ACERTO_PARCEIRO"
+_TEM_TIPO: dict[str, bool] = {}
+
+
+def tem_tipo(s: Session) -> bool:
+    """A migração 149 já foi aplicada? (guardado só quando é sim)."""
+    if _TEM_TIPO.get("sim"):
+        return True
+    from sqlalchemy import text
+    achou = s.execute(text(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = "
+        "'contas_bancarias' AND column_name = 'tipo'")).first() is not None
+    if achou:
+        _TEM_TIPO["sim"] = True
+    return achou
+
+
+def tipos_das_contas(s: Session) -> dict[int, dict[str, Any]]:
+    """{conta_id: {"tipo", "parceiro_fornecedor_id"}} — vazio antes da 149."""
+    if not tem_tipo(s):
+        return {}
+    from sqlalchemy import text
+    return {r[0]: {"tipo": r[1], "parceiro_fornecedor_id": r[2]}
+            for r in s.execute(text(
+                "SELECT id, tipo, parceiro_fornecedor_id FROM contas_bancarias"))}
+
+
+def contas_de_acerto(s: Session) -> set[int]:
+    """Os ids das contas de acerto — para as telas que só querem BANCO."""
+    return {cid for cid, d in tipos_das_contas(s).items() if d["tipo"] == TIPO_ACERTO}
+
+
+def _criar_acerto(s: Session, dados: dict[str, Any],
+                  usuario: Optional[Usuario]) -> ContaBancaria:
+    """A conta de acerto: descrição, empresa e (se houver) o parceiro.
+
+    Banco, agência e conta não existem aqui; o banco exige os três preenchidos,
+    então vão marcadores que deixam claro, em qualquer tela antiga que os
+    mostre, que não é conta de banco.
+    """
+    from sqlalchemy import text
+    if not tem_tipo(s):
+        raise ErroValidacao(
+            "A conta de acerto precisa da atualização 149 do banco. Peça a um "
+            "administrador para apertar \"Aplicar atualizações do banco\" em "
+            "Configurações.")
+    descricao = _texto(dados.get("descricao"))
+    empresa = _empresa_exigida(s, dados.get("empresa_id"))
+    faltando = [rot for valor, rot in (
+        (descricao, "a descrição (ex.: Acerto com Fulano)"),
+        (empresa, "a empresa")) if not valor]
+    if faltando:
+        raise ErroValidacao(f"Preencha {', '.join(faltando)}.")
+    parceiro_id = None
+    if dados.get("parceiro_fornecedor_id"):
+        from app.apps.erp.db.models.cadastros import Fornecedor
+        try:
+            parceiro = s.get(Fornecedor, int(dados["parceiro_fornecedor_id"]))
+        except (TypeError, ValueError):
+            parceiro = None
+        if parceiro is None:
+            raise ErroValidacao("Parceiro não encontrado no cadastro de fornecedores.")
+        parceiro_id = parceiro.id
+
+    linha = ContaBancaria(descricao=descricao, banco_codigo="ACERTO",
+                          agencia="—", conta="—", empresa_id=empresa.id)
+    s.add(linha)
+    s.flush()
+    s.execute(text("UPDATE contas_bancarias SET tipo = :t, "
+                   "parceiro_fornecedor_id = :p WHERE id = :i"),
+              {"t": TIPO_ACERTO, "p": parceiro_id, "i": linha.id})
+    registrar_evento(s, "conta_bancaria", linha.id, "CRIADA",
+                     {"descricao": descricao, "tipo": TIPO_ACERTO,
+                      "parceiro_fornecedor_id": parceiro_id,
+                      "empresa": empresa.razao_social},
+                     usuario.id if usuario else None)
+    return linha
+
+
 def criar(s: Session, dados: dict[str, Any],
           usuario: Optional[Usuario] = None) -> ContaBancaria:
     """Cadastra a conta da empresa. Uma chave Pix pode vir junto.
@@ -184,6 +282,9 @@ def criar(s: Session, dados: dict[str, Any],
     para voltar depois é o jeito mais fácil de a conta ficar sem chave.
     """
     from app.apps.erp.core.cadastros import bancos
+
+    if _texto(dados.get("tipo")).upper() == TIPO_ACERTO:
+        return _criar_acerto(s, dados, usuario)
 
     descricao = _texto(dados.get("descricao"))
     banco = bancos.normalizar_codigo(dados.get("banco_codigo"))
@@ -232,8 +333,10 @@ def listar(s: Session, *, empresa_id: Optional[int] = None,
     if empresa_id:
         stmt = stmt.where(ContaBancaria.empresa_id == int(empresa_id))
 
+    tipos = tipos_das_contas(s)
     saida = []
     for c in s.scalars(stmt).all():
+        tipo = (tipos.get(c.id) or {}).get("tipo") or TIPO_BANCARIA
         # O CABEÇALHO SAI DA EMPRESA DA CONTA, não da empresa padrão.
         #
         # Este era um defeito de verdade, achado em 22/09/2026 ao ligar a conta
@@ -259,6 +362,10 @@ def listar(s: Session, *, empresa_id: Optional[int] = None,
                                       else k.chave),
                             "descricao": k.descricao or ""}
                            for k in (c.chaves_pix or [])],
-            "texto_para_copiar": texto_para_copiar(c, empresa),
+            "tipo": tipo,
+            "parceiro_fornecedor_id": (tipos.get(c.id) or {}).get("parceiro_fornecedor_id"),
+            # Conta de acerto não tem dado bancário: nada para copiar e mandar.
+            "texto_para_copiar": ("" if tipo == TIPO_ACERTO
+                                  else texto_para_copiar(c, empresa)),
         })
     return saida

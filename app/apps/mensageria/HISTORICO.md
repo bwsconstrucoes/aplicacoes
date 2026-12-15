@@ -7,6 +7,127 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 15/12/2026 — (feito pelo chat do Ponto) tipo novo no catálogo: "Batida de quem está de atestado"
+
+Só uma entrada no `CATALOGO` (`ponto.batida_em_abono`, política WhatsApp): o aviso ao responsável da obra e ao DP
+quando alguém de atestado bate o ponto. Nada mais da mensageria mudou. Detalhes em `app/apps/ponto/HISTORICO.md`,
+15/12/2026.
+
+## 13/12/2026 (tarde) — o Z-API FICA; a ponte é para os OUTROS números, um por área; ver por número
+
+**O que ele decidiu, com as palavras dele:**
+- *"Inicialmente vou trabalhar um segundo número. Não é o número que eu trabalho no ZAPI."*
+- **O Z-API não sai agora:** *"tem mensagens que eu mando utilizando o make.com. E o make.com, ele
+  não sabe dessa solução do ERP. Então, eu não posso simplesmente desligar."* → `ZAPI_BASE_URL`
+  NÃO deve ser posta no Render enquanto o Make mandar pelo Z-API. A troca continua pronta para o dia
+  em que o Make sair.
+- **Um número por área:** *"o número do financeiro, o número do suprimento e etc"*, cada um com as
+  suas automações e rotinas.
+- **Ver por número:** *"eu tenho que cadastrar um número e definir qual é o número que eu quero
+  analisar, até para poder ver."*
+- **Ideia para depois, ainda não pedida como obra:** um número "agente" nos grupos, que acompanha o
+  que chega e responde quem pede uma informação. Não é o do Telegram nem o do contracheque.
+
+**O que foi feito em seguida:** cada número ganhou uma **área** (texto livre: Financeiro,
+Suprimentos, Agente, Pessoal…), e a aba ganhou **"Ver o número"**: as conversas daquele número
+(com o nome do grupo, buscado no WhatsApp no máximo a cada 10 min) e as mensagens, por conversa ou
+todas, com busca por trecho, nome ou arquivo. Um número de cada vez, nunca todos misturados.
+
+**O que NÃO foi feito, e por quê:** fazer as mensagens automáticas do ERP saírem por um número
+escolhido (hoje tudo que o ERP manda sai pelo Z-API). Isso é escolher, para cada tipo de mensagem
+da tela "Tipos e canais", POR QUAL número ele sai — decisão dele, tipo a tipo. O Painel e Enviadas
+da mensageria só ganham filtro por número quando isso existir.
+
+**A migração virou 147:** o Financeiro publicou a 146 na `main` no mesmo dia.
+
+**PUBLICADA em 13/12/2026**, com o "pode" dele ("não tem nada rodando"). Suíte inteira com banco de
+verdade antes de juntar: RC=0. **Pendente AGORA, com ele:** apertar "Aplicar atualizações do banco"
+(147), pôr `PONTE_WHATSAPP=1` no Render, cadastrar o segundo número com a área e ler o QR Code. A
+primeira conexão real é a prova que falta — conferir se a tela mostra "conectado", mandar um teste
+pela tela e ver uma mensagem recebida aparecer em "Ver o número".
+
+---
+
+## 13/12/2026 — A PONTE PRÓPRIA DO WHATSAPP: números conectados sem o Z-API (em ramo, não publicada)
+
+**O pedido, com as palavras dele:** *"eu gostaria que essa ponte fosse construída
+e hospedada na própria conta de aplicações (…) prevendo que eu possa adicionar
+novos números, e inclusive me livrando do Z-API, que é um custo a menos."* E no
+meio do trabalho: *"lembrando que a gente precisaria também permitir o envio de
+mensagens, né? Mensagens, imagens, etc."*
+
+**De onde veio:** ele usa o WhatsApp pessoal pelos chats do Claude através da
+extensão do Chrome, e só cabe uma aba do WhatsApp aberta. Quer os chats
+acessando o WhatsApp sem aba, organizar contatos e grupos por assunto, e mais
+adiante um vigia que avise de mensagens importantes. A conversa antes do pedido
+desenhou três peças: **ponte** (esta entrega), **conector para os chats** e
+**vigia**. As duas últimas não foram feitas.
+
+**O que ficou pronto:** a ponte, descrita no `README.md` (seção "A ponte do
+WhatsApp"). Em uma frase: números pareados pelo QR Code na tela ERP › Mensagens
+› Números do WhatsApp, conectados dentro do serviço, com um endereço que imita
+os caminhos do Z-API — texto, imagem, documento, áudio e vídeo.
+
+**A descoberta que encolheu a troca:** o sistema inteiro usa só QUATRO caminhos
+do Z-API (`send-text`, `send-image`, `send-document`, `chats`; o `status` também
+foi feito). Com a ponte respondendo igual, largar o Z-API é trocar três
+variáveis no Render, e voltar é desfazer as três. Os cinco arquivos que tinham
+o endereço `api.z-api.io` escrito à mão (notificador, chatbot, baixa Bradesco,
+ValidaSP, emissão de NFS-e) passaram a perguntar a `app/apps/zapi_base.py`.
+**Sem a variável `ZAPI_BASE_URL`, o endereço é idêntico ao de antes** (há teste).
+
+**Pendente AGORA (tudo depende dele):**
+1. Publicar (o "pode" dele) e apertar "Aplicar atualizações do banco" (147).
+2. `PONTE_WHATSAPP=1` no Render.
+3. Cadastrar um número de TESTE primeiro (não o pessoal, não o da BWS), parear,
+   e mandar texto, imagem e PDF pela tela e pelo endereço. **Nada disso foi
+   visto funcionando com WhatsApp de verdade**: a máquina do chat não alcança
+   o WhatsApp.
+4. Só então decidir se o número da BWS sai do Z-API (as três variáveis) e se o
+   pessoal entra.
+
+**Decisões tomadas sem perguntar (padrão sensato, ele pode trocar):**
+- a tela exige `configurar_mensagens` até para abrir (o pessoal dele passa ali);
+- as mensagens são guardadas por padrão (desliga por número), sem faxina ainda;
+- a biblioteca é a `neonize` 0.12.4, fixa no `requirements.txt` (dependência
+  nova, avisada a ele nesta entrega);
+- com a ponte, as credenciais que o Make manda no corpo são ignoradas.
+
+**O que fica para a próxima, na ordem combinada:** o conector para os chats do
+Claude (ler conversas por assunto, mandar com confirmação) e o vigia (regras e
+aviso pelo Telegram). A organização "por assunto" vai morar no sistema, porque
+WhatsApp comum não tem etiqueta.
+
+---
+
+## 10/12/2026 — cópias para o grupo "uns chegam, outros não": três causas, consertadas
+
+Ele: *"no grupo que a gente criou (…) não chega tudo. Uns chegam, outros não
+chegam."* E nada aparecia em Enviadas para os que não chegavam.
+
+1. **A cópia morria junto com o processo.** A baixa pela tela de Comprovantes
+   do Análise de SPs roda em `analisesps/executar_sync.py`, um processo
+   separado que ENCERRA ao fim do lote. A cópia saía numa thread de fundo
+   ("para não atrasar a baixa") e morria com ele, antes de registrar qualquer
+   coisa. Chegavam as do meio do lote, sumiam as do fim. **Conserto:** a cópia
+   sai NA HORA, dentro da baixa (`encaminhar` deixou de usar thread). Custo:
+   alguns segundos por destinatário, a mesma espera do aviso a quem pediu a SP.
+2. **SP paga em mais de um comprovante** (parcelas): a trava contra repetição
+   era por SP, e o segundo comprovante nunca era copiado. **Conserto:** a
+   trava passou a ser por SP + impressão digital do PDF (`comprovante=`).
+   O mesmo PDF processado de novo continua não repetindo.
+3. **Centro de custo que não vira obra** ficava sem cópia e sem rastro.
+   **Conserto:** fica anotado (os 40 mais recentes, no parâmetro
+   `comprovantes.sem_obra`) e aparece na aba Encaminhar comprovantes, em
+   "Centros de custo que não viraram obra". Se lá aparecer o centro de uma obra
+   que tem grupo, o código da obra no ERP está diferente.
+
+De passagem: um destinatário com erro não impede mais os outros (cada envio
+tem a própria proteção).
+
+**Não verificado com uma baixa real.** A prova é o próximo lote: os
+comprovantes do FIM do lote também têm de chegar ao grupo.
+
 ## 09/12/2026 — quem pede a SP não recebia a "Informação de Pagamento"; e o teste vermelho resolvido
 
 **O relato:** um colaborador *"recebe msg do telegram, mas não recebe a

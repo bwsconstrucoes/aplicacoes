@@ -283,6 +283,83 @@ contracheque do mês não passa por ali.
 
 ---
 
+## A ponte do WhatsApp (13/12/2026) — números conectados sem o Z-API
+
+**O que é:** o sistema conecta números de WhatsApp sozinho, pelo QR Code (como
+o WhatsApp Web), e os mantém ligados dentro do serviço do Render, sem aba aberta
+e sem o Z-API. Vários números ao mesmo tempo (o da BWS, o pessoal do dono, os que
+vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsApp**.
+
+| Peça | Arquivo | O que faz |
+|---|---|---|
+| Armazém | `ponte/armazem.py` | números (com a senha de uso guardada só em resumo) e mensagens. Migração **147** |
+| Motor | `ponte/motor.py` | uma conexão por número, numa thread; religa sozinho; traduz o que chega; manda texto, imagem, documento, áudio e vídeo. Biblioteca `neonize` (o motor `whatsmeow`, em Go, já compilado) |
+| Gerente | `ponte/gerente.py` | liga e desliga as conexões; **só um processo conecta**, quem segura a trava no Postgres |
+| Endereço | `ponte/api_zapi.py` | `/ponte/instances/<inst>/token/<senha>/…` com os MESMOS caminhos do Z-API: `send-text`, `send-image`, `send-document/<ext>`, `send-audio`, `send-video`, `status`, `chats` |
+| Tela | `ponte/tela.py` + `templates/ponte.html` | cadastrar número (com a ÁREA dele), ler o QR Code, desligar, desconectar, nova senha, testar, repasse; **"Ver o número"**: conversas e mensagens de um número, com busca |
+| Troca | `app/apps/zapi_base.py` | o ÚNICO lugar que decide se "o Z-API" é o Z-API ou a ponte |
+
+**Como liga, passo a passo (nada disso acontece sozinho):**
+
+1. Publicar e apertar "Aplicar atualizações do banco" (migração 147).
+2. No Render, `PONTE_WHATSAPP=1`. Sem ela, a ponte não conecta nada; o endereço
+   existe, mas responde "não conectado".
+3. Na tela, **+ Número**, anotar instância e senha (aparecem uma vez só), e
+   **conectar (QR Code)** lendo pelo celular em *Aparelhos conectados*.
+4. ⚠️ **Decisão do dono em 13/12/2026: o número da empresa FICA no Z-API**, porque o
+   Make manda mensagens por lá. A ponte serve os OUTROS números. Só quando o Make
+   sair, para largar o Z-API: no Render, `ZAPI_BASE_URL=https://<serviço>/ponte` e
+   `ZAPI_INSTANCE_ID`/`ZAPI_API_TOKEN` com os do número na ponte. Os cinco que
+   falam com o Z-API (notificador, chatbot, baixa Bradesco, ValidaSP, emissão
+   de NFS-e) passam a falar com a ponte. **Voltar é desfazer as três.**
+5. O chatbot do contracheque RECEBE mensagens: na tela, em "editar" do número,
+   pôr em "Repassar as recebidas para" o endereço do webhook do chatbot (com o
+   `?secret=`). A ponte manda cada recebida no formato do aviso do Z-API.
+
+**Decisões e o porquê:**
+
+- **Dentro do serviço atual, não num serviço separado** — pedido do dono ("o
+  plano que eu já pago"). Custa memória do mesmo processo (a biblioteca tem
+  ~20 MB; cada número, alguns MB a mais — não medido).
+- **Sobe pelo gancho `post_worker_init` do `gunicorn.conf.py`**, não no import
+  do app: outros processos importam o app (os lotes do Análise de SPs) e não
+  podem conectar número. Desce pelo `worker_exit`, antes do cronômetro de saída.
+- **A trava (`pg_try_advisory_lock`)**: na publicação o Render roda o serviço
+  novo e o velho juntos por alguns segundos. Dois conectando o mesmo número
+  fazem o WhatsApp derrubar um e outro (e desconfiar). O novo espera o velho
+  soltar. A trava usa UMA conexão própria, fora do pool de 10 do ERP.
+- **As sessões (chaves de criptografia) ficam no schema `ponte_sessoes`**, que a
+  própria biblioteca preenche e atualiza — a única exceção à regra das
+  migrações numeradas, cercada num schema só dela. O disco do Render se apaga a
+  cada publicação; no banco, o número volta sozinho sem QR Code.
+- **Com a ponte, valem sempre as credenciais do Render**: o Make manda as do
+  Z-API no corpo, e a ponte não as reconheceria.
+- **Senha só em resumo (sha256)**: aparece uma vez, na criação. Perdeu, gera outra.
+- **A tela inteira exige `configurar_mensagens`**, até para abrir: o número
+  pessoal do dono passa por ali, e o DP (que tem `ver_mensagens`) não precisa
+  ver. O conteúdo das mensagens não aparece na tela, só a contagem.
+
+**Riscos e limites (ditos ao dono em 13/12/2026):**
+
+- **Não é oficial do WhatsApp** (o Z-API também não é). Volume alto em sequência
+  pode fazer o WhatsApp suspender o número; com o número pessoal, é o WhatsApp
+  dele. O teto da mensageria continua valendo para o que sai pelo notificador.
+- **A manutenção passa a ser nossa.** Quando o WhatsApp muda o protocolo, o Z-API
+  conserta para os clientes; aqui, a correção chega como versão nova da
+  `neonize` (fixada em `requirements.txt`), e alguém tem de subir a versão.
+  Até lá, os envios param. Por isso a volta ao Z-API é só trocar variáveis.
+- **Publicação e renovação do serviço** derrubam a conexão por alguns segundos.
+  O WhatsApp guarda o que chegou nesse meio tempo e entrega ao religar
+  (comportamento do WhatsApp com aparelho conectado; **não verificado aqui**).
+  Quem manda recebe 503 e tenta de novo (o notificador e a baixa já fazem isso).
+- **Precisa da `libmagic` no servidor** (a biblioteca importa `python-magic`). Se
+  o Render não tiver, a tela diz "a biblioteca não carregou" e nada mais quebra.
+- **O que NÃO foi testado de verdade:** o pareamento, o envio e o recebimento com
+  um número real — a máquina do chat não alcança o WhatsApp. Os testes cobrem
+  tudo em volta (tradução, trava, endereço, tela, banco) com dublê.
+- **Mensagens guardadas não têm faxina** ainda. Por número, dá para desligar a
+  guarda.
+
 ## Riscos e limites conhecidos
 
 - **Make lendo a aba TelegramID direto:** se algum cenário do Make lê a planilha

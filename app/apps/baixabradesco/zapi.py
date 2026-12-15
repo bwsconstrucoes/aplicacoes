@@ -10,7 +10,7 @@ from .utils import as_string
 from .pipefy import get_field_value, get_current_phase
 
 
-ZAPI_BASE = 'https://api.z-api.io/instances/{instance}/token/{token}'
+from app.apps.zapi_base import url_da_instancia
 
 _DESLIGADO = ('0', 'false', 'nao', 'não', 'off')
 
@@ -68,10 +68,8 @@ def _zapi_headers(auth: dict) -> dict:
 def send_text(auth: dict, phone: str, message: str) -> dict:
     # --- Canal WhatsApp (Z-API), respeitando o toggle ---
     if _wa_ativo():
-        base = ZAPI_BASE.format(
-            instance=as_string(auth.get('instanceId')),
-            token   =as_string(auth.get('apiToken')),
-        )
+        # Z-API ou a ponte própria: decidido em app/apps/zapi_base.py
+        base = url_da_instancia(as_string(auth.get('instanceId')), as_string(auth.get('apiToken')))
         try:
             resp = requests.post(
                 base + '/send-text',
@@ -100,10 +98,8 @@ def send_text(auth: dict, phone: str, message: str) -> dict:
 def send_document(auth: dict, phone: str, document_url: str, file_name: str, doc_type: str = 'pdf') -> dict:
     # --- Canal WhatsApp (Z-API), respeitando o toggle ---
     if _wa_ativo():
-        base = ZAPI_BASE.format(
-            instance=as_string(auth.get('instanceId')),
-            token   =as_string(auth.get('apiToken')),
-        )
+        # Z-API ou a ponte própria: decidido em app/apps/zapi_base.py
+        base = url_da_instancia(as_string(auth.get('instanceId')), as_string(auth.get('apiToken')))
         try:
             resp = requests.post(
                 f'{base}/send-document/{doc_type}',

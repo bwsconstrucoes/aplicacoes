@@ -6367,6 +6367,13 @@ def test_SEM_a_migracao_012_a_tela_de_notas_continua_de_pe(
 # fiscal: declarar duas vezes, fora do prazo, em nota cancelada, ou sem saber
 # quem é o destinatário.
 # ---------------------------------------------------------------------------
+# ⚠️ DATA RELATIVA A HOJE (10/12/2026): eram "2026-09-10" (recente) e "2026-01-10"
+# (velha), fixas — e a recente passou dos 90 dias do prazo da ciência em 09/12/2026,
+# derrubando quatro testes sem nada no código mudar (a bomba-relógio do CLAUDE.md).
+_RECENTE = (dt.date.today() - dt.timedelta(days=10)).isoformat()
+_VELHA = (dt.date.today() - dt.timedelta(days=200)).isoformat()
+
+
 def _nota_para_ciencia(chave, emissao, destinatario="10656452007869",
                        status="Autorizada", modelo="55"):
     from app.apps.analisesps.db import conexao
@@ -6392,11 +6399,11 @@ def test_so_entram_NFE_recentes_nao_canceladas_e_com_destinatario(
     sem_dono = _chave(CREDOR_CNPJ, "550010000444444444444444")
     frete = _chave(CREDOR_CNPJ, "570010000555555555555555")
 
-    _nota_para_ciencia(boa, "2026-09-10")
-    _nota_para_ciencia(velha, "2026-01-10")            # fora dos 90 dias
-    _nota_para_ciencia(cancelada, "2026-09-10", status="Cancelada")
-    _nota_para_ciencia(sem_dono, "2026-09-10", destinatario="")
-    _nota_para_ciencia(frete, "2026-09-10")            # CT-e: não tem ciência
+    _nota_para_ciencia(boa, _RECENTE)
+    _nota_para_ciencia(velha, _VELHA)            # fora dos 90 dias
+    _nota_para_ciencia(cancelada, _RECENTE, status="Cancelada")
+    _nota_para_ciencia(sem_dono, _RECENTE, destinatario="")
+    _nota_para_ciencia(frete, _RECENTE)            # CT-e: não tem ciência
 
     pendentes = [n["chave"] for n in notas_arquivo.notas_para_manifestar()]
 
@@ -6410,7 +6417,7 @@ def test_nota_JA_MANIFESTADA_nao_volta_para_a_fila(banco_analisesps):
     from app.apps.analisesps import notas_arquivo
 
     chave = _chave(CREDOR_CNPJ)
-    _nota_para_ciencia(chave, "2026-09-10")
+    _nota_para_ciencia(chave, _RECENTE)
     notas_arquivo.registrar_evento(
         chave, {"ok": True, "codigo": "135", "motivo": "registrado"}, "rotina")
 
@@ -6425,7 +6432,7 @@ def test_ate_a_ciencia_RECUSADA_tira_a_nota_da_fila(banco_analisesps):
     from app.apps.analisesps import notas_arquivo
 
     chave = _chave(CREDOR_CNPJ)
-    _nota_para_ciencia(chave, "2026-09-10")
+    _nota_para_ciencia(chave, _RECENTE)
     notas_arquivo.registrar_evento(
         chave, {"ok": False, "codigo": "596", "motivo": "Prazo expirado"}, "x")
 
@@ -6462,7 +6469,7 @@ def test_a_ciencia_manifesta_UMA_POR_VEZ_e_com_teto(banco_analisesps,
 
     for i in range(5):
         _nota_para_ciencia(_chave(CREDOR_CNPJ, f"55001000011111111111111{i}"),
-                           "2026-09-10")
+                           _RECENTE)
 
     chamadas = []
     monkeypatch.setattr(sefaz, "configurado", lambda: True)
@@ -6483,7 +6490,7 @@ def test_quem_declara_e_o_DESTINATARIO_da_nota(banco_analisesps, monkeypatch):
     from app.apps.analisesps import notas_arquivo, sefaz
 
     chave = _chave(CREDOR_CNPJ)
-    _nota_para_ciencia(chave, "2026-09-10", destinatario="00079526000370")
+    _nota_para_ciencia(chave, _RECENTE, destinatario="00079526000370")
 
     usados = []
     monkeypatch.setattr(sefaz, "configurado", lambda: True)
@@ -6653,7 +6660,7 @@ def test_SEM_a_migracao_017_nenhuma_ciencia_e_enviada(banco_analisesps_mutilado,
     tabela. Sem ela, a consulta falha e a fila volta vazia — nada é enviado."""
     from app.apps.analisesps import notas_arquivo, sefaz
 
-    _nota_para_ciencia(_chave(CREDOR_CNPJ), "2026-09-10")
+    _nota_para_ciencia(_chave(CREDOR_CNPJ), _RECENTE)
     assert notas_arquivo.notas_para_manifestar(), "a nota devia estar na fila"
 
     from app.apps.analisesps.db import conexao

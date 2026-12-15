@@ -7,6 +7,8 @@
      comp_url_pdf, comp_url_xlsx, comp_url_selecao, comp_url_a_descontar
      comp_corpo         — o que vai junto no POST da seleção ({folha_id} ou ano/mes…)
      gd_origem, gd_dados— a janela "Gerar arquivos"
+     comp_ficha         — (09/12/2026) o nome abre a ficha (quem inclui põe o
+                          `_folha_ficha_js.html` e liga o `.abrir-ficha`)
      comp_diarias       — (08/12/2026) a das diárias: as colunas da tela dos Diaristas
                           (obra, diárias, valor da diária, acréscimos), o dia a dia, o
                           nome que abre o cadastro, os "sem mudança" em linha e quem ficou
@@ -83,7 +85,7 @@
                    aria-label="Pagar a diferença de {{ l.nome }}">
           {% endif %}
         </td>
-        <td>{% if comp_diarias and l.cpf %}<button type="button" class="link-btn nome-pessoa abrir-ficha"
+        <td>{% if (comp_diarias or comp_ficha) and l.cpf %}<button type="button" class="link-btn nome-pessoa abrir-ficha"
                 data-cpf="{{ l.cpf }}" title="Cadastro, valores e ponto do mês"><b>{{ l.nome or '(sem nome)' }}</b></button>{% else %}<b>{{ l.nome or '(sem nome)' }}</b>{% endif %}{% set qe = quem_e(l.cpf, comp_diarias) %}{% if qe %}<br><span class="cartao-dica quem-e" title="Cargo · tipo de contrato · admissão (ou início) — do cadastro">{{ qe }}</span>{% elif l.cargo %}<br><span class="cartao-dica">{{ l.cargo }}{% if l.tipo_contrato %} · {{ l.tipo_contrato }}{% endif %}</span>{% endif %}
           <br><span class="cartao-dica">{{ l.cpf_bonito or 'sem CPF' }}{% if l.id_fortes %} · cód. {{ l.id_fortes }}{% endif %}</span>
           {% for m in l.motivos %}<br><span class="cartao-dica">⚠ {{ m }}</span>{% endfor %}

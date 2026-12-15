@@ -571,11 +571,13 @@ def mensagens_api_comprovantes():
                                    WHERE status = 'ATIVA' OR id = ANY(:e) ORDER BY codigo""", e=list(escolhidas))
         politica = core.politica_do_tipo(conn, comprovantes.TIPO)
         wa_ligado = core.whatsapp_ligado(conn)
+        sem_obra = comprovantes.centros_sem_obra(conn)
     from app.apps.erp.core.comum.rotulos import rotulo_da_obra
     for l in linhas:
         for k in ("criado_em", "atualizado_em", "ultima_copia"):
             l[k] = _iso(l.get(k))
     return jsonify({"ok": True, "destinos": linhas, "politica": politica, "whatsapp_ligado": wa_ligado,
+                    "sem_obra": sem_obra,
                     "obras": [{"id": o["id"], "rotulo": rotulo_da_obra(o["codigo"], o["nome"]),
                                "ativa": o["status"] == "ATIVA"} for o in obras]})
 
@@ -642,3 +644,11 @@ def mensagens_api_comprovantes_teste():
     return jsonify({"ok": True, **r})
 
 _registrar_no_menu()
+
+# 13/12/2026 — A PONTE DO WHATSAPP: a aba "Números do WhatsApp" (app/apps/mensageria/ponte/tela.py).
+# Protegida como o resto: se a ponte não carregar, a tela de Mensagens sobe sem a aba.
+try:
+    from .ponte import tela as _tela_da_ponte
+    _tela_da_ponte.registrar_aba(ABAS, R._MODULO_DA_ABA)
+except Exception:  # noqa: BLE001
+    logger.exception("Mensagens: a aba da ponte do WhatsApp não carregou; o resto da tela segue")

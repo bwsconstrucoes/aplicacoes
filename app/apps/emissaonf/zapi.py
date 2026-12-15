@@ -131,7 +131,9 @@ def montar_mensagem_substituicao(obra_cod, num_medicao, valor_brl, periodo_ini, 
 
 
 def _base(creds):
-    return f"https://api.z-api.io/instances/{creds['ZAPI_INSTANCE_ID']}/token/{creds['ZAPI_API_TOKEN']}"
+    # Z-API ou a ponte própria: decidido em app/apps/zapi_base.py
+    from app.apps.zapi_base import url_da_instancia
+    return url_da_instancia(creds['ZAPI_INSTANCE_ID'], creds['ZAPI_API_TOKEN'])
 
 
 def enviar_texto(creds, telefone, mensagem):

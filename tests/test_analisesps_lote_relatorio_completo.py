@@ -401,3 +401,34 @@ def test_SEM_FUNDO_FIXO_nao_vai_ao_Pipefy():
                         data_pagamento=dt.date(2026, 11, 26), extras={}, para="P")
     assert rc.acrescentar_prestacao(d, ler=lambda ids: 1 / 0) == 0
     assert "aviso_prestacao" not in d
+
+
+def test_o_COMPROVANTE_DE_PAGAMENTO_entra_depois_dos_anexos():
+    """15/12/2026: *"no relatório do grupo sai o comprovante de pagamento, se houver?"* —
+    não saía. Agora vem por último entre os documentos da SP (depois do anexo e da
+    prestação de contas), e o comprovante sozinho não tira a SP de "sem documento"."""
+    import fitz
+    from app.apps.analisesps import lote_relatorio_completo as rc
+    comp1 = "https://www.dropbox.com/s/abc/comprovante1.pdf?dl=0"
+    comp3 = "https://www.dropbox.com/s/def/comprovante3.pdf?dl=0"
+    arquivos = {"https://x/nf.pdf": _pdf_falso(1), comp1: _pdf_falso(1), comp3: _pdf_falso(1),
+                "https://pipefy/prest.pdf": _pdf_falso(1)}
+    montado = _montado(("G", [
+        _sp(1, anexo_link="https://x/nf.pdf", comprovante=comp1, status_pgt="Pago",
+            tipo_despesa="Fundo Fixo"),
+        _sp(2, anexo_link="https://x/nf.pdf"),                 # sem comprovante: como antes
+        _sp(3, comprovante=comp3, status_pgt="Pago")]))         # só o comprovante
+    d = rc.montar_dados(montado, extras={})
+    assert [a["origem"] for a in d["linhas"][0]["_anexos"]] == ["anexo", "comprovante"]
+    assert [a["origem"] for a in d["linhas"][1]["_anexos"]] == ["anexo"]
+    conteudo = rc.montar_pdf(d, baixar=lambda u: arquivos[u],
+                             prestacao=lambda ids: {"1384831001": ["https://pipefy/prest.pdf"]})
+    assert [a["origem"] for a in d["linhas"][0]["_anexos"]] == ["anexo", "prestacao", "comprovante"]
+    textos = [p.get_text() for p in fitz.open(stream=conteudo, filetype="pdf")]
+    da_sp1 = [t for t in textos if "PAGAMENTO 1  ·  SP 1384831001" in t]
+    assert len(da_sp1) == 3 and "Comprovante de pagamento" in da_sp1[-1], "o comprovante por último"
+    assert any("PAGAMENTO 3  ·  SP 1384831003" in t and "Comprovante de pagamento" in t
+               for t in textos)
+    assert [str(l["id"]) for l in d["sem_anexo"]] == ["1384831003"], \
+        "só com o comprovante continua sem o documento da SP"
+    assert any("sem documento + comprovante" in t for t in textos)
