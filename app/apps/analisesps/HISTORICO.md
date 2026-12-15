@@ -12340,6 +12340,21 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+#### 15/12/2026 — O comprovante de pagamento no relatório completo do lote
+
+- O dono: *"no relatorio do grupo sai o comprovante de pagamento, se houver?"* — não
+  saía (só o anexo da SP, ou o relatório da folha da descrição, e a prestação de contas do
+  Fundo Fixo). Respondido com o custo (1 download a mais por SP paga; o teto de 150 MB
+  de documentos pode deixar algum de fora num lote grande); ele: *"adicione"*.
+- `lote_relatorio_completo.comprovantes_da_sp`: o link da coluna "Comprovante" (em
+  geral Dropbox, que o `baixar_anexo` já baixava) entra como "Comprovante de pagamento",
+  SEMPRE POR ÚLTIMO entre os documentos da SP (a prestação de contas é inserida antes
+  dele). Link igual a um anexo não repete. A coluna vem no `_EXTRAS` (a mesma consulta).
+- "Sem documento" continua sendo sem o documento DA SP: o comprovante sozinho não conta
+  (`_documentos`); na relação, "1 documento(s) + comprovante" / "sem documento +
+  comprovante".
+- Teste: `test_o_COMPROVANTE_DE_PAGAMENTO_entra_depois_dos_anexos`.
+
 - **Publicados em 11/12/2026** (sem migração): o Calendário para quem está preso a uma
   conta e a correção dos 4 testes da ciência da nota. Suíte com banco em UTF-8 e idioma:
   só as falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
