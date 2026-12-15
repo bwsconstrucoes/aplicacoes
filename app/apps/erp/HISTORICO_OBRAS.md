@@ -33,6 +33,29 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 15/12/2026 — a lentidão geral: o pool de conexões (atravessa áreas)
+
+Relato completo em `CONTEXTO.md` › Histórico de decisões. Em uma linha: o
+banco aceita 100 conexões, o uso real é 12 a 18, e o sistema se amarrava em
+**10** — quem não achava linha livre **esperava**, e o sintoma era "tudo
+lento com a máquina tranquila". Passou a **20**, ajustável por
+`ERP_POOL_CONEXOES`. A tela de Saúde ganhou o medidor.
+
+⚠️ **O que ficou PENDENTE e é de outras áreas** — os três textos foram
+entregues ao dono para despachar: a busca das Solicitações (Análise de SPs,
+até 8 varreduras por busca), o `/app/api/eu` e dois índices faltando (Ponto),
+e 1,5 milhão de inserções uma a uma (Painel OMIE).
+
+⚑ **E o que é NOSSO e ficou de fora por decisão dele:** `pagina_diario_papel`
+leva **44,6 s em média** (pior 73,3 s), e as quatro rotas do diário somam 16
+minutos de servidor em 7 dias. Ele: *"a impressão do diário não é algo feito
+com tanta frequência, então a gente pode focar logo nos outros"* — são 8
+impressões em 7 dias. **Fica anotado para quando as outras áreas estiverem
+resolvidas.** O peso está na impressão COM FOTOS: o relatório em si já foi
+otimizado em 07/12 (de 783 idas ao banco para 19), e estes números são de
+depois disso.
+
+
 ### 09/12/2026 — ⚠️ ABRIR UM PROJETO E SALVAR ESVAZIAVA O PROJETO
 
 Ele: *"não consigo remover uma obra de um projeto."* A queixa era o sintoma

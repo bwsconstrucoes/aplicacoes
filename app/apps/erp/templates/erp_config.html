@@ -2307,6 +2307,10 @@ async function carregarSaude(){
   try {
     const d = await api("/erp/api/saude?dias=" + (els("sa-dias").value || 7));
     const m = d.memoria, t = d.telas, b = d.banco, a = d.anexos;
+    {# ⚑ AS LINHAS COM O BANCO (15/12/2026). "Tudo lento e a máquina
+       tranquila" é fila por linha de banco, não falta de força — e não dava
+       para ver isso sem entrar no painel do Render. #}
+    const c = d.conexoes || {};
 
     const v = d.versao || {};
     els("sa-versao").innerHTML =
@@ -2341,6 +2345,15 @@ async function carregarSaude(){
         <div class="kpi-rotulo">Erros</div>
         <div class="kpi-valor">${t.erros}</div>
         <div class="kpi-sub">telas que falharam</div></div>
+      <div class="kpi estatico ${
+          c.reservadas && c.ocupadas >= c.reservadas * 0.8 ? "vermelho"
+          : c.reservadas && c.ocupadas >= c.reservadas * 0.5 ? "ambar" : "verde"}">
+        <div class="kpi-rotulo">Linhas com o banco</div>
+        <div class="kpi-valor">${c.ocupadas === null || c.ocupadas === undefined
+          ? "—" : c.ocupadas + " de " + (c.reservadas ?? "—")}</div>
+        <div class="kpi-sub">${c.em_uso_no_banco != null && c.teto_do_banco
+          ? c.em_uso_no_banco + " abertas no banco, de " + c.teto_do_banco + " do plano"
+          : "ocupadas agora"}</div></div>
       <div class="kpi estatico roxo"><div class="kpi-rotulo">Banco</div>
         <div class="kpi-valor">${numero(b.total_mb)} MB</div>
         <div class="kpi-sub">${a.mb_no_banco} MB são documentos</div></div>
