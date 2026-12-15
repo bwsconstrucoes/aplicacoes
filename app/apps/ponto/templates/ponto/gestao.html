@@ -1404,9 +1404,11 @@
   <div class="cartao-cab"><h3>Escalas de trabalho</h3>
     {% if pode.configurar_ponto %}<button class="btn" id="c-nova-escala" type="button">+ Nova escala</button>{% endif %}</div>
   <div id="c-escalas">carregando…</div>
+  <div id="c-trocas-escala"></div>
   <div class="cartao-dica">A escala é o modelo de horário. Cada pessoa recebe
     uma escala a partir de uma data (em Pessoas). Mudar uma escala aqui vale para
-    todos que estão nela; trocar a escala de uma pessoa não muda o passado dela.</div>
+    todos que estão nela, <b>inclusive nos dias já passados</b>; trocar a escala de uma pessoa (ou programar a troca
+    acima) não muda o passado dela.</div>
 </div>
 
 <div class="cartao" data-secao-card="jornada">
@@ -8570,7 +8572,8 @@ async function carregarEscalas() {
       <td class="dados direita">${String(e.horas_semanais ?? "—").replace(".", ",")}${e.tipo === "CICLO_12X36" ? " <small>em média</small>" : ""}</td>
       <td class="dados direita">${e.pessoas ?? "—"}</td>
       <td>${e.ativo ? `<span class="selo aprovado">ativa</span>` : `<span class="selo outro">inativa</span>`}</td>
-      <td>${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-editar-escala="${e.id}">editar</button>` : ""}</td>
+      <td style="white-space:nowrap">${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-editar-escala="${e.id}">editar</button>
+        · <button class="link-btn" type="button" data-duplicar-escala="${e.id}" title="Uma escala nova a partir desta — para mudar o horário só daqui para frente">duplicar</button>` : ""}</td>
     </tr>`).join("")}</tbody></table>`
     : `<div class="cartao-dica">Nenhuma escala cadastrada. Sem escala o espelho não sabe o
         que era previsto — comece por aqui.</div>`);
@@ -8584,6 +8587,102 @@ async function carregarEscalas() {
   });
   els("c-escalas").querySelectorAll("[data-editar-escala]").forEach(b =>
     b.addEventListener("click", () => abrirEscala(ESCALAS.find(e => e.id === Number(b.dataset.editarEscala)))));
+  els("c-escalas").querySelectorAll("[data-duplicar-escala]").forEach(b =>
+    b.addEventListener("click", () => abrirEscala(ESCALAS.find(e => e.id === Number(b.dataset.duplicarEscala)), {copia: true})));
+  carregarTrocasDeEscala();
+}
+
+// ⚑ A TROCA DE ESCALA PROGRAMADA (15/12/2026, a redução da jornada — EC 141/2026). O dono: "as escalas já cadastradas,
+// a gente vai fazer uma espécie de migração delas a partir de uma determinada data (…) pode ser que isso não aconteça
+// amanhã, aí por isso que eu quero essa data de ativação, a gente poder ligar ou desligar ela."
+async function carregarTrocasDeEscala() {
+  const alvo = els("c-trocas-escala");
+  if (!alvo) return;
+  let trocas;
+  try { trocas = (await api("/erp/api/ponto/escalas/trocas")).trocas; }
+  catch (e) { erroNoCartao("c-trocas-escala", e); return; }
+  const horas = h => h == null ? "" : ` <small style="display:inline">(${String(h).replace(".", ",")} h/sem.)</small>`;
+  alvo.innerHTML = `<h4 style="margin:18px 0 6px">🔁 Trocas de escala programadas</h4>
+    <div class="cartao-dica" style="margin-bottom:8px">Para mudar o horário <b>daqui para frente</b> sem mexer no passado:
+      crie a escala nova (use <b>duplicar</b> na escala atual e ajuste o horário) e programe a troca. Ela nasce
+      <b>desligada</b>; ao <b>ligar</b>, todo mundo que está na escala antiga passa para a nova a partir da data. Dá para
+      desligar (todos voltam para a antiga), mudar a data e ligar de novo.</div>
+    ${trocas.length ? `<table><thead><tr><th class="sem-ordem">De</th><th class="sem-ordem">Para</th>
+        <th class="sem-ordem">A partir de</th><th class="sem-ordem">Situação</th><th class="sem-ordem"></th></tr></thead><tbody>
+      ${trocas.map(t => `<tr>
+        <td><b>${escapar(t.origem)}</b>${horas(t.horas_origem)}</td>
+        <td><b>${escapar(t.destino)}</b>${horas(t.horas_destino)}</td>
+        <td class="dados">${escapar(dataBR(t.data))}</td>
+        <td>${t.ativa ? `<span class="selo aprovado">ligada</span> <small>${t.aplicadas_agora} pessoa(s) na escala nova${t.faltam
+              ? ` · <b>${t.faltam} ainda na antiga</b> (entraram depois) — ligue de novo para incluir` : ""}</small>`
+            : `<span class="selo outro">desligada</span> <small>${t.faltam == null ? "" : `${t.faltam} pessoa(s) mudariam`}</small>`}
+          ${(t.de_fora || []).length ? `<small style="color:var(--ambar)">fora: ${escapar(t.de_fora.join(", "))} — já têm outra troca de escala nesse dia</small>` : ""}</td>
+        <td style="white-space:nowrap">${PODE_CONFIGURAR ? (t.ativa
+            ? `${t.faltam ? `<button class="link-btn" type="button" data-troca="${t.id}" data-acao="ligar">ligar de novo</button> · ` : ""}<button class="link-btn" type="button" data-troca="${t.id}" data-acao="desligar">desligar</button>`
+            : `<button class="btn" type="button" data-troca="${t.id}" data-acao="ligar">Ligar</button>
+               <button class="link-btn" type="button" data-troca="${t.id}" data-acao="data">mudar a data</button> ·
+               <button class="link-btn" type="button" data-troca="${t.id}" data-acao="apagar">apagar</button>`) : ""}</td>
+      </tr>`).join("")}</tbody></table>` : ""}
+    ${PODE_CONFIGURAR ? `<p style="margin:8px 0 0"><button class="btn secundario" type="button" id="c-troca-nova">＋ Programar troca de escala…</button></p>` : ""}
+    <div id="c-trocas-msg"></div>`;
+  const nova = els("c-troca-nova");
+  if (nova) nova.addEventListener("click", novaTrocaDeEscala);
+  alvo.querySelectorAll("[data-troca]").forEach(b => b.addEventListener("click", () =>
+    acaoNaTrocaDeEscala(trocas.find(t => t.id === Number(b.dataset.troca)), b.dataset.acao)));
+}
+
+async function novaTrocaDeEscala() {
+  const semanais = (ESCALAS || []).filter(e => e.tipo !== "CICLO_12X36");
+  const ops = lista => lista.map(e => ({valor: String(e.id), rotulo: escapar(`${e.nome} — ${String(e.horas_semanais).replace(".", ",")} h/sem. · ${e.pessoas} pessoa(s)`)}));
+  const amanha = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const r = await perguntar({titulo: "Programar troca de escala",
+    aviso: "Quem está na escala de hoje passa para a escala nova a partir da data. A troca nasce <b>desligada</b>: " +
+           "nada muda até você apertar <b>Ligar</b>. A escala nova precisa existir antes (use <b>duplicar</b>).",
+    campos: [{nome: "origem_id", rotulo: "Quem está na escala", tipo: "select", largura: 6, opcoes: ops(semanais.filter(e => e.pessoas))},
+             {nome: "destino_id", rotulo: "Passa para a escala", tipo: "select", largura: 6, opcoes: ops(semanais.filter(e => e.ativo))},
+             {nome: "data", rotulo: "A partir de", tipo: "date", obrigatorio: true, largura: 3, valor: amanha}],
+    textoOk: "Programar (desligada)"});
+  if (!r) return;
+  try {
+    await postar("/erp/api/ponto/escalas/trocas", {origem_id: Number(r.origem_id), destino_id: Number(r.destino_id), data: r.data});
+    await carregarTrocasDeEscala();
+    aviso("c-trocas-msg", "Troca programada — ainda desligada. Confira e aperte Ligar quando for a hora.", "ok");
+  } catch (e) { falhou(e, "c-trocas-msg"); }
+}
+
+async function acaoNaTrocaDeEscala(t, acao) {
+  if (!t) return;
+  const url = `/erp/api/ponto/escalas/trocas/${t.id}/${acao}`;
+  let corpo = {};
+  if (acao === "data") {
+    const r = await perguntar({titulo: "Mudar a data da troca", campos: [{nome: "data", rotulo: "A partir de", tipo: "date",
+      obrigatorio: true, largura: 3, valor: t.data}], textoOk: "Mudar"});
+    if (!r) return;
+    corpo = {data: r.data};
+  } else if (acao === "ligar") {
+    const r = await perguntar({titulo: `Ligar a troca — ${t.origem} → ${t.destino}`,
+      aviso: `<b>${t.faltam ?? "?"} pessoa(s)</b> passam para <b>${escapar(t.destino)}</b> a partir de <b>${escapar(dataBR(t.data))}</b>. ` +
+             "O espelho delas, dali em diante, passa a ser julgado pelo horário novo. Antes da data, nada muda. Dá para desligar depois.",
+      textoOk: "Ligar"});
+    if (!r) return;
+  } else if (acao === "desligar") {
+    const r = await perguntar({titulo: `Desligar a troca — ${t.origem} → ${t.destino}`,
+      aviso: `As <b>${t.aplicadas_agora}</b> pessoa(s) voltam para <b>${escapar(t.origem)}</b> a partir de ${escapar(dataBR(t.data))}. ` +
+             "Só sai o que esta troca gravou; troca de escala feita à mão não é tocada.", textoOk: "Desligar"});
+    if (!r) return;
+  } else if (acao === "apagar") {
+    const r = await perguntar({titulo: "Apagar a troca programada", aviso: "Ela está desligada; apagar só tira da lista.", textoOk: "Apagar"});
+    if (!r) return;
+  }
+  try {
+    const d = await postar(url, corpo);
+    await carregarEscalas(); await carregarEscalasDasPessoas();
+    const msg = acao === "ligar" ? `Ligada: ${d.aplicadas} pessoa(s) passaram para a escala nova.` +
+        ((d.de_fora || []).length ? ` Ficaram de fora (já têm outra troca nesse dia): ${d.de_fora.join(", ")}.` : "")
+      : acao === "desligar" ? `Desligada: ${d.voltaram} pessoa(s) voltaram para a escala antiga.`
+      : acao === "data" ? "Data mudada." : "Troca apagada.";
+    aviso("c-trocas-msg", escapar(msg), "ok");
+  } catch (e) { falhou(e, "c-trocas-msg"); }
 }
 
 function linhaDoDia(i, periodos) {
@@ -8597,11 +8696,12 @@ function linhaDoDia(i, periodos) {
     <td><button class="link-btn" type="button" data-limpar-dia="${i}" title="Dia de descanso">descanso</button></td></tr>`;
 }
 
-function abrirEscala(e) {
-  ESCALA_ABERTA = e || null;
+function abrirEscala(e, {copia = false} = {}) {
+  ESCALA_ABERTA = copia ? null : (e || null);
   els("esc-msg").innerHTML = "";
-  els("esc-titulo").textContent = e ? `Editar escala — ${e.nome}` : "Nova escala";
-  els("esc-nome").value = e ? e.nome : "";
+  els("esc-titulo").textContent = copia ? `Nova escala — a partir de ${e.nome}` : e ? `Editar escala — ${e.nome}` : "Nova escala";
+  els("esc-nome").value = copia ? `${e.nome} (nova)` : e ? e.nome : "";
+  if (copia) aviso("esc-msg", "Ajuste o horário e o nome e salve. Depois, programe a troca de escala para passar as pessoas para ela a partir de uma data.", "info");
   els("esc-tipo").value = e ? e.tipo : "SEMANAL";
   els("esc-desc").value = e ? (e.descricao || "") : "";
   els("esc-ativo").checked = e ? !!e.ativo : true;
@@ -8673,6 +8773,18 @@ async function salvarEscala() {
     corpo.ciclo_entrada = els("esc-ciclo-entrada").value;
     corpo.ciclo_saida = els("esc-ciclo-saida").value;
     if (!corpo.ciclo_entrada || !corpo.ciclo_saida) { aviso("esc-msg", "Diga a hora de entrada e de saída do turno.", "erro"); return; }
+  }
+  // ⚑ (15/12/2026) mudar o HORÁRIO de uma escala com gente refaz o passado de todos: avisar e oferecer o caminho certo
+  const mudouHorario = ESCALA_ABERTA && (tipo !== ESCALA_ABERTA.tipo
+    || (tipo === "SEMANAL" ? JSON.stringify(corpo.semana) !== JSON.stringify(ESCALA_ABERTA.semana || {})
+        : corpo.ciclo_entrada !== (ESCALA_ABERTA.ciclo_entrada || "").slice(0, 5) || corpo.ciclo_saida !== (ESCALA_ABERTA.ciclo_saida || "").slice(0, 5)));
+  if (mudouHorario && ESCALA_ABERTA.pessoas) {
+    const ok = await perguntar({titulo: "Mudar o horário desta escala?",
+      aviso: `<b>${ESCALA_ABERTA.pessoas} pessoa(s)</b> estão nesta escala. Mudar o horário aqui muda também os <b>dias já passados</b> ` +
+             "delas (o espelho, as faltas e as horas extras do período em aberto são refeitos pelo horário novo).<br>" +
+             "Para mudar <b>só daqui para frente</b>, cancele, use <b>duplicar</b> na lista e programe a troca de escala.",
+      textoOk: "Mudar mesmo assim"});
+    if (!ok) return;
   }
   const b = els("esc-salvar");
   b.disabled = true;

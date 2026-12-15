@@ -4,6 +4,43 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026, 12h20 (Fortaleza) — PUBLICADO: troca de escala programada (com o "pode" do dono, "após as 12:20"; `main` em `8b2a0624`) — SEM MIGRAÇÃO
+
+Suíte inteira com banco de verdade RC=0 antes; `main` não tinha andado desde `76102604`;
+a aplicação sobe com os 19 blueprints. Nada a apertar no banco por causa desta entrega.
+
+**Pendente com o dono:** fazer a troca para 16/12 (duplicar a escala de 44 h → seg–qui
+7h–16h30, sex 7h–16h = 42h00 → programar a troca a partir de 16/12 → Ligar), para cada
+escala de 44 h e para as que têm sábado. E, da publicação das 09h47, apertar "Aplicar
+atualizações do ponto" (migração 029), senão o WhatsApp do aviso de batida em atestado
+não sai. A 12x36 fica como está até 15/12/2027 (média de 42 h); o ajuste de 2027 é decisão
+dele (folga extra a cada 6 semanas, plantão menor, convenção ou pagar a diferença).
+
+
+## 15/12/2026 (2) — A troca de escala programada (a redução da jornada, EC 141/2026) — SEM MIGRAÇÃO
+
+O dono, na véspera: *"amanhã é 16 e com a nova legislação em relação à carga horária (…) o pessoal das escalas de
+produção, que atualmente trabalham de 7 às 17, vão passar a trabalhar de 7 às 16h30 a partir de amanhã (…) as escalas
+já cadastradas, a gente vai fazer uma espécie de migração delas a partir de uma determinada data (…) pode ser que isso
+não aconteça amanhã, aí por isso que eu quero essa data de ativação, a gente poder ligar ou desligar ela."*
+A lei (Emenda Constitucional 141/2026, promulgada em 16/10/2026): 42 h por semana a partir de 16/12/2026 e 40 h a
+partir de 16/12/2027, sem redução de salário.
+
+- **A ARMADILHA, e por que a escala antiga não se edita:** a escala vale para o passado e para o futuro. Trocar o
+  horário da "7h–17h" refaria os dias JÁ VIVIDOS de todo mundo nela (a meia hora trabalhada a mais viraria extra, ou
+  o contrário). Agora, ao editar o horário de uma escala com gente, a tela PERGUNTA antes e aponta o caminho certo.
+- **O caminho certo, em Ponto › Configuração › Escalas:** "duplicar" a escala atual (nasce "… (nova)", com o mesmo
+  horário, para só ajustar), e "＋ Programar troca de escala…": de qual escala, para qual, a partir de que dia. Nasce
+  **desligada**. **Ligar** grava a escala nova em cada pessoa que, na data, está na antiga (o mesmo registro da troca
+  feita à mão; quem segue a escala padrão entra também, se a padrão é a antiga); **desligar** apaga só o que a troca
+  gravou e todos voltam; desligada, muda-se a data ou apaga-se. Ligar de novo uma troca ligada só alcança quem entrou
+  na escala antiga depois. Quem já tem outra troca marcada para o MESMO dia fica de fora, com o nome na lista. Só entre
+  escalas semanais; mês fechado não muda. Na lista de pessoas aparece "a partir de 16/12/2026: Obra 42h".
+- Guardada em `ponto.parametros` ("escalas.trocas_programadas"); o registro de cada pessoa leva a marca
+  "TROCA PROGRAMADA nº N" em `definido_por`. Código: `core/trocas_de_escala.py`; rotas `/erp/api/ponto/escalas/trocas`.
+- Testes: `test_ponto_troca_de_escala_banco.py` (3). Conferido no navegador: duplicar, programar, ligar, a lista de
+  pessoas com a troca futura, e o aviso ao editar o horário de escala com gente.
+
 ## 15/12/2026, 09h47 (Fortaleza) — PUBLICADO: aviso de quem bate de atestado, "voltou antes" e a comparação do CID
 
 Com o "pode" do dono ("faz a comparação de CID também e pode publicar ao atualizar tudo"); suíte inteira com banco,
