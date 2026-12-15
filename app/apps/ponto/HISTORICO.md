@@ -4,6 +4,13 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026, 12h45 (Fortaleza) — PUBLICADO: a lentidão no pico (com o "pode" do dono; `main` em `57adea00`) — MIGRAÇÃO 030
+
+Suíte inteira com banco de verdade RC=0; `main` não tinha andado. **Pendente com o dono:** apertar
+"Aplicar atualizações do ponto" FORA do pico (os índices travam a gravação de batidas por segundos).
+Conferir amanhã no Top Queries do Render se as duas consultas do tablet e a do `information_schema` caíram.
+
+
 ## 15/12/2026 (3) — A lentidão no pico do almoço: quatro consertos e um alarme falso — MIGRAÇÃO 030
 
 **De onde veio:** o chat de Obras mandou o log do Render de 15/12 às 12h04 e o Top Queries do banco
