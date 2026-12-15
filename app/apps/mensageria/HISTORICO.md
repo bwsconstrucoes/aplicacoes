@@ -7,6 +7,12 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 15/12/2026 — (feito pelo chat do Ponto) tipo novo no catálogo: "Batida de quem está de atestado"
+
+Só uma entrada no `CATALOGO` (`ponto.batida_em_abono`, política WhatsApp): o aviso ao responsável da obra e ao DP
+quando alguém de atestado bate o ponto. Nada mais da mensageria mudou. Detalhes em `app/apps/ponto/HISTORICO.md`,
+15/12/2026.
+
 ## 13/12/2026 (tarde) — o Z-API FICA; a ponte é para os OUTROS números, um por área; ver por número
 
 **O que ele decidiu, com as palavras dele:**

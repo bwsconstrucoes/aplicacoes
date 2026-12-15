@@ -4067,3 +4067,20 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 
 - "Quanto o parceiro pagou pela antiga conta Distribuição do OMIE?" — a Distribuição não foi ligada
   ao ERP, por decisão do dono ("o que ficou para trás ficou"). A resposta está só no OMIE.
+
+
+## Ponto: quem bate estando de atestado (15/12/2026)
+
+- "Quem bateu o ponto estando de atestado este mês?" → os dias "Abonado" com o aviso "bateu em dia abonado" no
+  espelho (alerta `BATIDA_EM_DIA_ABONADO`). ⚠️ **"de atestado"** aqui inclui afastamento, licença e férias aprovados;
+  a declaração de comparecimento fica de fora (é de horas). ⚠️ Muda conforme quem pergunta (escopo por obra).
+- "O responsável da obra e o DP foram avisados de que o João bateu de atestado?" → a fila de mensagens do ponto,
+  tipo `ABONADO` (uma por atestado e por destinatário), e a tela Mensagens (tipo "Batida de quem está de atestado").
+- "O atestado do João foi encerrado antes? Quem encerrou e por quê?" → as alterações do pedido, campo "período"
+  ("de 07/12 a 15/12 para 07/12 a 08/12 (voltou em 09/12)"), com nome e motivo.
+- "Em que dia a pessoa voltou a bater dentro do atestado?" → a primeira batida do período (aparece no próprio pedido).
+- **Ainda não sabe:** se a pessoa tinha liberação do médico do trabalho — isso só aparece se o DP escreveu no motivo.
+- "Esse afastamento que o sistema abriu sozinho é mesmo do INSS?" → a descrição do pedido traz a "COMPARAÇÃO DO
+  CID": se os atestados somados são da mesma doença, de doenças diferentes ou se falta CID. ⚠️ **"mesma doença"** aqui
+  é a mesma categoria do CID; lesão e causa externa (S, T, V–Y) contam como um acidente só. Quem decide é o DP.
+- **Ainda não sabe:** se o acidente foi no trajeto ou em serviço (muda para acidente de trabalho) — só a pessoa diz.

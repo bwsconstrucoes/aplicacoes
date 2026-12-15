@@ -34,7 +34,7 @@ import os
 from flask import Response, g, jsonify, render_template, request, send_from_directory, session
 
 from . import auth, db, horario
-from .core import (apuracao, banco, cadastros, competencias, dispositivos, envios, escalas, espelho, forma_de_bater,
+from .core import (apuracao, banco, batida_em_abono, cadastros, competencias, dispositivos, envios, escalas, espelho, forma_de_bater,
                    fotos, marcacoes, acesso, ocorrencias, papeis, portal_do_erp, qr, recusas,
                    sem_internet)
 from .core.ocorrencias import Quem
@@ -761,8 +761,12 @@ def app_api_bater():
             camera_travada=bool(d.get("camera_travada")))
         comprovante = _comprovante(conn, marcacao["id"])
     fotos.disparar_envio()
+    # quem está de atestado e bateu (15/12/2026): a batida já está gravada; a tela avisa e a obra e o DP recebem
+    # o WhatsApp (core/batida_em_abono.py). Nunca derruba a resposta.
+    abono = batida_em_abono.avisar_sem_derrubar(marcacao["id"]) if not repetida else None
     return _ok(repetida=repetida, comprovante=comprovante,
-               status=marcacao["status"], motivo_analise=marcacao.get("motivo_analise")), \
+               status=marcacao["status"], motivo_analise=marcacao.get("motivo_analise"),
+               aviso_abono=(abono or {}).get("aviso")), \
         (200 if repetida else 201)
 
 
@@ -904,6 +908,8 @@ def app_api_tablet_bater_sem_internet():
             device_token=request.headers.get(auth.CABECALHO_TOKEN, ""), ip=auth.ip_de_quem_chama())
         comprovante = _comprovante(conn, marcacao["id"])
     fotos.disparar_envio()
+    if not ja_existia:          # a batida guardada sem internet também avisa a obra e o DP (15/12/2026)
+        batida_em_abono.avisar_sem_derrubar(marcacao["id"])
     return _ok(ja_existia=ja_existia, comprovante=comprovante, status=marcacao["status"],
                motivo_analise=marcacao.get("motivo_analise")), (200 if ja_existia else 201)
 
