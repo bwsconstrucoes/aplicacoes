@@ -802,6 +802,18 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**15/12/2026 — a tela de Saúde passou a medir HORA A HORA, a ler as consultas
+mais pesadas do banco e a gerar relatório em texto (migração 150).** Pedido
+dele depois de ver a tela num instante de pouco movimento: a média do DIA
+esconde a hora que dói. A tabela `saude_horas` guarda 24 linhas por dia
+(~500 KB/ano) com o movimento e o **pico de conexões** de cada hora; as
+consultas pesadas vêm de `pg_stat_statements` e mostram o sistema inteiro, não
+só o ERP. O relatório sai em texto puro (`/erp/api/saude/relatorio`) porque o
+destino é uma conversa. ⚠️ Achado no caminho: **o servidor roda em UTC**, três
+horas à frente de Fortaleza — a medição por hora sairia deslocada e nenhum
+teste pegaria, porque o número estava certo e o rótulo é que mentia. A saúde
+agora conta as horas e os dias pelo fuso `America/Fortaleza`.
+
 ### 15/12/2026 — as linhas com o banco eram 10, e a trava era NOSSA (atravessa áreas)
 
 O dono mandou o log do Render num pico de almoço. O que ele mostrou:
