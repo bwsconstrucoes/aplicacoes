@@ -963,6 +963,10 @@ def test_ATUALIZAR_SO_A_C_DIARIOS_le_so_ela(monkeypatch):
             return False
         def execute(self, sql, params=()):
             gravado.append((sql, params))
+            # a leitura do que já está gravado (`so_o_que_mudou`, 15/12/2026): nada
+            return type("Cursor", (), {"fetchall": lambda self: [],
+                                       "fetchone": lambda self: None,
+                                       "close": lambda self: None})()
         def executemany(self, sql, linhas):
             gravado.append((sql, list(linhas)))
         def commit(self):

@@ -12343,6 +12343,88 @@ somente Solicitações de uma conta especifica"*.
 - **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+- **Publicados juntos em 15/12/2026** (sem migração): a hora no título do grupo novo, o
+  "Unificar SPs", gravar só o que mudou (SPs e planilhas de apoio), a busca uma vez por
+  clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
+  biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+#### 15/12/2026 — O grupo novo do lote leva a data e a hora
+
+- O dono: *"toda vida que eu enviasse um lote, seja (…) lá da parte de arquivos gerados,
+  seja da parte de solicitações (…) hoje em dia vai só novo lote (…) que fosse novo lote,
+  a data e a hora, igual como vai quando a gente compartilha o lote."*
+- `lote.acrescentar_grupo` (por onde passa TODO grupo que o sistema cria: Enviar ao Lote
+  das Solicitações e das outras telas, Arquivos gerados, Extrair SPs, Unificar SPs) põe
+  " (15/12 às 14:30)" no título — a hora de Brasília, no formato do Compartilhar
+  (`lote.carimbo`). O Compartilhar já tinha a hora no título e passa `com_hora=False`.
+  O grupo do robô do Telegram ("WhatsApp1"…) não passa por aqui e não mudou.
+- A numeração ("Novo Lote 3") continua contando pelo começo do título.
+- Testes: os que conferiam "Novo Lote 1" exato usam uma hora fixa (fixture
+  `_hora_fixa_no_titulo`); novo `test_o_grupo_NOVO_leva_a_DATA_E_A_HORA…`.
+
+#### 15/12/2026 — "Unificar SPs": o botão já existia, com outro nome
+
+- O dono: *"no lote, eu queria um botão que eu pudesse unificar as [SPs] selecionadas num
+  novo lote (…) o que eu selecionar ele vai extrair dos lotes que eu selecionei e criar um
+  novo lote só para aquelas selecionadas."* É EXATAMENTE o "Mover para novo lote" de
+  24/10/2026 (`lote.mover_para_novo_lote`): as marcadas saem dos grupos onde estão, de
+  quantos forem, e vão juntas para um "Novo Lote N" no topo; o grupo que esvazia sai.
+- Em vez de uma segunda porta para a mesma coisa (regra "o que ela SUBSTITUI?" do
+  CLAUDE.md), o botão foi RENOMEADO para **"Unificar SPs"** — o nome dele, que diz o que
+  faz — com a dica nova, e o recado depois do clique ("N SP(s) unificada(s) em …").
+- Visto de passagem, sem mexer: quando um grupo do MEIO esvazia, falta a linha em branco
+  entre os dois vizinhos no texto (`lote._limpar`, comum a todas as limpezas). Os grupos
+  continuam certos — é só espaçamento.
+- Teste: `test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so`.
+
+#### 15/12/2026 — Gravar só o que mudou: as SPs e as planilhas de apoio
+
+- O "Top Queries" do banco de produção, trazido pelo dono junto com a lentidão:
+  (2) `INSERT INTO analisesps.sp_fiscal … ON CONFLICT` — **979.271 chamadas para 582
+  linhas**, 5 min 42 s de banco; (3) `INSERT INTO analisesps.sps` — **285.787 chamadas,
+  42 min 28 s, 9 ms cada**, o maior consumo de escrita da base.
+- (2) **Quem:** `sincronizar_apoios` (de hora em hora no automático) lia a aba inteira da
+  documentação fiscal e mandava as 582 linhas ao banco, UMA POR UMA, toda vez (≈1.700
+  rodadas). O `IS DISTINCT FROM` de 10/09 já impedia a reescrita, não a ida ao banco.
+  Agora `so_o_que_mudou` lê o que está gravado (1 consulta) e só manda o novo ou mudado —
+  em geral nada. O mesmo para as contas da C. Diários.
+- (3) **Quem:** o `_sql_upsert` das SPs não tinha condição — toda SP relida da planilha
+  (carga e sincronização) era REESCRITA inteira, mesmo idêntica, com o texto da IA e
+  todos os índices, deixando uma linha morta a cada vez. Medido: regravar 5 mil SPs iguais
+  = 5 mil reescritas e 5 mil linhas mortas; com o `WHERE (…) IS DISTINCT FROM (…)` agora,
+  ZERO. O `atualizado_em` só anda quando a SP muda (nada o lê). As CHAMADAS continuam
+  (uma por SP lida); o que some é a escrita.
+- **Visto e NÃO mexido:** a lista de obras do rateio (`referencias_rateio`) é apagada e
+  regravada inteira a cada leitura de hora em hora — tabela pequena.
+- Teste: `test_analisesps_grava_so_o_que_mudou.py`. Um teste antigo
+  (`test_ATUALIZAR_SO_A_C_DIARIOS…`) ganhou uma conexão falsa que responde à leitura.
+
+#### 15/12/2026 — A busca das Solicitações varre a tabela uma vez por clique, não quatro
+
+- Diagnóstico do chat de Obras (log do Render de 15/12, 11h57), trazido pelo dono: quatro
+  `GET /analisesps/solicitacoes` com busca por CNPJ presos de 10 a 84 s, segurando 4 das
+  6 linhas de atendimento — e o ponto eletrônico, no mesmo processo, na fila (batida no
+  tablet em 7,3 e 8,8 s).
+- **Conferido no código e MEDIDO** (60 mil SPs no banco de teste, 70% com o texto da IA,
+  1.300 caracteres em média): sem busca, 0,14 s por clique; com busca por CNPJ, 1,35 s —
+  varredura completa da tabela (`LIKE '%…%'` sobre as 10 colunas de `CAMPOS_BUSCA`
+  juntas), repetida 4 vezes (lista, resumo, soma por conta, soma por forma). O texto da IA
+  (`analise_ia`, coluna AL) é ~80% do custo: a mesma busca sem ele, 0,30 s.
+- ⚠️ O "dobro por clique" do diagnóstico NÃO existe: o `_lembrar_filtro` redireciona
+  ANTES de qualquer consulta.
+- **Feito (o resultado não muda):** `consultas._ids_da_busca` faz a varredura UMA vez por
+  pedido e guarda os números achados (no `flask.g`); as quatro consultas usam
+  `id = ANY(...)`. Busca que acha mais de 5.000 (`TETO_DA_BUSCA_GUARDADA`) volta ao jeito
+  antigo. Fora de um pedido, o jeito antigo. Medido: busca por CNPJ de 1,1 s para 0,29 s.
+- **O texto da IA SAIU da busca livre** — decisão do dono no mesmo dia (*"Pode tirar o
+  texto da ia"*): `CAMPOS_BUSCA` sem `analise_ia` (vale para Solicitações, Relatório,
+  Calendário e Documentação Fiscal, que usam a mesma lista). Busca por CNPJ ~0,07 s. Palavra
+  que só está na análise da IA não acha mais; o filtro "Risco de duplicidade" não usa a
+  busca e continua igual. O índice de texto
+  (`pg_trgm`) fica para depois, se ainda doer — exige migração e pesa na sincronização.
+- Teste: `test_analisesps_busca_uma_vez.py` (resultado igual ao antigo em 5 buscas, e uma
+  varredura só).
+
 #### 15/12/2026 — O comprovante de pagamento no relatório completo do lote
 
 - O dono: *"no relatorio do grupo sai o comprovante de pagamento, se houver?"* — não

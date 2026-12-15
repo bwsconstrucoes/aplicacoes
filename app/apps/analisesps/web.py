@@ -7308,7 +7308,7 @@ def tela_lote():
                        (request.form.get("ids") or "").split(",") if i.strip()]
             conteudo = lote.ler(pessoa)["conteudo"]
             conteudo, titulo, quantos = lote.mover_para_novo_lote(conteudo, pedidos)
-            aviso = (f"{quantos} SP(s) foram para \"{titulo}\", no topo do lote."
+            aviso = (f"{quantos} SP(s) unificada(s) em \"{titulo}\", no topo do lote."
                      if quantos else "Nenhuma das SPs marcadas estava no lote.")
         elif acao == "enviar_a_usuario":
             # As marcadas vão para o topo do lote de OUTRA pessoa (03/12/2026) —

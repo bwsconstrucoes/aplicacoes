@@ -38,9 +38,14 @@ MULTIPLAS_NA_CELULA = {"centro_custo"}
 # custa nada e evita descobrir o terceiro em produção.
 SEPARADOR_DE_OBRAS = "[,;/]"
 
-# Os campos varridos pela busca livre. Iguais aos do Streamlit.
+# Os campos varridos pela busca livre. Eram os do Streamlit, com o texto da análise
+# da IA (`analise_ia`, coluna AL) — que SAIU em 15/12/2026, decisão do dono, depois da
+# lentidão em produção (busca por CNPJ presa até 84 s): é o texto mais longo da linha
+# (~1.300 caracteres) e ~80% do custo da busca. Medido com 60 mil SPs: a busca por CNPJ
+# de 0,29 s para ~0,07 s. O que se perde: achar palavra que SÓ está na análise da IA. O
+# filtro "Risco de duplicidade" não usa a busca e continua igual (`SQL_RISCO`).
 CAMPOS_BUSCA = ["id", "credor", "documento", "descricao", "tipo_despesa",
-                "centro_custo", "responsavel", "nf", "pedido", "analise_ia"]
+                "centro_custo", "responsavel", "nf", "pedido"]
 
 # ---------------------------------------------------------------------------
 # Pedaços de SQL que repetem a regra de negócio original
@@ -446,6 +451,59 @@ def condicoes_do_escopo_fiscal(mostrar_canceladas: bool = False):
 # ---------------------------------------------------------------------------
 # Montagem do filtro
 # ---------------------------------------------------------------------------
+def _likes_da_busca(termos, params: list) -> list[str]:
+    """Os pedaços da busca livre: TODOS os termos têm de aparecer em alguma das
+    colunas de `CAMPOS_BUSCA`. Põe os parâmetros em `params`."""
+    alvo = " || ' ' || ".join(f"lower(coalesce({c},''))" for c in CAMPOS_BUSCA)
+    onde = []
+    for termo in termos:
+        onde.append(f"({alvo}) LIKE ?")
+        params.append(f"%{_como_texto_literal(termo)}%")
+    return onde
+
+
+# ⚑ A BUSCA LIVRE VARRE A TABELA INTEIRA, e a tela das Solicitações fazia isso QUATRO
+# vezes por clique (a lista, o resumo e as duas somas, todos com o mesmo filtro).
+# Log de produção de 15/12/2026, visto pelo chat de Obras: quatro pedidos da tela
+# presos de 10 a 84 s com uma busca por CNPJ, ocupando 4 das 6 linhas de atendimento
+# — e o ponto eletrônico, no mesmo processo, ficou na fila (batida em 7 a 9 s).
+# Medido aqui com 60 mil SPs: a busca custava 1,35 s por clique (0,14 s sem ela).
+#
+# Agora a varredura roda UMA vez por pedido e guarda os números das SPs achadas; as
+# quatro consultas usam `id = ANY(...)`. O resultado é o MESMO (os outros filtros e o
+# recorte de conta continuam aplicados por cima). Busca que acha muita coisa
+# (mais de `TETO_DA_BUSCA_GUARDADA`) volta ao jeito antigo — lista enorme de números
+# não compensa. Fora de um pedido (sincronização, testes de SQL), o jeito antigo.
+TETO_DA_BUSCA_GUARDADA = 5000
+
+
+def _ids_da_busca(termos) -> list | None:
+    """Os números das SPs que casam com a busca, guardados durante o pedido; None
+    quando não vale guardar (fora de um pedido, muitos achados, erro)."""
+    from flask import g, has_request_context
+    if not termos or not has_request_context():
+        return None
+    guardadas = getattr(g, "_analisesps_buscas", None)
+    if guardadas is None:
+        guardadas = g._analisesps_buscas = {}
+    if termos in guardadas:
+        return guardadas[termos]
+    from .db import consultar
+    params: list = []
+    onde = _likes_da_busca(termos, params)
+    try:
+        ids = [l[0] for l in consultar(
+            "SELECT id FROM analisesps.sps WHERE " + " AND ".join(onde)
+            + f" LIMIT {TETO_DA_BUSCA_GUARDADA + 1}", tuple(params))]
+    except Exception:  # noqa: BLE001 — sem guardar, a busca segue do jeito antigo
+        logger.exception("Análise de SPs: não guardei a busca; sigo varrendo por consulta")
+        ids = None
+    if ids is not None and len(ids) > TETO_DA_BUSCA_GUARDADA:
+        ids = None
+    guardadas[termos] = ids
+    return ids
+
+
 def _como_texto_literal(termo: str) -> str:
     """Prepara um termo digitado para entrar num LIKE, sem virar curinga.
 
@@ -475,10 +533,14 @@ def _condicoes(f: dict) -> tuple[list[str], list]:
     # Busca livre: termos separados por vírgula, TODOS têm de aparecer.
     busca = str(f.get("busca") or "").strip()
     if busca:
-        alvo = " || ' ' || ".join(f"lower(coalesce({c},''))" for c in CAMPOS_BUSCA)
-        for termo in [t.strip().lower() for t in busca.split(",") if t.strip()]:
-            onde.append(f"({alvo}) LIKE ?")
-            params.append(f"%{_como_texto_literal(termo)}%")
+        termos = tuple(t.strip().lower() for t in busca.split(",") if t.strip())
+        achados = _ids_da_busca(termos)
+        if achados is not None:
+            # ⚑ A VARREDURA UMA VEZ SÓ POR CLIQUE (15/12/2026) — ver `_ids_da_busca`.
+            onde.append("id = ANY(?)")
+            params.append(list(achados))
+        else:
+            onde.extend(_likes_da_busca(termos, params))
 
     # Listas de seleção simples.
     for campo, coluna in (("status_pgt", "status_pgt"),

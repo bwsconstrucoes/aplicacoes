@@ -27,6 +27,14 @@ SENHA_OPERADOR = "operador-de-teste"
 SENHA_CONSULTA = "consulta-de-teste"
 
 
+
+@pytest.fixture(autouse=True)
+def _hora_fixa_no_titulo(monkeypatch):
+    """Desde 15/12/2026 o grupo que o sistema cria leva a data e a hora no título
+    ("Novo Lote 1 (01/01 às 08:00)"). Aqui, uma hora conhecida."""
+    from app.apps.analisesps import lote as _lote
+    monkeypatch.setattr(_lote, "carimbo", lambda: "01/01 às 08:00")
+
 def linha_falsa(sp_id="1234567890", **campos):
     base = {
         "id": sp_id,
@@ -1580,12 +1588,29 @@ def test_MOVER_PARA_NOVO_LOTE_pela_tela(app_lote, monkeypatch):
         "conteudo": "Grupo\n1000000001 1000000002", "salvo_por": None, "salvo_em": None})
     monkeypatch.setattr(lote, "salvar", lambda c, quem="", pessoa="": salvos.append(c))
     cliente = como(app_lote, SENHA_OPERADOR)
-    assert 'id="ba-mover-lote"' in cliente.get("/analisesps/lote").get_data(as_text=True)
+    tela = cliente.get("/analisesps/lote").get_data(as_text=True)
+    assert 'id="ba-mover-lote"' in tela
+    assert "Unificar SPs</button>" in tela, "o nome que o dono pediu (15/12/2026)"
     resposta = cliente.post("/analisesps/lote", data={
         "acao": "mover_novo_lote", "ids": "1000000002"},
         follow_redirects=True).get_data(as_text=True)
-    assert salvos[-1] == "Novo Lote 1\n1000000002\n\nGrupo\n1000000001"
-    assert "1 SP(s) foram para" in resposta
+    assert salvos[-1] == "Novo Lote 1 (01/01 às 08:00)\n1000000002\n\nGrupo\n1000000001"
+    assert "1 SP(s) unificada(s) em" in resposta
+
+
+def test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so():
+    """15/12/2026: *"o que eu selecionar ele vai extrair dos lotes que eu selecionei e
+    criar um novo lote só para aquelas selecionadas."* O grupo que esvazia sai."""
+    from app.apps.analisesps import lote
+    texto = ("Pagar hoje\n1000000001\n1000000002\n\nWhatsApp1\n1000000003\n\n"
+             "Aguardando\n1000000004\n1000000005")
+    novo, titulo, quantos = lote.mover_para_novo_lote(
+        texto, ["1000000002", "1000000003", "1000000005"])
+    assert quantos == 3 and titulo == "Novo Lote 1 (01/01 às 08:00)"
+    assert [(g["titulo"], g["ids"]) for g in lote.separar_grupos(novo)] == [
+        ("Novo Lote 1 (01/01 às 08:00)", ["1000000002", "1000000003", "1000000005"]),
+        ("Pagar hoje", ["1000000001"]),
+        ("Aguardando", ["1000000004"])], "o WhatsApp1, que esvaziou, saiu"
 
 
 def test_ORGANIZAR_POR_CONTA_pela_tela(app_lote, monkeypatch):
