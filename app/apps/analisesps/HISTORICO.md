@@ -12343,6 +12343,20 @@ somente Solicitações de uma conta especifica"*.
 - **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 15/12/2026 — O grupo novo do lote leva a data e a hora
+
+- O dono: *"toda vida que eu enviasse um lote, seja (…) lá da parte de arquivos gerados,
+  seja da parte de solicitações (…) hoje em dia vai só novo lote (…) que fosse novo lote,
+  a data e a hora, igual como vai quando a gente compartilha o lote."*
+- `lote.acrescentar_grupo` (por onde passa TODO grupo que o sistema cria: Enviar ao Lote
+  das Solicitações e das outras telas, Arquivos gerados, Extrair SPs, Unificar SPs) põe
+  " (15/12 às 14:30)" no título — a hora de Brasília, no formato do Compartilhar
+  (`lote.carimbo`). O Compartilhar já tinha a hora no título e passa `com_hora=False`.
+  O grupo do robô do Telegram ("WhatsApp1"…) não passa por aqui e não mudou.
+- A numeração ("Novo Lote 3") continua contando pelo começo do título.
+- Testes: os que conferiam "Novo Lote 1" exato usam uma hora fixa (fixture
+  `_hora_fixa_no_titulo`); novo `test_o_grupo_NOVO_leva_a_DATA_E_A_HORA…`.
+
 #### 15/12/2026 — "Unificar SPs": o botão já existia, com outro nome
 
 - O dono: *"no lote, eu queria um botão que eu pudesse unificar as [SPs] selecionadas num

@@ -27,6 +27,14 @@ SENHA_OPERADOR = "operador-de-teste"
 SENHA_CONSULTA = "consulta-de-teste"
 
 
+
+@pytest.fixture(autouse=True)
+def _hora_fixa_no_titulo(monkeypatch):
+    """Desde 15/12/2026 o grupo que o sistema cria leva a data e a hora no título
+    ("Novo Lote 1 (01/01 às 08:00)"). Aqui, uma hora conhecida."""
+    from app.apps.analisesps import lote as _lote
+    monkeypatch.setattr(_lote, "carimbo", lambda: "01/01 às 08:00")
+
 def linha_falsa(sp_id="1234567890", **campos):
     base = {
         "id": sp_id,
@@ -1586,7 +1594,7 @@ def test_MOVER_PARA_NOVO_LOTE_pela_tela(app_lote, monkeypatch):
     resposta = cliente.post("/analisesps/lote", data={
         "acao": "mover_novo_lote", "ids": "1000000002"},
         follow_redirects=True).get_data(as_text=True)
-    assert salvos[-1] == "Novo Lote 1\n1000000002\n\nGrupo\n1000000001"
+    assert salvos[-1] == "Novo Lote 1 (01/01 às 08:00)\n1000000002\n\nGrupo\n1000000001"
     assert "1 SP(s) unificada(s) em" in resposta
 
 
@@ -1598,9 +1606,9 @@ def test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so():
              "Aguardando\n1000000004\n1000000005")
     novo, titulo, quantos = lote.mover_para_novo_lote(
         texto, ["1000000002", "1000000003", "1000000005"])
-    assert quantos == 3 and titulo == "Novo Lote 1"
+    assert quantos == 3 and titulo == "Novo Lote 1 (01/01 às 08:00)"
     assert [(g["titulo"], g["ids"]) for g in lote.separar_grupos(novo)] == [
-        ("Novo Lote 1", ["1000000002", "1000000003", "1000000005"]),
+        ("Novo Lote 1 (01/01 às 08:00)", ["1000000002", "1000000003", "1000000005"]),
         ("Pagar hoje", ["1000000001"]),
         ("Aguardando", ["1000000004"])], "o WhatsApp1, que esvaziou, saiu"
 
