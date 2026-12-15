@@ -59,8 +59,34 @@ TIPOS_DE_IMAGEM = ("image/jpeg", "image/png", "image/webp", "image/heic",
 
 # O maior lado da foto DENTRO DO PAPEL. O armazenamento já guarda a 1800px; no
 # relatório de 90 dias, 540 imagens nesse tamanho fazem um PDF que não passa
-# em e-mail nenhum. 900px é mais do que uma folha A4 imprime a 150 dpi.
-LADO_NO_PAPEL = 900
+# em e-mail nenhum.
+#
+# ⚑ DE 900 PARA 720 EM 15/12/2026, a pedido dele ("pode reduzir o tamanho da
+# foto da impressão"). MEDIDO aqui, com foto de celular de 4,4 MB (4032×3024)
+# e a qualidade real do papel:
+#
+# | lado | KB por foto | ms por foto | folha de 60 fotos |
+# |---|---|---|---|
+# | 900 (antes) | 215 | 129 | 16,7 MB |
+# | 800 | 175 | 119 | 13,6 MB |
+# | **720 (agora)** | **144** | **76** | **11,2 MB** |
+# | 640 | 118 | 66 | 9,2 MB |
+#
+# O QUE ISSO DÁ EM PAPEL, pelas medidas reais de `folhas_do_anexo`:
+#
+# | fotos na folha | largura impressa | dpi a 720 |
+# |---|---|---|
+# | 5 ou 6 (três fileiras) | 9,3 cm | 197 |
+# | 3 ou 4 (duas colunas) | 9,4 cm | 195 |
+# | 1 ou 2, foto deitada | 14,7 cm | 124 |
+#
+# Ou seja: na folha cheia — que é o caso que pesa no relatório de três meses —
+# a foto sai com quase 200 dpi, acima do que gráfica pede para documento.
+# Quem perde é a folha de UMA foto deitada, que ocupa a largura inteira e cai
+# para 124 dpi: dá para ver o serviço, mas de perto fica mais macia que antes.
+# Se algum dia uma foto grande sair ruim no papel, o número a subir é este —
+# e cada 80px de volta custa ~1,5 MB a cada 60 fotos.
+LADO_NO_PAPEL = 720
 QUALIDADE_NO_PAPEL = 72
 
 

@@ -54,6 +54,26 @@ O arquivo final tem o MESMO tamanho (215 KB contra 214 KB) — o `resize` com
 LANCZOS continua chegando ao tamanho exato; o `draft` só evita decodificar
 pixel que seria descartado.
 
+**E a foto encolheu de verdade, a pedido dele** (*"pode reduzir o tamanho da
+foto da impressão"*): o maior lado saiu de **900 px para 720 px**, mesma
+qualidade. Medido com a mesma foto:
+
+| lado | KB por foto | ms por foto | folha de 60 fotos |
+|---|---|---|---|
+| 900 (antes) | 215 | 129 | 16,7 MB |
+| **720 (agora)** | **144** | **76** | **11,2 MB** |
+
+**Por que 720 e não menos:** o que decide se a foto sai boa no papel não é o
+arquivo, é a largura impressa. Na folha cheia — 4 ou 6 fotos, que é o caso que
+pesa no relatório de três meses — a foto ocupa 9,3 cm, e 720 px ali dão
+**quase 200 dpi**, acima do que gráfica pede para documento.
+
+⚠️ **O que PIOROU, e é justo dizer:** a folha de UMA foto deitada, que ocupa a
+largura inteira (14,7 cm), caiu de 155 para **124 dpi** — dá para ver o
+serviço, mas de perto fica mais macia que antes. Se isso incomodar no papel, o
+número a subir é um só (`LADO_NO_PAPEL`), e cada 80 px de volta custa ~1,5 MB
+a cada 60 fotos.
+
 ⚠️ **O QUE AINDA FALTA, e é o maior pedaço.** A folha continua **lendo o
 original inteiro do banco a cada impressão** — 60 fotos de 4 MB são ~250 MB
 puxados para a memória de um serviço que já teve OOM em julho/2026. O
