@@ -12343,6 +12343,29 @@ somente Solicitações de uma conta especifica"*.
 - **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 15/12/2026 — A busca das Solicitações varre a tabela uma vez por clique, não quatro
+
+- Diagnóstico do chat de Obras (log do Render de 15/12, 11h57), trazido pelo dono: quatro
+  `GET /analisesps/solicitacoes` com busca por CNPJ presos de 10 a 84 s, segurando 4 das
+  6 linhas de atendimento — e o ponto eletrônico, no mesmo processo, na fila (batida no
+  tablet em 7,3 e 8,8 s).
+- **Conferido no código e MEDIDO** (60 mil SPs no banco de teste, 70% com o texto da IA,
+  1.300 caracteres em média): sem busca, 0,14 s por clique; com busca por CNPJ, 1,35 s —
+  varredura completa da tabela (`LIKE '%…%'` sobre as 10 colunas de `CAMPOS_BUSCA`
+  juntas), repetida 4 vezes (lista, resumo, soma por conta, soma por forma). O texto da IA
+  (`analise_ia`, coluna AL) é ~80% do custo: a mesma busca sem ele, 0,30 s.
+- ⚠️ O "dobro por clique" do diagnóstico NÃO existe: o `_lembrar_filtro` redireciona
+  ANTES de qualquer consulta.
+- **Feito (o resultado não muda):** `consultas._ids_da_busca` faz a varredura UMA vez por
+  pedido e guarda os números achados (no `flask.g`); as quatro consultas usam
+  `id = ANY(...)`. Busca que acha mais de 5.000 (`TETO_DA_BUSCA_GUARDADA`) volta ao jeito
+  antigo. Fora de um pedido, o jeito antigo. Medido: busca por CNPJ de 1,1 s para 0,29 s.
+- **Fica com o dono:** tirar o texto da IA da busca livre (cairia para ~0,07 s; mas a
+  busca deixaria de achar palavras que só aparecem na análise da IA). O índice de texto
+  (`pg_trgm`) fica para depois, se ainda doer — exige migração e pesa na sincronização.
+- Teste: `test_analisesps_busca_uma_vez.py` (resultado igual ao antigo em 5 buscas, e uma
+  varredura só).
+
 #### 15/12/2026 — O comprovante de pagamento no relatório completo do lote
 
 - O dono: *"no relatorio do grupo sai o comprovante de pagamento, se houver?"* — não
