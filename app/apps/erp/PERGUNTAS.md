@@ -4097,3 +4097,58 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   aparece com a marca "TROCA PROGRAMADA nº N").
 - **Ainda não sabe:** se a escala nova respeita o limite da lei — o sistema mostra as horas por semana de cada escala,
   mas não compara com as 42 h (40 h a partir de 16/12/2027) nem avisa.
+
+## A saúde do sistema hora a hora (15/12/2026)
+
+O ERP passou a medir o movimento **por hora** (tabela `saude_horas`, migração
+150), a ler as **consultas mais pesadas do banco** (`pg_stat_statements`) e a
+gerar um **relatório em texto** da tela de Saúde.
+
+⚠️ **Palavra ambígua que decide a resposta: "lento".** Pode ser (a) tela que
+demora a abrir, (b) hora do dia em que tudo demora, (c) consulta que gasta
+tempo do banco espalhado em muitas chamadas, ou (d) pedido ESPERANDO por linha
+livre com o banco, que é lentidão sem esforço nenhum da máquina. São quatro
+medidas diferentes, e a resposta tem de dizer qual delas está respondendo.
+
+⚠️ **"Hoje" aqui é o dia de Fortaleza**, não o do servidor — que roda em UTC,
+três horas à frente. Pergunta sobre "a última hora" perto da meia-noite muda
+de dia conforme o fuso que se usa.
+
+### Responde hoje
+
+- Que horas o sistema fica mais lento?
+- Qual é a hora de mais movimento? É a mesma que a mais lenta?
+- No pico, quantas conexões com o banco chegaram a ficar ocupadas ao mesmo tempo?
+- O sistema está apertado de conexão, ou sobra linha?
+- Quais telas gastaram mais tempo no total nos últimos 7 dias? E nos últimos 30?
+- Qual é a tela mais lenta por abertura? (é outra pergunta: a mais lenta por
+  abertura pode ser aberta uma vez por mês e não ser gargalo nenhum)
+- Quantas aberturas de tela passaram de 1,5 segundo, e que fatia do total é isso?
+- Quais consultas mais gastam tempo do banco?
+- Tem alguma consulta rápida sendo chamada centenas de milhares de vezes?
+- Quanto o banco está ocupando, e quais tabelas pesam mais?
+- Quanta memória o serviço está usando, e qual foi o pico?
+- Há quanto tempo esta versão está no ar, e qual é ela?
+- O movimento está piorando com o tempo? (dia a dia, últimos 14 dias)
+- Quais integrações estão ligadas e quais faltam?
+
+### Muda conforme quem pergunta
+
+- Nada aqui: a tela inteira exige `configurar` (ADMIN). Não há recorte por obra
+  nem por autoria — é diagnóstico do sistema, não dado de negócio.
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quanto tempo o sistema gasta ESPERANDO a IA, o Drive e a caixa de
+  e-mail?"** A tela diz se essas integrações estão ligadas, não quanto cada
+  chamada custa. Foi exatamente a causa da lentidão de 30/11/2026 (IA lendo
+  documento 4,9 s; caixa de e-mail 39,7 s) e continua invisível na tela. Falta
+  cronometrar cada chamada externa.
+- **"Quanto tempo os pedidos passaram na FILA esperando linha de banco?"** Hoje
+  se vê o pico de linhas ocupadas, que é indício, não a espera em si.
+- **"Quais foram os 50 erros, e em que tela?"** A contagem por tela existe; a
+  mensagem do erro não é guardada.
+- **"Quantas vezes o serviço reiniciou hoje?"** Cada reinício custa 15 a 20
+  segundos fora do ar, e não há contagem.
+- **"Quem chamou esta consulta pesada?"** O banco mostra a consulta, não o
+  trecho de código que a dispara.

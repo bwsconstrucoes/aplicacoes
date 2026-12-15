@@ -47,12 +47,39 @@ _INICIO = datetime.now()
 
 LIMITE_LENTA_MS = 1500
 
+# ⚠️ O SERVIDOR DO RENDER RODA EM UTC — e isso quase estragou a medição por
+# hora inteira (15/12/2026). Fortaleza está 3 horas atrás: o pico das 17h
+# apareceria como 20h, e a conclusão "a equipe sofre no fim da tarde" viraria
+# "a equipe sofre à noite", quando não há ninguém trabalhando.
+#
+# ⚑ Descoberto OLHANDO O RELATÓRIO PRONTO, não por teste: ele dizia "gerado em
+# 16:58" quando aqui eram 13:58. Número certo com rótulo errado é pior que
+# número nenhum, porque engana com cara de medição.
+FUSO = "America/Fortaleza"
+
+
+def _agora_local() -> datetime:
+    """A hora de Fortaleza, que é onde a equipe trabalha.
+
+    Cai para a hora do servidor se o fuso não existir na máquina — medição
+    deslocada é ruim, medição nenhuma é pior.
+    """
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(FUSO))
+    except Exception:                                      # pragma: no cover
+        return datetime.now()
+
 # De quanto em quanto tempo os números descem ao banco.
 INTERVALO_GRAVACAO = 60          # segundos
 MAX_ROTAS_NA_MEMORIA = 400       # trava de segurança contra rota gerada
 
 _trava = threading.Lock()
 _acumulado: dict[tuple[date, str], dict[str, int]] = {}
+# ⚑ O MESMO MOVIMENTO, MAS POR HORA E SEM A ROTA (15/12/2026). A média do dia
+# esconde o pico: um dia que vai bem de manhã e trava às 17h tem média boa e
+# equipe irritada. Ver a migração 150 para o porquê de ser outra tabela.
+_acumulado_hora: dict[tuple[date, int], dict[str, int]] = {}
 _ultima_gravacao = time.monotonic()
 
 
@@ -63,7 +90,8 @@ def registrar(rota: str, ms: int, *, erro: bool = False) -> None:
     """Guarda uma chamada. Chamada de dentro do `after_request`, então tem de
     ser barata e não pode levantar nada."""
     try:
-        chave = (date.today(), (rota or "?")[:120])
+        agora = _agora_local()
+        chave = (agora.date(), (rota or "?")[:120])
         with _trava:
             if chave not in _acumulado and len(_acumulado) >= MAX_ROTAS_NA_MEMORIA:
                 return
@@ -77,8 +105,49 @@ def registrar(rota: str, ms: int, *, erro: bool = False) -> None:
                 linha["erros"] += 1
             if ms >= LIMITE_LENTA_MS:
                 linha["lentas"] += 1
+
+            # A MESMA chamada contada por hora. São no máximo 24 chaves vivas,
+            # então não precisa da trava de segurança que a de rota tem.
+            hora = _acumulado_hora.setdefault(
+                (chave[0], agora.hour),
+                {"chamadas": 0, "ms_total": 0, "ms_maior": 0, "erros": 0,
+                 "lentas": 0, "pico_conexoes": 0})
+            hora["chamadas"] += 1
+            hora["ms_total"] += ms
+            hora["ms_maior"] = max(hora["ms_maior"], ms)
+            if erro:
+                hora["erros"] += 1
+            if ms >= LIMITE_LENTA_MS:
+                hora["lentas"] += 1
+            ocupadas = _linhas_ocupadas_agora()
+            if ocupadas is not None:
+                hora["pico_conexoes"] = max(hora["pico_conexoes"], ocupadas)
     except Exception:                                      # pragma: no cover
         pass
+
+
+def _linhas_ocupadas_agora() -> Optional[int]:
+    """Quantas linhas com o banco estão na mão de alguém NESTE instante.
+
+    ⚠️ NÃO PODE CRIAR A ENGINE. A conexão do ERP é preguiçosa de propósito
+    (ver `db/database.py`): sem `DATABASE_URL` o ERP tem de falhar sozinho e
+    deixar os outros blueprints subirem. Um termômetro que acorda o banco para
+    medir inverteria isso — por isso aqui se ESPIA a engine já existente e
+    nunca se chama `obter_engine()`.
+
+    ⚑ É uma aproximação, e isso está dito de propósito: a leitura acontece no
+    fim do pedido, quando parte das linhas já voltou. Serve para comparar
+    horas entre si ("às 17h o aperto é maior que às 13h"), não como medida
+    exata do instante.
+    """
+    try:
+        from app.apps.erp.db import database
+        motor = getattr(database, "_engine", None)
+        if motor is None:
+            return None
+        return int(motor.pool.checkedout())
+    except Exception:                                      # pragma: no cover
+        return None
 
 
 def hora_de_gravar() -> bool:
@@ -90,9 +159,11 @@ def gravar(engine=None) -> int:
     global _ultima_gravacao
     with _trava:
         pendente = dict(_acumulado)
+        pendente_hora = dict(_acumulado_hora)
         _acumulado.clear()
+        _acumulado_hora.clear()
         _ultima_gravacao = time.monotonic()
-    if not pendente:
+    if not pendente and not pendente_hora:
         return 0
 
     try:
@@ -116,7 +187,34 @@ def gravar(engine=None) -> int:
                 """), {"dia": dia, "rota": rota, "ch": v["chamadas"],
                        "tot": v["ms_total"], "maior": v["ms_maior"],
                        "err": v["erros"], "lent": v["lentas"]})
-        return len(pendente)
+            for (dia, hora), v in pendente_hora.items():
+                # A tabela pode não existir ainda (migração 150 não apertada):
+                # cada hora vai no seu ponto de salvamento, para uma falha
+                # aqui não levar junto os tempos por rota, que são o principal.
+                try:
+                    with c.begin_nested():
+                        c.execute(text("""
+                            INSERT INTO saude_horas
+                                (dia, hora, chamadas, ms_total, ms_maior,
+                                 lentas, erros, pico_conexoes)
+                            VALUES (:dia, :hora, :ch, :tot, :maior, :lent,
+                                    :err, :pico)
+                            ON CONFLICT (dia, hora) DO UPDATE SET
+                                chamadas = saude_horas.chamadas + EXCLUDED.chamadas,
+                                ms_total = saude_horas.ms_total + EXCLUDED.ms_total,
+                                ms_maior = GREATEST(saude_horas.ms_maior, EXCLUDED.ms_maior),
+                                lentas   = saude_horas.lentas + EXCLUDED.lentas,
+                                erros    = saude_horas.erros + EXCLUDED.erros,
+                                pico_conexoes = GREATEST(saude_horas.pico_conexoes,
+                                                         EXCLUDED.pico_conexoes),
+                                atualizado_em = now()
+                        """), {"dia": dia, "hora": hora, "ch": v["chamadas"],
+                               "tot": v["ms_total"], "maior": v["ms_maior"],
+                               "lent": v["lentas"], "err": v["erros"],
+                               "pico": v["pico_conexoes"]})
+                except Exception:                          # noqa: BLE001
+                    pass
+        return len(pendente) or len(pendente_hora)
     except Exception as e:
         # Perder a medição é aceitável; derrubar a tela por causa dela não.
         logger.warning("ERP/saúde: não consegui gravar os tempos (%s)", e)
@@ -286,7 +384,7 @@ def telas(s, *, dias: int = 7, limite: int = 25) -> dict[str, Any]:
     aberta duzentas vezes por dia. O que se quer consertar é onde a equipe
     espera mais no fim das contas.
     """
-    desde = date.today() - timedelta(days=max(0, dias - 1))
+    desde = _agora_local().date() - timedelta(days=max(0, dias - 1))
     linhas = _consultar(s, """
         SELECT rota, sum(chamadas), sum(ms_total), max(ms_maior),
                sum(erros), sum(lentas)
@@ -321,7 +419,7 @@ def telas(s, *, dias: int = 7, limite: int = 25) -> dict[str, Any]:
 
 def por_dia(s, *, dias: int = 14) -> list[dict[str, Any]]:
     """O movimento dia a dia — para enxergar se está piorando com o tempo."""
-    desde = date.today() - timedelta(days=max(0, dias - 1))
+    desde = _agora_local().date() - timedelta(days=max(0, dias - 1))
     return [{"dia": r[0].isoformat(), "chamadas": int(r[1]),
              "media_ms": round(int(r[2]) / int(r[1])) if r[1] else 0,
              "lentas": int(r[3]), "erros": int(r[4])}
@@ -330,6 +428,90 @@ def por_dia(s, *, dias: int = 14) -> list[dict[str, Any]]:
                 FROM saude_tempos WHERE dia >= :desde
                 GROUP BY dia ORDER BY dia
             """, desde=desde)]
+
+
+def por_hora(s, *, dias: int = 7) -> dict[str, Any]:
+    """O MOVIMENTO HORA A HORA — onde está o pico, e o que ele custa.
+
+    ⚑ POR QUE ISTO É A MEDIDA QUE FALTAVA (15/12/2026). O dono abriu a tela às
+    13h47 e viu 4 das 20 linhas de banco ocupadas. Parecia "está tranquilo" —
+    mas 13h47 de segunda não é o pico de nada: as batidas do ponto se
+    concentram cedo e no fim da tarde. Média de dia esconde a hora que dói.
+
+    Devolve as 24 horas somadas no período (para achar o padrão) e também o
+    pior momento de cada uma: quantas linhas de banco chegaram a ficar
+    ocupadas ao mesmo tempo.
+    """
+    desde = _agora_local().date() - timedelta(days=max(0, dias - 1))
+    linhas = _consultar(s, """
+        SELECT hora, sum(chamadas), sum(ms_total), max(ms_maior),
+               sum(lentas), sum(erros), max(pico_conexoes)
+        FROM saude_horas WHERE dia >= :desde
+        GROUP BY hora ORDER BY hora
+    """, desde=desde)
+
+    horas = [{
+        "hora": int(r[0]),
+        "chamadas": int(r[1] or 0),
+        "media_ms": round(int(r[2] or 0) / int(r[1])) if r[1] else 0,
+        "pior_ms": int(r[3] or 0),
+        "lentas": int(r[4] or 0),
+        "erros": int(r[5] or 0),
+        "pico_conexoes": int(r[6] or 0),
+    } for r in linhas]
+
+    # O PICO não é a hora de mais movimento: é a de mais ESPERA por pessoa.
+    # Hora com 50 aberturas a 4 s incomoda mais que 500 a 300 ms.
+    pior = None
+    for h in horas:
+        if h["chamadas"] < 20:        # amostra pequena vira ruído
+            continue
+        if pior is None or h["media_ms"] > pior["media_ms"]:
+            pior = h
+    movimentada = max(horas, key=lambda h: h["chamadas"]) if horas else None
+    return {"desde": desde.isoformat(), "dias": dias, "horas": horas,
+            "hora_mais_lenta": pior, "hora_mais_movimentada": movimentada}
+
+
+def consultas_pesadas(s, *, limite: int = 12) -> dict[str, Any]:
+    """AS CONSULTAS QUE MAIS GASTAM TEMPO DE BANCO — as mesmas que o painel do
+    Render mostra em "Top Queries", só que aqui dentro.
+
+    ⚑ POR QUE VALE TANTO: foi exatamente esta lista, lida no painel do Render
+    em 15/12/2026, que achou as três maiores ineficiências do sistema — uma
+    gravação repetida 979 mil vezes para 582 linhas úteis, uma pergunta de
+    "esta coluna existe?" repetida 574 mil vezes, e uma consulta de 0,4 s
+    chamada tanto que somou 41 minutos de banco. Nenhuma delas aparecia como
+    tela lenta: o tempo estava espalhado em milhares de chamadas rápidas.
+
+    ⚠️ DEPENDE DA EXTENSÃO `pg_stat_statements`, que o Render liga por padrão
+    mas nem todo Postgres tem. Sem ela, isto devolve lista vazia e a tela
+    mostra um aviso em vez de quebrar.
+
+    ⚠️ E MOSTRA O SISTEMA INTEIRO, não só o ERP: o banco é o mesmo para o
+    ponto, o painel e o Análise de SPs. Isso é proposital — a consulta que
+    está segurando o banco atrapalha todo mundo, não só a área dona dela.
+    """
+    # PG 13+ chama `total_exec_time`; versões antigas, `total_time`.
+    for coluna in ("total_exec_time", "total_time"):
+        linhas = _consultar(s, f"""
+            SELECT calls, {coluna}, rows, query
+            FROM pg_stat_statements
+            WHERE dbid = (SELECT oid FROM pg_database
+                           WHERE datname = current_database())
+            ORDER BY {coluna} DESC LIMIT :limite
+        """, limite=limite)
+        if linhas:
+            return {"disponivel": True, "consultas": [{
+                "chamadas": int(r[0] or 0),
+                "segundos": round(float(r[1] or 0) / 1000, 1),
+                "ms_media": round(float(r[1] or 0) / int(r[0]), 1) if r[0] else 0,
+                "linhas_devolvidas": int(r[2] or 0),
+                # A consulta inteira pode ter milhares de caracteres; o que
+                # identifica já está no começo.
+                "consulta": " ".join(str(r[3] or "").split())[:200],
+            } for r in linhas]}
+    return {"disponivel": False, "consultas": []}
 
 
 def versao() -> dict[str, Any]:
@@ -367,6 +549,8 @@ def panorama(s, *, dias: int = 7) -> dict[str, Any]:
     t = telas(s, dias=dias)
     a = anexos(s)
     c = conexoes(s)
+    h = por_hora(s, dias=dias)
+    q = consultas_pesadas(s)
 
     # Os avisos são o que transforma número em decisão. Sem eles a tela vira
     # um painel bonito que ninguém sabe interpretar.
@@ -400,6 +584,37 @@ def panorama(s, *, dias: int = 7) -> dict[str, Any]:
             f"O banco está com {c['em_uso_no_banco']} conexões de "
             f"{c['teto_do_banco']} que o plano aceita. Perto do teto, quem "
             f"tentar abrir mais recebe recusa — e aí não é lentidão, é erro.")
+    # ⚑ O AVISO QUE A MÉDIA DO DIA ESCONDE (15/12/2026). Dia com média boa e
+    # uma hora ruim é dia de equipe irritada com relatório tranquilo.
+    pior_hora = h.get("hora_mais_lenta")
+    if pior_hora and pior_hora["media_ms"] >= LIMITE_LENTA_MS:
+        avisos.append(
+            f"A hora que mais dói é {pior_hora['hora']:02d}h: média de "
+            f"{pior_hora['media_ms'] / 1000:.1f}s em "
+            f"{pior_hora['chamadas']} aberturas. A média do dia "
+            f"({t['media_ms']} ms) não mostra isso.")
+    if c.get("reservadas"):
+        apertadas = [x for x in (h.get("horas") or [])
+                     if x["pico_conexoes"] >= c["reservadas"] * 0.8]
+        if apertadas:
+            pior = max(apertadas, key=lambda x: x["pico_conexoes"])
+            avisos.append(
+                f"No pico das {pior['hora']:02d}h, {pior['pico_conexoes']} das "
+                f"{c['reservadas']} linhas com o banco chegaram a ficar "
+                f"ocupadas ao mesmo tempo. Acima de 80% já dá fila: o número "
+                f"se ajusta em ERP_POOL_CONEXOES, no Render.")
+    # ⚑ A INEFICIÊNCIA QUE NÃO APARECE COMO TELA LENTA: consulta de 2 ms
+    # chamada um milhão de vezes. Foi assim que as três maiores do sistema
+    # ficaram meses invisíveis — o tempo estava espalhado.
+    for x in (q.get("consultas") or [])[:3]:
+        if x["chamadas"] >= 100_000 and x["ms_media"] <= 50:
+            avisos.append(
+                f"Uma consulta de {x['ms_media']} ms foi chamada "
+                f"{x['chamadas']:,} vezes e somou {x['segundos']}s de banco "
+                f"no total. Rápida uma vez, cara no fim do mês — vale ver "
+                f"quem a chama tanto: {x['consulta'][:80]}…"
+                .replace(",", "."))
+            break
     if not t["chamadas"]:
         avisos.append("Ainda não há medições — elas começam a aparecer conforme "
                       "as telas forem usadas.")
@@ -416,7 +631,180 @@ def panorama(s, *, dias: int = 7) -> dict[str, Any]:
 
     return {"memoria": m, "banco": b, "telas": t, "anexos": a,
             "conexoes": c, "versao": versao(), "integracoes": ligadas,
-            "por_dia": por_dia(s), "avisos": avisos}
+            "por_dia": por_dia(s), "por_hora": h, "consultas": q,
+            "avisos": avisos}
+
+
+# ===========================================================================
+# O RELATÓRIO PARA COLAR — texto puro, tudo junto (15/12/2026)
+#
+# PEDIDO DELE, com as palavras dele: *"seria legal se a gente pudesse gerar um
+# relatório dessa tela (…) eu poderia gerar esse relatório completo com todas
+# as informações e colava aqui para você fazer análise de tudo. (…) o objetivo
+# é a gente tornar o sistema rápido, confiável (…) entender onde é que estão
+# os gargalos."*
+#
+# POR QUE TEXTO PURO, e não PDF nem planilha: o destino dele é uma CONVERSA.
+# PDF teria de ser aberto, convertido e lido de volta; planilha perderia os
+# avisos. Texto se copia com um clique, cabe numa mensagem e se lê inteiro.
+#
+# ⚑ A REGRA DE OURO DESTE RELATÓRIO: número com a UNIDADE e com o PERÍODO ao
+# lado. "655 ms" sozinho não decide nada; "média de 655 ms em 61.385 aberturas
+# de 7 dias" decide. Relatório de diagnóstico que obriga a perguntar "isso é
+# de quando?" não serviu para nada.
+# ===========================================================================
+def _n(v: Any) -> str:
+    """12345.6 -> "12.345,6" — do jeito que ele lê número."""
+    if v is None:
+        return "—"
+    if isinstance(v, float):
+        return f"{v:,.1f}".replace(",", "·").replace(".", ",").replace("·", ".")
+    return f"{int(v):,}".replace(",", ".")
+
+
+def _tempo(ms: Any) -> str:
+    """Milissegundo vira segundo quando passa de mil — 44.600 ms não se lê."""
+    if ms is None:
+        return "—"
+    ms = float(ms)
+    if ms >= 1000:
+        return f"{ms / 1000:.1f}".replace(".", ",") + " s"
+    # Abaixo de 10 ms o arredondamento apaga a informação: consulta de 2,6 ms
+    # chamada um milhão de vezes é o caso mais importante desta tela.
+    return (f"{ms:.1f}".replace(".", ",") if ms < 10 else f"{round(ms)}") + " ms"
+
+
+def _dias(n: int) -> str:
+    return "hoje" if n == 1 else f"últimos {n} dias"
+
+
+def relatorio(dados: dict[str, Any]) -> str:
+    """Monta o relatório inteiro em texto, a partir do que a tela já mostra.
+
+    Recebe a saída de `panorama()` — não consulta nada por conta própria, para
+    que o que se cola na conversa seja EXATAMENTE o que está na tela.
+    """
+    t = dados.get("telas") or {}
+    m = dados.get("memoria") or {}
+    c = dados.get("conexoes") or {}
+    b = dados.get("banco") or {}
+    a = dados.get("anexos") or {}
+    v = dados.get("versao") or {}
+    h = dados.get("por_hora") or {}
+    q = dados.get("consultas") or {}
+    dias = t.get("dias", 7)
+    L: list[str] = []
+    bar = "=" * 72
+
+    L += [bar, "SAÚDE DO SISTEMA — BWS",
+          f"gerado em {_agora_local().strftime('%d/%m/%Y %H:%M')}"
+          f" (hora de Fortaleza)",
+          f"período medido: {_dias(dias)}, desde {t.get('desde', '—')}",
+          bar, ""]
+
+    L += ["NO AR",
+          f"  versão {v.get('commit') or '—'} do ramo {v.get('ramo') or '—'}",
+          f"  este processo subiu em {v.get('no_ar_desde') or '—'}"
+          f" ({_n(v.get('minutos_no_ar'))} min atrás)",
+          f"  memória {_n(m.get('rss_mb'))} MB de {_n(m.get('teto_mb'))} MB"
+          f" do plano ({_n(m.get('pct'))}%) · pico {_n(m.get('pico_mb'))} MB",
+          ""]
+
+    L += ["LINHAS COM O BANCO  (quem não acha linha livre ESPERA)",
+          f"  ocupadas agora: {_n(c.get('ocupadas'))} de"
+          f" {_n(c.get('reservadas'))} que o sistema reserva",
+          f"  abertas no banco: {_n(c.get('em_uso_no_banco'))} de"
+          f" {_n(c.get('teto_do_banco'))} que o plano aceita", ""]
+
+    lentas_pct = (round(t.get("lentas", 0) / t["chamadas"] * 100, 1)
+                  if t.get("chamadas") else 0.0)
+    L += [f"O MOVIMENTO ({_dias(dias)})",
+          f"  {_n(t.get('chamadas'))} aberturas de tela · média"
+          f" {_tempo(t.get('media_ms'))}",
+          f"  {_n(t.get('lentas'))} passaram de"
+          f" {_tempo(t.get('limite_lenta_ms', LIMITE_LENTA_MS))}"
+          f" ({_n(lentas_pct)}%) · {_n(t.get('erros'))} falharam", ""]
+
+    horas = h.get("horas") or []
+    if horas:
+        L += ["HORA A HORA  (aberturas · média · acima de 1,5 s · pico de linhas)"]
+        for x in horas:
+            L.append(f"  {x['hora']:02d}h  {_n(x['chamadas']):>8}"
+                     f"  {_tempo(x['media_ms']):>8}  {_n(x['lentas']):>6}"
+                     f"  {_n(x['pico_conexoes']):>4}")
+        pior = h.get("hora_mais_lenta")
+        mov = h.get("hora_mais_movimentada")
+        if pior:
+            L.append(f"  → a hora que mais DÓI é {pior['hora']:02d}h:"
+                     f" média de {_tempo(pior['media_ms'])} em"
+                     f" {_n(pior['chamadas'])} aberturas")
+        if mov:
+            L.append(f"  → a de mais MOVIMENTO é {mov['hora']:02d}h:"
+                     f" {_n(mov['chamadas'])} aberturas")
+        L.append("")
+    else:
+        L += ["HORA A HORA", "  ainda sem dados — a medição por hora começa"
+              " depois da migração 150 e do primeiro uso.", ""]
+
+    rotas = t.get("rotas") or []
+    if rotas:
+        L += [f"AS TELAS QUE MAIS GASTARAM TEMPO ({_dias(dias)}, ordenadas"
+              f" pelo tempo total)",
+              "  total no período · chamadas · média · pior · >1,5s · erros · tela"]
+        for r in rotas:
+            L.append(f"  {_n(r['segundos_no_periodo']) + ' s':>10}"
+                     f" {_n(r['chamadas']):>8}"
+                     f" {_tempo(r['media_ms']):>9}"
+                     f" {_tempo(r['pior_ms']):>9}"
+                     f" {_n(r['lentas']):>6}"
+                     f" {_n(r['erros']):>5}  {r['rota']}")
+        L.append("")
+
+    if q.get("disponivel"):
+        L += ["AS CONSULTAS MAIS PESADAS DO BANCO  (o sistema INTEIRO, não só"
+              " o ERP)",
+              "  total · chamadas · média · linhas devolvidas"]
+        for x in q.get("consultas") or []:
+            L.append(f"  {_n(x['segundos']) + ' s':>10} {_n(x['chamadas']):>12}"
+                     f" {_tempo(x['ms_media']):>9} {_n(x['linhas_devolvidas']):>12}")
+            L.append(f"      {x['consulta']}")
+        L.append("")
+    else:
+        L += ["AS CONSULTAS MAIS PESADAS DO BANCO",
+              "  indisponível: o banco não tem a extensão pg_stat_statements"
+              " ligada.", ""]
+
+    tabelas = b.get("tabelas") or []
+    if tabelas:
+        L += [f"O BANCO ({_n(b.get('total_mb'))} MB)", "  MB · linhas · tabela"]
+        for x in tabelas:
+            L.append(f"  {_n(x['mb']):>10} {_n(x['linhas']):>14}  {x['nome']}")
+        L.append("")
+
+    L += ["DOCUMENTOS",
+          f"  {_n((a.get('no_drive') or 0) + (a.get('no_banco') or 0))} no total"
+          f" · {_n(a.get('no_drive'))} no Drive"
+          f" · {_n(a.get('no_banco'))} no banco"
+          f" ({_n(a.get('mb_no_banco'))} MB)", ""]
+
+    ligadas = dados.get("integracoes") or []
+    if ligadas:
+        sim = [i["para_que"] for i in ligadas if i.get("configurada")]
+        nao = [i["para_que"] for i in ligadas if not i.get("configurada")]
+        L += ["INTEGRAÇÕES",
+              f"  ligadas: {', '.join(sim) if sim else 'nenhuma'}",
+              f"  desligadas: {', '.join(nao) if nao else 'nenhuma'}", ""]
+
+    avisos = dados.get("avisos") or []
+    L += ["AVISOS"]
+    L += [f"  · {x}" for x in avisos] or ["  nenhum."]
+    L += ["", bar,
+          "Para que serve: achar GARGALO. Olhe nesta ordem — (1) a hora que",
+          "mais dói, (2) as telas com mais tempo TOTAL, (3) as consultas mais",
+          "pesadas do banco, (4) o pico de linhas com o banco. Tela lenta que",
+          "é aberta uma vez por mês não é gargalo; consulta rápida chamada um",
+          "milhão de vezes é.", bar]
+    return "\n".join(L)
 
 
 # ===========================================================================
