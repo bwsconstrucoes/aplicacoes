@@ -653,7 +653,11 @@ sai.
 
 ## A gravação no fato: de uma linha por comando para mil — 15/12/2026
 
-**NÃO PUBLICADO** — no ramo, à espera do "pode" do dono. Sem migração.
+**PUBLICADO em 15/12/2026, 18:43 UTC (15:43 em Fortaleza)** (`d15f2045`). O dono
+disse "pode publicar ÀS 15:30"; a `main` andou exatamente nessa hora e a suíte
+foi rodada de novo antes (14.329 passaram, nenhuma falha). Sem migração.
+**Conferir:** na próxima Top Queries do Render, o INSERT no fato deve cair de
+~185 mil chamadas por recálculo para algumas centenas.
 
 Veio do chat de Obras, olhando as Top Queries do Render: duas formas do mesmo
 `INSERT INTO painel.fato` entre as cinco consultas mais chamadas da base
