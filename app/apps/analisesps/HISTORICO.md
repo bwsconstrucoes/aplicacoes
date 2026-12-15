@@ -12343,6 +12343,21 @@ somente Solicitações de uma conta especifica"*.
 - **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 15/12/2026 — "Unificar SPs": o botão já existia, com outro nome
+
+- O dono: *"no lote, eu queria um botão que eu pudesse unificar as [SPs] selecionadas num
+  novo lote (…) o que eu selecionar ele vai extrair dos lotes que eu selecionei e criar um
+  novo lote só para aquelas selecionadas."* É EXATAMENTE o "Mover para novo lote" de
+  24/10/2026 (`lote.mover_para_novo_lote`): as marcadas saem dos grupos onde estão, de
+  quantos forem, e vão juntas para um "Novo Lote N" no topo; o grupo que esvazia sai.
+- Em vez de uma segunda porta para a mesma coisa (regra "o que ela SUBSTITUI?" do
+  CLAUDE.md), o botão foi RENOMEADO para **"Unificar SPs"** — o nome dele, que diz o que
+  faz — com a dica nova, e o recado depois do clique ("N SP(s) unificada(s) em …").
+- Visto de passagem, sem mexer: quando um grupo do MEIO esvazia, falta a linha em branco
+  entre os dois vizinhos no texto (`lote._limpar`, comum a todas as limpezas). Os grupos
+  continuam certos — é só espaçamento.
+- Teste: `test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so`.
+
 #### 15/12/2026 — Gravar só o que mudou: as SPs e as planilhas de apoio
 
 - O "Top Queries" do banco de produção, trazido pelo dono junto com a lentidão:
