@@ -4,6 +4,12 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026, 09h47 (Fortaleza) — PUBLICADO: aviso de quem bate de atestado, "voltou antes" e a comparação do CID
+
+Com o "pode" do dono ("faz a comparação de CID também e pode publicar ao atualizar tudo"); suíte inteira com banco,
+RC=0; a `main` não tinha andado. **MIGRAÇÃO 029 — falta o dono apertar "Aplicar atualizações do ponto"** (sem ela, só
+o WhatsApp do aviso não sai). Detalhes logo abaixo.
+
 ## 15/12/2026 — Quem está de atestado e bate o ponto: aviso na tela, WhatsApp à obra e ao DP, "voltou antes" — MIGRAÇÃO 029
 
 O dono, com um espelho de 07 a 15/12 todo "Abonado · bateu em dia abonado" (inclusive o feriado de 08/12, 9h52
