@@ -307,9 +307,7 @@ def pelo_erp(conn: Connection) -> dict:
 
 
 def _tem_coluna_publica(conn: Connection, coluna: str) -> bool:
-    return db.um(conn, """SELECT 1 AS x FROM information_schema.columns
-                           WHERE table_schema = 'public' AND table_name = 'colaboradores'
-                             AND column_name = :c""", c=coluna) is not None
+    return db.tem_coluna_em(conn, "public", "colaboradores", coluna)
 
 
 def faltam_no_erp(conn: Connection, limite: int = 5000) -> list[dict]:

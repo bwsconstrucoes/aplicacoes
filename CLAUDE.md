@@ -604,6 +604,27 @@ erros de preparo** — telas de `E` no lugar dos pontos — que não têm nada a
 com o código. Apagar só o `erp_teste` não resolve: os `_gw*` continuam lá.
 Descoberto em 07/12/2026, depois de duas rodadas inteiras perdidas por isso.
 
+⚠️ **O BANCO DE TESTES CAI SOZINHO NO MEIO DA RODADA, e quando cai TODOS os
+testes seguintes falham com "Connection refused".** Em 08/12/2026 uma rodada
+terminou com **14.070 erros** desse tipo e ZERO falhas de verdade — o
+`pg_ctl status` depois dizia "no server running", e o log do Postgres
+terminava num checkpoint normal, sem erro. **Não é o código.** Como
+reconhecer em dois segundos, antes de sair caçando defeito:
+
+```bash
+grep -c "Connection refused" suite.log   # muitos = o banco caiu
+grep -c "_____ test" suite.log           # as falhas DE VERDADE
+```
+
+Caindo, é reiniciar o cluster, apagar os `_gw*` e rodar de novo. Não aconteceu
+só com um número de trabalhadores: caiu com 2 e com 4.
+
+⚑ **A MÁQUINA DO CHAT TEM 4 NÚCLEOS** (`nproc`), e `-n auto` os usa. Rodar com
+`-n 2` por cautela **dobra a espera** — uma rodada inteira passa de ~13 para
+~25 minutos, e em 08 e 09/12/2026 foram OITO rodadas, cerca de três horas do
+dono esperando "publico quando fechar". Decisão dele em 13/12/2026, depois de
+ver a conta: **usar os quatro.**
+
 Dois detalhes que custaram tempo quando isto foi descoberto:
 
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar

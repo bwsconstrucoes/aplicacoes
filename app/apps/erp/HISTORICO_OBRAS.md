@@ -33,6 +33,82 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 15/12/2026 — o diário impresso: a foto encolhe sem decodificar o que será jogado fora
+
+A tela de Saúde mostrou `pagina_diario_papel` com **44,6 s de média** (pior
+73,3 s) em 8 impressões numa semana. O peso está nas FOTOS: a folha lê cada
+original em tamanho cheio e encolhe uma a uma, em série, num servidor de um
+processo.
+
+**O que entrou agora (sem migração, uma linha):** `draft` avisa ao leitor de
+JPEG o tamanho que queremos, e ele decodifica direto em 1/2, 1/4 ou 1/8, sem
+montar a imagem inteira na memória. **Medido aqui**, com foto de celular de
+4,4 MB e os ajustes reais do papel (900 px, qualidade 72):
+
+| | por foto | folha de 60 fotos |
+|---|---|---|
+| antes | 188 ms | 11,7 s |
+| agora | **84 ms** | **4,9 s** |
+
+O arquivo final tem o MESMO tamanho (215 KB contra 214 KB) — o `resize` com
+LANCZOS continua chegando ao tamanho exato; o `draft` só evita decodificar
+pixel que seria descartado.
+
+**E a foto encolheu de verdade, a pedido dele** (*"pode reduzir o tamanho da
+foto da impressão"*): o maior lado saiu de **900 px para 720 px**, mesma
+qualidade. Medido com a mesma foto:
+
+| lado | KB por foto | ms por foto | folha de 60 fotos |
+|---|---|---|---|
+| 900 (antes) | 215 | 129 | 16,7 MB |
+| **720 (agora)** | **144** | **76** | **11,2 MB** |
+
+**Por que 720 e não menos:** o que decide se a foto sai boa no papel não é o
+arquivo, é a largura impressa. Na folha cheia — 4 ou 6 fotos, que é o caso que
+pesa no relatório de três meses — a foto ocupa 9,3 cm, e 720 px ali dão
+**quase 200 dpi**, acima do que gráfica pede para documento.
+
+⚠️ **O que PIOROU, e é justo dizer:** a folha de UMA foto deitada, que ocupa a
+largura inteira (14,7 cm), caiu de 155 para **124 dpi** — dá para ver o
+serviço, mas de perto fica mais macia que antes. Se isso incomodar no papel, o
+número a subir é um só (`LADO_NO_PAPEL`), e cada 80 px de volta custa ~1,5 MB
+a cada 60 fotos.
+
+⚠️ **O QUE AINDA FALTA, e é o maior pedaço.** A folha continua **lendo o
+original inteiro do banco a cada impressão** — 60 fotos de 4 MB são ~250 MB
+puxados para a memória de um serviço que já teve OOM em julho/2026. O
+conserto de verdade é **guardar a miniatura uma vez** (encolhe na primeira
+impressão, ou na hora do envio, e nunca mais): a partir da segunda, a folha
+pula a leitura pesada E o encolhimento. Isso pede **migração** e ficou de
+fora de propósito — o dono priorizou as outras áreas (*"a impressão do diário
+não é algo feito com tanta frequência"*), e são 8 impressões por semana.
+
+⚑ **E o lugar mais certo ainda é ANTES:** encolher na HORA DO ENVIO resolveria
+a impressão, o tamanho do banco e o backup de uma vez. As fotos já gravadas
+continuariam grandes, então os dois caminhos se somam.
+
+### 15/12/2026 — a lentidão geral: o pool de conexões (atravessa áreas)
+
+Relato completo em `CONTEXTO.md` › Histórico de decisões. Em uma linha: o
+banco aceita 100 conexões, o uso real é 12 a 18, e o sistema se amarrava em
+**10** — quem não achava linha livre **esperava**, e o sintoma era "tudo
+lento com a máquina tranquila". Passou a **20**, ajustável por
+`ERP_POOL_CONEXOES`. A tela de Saúde ganhou o medidor.
+
+⚠️ **O que ficou PENDENTE e é de outras áreas** — os três textos foram
+entregues ao dono para despachar: a busca das Solicitações (Análise de SPs,
+até 8 varreduras por busca), o `/app/api/eu` e dois índices faltando (Ponto),
+e 1,5 milhão de inserções uma a uma (Painel OMIE).
+
+⚑ **E o que é NOSSO e ficou de fora por decisão dele:** `pagina_diario_papel`
+leva **44,6 s em média** (pior 73,3 s), e as quatro rotas do diário somam 16
+minutos de servidor em 7 dias. Ele: *"a impressão do diário não é algo feito
+com tanta frequência, então a gente pode focar logo nos outros"* — são 8
+impressões em 7 dias. **Fica anotado para quando as outras áreas estiverem
+resolvidas.** O peso está na impressão COM FOTOS: o relatório em si já foi
+otimizado em 07/12 (de 783 idas ao banco para 19), e estes números são de
+depois disso.
+
 ### 14/12/2026 (2ª volta) — a nota da planilha antiga saiu do papel, e o rodapé não vai mais sozinho
 
 Ele gerou de novo depois da primeira correção: *"melhorou, mas ainda saindo

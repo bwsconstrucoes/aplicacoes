@@ -81,8 +81,14 @@ def separar_grupos(texto: str) -> list[dict]:
     return [g for g in grupos if g["titulo"] or g["ids"]]
 
 
+def carimbo() -> str:
+    """"15/12 às 14:30" — a hora de Brasília, no formato do Compartilhar."""
+    from .horario import agora
+    return agora().strftime("%d/%m às %H:%M")
+
+
 def acrescentar_grupo(texto_atual: str, ids: list[str],
-                      titulo: str | None = None) -> tuple[str, str]:
+                      titulo: str | None = None, com_hora: bool = True) -> tuple[str, str]:
     """Põe um grupo novo NO TOPO do lote, numerado, preservando o que havia.
 
     No topo, e não no fim, porque é o que acabou de chegar e é sobre o que se
@@ -90,12 +96,23 @@ def acrescentar_grupo(texto_atual: str, ids: list[str],
 
     `titulo` (10/10/2026, Arquivos gerados): o cabeçalho já diz de onde vêm as
     SPs ("Folha 09/2026 · quinzena · BeeVale"). Uma linha só, e nada que se
-    leia como número de SP — senão o título viraria SP."""
+    leia como número de SP — senão o título viraria SP.
+
+    A DATA E A HORA NO TÍTULO (15/12/2026). O dono: *"toda vida que eu enviasse um
+    lote, seja lá da parte de arquivos gerados, seja da parte de solicitações (…) hoje
+    em dia vai só novo lote (…) que fosse novo lote, a data e a hora, igual como vai
+    quando a gente compartilha o lote."* Vale para todo grupo que o sistema cria
+    ("Novo Lote 3 (15/12 às 14:30)"). `com_hora=False` para quem já pôs a hora no
+    título — o Compartilhar."""
     atual = str(texto_atual or "").strip("\n")
     titulo = " ".join(str(titulo or "").split())
     if not titulo or _e_linha_de_ids(titulo):
         numero = len(re.findall(r"(?m)^\s*Novo Lote\b", atual)) + 1
         titulo = f"Novo Lote {numero}"
+    if com_hora:
+        hora = carimbo()
+        if hora:
+            titulo = f"{titulo} ({hora})"
     novo = titulo + "\n" + "\n".join(ids)
     if atual.strip():
         novo += "\n\n" + atual
@@ -733,17 +750,16 @@ def enviar_a_outro(ids, para: str, quem: str, pessoa_atual: str,
     dono: *"às vezes eu tenho um lote e eu quero compartilhar com outro usuário. Aí um
     botão compartilhar (…) a pessoa recebe aquelas informações."* Cada grupo chega com
     "(de <quem>, <quando>)" no título."""
-    from .horario import agora
     ids = [i for i in dict.fromkeys(str(i).strip() for i in ids or []) if i.isdigit()]
     alvo = next((d for d in destinatarios(pessoa_atual) if d["chave"] == para), None)
     if alvo is None:
         raise ValueError("Escolha a pessoa na lista.")
-    quando = agora().strftime("%d/%m às %H:%M")
+    quando = carimbo()
     dela = ler(para)["conteudo"]
     tirados = 0
     if ids:
         titulo = f"Enviado por {quem or 'alguém'} em {quando}"
-        conteudo, titulo = acrescentar_grupo(dela, ids, titulo)
+        conteudo, titulo = acrescentar_grupo(dela, ids, titulo, com_hora=False)
         quantas, grupos = len(ids), 1
     else:
         meus = [g for g in separar_grupos(ler(pessoa_atual)["conteudo"]) if g["ids"]]
@@ -752,7 +768,7 @@ def enviar_a_outro(ids, para: str, quem: str, pessoa_atual: str,
         conteudo = dela
         for g in reversed(meus):        # ao contrário: o primeiro grupo fica no topo
             titulo = f"{g['titulo'] or 'Lote'} (de {quem or 'alguém'}, {quando})"
-            conteudo, _ = acrescentar_grupo(conteudo, g["ids"], titulo)
+            conteudo, _ = acrescentar_grupo(conteudo, g["ids"], titulo, com_hora=False)
         ids = [i for g in meus for i in g["ids"]]
         quantas, grupos = len(ids), len(meus)
         titulo = f"{grupos} grupo(s), com \"(de {quem or 'alguém'}, {quando})\" no título"

@@ -192,8 +192,7 @@ def diagnostico(conn: Connection, colaborador_id: int) -> dict:
         impede.append(f"já pediu {recentes} códigos na última hora — o próximo só sai depois")
     cfg = db.um(conn, "SELECT pin_hash, pin_criado_em, pin_bloqueado_ate, pin_falhas FROM ponto.colaborador_config "
                       "WHERE colaborador_id = :c", c=colaborador_id) or {}
-    tem_envios = db.um(conn, """SELECT 1 AS x FROM information_schema.tables
-                                 WHERE table_schema = 'mensageria' AND table_name = 'envios'""") is not None
+    tem_envios = db.tem_tabela_em(conn, "mensageria", "envios")
     codigos = []
     for c in db.todos(conn, """SELECT id, criado_em, expira_em, usado_em, tentativas FROM ponto.codigos_acesso
                                 WHERE colaborador_id = :c ORDER BY id DESC LIMIT 5""", c=colaborador_id):
