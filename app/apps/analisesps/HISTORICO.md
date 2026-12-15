@@ -12340,6 +12340,9 @@ somente Solicitações de uma conta especifica"*.
 - Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
   se for "o botão não aparece", a causa é a marcação de operador no cadastro.
 
+- **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
+
 #### 15/12/2026 — O comprovante de pagamento no relatório completo do lote
 
 - O dono: *"no relatorio do grupo sai o comprovante de pagamento, se houver?"* — não
