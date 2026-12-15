@@ -12343,6 +12343,11 @@ somente Solicitações de uma conta especifica"*.
 - **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+- **Publicados juntos em 15/12/2026** (sem migração): a hora no título do grupo novo, o
+  "Unificar SPs", gravar só o que mudou (SPs e planilhas de apoio), a busca uma vez por
+  clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
+  biblioteca de criptografia desta máquina, que falham igual na `main`.
+
 #### 15/12/2026 — O grupo novo do lote leva a data e a hora
 
 - O dono: *"toda vida que eu enviasse um lote, seja (…) lá da parte de arquivos gerados,
