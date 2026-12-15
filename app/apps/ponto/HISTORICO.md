@@ -4,6 +4,19 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 15/12/2026, 12h20 (Fortaleza) — PUBLICADO: troca de escala programada (com o "pode" do dono, "após as 12:20"; `main` em `8b2a0624`) — SEM MIGRAÇÃO
+
+Suíte inteira com banco de verdade RC=0 antes; `main` não tinha andado desde `76102604`;
+a aplicação sobe com os 19 blueprints. Nada a apertar no banco por causa desta entrega.
+
+**Pendente com o dono:** fazer a troca para 16/12 (duplicar a escala de 44 h → seg–qui
+7h–16h30, sex 7h–16h = 42h00 → programar a troca a partir de 16/12 → Ligar), para cada
+escala de 44 h e para as que têm sábado. E, da publicação das 09h47, apertar "Aplicar
+atualizações do ponto" (migração 029), senão o WhatsApp do aviso de batida em atestado
+não sai. A 12x36 fica como está até 15/12/2027 (média de 42 h); o ajuste de 2027 é decisão
+dele (folga extra a cada 6 semanas, plantão menor, convenção ou pagar a diferença).
+
+
 ## 15/12/2026 (2) — A troca de escala programada (a redução da jornada, EC 141/2026) — SEM MIGRAÇÃO
 
 O dono, na véspera: *"amanhã é 16 e com a nova legislação em relação à carga horária (…) o pessoal das escalas de
