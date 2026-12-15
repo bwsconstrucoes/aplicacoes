@@ -38,9 +38,14 @@ MULTIPLAS_NA_CELULA = {"centro_custo"}
 # custa nada e evita descobrir o terceiro em produção.
 SEPARADOR_DE_OBRAS = "[,;/]"
 
-# Os campos varridos pela busca livre. Iguais aos do Streamlit.
+# Os campos varridos pela busca livre. Eram os do Streamlit, com o texto da análise
+# da IA (`analise_ia`, coluna AL) — que SAIU em 15/12/2026, decisão do dono, depois da
+# lentidão em produção (busca por CNPJ presa até 84 s): é o texto mais longo da linha
+# (~1.300 caracteres) e ~80% do custo da busca. Medido com 60 mil SPs: a busca por CNPJ
+# de 0,29 s para ~0,07 s. O que se perde: achar palavra que SÓ está na análise da IA. O
+# filtro "Risco de duplicidade" não usa a busca e continua igual (`SQL_RISCO`).
 CAMPOS_BUSCA = ["id", "credor", "documento", "descricao", "tipo_despesa",
-                "centro_custo", "responsavel", "nf", "pedido", "analise_ia"]
+                "centro_custo", "responsavel", "nf", "pedido"]
 
 # ---------------------------------------------------------------------------
 # Pedaços de SQL que repetem a regra de negócio original

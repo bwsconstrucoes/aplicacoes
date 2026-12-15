@@ -46,7 +46,7 @@ def test_o_resultado_e_o_MESMO_e_a_varredura_roda_uma_vez(banco_analisesps, monk
     original = db.consultar
 
     def contar(sql, params=()):
-        if "lower(coalesce(analise_ia" in sql:      # a varredura da busca livre
+        if "lower(coalesce(pedido" in sql:          # a varredura da busca livre
             varreduras.append(sql)
         return original(sql, params)
     monkeypatch.setattr(db, "consultar", contar)
@@ -68,3 +68,13 @@ def test_busca_que_acha_DEMAIS_volta_ao_jeito_antigo(banco_analisesps, monkeypat
     with Flask(__name__).test_request_context("/"):
         assert consultas._ids_da_busca(("cimentos",)) is None
         assert _tudo(consultas, f) == antigo
+
+
+def test_o_texto_da_IA_SAIU_da_busca_livre(banco_analisesps):
+    """15/12/2026, decisão do dono: a busca não varre mais a análise da IA (o texto mais
+    longo da linha). Palavra que só está ali não acha; o resto continua achando."""
+    from app.apps.analisesps import consultas
+    _base()
+    assert "analise_ia" not in consultas.CAMPOS_BUSCA
+    assert [l["id"] for l in consultas.listar({"busca": "confere com a nota"})] == []
+    assert [l["id"] for l in consultas.listar({"busca": "outro credor"})] == ["900003"]

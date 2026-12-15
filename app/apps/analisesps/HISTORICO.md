@@ -12382,8 +12382,11 @@ somente Solicitações de uma conta especifica"*.
   pedido e guarda os números achados (no `flask.g`); as quatro consultas usam
   `id = ANY(...)`. Busca que acha mais de 5.000 (`TETO_DA_BUSCA_GUARDADA`) volta ao jeito
   antigo. Fora de um pedido, o jeito antigo. Medido: busca por CNPJ de 1,1 s para 0,29 s.
-- **Fica com o dono:** tirar o texto da IA da busca livre (cairia para ~0,07 s; mas a
-  busca deixaria de achar palavras que só aparecem na análise da IA). O índice de texto
+- **O texto da IA SAIU da busca livre** — decisão do dono no mesmo dia (*"Pode tirar o
+  texto da ia"*): `CAMPOS_BUSCA` sem `analise_ia` (vale para Solicitações, Relatório,
+  Calendário e Documentação Fiscal, que usam a mesma lista). Busca por CNPJ ~0,07 s. Palavra
+  que só está na análise da IA não acha mais; o filtro "Risco de duplicidade" não usa a
+  busca e continua igual. O índice de texto
   (`pg_trgm`) fica para depois, se ainda doer — exige migração e pesa na sincronização.
 - Teste: `test_analisesps_busca_uma_vez.py` (resultado igual ao antigo em 5 buscas, e uma
   varredura só).
