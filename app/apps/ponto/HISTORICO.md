@@ -4,6 +4,25 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 16/12/2026 — O código congelado para o registro no INPI (orientação para o Claude no Chrome)
+
+O dono pediu a orientação para registrar o programa no INPI, para ele mandar o Claude da extensão do Chrome fazer.
+**A versão registrada é a pasta `app/apps/ponto` do commit `75c19d35cf8a518377d86fa7d12b3c8150dd93f2` da `main`**
+(16/12/2026). O arquivo é o `git archive --format=zip -9 --prefix=bws-ponto/ 75c19d35 app/apps/ponto`
+(203 arquivos, 7,8 MB) — refeito duas vezes, o mesmo resultado. **Resumo digital (SHA-512) do arquivo:**
+
+`e4e4ae766f8abe2cbf5de8ed25f2cab1e7e941f365c838ab3782b9eb11378ea4c48001d41880fca9b4b1665f8dd96107a20d5c70ab3bdfc55f9ed30d2dfd592d`
+
+O zip foi entregue ao dono para GUARDAR SEM ALTERAR (é a prova, se alguém contestar). Uma etiqueta (tag) no
+GitHub foi tentada e recusada pelo acesso desta sessão (403); o número do commit basta para refazer o arquivo.
+Ficha usada (a do Modelo 2 do documento de 07/11): título "BWS Ponto — Registrador Eletrônico de Ponto via
+Programa (REP-P) e tratamento de ponto"; criação 03/10/2026 (a Fase 1); publicação 16/10/2026 (o início do uso);
+Python, JavaScript, SQL, HTML; original, sem derivação. **Continua aberto, com o dono e o advogado:** quem
+aparece como AUTOR (o código foi escrito com IA). O que só ele faz: entrar no gov.br/e-INPI, pagar a GRU e
+assinar a Declaração de Veracidade com o certificado digital. Saiu o número do registro → ERP › Ponto ›
+Configuração › "Arquivos da fiscalização".
+
+
 ## 15/12/2026, 12h45 (Fortaleza) — PUBLICADO: a lentidão no pico (com o "pode" do dono; `main` em `57adea00`) — MIGRAÇÃO 030
 
 Suíte inteira com banco de verdade RC=0; `main` não tinha andado. **Pendente com o dono:** apertar
