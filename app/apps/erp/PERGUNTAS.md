@@ -193,6 +193,9 @@ contando.
 
 - "O que tem no meu lote hoje, e quanto?" / "O que está no lote da Ana?" — Lote, grupo a grupo.
 - "Quais SPs liberadas ninguém pegou para pagar?" — "Liberadas fora de qualquer lote".
+- "Esta SP está no lote de quem?" / "Tem SP no meu lote que também está no da Ana?" — selo "também:"
+  no Lote e "lote+N" em Solicitações. ⚠️ **muda conforme quem pergunta:** "meu lote" é o de quem
+  olha; a mesma SP pode estar em vários lotes ao mesmo tempo (de propósito, como no Análise).
 - "Quanto vence nesta semana / no dia 20?" — Calendário (total do dia e da semana).
   ⚠️ **"vence" × "foi pago":** o recorte "pago" usa a data em que SAIU DO BANCO, não o vencimento.
 - "Quanto está vencido, e há quanto tempo?" — Relatórios › Contas a pagar (faixas 1-7 … >90).

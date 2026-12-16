@@ -172,13 +172,16 @@ def adicionar_parcelas(s: Session, lote_id: int, parcela_ids: list[int],
                               "motivo": f"{p.titulo.numero_sp} está {p.titulo.status.value} — "
                                         f"só entra em lote o que foi liberado"})
             continue
-        # Só lote ABERTO segura a parcela: lote fechado ou cancelado é
-        # passado, e não pode impedir a SP de entrar no lote de hoje.
-        ja = s.scalars(select(LoteItem).join(Lote, Lote.id == LoteItem.lote_id)
-                       .where(LoteItem.parcela_id == p.id, Lote.status == "ABERTO")).first()
+        # A MESMA SP PODE ESTAR NO LOTE DE MAIS DE UMA PESSOA (16/12/2026). É o
+        # método da equipe no Análise de SPs: o lote é a lista de trabalho de
+        # cada um, e uma SP compartilhada fica nas duas listas. O que se recusa
+        # é a SP entrar DUAS VEZES no MESMO grupo. Pagar duas vezes continua
+        # barrado onde importa: parcela paga não recebe outro pagamento.
+        ja = s.scalars(select(LoteItem).where(LoteItem.parcela_id == p.id,
+                                              LoteItem.lote_id == lote.id)).first()
         if ja is not None:
             recusadas.append({"parcela_id": pid,
-                              "motivo": f"{p.titulo.numero_sp} já está no lote #{ja.lote_id}"})
+                              "motivo": f"{p.titulo.numero_sp} já está neste grupo"})
             continue
         ordem += 1
         s.add(LoteItem(lote_id=lote.id, parcela_id=p.id, ordem=ordem))

@@ -114,9 +114,16 @@ def test_enviar_ao_lote_e_colunas(cenario):
     assert e["solicitante"] == "Marcelo Dono" and e["projeto"] == "PROJ-T"
     assert e["nf"] == "123" and e["agendamento"] == "ABERTA" and e["pago_em"] is None
 
-    # mandar de novo para um lote que existe: o que já está em lote volta
+    # mandar de novo para o MESMO grupo: volta (não entra duas vezes)
     r2 = lotes.enviar_titulos(s, [t1.id], c["eu"], lote_id=r["lote_id"])
     assert r2["incluidas"] == [] and len(r2["recusadas"]) == 1
+    # mas a mesma SP pode estar no lote de outra pessoa (como no Análise de SPs)
+    r3 = lotes.enviar_titulos(s, [t1.id], c["outro"])
+    assert len(r3["incluidas"]) == 1
+    s.flush()
+    deles = lista_extras.extras(s, _recarregar(s, [t1.id]), c["outro"])
+    assert deles[t1.id]["lote"]["meu"] is True
+    assert deles[t1.id]["lote"]["outros"] == ["Marcelo Dono"]
 
 
 def test_conta_e_data_do_pagamento(cenario):

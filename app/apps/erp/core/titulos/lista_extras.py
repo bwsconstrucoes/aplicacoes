@@ -51,16 +51,26 @@ def extras(s: Session, titulos: list, usuario: Optional[Usuario]) -> dict[int, d
                                                 Pagamento.estorna_pagamento_id.is_(None))):
         pagos.setdefault(parcela_titulo[pg.parcela_id], []).append(pg)
 
+    # A mesma SP pode estar no lote de mais de uma pessoa (como no Análise de
+    # SPs): vale o MEU lote se ela estiver nele, e "outros" diz de quem mais é.
     lotes: dict[int, dict[str, Any]] = {}
-    for it, lote in s.execute(select(LoteItem, Lote).join(Lote, Lote.id == LoteItem.lote_id)
-                              .where(LoteItem.parcela_id.in_(pids),
-                                     Lote.status == "ABERTO")):
+    for it, lote, dono in s.execute(
+            select(LoteItem, Lote, Usuario.nome).join(Lote, Lote.id == LoteItem.lote_id)
+            .join(Usuario, Usuario.id == Lote.criado_por)
+            .where(LoteItem.parcela_id.in_(pids), Lote.status == "ABERTO")):
         tid = parcela_titulo[it.parcela_id]
-        lotes.setdefault(tid, {
-            "id": lote.id, "nome": lote.nome,
-            "meu": bool(usuario and lote.criado_por == usuario.id),
-            "conta": contas.get(lote.conta_bancaria_id, "") if lote.conta_bancaria_id else "",
-        })
+        meu = bool(usuario and lote.criado_por == usuario.id)
+        atual = lotes.get(tid)
+        if atual is None or (meu and not atual["meu"]):
+            outros = atual["outros"] if atual else []
+            if atual and not atual["meu"]:
+                outros = outros + [atual["dono"]]
+            atual = lotes[tid] = {
+                "id": lote.id, "nome": lote.nome, "meu": meu, "dono": dono, "outros": outros,
+                "conta": contas.get(lote.conta_bancaria_id, "") if lote.conta_bancaria_id else "",
+            }
+        elif not meu and dono not in atual["outros"] and dono != atual["dono"]:
+            atual["outros"].append(dono)
 
     saida = {}
     for t in titulos:

@@ -20,6 +20,8 @@
       <button class="btn secundario" id="btn-limpar-cancelados">Remover cancelados</button>
       <button class="btn secundario" id="btn-por-conta"
         title="Um grupo por conta que paga">Organizar por conta</button>
+      <button class="btn secundario" id="btn-compartilhar-tudo"
+        title="Copia o lote inteiro para o topo do lote de outra pessoa">Compartilhar o lote</button>
       <span id="exportar" style="display:flex; gap:6px"></span>
       <div class="dica">Tirar do lote nunca muda a SP — o lote é só a lista.</div>
     </div>
@@ -39,6 +41,8 @@
       <button class="btn" data-acao="agendado" title="Agendada no banco">✔ Agendado</button>
       <button class="btn secundario" data-acao="desagendar">Desagendar</button>
       <button class="btn secundario" data-acao="mover">Mover para grupo…</button>
+      <button class="btn secundario" data-acao="compartilhar"
+        title="As SPs marcadas vão para o topo do lote de outra pessoa">Compartilhar…</button>
       <button class="btn perigo" data-acao="tirar">Remover do lote</button>
     </span>
   </div>
@@ -81,7 +85,8 @@ function passa(x){
 function linha(x){
   return `<tr class="${SEL.has(x.parcela_id)?"marcada":""}">
     <td><input type="checkbox" data-sel="${x.parcela_id}" ${SEL.has(x.parcela_id)?"checked":""}></td>
-    <td class="dados" style="white-space:nowrap"><a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.numero_sp)}</a></td>
+    <td class="dados" style="white-space:nowrap"><a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.numero_sp)}</a>
+      ${(x.tambem_em||[]).length ? `<span class="selo aguardando" title="Também no lote de ${escapar(x.tambem_em.join(", "))} — cuidado para não agendar duas vezes">também: ${escapar(x.tambem_em.map(n => n.split(" ")[0]).join(", "))}</span>` : ""}</td>
     <td>${escapar(x.credor)}</td>
     <td class="desc" title="${escapar(x.descricao||"")}">${escapar(x.descricao||"")}</td>
     <td>${escapar(x.obra || "—")}</td>
@@ -111,7 +116,6 @@ function desenhar(){
           · Pagas <b>${g.pagas}</b></span>
         <b style="font-size:20px; font-family:var(--fonte-dados)">${moeda(g.total)}</b>
         <button class="btn secundario" data-marcar="${g.id}">Marcar grupo</button>
-        <button class="btn secundario" data-passar="${g.id}" title="O grupo vai para o lote de outra pessoa">Passar…</button>
       </div>
       <div class="tabela-rolagem" style="max-height:none"><table>
         <thead><tr><th class="sem-ordem" style="width:34px"></th><th>SP</th><th>Credor</th>
@@ -159,14 +163,24 @@ function desenhar(){
       campos: [{nome: "nome", rotulo: "Título", valor: g.nome, largura: 4, obrigatorio: true}]});
     if (r) acao({acao: "renomear", lote_id: g.id, nome: r.nome});
   }));
-  document.querySelectorAll("[data-passar]").forEach(b => b.addEventListener("click", async () => {
-    const r = await perguntar({titulo: "Passar o grupo para o lote de…", textoOk: "Passar",
-      aviso: "O grupo sai do seu lote e vai para o da pessoa escolhida.",
-      campos: [{nome: "para_id", rotulo: "Pessoa", tipo: "select", largura: 4, obrigatorio: true,
+}
+
+// COMPARTILHAR, como no Análise de SPs: as SPs vão para o TOPO do lote da
+// outra pessoa e continuam no meu, a não ser que se marque para tirar.
+async function compartilhar(ids){
+  const r = await perguntar({titulo: ids.length ? `Compartilhar ${ids.length} SP(s)` : "Compartilhar o lote inteiro",
+    textoOk: "Compartilhar",
+    aviso: "Vão para o topo do lote da pessoa escolhida. A mesma SP pode ficar nos dois lotes — cada um vê onde mais ela está.",
+    campos: [{nome: "para_id", rotulo: "Com quem", tipo: "select", largura: 4, obrigatorio: true,
         opcoes: [{valor: "", rotulo: "— escolha —"}].concat(D.pessoas.filter(p => p.id !== D.dono_id)
-          .map(p => ({valor: String(p.id), rotulo: p.nome})))}]});
-    if (r && r.para_id) acao({acao: "passar", lote_id: +b.dataset.passar, para_id: +r.para_id});
-  }));
+          .map(p => ({valor: String(p.id), rotulo: p.nome})))},
+      {nome: "tirar", rotulo: "E do meu lote?", tipo: "select", largura: 4,
+        opcoes: [{valor: "", rotulo: "Continuam no meu lote"}, {valor: "1", rotulo: "Tirar do meu lote"}]}]});
+  if (!r || !r.para_id) return;
+  if (r.tirar) SEL.clear();
+  acao({acao: "compartilhar", parcela_ids: ids, para_id: +r.para_id, tirar_do_meu: !!r.tirar},
+       d => `${d.quantas} SP(s) compartilhada(s) com ${escapar(d.para)}`
+            + (d.tiradas ? `, e ${d.tiradas} tirada(s) do seu lote.` : "."));
 }
 
 async function acao(corpo, recado){
@@ -196,6 +210,7 @@ document.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click"
     return acao({acao: "mover", parcela_ids: ids, lote_id: r.lote_id || null, nome: r.nome || ""},
                 d => `Movidas para “${escapar(d.lote_nome)}”.`);
   }
+  if (a === "compartilhar") return compartilhar(ids);
   if (a === "tirar") SEL.clear();
   acao({acao: a, parcela_ids: ids},
        d => a === "tirar" ? `${d.tiradas} SP(s) fora do lote.` : `${d.mudaram} SP(s) atualizadas.`);
@@ -213,6 +228,7 @@ els("btn-limpar-pagos").addEventListener("click", () =>
   acao({acao: "limpar_pagos"}, d => `${d.tiradas} paga(s) fora do lote.`));
 els("btn-limpar-cancelados").addEventListener("click", () =>
   acao({acao: "limpar_cancelados"}, d => `${d.tiradas} cancelada(s) fora do lote.`));
+els("btn-compartilhar-tudo").addEventListener("click", () => compartilhar([]));
 els("btn-por-conta").addEventListener("click", () =>
   acao({acao: "organizar_por_conta"}, d => `Organizado em ${d.grupos.length} grupo(s) por conta.`));
 els("dono").addEventListener("change", ev => { DONO = +ev.target.value; SEL.clear(); carregar(); });

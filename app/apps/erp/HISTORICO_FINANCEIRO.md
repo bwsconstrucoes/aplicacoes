@@ -58,10 +58,19 @@ lote → a da obra.
 
 **2. Lote (Financeiro › Lote)** — o lote de cada pessoa em GRUPOS (cada grupo é um lote aberto do ERP),
 mesma tabela em todos, totais por grupo; Agendado/Desagendar, mover entre grupos, remover pagos e
-cancelados, organizar por conta, colar SPs de uma mensagem, passar o grupo para outra pessoa, Excel/PDF.
-- "Compartilhar" do Análise virou **"Passar para outra pessoa"**: uma parcela só pode estar em um lote
-  aberto, então dois donos do mesmo grupo não cabem no modelo.
-- Parcela agora só fica presa a lote **ABERTO** (antes, um lote antigo fechado travava para sempre).
+cancelados, organizar por conta, colar SPs de uma mensagem, **Compartilhar**, Excel/PDF. Seletor
+"Lote de" para VER o lote de outra pessoa (só leitura — coisa que o Análise não tinha).
+- ⚠️ **CORRIGIDO NO MESMO DIA, a pedido do dono.** A primeira versão prendia a SP a um lote aberto só e
+  trocou "Compartilhar" por "Passar para outra pessoa". Ele cobrou: *"uma solicitação de pagamento só
+  pode estar em um lote de uma pessoa por vez. Isso vai de encontro a um método de organização nosso
+  (…) Por que não mantém o que já está?"* A trava veio do lote ANTIGO do ERP (pensado como remessa ao
+  banco) e não era necessária: pagar duas vezes já é barrado na baixa (parcela paga não aceita outro
+  pagamento). **Agora é igual ao Análise:** a mesma SP pode estar no lote de várias pessoas; só não
+  entra duas vezes no MESMO grupo. "Compartilhar" (SPs marcadas, ou "Compartilhar o lote" inteiro)
+  COPIA para o topo do lote da outra pessoa — grupo "Enviado por X em dd/mm hh:mm" — e, se pedido,
+  tira do meu. Cada SP mostra o selo âmbar **"também: Ana"** quando está em outro lote (o aviso contra
+  dois agendarem no banco), e em Solicitações o selo vira "lote+1" com os nomes no passar do mouse.
+  Agendar, mover e tirar mexem só nos MEUS grupos.
 - **Defeito antigo consertado:** apagar lote quebrava sempre (importava classe que não existe).
 
 **3. Comprovantes e extrato (Financeiro › Comprovantes e extrato)** — uma tela, duas abas, espaço para

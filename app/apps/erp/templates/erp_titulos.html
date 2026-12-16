@@ -1146,7 +1146,9 @@ function docFormatado(d){
 function seloDoLote(t){
   if (!t.lote) return "";
   return ` <span class="selo ${t.lote.meu ? "pago" : "aguardando"}" style="font-size:10.5px"
-    title="${t.lote.meu ? "No seu lote" : "No lote de outra pessoa"}: ${escapar(t.lote.nome)}">lote</span>`;
+    title="${t.lote.meu ? "No seu lote" : "No lote de " + escapar(t.lote.dono || "outra pessoa")}: ${escapar(t.lote.nome)}${
+      (t.lote.outros||[]).length ? " · também no lote de " + escapar(t.lote.outros.join(", ")) : ""}">lote${
+      (t.lote.outros||[]).length ? "+" + t.lote.outros.length : ""}</span>`;
 }
 
 function celula(k, t){

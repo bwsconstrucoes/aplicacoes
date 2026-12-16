@@ -1085,7 +1085,7 @@ def api_meu_lote():
 @permissao("pagar")
 def api_meu_lote_acao():
     """Uma porta para as ações da tela de Lote: agendado, desagendar, tirar,
-    mover, limpar, organizar por conta, renomear, passar e colar SPs."""
+    mover, limpar, organizar por conta, renomear, compartilhar e colar SPs."""
     from app.apps.erp.core.pagamentos import meu_lote as ml
     d = request.get_json(silent=True) or {}
     acao = (d.get("acao") or "").strip()
@@ -1106,8 +1106,9 @@ def api_meu_lote_acao():
             elif acao == "renomear":
                 ml.renomear(s, u, d.get("lote_id"), d.get("nome") or "")
                 r = {}
-            elif acao == "passar":
-                r = {"para": ml.passar_para(s, u, d.get("lote_id"), d.get("para_id"))}
+            elif acao == "compartilhar":
+                r = ml.compartilhar(s, u, d.get("para_id"), ids or None,
+                                    tirar_do_meu=bool(d.get("tirar_do_meu")))
             elif acao == "colar":
                 r = ml.novo_por_texto(s, u, d.get("texto") or "", d.get("nome") or "")
             else:

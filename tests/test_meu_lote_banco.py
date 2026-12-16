@@ -13,6 +13,7 @@ import pytest
 from conftest import como
 
 from app.apps.erp.core.auth.service import gerar_hash
+from app.apps.erp.core.comum.auditoria import ErroValidacao
 from app.apps.erp.core.pagamentos import lotes, meu_lote
 from app.apps.erp.db.models.cadastros import (
     Categoria, ContaBancaria, Empresa, Fornecedor, Obra, PerfilUsuario as P,
@@ -113,7 +114,7 @@ def test_agendar_mover_organizar_limpar(c):
     assert meu_lote.montar(s, c["eu"])["quantidade"] == 0
 
 
-def test_passar_colar_e_lote_fechado_nao_segura(c):
+def test_compartilhar_colar_e_lote_fechado_nao_segura(c):
     s = c["s"]
     t1, p1 = c["titulo"]("L021", "100", c["o1"])
     r = meu_lote.novo_por_texto(s, c["eu"], "Pagar as SPs L021 e 999999, obrigado")
@@ -122,8 +123,24 @@ def test_passar_colar_e_lote_fechado_nao_segura(c):
     t2, p2 = c["titulo"]("002345", "80", c["o1"])
     r = meu_lote.novo_por_texto(s, c["eu"], "segue: SP 2345")
     assert r["incluidas"] == ["002345"]
-    meu_lote.passar_para(s, c["eu"], r["lote_id"], c["ana"].id)
-    assert meu_lote.montar(s, c["ana"])["quantidade"] == 1
+    # COMPARTILHAR (como no Análise de SPs): vai para o lote da Ana e continua no meu
+    rc = meu_lote.compartilhar(s, c["eu"], c["ana"].id, [p2.id])
+    assert rc["quantas"] == 1 and rc["tiradas"] == 0
+    da_ana = meu_lote.montar(s, c["ana"])
+    assert da_ana["quantidade"] == 1
+    assert da_ana["grupos"][0]["nome"].startswith("Enviado por ")
+    meu = meu_lote.montar(s, c["eu"])
+    assert meu["quantidade"] == 1
+    assert meu["grupos"][0]["itens"][0]["tambem_em"] == [c["ana"].nome]
+    # agendar no meu lote não mexe no item do lote dela (a parcela é a mesma)
+    assert meu_lote.agendar(s, c["ana"], [p2.id], True) == 1
+    # e "tirar do meu" ao compartilhar de novo deixa só no dela
+    rc = meu_lote.compartilhar(s, c["eu"], c["ana"].id, [p2.id], tirar_do_meu=True)
+    assert rc["tiradas"] == 1
+    assert meu_lote.montar(s, c["eu"])["quantidade"] == 0
+    assert meu_lote.montar(s, c["ana"])["quantidade"] == 2       # dois grupos "Enviado por"
+    with pytest.raises(ErroValidacao):
+        meu_lote.compartilhar(s, c["eu"], c["eu"].id, [p2.id])
     # lote cancelado não impede a SP de entrar num lote novo
     s.get(Lote, r["lote_id"]).status = "CANCELADO"
     s.flush()

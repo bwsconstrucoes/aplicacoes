@@ -10,10 +10,13 @@
 # abertos que eu criei. Não precisou de tabela nova: o lote já tinha dono
 # (`criado_por`), nome e conta. O que muda é a tela e as ações em grupo.
 #
-# DIFERENÇA DE PROPÓSITO para o Análise de SPs: lá a mesma SP podia estar no
-# lote de duas pessoas, e o selo âmbar avisava do risco de pagar duas vezes.
-# Aqui a parcela só entra em UM lote aberto — o risco não existe. Por isso
-# "Compartilhar" virou "Passar para outra pessoa": o grupo muda de dono.
+# IGUAL AO ANÁLISE DE SPs (corrigido em 16/12/2026, a pedido do dono): a mesma
+# SP pode estar no lote de mais de uma pessoa, e "Compartilhar" põe as SPs
+# marcadas (ou o lote inteiro) no topo do lote da outra pessoa, sem tirar do
+# meu — a não ser que se peça. A primeira versão desta tela prendia a SP a um
+# lote só e trocou "Compartilhar" por "Passar"; o dono cobrou, com razão: ia
+# contra o método de organização da equipe. Cada SP mostra em que outros
+# lotes ela também está.
 #
 # CUSTO: abrir a tela são 5 consultas ao banco, para qualquer tamanho de lote.
 # ============================================================================
@@ -71,6 +74,15 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
                              .where(Parcela.titulo_id.in_(tids or {0}),
                                     Pagamento.estorna_pagamento_id.is_(None))):
         pagos[tid] = pg
+    # Em que OUTROS lotes cada SP também está — o aviso do Análise de SPs
+    # contra duas pessoas agendarem a mesma SP no banco. Uma consulta só.
+    tambem: dict[int, set] = defaultdict(set)
+    for pid, nome in s.execute(
+            select(LoteItem.parcela_id, Usuario.nome)
+            .join(Lote, Lote.id == LoteItem.lote_id).join(Usuario, Usuario.id == Lote.criado_por)
+            .where(LoteItem.parcela_id.in_([it.parcela_id for it in itens] or [0]),
+                   Lote.status == "ABERTO", Lote.criado_por != dono_id)):
+        tambem[pid].add(nome)
     por_grupo: dict[int, list[dict]] = defaultdict(list)
     lote_de = {g.id: g for g in grupos}
     for it in itens:
@@ -86,6 +98,7 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
             "conta": _conta_de(t, lote_de.get(it.lote_id), pagos, contas),
             "parcela": p.status.value, "situacao": t.status.value,
             "pago_em": (pagos[t.id].data_pagamento.isoformat() if t.id in pagos else None),
+            "tambem_em": sorted(tambem.get(p.id, ())),
         })
     saida = []
     for g in grupos:
@@ -132,8 +145,11 @@ def _itens_meus(s: Session, usuario: Usuario, parcela_ids: list) -> list[LoteIte
     ids = {int(i) for i in parcela_ids or []}
     if not ids:
         raise ErroValidacao("Marque ao menos uma SP do lote.")
+    # Só os itens dos MEUS grupos: a mesma SP pode estar no lote de outra
+    # pessoa, e mexer no meu não mexe no dela.
     itens = s.scalars(select(LoteItem).join(Lote, Lote.id == LoteItem.lote_id)
-                      .where(LoteItem.parcela_id.in_(ids), Lote.status == "ABERTO")).all()
+                      .where(LoteItem.parcela_id.in_(ids), Lote.status == "ABERTO",
+                             Lote.criado_por == usuario.id)).all()
     return itens
 
 
@@ -196,11 +212,18 @@ def mover(s: Session, usuario: Usuario, parcela_ids: list, *, lote_id: Any = Non
     ordem = s.scalar(select(func.coalesce(func.max(LoteItem.ordem), 0))
                      .where(LoteItem.lote_id == destino.id)) or 0
     movidas = []
+    ja_no_destino = set(s.scalars(select(LoteItem.parcela_id).where(
+        LoteItem.lote_id == destino.id)).all())
     for it in itens:
-        if it.lote_id != destino.id:
+        if it.lote_id == destino.id:
+            continue
+        if it.parcela_id in ja_no_destino:
+            s.delete(it)                 # já estava lá: some daqui, fica uma só
+        else:
             ordem += 1
             it.lote_id, it.ordem = destino.id, ordem
-            movidas.append(it.parcela_id)
+            ja_no_destino.add(it.parcela_id)
+        movidas.append(it.parcela_id)
     s.flush()
     registrar_evento(s, "lote", destino.id, "PARCELAS_MOVIDAS", {"parcelas": movidas}, usuario.id)
     rel = {"incluidas": movidas, "recusadas": []}
@@ -253,18 +276,46 @@ def renomear(s: Session, usuario: Usuario, lote_id: Any, nome: str) -> None:
     registrar_evento(s, "lote", lote.id, "RENOMEADO", {"nome": nome}, usuario.id)
 
 
-def passar_para(s: Session, usuario: Usuario, lote_id: Any, para_id: Any) -> str:
-    """O grupo passa a ser do lote de outra pessoa (o "Compartilhar")."""
-    lote = s.get(Lote, int(lote_id or 0))
+def compartilhar(s: Session, usuario: Usuario, para_id: Any, parcela_ids: Optional[list] = None,
+                 *, tirar_do_meu: bool = False) -> dict[str, Any]:
+    """O "Compartilhar" do Análise de SPs: as SPs marcadas vão para o TOPO do
+    lote da outra pessoa, num grupo "Enviado por <eu> em <quando>". Sem SPs
+    marcadas, vai o lote inteiro, grupo a grupo, cada um com "(de <eu>, <quando>)"
+    no título. O meu lote fica como está, a não ser que se peça para tirar."""
+    from app.apps.erp.core.agente_dp import agora_local
     para = s.get(Usuario, int(para_id or 0))
-    if lote is None or lote.status != "ABERTO":
-        raise ErroValidacao("Grupo não encontrado.")
     if para is None or not para.ativo:
         raise ErroValidacao("Escolha a pessoa.")
-    lote.criado_por = para.id
+    if para.id == usuario.id:
+        raise ErroValidacao("Escolha outra pessoa — este já é o seu lote.")
+    quem, quando = usuario.nome.split()[0], f"{agora_local():%d/%m %H:%M}"
+    if parcela_ids:
+        ids = list(dict.fromkeys(int(i) for i in parcela_ids))
+        blocos = [(f"Enviado por {quem} em {quando}", ids)]
+    else:
+        blocos = []
+        for g in _meus_lotes(s, usuario.id):
+            ids = list(s.scalars(select(LoteItem.parcela_id).where(LoteItem.lote_id == g.id)
+                                 .order_by(LoteItem.ordem)).all())
+            if ids:
+                blocos.append((f"{g.nome} (de {quem}, {quando})", ids))
+        if not blocos:
+            raise ErroValidacao("O seu lote está vazio — não há o que compartilhar.")
+        blocos.reverse()                 # o primeiro grupo do meu fica no topo do dela
+    enviadas, primeiro = [], None
+    for nome, ids in blocos:
+        g = svc_lotes.criar(s, {"nome": nome}, usuario)
+        g.criado_por = para.id
+        primeiro = g
+        for n, pid in enumerate(ids, start=1):
+            s.add(LoteItem(lote_id=g.id, parcela_id=pid, ordem=n))
+        enviadas += ids
     s.flush()
-    registrar_evento(s, "lote", lote.id, "PASSADO", {"para": para.nome}, usuario.id)
-    return para.nome
+    registrar_evento(s, "lote", primeiro.id, "COMPARTILHADO",
+                     {"de": usuario.nome, "parcelas": enviadas}, usuario.id)
+    tiradas = remover(s, usuario, enviadas) if tirar_do_meu else 0
+    return {"para": para.nome, "quantas": len(set(enviadas)), "grupos": len(blocos),
+            "tiradas": tiradas}
 
 
 def novo_por_texto(s: Session, usuario: Usuario, texto: str, nome: str = "") -> dict[str, Any]:
