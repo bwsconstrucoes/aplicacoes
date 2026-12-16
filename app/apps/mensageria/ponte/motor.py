@@ -97,6 +97,29 @@ def jid_do_destino(destino: str) -> tuple[str, str]:
     return digitos, "s.whatsapp.net"
 
 
+def variantes_do_telefone(digitos: str) -> list[str]:
+    """As grafias em que um celular brasileiro pode estar no WhatsApp.
+
+    Linha antiga costuma estar registrada SEM o nono dígito (55 85 8842-9542),
+    mesmo que a pessoa disque com ele (55 85 98842-9542). O Z-API resolve isso
+    sozinho; aqui perguntamos ao WhatsApp pelas duas grafias de uma vez."""
+    v = [digitos]
+    if digitos.startswith("55"):
+        if len(digitos) == 13 and digitos[4] == "9":        # com o nono dígito
+            v.append(digitos[:4] + digitos[5:])
+        elif len(digitos) == 12 and digitos[4] in "6789":   # celular sem o nono
+            v.append(digitos[:4] + "9" + digitos[4:])
+    return v
+
+
+def escolher_registrado(respostas: Any) -> Any:
+    """Da resposta do "está no WhatsApp?", o JID da primeira grafia que está."""
+    for r in respostas or []:
+        if getattr(r, "IsIn", False) and getattr(getattr(r, "JID", None), "User", ""):
+            return r.JID
+    return None
+
+
 def _momento(ts: Any) -> dt.datetime:
     try:
         n = float(ts or 0)
@@ -232,6 +255,7 @@ class Conexao:
         self.qr: str = ""
         self.qr_em: float = 0.0
         self.conectado = False
+        self._registrados: dict[str, Any] = {}   # telefone discado → JID no WhatsApp
         self._parando = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -367,9 +391,22 @@ class Conexao:
 
     # -- envio --------------------------------------------------------------
     def _jid(self, destino: str):
+        """Grupo vai direto. Telefone passa ANTES por "está no WhatsApp?",
+        que devolve a grafia registrada (com ou sem o nono dígito) — sem isso
+        o envio para linha antiga falha com "no LID found". A resposta fica
+        guardada: é UMA ida ao WhatsApp por destino novo, não por mensagem."""
         from neonize.utils.jid import build_jid
         user, server = jid_do_destino(destino)
-        return build_jid(user, server)
+        if server != "s.whatsapp.net":
+            return build_jid(user, server)
+        if user not in self._registrados:
+            respostas = self._pronto().is_on_whatsapp(
+                *[f"+{v}" for v in variantes_do_telefone(user)])
+            jid = escolher_registrado(respostas)
+            if jid is None:
+                raise ValueError(f"o número {user} não tem WhatsApp")
+            self._registrados[user] = jid
+        return self._registrados[user]
 
     def _pronto(self) -> Any:
         if self.cliente is None or not self.conectado:
@@ -381,6 +418,8 @@ class Conexao:
         mid = _txt(getattr(resposta, "ID", ""))
         try:
             user, server = jid_do_destino(destino)
+            if user in self._registrados:
+                user = _txt(getattr(self._registrados[user], "User", "")) or user
             self.ouvinte.mensagem(self.numero_id, {
                 "mensagem_id": mid or f"saida-{time.time_ns()}", "conversa": conversa_de(
                     type("J", (), {"User": user, "Server": server})()),

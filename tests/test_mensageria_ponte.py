@@ -438,3 +438,49 @@ def test_nomes_dos_grupos_nao_vai_ao_whatsapp_toda_vez():
     assert idas == [1]
     cx.nomes_dos_grupos(validade_s=0)
     assert idas == [1, 1]
+
+
+# ---------------------------------------------------------------------------
+# 16/12/2026 — "no LID found": linha antiga está no WhatsApp SEM o nono dígito
+# ---------------------------------------------------------------------------
+def test_variantes_do_telefone_cobre_o_nono_digito():
+    assert motor.variantes_do_telefone("5585988429542") == ["5585988429542", "558588429542"]
+    assert motor.variantes_do_telefone("558588429542") == ["558588429542", "5585988429542"]
+    assert motor.variantes_do_telefone("558532221234") == ["558532221234"]      # fixo: não mexe
+    assert motor.variantes_do_telefone("14155550123") == ["14155550123"]        # fora do Brasil
+
+
+def _resp(user, esta):
+    return types.SimpleNamespace(IsIn=esta, JID=types.SimpleNamespace(User=user, Server="s.whatsapp.net"))
+
+
+def test_envio_usa_a_grafia_registrada_e_pergunta_uma_vez_so():
+    class Cli(ClienteFalso):
+        perguntas = []
+
+        def is_on_whatsapp(self, *numeros):
+            self.perguntas.append(numeros)
+            return [_resp("5585988429542", False), _resp("558588429542", True)]
+
+    guardadas = []
+    ouvinte = types.SimpleNamespace(mensagem=lambda nid, m: guardadas.append(m), situacao=lambda *a, **k: None)
+    c = motor.Conexao({"id": 1, "instancia": "A"}, ouvinte)
+    c.cliente, c.conectado = Cli(), True
+    c.enviar_texto("5585988429542", "oi")
+    c.enviar_texto("5585988429542", "de novo")
+    assert [e[1].User for e in c.cliente.enviados] == ["558588429542", "558588429542"]
+    assert Cli.perguntas == [("+5585988429542", "+558588429542")]            # uma ida, não duas
+    assert guardadas[0]["conversa"] == "558588429542"                         # casa com as recebidas
+
+
+def test_envio_para_quem_nao_tem_whatsapp_diz_isso_em_portugues():
+    class Cli(ClienteFalso):
+        def is_on_whatsapp(self, *numeros):
+            return [_resp("", False) for _ in numeros]
+
+    c = motor.Conexao({"id": 1, "instancia": "A"},
+                      types.SimpleNamespace(mensagem=lambda *a: None, situacao=lambda *a, **k: None))
+    c.cliente, c.conectado = Cli(), True
+    with pytest.raises(ValueError, match="não tem WhatsApp"):
+        c.enviar_texto("5585988429542", "oi")
+    assert c.cliente.enviados == []

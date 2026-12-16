@@ -7,6 +7,21 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 — o iPhone CONECTOU; o envio falhava com "no LID found"
+
+Na segunda tentativa (três dias depois da recusa), o número pessoal do dono
+**pareou**. O castigo do WhatsApp tinha passado; nada mudou no motor.
+
+O teste de envio falhou: `recipient is not on WhatsApp: no LID found for
+5585988429542`. **Causa:** linha antiga está registrada no WhatsApp SEM o nono
+dígito (558588429542). O Z-API corrige isso sozinho; a ponte mandava a grafia
+discada. **Conserto:** antes de enviar a um telefone, a ponte pergunta ao
+WhatsApp "está aí?" pelas duas grafias de uma vez e usa a registrada. A resposta
+fica guardada na conexão: **uma ida ao WhatsApp por destino novo**, não por
+mensagem (some na renovação do serviço — aí é uma ida de novo por destino).
+A conversa da mensagem enviada é guardada com a grafia registrada, para casar
+com as mensagens recebidas da mesma pessoa.
+
 ## 13–14/12/2026 — o iPHONE NÃO PAREIA com o motor da ponte; decisão adiada pelo dono
 
 **Linha do tempo:**
