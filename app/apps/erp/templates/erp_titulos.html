@@ -1218,7 +1218,7 @@ function guardarPreferencias(){
   clearTimeout(PREF_TIMER);
   PREF_TIMER = setTimeout(async () => {
     try {
-      await api("/erp/api/preferencias/titulos", {method:"POST",
+      await api("/erp/api/preferencias?chave=titulos", {method:"POST",
         headers:{"Content-Type":"application/json"}, body: JSON.stringify({valor: JSON.parse(agora)})});
       PREF_GUARDADA = agora;
     } catch(e) { /* preferência perdida custa um clique — não incomoda ninguém */ }
@@ -1226,7 +1226,7 @@ function guardarPreferencias(){
 }
 async function aplicarPreferencias(){
   try {
-    const d = await api("/erp/api/preferencias/titulos");
+    const d = await api("/erp/api/preferencias?chave=titulos");
     const v = d.valor || {};
     if (v.filtros) Object.keys(F).forEach(k => { if (Array.isArray(v.filtros[k])) F[k] = new Set(v.filtros[k]); });
     if (v.campos) CAMPOS_PREF.forEach(id => { if (v.campos[id] != null) els(id).value = v.campos[id]; });

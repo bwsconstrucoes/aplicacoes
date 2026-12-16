@@ -66,9 +66,13 @@ def extras(s: Session, titulos: list, usuario: Optional[Usuario]) -> dict[int, d
     for t in titulos:
         pgs = sorted(pagos.get(t.id, []), key=lambda p: p.data_pagamento)
         lote = lotes.get(t.id)
-        # A CONTA: a que pagou, se já foi pago; senão a do lote em que está.
+        # A CONTA: a que pagou, se já foi pago; senão a do lote em que está;
+        # senão a da OBRA (é a regra da agenda de Pagamentos: "a conta vem da
+        # obra"). Rateio entre obras de contas diferentes mostra as duas.
+        da_obra = sorted({contas.get(r.obra.conta_bancaria_id, "") for r in t.rateios
+                          if r.obra is not None and r.obra.conta_bancaria_id} - {""})
         conta = (contas.get(pgs[-1].conta_bancaria_id, "") if pgs
-                 else (lote or {}).get("conta", ""))
+                 else (lote or {}).get("conta", "") or " + ".join(da_obra))
         status_parc = {p.status.value for p in t.parcelas}
         saida[t.id] = {
             "forma": t.forma_pagamento.value if t.forma_pagamento else "",

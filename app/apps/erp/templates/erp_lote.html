@@ -1,0 +1,237 @@
+{% extends "erp_base.html" %}
+{% block titulo %}Lote — ERP BWS{% endblock %}
+
+{# A TELA DE LOTE com o jeito do Análise de SPs (16/12/2026). O dono: "A
+   princípio as telas de Solicitações e Lote são as principais." Cada pessoa
+   tem o SEU lote, em GRUPOS com título; cada grupo tem a mesma tabela e o seu
+   total. No ERP, o grupo é um lote; o "meu lote" são os lotes abertos que eu
+   criei (core/pagamentos/meu_lote.py). #}
+
+{% block filtros %}
+  <div class="filtros-cab"><h2>Lote</h2></div>
+  <div class="campo"><label>Lote de</label><select id="dono"></select></div>
+  <div class="busca"><span class="lupa">⌕</span>
+    <input id="f-busca" type="search" placeholder="SP, credor, descrição…"></div>
+  <div class="filtro aberto">
+    <button class="filtro-cab" type="button"><span>Arrumar o lote</span><span class="seta">▾</span></button>
+    <div class="filtro-cont" style="display:flex; flex-direction:column; gap:6px">
+      <button class="btn amarelo" id="btn-colar">Colar SPs (mensagem)</button>
+      <button class="btn secundario" id="btn-limpar-pagos">Remover pagos</button>
+      <button class="btn secundario" id="btn-limpar-cancelados">Remover cancelados</button>
+      <button class="btn secundario" id="btn-por-conta"
+        title="Um grupo por conta que paga">Organizar por conta</button>
+      <span id="exportar" style="display:flex; gap:6px"></span>
+      <div class="dica">Tirar do lote nunca muda a SP — o lote é só a lista.</div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block conteudo %}
+<div id="mensagem"></div>
+<div class="kpis" id="faixa"></div>
+
+<div class="tabela-wrap" style="margin-bottom:12px">
+  <div class="tabela-barra">
+    <span class="resumo" id="resumo-sel"></span>
+    <span class="resumo" id="resumo-contas"></span>
+    <span class="espaco"></span>
+    <span id="acoes" class="oculto" style="display:flex; gap:8px; flex-wrap:wrap">
+      <button class="btn" data-acao="agendado" title="Agendada no banco">✔ Agendado</button>
+      <button class="btn secundario" data-acao="desagendar">Desagendar</button>
+      <button class="btn secundario" data-acao="mover">Mover para grupo…</button>
+      <button class="btn perigo" data-acao="tirar">Remover do lote</button>
+    </span>
+  </div>
+</div>
+
+<div id="grupos"></div>
+
+<div class="cartao" id="cartao-fora">
+  <div class="cartao-cab"><h3>Liberadas fora de qualquer lote</h3>
+    <small>o que já pode ser pago e ninguém pegou — as 20 de vencimento mais próximo</small></div>
+  <div id="fora"></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ROT_PARC = {ABERTA:"A agendar", AGENDADA:"Agendada", PAGA:"Paga", CANCELADA:"Cancelada"};
+const SELO_PARC = {ABERTA:"aguardando", AGENDADA:"aprovado", PAGA:"pago", CANCELADA:"outro"};
+const ROT_FORMA = {PIX:"Pix", BOLETO:"Boleto", TED:"TED"};
+let D = null, SEL = new Set(), DONO = null;
+
+async function carregar(){
+  try {
+    D = await api("/erp/api/lote" + (DONO ? `?dono=${DONO}` : ""));
+    DONO = D.dono_id;
+    els("dono").innerHTML = D.pessoas.map(p =>
+      `<option value="${p.id}" ${p.id===D.dono_id?"selected":""}>${escapar(p.nome)}</option>`).join("");
+    const vivos = new Set(D.grupos.flatMap(g => g.itens.map(x => x.parcela_id)));
+    SEL = new Set([...SEL].filter(i => vivos.has(i)));
+    desenhar();
+  } catch(e){ aviso("mensagem", "Não foi possível carregar: " + e.message, "erro"); }
+}
+
+function passa(x){
+  const b = (els("f-busca").value || "").toLowerCase().trim();
+  return !b || `${x.numero_sp} ${x.credor} ${x.descricao} ${x.obra}`.toLowerCase().includes(b);
+}
+
+function linha(x){
+  return `<tr class="${SEL.has(x.parcela_id)?"marcada":""}">
+    <td><input type="checkbox" data-sel="${x.parcela_id}" ${SEL.has(x.parcela_id)?"checked":""}></td>
+    <td class="dados" style="white-space:nowrap"><a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.numero_sp)}</a></td>
+    <td>${escapar(x.credor)}</td>
+    <td class="desc" title="${escapar(x.descricao||"")}">${escapar(x.descricao||"")}</td>
+    <td>${escapar(x.obra || "—")}</td>
+    <td class="dados ${x.vencido?"atrasado":""}">${dataBR(x.vencimento)}</td>
+    <td class="direita dados">${numero(x.valor)}</td>
+    <td>${escapar(ROT_FORMA[x.forma] || rotulo(x.forma || ""))}</td>
+    <td>${escapar(x.conta || "—")}</td>
+    <td><span class="selo ${SELO_PARC[x.parcela]||"outro"}">${ROT_PARC[x.parcela]||x.parcela}</span></td>
+  </tr>`;
+}
+
+function desenhar(){
+  els("faixa").innerHTML = `
+    <div class="kpi estatico"><div class="kpi-rotulo">${D.meu ? "Meu lote" : "Lote de " + escapar((D.pessoas.find(p=>p.id===D.dono_id)||{}).nome||"")}</div>
+      <div class="kpi-valor">${D.quantidade} SPs</div><div class="kpi-sub">${moeda(D.total)} · ${D.grupos.length} grupo(s)</div></div>
+    <div class="kpi ciano estatico"><div class="kpi-rotulo">Fora de lote (liberadas)</div>
+      <div class="kpi-valor">${D.fora_de_lote.quantidade}</div><div class="kpi-sub">${moeda(D.fora_de_lote.total)}</div></div>`;
+  els("grupos").innerHTML = D.grupos.map(g => {
+    const itens = g.itens.filter(passa);
+    return `<div class="tabela-wrap" style="margin-bottom:14px">
+      <div class="tabela-barra">
+        <b style="font-size:15px">${escapar(g.nome)}</b>
+        <button class="link-btn" data-renomear="${g.id}" title="Mudar o título do grupo">✎</button>
+        <span class="resumo">${g.quantidade} SP(s)${g.conta ? " · " + escapar(g.conta) : ""}</span>
+        <span class="espaco"></span>
+        <span class="resumo">A pagar <b>${moeda(g.a_pagar)}</b> · Agendadas <b>${g.agendadas}</b>
+          · Pagas <b>${g.pagas}</b></span>
+        <b style="font-size:20px; font-family:var(--fonte-dados)">${moeda(g.total)}</b>
+        <button class="btn secundario" data-marcar="${g.id}">Marcar grupo</button>
+        <button class="btn secundario" data-passar="${g.id}" title="O grupo vai para o lote de outra pessoa">Passar…</button>
+      </div>
+      <div class="tabela-rolagem" style="max-height:none"><table>
+        <thead><tr><th class="sem-ordem" style="width:34px"></th><th>SP</th><th>Credor</th>
+          <th>Descrição</th><th>Obra</th><th>Vencimento</th><th class="direita">Valor</th>
+          <th>Forma</th><th>Conta</th><th>Agendamento</th></tr></thead>
+        <tbody>${itens.map(linha).join("") ||
+          `<tr><td colspan="10" class="cartao-dica">Grupo vazio${g.itens.length ? " neste filtro" : ""}.</td></tr>`}</tbody>
+      </table></div></div>`;
+  }).join("") || `<div class="cartao"><div class="cartao-dica"><b>Lote vazio.</b> Mande SPs pela tela de
+      Solicitações (botão "Enviar ao lote") ou cole a mensagem com os números em "Colar SPs".</div></div>`;
+
+  const f = D.fora_de_lote;
+  els("fora").innerHTML = f.itens.length ? `<table><tbody>${f.itens.map(x => `<tr>
+      <td class="dados"><a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.numero_sp)}</a></td>
+      <td>${escapar(x.credor)}</td><td class="dados">${dataBR(x.vencimento)}</td>
+      <td class="direita dados">${numero(x.valor)}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="cartao-dica">Nada liberado fora de lote.</div>`;
+
+  const todos = D.grupos.flatMap(g => g.itens);
+  const sel = todos.filter(x => SEL.has(x.parcela_id));
+  els("acoes").classList.toggle("oculto", !sel.length || !D.meu);
+  els("resumo-sel").innerHTML = sel.length
+    ? `<b>${sel.length}</b> marcada(s) · <b style="font-size:20px">${moeda(sel.reduce((a,x)=>a+x.valor,0))}</b>`
+    : `Marque SPs para agendar, mover ou tirar do lote.`;
+  const pc = {};
+  sel.forEach(x => { const k = x.conta || "sem conta"; pc[k] = (pc[k]||0) + x.valor; });
+  els("resumo-contas").innerHTML = Object.entries(pc).sort((a,b)=>b[1]-a[1])
+    .map(([k,v]) => `${escapar(k)} <b>${moeda(v)}</b>`).join(" · ");
+
+  document.querySelectorAll("[data-sel]").forEach(c => c.addEventListener("change", ev => {
+    const id = +ev.target.dataset.sel;
+    ev.target.checked ? SEL.add(id) : SEL.delete(id);
+    desenhar();
+  }));
+  document.querySelectorAll("[data-marcar]").forEach(b => b.addEventListener("click", () => {
+    const g = D.grupos.find(x => x.id === +b.dataset.marcar);
+    const ids = g.itens.filter(passa).map(x => x.parcela_id);
+    const todosMarcados = ids.every(i => SEL.has(i));
+    ids.forEach(i => todosMarcados ? SEL.delete(i) : SEL.add(i));
+    desenhar();
+  }));
+  document.querySelectorAll("[data-renomear]").forEach(b => b.addEventListener("click", async () => {
+    const g = D.grupos.find(x => x.id === +b.dataset.renomear);
+    const r = await perguntar({titulo: "Título do grupo", textoOk: "Guardar",
+      campos: [{nome: "nome", rotulo: "Título", valor: g.nome, largura: 4, obrigatorio: true}]});
+    if (r) acao({acao: "renomear", lote_id: g.id, nome: r.nome});
+  }));
+  document.querySelectorAll("[data-passar]").forEach(b => b.addEventListener("click", async () => {
+    const r = await perguntar({titulo: "Passar o grupo para o lote de…", textoOk: "Passar",
+      aviso: "O grupo sai do seu lote e vai para o da pessoa escolhida.",
+      campos: [{nome: "para_id", rotulo: "Pessoa", tipo: "select", largura: 4, obrigatorio: true,
+        opcoes: [{valor: "", rotulo: "— escolha —"}].concat(D.pessoas.filter(p => p.id !== D.dono_id)
+          .map(p => ({valor: String(p.id), rotulo: p.nome})))}]});
+    if (r && r.para_id) acao({acao: "passar", lote_id: +b.dataset.passar, para_id: +r.para_id});
+  }));
+}
+
+async function acao(corpo, recado){
+  try {
+    const d = await api("/erp/api/lote/acao", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+    const rec = (d.recusadas || []).map(x => x.motivo);
+    const naoAchou = d.nao_encontradas || [];
+    aviso("mensagem", (recado ? recado(d) : "Feito.")
+      + (rec.length ? ` Ficaram de fora: ${escapar(rec.join("; "))}.` : "")
+      + (naoAchou.length ? ` Não achei: ${escapar(naoAchou.join(", "))}.` : ""),
+      rec.length || naoAchou.length ? "info" : "ok");
+    await carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+document.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", async () => {
+  const ids = [...SEL], a = b.dataset.acao;
+  if (a === "mover") {
+    const r = await perguntar({titulo: `Mover ${ids.length} SP(s)`, textoOk: "Mover",
+      campos: [{nome: "lote_id", rotulo: "Para o grupo", tipo: "select", largura: 4,
+        opcoes: [{valor: "", rotulo: "Grupo novo (no topo)"}].concat(
+          D.grupos.map(g => ({valor: String(g.id), rotulo: g.nome})))},
+        {nome: "nome", rotulo: "Título do grupo novo (opcional)", largura: 4}]});
+    if (!r) return;
+    SEL.clear();
+    return acao({acao: "mover", parcela_ids: ids, lote_id: r.lote_id || null, nome: r.nome || ""},
+                d => `Movidas para “${escapar(d.lote_nome)}”.`);
+  }
+  if (a === "tirar") SEL.clear();
+  acao({acao: a, parcela_ids: ids},
+       d => a === "tirar" ? `${d.tiradas} SP(s) fora do lote.` : `${d.mudaram} SP(s) atualizadas.`);
+}));
+
+els("btn-colar").addEventListener("click", async () => {
+  const r = await perguntar({titulo: "Colar SPs", textoOk: "Criar grupo",
+    aviso: "Cole a mensagem do WhatsApp ou a lista: os números de SP viram um grupo novo no topo do seu lote.",
+    campos: [{nome: "texto", rotulo: "Mensagem", tipo: "textarea", largura: 4, obrigatorio: true},
+             {nome: "nome", rotulo: "Título do grupo (opcional)", largura: 4}]});
+  if (r) acao({acao: "colar", texto: r.texto, nome: r.nome || ""},
+              d => `${d.incluidas.length} SP(s) no grupo “${escapar(d.lote_nome)}”.`);
+});
+els("btn-limpar-pagos").addEventListener("click", () =>
+  acao({acao: "limpar_pagos"}, d => `${d.tiradas} paga(s) fora do lote.`));
+els("btn-limpar-cancelados").addEventListener("click", () =>
+  acao({acao: "limpar_cancelados"}, d => `${d.tiradas} cancelada(s) fora do lote.`));
+els("btn-por-conta").addEventListener("click", () =>
+  acao({acao: "organizar_por_conta"}, d => `Organizado em ${d.grupos.length} grupo(s) por conta.`));
+els("dono").addEventListener("change", ev => { DONO = +ev.target.value; SEL.clear(); carregar(); });
+let deb;
+els("f-busca").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(desenhar, 250); });
+
+// EXCEL E PDF DO LOTE INTEIRO, grupo a grupo — o "Lote em Excel" do Análise
+// de SPs. O grupo vai na primeira coluna para o arquivo poder ser filtrado.
+botoesDeExportar("exportar", () => ({
+  titulo: D && D.meu ? "Meu lote" : "Lote",
+  subtitulo: D ? `${D.quantidade} SPs · ${moeda(D.total)}` : "",
+  filtros: [],
+  colunas: ["Grupo","SP","Credor","Descrição","Obra","Vencimento","Valor","Forma","Conta","Agendamento"]
+    .map(r => ({rotulo: r, tipo: r === "Valor" ? "numero" : "texto"})),
+  linhas: (D ? D.grupos : []).flatMap(g => g.itens.filter(passa).map(x => [
+    g.nome, x.numero_sp, x.credor, x.descricao || "", x.obra || "", dataBR(x.vencimento),
+    numero(x.valor), ROT_FORMA[x.forma] || x.forma || "", x.conta || "", ROT_PARC[x.parcela] || x.parcela])),
+}));
+
+carregar();
+</script>
+{% endblock %}

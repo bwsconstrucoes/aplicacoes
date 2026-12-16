@@ -158,6 +158,8 @@ MODULOS = [
             ("lancar", "Lançar", "erp.pagina_lancar"),
             ("prestacao", "Fundo fixo e cartão", "erp.pagina_prestacao"),
             ("titulos", "Solicitações", "erp.pagina_titulos"),
+            # 16/12/2026: a tela de Lote com o jeito do Análise de SPs.
+            ("lote", "Lote", "erp.pagina_lote"),
             ("confirmar", "Confirmar", "erp.pagina_confirmar"),
             ("pagamentos", "Pagamentos", "erp.pagina_pagamentos"),
             ("empreitas", "Empreitas", "erp.pagina_empreitas"),
@@ -1054,6 +1056,63 @@ def pagina_lancar():
 @permissao("ver_titulos")
 def pagina_confirmar():
     return render_template("erp_confirmar.html", **_contexto("confirmar"))
+
+
+@bp.route("/erp/lote")
+@login_obrigatorio
+@permissao("pagar")
+def pagina_lote():
+    """O lote de cada pessoa, em grupos — a tela que a equipe mais usa no
+    Análise de SPs, agora sobre os títulos do ERP (16/12/2026)."""
+    return render_template("erp_lote.html", **_contexto("lote"))
+
+
+@bp.route("/erp/api/lote")
+@login_obrigatorio
+@permissao("pagar")
+def api_meu_lote():
+    from app.apps.erp.core.pagamentos import meu_lote
+    with get_session() as s:
+        return jsonify({"ok": True, **meu_lote.montar(
+            s, _usuario_logado(s), request.args.get("dono", type=int))})
+
+
+@bp.route("/erp/api/lote/acao", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_meu_lote_acao():
+    """Uma porta para as ações da tela de Lote: agendado, desagendar, tirar,
+    mover, limpar, organizar por conta, renomear, passar e colar SPs."""
+    from app.apps.erp.core.pagamentos import meu_lote as ml
+    d = request.get_json(silent=True) or {}
+    acao = (d.get("acao") or "").strip()
+    try:
+        with get_session() as s:
+            u = _usuario_logado(s)
+            ids = d.get("parcela_ids") or []
+            if acao in ("agendado", "desagendar"):
+                r = {"mudaram": ml.agendar(s, u, ids, acao == "agendado")}
+            elif acao == "tirar":
+                r = {"tiradas": ml.remover(s, u, ids)}
+            elif acao == "mover":
+                r = ml.mover(s, u, ids, lote_id=d.get("lote_id"), nome=d.get("nome") or "")
+            elif acao in ("limpar_pagos", "limpar_cancelados"):
+                r = {"tiradas": ml.limpar(s, u, acao.split("_")[1])}
+            elif acao == "organizar_por_conta":
+                r = ml.organizar_por_conta(s, u)
+            elif acao == "renomear":
+                ml.renomear(s, u, d.get("lote_id"), d.get("nome") or "")
+                r = {}
+            elif acao == "passar":
+                r = {"para": ml.passar_para(s, u, d.get("lote_id"), d.get("para_id"))}
+            elif acao == "colar":
+                r = ml.novo_por_texto(s, u, d.get("texto") or "", d.get("nome") or "")
+            else:
+                return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/pagamentos")
@@ -17742,16 +17801,19 @@ def api_historico_colaborador(colaborador_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
-@bp.route("/erp/api/preferencias/<chave>", methods=["GET", "POST"])
+@bp.route("/erp/api/preferencias", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao("ver_erp")
-def api_preferencias(chave: str):
+def api_preferencias():
     """O filtro e as colunas que a pessoa deixou numa tela (migração 151).
 
     Cada um só lê e grava as PRÓPRIAS preferências — o dono é quem está logado,
     nunca um número que venha no pedido.
     """
     from app.apps.erp.core.comum import preferencias
+    # O nome da tela vem na consulta (?chave=titulos), não no endereço: não é o
+    # número de registro de ninguém, e o dono é sempre quem está logado.
+    chave = (request.args.get("chave") or "").strip()
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)

@@ -172,7 +172,10 @@ def adicionar_parcelas(s: Session, lote_id: int, parcela_ids: list[int],
                               "motivo": f"{p.titulo.numero_sp} está {p.titulo.status.value} — "
                                         f"só entra em lote o que foi liberado"})
             continue
-        ja = s.scalars(select(LoteItem).where(LoteItem.parcela_id == p.id)).first()
+        # Só lote ABERTO segura a parcela: lote fechado ou cancelado é
+        # passado, e não pode impedir a SP de entrar no lote de hoje.
+        ja = s.scalars(select(LoteItem).join(Lote, Lote.id == LoteItem.lote_id)
+                       .where(LoteItem.parcela_id == p.id, Lote.status == "ABERTO")).first()
         if ja is not None:
             recusadas.append({"parcela_id": pid,
                               "motivo": f"{p.titulo.numero_sp} já está no lote #{ja.lote_id}"})

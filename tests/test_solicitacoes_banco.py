@@ -138,9 +138,9 @@ def test_rotas(cenario, app_real):
     t = c["titulo"]("SPS020", "100")
     c["s"].flush()
     cli = como(app_real, c["eu"].id)
-    r = cli.post("/erp/api/preferencias/titulos", json={"valor": {"colunas": ["forma"]}})
+    r = cli.post("/erp/api/preferencias?chave=titulos", json={"valor": {"colunas": ["forma"]}})
     assert r.get_json()["gravou"] is True
-    assert cli.get("/erp/api/preferencias/titulos").get_json()["valor"] == {"colunas": ["forma"]}
+    assert cli.get("/erp/api/preferencias?chave=titulos").get_json()["valor"] == {"colunas": ["forma"]}
     r = cli.post("/erp/api/titulos/enviar-ao-lote", json={"titulo_ids": [t.id]})
     assert r.get_json()["incluidas"] == ["SPS020"]
     lista = cli.get("/erp/api/titulos?status=APROVADO").get_json()["titulos"]
