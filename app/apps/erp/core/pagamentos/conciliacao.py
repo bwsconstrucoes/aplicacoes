@@ -90,9 +90,34 @@ def _semelhanca_nome(a: Optional[str], b: Optional[str]) -> float:
     return max(direto, curto)
 
 
+# JUROS PAGOS JUNTO (16/12/2026, dono: "a diferença lança como juros"). O
+# comprovante pago com atraso baixa a parcela pelo valor dela e lança a
+# diferença como movimentação JUROS_ATRASO, com o MESMO anexo do comprovante.
+# No banco sai uma linha só, com o total — então o valor que a conciliação
+# compara é o da baixa MAIS os juros ligados a ela pelo anexo.
+def _juros_das_baixas(s: Session, pagamentos: list) -> dict[int, Any]:
+    from app.apps.erp.db.models.financeiro import Movimentacao
+    anexos = {pg.comprovante_anexo_id: pg for pg in pagamentos if pg.comprovante_anexo_id}
+    if not anexos:
+        return {}
+    saida = {}
+    for mov in s.scalars(select(Movimentacao).where(
+            Movimentacao.tipo == "JUROS_ATRASO",
+            Movimentacao.comprovante_anexo_id.in_(list(anexos)))):
+        pg = anexos[mov.comprovante_anexo_id]
+        saida[pg.id] = mov
+        pg._no_banco = Decimal(pg.valor_pago) + Decimal(mov.valor)
+    return saida
+
+
+def _no_banco(pg: Pagamento) -> Decimal:
+    """O que saiu do banco por este pagamento: a baixa e, se houve, os juros."""
+    return getattr(pg, "_no_banco", None) or Decimal(pg.valor_pago)
+
+
 def _custo(pg: Pagamento, ext: Extrato, credor: str) -> Optional[Decimal]:
     """Custo do par (quanto menor, melhor). None = par impossível."""
-    if abs(Decimal(ext.valor) + Decimal(pg.valor_pago)) > Decimal("0.01"):
+    if abs(Decimal(ext.valor) + _no_banco(pg)) > Decimal("0.01"):
         return None
     dias = abs((ext.data_lancamento - pg.data_pagamento).days)
     if dias > JANELA_DIAS:
@@ -194,11 +219,12 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
     extratos = list(s.scalars(stmt_ex).all())
 
     credores = {p.id: p.parcela.titulo.fornecedor.razao_social for p in pagamentos}
+    juros = _juros_das_baixas(s, pagamentos)
 
     # agrupa por (conta, valor absoluto) — o casamento só acontece dentro do grupo
     grupos: dict[tuple[int, str], dict[str, list]] = {}
     for pg in pagamentos:
-        ch = (pg.conta_bancaria_id, f"{Decimal(pg.valor_pago):.2f}")
+        ch = (pg.conta_bancaria_id, f"{_no_banco(pg):.2f}")
         grupos.setdefault(ch, {"pg": [], "ex": []})["pg"].append(pg)
     for ex in extratos:
         ch = (ex.conta_bancaria_id, f"{abs(Decimal(ex.valor)):.2f}")
@@ -240,6 +266,8 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             s.add(Conciliacao(
                 pagamento_id=pg.id, extrato_id=ex.id, metodo="AUTOMATICA",
                 confianca=conf, conciliado_por=(usuario.id if usuario else None)))
+            if pg.id in juros:
+                juros[pg.id].extrato_saida_id = ex.id
             extratos_usados.add(ex.id)
             conciliados += 1
     s.flush()
@@ -287,10 +315,11 @@ def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,
     ex = s.get(Extrato, extrato_id)
     if pg is None or ex is None:
         raise ErroValidacao("Pagamento ou lançamento do extrato inexistente.")
-    if abs(Decimal(ex.valor) + Decimal(pg.valor_pago)) > Decimal("0.01"):
+    juros = _juros_das_baixas(s, [pg])
+    if abs(Decimal(ex.valor) + _no_banco(pg)) > Decimal("0.01"):
         raise ErroValidacao(
             f"Valores não conferem: extrato R$ {abs(Decimal(ex.valor))} × "
-            f"pagamento R$ {pg.valor_pago}. Ajuste o título antes de conciliar.")
+            f"pagamento R$ {_no_banco(pg)}. Ajuste o título antes de conciliar.")
 
     # A linha do banco X só comprova pagamento SAÍDO do banco X. A tela já só
     # oferece candidatos da mesma conta, mas a regra tem de estar aqui — quem
@@ -320,6 +349,8 @@ def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,
     c = Conciliacao(pagamento_id=pg.id, extrato_id=ex.id, metodo="MANUAL",
                     conciliado_por=usuario.id)
     s.add(c)
+    if pg.id in juros:
+        juros[pg.id].extrato_saida_id = ex.id
     s.flush()
     registrar_evento(s, "conciliacao", c.id, "MANUAL",
                      {"pagamento_id": pg.id, "extrato_id": ex.id,
@@ -439,10 +470,11 @@ def candidatos_para_extrato(s: Session, extrato_id: int,
         Pagamento.data_pagamento.between(inicio, fim))
         .options(selectinload(Pagamento.parcela).selectinload(Parcela.titulo)
                  .selectinload(Titulo.fornecedor))).all()
+    _juros_das_baixas(s, list(pgs))
     saida = []
     for pg in pgs:
         t = pg.parcela.titulo
-        dif = (Decimal(pg.valor_pago) - alvo).quantize(Decimal("0.01"))
+        dif = (_no_banco(pg) - alvo).quantize(Decimal("0.01"))
         saida.append({
             "pagamento_id": pg.id, "titulo": t.numero_sp,
             "credor": t.fornecedor.razao_social, "descricao": t.descricao,

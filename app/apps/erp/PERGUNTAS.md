@@ -189,6 +189,30 @@ pago; um ESTORNADO foi pago e desfeito. São coisas diferentes no dinheiro e no
 imposto, e qualquer resposta sobre "cancelados" tem de dizer qual das duas está
 contando.
 
+#### Lote, comprovantes, calendário e atraso (16/12/2026)
+
+- "O que tem no meu lote hoje, e quanto?" / "O que está no lote da Ana?" — Lote, grupo a grupo.
+- "Quais SPs liberadas ninguém pegou para pagar?" — "Liberadas fora de qualquer lote".
+- "Esta SP está no lote de quem?" / "Tem SP no meu lote que também está no da Ana?" — selo "também:"
+  no Lote e "lote+N" em Solicitações. ⚠️ **muda conforme quem pergunta:** "meu lote" é o de quem
+  olha; a mesma SP pode estar em vários lotes ao mesmo tempo (de propósito, como no Análise).
+- "Quanto vence nesta semana / no dia 20?" — Calendário (total do dia e da semana).
+  ⚠️ **"vence" × "foi pago":** o recorte "pago" usa a data em que SAIU DO BANCO, não o vencimento.
+- "Quanto está vencido, e há quanto tempo?" — Relatórios › Contas a pagar (faixas 1-7 … >90).
+  ⚠️ **"a pagar" aqui inclui o que ainda não foi aprovado** (está em aberto); o calendário separa
+  como "não aprovado".
+- "Com quem a gente mais deve?" / "Quem mais recebeu no mês?" — 30 maiores credores, somados por
+  CNPJ/CPF (o mesmo credor cadastrado duas vezes vira uma linha).
+- "Quais comprovantes ficaram sem baixar?" — Comprovantes e extrato › Para confirmar.
+- "Quanto pagamos de juros por atraso neste mês / nesta obra?" — movimentações `JUROS_ATRASO`
+  (conta 6.1.02), lançadas pela baixa do comprovante desde 16/12/2026. ⚠️ **antes disso** os juros
+  pagos no ERP não foram lançados (a baixa registrava só a parcela); os do OMIE estão no OMIE.
+- "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
+  tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
+- 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.
+- ❌ **Ainda não:** "quanto pagamos de juros por atraso?" — o comprovante com juros baixa só o valor
+  da parcela; a diferença não é lançada (decisão pendente do dono).
+
 ### Obras, contratos e medições
 
 - Quais obras estão em andamento? ⚠️

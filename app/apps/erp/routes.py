@@ -158,6 +158,11 @@ MODULOS = [
             ("lancar", "Lançar", "erp.pagina_lancar"),
             ("prestacao", "Fundo fixo e cartão", "erp.pagina_prestacao"),
             ("titulos", "Solicitações", "erp.pagina_titulos"),
+            # 16/12/2026: a tela de Lote com o jeito do Análise de SPs.
+            ("lote", "Lote", "erp.pagina_lote"),
+            # 16/12/2026: comprovantes e extrato numa tela só.
+            ("baixas", "Comprovantes e extrato", "erp.pagina_baixas"),
+            ("calendario", "Calendário", "erp.pagina_calendario"),
             ("confirmar", "Confirmar", "erp.pagina_confirmar"),
             ("pagamentos", "Pagamentos", "erp.pagina_pagamentos"),
             ("empreitas", "Empreitas", "erp.pagina_empreitas"),
@@ -1054,6 +1059,231 @@ def pagina_lancar():
 @permissao("ver_titulos")
 def pagina_confirmar():
     return render_template("erp_confirmar.html", **_contexto("confirmar"))
+
+
+@bp.route("/erp/lote")
+@login_obrigatorio
+@permissao("pagar")
+def pagina_lote():
+    """O lote de cada pessoa, em grupos — a tela que a equipe mais usa no
+    Análise de SPs, agora sobre os títulos do ERP (16/12/2026)."""
+    return render_template("erp_lote.html", **_contexto("lote"))
+
+
+@bp.route("/erp/api/lote")
+@login_obrigatorio
+@permissao("pagar")
+def api_meu_lote():
+    from app.apps.erp.core.pagamentos import meu_lote
+    with get_session() as s:
+        return jsonify({"ok": True, **meu_lote.montar(
+            s, _usuario_logado(s), request.args.get("dono", type=int))})
+
+
+@bp.route("/erp/api/lote/acao", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_meu_lote_acao():
+    """Uma porta para as ações da tela de Lote: agendado, desagendar, tirar,
+    mover, limpar, organizar por conta, renomear, compartilhar e colar SPs."""
+    from app.apps.erp.core.pagamentos import meu_lote as ml
+    d = request.get_json(silent=True) or {}
+    acao = (d.get("acao") or "").strip()
+    try:
+        with get_session() as s:
+            u = _usuario_logado(s)
+            ids = d.get("parcela_ids") or []
+            if acao in ("agendado", "desagendar"):
+                r = {"mudaram": ml.agendar(s, u, ids, acao == "agendado")}
+            elif acao == "tirar":
+                r = {"tiradas": ml.remover(s, u, ids)}
+            elif acao == "mover":
+                r = ml.mover(s, u, ids, lote_id=d.get("lote_id"), nome=d.get("nome") or "")
+            elif acao in ("limpar_pagos", "limpar_cancelados"):
+                r = {"tiradas": ml.limpar(s, u, acao.split("_")[1])}
+            elif acao == "organizar_por_conta":
+                r = ml.organizar_por_conta(s, u)
+            elif acao == "renomear":
+                ml.renomear(s, u, d.get("lote_id"), d.get("nome") or "")
+                r = {}
+            elif acao == "compartilhar":
+                r = ml.compartilhar(s, u, d.get("para_id"), ids or None,
+                                    tirar_do_meu=bool(d.get("tirar_do_meu")))
+            elif acao == "colar":
+                r = ml.novo_por_texto(s, u, d.get("texto") or "", d.get("nome") or "")
+            else:
+                return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/calendario")
+@login_obrigatorio
+@permissao("pagar")
+def pagina_calendario():
+    """O mês em grade, com o total de cada dia (16/12/2026)."""
+    return render_template("erp_calendario.html", **_contexto("calendario"))
+
+
+@bp.route("/erp/api/calendario")
+@login_obrigatorio
+@permissao("pagar")
+def api_calendario():
+    from app.apps.erp.core.titulos import calendario
+    hoje = date.today()
+    try:
+        ano = int(request.args.get("ano") or hoje.year)
+        mes = int(request.args.get("mes") or hoje.month)
+        if not (1 <= mes <= 12 and 2000 <= ano <= 2100):
+            raise ValueError
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Mês inválido."}), 400
+    with get_session() as s:
+        return jsonify({"ok": True, **calendario.montar(
+            s, ano, mes, request.args.get("recorte") or "geral")})
+
+
+@bp.route("/erp/baixas")
+@login_obrigatorio
+@permissao("pagar")
+def pagina_baixas():
+    """Comprovantes e extrato numa tela só (16/12/2026): solta o arquivo, o
+    sistema lê, baixa, concilia e lança as tarifas."""
+    return render_template("erp_baixas.html", **_contexto("baixas"))
+
+
+def _avisar_baixas_depois(s, resultados: list) -> None:
+    """Põe na fila os avisos de "foi pago" das baixas que acabaram de sair."""
+    from sqlalchemy import select
+    from app.apps.erp.core.comum import tarefas
+    from app.apps.erp.db.models.financeiro import Pagamento
+    parcelas = [r["baixa"]["parcela_id"] for r in resultados
+                if r.get("situacao") == "BAIXADO" and r.get("baixa")]
+    if not parcelas:
+        return
+    ids = list(s.scalars(select(Pagamento.id).where(
+        Pagamento.parcela_id.in_(parcelas), Pagamento.estorna_pagamento_id.is_(None))).all())
+    try:
+        tarefas.enfileirar(s, "avisar_baixas", {"pagamento_ids": ids},
+                           rotulo=f"Avisar {len(ids)} baixa(s) por comprovante")
+        s.commit()
+    except Exception as e:  # noqa: BLE001 — aviso que não sai não desfaz a baixa
+        s.rollback()
+        logger.warning("ERP: avisos das baixas não enfileirados (%s)", e)
+
+
+@bp.route("/erp/api/baixas/comprovantes", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_baixas_comprovantes():
+    """GET: os comprovantes que ficaram para confirmar. POST: os arquivos que
+    a pessoa soltou (vários de uma vez; PDF com vários comprovantes também)."""
+    from app.apps.erp.core.pagamentos import baixa_automatica, comprovante
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if request.method == "GET":
+                return jsonify({"ok": True, "pendentes": comprovante.pendentes(s)})
+            arquivos = [(f.filename or "comprovante.pdf", f.read())
+                        for f in request.files.getlist("arquivos") if f]
+            if not arquivos:
+                return jsonify({"ok": False, "erro": "Solte ao menos um comprovante."}), 400
+            rel = baixa_automatica.processar_arquivos(
+                s, arquivos, conta_bancaria_id=request.form.get("conta_id", type=int),
+                usuario=usuario)
+            s.commit()
+            _avisar_baixas_depois(s, rel["resultados"])
+            rel["pendentes"] = comprovante.pendentes(s)
+        return jsonify({"ok": True, **rel})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha nos comprovantes da tela de baixas")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/baixas/comprovantes/confirmar", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_baixas_confirmar():
+    """A pessoa escolheu a parcela de um comprovante pendente — ou descartou."""
+    from app.apps.erp.core.pagamentos import comprovante
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if d.get("descartar"):
+                comprovante.descartar_leitura(s, int(d["leitura_id"]),
+                                              d.get("motivo") or "", usuario)
+                s.commit()
+                return jsonify({"ok": True, "pendentes": comprovante.pendentes(s)})
+            if not d.get("parcela_id") and d.get("numero_sp"):
+                d["parcela_id"] = comprovante.parcela_aberta_da_sp(s, str(d["numero_sp"]))
+            baixa = comprovante.confirmar_leitura(
+                s, leitura_id=int(d["leitura_id"]), parcela_id=int(d["parcela_id"]),
+                conta_bancaria_id=d.get("conta_id") or None, usuario=usuario)
+            s.commit()
+            _avisar_baixas_depois(s, [{"situacao": "BAIXADO",
+                                       "baixa": {"parcela_id": int(d["parcela_id"])}}])
+            return jsonify({"ok": True, "baixa": baixa,
+                            "pendentes": comprovante.pendentes(s)})
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"ok": False, "erro": "Pedido incompleto."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/baixas/extrato", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_baixas_extrato():
+    """O extrato OFX solto ou colado: importa, concilia e lança as tarifas."""
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    from app.apps.erp.core.pagamentos.ofx import ErroOFX
+    arquivo = request.files.get("arquivo")
+    conteudo = arquivo.read() if arquivo else (request.form.get("texto") or "").encode("utf-8")
+    if not conteudo.strip():
+        return jsonify({"ok": False, "erro": "Solte o arquivo OFX ou cole o conteúdo dele."}), 400
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            rel = baixa_automatica.processar_extrato(
+                s, conteudo, usuario, conta_id=request.form.get("conta_id", type=int))
+            s.commit()
+            if rel.get("conta"):
+                rel["obras"] = baixa_automatica.obras_para_escolher(s, rel["conta"]["id"])
+        return jsonify({"ok": True, **rel})
+    except ErroOFX as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha no extrato da tela de baixas")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/baixas/tarifas", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_baixas_tarifas():
+    """As tarifas que esperavam o centro de custo: a pessoa escolhe a obra
+    uma vez e todas entram."""
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            rel = baixa_automatica.lancar_automaticos(
+                s, int(d["conta_id"]), usuario, obra_id=int(d["obra_id"]),
+                extrato_ids=[int(i) for i in d.get("extrato_ids") or []] or None)
+            s.commit()
+        return jsonify({"ok": True, **rel})
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"ok": False, "erro": "Escolha a conta e o centro de custo."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/pagamentos")
@@ -4512,6 +4742,12 @@ def api_titulos():
             resumo = svc_titulos.somar_titulos(s, **filtros)
             hoje = date.today()
             linhas = [_serializar(t, hoje, ver_pg) for t in pag["itens"]]
+            # As colunas da tela de Solicitações (16/12/2026): forma, conta,
+            # pago em, CPF/CNPJ, nota, responsável, projeto e o lote.
+            from app.apps.erp.core.titulos.lista_extras import extras as _extras
+            _mais = _extras(s, pag["itens"], usuario)
+            for _l in linhas:
+                _l.update(_mais.get(_l["id"], {}))
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
@@ -6559,7 +6795,7 @@ def api_lotes():
     from app.apps.erp.core.pagamentos.lotes import listar
     try:
         with get_session() as s:
-            return jsonify({"ok": True, "lotes": listar(s)})
+            return jsonify({"ok": True, "lotes": listar(s, usuario=_usuario_logado(s))})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
@@ -6803,6 +7039,10 @@ def api_relatorios():
                 return jsonify({"ok": True,
                                 "resumo": curva_abc(s, d.get("dimensao") or "credor",
                                                     filtros, usuario)})
+            if tipo == "pagar":
+                from app.apps.erp.core.relatorios import contas_a_pagar
+                return jsonify({"ok": True, "pagar": contas_a_pagar(
+                    s, filtros, usuario, recorte=(d.get("recorte") or "pagar"))})
             if tipo == "fluxo":
                 return jsonify({"ok": True, "fluxo": fluxo_de_caixa(
                     s, filtros, usuario,
@@ -17736,6 +17976,50 @@ def api_historico_colaborador(colaborador_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/preferencias", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("ver_erp")
+def api_preferencias():
+    """O filtro e as colunas que a pessoa deixou numa tela (migração 151).
+
+    Cada um só lê e grava as PRÓPRIAS preferências — o dono é quem está logado,
+    nunca um número que venha no pedido.
+    """
+    from app.apps.erp.core.comum import preferencias
+    # O nome da tela vem na consulta (?chave=titulos), não no endereço: não é o
+    # número de registro de ninguém, e o dono é sempre quem está logado.
+    chave = (request.args.get("chave") or "").strip()
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if request.method == "GET":
+                return jsonify({"ok": True, "valor": preferencias.ler(s, usuario.id, chave)})
+            gravou = preferencias.gravar(s, usuario.id, chave,
+                                         (request.get_json(silent=True) or {}).get("valor"))
+            s.commit()
+            return jsonify({"ok": True, "gravou": gravou})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/titulos/enviar-ao-lote", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_titulos_enviar_ao_lote():
+    """Marca as SPs na lista e manda para o lote, sem sair da tela."""
+    from app.apps.erp.core.pagamentos.lotes import enviar_titulos
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            r = enviar_titulos(s, d.get("titulo_ids") or [], usuario,
+                               lote_id=d.get("lote_id"), nome=d.get("nome") or "")
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/api/lotes/<int:lote_id>/adicionar-sps", methods=["POST"])
 @login_obrigatorio
 @permissao("pagar")
@@ -17778,7 +18062,9 @@ def api_excluir_lote(lote_id: int):
     do título, é só uma forma de olhar para um conjunto delas."""
     from sqlalchemy import select
     from app.apps.erp.core.comum.auditoria import registrar_evento
-    from app.apps.erp.db.models.financeiro import Lote, LoteParcela
+    # Era `LoteParcela`, que não existe: apagar lote dava erro sempre
+    # (achado em 16/12/2026). O item do lote é `LoteItem`.
+    from app.apps.erp.db.models.financeiro import Lote, LoteItem as LoteParcela
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
