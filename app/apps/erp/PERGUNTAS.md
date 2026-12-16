@@ -210,8 +210,25 @@ contando.
 - "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
   tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
 - 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.
-- ❌ **Ainda não:** "quanto pagamos de juros por atraso?" — o comprovante com juros baixa só o valor
-  da parcela; a diferença não é lançada (decisão pendente do dono).
+- ~~❌ "quanto pagamos de juros por atraso?"~~ — respondido: a diferença vira juros desde 16/12/2026
+  (ver a pergunta dos juros acima).
+
+#### Solicitações no jeito do Análise (16/12/2026, tarde)
+
+- "Quanto falta pagar?" / "Quanto está atrasado?" — quadros do alto das Solicitações, sobre o filtro
+  INTEIRO (não só a página). ⚠️ **"a pagar"** aqui é Status Pgt Pagar + Pago Parcial (LIBERADAS);
+  o que ainda está em aprovação fica fora, ao contrário do relatório de atraso.
+- "Quantas SPs faltam agendar?" / "Quanto está agendado?" — quadro Agendamento, embaixo.
+- "Quanto sai de cada conta?" — Σ por conta corrente (filtro inteiro) e, para o que está marcado, a
+  quebra embaixo do total na barra do alto. ⚠️ A conta é a que pagou → a do lote → a da obra.
+- "Quanto vai em Pix, quanto em boleto?" — Σ por forma.
+- "Quais SPs estão com cadastro incompleto / boleto inválido / boleto duplicado?" — filtro Situação.
+  ⚠️ "Boleto duplicado" = a mesma linha digitável em outra SP não cancelada.
+- "Qual a linha digitável / o Pix desta SP?" — QR / Código. 🔒 exige "pagar" e ver dados de pagamento.
+- "Me dá a lista completa deste filtro" — Relatório Excel/PDF (todas as SPs, não só as 200 da página).
+- 🔒 **Muda conforme quem pergunta:** tudo segue o escopo de quem olha (obra / autoria), e "no meu
+  lote" é o lote de quem olha.
+
 
 ### Obras, contratos e medições
 
