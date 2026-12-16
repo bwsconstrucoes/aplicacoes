@@ -339,8 +339,12 @@ class TestEncaixeNoErp:
 
     def test_o_menu_ganhou_o_modulo_e_toda_aba_exige_ver_mensagens(self):
         assert any(m["chave"] == "mensagens" for m in routes.MODULOS)
-        for _, _, endpoint in gestao.ABAS:
-            assert routes._REGISTRO_PERMISSOES[endpoint]["GET"] == "ver_mensagens"
+        for aba, _, endpoint in gestao.ABAS:
+            # A aba da ponte do WhatsApp (13/12/2026) é a exceção, de propósito:
+            # mostra os números conectados (o pessoal do dono entre eles), então
+            # nem abrir é para quem só acompanha os envios.
+            esperado = "configurar_mensagens" if aba == "msg_ponte" else "ver_mensagens"
+            assert routes._REGISTRO_PERMISSOES[endpoint]["GET"] == esperado
         mapa = routes._REGISTRO_PERMISSOES
         assert mapa["erp.mensagens_api_politica"]["POST"] == "configurar_mensagens"
         assert mapa["erp.mensagens_api_parametros"]["POST"] == "configurar_mensagens"
@@ -393,6 +397,6 @@ class TestEncaixeNoErp:
 def test_a_fila_do_ponto_diz_o_tipo_de_cada_mensagem():
     from app.apps.ponto.core import envios
     assert envios.FINALIDADE == {"QR": "ponto.qr", "MOSAICO": "ponto.mosaico", "AVISO_FOTO": "ponto.aviso_foto",
-                                 "NEGATIVA": "ponto.pedido_negado"}
+                                 "NEGATIVA": "ponto.pedido_negado", "ABONADO": "ponto.batida_em_abono"}
     chaves = {t["chave"] for t in core.CATALOGO}
     assert set(envios.FINALIDADE.values()) <= chaves          # todo tipo da fila aparece na tela Mensagens

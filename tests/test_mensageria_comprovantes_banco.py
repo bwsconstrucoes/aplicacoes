@@ -252,3 +252,51 @@ def test_enviar_agora_sem_destinatario_nao_manda_nada(conn, cena, envios):
     assert r["destinos"] == [] and envios == []
     with pytest.raises(ValueError, match="SP"):
         cp.enviar_agora(sp="", centros=["ESCALFREDAO"], mensagem="m")
+
+
+
+# ---------------------------------------------------------------------------
+# 10/12/2026 — "uns chegam, outros não": a cópia sai NA HORA, por comprovante,
+# e o centro de custo sem obra fica à vista
+# ---------------------------------------------------------------------------
+def test_a_copia_sai_na_hora_sem_thread(conn, cena, envios, monkeypatch):
+    import threading
+    monkeypatch.setattr(threading, "Thread", lambda *a, **k: (_ for _ in ()).throw(AssertionError("thread!")))
+    cp.salvar(conn, {"tipo": "GRUPO", "nome": "G", "destino": "120363012345678901-group",
+                     "obras": [cena["alfredao"]]})
+    r = cp.encaminhar(sp="1", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u")
+    assert r["enviadas"] == 1 and len(envios) == 1        # quando encaminhar() volta, já saiu
+
+
+def test_sp_paga_em_dois_comprovantes_manda_as_duas_copias(conn, cena, envios):
+    cp.salvar(conn, {"tipo": "GRUPO", "nome": "G", "destino": "120363012345678901-group",
+                     "obras": [cena["alfredao"]]})
+    cp.encaminhar(sp="1", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u1", comprovante="aaaa1111")
+    cp.encaminhar(sp="1", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u2", comprovante="bbbb2222")
+    cp.encaminhar(sp="1", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u2", comprovante="bbbb2222")
+    assert [e[3] for e in envios] == ["u1", "u2"]          # o mesmo PDF de novo não repete
+
+
+def test_centro_de_custo_sem_obra_fica_anotado(conn, cena, envios):
+    cp.encaminhar(sp="7", centros=["OBRA QUE NAO EXISTE"], mensagem="m")
+    cp.encaminhar(sp="8", centros=["OBRA QUE NAO EXISTE"], mensagem="m")
+    lista = cp.centros_sem_obra(conn)
+    assert lista[0]["centro"] == "OBRA QUE NAO EXISTE" and lista[0]["vezes"] == 2 and lista[0]["sp"] == "8"
+    assert envios == []
+
+
+def test_um_destinatario_com_erro_nao_impede_os_outros(conn, cena, envios, monkeypatch):
+    cp.salvar(conn, {"tipo": "GRUPO", "nome": "A Primeiro", "destino": "120363000000000001-group",
+                     "obras": [cena["alfredao"]]})
+    cp.salvar(conn, {"tipo": "GRUPO", "nome": "B Segundo", "destino": "120363000000000002-group",
+                     "obras": [cena["alfredao"]]})
+    original = n._wa_enviar_arquivo
+
+    def _falha_no_primeiro(dest, tipo, **kw):
+        if dest.endswith("1-group"):
+            raise RuntimeError("Z-API caiu")
+        return original(dest, tipo, **kw)
+    monkeypatch.setattr(n, "_wa_enviar_arquivo", _falha_no_primeiro)
+    r = cp.encaminhar(sp="1", centros=["ESCALFREDAO"], mensagem="m", arquivo_url="u")
+    assert (r["enviadas"], r["falhas"]) == (1, 1)
+    assert [e[1] for e in envios] == ["120363000000000002-group"]

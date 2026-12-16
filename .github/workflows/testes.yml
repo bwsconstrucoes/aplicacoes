@@ -15,7 +15,11 @@ on:
 jobs:
   suite:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # ⚑ 10/12/2026: 15 → 25. A suíte passou de 13 minutos e a rodada da
+    # publicação 2416e96c foi INTERROMPIDA por tempo — interrompida não diz se
+    # algo quebrou. Decisão do dono. Se voltar a encostar, olhar o tempo da
+    # suíte antes de subir de novo.
+    timeout-minutes: 25
 
     services:
       postgres:

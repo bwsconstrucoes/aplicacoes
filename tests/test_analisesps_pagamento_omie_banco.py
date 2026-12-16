@@ -255,6 +255,14 @@ def test_IMPORTAR_AS_ANTIGAS_roda_todos_os_lotes_e_so_o_mestre_pede(app, monkeyp
         feitas = min(limite, faltam[0])
         faltam[0] -= feitas
         return {"gravadas": feitas, "faltam": faltam[0], "total_na_base": 9}
+    # ⚠️ O MÓDULO DE VERDADE PRIMEIRO (09/12/2026): quem fizer `import
+    # base_faturamento` pela PRIMEIRA vez enquanto o falso está em `sys.modules`
+    # (o `emissaonf.omie_conferencia`, por exemplo) fica com o falso para sempre —
+    # e os testes do faturamento que rodam depois, no mesmo processo, quebram com
+    # "SimpleNamespace has no attribute _txt". Dependia da divisão dos arquivos
+    # entre os trabalhadores do `-n auto`.
+    import importlib
+    importlib.import_module("app.apps.emissaonf.omie_conferencia")
     monkeypatch.setitem(sys.modules, "base_faturamento",
                         types.SimpleNamespace(consolidar=consolidar))
     monkeypatch.setattr(credenciais, "cliente", lambda: types.SimpleNamespace(

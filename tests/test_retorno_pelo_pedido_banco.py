@@ -1,0 +1,164 @@
+"""O RETORNO DE AFASTAMENTO VALE QUANDO O PEDIDO ENTRA — com banco de verdade.
+
+11/12/2026 — o DP, sobre um retorno do INSS: *"Eu já fiz o processo no portal.
+Só que eu acho que ele já deveria voltar o card do rapaz pra concluído e
+liberar o ponto dele — ele voltou hoje."* A volta só era registrada no
+"Atender" da fila; até lá a pessoa seguia AFASTADA e o ponto recusava.
+
+Cobre:
+  1. com o ASO na ficha, o pedido de retorno já devolve a pessoa à ativa;
+  2. sem o ASO, nada muda — e o motivo fica gravado e vira alerta vermelho;
+  3. volta com data futura espera o dia; a virada do dia a cumpre;
+  4. o "Atender" depois disso não quebra (a volta já está na ficha);
+  5. a volta travada destrava sozinha na virada quando o ASO chega.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from app.apps.erp.core import dp_alertas
+from app.apps.erp.core import pessoal_solicitacoes as svc_sp
+from app.apps.erp.core.cadastros import afastamentos as svc_afast
+from app.apps.erp.db.models.cadastros import Colaborador, Obra
+from tests.conftest import hoje
+
+pytestmark = pytest.mark.banco
+
+
+@pytest.fixture
+def pessoa(sessao_real):
+    o = Obra(codigo="OBRRET", nome="Obra do Retorno", status="ATIVA")
+    sessao_real.add(o)
+    sessao_real.flush()
+    c = Colaborador(nome="PEDRO QUE VOLTOU", cpf="52998224725",
+                    situacao="ATIVO", etapa="CONCLUIDO", obra_id=o.id,
+                    vinculo="CTPS", admissao=hoje() - dt.timedelta(days=900))
+    sessao_real.add(c)
+    sessao_real.flush()
+    svc_afast.abrir(sessao_real, c.id,
+                    {"tipo": "INSS",
+                     "data_inicio": (hoje() - dt.timedelta(days=60)).isoformat()},
+                    None)
+    assert sessao_real.get(Colaborador, c.id).situacao == "AFASTADO"
+    return c
+
+
+def _aso(s, colaborador_id: int) -> None:
+    anexo = s.execute(text("""
+        INSERT INTO anexos (entidade_tipo, entidade_id, nome_arquivo,
+                            hash_sha256, tamanho_bytes, mime_type, conteudo)
+        VALUES ('colaborador', 1, 'aso.pdf', :h, 10, 'application/pdf',
+                '\\x00'::bytea) RETURNING id"""),
+        {"h": uuid.uuid4().hex}).scalar_one()
+    s.execute(text("""
+        INSERT INTO documentos (tipo_codigo, anexo_id, nome_padronizado,
+                                colaborador_id, emissao, origem)
+        VALUES ('ASO', :a, 'ASO de retorno', :c, :e, 'TESTE')"""),
+        {"a": anexo, "c": colaborador_id, "e": hoje()})
+    s.flush()
+
+
+def _pedir_retorno(s, pessoa, quando: dt.date) -> dict:
+    return svc_sp.abrir(s, {"tipo": "RETORNO_AFASTAMENTO",
+                            "colaborador_id": pessoa.id,
+                            "retorno_data": quando.isoformat(),
+                            "observacao": "voltou do INSS"}, None)
+
+
+def test_com_o_aso_o_pedido_ja_devolve_a_pessoa_a_ativa(sessao_real, pessoa):
+    _aso(sessao_real, pessoa.id)
+    p = _pedir_retorno(sessao_real, pessoa, hoje())
+
+    r = svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+
+    assert r["retorno"] == "registrado"
+    c = sessao_real.get(Colaborador, pessoa.id)
+    # ⚠️ A situação é o que o PONTO lê: ATIVO é o ponto liberado.
+    assert c.situacao == "ATIVO"
+    assert c.etapa in ("CONCLUIDO", "NA_CONTABILIDADE")
+    assert svc_afast.aberto(sessao_real, pessoa.id) is None
+    # O pedido continua na fila do DP: falta comunicar a contabilidade.
+    assert svc_sp.ler(sessao_real, p["id"])["situacao"] == "ABERTA"
+
+
+def test_sem_o_aso_nada_muda_e_o_motivo_vira_alerta(sessao_real, pessoa):
+    p = _pedir_retorno(sessao_real, pessoa, hoje())
+
+    r = svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+
+    assert r["retorno"] == "travado" and "ASO" in r["motivo"]
+    assert sessao_real.get(Colaborador, pessoa.id).situacao == "AFASTADO"
+    dados = sessao_real.execute(text(
+        "SELECT dados FROM dp_solicitacoes WHERE id = :i"),
+        {"i": p["id"]}).scalar_one()
+    assert "ASO" in dados["retorno_travado"]
+
+    fila = [{"id": p["id"], "numero": p["numero"], "tipo": "RETORNO_AFASTAMENTO",
+             "situacao": "ABERTA", "criado_em": hoje()}]
+    dp_alertas.da_fila(sessao_real, fila,
+                       {p["id"]: {"dados_do_pedido": dados}})
+    assert fila[0]["gravidade"] == 3
+    assert any("ponto está travado" in a["texto"] for a in fila[0]["alertas"])
+
+
+def test_volta_futura_espera_o_dia(sessao_real, pessoa):
+    _aso(sessao_real, pessoa.id)
+    p = _pedir_retorno(sessao_real, pessoa, hoje() + dt.timedelta(days=3))
+
+    r = svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+
+    assert r["retorno"] == "agendado"
+    assert sessao_real.get(Colaborador, pessoa.id).situacao == "AFASTADO"
+
+
+def test_a_virada_do_dia_destrava_quando_o_aso_chega(sessao_real, pessoa):
+    p = _pedir_retorno(sessao_real, pessoa, hoje())
+    assert svc_sp.efetivar_retorno(sessao_real, p["id"], None)["retorno"] == "travado"
+
+    _aso(sessao_real, pessoa.id)
+    assert svc_sp.retornos_do_dia(sessao_real) == 1
+
+    assert sessao_real.get(Colaborador, pessoa.id).situacao == "ATIVO"
+    dados = sessao_real.execute(text(
+        "SELECT dados FROM dp_solicitacoes WHERE id = :i"),
+        {"i": p["id"]}).scalar_one()
+    assert "retorno_travado" not in dados
+
+
+def test_atender_depois_nao_quebra(sessao_real, pessoa):
+    _aso(sessao_real, pessoa.id)
+    p = _pedir_retorno(sessao_real, pessoa, hoje())
+    svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+
+    r = svc_sp._registrar_retorno(sessao_real, pessoa.id,
+                                  {"retorno_data": hoje().isoformat()},
+                                  p, None)
+    assert r == {"retorno": "já registrado na ficha"}
+
+
+def test_outro_tipo_de_pedido_nao_e_tocado(sessao_real, pessoa):
+    p = svc_sp.abrir(sessao_real, {"tipo": "DIVERSOS",
+                                   "colaborador_id": pessoa.id,
+                                   "descricao": "qualquer coisa"}, None)
+    assert svc_sp.efetivar_retorno(sessao_real, p["id"], None) == {}
+
+
+def test_a_volta_por_outra_porta_apaga_o_alerta_do_pedido_travado(sessao_real, pessoa):
+    """Pedido travado, e depois a volta registrada pela ficha (ou por um
+    segundo pedido, já com o ASO): o alerta vermelho do primeiro não pode
+    continuar dizendo que o ponto está travado."""
+    p = _pedir_retorno(sessao_real, pessoa, hoje())
+    svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+    _aso(sessao_real, pessoa.id)
+
+    svc_afast.retornar(sessao_real, pessoa.id,
+                       {"data_retorno": hoje().isoformat()}, None)
+
+    dados = sessao_real.execute(text(
+        "SELECT dados FROM dp_solicitacoes WHERE id = :i"),
+        {"i": p["id"]}).scalar_one()
+    assert "retorno_travado" not in dados

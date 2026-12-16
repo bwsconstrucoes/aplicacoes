@@ -196,6 +196,17 @@ def test_o_13o_do_Fortes_traz_DATA_DE_CALCULO_e_nao_Mes_Ano():
     assert not any("Data de Cálculo" in a for a in lida.avisos), "não é linha estranha"
 
 
+def _existe(caminho: str) -> bool:
+    """O arquivo real está nesta máquina? No GitHub a pasta `/root/.claude` existe e é
+    de outro dono: `exists()` estoura com "permissão negada" em vez de dizer "não"
+    (08/12/2026). Sem permissão é o mesmo que não estar aqui."""
+    import pathlib
+    try:
+        return pathlib.Path(caminho).exists()
+    except OSError:
+        return False
+
+
 ARQUIVO_REAL_DO_13 = ("/root/.claude/uploads/aacbc884-22a3-5149-a9c7-9fa4ed1dc760/"
                       "996c2bef-Folha_Sint_tica_-_Adiantamento_de_13__Sal_rio.xls")
 
@@ -205,7 +216,7 @@ def test_o_ARQUIVO_REAL_do_13o_entra(banco_analisesps):
     """Só roda onde o arquivo está — ele tem nome e valor de cada pessoa e NÃO vai
     para o repositório."""
     import pathlib
-    if not pathlib.Path(ARQUIVO_REAL_DO_13).exists():
+    if not _existe(ARQUIVO_REAL_DO_13):
         pytest.skip("arquivo real do 13º não está nesta máquina")
     from app.apps.analisesps import folha_arquivo as fa
     feito = fa.importar(pathlib.Path(ARQUIVO_REAL_DO_13).read_bytes(),
@@ -262,7 +273,7 @@ ARQUIVO_REAL_ANUAL = ("/root/.claude/uploads/aacbc884-22a3-5149-a9c7-9fa4ed1dc76
 def test_o_ARQUIVO_REAL_do_relatorio_anual():
     """Só roda onde o arquivo está — ele tem dados pessoais e não vai para o repositório."""
     import pathlib
-    if not pathlib.Path(ARQUIVO_REAL_ANUAL).exists():
+    if not _existe(ARQUIVO_REAL_ANUAL):
         pytest.skip("arquivo real não está nesta máquina")
     from app.apps.analisesps import ponto_anual
     lido = ponto_anual.ler(pathlib.Path(ARQUIVO_REAL_ANUAL).read_bytes())

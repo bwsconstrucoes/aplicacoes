@@ -12,6 +12,17 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 09/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) o aviso de pagamento a quem pediu a SP vai LIGADO
+
+A tela de Comprovantes mandava a baixa com `enviar_whatsapp: False` desde
+13/09, para "não mandar mensagem a fornecedor". Mas essa opção liga a
+"Informação de Pagamento" para QUEM PEDIU A SP e para o requerente, gente da
+BWS, e não para o fornecedor. Por isso quem pedia SP baixada por esta tela
+nunca era avisado (relato de um colaborador ao dono). Agora vai `True`. O
+canal é o da baixa: Telegram, e o WhatsApp só com `NOTIFICAR_WHATSAPP` ligada.
+O teste que travava o `False` foi corrigido junto. Detalhe em
+`mensageria/HISTORICO.md`, 09/12/2026.
+
 ## 04/12/2026 — (feito pelo chat do DP, a pedido do dono) "Mês" passou a se chamar "Valor Único Mensal"
 
 O dono: *"existe uma categoria de auxílio alimentação que a gente chama de mês. E ela gera confusão,
@@ -24,7 +35,9 @@ no chat análise SPs também, porque impacta diretamente no cálculo do auxílio
   Mensal" vem do ERP daqui em diante, e "Mês" continua nas folhas já guardadas. O cálculo é o mesmo:
   valor fechado, sem contar dias. A cópia do cadastro troca a palavra sozinha na próxima atualização
   pelo ERP (até 15 min).
-- ⚠️ **Divergência achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
+- ✔ **Resolvida em 09/12/2026** (o dono: *"em relação à regra do menos 3, mantenha"*): a conta daqui
+  fica; o texto da tela do ERP passou a dizer "dias do mês menos 3" na alimentação e "valor do mês" no
+  transporte. **Divergência que tinha sido achada e só relatada:** a dica da tela do ERP diz que "Mensal" na alimentação é *"o
   valor vezes os dias do mês (30 ou 31)"*, mas aqui a conta é **dias do mês − 3** (a regra da planilha,
   §7.14.6). Uma das duas está errada para quem lê. Fica para o dono decidir.
 - Teste: `test_analisesps_folha_auxilio` (as duas palavras) e `test_o_mes_do_auxilio_se_chama_valor_unico_mensal`.
@@ -12301,6 +12314,386 @@ somente Solicitações de uma conta especifica"*.
 - **Levas 188 a 190 publicadas em 07/10/2026** (sem migração; suíte inteira
   8.650 verdes, com a main de outro chat trazida antes). Falta ele: lançar a DC
   de novo e confirmar que "Salários e Ordenados" é a classificação certa.
+
+#### Leva 306 — Quem não é administrador: o campo de soltar comprovantes (08/12/2026)
+
+- O dono: *"As últimas funcionalidades criadas, aquela de compartilhar o grupo, o WhatsApp
+  e etc., outros usuários que não são admin não estão conseguindo fazer. Aproveita e vê se
+  aquele negócio de conectar ao Telegram também está compartilhado para a pessoa que tem
+  acesso à parte de solicitações e lote."*
+- Percorrido com um cadastro comum (Solicitações + Lote, operador, sem a tela
+  Comprovantes) — `tests/test_analisesps_nao_mestre_banco.py`:
+  - Compartilhar o lote, Relatório completo → "Enviar pelo WhatsApp", Ligar ao Telegram e
+    Gerar Pix: FUNCIONAM. Os quatro exigem a marcação "operador" (como o Encaminhar desde
+    10/10) — para quem é Consulta os botões não aparecem. Não mudei isso.
+  - **O DEFEITO**: o campo "Solte os comprovantes aqui" (Lote, Solicitações, QR Codes)
+    mandava para a rota da tela Comprovantes, que só abria para quem tinha ESSA tela →
+    "não encontrado". Agora abre também com Solicitações ou Lote (`auth.TELA_DA_ROTA`). Sem
+    a tela Comprovantes, o recado diz que o resultado aparece "para quem cuida da baixa" e
+    o link "ver em Comprovantes" some (novo global de template `alcanca(tela)`).
+- O Telegram mora na janela do Lote (botão "Lote"): vale para quem tem a tela Lote e é
+  operador; quem só tem Solicitações não tem lote para o robô encher.
+- De carona: os dois testes do 13º com o arquivo real (`test_analisesps_folha_decimo.py`)
+  estouravam no GitHub — lá `/root/.claude` existe e é de outro dono, e o `exists()` dá
+  "permissão negada" em vez de "não". Agora sem permissão = arquivo ausente = PULA (o
+  problema 1 do aviso do ERP › HISTORICO de 07/12/2026, "a main está vermelha").
+- Perguntado ao dono: qual pessoa, e o que ela viu (botão não aparece? recado de erro?) —
+  se for "o botão não aparece", a causa é a marcação de operador no cadastro.
+
+- **Publicado em 15/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+- **Publicados juntos em 15/12/2026** (sem migração): a hora no título do grupo novo, o
+  "Unificar SPs", gravar só o que mudou (SPs e planilhas de apoio), a busca uma vez por
+  clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
+  biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+#### 15/12/2026 — O grupo novo do lote leva a data e a hora
+
+- O dono: *"toda vida que eu enviasse um lote, seja (…) lá da parte de arquivos gerados,
+  seja da parte de solicitações (…) hoje em dia vai só novo lote (…) que fosse novo lote,
+  a data e a hora, igual como vai quando a gente compartilha o lote."*
+- `lote.acrescentar_grupo` (por onde passa TODO grupo que o sistema cria: Enviar ao Lote
+  das Solicitações e das outras telas, Arquivos gerados, Extrair SPs, Unificar SPs) põe
+  " (15/12 às 14:30)" no título — a hora de Brasília, no formato do Compartilhar
+  (`lote.carimbo`). O Compartilhar já tinha a hora no título e passa `com_hora=False`.
+  O grupo do robô do Telegram ("WhatsApp1"…) não passa por aqui e não mudou.
+- A numeração ("Novo Lote 3") continua contando pelo começo do título.
+- Testes: os que conferiam "Novo Lote 1" exato usam uma hora fixa (fixture
+  `_hora_fixa_no_titulo`); novo `test_o_grupo_NOVO_leva_a_DATA_E_A_HORA…`.
+
+#### 15/12/2026 — "Unificar SPs": o botão já existia, com outro nome
+
+- O dono: *"no lote, eu queria um botão que eu pudesse unificar as [SPs] selecionadas num
+  novo lote (…) o que eu selecionar ele vai extrair dos lotes que eu selecionei e criar um
+  novo lote só para aquelas selecionadas."* É EXATAMENTE o "Mover para novo lote" de
+  24/10/2026 (`lote.mover_para_novo_lote`): as marcadas saem dos grupos onde estão, de
+  quantos forem, e vão juntas para um "Novo Lote N" no topo; o grupo que esvazia sai.
+- Em vez de uma segunda porta para a mesma coisa (regra "o que ela SUBSTITUI?" do
+  CLAUDE.md), o botão foi RENOMEADO para **"Unificar SPs"** — o nome dele, que diz o que
+  faz — com a dica nova, e o recado depois do clique ("N SP(s) unificada(s) em …").
+- Visto de passagem: a limpeza do lote (`lote._limpar`, comum a Unificar, Remover,
+  pagas/canceladas e duplicados) jogava fora TODAS as linhas em branco e colava os grupos.
+  **Consertado e publicado no mesmo dia, a pedido do dono** (*"conserta a linha em branco entre os
+  grupos do lote"*): a remontagem põe uma linha em branco entre cada grupo que fica
+  (`test_as_LIMPEZAS_mantem_uma_linha_em_branco_entre_os_grupos`).
+- Teste: `test_UNIFICAR_SPs_tira_de_VARIOS_grupos_e_junta_num_so`.
+
+#### 15/12/2026 — Gravar só o que mudou: as SPs e as planilhas de apoio
+
+- O "Top Queries" do banco de produção, trazido pelo dono junto com a lentidão:
+  (2) `INSERT INTO analisesps.sp_fiscal … ON CONFLICT` — **979.271 chamadas para 582
+  linhas**, 5 min 42 s de banco; (3) `INSERT INTO analisesps.sps` — **285.787 chamadas,
+  42 min 28 s, 9 ms cada**, o maior consumo de escrita da base.
+- (2) **Quem:** `sincronizar_apoios` (de hora em hora no automático) lia a aba inteira da
+  documentação fiscal e mandava as 582 linhas ao banco, UMA POR UMA, toda vez (≈1.700
+  rodadas). O `IS DISTINCT FROM` de 10/09 já impedia a reescrita, não a ida ao banco.
+  Agora `so_o_que_mudou` lê o que está gravado (1 consulta) e só manda o novo ou mudado —
+  em geral nada. O mesmo para as contas da C. Diários.
+- (3) **Quem:** o `_sql_upsert` das SPs não tinha condição — toda SP relida da planilha
+  (carga e sincronização) era REESCRITA inteira, mesmo idêntica, com o texto da IA e
+  todos os índices, deixando uma linha morta a cada vez. Medido: regravar 5 mil SPs iguais
+  = 5 mil reescritas e 5 mil linhas mortas; com o `WHERE (…) IS DISTINCT FROM (…)` agora,
+  ZERO. O `atualizado_em` só anda quando a SP muda (nada o lê). As CHAMADAS continuam
+  (uma por SP lida); o que some é a escrita.
+- **Visto e NÃO mexido:** a lista de obras do rateio (`referencias_rateio`) é apagada e
+  regravada inteira a cada leitura de hora em hora — tabela pequena.
+- Teste: `test_analisesps_grava_so_o_que_mudou.py`. Um teste antigo
+  (`test_ATUALIZAR_SO_A_C_DIARIOS…`) ganhou uma conexão falsa que responde à leitura.
+
+#### 15/12/2026 — A busca das Solicitações varre a tabela uma vez por clique, não quatro
+
+- Diagnóstico do chat de Obras (log do Render de 15/12, 11h57), trazido pelo dono: quatro
+  `GET /analisesps/solicitacoes` com busca por CNPJ presos de 10 a 84 s, segurando 4 das
+  6 linhas de atendimento — e o ponto eletrônico, no mesmo processo, na fila (batida no
+  tablet em 7,3 e 8,8 s).
+- **Conferido no código e MEDIDO** (60 mil SPs no banco de teste, 70% com o texto da IA,
+  1.300 caracteres em média): sem busca, 0,14 s por clique; com busca por CNPJ, 1,35 s —
+  varredura completa da tabela (`LIKE '%…%'` sobre as 10 colunas de `CAMPOS_BUSCA`
+  juntas), repetida 4 vezes (lista, resumo, soma por conta, soma por forma). O texto da IA
+  (`analise_ia`, coluna AL) é ~80% do custo: a mesma busca sem ele, 0,30 s.
+- ⚠️ O "dobro por clique" do diagnóstico NÃO existe: o `_lembrar_filtro` redireciona
+  ANTES de qualquer consulta.
+- **Feito (o resultado não muda):** `consultas._ids_da_busca` faz a varredura UMA vez por
+  pedido e guarda os números achados (no `flask.g`); as quatro consultas usam
+  `id = ANY(...)`. Busca que acha mais de 5.000 (`TETO_DA_BUSCA_GUARDADA`) volta ao jeito
+  antigo. Fora de um pedido, o jeito antigo. Medido: busca por CNPJ de 1,1 s para 0,29 s.
+- **O texto da IA SAIU da busca livre** — decisão do dono no mesmo dia (*"Pode tirar o
+  texto da ia"*): `CAMPOS_BUSCA` sem `analise_ia` (vale para Solicitações, Relatório,
+  Calendário e Documentação Fiscal, que usam a mesma lista). Busca por CNPJ ~0,07 s. Palavra
+  que só está na análise da IA não acha mais; o filtro "Risco de duplicidade" não usa a
+  busca e continua igual. O índice de texto
+  (`pg_trgm`) fica para depois, se ainda doer — exige migração e pesa na sincronização.
+- Teste: `test_analisesps_busca_uma_vez.py` (resultado igual ao antigo em 5 buscas, e uma
+  varredura só).
+
+#### 15/12/2026 — O comprovante de pagamento no relatório completo do lote
+
+- O dono: *"no relatorio do grupo sai o comprovante de pagamento, se houver?"* — não
+  saía (só o anexo da SP, ou o relatório da folha da descrição, e a prestação de contas do
+  Fundo Fixo). Respondido com o custo (1 download a mais por SP paga; o teto de 150 MB
+  de documentos pode deixar algum de fora num lote grande); ele: *"adicione"*.
+- `lote_relatorio_completo.comprovantes_da_sp`: o link da coluna "Comprovante" (em
+  geral Dropbox, que o `baixar_anexo` já baixava) entra como "Comprovante de pagamento",
+  SEMPRE POR ÚLTIMO entre os documentos da SP (a prestação de contas é inserida antes
+  dele). Link igual a um anexo não repete. A coluna vem no `_EXTRAS` (a mesma consulta).
+- "Sem documento" continua sendo sem o documento DA SP: o comprovante sozinho não conta
+  (`_documentos`); na relação, "1 documento(s) + comprovante" / "sem documento +
+  comprovante".
+- Teste: `test_o_COMPROVANTE_DE_PAGAMENTO_entra_depois_dos_anexos`.
+
+- **Publicados em 11/12/2026** (sem migração): o Calendário para quem está preso a uma
+  conta e a correção dos 4 testes da ciência da nota. Suíte com banco em UTF-8 e idioma:
+  só as falhas da biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+#### 11/12/2026 — O Calendário abre para quem está preso a uma conta
+
+- O dono: *"criei um usuario pra visualizacao solicitacoes e calendario, mas nao tá dando
+  certo, só aparece solicitacoes."* Causa: o usuário tem CONTA marcada no cadastro, e quem
+  está preso a uma conta só alcança as telas de `auth.TELAS_COM_RECORTE_DE_CONTA` — que
+  era só Solicitações. O Calendário saía do menu e respondia 404, sem aviso.
+- O Calendário JÁ respeitava o recorte (lê pelo `consultas._condicoes`, como as
+  Solicitações: mês, totais, janela do dia e opções do filtro) — faltava liberar. Entrou
+  na lista, com teste provando que a conta dos outros não aparece
+  (`test_o_CALENDARIO_abre_para_quem_esta_presa…`).
+
+#### 10/12/2026 — Quatro testes da ciência da nota com data vencida (bomba-relógio)
+
+- Avisado pelo chat do DP, a pedido do dono: 4 testes de `test_analisesps_banco.py`
+  falhavam na `main` sem código nenhum mudar (`test_so_entram_NFE_recentes…`,
+  `test_a_ciencia_manifesta_UMA_POR_VEZ…`, `test_quem_declara_e_o_DESTINATARIO…`,
+  `test_SEM_a_migracao_017…`). A nota "recente" era `2026-09-10` FIXA, e a ciência só
+  pega nota dos últimos 90 dias (`sefaz.DIAS_PARA_CIENCIA`): em 09/12/2026 ela venceu.
+  Agora `_RECENTE` = hoje − 10 dias e `_VELHA` = hoje − 200. Os outros prazos do módulo
+  (minutos/horas) não têm data fixa nos testes.
+- O banco de teste desta máquina foi refeito com idioma (`-E UTF8 --locale=C.UTF-8`, a
+  receita nova do CLAUDE.md): as 2 falhas do cadastro do ponto que eu contava como
+  "do ambiente" sumiram. Sobram só as da biblioteca de criptografia.
+
+- **Leva 311 publicada em 09/12/2026** (sem migração do Análise de SPs). Na suíte desta
+  máquina, só as falhas da biblioteca de criptografia e as 2 do cadastro do ponto que vêm do
+  banco de teste criado sem idioma (`--locale=C`; ver CLAUDE.md, 09/12/2026) — falham igual
+  na `main` pura.
+
+#### Leva 311 — A COMPLEMENTAR DO AUXÍLIO (alimentação e transporte) (09/12/2026)
+
+- O dono, gerando o transporte de 11/2026 só da LC depois de já ter gerado TODAS as
+  empresas juntas em 04/12 (R$ 23.726,98): *"mesmo marcando a caixinha para gerar com os
+  avisos, ele não está gerando (…) entraram outras pessoas, novas pessoas foram
+  cadastradas (…) Eu tenho que (…) selecionar as pessoas que é para ir e tenho que fazer
+  gerar o arquivo. (…) se eu quiser gerar, mesmo com a crítica, eu tenho que poder
+  gerar."*
+- **A trava estava certa e continua:** o auxílio é UM por mês; gerar de novo (junto, ou
+  uma empresa depois do junto) refaz o fechamento com TODO MUNDO e pagaria outra vez quem
+  já estava no arquivo. O "gerar mesmo com os avisos" não passa por isso, de propósito.
+  **O que faltava era a saída** — e ela é a mesma das diárias e da folha: a Complementar.
+- `auxilio_complementar.py` (molde: `diaristas_complementar`): a conta de hoje da tela do
+  auxílio × o pago no MÊS (qualquer pagamento — quinzena ou fim de mês —, junto ou por
+  empresa, e as complementares anteriores). Quem entrou depois vem em **"Não foi pago
+  antes", DESMARCADO** (ele marca quem vai); a diferença de quem já recebeu vem marcada
+  em "A receber"; o pago a mais vai para "a descontar". Verba própria `transporte_c1` /
+  `alimentacao_c1` (com a empresa: `transporte_c1.<cnpj>`), com a natureza e a carteira
+  do BeeVale da verba de origem (`folha_geracao.verba_base`); card do Pipefy "Auxílio
+  Transporte - Complementar 1".
+- **Onde:** a aba "Complementar" ao lado de Alimentação/Transporte na tela do auxílio
+  (`/folha/auxilio/complementar`), e o LINK direto na mensagem que barrava ("Para pagar quem
+  entrou depois (ou só a diferença), use a Complementar"), na janela de gerar e no erro do
+  servidor. O nome abre a ficha (`comp_ficha` no corpo comum das complementares).
+- O histórico de pagamentos ganhou as naturezas "Alimentação complementar" e "Transporte
+  complementar".
+- ⚠️ Quem está DESLIGADO no cadastro e tem valor na conta de hoje também aparece em "Não
+  foi pago antes", desmarcado, com o motivo — para conferir; só vai se for marcado.
+- Testes: `test_analisesps_auxilio_complementar.py` (paga o mês, entra um novo, o normal
+  continua barrado, a complementar paga só ele, a segunda comparação soma as duas).
+
+- **Levas 309 e 310 publicadas em 09/12/2026** (sem migração). Na suíte desta máquina, só
+  as falhas da biblioteca de criptografia, que falham igual na `main` pura.
+
+#### Leva 310 — O HISTÓRICO DE PAGAMENTOS (09/12/2026)
+
+- O dono: *"preciso (…) uma com histórico de pagamentos para eu poder fazer filtro de
+  funcionário, de obra, etc. e poder visualizar tudo que foi pago para determinada obra,
+  para determinado funcionário, em um determinado período, e qual a natureza daquele
+  pagamento (…) o sidebar tem que funcionar (…) permitir exportação (…) admissão (…)
+  demissão (…) para qual obra aquele pagamento foi feito, por conta dos rateios (…)
+  poder fazer agrupamentos."*
+- **Onde:** Folha PGT › "Histórico de pagamentos" (depois de Arquivos gerados; quem tem a
+  tela Folha vê; só leitura). `historico_pagamentos.py`, rota `/folha/historico` e o Excel
+  `/folha/historico.xlsx`.
+- **De onde vem (nada novo como dado):** a linha "analise" de cada geração no log
+  (`folha_arquivo_gerado`) diz O QUE foi pago, quando e por quem; o PARA QUEM/QUANTO/OBRA
+  vem do fechamento da verba (`apropriacao_linha` — folha e complementares, alimentação,
+  transporte, diárias e complementares; já por obra, com o rateio), do lote da DC
+  (`dc_linha`) ou do lote no `meta` (avulso; gratificados e via SP). Uma verba gerada
+  duas vezes conta uma (o fechamento é um só; vale a 1ª geração como "pago em").
+  Geração excluída em Arquivos gerados some daqui.
+- **Tela:** período por competência (de/até, padrão os 3 últimos meses, máximo 12);
+  lateral com busca e Natureza, Obra, Colaborador, Competência, Período, Conta, Cargo e
+  Situação no cadastro (cada opção com a contagem); KPIs e total por natureza; "Agrupar
+  por" obra/colaborador/natureza/competência/conta/cargo com subtotal (grupos fechados,
+  abrem no clique); o nome abre a ficha (cadastro + ponto da competência); ao lado do
+  nome, cargo · contrato · admissão (ou início) · desligamento, e selo "desligado". A tela
+  mostra até 3.000 linhas (os totais contam todas); o Excel leva todas.
+- **Excel:** "Pagamentos" (uma linha por pagamento, com cadastro, obra, conta, dias, valor,
+  origem, tipo de despesa e quem gerou; filtro do Excel ligado) e "Resumo" (pelo
+  agrupamento da tela, ou por natureza). Em modo `write_only` (a linha vai para o arquivo
+  e sai da memória), teto de 60 mil linhas — 11ª exceção do `openpyxl`, escrita no teste.
+- **Custo, contado:** 4 leituras do banco por tela + 1 do cadastro; nada vai à internet.
+- **O desligamento entrou no texto do cadastro em TODA tela de pagamento** (`quem_e`):
+  "… · admissão 03/02/2025 · desligamento 30/11/2026", quando há.
+- ⚠️ "Pago" aqui é "GERADO" (o arquivo do banco ou a SP do via SP). Linha que o banco
+  recusou depois não está no sistema. **Não verificado com dado real** e não aberto no
+  navegador: só pelos testes (com banco, gerando de verdade uma quinzena de diárias).
+- **De carona — um teste que quebrava conforme a sorte:** o
+  `test_IMPORTAR_AS_ANTIGAS…` (pagamento Omie) põe um `base_faturamento` FALSO em
+  `sys.modules`; se o `emissaonf.omie_conferencia` fosse importado pela 1ª vez ali, ficava
+  com o falso — e os 5 testes do faturamento × Omie que rodassem depois no mesmo
+  trabalhador quebravam ("SimpleNamespace has no attribute _txt"). Dependia da divisão
+  dos arquivos no `-n auto`; o arquivo novo a mudou e expôs. O teste agora importa o
+  módulo de verdade antes.
+- Testes: `test_analisesps_historico_pagamentos.py`.
+
+#### Leva 309 — Centros de custo: o nome abre a ficha, com o cadastro e o último dia (09/12/2026)
+
+- O dono: *"a partir da tela centro de custo (…) era para a gente poder clicar na pessoa e
+  abrir o cadastro dela para poder visualizar a folha de ponto (…) ao lado da pessoa
+  informações do tipo admissão, último dia trabalhado (…) O cargo."*
+- O nome abre a ficha (cadastro + ponto da competência da folha, com as batidas); embaixo,
+  cargo · contrato · admissão · desligamento e o **último dia trabalhado** (o último dia
+  do mês com obra no ponto, `centros_de_custo.ultimo_dia_trabalhado`). A aba
+  "Conferência" do Excel ganhou Cargo, Admissão, Desligamento e Último dia trabalhado.
+- Testes: em `test_analisesps_centros_de_custo.py` e `test_analisesps_quem_e.py`.
+
+- **Leva 308 publicada em 09/12/2026** (sem migração do Análise de SPs; a `main` trouxe a
+  140 de Obras, de outro chat). Na suíte desta máquina, só as falhas da biblioteca de
+  criptografia, que falham igual na `main` pura.
+
+#### Leva 308 — A Complementar das diárias com o que a tela dos Diaristas mostra (08/12/2026)
+
+- O dono: *"A tela complementar de diaristas ela está diferente da tela de diaristas
+  original. Tem uma série de informações que não tem, por exemplo, quantidade de dias (…)
+  tem gente que não recebeu nada da vez anterior e a gente precisa checar por completo.
+  (…) o nome, a gente não consegue clicar o nome e abrir o cadastro dele."*
+- Cada linha da complementar ganhou as colunas dos Diaristas — Obra do ponto (com as
+  diárias), Obra do cadastro, Diárias, Valor da diária, Adicionais —, o "Detalhamento
+  diário" (agora um pedaço só, `_diaristas_dia_a_dia.html`, usado pelas DUAS telas) e o
+  nome que abre a ficha (cadastro + ponto do mês). A conta vem de
+  `diaristas_complementar.completar_com_a_conta`, que reaproveita o `fd.calcular` que a
+  `montar` já fazia — nenhuma leitura a mais.
+- **"Fora da conta de hoje"** (novo, embaixo da tabela): quem não recebeu antes e não tem
+  diária agora, por motivo — sem cadastro (bate ponto e não está no cadastro), cadastro
+  incompleto, função sem diária, sem diária no período —, cada um com o nome clicável e o
+  dia a dia. Antes essas pessoas simplesmente não apareciam na complementar.
+- Os "sem mudança" viraram linhas completas (escondidas; botão "mostrar"), em vez de uma
+  lista de nomes.
+- O corpo é o da Complementar da folha (`_complementar_corpo.html`): tudo isso só liga com
+  `comp_diarias` — a complementar da contabilidade não mudou.
+- Testes: dois novos em `test_analisesps_diaristas_complementar.py`.
+
+- **Leva 307 publicada em 08/12/2026** (sem migração). Na suíte desta máquina, só as falhas
+  da biblioteca de criptografia, que falham igual na `main` pura.
+
+#### Leva 307 — O vigia diarista: 1 diária por plantão, o dobrado vale 2, sem acréscimo (08/12/2026)
+
+- O dono: *"Nós temos alguns vigias que são diaristas (…) eles têm uma contabilização dos
+  dias diferentes. E a parte de análise SPs não está preparada (…) pagar esse pessoal que
+  está faltando."* E a regra, depois de perguntado: *"O plantão dobrado, dia e noite,
+  seriam 2 diárias (…) o valor da diária nós já vai ter no cadastro dele, então não
+  precisa multiplicar por 1,5 (…) Ela já considera que ele trabalha a mais. Não tem
+  acréscimo de 10 ou de 20 reais em feriados ou sábados ou domingos."*
+- **O que estava errado:** a função "VIGIA" ficava FORA dos diaristas (a lista "funções
+  sem diária" do ERP, herdada da planilha: `W <> 'VIGIA'`) — esses não recebiam nada. O
+  "VIGIA NOTURNO" recebia como servente (1 por dia, com +10/+20). O plantão dobrado no
+  mesmo dia do ponto (06:00→17:43 e 18:04→06:00) contava 1.
+- **O ponto já entregava o dia certo** (lido, sem mexer nele): o plantão é UM dia, o da
+  entrada (`data_referencia`) — a noite das 18h às 6h não vira dois dias; a folga do
+  12x36 é "Descanso"; a manhã dobrada DEPOIS da noite já é um dia próprio.
+- **A regra nova** (`folha_diaristas.e_vigia_de_plantao`, `plantoes_do_dia`): função que
+  COMEÇA com "VIGIA" (todas as de vigia, inclusive o noturno — que perde os acréscimos,
+  pela regra dele); 1 diária por plantão, pelo valor do cadastro; dobrado = 2 quando o
+  dia tem dois pares de batidas de 10 h ou mais cada, ou 20 h ou mais trabalhadas; sem
+  acréscimo de sábado, domingo e feriado. O resto é a regra de sempre (só dia de DIÁRIA
+  pelo vínculo — RPA ou antes da admissão —, meia abaixo de 7 h na presença parcial).
+- **A lista do ERP NÃO foi mexida** (área do ERP): o "VIGIA" continua escrito lá, mas não
+  alcança mais o vigia de plantão. Ela segue valendo para as outras funções. ⚠️ Achado no
+  caminho, não consertado: salvar a lista VAZIA lá volta ao padrão ("VIGIA") — para tirar o
+  VIGIA de lá de verdade, é mudança no `erp/core/diarias.py`, no chat do ERP.
+- Tela: o selo do excluído virou "função sem diária"; o filtro Situação ganhou "vigia
+  (plantão)"; a ficha do vigia na lista explica a regra.
+- Testes: `test_analisesps_diaristas_vigia.py`; o cenário antigo do "vigia fora" virou
+  PORTEIRO na lista (`test_analisesps_folha_diaristas.py`).
+- **Falta o dono:** abrir a quinzena dos diaristas, filtrar "vigia (plantão)" e conferir um
+  vigia contra o espelho do ponto. Vigia que aparecer "sem diária no período" com presença
+  é o TIPO do cadastro (precisa ser Prestador RPA, ou estar antes da admissão).
+
+- **Levas 305 e 306 publicadas em 08/12/2026, a partir das 13h15 como o dono pediu** (sem
+  migração do Análise de SPs; a `main` trouxe as 137 e 138 do Diário, de outro chat, já
+  publicadas antes). Na suíte desta máquina, só as falhas da biblioteca de criptografia
+  (certificado, emissão, Pix, chave de segredos, ponto), que falham igual na `main` pura.
+
+#### Leva 305 — DC: "Limpar as repetidas" da aba Data (07/12/2026)
+
+- O dono: *"Tem algumas SPs que é como se estivessem travadas (…) está vindo duplicada. E
+  a gente já voltou esse card e colocou de novo e ele continua aparecendo 2 vezes"*. Causa:
+  a aba "Data" da planilha da DC ganha uma linha NOVA a cada vez que o card ENTRA na fase
+  (o `doPost`); voltar o card acrescenta outra, e a antiga nunca sai. A cópia tem chave
+  própria ("…|2") e aparece a pagar mesmo depois de a primeira ser paga. Proposto: (1)
+  tratar linhas iguais como uma na tela; (2) botão para limpar a aba. Ele escolheu o (2):
+  *"pode adicionar um botão pra limpar as repeated rows"*. O (1) NÃO foi feito.
+- Aviso na tela da DC com o número de linhas repetidas e **"Limpar as repetidas"** (só o
+  mestre; confirmação). Repetida = linha IGUAL a uma de cima, coluna por coluna (A…N);
+  fica a de cima. Grupo em que uma cópia de baixo já foi PAGA ou tem obra trocada /
+  acréscimo à mão NÃO é limpo — aparece no aviso, "confira na aba" (apagar mudaria qual
+  linha é a paga). Relê a aba na hora, confere o card de cada linha logo antes e apaga de
+  baixo para cima num pedido só; se a aba mudou, não apaga nada. Log no Render.
+- ⚠️ A causa continua: voltar o card na fase vai criar outra linha. O botão limpa depois.
+- Testes: `test_analisesps_dc_repetidas.py`.
+
+#### Leva 304 — Descrição que chegou em base64 é traduzida (07/12/2026)
+
+- O dono: *"eventualmente acontece da descrição ficar assim — UkVGOiBBIEZSRVRFIA==. Isso
+  aí é conversão em base 64, talvez em algum cenário do Make não foi desconvertido
+  corretamente. Eu queria que no Análise SPs pudesse ser identificado e isso fosse
+  corrigido e exibido de forma correta, para todos os efeitos."* ("REF: A FRETE")
+- Traduzida NA ENTRADA da base (`sincronizacao.gravar_registros` →
+  `formatos.texto_de_base64`): toda tela, relatório, PDF e busca leem a base, então tudo
+  mostra certo. As que já estavam na base: traduzidas UMA vez na sincronização seguinte
+  (`corrigir_descricoes_em_base64`, marca `descricao_base64_corrigida` no `meta`).
+- Só traduz o que é claramente texto em base64: um bloco sem espaço, 8+ caracteres,
+  múltiplo de 4, que vira UTF-8 imprimível com letra. "MATERIAL" (letras e tamanho
+  certos) vira lixo e fica como está.
+- ⚠️ A PLANILHA continua com o texto codificado — a correção é na cópia do sistema. A
+  causa é um cenário do Make (provavelmente um campo que chega em base64 e vai à planilha
+  sem o "toString"/decodificação); consertar lá evita o problema na origem.
+- Só a DESCRIÇÃO. Se aparecer em outro campo, é acrescentar o campo no mesmo lugar.
+- Testes: `test_analisesps_descricao_base64.py`.
+- **Levas 303 e 304 publicadas em 07/12/2026** (sem migração). Na suíte desta máquina,
+  só as falhas da biblioteca de criptografia (certificado, emissão, Pix), que falham igual
+  na `main` pura.
+
+#### Leva 303 — Relatório completo: "Enviar pelo WhatsApp" direto a grupos e contatos (07/12/2026)
+
+- O dono: *"quando eu gero o relatório completo do grupo, eu quero poder encaminhar esse
+  relatório, ao invés de baixar (…) num grupo (…) a gente cadastra lá [Mensageria] o ID
+  do grupo (…) Grupo ou contatos (…) mesclar esse grupo de encaminhar comprovante com os
+  contatos (…) de encaminhar mensagem do WhatsApp (…) sem precisar baixar e copiar para o
+  WhatsApp."*
+- Na janela do relatório completo (do lote ou do grupo), ao ficar pronto: "Baixar o PDF"
+  e **"Enviar pelo WhatsApp"** — lista de grupos e contatos com busca, mensagem opcional
+  junto do PDF, e o resultado por destino (enviado, falhou, teto, desligado, barrado).
+- A lista é UMA, montada na hora (`enviar_relatorio.destinos`): os grupos e pessoas de
+  canal WhatsApp de ERP › Mensagens › Encaminhar comprovantes, mais os contatos do
+  Encaminhar das Solicitações; telefone repetido aparece uma vez. Nada é copiado entre as
+  bases — cada uma continua cadastrada onde já era.
+- Sai pelo WhatsApp da empresa com as regras da Mensageria: tipo "Encaminhar SP"
+  (`analisesps.encaminhar`), teto por hora/dia, trava de desligados, registro em ERP ›
+  Mensagens. O PDF vai inteiro na mensagem (base64, sem link público), até 40 MB — acima
+  disso, gerar sem embutir os documentos. Usa as peças de baixo da Mensageria
+  (`notificador._wa_enviar_arquivo` com o ID do grupo intacto, `core.decidir`,
+  `cabe_no_teto`, `registrar`); **nenhuma linha da Mensageria foi alterada**.
+- O destino vem sempre da lista, pelo identificador dela — nunca digitado na tela.
+- O "Compartilhar (do celular)" (menu do aparelho) continua, para quem está no celular.
+- Testes: `test_analisesps_enviar_relatorio.py` (Mensageria e Z-API dublados).
 
 #### Leva 302 — O campo de soltar comprovantes também nas Solicitações e nos QR Codes (07/12/2026)
 

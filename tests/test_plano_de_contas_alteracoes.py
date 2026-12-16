@@ -147,7 +147,7 @@ def test_o_relatorio_soma_o_grupo_8_nas_despesas():
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("codigo, deve_ter, nao_pode_ter", [
     ("5.1.03", "sistemas", "software"),
-    ("5.1.05", "Limpeza da sede", "copa"),
+    ("5.1.05", "Limpeza", "copa"),
 ])
 def test_os_nomes_que_o_dono_mandou_trocar(codigo, deve_ter, nao_pode_ter):
     descricao = CONTAS[codigo]["descricao"]
@@ -155,16 +155,59 @@ def test_os_nomes_que_o_dono_mandou_trocar(codigo, deve_ter, nao_pode_ter):
     assert nao_pode_ter.lower() not in descricao.lower()
 
 
-def test_casa_de_apoio_a_obra_nao_e_aluguel_da_sede():
-    assert "3.3.04" in CONTAS["5.1.01"]["uso"]
-    assert "CASA DE APOIO" in CONTAS["3.3.04"]["uso"].upper()
+# 13/12/2026 — o item 6 foi REVOGADO pelo dono: obra × sede deixou de ser
+# separado no plano. Uma conta por natureza; o centro de custo do rateio diz
+# de quem é a despesa. Os dois testes antigos ("casa de apoio vai em 3.3.04",
+# "ART/RRT é da obra em 3.4.06") viraram estes.
+OBRA_E_SEDE = {"5.1.01": "3.3.04", "5.1.02": "3.4.01", "5.3.02": "3.4.02",
+               "5.3.10": "3.4.08", "5.2.04": "3.4.06", "5.1.05": "3.2.05",
+               "5.1.06": "3.2.07"}
 
 
-def test_anuidade_do_crea_e_administrativa_e_a_art_e_da_obra():
-    assert "ANUIDADE" in CONTAS["5.2.04"]["uso"].upper()
-    assert "3.4.06" in CONTAS["5.2.04"]["uso"]
-    assert "ART/RRT" in CONTAS["3.4.06"]["uso"]
-    assert "5.2.04" in CONTAS["3.4.06"]["uso"]
+def test_casa_de_apoio_a_obra_e_aluguel_e_entra_na_mesma_conta():
+    assert "CASA DE APOIO" in CONTAS["5.1.01"]["uso"].upper()
+    assert "3.3.04" not in CONTAS
+
+
+def test_anuidade_do_crea_e_a_art_ficam_na_mesma_conta():
+    uso = CONTAS["5.2.04"]["uso"].upper()
+    assert "ANUIDADE" in uso and "ART/RRT" in uso
+    assert "3.4.06" not in CONTAS
+
+
+@pytest.mark.parametrize("fica, sai", sorted(OBRA_E_SEDE.items()))
+def test_obra_e_sede_viraram_uma_conta_so(fica, sai):
+    nome = CONTAS[fica]["descricao"].lower()
+    for palavra in ("da sede", "administrativ", "da obra"):
+        assert palavra not in nome, f"{fica} ainda sugere centro de custo: {nome}"
+    assert "rateio" in CONTAS[fica]["uso"].lower(), f"{fica} não diz que o rateio separa"
+    assert sai not in CONTAS, f"{sai} continua no plano"
+    from app.apps.erp.core.cadastros.plano_padrao import (
+        APOSENTADORIAS, REMANEJAR_AO_APLICAR)
+    assert APOSENTADORIAS[sai][0] == fica
+    assert sai in REMANEJAR_AO_APLICAR
+
+
+def test_a_conta_que_fica_aceita_os_tipos_das_duas():
+    assert "T10_FUNDO_FIXO" in CONTAS["5.3.10"]["tipos"]
+    assert {"T8_TRIBUTO_GUIA", "T14_EXCECAO_SEM_NOTA"} <= set(CONTAS["5.2.04"]["tipos"])
+    assert "T14_EXCECAO_SEM_NOTA" in CONTAS["5.1.02"]["tipos"]
+    assert "T14_EXCECAO_SEM_NOTA" in CONTAS["5.1.05"]["tipos"]
+
+
+def test_os_nomes_antigos_continuam_achando_a_conta():
+    from app.apps.erp.core.cadastros.plano_padrao import APELIDOS
+    for velho, novo in (("Aluguel e condomínio da sede", "5.1.01"),
+                        ("Fundo fixo da obra — prestação de contas", "5.3.10"),
+                        ("Material p/ Limpeza", "5.1.05")):
+        assert APELIDOS[velho] == novo
+
+
+def test_pagamento_devolvido_e_fluxo_e_nao_reaproveita_a_9_1_03():
+    c = CONTAS["9.1.04"]
+    assert c["natureza"] == "FLUXO" and c["tipos"] == ["T14_EXCECAO_SEM_NOTA"]
+    assert "3.5.02" in c["uso"] and "9.1.04" in CONTAS["3.5.02"]["uso"]
+    assert "a pedido" in CONTAS["9.1.02"]["uso"]
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +247,7 @@ def test_rpa_avisa_dos_tributos_que_ele_gera():
 
 def test_locacao_generica_diz_quando_usar_a_especifica():
     uso = CONTAS["3.3.01"]["uso"]
-    for especifica in ("3.3.02", "3.3.03", "3.3.04", "3.3.06"):
+    for especifica in ("3.3.02", "3.3.03", "3.3.06", "5.1.01"):
         assert especifica in uso
 
 
@@ -293,3 +336,49 @@ def test_nenhum_codigo_repetido():
 # BANCO DE VERDADE, em `test_plano_aposentadoria_banco.py`: ela depende de
 # achar a conta pelo código e de contar lançamentos, e a sessão dublada ignora
 # `WHERE`. Aqui fica só a coerência das tabelas, acima.
+
+
+# ---------------------------------------------------------------------------
+# 13/12/2026 (segunda rodada) — dividendos, aporte na conta da obra e o manual
+# ---------------------------------------------------------------------------
+def test_dividendos_recebidos_e_receita_fora_da_operacao():
+    c = CONTAS["1.5.01"]
+    assert c["natureza"] == "RESULTADO" and c["grupo"] == "1"
+    assert MAPA_PADRAO.get("Dividendos Recebidos") == "1.5.01"
+
+
+def test_aporte_tem_as_duas_pontas_e_nenhuma_e_transferencia():
+    """Sai da conta da BWS como 9.3.03/9.3.04 e entra na conta da obra como
+    9.3.07 — o mesmo dinheiro, fora da DRE nas duas pontas."""
+    entra = CONTAS["9.3.07"]
+    assert entra["natureza"] == "FLUXO"
+    assert "9.3.03" in entra["uso"] and "9.3.04" in entra["uso"]
+    assert "9.3.07" in CONTAS["9.3.03"]["uso"] and "9.3.07" in CONTAS["9.3.04"]["uso"]
+
+
+def test_toda_conta_explica_quando_usar():
+    """Pedido do dono: o plano é o manual do operador financeiro. Conta sem
+    explicação é conta que cada um usa do seu jeito."""
+    curtas = [c for c, v in CONTAS.items() if len(v["uso"].strip()) < 60]
+    assert curtas == [], f"contas sem explicação de uso: {curtas}"
+
+
+def test_transporte_voltou_ao_nome_do_omie_e_o_antigo_ainda_acha():
+    """Dono, 13/12/2026: "o nome antigo já atende (…) fica mais fácil pra operar"."""
+    assert CONTAS["4.3.01"]["descricao"] == "Despesas com Transporte"
+    assert APELIDOS["Vale-transporte e deslocamento"] == "4.3.01"
+    assert "van" in CONTAS["4.3.01"]["uso"]
+
+
+@pytest.mark.parametrize("codigo,nome", [
+    ("1.1.01", "Receita de Obras"), ("6.2.01", "Taxas, Tarifas Bancárias e IOF"),
+    ("5.3.10", "Fundo Fixo"), ("4.2.02", "Encargos Sociais FGTS"),
+    ("9.5.01", "Pagamento de Dividendos")])
+def test_contas_voltaram_ao_nome_do_omie(codigo, nome):
+    """Dono, 13/12/2026: o nome que a equipe já usa no OMIE é o que fica."""
+    assert CONTAS[codigo]["descricao"] == nome
+
+
+def test_nome_antigo_do_erp_continua_achando_a_conta():
+    assert APELIDOS["Receita de obras (medições)"] == "1.1.01"
+    assert APELIDOS["Fundo fixo — prestação de contas"] == "5.3.10"

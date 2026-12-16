@@ -507,8 +507,10 @@ async function desenharPainel(i, id){
           <tr><td>Local</td><td>${o.municipio||"—"}${o.uf?"/"+o.uf:""}</td></tr>
           <tr><td>CNO</td><td class="dados">${o.cno||"—"}</td></tr>
           <tr><td>ART/RRT</td><td class="dados">${o.art_rrt||"—"}</td></tr>
-          <tr><td>Responsável técnico</td><td>${escapar(o.responsavel_tecnico||"—")}</td></tr>
-          <tr><td>CREA/CAU</td><td class="dados">${escapar(o.crea_obra||"—")}</td></tr>
+          <tr><td>Profissional (contratada)</td><td>${escapar(o.responsavel_tecnico||"—")}</td></tr>
+          <tr><td>Título</td><td>${escapar(o.rt_titulo||"—")}</td></tr>
+          <tr><td>Registro</td><td class="dados">${escapar(
+            [o.rt_conselho, o.rt_registro].filter(Boolean).join(" ") || "—")}</td></tr>
           <tr><td>Vigência até</td><td class="dados">${dataBR(o.vigencia_fim)}</td></tr>
           <tr><td>Data-base do orçamento</td><td class="dados">${dataBR(o.data_base)}</td></tr>
         </tbody></table>
@@ -563,11 +565,22 @@ async function desenharPainel(i, id){
         ${campo("Bairro","o-bairro",d.bairro)}${campo("Município","o-municipio",d.municipio)}
         ${campo("UF","o-uf",d.uf)}${campo("CEP","o-cep",d.cep)}
         ${campo("CNO","o-cno",d.cno)}${campo("ART/RRT","o-art",d.art_rrt)}
-        ${campo("Responsável técnico","o-rt",d.responsavel_tecnico)}
-        {# ⚑ O CREA ENTRA AQUI EM 14/11/2026. A coluna existia desde a
-           migração e o DIÁRIO JÁ IMPRIMIA o CREA — só não havia onde
-           digitá-lo. O papel saía com o campo vazio e ninguém sabia por quê. #}
-        ${campo("CREA/CAU do responsável","o-crea",d.crea_obra)}
+        {# ⚑ OS MESMOS QUATRO CAMPOS DE QUEM ASSINA, DOS DOIS LADOS
+           (08/12/2026). Ele: *"não tem sentido tratar o mesmo assunto com
+           campos diferentes (…) somente Profissional, Título, Conselho e
+           Registro."* O campo antigo "CREA/CAU do responsável" guardava
+           conselho e número juntos em texto livre; a migração 137 separou o
+           que já estava digitado. #}
+        ${campo("Profissional (contratada)","o-rt",d.responsavel_tecnico)}
+        ${campo("Título do profissional","o-rt-titulo",d.rt_titulo)}
+        <div class="campo"><label for="o-rt-conselho">Conselho do profissional</label>
+          <select id="o-rt-conselho" data-sem-busca>
+          ${["","CREA","CAU","RNP"].map(x=>`<option value="${x}" ${
+            (d.rt_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
+          </select></div>
+        ${campo("Registro do profissional","o-rt-registro",d.rt_registro)}
+        {# A quarta linha do carimbo (138): livre e opcional. #}
+        ${campo("4ª linha do carimbo (opcional)","o-rt-extra",d.rt_linha_extra)}
         ${campo("Latitude","o-lat",d.latitude)}${campo("Longitude","o-lng",d.longitude)}
         <div class="campo"><label>Conta corrente de pagamento</label>
           <select id="o-conta"><option value="">— não definida —</option>
@@ -595,7 +608,15 @@ async function desenharPainel(i, id){
           </select><div class="dica">Projeto agrupa obras que você quer olhar
           SOMADAS — em relatório, em custo, em resultado. Obra sem projeto é o
           caso comum.</div></div>
-        ${campo("Fiscal do contrato","o-fiscal",d.engenheiro_fiscal)}
+        ${campo("Profissional (fiscalização)","o-fiscal",d.engenheiro_fiscal)}
+        ${campo("Título do fiscal","o-fiscal-titulo",d.fiscal_titulo)}
+        <div class="campo"><label for="o-fiscal-conselho">Conselho do fiscal</label>
+          <select id="o-fiscal-conselho" data-sem-busca>
+          ${["","CREA","CAU","RNP"].map(x=>`<option value="${x}" ${
+            (d.fiscal_conselho||"")===x?"selected":""}>${x||"—"}</option>`).join("")}
+          </select></div>
+        ${campo("Registro do fiscal","o-fiscal-registro",d.fiscal_registro)}
+        ${campo("4ª linha do carimbo do fiscal (opcional)","o-fiscal-extra",d.fiscal_linha_extra)}
       </div>
 
       <h4 style="margin-top:16px">Quem responde por esta obra</h4>
@@ -614,8 +635,12 @@ async function desenharPainel(i, id){
         objeto:"o-objeto", orgao_resumido:"o-orgao", endereco:"o-endereco",
         numero_endereco:"o-numero", bairro:"o-bairro", municipio:"o-municipio", uf:"o-uf",
         cep:"o-cep", cno:"o-cno", art_rrt:"o-art", responsavel_tecnico:"o-rt",
-        crea_obra:"o-crea", centro_custo_contabil:"o-ccc",
-        engenheiro_fiscal:"o-fiscal", latitude:"o-lat", longitude:"o-lng",
+        rt_titulo:"o-rt-titulo", rt_conselho:"o-rt-conselho",
+        rt_registro:"o-rt-registro", rt_linha_extra:"o-rt-extra",
+        fiscal_linha_extra:"o-fiscal-extra", centro_custo_contabil:"o-ccc",
+        engenheiro_fiscal:"o-fiscal", fiscal_titulo:"o-fiscal-titulo",
+        fiscal_conselho:"o-fiscal-conselho", fiscal_registro:"o-fiscal-registro",
+        latitude:"o-lat", longitude:"o-lng",
         conta_bancaria_id:"o-conta", projeto_id:"o-projeto",
         empresa_id:"o-empresa"});
       carregarResponsaveis(id);
@@ -721,28 +746,103 @@ async function desenharPainel(i, id){
             emitir. Ela também pode ser trocada em Empresas.</div></div>
       </div>
       <div style="margin-top:12px"><button class="btn" id="o-salvar">Salvar contrato</button></div>
-      <h4>Aditivos — valor vigente ${moeda(d.valor_vigente)} (${d.dias_aditivados||0} dias aditivados)</h4>
-      <table><thead><tr><th>Nº</th><th>Tipo</th><th class="direita">Valor</th>
-        <th class="direita">Dias</th><th>Nova vigência</th><th>Objeto</th></tr></thead>
+      <h4>Aditivos — valor vigente ${moeda(d.valor_vigente)}
+        · ${d.dias_aditivados_execucao||0} dias de execução
+        · ${d.dias_aditivados||0} de vigência</h4>
+      <div class="cartao-dica" style="margin-bottom:8px">⚠️ <b>Execução</b> é
+        até quando se trabalha — é ela que o <b>diário de obra</b> usa para
+        contar o dia de obra e o que falta. <b>Vigência</b> é até quando o
+        contrato vale.</div>
+      {# ⚑ A COLUNA DE APAGAR (08/12/2026). Ele: *"registrei um aditivo numa
+         determinada obra, mas eu fiz errado e não consigo excluir."* O
+         registro existia desde a migração 009 e nunca teve o par — e um
+         aditivo errado muda o VALOR VIGENTE, que a medição e a nota usam. #}
+      {# ⚑ EXECUÇÃO E VIGÊNCIA EM COLUNAS SEPARADAS (08/12/2026). Ele: *"tem
+         de vigência e de execução. O de execução impacta no diário de obras,
+         na contabilidade do término da obra. E o de vigência não."* #}
+      <table><thead><tr><th>Nº</th><th>Tipo</th>
+        <th class="direita">Acréscimo</th><th class="direita">Supressão</th>
+        <th class="direita">Líquido</th>
+        <th class="direita">Execução</th><th>Novo término</th>
+        <th class="direita">Vigência</th><th>Nova vigência</th>
+        <th>Observação</th><th></th></tr></thead>
         <tbody>${(d.aditivos||[]).map(a=>`<tr><td class="dados">${a.numero}</td>
-          <td>${rotulo(a.tipo)}</td><td class="direita dados">${numero(a.valor)}</td>
-          <td class="direita dados">${a.dias||"—"}</td><td class="dados">${dataBR(a.nova_vigencia_fim)}</td>
-          <td><small>${a.objeto||""}</small></td></tr>`).join("") ||
-          `<tr><td colspan="6" class="cartao-dica">Nenhum aditivo.</td></tr>`}</tbody></table>
-      <h4>Novo aditivo</h4>
+          <td>${rotulo(a.tipo)}</td>
+          <td class="direita dados">${numero((a.valor_acrescimo||0)+(a.valor_reajuste||0))}</td>
+          <td class="direita dados">${a.valor_supressao ? numero(a.valor_supressao) : "—"}</td>
+          <td class="direita dados"><b>${numero(a.valor)}</b></td>
+          <td class="direita dados">${a.dias_execucao||"—"}</td>
+          <td class="dados">${dataBR(a.nova_data_termino)}</td>
+          <td class="direita dados">${a.dias||"—"}</td>
+          <td class="dados">${dataBR(a.nova_vigencia_fim)}</td>
+          <td><small>${a.objeto||""}</small></td>
+          <td class="direita"><button class="link-btn" data-edita-aditivo="${a.id}"
+            title="Corrigir este aditivo">editar</button>
+            <button class="link-btn perigo" data-apaga-aditivo="${a.id}"
+            title="Apagar este aditivo">apagar</button></td></tr>`).join("") ||
+          `<tr><td colspan="11" class="cartao-dica">Nenhum aditivo.</td></tr>`}</tbody></table>
+      {# ⚑ O FORMULÁRIO SEGUE O TIPO (08/12/2026). Ele: *"não tem nenhuma
+         relação do tipo de aditivo com os campos. Era para ter uma
+         correlação, né? Se eu boto prazo, aí abrir os campos de data. Se eu
+         boto valor, abrir o campo de valor. Não precisa de ter todos."*
+         Campo escondido não viaja — ver `aditivoPeloTipo`. #}
+      {# ⚠️ "OBJETO" VIROU "OBSERVAÇÃO", e ele tem razão: aditivo não muda o
+         objeto do contrato. *"Não entendi para que serviria esse objeto."* A
+         COLUNA do banco continua `objeto`, por herança da migração 009 — o
+         que mudou é o que a pessoa lê, que é o que importa aqui. #}
+      {# ⚑ UM ADITIVO PODE TER DE TUDO AO MESMO TEMPO (09/12/2026). Ele:
+         *"não tem limite para o que pode ser colocado dentro do aditivo (…)
+         um único aditivo ele pode ter acréscimo, pode ter supressão, pode
+         ter vigência, execução, enfim, pode ser de várias formas."*
+
+         ⚠️ A CAIXINHA ÚNICA DE "TIPO" SAIU. Ela obrigava a escolher UM — e
+         um documento que acresce um serviço, suprime outro e ainda estica a
+         vigência teria de virar dois ou três aditivos, o que é mentira: é um
+         documento só, com um número só. Agora se MARCA o que ele tem, e o
+         tipo vira um rótulo derivado disso.
+
+         ⚑ O que não está marcado não aparece e NÃO VIAJA — ver `aditivoPeloTipo`. #}
+      <h4 id="a-titulo-form">Novo aditivo</h4>
+      <div class="cartao-dica" style="margin-bottom:8px">Marque <b>tudo o que
+        este aditivo tem</b>. Pode ser mais de uma coisa — acréscimo e
+        vigência, supressão e execução, o que o documento disser.</div>
+      <div class="filtro-opcoes" id="a-partes" style="margin-bottom:10px">
+        <label class="opcao"><input type="checkbox" id="a-tem-acrescimo">
+          <span class="rotulo">Acréscimo de valor</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-supressao">
+          <span class="rotulo">Supressão de valor</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-reajuste">
+          <span class="rotulo">Reajuste</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-exec">
+          <span class="rotulo">Prazo de execução</span></label>
+        <label class="opcao"><input type="checkbox" id="a-tem-vig">
+          <span class="rotulo">Prazo de vigência</span></label>
+      </div>
       <div class="form-grade">
         <div class="campo"><label>Número</label><input id="a-num" placeholder="01"></div>
-        <div class="campo"><label>Tipo</label><select id="a-tipo">
-          <option value="VALOR">Valor</option><option value="PRAZO">Prazo</option>
-          <option value="VALOR_E_PRAZO">Valor e prazo</option>
-          <option value="REAJUSTE">Reajuste</option><option value="SUPRESSAO">Supressão</option>
-        </select></div>
-        <div class="campo"><label>Valor</label><input id="a-valor" placeholder="0,00"></div>
-        <div class="campo"><label>Dias</label><input id="a-dias" placeholder="0"></div>
-        <div class="campo"><label>Nova vigência</label><input type="date" id="a-vig"></div>
         <div class="campo"><label>Assinatura</label><input type="date" id="a-ass"></div>
-        <div class="campo" style="grid-column:span 2"><label>Objeto</label><input id="a-obj"></div>
-        <div class="campo" style="align-self:end"><button class="btn secundario" id="a-salvar">Registrar aditivo</button></div>
+        <div class="campo" id="a-c-acrescimo"><label>Valor acrescido</label>
+          <input id="a-acrescimo" placeholder="0,00"></div>
+        <div class="campo" id="a-c-supressao"><label>Valor suprimido</label>
+          <input id="a-supressao" placeholder="0,00"></div>
+        <div class="campo" id="a-c-reajuste"><label>Valor do reajuste</label>
+          <input id="a-reajuste" placeholder="0,00"></div>
+        <div class="campo" id="a-c-exec"><label>Dias de execução</label>
+          <input id="a-dias-exec" placeholder="0"></div>
+        <div class="campo" id="a-c-termino"><label>Novo término da obra</label>
+          <input type="date" id="a-termino"></div>
+        <div class="campo" id="a-c-dias"><label>Dias de vigência</label>
+          <input id="a-dias" placeholder="0"></div>
+        <div class="campo" id="a-c-vig"><label>Nova vigência</label>
+          <input type="date" id="a-vig"></div>
+        <div class="campo" style="grid-column:span 2"><label>Observação</label>
+          <input id="a-obj" placeholder="o que este aditivo trata">
+          <div class="dica">Só para quem lê depois. Aditivo não muda o objeto
+            do contrato.</div></div>
+        <div class="campo" style="align-self:end">
+          <button class="btn secundario" id="a-salvar">Registrar aditivo</button>
+          <button class="btn secundario" id="a-cancelar"
+            style="display:none; margin-left:6px">Cancelar edição</button></div>
       </div>`;
       salvarObra(id, {contrato:"c-contrato", vigencia_inicio:"c-ini",
         vigencia_fim:"c-fim", prazo_execucao_dias:"c-prazo", data_base_orcamento:"c-base",
@@ -781,17 +881,44 @@ async function desenharPainel(i, id){
           aviso("dlg-msg", "Logo retirada.", "ok"); painel(2, id);
         } catch(e){ aviso("dlg-msg", e.message, "erro"); }
       });
+      ADITIVO_EM_EDICAO = null;
+      aditivoPeloTipo();
+      els("a-partes").querySelectorAll("input[type=checkbox]").forEach(c =>
+        c.addEventListener("change", aditivoPeloTipo));
+      els("a-cancelar").addEventListener("click", () => sairDaEdicao());
+      document.querySelectorAll("[data-edita-aditivo]").forEach(b =>
+        b.addEventListener("click", () => abrirAditivoParaEditar(
+          (d.aditivos || []).find(x => x.id === +b.dataset.editaAditivo))));
       els("a-salvar").addEventListener("click", async () => {
+        const tem = c => els(c).checked;
+        const exec = tem("a-tem-exec"), vig = tem("a-tem-vig");
         try {
-          await api(`/erp/api/obras/${id}/aditivos`, {method:"POST",
+          // ⚑ MESMO FORMULÁRIO para registrar e para corrigir: o que muda é
+          // o endereço e o método. Dois formulários divergiriam no primeiro
+          // ajuste, e um deles ficaria para trás.
+          const editando = ADITIVO_EM_EDICAO;
+          await api(editando ? `/erp/api/obras/${id}/aditivos/${editando}`
+                             : `/erp/api/obras/${id}/aditivos`,
+            {method: editando ? "PUT" : "POST",
             headers:{"Content-Type":"application/json"},
-            body: JSON.stringify({numero: els("a-num").value, tipo: els("a-tipo").value,
-              valor: els("a-valor").value, dias: els("a-dias").value,
-              nova_vigencia_fim: els("a-vig").value||null,
+            // ⚑ CAMPO ESCONDIDO NÃO VIAJA: um valor digitado antes de trocar
+            // o tipo viraria aditivo de valor num aditivo de prazo.
+            body: JSON.stringify({numero: els("a-num").value,
+              valor_acrescimo: tem("a-tem-acrescimo") ? els("a-acrescimo").value : 0,
+              valor_supressao: tem("a-tem-supressao") ? els("a-supressao").value : 0,
+              valor_reajuste: tem("a-tem-reajuste") ? els("a-reajuste").value : 0,
+              dias: vig ? els("a-dias").value : 0,
+              nova_vigencia_fim: (vig && els("a-vig").value) || null,
+              dias_execucao: exec ? els("a-dias-exec").value : 0,
+              nova_data_termino: (exec && els("a-termino").value) || null,
               data_assinatura: els("a-ass").value||null, objeto: els("a-obj").value})});
-          aviso("dlg-msg","Aditivo registrado.","ok"); painel(2, id); carregar();
+          aviso("dlg-msg", editando ? "Aditivo corrigido." : "Aditivo registrado.",
+                "ok");
+          painel(2, id); carregar();
         } catch(e){ aviso("dlg-msg", e.message, "erro"); }
       });
+      document.querySelectorAll("[data-apaga-aditivo]").forEach(b =>
+        b.addEventListener("click", () => apagarAditivo(id, +b.dataset.apagaAditivo)));
       return;
     }
     // tributação
@@ -1277,8 +1404,28 @@ function desenharProjetos(){
       <td><small>${escapar(p.empresa_nome || "—")}</small></td>
       <td class="direita">${p.quantas_obras}</td></tr>`).join("")
     : `<tr><td colspan="4"><small>Nenhum projeto cadastrado ainda.</small></td></tr>`;
+  {# ⚠️ O DETALHE É BUSCADO, não reaproveitado da listagem — conserto de
+     09/12/2026, e o defeito era dos piores: silencioso e destrutivo.
+
+     Ele: *"não consigo remover uma obra de um projeto."*
+
+     A LISTAGEM não traz a lista nominal das obras (de propósito: ela é
+     aberta a quem entra no ERP, e quem é preso a uma obra não tem por que
+     saber o nome das outras). Abrindo o formulário com esse objeto, as obras
+     DO PRÓPRIO PROJETO apareciam desmarcadas e DESABILITADAS, com o rótulo
+     "já está em outro projeto" — não dava para desmarcar o que já estava
+     marcado porque nada estava marcado.
+
+     ⚠️ E o pior não era esse: salvar dali mandava `obras: []`, e isso
+     ESVAZIA o projeto inteiro. Quem abrisse só para corrigir o nome perdia
+     todas as obras dele, sem aviso. #}
   document.querySelectorAll("[data-pj]").forEach(tr =>
-    tr.addEventListener("click", () => formProjeto(PROJETOS.find(x=>x.id===+tr.dataset.pj))));
+    tr.addEventListener("click", async () => {
+      try {
+        const d = await api(`/erp/api/projetos/${tr.dataset.pj}`);
+        formProjeto(d.projeto);
+      } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+    }));
 }
 
 function formProjeto(p){
@@ -1296,6 +1443,9 @@ function formProjeto(p){
         <input id="pj-desc" value="${escapar(p.descricao||"")}"></div>
     </div>
     <div class="campo" style="margin-top:10px"><label>Obras deste projeto</label>
+      ${novo || p.obras ? `<input type="hidden" id="pj-obras-carregadas" value="1">`
+        : `<div class="aviso alerta">A lista de obras deste projeto não veio.
+             Salvando agora, quem está dentro dele <b>não é alterado</b>.</div>`}
       <div class="filtro-opcoes" style="max-height:240px; border:1px solid var(--borda);
            border-radius:8px; padding:6px">
         ${OBRAS.map(o=>`<label class="opcao"><input type="checkbox" class="pj-obra"
@@ -1314,8 +1464,14 @@ function formProjeto(p){
 
   els("pj-salvar").addEventListener("click", async () => {
     const corpo = {codigo: els("pj-codigo").value, nome: els("pj-nome").value,
-      descricao: els("pj-desc").value,
-      obras: [...document.querySelectorAll(".pj-obra:checked")].map(i=>+i.value)};
+      descricao: els("pj-desc").value};
+    {# ⚠️ `obras` SÓ VIAJA SE A LISTA FOI CARREGADA. Mandar a lista vazia
+       porque ela não chegou é o que esvaziava o projeto em silêncio — e um
+       dia a listagem pode voltar a vir sem as obras. Sem a lista, o projeto
+       é salvo sem tocar em quem está dentro dele. #}
+    if (els("pj-obras-carregadas")) {
+      corpo.obras = [...document.querySelectorAll(".pj-obra:checked")].map(i=>+i.value);
+    }
     try {
       await api(novo ? "/erp/api/projetos" : `/erp/api/projetos/${p.id}`,
         {method:"POST", headers:{"Content-Type":"application/json"},
@@ -1402,6 +1558,124 @@ function modoNovaObra(modo){
   els("nd-arq").addEventListener("change", () => {
     NOVA_DOC = null; els("nd-leitura").innerHTML = "";
   });
+}
+
+{# ---------------------------------------------------------------------
+   O ADITIVO: os campos que fazem sentido, e o desfazer (08/12/2026)
+   --------------------------------------------------------------------- #}
+{# ⚑ QUE CAMPO CADA TIPO PEDE. Ele: *"se eu boto prazo, aí abrir os campos de
+   data. Se eu boto valor, abrir o campo de valor. Não precisa de ter
+   todos."* Supressão também é valor — ela REDUZ o contrato, e o servidor
+   inverte o sinal sozinho; por isso o rótulo muda, para quem digita não
+   precisar lembrar de pôr o menos. #}
+
+{# ⚑ CORRIGIR, E NÃO SÓ APAGAR (08/12/2026). Ele: *"o que pode ser apagado
+   é para poder ser editado também. Cadê a lógica de sistema?"* Apagar e
+   recadastrar resolve, mas joga fora o registro e obriga a redigitar tudo
+   por causa de um dígito errado.
+
+   ⚑ É O MESMO FORMULÁRIO de registrar, preenchido — não uma tela nova. #}
+let ADITIVO_EM_EDICAO = null;
+
+function sairDaEdicao(){
+  ADITIVO_EM_EDICAO = null;
+  ["a-num","a-acrescimo","a-supressao","a-reajuste","a-dias","a-dias-exec",
+   "a-vig","a-termino","a-ass","a-obj"]
+    .forEach(c => { if (els(c)) els(c).value = ""; });
+  ["a-tem-acrescimo","a-tem-supressao","a-tem-reajuste","a-tem-exec","a-tem-vig"]
+    .forEach(c => { if (els(c)) els(c).checked = false; });
+  if (els("a-salvar")) els("a-salvar").textContent = "Registrar aditivo";
+  if (els("a-cancelar")) els("a-cancelar").style.display = "none";
+  if (els("a-titulo-form")) els("a-titulo-form").textContent = "Novo aditivo";
+  aditivoPeloTipo();
+}
+
+function abrirAditivoParaEditar(a){
+  if (!a) return;
+  ADITIVO_EM_EDICAO = a.id;
+  const num = v => (v ? String(v).replace(".", ",") : "");
+  const por = (c, v) => { if (els(c)) els(c).value = v || ""; };
+  const marcar = (c, v) => { if (els(c)) els(c).checked = !!v; };
+  por("a-num", a.numero);
+  por("a-ass", a.data_assinatura);
+  // ⚑ O QUE ESTE ADITIVO TEM se lê do que está PREENCHIDO — é por isso que
+  // cada parte tem a sua coluna, e não uma caixinha de tipo.
+  marcar("a-tem-acrescimo", a.valor_acrescimo);
+  marcar("a-tem-supressao", a.valor_supressao);
+  marcar("a-tem-reajuste", a.valor_reajuste);
+  marcar("a-tem-exec", a.nova_data_termino || a.dias_execucao);
+  marcar("a-tem-vig", a.nova_vigencia_fim || a.dias);
+  por("a-acrescimo", num(a.valor_acrescimo));
+  por("a-supressao", num(a.valor_supressao));
+  por("a-reajuste", num(a.valor_reajuste));
+  por("a-dias-exec", a.dias_execucao || "");
+  por("a-termino", a.nova_data_termino);
+  por("a-dias", a.dias || "");
+  por("a-vig", a.nova_vigencia_fim);
+  por("a-obj", a.objeto);
+  els("a-salvar").textContent = "Salvar alterações";
+  els("a-cancelar").style.display = "";
+  if (els("a-titulo-form")) {
+    els("a-titulo-form").textContent = `Corrigindo o aditivo ${a.numero}`;
+  }
+  aditivoPeloTipo();
+  els("a-num").scrollIntoView({behavior: "smooth", block: "center"});
+  els("a-num").focus();
+}
+
+
+function aditivoPeloTipo(){
+  const tem = c => els(c) && els(c).checked;
+  const ver = (caixa, mostrar) => {
+    const e = els(caixa);
+    if (e) e.style.display = mostrar ? "" : "none";
+  };
+  ver("a-c-acrescimo", tem("a-tem-acrescimo"));
+  ver("a-c-supressao", tem("a-tem-supressao"));
+  ver("a-c-reajuste", tem("a-tem-reajuste"));
+  ver("a-c-exec", tem("a-tem-exec"));
+  ver("a-c-termino", tem("a-tem-exec"));
+  ver("a-c-dias", tem("a-tem-vig"));
+  ver("a-c-vig", tem("a-tem-vig"));
+}
+
+
+{# ⚑ APAGAR O ADITIVO REGISTRADO ERRADO. Ele: *"registrei um aditivo numa
+   determinada obra, mas eu fiz errado e não consigo excluir."*
+
+   ⚠️ A JANELA DIZ O QUE VOLTA E O QUE NÃO VOLTA, porque as duas coisas são
+   diferentes: o VALOR vigente é soma feita na hora e se conserta sozinho; a
+   VIGÊNCIA foi escrita na obra, e só volta se o sistema souber qual era. #}
+async function apagarAditivo(obraId, aditivoId){
+  const r = await perguntar({
+    titulo: "Apagar este aditivo",
+    aviso: "O <b>valor vigente</b> do contrato se refaz sozinho — ele é a "
+         + "soma do original com os aditivos. Se este aditivo moveu a "
+         + "<b>vigência</b>, o sistema tenta trazer a data anterior de volta "
+         + "e avisa se não conseguiu. O aditivo apagado fica guardado na "
+         + "trilha do sistema, com quem mandou apagar.",
+    textoOk: "Apagar o aditivo"});
+  if (!r) return;
+  try {
+    const d = await api(`/erp/api/obras/${obraId}/aditivos/${aditivoId}`,
+                        {method: "DELETE"});
+    let recado = `Aditivo ${d.numero} apagado.`, pendente = false;
+    const conta = (nome, x) => {
+      if (!x || !x.mexeu) return;
+      if (x.voltou_para) { recado += ` A ${nome} voltou para ${dataBR(x.voltou_para)}.`; }
+      else { pendente = true;
+             recado += ` ⚠️ A ${nome} NÃO voltou sozinha — o sistema não sabe`
+                     + ` qual era a data anterior. Confira no contrato.`; }
+    };
+    conta("data de término da obra", d.execucao);
+    conta("vigência do contrato", d.vigencia);
+    if (d.tinha_anexo) {
+      recado += " O documento anexado continua no Arquivo.";
+    }
+    aviso("dlg-msg", recado, pendente ? "erro" : "ok");
+    painel(2, obraId);
+    carregar();
+  } catch(e){ aviso("dlg-msg", e.message, "erro"); }
 }
 
 async function criarObraNaMao(){
@@ -1650,6 +1924,17 @@ carregar().then(() => {
   else aviso("mensagem", "Esta obra não aparece na sua lista — ou foi apagada, "
     + "ou está fora das obras que você acompanha.", "erro");
 });
+
+{# 08/12/2026: aberta DENTRO de outra tela (`abrirCadastroDeObraNaJanela`,
+   no erp_base), fechar a ficha fecha a janela de fora — senão sobraria a
+   tela vazia. Mesmo contrato da solicitação do DP. #}
+{% if embutido %}
+els("dlg").addEventListener("close", () => {
+  if (window.parent !== window) {
+    window.parent.postMessage({tipo: "bws-obra", acao: "fechar"}, location.origin);
+  }
+});
+{% endif %}
 
 // Excel e PDF do que está na tela, com os filtros no cabeçalho.
 botoesDeExportar("exportar");

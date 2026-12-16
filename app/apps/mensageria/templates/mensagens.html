@@ -377,6 +377,7 @@
   <div class="tabela-rolagem"><div id="c-lista"></div></div>
 </div>
 <div id="c-grupos"></div>
+<div id="c-sem-obra"></div>
 <div class="cartao">
   <div class="cartao-cab"><h3>A mensagem que vai</h3></div>
   <div class="cartao-dica" style="margin-top:0">É o <b>mesmo texto</b> que quem pediu a SP recebe, como
@@ -1050,6 +1051,18 @@ function desenharComprovantes(d){
   if (!d.whatsapp_ligado)
     avisos.push("O <b>WhatsApp está desligado</b> na aba Tipos e canais: as cópias por WhatsApp não saem até ele ser ligado.");
   els("c-situacao").innerHTML = avisos.map(a => `<div class="aviso alerta">${a}</div>`).join("");
+  {# OS CENTROS DE CUSTO QUE NÃO VIRARAM OBRA (10/12/2026): antes, a SP cujo
+     centro não batia com obra nenhuma do ERP ficava sem cópia e sem rastro. #}
+  const so = d.sem_obra || [];
+  els("c-sem-obra").innerHTML = !so.length ? "" : `<details class="cartao"><summary style="cursor:pointer">
+      <b>Centros de custo que não viraram obra</b> — ${so.length} (as SPs deles não geram cópia)</summary>
+      <div class="cartao-dica">A obra da cópia vem do centro de custo da SP: pelo <b>código</b> da obra no ERP, pelo
+        nome igual, ou por um pedaço do nome que aponte uma obra só. Se aqui aparece um centro que É de uma obra com
+        grupo, o código dela no ERP está diferente — acerte o cadastro da obra (ou o centro de custo da SP).</div>
+      <table><thead><tr><th>Centro de custo da SP</th><th>Vezes</th><th>Última SP</th><th>Quando</th></tr></thead><tbody>
+      ${so.map(x => `<tr><td>${escapar(x.centro)}</td><td>${x.vezes}</td><td>${escapar(x.sp || "")}</td>
+        <td>${x.ultima ? new Date(x.ultima).toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"}) : ""}</td></tr>`).join("")}
+      </tbody></table></details>`;
   const L = d.destinos;
   els("c-resumo").innerHTML = `<b>${L.length}</b> ${L.length === 1 ? "destinatário" : "destinatários"}`;
   if (!L.length) {

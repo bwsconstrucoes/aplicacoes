@@ -2298,7 +2298,7 @@ def fases() -> list:
 # de pessoas) e vem inteira, só com as quatro colunas, na primeira linha que pede.
 # ---------------------------------------------------------------------------
 def resumos_cadastrais() -> dict:
-    """`{cpf: {"cargo", "contrato", "admissao", "inicio", "vinculo"}}` de todo o
+    """`{cpf: {"cargo", "contrato", "admissao", "inicio", "vinculo", "saida"}}` de todo o
     cadastro — guardado durante o pedido (`flask.g`)."""
     from flask import g, has_app_context
     if has_app_context() and getattr(g, "_resumos_cadastrais", None) is not None:
@@ -2306,12 +2306,12 @@ def resumos_cadastrais() -> dict:
     saida: dict = {}
     if _pronto():
         from .db import consultar
-        for cpf, cargo, contrato, admissao, inicio, vinculo in consultar(
-                "SELECT cpf, cargo, tipo_contrato, data_admissao, data_inicio, tipo"
-                "  FROM analisesps.colaborador"):
+        for cpf, cargo, contrato, admissao, inicio, vinculo, saida_em in consultar(
+                "SELECT cpf, cargo, tipo_contrato, data_admissao, data_inicio, tipo,"
+                "       data_saida FROM analisesps.colaborador"):
             saida[str(cpf or "")] = {"cargo": cargo or "", "contrato": contrato or "",
                                      "admissao": admissao, "inicio": inicio,
-                                     "vinculo": vinculo or ""}
+                                     "vinculo": vinculo or "", "saida": saida_em}
     if has_app_context():
         g._resumos_cadastrais = saida
     return saida
@@ -2331,6 +2331,10 @@ def resumo_cadastral_texto(dados: dict | None, diarista: bool = False) -> str:
             partes.append(f"admissão {data_br(admissao)}")
     elif admissao:
         partes.append(f"admissão {data_br(admissao)}")
+    # 09/12/2026: o desligamento também (o dono, no histórico de pagamentos e nos
+    # centros de custo: *"se for demissão, tiver a demissão"*).
+    if dados.get("saida"):
+        partes.append(f"desligamento {data_br(dados['saida'])}")
     return " · ".join(p for p in partes if p)
 
 

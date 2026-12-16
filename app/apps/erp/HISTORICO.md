@@ -30,6 +30,73 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+## 16/12/2026 — Telas do Análise de SPs no ERP, migração 151 (chat ERP · Financeiro)
+
+Atravessa áreas por três pontos: a **migração 151** cria `usuario_preferencias` (filtro e colunas
+que cada pessoa deixa numa tela — chave por tela, hoje só "titulos"; serve a qualquer área, via
+`core/comum/preferencias.py` e `GET/POST /erp/api/preferencias?chave=`); o **menu do Financeiro**
+ganhou Lote, Comprovantes e extrato e Calendário (`MODULOS` no `routes.py`); e a fila de trabalhos
+ganhou `avisar_baixas` (`core/comum/trabalhos.py`). Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 14/12/2026 — Conta de acerto com o parceiro, migração 149 (chat ERP · Financeiro)
+
+A tabela `contas_bancarias` ganhou `tipo` ('BANCARIA' | 'ACERTO_PARCEIRO') e
+`parceiro_fornecedor_id` — **fora do modelo do ORM**, lidas por SQL (`contas.tipos_das_contas`).
+Quem lista conta para escolher pode usar `contas.contas_de_acerto(s)` para tirar as de acerto; hoje
+só a conciliação tira (a agenda de pagamentos mantém, de propósito). No `routes.py`: `GET
+/erp/api/contas/<id>/acerto` e o filtro no painel da conciliação. Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite, 4) — Nada sem centro de custo (chat ERP · Financeiro)
+
+A Conciliação passou a recusar tarifa, rendimento e aporte em obra sem obra, e os formulários
+dela ganharam o campo `receber.TIPOS_COM_CENTRO_DE_CUSTO`. A migração 148 ganhou
+`sincronia_omie_centro_definido` e `sincronia_omie_contas.obra_padrao_id`. No `routes.py`
+(compartilhado): `POST /erp/api/sincronia-omie/centro`, e o GET de `/erp/api/movimentacoes` passou
+a devolver as obras. Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite, 3) — Migração 148 e rota de obras da Sincronia OMIE (chat ERP · Financeiro)
+
+Migração `148_sincronia_obras_inteiras.sql` (tabela nova, só da sincronia) e, no `routes.py`
+(compartilhado), `POST /erp/api/sincronia-omie/<id>/obras`. A sincronia também passou a gravar
+`contas_bancarias.codigo_omie` quando o Financeiro liga uma conta do OMIE a uma do ERP. Detalhe em
+`HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite, 2) — Rota de diagnóstico da Sincronia OMIE (chat ERP · Financeiro)
+
+`routes.py` (compartilhado) ganhou `GET /erp/api/sincronia-omie/<id>/diagnostico`
+(ação `importar`, só leitura). A sincronia passou a contar o pagamento do OMIE uma
+vez só, reusando a regra do painel (`painel/sync/fato.py`). Detalhe em
+`HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (noite) — Fila de trabalhos não repete erro de dado (chat ERP · Financeiro)
+
+`core/comum/tarefas.py` (comum a todas as áreas): trabalho que falha por erro
+de DADO (ErroValidacao, chave duplicada, valor inválido, sessão desfeita) vai
+direto para FALHADA, sem as três tentativas — o resultado seria o mesmo. Erro
+de rede continua tentando. Também: `pipefy_cards.buscar_cards` busca em lote de
+25 (usado pela importação de cards). Detalhe em `HISTORICO_FINANCEIRO.md`.
+
+## 13/12/2026 (tarde) — Botão "Pagamento devolvido" e contas 1.5.01 / 9.3.07 (chat ERP · Financeiro)
+
+Atravessa áreas sem migração: `routes.py` (rota
+`POST /erp/api/titulos/<id>/pagamento-devolvido`), `templates/erp_titulos.html`
+(o botão), `core/titulos/receber.py` (três tipos novos de movimentação). Detalhe em `HISTORICO_FINANCEIRO.md`, 13/12 tarde.
+
+## 13/12/2026 — Plano financeiro sem "obra × sede" e sugestões na Sincronia OMIE (chat ERP · Financeiro)
+
+Atravessa áreas: **migração 146** (colunas em `sincronia_omie_vinculos` e
+`sincronia_omie_depara`, só a Sincronia lê); `routes.py` (prévia do plano,
+confirmar sugestões, fila revisar categoria); `templates/erp_config.html`
+(a janela de instalar o plano mostra antes quantos títulos cada conta que sai
+tem); `core/comum/uso.py`; `core/suprimentos/exemplo.py` ("Material p/ Limpeza"
+→ 5.1.05). **`substituir_categoria` agora leva rateio, itens, insumos e
+contratos junto** — antes o rateio ficava na conta aposentada. Detalhe em
+`HISTORICO_FINANCEIRO.md`, 13/12/2026.
+
+## 10/12/2026 — Configurações ganhou a seção "Etapa em lote" (chat ERP · Pessoal e DP)
+
+Arquivos compartilhados: `erp_config.html` (subaba e cartão novos), `routes.py` (rota `/erp/api/config/etapa-em-lote` e `pagina_config` passando as etapas). Ferramenta de administrador para mudar a etapa de muitas pessoas pelo CPF, sem o processo. Detalhes em `HISTORICO_PESSOAL.md`, 10/12/2026 (4).
+
 ## Onde o trabalho está
 
 ERP financeiro em `/erp`, Flask + Postgres no Render, 15 módulos no mesmo
@@ -39,6 +106,141 @@ serviço. Contas a pagar completo; Pessoal, Empreitas e Locações em uso;
 ---
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
+
+### ⚑ 12/12/2026 — (chat do Financeiro) SINCRONIA OMIE → ERP; MIGRAÇÃO 145 (registro entre áreas)
+
+- **Migração 145**: `sincronia_omie_contas`, `_depara`, `_vinculos`, `_rodadas`.
+- `routes.py`: aba "Sincronia OMIE" no menu Financeiro (ação `importar`) e
+  filtro na agenda de pagamentos (título `origem = OMIE_SINCRONIA` fora).
+- `core/comum/trabalhos.py`: registra a tarefa `sincronia_omie` e o relógio
+  (todo dia às 6h40).
+- **Lê (só lê) o schema `painel`** — a cópia do OMIE do Painel. Quem mudar as
+  tabelas `painel.titulos`, `rateio`, `movimentos`, `movimentos_sem_titulo`,
+  `cat`, `clientes`, `contas_correntes` precisa olhar `core/titulos/sincronia_omie.py`.
+Detalhe em `HISTORICO_FINANCEIRO.md`, 12/12/2026.
+
+### ⚑ 24/11/2026 — A TRAVA DA COMPRA POR FORA NASCE LIGADA, E O RECEBIMENTO GRAVA NOTA (registro entre áreas — FINANCEIRO, LEIA)
+
+Duas mudanças do chat de Suprimentos que o **Financeiro** vai sentir:
+
+1. **Toda conta de MATERIAL lançada sem pedido de compra passa a pedir o motivo
+   e nasce BLOQUEADA** até alguém dar a ciência (gestor, supervisor, diretor ou
+   administrador), em Suprimentos › Painel ou pelo portal. Antes a regra
+   existia desligada; decisão do dono: "é pra estar sempre ligada". Vale para o
+   que for lançado depois da publicação. Quem chama `/erp/api/lancamento` com
+   tipo de material e sem `pedido_compra_id` recebe 409 `precisa_motivo` e tem
+   de mandar `motivo_sem_pedido`. O administrador pode mudar em Suprimentos ›
+   Painel.
+2. **O recebimento de material cria um registro em `documentos_fiscais`**
+   (origem `RECEBIMENTO`, situação `DESCONHECIDA`), ligado ao pedido e ao
+   título. A tela de Notas vai mostrar essas notas. A mesma nota (emitente +
+   número, ou chave) não entra em dois títulos.
+
+### ⚑ 14/12/2026 — O PORTAL TEM UM BLOCO SÓ DE PENDÊNCIAS (registro entre áreas — moldura do portal)
+
+Havia dois: "Esperando por você" (suprimentos e aval, no alto) e "Pendências da
+obra" (documentos do DP para assinar e devolver, abaixo dos botões). Nasceram
+no mesmo dia, 24/11, em chats diferentes. O dono, depois de eu apontar a
+duplicidade: *"junta os dois blocos de pendências do portal num só."*
+
+Ficou **um bloco "Pendências"**, na posição que ele fixou em 24/11 (abaixo dos
+botões de solicitação): primeiro as linhas que levam a outra tela, com a
+contagem; depois os documentos do DP, recolhidos. O bloco do alto saiu.
+
+**Para as outras áreas:** pendência que se resolve em OUTRA tela entra como
+contagem em `core/suprimentos/esperando.py::comigo`; a que se resolve no próprio
+portal entra como mais um `<details>` dentro de `#bloco-pendencias`. **Não criar
+um terceiro bloco.** Feito pelo chat de Suprimentos.
+
+### ⚑ 24/11/2026 — O PORTAL GANHOU "ESPERANDO POR VOCÊ" — E É DE TODAS AS ÁREAS (registro entre áreas)
+
+Decisão do dono: **o portal é o lugar onde cada pessoa vê o que está pendente
+com ela**, de todas as áreas (menos o ponto). Hoje o bloco conta as pendências
+de suprimentos e o aval de pagamento. **DP e Financeiro: para a pendência de
+vocês aparecer ali, acrescentem uma `linha(...)` em
+`core/suprimentos/esperando.py::comigo`** — contagem, texto e link. A rota é
+`/erp/api/pendencias-comigo`; a tela (`erp_portal.html`) não precisa mudar.
+
+### ⚑ 24/11/2026 — SUPRIMENTOS MEXEU EM `core/titulos/service.py` (registro entre áreas)
+
+Uma linha, em `criar_titulo`: a exigência de "pedido vinculado" do tipo de
+título passou a ser satisfeita também por `pedido_compra_id` (o pedido de
+compra do suprimento), e não só pelo campo antigo `pedido_id`. Antes, toda
+conta nascida do recebimento de um pedido levava a crítica B1 dizendo que não
+tinha pedido. **Para o Financeiro:** a crítica A10 ("exige documento fiscal
+vinculado") continua aparecendo nessas contas, mesmo com número de nota e
+arquivo anexado — não mexi; é decisão dessa área.
+
+### 07/12/2026 — ⚠️ A `MAIN` ESTÁ VERMELHA NO GITHUB, E NÃO É DE NENHUMA LEVA RECENTE
+
+**Cinco testes falham no GitHub e PASSAM aqui na máquina do chat.** Falharam
+igual em `e176d18e` (Análise de SPs), em `836f11d1` (Obras) e no `17a27bbc`
+que juntou os dois — ou seja, **já estavam vermelhos antes**. Quem publicar
+depois herda o vermelho e não consegue mais distinguir o que quebrou agora;
+por isso fica escrito aqui, e não no histórico de uma área só.
+
+São DOIS problemas, de áreas diferentes:
+
+**1. Dois testes procuram um arquivo que só existe na pasta de um chat.**
+`tests/test_analisesps_folha_decimo.py` aponta para
+`/root/.claude/uploads/…/*.xls` (planilhas do Fortes com dados pessoais, que
+de propósito não vão para o repositório). O teste tenta PULAR quando o arquivo
+não está lá — mas no GitHub a pasta `/root/.claude` existe e é de outro dono,
+então a checagem estoura com "permissão negada" em vez de responder "não
+existe". Conserto: uma linha no teste (engolir o erro de permissão como se
+fosse arquivo ausente). Área: **Análise de SPs**.
+
+**2. Três testes da CHAVE DE SEGREDOS, e este tem risco de produção.**
+`test_chave_de_segredos.py` garante que uma chave colada **com aspas em volta**
+ou com lixo no fim continua funcionando. Isso era verdade com a biblioteca
+`cryptography` **50**; o GitHub já instala a **51.0.1**, que ficou rígida e
+RECUSA. O `requirements.txt` traz `cryptography` **sem versão fixada**, então
+o Render pega a 51 na próxima reconstrução do serviço.
+
+⚠️ **Efeito prático:** se o valor de `ERP_CHAVE_SEGREDOS` no Render estiver
+com aspas em volta (coisa comum ao copiar e colar), o cofre para de abrir — e
+o sintoma é senha de SMTP e token de emissão que não abrem mais. Dá para
+conferir sem ver o valor, em **Configurações › Chave de segredos**.
+
+Dois caminhos, e a escolha é do dono: **fixar a versão** da biblioteca no
+`requirements.txt` (segura o problema, mas congela correção de segurança) ou
+**limpar aspas e lixo antes de usar a chave** (conserto de verdade, e aí o
+teste volta a dizer a verdade). O segundo é o recomendado.
+
+### 07/12/2026 — (chat de Obras) ⚠️ `largura` NOS DIÁLOGOS É EM QUARTOS, NÃO EM DOZE AVOS
+
+**Atravessa as quatro áreas: mexe em `erp_base.html`, o ajudante que monta
+todo diálogo do ERP.** Relato completo em `HISTORICO_OBRAS.md`; aqui fica o
+que morde qualquer tela.
+
+A grade dos diálogos (`.form-grade`) se monta com `auto-fit` de 200px: na
+janela de 940px ela cabe em **QUATRO** colunas. Um campo que declara
+`largura: 6` ou `largura: 12` **não fica mais largo** — ele OBRIGA a grade a
+inventar as colunas que faltam, e as inventadas têm o tamanho do **conteúdo**.
+
+Medido no navegador, na janela "Quem assina o diário desta obra" antes do
+conserto: empresa **860px**, responsável técnico **135px**, conselho **55px**
+e contratante **1007px** dentro de uma janela de **940** — ou seja, régua de
+rolagem na horizontal e campo cortado. Foi assim que o dono encontrou:
+*"ficou bem largo (…) está aparecendo bem pequenininho (…) tenho que rolar o
+modal."*
+
+**A regra:** `largura` vale **1, 2, 3 ou 4** (um quarto, metade, três quartos,
+a linha inteira). Acima de 4, quebra.
+
+⚠️ **ONDE AINDA ESTÁ ERRADO (não foi mexido, é área de outros chats):** 37
+campos com largura acima de 4, em `erp_dp_solicitacoes.html` (19),
+`erp_colaboradores.html` (6), `erp_acompanhamento.html` (3),
+`erp_suprimentos_fornecedores.html` (2), `erp_config.html` (2),
+`erp_agenda.html` (2), `erp_dp_contabilidade.html`, `erp_cargos.html` e o
+próprio `erp_base.html`. **Quase sempre todos os campos do mesmo diálogo
+pedem a MESMA largura, e aí o estrago não aparece** (todos saem com a linha
+inteira). A janela só quebra quando MISTURA larguras. Varrer isso depende do
+"pode" do dono.
+
+**Novo no ajudante:** `{tipo: "secao", rotulo: "..."}` em `perguntar()` —
+título de bloco que ocupa a linha inteira, não tem valor e não viaja de volta.
+Serve para separar assuntos dentro de um diálogo longo.
 
 ### 27/11/2026 (3) — (chat do DP) ⚠️ SEM PERFIL DE ACESSO, A PESSOA NÃO ENTRA EM NADA
 

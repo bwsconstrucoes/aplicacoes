@@ -299,3 +299,41 @@ def link_de_download(url) -> str:
         arquivo = next(g for g in achado.groups() if g)
         return f"https://drive.google.com/uc?export=download&id={arquivo}"
     return url
+
+
+# ---------------------------------------------------------------------------
+# TEXTO QUE CHEGOU EM BASE64 (07/12/2026)
+#
+# O dono: *"eventualmente acontece da descrição ficar assim — UkVGOiBBIEZSRVRFIA==.
+# Isso aí é conversão em base 64, talvez em algum cenário do Make não foi
+# desconvertido corretamente. Eu queria que no Análise SPs pudesse ser identificado e
+# isso fosse corrigido e exibido de forma correta, para todos os efeitos."*
+#
+# ⚠️ SÓ CONVERTE QUANDO NÃO HÁ DÚVIDA, porque uma palavra comum também pode ter cara
+# de base64 ("MATERIAL" tem as letras certas e o tamanho certo). Tem de: ser um bloco
+# só, sem espaço, de 8+ caracteres, tamanho múltiplo de 4, só do alfabeto do base64; e
+# virar TEXTO de verdade — UTF-8 válido, imprimível, com letra. "MATERIAL" vira bytes
+# sem sentido e fica como está.
+# ---------------------------------------------------------------------------
+_BASE64 = re.compile(r"[A-Za-z0-9+/]{6,}={0,2}")
+
+
+def texto_de_base64(texto):
+    """O texto decodificado, se `texto` for claramente um base64 de texto; senão, o
+    próprio `texto`, sem mudança nenhuma."""
+    import base64
+    import binascii
+    bruto = str(texto or "").strip()
+    if len(bruto) < 8 or len(bruto) % 4 or not _BASE64.fullmatch(bruto):
+        return texto
+    try:
+        decodificado = base64.b64decode(bruto, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return texto
+    limpo = decodificado.strip()
+    if (not limpo or not all(c.isprintable() or c in "\n\r\t" for c in decodificado)
+            or not any(c.isalpha() for c in limpo)):
+        return texto
+    # Ainda com cara de texto: a maior parte é letra, número, espaço ou pontuação comum.
+    comuns = sum(1 for c in limpo if c.isalnum() or c.isspace() or c in ".,;:-/()#º°ª$%&'\"!?@+*")
+    return limpo if comuns / len(limpo) >= 0.9 else texto

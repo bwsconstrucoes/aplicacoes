@@ -265,6 +265,56 @@ def e_vigia(ficha: dict, sem_diaria: list = None) -> bool:
 
 
 # ===========================================================================
+# O VIGIA DE PLANTÃO (08/12/2026)
+#
+# O dono: *"Nós temos alguns vigias que são diaristas. E no pagamento de diárias,
+# eles têm uma contabilização dos dias diferentes"* — e a regra, com as palavras
+# dele: *"O plantão dobrado, dia e noite, seriam 2 diárias. (…) o valor da diária
+# nós já vai ter no cadastro dele, então não precisa multiplicar por 1,5 (…) Ela já
+# considera que ele trabalha a mais. Não tem acréscimo de 10 ou de 20 reais em
+# feriados ou sábados ou domingos."*
+#
+#   · QUEM: a função começa com "VIGIA" (VIGIA, VIGIA NOTURNO, VIGIA DIURNO…).
+#     Antes o "VIGIA" ficava FORA (a lista de funções sem diária do ERP) e o "VIGIA
+#     NOTURNO" recebia como qualquer diarista, com os acréscimos.
+#   · O DIA É O PLANTÃO, como o ponto já entrega: a noite das 18h às 6h é UM dia, o
+#     da entrada (`data_referencia`). 1 plantão = 1 diária, pelo valor do cadastro.
+#   · PLANTÃO DOBRADO (dia e noite no mesmo dia do ponto) = 2 diárias. Reconhecido
+#     pelas batidas: dois pares entrada→saída de 10 h ou mais cada (o caso real de
+#     22/11: 06:00→17:43 e 18:04→06:00), ou 20 h ou mais trabalhadas no dia. A manhã
+#     dobrada DEPOIS da noite já vem do ponto como um dia próprio — conta sozinha.
+#   · SEM ACRÉSCIMO de sábado, domingo ou feriado.
+#   · O resto é a regra de sempre: só dia de DIÁRIA pelo vínculo (RPA, ou antes da
+#     admissão), presença parcial abaixo de 7 h é meia, valor da diária do cadastro.
+# ===========================================================================
+PLANTAO_MINIMO_S = 10 * 3600       # um par de batidas com isso ou mais é um plantão
+DOBRADO_TOTAL_S = 20 * 3600        # ou o dia inteiro com isso ou mais
+
+
+def e_vigia_de_plantao(ficha: dict) -> bool:
+    """A função é de vigia? (começa com "vigia", sem acento e sem caixa)."""
+    return _sem_acento(ficha.get("cargo")).startswith("vigia")
+
+
+def _par(a, b) -> int:
+    """Segundos entre duas batidas; a saída antes da entrada passou da meia-noite."""
+    if not str(a or "").strip() or not str(b or "").strip():
+        return 0
+    s = _segundos(b) - _segundos(a)
+    return s + SEGUNDOS_DO_DIA if s <= 0 else s
+
+
+def plantoes_do_dia(lido: dict) -> int:
+    """PURA. Quantos plantões o dia do ponto tem: 2 no dobrado, 1 no resto."""
+    i, j, k, l = (list(lido.get("horas") or []) + ["", "", "", ""])[:4]
+    if _par(i, j) >= PLANTAO_MINIMO_S and _par(k, l) >= PLANTAO_MINIMO_S:
+        return 2
+    if _segundos(lido.get("total_de_horas")) >= DOBRADO_TOTAL_S:
+        return 2
+    return 1
+
+
+# ===========================================================================
 # A QUANTIDADE DO DIA — tradução da coluna AJ ("QTD DIÁRIAS") da aba MobPonto.
 #
 # O dono mandou a fórmula em 02/10/2026, junto com a da AG (horas trabalhadas).
@@ -505,6 +555,7 @@ def calcular_pessoa(ficha: dict, dias_lidos: list, inicio, fim,
         "motivos": [], "pagar": True, "impossivel": False,
         "desligado": False,
         "vigia": None,
+        "plantao": e_vigia_de_plantao(ficha),
         "sem_diaria": False,
         "ajuste_pagar": ajuste.get("pagar"),
     }
@@ -513,7 +564,9 @@ def calcular_pessoa(ficha: dict, dias_lidos: list, inicio, fim,
     # consultá-los por dia seria uma ida ao banco por dia de ponto de cada
     # pessoa — ~500 pessoas × 15 dias numa instância de 2 GB.
     acrescimos = acrescimos or acrescimos_configurados()
-    saida["vigia"] = e_vigia(ficha, acrescimos["sem_diaria"])
+    # O vigia de plantão recebe pela regra dele (08/12/2026), mesmo que a lista
+    # antiga do ERP ainda diga "VIGIA": era essa lista que o deixava sem pagamento.
+    saida["vigia"] = (not saida["plantao"]) and e_vigia(ficha, acrescimos["sem_diaria"])
     for lido in sorted(dias_lidos or [], key=lambda d: d.get("data") or dt.date.min):
         data = lido.get("data")
         if not isinstance(data, dt.date) or not (inicio <= data <= fim):
@@ -532,13 +585,16 @@ def calcular_pessoa(ficha: dict, dias_lidos: list, inicio, fim,
             lido.get("marcacoes"), lido.get("presenca", ""), lido.get("falta", ""))
         obra = decidido.get("obra") or ""
         qtd, motivo = quantidade_do_dia(lido, cadastro, vinculo)
+        if qtd and saida["plantao"] and plantoes_do_dia(lido) == 2:
+            qtd = Decimal("2")
+            motivo = "plantão dobrado (dia e noite): 2 diárias"
         if qtd and not obra:
             obra = obra_do_cadastro
             motivo = "; ".join(x for x in (
                 motivo, "obra não informada no ponto: atribuída à obra do cadastro") if x)
         feriado = _e_feriado(data, obra, feriados, codigo_por_nome)
         adicional, porque = (adicional_do_dia(data, feriado, acrescimos)
-                             if qtd else (Decimal("0.00"), ""))
+                             if qtd and not saida["plantao"] else (Decimal("0.00"), ""))
         valor = ((qtd * valor_diaria + adicional).quantize(CENTAVO)
                  if valor_diaria is not None and qtd else Decimal("0.00"))
         saida["dias"].append({
@@ -577,7 +633,9 @@ def calcular_pessoa(ficha: dict, dias_lidos: list, inicio, fim,
     if saida["vigia"]:
         saida["pagar"] = False
         saida["motivos"].append(
-            "vigia não recebe diária por este módulo (regra da planilha de diaristas).")
+            "a função está na lista das que não recebem diária (ERP › Configurações › "
+            "Diárias).")
+
     if saida["dias_sem_decidir"]:
         saida["motivos"].append(
             f"{saida['dias_sem_decidir']} dia(s) sem data de início ou admissão "

@@ -17,6 +17,14 @@ from app.apps.analisesps import agenda, lote, rateio
 # ---------------------------------------------------------------------------
 # O lote: separar grupos
 # ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _hora_fixa_no_titulo(monkeypatch):
+    """Desde 15/12/2026 o grupo que o sistema cria leva a data e a hora no título
+    ("Novo Lote 1 (01/01 às 08:00)"). Aqui, uma hora conhecida."""
+    from app.apps.analisesps import lote as _lote
+    monkeypatch.setattr(_lote, "carimbo", lambda: "01/01 às 08:00")
+
 def test_linha_de_texto_vira_titulo_e_numeros_viram_sps():
     grupos = lote.separar_grupos(
         "Pagar amanhã\n1384831053\n1384844943\n\nAguardando\n1384852359")
@@ -78,11 +86,11 @@ def test_a_mesma_sp_repetida_entra_uma_vez_so():
 
 def test_acrescentar_grupo_poe_no_topo_e_numera():
     novo, titulo = lote.acrescentar_grupo("Antigo\n111", ["222", "333"])
-    assert titulo == "Novo Lote 1"
-    assert novo.startswith("Novo Lote 1\n222\n333")
+    assert titulo == "Novo Lote 1 (01/01 às 08:00)"
+    assert novo.startswith("Novo Lote 1 (01/01 às 08:00)\n222\n333")
     assert "Antigo" in novo                  # o que havia continua lá
     mais_novo, titulo2 = lote.acrescentar_grupo(novo, ["444"])
-    assert titulo2 == "Novo Lote 2"          # numera a partir do que existe
+    assert titulo2 == "Novo Lote 2 (01/01 às 08:00)"   # numera a partir do que existe
     assert mais_novo.index("Novo Lote 2") < mais_novo.index("Novo Lote 1")
 
 
@@ -170,9 +178,9 @@ def test_MOVER_PARA_NOVO_LOTE_tira_de_onde_estavam_e_poe_no_topo():
     texto = "WhatsApp\n111 222\n\nNovo Lote 1\n333\n444\n\nOutro\n555"
     novo, titulo, quantos = lote.mover_para_novo_lote(texto, ["444", "222", "333", "999"])
     # O "Novo Lote 1" esvaziou e saiu — o novo grupo reaproveita o número.
-    assert (titulo, quantos) == ("Novo Lote 1", 3)
+    assert (titulo, quantos) == ("Novo Lote 1 (01/01 às 08:00)", 3)
     grupos = [(g["titulo"], g["ids"]) for g in lote.separar_grupos(novo)]
-    assert grupos == [("Novo Lote 1", ["222", "333", "444"]), ("WhatsApp", ["111"]),
+    assert grupos == [("Novo Lote 1 (01/01 às 08:00)", ["222", "333", "444"]), ("WhatsApp", ["111"]),
                       ("Outro", ["555"])], "o grupo que esvaziou some"
     assert lote.mover_para_novo_lote(texto, ["999"]) == (texto, "", 0)
 
@@ -634,3 +642,35 @@ def test_ORGANIZAR_POR_CONTA_faz_um_grupo_por_conta_com_a_conta_no_titulo():
         ["1000000001", "1000000002", "1000000003", "1000000004", "9999999999"]), \
         "nada sai do lote; a repetida fica uma vez"
     assert lote.organizar_por_conta("", {}) == ("", 0)
+
+
+def test_o_grupo_NOVO_leva_a_DATA_E_A_HORA_e_o_compartilhar_nao_repete(monkeypatch):
+    """15/12/2026: *"toda vida que eu enviasse um lote (…) hoje em dia vai só novo
+    lote (…) que fosse novo lote, a data e a hora, igual como vai quando a gente
+    compartilha o lote."*"""
+    from app.apps.analisesps import horario
+    import datetime as dt
+    monkeypatch.undo()                       # a hora de verdade, não a fixa
+    monkeypatch.setattr(horario, "agora", lambda: dt.datetime(2026, 12, 15, 14, 30))
+    assert lote.carimbo() == "15/12 às 14:30"
+    _, titulo = lote.acrescentar_grupo("", ["111"])
+    assert titulo == "Novo Lote 1 (15/12 às 14:30)"
+    _, titulo = lote.acrescentar_grupo("", ["111"], "Folha 11/2026 · quinzena")
+    assert titulo == "Folha 11/2026 · quinzena (15/12 às 14:30)", "Arquivos gerados também"
+    _, titulo = lote.acrescentar_grupo("", ["111"], "Enviado por ANA em 15/12 às 14:30",
+                                       com_hora=False)
+    assert titulo.count("14:30") == 1, "o Compartilhar já tem a hora: não repete"
+
+
+
+def test_as_LIMPEZAS_mantem_uma_linha_em_branco_entre_os_grupos():
+    """15/12/2026: *"conserta a linha em branco entre os grupos do lote"* — a limpeza
+    (Remover, pagas/canceladas, duplicados, Unificar) colava os grupos uns nos outros."""
+    texto = "Pagar hoje\n111\n222\n\nWhatsApp1\n333\n\nAguardando\n444"
+    novo, quantos = lote.remover_duplicados(texto)
+    assert quantos == 0 and novo == texto, "sem nada a tirar, o lote fica igual"
+    novo, _ = lote.remover_por_status(texto, {"pago"}, {"333": "Pago"})
+    assert novo == "Pagar hoje\n111\n222\n\nAguardando\n444", "o do meio sai, a linha fica"
+    # SP solta no alto (sem título) também fica separada do primeiro grupo
+    novo, _ = lote.remover_duplicados("111\n222\nGrupo\n111\n333")
+    assert novo == "111\n222\n\nGrupo\n333"

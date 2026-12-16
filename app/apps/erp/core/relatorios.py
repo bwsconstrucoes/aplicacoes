@@ -455,3 +455,119 @@ def para_csv(linhas: list[dict[str, Any]], colunas: list[tuple[str, str]]) -> st
             linha.append(f"{v:.2f}".replace(".", ",") if isinstance(v, float) else v)
         w.writerow(linha)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# CONTAS A PAGAR: ATRASO E MAIORES CREDORES (16/12/2026)
+#
+# O relatório do Análise de SPs que a equipe usa, sobre os títulos do ERP: a
+# faixa de indicadores no alto (total, lançamentos, ticket médio, vencido), o
+# atraso por faixa de dias e os 30 maiores credores somados por CNPJ/CPF — o
+# mesmo credor cadastrado duas vezes com nomes diferentes vira UMA linha.
+#
+# Dois recortes:
+#   - "pagar": o que falta pagar hoje (parcelas em aberto ou agendadas). A
+#     faixa é quantos dias já passou do vencimento.
+#   - "pagas": o que saiu do banco no período. A faixa é com quantos dias de
+#     atraso foi pago — "em dia" quando não passou do vencimento.
+#
+# Três consultas agregadas no banco, nenhuma linha de título vem para a
+# memória.
+# ---------------------------------------------------------------------------
+FAIXAS_ATRASO = [("em_dia", None, 0), ("1-7", 1, 7), ("8-15", 8, 15), ("16-30", 16, 30),
+                 ("31-60", 31, 60), ("61-90", 61, 90), (">90", 91, None)]
+ROTULO_FAIXA = {"em_dia": "Em dia / a vencer", "1-7": "1 a 7 dias", "8-15": "8 a 15 dias",
+                "16-30": "16 a 30 dias", "31-60": "31 a 60 dias", "61-90": "61 a 90 dias",
+                ">90": "mais de 90 dias"}
+
+
+def _expr_faixa(dias: str) -> str:
+    partes = []
+    for chave, de, ate in FAIXAS_ATRASO:
+        if de is None:
+            partes.append(f"WHEN {dias} <= {ate} THEN '{chave}'")
+        elif ate is None:
+            partes.append(f"ELSE '{chave}'")
+        else:
+            partes.append(f"WHEN {dias} <= {ate} THEN '{chave}'")
+    return "CASE " + " ".join(partes) + " END"
+
+
+def contas_a_pagar(s: Session, filtros: dict[str, Any], usuario: Usuario, *,
+                   recorte: str = "pagar", hoje: Optional[date] = None) -> dict[str, Any]:
+    if usuario is None:
+        raise ValueError("Relatório exige o usuário — o recorte por obra "
+                         "depende de quem está perguntando.")
+    hoje = hoje or date.today()
+    if recorte not in ("pagar", "pagas"):
+        raise ValueError(f"Recorte inválido: {recorte}")
+    onde, p = condicao_escopo_sql(s, usuario)
+    cond = [onde, "t.especie::text = 'PAGAR'", f"t.status IN {_ATIVOS}"]
+    p = dict(p, hoje=hoje)
+    if filtros.get("obra_id"):
+        cond.append("t.id IN (SELECT titulo_id FROM rateios WHERE obra_id = :obra_id)")
+        p["obra_id"] = int(filtros["obra_id"])
+    if filtros.get("projeto_id"):
+        cond.append("t.id IN (SELECT r.titulo_id FROM rateios r JOIN obras o ON o.id = r.obra_id "
+                    "WHERE o.projeto_id = :projeto_id)")
+        p["projeto_id"] = int(filtros["projeto_id"])
+    if filtros.get("empresa_id"):
+        cond.append("t.empresa_id = :empresa_id")
+        p["empresa_id"] = int(filtros["empresa_id"])
+    if filtros.get("credor_id"):
+        cond.append("t.fornecedor_id = :credor_id")
+        p["credor_id"] = int(filtros["credor_id"])
+
+    if recorte == "pagar":
+        base = """FROM parcelas pa
+                  JOIN titulos t ON t.id = pa.titulo_id
+                  JOIN fornecedores f ON f.id = t.fornecedor_id"""
+        cond.append("pa.status::text IN ('ABERTA','AGENDADA')")
+        valor, dias = "pa.valor", "(:hoje - pa.vencimento)"
+    else:
+        de = filtros.get("pago_de") or hoje.replace(day=1).isoformat()
+        ate = filtros.get("pago_ate") or hoje.isoformat()
+        p["pg_de"], p["pg_ate"] = date.fromisoformat(de), date.fromisoformat(ate)
+        base = """FROM pagamentos pg
+                  JOIN parcelas pa ON pa.id = pg.parcela_id
+                  JOIN titulos t ON t.id = pa.titulo_id
+                  JOIN fornecedores f ON f.id = t.fornecedor_id"""
+        cond += ["pg.data_pagamento BETWEEN :pg_de AND :pg_ate",
+                 "pg.estorna_pagamento_id IS NULL",
+                 "NOT EXISTS (SELECT 1 FROM pagamentos e WHERE e.estorna_pagamento_id = pg.id)"]
+        valor, dias = "pg.valor_pago", "(pg.data_pagamento - pa.vencimento)"
+    where = " AND ".join(cond)
+    faixa = _expr_faixa(dias)
+
+    k = s.execute(text(f"""
+        SELECT COUNT(*), COALESCE(SUM({valor}), 0),
+               COUNT(*) FILTER (WHERE {dias} > 0), COALESCE(SUM({valor}) FILTER (WHERE {dias} > 0), 0),
+               COUNT(*) FILTER (WHERE {dias} BETWEEN -7 AND 0),
+               COALESCE(SUM({valor}) FILTER (WHERE {dias} BETWEEN -7 AND 0), 0)
+          {base} WHERE {where}"""), p).one()
+    faixas = {r[0]: (r[1], float(r[2] or 0)) for r in s.execute(text(f"""
+        SELECT {faixa} AS fx, COUNT(*), SUM({valor}) {base} WHERE {where} GROUP BY fx"""), p)}
+    doc = "COALESCE(NULLIF(regexp_replace(COALESCE(f.cnpj_cpf,''), '[^0-9]', '', 'g'), ''), 'id' || f.id)"
+    credores = [{"documento": r[0] if not str(r[0]).startswith("id") else "",
+                 "credor": r[1], "quantidade": r[2], "total": float(r[3] or 0),
+                 "atrasado": float(r[4] or 0)} for r in s.execute(text(f"""
+        SELECT {doc} AS doc, MODE() WITHIN GROUP (ORDER BY f.razao_social), COUNT(*),
+               SUM({valor}), COALESCE(SUM({valor}) FILTER (WHERE {dias} > 0), 0)
+          {base} WHERE {where}
+         GROUP BY doc ORDER BY SUM({valor}) DESC LIMIT 30"""), p)]
+
+    total = float(k[1])
+    return {
+        "recorte": recorte, "hoje": hoje.isoformat(),
+        "periodo": ({"de": p["pg_de"].isoformat(), "ate": p["pg_ate"].isoformat()}
+                    if recorte == "pagas" else None),
+        "kpis": {"quantidade": k[0], "total": round(total, 2),
+                 "ticket_medio": round(total / k[0], 2) if k[0] else 0.0,
+                 "atrasados": k[2], "total_atrasado": round(float(k[3]), 2),
+                 "proximos_7": k[4], "total_proximos_7": round(float(k[5]), 2)},
+        "faixas": [{"faixa": chave, "rotulo": ROTULO_FAIXA[chave],
+                    "quantidade": faixas.get(chave, (0, 0.0))[0],
+                    "total": round(faixas.get(chave, (0, 0.0))[1], 2)}
+                   for chave, _, _ in FAIXAS_ATRASO],
+        "credores": credores,
+    }

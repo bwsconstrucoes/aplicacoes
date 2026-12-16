@@ -267,8 +267,20 @@ def _sql_upsert() -> str:
     marcadores = ", ".join(["?"] * len(campos))
     nomes = ", ".join(f'"{c}"' for c in campos)
     atualiza = ", ".join(f'"{c}" = EXCLUDED."{c}"' for c in campos if c != "id")
+    # ⚑ SÓ REGRAVA O QUE MUDOU (15/12/2026). O "Top Queries" do banco de produção
+    # mostrou este INSERT como o maior consumo de escrita da base: 285.787 chamadas,
+    # 42 min, 9 ms cada. Sem a condição, toda SP relida da planilha era REESCRITA
+    # inteira (texto da IA e todos os índices), mesmo idêntica — e cada reescrita
+    # deixa uma linha morta para o faxineiro do Postgres. Medido: regravar 5 mil SPs
+    # iguais = 5 mil reescritas e 5 mil linhas mortas; com a condição, zero. É o mesmo
+    # `IS DISTINCT FROM` que `sincronizar_apoios` ganhou em 10/09/2026. O resultado
+    # final é idêntico; o `atualizado_em` só anda quando a SP muda de verdade (nada o lê).
+    tem = [c for c in campos if c != "id"]
+    mudou = (f"({', '.join(f'sps.{chr(34)}{c}{chr(34)}' for c in tem)}) IS DISTINCT FROM "
+             f"({', '.join(f'EXCLUDED.{chr(34)}{c}{chr(34)}' for c in tem)})")
     return (f"INSERT INTO analisesps.sps ({nomes}) VALUES ({marcadores}) "
-            f"ON CONFLICT (id) DO UPDATE SET {atualiza}, atualizado_em = now()")
+            f"ON CONFLICT (id) DO UPDATE SET {atualiza}, atualizado_em = now() "
+            f"WHERE {mudou}")
 
 
 def gravar_registros(conn, registros: list[dict]) -> int:
@@ -276,6 +288,11 @@ def gravar_registros(conn, registros: list[dict]) -> int:
     registros = [r for r in registros if str(r.get("id", "")).strip()]
     if not registros:
         return 0
+    # A DESCRIÇÃO QUE CHEGOU EM BASE64 (07/12/2026) entra já traduzida — e assim aparece
+    # certa em toda tela, relatório e PDF. Ver `formatos.texto_de_base64`.
+    for r in registros:
+        if r.get("descricao"):
+            r["descricao"] = formatos.texto_de_base64(r["descricao"])
     conn.executemany(_sql_upsert(), [_valores_da_linha(r) for r in registros])
     conn.commit()
     return len(registros)
@@ -595,6 +612,8 @@ def sincronizar_delta(anotar=None) -> dict:
                 cur.close()
             conn.commit()
 
+    corrigir_descricoes_em_base64()
+
     with conexao() as conn:
         if maior and maior != ultimo:
             # Um segundo atrás do maior visto — ver `_marca_dagua`.
@@ -611,6 +630,40 @@ def sincronizar_delta(anotar=None) -> dict:
     return {"alteradas": novas, "removidas": removidas,
             "sem_carimbo": pelo_conteudo,
             "conferidas": len(ids_na_planilha)}
+
+
+META_BASE64 = "descricao_base64_corrigida"
+
+
+def corrigir_descricoes_em_base64() -> int:
+    """As descrições em base64 que JÁ estavam na base (07/12/2026), traduzidas UMA vez
+    (marca no `meta`). As que chegam depois entram traduzidas (`gravar_registros`).
+    Uma consulta só, filtrada no banco pelo formato. Nunca derruba a sincronização."""
+    from .db import conexao
+    try:
+        with conexao() as conn:
+            if _meta_ler(conn, META_BASE64, "") == "1":
+                return 0
+            cur = conn.execute(
+                "SELECT id, descricao FROM analisesps.sps "
+                " WHERE descricao ~ '^[A-Za-z0-9+/]{8,}={0,2}$'")
+            achadas = cur.fetchall()
+            cur.close()
+            corrigidas = 0
+            for sp_id, descricao in achadas:
+                novo = formatos.texto_de_base64(descricao)
+                if novo != descricao:
+                    conn.execute("UPDATE analisesps.sps SET descricao = ? WHERE id = ?",
+                                 (novo, sp_id))
+                    corrigidas += 1
+            conn.commit()
+            _meta_gravar(conn, META_BASE64, "1")
+    except Exception:  # noqa: BLE001
+        logger.exception("Análise de SPs: não consegui corrigir as descrições em base64")
+        return 0
+    if corrigidas:
+        logger.info("Análise de SPs: %d descrição(ões) em base64 traduzida(s) na base.", corrigidas)
+    return corrigidas
 
 
 # ---------------------------------------------------------------------------
@@ -760,6 +813,22 @@ def drenar_fila(anotar=None, sp_id: str | None = None) -> dict:
 # ---------------------------------------------------------------------------
 # Apoios
 # ---------------------------------------------------------------------------
+def so_o_que_mudou(conn, tabela: str, chave: str, coluna: str, linhas: list) -> list:
+    """As `(chave, valor)` de `linhas` que são NOVAS ou têm valor DIFERENTE do que já
+    está em `tabela` — uma leitura só (15/12/2026).
+
+    O "Top Queries" do banco de produção: o INSERT de `sp_fiscal` com 979.271
+    chamadas para 582 linhas — a aba inteira mandada ao banco a cada leitura das
+    planilhas de apoio (de hora em hora), linha a linha, sem nada ter mudado. O
+    `IS DISTINCT FROM` já impedia a reescrita, mas não a ida ao banco por linha.
+    Agora só vai o que mudou — em geral, nada. A última repetida vence, como antes."""
+    cur = conn.execute(f"SELECT {chave}, {coluna} FROM analisesps.{tabela}")
+    atual = {str(k): v for k, v in cur.fetchall()}
+    cur.close()
+    ultimas = dict(linhas)
+    return [(k, v) for k, v in ultimas.items() if k not in atual or atual[k] != v]
+
+
 def _trazer_contas_diarios(avisos: list) -> int:
     """A conta de pagamento de cada obra, da aba "C. Diários". Devolve quantas
     vieram; o motivo de não vir vai em `avisos`. Nunca levanta."""
@@ -771,12 +840,15 @@ def _trazer_contas_diarios(avisos: list) -> int:
             avisos.append(motivo)
         if linhas:
             with conexao() as conn:
-                conn.executemany(
+                mudaram = so_o_que_mudou(conn, "contas_diarios", "codigo",
+                                         "conta_pagamento", linhas)
+                if mudaram:
+                    conn.executemany(
                     "INSERT INTO analisesps.contas_diarios (codigo, conta_pagamento) "
                     "VALUES (?, ?) ON CONFLICT (codigo) DO UPDATE SET "
                     "conta_pagamento = EXCLUDED.conta_pagamento "
                     " WHERE contas_diarios.conta_pagamento "
-                    "       IS DISTINCT FROM EXCLUDED.conta_pagamento", linhas)
+                    "       IS DISTINCT FROM EXCLUDED.conta_pagamento", mudaram)
                 conn.commit()
             return len(linhas)
         if not motivo:
@@ -838,12 +910,14 @@ def sincronizar_apoios(anotar=None) -> dict:
                   for v in valores[1:] if v and str(v[0]).strip()]
         if linhas:
             with conexao() as conn:
-                conn.executemany(
+                mudaram = so_o_que_mudou(conn, "sp_fiscal", "sp_id", "doc_fiscal", linhas)
+                if mudaram:
+                    conn.executemany(
                     "INSERT INTO analisesps.sp_fiscal (sp_id, doc_fiscal) "
                     "VALUES (?, ?) ON CONFLICT (sp_id) DO UPDATE SET "
                     "doc_fiscal = EXCLUDED.doc_fiscal "
                     " WHERE sp_fiscal.doc_fiscal "
-                    "       IS DISTINCT FROM EXCLUDED.doc_fiscal", linhas)
+                    "       IS DISTINCT FROM EXCLUDED.doc_fiscal", mudaram)
                 conn.commit()
             fiscais = len(linhas)
         else:

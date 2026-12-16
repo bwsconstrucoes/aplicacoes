@@ -3,6 +3,215 @@
 Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
+
+## 15/12/2026, 12h45 (Fortaleza) — PUBLICADO: a lentidão no pico (com o "pode" do dono; `main` em `57adea00`) — MIGRAÇÃO 030
+
+Suíte inteira com banco de verdade RC=0; `main` não tinha andado. **Pendente com o dono:** apertar
+"Aplicar atualizações do ponto" FORA do pico (os índices travam a gravação de batidas por segundos).
+Conferir amanhã no Top Queries do Render se as duas consultas do tablet e a do `information_schema` caíram.
+
+
+## 15/12/2026 (3) — A lentidão no pico do almoço: quatro consertos e um alarme falso — MIGRAÇÃO 030
+
+**De onde veio:** o chat de Obras mandou o log do Render de 15/12 às 12h04 e o Top Queries do banco
+(nada do Ponto tinha sido alterado). No pico, as linhas de atendimento ficavam todas presas em
+`/app/api/eu`, `bater-sem-internet`, `identificar` e `meus-documentos`, com 37 pedidos acima de 3 s
+em 39 s — e um `meus-documentos` de 88 bytes levando 6,5 s, que é espera, não conta.
+
+**O que foi medido no código antes de mexer, item por item:**
+
+1. **"Esta coluna existe?" 574 mil vezes (24 min de banco).** O relato suspeitava do `db.tem_coluna`
+   repetindo o "não" a cada minuto. **Não era ele.** Eram SETE perguntas escritas à mão, fora dele,
+   sem memória nenhuma — sobre colunas de OUTRO schema (`public.colaboradores.tipo_contrato` e
+   `vinculo`, `public.obras.empresa_id`, `analisesps.colaborador.id_fortes`). A pior estava na montagem
+   do SELECT de pessoa (`cadastros._trechos_colaborador`): **3 perguntas por pessoa lida**, e a lista
+   de pessoas montava o trecho seis vezes (~18 perguntas). Como toda tela e toda batida lê pessoa,
+   somou meio milhão. Mais uma do mesmo tipo sobre TABELA, no espelho de cada pessoa
+   (`aviso_previo._tem_a_tabela`). **Conserto:** `db.tem_coluna_em(schema, tabela, coluna)` e
+   `db.tem_tabela_em(schema, tabela)`, com a mesma memória do `tem_coluna` ("sim" para sempre, "não"
+   por 60 s); os oito lugares passaram a usá-las. **Regra daqui em diante:** ninguém pergunta ao
+   `information_schema` direto — o docstring do `tem_coluna_em` diz isso.
+2. **A consulta mais cara da base era do tablet:** "as obras em que este aparelho bateu nos últimos 30
+   dias" (`papeis.alcance_do_aparelho`, a cada volta da tela inicial) — 6.128 chamadas, 0,4 s cada.
+   E "quem bateu neste aparelho nos últimos segundos" (o sinal de fila rápida, a cada batida no
+   tablet) — 5.126 chamadas, 92 ms. **Nenhum índice de `marcacoes` começava por `dispositivo_id`**: as
+   duas liam a tabela inteira. **Conserto:** migração 030, dois índices (aparelho+dia e aparelho+hora).
+   ⚠️ Criar índice trava a gravação de batidas por alguns segundos: aplicar FORA do pico.
+3. **`/app/api/eu` listava as obras duas vezes e consultava a regra da cerca obra por obra** — e, para
+   quem não tem obra no cadastro, uma consulta por obra ATIVA. **Conserto:** a lista sai uma vez e a
+   regra de todas numa consulta (`marcacoes.modos_fora_da_cerca`).
+4. **A página do app (290 KB) ia inteira a cada abertura, sempre 200.** **Conserto:** montada uma vez
+   por processo, com impressão digital (ETag): quem já tem a versão atual recebe 304 (sem corpo); quem
+   não tem recebe compactada (gzip, ~4× menor). Publicar reinicia o processo e troca a impressão junto —
+   ninguém fica com tela velha. O service worker (`sw.js`) não mudou: o `fetch` dele passa pelo cache do
+   navegador, que já manda o "If-None-Match" sozinho.
+5. **ALARME FALSO — "duas conexões por pedido" em `meus-documentos`.** O relato dizia que a rota abre a
+   conexão do Ponto e, com ela aberta, a do ERP. **Não abre:** o `with db.conexao()` fecha ANTES do
+   `_erp(...)`; as duas são em sequência, uma de cada vez. Os 6,5 s eram ela ESPERANDO uma conexão livre
+   no pool, presa atrás das consultas dos itens 1 e 2 — que é o que os consertos atacam. Nada mudou ali.
+
+**O robô do Facebook** (`facebookexternalhit`) baixando a tela do app é alguém colando o link do ponto
+no Facebook, Instagram ou Messenger — o robô busca a prévia. A página não tem dado nenhum; não foi
+bloqueado. Com o gzip, cada visita dele custa um quarto do que custava.
+
+**Testes:** `tests/test_ponto_desempenho_banco.py` (5) — zero `information_schema` na segunda leitura de
+pessoa e de lista; o "não" guardado; a regra da cerca de várias obras numa consulta, igual à de uma por
+uma; o `/api/eu` listando as obras uma vez; a página com gzip, ETag e 304.
+
+**O que NÃO foi medido aqui, e fica para conferir depois de publicar:** o tempo real no Render. O banco
+de teste é vazio, então o ganho dos índices não aparece nele. A prova é o Top Queries do dia seguinte:
+as duas consultas do tablet devem cair de 0,4 s e 92 ms para milissegundos, e a do `information_schema`
+deve sumir da lista.
+
+
+## 15/12/2026, 12h20 (Fortaleza) — PUBLICADO: troca de escala programada (com o "pode" do dono, "após as 12:20"; `main` em `8b2a0624`) — SEM MIGRAÇÃO
+
+Suíte inteira com banco de verdade RC=0 antes; `main` não tinha andado desde `76102604`;
+a aplicação sobe com os 19 blueprints. Nada a apertar no banco por causa desta entrega.
+
+**Pendente com o dono:** fazer a troca para 16/12 (duplicar a escala de 44 h → seg–qui
+7h–16h30, sex 7h–16h = 42h00 → programar a troca a partir de 16/12 → Ligar), para cada
+escala de 44 h e para as que têm sábado. E, da publicação das 09h47, apertar "Aplicar
+atualizações do ponto" (migração 029), senão o WhatsApp do aviso de batida em atestado
+não sai. A 12x36 fica como está até 15/12/2027 (média de 42 h); o ajuste de 2027 é decisão
+dele (folga extra a cada 6 semanas, plantão menor, convenção ou pagar a diferença).
+
+
+## 15/12/2026 (2) — A troca de escala programada (a redução da jornada, EC 141/2026) — SEM MIGRAÇÃO
+
+O dono, na véspera: *"amanhã é 16 e com a nova legislação em relação à carga horária (…) o pessoal das escalas de
+produção, que atualmente trabalham de 7 às 17, vão passar a trabalhar de 7 às 16h30 a partir de amanhã (…) as escalas
+já cadastradas, a gente vai fazer uma espécie de migração delas a partir de uma determinada data (…) pode ser que isso
+não aconteça amanhã, aí por isso que eu quero essa data de ativação, a gente poder ligar ou desligar ela."*
+A lei (Emenda Constitucional 141/2026, promulgada em 16/10/2026): 42 h por semana a partir de 16/12/2026 e 40 h a
+partir de 16/12/2027, sem redução de salário.
+
+- **A ARMADILHA, e por que a escala antiga não se edita:** a escala vale para o passado e para o futuro. Trocar o
+  horário da "7h–17h" refaria os dias JÁ VIVIDOS de todo mundo nela (a meia hora trabalhada a mais viraria extra, ou
+  o contrário). Agora, ao editar o horário de uma escala com gente, a tela PERGUNTA antes e aponta o caminho certo.
+- **O caminho certo, em Ponto › Configuração › Escalas:** "duplicar" a escala atual (nasce "… (nova)", com o mesmo
+  horário, para só ajustar), e "＋ Programar troca de escala…": de qual escala, para qual, a partir de que dia. Nasce
+  **desligada**. **Ligar** grava a escala nova em cada pessoa que, na data, está na antiga (o mesmo registro da troca
+  feita à mão; quem segue a escala padrão entra também, se a padrão é a antiga); **desligar** apaga só o que a troca
+  gravou e todos voltam; desligada, muda-se a data ou apaga-se. Ligar de novo uma troca ligada só alcança quem entrou
+  na escala antiga depois. Quem já tem outra troca marcada para o MESMO dia fica de fora, com o nome na lista. Só entre
+  escalas semanais; mês fechado não muda. Na lista de pessoas aparece "a partir de 16/12/2026: Obra 42h".
+- Guardada em `ponto.parametros` ("escalas.trocas_programadas"); o registro de cada pessoa leva a marca
+  "TROCA PROGRAMADA nº N" em `definido_por`. Código: `core/trocas_de_escala.py`; rotas `/erp/api/ponto/escalas/trocas`.
+- Testes: `test_ponto_troca_de_escala_banco.py` (3). Conferido no navegador: duplicar, programar, ligar, a lista de
+  pessoas com a troca futura, e o aviso ao editar o horário de escala com gente.
+
+## 15/12/2026, 09h47 (Fortaleza) — PUBLICADO: aviso de quem bate de atestado, "voltou antes" e a comparação do CID
+
+Com o "pode" do dono ("faz a comparação de CID também e pode publicar ao atualizar tudo"); suíte inteira com banco,
+RC=0; a `main` não tinha andado. **MIGRAÇÃO 029 — falta o dono apertar "Aplicar atualizações do ponto"** (sem ela, só
+o WhatsApp do aviso não sai). Detalhes logo abaixo.
+
+## 15/12/2026 — Quem está de atestado e bate o ponto: aviso na tela, WhatsApp à obra e ao DP, "voltou antes" — MIGRAÇÃO 029
+
+O dono, com um espelho de 07 a 15/12 todo "Abonado · bateu em dia abonado" (inclusive o feriado de 08/12, 9h52
+trabalhadas sem extra nenhuma): *"uma pessoa estava de atestado e veio trabalhar (…) eu acho que ele não deveria
+permitir que a pessoa batesse o ponto (…) talvez dar um alerta"*. Escolheu as três partes propostas, "aviso para os dois".
+
+- **A batida NÃO é bloqueada, e o motivo fica escrito:** a Portaria 671 não deixa o ponto restringir a marcação, e
+  bloquear não manda ninguém para casa — a pessoa trabalharia sem registro (horas devidas sem prova, acidente sem rastro).
+- **1. A tela avisa** (celular e tablet da obra, em âmbar, 9 s no tablet): "Você está de atestado até DD/MM. A batida
+  foi registrada, mas você não deveria estar trabalhando: procure o encarregado da obra antes de começar."
+- **2. WhatsApp ao responsável da obra e ao DP**, UMA vez por atestado e por pessoa avisada (a primeira batida do
+  período). Destinatários: os marcados como responsáveis da obra da batida (`usuario_obras.responsavel`) e o DP (perfil
+  DEPARTAMENTO_PESSOAL, mais quem ganhou `aprovar_afastamento` no cadastro, menos quem perdeu), ativos e com celular.
+  Sem CID: só o período. Vai pela fila do ponto (tipo `ABONADO`, das 6h às 22h) e aparece na tela Mensagens como
+  "Batida de quem está de atestado". A batida guardada sem internet também avisa quando chega.
+- **3. "Voltou antes — encerrar…"** no pedido aprovado de atestado ou afastamento (só o DP): diz o dia da volta (vem
+  sugerido o dia da primeira batida dentro do período) e o porquê; o pedido passa a terminar na véspera, e os dias
+  dali em diante voltam a contar pelo ponto (trabalho, extra, feriado trabalhado — e falta, sem batida). Voltou no
+  primeiro dia = o pedido inteiro é cancelado. Mês fechado não muda. Se o atestado tinha aberto sozinho o afastamento
+  dos 15 dias, a tela avisa para conferir. Férias e licença NÃO encerram por aqui (não se interrompem assim).
+- Vale para atestado, afastamento, licença e férias aprovados; a declaração de comparecimento fica de fora.
+- Código: `core/batida_em_abono.py` (novo), `ocorrencias.encerrar_antes`, rota `/ocorrencias/<id>/encerrar-antes`;
+  `mensageria/core.py` ganhou o tipo no catálogo (arquivo da Mensageria — uma entrada, sem mudar nada de lá).
+- **Migração 029:** a fila do WhatsApp aceita o tipo `ABONADO`. **Sem ela, a batida e o aviso na tela funcionam;
+  só o WhatsApp não sai** (fica no log). Ao publicar: "Aplicar atualizações do ponto".
+- Testes: `test_ponto_batida_em_abono_banco.py` (4) e 4 novos em `test_ponto_atestado_longo_banco.py` (o CID).
+  Conferido no navegador: o botão, a janela e o pedido encerrado.
+
+**Pergunta do mesmo dia, respondida no chat (afastamento aberto sozinho com atestados intercalados):** o sistema soma
+os dias de atestado aprovado em 60 dias SEM olhar o CID e abre o afastamento "aguardando o DP" pedindo para conferir
+— não comunica nada ao INSS. A lei só soma atestados da MESMA doença; falta sem atestado nunca entra na conta (é falta).
+No caso dele os CIDs eram T79.9, S91.3 e V22 (trauma de moto, ferimento no pé, complicação) — o mesmo evento, então a
+soma tende a valer; ficou a pergunta se o acidente foi no trajeto (muda para acidente de trabalho, CAT e estabilidade).
+**Feito no mesmo dia, a pedido dele ("faz a comparação de CID também"):** o afastamento aberto sozinho agora compara
+os CIDs dos atestados somados (`afastamento_longo.comparar_cids`): mesma categoria (J11, J11.1) = mesma doença; lesão
+e causa externa (S, T, V, W, X, Y) = um acidente só; o resto = diferentes. **O pedido CONTINUA nascendo** quando a
+soma simples passa de 15 — o CID vem de IA ou digitação, e um CID errado que calasse o aviso deixaria escapar o caso do
+INSS —, mas nasce DIZENDO: "mesmo grupo, a soma vale", "CIDs DIFERENTES, provavelmente não soma (são N dias só do
+grupo do último)", "falta CID em X" ou "nenhum tem CID", a lista dos atestados com o CID de cada um e, quando é lesão,
+o alerta do trajeto (acidente de trabalho: CAT e estabilidade de 12 meses). **E a data de início foi corrigida:** era
+contada para trás em dias de calendário a partir do último atestado — com faltas no meio, caía errado; agora é o 16º
+dia DE ATESTADO. O afastamento que já tinha sido aberto antes desta mudança não é reescrito: o DP confere à mão.
+
+## 09/12/2026, 08h57 (Fortaleza) — PUBLICADO: horários desconsiderados no ranking + relatórios em Excel (um botão só)
+
+Com o "pode" do dono; suíte inteira com banco, RC=0, depois de trazer a `main` (o DP e o Análise de SPs tinham
+publicado minutos antes). SEM MIGRAÇÃO. **Falta o dono:** cadastrar em Ponto › Qualidade o horário da falha de 11/11.
+**Investigado a pedido dele ("investiga para informar o outro chat"):** os 2 testes de `test_ponto_registro_banco` que
+falhavam aqui (e na `main`, rodada aqui) NÃO são defeito de código — é a receita do banco de teste do `CLAUDE.md`
+(`initdb --no-locale`: banco sem idioma, "JOÃO" ≠ "joão"). Com `-E UTF8 --locale=C.UTF-8` os 7 testes passam e a
+suíte inteira também. **Receita trocada no `CLAUDE.md`** com o "pode" do dono (09/12/2026), registrada no `CONTEXTO.md` §9.
+
+## 09/12/2026 — Horários desconsiderados no ranking (falha do sistema) — SEM MIGRAÇÃO
+
+O dono: *"teve um determinado dia, 11/11, a primeira batida, houve um problema no sistema de ponto (…) isso acaba
+afetando o ranking (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) se em algum outro
+momento houver algum problema do tipo, eu determinar: essa batida aqui desconsidera do ranking. E isso seria replicado
+para todo mundo."*
+
+- **Na tela Ponto › Qualidade** (quem configura o ponto): "⏸️ Horários desconsiderados no ranking" → "＋ desconsiderar
+  um horário…" (dia, das, às, o que aconteceu); cada um aparece com o ✕ para voltar a contar.
+- **Dentro do horário, para TODO MUNDO, nada conta no ranking:** a batida que faltou (o dia em que só isso deu errado
+  conta como dia em dia), o ajuste pedido para aquele horário, a batida incluída por ajuste, a foto que não saiu e a
+  batida fora da obra. A falta do dia inteiro NÃO é perdoada por uma janela de horas (só se a janela cobrir todas as
+  batidas previstas do dia). **A folha não muda** — a falta continua falta até alguém ajustar.
+- `qualidade.janelas` / `incluir_janela` / `remover_janela` (em `ponto.parametros`, "qualidade.janelas_desconsideradas");
+  `avaliar_dias` e `_ajustes_pedidos` recebem as janelas (lidas uma vez por conta do grupo). Mudar uma janela limpa a
+  guarda de 10 min e apaga o ranking guardado do mês dela — a linha do ranking refaz na volta seguinte (6h–20h).
+  Rotas `GET/POST /erp/api/ponto/qualidade/janelas` (ver / configurar_ponto) e `…/janelas/<id>/remover`.
+- **O caso do dono, a fazer por ele:** cadastrar **11/11, das 06:00 às 08:30** (ou o horário exato da falha).
+- Testes: `test_o_horario_desconsiderado_nao_conta_no_ranking_puro`, `test_o_horario_desconsiderado_no_ranking_da_gestao`;
+  conferido no navegador.
+
+
+## 07/12/2026 — (feito pelo chat de Obras, a pedido do dono) Três bombas de calendário desarmadas
+
+**Nada no código do Ponto mudou. O calendário andou.** Em 07/12 (uma
+segunda-feira) a suíte da `main` amanheceu com **quatro vermelhos**, três
+deles aqui. O chat de Obras ia publicar, viu o vermelho, conferiu que ele já
+existia na `main` pura — e o dono mandou consertar: *"conserta e publica."*
+
+⚑ **E NENHUM DOS TRÊS TINHA DATA FIXA.** Todos usavam "os últimos dias úteis
+antes de hoje", que é exatamente o que a regra manda. O que faltava era a
+segunda metade da regra: **nem todo dia útil é igual.**
+
+| Teste | O que quebrou |
+|---|---|
+| `test_ponto_fechamento_calendario_banco::test_o_fechamento_marca_o_ajuste_o_feriado_e_a_empresa` | os dias escolhidos caíram numa **sexta**. A escala da obra é 07:00–12:00 · 13:00–17:00 de segunda a quinta; na sexta é mais curta. As mesmas batidas (7, 11, 12, 17) viram **1 h de hora extra**, e o dia sai de `trab_dias` para `he_dias` — `KeyError` de um dia que existia, só que na lista errada |
+| `test_ponto_agente_ajustes_banco::test_o_agente_aprova_o_crivel_e_deixa_o_dia_inteiro_para_gente` | mesma sexta: o ajuste da saída às 17:00 **deixa de ser crível** porque cria extra. O agente fez o certo (deixou para uma pessoa olhar); o teste é que pedia o dia errado |
+| `test_ponto_agente_ajustes_banco::test_so_sugere_nao_aprova` | idem |
+| `test_ponto_gestao_banco::test_mes_fechado_trava_pedido_e_reabrir_pede_motivo` | fechava `seg.strftime("%Y-%m")` — o mês do CALENDÁRIO. A folha fecha por **competência**: do dia 26 em diante o dia já é do mês seguinte. "A segunda-feira da semana passada" caiu no dia **30**, então o teste fechava novembro e pedia ajuste num dia de dezembro — o pedido era aceito e a trava parecia quebrada |
+
+**O conserto, nos três casos, foi no TESTE — nenhuma regra do Ponto mudou:**
+pedir dias de **segunda a quinta** (`dias_da_semana=(0,1,2,3)`) onde o teste
+precisa de jornada cheia, e perguntar a **competência** ao próprio código
+(`competencia_do_dia`) em vez de formatar a data.
+
+⚑ **A lição virou regra no `CLAUDE.md`** (seção das bombas-relógio), porque
+não é do Ponto: *data relativa não basta — pergunte de que TIPO de dia o teste
+precisa.*
+
+⚠️ **O que isso custou a todo mundo:** com a `main` vermelha, cada publicação
+herda o vermelho da anterior e ninguém distingue o que quebrou agora. Foram
+três dias assim.
+
 ## 02/12/2026 (2) — (feito pelo chat de Pessoal e DP, a pedido do dono) O aviso na troca de escala
 
 O caso: a escala "Escritório 4 horas" (8h às 12h, um período só) foi dada a quem bate só entrada e saída, e o
@@ -523,6 +732,31 @@ pessoa (`gestao.html`, `desenharPainel`) entrou a aba **Telegram e mensagens**, 
 (Administrador, Diretor financeiro, DP). O conteúdo é o bloco `mensagensDaPessoa` do `erp_base.html` — o mesmo
 da ficha de Colaboradores, para não haver duas cópias. Nada mais do ponto mudou. Detalhe em
 `app/apps/mensageria/HISTORICO.md`.
+
+## 01/12/2026 (13) — Todos os relatórios em Excel, um botão só — SEM MIGRAÇÃO
+
+O dono, depois de gerar o relatório de HE quebradas: *"continua saindo sem a aba solicitada. Não é porque você está
+gerando um CSV? Inclusive prefiro que saiam todos os relatórios em Excel (…) não precisa dos dois botões, basta um em
+Excel"*. Era isso: o "⬇️ Baixar planilha" acima da tabela montava um CSV no navegador, com a tabela da tela; o Excel
+com a aba de soma só vinha pelo outro botão, "Só esta aba (Excel)".
+
+- **Um botão só:** "⬇️ Baixar planilha (Excel)". No fechamento, baixa o Excel completo da parte (as somas por pessoa
+  primeiro; na visão do calendário, o Excel das horas extras por obra); o "Só esta aba (Excel)" saiu. Nos outros
+  relatórios (faltas, horas extras, ausências, banco), as mesmas colunas e linhas da tela, em .xlsx montado no
+  servidor (`core/planilha.py`, rota `POST /erp/api/ponto/relatorios/planilha`): título, cabeçalho em negrito,
+  número como número (o zero à esquerda do ID fica texto).
+- **"Exportar mês" do Espelho:** em Excel (`/erp/api/ponto/exportar.xlsx`, horas em decimal como número). A rota CSV
+  continua (não é mais oferecida na tela).
+- **Ineficiência vista de passagem, não mexida:** o "Exportar mês" monta o espelho pessoa a pessoa sem o lote (uma
+  leva de consultas por pessoa); com centenas de pessoas, demora. O Quadro e os relatórios já usam o lote.
+- Teste: `test_os_relatorios_saem_em_excel`; conferido no navegador (as duas saídas).
+
+## 01/12/2026, 11h31 (Fortaleza) — PUBLICADO (9) a (12) (com o "pode" do dono; `main` em `0278a730`) — SEM MIGRAÇÃO
+
+Corrigir o abono da declaração, a aba "Ant - Faltas por pessoa", a trava da compensação em dia normal (com o
+"Cancelar a compensação…" no pedido) e as somas por pessoa na tela do fechamento. Suíte: só os testes que dependem da
+data (os mesmos da `main` antes). **Pendente com o dono:** o formato da soma das quebradas — hoje uma linha por pessoa
+e tipo de hora extra; ele pode preferir uma linha por pessoa com colunas 50/70/100.
 
 ## 01/12/2026 (12) — As somas por pessoa também NA TELA do fechamento — SEM MIGRAÇÃO
 

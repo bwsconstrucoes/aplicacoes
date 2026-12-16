@@ -1137,6 +1137,15 @@ dialog::backdrop { background: rgba(7,30,64,.45); }
 .foto-item figcaption { padding: 6px 8px 8px; }
 .foto-item .foto-legenda { width: 100%; font-size: 12px; padding: 4px 6px;
                            border: 1px solid var(--borda, #E6EAF2); border-radius: 6px; }
+/* ⚑ O SINAL DE QUE GRAVOU (16/12/2026). A legenda passou a gravar sem
+   recarregar o dia — mais rápido, mas sem nenhum sinal de que foi gravada. E
+   campo que grava calado parece campo que não grava: foi assim que o botão de
+   apagar do aditivo passou por quebrado em 08/12/2026. A borda fica verde por
+   um segundo e meio, e vermelha quando falhou. */
+.foto-item .foto-legenda.ok { border-color: var(--verde, #1F9D55);
+                              box-shadow: 0 0 0 2px rgba(31,157,85,.15); }
+.foto-item .foto-legenda.erro { border-color: var(--vermelho, #D64545);
+                                box-shadow: 0 0 0 2px rgba(214,69,69,.15); }
 .foto-item figcaption > span { font-size: 12px; color: var(--tinta, #10233F); }
 .foto-pe { display: flex; align-items: center; justify-content: space-between;
            gap: 6px; margin-top: 4px; }
@@ -1427,6 +1436,11 @@ dialog.largo .dlg-corpo { max-height: 86vh; }
 .campo-lido { padding: 7px 0 2px; white-space: pre-wrap; line-height: 1.45;
               border-bottom: 1px solid var(--borda); }
 .campo-lido.sem-valor { color: var(--tinta-suave); }
+
+/* As duas portas para o cadastro, dentro da ficha da obra no diário
+   (07/12/2026): completar quem assina sem sair daqui, ou abrir a ficha
+   inteira. Ficam lado a lado e quebram no celular. */
+.acoes-da-ficha { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
 
 /* ===========================================================================
    O DIÁRIO COMO DOCUMENTO — UM BLOCO SÓ (02/12/2026)

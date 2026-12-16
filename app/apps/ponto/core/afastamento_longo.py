@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 from typing import Any, Optional
 
 from sqlalchemy.engine import Connection
@@ -81,7 +82,7 @@ def somar_atestados(conn: Connection, colaborador_id: int,
     """
     desde = ate - dt.timedelta(days=JANELA_DIAS - 1)
     linhas = db.todos(conn, """
-        SELECT data_inicio, data_fim
+        SELECT id, data_inicio, data_fim, cid
           FROM ponto.ocorrencias
          WHERE colaborador_id = :c AND tipo = 'ATESTADO' AND status = 'APROVADA'
            AND COALESCE(subtipo, '') NOT LIKE 'DECLARACAO%'
@@ -96,7 +97,104 @@ def somar_atestados(conn: Connection, colaborador_id: int,
             d += dt.timedelta(days=1)
     return {"dias": len(cobertos), "janela_de": desde, "janela_ate": ate,
             "passou": len(cobertos) > DIAS_DA_EMPRESA,
-            "atestados": len(linhas)}
+            "atestados": len(linhas), "linhas": linhas, "cobertos": sorted(cobertos)}
+
+
+# ---------------------------------------------------------------------------
+# ⚑ A COMPARAÇÃO DO CID (15/12/2026)
+#
+# O caso que trouxe isto: quatro atestados intercalados com faltas, de outubro a
+# novembro, abriram o afastamento sozinhos — e o dono desconfiou: "eu estou
+# achando que essa comunicação de afastamento que o sistema gerou automático
+# está errada". A lei só soma atestados da MESMA doença; até aqui a conta somava
+# tudo e deixava a conferência do CID inteira para o DP.
+#
+# A regra, e por que ela é esta:
+#   · mesma CATEGORIA (as três primeiras posições: J11, J11.1, J11.8) = mesma doença;
+#   · LESÃO E CAUSA EXTERNA (S, T, V, W, X, Y) contam como UM grupo: o atestado de um
+#     acidente traz ora a causa (V22, moto), ora a lesão (S91.3, pé), ora a
+#     complicação (T79.9) — os três CIDs do caso do dono eram o MESMO acidente;
+#   · qualquer outra diferença = doenças diferentes, provavelmente não soma.
+#
+# O afastamento CONTINUA NASCENDO quando a soma simples passa de 15 (decisão do
+# dono, 15/12/2026: "o pedido já nasce dizendo"): o CID vem de leitura de IA ou
+# de digitação, e um CID errado que calasse o aviso deixaria passar o caso do
+# INSS — que é justamente o que o módulo existe para não deixar escapar. O que
+# muda é o pedido nascer DIZENDO o que a comparação achou, com a conta só do
+# mesmo grupo ao lado.
+# ---------------------------------------------------------------------------
+_LESAO = "STVWXY"
+
+
+def categoria_do_cid(cid) -> Optional[str]:
+    """PURA. "CID10 T799" → "T79"; "s91.3" → "S91"; vazio ou ilegível → None."""
+    texto = re.sub(r"^\s*CID[\s\-]*(10)?[\s:\-]*", "", str(cid or "").upper())
+    m = re.search(r"([A-Z])\s*(\d{2})", texto)
+    return f"{m.group(1)}{m.group(2)}" if m else None
+
+
+def grupo_do_cid(cid) -> Optional[str]:
+    """PURA. A chave que diz "mesma doença": a categoria, ou LESAO para lesão e causa externa."""
+    cat = categoria_do_cid(cid)
+    if not cat:
+        return None
+    return "LESAO" if cat[0] in _LESAO else cat
+
+
+def comparar_cids(linhas: list[dict], grupo_do_ultimo: Optional[str]) -> dict[str, Any]:
+    """PURA. O veredito sobre os atestados somados:
+    MESMA (todos com CID e do mesmo grupo), DIFERENTES (há grupos diferentes),
+    INCOMPLETO (os que têm CID batem, mas falta CID em algum), SEM_CID (nenhum tem)."""
+    grupos = [grupo_do_cid(l.get("cid")) for l in linhas]
+    conhecidos = {g for g in grupos if g}
+    sem = sum(1 for g in grupos if not g)
+    if not conhecidos:
+        veredito = "SEM_CID"
+    elif len(conhecidos) > 1:
+        veredito = "DIFERENTES"
+    else:
+        veredito = "INCOMPLETO" if sem else "MESMA"
+    return {"veredito": veredito, "sem_cid": sem, "grupo_do_ultimo": grupo_do_ultimo,
+            "lesao": "LESAO" in conhecidos}
+
+
+def _dias_do_grupo(linhas: list[dict], grupo: Optional[str], desde: dt.date, ate: dt.date) -> int:
+    """Os dias cobertos só pelos atestados do grupo do último (e pelos sem CID, que podem ser dele)."""
+    cobertos: set[dt.date] = set()
+    for l in linhas:
+        g = grupo_do_cid(l.get("cid"))
+        if grupo and g and g != grupo:
+            continue
+        d, fim = max(l["data_inicio"], desde), min(l["data_fim"], ate)
+        while d <= fim:
+            cobertos.add(d)
+            d += dt.timedelta(days=1)
+    return len(cobertos)
+
+
+def texto_da_comparacao(linhas: list[dict], comp: dict[str, Any], dias_do_grupo: int) -> str:
+    """PURA. O parágrafo que vai na descrição do afastamento."""
+    lista = "; ".join(f"{l['data_inicio']:%d/%m} a {l['data_fim']:%d/%m}: "
+                      f"{(str(l.get('cid') or '').strip() or 'sem CID')}" for l in linhas)
+    v = comp["veredito"]
+    if v == "MESMA":
+        conclusao = ("CIDs do mesmo grupo — provavelmente a mesma doença, a soma vale"
+                     + (" (lesão e causa externa contam como um acidente só)" if comp["lesao"] else ""))
+    elif v == "DIFERENTES":
+        conclusao = (f"CIDs DIFERENTES — provavelmente NÃO soma. Contando só os do mesmo grupo do último "
+                     f"atestado (e os sem CID), são {dias_do_grupo} dia(s)"
+                     + (": abaixo dos 15, o caso é de negar este pedido" if dias_do_grupo <= DIAS_DA_EMPRESA
+                        else ": ainda passa dos 15"))
+    elif v == "INCOMPLETO":
+        conclusao = (f"os CIDs informados batem, mas {comp['sem_cid']} atestado(s) estão sem CID — "
+                     "confira no documento se são do mesmo caso")
+    else:
+        conclusao = "nenhum atestado tem CID — confira nos documentos se é a mesma doença"
+    texto = f"COMPARAÇÃO DO CID: {conclusao}. Atestados: {lista}."
+    if comp["lesao"]:
+        texto += (" ⚠ Acidente: se foi no trajeto de casa para o trabalho (ou de volta) ou em serviço, é ACIDENTE "
+                  "DE TRABALHO — CAT até o 1º dia útil seguinte e estabilidade de 12 meses na volta do INSS.")
+    return texto + " Falta sem atestado não entra na conta."
 
 
 def ja_tem_afastamento(conn: Connection, colaborador_id: int,
@@ -131,8 +229,9 @@ def conferir(conn: Connection, atestado: dict[str, Any], *,
     # um atestado único e longo, é o 16º dia dele; com atestados picados, é o
     # começo do que estourou a conta — e o DP ajusta a data ao conferir, que é
     # para isso que o pedido nasce aberto.
-    excedente = conta["dias"] - DIAS_DA_EMPRESA
-    inicio = fim - dt.timedelta(days=excedente - 1)
+    # o 16º dia COBERTO (15/12/2026): com atestados intercalados com faltas, contar para trás em dias de
+    # calendário caía no meio das faltas; contando só os dias de atestado, cai no dia certo
+    inicio = conta["cobertos"][DIAS_DA_EMPRESA]
     if inicio < atestado["data_inicio"]:
         inicio = atestado["data_inicio"]
     if ja_tem_afastamento(conn, colaborador_id, inicio, fim):
@@ -149,6 +248,11 @@ def conferir(conn: Connection, atestado: dict[str, Any], *,
         f"CONFIRA antes de aprovar: a soma vale para a MESMA doença, e só quem "
         f"lê o atestado sabe se é o caso. Ajuste as datas se precisar."
     )
+    grupo = grupo_do_cid(atestado.get("cid") if "cid" in atestado else next(
+        (l.get("cid") for l in conta["linhas"] if l.get("id") == atestado.get("id")), None))
+    comp = comparar_cids(conta["linhas"], grupo)
+    descricao += " " + texto_da_comparacao(
+        conta["linhas"], comp, _dias_do_grupo(conta["linhas"], grupo, conta["janela_de"], conta["janela_ate"]))
     linha = db.um(conn, """
         INSERT INTO ponto.ocorrencias
                (colaborador_id, tipo, data_inicio, data_fim, obra_id, descricao,
@@ -156,7 +260,7 @@ def conferir(conn: Connection, atestado: dict[str, Any], *,
         VALUES (:c, 'AFASTAMENTO', :i, :f, :o, :d, 'AGUARDANDO_DP', 'GESTAO', :por)
         RETURNING id""",
         c=colaborador_id, i=inicio, f=fim, o=atestado.get("obra_id"),
-        d=descricao[:1000],
+        d=descricao[:3000],
         por=f"sistema (atestado nº {atestado.get('id')})"[:120])
     logger.info("Ponto: atestado %s somou %d dias — afastamento %s aberto para o DP",
                 atestado.get("id"), conta["dias"], linha["id"])

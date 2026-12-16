@@ -8,6 +8,14 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 10/12/2026 — (chat da Mensageria) a cópia para a obra sai na hora
+
+A fase 6 chamava a cópia em segundo plano, e a thread morria quando o processo
+da baixa do Análise de SPs encerrava. Agora a cópia sai na hora (alguns
+segundos por destinatário) e leva a impressão digital do comprovante, para a
+SP paga em parcelas ter uma cópia por comprovante. Detalhe em
+`mensageria/HISTORICO.md`, 10/12/2026.
+
 ## 02/12/2026 (tarde) — (chat da Mensageria) a cópia virou a fase 6
 
 A cópia para a obra estava dentro da fase 5 (WhatsApp), e a tela de

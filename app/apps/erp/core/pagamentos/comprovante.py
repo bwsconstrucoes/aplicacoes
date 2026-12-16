@@ -92,16 +92,41 @@ def _semelhanca(a: str, b: str) -> float:
     return SequenceMatcher(None, na, nb).ratio()
 
 
-def _candidatas(s: Session, *, valor: Decimal, data_pg: Optional[date],
-                favorecido: str, documento: str,
-                numero_sp: Optional[str]) -> list[dict[str, Any]]:
-    """Parcelas em aberto que combinam com o comprovante, ranqueadas."""
+def parcelas_em_aberto(s: Session) -> list[Parcela]:
+    """As parcelas que um comprovante pode baixar. Uma consulta só — quem
+    confere vários comprovantes de uma vez carrega isto uma vez e reusa."""
     stmt = (select(Parcela).join(Titulo, Parcela.titulo_id == Titulo.id)
             .where(Parcela.status.in_([StatusParcela.ABERTA, StatusParcela.AGENDADA]),
                    Titulo.especie == EspecieTitulo.PAGAR,
+                   # o espelho do OMIE é baixado pelo OMIE (sincronia, 12/12/2026)
+                   Titulo.origem != "OMIE_SINCRONIA",
                    Titulo.status.in_([StatusTitulo.APROVADO, StatusTitulo.PAGO_PARCIAL]))
             .options(selectinload(Parcela.titulo).selectinload(Titulo.fornecedor)))
-    parcelas = list(s.scalars(stmt).all())
+    return list(s.scalars(stmt).all())
+
+
+def _mesmo_numero(t: Titulo, numero_sp: Optional[str], referencia: str) -> bool:
+    """O número escrito no comprovante é desta SP?
+
+    Vale o número do ERP ("SP001234" ou "001234") e o número do card do
+    Pipefy (`ref_pipefy`), que é o que a equipe escreve na descrição do
+    pagamento desde sempre — o leitor do banco o devolve como `referencia`."""
+    if numero_sp and t.numero_sp == numero_sp:
+        return True
+    ref = somente_digitos(referencia or "").lstrip("0")
+    if not ref:
+        return False
+    return ref in (somente_digitos(t.numero_sp or "").lstrip("0"),
+                   somente_digitos(getattr(t, "ref_pipefy", "") or "").lstrip("0"))
+
+
+def _candidatas(s: Session, *, valor: Decimal, data_pg: Optional[date],
+                favorecido: str, documento: str,
+                numero_sp: Optional[str], referencia: str = "",
+                parcelas: Optional[list] = None) -> list[dict[str, Any]]:
+    """Parcelas em aberto que combinam com o comprovante, ranqueadas."""
+    if parcelas is None:
+        parcelas = parcelas_em_aberto(s)
 
     saida = []
     for p in parcelas:
@@ -114,9 +139,9 @@ def _candidatas(s: Session, *, valor: Decimal, data_pg: Optional[date],
         else:
             continue                        # valor diferente não é candidato
 
-        if numero_sp and t.numero_sp == numero_sp:
+        if _mesmo_numero(t, numero_sp, referencia):
             pontos += 0.35
-            motivos.append(f"nº {numero_sp} no comprovante")
+            motivos.append(f"nº {numero_sp or referencia} no comprovante")
 
         doc_credor = somente_digitos(t.fornecedor.cnpj_cpf or "")
         if documento and doc_credor and somente_digitos(documento) == doc_credor:
@@ -271,7 +296,10 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                           conta_bancaria_id: Optional[int] = None,
                           baixar_automatico: bool = True,
                           origem: str = "TELA",
-                          usuario: Optional[Usuario] = None) -> dict[str, Any]:
+                          usuario: Optional[Usuario] = None,
+                          lido: Optional[dict[str, Any]] = None,
+                          parcelas: Optional[list] = None,
+                          guardar_pendente: bool = False) -> dict[str, Any]:
     """Lê o comprovante, encontra o título e dá a baixa, anexando o documento.
 
     ANTES DE QUALQUER COISA, confere se este arquivo já passou por aqui — e a
@@ -286,20 +314,35 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                     nome_arquivo)
         return _duplicado(repetido)
 
-    try:
-        with contexto(operacao="comprovante_pagamento",
-                      usuario_id=(usuario.id if usuario else None)):
-            lido = ler_documento(conteudo, nome_arquivo,
-                                 dica_usuario="É um comprovante de pagamento bancário. "
-                                              "O emitente é o FAVORECIDO que recebeu.")
-    except ErroLeitura as e:
-        raise ErroValidacao(f"Não consegui ler o comprovante: {e}")
+    # `lido` vem pronto quando o texto do banco já foi lido sem IA
+    # (`baixa_automatica.ler_sem_ia`, 16/12/2026). Só sem ele a IA é chamada.
+    if lido is None:
+        try:
+            with contexto(operacao="comprovante_pagamento",
+                          usuario_id=(usuario.id if usuario else None)):
+                lido = ler_documento(conteudo, nome_arquivo,
+                                     dica_usuario="É um comprovante de pagamento bancário. "
+                                                  "O emitente é o FAVORECIDO que recebeu.")
+        except ErroLeitura as e:
+            raise ErroValidacao(f"Não consegui ler o comprovante: {e}")
+
+    if lido.get("recusado"):
+        msg = ("O banco NÃO efetivou este pagamento (operação não realizada ou "
+               "pendente de aprovação). Nenhuma baixa foi feita.")
+        _registrar_leitura(s, conteudo=conteudo, nome_arquivo=nome_arquivo,
+                           origem=origem, situacao="RECUSADO",
+                           leitura={"arquivo": nome_arquivo}, mensagem=msg,
+                           usuario=usuario)
+        return {"situacao": "RECUSADO", "leitura": {"arquivo": nome_arquivo},
+                "candidatas": [], "mensagem": msg}
 
     valor = _valor(lido.get("valor_total"))
     data_pg = _data(lido.get("data_emissao"))
     favorecido = (lido.get("emitente_nome") or "").strip()
     documento = lido.get("emitente_documento") or ""
     numero_sp = _sp_no_texto(lido)
+    referencia = str(lido.get("referencia") or "")
+    acrescimo = _valor(lido.get("acrescimos")) or Decimal("0")
 
     resumo = {
         "arquivo": nome_arquivo, "valor": float(valor) if valor else None,
@@ -309,7 +352,22 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
         "confianca_leitura": lido.get("confianca"),
         "origem_leitura": lido.get("origem_leitura"),
         "observacoes": lido.get("observacoes"),
+        "referencia": referencia or None,
+        "acrescimos": float(acrescimo) if acrescimo else None,
+        "conta_origem": lido.get("conta_origem") or None,
     }
+
+    def _pendente(situacao: str, msg: str, extra: dict[str, Any]) -> dict[str, Any]:
+        """Registra a leitura e, pedindo, guarda o arquivo junto — é o que deixa
+        a pessoa confirmar depois, na tela, sem mandar o comprovante de novo."""
+        reg = _registrar_leitura(s, conteudo=conteudo, nome_arquivo=nome_arquivo,
+                                 origem=origem, situacao=situacao, leitura=resumo,
+                                 mensagem=msg, usuario=usuario)
+        if guardar_pendente:
+            guardar_anexo(s, conteudo, nome_arquivo, entidade_tipo="comprovante_lido",
+                          entidade_id=reg.id, usuario=usuario)
+        return {"situacao": situacao, "leitura": resumo, "leitura_id": reg.id,
+                "mensagem": msg, **extra}
 
     if valor is None:
         msg = ("Não foi possível ler o valor do comprovante. Envie outra "
@@ -332,17 +390,30 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
         return {"situacao": "MOVIMENTACAO", "leitura": resumo, "candidatas": [],
                 "classificacao": tipo, "mensagem": msg}
 
+    if parcelas is None:
+        parcelas = parcelas_em_aberto(s)
     candidatas = _candidatas(s, valor=valor, data_pg=data_pg, favorecido=favorecido,
-                             documento=documento, numero_sp=numero_sp)
+                             documento=documento, numero_sp=numero_sp,
+                             referencia=referencia, parcelas=parcelas)
+    juros = Decimal("0")
+    if not candidatas and acrescimo > 0:
+        # Pago com juros ou multa: o comprovante traz o TOTAL, a parcela tem o
+        # valor original. Procura pelo valor sem o acréscimo. Decisão do dono
+        # em 16/12/2026: "a diferença lança como juros" — a baixa registra o
+        # valor da parcela e o acréscimo vira um lançamento de juros (6.1.02),
+        # na mesma conta, na obra do título. Segue a mesma régua de confiança
+        # de qualquer comprovante: decidido, baixa sozinho; ambíguo, confirma.
+        sem_juros = _candidatas(s, valor=valor - acrescimo, data_pg=data_pg,
+                                favorecido=favorecido, documento=documento,
+                                numero_sp=numero_sp, referencia=referencia,
+                                parcelas=parcelas)
+        if sem_juros:
+            candidatas, juros = sem_juros, acrescimo
     if not candidatas:
         msg = (f"Nenhuma parcela em aberto de R$ {valor} para um credor parecido "
                f"com {favorecido or 'o favorecido do comprovante'}. O pagamento "
                f"pode não ter sido lançado.")
-        _registrar_leitura(s, conteudo=conteudo, nome_arquivo=nome_arquivo,
-                           origem=origem, situacao="SEM_TITULO", leitura=resumo,
-                           mensagem=msg, usuario=usuario)
-        return {"situacao": "SEM_TITULO", "leitura": resumo, "candidatas": [],
-                "mensagem": msg}
+        return _pendente("SEM_TITULO", msg, {"candidatas": []})
 
     melhor = candidatas[0]
     segundo = candidatas[1]["confianca"] if len(candidatas) > 1 else 0.0
@@ -355,15 +426,12 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                else "Confiança insuficiente para baixar sozinho — confirme.")
         # Fica registrado SEM parcela: a leitura aconteceu, a baixa não. Assim o
         # mesmo arquivo não é lido de novo (e não gasta IA de novo), e quando a
-        # pessoa confirmar, é `confirmar_baixa` que fecha o registro.
-        _registrar_leitura(s, conteudo=conteudo, nome_arquivo=nome_arquivo,
-                           origem=origem, situacao="CONFIRMAR", leitura=resumo,
-                           mensagem=msg, usuario=usuario)
-        return {"situacao": "CONFIRMAR", "leitura": resumo,
-                "candidatas": candidatas[:5], "mensagem": msg}
+        # pessoa confirmar, é `confirmar_leitura` que fecha o registro.
+        return _pendente("CONFIRMAR", msg, {"candidatas": candidatas[:5]})
 
-    conta = (s.get(ContaBancaria, int(conta_bancaria_id)) if conta_bancaria_id
-             else s.scalars(select(ContaBancaria).where(ContaBancaria.ativo.is_(True))).first())
+    conta = conta_para_baixa(s, parcela_id=melhor["parcela_id"],
+                             conta_bancaria_id=conta_bancaria_id,
+                             conta_origem=lido.get("conta_origem"))
     if conta is None:
         raise ErroValidacao("Nenhuma conta bancária cadastrada para registrar a baixa.")
 
@@ -406,6 +474,7 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
     if anexo is not None:
         pg.comprovante_anexo_id = anexo.id
     s.flush()
+    aviso_juros = lancar_juros(s, pg, juros, usuario)
     registrar_evento(s, "titulo", melhor["titulo_id"], "BAIXA_POR_COMPROVANTE", {
         "numero_sp": melhor["numero_sp"], "valor": str(valor),
         "data": data_efetiva.isoformat(),
@@ -421,8 +490,34 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                       "data": pg.data_pagamento.isoformat(),
                       "conta": conta.descricao, "confianca": melhor["confianca"],
                       "motivos": melhor["motivos"],
-                      "anexo_id": anexo.id if anexo else None},
-            "mensagem": f"{melhor['numero_sp']} baixado e comprovante anexado."}
+                      "anexo_id": anexo.id if anexo else None,
+                      "juros": float(juros) if juros else None},
+            "mensagem": f"{melhor['numero_sp']} baixado e comprovante anexado.{aviso_juros}"}
+
+
+def lancar_juros(s: Session, pg: Any, juros: Decimal, usuario: Optional[Usuario]) -> str:
+    """Lança a diferença paga a mais como juros/multa por atraso (6.1.02), na
+    conta da baixa e na obra do título (a de maior rateio), ligada ao MESMO
+    anexo do comprovante — é por ele que a conciliação soma baixa + juros e
+    casa com a linha única do extrato. Devolve o trecho da mensagem."""
+    juros = Decimal(juros or 0).quantize(Decimal("0.01"))
+    if juros <= 0:
+        return ""
+    from app.apps.erp.core.titulos import receber
+    t = s.get(Parcela, pg.parcela_id).titulo
+    rateios = sorted(t.rateios or [], key=lambda r: Decimal(r.valor), reverse=True)
+    obra_id = rateios[0].obra_id if rateios else None
+    if obra_id is None:
+        return (f" ⚠️ Foram pagos R$ {juros} de juros, mas o título não tem obra — "
+                f"lance os juros em Movimentações, com o centro de custo.")
+    receber.criar_movimentacao(s, {
+        "tipo": "JUROS_ATRASO", "valor": str(juros),
+        "data_movimento": pg.data_pagamento.isoformat(),
+        "conta_origem_id": pg.conta_bancaria_id, "obra_id": obra_id,
+        "contraparte": t.fornecedor.razao_social if t.fornecedor else None,
+        "descricao": f"Juros/multa por atraso — SP {t.numero_sp}",
+        "comprovante_anexo_id": pg.comprovante_anexo_id}, usuario)
+    return f" Juros/multa de R$ {juros} lançados à parte."
 
 
 def confirmar_baixa(s: Session, *, parcela_id: int, conta_bancaria_id: int,
@@ -453,3 +548,191 @@ def confirmar_baixa(s: Session, *, parcela_id: int, conta_bancaria_id: int,
 def anexos_do_titulo(s: Session, titulo_id: int) -> list[dict[str, Any]]:
     from app.apps.erp.core.documentos.armazenamento import listar
     return listar(s, "titulo", titulo_id)
+
+
+# ---------------------------------------------------------------------------
+# DE QUAL CONTA SAIU O DINHEIRO (16/12/2026)
+#
+# Até aqui, sem conta escolhida na tela, a baixa caía na PRIMEIRA conta ativa
+# do cadastro — certo só por coincidência. A ordem agora é a do próprio papel:
+#   1. a conta que a pessoa escolheu;
+#   2. a conta de origem escrita no comprovante (agência e conta);
+#   3. a conta do grupo do lote em que a parcela está;
+#   4. a conta da obra do título, quando é uma só;
+#   5. só então a primeira conta ativa — e a tela mostra qual foi.
+# ---------------------------------------------------------------------------
+def _digitos_sem_zero(v: Any) -> str:
+    return somente_digitos(str(v or "")).lstrip("0")
+
+
+def conta_pela_origem(s: Session, conta_origem: Optional[dict]) -> Optional[ContaBancaria]:
+    """A conta do cadastro que bate com a agência e a conta do comprovante.
+    Compara só dígitos, sem zero à esquerda — o banco escreve "0007011-4" num
+    papel e "70114" no outro."""
+    if not conta_origem:
+        return None
+    alvo = _digitos_sem_zero(conta_origem.get("conta"))
+    agencia = _digitos_sem_zero(conta_origem.get("agencia"))
+    if not alvo:
+        return None
+    achadas = []
+    for c in s.scalars(select(ContaBancaria).where(ContaBancaria.ativo.is_(True))).all():
+        numero = _digitos_sem_zero(c.conta)
+        # com ou sem o dígito verificador
+        if numero not in (alvo, alvo[:-1]) and numero[:-1] != alvo:
+            continue
+        if agencia and _digitos_sem_zero(c.agencia) and _digitos_sem_zero(c.agencia) != agencia:
+            continue
+        achadas.append(c)
+    return achadas[0] if len(achadas) == 1 else None
+
+
+def conta_para_baixa(s: Session, *, parcela_id: int,
+                     conta_bancaria_id: Optional[int] = None,
+                     conta_origem: Optional[dict] = None) -> Optional[ContaBancaria]:
+    from app.apps.erp.db.models.financeiro import Lote, LoteItem
+    if conta_bancaria_id:
+        return s.get(ContaBancaria, int(conta_bancaria_id))
+    pela_origem = conta_pela_origem(s, conta_origem)
+    if pela_origem is not None:
+        return pela_origem
+    lote = s.scalars(select(Lote).join(LoteItem, LoteItem.lote_id == Lote.id).where(
+        LoteItem.parcela_id == parcela_id, Lote.status == "ABERTO",
+        Lote.conta_bancaria_id.is_not(None))).first()
+    if lote is not None:
+        return s.get(ContaBancaria, lote.conta_bancaria_id)
+    p = s.get(Parcela, parcela_id)
+    if p is not None:
+        da_obra = {r.obra.conta_bancaria_id for r in p.titulo.rateios
+                   if r.obra is not None and r.obra.conta_bancaria_id}
+        if len(da_obra) == 1:
+            return s.get(ContaBancaria, da_obra.pop())
+    return s.scalars(select(ContaBancaria).where(ContaBancaria.ativo.is_(True))
+                     .order_by(ContaBancaria.id)).first()
+
+
+# ---------------------------------------------------------------------------
+# O QUE FICOU PARA CONFIRMAR — e a confirmação sem mandar o arquivo de novo
+# ---------------------------------------------------------------------------
+SITUACOES_PENDENTES = ("CONFIRMAR", "SEM_TITULO")
+
+
+def pendentes(s: Session, *, dias: int = 60, limite: int = 100) -> list[dict[str, Any]]:
+    """Comprovantes lidos e não baixados, com as parcelas que combinam HOJE.
+
+    As candidatas são recalculadas agora (o título pode ter sido lançado
+    depois do comprovante), sobre UMA carga de parcelas para a lista inteira."""
+    from app.apps.erp.db.models.financeiro import ComprovanteLido
+    desde = datetime.now() - timedelta(days=dias)
+    regs = list(s.scalars(select(ComprovanteLido).where(
+        ComprovanteLido.situacao.in_(SITUACOES_PENDENTES),
+        ComprovanteLido.criado_em >= desde)
+        .order_by(ComprovanteLido.id.desc()).limit(limite)).all())
+    if not regs:
+        return []
+    parcelas = parcelas_em_aberto(s)
+    saida = []
+    for r in regs:
+        cands = []
+        if r.valor is not None:
+            cands = _candidatas(s, valor=Decimal(r.valor), data_pg=r.data_pagamento,
+                                favorecido=r.favorecido or "", documento=r.documento or "",
+                                numero_sp=None, parcelas=parcelas)[:5]
+        saida.append({
+            "leitura_id": r.id, "situacao": r.situacao, "arquivo": r.nome_arquivo,
+            "valor": float(r.valor) if r.valor is not None else None,
+            "data": r.data_pagamento.isoformat() if r.data_pagamento else None,
+            "favorecido": r.favorecido, "documento": r.documento,
+            "mensagem": r.mensagem, "candidatas": cands,
+            "quando": r.criado_em.isoformat() if r.criado_em else None})
+    return saida
+
+
+def confirmar_leitura(s: Session, *, leitura_id: int, parcela_id: int,
+                      conta_bancaria_id: Optional[int] = None,
+                      usuario: Optional[Usuario] = None) -> dict[str, Any]:
+    """A pessoa escolheu a parcela de um comprovante pendente: baixa, anexa o
+    arquivo guardado na leitura e fecha o registro — que passa a valer como
+    trava contra a mesma baixa de novo."""
+    from sqlalchemy.exc import IntegrityError
+    from app.apps.erp.core.pagamentos import service as svc_pag
+    from app.apps.erp.db.models.financeiro import Anexo, ComprovanteLido
+    reg = s.get(ComprovanteLido, leitura_id)
+    if reg is None or reg.situacao not in SITUACOES_PENDENTES:
+        raise ErroValidacao("Este comprovante não está mais pendente.")
+    p = s.get(Parcela, parcela_id, options=[selectinload(Parcela.titulo)])
+    if p is None:
+        raise ErroValidacao("Parcela não encontrada.")
+    conta = conta_para_baixa(s, parcela_id=p.id, conta_bancaria_id=conta_bancaria_id)
+    if conta is None:
+        raise ErroValidacao("Nenhuma conta bancária cadastrada para registrar a baixa.")
+    data_efetiva = reg.data_pagamento or date.today()
+    # O comprovante pagou MAIS que a parcela: "a diferença lança como juros".
+    total = Decimal(reg.valor) if reg.valor is not None else None
+    juros = (total - Decimal(p.valor)) if total is not None else Decimal("0")
+    juros = juros if juros > Decimal("0.01") else Decimal("0")
+    if juros > Decimal(p.valor) / 2:
+        # Diferença desse tamanho não é juros de atraso: é parcela errada.
+        raise ErroValidacao(
+            f"O comprovante é de R$ {total} e a parcela de {p.titulo.numero_sp} é de "
+            f"R$ {p.valor} — diferença grande demais para ser juros. Confira a parcela.")
+
+    ponto = s.begin_nested()
+    try:
+        reg.parcela_id, reg.titulo_id = p.id, p.titulo_id
+        reg.valor = p.valor
+        reg.data_pagamento = data_efetiva
+        reg.situacao = "BAIXADO"
+        s.flush()
+    except IntegrityError:
+        ponto.rollback()
+        raise ErroValidacao(f"{p.titulo.numero_sp} já tem uma baixa deste valor nesta "
+                            f"data. Nenhuma baixa nova foi feita.")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=conta.id,
+                                     data_pagamento=data_efetiva, usuario=usuario)
+    reg.pagamento_id = pg.id
+    reg.mensagem = f"{p.titulo.numero_sp} baixado (confirmado na tela)."
+    anexo = s.scalars(select(Anexo).where(Anexo.entidade_tipo == "comprovante_lido",
+                                          Anexo.entidade_id == reg.id)).first()
+    if anexo is not None:
+        anexo.entidade_tipo, anexo.entidade_id = "titulo", p.titulo_id
+        pg.comprovante_anexo_id = anexo.id
+    s.flush()
+    aviso_juros = lancar_juros(s, pg, juros, usuario)
+    registrar_evento(s, "titulo", p.titulo_id, "BAIXA_CONFIRMADA_COM_COMPROVANTE",
+                     {"numero_sp": p.titulo.numero_sp, "valor": str(pg.valor_pago),
+                      "arquivo": reg.nome_arquivo, "leitura_id": reg.id},
+                     usuario.id if usuario else None)
+    return {"numero_sp": p.titulo.numero_sp, "valor": float(pg.valor_pago),
+            "conta": conta.descricao, "data": data_efetiva.isoformat(),
+            "anexo_id": anexo.id if anexo else None,
+            "juros": float(juros) if juros else None, "aviso_juros": aviso_juros}
+
+
+def descartar_leitura(s: Session, leitura_id: int, motivo: str,
+                      usuario: Optional[Usuario] = None) -> None:
+    """Tira da lista de pendentes o comprovante que não é para baixar (pago
+    por fora, de outra empresa). O registro fica — e continua barrando o
+    mesmo arquivo de ser lido de novo."""
+    from app.apps.erp.db.models.financeiro import ComprovanteLido
+    reg = s.get(ComprovanteLido, leitura_id)
+    if reg is None or reg.situacao not in SITUACOES_PENDENTES:
+        raise ErroValidacao("Este comprovante não está mais pendente.")
+    if not (motivo or "").strip():
+        raise ErroValidacao("Diga por que este comprovante não vai ser baixado.")
+    reg.situacao = "DESCARTADO"
+    reg.mensagem = f"Descartado: {motivo.strip()}"[:500]
+    registrar_evento(s, "comprovante_lido", reg.id, "DESCARTADO",
+                     {"motivo": motivo.strip()}, usuario.id if usuario else None)
+
+
+def parcela_aberta_da_sp(s: Session, numero: str) -> int:
+    """A primeira parcela em aberto da SP digitada na tela ("1234", "SP001234"
+    ou o número do card do Pipefy)."""
+    alvo = somente_digitos(numero or "").lstrip("0")
+    if not alvo:
+        raise ErroValidacao("Informe o número da SP.")
+    for p in parcelas_em_aberto(s):
+        if _mesmo_numero(p.titulo, None, alvo):
+            return p.id
+    raise ErroValidacao(f"SP {numero} não encontrada com parcela em aberto.")

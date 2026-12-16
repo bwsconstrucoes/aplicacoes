@@ -39,6 +39,20 @@ RAIZ = Path(__file__).resolve().parents[1]
 if str(RAIZ) not in sys.path:
     sys.path.insert(0, str(RAIZ))
 
+# "tests" É ESTA PASTA, e é preciso dizer isso (13/12/2026). A `neonize` (ponte do
+# WhatsApp) traz junto a `linkpreview`, que instala no Python uma pasta chamada
+# `tests` COM `__init__.py`. Pacote com `__init__` vence pasta sem ele, então
+# `from tests.conftest import …` passava a procurar lá e ~600 testes quebravam
+# com "No module named tests.conftest" — no chat e no GitHub. Esta pasta
+# continua sem `__init__` (os testes fazem `from conftest import …`); aqui só se
+# afirma qual `tests` é o nosso.
+_esta_pasta = str(Path(__file__).resolve().parent)
+if getattr(sys.modules.get("tests"), "__path__", [None])[:1] != [_esta_pasta]:
+    import types as _types
+    _pacote_tests = _types.ModuleType("tests")
+    _pacote_tests.__path__ = [_esta_pasta]
+    sys.modules["tests"] = _pacote_tests
+
 import pytest  # noqa: E402
 
 from app.apps.erp.db.models.cadastros import (  # noqa: E402

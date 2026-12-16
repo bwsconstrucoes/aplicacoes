@@ -208,6 +208,10 @@ def _preencher(ws, base: int, r: dict[str, Any], p: dict[str, Any],
     if obs and p.get("obs_fiscalizacao_por"):
         obs += f"\n\nregistrado por {p['obs_fiscalizacao_por']}"
     por(45, "D", obs, quebrar=True)
+    # No formulário deles a linha de baixo das assinaturas traz os nomes:
+    # F54 é a FISCALIZAÇÃO, H54 é a CONTRATADA. O nome de quem fiscaliza vem
+    # do cadastro da obra, campo "Fiscal do contrato" (07/12/2026).
+    por(54, "F", o.get("fiscal_do_contrato") or "")
     por(54, "H", o.get("responsavel_tecnico") or "")
 
 

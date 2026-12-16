@@ -178,6 +178,10 @@ SUBTELAS_DA_FOLHA = [
     ("gratificados", "Gratificados", "analisesps.tela_folha_gratificados", "paga"),
     ("viasp", "Pagamento via SP", "analisesps.tela_folha_via_sp", "paga"),
     ("pagamento", "Arquivos gerados", "analisesps.tela_folha_pagamento", "paga"),
+    # O QUE JÁ FOI PAGO (09/12/2026): o histórico de todas as folhas, por pessoa,
+    # obra e natureza — ver `historico_pagamentos`. Depois de "Arquivos gerados":
+    # a porta da Folha continua abrindo a folha da contabilidade.
+    ("historico", "Histórico de pagamentos", "analisesps.tela_historico_pagamentos", "paga"),
 
     # A BASE. Vem depois porque é o que se arruma quando algo não fecha — mas é
     # onde tudo começa.
@@ -444,6 +448,14 @@ def _endereco_de_volta():
              if k != "comprovantes_aviso" and "://" not in v
              and not v.startswith(("//", "\\"))]
     return request.path + ("?" + urlencode(ficam) if ficam else "")
+
+
+@bp.app_template_global("alcanca")
+def _alcanca(tela: str) -> bool:
+    """A pessoa logada abre esta tela? (08/12/2026) — para a página não oferecer um
+    link que responde "não encontrado"."""
+    permitidas = auth.telas_permitidas()
+    return permitidas is None or tela in permitidas
 
 
 @bp.app_template_global("quem_e")
@@ -3742,6 +3754,106 @@ def tela_folha_complementar(folha_id: int):
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
 
 
+# ---------------------------------------------------------------------------
+# O HISTÓRICO DE PAGAMENTOS (09/12/2026) — ver `historico_pagamentos.py`.
+# ---------------------------------------------------------------------------
+HISTORICO_MAXIMO_NA_TELA = 3000
+HISTORICO_MESES_NO_MAXIMO = 12
+
+
+def _periodo_do_historico(args) -> tuple:
+    """`((ano, mes) de, (ano, mes) até)` dos campos "de" e "ate" (AAAA-MM). Sem eles,
+    os três últimos meses. Mais de 12 meses é cortado no "de" (memória: um ano são
+    dezenas de milhares de linhas na tela)."""
+    from . import historico_pagamentos as hp
+    from .horario import agora
+
+    def mes_de(texto):
+        try:
+            ano, mes = (int(x) for x in str(texto or "").split("-")[:2])
+            return (ano, mes) if 2000 <= ano <= 2100 and 1 <= mes <= 12 else None
+        except ValueError:
+            return None
+    padrao_de, padrao_ate = hp.periodo_padrao(agora().date())
+    de, ate = mes_de(args.get("de")) or padrao_de, mes_de(args.get("ate")) or padrao_ate
+    if de > ate:
+        de, ate = ate, de
+    if (ate[0] - de[0]) * 12 + ate[1] - de[1] >= HISTORICO_MESES_NO_MAXIMO:
+        ano, mes = ate[0], ate[1] - (HISTORICO_MESES_NO_MAXIMO - 1)
+        while mes < 1:
+            ano, mes = ano - 1, mes + 12
+        de = (ano, mes)
+    return de, ate
+
+
+def _historico_montado(args) -> dict:
+    from . import historico_pagamentos as hp
+    de, ate = _periodo_do_historico(args)
+    linhas = hp.ler(de, ate)
+    lista = hp.filtrar(linhas, args)
+    agrupamento = args.get("agrupar", "")
+    if agrupamento not in {c for c, _ in hp.AGRUPAMENTOS}:
+        agrupamento = ""
+    return {"de": de, "ate": ate, "todas": linhas, "lista": lista,
+            "agrupamento": agrupamento}
+
+
+@bp.route("/folha/historico")
+@exige_consulta
+def tela_historico_pagamentos():
+    """Tudo o que a folha já pagou, com a lateral de filtros, os grupos e o Excel."""
+    from . import historico_pagamentos as hp
+    erro, m = None, None
+    try:
+        m = _historico_montado(request.args)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui montar o histórico de pagamentos")
+        erro = f"Não foi possível montar o histórico: {e}"
+    linhas = (m or {}).get("lista", {}).get("linhas") or []
+    grupos = hp.agrupar(linhas, (m or {}).get("agrupamento") or "")
+    mostradas, cortadas = 0, 0
+    for g in grupos:            # a tela mostra até HISTORICO_MAXIMO_NA_TELA linhas
+        cabe = max(0, HISTORICO_MAXIMO_NA_TELA - mostradas)
+        g["visiveis"] = g["linhas"][:cabe]
+        mostradas += len(g["visiveis"])
+        cortadas += len(g["linhas"]) - len(g["visiveis"])
+    de, ate = (m or {}).get("de"), (m or {}).get("ate")
+    return render_template(
+        "analisesps_folha_historico.html", aba="folha", subaba="historico",
+        grupos=subtelas_agrupadas(), erro=erro, m=m, linhas=linhas,
+        grupos_da_lista=grupos, cortadas=cortadas, maximo=HISTORICO_MAXIMO_NA_TELA,
+        totais=hp.totais(linhas), totais_do_periodo=hp.totais((m or {}).get("todas") or []),
+        agrupamento=(m or {}).get("agrupamento") or "", agrupamentos=hp.AGRUPAMENTOS,
+        filtros_da_lateral=hp.FILTROS,
+        url_excel=url_for("analisesps.historico_pagamentos_planilha", **{
+            **request.args.to_dict(flat=False),
+            **({"de": f"{de[0]}-{de[1]:02d}", "ate": f"{ate[0]}-{ate[1]:02d}"} if de else {})}),
+        de_txt=f"{de[0]}-{de[1]:02d}" if de else "", ate_txt=f"{ate[0]}-{ate[1]:02d}" if ate else "",
+        pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/folha/historico.xlsx")
+@exige_consulta
+def historico_pagamentos_planilha():
+    """O Excel do histórico, com os filtros e o agrupamento da tela."""
+    from . import historico_pagamentos as hp
+    try:
+        m = _historico_montado(request.args)
+        de, ate = m["de"], m["ate"]
+        titulo = (f"Histórico de pagamentos — competência {de[1]:02d}/{de[0]} a "
+                  f"{ate[1]:02d}/{ate[0]}" + (" (filtrado)" if m["lista"]["filtrando"] else ""))
+        conteudo = hp.planilha(m["lista"]["linhas"], m["agrupamento"], titulo)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou o Excel do histórico de pagamentos")
+        return render_template("analisesps_erro.html", titulo="Histórico de pagamentos",
+                               mensagem=f"Não foi possível gerar a planilha: {e}"), 500
+    nome = f"Historico de pagamentos {de[1]:02d}-{de[0]} a {ate[1]:02d}-{ate[0]}.xlsx"
+    return Response(conteudo, mimetype=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 @bp.route("/folha/<int:folha_id>/centros-de-custo")
 @exige_consulta
 def tela_folha_centros_de_custo(folha_id: int):
@@ -3926,6 +4038,100 @@ def folha_diaristas_complementar_a_descontar():
     quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
     try:
         novos = fcomp.guardar_a_descontar(dcomp.montar(ano, mes, qual, empresa), quem=quem)
+    except fcomp.ErroDaComplementar as e:
+        return {"ok": False, "erro": str(e)}, 400
+    return {"ok": True, "novos": novos}
+
+
+# ---------------------------------------------------------------------------
+# A COMPLEMENTAR DO AUXÍLIO (09/12/2026) — ver `auxilio_complementar`.
+# ---------------------------------------------------------------------------
+def _competencia_do_auxilio(args) -> tuple:
+    """(tipo, ano, mes, empresa) do endereço, com o padrão da tela do auxílio."""
+    from . import folha_apropriacao, folha_auxilio as fx
+    from .horario import agora
+    tipo = str(args.get("tipo") or fx.TRANSPORTE).strip().lower()
+    if tipo not in fx.TIPOS:
+        tipo = fx.TRANSPORTE
+    padrao_ano, padrao_mes = folha_apropriacao.competencia_sugerida(agora().date())
+    try:
+        ano = int(args.get("ano") or padrao_ano)
+        mes = int(args.get("mes") or padrao_mes)
+    except (TypeError, ValueError):
+        ano, mes = padrao_ano, padrao_mes
+    if not (2000 <= ano <= 2100) or not (1 <= mes <= 12):
+        ano, mes = padrao_ano, padrao_mes
+    return tipo, ano, mes, str(args.get("empresa") or "")
+
+
+@bp.route("/folha/auxilio/complementar")
+@exige_consulta
+def tela_folha_auxilio_complementar():
+    """Alimentação ou transporte de um mês já pago: a conta de hoje × o que foi pago,
+    e o arquivo só de quem faltou (ou da diferença)."""
+    from . import auxilio_complementar as acomp, folha_auxilio as fx, folha_complementar as fcomp
+    from . import folha_geracao as geracao
+    from .horario import agora
+    tipo, ano, mes, empresa = _competencia_do_auxilio(request.args)
+    erro, montado = None, None
+    try:
+        montado = acomp.montar(tipo, ano, mes, empresa)
+    except fcomp.ErroDaComplementar as e:
+        erro = str(e)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui montar a complementar do auxílio")
+        erro = f"Não foi possível montar a complementar: {e}"
+    empresa = (montado or {}).get("empresa") or ""
+    qs = {"tipo": tipo, "ano": ano, "mes": mes, **({"empresa": empresa} if empresa else {})}
+    return render_template(
+        "analisesps_folha_auxilio_complementar.html", aba="folha", subaba="auxilios",
+        grupos=subtelas_agrupadas(), montado=montado, erro=erro, qs=qs,
+        rotulo_arquivo=geracao.rotulo_da_verba((montado or {}).get("verba") or ""),
+        tipo=tipo, tipos=list(fx.ROTULO_DO_TIPO.items()), ano=ano, mes=mes, empresa=empresa,
+        ano_padrao=agora().date().year,
+        rotulos=fcomp.ROTULO_DO_GRUPO, a_descontar=_a_descontar_seguro(),
+        pode_operar=auth.pode_operar(), pode_gerar=auth.e_mestre(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/folha/auxilio/complementar/relatorio.<formato>")
+@exige_consulta
+def folha_auxilio_complementar_relatorio(formato: str):
+    from . import auxilio_complementar as acomp, folha_complementar as fcomp
+    from . import folha_pagamento as fpg
+    if formato not in ("xlsx", "pdf"):
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Este formato de relatório não existe."), 404
+    try:
+        tipo, ano, mes, empresa = _competencia_do_auxilio(request.args)
+        montado = fcomp.montado_do_relatorio(acomp.montar(tipo, ano, mes, empresa))
+        return _resposta_do_relatorio(montado, fpg.conta_por_obra(), formato)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou o relatório da complementar do auxílio")
+        return render_template("analisesps_erro.html", titulo="Relatório da complementar",
+                               mensagem=f"Não foi possível gerar o relatório: {e}"), 500
+
+
+@bp.route("/api/folha/auxilio/complementar/selecao", methods=["POST"])
+@exige_operador
+def folha_auxilio_complementar_selecao():
+    from . import auxilio_complementar as acomp
+    dados = request.get_json(silent=True) or {}
+    tipo, ano, mes, empresa = _competencia_do_auxilio(dados)
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    return {"ok": True, **acomp.salvar_selecao(tipo, ano, mes, dados.get("decisoes") or [],
+                                                empresa=empresa, quem=quem)}
+
+
+@bp.route("/api/folha/auxilio/complementar/a-descontar", methods=["POST"])
+@exige_operador
+def folha_auxilio_complementar_a_descontar():
+    from . import auxilio_complementar as acomp, folha_complementar as fcomp
+    dados = request.get_json(silent=True) or {}
+    tipo, ano, mes, empresa = _competencia_do_auxilio(dados)
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        novos = fcomp.guardar_a_descontar(acomp.montar(tipo, ano, mes, empresa), quem=quem)
     except fcomp.ErroDaComplementar as e:
         return {"ok": False, "erro": str(e)}, 400
     return {"ok": True, "novos": novos}
@@ -5627,6 +5833,26 @@ def _dc_lista(calculado: dict, args) -> dict:
     return lista
 
 
+@bp.route("/folha/dc/limpar-repetidas", methods=["POST"])
+@exige_operador
+def folha_dc_limpar_repetidas():
+    """APAGA da aba "Data" da DC as linhas repetidas (07/12/2026). Ver
+    `dc.limpar_repetidas`."""
+    from . import dc
+    try:
+        feito = dc.limpar_repetidas(quem=auth.nome_atual())
+        aviso = (f"{feito['apagadas']} linha(s) repetida(s) apagada(s) da aba Data."
+                 if feito["apagadas"] else "Não havia linha repetida para apagar.")
+        if feito["presas"]:
+            aviso += f" {len(feito['presas'])} ficaram para conferir na aba (veja o aviso)."
+    except RuntimeError as e:
+        aviso = f"Nada foi apagado: {e}"
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou limpar as repetidas da DC")
+        aviso = f"Nada foi apagado — erro: {e}"
+    return redirect(url_for("analisesps.tela_folha_dc", repetidas_aviso=aviso))
+
+
 @bp.route("/folha/dc")
 @exige_consulta
 def tela_folha_dc():
@@ -5653,8 +5879,15 @@ def tela_folha_dc():
     agrupamento = request.args.get("agrupar", dc.AGRUPAMENTO_PADRAO)
     if agrupamento not in {c for c, _ in dc.AGRUPAMENTOS}:
         agrupamento = dc.AGRUPAMENTO_PADRAO
+    # As linhas repetidas da aba (07/12/2026) — da leitura que a tela já fez.
+    try:
+        repetidas_dc = dc.procurar_repetidas() if calculado else None
+    except Exception:  # noqa: BLE001 — o aviso é apoio
+        logger.exception("Folha: não consegui procurar as repetidas da DC")
+        repetidas_dc = None
     return render_template(
         "analisesps_folha_dc.html", aba="folha", subaba="dc",
+        repetidas_dc=repetidas_dc,
         cruzado=_competencia_do_cruzamento(),
         agrupamento=agrupamento, agrupamentos=dc.AGRUPAMENTOS,
         grupos_da_lista=dc.agrupar(lista["pessoas"], agrupamento),
@@ -7075,7 +7308,7 @@ def tela_lote():
                        (request.form.get("ids") or "").split(",") if i.strip()]
             conteudo = lote.ler(pessoa)["conteudo"]
             conteudo, titulo, quantos = lote.mover_para_novo_lote(conteudo, pedidos)
-            aviso = (f"{quantos} SP(s) foram para \"{titulo}\", no topo do lote."
+            aviso = (f"{quantos} SP(s) unificada(s) em \"{titulo}\", no topo do lote."
                      if quantos else "Nenhuma das SPs marcadas estava no lote.")
         elif acao == "enviar_a_usuario":
             # As marcadas vão para o topo do lote de OUTRA pessoa (03/12/2026) —
@@ -7315,6 +7548,43 @@ def lote_relatorio_completo_estado(chave: str):
             "tamanho": t.get("tamanho") or 0, "aviso": t.get("aviso") or "",
             "arquivo": (url_for("analisesps.lote_relatorio_completo_arquivo", chave=chave)
                         if t["pronto"] else "")}
+
+
+@bp.route("/lote/relatorio-completo/destinos")
+@exige_operador
+def lote_relatorio_completo_destinos():
+    """Para quem dá para mandar o relatório pelo WhatsApp (07/12/2026): os grupos e
+    pessoas do "Encaminhar comprovantes" da Mensageria e os contatos do Encaminhar,
+    numa lista só. Ver `enviar_relatorio`."""
+    from . import enviar_relatorio
+    try:
+        lista = enviar_relatorio.destinos()
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório completo: não montei a lista de destinos")
+        return {"ok": False, "erro": f"Não consegui montar a lista: {e}"}, 500
+    return {"ok": True, "destinos": [{k: d[k] for k in ("id", "nome", "tipo")} for d in lista]}
+
+
+@bp.route("/lote/relatorio-completo/<chave>/enviar", methods=["POST"])
+@exige_operador
+def lote_relatorio_completo_enviar(chave: str):
+    """Manda o relatório pronto para os grupos/contatos escolhidos, pelo WhatsApp da
+    empresa (07/12/2026). Ver `enviar_relatorio.enviar`."""
+    from . import enviar_relatorio, lote_relatorio_completo as rc
+    t = rc.estado(chave)
+    if not t or not t["pronto"]:
+        return {"ok": False, "erro": "Este relatório não existe mais. Gere de novo."}, 404
+    dados = request.get_json(silent=True) or {}
+    try:
+        feito = enviar_relatorio.enviar(t["caminho"], t["nome"], dados.get("destinos") or [],
+                                        legenda=dados.get("legenda") or "",
+                                        quem=auth.nome_atual() or "")
+    except ValueError as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Relatório completo: falhou o envio pelo WhatsApp")
+        return {"ok": False, "erro": f"O envio falhou: {e}"}, 500
+    return {"ok": True, **feito}
 
 
 @bp.route("/lote/relatorio-completo/<chave>/arquivo")
@@ -8924,9 +9194,16 @@ def enviar_comprovantes():
         # do que fingir que já está processando.
         tarefas.disparar("comprovantes", disparo=quem or "comprovantes")
 
-    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece "
-             + ("na tela Comprovantes" if do_lote else "aqui embaixo")
-             + "; pode fechar a tela." if aceitos else "")
+    # Quem soltou pela tela de Solicitações ou do Lote pode não ter a tela
+    # Comprovantes (08/12/2026): aí o recado não manda para onde ele não abre.
+    if not do_lote:
+        onde = "aqui embaixo"
+    elif _alcanca("comprovantes"):
+        onde = "na tela Comprovantes"
+    else:
+        onde = "para quem cuida da baixa, na tela Comprovantes"
+    aviso = (f"{aceitos} arquivo(s) na fila. O resultado aparece {onde}; "
+             "pode fechar a tela." if aceitos else "")
     if recusados:
         aviso = (aviso + " " if aviso else "") + " ".join(recusados)
     return _voltar(aviso)

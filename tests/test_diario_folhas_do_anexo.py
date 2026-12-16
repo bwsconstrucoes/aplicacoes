@@ -96,3 +96,76 @@ def test_cinco_misturadas_saem_quatro_mais_uma():
 
 def test_sem_foto_nenhuma_nao_sai_folha_de_anexo():
     assert folhas_do_anexo([]) == []
+
+
+# ---------------------------------------------------------------------------
+# ENCOLHER A FOTO SEM DECODIFICAR O QUE SERÁ JOGADO FORA (15/12/2026)
+#
+# A tela de Saúde do dono mostrou `pagina_diario_papel` levando **44,6 s em
+# média** (pior 73,3 s). O peso está nas FOTOS: a folha lê cada original em
+# tamanho cheio e encolhe uma a uma.
+#
+# `draft` avisa ao leitor de JPEG o tamanho que queremos, e ele decodifica
+# direto em 1/2, 1/4 ou 1/8. MEDIDO com foto de celular de 4,4 MB e os
+# ajustes reais do papel: **188 ms → 84 ms por foto**, arquivo final do mesmo
+# tamanho. Numa folha de 60 fotos, 11,7 s viram 4,9 s.
+# ---------------------------------------------------------------------------
+def test_a_foto_encolhe_para_o_lado_do_papel():
+    import io as _io
+
+    from PIL import Image
+
+    from app.apps.erp.core import diario_fotos as fotos
+
+    b = _io.BytesIO()
+    Image.new("RGB", (4032, 3024), (120, 80, 40)).save(b, "JPEG", quality=92)
+    menor, mime, em_pe = fotos._menor(b.getvalue(), "image/jpeg")
+    saida = Image.open(_io.BytesIO(menor))
+    assert max(saida.size) == fotos.LADO_NO_PAPEL, (
+        "o draft não pode deixar a foto maior nem menor que o lado do papel")
+    assert mime == "image/jpeg"
+    assert em_pe is False
+    assert len(menor) < len(b.getvalue())
+
+
+def test_o_draft_nao_confunde_foto_em_pe_com_deitada():
+    """⚠️ O `em_pe` decide quantas fotos cabem na folha. Se o draft mexesse na
+    proporção, a folha montaria errado — e isso não daria erro nenhum."""
+    import io as _io
+
+    from PIL import Image
+
+    from app.apps.erp.core import diario_fotos as fotos
+
+    for larg, alt, esperado in ((4032, 3024, False), (3024, 4032, True)):
+        b = _io.BytesIO()
+        Image.new("RGB", (larg, alt), (10, 90, 160)).save(b, "JPEG", quality=92)
+        menor, _, em_pe = fotos._menor(b.getvalue(), "image/jpeg")
+        assert em_pe is esperado, f"{larg}x{alt} saiu com em_pe={em_pe}"
+        saida = Image.open(_io.BytesIO(menor))
+        assert (saida.height > saida.width) is esperado
+
+
+def test_formato_sem_draft_continua_funcionando():
+    """PNG não aceita o pedido ao decodificador. Não pode estourar por isso."""
+    import io as _io
+
+    from PIL import Image
+
+    from app.apps.erp.core import diario_fotos as fotos
+
+    b = _io.BytesIO()
+    Image.new("RGB", (2000, 1500), (200, 30, 30)).save(b, "PNG")
+    menor, mime, em_pe = fotos._menor(b.getvalue(), "image/png")
+    assert max(Image.open(_io.BytesIO(menor)).size) == fotos.LADO_NO_PAPEL
+    assert em_pe is False
+
+
+def test_foto_quebrada_nao_derruba_a_folha():
+    """Diário que não imprime porque uma imagem está corrompida é pior que
+    diário com cinco fotos em vez de seis."""
+    from app.apps.erp.core import diario_fotos as fotos
+
+    lixo = b"isto nao e uma imagem"
+    menor, mime, em_pe = fotos._menor(lixo, "image/jpeg")
+    assert menor == lixo and mime == "image/jpeg" and em_pe is None

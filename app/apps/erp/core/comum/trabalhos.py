@@ -420,6 +420,26 @@ def agente_ponto_ajustes(s: Session, parametros: dict[str, Any], andamento) -> d
     return {k: v for k, v in r.items() if k != "itens"}
 
 
+def avisar_baixas(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
+    """Os avisos de "foi pago" das baixas da tela Comprovantes e extrato
+    (16/12/2026). Fora do clique: trinta comprovantes são trinta mensagens, e
+    a pessoa não precisa esperar o envio de cada uma para ver o resultado."""
+    from app.apps.erp.core.notificacoes import avisar_baixa
+    ids = [int(i) for i in (parametros.get("pagamento_ids") or [])]
+    enviados = falhas = 0
+    for n, pid in enumerate(ids, start=1):
+        andamento(n, len(ids), f"Avisando a baixa {n} de {len(ids)}")
+        try:
+            r = avisar_baixa(s, pid)
+            s.commit()
+            enviados += 1 if r.get("ok") else 0
+        except Exception as e:  # noqa: BLE001 — um aviso que falha não para os outros
+            s.rollback()
+            falhas += 1
+            logger.warning("ERP/aviso: baixa %s não avisada (%s)", pid, e)
+    return {"avisos": enviados, "falhas": falhas}
+
+
 def registrar_todos() -> None:
     """Liga os executores à fila. Chamado uma vez, no import das rotas."""
     tarefas.registrar("agente_dp_dia", agente_dp_dia)
@@ -427,6 +447,10 @@ def registrar_todos() -> None:
     tarefas.registrar("agente_ponto_ajustes", agente_ponto_ajustes)
     from app.apps.erp.core import agente_dp
     tarefas.registrar_relogio(agente_dp.tique_do_relogio)
+    # 12/12/2026: a sincronia OMIE → ERP da conta piloto, todo dia às 6h40.
+    from app.apps.erp.core.titulos import sincronia_omie
+    tarefas.registrar("sincronia_omie", sincronia_omie.tarefa)
+    tarefas.registrar_relogio(sincronia_omie.tique_do_relogio)
     tarefas.registrar("importar_pipefy", importar_pipefy)
     tarefas.registrar("importar_cadastro_pipefy", importar_cadastro_pipefy)
     tarefas.registrar("importar_cadastro_planilha", importar_cadastro_planilha)
@@ -434,5 +458,6 @@ def registrar_todos() -> None:
     tarefas.registrar("emitir_nota", emitir_nota)
     tarefas.registrar("texto_dos_documentos", texto_dos_documentos)
     tarefas.registrar("equalizar_fornecedores", equalizar_fornecedores)
+    tarefas.registrar("avisar_baixas", avisar_baixas)
     # Emitir duas vezes cria duas notas de verdade na prefeitura.
     tarefas.registrar_sem_repeticao("emitir_nota")

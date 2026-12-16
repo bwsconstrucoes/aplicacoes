@@ -1,0 +1,300 @@
+{% extends "erp_base.html" %}
+{#
+  NÚMEROS DO WHATSAPP — a ponte própria (13/12/2026). Rotas em
+  app/apps/mensageria/ponte/tela.py; tudo exige `configurar_mensagens`.
+  "Ver o número" mostra as conversas e mensagens de UM número de cada vez.
+#}
+{% block titulo %}Mensagens — Números do WhatsApp — ERP BWS{% endblock %}
+
+{% block filtros %}
+  <div class="filtros-cab"><h2>Números do WhatsApp</h2></div>
+  <div class="campo"><label for="v-numero">Ver o número</label>
+    <select id="v-numero" data-sem-busca><option value="">Escolha um número…</option></select></div>
+  <div class="campo" style="margin-top:10px"><label for="v-busca">Procurar nas mensagens dele</label>
+    <input id="v-busca" placeholder="trecho do texto, nome ou arquivo" autocomplete="off" data-sem-mascara></div>
+  <button class="btn" id="v-ver" type="button" style="width:100%; margin-top:10px">Ver</button>
+  <hr style="margin:16px 0; border:0; border-top:1px solid var(--borda, #e3e6ea)">
+  <div class="cartao-dica">
+    A <b>ponte</b> conecta números de WhatsApp ao sistema sem o Z-API e sem aba aberta: cada número é
+    pareado <b>uma vez</b> pelo QR Code (como o WhatsApp Web) e fica ligado dentro do servidor.
+  </div>
+  <div class="cartao-dica" style="margin-top:10px">
+    <b>O Z-API continua.</b> O número da empresa segue nele, porque o Make manda mensagens por lá e não
+    conhece a ponte. A ponte é para os <b>outros</b> números (por área, um agente…). Se um dia o número da
+    empresa vier para cá: no Render, <code>ZAPI_BASE_URL</code> com o endereço da ponte e
+    <code>ZAPI_INSTANCE_ID</code> e <code>ZAPI_API_TOKEN</code> do número; voltar é desfazer as três.
+  </div>
+  <div class="cartao-dica" style="margin-top:10px">
+    ⚠️ A ponte, assim como o Z-API, <b>não é oficial do WhatsApp</b>. Mandar muita mensagem em sequência
+    pode fazer o WhatsApp suspender o número.
+  </div>
+{% endblock %}
+
+{% block conteudo %}
+<div id="mensagem"></div>
+<h2>Números do WhatsApp <small>a ponte própria, sem o Z-API</small></h2>
+<div id="p-situacao"></div>
+<div class="tabela-wrap">
+  <div class="tabela-barra"><span class="resumo" id="p-resumo">carregando…</span><span class="espaco"></span>
+    <button class="btn" id="p-novo" type="button">+ Número</button></div>
+  <div class="tabela-rolagem"><div id="p-lista"></div></div>
+</div>
+<div id="p-qr"></div>
+<div id="v-painel" style="display:none">
+  <h2 id="v-titulo">—</h2>
+  <div style="display:grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap:16px; align-items:start">
+    <div class="tabela-wrap"><div class="tabela-barra"><span class="resumo" id="v-conv-resumo"></span></div>
+      <div class="tabela-rolagem" style="max-height:560px; overflow:auto"><div id="v-conversas"></div></div></div>
+    <div class="tabela-wrap"><div class="tabela-barra"><span class="resumo" id="v-msg-resumo"></span>
+      <span class="espaco"></span><button class="link-btn" id="v-todas" type="button" style="display:none">todas as conversas</button></div>
+      <div class="tabela-rolagem" style="max-height:560px; overflow:auto"><div id="v-mensagens"></div></div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const P_SIT = {NOVO: "nunca conectado", AGUARDANDO_QR: "esperando o QR Code", CONECTADO: "conectado",
+               DESCONECTADO: "desconectado", SAIU: "saiu do WhatsApp", BANIDO: "suspenso pelo WhatsApp",
+               ERRO: "com erro"};
+let P_DADOS = null, P_QR_DE = null, P_QR_TIMER = null;
+
+function quando(iso){
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleString("pt-BR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
+}
+
+async function carregarPonte(){
+  try {
+    const d = await api("/erp/api/mensagens/ponte");
+    if (d.nao_instalada) {
+      els("p-situacao").innerHTML = `<div class="aviso alerta">${escapar(d.erro)}</div>`;
+      els("p-resumo").textContent = ""; els("p-lista").innerHTML = ""; els("p-novo").disabled = true;
+      return;
+    }
+    P_DADOS = d;
+    const p = d.ponte;
+    let sit;
+    if (p.ativa && p.biblioteca === false)
+      sit = `<div class="aviso erro">A ponte está ligada, mas a biblioteca do WhatsApp não carregou neste servidor:
+             ${escapar(p.erro_biblioteca)}</div>`;
+    else if (p.ativa)
+      sit = `<div class="aviso ok">A ponte está <b>ativa</b> neste servidor. Endereço para usar no lugar do Z-API:
+             <code>${escapar(p.endereco)}</code></div>`;
+    else if (!p.ligada_no_ambiente)
+      sit = `<div class="aviso alerta">A ponte está <b>desligada</b>. Para ligar, ponha a variável
+             <code>PONTE_WHATSAPP=1</code> no Render; o serviço reinicia e ela sobe sozinha.
+             Dá para cadastrar os números antes.</div>`;
+    else
+      sit = `<div class="aviso alerta">A ponte ainda não está ativa: ${escapar(p.motivo)}.
+             Na publicação isso leva até um minuto.</div>`;
+    els("p-situacao").innerHTML = sit;
+    desenharPonte(d.numeros);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+function desenharPonte(numeros){
+  els("p-resumo").textContent = numeros.length
+    ? `${numeros.length} número(s) · ${numeros.filter(n => n.conectado_agora).length} conectado(s) agora`
+    : "Nenhum número cadastrado ainda.";
+  const sel = els("v-numero"), atual = sel.value;
+  sel.innerHTML = '<option value="">Escolha um número…</option>' + numeros.map(n =>
+    `<option value="${n.id}">${escapar(n.apelido)}${n.area ? " — " + escapar(n.area) : ""}</option>`).join("");
+  sel.value = atual;
+  if (!numeros.length) { els("p-lista").innerHTML = ""; return; }
+  numeros = [...numeros].sort((a, b) => (a.area || "~").localeCompare(b.area || "~") || a.id - b.id);
+  const linhas = numeros.map(n => {
+    const sit = n.conectado_agora ? "conectado" : (P_SIT[n.situacao] || n.situacao);
+    const cor = n.conectado_agora ? "#1a7f37" : (["BANIDO", "ERRO", "SAIU"].includes(n.situacao) ? "#c62828" : "#9a6700");
+    const acoes = [];
+    if (!n.conectado_agora) acoes.push(`<button class="link-btn" onclick="conectarNumero(${n.id})">${n.pareado ? "religar" : "conectar (QR Code)"}</button>`);
+    if (n.conectado_agora) acoes.push(`<button class="link-btn" onclick="testarNumero(${n.id})">testar</button>`);
+    acoes.push(`<button class="link-btn" onclick="editarNumero(${n.id})">editar</button>`);
+    if (n.conexao_viva) acoes.push(`<button class="link-btn" onclick="desligarNumero(${n.id})">desligar</button>`);
+    if (n.pareado) acoes.push(`<button class="link-btn" onclick="sairNumero(${n.id})">desconectar do WhatsApp</button>`);
+    acoes.push(`<button class="link-btn" onclick="novoToken(${n.id})">nova senha</button>`);
+    acoes.push(`<button class="link-btn" onclick="apagarNumero(${n.id})">apagar</button>`);
+    return `<tr>
+      <td><b>${escapar(n.apelido)}</b>${n.area ? ` <small>· ${escapar(n.area)}</small>` : ""}<br><small>instância ${escapar(n.instancia)}</small></td>
+      <td>${n.telefone ? escapar(n.telefone) : "—"}${n.nome_no_whatsapp ? `<br><small>${escapar(n.nome_no_whatsapp)}</small>` : ""}</td>
+      <td><b style="color:${cor}">● ${escapar(sit)}</b>${n.detalhe ? `<br><small>${escapar(n.detalhe)}</small>` : ""}
+          ${n.ligado ? "" : "<br><small>desligado: a ponte não conecta este número</small>"}</td>
+      <td>${n.guardar_mensagens ? `${n.mensagens} guardada(s)<br><small>última: ${quando(n.ultima_mensagem_em)}</small>` : "não guarda"}</td>
+      <td>${n.webhook_recebidas ? "repassa as recebidas" : "—"}</td>
+      <td>${acoes.join(" · ")}</td></tr>`;
+  }).join("");
+  els("p-lista").innerHTML = `<table class="tabela"><thead><tr><th>Número</th><th>Telefone</th><th>Situação</th>
+    <th>Mensagens</th><th>Repasse</th><th></th></tr></thead><tbody>${linhas}</tbody></table>`;
+}
+
+function campoArea(valor){
+  const ja = (P_DADOS && P_DADOS.areas || []);
+  return {rotulo: "Para que serve (área)", nome: "area", valor, exemplo: "Financeiro, Suprimentos, Agente, Pessoal…",
+          dica: "Agrupa e filtra os números aqui." + (ja.length ? " Já usadas: " + ja.map(escapar).join(", ") + "." : "")};
+}
+
+// ---------------------------------------------------------------------------
+// VER POR NÚMERO — as conversas e as mensagens de um número de cada vez
+// ---------------------------------------------------------------------------
+let V_CONVERSA = "";
+const V_TIPO = {imagem: "📷 imagem", documento: "📄 documento", audio: "🎤 áudio", video: "🎬 vídeo",
+                figurinha: "figurinha", outro: "(outro tipo)"};
+
+async function verNumero(){
+  const id = els("v-numero").value;
+  if (!id) { els("v-painel").style.display = "none"; return; }
+  const n = (P_DADOS.numeros || []).find(x => String(x.id) === id);
+  els("v-titulo").innerHTML = `${escapar(n ? n.apelido : "")} <small>${n && n.area ? escapar(n.area) + " · " : ""}${n && n.telefone ? escapar(n.telefone) : ""}</small>`;
+  els("v-painel").style.display = "";
+  V_CONVERSA = "";
+  try {
+    const d = await api(`/erp/api/mensagens/ponte/conversas?id=${id}`);
+    els("v-conv-resumo").textContent = d.conversas.length ? `${d.conversas.length} conversa(s)` : "Nenhuma conversa guardada ainda.";
+    els("v-conversas").innerHTML = d.conversas.map(c => `<div class="v-conv" data-c="${escapar(c.conversa)}"
+        style="padding:8px 10px; border-bottom:1px solid var(--borda, #eef0f2); cursor:pointer">
+        <b>${c.eh_grupo ? "👥 " : ""}${escapar(c.nome || c.conversa)}</b>
+        <br><small>${escapar(c.nome ? c.conversa : "")} ${c.mensagens} msg · ${quando(c.ultima)}</small></div>`).join("");
+    document.querySelectorAll(".v-conv").forEach(el => el.addEventListener("click", () => {
+      V_CONVERSA = el.dataset.c; carregarMensagens();
+    }));
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+  carregarMensagens();
+}
+
+async function carregarMensagens(){
+  const id = els("v-numero").value;
+  if (!id) return;
+  const q = new URLSearchParams({id});
+  if (V_CONVERSA) q.set("conversa", V_CONVERSA);
+  const busca = els("v-busca").value.trim();
+  if (busca) q.set("busca", busca);
+  document.querySelectorAll(".v-conv").forEach(el =>
+    el.style.background = el.dataset.c === V_CONVERSA ? "var(--fundo-2, #f4f6f8)" : "");
+  els("v-todas").style.display = V_CONVERSA ? "" : "none";
+  try {
+    const d = await api(`/erp/api/mensagens/ponte/mensagens?${q}`);
+    els("v-msg-resumo").textContent = (V_CONVERSA ? "Nesta conversa" : "Todas as conversas")
+      + (busca ? ` · com “${busca}”` : "") + ` · ${d.mensagens.length} mensagem(ns)` + (d.mensagens.length >= 200 ? " (as 200 mais recentes)" : "");
+    els("v-mensagens").innerHTML = d.mensagens.length ? d.mensagens.map(m => `
+      <div style="padding:8px 10px; border-bottom:1px solid var(--borda, #eef0f2); ${m.de_mim ? "background:#f1f8f2" : ""}">
+        <small>${quando(m.momento)} · ${m.de_mim ? "<b>enviada</b>" : escapar(m.remetente_nome || m.remetente)}
+          ${V_CONVERSA ? "" : " · em " + escapar(m.conversa)}</small><br>
+        ${m.tipo !== "texto" ? `<small>${escapar(V_TIPO[m.tipo] || m.tipo)}${m.nome_arquivo ? " " + escapar(m.nome_arquivo) : ""}</small><br>` : ""}
+        <span style="white-space:pre-wrap">${escapar(m.texto)}</span></div>`).join("")
+      : `<p style="padding:10px">Nada por aqui.</p>`;
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+function mostrarSenha(titulo, r){
+  els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>${escapar(titulo)}</h3></div>
+    <div class="aviso alerta" style="margin-top:0">Anote a senha agora: ela <b>não aparece de novo</b>. Se perder, gere outra
+      (a anterior deixa de valer).</div>
+    <table class="tabela"><tbody>
+      <tr><td>Endereço (<code>ZAPI_BASE_URL</code>)</td><td><code>${escapar(r.endereco)}</code></td></tr>
+      <tr><td>Instância (<code>ZAPI_INSTANCE_ID</code>)</td><td><code>${escapar(r.instancia)}</code></td></tr>
+      <tr><td>Senha (<code>ZAPI_API_TOKEN</code>)</td><td><code>${escapar(r.token)}</code></td></tr>
+    </tbody></table></div>`;
+}
+
+async function novoNumero(){
+  const r = await perguntar({titulo: "Novo número do WhatsApp", textoOk: "Cadastrar", campos: [
+    {rotulo: "Nome do número", nome: "apelido", obrigatorio: true, exemplo: "BWS, Marcelo pessoal…",
+     dica: "Só para reconhecer aqui. O telefone vem sozinho quando o número for conectado."},
+    campoArea("")]});
+  if (!r) return;
+  try {
+    const d = await api("/erp/api/mensagens/ponte/numero", {method: "POST", body: JSON.stringify(r)});
+    mostrarSenha(`“${d.numero.apelido}” cadastrado`, {...d, instancia: d.numero.instancia});
+    carregarPonte();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+function pararQr(){ if (P_QR_TIMER) clearInterval(P_QR_TIMER); P_QR_TIMER = null; P_QR_DE = null; }
+
+async function olharQr(){
+  if (!P_QR_DE) return;
+  try {
+    const d = await api(`/erp/api/mensagens/ponte/qr?id=${P_QR_DE}`);
+    if (d.conectado) {
+      els("p-qr").innerHTML = `<div class="aviso ok">Conectado. Pode fechar o celular.</div>`;
+      pararQr(); carregarPonte(); return;
+    }
+    els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Leia o QR Code com o celular do número</h3></div>
+      <div class="cartao-dica" style="margin-top:0">No celular: WhatsApp › Configurações › <b>Aparelhos conectados</b> ›
+        Conectar um aparelho. O código troca sozinho a cada ~20 segundos.</div>
+      ${d.qr ? `<img src="${d.qr}" alt="QR Code" style="width:280px;height:280px;image-rendering:pixelated">`
+             : `<p>gerando o QR Code…</p>`}
+      <div><button class="link-btn" onclick="pararQr(); els('p-qr').innerHTML=''">fechar</button></div></div>`;
+  } catch (e) { aviso("mensagem", e.message, "erro"); pararQr(); }
+}
+
+async function conectarNumero(id){
+  try {
+    await api("/erp/api/mensagens/ponte/conectar", {method: "POST", body: JSON.stringify({id})});
+    pararQr(); P_QR_DE = id; olharQr(); P_QR_TIMER = setInterval(olharQr, 3000);
+    setTimeout(carregarPonte, 4000);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function editarNumero(id){
+  const n = P_DADOS.numeros.find(x => x.id === id);
+  const r = await perguntar({titulo: "Editar " + n.apelido, textoOk: "Gravar", campos: [
+    {rotulo: "Nome do número", nome: "apelido", valor: n.apelido, obrigatorio: true},
+    campoArea(n.area || ""),
+    {rotulo: "Guardar as mensagens", nome: "guardar_mensagens", tipo: "select", valor: n.guardar_mensagens ? "1" : "0",
+     opcoes: [{valor: "1", rotulo: "Sim — guarda o que chega e o que sai"}, {valor: "0", rotulo: "Não guardar"}]},
+    {rotulo: "Repassar as recebidas para", nome: "webhook_recebidas", valor: n.webhook_recebidas || "",
+     exemplo: "https://…/api/chatbot/webhook?secret=…",
+     dica: "Opcional. Cada mensagem recebida é enviada a este endereço no formato do Z-API — é o que o chatbot do "
+         + "contracheque usa. Vazio: não repassa."}]});
+  if (!r) return;
+  try {
+    await api("/erp/api/mensagens/ponte/alterar", {method: "POST", body: JSON.stringify({...r, id})});
+    carregarPonte();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function testarNumero(id){
+  const r = await perguntar({titulo: "Mandar um teste", textoOk: "Mandar", campos: [
+    {rotulo: "Para o telefone", nome: "telefone", obrigatorio: true, exemplo: "(85) 99999-0000"},
+    {rotulo: "Texto", nome: "texto", valor: "Teste da ponte do WhatsApp do sistema BWS."}]});
+  if (!r) return;
+  try {
+    await api("/erp/api/mensagens/ponte/teste", {method: "POST", body: JSON.stringify({...r, id})});
+    aviso("mensagem", "Teste enviado. Confira se chegou.", "ok");
+    carregarPonte();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function acaoSimples(url, id, pergunta){
+  if (pergunta && !confirm(pergunta)) return;
+  try {
+    await api(url, {method: "POST", body: JSON.stringify({id})});
+    pararQr(); els("p-qr").innerHTML = ""; carregarPonte();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+const desligarNumero = id => acaoSimples("/erp/api/mensagens/ponte/desligar", id,
+  "Desligar este número na ponte? Ele continua pareado; para voltar, é só religar (sem QR Code).");
+const sairNumero = id => acaoSimples("/erp/api/mensagens/ponte/sair", id,
+  "Desconectar do WhatsApp? O aparelho some de “Aparelhos conectados” no celular e, para voltar, será preciso ler o QR Code de novo.");
+const apagarNumero = id => acaoSimples("/erp/api/mensagens/ponte/apagar", id,
+  "Apagar este número da ponte? Ele é desconectado do WhatsApp e as mensagens guardadas dele são apagadas. Não tem volta.");
+
+async function novoToken(id){
+  if (!confirm("Gerar uma senha nova? A atual deixa de valer na hora — quem usa este número (o Render) precisa da nova.")) return;
+  try {
+    const d = await api("/erp/api/mensagens/ponte/token", {method: "POST", body: JSON.stringify({id})});
+    mostrarSenha("Senha nova", d);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+els("p-novo").addEventListener("click", novoNumero);
+els("v-ver").addEventListener("click", verNumero);
+els("v-numero").addEventListener("change", verNumero);
+els("v-busca").addEventListener("keydown", e => { if (e.key === "Enter") carregarMensagens(); });
+els("v-todas").addEventListener("click", () => { V_CONVERSA = ""; carregarMensagens(); });
+carregarPonte();
+setInterval(() => { if (!P_QR_TIMER) carregarPonte(); }, 30000);
+</script>
+{% endblock %}

@@ -7,68 +7,228 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
-## ⚠️ PENDENTE AGORA — um teste desta área está VERMELHO na `main` (03/12/2026)
+## 16/12/2026 — o iPhone CONECTOU; o envio falhava com "no LID found"
 
-**Recado deixado pelo chat da Emissão de NFS-e, a pedido do dono.** Encontrei
-isto ao rodar a suíte inteira antes de publicar, e **não mexi em nada daqui** —
-área de outro chat. O dono pediu, com estas palavras: *"avisa o chat da
-mensageria sobre esse teste falhando"*.
+Na segunda tentativa (três dias depois da recusa), o número pessoal do dono
+**pareou**. O castigo do WhatsApp tinha passado; nada mudou no motor.
 
-**O teste:**
+O teste de envio falhou: `recipient is not on WhatsApp: no LID found for
+5585988429542`. **Causa:** linha antiga está registrada no WhatsApp SEM o nono
+dígito (558588429542). O Z-API corrige isso sozinho; a ponte mandava a grafia
+discada. **Conserto:** antes de enviar a um telefone, a ponte pergunta ao
+WhatsApp "está aí?" pelas duas grafias de uma vez e usa a registrada. A resposta
+fica guardada na conexão: **uma ida ao WhatsApp por destino novo**, não por
+mensagem (some na renovação do serviço — aí é uma ida de novo por destino).
+A conversa da mensagem enviada é guardada com a grafia registrada, para casar
+com as mensagens recebidas da mesma pessoa.
 
-```
-tests/test_mensageria.py::TestEncaixeNoErp::test_teste_de_envio_valida_canal_e_telefone
-```
+## 13–14/12/2026 — o iPHONE NÃO PAREIA com o motor da ponte; decisão adiada pelo dono
 
-**O que ele cobra, e o que acontece:**
+**Linha do tempo:**
+1. Primeira subida no Render: a ponte não abria a sessão. `pq: unrecognized configuration
+   parameter "pool_max_conns"`: o motor fala com o Postgres pelo `lib/pq`, que repassa ao banco todo
+   parâmetro do endereço. Corrigido e publicado (só o `search_path` ficou). **Sem teto de conexões
+   do motor agora**: quantas ele abre não foi medido.
+2. Com o QR Code aparecendo, o celular (**iPhone**, número **antigo**, um único aparelho conectado)
+   recusou na PRIMEIRA leitura: *"não é possível conectar novos dispositivos no momento, tente mais
+   tarde"*. Não é excesso de tentativas.
 
-```python
-assert c.post("/erp/api/mensagens/teste",
-              json={"canal": "telegram", "telefone": "123"}).status_code == 400
-# AssertionError: assert 500 == 400
-```
+**O que a pesquisa mostrou** (whatsmeow #1199 e #1212; Baileys #2422, #2705, #2737):
+- iPhone recusando este motor é caso conhecido. Mudar como o aparelho se apresenta (Os,
+  PlatformType) e parear por CÓDIGO em vez de QR **foram tentados por quem relatou e não
+  resolveram**. Por isso as duas mudanças que eu tinha proposto (e ele autorizou) **NÃO foram
+  publicadas**: a evidência apareceu antes.
+- O que resolveu para UMA pessoa foi o aperto de mão da conexão igual ao de um navegador
+  (permessage-deflate, cabeçalhos, cookies). Isso fica dentro da peça compilada do motor; a proposta
+  foi recusada pelo autor do whatsmeow. Ninguém além do autor confirmou.
+- O Baileys (motor da Evolution API) tem falhas parecidas, inclusive QR com iPhone. Trocar de motor
+  não resolve.
+- Depois de uma recusa, o WhatsApp segura novas tentativas por um tempo sem prazo conhecido.
 
-**Não é regressão minha, e isso está conferido:** rodei o mesmo teste numa árvore
-limpa em `origin/main`, sem nenhuma alteração da emissão, e ele falha igual. Já
-estava vermelho antes. A suíte inteira, fora este caso, passa (7.678).
+**O que ele já disse que NÃO dá:** mudar esse número para o Z-API, ou para um Android.
 
-**A causa, rastreada até o fim:**
+**As saídas em aberto (ele: "todas as opções são ruins"; "amanhã decidimos"):**
+1. **Esperar uma versão nova da `neonize`/whatsmeow** que resolva o iPhone. Sem prazo. Ofereci
+   conferir semanalmente e avisar. Sem resposta.
+2. **Montar o motor nós mesmos** com a correção do relato #1199. A montagem leva horas, mas cada teste é
+   uma publicação mais uma leitura dele, com espera entre recusas. Pode levar dias, sem garantia, e
+   manutenção nossa para sempre. Ofereci UMA tentativa com a receita mais completa.
+3. **A via oficial (API da Meta)**: o número no WhatsApp Business (existe para iPhone), ligado à API
+   oficial mantendo o app (o "coexistence" de 2025; **não confirmado como está hoje**). Sem risco de
+   bloqueio. Custa por mensagem iniciada pela empresa, exige modelo aprovado e verificação do CNPJ na
+   Meta. **Grupos: incerto.** Pode inviabilizar o "agente nos grupos". Perguntei para que serve o
+   segundo número (atender/avisar pessoas × acompanhar grupos). **Sem resposta: é a pergunta que
+   decide.**
 
-`gestao.py` › `mensagens_api_teste` (linha ~276) chama `_destino_do_teste(canal,
-...)`, que na linha ~240 abre `db.conexao()` para procurar o valor digitado na
-`mensageria.telegram_cadastros` — é a regra de que **ID só vale para o Telegram**.
-Em teste não existe banco, então:
+**Resposta dele (14/12):** *"É o meu número pessoal. E quero fazer um monitoramento completo dele
+com várias vertentes."* Isso **descarta a via oficial** (exige WhatsApp Business e não lê as
+conversas e grupos de um número pessoal) e pede leitura de TUDO, grupos inclusive. Saída nova
+proposta: **um navegador de verdade no servidor abrindo o WhatsApp Web** (o mesmo que a extensão do
+Chrome usa hoje, e que já pareia com o iPhone dele), no lugar do motor `neonize`. Mais pesado
+(memória) e talvez exija serviço separado no Render. Não verificado se o Chromium roda no serviço
+atual.
 
-```
-gestao.py:240  with db.conexao() as conn:
-mensageria/db.py:34  with engine().begin() as conn:
-erp/db/database.py:48  _montar_url() -> RuntimeError (sem DATABASE_URL)
-```
+**Estado agora:** o número deve ficar **desligado** na tela (para a ponte não gerar QR à toa). O
+Z-API, o Make e o resto seguem intactos. A ponte publicada funciona com Android (não testado).
 
-O `RuntimeError` sobe, o `_envolta` registra `Mensagens: erro em
-/erp/api/mensagens/teste` e a rota responde **500** onde o teste espera **400**.
+**Uma lição registrada:** ele perguntou por que a tela mostra "ZAPI_BASE_URL / ZAPI_INSTANCE_ID" se
+não é o Z-API, e eu mudei a tela sem ele pedir. Ele: *"Eu não pedi para mudar nada, eu só fiz
+perguntar."* Desfeito antes de publicar. **Pergunta se responde; não se transforma em obra.**
 
-**O teste dubla `mdb.disponivel` mas NÃO dubla `mdb.conexao`** — diferente do
-vizinho dele, `test_...politica`, que faz
-`monkeypatch.setattr(mdb, "conexao", contextlib.nullcontext)`.
+---
 
-**Duas leituras, e a escolha é de quem conhece a área:**
+## 15/12/2026 — (feito pelo chat do Ponto) tipo novo no catálogo: "Batida de quem está de atestado"
 
-1. **É o teste que está desatualizado.** Ele foi escrito quando essa rota não
-   consultava banco; passou a consultar, e o dublê não acompanhou. Conserto:
-   dublar a consulta (atenção: `nullcontext` sozinho não basta, porque
-   `db.um(conn, ...)` ainda vai receber `None`).
-2. **É a rota que devolve o erro errado.** `"123"` não é telefone com DDD em
-   nenhuma hipótese — dá para recusar pelo FORMATO antes de encostar no banco, e
-   aí o banco só é consultado quando o valor pode mesmo ser um ID de Telegram.
-   Isso também melhora produção: hoje, se o banco estiver fora, quem digita
-   errado recebe "erro interno" em vez de "informe o telefone com DDD".
+Só uma entrada no `CATALOGO` (`ponto.batida_em_abono`, política WhatsApp): o aviso ao responsável da obra e ao DP
+quando alguém de atestado bate o ponto. Nada mais da mensageria mudou. Detalhes em `app/apps/ponto/HISTORICO.md`,
+15/12/2026.
 
-**A segunda me parece a melhor**, porque conserta teste e produção de uma vez —
-mas não é minha decisão e eu não a tomei.
+## 13/12/2026 (tarde) — o Z-API FICA; a ponte é para os OUTROS números, um por área; ver por número
 
-**Em produção isto provavelmente não aparece**, porque o banco está de pé e a
-consulta funciona. O que está quebrado é a rede de proteção, não o serviço.
+**O que ele decidiu, com as palavras dele:**
+- *"Inicialmente vou trabalhar um segundo número. Não é o número que eu trabalho no ZAPI."*
+- **O Z-API não sai agora:** *"tem mensagens que eu mando utilizando o make.com. E o make.com, ele
+  não sabe dessa solução do ERP. Então, eu não posso simplesmente desligar."* → `ZAPI_BASE_URL`
+  NÃO deve ser posta no Render enquanto o Make mandar pelo Z-API. A troca continua pronta para o dia
+  em que o Make sair.
+- **Um número por área:** *"o número do financeiro, o número do suprimento e etc"*, cada um com as
+  suas automações e rotinas.
+- **Ver por número:** *"eu tenho que cadastrar um número e definir qual é o número que eu quero
+  analisar, até para poder ver."*
+- **Ideia para depois, ainda não pedida como obra:** um número "agente" nos grupos, que acompanha o
+  que chega e responde quem pede uma informação. Não é o do Telegram nem o do contracheque.
+
+**O que foi feito em seguida:** cada número ganhou uma **área** (texto livre: Financeiro,
+Suprimentos, Agente, Pessoal…), e a aba ganhou **"Ver o número"**: as conversas daquele número
+(com o nome do grupo, buscado no WhatsApp no máximo a cada 10 min) e as mensagens, por conversa ou
+todas, com busca por trecho, nome ou arquivo. Um número de cada vez, nunca todos misturados.
+
+**O que NÃO foi feito, e por quê:** fazer as mensagens automáticas do ERP saírem por um número
+escolhido (hoje tudo que o ERP manda sai pelo Z-API). Isso é escolher, para cada tipo de mensagem
+da tela "Tipos e canais", POR QUAL número ele sai — decisão dele, tipo a tipo. O Painel e Enviadas
+da mensageria só ganham filtro por número quando isso existir.
+
+**A migração virou 147:** o Financeiro publicou a 146 na `main` no mesmo dia.
+
+**PUBLICADA em 13/12/2026**, com o "pode" dele ("não tem nada rodando"). Suíte inteira com banco de
+verdade antes de juntar: RC=0. **Pendente AGORA, com ele:** apertar "Aplicar atualizações do banco"
+(147), pôr `PONTE_WHATSAPP=1` no Render, cadastrar o segundo número com a área e ler o QR Code. A
+primeira conexão real é a prova que falta — conferir se a tela mostra "conectado", mandar um teste
+pela tela e ver uma mensagem recebida aparecer em "Ver o número".
+
+---
+
+## 13/12/2026 — A PONTE PRÓPRIA DO WHATSAPP: números conectados sem o Z-API (em ramo, não publicada)
+
+**O pedido, com as palavras dele:** *"eu gostaria que essa ponte fosse construída
+e hospedada na própria conta de aplicações (…) prevendo que eu possa adicionar
+novos números, e inclusive me livrando do Z-API, que é um custo a menos."* E no
+meio do trabalho: *"lembrando que a gente precisaria também permitir o envio de
+mensagens, né? Mensagens, imagens, etc."*
+
+**De onde veio:** ele usa o WhatsApp pessoal pelos chats do Claude através da
+extensão do Chrome, e só cabe uma aba do WhatsApp aberta. Quer os chats
+acessando o WhatsApp sem aba, organizar contatos e grupos por assunto, e mais
+adiante um vigia que avise de mensagens importantes. A conversa antes do pedido
+desenhou três peças: **ponte** (esta entrega), **conector para os chats** e
+**vigia**. As duas últimas não foram feitas.
+
+**O que ficou pronto:** a ponte, descrita no `README.md` (seção "A ponte do
+WhatsApp"). Em uma frase: números pareados pelo QR Code na tela ERP › Mensagens
+› Números do WhatsApp, conectados dentro do serviço, com um endereço que imita
+os caminhos do Z-API — texto, imagem, documento, áudio e vídeo.
+
+**A descoberta que encolheu a troca:** o sistema inteiro usa só QUATRO caminhos
+do Z-API (`send-text`, `send-image`, `send-document`, `chats`; o `status` também
+foi feito). Com a ponte respondendo igual, largar o Z-API é trocar três
+variáveis no Render, e voltar é desfazer as três. Os cinco arquivos que tinham
+o endereço `api.z-api.io` escrito à mão (notificador, chatbot, baixa Bradesco,
+ValidaSP, emissão de NFS-e) passaram a perguntar a `app/apps/zapi_base.py`.
+**Sem a variável `ZAPI_BASE_URL`, o endereço é idêntico ao de antes** (há teste).
+
+**Pendente AGORA (tudo depende dele):**
+1. Publicar (o "pode" dele) e apertar "Aplicar atualizações do banco" (147).
+2. `PONTE_WHATSAPP=1` no Render.
+3. Cadastrar um número de TESTE primeiro (não o pessoal, não o da BWS), parear,
+   e mandar texto, imagem e PDF pela tela e pelo endereço. **Nada disso foi
+   visto funcionando com WhatsApp de verdade**: a máquina do chat não alcança
+   o WhatsApp.
+4. Só então decidir se o número da BWS sai do Z-API (as três variáveis) e se o
+   pessoal entra.
+
+**Decisões tomadas sem perguntar (padrão sensato, ele pode trocar):**
+- a tela exige `configurar_mensagens` até para abrir (o pessoal dele passa ali);
+- as mensagens são guardadas por padrão (desliga por número), sem faxina ainda;
+- a biblioteca é a `neonize` 0.12.4, fixa no `requirements.txt` (dependência
+  nova, avisada a ele nesta entrega);
+- com a ponte, as credenciais que o Make manda no corpo são ignoradas.
+
+**O que fica para a próxima, na ordem combinada:** o conector para os chats do
+Claude (ler conversas por assunto, mandar com confirmação) e o vigia (regras e
+aviso pelo Telegram). A organização "por assunto" vai morar no sistema, porque
+WhatsApp comum não tem etiqueta.
+
+---
+
+## 10/12/2026 — cópias para o grupo "uns chegam, outros não": três causas, consertadas
+
+Ele: *"no grupo que a gente criou (…) não chega tudo. Uns chegam, outros não
+chegam."* E nada aparecia em Enviadas para os que não chegavam.
+
+1. **A cópia morria junto com o processo.** A baixa pela tela de Comprovantes
+   do Análise de SPs roda em `analisesps/executar_sync.py`, um processo
+   separado que ENCERRA ao fim do lote. A cópia saía numa thread de fundo
+   ("para não atrasar a baixa") e morria com ele, antes de registrar qualquer
+   coisa. Chegavam as do meio do lote, sumiam as do fim. **Conserto:** a cópia
+   sai NA HORA, dentro da baixa (`encaminhar` deixou de usar thread). Custo:
+   alguns segundos por destinatário, a mesma espera do aviso a quem pediu a SP.
+2. **SP paga em mais de um comprovante** (parcelas): a trava contra repetição
+   era por SP, e o segundo comprovante nunca era copiado. **Conserto:** a
+   trava passou a ser por SP + impressão digital do PDF (`comprovante=`).
+   O mesmo PDF processado de novo continua não repetindo.
+3. **Centro de custo que não vira obra** ficava sem cópia e sem rastro.
+   **Conserto:** fica anotado (os 40 mais recentes, no parâmetro
+   `comprovantes.sem_obra`) e aparece na aba Encaminhar comprovantes, em
+   "Centros de custo que não viraram obra". Se lá aparecer o centro de uma obra
+   que tem grupo, o código da obra no ERP está diferente.
+
+De passagem: um destinatário com erro não impede mais os outros (cada envio
+tem a própria proteção).
+
+**Não verificado com uma baixa real.** A prova é o próximo lote: os
+comprovantes do FIM do lote também têm de chegar ao grupo.
+
+## 09/12/2026 — quem pede a SP não recebia a "Informação de Pagamento"; e o teste vermelho resolvido
+
+**O relato:** um colaborador *"recebe msg do telegram, mas não recebe a
+informação de pagamento das SPs"*.
+
+**A causa, que vale para TODOS e não só para ele:** a tela de Comprovantes do
+Análise de SPs faz a baixa com `enviar_whatsapp: False` desde 13/09/2026. O
+motivo escrito era "mandar mensagem para fornecedor é efeito para fora da
+empresa", e a premissa estava errada: a "Informação de Pagamento" vai para
+QUEM PEDIU A SP ("Responsável pela Solicitação" do card) e para o requerente,
+gente da BWS. Com a baixa feita por essa tela, ninguém era avisado, nem pelo
+Telegram, que é o espelho dentro do mesmo envio.
+
+**Conserto:** a opção passou a `True` em `analisesps/comprovantes.py` (outra
+área, registrado no histórico dela). O canal é o de sempre da baixa: Telegram;
+o WhatsApp só se `NOTIFICAR_WHATSAPP` estiver ligada no Render (hoje está `0`).
+Não foi verificado com uma baixa real.
+
+**Ficou de fora, e é custo (relatado ao dono, não mexido, porque é da área
+BaixaBradesco):** quando quem pediu NÃO tem Telegram, a falha vai para a fila
+de novas tentativas da baixa, que mora numa PLANILHA do Google. São uma linha
+escrita e até 5 novas tentativas, cada uma atualizando a planilha. Falta de
+cadastro no Telegram não se resolve tentando de novo; é cota do Google gasta à
+toa. A fila já teve 1.943 linhas (08/10/2026).
+
+**O teste vermelho de 03/12** (recado do chat da Emissão de NFS-e):
+`test_teste_de_envio_valida_canal_e_telefone`. Fiz a leitura 2 sugerida por
+ele: menos de 5 algarismos não é telefone nem ID de Telegram, então a rota
+recusa pelo FORMATO antes de consultar o banco. Conserta o teste (que dependia
+da ordem da suíte) e a produção (banco fora + valor errado dava "erro
+interno").
 
 ---
 
@@ -170,9 +330,10 @@ comum do ERP).
    como ele pediu. Falta ELE apertar **"Aplicar atualizações do banco"** (135).
 2. Cadastrar os grupos e usar **testar** em cada um.
 3. Ele aumentar o teto do WhatsApp (Tipos e canais).
-4. **Não verificado com envio real:** o PDF por link do Dropbox mandado a um
-   GRUPO pelo Z-API. O texto de teste vai sem PDF. O primeiro comprovante real
-   é a prova.
+4. ✔ **Verificado em produção em 02/12/2026:** depois da correção da fase 6,
+   o dono confirmou "deu certo", ou seja, a cópia do comprovante chegou ao grupo
+   pelo Z-API. A lista "Grupos do número da BWS" também funcionou com o Z-API de
+   verdade (foi por ela que ele cadastrou o grupo).
 5. **Quando a baixa for feita no próprio ERP** (sem Pipefy), ligar a mesma cópia
    ali: a regra é por obra do ERP e serve igual.
 

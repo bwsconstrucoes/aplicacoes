@@ -90,7 +90,7 @@ PLANO_DA_PLANILHA = {
     "Material p/ Combate à Incêndio": "3.1.10",
     "Material p/ Fôrro": "3.1.16",
     "Material p/ Gás": "3.1.24",
-    "Material p/ Limpeza": "3.2.05",
+    "Material p/ Limpeza": "5.1.05",   # 3.2.05 aposentada em 13/12/2026
     "Material para Pintura": "3.1.15",
     "Móveis e Utensílios": "8.1.03",
     "Outros Materiais": "3.1.99",

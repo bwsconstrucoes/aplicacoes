@@ -61,7 +61,7 @@ def test_a_baixa_chama_a_copia_com_os_centros_de_custo(monkeypatch):
     bb_core._copiar_comprovante_para_a_obra(plano)
     assert chamadas[0]["sp"] == "1483033813" and chamadas[0]["centros"] == ["ESCALFREDAO"]
     assert chamadas[0]["arquivo_url"].endswith("?dl=1")
-    assert plano.responses["copia_obra"] == "encaminhada para a Mensageria"
+    assert "copia_obra" in plano.responses
 
 
 def test_a_copia_sai_mesmo_sem_telefone_do_responsavel(monkeypatch):

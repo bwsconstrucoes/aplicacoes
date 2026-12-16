@@ -41,6 +41,9 @@ def _png() -> str:
 _FERIADOS_FIXOS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25)}
 
 
+from app.apps.ponto.core.competencias import competencia_do_dia
+
+
 def _segunda_passada() -> dt.date:
     """A segunda-feira da semana passada — ou a de antes, se a semana tem feriado."""
     hoje = dt.date.today()
@@ -281,7 +284,8 @@ def test_migracoes_do_ponto_e_feriados_nacionais(banco, mundo):
                      "014_negativa_avisada.sql", "015_uf_da_planilha.sql",
                      "016_alteracoes_do_pedido.sql", "017_tipos_de_ausencia.sql", "018_nao_bate_ponto.sql",
                      "019_hora_extra_negada.sql", "020_declaracao_por_horas.sql", "021_turno_da_noite.sql", "022_turno_da_noite_primeiro_dia.sql", "023_alcance_liberado.sql", "024_permuta.sql", "025_bate_por_excecao.sql", "026_turno_esticado.sql",
-                     "027_assinatura_do_espelho.sql", "028_termo_do_ponto.sql"]
+                     "027_assinatura_do_espelho.sql", "028_termo_do_ponto.sql",
+                     "029_aviso_batida_em_abono.sql", "030_indices_do_aparelho.sql"]
     assert natal == "Natal"
     assert [s[0] for s in secoes] == ["pon_competencia", "pon_config", "pon_dp", "pon_gestao"]
 
@@ -508,7 +512,14 @@ def test_batida_em_analise_validada_e_rejeitada(app, mundo):
 
 def test_mes_fechado_trava_pedido_e_reabrir_pede_motivo(app, mundo):
     seg = _segunda_passada()
-    comp = seg.strftime("%Y-%m")
+    # ⚠️ BOMBA-RELÓGIO DESARMADA EM 07/12/2026. Era `seg.strftime("%Y-%m")`,
+    # que é o MÊS DO CALENDÁRIO — e a folha não fecha por mês do calendário,
+    # fecha por COMPETÊNCIA: dia depois do corte (25, por padrão) já pertence
+    # à folha do mês seguinte. O teste passou meses certo por sorte, e quebrou
+    # quando "a segunda-feira da semana passada" caiu no dia 30: ele fechava
+    # novembro e pedia ajuste num dia que já era de dezembro, então o pedido
+    # era aceito e a trava parecia quebrada.
+    comp = competencia_do_dia(None, seg).strftime("%Y-%m")
     dp, sup = como(app, mundo["dp"]), como(app, mundo["sup"])
     assert sup.post(f"/erp/api/ponto/competencias/{comp}/fechar").status_code == 403
     assert dp.post(f"/erp/api/ponto/competencias/{comp}/fechar").get_json()["situacao"] == "FECHADA"

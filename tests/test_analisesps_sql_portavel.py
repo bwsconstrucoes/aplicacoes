@@ -507,7 +507,12 @@ def test_o_modulo_nao_depende_de_pandas_nem_de_streamlit():
     # lidas), com teto de 20 mil. Não lê a base de SPs.
     # E a décima, de 11/11/2026: a planilha de CENTROS DE CUSTO para a contabilidade
     # (`centros_de_custo.py`) — as pessoas de UMA folha, ~500, escritas (não lidas).
+    # E a décima primeira, de 09/12/2026: o HISTÓRICO DE PAGAMENTOS em Excel
+    # (`historico_pagamentos.py`) — as linhas do filtro da tela, escritas em modo
+    # `write_only` (a linha vai para o arquivo e sai da memória), com teto de 60 mil
+    # e período de até 12 meses. Não lê a base de SPs.
     LIBERADO_EM = {"beevale.py": {"openpyxl"},
+                   "historico_pagamentos.py": {"openpyxl"},
                    "centros_de_custo.py": {"openpyxl"},
                    "conciliacao_exportar.py": {"openpyxl"},
                    "folha_auxilio.py": {"openpyxl"},

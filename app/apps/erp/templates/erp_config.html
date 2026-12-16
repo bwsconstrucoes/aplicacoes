@@ -29,6 +29,11 @@
      porque é lá que ela morde: sem chave válida, nenhuma senha de e-mail é
      guardada — e até hoje isso só aparecia no momento de salvar. #}
   <a class="subaba" href="#chavesegredos" data-ir="chavesegredos">Chave de segredos</a>
+  {# ⚑ ETAPA EM LOTE (10/12/2026) — ele: "desligar dezenas de colaboradores (…)
+     só mudar a fase, sem processo (…) colar o CPF das pessoas e designar a
+     fase". Fica aqui, e não em Pessoal, porque é ferramenta de ADMINISTRADOR:
+     passa por cima do processo de desligamento. #}
+  <a class="subaba" href="#etapalote" data-ir="etapalote">Etapa em lote</a>
   <a class="subaba" href="#diarias" data-ir="diarias">Diárias</a>
   <a class="subaba" href="#documentos" data-ir="documentos">Tipos de documento</a>
   <a class="subaba" href="#ia" data-ir="ia">Consumo de IA</a>
@@ -304,6 +309,36 @@
   <div id="pix-msg"></div>
 </div>
 
+<div class="cartao" id="bloco-etapa-lote" data-secao="etapalote">
+  <div class="cartao-cab"><h3>Mudar a etapa de várias pessoas</h3>
+    <small>cole os CPFs, escolha a etapa, confira e aplique</small></div>
+  <div class="cartao-dica">
+    <b>Só muda a etapa — não faz o processo.</b> Ir para <b>Desligado</b> por aqui
+    não abre o desligamento: não manda aviso, não pede nada à contabilidade e não
+    grava data de saída. A pessoa sai do ponto e do seguro de vida. Cada mudança
+    fica no histórico da pessoa, com o seu nome e o motivo.
+    <b>Afastado</b> por aqui é para acertar quem já estava afastado no sistema antigo:
+    entra sem tipo e sem data do afastamento. Afastamento novo, faça pela ficha
+    (“Afastar”), que guarda o tipo e confere o retorno.
+  </div>
+  <div class="grade" style="display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-top:10px">
+    <div class="campo"><label>CPFs — um por linha, com ou sem pontuação</label>
+      <textarea id="lote-cpfs" rows="8" data-sem-mascara placeholder="123.456.789-09&#10;98765432100"></textarea></div>
+    <div>
+      <div class="campo"><label>Mudar para a etapa</label>
+        <select id="lote-para" data-sem-busca><option value="">— escolha —</option>
+          {% for valor, rotulo in etapas_lote %}<option value="{{ valor }}">{{ rotulo }}</option>{% endfor %}
+        </select></div>
+      <div class="campo" style="margin-top:8px"><label>Motivo (vai para o histórico)</label>
+        <input id="lote-motivo" placeholder="ex.: deixaram de comparecer em novembro"></div>
+      <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn secundario" type="button" id="btn-lote-previa">Ver o que vai mudar</button>
+        <button class="btn amarelo" type="button" id="btn-lote-aplicar" disabled>Aplicar</button></div>
+    </div>
+  </div>
+  <div id="lote-resultado" style="margin-top:10px"></div>
+</div>
+
 <div class="cartao" id="bloco-zerar" data-secao="manutencao">
   <div class="cartao-cab"><h3>Zerar movimento do ERP</h3>
     <small>para limpar o que foi lançado testando e começar o uso de verdade</small></div>
@@ -514,7 +549,16 @@
         <option value="30">Últimos 30 dias</option>
       </select></div>
     <div><button class="btn secundario" id="btn-sa-atualizar">Atualizar</button></div>
+    {# ⚑ O RELATÓRIO PARA COLAR NUMA CONVERSA (15/12/2026). Pedido dele:
+       *"seria legal se a gente pudesse gerar um relatório dessa tela (…) e
+       colava aqui para você fazer análise de tudo."* Texto puro de propósito —
+       PDF teria de ser aberto e convertido de volta; texto se cola inteiro. #}
+    <div><button class="btn secundario" id="btn-sa-relatorio">Copiar relatório
+      completo</button></div>
+    <div><button class="btn secundario" id="btn-sa-relatorio-abrir">Abrir em
+      outra aba</button></div>
   </div>
+  <div class="cartao-dica" id="sa-relatorio-aviso" hidden></div>
 
   {# O QUE ESTÁ LIGADO. Credencial cadastrada com o nome trocado não dá erro:
      a função simplesmente não acontece, e todo mundo acha que é assim mesmo.
@@ -541,6 +585,41 @@
       <th class="direita">Lentas</th><th class="direita">Erros</th>
       <th class="direita">Tempo total</th></tr></thead>
       <tbody id="sa-rotas"></tbody></table>
+  </div>
+
+  {# ⚑ A MEDIDA QUE FALTAVA (15/12/2026). Ele abriu a tela às 13h47 e viu "4
+     das 20 linhas ocupadas"; parecia tranquilo, mas 13h47 não é o pico de
+     nada. Média de dia esconde a hora que dói. #}
+  <h4 style="margin-top:18px">Hora a hora — onde está o pico</h4>
+  <div class="cartao-dica">A média do dia esconde o aperto: um dia que vai bem
+    de manhã e trava às 17h tem <b>média boa e equipe irritada</b>. A coluna
+    <b>pico de linhas</b> mostra quantas conexões com o banco chegaram a ficar
+    ocupadas ao mesmo tempo naquela hora — é o número que o painel do Render
+    não dá.</div>
+  <div class="tabela-rolagem" style="margin-top:8px; max-height:300px">
+    <table><thead><tr><th>Hora</th><th class="direita">Aberturas</th>
+      <th>Movimento</th><th class="direita">Média</th>
+      <th class="direita">Pior</th><th class="direita">Lentas</th>
+      <th class="direita">Erros</th>
+      <th class="direita">Pico de linhas</th></tr></thead>
+      <tbody id="sa-horas"></tbody></table>
+  </div>
+
+  {# ⚑ AS MESMAS "Top Queries" DO PAINEL DO RENDER, AQUI DENTRO. Foi essa
+     lista que achou as três maiores ineficiências do sistema em 15/12/2026 —
+     nenhuma delas aparecia como tela lenta, porque o tempo estava espalhado
+     em milhares de chamadas rápidas. #}
+  <h4 style="margin-top:18px">As consultas mais pesadas do banco</h4>
+  <div class="cartao-dica">Mostra o <b>sistema inteiro</b>, não só o ERP — o
+    banco é o mesmo do ponto, do painel e do Análise de SPs, e consulta que
+    segura o banco atrapalha todo mundo. Repare na coluna
+    <b>chamadas</b>: consulta de 2 ms chamada um milhão de vezes custa mais
+    que uma de 3 s chamada dez.</div>
+  <div class="tabela-rolagem" style="margin-top:8px; max-height:320px">
+    <table><thead><tr><th class="direita">Tempo total</th>
+      <th class="direita">Chamadas</th><th class="direita">Média</th>
+      <th class="direita">Linhas</th><th>Consulta</th></tr></thead>
+      <tbody id="sa-consultas"></tbody></table>
   </div>
 
   <h4 style="margin-top:18px">O que ocupa o banco</h4>
@@ -640,6 +719,41 @@ function mostrarSecao(chave){
     banco.hidden = false;
   }
 }
+
+// ---------------------------------------------------------------- etapa em lote
+// Prévia primeiro, sempre: o "Aplicar" só acende depois de ver a lista, e
+// qualquer mudança nos CPFs ou na etapa apaga de novo.
+async function etapaEmLote(aplicar){
+  const corpo = {cpfs: els("lote-cpfs").value, para: els("lote-para").value,
+                 motivo: els("lote-motivo").value, aplicar};
+  const saida = els("lote-resultado");
+  if (aplicar && !confirm("Mudar a etapa dessas pessoas agora? Não abre processo de desligamento.")) return;
+  saida.textContent = aplicar ? "aplicando…" : "conferindo…";
+  let r;
+  try {
+    r = await api("/erp/api/config/etapa-em-lote", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+  } catch(e) { saida.innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; return; }
+  const lista = (itens, extra) => itens.map(i => `<li>${escapar(i.nome)} <small class="desc">· ${escapar(documento(i.cpf))}
+      ${i.obra ? "· " + escapar(i.obra) : ""} · hoje: ${escapar(i.de_rotulo)}${extra ? " · " + escapar(extra(i)) : ""}</small></li>`).join("");
+  saida.innerHTML = (aplicar
+      ? `<div class="aviso ok"><b>${r.mudados} pessoa(s) movida(s) para ${escapar(r.para_rotulo)}.</b></div>`
+      : `<div class="cartao-dica"><b>${r.lidos} CPF(s) lidos.</b> ${r.vao.length} vão para
+           <b>${escapar(r.para_rotulo)}</b>. Confira e clique em Aplicar.</div>`)
+    + (r.vao.length && !aplicar ? `<h4>Vão mudar (${r.vao.length})</h4><ul>${lista(r.vao)}</ul>` : "")
+    + (r.ja_estao.length ? `<h4>Já estão em ${escapar(r.para_rotulo)} (${r.ja_estao.length})</h4><ul>${lista(r.ja_estao)}</ul>` : "")
+    + (r.barrados.length ? `<h4 style="color:#A32020">Não mudam (${r.barrados.length})</h4><ul>${lista(r.barrados, i => i.porque)}</ul>` : "")
+    + (r.nao_achados.length ? `<h4 style="color:#A32020">CPF não encontrado (${r.nao_achados.length})</h4>
+        <p class="dados">${r.nao_achados.map(c => escapar(documento(c))).join(" · ")}</p>` : "")
+    + (r.ruins.length ? `<h4 style="color:#A32020">Não parece CPF (${r.ruins.length})</h4>
+        <p class="dados">${r.ruins.map(escapar).join(" · ")}</p>` : "");
+  els("btn-lote-aplicar").disabled = aplicar || !r.vao.length;
+}
+els("btn-lote-previa").addEventListener("click", () => etapaEmLote(false));
+els("btn-lote-aplicar").addEventListener("click", () => etapaEmLote(true));
+["lote-cpfs", "lote-para"].forEach(id => els(id).addEventListener("input", () => {
+  els("btn-lote-aplicar").disabled = true; }));
+els("lote-para").addEventListener("change", () => { els("btn-lote-aplicar").disabled = true; });
 
 window.addEventListener("hashchange", () =>
   mostrarSecao((location.hash || "").replace("#", "")));
@@ -1404,7 +1518,16 @@ els("btn-nova-cat").addEventListener("click", () => formulario("Nova categoria",
 els("btn-nova-conta").addEventListener("click", () => {
   els("dlg-titulo").textContent = "Nova conta da empresa";
   els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
+    {# CONTA DE ACERTO COM O PARCEIRO (migração 149, 14/12/2026): mesma porta,
+       outro tipo. Não é banco — guarda o que o parceiro pagou pela BWS e o que
+       a BWS devolveu a ele. Por isso some o bloco de banco e de Pix. #}
     <div class="form-grade">
+      <div class="campo" style="grid-column:span 2"><label>Tipo de conta</label>
+        <select id="cb-tipo">
+          <option value="BANCARIA">Conta de banco</option>
+          <option value="ACERTO_PARCEIRO">Conta de acerto com o parceiro</option>
+        </select>
+        <div class="dica" id="cb-tipo-dica">A conta onde o dinheiro da empresa está.</div></div>
       <div class="campo" style="grid-column:span 2"><label>Descrição *</label>
         <input id="cb-descricao" placeholder="Bradesco BWS principal"></div>
       {# A EMPRESA DONA é obrigatória desde 22/09/2026 (migração 080). Sem ela
@@ -1418,6 +1541,9 @@ els("btn-nova-conta").addEventListener("click", () => {
         </select>
         <div class="dica">É o CNPJ de onde o dinheiro sai. O sistema usa isso para
           oferecer só as contas certas na hora de pagar.</div></div>
+    </div>
+    <div id="cb-bloco-banco">
+    <div class="form-grade">
       <div class="campo" style="grid-column:span 2"><label>Banco *</label>
         <select id="cb-banco">
           <option value="">escolha o banco…</option>
@@ -1444,8 +1570,20 @@ els("btn-nova-conta").addEventListener("click", () => {
     <div class="cartao-dica">A chave é para <b>copiar e mandar</b> quando pedem os
       dados da empresa — não se paga por aqui. Pode deixar vazia e acrescentar
       depois pelo botão <b>+ Pix</b>.</div>
+    </div>
     <div style="margin-top:14px"><button class="btn" id="cb-salvar">Criar conta</button></div>`;
   comBusca("cb-banco", "escolha o banco…");
+  els("cb-tipo").addEventListener("change", () => {
+    const acerto = els("cb-tipo").value === "ACERTO_PARCEIRO";
+    els("cb-bloco-banco").classList.toggle("oculto", acerto);
+    els("cb-descricao").placeholder = acerto ? "Acerto com Fulano (parceiro da obra X)"
+                                             : "Bradesco BWS principal";
+    els("cb-tipo-dica").innerHTML = acerto
+      ? "Não é banco. Quando o <b>parceiro paga uma conta da BWS</b> do bolso dele, o " +
+        "pagamento sai por aqui; quando a BWS <b>devolve</b>, entra por transferência. " +
+        "O saldo é quanto falta devolver, com o total por obra. Uma conta por parceiro."
+      : "A conta onde o dinheiro da empresa está.";
+  });
   els("cb-salvar").addEventListener("click", async () => {
     const b = els("cb-salvar");
     b.disabled = true;
@@ -1453,6 +1591,7 @@ els("btn-nova-conta").addEventListener("click", () => {
       await api("/erp/api/config/conta", {method:"POST",
         headers:{"Content-Type":"application/json"},
         body: JSON.stringify({
+          tipo: els("cb-tipo").value,
           descricao: els("cb-descricao").value,
           empresa_id: els("cb-empresa").value,
           banco_codigo: els("cb-banco-livre").value.trim() || els("cb-banco").value,
@@ -1576,11 +1715,23 @@ els("busca-cat").addEventListener("input", desenhar);
 els("ver-inativas").addEventListener("change", desenhar);
 
 els("btn-instalar-plano").addEventListener("click", async () => {
+  // A CONTA ANTES DE APLICAR (13/12/2026): quantos títulos cada conta que sai
+  // tem, e quais o dono já mandou remanejar — o "continuar?" é dado sabendo.
+  let previa = [];
+  try { previa = (await api("/erp/api/config/plano/previa")).contas.filter(x => x.ativa); }
+  catch(e) { /* sem a prévia, o aviso geral abaixo continua valendo */ }
+  const vaiRemanejar = previa.filter(x => x.remanejamento_decidido && x.total);
+  const linhasPrevia = previa.map(x => `  ${x.codigo} · ${x.descricao} → ${x.destino || "você decide"}: ` +
+    `${x.total} título(s)` + (x.so_no_rateio ? ` (${x.so_no_rateio} só no rateio)` : "") +
+    (x.total ? (x.remanejamento_decidido ? " — SERÃO REMANEJADOS" : " — fica ativa até você decidir") : " — sem uso, sai"));
   if (!confirm("Grava o plano financeiro padrão da BWS no banco.\n\n" +
-               "Contas que já existem são atualizadas e nenhum título muda de conta.\n" +
-               "Conta que saiu do plano só é desativada se NUNCA tiver sido usada — " +
-               "a que tem lançamento continua funcionando e aparece na lista do que " +
-               "falta remanejar.\n\nContinuar?")) return;
+               "Contas que já existem são atualizadas.\n" +
+               (previa.length ? "Contas que saem do plano:\n" + linhasPrevia.join("\n") + "\n\n" : "") +
+               (vaiRemanejar.length
+                 ? "As marcadas 'SERÃO REMANEJADOS' foram decididas por você: os títulos, o rateio e o " +
+                   "resto vão para a conta de destino, e o histórico guarda a mudança.\n"
+                 : "") +
+               "Conta que saiu do plano sem decisão só é desativada se NUNCA tiver sido usada.\n\nContinuar?")) return;
   const b = els("btn-instalar-plano"); b.disabled = true; b.textContent = "Instalando…";
   try {
     const d = await api("/erp/api/config/plano/instalar", {method:"POST"});
@@ -1589,6 +1740,9 @@ els("btn-instalar-plano").addEventListener("click", async () => {
     let msg = `Plano aplicado: ${r.criadas.length} conta(s) criada(s), ` +
       `${r.atualizadas.length} atualizada(s) — ${r.total_no_plano} no plano.`;
     if (apo.length) msg += ` ${apo.length} conta(s) sem uso foram desativadas.`;
+    const rem = r.remanejadas || [];
+    if (rem.length) msg += ` ${rem.length} conta(s) remanejada(s): ` +
+      rem.map(x => `${x.codigo} → ${x.destino} (${x.total} título(s))`).join("; ") + ".";
     if (pend.length) msg += ` ${pend.length} conta(s) com lançamento precisam ser remanejadas.`;
     aviso("mensagem", msg, pend.length ? "erro" : "ok");
     // A pendência é mostrada em janela própria de propósito: é a única coisa
@@ -1877,7 +2031,16 @@ function desenharContas(){
   if (!alvo) return;
   const lista = CONTAS_PIX.length ? CONTAS_PIX : (DADOS.contas || []).map(c => ({
     ...c, banco_codigo: c.banco, chaves_pix: [], texto_para_copiar: ""}));
-  alvo.innerHTML = lista.map(c => `
+  alvo.innerHTML = lista.map(c => c.tipo === "ACERTO_PARCEIRO" ? `
+    <tr data-conta="${c.id}">
+      <td>${escapar(c.descricao)}</td>
+      <td>${escapar(c.empresa_nome || "")}</td>
+      <td colspan="4" class="desc"><b>Conta de acerto com o parceiro</b>
+        <small>não é banco — o saldo é quanto falta devolver a ele</small></td>
+      <td><span class="selo ${c.ativo?"aprovado":"outro"}">${c.ativo?"Ativa":"Inativa"}</span></td>
+      <td style="white-space:nowrap">
+        <button class="btn secundario" data-acerto="${c.id}">Ver acerto</button></td>
+    </tr>` : `
     <tr data-conta="${c.id}">
       <td>${c.descricao}</td>
       <td>${c.empresa_nome ? escapar(c.empresa_nome)
@@ -1930,6 +2093,44 @@ function desenharContas(){
       CONTAS_PIX = d.contas || CONTAS_PIX;
       desenharContas();
       aviso("pix-msg", "Pronto — a conta agora tem dona.", "ok");
+    } catch(e){ aviso("pix-msg", e.message, "erro"); }
+  }));
+
+  // CONTA DE ACERTO COM O PARCEIRO (migração 149): o extrato que diz quanto
+  // ele pagou pela BWS, quanto já foi devolvido e o que falta — por obra.
+  document.querySelectorAll("[data-acerto]").forEach(b => b.addEventListener("click", async () => {
+    try {
+      const d = await api(`/erp/api/contas/${b.dataset.acerto}/acerto`);
+      const tt = d.totais;
+      els("dlg-titulo").textContent = d.conta.descricao;
+      els("dlg-corpo").innerHTML = `
+        <div class="cartao-dica">${d.conta.parceiro ? `Parceiro: <b>${escapar(d.conta.parceiro)}</b>. ` : ""}
+          O que ele pagou de contas da BWS sai daqui (pagamento normal, com a SP);
+          o que a BWS devolveu entra aqui (transferência da conta do banco para esta).</div>
+        <p>Pago pelo parceiro: <b>${moeda(tt.pago_pelo_parceiro)}</b> ·
+           Devolvido: <b>${moeda(tt.devolvido)}</b> ·
+           <b>${paraNumero(tt.a_devolver) > 0 ? "Falta devolver" :
+                paraNumero(tt.a_devolver) < 0 ? "Devolvido a mais" : "Acerto feito"}:
+           ${moeda(Math.abs(paraNumero(tt.a_devolver)))}</b></p>
+        <h4>Por obra</h4>
+        <table><thead><tr><th>Obra</th><th>Pago pelo parceiro</th><th>Devolvido</th>
+          <th>Falta devolver</th></tr></thead><tbody>${
+          d.por_obra.map(o => `<tr><td>${escapar(o.obra)}</td>
+            <td class="num">${moeda(o.pago_pelo_parceiro)}</td>
+            <td class="num">${moeda(o.devolvido)}</td>
+            <td class="num">${moeda(o.a_devolver)}</td></tr>`).join("")
+          || `<tr><td colspan="4" class="cartao-dica">Nada lançado ainda.</td></tr>`}</tbody></table>
+        <h4>Lançamentos</h4>
+        <table><thead><tr><th>Data</th><th>O quê</th><th>Fornecedor / conta</th>
+          <th>Obra</th><th>Valor</th><th>Saldo</th></tr></thead><tbody>${
+          d.lancamentos.map(l => `<tr><td>${dataBR(l.data)}</td>
+            <td class="desc">${escapar(l.descricao)}<small>${
+              l.tipo === "PAGO_PELO_PARCEIRO" ? "pago pelo parceiro" :
+              l.tipo === "DEVOLVIDO_AO_PARCEIRO" ? "devolvido ao parceiro" : "saída"}</small></td>
+            <td>${escapar(l.contraparte || "")}</td><td>${escapar(l.obra)}</td>
+            <td class="num">${moeda(l.valor)}</td><td class="num">${moeda(l.saldo)}</td></tr>`).join("")
+          || `<tr><td colspan="6" class="cartao-dica">Nada lançado ainda.</td></tr>`}</tbody></table>`;
+      els("dlg").showModal();
     } catch(e){ aviso("pix-msg", e.message, "erro"); }
   }));
 
@@ -2307,6 +2508,10 @@ async function carregarSaude(){
   try {
     const d = await api("/erp/api/saude?dias=" + (els("sa-dias").value || 7));
     const m = d.memoria, t = d.telas, b = d.banco, a = d.anexos;
+    {# ⚑ AS LINHAS COM O BANCO (15/12/2026). "Tudo lento e a máquina
+       tranquila" é fila por linha de banco, não falta de força — e não dava
+       para ver isso sem entrar no painel do Render. #}
+    const c = d.conexoes || {};
 
     const v = d.versao || {};
     els("sa-versao").innerHTML =
@@ -2341,6 +2546,15 @@ async function carregarSaude(){
         <div class="kpi-rotulo">Erros</div>
         <div class="kpi-valor">${t.erros}</div>
         <div class="kpi-sub">telas que falharam</div></div>
+      <div class="kpi estatico ${
+          c.reservadas && c.ocupadas >= c.reservadas * 0.8 ? "vermelho"
+          : c.reservadas && c.ocupadas >= c.reservadas * 0.5 ? "ambar" : "verde"}">
+        <div class="kpi-rotulo">Linhas com o banco</div>
+        <div class="kpi-valor">${c.ocupadas === null || c.ocupadas === undefined
+          ? "—" : c.ocupadas + " de " + (c.reservadas ?? "—")}</div>
+        <div class="kpi-sub">${c.em_uso_no_banco != null && c.teto_do_banco
+          ? c.em_uso_no_banco + " abertas no banco, de " + c.teto_do_banco + " do plano"
+          : "ocupadas agora"}</div></div>
       <div class="kpi estatico roxo"><div class="kpi-rotulo">Banco</div>
         <div class="kpi-valor">${numero(b.total_mb)} MB</div>
         <div class="kpi-sub">${a.mb_no_banco} MB são documentos</div></div>
@@ -2371,6 +2585,44 @@ async function carregarSaude(){
              credencial com o nome trocado</small>` : ""}</td>
       <td><small>${escapar(i.sem_ela)}</small></td></tr>`).join("");
 
+    {# HORA A HORA. A barra é proporcional à hora de mais movimento, para o
+       pico saltar aos olhos sem precisar comparar número por número. #}
+    const h = d.por_hora || {}, hs = h.horas || [];
+    const maiorMov = hs.reduce((a, x) => Math.max(a, x.chamadas), 0) || 1;
+    els("sa-horas").innerHTML = hs.length
+      ? hs.map(x => {
+          const dor = x.media_ms >= (t.limite_lenta_ms || 1500);
+          const apertou = c.reservadas && x.pico_conexoes >= c.reservadas * 0.8;
+          return `<tr${dor ? ' style="background:var(--fundo-alerta,#fff7e6)"' : ""}>
+          <td class="mono">${String(x.hora).padStart(2, "0")}h</td>
+          <td class="direita mono">${x.chamadas}</td>
+          <td><div style="height:8px;border-radius:4px;background:var(--borda);
+              width:${Math.max(2, Math.round(x.chamadas / maiorMov * 100))}%"></div></td>
+          <td class="direita mono">${x.media_ms} ms</td>
+          <td class="direita mono">${x.pior_ms} ms</td>
+          <td class="direita mono">${x.lentas || "—"}</td>
+          <td class="direita mono">${x.erros || "—"}</td>
+          <td class="direita mono"${apertou ? ' style="color:var(--vermelho)"' : ""}>${
+            x.pico_conexoes || "—"}</td></tr>`;
+        }).join("")
+      : `<tr><td colspan="8" class="vazio">Ainda sem medição por hora — ela
+         começa depois de aplicar as atualizações do banco e do primeiro
+         uso.</td></tr>`;
+
+    {# AS CONSULTAS DO BANCO. Sem a extensão, a tabela explica o que fazer em
+       vez de ficar vazia sem motivo. #}
+    const q = d.consultas || {};
+    els("sa-consultas").innerHTML = q.disponivel && (q.consultas || []).length
+      ? q.consultas.map(x => `<tr>
+          <td class="direita mono">${numero(x.segundos)} s</td>
+          <td class="direita mono">${x.chamadas}</td>
+          <td class="direita mono">${numero(x.ms_media)} ms</td>
+          <td class="direita mono">${x.linhas_devolvidas}</td>
+          <td><small class="mono">${escapar(x.consulta)}</small></td></tr>`).join("")
+      : `<tr><td colspan="5" class="vazio">Indisponível: o banco não tem a
+         extensão <b class="mono">pg_stat_statements</b> ligada. Sem ela, as
+         consultas pesadas só aparecem no painel do Render.</td></tr>`;
+
     els("sa-tabelas").innerHTML = b.tabelas.map(x => `<tr>
       <td>${escapar(x.nome)}</td>
       <td class="direita mono">${numero(x.mb)} MB</td>
@@ -2379,6 +2631,52 @@ async function carregarSaude(){
     els("sa-avisos").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`;
   }
 }
+
+{# ⚑ COPIAR O RELATÓRIO. Três caminhos, porque copiar pela área de
+   transferência falha em navegador antigo e fora de HTTPS — e falhar calado
+   num botão de diagnóstico seria irônico demais. #}
+function enderecoDoRelatorio(){
+  return "/erp/api/saude/relatorio?dias=" + (els("sa-dias").value || 7);
+}
+els("btn-sa-relatorio").addEventListener("click", async () => {
+  const aviso = els("sa-relatorio-aviso");
+  const botao = els("btn-sa-relatorio");
+  const antes = botao.textContent;
+  botao.disabled = true; botao.textContent = "Gerando…";
+  try {
+    const r = await fetch(enderecoDoRelatorio(), {credentials: "same-origin"});
+    if (!r.ok) throw new Error("o servidor respondeu " + r.status);
+    const texto = await r.text();
+    let copiou = false;
+    try {
+      await navigator.clipboard.writeText(texto);
+      copiou = true;
+    } catch(e){
+      // Caminho 2: caixa de texto escondida + comando antigo do navegador.
+      const caixa = document.createElement("textarea");
+      caixa.value = texto;
+      caixa.style.position = "fixed"; caixa.style.opacity = "0";
+      document.body.appendChild(caixa);
+      caixa.select();
+      try { copiou = document.execCommand("copy"); } catch(e2){ copiou = false; }
+      caixa.remove();
+    }
+    aviso.hidden = false;
+    aviso.innerHTML = copiou
+      ? `<b>Relatório copiado</b> (${texto.split("\n").length} linhas). É só
+         colar na conversa.`
+      : `Não consegui copiar por aqui. Clique em <b>Abrir em outra aba</b> e
+         copie de lá (Ctrl+A, Ctrl+C).`;
+  } catch(e){
+    aviso.hidden = false;
+    aviso.innerHTML = `Não consegui gerar o relatório: ${escapar(e.message)}`;
+  } finally {
+    botao.disabled = false; botao.textContent = antes;
+  }
+});
+els("btn-sa-relatorio-abrir").addEventListener("click", () => {
+  window.open(enderecoDoRelatorio(), "_blank");
+});
 
 els("btn-sa-atualizar").addEventListener("click", carregarSaude);
 els("sa-dias").addEventListener("change", carregarSaude);

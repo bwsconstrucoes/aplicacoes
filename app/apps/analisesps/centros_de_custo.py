@@ -156,6 +156,15 @@ def obras_do_ponto(dias: list) -> list:
     return [{"obra": o, "dias": n} for o, n in sorted(contagem.items(), key=lambda x: (-x[1], x[0]))]
 
 
+def ultimo_dia_trabalhado(dias: list):
+    """PURA. O último dia do mês com obra no ponto (dia trabalhado), ou None."""
+    from . import folha_apropriacao
+    trabalhados = [d["data"] for d in dias or [] if d.get("data") and (
+        folha_apropriacao.obra_do_dia(d.get("marcacoes"), d.get("presenca", ""),
+                                      d.get("falta", "")) or {}).get("obra")]
+    return max(trabalhados) if trabalhados else None
+
+
 # ---------------------------------------------------------------------------
 # A comparação (PURA) e a montagem
 # ---------------------------------------------------------------------------
@@ -236,14 +245,24 @@ def montar(folha_id: int, recarregar: bool = False) -> dict:
             f'a coluna do centro de custo da contabilidade foi lida pela posição ({mapa["coluna"]}, '
             f'cabeçalho "{mapa["titulo"] or "vazio"}") — confira se é a certa.')
     de_para = colaboradores.de_para_do_fortes()
+    try:
+        cadastros = colaboradores.resumos_cadastrais()
+    except Exception:  # noqa: BLE001 — o cadastro ao lado do nome é um extra
+        logger.exception("Centros de custo: não li o resumo do cadastro")
+        cadastros = {}
     dias = mod_ponto.dias_por_cpf(ano, mes)
     if not dias:
         base["avisos"].append(f"não há ponto carregado de {mes:02d}/{ano}: todos ficam sem ponto.")
     for l in folha["linhas"]:
         cpf = l.get("cpf") or (de_para.get(normalizar_id_fortes(l.get("id_fortes"))) or {}).get("cpf") or ""
         l = dict(l, cpf=cpf)
-        base["pessoas"].append(comparar_pessoa(l, obras_do_ponto(dias.get(cpf) or []),
-                                               mapa["centros"], bool(cpf)))
+        pessoa = comparar_pessoa(l, obras_do_ponto(dias.get(cpf) or []),
+                                 mapa["centros"], bool(cpf))
+        # 09/12/2026: o cadastro ao lado do nome (cargo, admissão, desligamento) e o
+        # último dia trabalhado — o dono: *"informação importante que facilita a análise"*.
+        pessoa["ultimo_dia"] = ultimo_dia_trabalhado(dias.get(cpf) or [])
+        pessoa["cadastro"] = cadastros.get(cpf) or {}
+        base["pessoas"].append(pessoa)
     base["pessoas"].sort(key=lambda p: (ORDEM.index(p["situacao"]), p["centro_folha"], p["nome"]))
     for p in base["pessoas"]:
         base["contagem"][p["situacao"]] += 1
@@ -279,6 +298,14 @@ def planilha(montado: dict) -> bytes:
                 c.alignment = Alignment(vertical="top", wrap_text=True)
         ws.freeze_panes = "A4"
 
+    from .formatos import data_br
+
+    def cad(p):
+        return p.get("cadastro") or {}
+
+    def data(v):
+        return data_br(v) if v else ""
+
     def obras_txt(p):
         return "; ".join(f"{o['obra']} ({o['dias']} dia(s))" + (f" → {o['centro']}" if o["centro"] else "")
                          for o in p["obras"])
@@ -293,11 +320,13 @@ def planilha(montado: dict) -> bytes:
          for p in remanejos], [11, 38, 46, 46, 60])
     ws2 = wb.create_sheet("Conferência")
     aba(ws2, f"Conferência de centro de custo — folha {competencia}",
-        ["Situação", "ID Fortes", "Colaborador", "Centro de custo na folha",
+        ["Situação", "ID Fortes", "Colaborador", "Cargo", "Admissão", "Desligamento",
+         "Último dia trabalhado", "Centro de custo na folha",
          "Centro de custo pelo ponto", "Dias no ponto", "Obra(s) no ponto", "Observação"],
-        [[ROTULO[p["situacao"]], p["id_fortes"], p["nome"], p["centro_folha"],
-          p["centro_esperado"], p["dias"], obras_txt(p), p["critica"]]
-         for p in montado["pessoas"]], [16, 11, 38, 46, 46, 10, 60, 60])
+        [[ROTULO[p["situacao"]], p["id_fortes"], p["nome"], cad(p).get("cargo") or "",
+          data(cad(p).get("admissao")), data(cad(p).get("saida")), data(p.get("ultimo_dia")),
+          p["centro_folha"], p["centro_esperado"], p["dias"], obras_txt(p), p["critica"]]
+         for p in montado["pessoas"]], [16, 11, 38, 24, 12, 13, 13, 46, 46, 10, 60, 60])
     saida = io.BytesIO()
     wb.save(saida)
     return saida.getvalue()

@@ -802,7 +802,165 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**15/12/2026 — a tela de Saúde passou a medir HORA A HORA, a ler as consultas
+mais pesadas do banco e a gerar relatório em texto (migração 150).** Pedido
+dele depois de ver a tela num instante de pouco movimento: a média do DIA
+esconde a hora que dói. A tabela `saude_horas` guarda 24 linhas por dia
+(~500 KB/ano) com o movimento e o **pico de conexões** de cada hora; as
+consultas pesadas vêm de `pg_stat_statements` e mostram o sistema inteiro, não
+só o ERP. O relatório sai em texto puro (`/erp/api/saude/relatorio`) porque o
+destino é uma conversa. ⚠️ Achado no caminho: **o servidor roda em UTC**, três
+horas à frente de Fortaleza — a medição por hora sairia deslocada e nenhum
+teste pegaria, porque o número estava certo e o rótulo é que mentia. A saúde
+agora conta as horas e os dias pelo fuso `America/Fortaleza`.
+
+### 15/12/2026 — as linhas com o banco eram 10, e a trava era NOSSA (atravessa áreas)
+
+O dono mandou o log do Render num pico de almoço. O que ele mostrou:
+
+> `AS 4 LINHAS OCUPADAS: GET /analisesps/solicitacoes há 84 s; há 79 s; há 39 s; há 10 s`
+
+e, meia hora depois, **37 pedidos acima de 3 s em 39 segundos**, todos do
+ponto. Batida de tablet levando **7,3 s** e **8,8 s** sem defeito nenhum no
+ponto: ele estava na FILA.
+
+⚠️ **O NÚMERO QUE FECHOU O DIAGNÓSTICO** veio do painel do banco no Render:
+**limite de 100 conexões, uso real parado em 12 a 18 o dia inteiro** — e o
+sistema se amarrando em **10** (`pool_size=5` mais 5 de folga). Uma central
+de 100 ramais com 10 habilitados, dividida por ERP, ponto, Análise de SPs,
+Painel, chatbot, trabalhos de fundo e relógio. E há rota que toma DUAS de uma
+vez (`ponto/app_documentos.py` abre a conexão do ponto e, com ela aberta,
+pede a do ERP).
+
+**Quando as 10 acabam, o pedido seguinte NÃO dá erro: ele ESPERA**, segurando
+uma das 6 linhas de atendimento do gunicorn. O sintoma é exatamente o que ele
+vinha descrevendo desde 31/10: tudo lento ao mesmo tempo, CPU e memória
+tranquilas.
+
+**O que mudou:** o pool passou a **20** (10 fixas + 10 de folga) e virou
+**ajustável pelo ambiente** — `ERP_POOL_CONEXOES`, padrão 10, com piso 2 e
+teto 50. O teto existe porque número absurdo ali derruba o BANCO, não o ERP.
+Ajustável porque o número confortável depende do PLANO do banco, que muda sem
+passar por código.
+
+⚑ **O QUE ISTO RESOLVE E O QUE NÃO, e a distinção é a parte importante:**
+acaba com a fila POR CONEXÃO. **Consulta lenta continua lenta** — com 20
+linhas cabem 20 consultas lentas ao mesmo tempo. O alívio é de quem só queria
+uma coisa rápida e estava na fila atrás delas. As causas de verdade ficaram
+registradas e foram despachadas para os chats das áreas:
+
+| O quê | Quanto | Área |
+|---|---|---|
+| `INSERT analisesps.sp_fiscal` | **979.271 chamadas** para gravar **582 linhas** | Análise de SPs |
+| busca livre das Solicitações | até **8 varreduras completas** por busca (concatena 10 colunas, inclusive `analise_ia TEXT`) | Análise de SPs |
+| `SELECT ... information_schema.columns` | **574.251 chamadas**, 23m48s (é o `tem_coluna` do ponto) | Ponto |
+| `SELECT DISTINCT obra_id FROM ponto.marcacoes` | **0,4 s por chamada**, 41m49s | Ponto |
+| `/app/api/eu` | uma consulta **por obra**, e lista as obras duas vezes | Ponto |
+| `INSERT INTO painel.fato` | **1,5 milhão** de inserções uma a uma, 33 min | Painel OMIE |
+
+**E a tela de Saúde ganhou o medidor** (`core/comum/saude.py`, função
+`conexoes`): quantas o banco aceita, quantas estão abertas nele, quantas o
+nosso pool reserva e quantas estão ocupadas agora — com aviso aos 80%. Antes
+disso não dava para ver nada disso sem entrar no painel do Render, e o
+diagnóstico de 31/10 ficou um mês e meio sendo suposição.
+
+⚠️ **Decisão de plano, do dono, no mesmo dia:** o banco era `Basic-256mb`.
+Com 256 MB, 20 linhas era o teto confortável — cada conexão consome memória
+do lado do banco. Ele optou por subir o plano (1 GB), o que torna 20
+tranquilo e dá cache de verdade para as tabelas quentes.
+
+### 13/12/2026 — a ponte própria do WhatsApp entra no serviço (atravessa áreas; em ramo)
+
+Pedido do dono: largar o Z-API e conectar números de WhatsApp pelo próprio sistema
+(detalhe em `app/apps/mensageria/HISTORICO.md` e no README da mensageria). O que
+encosta em arquivo compartilhado:
+
+- **`requirements.txt`**: dependência nova, `neonize==0.12.4` (motor do WhatsApp em
+  Go, ~20 MB, importado só quando um número conecta; precisa da `libmagic` do
+  sistema). Conferido: instala junto com o resto sem conflito (`pip check` limpo).
+- **`gunicorn.conf.py`**: gancho `post_worker_init` liga a ponte (só com
+  `PONTE_WHATSAPP=1`); o `worker_exit` a derruba antes do cronômetro de saída.
+  Nenhum parâmetro do comando mudou.
+- **`app/main.py`**: o endereço `/ponte/…` entra por importação protegida, como o
+  painel e o ponto.
+- **`app/apps/zapi_base.py`** (novo): o único lugar que decide se "o Z-API" é o
+  Z-API ou a ponte. Os cinco clientes do Z-API (notificador, chatbot, baixa
+  Bradesco, ValidaSP, emissão de NFS-e) passaram a perguntar a ele — uma linha em
+  cada. Sem `ZAPI_BASE_URL`, o endereço é o mesmo de antes.
+- **`tests/conftest.py`**: a `neonize` traz a `linkpreview`, que instala no Python
+  uma pasta `tests` com `__init__.py` — e ela tomava o lugar da nossa (~600 testes
+  com "No module named tests.conftest", aqui e no GitHub). O `conftest.py` agora
+  afirma que `tests` é a pasta do repositório.
+- **Migração 147** e o schema `ponte_sessoes`, que a biblioteca preenche sozinha
+  (exceção cercada à regra das migrações numeradas).
+
+### 10/12/2026 — o limite da conferência do GitHub subiu de 15 para 25 minutos (atravessa áreas)
+
+A suíte passou de 13 minutos de testes, e a rodada da publicação `2416e96c` foi interrompida
+pelo limite de 15 minutos sem acusar falha nenhuma — e rodada interrompida não diz se algo
+quebrou. `.github/workflows/testes.yml` passou a `timeout-minutes: 25`, com a autorização do dono.
+Nenhum código do sistema mudou. Se voltar a encostar no limite, olhar o que está deixando a suíte
+lenta antes de subir de novo.
+
+### 09/12/2026 — a receita do banco de teste criava o banco sem idioma (atravessa áreas)
+
+O `CLAUDE.md` mandava criar o Postgres de teste com `initdb --no-locale`. Isso o deixa sem idioma
+(e, sem `-E UTF8`, em ASCII): "JOÃO" e "joão" não batem, e dois testes do cadastro pela planilha
+(`test_ponto_registro_banco`) falhavam no chat e não no GitHub — o chat do Ponto chegou a suspeitar
+de defeito de outra área. Conferido com um banco criado em `C.UTF-8`: os 7 testes passam, e a suíte
+inteira também. A receita passou a `-E UTF8 --locale=C.UTF-8`, com a autorização do dono. Nenhum
+código mudou.
+
+### 08/12/2026 — a chave de segredos e a biblioteca que ficou rígida (atravessa áreas)
+
+⚠️ **Achado por acaso, e tinha risco de produção.** Três testes garantiam que
+aspas em volta de `ERP_CHAVE_SEGREDOS` e lixo colado no fim **não
+atrapalhavam**. Era verdade com a `cryptography` **50**, que ignorava o que
+não fosse do alfabeto e parava na "=" do fim. O GitHub já instala a **51**,
+que recusa — e o `requirements.txt` **não fixa a versão**, então o Render
+pega a 51 na próxima reconstrução do serviço.
+
+**O que ia acontecer sozinho:** chave colada com aspas no Render (coisa comum
+ao copiar e colar) e o cofre parando de abrir numa reconstrução qualquer, sem
+ninguém mexer em nada. O sintoma seria senha de e-mail e token de emissão de
+nota deixando de funcionar, com a causa escondida num detalhe invisível de
+uma variável de ambiente. Dá para conferir sem ver o valor, em
+**Configurações › Chave de segredos**.
+
+**O conserto foi na ORIGEM, não no teste:** `core/comum/segredos.py` agora
+limpa o que veio antes de usar — espaço, um par de aspas, e o que passar dos
+44 caracteres. Chave CURTA continua recusada (limpeza não completa o que
+falta), e o diagnóstico passou a medir a chave já limpa, senão diria "a chave
+tem 46 caracteres" para duas aspas que o próprio sistema tira.
+
+⚑ **A ordem das tentativas é de propósito:** o pedaço exato de 44 vem ANTES do
+texto inteiro, para a 50 e a 51 usarem exatamente a mesma chave — o sistema
+não pode mudar de comportamento numa reconstrução.
+
+**A versão da biblioteca NÃO foi fixada**, de propósito: congelar
+`cryptography` congela correção de segurança junto. O conserto tira o risco
+em vez de adiá-lo.
+
+⚑ **E a lição que vale além deste caso:** teste que passa porque uma
+biblioteca é TOLERANTE não está testando o sistema — está testando a
+biblioteca. Os três antigos olhavam o resultado final; os novos olham o TEXTO
+que o sistema entrega ao cofre, e não dependem de versão nenhuma.
+
+
 ### 07/12/2026 — A `main` está vermelha porque vários testes de banco DEPENDEM DA DATA DE HOJE (atravessa áreas)
+
+> ✔ **RESOLVIDO em 07/12/2026, à tarde** (chat de Obras, a mando do dono:
+> *"conserta e publica"*). Os quatro vermelhos desta rodada eram do PONTO e
+> **nenhum tinha data fixa** — todos usavam "os últimos dias úteis antes de
+> hoje". O que faltava era a segunda metade da regra: **nem todo dia útil é
+> igual.** A escala da obra é 9 h de segunda a quinta e mais curta na SEXTA,
+> então as mesmas batidas numa sexta viram hora extra e o dia muda de lista;
+> e a folha fecha por COMPETÊNCIA, não pelo mês do calendário (do dia 26 em
+> diante o dia já é do mês seguinte). Os consertos foram **nos testes** —
+> nenhuma regra do Ponto mudou. A lição virou seção no `CLAUDE.md`: *data
+> relativa não basta; pergunte de que TIPO de dia o teste precisa.* Detalhe
+> em `app/apps/ponto/HISTORICO.md`, 07/12/2026.
+
 
 Correção de um diagnóstico meu de 28/11, que dizia "ou são instáveis ou
 dependem do ambiente". **São dependentes do calendário**, e a prova é a lista

@@ -171,11 +171,11 @@
   <button class="btn" id="e-ver" type="button" style="width:100%; margin-top:14px">Ver espelho</button>
   <button class="btn secundario" id="e-imprimir" type="button" style="width:100%; margin-top:8px"
           title="Abre o espelho em outra aba, pronto para imprimir e assinar">Imprimir</button>
-  <a class="btn secundario" id="e-csv" href="/erp/api/ponto/exportar.csv"
+  <a class="btn secundario" id="e-csv" href="/erp/api/ponto/exportar.xlsx"
      style="display:block; text-align:center; text-decoration:none; margin-top:8px"
-     title="Totais do mês de todas as pessoas que você enxerga">Exportar mês (CSV)</a>
+     title="Totais do mês de todas as pessoas que você enxerga">Exportar mês (Excel)</a>
   <div class="cartao-dica" style="margin-top:16px">
-    O CSV traz os <b>totais do mês de todas as pessoas</b> que você enxerga,
+    A planilha traz os <b>totais do mês de todas as pessoas</b> que você enxerga,
     em horas decimais — é o que vai para a folha. O espelho da tela é de uma
     pessoa só.
   </div>
@@ -935,7 +935,7 @@
   <span class="espaco" style="flex:1"></span>
   <button class="btn secundario" type="button" id="rl-folhas" title="a folha de ponto de cada pessoa do recorte (o mesmo filtro, vínculo e empresa), uma por página">🗂️ Folhas de ponto do recorte</button>
   <button class="btn secundario" type="button" id="rl-imprimir">🖨️ Imprimir</button>
-  <button class="btn secundario" type="button" id="rl-csv">⬇️ Baixar planilha</button>
+  <button class="btn secundario" type="button" id="rl-csv">⬇️ Baixar planilha (Excel)</button>
 </div>
 <div class="tabela-wrap"><div class="tabela-rolagem" style="max-height:72vh"><div id="rl-tabela">
   <div class="vazio"><b>Nada montado ainda</b>Escolha o relatório e o período e aperte “Montar o relatório”.</div></div></div></div>
@@ -1187,6 +1187,7 @@
     <div class="acoes"><button class="btn secundario" type="button" id="q-atencao">Precisam de atenção</button>
       <button class="btn secundario" type="button" id="q-melhores">As melhores</button></div></div>
   <div class="suave" id="q-limite" style="font-size:13px; margin-bottom:6px"></div>
+  <div id="q-janelas" style="font-size:13px; margin-bottom:8px"></div>
   <div class="tabela-rolagem"><div id="q-pessoas">carregando…</div></div>
 </div>
 <dialog id="dlg-zap" class="dlg-pessoa"><div class="dlg-topo"><h3>Mensagem para o WhatsApp</h3>
@@ -1403,9 +1404,11 @@
   <div class="cartao-cab"><h3>Escalas de trabalho</h3>
     {% if pode.configurar_ponto %}<button class="btn" id="c-nova-escala" type="button">+ Nova escala</button>{% endif %}</div>
   <div id="c-escalas">carregando…</div>
+  <div id="c-trocas-escala"></div>
   <div class="cartao-dica">A escala é o modelo de horário. Cada pessoa recebe
     uma escala a partir de uma data (em Pessoas). Mudar uma escala aqui vale para
-    todos que estão nela; trocar a escala de uma pessoa não muda o passado dela.</div>
+    todos que estão nela, <b>inclusive nos dias já passados</b>; trocar a escala de uma pessoa (ou programar a troca
+    acima) não muda o passado dela.</div>
 </div>
 
 <div class="cartao" data-secao-card="jornada">
@@ -2920,7 +2923,7 @@ function htmlDoPedido(p) {
   if (p.dp) linhas.push(["DP", `${escapar(p.dp)} — ${escapar(quando(p.dp_em))}`]);
   if (p.motivo_negativa) linhas.push(["Por que foi negado", escapar(p.motivo_negativa)]);
   // o que o DP mudou antes de decidir (29/10/2026, migração 016): a pessoa pediu uma coisa, e fica escrito
-  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : `${escapar(a.campo)} corrigido`,
+  (p.alteracoes || []).forEach(a => linhas.push([a.campo === "obra" ? "Obra corrigida pelo DP" : a.campo === "abono" ? "Abono corrigido pelo DP" : a.campo === "período" ? "Período encerrado pelo DP" : `${escapar(a.campo)} corrigido`,
     `de <b>${escapar(a.de || "—")}</b> para <b>${escapar(a.para || "—")}</b> — ${escapar(a.por)}, ${escapar(quando(a.em))}<small>${escapar(a.motivo)}</small>`]));
   if (p.tem_documento) linhas.push(["Documento", p.documento_id
     ? `<button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(p.documento_id, p.sigiloso))}"
@@ -2972,6 +2975,7 @@ async function abrirPedido(id) {
         : p.etapa_atual ? `<div class="aviso info">Esta etapa (${escapar(ETAPA_PEDIDO[p.status] || "")}) não é sua.</div>` : ""}
       ${p.pode_corrigir_abono ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-corrigir-abono">Corrigir o abono…</button></div>` : ""}
       ${p.pode_cancelar_compensacao ? `<div class="barra-acoes"><button class="btn perigo" type="button" id="mp-cancelar-comp">Cancelar a compensação…</button></div>` : ""}
+      ${p.pode_encerrar_antes ? `<div class="barra-acoes"><button class="btn secundario" type="button" id="mp-encerrar-antes">Voltou antes — encerrar…</button></div>` : ""}
       <p style="margin:10px 0 0"><button class="link-btn" type="button" data-abrir-pessoa="${p.colaborador_id}" data-dia="${p.data_inicio}">abrir a pessoa</button></p>`;
     if (p.decidir_em) {
       els("mp-aprovar").addEventListener("click", async () => { if (await decidirNaJanela(p.decidir_em, "PEDIDO", true, "mp-msg", p)) abrirPedido(id); });
@@ -2992,6 +2996,28 @@ async function abrirPedido(id) {
         await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/cancelar-compensacao`, {motivo: r.motivo});
         await abrirPedido(id);
         aviso("mp-msg", "Compensação cancelada.", "ok");
+      } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
+    });
+    // A PESSOA VOLTOU ANTES DO FIM DO ATESTADO (15/12/2026, o dono: "uma pessoa estava de atestado e veio trabalhar").
+    // O atestado passa a terminar na véspera da volta, e os dias dali em diante voltam a ser julgados pelo ponto.
+    if (p.pode_encerrar_antes && els("mp-encerrar-antes")) els("mp-encerrar-antes").addEventListener("click", async () => {
+      const r = await perguntar({titulo: `Encerrar antes o pedido nº ${p.id}`,
+        aviso: `O ${escapar((p.rotulo || "atestado").toLowerCase())} passa a terminar na véspera do dia da volta, e os dias dali em diante ` +
+               "voltam a contar pelo ponto: trabalho, hora extra, feriado trabalhado — e falta, se não houver batida. " +
+               "Se a volta foi no primeiro dia, o pedido inteiro é cancelado. A troca fica registrada no pedido, com o seu nome e o motivo." +
+               (p.primeiro_dia_com_batida ? `<br>A primeira batida dentro do período foi em <b>${escapar(dataBR(p.primeiro_dia_com_batida))}</b>.` : ""),
+        campos: [{nome: "voltou_em", rotulo: "Voltou a trabalhar em", tipo: "date", obrigatorio: true, largura: 3,
+                  valor: p.primeiro_dia_com_batida || p.data_inicio},
+                 {nome: "motivo", rotulo: "Por quê", tipo: "textarea", obrigatorio: true, largura: 6,
+                  exemplo: "ex.: liberado pelo médico do trabalho em 07/12 / o atestado era de 1 dia, foi lançado com 10"}],
+        textoOk: "Encerrar"});
+      if (!r) return;
+      try {
+        const resp = await postar(`/erp/api/ponto/ocorrencias/${encodeURIComponent(p.id)}/encerrar-antes`,
+                                  {voltou_em: r.voltou_em, motivo: r.motivo});
+        await abrirPedido(id);
+        const af = resp && resp.pedido && resp.pedido.aviso_afastamento;
+        aviso("mp-msg", "Pedido encerrado — os dias a partir da volta já contam pelo ponto." + (af ? " " + escapar(af) : ""), "ok");
       } catch (e) { aviso("mp-msg", escapar(e.message), "erro"); }
     });
     // CORRIGIR O ABONO DA DECLARAÇÃO JÁ APROVADA (01/12/2026, o dono: "foi feito só de algumas horas e deveria ser o
@@ -5083,7 +5109,7 @@ const doUrl = nome => new URLSearchParams(location.search).get(nome);
 
 function atualizarLinksDoEspelho() {
   const comp = els("e-mes").value || mesAtual();
-  els("e-csv").href = `/erp/api/ponto/exportar.csv?competencia=${encodeURIComponent(comp)}`;
+  els("e-csv").href = `/erp/api/ponto/exportar.xlsx?competencia=${encodeURIComponent(comp)}`;
 }
 
 // As obras com batida no mês, e as pessoas: as que bateram na obra escolhida no
@@ -6630,7 +6656,7 @@ function rlDesenhar() {
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_extras">📄 .ps de horas extras (${t.ps_extras})</button>
-        <button class="btn secundario" type="button" data-fech-baixar="parte">⬇️ Só esta aba (Excel)</button></div>
+</div>
       <div class="barra-acoes" style="margin:0 0 8px">
         <b style="align-self:center">Para a supervisão conferir:</b>
         <button class="btn secundario" type="button" id="fech-sup-imprimir">📋 Horas extras por obra — imprimir (paisagem)</button>
@@ -6669,14 +6695,26 @@ function rlDesenhar() {
       ? ` <button class="link-btn" type="button" data-documento="${escapar(urlDoDocumento(l.documento_id, l.sigiloso))}" data-legenda="${escapar(`${l.nome} — ${l.rotulo}`)}">📎</button>` : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`
     : `<div class="vazio"><b>Nada neste período</b>com estes filtros.</div>`;
 }
-function rlCsv() {
+// TODOS OS RELATÓRIOS EM EXCEL, UM BOTÃO SÓ (01/12/2026, o dono: "prefiro que saiam todos os relatórios em Excel (…)
+// não precisa dos dois botões, basta um em Excel"). No fechamento, o Excel completo da parte (as somas por pessoa
+// primeiro); nos outros, as mesmas colunas e linhas da tela, montadas em .xlsx no servidor.
+async function rlCsv() {
+  if (!RL) return;
+  if (RL.tipo === "fechamento")
+    return fechBaixar(RL_VISAO === "supervisao" ? "supervisao" : (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO));
   const cols = rlColunas(), linhas = rlLinhas();
-  const cel = v => { const t = String(v ?? ""); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const texto = [cols.map(c => cel(c[0] || " ")).join(";"), ...linhas.map(l => cols.map(c => cel(c[1](l))).join(";"))].join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["﻿" + texto], {type: "text/csv;charset=utf-8"}));
-  a.download = `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
+  const b = els("rl-csv"), txt = b.textContent; b.disabled = true; b.textContent = "gerando…";
+  try {
+    const resp = await fetch("/erp/api/ponto/relatorios/planilha", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({nome: `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}`, aba: RL.tipo,
+        titulo: `${(els("rl-tipos").querySelector("input:checked")?.closest("label")?.innerText || RL.tipo).trim()} — ${dataBR(RL.de)} a ${dataBR(RL.ate)}`,
+        colunas: cols.map(c => c[0] || ""), linhas: linhas.map(l => cols.map(c => String(c[1](l) ?? "")))})});
+    if (!resp.ok) { let m = "não deu para gerar a planilha"; try { m = (await resp.json()).erro || m; } catch (e) { /* */ } throw new Error(m); }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await resp.blob()); a.download = `ponto-${RL.tipo}-${RL.de}-a-${RL.ate}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { aviso("mensagem", escapar(e.message), "erro"); }
+  finally { b.disabled = false; b.textContent = txt; }
 }
 function rlImprimir() {
   const cols = rlColunas(), linhas = rlLinhas();
@@ -8076,6 +8114,7 @@ function desenharPessoasDaQualidade() {
   els("q-limite").innerHTML = `Limite de ajustes: <b>${QUAL.limite_ajustes} por mês</b> — acima dele, a pessoa ganha o aviso
     “muitos ajustes”. Todo ajuste tira 5 pontos, desde o primeiro.${PODE_CONFIGURAR ? ` <button class="link-btn" type="button" id="q-mudar-limite">mudar</button>` : ""}`;
   if (els("q-mudar-limite")) els("q-mudar-limite").onclick = mudarLimite;
+  desenharJanelasDoRanking();
   // "Precisam de atenção": os menores pontos primeiro; quem não teve dia de trabalho, no fim.
   const lista = Q_ORDEM === "atencao"
     ? [...QUAL.pessoas].sort((a, b) => (a.pontos ?? 101) - (b.pontos ?? 101)) : [...QUAL.pessoas];
@@ -8095,6 +8134,45 @@ function desenharPessoasDaQualidade() {
         : `<span class="suave">nenhum</span>`}
         <small>${eloEspelho(p.id, QUAL.competencia)}</small></td></tr>`).join("")}</tbody></table>`
     : `<div class="cartao-dica">Ninguém com dia de trabalho no mês.</div>`;
+}
+
+// HORÁRIOS DESCONSIDERADOS NO RANKING (09/12/2026, o dono: "no dia 11/11, a primeira batida, houve um problema no
+// sistema (…) o ranking tem que estar sendo calculado em condições iguais para todos (…) eu determinar: essa batida aqui
+// desconsidera do ranking. E isso seria replicado para todo mundo"). Só o ranking: a folha não muda.
+let Q_JANELAS = null;
+async function desenharJanelasDoRanking() {
+  if (Q_JANELAS === null) { try { Q_JANELAS = (await api("/erp/api/ponto/qualidade/janelas")).janelas || []; } catch (e) { Q_JANELAS = []; } }
+  const linhas = Q_JANELAS.map(j => `<span class="etq" style="display:inline-block; margin:2px 4px 2px 0">
+      ${dataBR(j.data).slice(0, 5)} das ${escapar(j.de)} às ${escapar(j.ate)} — ${escapar(j.motivo)}
+      ${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-q-janela-tirar="${escapar(j.id)}" title="voltar a contar">✕</button>` : ""}</span>`).join("");
+  els("q-janelas").innerHTML = `⏸️ <b>Horários desconsiderados no ranking</b>
+    <small class="suave">(falha do sistema: dentro deles, batida faltando, ajuste, foto e batida fora da obra não contam para ninguém — a folha não muda)</small>
+    ${PODE_CONFIGURAR ? ` <button class="link-btn" type="button" id="q-janela-nova">＋ desconsiderar um horário…</button>` : ""}
+    <div>${linhas || `<span class="suave">nenhum</span>`}</div>`;
+  if (els("q-janela-nova")) els("q-janela-nova").onclick = novaJanelaDoRanking;
+  els("q-janelas").querySelectorAll("[data-q-janela-tirar]").forEach(b => b.onclick = async () => {
+    if (!confirm("Voltar a contar este horário no ranking?")) return;
+    try { Q_JANELAS = (await postar(`/erp/api/ponto/qualidade/janelas/${encodeURIComponent(b.dataset.qJanelaTirar)}/remover`, {})).janelas;
+          await carregarQualidade(); }
+    catch (e) { falhou(e); }
+  });
+}
+async function novaJanelaDoRanking() {
+  const r = await perguntar({titulo: "Desconsiderar um horário no ranking",
+    aviso: "Para uma falha do sistema que atrapalhou a batida de muita gente: dentro do horário, <b>para todo mundo</b>, a batida que " +
+           "faltou, o ajuste pedido, a batida incluída por ajuste, a foto e a batida fora da obra <b>não contam no ranking</b>. " +
+           "A folha não muda: a batida que faltou continua faltando até alguém ajustar. O ranking do mês é refeito em seguida.",
+    campos: [{nome: "data", rotulo: "Dia", tipo: "date", obrigatorio: true, largura: 2},
+             {nome: "de", rotulo: "Das", exemplo: "06:00", valor: "06:00", obrigatorio: true, largura: 2},
+             {nome: "ate", rotulo: "Às", exemplo: "08:30", valor: "08:30", obrigatorio: true, largura: 2},
+             {nome: "motivo", rotulo: "O que aconteceu", tipo: "textarea", obrigatorio: true, largura: 6,
+              exemplo: "ex.: falha do sistema na entrada de 11/11 — o aplicativo não abriu para várias obras"}],
+    textoOk: "Desconsiderar"});
+  if (!r) return;
+  try { Q_JANELAS = (await postar("/erp/api/ponto/qualidade/janelas", {data: r.data, de: r.de, ate: r.ate, motivo: r.motivo})).janelas;
+        aviso("mensagem", "Horário desconsiderado no ranking. Os números abaixo já saem sem ele.", "ok");
+        await carregarQualidade(); }
+  catch (e) { falhou(e); }
 }
 
 async function mudarLimite() {
@@ -8494,7 +8572,8 @@ async function carregarEscalas() {
       <td class="dados direita">${String(e.horas_semanais ?? "—").replace(".", ",")}${e.tipo === "CICLO_12X36" ? " <small>em média</small>" : ""}</td>
       <td class="dados direita">${e.pessoas ?? "—"}</td>
       <td>${e.ativo ? `<span class="selo aprovado">ativa</span>` : `<span class="selo outro">inativa</span>`}</td>
-      <td>${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-editar-escala="${e.id}">editar</button>` : ""}</td>
+      <td style="white-space:nowrap">${PODE_CONFIGURAR ? `<button class="link-btn" type="button" data-editar-escala="${e.id}">editar</button>
+        · <button class="link-btn" type="button" data-duplicar-escala="${e.id}" title="Uma escala nova a partir desta — para mudar o horário só daqui para frente">duplicar</button>` : ""}</td>
     </tr>`).join("")}</tbody></table>`
     : `<div class="cartao-dica">Nenhuma escala cadastrada. Sem escala o espelho não sabe o
         que era previsto — comece por aqui.</div>`);
@@ -8508,6 +8587,102 @@ async function carregarEscalas() {
   });
   els("c-escalas").querySelectorAll("[data-editar-escala]").forEach(b =>
     b.addEventListener("click", () => abrirEscala(ESCALAS.find(e => e.id === Number(b.dataset.editarEscala)))));
+  els("c-escalas").querySelectorAll("[data-duplicar-escala]").forEach(b =>
+    b.addEventListener("click", () => abrirEscala(ESCALAS.find(e => e.id === Number(b.dataset.duplicarEscala)), {copia: true})));
+  carregarTrocasDeEscala();
+}
+
+// ⚑ A TROCA DE ESCALA PROGRAMADA (15/12/2026, a redução da jornada — EC 141/2026). O dono: "as escalas já cadastradas,
+// a gente vai fazer uma espécie de migração delas a partir de uma determinada data (…) pode ser que isso não aconteça
+// amanhã, aí por isso que eu quero essa data de ativação, a gente poder ligar ou desligar ela."
+async function carregarTrocasDeEscala() {
+  const alvo = els("c-trocas-escala");
+  if (!alvo) return;
+  let trocas;
+  try { trocas = (await api("/erp/api/ponto/escalas/trocas")).trocas; }
+  catch (e) { erroNoCartao("c-trocas-escala", e); return; }
+  const horas = h => h == null ? "" : ` <small style="display:inline">(${String(h).replace(".", ",")} h/sem.)</small>`;
+  alvo.innerHTML = `<h4 style="margin:18px 0 6px">🔁 Trocas de escala programadas</h4>
+    <div class="cartao-dica" style="margin-bottom:8px">Para mudar o horário <b>daqui para frente</b> sem mexer no passado:
+      crie a escala nova (use <b>duplicar</b> na escala atual e ajuste o horário) e programe a troca. Ela nasce
+      <b>desligada</b>; ao <b>ligar</b>, todo mundo que está na escala antiga passa para a nova a partir da data. Dá para
+      desligar (todos voltam para a antiga), mudar a data e ligar de novo.</div>
+    ${trocas.length ? `<table><thead><tr><th class="sem-ordem">De</th><th class="sem-ordem">Para</th>
+        <th class="sem-ordem">A partir de</th><th class="sem-ordem">Situação</th><th class="sem-ordem"></th></tr></thead><tbody>
+      ${trocas.map(t => `<tr>
+        <td><b>${escapar(t.origem)}</b>${horas(t.horas_origem)}</td>
+        <td><b>${escapar(t.destino)}</b>${horas(t.horas_destino)}</td>
+        <td class="dados">${escapar(dataBR(t.data))}</td>
+        <td>${t.ativa ? `<span class="selo aprovado">ligada</span> <small>${t.aplicadas_agora} pessoa(s) na escala nova${t.faltam
+              ? ` · <b>${t.faltam} ainda na antiga</b> (entraram depois) — ligue de novo para incluir` : ""}</small>`
+            : `<span class="selo outro">desligada</span> <small>${t.faltam == null ? "" : `${t.faltam} pessoa(s) mudariam`}</small>`}
+          ${(t.de_fora || []).length ? `<small style="color:var(--ambar)">fora: ${escapar(t.de_fora.join(", "))} — já têm outra troca de escala nesse dia</small>` : ""}</td>
+        <td style="white-space:nowrap">${PODE_CONFIGURAR ? (t.ativa
+            ? `${t.faltam ? `<button class="link-btn" type="button" data-troca="${t.id}" data-acao="ligar">ligar de novo</button> · ` : ""}<button class="link-btn" type="button" data-troca="${t.id}" data-acao="desligar">desligar</button>`
+            : `<button class="btn" type="button" data-troca="${t.id}" data-acao="ligar">Ligar</button>
+               <button class="link-btn" type="button" data-troca="${t.id}" data-acao="data">mudar a data</button> ·
+               <button class="link-btn" type="button" data-troca="${t.id}" data-acao="apagar">apagar</button>`) : ""}</td>
+      </tr>`).join("")}</tbody></table>` : ""}
+    ${PODE_CONFIGURAR ? `<p style="margin:8px 0 0"><button class="btn secundario" type="button" id="c-troca-nova">＋ Programar troca de escala…</button></p>` : ""}
+    <div id="c-trocas-msg"></div>`;
+  const nova = els("c-troca-nova");
+  if (nova) nova.addEventListener("click", novaTrocaDeEscala);
+  alvo.querySelectorAll("[data-troca]").forEach(b => b.addEventListener("click", () =>
+    acaoNaTrocaDeEscala(trocas.find(t => t.id === Number(b.dataset.troca)), b.dataset.acao)));
+}
+
+async function novaTrocaDeEscala() {
+  const semanais = (ESCALAS || []).filter(e => e.tipo !== "CICLO_12X36");
+  const ops = lista => lista.map(e => ({valor: String(e.id), rotulo: escapar(`${e.nome} — ${String(e.horas_semanais).replace(".", ",")} h/sem. · ${e.pessoas} pessoa(s)`)}));
+  const amanha = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const r = await perguntar({titulo: "Programar troca de escala",
+    aviso: "Quem está na escala de hoje passa para a escala nova a partir da data. A troca nasce <b>desligada</b>: " +
+           "nada muda até você apertar <b>Ligar</b>. A escala nova precisa existir antes (use <b>duplicar</b>).",
+    campos: [{nome: "origem_id", rotulo: "Quem está na escala", tipo: "select", largura: 6, opcoes: ops(semanais.filter(e => e.pessoas))},
+             {nome: "destino_id", rotulo: "Passa para a escala", tipo: "select", largura: 6, opcoes: ops(semanais.filter(e => e.ativo))},
+             {nome: "data", rotulo: "A partir de", tipo: "date", obrigatorio: true, largura: 3, valor: amanha}],
+    textoOk: "Programar (desligada)"});
+  if (!r) return;
+  try {
+    await postar("/erp/api/ponto/escalas/trocas", {origem_id: Number(r.origem_id), destino_id: Number(r.destino_id), data: r.data});
+    await carregarTrocasDeEscala();
+    aviso("c-trocas-msg", "Troca programada — ainda desligada. Confira e aperte Ligar quando for a hora.", "ok");
+  } catch (e) { falhou(e, "c-trocas-msg"); }
+}
+
+async function acaoNaTrocaDeEscala(t, acao) {
+  if (!t) return;
+  const url = `/erp/api/ponto/escalas/trocas/${t.id}/${acao}`;
+  let corpo = {};
+  if (acao === "data") {
+    const r = await perguntar({titulo: "Mudar a data da troca", campos: [{nome: "data", rotulo: "A partir de", tipo: "date",
+      obrigatorio: true, largura: 3, valor: t.data}], textoOk: "Mudar"});
+    if (!r) return;
+    corpo = {data: r.data};
+  } else if (acao === "ligar") {
+    const r = await perguntar({titulo: `Ligar a troca — ${t.origem} → ${t.destino}`,
+      aviso: `<b>${t.faltam ?? "?"} pessoa(s)</b> passam para <b>${escapar(t.destino)}</b> a partir de <b>${escapar(dataBR(t.data))}</b>. ` +
+             "O espelho delas, dali em diante, passa a ser julgado pelo horário novo. Antes da data, nada muda. Dá para desligar depois.",
+      textoOk: "Ligar"});
+    if (!r) return;
+  } else if (acao === "desligar") {
+    const r = await perguntar({titulo: `Desligar a troca — ${t.origem} → ${t.destino}`,
+      aviso: `As <b>${t.aplicadas_agora}</b> pessoa(s) voltam para <b>${escapar(t.origem)}</b> a partir de ${escapar(dataBR(t.data))}. ` +
+             "Só sai o que esta troca gravou; troca de escala feita à mão não é tocada.", textoOk: "Desligar"});
+    if (!r) return;
+  } else if (acao === "apagar") {
+    const r = await perguntar({titulo: "Apagar a troca programada", aviso: "Ela está desligada; apagar só tira da lista.", textoOk: "Apagar"});
+    if (!r) return;
+  }
+  try {
+    const d = await postar(url, corpo);
+    await carregarEscalas(); await carregarEscalasDasPessoas();
+    const msg = acao === "ligar" ? `Ligada: ${d.aplicadas} pessoa(s) passaram para a escala nova.` +
+        ((d.de_fora || []).length ? ` Ficaram de fora (já têm outra troca nesse dia): ${d.de_fora.join(", ")}.` : "")
+      : acao === "desligar" ? `Desligada: ${d.voltaram} pessoa(s) voltaram para a escala antiga.`
+      : acao === "data" ? "Data mudada." : "Troca apagada.";
+    aviso("c-trocas-msg", escapar(msg), "ok");
+  } catch (e) { falhou(e, "c-trocas-msg"); }
 }
 
 function linhaDoDia(i, periodos) {
@@ -8521,11 +8696,12 @@ function linhaDoDia(i, periodos) {
     <td><button class="link-btn" type="button" data-limpar-dia="${i}" title="Dia de descanso">descanso</button></td></tr>`;
 }
 
-function abrirEscala(e) {
-  ESCALA_ABERTA = e || null;
+function abrirEscala(e, {copia = false} = {}) {
+  ESCALA_ABERTA = copia ? null : (e || null);
   els("esc-msg").innerHTML = "";
-  els("esc-titulo").textContent = e ? `Editar escala — ${e.nome}` : "Nova escala";
-  els("esc-nome").value = e ? e.nome : "";
+  els("esc-titulo").textContent = copia ? `Nova escala — a partir de ${e.nome}` : e ? `Editar escala — ${e.nome}` : "Nova escala";
+  els("esc-nome").value = copia ? `${e.nome} (nova)` : e ? e.nome : "";
+  if (copia) aviso("esc-msg", "Ajuste o horário e o nome e salve. Depois, programe a troca de escala para passar as pessoas para ela a partir de uma data.", "info");
   els("esc-tipo").value = e ? e.tipo : "SEMANAL";
   els("esc-desc").value = e ? (e.descricao || "") : "";
   els("esc-ativo").checked = e ? !!e.ativo : true;
@@ -8597,6 +8773,18 @@ async function salvarEscala() {
     corpo.ciclo_entrada = els("esc-ciclo-entrada").value;
     corpo.ciclo_saida = els("esc-ciclo-saida").value;
     if (!corpo.ciclo_entrada || !corpo.ciclo_saida) { aviso("esc-msg", "Diga a hora de entrada e de saída do turno.", "erro"); return; }
+  }
+  // ⚑ (15/12/2026) mudar o HORÁRIO de uma escala com gente refaz o passado de todos: avisar e oferecer o caminho certo
+  const mudouHorario = ESCALA_ABERTA && (tipo !== ESCALA_ABERTA.tipo
+    || (tipo === "SEMANAL" ? JSON.stringify(corpo.semana) !== JSON.stringify(ESCALA_ABERTA.semana || {})
+        : corpo.ciclo_entrada !== (ESCALA_ABERTA.ciclo_entrada || "").slice(0, 5) || corpo.ciclo_saida !== (ESCALA_ABERTA.ciclo_saida || "").slice(0, 5)));
+  if (mudouHorario && ESCALA_ABERTA.pessoas) {
+    const ok = await perguntar({titulo: "Mudar o horário desta escala?",
+      aviso: `<b>${ESCALA_ABERTA.pessoas} pessoa(s)</b> estão nesta escala. Mudar o horário aqui muda também os <b>dias já passados</b> ` +
+             "delas (o espelho, as faltas e as horas extras do período em aberto são refeitos pelo horário novo).<br>" +
+             "Para mudar <b>só daqui para frente</b>, cancele, use <b>duplicar</b> na lista e programe a troca de escala.",
+      textoOk: "Mudar mesmo assim"});
+    if (!ok) return;
   }
   const b = els("esc-salvar");
   b.disabled = true;

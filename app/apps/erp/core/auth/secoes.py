@@ -153,13 +153,41 @@ SECOES: list[dict[str, Any]] = [
     # ⚑ O DIÁRIO É LIDO POR MAIS GENTE DO QUE ESCRITO, e muito mais: a
     # FISCALIZAÇÃO do contratante chega nele pelo perfil PARCEIRO. Por isso o
     # "ler" é largo e o "editar" é estreito — quem lança é o administrativo da
-    # obra, e só ele. A observação da fiscalização NÃO é uma ação aqui: ela é
-    # uma regra sobre QUAL CAMPO a pessoa escreve, e mora em
-    # `core/obras/diario.py`.
+    # obra, e só ele.
+    #
+    # ⚠️ A OBSERVAÇÃO DA FISCALIZAÇÃO FICA DE FORA DESTA SEÇÃO, de propósito
+    # (08/12/2026). Ela virou uma ação própria — `observar_fiscalizacao`, só
+    # do ADMIN —, e colocá-la no "editar" daqui a entregaria a quem lança o
+    # diário, que é exatamente quem não pode escrever nela: o campo existe
+    # para registrar a voz de FORA. Quem precisar dela pessoa a pessoa recebe
+    # pela exceção do cadastro (migração 032).
     {"chave": "obr_diario", "area": "Obras", "nome": "Diário de obra",
      "explicacao": ("o relato de cada dia da obra: tempo, efetivo, serviços, "
                     "ocorrências e a observação da fiscalização"),
      "ler": ["ver_diario"], "editar": ["lancar_diario"]},
+    # ⚠️ SEÇÃO PRÓPRIA, E FORA DO "editar" DO DIÁRIO — conserto de 08/12/2026.
+    #
+    # Ele, com um caso real: *"alguém que não era da fiscalização fez um
+    # registro em observações da fiscalização. Esse registro ele só pode estar
+    # aberto para o administrador e para mais ninguém, apenas para quando a
+    # gente disponibilizar o link para a fiscalização."*
+    #
+    # Pôr esta ação no "editar" da seção acima a entregaria a quem LANÇA o
+    # diário — que é exatamente quem não pode escrever nela: o campo existe
+    # para registrar a voz de FORA, e vale alguma coisa porque a obra não
+    # mexe nele. Seção própria, sem "ler", igual às de Confirmar e Aprovar:
+    # é um "pode fazer isto", não uma tela.
+    #
+    # ⚑ ELA PRECISA EXISTIR AQUI, e isto custou uma rodada de suíte: ação que
+    # não está em seção nenhuma o dono NÃO CONSEGUE CONCEDER pela tela, e
+    # ficaria fechada para sempre — há teste varrendo isso.
+    {"chave": "obr_obs_fiscal", "area": "Obras",
+     "nome": "Observação da fiscalização",
+     "explicacao": ("escrever no bloco da fiscalização pela tela do ERP e "
+                    "apagar um registro indevido — o caminho normal dela é o "
+                    "link com prazo, que não precisa de conta"),
+     "dentro_de": "Obras › Diário de obra",
+     "ler": [], "editar": ["observar_fiscalizacao"]},
     {"chave": "obr_acompanhamento", "area": "Obras", "nome": "Acompanhamento",
      "explicacao": ("processos que correm fora da BWS — aditivo, apostilamento, "
                     "licença, protocolo — e o andamento de cada um"),
