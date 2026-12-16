@@ -357,8 +357,10 @@ ORDENS = {
 
 def consultar(s: Session, usuario: Optional[Usuario], filtros: dict, *,
               pagina: int = 1, ordem: str = "vencimento", asc: bool = True,
-              hoje: Optional[date] = None) -> dict[str, Any]:
-    """Filtra, conta, soma e devolve os ids da página pedida."""
+              hoje: Optional[date] = None, todas: bool = False) -> dict[str, Any]:
+    """Filtra, conta, soma e devolve os ids da página pedida. Com `todas`,
+    devolve também TODAS as linhas magras do filtro — é o "Relatório do
+    filtro", o mesmo filtro da lista sem o corte de 200."""
     hoje = hoje or date.today()
     pgt = filtros.get("status_pgt")
     pgt = PADRAO_PGT if pgt is None else list(pgt)
@@ -401,6 +403,7 @@ def consultar(s: Session, usuario: Optional[Usuario], filtros: dict, *,
     fatia = filtradas[(pagina - 1) * POR_PAGINA: pagina * POR_PAGINA]
 
     return {
+        "todas": filtradas if todas else None,
         "ids": [l["id"] for l in fatia],
         "magras": {l["id"]: l for l in fatia},
         "resumo": resumir(filtradas),

@@ -115,7 +115,7 @@
   .barra-sol .total-sel { font-size: 24px; font-weight: 800; color: var(--azul); line-height: 1.1; }
   .barra-sol .por-conta { font-size: 12px; color: var(--tinta-suave); }
   .barra-sol .btn:disabled { opacity: .45; cursor: not-allowed; }
-  @media (max-width: 900px) { .barra-sol { grid-template-columns: 1fr; } .barra-sol .lado.dir { justify-content: flex-start; } }
+  @media (max-width: 900px) { .barra-sol { grid-template-columns: 1fr; position: static; } .barra-sol .lado.dir { justify-content: flex-start; } }
   .menu-mais { position: relative; }
   .menu-mais .painel { display: none; position: absolute; right: 0; top: 110%; z-index: 20;
     background: var(--branco); border: 1px solid var(--borda-forte); border-radius: var(--raio-p);
@@ -201,6 +201,8 @@
     <button class="btn secundario" id="btn-desc" title="Mostrar ou esconder a descrição">▤ Descrição</button>
     <button class="btn secundario" id="btn-colunas" title="Escolher as colunas — fica guardado para você">☰ Colunas</button>
     <span id="exportar" style="display:flex; gap:6px"></span>
+    <button class="btn secundario" data-rel="xlsx" title="Todas as SPs do filtro, não só as desta página">⤓ Relatório Excel</button>
+    <button class="btn secundario" data-rel="pdf" title="Todas as SPs do filtro, não só as desta página">⤓ Relatório PDF</button>
   </div>
   <div class="tabela-rolagem">
     <table id="tabela">
@@ -1452,7 +1454,34 @@ aplicarPreferencias().then(() => carregar()).then(() => {
   if (pedido) fichaNaJanela(+pedido);
 });
 
-// Excel e PDF do que está na tela, com os filtros no cabeçalho.
+// Excel e PDF do que está na tela (a página), com os filtros no cabeçalho.
 botoesDeExportar("exportar");
+
+// O RELATÓRIO DO FILTRO, como no Análise: o MESMO filtro da lista, com todas
+// as SPs que passam nele — não só as 200 da página — e os totais no alto.
+document.querySelectorAll("[data-rel]").forEach(b => b.addEventListener("click", async () => {
+  const p = parametros(); p.set("relatorio", "1"); p.delete("pagina");
+  b.disabled = true;
+  try {
+    const d = await api("/erp/api/solicitacoes?" + p.toString());
+    const R = d.resumo || {};
+    exportarTela({
+      titulo: "Solicitações — relatório do filtro",
+      subtitulo: `${R.quantidade || 0} SPs · total ${moeda(R.total || 0)} · a pagar ${moeda(R.a_pagar || 0)}`
+               + ` · atrasado ${moeda(R.atrasado || 0)}`,
+      filtros: filtrosDaTela(),
+      colunas: ["SP","Vencimento","Credor","CPF/CNPJ","Descrição","Tipo de Despesa","Valor","A pagar",
+                "Obra","Projeto","Status Pgt","Status Agend","Autorização","Forma","Conta Corrente",
+                "Data Pgt","Nº NF","Responsável"]
+        .map(r => ({rotulo: r, tipo: ["Valor","A pagar"].includes(r) ? "numero" : "texto"})),
+      linhas: (d.linhas || []).map(l => [l.numero_sp, dataBR(l.vencimento), l.credor, docFormatado(l.cpf_cnpj),
+        l.descricao, l.tipo, numero(l.valor), numero(l.a_pagar), l.obra, l.projeto,
+        ROT_PGT[l.status_pgt] || l.status_pgt, ROT_AGEND[l.agend] || l.agend || "",
+        ROTULOS[l.autorizacao] || l.autorizacao, ROT_FORMA[l.forma] || l.forma || "", l.conta,
+        l.pago_em ? dataBR(l.pago_em) : "", l.nf, l.solic]),
+      formato: b.dataset.rel});
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+  b.disabled = false;
+}));
 </script>
 {% endblock %}

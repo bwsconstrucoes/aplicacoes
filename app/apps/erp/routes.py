@@ -4778,9 +4778,14 @@ def api_solicitacoes():
             from app.apps.erp.core.titulos.aval import pode_ver_dados_pagamento
             ver_pg = pode_ver_dados_pagamento(usuario)
             filtros = sol.ler_filtros(request.args)
+            relatorio = request.args.get("relatorio") == "1"
             r = sol.consultar(s, usuario, filtros, pagina=request.args.get("pagina") or 1,
                               ordem=request.args.get("ordem") or "vencimento",
-                              asc=request.args.get("asc", "1") != "0")
+                              asc=request.args.get("asc", "1") != "0", todas=relatorio)
+            if relatorio:
+                # O RELATÓRIO DO FILTRO: as linhas magras de tudo que passou
+                # no filtro, sem o corte de 200 — nada de objeto completo.
+                return jsonify({"ok": True, "linhas": r["todas"], "resumo": r["resumo"]})
             titulos = {t.id: t for t in s.scalars(
                 svc_titulos._com_carregamentos(
                     select(svc_titulos.Titulo).where(svc_titulos.Titulo.id.in_(r["ids"] or [0]))))}

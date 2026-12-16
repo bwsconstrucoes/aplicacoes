@@ -164,3 +164,6 @@ def test_rotas(cenario, app_real):
     assert j["ok"] is True, j
     j = cli.get(f"/erp/api/solicitacoes/codigos?ids={t.id}").get_json()
     assert j["ok"] is True and j["itens"][0]["numero_sp"] == "SRV201"
+    # o relatório do filtro: todas as linhas, sem o corte da página
+    j = cli.get("/erp/api/solicitacoes?busca=srv201&relatorio=1").get_json()
+    assert j["ok"] is True and [l["numero_sp"] for l in j["linhas"]] == ["SRV201"]
