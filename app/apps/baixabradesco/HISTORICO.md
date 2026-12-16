@@ -71,6 +71,66 @@ estragou alguma coisa.
 
 ### O que está pendente AGORA
 
+**16/12/2026 — a folha paga pela SomaPay passa a baixar, casando pelo ARQUIVO DE
+PAGAMENTO.** Em ramo, aguardando o "pode". Sem migração.
+
+O dono mandou o comprovante e a lista de pendentes de baixa: *"A diferença são
+taxas do SOMAPAY (…) Colaboradores: 36, Total: R$ 28.380,12. É pra ser 1 real
+por colaborador."*
+
+O comprovante é de **R$ 28.416,12** e a SP é de **R$ 28.380,12**. Como todo
+casamento de Pix sem número de SP é por VALOR, nenhuma busca achava isso — e por
+isso **toda folha paga pela SomaPay ficava "não localizada"**, todo mês, nas duas
+contas. A diferença de R$ 36,00 é a taxa: um real por colaborador.
+
+**A chave do conserto não é a conta da taxa — é um identificador que já estava
+lá e ninguém tinha olhado.** Dentro da chave Pix da SP vem
+`PAYMENT_FILE_798104`, e o comprovante traz exatamente isso na **Descrição**. É
+o número do arquivo de pagamento que a SomaPay gerou. Exato, único, e distingue
+sem margem duas folhas da mesma quinzena (798104 e 798108) que, por valor,
+seriam duas candidatas parecidas.
+
+**Por isso esta busca roda ANTES das que dependem de valor:** quando existe
+identificador, procurar por semelhança é trocar certeza por chute. Há teste
+provando que uma SP de valor IGUAL ao comprovante não rouba a folha.
+
+**A conta da taxa virou CONFERÊNCIA, não busca:** diferença = R$ 1,00 ×
+colaboradores, e os colaboradores estão escritos na descrição da SP (quem
+escreve é o Análise de SPs). Fechando, a diferença vira acréscimo e o resto do
+caminho faz o certo sozinho — **o título fica com o valor da SP e a taxa é paga
+por cima**, que é o mesmo arranjo do BeeVale. Não fechando, **não baixa**: fica
+pendente com os números na mensagem (pago, SP, diferença, quantas pessoas). Uma
+folha é o pagamento de dezenas de gente; diferença que ninguém explicou não
+entra no Omie em silêncio.
+
+⚠️ **A pegadinha que custou a primeira tentativa, e tem teste próprio:** na SP o
+número NÃO termina. A chave Pix é um código EMV, com os campos colados —
+`...0219PAYMENT_FILE_798104` + `5204` + `0000` + … Ler "os dígitos depois do
+rótulo" devolve `7981045204000053039865408284…`, que não casa com nada. O
+tamanho vem declarado nos DOIS dígitos antes do rótulo (`19` = o tanto de
+`PAYMENT_FILE_798104`), e é por ele que se sabe onde o número acaba.
+
+**A DECISÃO DE CONTABILIDADE QUE FICA COM O DONO:** a taxa entra no Omie pelo
+campo **`juros`** do `LancarPagamento` — é o único campo de valor a mais que a
+integração usa, e é por onde o acréscimo do BeeVale já passa há meses. O título
+fica certo (valor da SP) e o pago fica certo (valor do banco), mas R$ 36,00 de
+tarifa de serviço aparecem lançados como juros. Se a contabilidade quiser a
+tarifa separada, é mudança no desenho do lançamento — não foi feita, e ele não
+foi perguntado ainda.
+
+**Onde a lista de pendentes é gerada** (ele perguntou): não é desta área. É
+`app/apps/analisesps/pendentes_da_baixa.py`, feita em 02/12/2026 a pedido dele —
+a tela de Comprovantes mostra o que a planilha tem pendente de baixa, lendo **a
+mesma aba enxuta que o robô lê**, pela própria função daqui
+(`load_baixabradesco_values`). O botão "Copiar para o chat" é o que montou o
+texto que ele colou.
+
+**Conferido com o comprovante real** (reenvio de 16/12, Pix de R$ 28.416,12 da
+conta 22069-8): o robô acha a SP 1491598681 — não a irmã de R$ 204.948,16 — pelo
+arquivo 798104, e a taxa fecha em R$ 36,00. Os exemplos de teste têm CNPJ,
+conta, nome, chave e números de arquivo fictícios.
+
+
 **07/12/2026 — INCIDENTE: pagamento gravado na SP ERRADA, e um pagamento real
 ficou sem registro.** Conserto em ramo, aguardando o "pode". Sem migração.
 ⚠️ **Há reparo de DADO a fazer na planilha, à mão — ver no fim desta seção.**
