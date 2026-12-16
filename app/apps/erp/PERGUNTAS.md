@@ -4152,3 +4152,27 @@ de dia conforme o fuso que se usa.
   segundos fora do ar, e não há contagem.
 - **"Quem chamou esta consulta pesada?"** O banco mostra a consulta, não o
   trecho de código que a dispara.
+
+## A legenda da foto corrigida depois de fechar (16/12/2026)
+
+Corrigir a legenda de uma foto passou a ser possível **com o diário já
+fechado** — e toda correção nessa situação fica registrada na trilha.
+
+⚠️ **Palavra ambígua: "mudou o diário".** Pode ser (a) o relato, (b) uma foto
+acrescentada, (c) uma legenda corrigida, ou (d) a observação da fiscalização.
+São quatro coisas diferentes, e só a (c) e a (d) mexem em documento fechado.
+
+### Responde hoje
+
+- Quem corrigiu a legenda desta foto depois que o diário fechou?
+- O que estava escrito antes da correção?
+- Quantas legendas foram corrigidas depois do fechamento nesta obra?
+- Algum diário fechado foi alterado neste mês? Quais e por quem?
+
+### Ainda NÃO responde, e o que falta
+
+- **"A legenda foi corrigida antes ou depois de a fiscalização assinar?"** A
+  trilha guarda a hora da correção, mas a comparação com a assinatura ainda não
+  é feita por ninguém.
+- **"Esta folha impressa saiu com a legenda velha ou com a nova?"** Não há
+  registro de quando cada folha foi impressa.
