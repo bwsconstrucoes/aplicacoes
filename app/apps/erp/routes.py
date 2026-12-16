@@ -7038,6 +7038,10 @@ def api_relatorios():
                 return jsonify({"ok": True,
                                 "resumo": curva_abc(s, d.get("dimensao") or "credor",
                                                     filtros, usuario)})
+            if tipo == "pagar":
+                from app.apps.erp.core.relatorios import contas_a_pagar
+                return jsonify({"ok": True, "pagar": contas_a_pagar(
+                    s, filtros, usuario, recorte=(d.get("recorte") or "pagar"))})
             if tipo == "fluxo":
                 return jsonify({"ok": True, "fluxo": fluxo_de_caixa(
                     s, filtros, usuario,
