@@ -126,3 +126,24 @@ def test_area_do_numero_e_ver_as_mensagens_de_um_numero_so(conn):
     assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="beltrano")] == ["M2", "M1"]
     assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="100%")] == ["M2"]  # % é letra
     assert len(armazem.mensagens(conn, fin["id"], limite=1)) == 1
+
+
+def test_carteiros_migracao_152(conn):
+    n, _ = armazem.criar_numero(conn, "Pessoal")
+    c = armazem.criar_carteiro(conn, n["id"], "1203-group", "Comprovantes", "https://script.google.com/macros/s/X/exec",
+                               "Marcelo")
+    assert c["ativo"] and c["citar"] and len(c["token"]) >= 30 and c["ultimo_resultado"] == ""
+    with pytest.raises(ValueError, match="já tem carteiro"):
+        armazem.criar_carteiro(conn, n["id"], "1203-group", "", "https://x.com/exec")
+    with pytest.raises(ValueError, match="https"):
+        armazem.criar_carteiro(conn, n["id"], "999-group", "", "http://x.com/exec")
+    with pytest.raises(ValueError, match="grupo"):
+        armazem.criar_carteiro(conn, n["id"], "5585999990000", "", "https://x.com/exec")
+    antigo = c["token"]
+    armazem.alterar_carteiro(conn, c["id"], ativo=False, citar=False, novo_token=True)
+    armazem.anotar_carteiro(conn, c["id"], "texto: ok, 1 resposta(s)")
+    [r] = armazem.carteiros(conn, n["id"])
+    assert not r["ativo"] and not r["citar"] and r["token"] != antigo
+    assert r["ultimo_resultado"].startswith("texto: ok") and r["ultimo_envio_em"] is not None
+    armazem.apagar_numero(conn, n["id"])                         # apagar o número leva os carteiros junto
+    assert armazem.carteiros(conn) == []

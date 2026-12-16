@@ -369,6 +369,12 @@ personalizado; daí todo chat que ligar o conector pode `buscar_contato`, `envia
 quando a senha é gerada. Trocar a senha derruba o endereço antigo. Detalhes e decisões no `HISTORICO.md`,
 16/12/2026 (tarde).
 
+## O carteiro (16/12/2026) — grupo do WhatsApp → Apps Script
+
+`ponte/carteiro.py`, migração 152. Em cada número, "grupos com Apps Script": o que chega no grupo
+(comprovante PDF/imagem, ou texto) vai por POST a um Apps Script, e o que ele responde é postado de volta
+no grupo. **O contrato está em `CARTEIRO.md`** — é o que se entrega a quem escreve o Apps Script.
+
 ## Riscos e limites conhecidos
 
 - **Make lendo a aba TelegramID direto:** se algum cenário do Make lê a planilha

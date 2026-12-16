@@ -609,3 +609,145 @@ def test_conversas_do_destino():
     assert conector.conversas_do_destino("85988429542") == ["5585988429542", "558588429542"]
     assert conector.conversas_do_destino("1203@g.us") == ["1203-group"]
     assert conector.conversas_do_destino("abc@lid") == ["abc@lid"]
+
+
+# ---------------------------------------------------------------------------
+# 16/12/2026 — O CARTEIRO: grupo → Apps Script → resposta no grupo
+# ---------------------------------------------------------------------------
+from app.apps.mensageria.ponte import carteiro  # noqa: E402
+
+ROTA = {"id": 5, "numero_id": 1, "grupo": "1203-group", "grupo_nome": "Comprovantes", "url": "https://x/exec",
+        "token": "TK", "citar": True, "ativo": True}
+
+
+def _msg(**kw):
+    base = {"mensagem_id": "M1", "conversa": "1203-group", "eh_grupo": True, "remetente": "5585999990000",
+            "remetente_nome": "Fulano", "de_mim": False, "tipo": "texto", "texto": "OK", "nome_arquivo": "",
+            "mime": "", "momento": dt.datetime(2026, 12, 16, 15, 0, tzinfo=dt.timezone.utc), "_evento": "EV"}
+    base.update(kw)
+    return base
+
+
+def test_o_que_o_carteiro_leva():
+    assert carteiro.o_que_levar(_msg()) == "texto"
+    assert carteiro.o_que_levar(_msg(tipo="documento", mime="application/pdf")) == "comprovante"
+    assert carteiro.o_que_levar(_msg(tipo="imagem", mime="image/jpeg", texto="")) == "comprovante"
+    assert carteiro.o_que_levar(_msg(tipo="documento", mime="application/zip")) is None
+    assert carteiro.o_que_levar(_msg(tipo="audio", texto="")) is None
+    assert carteiro.o_que_levar(_msg(texto="   ")) is None
+    assert carteiro.o_que_levar(_msg(pela_ponte=True)) is None          # a resposta do Apps Script não volta
+    assert carteiro.o_que_levar(_msg(de_mim=True)) == "texto"           # o dono mandando do celular vai
+
+
+def test_envio_do_comprovante_segue_o_contrato():
+    c = carteiro.montar_envio(ROTA, _msg(tipo="imagem", mime="image/png", texto="pago"), "comprovante", b"PNG")
+    assert c["token"] == "TK" and c["tipo"] == "comprovante" and c["versao"] == 1
+    assert base64.b64decode(c["arquivoB64"]) == b"PNG" and c["mime"] == "image/png"
+    assert c["nomeArquivo"] == "M1.png" and c["texto"] == "pago"
+    assert c["remetenteJid"] == "5585999990000" and c["remetenteNome"] == "Fulano" and c["deMim"] is False
+    assert c["grupo"] == "1203-group" and c["msgId"] == "M1" and c["momento"].startswith("2026-12-16T15:00")
+    t = carteiro.montar_envio(ROTA, _msg(), "texto")
+    assert "arquivoB64" not in t and t["texto"] == "OK"
+
+
+class _Resp:
+    def __init__(self, status, dados=None, json_ok=True):
+        self.status_code, self._d, self._ok = status, dados, json_ok
+
+    def json(self):
+        if not self._ok:
+            raise ValueError("sem json")
+        return self._d
+
+
+def test_entregar_repete_uma_vez_so_em_5xx():
+    chamadas = []
+
+    def post(url, **kw):
+        chamadas.append(kw["timeout"])
+        return _Resp(500) if len(chamadas) == 1 else _Resp(200, {"mensagens": ["a", "", "b"]})
+    msgs, resumo = carteiro.entregar("https://x", {}, post=post, pausa=0)
+    assert msgs == ["a", "b"] and resumo.startswith("ok") and chamadas == [60, 60]
+
+    chamadas.clear()
+    msgs, resumo = carteiro.entregar("https://x", {}, post=lambda u, **k: chamadas.append(1) or _Resp(403), pausa=0)
+    assert msgs == [] and "recusou" in resumo and chamadas == [1]               # 4xx não repete
+
+    msgs, resumo = carteiro.entregar("https://x", {}, post=lambda u, **k: _Resp(502), pausa=0)
+    assert msgs == [] and "duas tentativas" in resumo
+
+    msgs, resumo = carteiro.entregar("https://x", {}, post=lambda u, **k: _Resp(200, json_ok=False), pausa=0)
+    assert msgs == [] and "sem JSON" in resumo
+
+
+def test_entregar_corta_resposta_que_inundaria_o_grupo():
+    msgs, _ = carteiro.entregar("https://x", {}, post=lambda u, **k: _Resp(200, {"mensagens": list("abcdefghijklmn")}),
+                                pausa=0)
+    assert len(msgs) == carteiro.MAX_RESPOSTAS
+
+
+class _ConexaoDoGrupo:
+    def __init__(self):
+        self.respostas = []
+
+    def baixar(self, ev):
+        return b"%PDF"
+
+    def responder(self, ev, texto, citar=False):
+        self.respostas.append((texto, citar))
+        return "R"
+
+
+def test_processar_baixa_entrega_e_posta_citando_so_a_primeira(monkeypatch):
+    enviados, anotado = [], []
+    monkeypatch.setattr(carteiro, "entregar", lambda url, corpo: (enviados.append(corpo) or
+                                                                   (["Confirma? 1 ou 2", "Valor R$ 10"], "ok, 2 resposta(s)")))
+    cx = _ConexaoDoGrupo()
+    carteiro.processar(cx, ROTA, _msg(tipo="documento", mime="application/pdf", nome_arquivo="c.pdf"),
+                       lambda cid, r: anotado.append((cid, r)))
+    assert base64.b64decode(enviados[0]["arquivoB64"]) == b"%PDF" and enviados[0]["nomeArquivo"] == "c.pdf"
+    assert cx.respostas == [("Confirma? 1 ou 2", True), ("Valor R$ 10", False)]
+    assert anotado == [(5, "comprovante: ok, 2 resposta(s)")]
+
+
+def test_processar_que_falha_anota_e_nao_levanta(monkeypatch):
+    anotado = []
+
+    class Quebrada(_ConexaoDoGrupo):
+        def baixar(self, ev):
+            raise RuntimeError("o WhatsApp não entregou o arquivo")
+    carteiro.processar(Quebrada(), ROTA, _msg(tipo="imagem", mime="image/jpeg"), lambda c, r: anotado.append(r))
+    assert "falhou" in anotado[0] and "não entregou" in anotado[0]
+
+
+def test_gerente_leva_ao_carteiro_so_o_grupo_ligado(monkeypatch):
+    levados = []
+    monkeypatch.setattr(gerente.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(gerente.armazem, "guardar_mensagem", lambda conn, nid, m: True)
+    monkeypatch.setattr(gerente.armazem, "carteiros", lambda conn: [ROTA, {**ROTA, "id": 6, "grupo": "999-group",
+                                                                           "ativo": False}])
+    monkeypatch.setattr(gerente.carteiro, "processar", lambda c, rota, m, anotar: levados.append((rota["id"], m["texto"])))
+    monkeypatch.setattr(gerente.threading, "Thread",
+                        lambda target, args, **kw: types.SimpleNamespace(start=lambda: target(*args)))
+    g = gerente.Gerente()
+    g.config[1] = {"instancia": "A", "guardar_mensagens": True, "webhook_recebidas": ""}
+    g.conexoes[1] = object()
+    g.mensagem(1, _msg(texto="OK"))
+    g.mensagem(1, _msg(mensagem_id="M2", texto="resposta do script", pela_ponte=True))   # eco da ponte: não
+    g.mensagem(1, _msg(mensagem_id="M3", conversa="999-group", texto="grupo parado"))   # carteiro parado: não
+    g.mensagem(1, _msg(mensagem_id="M4", conversa="777-group", texto="outro grupo"))    # sem carteiro: não
+    g.mensagem(1, _msg(mensagem_id="M5", texto="eu mesmo", de_mim=True))                # o dono: sim
+    assert levados == [(5, "OK"), (5, "eu mesmo")]
+
+
+def test_motor_marca_o_que_a_ponte_mandou():
+    ouvidas = []
+    ouvinte = types.SimpleNamespace(mensagem=lambda nid, m: ouvidas.append(m), situacao=lambda *a, **k: None)
+    c = motor.Conexao({"id": 1, "instancia": "A"}, ouvinte)
+
+    class Cli(ClienteFalso):
+        def send_message(self, jid, texto):
+            return types.SimpleNamespace(ID="SAIU9", Timestamp=0)
+    c.cliente, c.conectado = Cli(), True
+    c.enviar_texto("1203-group", "oi")
+    assert ouvidas[-1]["pela_ponte"] is True and "SAIU9" in c._enviadas

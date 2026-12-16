@@ -26,6 +26,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from typing import Any, Callable, Optional, Protocol
 
 logger = logging.getLogger("mensageria.ponte.motor")
@@ -166,6 +167,19 @@ def _conteudo(msg: Any) -> tuple[str, str, str]:
     return "outro", "", ""
 
 
+def _mime(msg: Any) -> str:
+    """O tipo do arquivo (application/pdf, image/jpeg…) de imagem ou documento."""
+    if msg is None:
+        return ""
+    for embrulho in ("ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "documentWithCaptionMessage"):
+        if _tem(msg, embrulho):
+            return _mime(getattr(getattr(msg, embrulho), "message", None))
+    for campo in ("imageMessage", "documentMessage"):
+        if _tem(msg, campo):
+            return _txt(getattr(getattr(msg, campo), "mimetype", "")).split(";")[0].strip().lower()
+    return ""
+
+
 def traduzir_mensagem(ev: Any) -> Optional[dict]:
     """O evento de mensagem da biblioteca → dicionário do armazém. Devolve None
     para o que não é conversa (recibos, sincronização interna, reações)."""
@@ -193,6 +207,7 @@ def traduzir_mensagem(ev: Any) -> Optional[dict]:
         "tipo": tipo,
         "texto": texto,
         "nome_arquivo": arquivo,
+        "mime": _mime(getattr(ev, "Message", None)),
         "momento": _momento(getattr(info, "Timestamp", 0)),
     }
 
@@ -256,6 +271,11 @@ class Conexao:
         self.qr_em: float = 0.0
         self.conectado = False
         self._registrados: dict[str, Any] = {}   # telefone discado → JID no WhatsApp
+        # As últimas mensagens que a PRÓPRIA ponte mandou. Num grupo com
+        # carteiro, a resposta do Apps Script sai pelo mesmo número de quem
+        # manda os comprovantes; sem isto, a resposta voltaria ao carteiro e
+        # viraria conversa infinita.
+        self._enviadas: deque[str] = deque(maxlen=500)
         self._parando = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -366,6 +386,8 @@ class Conexao:
         try:
             m = traduzir_mensagem(ev)
             if m and m["mensagem_id"]:
+                m["pela_ponte"] = m["mensagem_id"] in self._enviadas
+                m["_evento"] = ev                      # para o carteiro baixar o arquivo e citar
                 self.ouvinte.mensagem(self.numero_id, m)
         except Exception:  # noqa: BLE001 — uma mensagem estranha não derruba a conexão
             logger.exception("Ponte %s: erro ao tratar mensagem", self.instancia)
@@ -416,6 +438,8 @@ class Conexao:
     def _registrar_saida(self, resposta: Any, destino: str, tipo: str, texto: str = "",
                          arquivo: str = "") -> str:
         mid = _txt(getattr(resposta, "ID", ""))
+        if mid:
+            self._enviadas.append(mid)
         try:
             user, server = jid_do_destino(destino)
             if user in self._registrados:
@@ -423,7 +447,7 @@ class Conexao:
             self.ouvinte.mensagem(self.numero_id, {
                 "mensagem_id": mid or f"saida-{time.time_ns()}", "conversa": conversa_de(
                     type("J", (), {"User": user, "Server": server})()),
-                "eh_grupo": server == "g.us", "de_mim": True, "tipo": tipo, "texto": texto,
+                "eh_grupo": server == "g.us", "de_mim": True, "pela_ponte": True, "tipo": tipo, "texto": texto,
                 "nome_arquivo": arquivo, "momento": _momento(getattr(resposta, "Timestamp", 0))})
         except Exception:  # noqa: BLE001 — guardar é bom; não guardar não desfaz o envio
             logger.warning("Ponte %s: enviada, mas não guardada", self.instancia, exc_info=True)
@@ -450,6 +474,24 @@ class Conexao:
     def enviar_video(self, destino: str, dados: bytes, legenda: str = "") -> str:
         r = self._pronto().send_video(self._jid(destino), dados, caption=legenda or None)
         return self._registrar_saida(r, destino, "video", legenda)
+
+    def baixar(self, ev: Any) -> bytes:
+        """O arquivo de uma mensagem recebida (uma ida ao servidor de arquivos do WhatsApp)."""
+        dados = self._pronto().download_any(ev.Message)
+        if not dados:
+            raise RuntimeError("o WhatsApp não entregou o arquivo")
+        return bytes(dados)
+
+    def responder(self, ev: Any, texto: str, citar: bool = False) -> str:
+        """Responde na conversa de onde a mensagem veio; com `citar`, como
+        resposta àquela mensagem (o balão com a original em cima)."""
+        cli = self._pronto()
+        conversa = conversa_de(ev.Info.MessageSource.Chat)
+        if citar:
+            r = cli.reply_message(texto, quoted=ev)
+        else:
+            r = cli.send_message(self._jid(conversa), texto)
+        return self._registrar_saida(r, conversa, "texto", texto)
 
     def nomes_dos_grupos(self, validade_s: float = 600) -> dict[str, str]:
         """{"120363…-group": "Obra X"}, guardado por 10 minutos. Cada pedido de

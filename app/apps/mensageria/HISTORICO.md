@@ -7,6 +7,41 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 (noite) — O CARTEIRO: grupo do WhatsApp → Apps Script → resposta no grupo (migração 152)
+
+**Pedido do dono:** um app de gestão de obra em Google Apps Script recebe comprovantes num grupo de
+WhatsApp, lê com IA e pede confirmação ("OK", "1", "2", "cancelar"). *"A lógica toda fica no Apps
+Script; aqui só entra um carteiro."* E: **"é você quem vai decidir qual é a melhor forma dele fazer"** —
+o contrato é da ponte, escrito em `mensageria/CARTEIRO.md`, e é ele que vai para o chat do Apps Script.
+
+**O grupo:** o dono vai criar um grupo só para isso, com ele e talvez mais uma pessoa. O número da ponte
+é o PESSOAL dele — então o que ele manda do próprio celular no grupo chega como "de mim", e precisa ser
+levado; e as respostas do Apps Script saem pelo mesmo número. **A armadilha:** sem cuidado, a resposta
+postada voltaria ao carteiro e viraria conversa infinita. A conexão guarda os ids das últimas 500
+mensagens que ELA mandou (`pela_ponte`), e o carteiro ignora essas.
+
+**O que foi feito:** migração 152 (`mensageria.ponte_carteiros`: número, grupo, endereço, token, citar,
+ligado, último resultado); `ponte/carteiro.py` (decide o que leva, baixa o arquivo, entrega, posta a
+resposta); o gerente passa as mensagens de grupo ao carteiro; a tela ganhou "grupos com Apps Script"
+em cada número (ligar grupo, testar sem postar no grupo, editar, apagar, ver o último resultado).
+
+**Decisões, com o motivo:**
+- **Token gerado pela ponte**, mostrado na tela: um segredo a menos para o dono inventar.
+- **Uma mensagem por vez, na ordem, por grupo**: o "OK" não pode passar na frente do comprovante.
+- **Roda fora da linha da conexão**: o Apps Script leva segundos (IA); não pode segurar o WhatsApp.
+- **Nova tentativa só em 5xx/rede, e o Apps Script ignora `msgId` repetido** — a primeira pode ter
+  sido processada e só a resposta se perdido.
+- **Teto de 10 respostas e 20 MB de arquivo**: Apps Script com defeito não inunda o grupo.
+- **Configuração na tela, não em variável do Render**: mudar grupo ou endereço não reinicia o serviço.
+
+**Custo, contado:** por mensagem do grupo, 1 envio ao Apps Script (+1 em erro 5xx); arquivo, +1 ida ao
+WhatsApp para baixar; cada resposta, 1 envio ao WhatsApp. A lista de carteiros é relida do banco no
+máximo uma vez por minuto (e na hora em que a tela muda algo).
+
+**Não verificado:** contra o WhatsApp e o Apps Script de verdade. Em particular, se o WhatsApp entrega
+ao aparelho conectado o que o dono manda do próprio celular no grupo (deveria: é assim que o WhatsApp
+Web mostra) e o redirecionamento do Google na resposta do Apps Script.
+
 ## 16/12/2026 (tarde) — O CONECTOR DO CLAUDE: o WhatsApp do dono em vários chats ao mesmo tempo
 
 **O objetivo primeiro da ponte, nas palavras do dono:** ele usa o Claude com a extensão do Chrome, em
