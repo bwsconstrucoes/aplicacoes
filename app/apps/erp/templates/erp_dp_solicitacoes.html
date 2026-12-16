@@ -1564,7 +1564,8 @@ async function atender(){
      cargos já cadastrados e automaticamente, quando eu colocar a convenção,
      ele já vai buscar o salário que está cadastrado."* #}
   let TAB = null;
-  if (doDP.some(c => ["cargo_id", "convencao_id", "cargo_deferido_id"].includes(c))) {
+  if (doDP.some(c => ["cargo_id", "convencao_id", "cargo_deferido_id"].includes(c))
+      || ((ABERTA.ponto_vigia || {}).escalas || []).length) {
     try { TAB = await api("/erp/api/cargos"); } catch (e) { TAB = null; }
   }
   const dadosAb = ABERTA.dados || {};
@@ -1682,19 +1683,43 @@ async function atender(){
       if (!elSal.value) puxar();
     }, 0);
   }
+  {# ⚑ O VIGIA ENTRA CONFIGURADO NO PONTO (16/12/2026). Ele: *"o DP, por
+     obrigatoriedade, ele vai selecionar a escala, o padrão de batidas e se tem
+     ronda (…) escala sugerida a 12x36, padrão de 2 batidas e noturno e ronda
+     sim. Já fica pré-marcado."* Os três aparecem só quando o cargo é vigia. #}
+  const pv = ABERTA.ponto_vigia || {};
+  const extrasVigia = [];
+  if (ABERTA.tipo === "CADASTRO" && (pv.escalas || []).length) {
+    const cargosTodos = (TAB && TAB.cargos) || [];
+    const nomeDoCargo = id => ((cargosTodos.find(x => String(x.id) === String(id)) || {}).nome || "");
+    const eVigia = v => /VIGIA/i.test(nomeDoCargo(
+      v.cargo_id || dadosAb.cargo_id || dadosAb.cargo_pleiteado_id));
+    extrasVigia.push(
+      {nome: "ponto_escala_id", rotulo: "Escala do vigia no ponto", tipo: "select", largura: 3,
+       valor: String(pv.escala_sugerida || ""), mostrar_se: eVigia, obrigatorio_se: eVigia,
+       opcoes: [{valor: "", rotulo: "— escolha a escala —"}].concat(
+         pv.escalas.map(x => ({valor: String(x.id), rotulo: escapar(x.nome)})))},
+      {nome: "ponto_jornada", rotulo: "Padrão de batidas", tipo: "select", largura: 3,
+       valor: pv.jornada_sugerida || "", mostrar_se: eVigia, obrigatorio_se: eVigia,
+       opcoes: (pv.jornadas || []).map(x => ({valor: x.valor, rotulo: escapar(x.rotulo)}))},
+      {nome: "ponto_ronda", rotulo: "Faz ronda?", tipo: "select", largura: 3,
+       valor: pv.ronda_sugerida === false ? "0" : "1", mostrar_se: eVigia, obrigatorio_se: eVigia,
+       opcoes: [{valor: "1", rotulo: "Sim"}, {valor: "0", rotulo: "Não"}]});
+  }
   const r = await perguntar({titulo: `Atender ${ABERTA.numero}`,
     aviso: destaqueDoValor(ABERTA) + (efeito ? `Ao atender, o sistema ${efeito}.` : "Este tipo não mexe "
             + "no cadastro — o atendimento é o registro do que foi feito.")
            + (campos.length ? " <b>Os campos abaixo são do DP</b>: a obra não "
               + "os informa, e é aqui que eles entram." : "") + espelho,
     textoOk: "Atender",
-    campos: campos.concat([
+    campos: campos.concat(extrasVigia, [
       {nome: "resposta", rotulo: "Resposta (opcional)", tipo: "textarea",
        largura: 6, linhas: 2}])});
   if (!r) return;
   // O que o DP preencheu vai como `dados`; a resposta vai separada.
   const dados = {};
   doDP.forEach(c => { if (r[c]) dados[c] = r[c]; });
+  extrasVigia.forEach(c => { if (r[c.nome]) dados[c.nome] = r[c.nome]; });
   acao("atender", {resposta: r.resposta,
                    ...(Object.keys(dados).length ? {dados} : {})});
 }

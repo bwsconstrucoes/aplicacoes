@@ -2848,7 +2848,7 @@ def guardar_papeis(s: Session, solicitacao_id: int,
 _MARCAS_INTERNAS = {"pre_cadastro", "readmissao", "saida_anterior", "processo_desligamento",
                     "processo_admissao", "processo_contabil",
                     "continuidade_revista", "documentos", "lidos_do_documento",
-                    "ferias_id"}
+                    "ferias_id", "ponto_escala_id", "ponto_jornada", "ponto_ronda"}
 
 
 def _formatar(campo: str, valor: Any, s: Session) -> str:
@@ -3345,6 +3345,13 @@ def atender(s: Session, solicitacao_id: int, dados: dict[str, Any],
         # ⚑ OS PAPÉIS DO PEDIDO PASSAM PARA A PESSOA que acabou de nascer, na
         # mesma transação (migração 100: "o papel nunca fica órfão").
         efeito["papeis"] = transferir_papeis(s, solicitacao_id, c.id)
+    # ⚑ O VIGIA ENTRA CONFIGURADO NO PONTO (16/12/2026) — escala, padrão de
+    # batidas e ronda, na mesma transação. Ver `core/vigia_no_ponto.py`.
+    if p["tipo"] == "CADASTRO":
+        from app.apps.erp.core import vigia_no_ponto
+        pessoa_vigia = efeito.get("colaborador_id") or p.get("colaborador_id")
+        if pessoa_vigia:
+            efeito.update(vigia_no_ponto.configurar(s, int(pessoa_vigia), pedido, usuario))
     # ⚑ A ADMISSÃO SÓ FECHA COM O CADASTRO CONCLUÍDO (19/11/2026) — ver
     # `admissao_processo`. O prestador que já pode, conclui agora; o resto
     # fica Em andamento e fecha sozinho quando o cadastro chegar lá.
@@ -4131,6 +4138,12 @@ def ler(s: Session, solicitacao_id: int) -> dict[str, Any]:
         "motivo_cancelamento": d["motivo_cancelamento"] or "",
         "criado_em": d["criado_em"].isoformat(),
         "aberta": d["situacao"] in ABERTAS,
+        # 16/12/2026: as opções do ponto para o vigia (escala, batidas, ronda),
+        # só na admissão ainda por atender — uma consulta.
+        "ponto_vigia": (__import__("app.apps.erp.core.vigia_no_ponto",
+                                   fromlist=["opcoes"]).opcoes(s)
+                        if d["tipo"] == "CADASTRO" and d["situacao"] in A_ATENDER
+                        else {}),
         # ⚑ OS PAPÉIS QUE VIERAM COM O PEDIDO (19/11/2026). Ele: *"conferir se
         # a documentação veio completa, mas cadê a documentação? A gente não
         # consegue visualizar ela."*

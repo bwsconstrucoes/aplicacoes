@@ -1784,6 +1784,7 @@ ROTULO_DO_EVENTO = {
     "ID_FORTES_PELO_AGENTE": "Código do Fortes",
     "DEVOLUCAO_PEDIDA": "Devolução pedida à obra",
     "CADASTRO_REMOVIDO": "Cadastro removido",
+    "PONTO_CONFIGURADO": "Ponto configurado (vigia)",
 }
 
 
