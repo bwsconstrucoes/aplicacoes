@@ -160,6 +160,8 @@ MODULOS = [
             ("titulos", "Solicitações", "erp.pagina_titulos"),
             # 16/12/2026: a tela de Lote com o jeito do Análise de SPs.
             ("lote", "Lote", "erp.pagina_lote"),
+            # 16/12/2026: comprovantes e extrato numa tela só.
+            ("baixas", "Comprovantes e extrato", "erp.pagina_baixas"),
             ("confirmar", "Confirmar", "erp.pagina_confirmar"),
             ("pagamentos", "Pagamentos", "erp.pagina_pagamentos"),
             ("empreitas", "Empreitas", "erp.pagina_empreitas"),
@@ -1111,6 +1113,147 @@ def api_meu_lote_acao():
                 return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
             s.commit()
         return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/baixas")
+@login_obrigatorio
+@permissao("pagar")
+def pagina_baixas():
+    """Comprovantes e extrato numa tela só (16/12/2026): solta o arquivo, o
+    sistema lê, baixa, concilia e lança as tarifas."""
+    return render_template("erp_baixas.html", **_contexto("baixas"))
+
+
+def _avisar_baixas_depois(s, resultados: list) -> None:
+    """Põe na fila os avisos de "foi pago" das baixas que acabaram de sair."""
+    from sqlalchemy import select
+    from app.apps.erp.core.comum import tarefas
+    from app.apps.erp.db.models.financeiro import Pagamento
+    parcelas = [r["baixa"]["parcela_id"] for r in resultados
+                if r.get("situacao") == "BAIXADO" and r.get("baixa")]
+    if not parcelas:
+        return
+    ids = list(s.scalars(select(Pagamento.id).where(
+        Pagamento.parcela_id.in_(parcelas), Pagamento.estorna_pagamento_id.is_(None))).all())
+    try:
+        tarefas.enfileirar(s, "avisar_baixas", {"pagamento_ids": ids},
+                           rotulo=f"Avisar {len(ids)} baixa(s) por comprovante")
+        s.commit()
+    except Exception as e:  # noqa: BLE001 — aviso que não sai não desfaz a baixa
+        s.rollback()
+        logger.warning("ERP: avisos das baixas não enfileirados (%s)", e)
+
+
+@bp.route("/erp/api/baixas/comprovantes", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_baixas_comprovantes():
+    """GET: os comprovantes que ficaram para confirmar. POST: os arquivos que
+    a pessoa soltou (vários de uma vez; PDF com vários comprovantes também)."""
+    from app.apps.erp.core.pagamentos import baixa_automatica, comprovante
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if request.method == "GET":
+                return jsonify({"ok": True, "pendentes": comprovante.pendentes(s)})
+            arquivos = [(f.filename or "comprovante.pdf", f.read())
+                        for f in request.files.getlist("arquivos") if f]
+            if not arquivos:
+                return jsonify({"ok": False, "erro": "Solte ao menos um comprovante."}), 400
+            rel = baixa_automatica.processar_arquivos(
+                s, arquivos, conta_bancaria_id=request.form.get("conta_id", type=int),
+                usuario=usuario)
+            s.commit()
+            _avisar_baixas_depois(s, rel["resultados"])
+            rel["pendentes"] = comprovante.pendentes(s)
+        return jsonify({"ok": True, **rel})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha nos comprovantes da tela de baixas")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/baixas/comprovantes/confirmar", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_baixas_confirmar():
+    """A pessoa escolheu a parcela de um comprovante pendente — ou descartou."""
+    from app.apps.erp.core.pagamentos import comprovante
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if d.get("descartar"):
+                comprovante.descartar_leitura(s, int(d["leitura_id"]),
+                                              d.get("motivo") or "", usuario)
+                s.commit()
+                return jsonify({"ok": True, "pendentes": comprovante.pendentes(s)})
+            if not d.get("parcela_id") and d.get("numero_sp"):
+                d["parcela_id"] = comprovante.parcela_aberta_da_sp(s, str(d["numero_sp"]))
+            baixa = comprovante.confirmar_leitura(
+                s, leitura_id=int(d["leitura_id"]), parcela_id=int(d["parcela_id"]),
+                conta_bancaria_id=d.get("conta_id") or None, usuario=usuario)
+            s.commit()
+            _avisar_baixas_depois(s, [{"situacao": "BAIXADO",
+                                       "baixa": {"parcela_id": int(d["parcela_id"])}}])
+            return jsonify({"ok": True, "baixa": baixa,
+                            "pendentes": comprovante.pendentes(s)})
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"ok": False, "erro": "Pedido incompleto."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/baixas/extrato", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_baixas_extrato():
+    """O extrato OFX solto ou colado: importa, concilia e lança as tarifas."""
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    from app.apps.erp.core.pagamentos.ofx import ErroOFX
+    arquivo = request.files.get("arquivo")
+    conteudo = arquivo.read() if arquivo else (request.form.get("texto") or "").encode("utf-8")
+    if not conteudo.strip():
+        return jsonify({"ok": False, "erro": "Solte o arquivo OFX ou cole o conteúdo dele."}), 400
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            rel = baixa_automatica.processar_extrato(
+                s, conteudo, usuario, conta_id=request.form.get("conta_id", type=int))
+            s.commit()
+            if rel.get("conta"):
+                rel["obras"] = baixa_automatica.obras_para_escolher(s, rel["conta"]["id"])
+        return jsonify({"ok": True, **rel})
+    except ErroOFX as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha no extrato da tela de baixas")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/baixas/tarifas", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_baixas_tarifas():
+    """As tarifas que esperavam o centro de custo: a pessoa escolhe a obra
+    uma vez e todas entram."""
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            rel = baixa_automatica.lancar_automaticos(
+                s, int(d["conta_id"]), usuario, obra_id=int(d["obra_id"]),
+                extrato_ids=[int(i) for i in d.get("extrato_ids") or []] or None)
+            s.commit()
+        return jsonify({"ok": True, **rel})
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"ok": False, "erro": "Escolha a conta e o centro de custo."}), 400
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
 

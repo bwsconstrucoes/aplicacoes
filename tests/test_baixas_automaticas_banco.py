@@ -1,0 +1,222 @@
+"""Comprovantes e extrato numa tela só (16/12/2026).
+
+O dono: "colar comprovantes ou extratos — sistema analisar e fazer tudo de
+forma automática", baixando direto o título do ERP. COM BANCO DE VERDADE: a
+trava contra baixar duas vezes e o "já explicado" do extrato moram em
+restrição e em consulta.
+"""
+from __future__ import annotations
+
+import io
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+from conftest import como
+
+from app.apps.erp.core.auth.service import gerar_hash
+from app.apps.erp.core.pagamentos import baixa_automatica, comprovante
+from app.apps.erp.core.pagamentos import service as svc_pag
+from app.apps.erp.db.models.cadastros import (
+    Categoria, ContaBancaria, Empresa, Fornecedor, Obra, PerfilUsuario as P,
+    RegimeTributario, TipoPessoa, Usuario,
+)
+from app.apps.erp.db.models.financeiro import (
+    Anexo, FormaPagamento, Movimentacao, Parcela, Rateio, StatusParcela, StatusTitulo,
+    TipoTitulo, Titulo,
+)
+
+pytestmark = pytest.mark.banco
+
+HOJE = date.today()
+
+
+def _texto(valor: str, ref: str, doc: str = "11.222.333/0001-81") -> str:
+    return (f"Comprovante de Transação Bancária\nPix\n"
+            f"Data e Hora: {HOJE:%d/%m/%Y} - 10:00:00\nValor: R$ {valor}\n"
+            f"Dados de quem recebeu\nCNPJ: {doc}\nDescrição: {ref}")
+
+
+def _pdf(*paginas: str) -> bytes:
+    from reportlab.pdfgen import canvas
+    saco = io.BytesIO()
+    c = canvas.Canvas(saco)
+    for texto in paginas:
+        y = 800
+        for linha in texto.split("\n"):
+            c.drawString(50, y, linha)
+            y -= 16
+        c.showPage()
+    c.save()
+    return saco.getvalue()
+
+
+def _ofx(*linhas: tuple[str, str, str]) -> bytes:
+    trn = "".join(f"<STMTTRN><TRNTYPE>OTHER<DTPOSTED>{HOJE:%Y%m%d}<TRNAMT>{v}"
+                  f"<FITID>{i}<MEMO>{m}</STMTTRN>" for i, (v, m, _) in enumerate(linhas))
+    return ("OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>"
+            "<BANKACCTFROM><BANKID>0237<ACCTID>0000002-0</BANKACCTFROM>"
+            f"<BANKTRANLIST>{trn}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+            ).encode()
+
+
+@pytest.fixture
+def c(sessao_real):
+    s = sessao_real
+    eu = Usuario(nome="Marcelo Dono", email="baixa1@teste.local", ativo=True,
+                 senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
+    emp = Empresa(razao_social="BWS Baixa Ltda", cnpj="11444777000161")
+    forn = Fornecedor(tipo_pessoa=TipoPessoa.PJ, cnpj_cpf="11222333000181",
+                      razao_social="CASA DO CONSTRUTOR LTDA",
+                      regime_tributario=RegimeTributario.NAO_INFORMADO)
+    cat = Categoria(codigo="2.1.91", descricao="Material")
+    s.add_all([eu, emp, forn, cat])
+    s.flush()
+    brad = ContaBancaria(descricao="Bradesco BWS", banco_codigo="237", agencia="1",
+                         conta="2", empresa_id=emp.id)
+    sicr = ContaBancaria(descricao="Sicredi LC", banco_codigo="748", agencia="1",
+                         conta="3", empresa_id=emp.id)
+    s.add_all([brad, sicr])
+    s.flush()
+    o1 = Obra(codigo="OBRAB1", nome="Obra um", empresa_id=emp.id, conta_bancaria_id=brad.id)
+    s.add(o1)
+    s.flush()
+
+    def titulo(sp, valor, ref=None):
+        t = Titulo(numero_sp=sp, tipo=TipoTitulo.T1_MATERIAL_NFE, fornecedor_id=forn.id,
+                   descricao="cimento", valor_bruto=Decimal(valor), valor_liquido=Decimal(valor),
+                   competencia=HOJE.replace(day=1), categoria_id=cat.id,
+                   forma_pagamento=FormaPagamento.PIX, status=StatusTitulo.APROVADO,
+                   solicitante_id=eu.id, empresa_id=emp.id, ref_pipefy=ref)
+        s.add(t)
+        s.flush()
+        s.add(Rateio(titulo_id=t.id, obra_id=o1.id, valor=Decimal(valor)))
+        p = Parcela(titulo_id=t.id, numero=1, valor=Decimal(valor),
+                    vencimento=HOJE + timedelta(days=1), status=StatusParcela.ABERTA)
+        s.add(p)
+        s.flush()
+        return t, p
+
+    return {"s": s, "eu": eu, "brad": brad, "sicr": sicr, "o1": o1, "titulo": titulo}
+
+
+def test_pdf_de_duas_paginas_baixa_as_duas_sem_ia_e_nao_repete(c):
+    s = c["s"]
+    t1, p1 = c["titulo"]("B101", "100", ref="1234567")
+    t2, p2 = c["titulo"]("B102", "250", ref="7654321")
+    pdf = _pdf(_texto("100,00", "1234567"), _texto("250,00", "7654321"))
+
+    r = baixa_automatica.processar_arquivos(s, [("lote.pdf", pdf)], usuario=c["eu"])
+    assert r["resumo"] == {"BAIXADO": 2}
+    assert r["leituras"] == {"sem_ia": 2, "ia": 0}       # nenhuma ida à IA
+    assert {x["baixa"]["numero_sp"] for x in r["resultados"]} == {"B101", "B102"}
+    # a conta veio da obra — antes caía na primeira conta do cadastro
+    assert {x["baixa"]["conta"] for x in r["resultados"]} == {"Bradesco BWS"}
+    s.refresh(p1)
+    assert p1.status == StatusParcela.PAGA
+
+    de_novo = baixa_automatica.processar_arquivos(s, [("lote (1).pdf", pdf)], usuario=c["eu"])
+    assert de_novo["resumo"] == {"DUPLICADO": 2}
+
+
+def test_pendente_se_confirma_sem_mandar_o_arquivo_de_novo(c):
+    s = c["s"]
+    ta, pa = c["titulo"]("B111", "300")
+    tb, pb = c["titulo"]("B112", "300")        # mesmo valor, mesmo credor: ambíguo
+    pdf = _pdf(_texto("300,00", "sem numero"))
+    r = baixa_automatica.processar_arquivos(s, [("um.pdf", pdf)], usuario=c["eu"])
+    assert r["resumo"] == {"CONFIRMAR": 1}
+    pend = comprovante.pendentes(s)
+    assert len(pend) == 1 and len(pend[0]["candidatas"]) == 2
+    lid = pend[0]["leitura_id"]
+
+    baixa = comprovante.confirmar_leitura(s, leitura_id=lid, parcela_id=pb.id, usuario=c["eu"])
+    assert baixa["numero_sp"] == "B112" and baixa["anexo_id"]
+    anexo = s.get(Anexo, baixa["anexo_id"])
+    assert (anexo.entidade_tipo, anexo.entidade_id) == ("titulo", tb.id)
+    assert comprovante.pendentes(s) == []
+    with pytest.raises(Exception):
+        comprovante.confirmar_leitura(s, leitura_id=lid, parcela_id=pa.id, usuario=c["eu"])
+
+
+def test_juros_acha_a_parcela_mas_nao_baixa_sozinho(c):
+    s = c["s"]
+    t, p = c["titulo"]("B121", "100", ref="5550001")
+    lido = {"valor_total": "110.00", "data_emissao": HOJE.isoformat(),
+            "emitente_documento": "11222333000181", "referencia": "5550001",
+            "acrescimos": "10.00"}
+    r = comprovante.processar_comprovante(s, b"papel-com-juros", "j.pdf", lido=lido,
+                                          usuario=c["eu"], guardar_pendente=True)
+    assert r["situacao"] == "CONFIRMAR"
+    assert r["candidatas"][0]["numero_sp"] == "B121" and "juros" in r["mensagem"]
+
+
+def test_comprovante_recusado_pelo_banco_nao_baixa(c):
+    s = c["s"]
+    c["titulo"]("B131", "100")
+    pdf = _pdf("Operação não realizada\n" + _texto("100,00", "x"))
+    r = baixa_automatica.processar_arquivos(s, [("nao.pdf", pdf)], usuario=c["eu"])
+    assert r["resumo"] == {"RECUSADO": 1}
+
+
+def test_extrato_descobre_a_conta_concilia_e_lanca_tarifas(c):
+    s = c["s"]
+    t, p = c["titulo"]("B141", "100")
+    svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                data_pagamento=HOJE, usuario=c["eu"])
+    ofx = _ofx(("-100.00", "PIX DES: CASA DO CONSTRUTOR LTDA", ""),
+               ("-2.50", "TARIFA BANCARIA TRANSF PGTO PIX", ""),
+               ("0.37", "RENDIMENTO APLIC AUTOMATICA", ""),
+               ("-999.00", "PIX DES: FULANO DE TAL", ""),
+               ("5000.00", "TED RECEBIDA CLIENTE", ""))
+    r = baixa_automatica.processar_extrato(s, ofx, c["eu"])
+    assert r["conta"]["descricao"] == "Bradesco BWS"           # pelo próprio arquivo
+    assert r["novas"] == 5 and r["conciliados"] == 1
+    assert sorted(x["tipo"] for x in r["tarifas"]["lancados"]) == ["RENDIMENTO", "TARIFA"]
+    assert r["tarifas"]["obra"]["codigo"] == "OBRAB1"
+    assert [x["valor"] for x in r["sobras"]] == [-999.0]
+    assert [x["valor"] for x in r["entradas"]] == [5000.0]
+    movs = s.query(Movimentacao).all()
+    assert len(movs) == 2 and all(m.obra_id == c["o1"].id for m in movs)
+
+    de_novo = baixa_automatica.processar_extrato(s, ofx, c["eu"])
+    assert de_novo["novas"] == 0 and de_novo["tarifas"]["lancados"] == []
+    assert s.query(Movimentacao).count() == 2
+
+
+def test_conta_com_varias_obras_pede_o_centro_de_custo(c):
+    s = c["s"]
+    s.add(Obra(codigo="OBRAB2", nome="Obra dois", empresa_id=c["o1"].empresa_id,
+               conta_bancaria_id=c["brad"].id))
+    s.flush()
+    r = baixa_automatica.processar_extrato(
+        s, _ofx(("-3.00", "TARIFA BANCARIA CESTA", "")), c["eu"])
+    assert r["tarifas"]["lancados"] == [] and len(r["tarifas"]["sem_centro"]) == 1
+    ids = [x["extrato_id"] for x in r["tarifas"]["sem_centro"]]
+    feito = baixa_automatica.lancar_automaticos(s, c["brad"].id, c["eu"], obra_id=c["o1"].id,
+                                                extrato_ids=ids)
+    assert len(feito["lancados"]) == 1 and feito["sem_centro"] == []
+
+
+def test_extrato_de_conta_desconhecida_pergunta(c):
+    s = c["s"]
+    ofx = _ofx(("-1.00", "TARIFA", "")).replace(b"0000002-0", b"99999-9")
+    r = baixa_automatica.processar_extrato(s, ofx, c["eu"])
+    assert r["precisa_conta"] and {x["descricao"] for x in r["contas"]} >= {"Bradesco BWS"}
+
+
+def test_rotas(c, app_real):
+    s = c["s"]
+    t, p = c["titulo"]("B151", "100", ref="8880001")
+    cli = como(app_real, c["eu"].id)
+    assert cli.get("/erp/baixas").status_code == 200
+    assert cli.get("/erp/api/baixas/comprovantes").get_json()["pendentes"] == []
+    r = cli.post("/erp/api/baixas/comprovantes", data={
+        "arquivos": (io.BytesIO(_pdf(_texto("100,00", "8880001"))), "c.pdf")},
+        content_type="multipart/form-data").get_json()
+    assert r["ok"] and r["resumo"] == {"BAIXADO": 1}
+    r = cli.post("/erp/api/baixas/extrato", data={"texto": _ofx(
+        ("-4.00", "TARIFA BANCARIA CESTA", "")).decode()}).get_json()
+    assert r["ok"] and len(r["tarifas"]["lancados"]) == 1 and r["obras"]
+    assert cli.post("/erp/api/baixas/tarifas", json={}).status_code == 400
+    assert cli.post("/erp/api/baixas/comprovantes/confirmar", json={}).status_code == 400
