@@ -7,6 +7,76 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 — o iPhone CONECTOU; o envio falhava com "no LID found"
+
+Na segunda tentativa (três dias depois da recusa), o número pessoal do dono
+**pareou**. O castigo do WhatsApp tinha passado; nada mudou no motor.
+
+O teste de envio falhou: `recipient is not on WhatsApp: no LID found for
+5585988429542`. **Causa:** linha antiga está registrada no WhatsApp SEM o nono
+dígito (558588429542). O Z-API corrige isso sozinho; a ponte mandava a grafia
+discada. **Conserto:** antes de enviar a um telefone, a ponte pergunta ao
+WhatsApp "está aí?" pelas duas grafias de uma vez e usa a registrada. A resposta
+fica guardada na conexão: **uma ida ao WhatsApp por destino novo**, não por
+mensagem (some na renovação do serviço — aí é uma ida de novo por destino).
+A conversa da mensagem enviada é guardada com a grafia registrada, para casar
+com as mensagens recebidas da mesma pessoa.
+
+## 13–14/12/2026 — o iPHONE NÃO PAREIA com o motor da ponte; decisão adiada pelo dono
+
+**Linha do tempo:**
+1. Primeira subida no Render: a ponte não abria a sessão. `pq: unrecognized configuration
+   parameter "pool_max_conns"`: o motor fala com o Postgres pelo `lib/pq`, que repassa ao banco todo
+   parâmetro do endereço. Corrigido e publicado (só o `search_path` ficou). **Sem teto de conexões
+   do motor agora**: quantas ele abre não foi medido.
+2. Com o QR Code aparecendo, o celular (**iPhone**, número **antigo**, um único aparelho conectado)
+   recusou na PRIMEIRA leitura: *"não é possível conectar novos dispositivos no momento, tente mais
+   tarde"*. Não é excesso de tentativas.
+
+**O que a pesquisa mostrou** (whatsmeow #1199 e #1212; Baileys #2422, #2705, #2737):
+- iPhone recusando este motor é caso conhecido. Mudar como o aparelho se apresenta (Os,
+  PlatformType) e parear por CÓDIGO em vez de QR **foram tentados por quem relatou e não
+  resolveram**. Por isso as duas mudanças que eu tinha proposto (e ele autorizou) **NÃO foram
+  publicadas**: a evidência apareceu antes.
+- O que resolveu para UMA pessoa foi o aperto de mão da conexão igual ao de um navegador
+  (permessage-deflate, cabeçalhos, cookies). Isso fica dentro da peça compilada do motor; a proposta
+  foi recusada pelo autor do whatsmeow. Ninguém além do autor confirmou.
+- O Baileys (motor da Evolution API) tem falhas parecidas, inclusive QR com iPhone. Trocar de motor
+  não resolve.
+- Depois de uma recusa, o WhatsApp segura novas tentativas por um tempo sem prazo conhecido.
+
+**O que ele já disse que NÃO dá:** mudar esse número para o Z-API, ou para um Android.
+
+**As saídas em aberto (ele: "todas as opções são ruins"; "amanhã decidimos"):**
+1. **Esperar uma versão nova da `neonize`/whatsmeow** que resolva o iPhone. Sem prazo. Ofereci
+   conferir semanalmente e avisar. Sem resposta.
+2. **Montar o motor nós mesmos** com a correção do relato #1199. A montagem leva horas, mas cada teste é
+   uma publicação mais uma leitura dele, com espera entre recusas. Pode levar dias, sem garantia, e
+   manutenção nossa para sempre. Ofereci UMA tentativa com a receita mais completa.
+3. **A via oficial (API da Meta)**: o número no WhatsApp Business (existe para iPhone), ligado à API
+   oficial mantendo o app (o "coexistence" de 2025; **não confirmado como está hoje**). Sem risco de
+   bloqueio. Custa por mensagem iniciada pela empresa, exige modelo aprovado e verificação do CNPJ na
+   Meta. **Grupos: incerto.** Pode inviabilizar o "agente nos grupos". Perguntei para que serve o
+   segundo número (atender/avisar pessoas × acompanhar grupos). **Sem resposta: é a pergunta que
+   decide.**
+
+**Resposta dele (14/12):** *"É o meu número pessoal. E quero fazer um monitoramento completo dele
+com várias vertentes."* Isso **descarta a via oficial** (exige WhatsApp Business e não lê as
+conversas e grupos de um número pessoal) e pede leitura de TUDO, grupos inclusive. Saída nova
+proposta: **um navegador de verdade no servidor abrindo o WhatsApp Web** (o mesmo que a extensão do
+Chrome usa hoje, e que já pareia com o iPhone dele), no lugar do motor `neonize`. Mais pesado
+(memória) e talvez exija serviço separado no Render. Não verificado se o Chromium roda no serviço
+atual.
+
+**Estado agora:** o número deve ficar **desligado** na tela (para a ponte não gerar QR à toa). O
+Z-API, o Make e o resto seguem intactos. A ponte publicada funciona com Android (não testado).
+
+**Uma lição registrada:** ele perguntou por que a tela mostra "ZAPI_BASE_URL / ZAPI_INSTANCE_ID" se
+não é o Z-API, e eu mudei a tela sem ele pedir. Ele: *"Eu não pedi para mudar nada, eu só fiz
+perguntar."* Desfeito antes de publicar. **Pergunta se responde; não se transforma em obra.**
+
+---
+
 ## 15/12/2026 — (feito pelo chat do Ponto) tipo novo no catálogo: "Batida de quem está de atestado"
 
 Só uma entrada no `CATALOGO` (`ponto.batida_em_abono`, política WhatsApp): o aviso ao responsável da obra e ao DP

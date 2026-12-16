@@ -4217,3 +4217,25 @@ São quatro coisas diferentes, e só a (c) e a (d) mexem em documento fechado.
   é feita por ninguém.
 - **"Esta folha impressa saiu com a legenda velha ou com a nova?"** Não há
   registro de quando cada folha foi impressa.
+
+## O vigia configurado no ponto ao ser admitido (16/12/2026)
+
+Ao atender a admissão de um vigia, o DP confirma escala, padrão de batidas e
+ronda (vêm pré-marcados: 12x36 da noite, 2 batidas noturno, ronda sim), e isso
+é gravado no ponto. Fica na trilha da ficha como "Ponto configurado (vigia)".
+
+⚠️ **Palavra ambígua: "vigia".** O sistema reconhece pelo NOME do cargo (tem
+"VIGIA" no nome). Porteiro, guarda ou "segurança" não entram — se a empresa
+tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
+
+### Responde hoje
+
+- Este vigia entrou em qual escala no ponto, desde quando, e quem configurou?
+- Ele faz ronda?
+- Quais vigias admitidos este mês já entraram configurados?
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
+  não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
+  ninguém faz hoje.

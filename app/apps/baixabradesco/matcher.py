@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Dict, List
 from .models import ExtractedReceipt, SpRecord, MatchResult
@@ -63,6 +64,18 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
         if cands:
             return _result_from_candidates(cands, 'boleto_codigo_barras_spsbd', 'Boleto localizado por código de barras + valor + status/agendamento na SPsBD.')
 
+    # ⚠️ ANTES DAS BUSCAS POR VALOR, de propósito: o arquivo de pagamento é
+    # identificador, e identificador ganha de semelhança. Ver `match_payment_file`.
+    arquivo_pgto = extrair_payment_file(receipt.descricao)
+    if arquivo_pgto:
+        cands = match_payment_file(arquivo_pgto, sps_agendar)
+        if not cands:
+            cands = match_payment_file(arquivo_pgto, list(sps_index.values()))
+        if cands:
+            return _result_from_candidates(
+                cands, 'payment_file',
+                f'Folha SomaPay localizada pelo arquivo de pagamento {arquivo_pgto}.')
+
     cands = _so_as_abertas(match_valor_conta_tipo(receipt, sps_agendar), sps_index)
     if cands:
         return _result_from_candidates(cands, 'valor_conta_tipo', 'Comprovante sem ID localizado por valor + conta + tipo.')
@@ -77,6 +90,76 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
 
     return MatchResult(status='nao_localizado', metodo='sem_match',
                        motivo=MOTIVO_NAO_LOCALIZADO)
+
+
+# O identificador que a SomaPay põe no Pix da folha. No comprovante ele chega na
+# "Descrição" (`PAYMENT_FILE_798104`); na SP ele está dentro da chave Pix, no
+# campo 02 do código EMV (`...0219PAYMENT_FILE_798104...`).
+PAYMENT_FILE = re.compile(r'PAYMENT[_\s-]?FILE[_\s-]?(\d{3,})', re.I)
+
+# ⚠️ Na SP o número NÃO termina: a chave Pix é um código EMV, onde os campos vêm
+# colados (`...0219PAYMENT_FILE_798104` + `5204` + `0000` + …). Ler "os dígitos
+# depois do rótulo" devolve `7981045204000053039865408284…` — foi o primeiro
+# jeito que eu tentei, e ele não casa com nada. O tamanho vem declarado nos DOIS
+# dígitos antes do rótulo (`19` = o tanto de `PAYMENT_FILE_798104`), e é por ele
+# que se sabe onde o número acaba.
+PAYMENT_FILE_NA_CHAVE = re.compile(
+    r'(?P<tam>\d{2})(?P<rotulo>PAYMENT[_\s-]?FILE[_\s-]?)(?P<digitos>\d+)', re.I)
+
+
+def extrair_payment_file(texto) -> str:
+    """O número do arquivo de pagamento da folha, ou vazio."""
+    achado = PAYMENT_FILE.search(as_string(texto))
+    return achado.group(1) if achado else ''
+
+
+def payment_files_da_sp(info_pgt) -> set:
+    """Os arquivos de pagamento citados na chave Pix da SP.
+
+    Usa o tamanho declarado pelo próprio código EMV para saber onde o número
+    acaba — ver o comentário em `PAYMENT_FILE_NA_CHAVE`. Se o tamanho vier
+    estranho (chave truncada, formato novo), devolve o número inteiro lido, e aí
+    a comparação por igualdade simplesmente não casa: melhor não achar do que
+    achar a SP errada numa folha de dezenas de pessoas.
+    """
+    achados = set()
+    for m in PAYMENT_FILE_NA_CHAVE.finditer(as_string(info_pgt)):
+        digitos = m.group('digitos')
+        try:
+            quantos = int(m.group('tam')) - len(m.group('rotulo'))
+        except Exception:
+            quantos = 0
+        achados.add(digitos[:quantos] if 0 < quantos <= len(digitos) else digitos)
+    return achados
+
+
+def match_payment_file(numero: str, records: List[SpRecord]) -> List[SpRecord]:
+    """A folha da SomaPay casa pelo ARQUIVO DE PAGAMENTO, não pelo valor.
+
+    ⚠️ ESTA É A REGRA QUE FALTAVA, e o caso que a pediu é de 16/12/2026.
+
+    O dono mandou um comprovante de R$ 28.416,12 e a SP correspondente é de
+    R$ 28.380,12 — **nenhuma busca por valor acha isso**, e era por isso que
+    toda folha paga pela SomaPay ficava "não localizada". A diferença são as
+    taxas: *"é pra ser 1 real por colaborador"*, e a SP diz quantos são
+    ("Colaboradores: 36" na descrição). 28.380,12 + 36,00 = 28.416,12.
+
+    **Mas a conta não é o que acha a SP — é o que CONFERE.** Dentro da chave
+    Pix da SP vem `PAYMENT_FILE_798104`, e o comprovante traz exatamente isso
+    na Descrição. É identificador: exato, único e independente de valor, de
+    taxa e de quantas SPs parecidas existam na mesma quinzena. Duas folhas do
+    mesmo dia (798104 e 798108) se distinguem sem margem.
+
+    Por isso esta busca roda ANTES das que dependem de valor: quando existe
+    identificador, procurar por semelhança é trocar certeza por chute.
+
+    ⚠️ A fronteira do número importa: `798104` não pode casar com `7981040`.
+    Por isso a comparação exige que o dígito seguinte não seja dígito.
+    """
+    numero = as_string(numero).strip()
+    if not numero:
+        return []
+    return [r for r in records if numero in payment_files_da_sp(r.info_pgt)]
 
 
 def _so_as_abertas(cands: List[SpRecord], sps_index: Dict[str, SpRecord]) -> List[SpRecord]:
