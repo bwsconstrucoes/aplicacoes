@@ -12348,30 +12348,6 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
-#### 16/12/2026 — Autônomo não tem data de admissão (no Análise de SPs, ignorada)
-
-- O dono: *"a gente tem a data de início e data de admissão (…) esse intervalo de dias
-  serve para (…) pagar diárias pelos dias que ele trabalhou que não era admitido ainda.
-  Só que o colaborador autônomo, ele não precisa ter essa data de admissão (…) quando a
-  gente vê a data de admissão, a gente pensa que ele foi formalizado (…) A admissão
-  somente se ele for efetivamente registrado na contabilidade."* E: *"isso aí não pode
-  impactar no ponto."*
-- **O que a admissão do autônomo fazia aqui:** pela fórmula da planilha
-  (`folha_vinculo`), os dias DEPOIS da admissão viravam CTPS — o autônomo aparecia como
-  registrado nas contas da folha da contabilidade e nos avisos; e o texto do cadastro nas
-  telas mostrava "admissão …". (Na tela dos Diaristas ele já recebia todo dia: o RPA não
-  passa pelo vínculo na quantidade.)
-- **Agora** (`colaboradores.e_autonomo`, contrato "Autônomo (RPA)"): a admissão do
-  autônomo é IGNORADA NA LEITURA — em toda ficha (`_completar`, inclusive as do ERP), no
-  resumo das telas (`resumos_cadastrais`) e no vínculo (`folha_vinculo.classificar_dia`:
-  todo dia desde o início é DIÁRIA; sem início, "falta data").
-- ⚠️ **NADA É GRAVADO DIFERENTE, de propósito:** o PONTO lê a tabela
-  `analisesps.colaborador` (`ponto/core/registro.py`: início do contrato = a menor entre
-  início e admissão). A cópia guarda a admissão como veio da planilha; o ponto não muda.
-- **Fica para o chat do DP** (não mexido — outra área): impedir a admissão no formulário
-  do ERP quando o contrato for autônomo e limpar as que já estão preenchidas na origem.
-- Teste: `test_analisesps_autonomo_sem_admissao.py`.
-
 #### 15/12/2026 — O grupo novo do lote leva a data e a hora
 
 - O dono: *"toda vida que eu enviasse um lote, seja (…) lá da parte de arquivos gerados,
