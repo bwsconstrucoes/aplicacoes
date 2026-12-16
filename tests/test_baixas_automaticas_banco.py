@@ -37,17 +37,17 @@ def _texto(valor: str, ref: str, doc: str = "11.222.333/0001-81") -> str:
 
 
 def _pdf(*paginas: str) -> bytes:
-    from reportlab.pdfgen import canvas
-    saco = io.BytesIO()
-    c = canvas.Canvas(saco)
+    # PyMuPDF, que está no requirements.txt (o reportlab não está, e o GitHub
+    # recusou em 16/12/2026 — aqui na máquina do chat ele existia por acaso).
+    import fitz
+    doc = fitz.open()
     for texto in paginas:
-        y = 800
+        pg = doc.new_page()
+        y = 60
         for linha in texto.split("\n"):
-            c.drawString(50, y, linha)
-            y -= 16
-        c.showPage()
-    c.save()
-    return saco.getvalue()
+            pg.insert_text((50, y), linha, fontsize=11)
+            y += 16
+    return doc.tobytes()
 
 
 def _ofx(*linhas: tuple[str, str, str]) -> bytes:
