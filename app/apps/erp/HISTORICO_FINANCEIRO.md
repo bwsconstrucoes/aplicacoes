@@ -80,8 +80,14 @@ soltar ou colar (`core/pagamentos/baixa_automatica.py`):
   com a IA. Baixa direto no título, anexa o comprovante, avisa quem lançou (na fila, em segundo plano).
 - **Conta da baixa:** a escrita no comprovante → a do grupo do lote → a da obra. **Antes, sem conta
   escolhida, caía na PRIMEIRA conta do cadastro** — certo só por coincidência.
-- **Pago com juros:** acha a parcela pelo valor sem o acréscimo e PEDE confirmação (a baixa registra o
-  valor da parcela; os juros ficam de fora — ver a pergunta abaixo).
+- **Pago com juros (decidido pelo dono no mesmo dia: "a diferença lança como juros"):** acha a parcela
+  pelo valor sem o acréscimo; a baixa registra o valor da PARCELA e a diferença vira movimentação
+  `JUROS_ATRASO` (conta 6.1.02 "Juros e multas por atraso a fornecedores"), na conta da baixa, na obra
+  de maior rateio do título, com o MESMO anexo do comprovante. Segue a régua normal de confiança
+  (decidido baixa sozinho). Na confirmação manual, a diferença total − parcela vira juros; diferença
+  maior que metade da parcela é recusada (é parcela errada, não juros). **A conciliação soma baixa +
+  juros ligados pelo anexo**, porque no banco sai uma linha só com o total. Título sem obra: baixa e
+  avisa para lançar os juros à mão.
 - "Operação não realizada" não baixa.
 - **Para confirmar:** o que não baixou sozinho fica na lista COM o arquivo guardado — confirma ou
   descarta sem mandar de novo (antes, o mesmo arquivo dava "já processado" e não tinha como concluir).
@@ -106,11 +112,10 @@ extrato 0 idas à internet; comprovante com texto 0 idas à IA (antes, 1 por arq
 Cada baixa ainda guarda o comprovante no Drive quando ele está ligado (1 envio por baixa) e manda o aviso.
 
 **Perguntas abertas, para o dono:**
-1. **Juros/multa no comprovante:** lançar a diferença como despesa de juros na mesma SP, ou só baixar o
-   valor da parcela (como está)?
-2. **"Falha agendar"** do Análise de SPs não tem estado no ERP — precisa?
-3. **Contas espelhadas do OMIE** não pagam no ERP enquanto a sincronia estiver ligada — quando virar a
-   chave dessas contas?
+1. ~~Juros/multa~~ — **respondido 16/12:** a diferença lança como juros (feito, ver acima).
+2. **"Falha agendar"** — **respondido 16/12:** vem do ROBÔ que faz os agendamentos no banco; vai ser
+   integrado depois. Não criar estado no ERP antes de olhar o robô.
+3. **Contas espelhadas do OMIE** — quando virar a chave: **ele vê depois** (16/12).
 4. **Tirar** o cartão "Baixa por comprovante" e "Lotes de acompanhamento" da tela Pagamentos, e a tela
    antiga de Conciliação, agora que há porta nova? (Não foi tirado nada.)
 5. **Folha PGT:** combinado ver depois, com calma.

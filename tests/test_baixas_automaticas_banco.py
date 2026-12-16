@@ -64,7 +64,7 @@ def c(sessao_real):
     s = sessao_real
     eu = Usuario(nome="Marcelo Dono", email="baixa1@teste.local", ativo=True,
                  senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Baixa Ltda", cnpj="11444777000161")
+    emp = Empresa(razao_social="BWS Baixa Ltda", cnpj="73160455000148")
     forn = Fornecedor(tipo_pessoa=TipoPessoa.PJ, cnpj_cpf="11222333000181",
                       razao_social="CASA DO CONSTRUTOR LTDA",
                       regime_tributario=RegimeTributario.NAO_INFORMADO)
@@ -138,7 +138,9 @@ def test_pendente_se_confirma_sem_mandar_o_arquivo_de_novo(c):
         comprovante.confirmar_leitura(s, leitura_id=lid, parcela_id=pa.id, usuario=c["eu"])
 
 
-def test_juros_acha_a_parcela_mas_nao_baixa_sozinho(c):
+def test_juros_acha_a_parcela_pelo_valor_sem_o_acrescimo(c):
+    # Até 16/12/2026 isto ficava para confirmar; o dono decidiu que "a diferença
+    # lança como juros", e agora baixa como qualquer comprovante decidido.
     s = c["s"]
     t, p = c["titulo"]("B121", "100", ref="5550001")
     lido = {"valor_total": "110.00", "data_emissao": hoje().isoformat(),
@@ -146,8 +148,9 @@ def test_juros_acha_a_parcela_mas_nao_baixa_sozinho(c):
             "acrescimos": "10.00"}
     r = comprovante.processar_comprovante(s, b"papel-com-juros", "j.pdf", lido=lido,
                                           usuario=c["eu"], guardar_pendente=True)
-    assert r["situacao"] == "CONFIRMAR"
-    assert r["candidatas"][0]["numero_sp"] == "B121" and "juros" in r["mensagem"]
+    assert r["situacao"] == "BAIXADO"
+    assert r["baixa"]["numero_sp"] == "B121" and r["baixa"]["juros"] == 10.0
+    assert "Juros" in r["mensagem"]
 
 
 def test_comprovante_recusado_pelo_banco_nao_baixa(c):
@@ -219,3 +222,50 @@ def test_rotas(c, app_real):
     assert r["ok"] and len(r["tarifas"]["lancados"]) == 1 and r["obras"]
     assert cli.post("/erp/api/baixas/tarifas", json={}).status_code == 400
     assert cli.post("/erp/api/baixas/comprovantes/confirmar", json={}).status_code == 400
+
+
+def test_pago_com_atraso_baixa_a_parcela_e_lanca_juros_que_conciliam(c):
+    """Decisão do dono em 16/12/2026: "a diferença lança como juros"."""
+    from app.apps.erp.core.pagamentos import conciliacao
+    s = c["s"]
+    t, p = c["titulo"]("B301", "1000", ref="3013013")
+    lido = {"valor_total": "1025.50", "acrescimos": "25.50", "data_emissao": hoje().isoformat(),
+            "emitente_nome": "CASA DO CONSTRUTOR LTDA", "emitente_documento": "11222333000181",
+            "referencia": "3013013", "origem_leitura": "teste"}
+    r = comprovante.processar_comprovante(s, b"comprovante-com-juros", "juros.pdf",
+                                          usuario=c["eu"], lido=lido)
+    assert r["situacao"] == "BAIXADO", r["mensagem"]
+    assert r["baixa"]["valor"] == 1000.0 and r["baixa"]["juros"] == 25.5
+    mov = s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one()
+    assert mov.valor == Decimal("25.50") and mov.obra_id == c["o1"].id
+    assert mov.conta_origem_id == c["brad"].id and mov.sentido == "SAIDA"
+    assert mov.comprovante_anexo_id == r["baixa"]["anexo_id"]
+
+    # no banco sai UMA linha com o total: ela casa com baixa + juros
+    imp = svc_pag.importar_ofx(s, _ofx(("-1025.50", "PIX CASA DO CONSTRUTOR", "")), c["brad"].id)
+    assert imp["novas"] == 1
+    conc = conciliacao.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert conc["conciliados"] == 1
+    s.refresh(mov)
+    assert mov.extrato_saida_id is not None
+
+
+def test_confirmar_na_tela_lanca_a_diferenca_como_juros_e_recusa_diferenca_absurda(c):
+    s = c["s"]
+    ta, pa = c["titulo"]("B311", "500")
+    tb, pb = c["titulo"]("B312", "500")        # dois iguais: fica para confirmar
+    lido = {"valor_total": "512.00", "acrescimos": "12.00", "data_emissao": hoje().isoformat(),
+            "emitente_nome": "CASA DO CONSTRUTOR LTDA", "emitente_documento": "11222333000181",
+            "origem_leitura": "teste"}
+    r = comprovante.processar_comprovante(s, b"dois-iguais", "d.pdf", usuario=c["eu"],
+                                          lido=lido, guardar_pendente=True)
+    assert r["situacao"] == "CONFIRMAR"
+    pequeno, _ = c["titulo"]("B313", "100")
+    p_pequeno = s.query(Parcela).filter_by(titulo_id=pequeno.id).one()
+    with pytest.raises(Exception):             # 512 contra 100 não é juros
+        comprovante.confirmar_leitura(s, leitura_id=r["leitura_id"], parcela_id=p_pequeno.id,
+                                      usuario=c["eu"])
+    b = comprovante.confirmar_leitura(s, leitura_id=r["leitura_id"], parcela_id=pb.id,
+                                      usuario=c["eu"])
+    assert b["valor"] == 500.0 and b["juros"] == 12.0 and "Juros" in b["aviso_juros"]
+    assert s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one().valor == Decimal("12.00")

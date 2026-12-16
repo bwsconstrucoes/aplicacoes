@@ -38,7 +38,7 @@ def cenario(sessao_real):
                  senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
     outro = Usuario(nome="Ana Financeiro", email="solic2@teste.local", ativo=True,
                     senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Solic Ltda", cnpj="11444777000161")
+    emp = Empresa(razao_social="BWS Solic Ltda", cnpj="73160055000132")
     forn = Fornecedor(tipo_pessoa=TipoPessoa.PJ, cnpj_cpf="11222333000181",
                       razao_social="CASA DO CONSTRUTOR LTDA",
                       regime_tributario=RegimeTributario.NAO_INFORMADO)

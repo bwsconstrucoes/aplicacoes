@@ -204,6 +204,9 @@ contando.
 - "Com quem a gente mais deve?" / "Quem mais recebeu no mês?" — 30 maiores credores, somados por
   CNPJ/CPF (o mesmo credor cadastrado duas vezes vira uma linha).
 - "Quais comprovantes ficaram sem baixar?" — Comprovantes e extrato › Para confirmar.
+- "Quanto pagamos de juros por atraso neste mês / nesta obra?" — movimentações `JUROS_ATRASO`
+  (conta 6.1.02), lançadas pela baixa do comprovante desde 16/12/2026. ⚠️ **antes disso** os juros
+  pagos no ERP não foram lançados (a baixa registrava só a parcela); os do OMIE estão no OMIE.
 - "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
   tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
 - 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.

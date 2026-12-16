@@ -159,7 +159,7 @@ async function confirmarBaixa(leitura_id, parcela_id){
   try {
     const d = await api("/erp/api/baixas/comprovantes/confirmar", {method: "POST",
       body: JSON.stringify({leitura_id, parcela_id, conta_id: +els("conta").value || null})});
-    aviso("mensagem", `${d.baixa.numero_sp} baixado (${moeda(d.baixa.valor)}, ${escapar(d.baixa.conta)}) e comprovante anexado.`, "ok");
+    aviso("mensagem", `${d.baixa.numero_sp} baixado (${moeda(d.baixa.valor)}, ${escapar(d.baixa.conta)}) e comprovante anexado.${d.baixa.aviso_juros ? escapar(d.baixa.aviso_juros) : ""}`, "ok");
     desenharPendentes(d.pendentes);
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }
@@ -171,7 +171,7 @@ async function outraSp(leitura_id){
   try {
     const d = await api("/erp/api/baixas/comprovantes/confirmar", {method: "POST",
       body: JSON.stringify({leitura_id, numero_sp: r.sp, conta_id: +els("conta").value || null})});
-    aviso("mensagem", `${d.baixa.numero_sp} baixado (${moeda(d.baixa.valor)}, ${escapar(d.baixa.conta)}) e comprovante anexado.`, "ok");
+    aviso("mensagem", `${d.baixa.numero_sp} baixado (${moeda(d.baixa.valor)}, ${escapar(d.baixa.conta)}) e comprovante anexado.${d.baixa.aviso_juros ? escapar(d.baixa.aviso_juros) : ""}`, "ok");
     desenharPendentes(d.pendentes);
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }

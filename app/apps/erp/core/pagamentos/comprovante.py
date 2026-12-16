@@ -395,19 +395,20 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
     candidatas = _candidatas(s, valor=valor, data_pg=data_pg, favorecido=favorecido,
                              documento=documento, numero_sp=numero_sp,
                              referencia=referencia, parcelas=parcelas)
+    juros = Decimal("0")
     if not candidatas and acrescimo > 0:
         # Pago com juros ou multa: o comprovante traz o TOTAL, a parcela tem o
-        # valor original. Procura pelo valor sem o acréscimo — e NUNCA baixa
-        # sozinho: como lançar os juros é decisão que ainda não foi tomada.
+        # valor original. Procura pelo valor sem o acréscimo. Decisão do dono
+        # em 16/12/2026: "a diferença lança como juros" — a baixa registra o
+        # valor da parcela e o acréscimo vira um lançamento de juros (6.1.02),
+        # na mesma conta, na obra do título. Segue a mesma régua de confiança
+        # de qualquer comprovante: decidido, baixa sozinho; ambíguo, confirma.
         sem_juros = _candidatas(s, valor=valor - acrescimo, data_pg=data_pg,
                                 favorecido=favorecido, documento=documento,
                                 numero_sp=numero_sp, referencia=referencia,
                                 parcelas=parcelas)
         if sem_juros:
-            return _pendente("CONFIRMAR",
-                             f"Pago com R$ {acrescimo} de juros/multa. A parcela é de "
-                             f"R$ {valor - acrescimo} — confirme; a baixa registra o "
-                             f"valor da parcela.", {"candidatas": sem_juros[:5]})
+            candidatas, juros = sem_juros, acrescimo
     if not candidatas:
         msg = (f"Nenhuma parcela em aberto de R$ {valor} para um credor parecido "
                f"com {favorecido or 'o favorecido do comprovante'}. O pagamento "
@@ -473,6 +474,7 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
     if anexo is not None:
         pg.comprovante_anexo_id = anexo.id
     s.flush()
+    aviso_juros = lancar_juros(s, pg, juros, usuario)
     registrar_evento(s, "titulo", melhor["titulo_id"], "BAIXA_POR_COMPROVANTE", {
         "numero_sp": melhor["numero_sp"], "valor": str(valor),
         "data": data_efetiva.isoformat(),
@@ -488,8 +490,34 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                       "data": pg.data_pagamento.isoformat(),
                       "conta": conta.descricao, "confianca": melhor["confianca"],
                       "motivos": melhor["motivos"],
-                      "anexo_id": anexo.id if anexo else None},
-            "mensagem": f"{melhor['numero_sp']} baixado e comprovante anexado."}
+                      "anexo_id": anexo.id if anexo else None,
+                      "juros": float(juros) if juros else None},
+            "mensagem": f"{melhor['numero_sp']} baixado e comprovante anexado.{aviso_juros}"}
+
+
+def lancar_juros(s: Session, pg: Any, juros: Decimal, usuario: Optional[Usuario]) -> str:
+    """Lança a diferença paga a mais como juros/multa por atraso (6.1.02), na
+    conta da baixa e na obra do título (a de maior rateio), ligada ao MESMO
+    anexo do comprovante — é por ele que a conciliação soma baixa + juros e
+    casa com a linha única do extrato. Devolve o trecho da mensagem."""
+    juros = Decimal(juros or 0).quantize(Decimal("0.01"))
+    if juros <= 0:
+        return ""
+    from app.apps.erp.core.titulos import receber
+    t = s.get(Parcela, pg.parcela_id).titulo
+    rateios = sorted(t.rateios or [], key=lambda r: Decimal(r.valor), reverse=True)
+    obra_id = rateios[0].obra_id if rateios else None
+    if obra_id is None:
+        return (f" ⚠️ Foram pagos R$ {juros} de juros, mas o título não tem obra — "
+                f"lance os juros em Movimentações, com o centro de custo.")
+    receber.criar_movimentacao(s, {
+        "tipo": "JUROS_ATRASO", "valor": str(juros),
+        "data_movimento": pg.data_pagamento.isoformat(),
+        "conta_origem_id": pg.conta_bancaria_id, "obra_id": obra_id,
+        "contraparte": t.fornecedor.razao_social if t.fornecedor else None,
+        "descricao": f"Juros/multa por atraso — SP {t.numero_sp}",
+        "comprovante_anexo_id": pg.comprovante_anexo_id}, usuario)
+    return f" Juros/multa de R$ {juros} lançados à parte."
 
 
 def confirmar_baixa(s: Session, *, parcela_id: int, conta_bancaria_id: int,
@@ -639,6 +667,15 @@ def confirmar_leitura(s: Session, *, leitura_id: int, parcela_id: int,
     if conta is None:
         raise ErroValidacao("Nenhuma conta bancária cadastrada para registrar a baixa.")
     data_efetiva = reg.data_pagamento or date.today()
+    # O comprovante pagou MAIS que a parcela: "a diferença lança como juros".
+    total = Decimal(reg.valor) if reg.valor is not None else None
+    juros = (total - Decimal(p.valor)) if total is not None else Decimal("0")
+    juros = juros if juros > Decimal("0.01") else Decimal("0")
+    if juros > Decimal(p.valor) / 2:
+        # Diferença desse tamanho não é juros de atraso: é parcela errada.
+        raise ErroValidacao(
+            f"O comprovante é de R$ {total} e a parcela de {p.titulo.numero_sp} é de "
+            f"R$ {p.valor} — diferença grande demais para ser juros. Confira a parcela.")
 
     ponto = s.begin_nested()
     try:
@@ -661,13 +698,15 @@ def confirmar_leitura(s: Session, *, leitura_id: int, parcela_id: int,
         anexo.entidade_tipo, anexo.entidade_id = "titulo", p.titulo_id
         pg.comprovante_anexo_id = anexo.id
     s.flush()
+    aviso_juros = lancar_juros(s, pg, juros, usuario)
     registrar_evento(s, "titulo", p.titulo_id, "BAIXA_CONFIRMADA_COM_COMPROVANTE",
                      {"numero_sp": p.titulo.numero_sp, "valor": str(pg.valor_pago),
                       "arquivo": reg.nome_arquivo, "leitura_id": reg.id},
                      usuario.id if usuario else None)
     return {"numero_sp": p.titulo.numero_sp, "valor": float(pg.valor_pago),
             "conta": conta.descricao, "data": data_efetiva.isoformat(),
-            "anexo_id": anexo.id if anexo else None}
+            "anexo_id": anexo.id if anexo else None,
+            "juros": float(juros) if juros else None, "aviso_juros": aviso_juros}
 
 
 def descartar_leitura(s: Session, leitura_id: int, motivo: str,

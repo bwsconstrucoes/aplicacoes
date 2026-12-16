@@ -26,7 +26,7 @@ def c(sessao_real):
     s = sessao_real
     eu = Usuario(nome="Marcelo Dono", email="cal1@teste.local", ativo=True,
                  senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Cal Ltda", cnpj="11444777000161")
+    emp = Empresa(razao_social="BWS Cal Ltda", cnpj="73160255000195")
     forn = Fornecedor(tipo_pessoa=TipoPessoa.PJ, cnpj_cpf="11222333000181",
                       razao_social="CASA DO CONSTRUTOR LTDA",
                       regime_tributario=RegimeTributario.NAO_INFORMADO)

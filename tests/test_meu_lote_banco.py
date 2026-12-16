@@ -33,7 +33,7 @@ def c(sessao_real):
                  senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
     ana = Usuario(nome="Ana Financeiro", email="lote2@teste.local", ativo=True,
                   senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Lote Ltda", cnpj="11444777000161")
+    emp = Empresa(razao_social="BWS Lote Ltda", cnpj="73160155000169")
     forn = Fornecedor(tipo_pessoa=TipoPessoa.PJ, cnpj_cpf="11222333000181",
                       razao_social="CASA DO CONSTRUTOR LTDA",
                       regime_tributario=RegimeTributario.NAO_INFORMADO)

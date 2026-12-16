@@ -26,7 +26,7 @@ def c(sessao_real):
     s = sessao_real
     eu = Usuario(nome="Marcelo Dono", email="rel1@teste.local", ativo=True,
                  senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Rel Ltda", cnpj="11444777000161")
+    emp = Empresa(razao_social="BWS Rel Ltda", cnpj="73160355000111")
     # o MESMO CNPJ cadastrado duas vezes, com nomes diferentes
     f1 = Fornecedor(tipo_pessoa=TipoPessoa.PJ, cnpj_cpf="11.222.333/0001-81",
                     razao_social="CASA DO CONSTRUTOR LTDA",
