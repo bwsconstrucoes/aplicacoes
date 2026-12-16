@@ -429,6 +429,40 @@ CAMPOS = ["cpf", "nome", "card_pipefy", "matricula", "celular", "cargo",
 CAMPOS_LIDOS = CAMPOS + ["id_fortes"]
 
 
+# ⚑ AUTÔNOMO NÃO TEM DATA DE ADMISSÃO (16/12/2026). O dono: *"a gente tem a data de
+# início e data de admissão. Quando o colaborador (…) inicia um determinado dia e ele
+# é assinado dias depois, a gente altera a data que ele foi efetivado pela
+# contabilidade como data de admissão (…) esse intervalo de dias serve para (…) pagar
+# diárias pelos dias que ele trabalhou que não era admitido ainda. Só que o
+# colaborador autônomo, ele não precisa ter essa data de admissão (…) quando a gente
+# vê a data de admissão, a gente pensa que ele foi formalizado, quando na verdade ele
+# era sempre diarista (…) A admissão somente se ele for efetivamente registrado na
+# contabilidade."*
+#
+# Aqui a admissão do autônomo é IGNORADA NA LEITURA — em toda ficha lida
+# (`_completar`, inclusive as do ERP), no resumo das telas (`resumos_cadastrais`) e no
+# vínculo de cada dia (`folha_vinculo.classificar_dia`). NADA É GRAVADO DIFERENTE: a
+# cópia da planilha guarda a admissão como veio, porque o PONTO lê a tabela
+# `analisesps.colaborador` (início do contrato = a menor entre início e admissão) e o
+# dono pediu que isto não mexesse no ponto. Limpar o cadastro na origem (e impedir o
+# campo no formulário) é do chat do DP.
+CONTRATO_AUTONOMO = "autonomo (rpa)"
+
+
+def e_autonomo(contrato) -> bool:
+    """O tipo de contrato é "Autônomo (RPA)"? (sem acento e sem caixa)"""
+    import unicodedata
+    texto = "".join(c for c in unicodedata.normalize("NFKD", str(contrato or ""))
+                    if not unicodedata.combining(c))
+    return " ".join(texto.lower().split()) == CONTRATO_AUTONOMO
+
+
+def _sem_admissao_se_autonomo(registro: dict) -> dict:
+    if e_autonomo(registro.get("tipo_contrato")):
+        registro["data_admissao"] = None
+    return registro
+
+
 class ErroDoCadastro(RuntimeError):
     """Não deu para trazer o cadastro. A frase vai inteira para a tela."""
 
@@ -630,6 +664,9 @@ def _registro(linha: dict, posicoes: dict) -> dict | None:
             registro[campo] = formatos.para_numero(valor)
         else:
             registro[campo] = str(valor or "").strip()
+    # ⚠️ A CÓPIA GUARDA A ADMISSÃO COMO VEIO, mesmo do autônomo: o PONTO lê esta tabela
+    # (`ponto/core/registro.py`, início do contrato = a menor entre início e admissão)
+    # e não pode mudar por causa desta regra. O Análise de SPs a ignora na LEITURA.
     return registro
 
 
@@ -1958,6 +1995,7 @@ def _completar(registro: dict, ate=None) -> dict:
     """O que as telas esperam além das colunas: link, CPF pontuado, situação."""
     from .folha_rateio import cpf_bonito
 
+    _sem_admissao_se_autonomo(registro)       # 16/12/2026 — ver `e_autonomo`
     registro["link_pipefy"] = link_do_card(registro.get("card_pipefy"))
     # ⚠️ O CPF SAI PONTUADO PARA A TELA. Pedido do dono em 28/09/2026: *"o CPF
     # não está com a pontuação, isso facilita visualmente."* O banco continua
@@ -2310,7 +2348,8 @@ def resumos_cadastrais() -> dict:
                 "SELECT cpf, cargo, tipo_contrato, data_admissao, data_inicio, tipo,"
                 "       data_saida FROM analisesps.colaborador"):
             saida[str(cpf or "")] = {"cargo": cargo or "", "contrato": contrato or "",
-                                     "admissao": admissao, "inicio": inicio,
+                                     "admissao": None if e_autonomo(contrato) else admissao,
+                                     "inicio": inicio,
                                      "vinculo": vinculo or "", "saida": saida_em}
     if has_app_context():
         g._resumos_cadastrais = saida

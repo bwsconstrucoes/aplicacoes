@@ -102,6 +102,12 @@ def classificar_dia(data, cadastro) -> str:
     admissao = _data(cadastro.get("admissao"))
     tipo = cadastro.get("tipo")
     contrato = cadastro.get("contrato")
+    # ⚑ AUTÔNOMO (RPA) NÃO TEM ADMISSÃO (16/12/2026, decisão do dono — ver
+    # `colaboradores.e_autonomo`): a data que estiver preenchida é IGNORADA, e todo dia
+    # desde o início é DIÁRIA. Na fórmula da planilha, a admissão preenchida fazia os
+    # dias depois dela virarem CTPS — o autônomo aparecia como registrado.
+    if _igual(contrato, RPA):
+        admissao = VAZIO
 
     sem_inicio = inicio == VAZIO
     sem_admissao = admissao == VAZIO
