@@ -4760,6 +4760,107 @@ def api_titulos():
                                 "tem_mais", "de", "ate", "resumo")}})
 
 
+# ---------------------------------------------------------------------------
+# SOLICITAÇÕES NO JEITO DO ANÁLISE DE SPs (16/12/2026). Filtra, conta e soma a
+# base INTEIRA no servidor — a tela antiga filtrava só os 500 que trazia. Ver
+# `core/titulos/solicitacoes.py`.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/api/solicitacoes")
+@login_obrigatorio
+@permissao("ver_erp")
+def api_solicitacoes():
+    from sqlalchemy import select
+    from app.apps.erp.core.titulos import solicitacoes as sol
+    from app.apps.erp.core.titulos.lista_extras import extras as _extras
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            from app.apps.erp.core.titulos.aval import pode_ver_dados_pagamento
+            ver_pg = pode_ver_dados_pagamento(usuario)
+            filtros = sol.ler_filtros(request.args)
+            r = sol.consultar(s, usuario, filtros, pagina=request.args.get("pagina") or 1,
+                              ordem=request.args.get("ordem") or "vencimento",
+                              asc=request.args.get("asc", "1") != "0")
+            titulos = {t.id: t for t in s.scalars(
+                svc_titulos._com_carregamentos(
+                    select(svc_titulos.Titulo).where(svc_titulos.Titulo.id.in_(r["ids"] or [0]))))}
+            hoje = date.today()
+            mais = _extras(s, list(titulos.values()), usuario)
+            anexos = sol.anexos_da_pagina(s, r["ids"])
+            linhas = []
+            for tid in r["ids"]:
+                t = titulos.get(tid)
+                if t is None:
+                    continue
+                l = _serializar(t, hoje, ver_pg)
+                l.update(mais.get(tid, {}))
+                l.update(anexos.get(tid, {}))
+                m = r["magras"][tid]
+                for k in ("status_pgt", "agend", "autorizacao", "vence_hoje", "alerta_risco",
+                          "sem_obra", "pix_sem_chave", "cadastro_incompleto", "boleto_invalido",
+                          "boleto_duplicado", "sem_nf", "em_aprovacao", "a_pagar"):
+                    l[k] = m[k]
+                linhas.append(l)
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao listar as solicitações")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+    return jsonify({"ok": True, "titulos": linhas, "resumo": r["resumo"],
+                    "contagens": r["contagens"], "pagina": r["pagina"],
+                    "status_pgt": r["status_pgt_marcado"]})
+
+
+@bp.route("/erp/api/solicitacoes/acao", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_solicitacoes_acao():
+    """Os botões da barra: Agendado, Desagendar e Marcar Pago."""
+    from app.apps.erp.core.titulos import solicitacoes as sol
+    d = request.get_json(silent=True) or {}
+    acao = (d.get("acao") or "").strip()
+    ids = d.get("titulo_ids") or d.get("ids")
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if acao in ("agendado", "desagendar"):
+                r = {"mudaram": sol.agendar(s, usuario, ids, acao == "agendado")}
+            elif acao == "pago":
+                r = sol.marcar_pago(s, usuario, ids, d.get("conta_id"),
+                                    d.get("data_pagamento"))
+            else:
+                return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
+            s.commit()
+    except ErroNaoEncontrado:
+        raise
+    except (ErroValidacao, ErroPermissao) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na ação das solicitações (%s)", acao)
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+    return jsonify({"ok": True, **r})
+
+
+@bp.route("/erp/api/solicitacoes/codigos")
+@login_obrigatorio
+@permissao("pagar")
+def api_solicitacoes_codigos():
+    """QR / Código: linha digitável ou Pix copia e cola das SPs marcadas."""
+    from app.apps.erp.core.titulos import solicitacoes as sol
+    ids = [i for i in (request.args.get("ids") or "").split("|") if i]
+    try:
+        with get_session() as s:
+            itens = sol.codigos(s, _usuario_logado(s), ids)
+    except ErroNaoEncontrado:
+        raise
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao montar os códigos de pagamento")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+    return jsonify({"ok": True, "itens": itens})
+
+
 def _conta_do_credor_do_titulo(s, t) -> dict | None:
     """A conta bancária que este título vai pagar, com a situação dela.
 
