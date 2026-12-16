@@ -210,8 +210,25 @@ contando.
 - "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
   tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
 - 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.
-- ❌ **Ainda não:** "quanto pagamos de juros por atraso?" — o comprovante com juros baixa só o valor
-  da parcela; a diferença não é lançada (decisão pendente do dono).
+- ~~❌ "quanto pagamos de juros por atraso?"~~ — respondido: a diferença vira juros desde 16/12/2026
+  (ver a pergunta dos juros acima).
+
+#### Solicitações no jeito do Análise (16/12/2026, tarde)
+
+- "Quanto falta pagar?" / "Quanto está atrasado?" — quadros do alto das Solicitações, sobre o filtro
+  INTEIRO (não só a página). ⚠️ **"a pagar"** aqui é Status Pgt Pagar + Pago Parcial (LIBERADAS);
+  o que ainda está em aprovação fica fora, ao contrário do relatório de atraso.
+- "Quantas SPs faltam agendar?" / "Quanto está agendado?" — quadro Agendamento, embaixo.
+- "Quanto sai de cada conta?" — Σ por conta corrente (filtro inteiro) e, para o que está marcado, a
+  quebra embaixo do total na barra do alto. ⚠️ A conta é a que pagou → a do lote → a da obra.
+- "Quanto vai em Pix, quanto em boleto?" — Σ por forma.
+- "Quais SPs estão com cadastro incompleto / boleto inválido / boleto duplicado?" — filtro Situação.
+  ⚠️ "Boleto duplicado" = a mesma linha digitável em outra SP não cancelada.
+- "Qual a linha digitável / o Pix desta SP?" — QR / Código. 🔒 exige "pagar" e ver dados de pagamento.
+- "Me dá a lista completa deste filtro" — Relatório Excel/PDF (todas as SPs, não só as 200 da página).
+- 🔒 **Muda conforme quem pergunta:** tudo segue o escopo de quem olha (obra / autoria), e "no meu
+  lote" é o lote de quem olha.
+
 
 ### Obras, contratos e medições
 
@@ -4206,3 +4223,25 @@ São quatro coisas diferentes, e só a (c) e a (d) mexem em documento fechado.
   é feita por ninguém.
 - **"Esta folha impressa saiu com a legenda velha ou com a nova?"** Não há
   registro de quando cada folha foi impressa.
+
+## O vigia configurado no ponto ao ser admitido (16/12/2026)
+
+Ao atender a admissão de um vigia, o DP confirma escala, padrão de batidas e
+ronda (vêm pré-marcados: 12x36 da noite, 2 batidas noturno, ronda sim), e isso
+é gravado no ponto. Fica na trilha da ficha como "Ponto configurado (vigia)".
+
+⚠️ **Palavra ambígua: "vigia".** O sistema reconhece pelo NOME do cargo (tem
+"VIGIA" no nome). Porteiro, guarda ou "segurança" não entram — se a empresa
+tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
+
+### Responde hoje
+
+- Este vigia entrou em qual escala no ponto, desde quando, e quem configurou?
+- Ele faz ronda?
+- Quais vigias admitidos este mês já entraram configurados?
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
+  não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
+  ninguém faz hoje.

@@ -568,6 +568,54 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 16/12/2026 — O vigia já entra configurado no ponto, ao atender a admissão
+
+**A pergunta dele:** *"quando uma pessoa é cadastrada como vigia, a escala dele
+já entra automático ou não? (…) ele está entrando como produção?"* **Estava.**
+Gente nova nasce sem escala própria e o ponto a julga pela escala padrão
+(produção, semanal): a noite do plantão virava hora extra e a folga do 12x36
+virava falta, até alguém lembrar de mexer na tela do ponto.
+
+**A decisão dele:** *"o DP, por obrigatoriedade, ele vai selecionar a escala, o
+padrão de batidas e se tem ronda (…) escala sugerida a 2x36 [12x36], padrão de 2
+batidas e noturno e ronda sim. Já fica pré-marcado (…) na hora que ele atender,
+já atende, já configurado."*
+
+**O que ficou:**
+- Na janela "Atender" de uma **Admissão de Colaborador** cujo cargo é vigia
+  (qualquer cargo com "VIGIA" no nome), aparecem três campos obrigatórios, já
+  marcados: **escala** (a 12x36 ativa cuja entrada é a partir das 17h; se não
+  houver, a primeira 12x36), **padrão de batidas** (2 batidas, vigia da noite) e
+  **faz ronda** (sim). Trocando o cargo na própria janela, os campos somem ou
+  aparecem.
+- Ao atender, o sistema grava no ponto, **na mesma transação**: a escala a
+  partir da data de início, o padrão de batidas e a ronda. Usa as funções do
+  próprio ponto, não uma cópia. Falhou o ponto → o atendimento é recusado com o
+  motivo (é obrigatório).
+- Fica na trilha da ficha: "Ponto configurado (vigia)", com o que foi gravado.
+- **O ciclo do 12x36 (dias pares ou ímpares) não se pergunta**: o ponto descobre
+  pelas batidas, como já fazia na tela de escalas.
+- Readmissão de vigia pela admissão também reconfigura o ponto.
+- Quem não é vigia: nada muda, segue na escala padrão.
+
+**Interpretação registrada:** "2x36" foi lido como **12x36** (a escala de vigia
+que o ponto tem). Se houver de fato uma escala diferente, ela aparece na lista e
+o DP escolhe.
+
+**Custo:** uma consulta a mais ao abrir o pedido (a lista de escalas) e três
+escritas no ponto ao atender — só quando o cargo é vigia.
+
+**Arquivos:** `core/vigia_no_ponto.py` (novo), `core/pessoal_solicitacoes.py`,
+`core/cadastros/pessoas.py` (rótulo do evento), `templates/erp_dp_solicitacoes.html`,
+`tests/test_vigia_no_ponto_banco.py`. **Nenhum arquivo compartilhado, sem
+migração.** O código do ponto não foi alterado — só chamado.
+
+**Os vigias que já estavam no ponto** (pedido dele no mesmo dia): em Ponto ›
+Configuração › Escalas, filtrar Funções = vigia, marcar todos e aplicar. A janela
+de confirmação do lote passou a levar também o padrão de batidas e a ronda, já
+marcados como na admissão. Registrado no `app/apps/ponto/HISTORICO.md`.
+
+---
 ### 14/12/2026 — Prestador achado em "Desligado": a trilha escondia, a readmissão travava
 
 **O que o DP relatou:** um prestador (RPA, pintor, admitido em 23/11) apareceu

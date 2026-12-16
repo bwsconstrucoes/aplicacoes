@@ -3173,8 +3173,19 @@ def ponto_api_escalas_aplicar():
         n = escalas.aplicar_em_lote(conn, ids, int(d.get("escala_id") or 0),
                                     d.get("vigencia_inicio") or horario.hoje().isoformat(),
                                     ciclo_data_base=d.get("ciclo_data_base"), por=quem.nome)
-    logger.info("Ponto: escala %s aplicada a %d pessoa(s) desde %s por %s", d.get("escala_id"), n,
-                d.get("vigencia_inicio"), quem.nome)
+        # ⚑ OS VIGIAS EM LOTE (16/12/2026). O dono: "eu boto todo mundo que é vigia e aplico. Quem tiver ok, ok,
+        # quem não tiver passa a ficar ok." Junto com a escala, o padrão de batidas e a ronda — os mesmos três
+        # que a admissão do vigia já grava. Ausente = não mexe. Mesma transação: ou todos, ou nenhum.
+        if d.get("tipo_jornada"):
+            for cid in ids:
+                cadastros.gravar_config_colaborador(conn, int(cid), tipo_jornada=d["tipo_jornada"])
+        if d.get("faz_ronda") in (True, False):
+            from .core import rondas
+            for cid in ids:
+                rondas.definir_vigia(conn, int(cid), bool(d["faz_ronda"]))
+    logger.info("Ponto: escala %s aplicada a %d pessoa(s) desde %s por %s (jornada %s, ronda %s)", d.get("escala_id"),
+                n, d.get("vigencia_inicio"), quem.nome, d.get("tipo_jornada") or "mantida",
+                d.get("faz_ronda") if d.get("faz_ronda") in (True, False) else "mantida")
     return _ok(aplicadas=n)
 
 
