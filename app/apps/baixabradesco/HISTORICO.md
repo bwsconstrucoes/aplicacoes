@@ -104,12 +104,10 @@ provando que uma SP de valor IGUAL ao comprovante não rouba a folha.
 
 **A conta da taxa virou CONFERÊNCIA, não busca:** diferença = R$ 1,00 ×
 colaboradores, e os colaboradores estão escritos na descrição da SP (quem
-escreve é o Análise de SPs). Fechando, a diferença vira acréscimo e o resto do
-caminho faz o certo sozinho — **o título fica com o valor da SP e a taxa é paga
-por cima**, que é o mesmo arranjo do BeeVale. Não fechando, **não baixa**: fica
-pendente com os números na mensagem (pago, SP, diferença, quantas pessoas). Uma
-folha é o pagamento de dezenas de gente; diferença que ninguém explicou não
-entra no Omie em silêncio.
+escreve é o Análise de SPs). Não fechando, **não baixa**: fica pendente com os
+números na mensagem (pago, SP, diferença, quantas pessoas). Uma folha é o
+pagamento de dezenas de gente; diferença que ninguém explicou não entra no Omie
+em silêncio.
 
 ⚠️ **A pegadinha que custou a primeira tentativa, e tem teste próprio:** na SP o
 número NÃO termina. A chave Pix é um código EMV, com os campos colados —
@@ -118,13 +116,22 @@ rótulo" devolve `7981045204000053039865408284…`, que não casa com nada. O
 tamanho vem declarado nos DOIS dígitos antes do rótulo (`19` = o tanto de
 `PAYMENT_FILE_798104`), e é por ele que se sabe onde o número acaba.
 
-**A DECISÃO DE CONTABILIDADE QUE FICA COM O DONO:** a taxa entra no Omie pelo
-campo **`juros`** do `LancarPagamento` — é o único campo de valor a mais que a
-integração usa, e é por onde o acréscimo do BeeVale já passa há meses. O título
-fica certo (valor da SP) e o pago fica certo (valor do banco), mas R$ 36,00 de
-tarifa de serviço aparecem lançados como juros. Se a contabilidade quiser a
-tarifa separada, é mudança no desenho do lançamento — não foi feita, e ele não
-foi perguntado ainda.
+**A TARIFA NÃO ENTRA COMO JUROS — ele corrigiu isso no mesmo dia.** A primeira
+entrega punha a diferença em `acrescimos`, que vira `juros` no `LancarPagamento`
+(é por onde o acréscimo do BeeVale passa). Ele cortou: *"essa tarifa não deve
+entrar como juros, na hora de baixar não dá só pra atualizar o valor do
+título?"*
+
+Dá — e é o que o caminho já fazia sozinho. **Sem acréscimo**, o passo
+`AlterarContaPagar` leva o título ao valor do comprovante e o `LancarPagamento`
+fecha exato, com juros zerado. O título passa a valer **folha + tarifa numa
+linha só**, que é o que ele escolheu. Há teste provando os três números
+(`valor_documento`, `valor` e `juros`).
+
+⚠️ O que isso implica, e é escolha dele: a tarifa não fica separada no Omie —
+some dentro do valor do título da folha. Se um dia a contabilidade quiser a
+tarifa numa conta própria, é mudança no desenho do lançamento (um segundo
+lançamento, ou um campo de tarifa que a integração hoje não usa).
 
 **Onde a lista de pendentes é gerada** (ele perguntou): não é desta área. É
 `app/apps/analisesps/pendentes_da_baixa.py`, feita em 02/12/2026 a pedido dele —

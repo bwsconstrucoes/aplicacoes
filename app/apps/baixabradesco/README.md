@@ -163,15 +163,16 @@ roda antes das que dependem de valor**, porque identificador ganha de
 semelhança — inclusive de uma SP cujo valor seja igual ao do comprovante.
 
 A conta da taxa é **conferência**: diferença = R$ 1,00 × colaboradores (a
-quantidade está na descrição da SP). Fechando, a diferença vira acréscimo e o
-título fica com o valor da SP, com a taxa paga por cima — igual ao BeeVale. Não
-fechando, **não baixa**: fica pendente com os números na mensagem.
+quantidade está na descrição da SP). Fechando, o título é levado ao **valor
+pago** — folha + tarifa numa linha só. Não fechando, **não baixa**: fica
+pendente com os números na mensagem.
 
 ⚠️ Na SP o número do arquivo não termina com separador: a chave é um código EMV
 com campos colados. O tamanho vem nos dois dígitos antes do rótulo.
 
-⚠️ A taxa entra no Omie como **juros** — é o único campo de valor a mais que a
-integração usa. Decisão de contabilidade em aberto: ver o `HISTORICO.md`.
+⚠️ A tarifa **não** entra como juros — decisão do dono em 16/12/2026. Ela some
+dentro do valor do título, que passa a ser folha + tarifa. Ver o `HISTORICO.md`
+se um dia a contabilidade quiser a tarifa separada.
 
 ### A execução é por fase, não por comprovante
 

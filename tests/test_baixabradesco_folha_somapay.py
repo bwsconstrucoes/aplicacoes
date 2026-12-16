@@ -17,9 +17,10 @@ da mesma quinzena (798104 e 798108) que, por valor, seriam duas candidatas
 parecidas. Por isso esta busca roda ANTES das que dependem de valor.
 
 A conta vira CONFERÊNCIA: diferença = R$ 1,00 × colaboradores, e os
-colaboradores estão escritos na descrição da SP. Fechando, a diferença vira
-acréscimo e o título fica com o valor da SP, com a taxa paga por cima — o mesmo
-arranjo do BeeVale. Não fechando, **não baixa**: uma folha é o pagamento de
+colaboradores estão escritos na descrição da SP. Fechando, o título é levado ao valor
+pago — **a tarifa não entra como juros**, decisão dele no mesmo dia: *"essa
+tarifa não deve entrar como juros, na hora de baixar não dá só pra atualizar o
+valor do título?"*. Não fechando, **não baixa**: uma folha é o pagamento de
 dezenas de pessoas.
 
 ⚠️ A pegadinha que custou a primeira tentativa, e é por isso que ela tem teste
@@ -162,31 +163,49 @@ def test_comprovante_sem_arquivo_de_pagamento_segue_o_caminho_de_sempre():
 # 3. A conta da taxa: ela CONFERE, não procura
 # =====================================================================
 
-def test_a_taxa_fecha_e_vira_acrescimo():
+def test_a_taxa_fecha():
     sp = _sp('1000000001', SP_A, '10.000,00', 36, '10036.00')
-    fecha, taxa, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.036,00'), sp)
+    fecha, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.036,00'), sp)
 
     assert fecha is True
-    assert taxa == '36,00'
     assert motivo == ''
 
 
-def test_o_titulo_fica_com_o_valor_da_SP_e_a_taxa_e_paga_por_cima():
-    """O invariante que faz o dinheiro cair certo no Omie: o valor do documento é
-    `pago - acréscimo`, então ele TEM de dar exatamente o valor da SP."""
+def test_a_tarifa_NAO_vira_juros_e_o_titulo_vai_para_o_valor_pago():
+    """Decisão do dono em 16/12/2026, depois de eu entregar o contrário: *"essa
+    tarifa não deve entrar como juros, na hora de baixar não dá só pra atualizar
+    o valor do título?"*
+
+    Este é o teste que prova o dinheiro: o comprovante NÃO ganha acréscimo, e o
+    passo de alteração leva o título para o valor pago (folha + tarifa numa linha
+    só). Como `juros` sai de `acrescimos`, ele fica zerado no lançamento."""
+    from app.apps.baixabradesco.models import ExecutionPlan, BankAccount
+    from app.apps.baixabradesco.omie import (build_alterar_conta_pagar,
+                                             build_lancar_pagamento)
+
     sp = _sp('1000000001', SP_A, '10.000,00', 36, '10036.00')
     rec = _comprovante(valor='10.036,00')
-    fecha, taxa, _ = _conferir_taxa_da_folha(rec, sp)
-    rec.acrescimos = taxa
-
+    fecha, _motivo = _conferir_taxa_da_folha(rec, sp)
     assert fecha is True
-    assert (money_to_decimal(rec.valor_pago) - money_to_decimal(rec.acrescimos)
-            == money_to_decimal(sp.valor_total))
+    assert rec.acrescimos == '0,00', 'a tarifa virou acréscimo de novo'
+
+    from app.apps.baixabradesco.matcher import MatchResult
+    plano = ExecutionPlan(receipt=rec,
+                          match=MatchResult(status='localizado', id=sp.id, sp=sp),
+                          banco=BankAccount(row_number=0, conta='99999-9',
+                                            codigo_omie='123456'))
+
+    alterar = build_alterar_conta_pagar(plano, {})['param'][0]
+    lancar = build_lancar_pagamento(plano, {})['param'][0]
+
+    assert alterar['valor_documento'] == '10036.00', 'o título não foi ao valor pago'
+    assert lancar['valor'] == '10036.00'
+    assert lancar['juros'] in ('0.00', '0'), 'a tarifa continua lançada como juros'
 
 
 def test_taxa_que_NAO_fecha_segura_a_baixa_e_diz_os_numeros():
     sp = _sp('1000000001', SP_A, '10.000,00', 40, '10036.00')   # a SP diz 40 pessoas
-    fecha, taxa, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.036,00'), sp)
+    fecha, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.036,00'), sp)
 
     assert fecha is False
     assert '10.036,00' in motivo and '10.000,00' in motivo and '36,00' in motivo
@@ -196,7 +215,7 @@ def test_taxa_que_NAO_fecha_segura_a_baixa_e_diz_os_numeros():
 def test_comprovante_MENOR_que_a_folha_nao_baixa():
     """Pagamento parcial de folha não entra sozinho."""
     sp = _sp('1000000001', SP_A, '10.000,00', 36, '10036.00')
-    fecha, _taxa, motivo = _conferir_taxa_da_folha(_comprovante(valor='9.000,00'), sp)
+    fecha, motivo = _conferir_taxa_da_folha(_comprovante(valor='9.000,00'), sp)
 
     assert fecha is False
     assert 'MENOR' in motivo
@@ -205,18 +224,18 @@ def test_comprovante_MENOR_que_a_folha_nao_baixa():
 def test_sem_colaboradores_na_descricao_nao_da_para_conferir():
     sp = _sp('1000000001', SP_A, '10.000,00', 36, '10036.00')
     sp.descricao = 'Folha — competência 12/2026 Arquivo de pagamento: SomaPay'
-    fecha, _taxa, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.036,00'), sp)
+    fecha, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.036,00'), sp)
 
     assert fecha is False
     assert 'não diz quantos colaboradores' in motivo
 
 
-def test_valor_igual_passa_sem_acrescimo():
-    """Se um dia a SomaPay não cobrar taxa, a folha baixa igual."""
+def test_valor_igual_passa_igual():
+    """Se um dia a SomaPay não cobrar taxa, a folha baixa do mesmo jeito."""
     sp = _sp('1000000001', SP_A, '10.000,00', 36, '10000.00')
-    fecha, taxa, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.000,00'), sp)
+    fecha, motivo = _conferir_taxa_da_folha(_comprovante(valor='10.000,00'), sp)
 
-    assert fecha is True and taxa == '' and motivo == ''
+    assert fecha is True and motivo == ''
 
 
 def test_le_a_quantidade_de_colaboradores():
