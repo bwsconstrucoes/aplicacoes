@@ -380,16 +380,50 @@ def anexar(s: Session, obra_id: int, dia: date, conteudo: bytes,
 
 def legendar(s: Session, obra_id: int, dia: date, anexo_id: int,
              legenda: str, usuario: Optional[Any] = None) -> None:
-    """A legenda é o que sai embaixo da foto no papel."""
+    """A legenda é o que sai embaixo da foto no papel.
+
+    ⚑ CORRIGIR LEGENDA DEPOIS DE FECHADO PODE — e tirar foto, não (16/12/2026).
+
+    Pedido dele: *"preciso poder editar as descrições das fotos inseridas no
+    diário."* O que faltava não era a função: era a TELA, que escondia o campo
+    assim que o dia fechava. E o dia fecha justamente antes de imprimir, que é
+    quando se descobre a legenda trocada.
+
+    ⚠️ POR QUE AS DUAS COISAS TÊM REGRAS DIFERENTES, e isto não é incoerência:
+
+      · **tirar foto** some com PROVA de um documento fechado — o papel saiu
+        com ela, e quem assinou viu;
+      · **corrigir legenda** muda a DESCRIÇÃO da mesma prova, que continua
+        ali. Errar "bloco B" onde era "bloco C" não se conserta mudando a
+        obra; se conserta mudando a frase.
+
+    O que isto cobra em troca: **toda correção em dia fechado fica registrada**
+    — quem mudou, quando, o que estava escrito antes e o que ficou. Documento
+    assinado que muda sem rastro é pior que documento com erro de digitação.
+
+    Enquanto o dia está ABERTO não se registra nada: ali legendar é digitar, e
+    gravar um evento por tecla encheria a trilha de auditoria de poeira.
+    """
     d = _diario(s, obra_id, dia)
+    nova = (legenda or "").strip()[:300] or None
+    antes = s.execute(text("""
+        SELECT descricao FROM anexos
+         WHERE id = :a AND entidade_tipo = :t AND entidade_id = :i"""),
+        {"a": anexo_id, "t": TIPO, "i": d["id"]}).scalar_one_or_none()
     achou = s.execute(text("""
         UPDATE anexos SET descricao = :l
          WHERE id = :a AND entidade_tipo = :t AND entidade_id = :i
         RETURNING id"""),
-        {"l": (legenda or "").strip()[:300] or None, "a": anexo_id,
-         "t": TIPO, "i": d["id"]}).scalar()
+        {"l": nova, "a": anexo_id, "t": TIPO, "i": d["id"]}).scalar()
     if achou is None:
         raise ErroNaoEncontrado("Foto não encontrada neste dia.")
+    if d["situacao"] == "FECHADO" and (antes or None) != nova:
+        from app.apps.erp.core.comum.auditoria import registrar_evento
+        registrar_evento(
+            s, "diario_obra", d["id"], "legenda_corrigida_apos_fechar",
+            {"anexo_id": anexo_id, "antes": antes, "depois": nova,
+             "dia": dia.isoformat(), "obra_id": obra_id},
+            getattr(usuario, "id", None))
     s.flush()
 
 

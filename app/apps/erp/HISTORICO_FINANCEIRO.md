@@ -37,6 +37,94 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 16/12/2026 — AS TELAS DO ANÁLISE DE SPs DENTRO DO ERP — no ramo, aguardando o "pode" (migração 151)
+
+**O pedido, nas palavras dele:** *"Atualmente eu venho tratando o financeiro via analisesps. Lá temos uma
+diversidade de telas que foram com o tempo sendo modeladas para o nosso uso, e eu gostaria que o ERP fosse
+adaptado para o que já estamos habituados. A princípio as telas de Solicitações e Lote são as principais.
+(…) Os comprovantes/conciliação poderiam ser uma única tela com subtelas com espaço pra colar comprovantes
+ou extratos. Sistema analisar e fazer tudo de forma automática. A tela de calendário dá uma visão
+interessante (…) e a de Relatório é interessante também. (…) Uma muito importante mas precisa ser vista com
+mais calma é a de folha PGT."*
+
+**Regra seguida: REUSAR, não imitar.** Cada tela nova usa o miolo que o ERP já tinha (baixa por
+comprovante, conciliação automática, lotes, relatórios); o que mudou foi o JEITO de usar.
+
+**1. Solicitações (a lista de títulos)** — colunas escolhidas por pessoa (☰ Colunas), filtros novos
+(forma, conta corrente, lote meu/de outro/fora, solicitante, projeto, vencimento e pagamento de/até), e
+os dois ficam GRAVADOS POR PESSOA (migração 151, `usuario_preferencias`). Barra de seleção com o total
+em destaque e a quebra por conta. Botão "➜ Enviar ao lote". Coluna Conta: a que pagou → a do grupo do
+lote → a da obra.
+
+**2. Lote (Financeiro › Lote)** — o lote de cada pessoa em GRUPOS (cada grupo é um lote aberto do ERP),
+mesma tabela em todos, totais por grupo; Agendado/Desagendar, mover entre grupos, remover pagos e
+cancelados, organizar por conta, colar SPs de uma mensagem, **Compartilhar**, Excel/PDF. Seletor
+"Lote de" para VER o lote de outra pessoa (só leitura — coisa que o Análise não tinha).
+- ⚠️ **CORRIGIDO NO MESMO DIA, a pedido do dono.** A primeira versão prendia a SP a um lote aberto só e
+  trocou "Compartilhar" por "Passar para outra pessoa". Ele cobrou: *"uma solicitação de pagamento só
+  pode estar em um lote de uma pessoa por vez. Isso vai de encontro a um método de organização nosso
+  (…) Por que não mantém o que já está?"* A trava veio do lote ANTIGO do ERP (pensado como remessa ao
+  banco) e não era necessária: pagar duas vezes já é barrado na baixa (parcela paga não aceita outro
+  pagamento). **Agora é igual ao Análise:** a mesma SP pode estar no lote de várias pessoas; só não
+  entra duas vezes no MESMO grupo. "Compartilhar" (SPs marcadas, ou "Compartilhar o lote" inteiro)
+  COPIA para o topo do lote da outra pessoa — grupo "Enviado por X em dd/mm hh:mm" — e, se pedido,
+  tira do meu. Cada SP mostra o selo âmbar **"também: Ana"** quando está em outro lote (o aviso contra
+  dois agendarem no banco), e em Solicitações o selo vira "lote+1" com os nomes no passar do mouse.
+  Agendar, mover e tirar mexem só nos MEUS grupos.
+- **Defeito antigo consertado:** apagar lote quebrava sempre (importava classe que não existe).
+
+**3. Comprovantes e extrato (Financeiro › Comprovantes e extrato)** — uma tela, duas abas, espaço para
+soltar ou colar (`core/pagamentos/baixa_automatica.py`):
+- **Comprovantes:** vários arquivos de uma vez; PDF com vários comprovantes vira um por página. Bradesco e
+  Sicredi com texto são lidos **sem IA** (os leitores do `baixabradesco`); foto e PDF escaneado continuam
+  com a IA. Baixa direto no título, anexa o comprovante, avisa quem lançou (na fila, em segundo plano).
+- **Conta da baixa:** a escrita no comprovante → a do grupo do lote → a da obra. **Antes, sem conta
+  escolhida, caía na PRIMEIRA conta do cadastro** — certo só por coincidência.
+- **Pago com juros (decidido pelo dono no mesmo dia: "a diferença lança como juros"):** acha a parcela
+  pelo valor sem o acréscimo; a baixa registra o valor da PARCELA e a diferença vira movimentação
+  `JUROS_ATRASO` (conta 6.1.02 "Juros e multas por atraso a fornecedores"), na conta da baixa, na obra
+  de maior rateio do título, com o MESMO anexo do comprovante. Segue a régua normal de confiança
+  (decidido baixa sozinho). Na confirmação manual, a diferença total − parcela vira juros; diferença
+  maior que metade da parcela é recusada (é parcela errada, não juros). **A conciliação soma baixa +
+  juros ligados pelo anexo**, porque no banco sai uma linha só com o total. Título sem obra: baixa e
+  avisa para lançar os juros à mão.
+- "Operação não realizada" não baixa.
+- **Para confirmar:** o que não baixou sozinho fica na lista COM o arquivo guardado — confirma ou
+  descarta sem mandar de novo (antes, o mesmo arquivo dava "já processado" e não tinha como concluir).
+- **Extrato OFX:** descobre a conta pelo próprio arquivo, importa, concilia e lança **tarifa, IOF e
+  rendimento** sozinho na obra da conta. Conta com várias obras: a pessoa escolhe o centro de custo uma
+  vez e todas entram (nada fica sem centro de custo). Mostra o que saiu sem baixa e as entradas a explicar.
+
+**4. Calendário (Financeiro › Calendário)** — grade do mês com total do dia e da semana, faixas
+vencido/a vencer/agendado/pago/não aprovado; recortes "tudo", "falta pagar" e "pago" (pela data do
+banco); clique no dia lista as SPs; feriados em cinza.
+
+**5. Relatórios** — novo primeiro relatório "Contas a pagar: atraso e maiores credores": indicadores,
+faixas de atraso (1-7 … >90) e os 30 maiores credores **somados por CNPJ/CPF**; nos recortes "falta
+pagar" e "pago no período". Os filtros de competência, grupo e natureza da barra lateral não se aplicam a
+ele (obra, projeto, empresa e credor, sim).
+
+**As telas antigas ficaram:** Pagamentos (com o cartão "Baixa por comprovante" e "Lotes de
+acompanhamento") e Conciliação continuam como estavam. Tirar ou não é decisão do dono — ver abaixo.
+
+**Custo, contado:** Solicitações +4 consultas por página; Lote ~5 consultas; Calendário 2; Relatório 3;
+extrato 0 idas à internet; comprovante com texto 0 idas à IA (antes, 1 por arquivo) — foto continua 1.
+Cada baixa ainda guarda o comprovante no Drive quando ele está ligado (1 envio por baixa) e manda o aviso.
+
+**Perguntas abertas, para o dono:**
+1. ~~Juros/multa~~ — **respondido 16/12:** a diferença lança como juros (feito, ver acima).
+2. **"Falha agendar"** — **respondido 16/12:** vem do ROBÔ que faz os agendamentos no banco; vai ser
+   integrado depois. Não criar estado no ERP antes de olhar o robô.
+3. **Contas espelhadas do OMIE** — quando virar a chave: **ele vê depois** (16/12).
+4. **Tirar** o cartão "Baixa por comprovante" e "Lotes de acompanhamento" da tela Pagamentos, e a tela
+   antiga de Conciliação, agora que há porta nova? (Não foi tirado nada.)
+5. **Folha PGT:** combinado ver depois, com calma.
+
+**Arquivos compartilhados tocados:** `routes.py` (abas e rotas novas), `core/comum/trabalhos.py` (aviso de
+baixas na fila), migração 151.
+
+---
+
 ### 14/12/2026 — A CONTA DE ACERTO COM O PARCEIRO — ✔ PUBLICADO em 14/12 (migração 149: apertar o botão)
 
 **O pedido, nas palavras dele:** *"Essa conta de distribuição a gente não vai ligar no ERP. E vai só

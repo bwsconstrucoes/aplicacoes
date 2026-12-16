@@ -33,6 +33,54 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 16/12/2026 — corrigir a legenda da foto depois de o dia fechar
+
+Pedido dele: *"preciso poder editar as descrições das fotos inseridas no
+diário."*
+
+⚑ **O QUE REALMENTE FALTAVA, e quase virou obra nova:** a função de legendar
+existe desde 14/11/2026, o campo na tela também, e a rota aceitava a mudança
+inclusive com o dia fechado. Quem escondia o campo era **a tela**, no momento
+em que o dia fechava — e o dia fecha justamente antes de imprimir, que é
+quando se descobre a legenda trocada. Não era funcionalidade faltando: era uma
+condição a mais do que devia (`podeMexer && !fechado` onde bastava
+`podeMexer`).
+
+⚠️ **AS DUAS COISAS TÊM REGRAS DIFERENTES DE PROPÓSITO**, e isto é para não se
+confundir no futuro (tem teste vigiando as duas):
+
+| depois de fechado | pode? | por quê |
+|---|---|---|
+| acrescentar foto | **sim** | só soma prova |
+| **corrigir legenda** | **sim, desde hoje** | muda a DESCRIÇÃO da prova, que segue ali para conferência |
+| tirar foto | **não** | some com a prova de um documento que alguém assinou |
+
+**O preço disso, e é ele que torna a permissão aceitável:** correção em dia
+fechado fica **registrada** na trilha de auditoria — quem mudou, quando, o
+texto de antes e o de depois (`legenda_corrigida_apos_fechar`). Com o dia
+ABERTO não se registra nada: ali legendar é digitar, e um evento por correção
+encheria a trilha de poeira.
+
+**De quebra, duas coisas que estavam ruins na mesma tela:**
+
+1. **A legenda gravava recarregando o dia inteiro.** Corrigir as seis legendas
+   de uma folha custava **seis recarregamentos** e ainda tirava o cursor do
+   lugar de quem corrige uma atrás da outra. Agora grava sozinha.
+2. **Não havia sinal nenhum de que gravou.** Sem o recarregamento isso ficaria
+   pior ainda — e campo que grava calado parece campo quebrado (foi assim que
+   o botão de apagar do aditivo passou por quebrado em 08/12). A borda fica
+   verde por um segundo e meio, vermelha quando falha.
+
+**A fiscalização continua sem poder editar:** a mesma galeria serve a tela do
+link, e lá ela é chamada com permissão falsa. Tem teste.
+
+**Verificado:** 24 testes (os 7 novos de banco, os da tela e os antigos das
+fotos), RC=0. **Não exercitei a tela clicando** — a conferência foi por teste
+e por leitura do código.
+
+**Arquivos compartilhados mexidos:** `erp.css`. (A rota e o `routes.py` não
+precisaram de mudança nenhuma.)
+
 ### 15/12/2026 — a tela de Saúde ganhou HORA A HORA, as consultas do banco e um relatório para colar
 
 ⚠️ **ATRAVESSA ÁREAS:** mexe em `routes.py`, `erp_config.html` e
