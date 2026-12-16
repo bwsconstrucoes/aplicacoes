@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from conftest import como
+from conftest import como, hoje
 
 from app.apps.erp.core.auth.service import gerar_hash
 from app.apps.erp.core.pagamentos import service as svc_pag
@@ -19,7 +19,6 @@ from app.apps.erp.db.models.financeiro import (
 )
 
 pytestmark = pytest.mark.banco
-HOJE = date.today()
 
 
 @pytest.fixture
@@ -63,14 +62,14 @@ def c(sessao_real):
 def test_situacoes_e_recortes(c):
     s = c["s"]
     # um mês inteiro no futuro: nada "vencido" por acaso do calendário
-    ref = (HOJE.replace(day=1) + timedelta(days=40)).replace(day=1)
+    ref = (hoje().replace(day=1) + timedelta(days=40)).replace(day=1)
     meio = ref.replace(day=10)
     c["titulo"]("C001", "100", meio)
     c["titulo"]("C002", "200", meio, status=StatusTitulo.AGUARDANDO_APROVACAO)
     t3, p3 = c["titulo"]("C003", "300", ref.replace(day=20))
     c["titulo"]("C004", "999", meio, status=StatusTitulo.CANCELADO)
     svc_pag.registrar_pagamento(s, parcela_id=p3.id, conta_bancaria_id=c["conta"].id,
-                                data_pagamento=HOJE, usuario=c["eu"])
+                                data_pagamento=hoje(), usuario=c["eu"])
 
     g = calendario.montar(s, ref.year, ref.month, "geral")
     assert g["kpis"]["total"] == 600.0                 # o cancelado não entra
@@ -84,21 +83,21 @@ def test_situacoes_e_recortes(c):
     assert {i["numero_sp"] for i in pagar["itens"]} == {"C001", "C002"}
 
     # pagas: pela data em que saiu do banco (hoje), não pelo vencimento
-    pagas = calendario.montar(s, HOJE.year, HOJE.month, "pagas")
+    pagas = calendario.montar(s, hoje().year, hoje().month, "pagas")
     assert [i["numero_sp"] for i in pagas["itens"]] == ["C003"]
-    assert pagas["itens"][0]["data"] == HOJE.isoformat()
+    assert pagas["itens"][0]["data"] == hoje().isoformat()
 
 
 def test_vencido_e_agendado(c):
     s = c["s"]
-    ontem = HOJE - timedelta(days=1)
+    ontem = hoje() - timedelta(days=1)
     _, p1 = c["titulo"]("C011", "50", ontem)
-    _, p2 = c["titulo"]("C012", "70", HOJE + timedelta(days=1))
+    _, p2 = c["titulo"]("C012", "70", hoje() + timedelta(days=1))
     p2.status = StatusParcela.AGENDADA
     s.flush()
     sit = {}
     for ano, mes in {(ontem.year, ontem.month), (p2.vencimento.year, p2.vencimento.month)}:
-        for i in calendario.montar(s, ano, mes, "geral", hoje=HOJE)["itens"]:
+        for i in calendario.montar(s, ano, mes, "geral", hoje=hoje())["itens"]:
             sit[i["numero_sp"]] = i["situacao"]
     assert sit == {"C011": "vencido", "C012": "agendado"}
 
@@ -106,6 +105,6 @@ def test_vencido_e_agendado(c):
 def test_rotas(c, app_real):
     cli = como(app_real, c["eu"].id)
     assert cli.get("/erp/calendario").status_code == 200
-    r = cli.get(f"/erp/api/calendario?ano={HOJE.year}&mes={HOJE.month}&recorte=pagar").get_json()
+    r = cli.get(f"/erp/api/calendario?ano={hoje().year}&mes={hoje().month}&recorte=pagar").get_json()
     assert r["ok"] and r["recorte"] == "pagar"
     assert cli.get("/erp/api/calendario?ano=2026&mes=13").status_code == 400

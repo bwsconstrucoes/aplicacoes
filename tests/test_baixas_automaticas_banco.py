@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from conftest import como
+from conftest import como, hoje
 
 from app.apps.erp.core.auth.service import gerar_hash
 from app.apps.erp.core.pagamentos import baixa_automatica, comprovante
@@ -28,12 +28,11 @@ from app.apps.erp.db.models.financeiro import (
 
 pytestmark = pytest.mark.banco
 
-HOJE = date.today()
 
 
 def _texto(valor: str, ref: str, doc: str = "11.222.333/0001-81") -> str:
     return (f"Comprovante de Transação Bancária\nPix\n"
-            f"Data e Hora: {HOJE:%d/%m/%Y} - 10:00:00\nValor: R$ {valor}\n"
+            f"Data e Hora: {hoje():%d/%m/%Y} - 10:00:00\nValor: R$ {valor}\n"
             f"Dados de quem recebeu\nCNPJ: {doc}\nDescrição: {ref}")
 
 
@@ -52,7 +51,7 @@ def _pdf(*paginas: str) -> bytes:
 
 
 def _ofx(*linhas: tuple[str, str, str]) -> bytes:
-    trn = "".join(f"<STMTTRN><TRNTYPE>OTHER<DTPOSTED>{HOJE:%Y%m%d}<TRNAMT>{v}"
+    trn = "".join(f"<STMTTRN><TRNTYPE>OTHER<DTPOSTED>{hoje():%Y%m%d}<TRNAMT>{v}"
                   f"<FITID>{i}<MEMO>{m}</STMTTRN>" for i, (v, m, _) in enumerate(linhas))
     return ("OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>"
             "<BANKACCTFROM><BANKID>0237<ACCTID>0000002-0</BANKACCTFROM>"
@@ -85,14 +84,14 @@ def c(sessao_real):
     def titulo(sp, valor, ref=None):
         t = Titulo(numero_sp=sp, tipo=TipoTitulo.T1_MATERIAL_NFE, fornecedor_id=forn.id,
                    descricao="cimento", valor_bruto=Decimal(valor), valor_liquido=Decimal(valor),
-                   competencia=HOJE.replace(day=1), categoria_id=cat.id,
+                   competencia=hoje().replace(day=1), categoria_id=cat.id,
                    forma_pagamento=FormaPagamento.PIX, status=StatusTitulo.APROVADO,
                    solicitante_id=eu.id, empresa_id=emp.id, ref_pipefy=ref)
         s.add(t)
         s.flush()
         s.add(Rateio(titulo_id=t.id, obra_id=o1.id, valor=Decimal(valor)))
         p = Parcela(titulo_id=t.id, numero=1, valor=Decimal(valor),
-                    vencimento=HOJE + timedelta(days=1), status=StatusParcela.ABERTA)
+                    vencimento=hoje() + timedelta(days=1), status=StatusParcela.ABERTA)
         s.add(p)
         s.flush()
         return t, p
@@ -142,7 +141,7 @@ def test_pendente_se_confirma_sem_mandar_o_arquivo_de_novo(c):
 def test_juros_acha_a_parcela_mas_nao_baixa_sozinho(c):
     s = c["s"]
     t, p = c["titulo"]("B121", "100", ref="5550001")
-    lido = {"valor_total": "110.00", "data_emissao": HOJE.isoformat(),
+    lido = {"valor_total": "110.00", "data_emissao": hoje().isoformat(),
             "emitente_documento": "11222333000181", "referencia": "5550001",
             "acrescimos": "10.00"}
     r = comprovante.processar_comprovante(s, b"papel-com-juros", "j.pdf", lido=lido,
@@ -163,7 +162,7 @@ def test_extrato_descobre_a_conta_concilia_e_lanca_tarifas(c):
     s = c["s"]
     t, p = c["titulo"]("B141", "100")
     svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
-                                data_pagamento=HOJE, usuario=c["eu"])
+                                data_pagamento=hoje(), usuario=c["eu"])
     ofx = _ofx(("-100.00", "PIX DES: CASA DO CONSTRUTOR LTDA", ""),
                ("-2.50", "TARIFA BANCARIA TRANSF PGTO PIX", ""),
                ("0.37", "RENDIMENTO APLIC AUTOMATICA", ""),

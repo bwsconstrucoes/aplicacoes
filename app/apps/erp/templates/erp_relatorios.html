@@ -226,7 +226,7 @@ function desenharPagar(r){
       <thead><tr><th style="width:40px">#</th><th>Credor</th><th>CNPJ/CPF</th><th class="direita">Lançamentos</th>
         <th class="direita">Total</th><th class="direita">${pagas ? "Pago com atraso" : "Vencido"}</th></tr></thead>
       <tbody>${r.credores.map((c, i) => `<tr><td class="dados">${i + 1}</td><td>${escapar(c.credor)}</td>
-        <td class="dados">${escapar(c.documento)}</td><td class="direita dados">${c.quantidade}</td>
+        <td class="dados">${documento(c.documento)}</td><td class="direita dados">${c.quantidade}</td>
         <td class="direita dados"><b>${numero(c.total)}</b></td>
         <td class="direita dados">${c.atrasado ? numero(c.atrasado) : ""}</td></tr>`).join("")
         || `<tr><td colspan="6" class="dica">Nada no filtro.</td></tr>`}</tbody></table></div></div>`;

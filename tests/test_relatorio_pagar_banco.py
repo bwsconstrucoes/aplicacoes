@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from conftest import como
+from conftest import como, hoje
 
 from app.apps.erp.core.auth.service import gerar_hash
 from app.apps.erp.core.pagamentos import service as svc_pag
@@ -19,7 +19,6 @@ from app.apps.erp.db.models.financeiro import (
 )
 
 pytestmark = pytest.mark.banco
-HOJE = date.today()
 
 
 @pytest.fixture
@@ -51,7 +50,7 @@ def c(sessao_real):
     def titulo(sp, valor, venc, forn):
         t = Titulo(numero_sp=sp, tipo=TipoTitulo.T1_MATERIAL_NFE, fornecedor_id=forn.id,
                    descricao="x", valor_bruto=Decimal(valor), valor_liquido=Decimal(valor),
-                   competencia=HOJE.replace(day=1), categoria_id=cat.id,
+                   competencia=hoje().replace(day=1), categoria_id=cat.id,
                    forma_pagamento=FormaPagamento.PIX, status=StatusTitulo.APROVADO,
                    solicitante_id=eu.id, empresa_id=emp.id)
         s.add(t)
@@ -68,11 +67,11 @@ def c(sessao_real):
 
 def test_faixas_e_credores_por_documento(c):
     s = c["s"]
-    c["titulo"]("R001", "100", HOJE - timedelta(days=3), c["f1"])     # 1-7
-    c["titulo"]("R002", "200", HOJE - timedelta(days=40), c["f2"])    # 31-60
-    c["titulo"]("R003", "50", HOJE + timedelta(days=5), c["f3"])      # a vencer em 7 dias
-    c["titulo"]("R004", "30", HOJE + timedelta(days=30), c["f3"])
-    r = contas_a_pagar(s, {}, c["eu"], recorte="pagar", hoje=HOJE)
+    c["titulo"]("R001", "100", hoje() - timedelta(days=3), c["f1"])     # 1-7
+    c["titulo"]("R002", "200", hoje() - timedelta(days=40), c["f2"])    # 31-60
+    c["titulo"]("R003", "50", hoje() + timedelta(days=5), c["f3"])      # a vencer em 7 dias
+    c["titulo"]("R004", "30", hoje() + timedelta(days=30), c["f3"])
+    r = contas_a_pagar(s, {}, c["eu"], recorte="pagar", hoje=hoje())
     k = r["kpis"]
     assert k["quantidade"] == 4 and k["total"] == 380.0 and k["ticket_medio"] == 95.0
     assert k["total_atrasado"] == 300.0 and k["atrasados"] == 2
@@ -86,11 +85,11 @@ def test_faixas_e_credores_por_documento(c):
 
 def test_pagas_no_periodo_com_atraso(c):
     s = c["s"]
-    _, p = c["titulo"]("R011", "100", HOJE - timedelta(days=10), c["f3"])
+    _, p = c["titulo"]("R011", "100", hoje() - timedelta(days=10), c["f3"])
     svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["conta"].id,
-                                data_pagamento=HOJE, usuario=c["eu"])
-    r = contas_a_pagar(s, {"pago_de": (HOJE - timedelta(days=1)).isoformat(),
-                           "pago_ate": HOJE.isoformat()}, c["eu"], recorte="pagas", hoje=HOJE)
+                                data_pagamento=hoje(), usuario=c["eu"])
+    r = contas_a_pagar(s, {"pago_de": (hoje() - timedelta(days=1)).isoformat(),
+                           "pago_ate": hoje().isoformat()}, c["eu"], recorte="pagas", hoje=hoje())
     assert r["kpis"]["total"] == 100.0 and r["kpis"]["atrasados"] == 1
     assert {f["faixa"]: f["quantidade"] for f in r["faixas"]}["8-15"] == 1
 
