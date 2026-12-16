@@ -189,6 +189,24 @@ pago; um ESTORNADO foi pago e desfeito. São coisas diferentes no dinheiro e no
 imposto, e qualquer resposta sobre "cancelados" tem de dizer qual das duas está
 contando.
 
+#### Lote, comprovantes, calendário e atraso (16/12/2026)
+
+- "O que tem no meu lote hoje, e quanto?" / "O que está no lote da Ana?" — Lote, grupo a grupo.
+- "Quais SPs liberadas ninguém pegou para pagar?" — "Liberadas fora de qualquer lote".
+- "Quanto vence nesta semana / no dia 20?" — Calendário (total do dia e da semana).
+  ⚠️ **"vence" × "foi pago":** o recorte "pago" usa a data em que SAIU DO BANCO, não o vencimento.
+- "Quanto está vencido, e há quanto tempo?" — Relatórios › Contas a pagar (faixas 1-7 … >90).
+  ⚠️ **"a pagar" aqui inclui o que ainda não foi aprovado** (está em aberto); o calendário separa
+  como "não aprovado".
+- "Com quem a gente mais deve?" / "Quem mais recebeu no mês?" — 30 maiores credores, somados por
+  CNPJ/CPF (o mesmo credor cadastrado duas vezes vira uma linha).
+- "Quais comprovantes ficaram sem baixar?" — Comprovantes e extrato › Para confirmar.
+- "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
+  tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
+- 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.
+- ❌ **Ainda não:** "quanto pagamos de juros por atraso?" — o comprovante com juros baixa só o valor
+  da parcela; a diferença não é lançada (decisão pendente do dono).
+
 ### Obras, contratos e medições
 
 - Quais obras estão em andamento? ⚠️
