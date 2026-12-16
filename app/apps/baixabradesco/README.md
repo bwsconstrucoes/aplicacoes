@@ -151,6 +151,29 @@ sabe.
 ⚠️ **A resposta nunca traz a coluna N da fila**, que guarda o pedido original do
 Make — com a chave e o segredo do Omie e os tokens do Z-API dentro.
 
+### Folha da SomaPay: casa pelo arquivo de pagamento — 16/12/2026
+
+O comprovante da folha é **sempre maior que a SP**: a SomaPay cobra **R$ 1,00
+por colaborador** e a SP traz só o líquido. Por valor, nenhuma busca acha — e
+por isso toda folha ficava "não localizada".
+
+O que acha é o **arquivo de pagamento**: a chave Pix da SP traz
+`PAYMENT_FILE_798104` e o comprovante traz o mesmo na Descrição. **Esta busca
+roda antes das que dependem de valor**, porque identificador ganha de
+semelhança — inclusive de uma SP cujo valor seja igual ao do comprovante.
+
+A conta da taxa é **conferência**: diferença = R$ 1,00 × colaboradores (a
+quantidade está na descrição da SP). Fechando, o título é levado ao **valor
+pago** — folha + tarifa numa linha só. Não fechando, **não baixa**: fica
+pendente com os números na mensagem.
+
+⚠️ Na SP o número do arquivo não termina com separador: a chave é um código EMV
+com campos colados. O tamanho vem nos dois dígitos antes do rótulo.
+
+⚠️ A tarifa **não** entra como juros — decisão do dono em 16/12/2026. Ela some
+dentro do valor do título, que passa a ser folha + tarifa. Ver o `HISTORICO.md`
+se um dia a contabilidade quiser a tarifa separada.
+
 ### A execução é por fase, não por comprovante
 
 Também de 17/11/2026, e pelo mesmo motivo (tempo): cada etapa trata o lote
