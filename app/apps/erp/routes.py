@@ -4824,7 +4824,7 @@ def api_solicitacoes_acao():
         with get_session() as s:
             usuario = _usuario_logado(s)
             if acao in ("agendado", "desagendar"):
-                r = {"mudaram": sol.agendar(s, usuario, ids, acao == "agendado")}
+                r = sol.agendar(s, usuario, ids, acao == "agendado")
             elif acao == "pago":
                 r = sol.marcar_pago(s, usuario, ids, d.get("conta_id"),
                                     d.get("data_pagamento"))

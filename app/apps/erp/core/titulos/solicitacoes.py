@@ -542,11 +542,20 @@ def _titulos_no_escopo(s: Session, usuario: Usuario, titulo_ids: list) -> list[T
     return [s.get(Titulo, i) for i in dict.fromkeys(ids)]
 
 
-def agendar(s: Session, usuario: Usuario, titulo_ids: list, agendada: bool) -> int:
-    """Agendado / Desagendar nas Solicitações — vale com ou sem lote."""
+def agendar(s: Session, usuario: Usuario, titulo_ids: list, agendada: bool) -> dict[str, Any]:
+    """Agendado / Desagendar nas Solicitações — vale com ou sem lote.
+
+    SÓ AGENDA O QUE ESTÁ LIBERADO. No Análise havia o "Validar" com senha;
+    aqui a autorização é a do próprio ERP: SP aguardando autorização volta
+    com o motivo, e as liberadas seguem."""
     from app.apps.erp.core.pagamentos import meu_lote
-    parcelas = [p.id for t in _titulos_no_escopo(s, usuario, titulo_ids) for p in t.parcelas]
-    return meu_lote.agendar(s, usuario, parcelas, agendada)
+    parcelas, recusadas = [], []
+    for t in _titulos_no_escopo(s, usuario, titulo_ids):
+        if agendada and _grupo_pgt(t.status) not in ("PAGAR", "PAGO_PARCIAL"):
+            recusadas.append({"sp": t.numero_sp, "erro": "ainda não foi liberada para pagamento"})
+            continue
+        parcelas += [p.id for p in t.parcelas]
+    return {"mudaram": meu_lote.agendar(s, usuario, parcelas, agendada), "recusadas": recusadas}
 
 
 def marcar_pago(s: Session, usuario: Usuario, titulo_ids: list, conta_id: Any,

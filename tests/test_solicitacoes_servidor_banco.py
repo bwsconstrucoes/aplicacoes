@@ -123,7 +123,9 @@ def test_agendar_marcar_pago_e_codigos(cenario):
     t1 = c["titulo"]("SRV101", "150", linha="23790000000000000000000000000000000000000000000")
     t2 = c["titulo"]("SRV102", "250", StatusTitulo.AGUARDANDO_APROVACAO)
 
-    assert sol.agendar(s, c["eu"], [t1.id], True) == 1
+    r = sol.agendar(s, c["eu"], [t1.id, t2.id], True)
+    assert r["mudaram"] == 1                                  # a não liberada não agenda
+    assert [x["sp"] for x in r["recusadas"]] == ["SRV102"]
     s.flush()
     r = sol.consultar(s, c["eu"], sol.ler_filtros({"busca": "srv101"}))
     assert _so_meus(r)[0]["agend"] == "AGENDADO"
