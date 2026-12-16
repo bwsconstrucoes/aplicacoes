@@ -228,7 +228,8 @@ def detalhar(s: Session, lote_id: int) -> dict[str, Any]:
     }
 
 
-def listar(s: Session, apenas_abertos: bool = False) -> list[dict[str, Any]]:
+def listar(s: Session, apenas_abertos: bool = False,
+           usuario: Optional[Usuario] = None) -> list[dict[str, Any]]:
     stmt = select(Lote)
     if apenas_abertos:
         stmt = stmt.where(Lote.status == "ABERTO")
@@ -252,6 +253,9 @@ def listar(s: Session, apenas_abertos: bool = False) -> list[dict[str, Any]]:
             "total_pago": round(sum(float(i.parcela.valor) for i in pagas), 2),
             "data_prevista": l.data_prevista.isoformat() if l.data_prevista else None,
             "criado_em": l.criado_em.strftime("%d/%m/%Y"),
+            # "o meu lote" da tela de Lote: cada pessoa tem o seu (16/12/2026)
+            "criado_por": l.criado_por,
+            "meu": bool(usuario and l.criado_por == usuario.id),
         })
     return saida
 
@@ -307,3 +311,35 @@ def parcelas_por_sp(s: Session, numeros_sp: list[str]) -> dict[str, Any]:
                                  and (t.origem or "") != "OMIE_SINCRONIA"),
                 })
     return {"parcelas": encontrados, "nao_encontrados": nao_encontrados}
+
+
+def enviar_titulos(s: Session, titulo_ids: list[int], usuario: Usuario, *,
+                   lote_id: Any = None, nome: str = "") -> dict[str, Any]:
+    """"Enviar ao lote" a partir da lista de títulos, sem sair dela.
+
+    É o botão que a equipe usa no Análise de SPs: marca as SPs e manda para o
+    SEU lote. Sem `lote_id`, nasce um grupo novo (um lote do ERP) em nome de
+    quem clicou — com a data e a hora no nome, como lá. As parcelas ainda não
+    pagas de cada título entram; o que não pode entrar volta com o motivo.
+    """
+    ids = sorted({int(i) for i in titulo_ids or [] if str(i).strip().isdigit()})
+    if not ids:
+        raise ErroValidacao("Marque ao menos uma SP.")
+    if lote_id:
+        lote = s.get(Lote, int(lote_id))
+        if lote is None or lote.status != "ABERTO":
+            raise ErroValidacao("Esse lote não está aberto — escolha outro ou crie um novo.")
+    else:
+        from app.apps.erp.core.agente_dp import agora_local
+        agora = agora_local()          # a hora do Brasil, não a do servidor
+        lote = criar(s, {"nome": (nome or "").strip()
+                         or f"Lote de {usuario.nome.split()[0]} {agora:%d/%m %H:%M}"},
+                     usuario)
+    parcelas = s.scalars(select(Parcela).where(
+        Parcela.titulo_id.in_(ids),
+        Parcela.status.in_([StatusParcela.ABERTA, StatusParcela.AGENDADA]))
+        .order_by(Parcela.titulo_id, Parcela.numero)).all()
+    rel = adicionar_parcelas(s, lote.id, [p.id for p in parcelas], usuario)
+    sem_parcela = len(ids) - len({p.titulo_id for p in parcelas})
+    return {"lote_id": lote.id, "lote_nome": lote.nome, **rel,
+            "sem_parcela_aberta": sem_parcela}

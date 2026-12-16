@@ -36,6 +36,34 @@
       <span class="filtro-badge" id="badge-dedut">0</span><span class="seta">▾</span></button>
     <div class="filtro-cont"><div class="filtro-opcoes" id="opcoes-dedut"></div></div>
   </div>
+  {# OS FILTROS DA TELA DE SOLICITAÇÕES do Análise de SPs (16/12/2026): forma,
+     conta corrente, responsável, projeto e lote — e as datas. O dono: "eu
+     gostaria que o ERP fosse adaptado para o que já estamos habituados". #}
+  <div class="filtro" id="filtro-forma">
+    <button class="filtro-cab" type="button"><span>Forma de pagamento</span>
+      <span class="filtro-badge" id="badge-forma">0</span><span class="seta">▾</span></button>
+    <div class="filtro-cont"><div class="filtro-opcoes" id="opcoes-forma"></div></div>
+  </div>
+  <div class="filtro" id="filtro-contacc">
+    <button class="filtro-cab" type="button"><span>Conta corrente</span>
+      <span class="filtro-badge" id="badge-contacc">0</span><span class="seta">▾</span></button>
+    <div class="filtro-cont"><div class="filtro-opcoes" id="opcoes-contacc"></div></div>
+  </div>
+  <div class="filtro" id="filtro-lote">
+    <button class="filtro-cab" type="button"><span>Lote</span>
+      <span class="filtro-badge" id="badge-lote">0</span><span class="seta">▾</span></button>
+    <div class="filtro-cont"><div class="filtro-opcoes" id="opcoes-lote"></div></div>
+  </div>
+  <div class="filtro" id="filtro-solic">
+    <button class="filtro-cab" type="button"><span>Responsável</span>
+      <span class="filtro-badge" id="badge-solic">0</span><span class="seta">▾</span></button>
+    <div class="filtro-cont"><div class="filtro-opcoes" id="opcoes-solic"></div></div>
+  </div>
+  <div class="filtro" id="filtro-projeto">
+    <button class="filtro-cab" type="button"><span>Projeto</span>
+      <span class="filtro-badge" id="badge-projeto">0</span><span class="seta">▾</span></button>
+    <div class="filtro-cont"><div class="filtro-opcoes" id="opcoes-projeto"></div></div>
+  </div>
   <div class="filtro aberto">
     <button class="filtro-cab" type="button"><span>Vencimento e valor</span><span class="seta">▾</span></button>
     <div class="filtro-cont">
@@ -44,6 +72,14 @@
       <div class="faixa" style="margin-top:8px">
         <div><label>Valor mín.</label><input id="f-min" inputmode="decimal" placeholder="0,00"></div>
         <div><label>Valor máx.</label><input id="f-max" inputmode="decimal" placeholder="0,00"></div>
+      </div>
+      <div class="faixa" style="margin-top:8px">
+        <div><label>Vence de</label><input id="f-venc-de" type="date"></div>
+        <div><label>até</label><input id="f-venc-ate" type="date"></div>
+      </div>
+      <div class="faixa" style="margin-top:8px">
+        <div><label>Pago de</label><input id="f-pg-de" type="date"></div>
+        <div><label>até</label><input id="f-pg-ate" type="date"></div>
       </div>
     </div>
   </div>
@@ -58,7 +94,9 @@
 <div class="tabela-wrap">
   <div class="tabela-barra">
     <span class="resumo" id="resumo-tabela"></span>
+    <span class="resumo" id="resumo-contas"></span>
     <span class="espaco"></span>
+    <button class="btn secundario" id="btn-colunas" title="Escolher as colunas — fica guardado para você">☰ Colunas</button>
     <span id="exportar" style="display:flex; gap:6px"></span>
     <span id="acoes-lote" class="oculto" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
       <input id="motivo" placeholder="Motivo (devolver / cancelar)" style="padding:7px 10px; border:1px solid var(--borda-forte); border-radius:8px; font-size:13px; min-width:220px">
@@ -80,6 +118,9 @@
       {% if pode.cancelar_titulo %}
       <button class="btn perigo" data-acao="cancelar">✕ Cancelar SP</button>
       {% endif %}
+      {% if pode.pagar %}
+      <button class="btn" id="btn-enviar-lote" title="Manda as SPs marcadas para o seu lote, sem sair desta tela">➜ Enviar ao lote</button>
+      {% endif %}
       <button class="btn secundario" data-acao="reclassificar">↔ Reclassificar</button>
       <button class="btn secundario" data-acao="devolvido" title="O fornecedor ou o banco devolveu o dinheiro (todo ou parte) porque a despesa não aconteceu">↩ Pagamento devolvido</button>
       <button class="btn secundario" data-acao="desfazer">⟲ Desfazer baixa</button>
@@ -87,17 +128,10 @@
   </div>
   <div class="tabela-rolagem">
     <table>
-      <thead><tr>
+      {# As colunas são escolhidas por pessoa (botão Colunas) e o cabeçalho é
+         montado pelo script. A caixa de marcar todos fica fixa aqui. #}
+      <thead><tr id="cabecalho">
         <th class="sem-ordem" style="width:34px"><input type="checkbox" id="marca-todos"></th>
-        <th data-ordem="numero_sp">SP</th>
-        <th data-ordem="fornecedor">Credor</th>
-        <th class="sem-ordem">Descrição</th>
-        <th data-ordem="categoria">Categoria de despesa</th>
-        <th class="sem-ordem">Obra</th>
-        <th data-ordem="vencimento">Vencimento</th>
-        <th class="direita" data-ordem="valor_liquido">Valor</th>
-        <th data-ordem="risco">Risco</th>
-        <th data-ordem="status">Situação</th>
       </tr></thead>
       <tbody id="corpo-tabela"></tbody>
     </table>
@@ -135,7 +169,44 @@ let PAGINA = 1, PAG = null, TOTAIS = null;
 // `conta` faltava aqui e a tela inteira morria: montarFiltros() lia
 // F.conta.has(...) e estourava antes de desenhar a primeira linha.
 let F = {status: new Set(ABERTOS), obra: new Set(), credor: new Set(),
-         conta: new Set(), dedut: new Set()};
+         conta: new Set(), dedut: new Set(), forma: new Set(), contacc: new Set(),
+         lote: new Set(), solic: new Set(), projeto: new Set()};
+
+// AS COLUNAS DA TELA DE SOLICITAÇÕES (16/12/2026). As marcadas com `padrao`
+// aparecem para quem nunca escolheu; a escolha de cada pessoa fica guardada
+// no servidor (migração 151) e vale no celular e no PC. Coluna acrescentada
+// depois aparece para quem já tinha escolhido? Não — só se marcar; mas a
+// lista do botão Colunas mostra todas.
+const COLUNAS = [
+  {k:"sp", rot:"SP", ordem:"numero_sp", fixa:true},
+  {k:"credor", rot:"Credor", ordem:"fornecedor", padrao:true},
+  {k:"cpf_cnpj", rot:"CPF/CNPJ", ordem:"cpf_cnpj"},
+  {k:"descricao", rot:"Descrição", padrao:true},
+  {k:"categoria", rot:"Categoria de despesa", ordem:"categoria", padrao:true},
+  {k:"obra", rot:"Obra", ordem:"obra", padrao:true},
+  {k:"projeto", rot:"Projeto", ordem:"projeto"},
+  {k:"competencia", rot:"Competência", ordem:"competencia_iso"},
+  {k:"vencimento", rot:"Vencimento", ordem:"vencimento", padrao:true},
+  {k:"valor", rot:"Valor", ordem:"valor_liquido", padrao:true, direita:true},
+  {k:"forma", rot:"Forma de pgt", ordem:"forma", padrao:true},
+  {k:"conta", rot:"Conta corrente", ordem:"conta", padrao:true},
+  {k:"agendamento", rot:"Agendamento", ordem:"agendamento"},
+  {k:"pago_em", rot:"Data pgt", ordem:"pago_em"},
+  {k:"nf", rot:"Nº NF", ordem:"nf"},
+  {k:"solicitante", rot:"Responsável", ordem:"solicitante"},
+  {k:"risco", rot:"Risco", ordem:"risco", padrao:true},
+  {k:"situacao", rot:"Situação", ordem:"status", padrao:true},
+];
+let ESCOLHIDAS = null;     // null = as padrão
+const ROT_FORMA = {PIX:"Pix", BOLETO:"Boleto", TED:"TED", DEBITO_AUTOMATICO:"Débito automático",
+                   CARTAO:"Cartão", DINHEIRO:"Dinheiro", BEEVALE:"BeeVale", SOMAPAY:"SomaPay"};
+const ROT_AGEND = {ABERTA:"A agendar", AGENDADA:"Agendada", PAGA:"Paga"};
+const ROT_LOTE = {FORA:"Fora de lote", MEU:"No meu lote", OUTRO:"No lote de outra pessoa"};
+const situacaoLote = t => !t.lote ? "FORA" : (t.lote.meu ? "MEU" : "OUTRO");
+function colunasAtivas(){
+  const quer = ESCOLHIDAS ? new Set(ESCOLHIDAS) : null;
+  return COLUNAS.filter(c => c.fixa || (quer ? quer.has(c.k) : c.padrao));
+}
 
 document.querySelectorAll(".filtro-cab").forEach(b =>
   b.addEventListener("click", () => b.closest(".filtro").classList.toggle("aberto")));
@@ -237,7 +308,22 @@ function montarFiltros(){
   els("opcoes-credor").innerHTML = Object.keys(cc).sort().map(c =>
     `<label class="opcao"><input type="checkbox" data-f="credor" value="${c}" ${F.credor.has(c)?"checked":""}>
       <span class="rotulo">${c}</span><span class="qtd">${cc[c]}</span></label>`).join("");
-  ["status","obra","credor","dedut"].forEach(k => els("badge-"+k).textContent = F[k].size);
+  // Os filtros da tela de Solicitações: contados sobre o que está carregado.
+  const multi = (f, valorDe, rotuloDe, alvo) => {
+    const m = {};
+    TITULOS.forEach(t => { const v = valorDe(t); if (v) m[v] = (m[v]||0) + 1; });
+    els(alvo).innerHTML = Object.keys(m).sort().map(v =>
+      `<label class="opcao"><input type="checkbox" data-f="${f}" value="${escapar(v)}" ${F[f].has(v)?"checked":""}>
+        <span class="rotulo">${escapar(rotuloDe(v))}</span><span class="qtd">${m[v]}</span></label>`).join("")
+      || `<div class="cartao-dica">nada nos títulos carregados</div>`;
+  };
+  multi("forma", t => t.forma, v => ROT_FORMA[v] || rotulo(v), "opcoes-forma");
+  multi("contacc", t => t.conta || "(sem conta definida)", v => v, "opcoes-contacc");
+  multi("lote", situacaoLote, v => ROT_LOTE[v], "opcoes-lote");
+  multi("solic", t => t.solicitante || "(sem responsável)", v => v, "opcoes-solic");
+  multi("projeto", t => t.projeto || "(sem projeto)", v => v, "opcoes-projeto");
+  ["status","obra","credor","dedut","forma","contacc","lote","solic","projeto"]
+    .forEach(k => els("badge-"+k).textContent = F[k].size);
   document.querySelectorAll('[data-f]').forEach(i => i.addEventListener("change", ev => {
     const {f, value} = {f: ev.target.dataset.f, value: ev.target.value};
     ev.target.checked ? F[f].add(value) : F[f].delete(value);
@@ -255,11 +341,22 @@ function visiveis(){
     if (F.conta.size && !F.conta.has(t.categoria || "(sem conta)")) return false;
     if (F.credor.size && !F.credor.has(t.fornecedor)) return false;
     if (F.dedut.size && !F.dedut.has(t.dedutibilidade || "PENDENTE")) return false;
+    if (F.forma.size && !F.forma.has(t.forma)) return false;
+    if (F.contacc.size && !F.contacc.has(t.conta || "(sem conta definida)")) return false;
+    if (F.lote.size && !F.lote.has(situacaoLote(t))) return false;
+    if (F.solic.size && !F.solic.has(t.solicitante || "(sem responsável)")) return false;
+    if (F.projeto.size && !F.projeto.has(t.projeto || "(sem projeto)")) return false;
+    const vd = els("f-venc-de").value, va = els("f-venc-ate").value;
+    if (vd && !(t.vencimento && t.vencimento >= vd)) return false;
+    if (va && !(t.vencimento && t.vencimento <= va)) return false;
+    const pd = els("f-pg-de").value, pa = els("f-pg-ate").value;
+    if (pd && !(t.pago_em && t.pago_em >= pd)) return false;
+    if (pa && !(t.pago_em && t.pago_em <= pa)) return false;
     if (!isNaN(min) && t.valor_liquido < min) return false;
     if (!isNaN(max) && t.valor_liquido > max) return false;
     if (els("f-venc7").checked && !(t.vencimento && t.vencimento <= lim7 && ABERTOS.includes(t.status))) return false;
     if (els("f-atrasados").checked && !t.vencido) return false;
-    if (busca && !(`${t.numero_sp} ${t.fornecedor} ${t.descricao} ${t.categoria}`.toLowerCase().includes(busca))) return false;
+    if (busca && !(`${t.numero_sp} ${t.fornecedor} ${t.descricao} ${t.categoria} ${t.cpf_cnpj||""} ${t.nf||""}`.toLowerCase().includes(busca))) return false;
     return true;
   });
   const {campo, asc} = ORDEM;
@@ -283,6 +380,9 @@ function desenhar(){
   // de tela por cima (obra, credor), o número volta a ser o do que está
   // visível, e o rótulo diz isso.
   const soFiltroDoServidor = !F.obra.size && !F.credor.size && !F.dedut.size
+    && !F.forma.size && !F.contacc.size && !F.lote.size && !F.solic.size && !F.projeto.size
+    && !els("f-venc-de").value && !els("f-venc-ate").value
+    && !els("f-pg-de").value && !els("f-pg-ate").value
     && !els("f-venc7").checked && !els("f-atrasados").checked
     && !(els("f-busca").value || "").trim();
   const T = (soFiltroDoServidor && TOTAIS) ? TOTAIS : null;
@@ -336,6 +436,13 @@ function desenhar(){
   F.obra.forEach(o => chips.push(["obra", o, o]));
   F.credor.forEach(c => chips.push(["credor", c, c]));
   F.dedut.forEach(d => chips.push(["dedut", rotulo(d), d]));
+  F.forma.forEach(v => chips.push(["forma", ROT_FORMA[v] || rotulo(v), v]));
+  F.contacc.forEach(v => chips.push(["contacc", v, v]));
+  F.lote.forEach(v => chips.push(["lote", ROT_LOTE[v], v]));
+  F.solic.forEach(v => chips.push(["solic", v, v]));
+  F.projeto.forEach(v => chips.push(["projeto", v, v]));
+  [["f-venc-de","vence de"],["f-venc-ate","vence até"],["f-pg-de","pago de"],["f-pg-ate","pago até"]]
+    .forEach(([id, r]) => { if (els(id).value) chips.push([id, `${r} ${dataBR(els(id).value)}`]); });
   if (els("f-venc7").checked) chips.push(["venc7", "vence em 7 dias"]);
   if (els("f-atrasados").checked) chips.push(["atraso", "atrasados"]);
   els("chips").innerHTML = chips.map(([t,r,v]) =>
@@ -346,7 +453,8 @@ function desenhar(){
   desenharPaginacao();
   document.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => {
     const t = b.dataset.chip, v = b.dataset.valor;
-    if (["status","obra","credor","dedut"].includes(t)) { F[t].delete(v); if(t==="status") return carregar(); }
+    if (["status","obra","credor","dedut","forma","contacc","lote","solic","projeto"].includes(t)) { F[t].delete(v); if(t==="status") return carregar(); }
+    if (t.startsWith("f-")) els(t).value = "";
     if (t === "busca") els("f-busca").value = "";
     if (t === "venc7") els("f-venc7").checked = false;
     if (t === "atraso") els("f-atrasados").checked = false;
@@ -358,22 +466,12 @@ function desenhar(){
   if (!l.length) els("vazio").innerHTML = TITULOS.length
     ? "<b>Nenhum título nestes filtros</b>Ajuste a situação ou o período à esquerda."
     : "<b>Nada lançado ainda</b>Importe as SPs do Pipefy na aba Importar, ou lance uma solicitação.";
+  desenharCabecalho();
+  const cols = colunasAtivas();
   els("corpo-tabela").innerHTML = l.map(t => `
     <tr class="abre ${SELECAO.has(t.id)?"marcada":""} ${t.id===EXPANDIDO?"aberta":""}" data-id="${t.id}">
       <td><input type="checkbox" data-sel="${t.id}" ${SELECAO.has(t.id)?"checked":""}></td>
-      <td class="dados" style="white-space:nowrap"><span class="seta-ficha">${
-        t.id===EXPANDIDO?"▾":"▸"}</span> ${t.numero_sp}</td>
-      <td>${elo("credor", t.fornecedor_id, t.fornecedor)}</td>
-      <td class="desc" title="${escapar(t.descricao||"")}">${escapar(t.descricao||"")}</td>
-      <td class="desc"><b>${(t.categoria||"").split(" · ")[0]}</b>
-        <small>${(t.categoria||"").split(" · ")[1]||""}</small></td>
-      <td>${(t.obra_ids||[]).length === 1
-        ? elo("obra", t.obra_ids[0], t.obra) : escapar(t.obra || "—")}</td>
-      <td class="dados ${t.vencido?"atrasado":""}">${dataBR(t.vencimento)}${t.parcelas>1?` <small>(${t.parcelas}x)</small>`:""}</td>
-      <td class="direita dados">${numero(t.valor_liquido)}</td>
-      <td><span class="risco"><span class="trilha"><span class="preench ${t.risco?"":"zero"}"
-        style="width:${Math.min(t.risco,60)/60*100}%"></span></span><span>${t.risco}</span></span></td>
-      <td><span class="selo ${classeSelo(t.status)}">${ROTULOS[t.status]||t.status}</span></td>
+      ${cols.map(c => celula(c.k, t)).join("")}
     </tr>` + (t.id===EXPANDIDO ? linhaDaFicha() : "")).join("");
   document.querySelectorAll("[data-sel]").forEach(c => c.addEventListener("change", ev => {
     const id = +ev.target.dataset.sel;
@@ -389,9 +487,17 @@ function desenhar(){
 
   const sel = TITULOS.filter(t => SELECAO.has(t.id));
   els("acoes-lote").classList.toggle("oculto", sel.length === 0);
+  // O TOTAL DA SELEÇÃO GRANDE, e quanto sai de cada conta — como na tela de
+  // Solicitações: quem monta o pagamento confere o saldo de cada banco.
   els("resumo-tabela").innerHTML = sel.length
-    ? `<b>${sel.length}</b> selecionado(s) · <b>${moeda(sel.reduce((a,t)=>a+t.valor_liquido,0))}</b>`
+    ? `<b>${sel.length}</b> selecionada(s) · <b style="font-size:20px">${moeda(sel.reduce((a,t)=>a+t.valor_liquido,0))}</b>`
     : `<b>${l.length}</b> título(s) · <b>${moeda(l.reduce((a,t)=>a+t.valor_liquido,0))}</b>`;
+  const porConta = {};
+  sel.forEach(t => { const k = t.conta || "sem conta"; porConta[k] = (porConta[k]||0) + t.valor_liquido; });
+  els("resumo-contas").innerHTML = sel.length && Object.keys(porConta).length
+    ? Object.entries(porConta).sort((a,b) => b[1]-a[1])
+        .map(([k,v]) => `${escapar(k)} <b>${moeda(v)}</b>`).join(" · ") : "";
+  guardarPreferencias();
   els("marca-todos").checked = l.length>0 && l.every(t => SELECAO.has(t.id));
 }
 
@@ -662,7 +768,7 @@ function ligarFicha(id, t, raiz){
 }
 
 function linhaDaFicha(){
-  return `<tr class="linha-detalhe"><td colspan="10"><div class="ficha" id="ficha">
+  return `<tr class="linha-detalhe"><td colspan="${colunasAtivas().length + 1}"><div class="ficha" id="ficha">
     <div class="cartao-dica">Abrindo a ficha…</div></div></td></tr>`;
 }
 
@@ -810,11 +916,13 @@ async function executar(acao){
 
 let deb;
 els("f-busca").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(desenhar, 250); });
-["f-min","f-max","f-venc7","f-atrasados"].forEach(id => els(id).addEventListener("input", desenhar));
+["f-min","f-max","f-venc7","f-atrasados","f-venc-de","f-venc-ate","f-pg-de","f-pg-ate"]
+  .forEach(id => els(id).addEventListener("input", desenhar));
 els("btn-limpar").addEventListener("click", () => {
   F = {status: new Set(ABERTOS), obra: new Set(), credor: new Set(),
-       conta: new Set(), dedut: new Set()};
-  ["f-busca","f-min","f-max"].forEach(i => els(i).value = "");
+       conta: new Set(), dedut: new Set(), forma: new Set(), contacc: new Set(),
+       lote: new Set(), solic: new Set(), projeto: new Set()};
+  ["f-busca","f-min","f-max","f-venc-de","f-venc-ate","f-pg-de","f-pg-ate"].forEach(i => els(i).value = "");
   els("f-venc7").checked = els("f-atrasados").checked = false;
   carregar();
 });
@@ -1005,16 +1113,163 @@ async function desfazer(){
     els("dlg").showModal();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
-document.querySelectorAll("thead th[data-ordem]").forEach(th => th.addEventListener("click", () => {
-  ORDEM = {campo: th.dataset.ordem, asc: ORDEM.campo === th.dataset.ordem ? !ORDEM.asc : true};
-  document.querySelectorAll("thead .seta").forEach(s=>s.remove());
-  th.insertAdjacentHTML("beforeend", `<span class="seta"> ${ORDEM.asc?"▲":"▼"}</span>`);
-  desenhar();
-}));
+// ---------------------------------------------------------------------------
+// COLUNAS E PREFERÊNCIAS (16/12/2026)
+// ---------------------------------------------------------------------------
+function desenharCabecalho(){
+  const tr = els("cabecalho");
+  while (tr.children.length > 1) tr.removeChild(tr.lastChild);
+  colunasAtivas().forEach(c => {
+    const th = document.createElement("th");
+    th.textContent = c.rot;
+    if (c.direita) th.className = "direita";
+    if (c.ordem) {
+      th.dataset.ordem = c.ordem;
+      if (ORDEM.campo === c.ordem)
+        th.insertAdjacentHTML("beforeend", `<span class="seta"> ${ORDEM.asc?"▲":"▼"}</span>`);
+      th.addEventListener("click", () => {
+        ORDEM = {campo: c.ordem, asc: ORDEM.campo === c.ordem ? !ORDEM.asc : true};
+        desenhar();
+      });
+    } else th.classList.add("sem-ordem");
+    tr.appendChild(th);
+  });
+}
+
+function docFormatado(d){
+  const n = String(d || "").replace(/\D/g, "");
+  if (n.length === 14) return n.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  if (n.length === 11) return n.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  return d || "";
+}
+
+function seloDoLote(t){
+  if (!t.lote) return "";
+  return ` <span class="selo ${t.lote.meu ? "pago" : "aguardando"}" style="font-size:10.5px"
+    title="${t.lote.meu ? "No seu lote" : "No lote de outra pessoa"}: ${escapar(t.lote.nome)}">lote</span>`;
+}
+
+function celula(k, t){
+  switch (k) {
+    case "sp": return `<td class="dados" style="white-space:nowrap"><span class="seta-ficha">${
+        t.id===EXPANDIDO?"▾":"▸"}</span> ${t.numero_sp}${seloDoLote(t)}</td>`;
+    case "credor": return `<td>${elo("credor", t.fornecedor_id, t.fornecedor)}</td>`;
+    case "cpf_cnpj": return `<td class="dados" style="white-space:nowrap">${escapar(docFormatado(t.cpf_cnpj))}</td>`;
+    case "descricao": return `<td class="desc" title="${escapar(t.descricao||"")}">${escapar(t.descricao||"")}</td>`;
+    case "categoria": return `<td class="desc"><b>${(t.categoria||"").split(" · ")[0]}</b>
+        <small>${(t.categoria||"").split(" · ")[1]||""}</small></td>`;
+    case "obra": return `<td>${(t.obra_ids||[]).length === 1
+        ? elo("obra", t.obra_ids[0], t.obra) : escapar(t.obra || "—")}</td>`;
+    case "projeto": return `<td>${escapar(t.projeto || "—")}</td>`;
+    case "competencia": return `<td class="dados">${escapar(t.competencia || "")}</td>`;
+    case "vencimento": return `<td class="dados ${t.vencido?"atrasado":""}">${dataBR(t.vencimento)}${
+        t.parcelas>1?` <small>(${t.parcelas}x)</small>`:""}</td>`;
+    case "valor": return `<td class="direita dados">${numero(t.valor_liquido)}</td>`;
+    case "forma": return `<td>${escapar(ROT_FORMA[t.forma] || rotulo(t.forma || ""))}</td>`;
+    case "conta": return `<td>${escapar(t.conta || "—")}</td>`;
+    case "agendamento": return `<td>${t.agendamento ? `<span class="selo ${
+        t.agendamento==="AGENDADA"?"aprovado":t.agendamento==="PAGA"?"pago":"aguardando"}">${
+        ROT_AGEND[t.agendamento]}</span>` : "—"}</td>`;
+    case "pago_em": return `<td class="dados">${t.pago_em ? dataBR(t.pago_em) : "—"}</td>`;
+    case "nf": return `<td class="dados">${escapar(t.nf || "—")}</td>`;
+    case "solicitante": return `<td>${escapar(t.solicitante || "—")}</td>`;
+    case "risco": return `<td><span class="risco"><span class="trilha"><span class="preench ${t.risco?"":"zero"}"
+        style="width:${Math.min(t.risco,60)/60*100}%"></span></span><span>${t.risco}</span></span></td>`;
+    case "situacao": return `<td><span class="selo ${classeSelo(t.status)}">${ROTULOS[t.status]||t.status}</span></td>`;
+  }
+  return "<td></td>";
+}
+
+els("btn-colunas").addEventListener("click", () => {
+  const ativas = new Set(colunasAtivas().map(c => c.k));
+  els("dlg-titulo").textContent = "Colunas da lista";
+  els("dlg-corpo").innerHTML = `<div class="cartao-dica">Marque o que quer ver. Fica
+      guardado para você, no celular e no computador.</div>
+    <div style="columns:2; margin:10px 0">${COLUNAS.filter(c => !c.fixa).map(c =>
+      `<label class="opcao" style="display:flex; gap:6px"><input type="checkbox" data-col="${c.k}"
+        ${ativas.has(c.k)?"checked":""}> ${c.rot}</label>`).join("")}</div>
+    <button class="btn" id="col-ok">Aplicar</button>
+    <button class="btn secundario" id="col-padrao">Voltar ao padrão</button>`;
+  els("col-ok").addEventListener("click", () => {
+    ESCOLHIDAS = [...document.querySelectorAll("[data-col]:checked")].map(i => i.dataset.col);
+    els("dlg").close(); desenhar();
+  });
+  els("col-padrao").addEventListener("click", () => { ESCOLHIDAS = null; els("dlg").close(); desenhar(); });
+  els("dlg").showModal();
+});
+
+// O FILTRO E AS COLUNAS FICAM GUARDADOS POR PESSOA (migração 151). Saiu da
+// tela e voltou: está como deixou. Antes da migração aplicada, a tela
+// funciona igual — só não lembra.
+const CAMPOS_PREF = ["f-busca","f-min","f-max","f-venc-de","f-venc-ate","f-pg-de","f-pg-ate"];
+let PREF_GUARDADA = "", PREF_TIMER = null, PREF_PRONTA = false;
+function preferenciasAtuais(){
+  const conj = {};
+  Object.keys(F).forEach(k => conj[k] = [...F[k]]);
+  const campos = {};
+  CAMPOS_PREF.forEach(id => campos[id] = els(id).value);
+  return {filtros: conj, campos, venc7: els("f-venc7").checked,
+          atrasados: els("f-atrasados").checked, colunas: ESCOLHIDAS, ordem: ORDEM};
+}
+function guardarPreferencias(){
+  if (!PREF_PRONTA) return;
+  const agora = JSON.stringify(preferenciasAtuais());
+  if (agora === PREF_GUARDADA) return;
+  clearTimeout(PREF_TIMER);
+  PREF_TIMER = setTimeout(async () => {
+    try {
+      await api("/erp/api/preferencias/titulos", {method:"POST",
+        headers:{"Content-Type":"application/json"}, body: JSON.stringify({valor: JSON.parse(agora)})});
+      PREF_GUARDADA = agora;
+    } catch(e) { /* preferência perdida custa um clique — não incomoda ninguém */ }
+  }, 800);
+}
+async function aplicarPreferencias(){
+  try {
+    const d = await api("/erp/api/preferencias/titulos");
+    const v = d.valor || {};
+    if (v.filtros) Object.keys(F).forEach(k => { if (Array.isArray(v.filtros[k])) F[k] = new Set(v.filtros[k]); });
+    if (v.campos) CAMPOS_PREF.forEach(id => { if (v.campos[id] != null) els(id).value = v.campos[id]; });
+    els("f-venc7").checked = !!v.venc7;
+    els("f-atrasados").checked = !!v.atrasados;
+    if (Array.isArray(v.colunas)) ESCOLHIDAS = v.colunas;
+    if (v.ordem && v.ordem.campo) ORDEM = v.ordem;
+    PREF_GUARDADA = JSON.stringify(preferenciasAtuais());
+  } catch(e) { /* sem preferência guardada: começa no padrão */ }
+  PREF_PRONTA = true;
+}
+
+// ENVIAR AO LOTE sem sair da tela — o botão que a equipe usa no Análise de
+// SPs. Sem escolher lote, nasce um grupo novo no SEU lote.
+const btnLote = els("btn-enviar-lote");
+if (btnLote) btnLote.addEventListener("click", async () => {
+  const ids = [...SELECAO];
+  if (!ids.length) return;
+  let meus = [];
+  try { meus = ((await api("/erp/api/lotes")).lotes || []).filter(l => l.status === "ABERTO" && l.meu); }
+  catch(e) { /* sem lista: só o grupo novo */ }
+  const r = await perguntar({
+    titulo: `Enviar ${ids.length} SP(s) ao lote`,
+    campos: [{nome: "lote_id", rotulo: "Para onde", tipo: "select", largura: 4,
+              opcoes: [{valor: "", rotulo: "Grupo novo no meu lote"}].concat(
+                meus.map(l => ({valor: String(l.id), rotulo: `${l.nome} (${l.itens} SPs)`})))},
+             {nome: "nome", rotulo: "Nome do grupo novo (opcional)", largura: 4}],
+    textoOk: "Enviar"});
+  if (!r) return;
+  try {
+    const d = await api("/erp/api/titulos/enviar-ao-lote", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({titulo_ids: ids, lote_id: r.lote_id || null, nome: r.nome || ""})});
+    const rec = (d.recusadas || []).map(x => x.motivo);
+    aviso("mensagem", `${d.incluidas.length} SP(s) no lote “${escapar(d.lote_nome)}”.` +
+      (rec.length ? ` Ficaram de fora: ${escapar(rec.join("; "))}.` : ""), rec.length ? "info" : "ok");
+    SELECAO.clear(); carregar();
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+});
 
 // Vindo da parcela da locação ("ver o título"), o endereço traz ?titulo=N e a
 // ficha já abre. Mesmo caminho de volta que o financeiro tem para o contrato.
-carregar().then(() => {
+aplicarPreferencias().then(carregar).then(() => {
   const pedido = new URLSearchParams(location.search).get("titulo");
   if (!pedido) return;
   const id = +pedido;

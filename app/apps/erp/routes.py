@@ -4512,6 +4512,12 @@ def api_titulos():
             resumo = svc_titulos.somar_titulos(s, **filtros)
             hoje = date.today()
             linhas = [_serializar(t, hoje, ver_pg) for t in pag["itens"]]
+            # As colunas da tela de Solicitações (16/12/2026): forma, conta,
+            # pago em, CPF/CNPJ, nota, responsável, projeto e o lote.
+            from app.apps.erp.core.titulos.lista_extras import extras as _extras
+            _mais = _extras(s, pag["itens"], usuario)
+            for _l in linhas:
+                _l.update(_mais.get(_l["id"], {}))
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
@@ -6559,7 +6565,7 @@ def api_lotes():
     from app.apps.erp.core.pagamentos.lotes import listar
     try:
         with get_session() as s:
-            return jsonify({"ok": True, "lotes": listar(s)})
+            return jsonify({"ok": True, "lotes": listar(s, usuario=_usuario_logado(s))})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
@@ -17736,6 +17742,47 @@ def api_historico_colaborador(colaborador_id: int):
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
+@bp.route("/erp/api/preferencias/<chave>", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao("ver_erp")
+def api_preferencias(chave: str):
+    """O filtro e as colunas que a pessoa deixou numa tela (migração 151).
+
+    Cada um só lê e grava as PRÓPRIAS preferências — o dono é quem está logado,
+    nunca um número que venha no pedido.
+    """
+    from app.apps.erp.core.comum import preferencias
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if request.method == "GET":
+                return jsonify({"ok": True, "valor": preferencias.ler(s, usuario.id, chave)})
+            gravou = preferencias.gravar(s, usuario.id, chave,
+                                         (request.get_json(silent=True) or {}).get("valor"))
+            s.commit()
+            return jsonify({"ok": True, "gravou": gravou})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/titulos/enviar-ao-lote", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_titulos_enviar_ao_lote():
+    """Marca as SPs na lista e manda para o lote, sem sair da tela."""
+    from app.apps.erp.core.pagamentos.lotes import enviar_titulos
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            r = enviar_titulos(s, d.get("titulo_ids") or [], usuario,
+                               lote_id=d.get("lote_id"), nome=d.get("nome") or "")
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/api/lotes/<int:lote_id>/adicionar-sps", methods=["POST"])
 @login_obrigatorio
 @permissao("pagar")
@@ -17778,7 +17825,9 @@ def api_excluir_lote(lote_id: int):
     do título, é só uma forma de olhar para um conjunto delas."""
     from sqlalchemy import select
     from app.apps.erp.core.comum.auditoria import registrar_evento
-    from app.apps.erp.db.models.financeiro import Lote, LoteParcela
+    # Era `LoteParcela`, que não existe: apagar lote dava erro sempre
+    # (achado em 16/12/2026). O item do lote é `LoteItem`.
+    from app.apps.erp.db.models.financeiro import Lote, LoteItem as LoteParcela
     try:
         with get_session() as s:
             usuario = _usuario_logado(s)
