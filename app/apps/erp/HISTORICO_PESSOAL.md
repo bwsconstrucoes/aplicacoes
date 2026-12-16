@@ -610,9 +610,10 @@ escritas no ponto ao atender — só quando o cargo é vigia.
 `tests/test_vigia_no_ponto_banco.py`. **Nenhum arquivo compartilhado, sem
 migração.** O código do ponto não foi alterado — só chamado.
 
-**Ficou de fora:** quem JÁ é vigia hoje e entrou como produção não foi corrigido
-por isto (vale só para quem for atendido daqui em diante). Para os atuais, a tela
-Ponto › Escalas já aplica em lote.
+**Os vigias que já estavam no ponto** (pedido dele no mesmo dia): em Ponto ›
+Configuração › Escalas, filtrar Funções = vigia, marcar todos e aplicar. A janela
+de confirmação do lote passou a levar também o padrão de batidas e a ronda, já
+marcados como na admissão. Registrado no `app/apps/ponto/HISTORICO.md`.
 
 ---
 ### 14/12/2026 — Prestador achado em "Desligado": a trilha escondia, a readmissão travava
