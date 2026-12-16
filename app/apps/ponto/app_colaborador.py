@@ -34,7 +34,7 @@ import os
 from flask import Response, g, jsonify, render_template, request, send_from_directory, session
 
 from . import auth, db, horario
-from .core import (apuracao, banco, cadastros, competencias, dispositivos, envios, escalas, espelho, forma_de_bater,
+from .core import (apuracao, banco, batida_em_abono, cadastros, competencias, dispositivos, envios, escalas, espelho, forma_de_bater,
                    fotos, marcacoes, acesso, ocorrencias, papeis, portal_do_erp, qr, recusas,
                    sem_internet)
 from .core.ocorrencias import Quem
@@ -168,10 +168,41 @@ def _abrir_sessao(pessoa: dict) -> None:
 # ---------------------------------------------------------------------------
 # A página, o manifesto e o service worker
 # ---------------------------------------------------------------------------
+# A página é FIXA (nenhum dado no HTML; tudo vem depois, pela API) e tem 290 KB.
+# 15/12/2026, o log do pico do almoço: 11 entregas inteiras em 39 s, sempre 200,
+# nunca 304. Agora ela é montada uma vez por processo, com uma "impressão
+# digital" (ETag): o celular que já tem a versão atual recebe "não mudou" (304,
+# sem corpo); quem não tem recebe compactada (~60 KB). Publicar reinicia o
+# processo, e a impressão muda junto com a página — ninguém fica com tela velha.
+_pagina: dict = {}
+
+
+def _pagina_pronta() -> dict:
+    if not _pagina:
+        import gzip
+        import hashlib
+        corpo = render_template("ponto/app.html").encode("utf-8")
+        _pagina.update(corpo=corpo, gz=gzip.compress(corpo, 6),
+                       etag=hashlib.sha256(corpo).hexdigest()[:32])
+    return _pagina
+
+
 @bp.route("/app")
 @auth.publica("a tela do aplicativo; sem dado nenhum até a pessoa entrar")
 def app_pagina():
-    return render_template("ponto/app.html")
+    pg = _pagina_pronta()
+    if request.if_none_match.contains(pg["etag"]):
+        resposta = Response(status=304)
+    elif "gzip" in (request.headers.get("Accept-Encoding") or "").lower():
+        resposta = Response(pg["gz"], mimetype="text/html")
+        resposta.headers["Content-Encoding"] = "gzip"
+    else:
+        resposta = Response(pg["corpo"], mimetype="text/html")
+    resposta.set_etag(pg["etag"])
+    # "no-cache" = pode guardar, mas pergunta antes de usar (e o 304 é a resposta barata)
+    resposta.headers["Cache-Control"] = "no-cache"
+    resposta.headers["Vary"] = "Accept-Encoding"
+    return resposta
 
 
 @bp.route("/app/manifest.webmanifest")
@@ -444,13 +475,19 @@ def app_api_aparelho_pedir():
 # ---------------------------------------------------------------------------
 # Eu, hoje, o mês
 # ---------------------------------------------------------------------------
-def _obras_da_pessoa(conn, colaborador_id: int) -> list[dict]:
+def _com_modo(conn, obras: list[dict]) -> list[dict]:
+    """As obras para a tela, com o que cada uma faz fora da cerca (bloquear ou
+    mandar para conferência): a tela só oferece "bater escolhendo a obra" quando
+    a batida vai ser aceita (09/10/2026 — a tela prometia conferência e o
+    servidor recusava). Uma consulta para todas (15/12/2026)."""
+    modos = marcacoes.modos_fora_da_cerca(conn, [o["id"] for o in obras])
+    return [{**cadastros.obra_para_json(o), "fora_da_cerca": modos[int(o["id"])]} for o in obras]
+
+
+def _obras_da_pessoa(conn, colaborador_id: int, cadastradas: list | None = None) -> list[dict]:
     ids = cadastros.obras_da_pessoa(conn, colaborador_id)
-    # Com o que a obra faz fora da cerca (bloquear ou mandar para conferência):
-    # a tela só oferece "bater escolhendo a obra" quando a batida vai ser aceita
-    # (09/10/2026 — a tela prometia conferência e o servidor recusava).
-    return [{**cadastros.obra_para_json(o), "fora_da_cerca": marcacoes.modo_fora_da_cerca(conn, int(o["id"]))}
-            for o in cadastros.listar_obras(conn) if o["id"] in ids]
+    todas = cadastros.listar_obras(conn) if cadastradas is None else cadastradas
+    return _com_modo(conn, [o for o in todas if o["id"] in ids])
 
 
 @bp.route("/app/api/eu")
@@ -463,17 +500,16 @@ def app_api_eu():
         esp = espelho.montar(conn, p["id"], hoje, hoje)
         pedidos = ocorrencias.listar(conn, quem, status="PENDENTES")
         saldo = banco.saldo(conn, p["id"]) if p.get("regime_banco") not in (None, "SEM_BANCO") else None
-        obras = _obras_da_pessoa(conn, p["id"])
+        # a lista das obras ativas, UMA vez por pedido (15/12/2026: eram duas)
+        cadastradas = cadastros.listar_obras(conn)
+        obras = _obras_da_pessoa(conn, p["id"], cadastradas)
         no_celular = forma_de_bater.pode_no_celular(p, forma_de_bater.em_vigor(conn))
         pede = papeis.pede_pelo_proprio_celular(conn, p)
         administrativo = papeis.e_administrativo(conn, p)
         # Para ESCOLHER a obra (sem localização, ou fora da cerca, explicando): as do
         # cadastro; sem nenhuma, todas as ativas — a obra do cadastro não trava
         # ninguém (13/10/2026).
-        cadastradas = cadastros.listar_obras(conn)
-        para_escolher = obras or [{**cadastros.obra_para_json(o),
-                                   "fora_da_cerca": marcacoes.modo_fora_da_cerca(conn, int(o["id"]))}
-                                  for o in cadastradas]
+        para_escolher = obras or _com_modo(conn, cadastradas)
         # O ACESSO AO PORTAL (17/11/2026): em que pé está o pedido desta
         # pessoa. Nunca derruba a tela — ponto sem portal continua batendo
         # ponto, que é o que ele existe para fazer.
@@ -761,8 +797,12 @@ def app_api_bater():
             camera_travada=bool(d.get("camera_travada")))
         comprovante = _comprovante(conn, marcacao["id"])
     fotos.disparar_envio()
+    # quem está de atestado e bateu (15/12/2026): a batida já está gravada; a tela avisa e a obra e o DP recebem
+    # o WhatsApp (core/batida_em_abono.py). Nunca derruba a resposta.
+    abono = batida_em_abono.avisar_sem_derrubar(marcacao["id"]) if not repetida else None
     return _ok(repetida=repetida, comprovante=comprovante,
-               status=marcacao["status"], motivo_analise=marcacao.get("motivo_analise")), \
+               status=marcacao["status"], motivo_analise=marcacao.get("motivo_analise"),
+               aviso_abono=(abono or {}).get("aviso")), \
         (200 if repetida else 201)
 
 
@@ -904,6 +944,8 @@ def app_api_tablet_bater_sem_internet():
             device_token=request.headers.get(auth.CABECALHO_TOKEN, ""), ip=auth.ip_de_quem_chama())
         comprovante = _comprovante(conn, marcacao["id"])
     fotos.disparar_envio()
+    if not ja_existia:          # a batida guardada sem internet também avisa a obra e o DP (15/12/2026)
+        batida_em_abono.avisar_sem_derrubar(marcacao["id"])
     return _ok(ja_existia=ja_existia, comprovante=comprovante, status=marcacao["status"],
                motivo_analise=marcacao.get("motivo_analise")), (200 if ja_existia else 201)
 

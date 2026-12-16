@@ -109,8 +109,7 @@ def empresas(conn: Connection) -> list[dict]:
 
 
 def _tem_coluna_publica(conn: Connection, tabela: str, coluna: str) -> bool:
-    return db.um(conn, """SELECT 1 AS x FROM information_schema.columns WHERE table_schema = 'public'
-                           AND table_name = :t AND column_name = :c""", t=tabela, c=coluna) is not None
+    return db.tem_coluna_em(conn, "public", tabela, coluna)
 
 
 def empresa_de(conn: Connection, pessoas: list[dict]) -> dict[int, Optional[int]]:

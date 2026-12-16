@@ -1267,6 +1267,11 @@ def obrigatorios_do_tipo(tipo: str,
     return tuple(regra.get("obrigatorios", ()))
 
 
+def _e_prestador(pedido: dict[str, Any]) -> bool:
+    """O pedido de admissão é de prestador?"""
+    return str(pedido.get("tipo_documentacao") or "").strip().upper() == "PRESTADOR"
+
+
 def campos_do_dp_do_tipo(tipo: str,
                          vinculo: Optional[str] = None) -> tuple[str, ...]:
     """O que o DP preenche ao atender, para este vínculo.
@@ -3204,6 +3209,13 @@ def atender(s: Session, solicitacao_id: int, dados: dict[str, Any],
             c_atual = s.get(Colaborador, alvo)
             do_dp = {k: pedido[k] for k in campos_do_dp_do_tipo("CADASTRO")
                      if str(pedido.get(k) or "").strip()}
+            # ⚑ 14/12/2026: prestador não tem convenção nem salário — o que
+            # vale é a diária ou o valor do mês (ver `campos_do_dp_para`).
+            if _e_prestador(pedido):
+                do_dp = {k: v for k, v in do_dp.items()
+                         if k not in ("convencao_id", "salario")}
+                do_dp.update({k: pedido[k] for k in ("valor_diaria", "valor_mes")
+                              if str(pedido.get(k) or "").strip()})
             if do_dp:
                 svc_pessoas.salvar(s, {**do_dp, "cpf": c_atual.cpf,
                                        "nome": c_atual.nome}, usuario)

@@ -145,6 +145,20 @@ def modo_fora_da_cerca(conn: Connection, obra_id: int) -> str:
     return (linha or {}).get("fora_da_cerca") or "BLOQUEAR"
 
 
+def modos_fora_da_cerca(conn: Connection, obra_ids) -> dict[int, str]:
+    """O `modo_fora_da_cerca` de várias obras numa consulta só (15/12/2026: o
+    /app/api/eu fazia uma por obra — e, para quem não tem obra no cadastro, uma
+    por obra ATIVA, a cada abertura do aplicativo)."""
+    ids = sorted({int(i) for i in obra_ids})
+    if not db.tem_coluna(conn, "obra_config", "fora_da_cerca"):
+        return {i: "ANALISAR" for i in ids}
+    if not ids:
+        return {}
+    achados = {int(l["obra_id"]): l["fora_da_cerca"] for l in db.todos(
+        conn, "SELECT obra_id, fora_da_cerca FROM ponto.obra_config WHERE obra_id = ANY(:o)", o=ids)}
+    return {i: achados.get(i) or "BLOQUEAR" for i in ids}
+
+
 SEQUENCIA_NA_HORA_SEGUNDOS = 4    # o mesmo critério do alerta do dia seguinte (alertas.py, 15/10/2026)
 SEQUENCIA_NA_HORA_PESSOAS = 5
 

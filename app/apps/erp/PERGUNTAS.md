@@ -2734,6 +2734,16 @@ simples retorno?"*
 - **"O fulano entrou no portal esta semana?"** — não há registro de último
   acesso em `usuarios`. Faltaria uma coluna e a gravação no login.
 
+### A trilha completa da ficha (14/12/2026)
+
+- "Como o fulano foi parar em Desligado?" → a trilha da ficha (eventos
+  DESLIGADO e ETAPA_MUDOU, com quem e o motivo). ⚠️ Antes de 14/12 o evento
+  existia e não aparecia na tela — a pergunta tinha resposta, a tela é que
+  escondia.
+- "Quem tem vínculo aberto e o cadastro diz desligado?" → `colaborador_vinculos`
+  com `demissao` nula e `colaboradores.situacao = 'DESLIGADO'`. É incoerência
+  herdada; a readmissão já corrige uma a uma.
+
 ### O retorno pelo pedido (11/12/2026)
 
 - "O fulano voltou do INSS — o ponto dele já está liberado?" → olhar a
@@ -4057,3 +4067,112 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 
 - "Quanto o parceiro pagou pela antiga conta Distribuição do OMIE?" — a Distribuição não foi ligada
   ao ERP, por decisão do dono ("o que ficou para trás ficou"). A resposta está só no OMIE.
+
+
+## Ponto: quem bate estando de atestado (15/12/2026)
+
+- "Quem bateu o ponto estando de atestado este mês?" → os dias "Abonado" com o aviso "bateu em dia abonado" no
+  espelho (alerta `BATIDA_EM_DIA_ABONADO`). ⚠️ **"de atestado"** aqui inclui afastamento, licença e férias aprovados;
+  a declaração de comparecimento fica de fora (é de horas). ⚠️ Muda conforme quem pergunta (escopo por obra).
+- "O responsável da obra e o DP foram avisados de que o João bateu de atestado?" → a fila de mensagens do ponto,
+  tipo `ABONADO` (uma por atestado e por destinatário), e a tela Mensagens (tipo "Batida de quem está de atestado").
+- "O atestado do João foi encerrado antes? Quem encerrou e por quê?" → as alterações do pedido, campo "período"
+  ("de 07/12 a 15/12 para 07/12 a 08/12 (voltou em 09/12)"), com nome e motivo.
+- "Em que dia a pessoa voltou a bater dentro do atestado?" → a primeira batida do período (aparece no próprio pedido).
+- **Ainda não sabe:** se a pessoa tinha liberação do médico do trabalho — isso só aparece se o DP escreveu no motivo.
+- "Esse afastamento que o sistema abriu sozinho é mesmo do INSS?" → a descrição do pedido traz a "COMPARAÇÃO DO
+  CID": se os atestados somados são da mesma doença, de doenças diferentes ou se falta CID. ⚠️ **"mesma doença"** aqui
+  é a mesma categoria do CID; lesão e causa externa (S, T, V–Y) contam como um acidente só. Quem decide é o DP.
+- **Ainda não sabe:** se o acidente foi no trajeto ou em serviço (muda para acidente de trabalho) — só a pessoa diz.
+
+
+## Ponto: a troca de escala programada (15/12/2026, a redução da jornada)
+
+- "A troca para 42 horas já está ligada? Desde que dia?" → Ponto › Configuração › Escalas › Trocas de escala
+  programadas: situação (ligada/desligada) e a data.
+- "Quantas pessoas passaram para a escala nova? Quem ainda está na antiga?" → na troca: "N pessoa(s) na escala nova" e
+  "N ainda na antiga (entraram depois)". ⚠️ **"estar na escala"** é na DATA da troca, não hoje.
+- "Quem ficou de fora da troca, e por quê?" → "fora: …" — já tinham outra troca de escala marcada para o mesmo dia.
+- "Qual era a escala do João em novembro e qual é a de agora?" → o histórico de escalas da pessoa (a troca programada
+  aparece com a marca "TROCA PROGRAMADA nº N").
+- **Ainda não sabe:** se a escala nova respeita o limite da lei — o sistema mostra as horas por semana de cada escala,
+  mas não compara com as 42 h (40 h a partir de 16/12/2027) nem avisa.
+
+## A saúde do sistema hora a hora (15/12/2026)
+
+O ERP passou a medir o movimento **por hora** (tabela `saude_horas`, migração
+150), a ler as **consultas mais pesadas do banco** (`pg_stat_statements`) e a
+gerar um **relatório em texto** da tela de Saúde.
+
+⚠️ **Palavra ambígua que decide a resposta: "lento".** Pode ser (a) tela que
+demora a abrir, (b) hora do dia em que tudo demora, (c) consulta que gasta
+tempo do banco espalhado em muitas chamadas, ou (d) pedido ESPERANDO por linha
+livre com o banco, que é lentidão sem esforço nenhum da máquina. São quatro
+medidas diferentes, e a resposta tem de dizer qual delas está respondendo.
+
+⚠️ **"Hoje" aqui é o dia de Fortaleza**, não o do servidor — que roda em UTC,
+três horas à frente. Pergunta sobre "a última hora" perto da meia-noite muda
+de dia conforme o fuso que se usa.
+
+### Responde hoje
+
+- Que horas o sistema fica mais lento?
+- Qual é a hora de mais movimento? É a mesma que a mais lenta?
+- No pico, quantas conexões com o banco chegaram a ficar ocupadas ao mesmo tempo?
+- O sistema está apertado de conexão, ou sobra linha?
+- Quais telas gastaram mais tempo no total nos últimos 7 dias? E nos últimos 30?
+- Qual é a tela mais lenta por abertura? (é outra pergunta: a mais lenta por
+  abertura pode ser aberta uma vez por mês e não ser gargalo nenhum)
+- Quantas aberturas de tela passaram de 1,5 segundo, e que fatia do total é isso?
+- Quais consultas mais gastam tempo do banco?
+- Tem alguma consulta rápida sendo chamada centenas de milhares de vezes?
+- Quanto o banco está ocupando, e quais tabelas pesam mais?
+- Quanta memória o serviço está usando, e qual foi o pico?
+- Há quanto tempo esta versão está no ar, e qual é ela?
+- O movimento está piorando com o tempo? (dia a dia, últimos 14 dias)
+- Quais integrações estão ligadas e quais faltam?
+
+### Muda conforme quem pergunta
+
+- Nada aqui: a tela inteira exige `configurar` (ADMIN). Não há recorte por obra
+  nem por autoria — é diagnóstico do sistema, não dado de negócio.
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quanto tempo o sistema gasta ESPERANDO a IA, o Drive e a caixa de
+  e-mail?"** A tela diz se essas integrações estão ligadas, não quanto cada
+  chamada custa. Foi exatamente a causa da lentidão de 30/11/2026 (IA lendo
+  documento 4,9 s; caixa de e-mail 39,7 s) e continua invisível na tela. Falta
+  cronometrar cada chamada externa.
+- **"Quanto tempo os pedidos passaram na FILA esperando linha de banco?"** Hoje
+  se vê o pico de linhas ocupadas, que é indício, não a espera em si.
+- **"Quais foram os 50 erros, e em que tela?"** A contagem por tela existe; a
+  mensagem do erro não é guardada.
+- **"Quantas vezes o serviço reiniciou hoje?"** Cada reinício custa 15 a 20
+  segundos fora do ar, e não há contagem.
+- **"Quem chamou esta consulta pesada?"** O banco mostra a consulta, não o
+  trecho de código que a dispara.
+
+## A legenda da foto corrigida depois de fechar (16/12/2026)
+
+Corrigir a legenda de uma foto passou a ser possível **com o diário já
+fechado** — e toda correção nessa situação fica registrada na trilha.
+
+⚠️ **Palavra ambígua: "mudou o diário".** Pode ser (a) o relato, (b) uma foto
+acrescentada, (c) uma legenda corrigida, ou (d) a observação da fiscalização.
+São quatro coisas diferentes, e só a (c) e a (d) mexem em documento fechado.
+
+### Responde hoje
+
+- Quem corrigiu a legenda desta foto depois que o diário fechou?
+- O que estava escrito antes da correção?
+- Quantas legendas foram corrigidas depois do fechamento nesta obra?
+- Algum diário fechado foi alterado neste mês? Quais e por quem?
+
+### Ainda NÃO responde, e o que falta
+
+- **"A legenda foi corrigida antes ou depois de a fiscalização assinar?"** A
+  trilha guarda a hora da correção, mas a comparação com a assinatura ainda não
+  é feita por ninguém.
+- **"Esta folha impressa saiu com a legenda velha ou com a nova?"** Não há
+  registro de quando cada folha foi impressa.

@@ -56,11 +56,49 @@ def _montar_url() -> str:
     return url
 
 
+# ---------------------------------------------------------------------------
+# AS LINHAS ABERTAS COM O BANCO — 15/12/2026
+#
+# Falar com o banco exige uma linha aberta, e abrir uma do zero é lento. Por
+# isso o sistema mantém um punhado sempre aberta e vai revezando. Quando elas
+# acabam, o pedido seguinte NÃO dá erro: ele ESPERA, segurando uma das linhas
+# de atendimento do servidor. O sintoma é tudo lento ao mesmo tempo com CPU e
+# memória tranquilas — exatamente o que o dono vinha sentindo.
+#
+# ⚠️ ERAM 10 (5 + 5), E A TRAVA ERA NOSSA. As métricas do Render de 15/12
+# mostraram o banco aceitando **100** conexões e o uso real parado em **12 a
+# 18** o dia inteiro. Era uma central de 100 ramais com 10 habilitados — e
+# esse punhado é dividido por TUDO: ERP, ponto, Análise de SPs, Painel,
+# chatbot, os trabalhos de fundo e o relógio. Pior: há rota que toma DUAS de
+# uma vez (o ponto abre a conexão dele e, com ela aberta, pede a do ERP, em
+# `ponto/app_documentos.py`).
+#
+# ⚑ O QUE ISTO RESOLVE E O QUE NÃO: acaba com a fila POR CONEXÃO. Consulta
+# lenta continua lenta — e com 20 linhas cabem 20 consultas lentas ao mesmo
+# tempo. O alívio é de quem só queria uma coisa rápida e estava atrás delas.
+#
+# ⚠️ E NÃO É DE GRAÇA DO LADO DO BANCO: cada linha aberta consome memória
+# dele. Com o plano de 256 MB, 20 era o teto confortável; subir muito mais
+# pede plano maior. Por isso o número é AJUSTÁVEL pelo ambiente, sem
+# republicar: `ERP_POOL_CONEXOES` (padrão 10, e o total é o dobro — metade
+# fixa, metade de folga).
+# ---------------------------------------------------------------------------
+def _tamanho_do_pool() -> int:
+    try:
+        n = int(os.getenv("ERP_POOL_CONEXOES", "10"))
+    except ValueError:
+        return 10
+    # Teto de sanidade: 50 fixas + 50 de folga já passa do que um plano
+    # pequeno aguenta, e número absurdo aqui derruba o banco, não o ERP.
+    return max(2, min(n, 50))
+
+
 def obter_engine() -> Engine:
     global _engine, _SessionLocal
     if _engine is None:
+        linhas = _tamanho_do_pool()
         _engine = create_engine(
-            _montar_url(), pool_size=5, max_overflow=5,
+            _montar_url(), pool_size=linhas, max_overflow=linhas,
             pool_pre_ping=True, pool_recycle=300, future=True,
         )
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False,

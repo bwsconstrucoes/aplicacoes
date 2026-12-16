@@ -188,19 +188,6 @@
      até quem pediu tocar em "Entendi". #}
   <div id="alerta-recusas" class="oculto"></div>
 
-  {# ⚑ O QUE ESPERA POR VOCÊ (24/11/2026). O dono, sobre como avisar quem
-     precisa agir: "a gente pode utilizar o portal. Inclusive padronizar ele
-     como local de fazer solicitações e visualizar o que tem de pendente, para
-     todos." Antes ninguém era avisado: o pedido esperando o ok da engenharia,
-     o pedido de compra esperando autorização, o pagamento esperando aval —
-     tudo dependia de a pessoa abrir a tela certa.
-     UMA LINHA POR ASSUNTO, com a contagem — e não a lista: tocar leva à tela
-     que resolve. É de propósito curto; o portal já ficou grande demais uma vez. #}
-  <div class="bloco" id="bloco-comigo" style="display:none">
-    <h3>Esperando por você</h3>
-    <div id="comigo"></div>
-  </div>
-
   {# ESCOLHER A ÁREA VEM ANTES DE ESCOLHER O TIPO. Uma lista corrida com os
      pedidos de quatro áreas misturados obriga a pessoa a ler tudo para achar
      o dela. E a área que ainda não abriu APARECE, marcada: esconder o que
@@ -223,9 +210,24 @@
      para fora da tela. Agora: os botões no alto; as pendências logo abaixo,
      recolhidas com a quantidade à vista (têm prazo — por isso vêm antes dos
      avisos); depois os avisos da equipe; por fim o que você já pediu. #}
+  {# ⚑ UM BLOCO SÓ DE PENDÊNCIAS (14/12/2026). Havia dois, nascidos no mesmo
+     dia em chats diferentes: "Esperando por você" (suprimentos e aval, no
+     alto) e "Pendências da obra" (os documentos do DP, aqui). Para quem abre
+     o portal é a mesma coisa — o que depende de mim —, e dois lugares
+     obrigavam a olhar os dois. Ele: "junta os dois blocos de pendências do
+     portal num só."
+     Ficou AQUI, abaixo dos botões, porque é a ordem que ele fixou em 24/11
+     ("sempre manter os botões para solicitação na parte superior"). Primeiro
+     as linhas que levam a outra tela (liberar pedido de material, autorizar
+     compra, dar aval…), uma por assunto, com a contagem; depois os documentos
+     para assinar e devolver, recolhidos.
+     QUEM FOR ACRESCENTAR PENDÊNCIA DE OUTRA ÁREA: a contagem com link entra
+     em `core/suprimentos/esperando.py::comigo`; a que se resolve aqui mesmo
+     entra como mais um <details> abaixo. Não crie um terceiro bloco. #}
   <div class="bloco" id="bloco-pendencias" style="display:none">
-    <h3>Pendências da obra</h3>
-    <p class="ajuda">Têm prazo e o DP está esperando. Toque para abrir.</p>
+    <h3>Pendências</h3>
+    <p class="ajuda">O que está esperando por você. Toque para abrir ou resolver.</p>
+    <div id="comigo"></div>
 
     {# ⚑ O DOCUMENTO QUE A PESSOA ASSINA NO CELULAR (20/11/2026, noite). Ele:
        *"o administrativo de obra já coletar o aviso prévio das pessoas,
@@ -392,14 +394,20 @@ function pintarRecusas(){
 
 // Em chamada própria, DEPOIS do resto: contar pendência não pode segurar a
 // abertura do portal, e uma falha aqui não derruba a tela.
+let COMIGO = 0;      // quantas linhas de "resolver em outra tela" vieram
 async function carregarComigo(){
   let l = [];
   try { l = (await chamar("/erp/api/pendencias-comigo")).pendencias || []; } catch(_) { l = []; }
-  els("bloco-comigo").style.display = l.length ? "" : "none";
+  COMIGO = l.length;
+  // Mesma cara das linhas recolhidas logo abaixo (peso e tamanho do título),
+  // para o bloco parecer uma lista só — e não dois blocos colados.
   els("comigo").innerHTML = l.map(p => `<a class="linha" href="${esc(p.link)}"
-      style="text-decoration:none; color:inherit; align-items:center">
-      <div class="cresce">${esc(p.texto)}</div>
-      <span class="etiqueta ${p.quantos ? "vermelha" : ""}">resolver →</span></a>`).join("");
+      style="text-decoration:none; color:inherit; display:flex; align-items:center;
+             gap:10px; padding:10px 0 8px; border-top:1px solid #E6EAF2;
+             font-weight:600; font-size:14px">
+      <div class="cresce" style="flex:1">${esc(p.texto)}</div>
+      <span class="etiqueta vermelha" style="white-space:nowrap">resolver →</span></a>`).join("");
+  mostrarPendencias();
 }
 
 function pintarTermos(){
@@ -573,7 +581,7 @@ async function recusaDoTermo(id){
 
 // O bloco das pendências só existe quando há o que fazer (24/11/2026).
 function mostrarPendencias(){
-  const ha = (DADOS.termos || []).length + (DADOS.devolucoes || []).length;
+  const ha = COMIGO + (DADOS.termos || []).length + (DADOS.devolucoes || []).length;
   els("bloco-pendencias").style.display = ha ? "" : "none";
 }
 

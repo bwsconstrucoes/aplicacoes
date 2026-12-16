@@ -466,7 +466,7 @@ const ROTULO_CAMPO = {
   complemento: "Complemento", cargo_pleiteado_id: "Cargo pleiteado (nº)",
   empresa_id: "Empresa de registro (nº)", cnpj_admissao: "CNPJ de registro",
   tipo_documentacao: "Vínculo", num_ctps: "Nº da CTPS", num_pis: "Nº do PIS",
-  pagamento: "Pagamento", valor_diaria: "Valor da diária",
+  pagamento: "Pagamento", valor_diaria: "Valor da diária", valor_mes: "Valor do mês",
   sexo: "Sexo", estado_civil: "Estado civil", naturalidade: "Naturalidade",
   naturalidade_uf: "Estado de nascimento", ctps_serie: "Série da CTPS",
   ctps_uf: "Estado da CTPS", ctps_emissao: "Emissão da CTPS",
@@ -1543,9 +1543,21 @@ async function atender(){
      a uma segunda data sem sentido. #}
   const ehPrestador = ABERTA.tipo === "CADASTRO" && String(
     (ABERTA.dados || {}).tipo_documentacao || "").toUpperCase() === "PRESTADOR";
-  const doDP = (ABERTA.campos_do_dp || tipo.campos_do_dp || [])
+  {# ⚑ PRESTADOR NÃO TEM CONVENÇÃO NEM SALÁRIO (14/12/2026). O DP: *"o
+     salário deles são pagos por diária, ou então se a gente definir um valor
+     do mês (…) Não pode ser dessa forma."* No lugar dos dois, o valor que a
+     obra informou — a diária ou o do mês —, para o DP conferir. #}
+  const dadosPedido = ABERTA.dados || {};
+  const mensalista = String(dadosPedido.tipo_contrato || "").toUpperCase() === "AUTONOMO_MENSALISTA"
+    || String(dadosPedido.pagamento || "").toUpperCase() === "MENSALISTA"
+    || (!!String(dadosPedido.valor_mes || "").trim() && !String(dadosPedido.valor_diaria || "").trim());
+  let doDP = (ABERTA.campos_do_dp || tipo.campos_do_dp || [])
     .filter(c => CAMPO_PEDIDO[c] !== false && c !== "matricula")
     .filter(c => !(c === "admissao" && ehPrestador));
+  if (ehPrestador) {
+    doDP = doDP.filter(c => c !== "convencao_id" && c !== "salario");
+    doDP.push(mensalista ? "valor_mes" : "valor_diaria");
+  }
   {# ⚑ CARGO E CONVENÇÃO SE ESCOLHEM DA LISTA, E O PISO VEM SOZINHO
      (23/11/2026). Ele: *"a convenção precisa ser uma lista selecionável
      baseada na base de dados (…) o cargo já é para ele identificar dentre os

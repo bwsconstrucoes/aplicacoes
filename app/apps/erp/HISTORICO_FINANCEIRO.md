@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 14/12/2026 — A CONTA DE ACERTO COM O PARCEIRO — em ramo, aguardando o "pode" (migração 149)
+### 14/12/2026 — A CONTA DE ACERTO COM O PARCEIRO — ✔ PUBLICADO em 14/12 (migração 149: apertar o botão)
 
 **O pedido, nas palavras dele:** *"Essa conta de distribuição a gente não vai ligar no ERP. E vai só
 utilizar essa conta de acerto com o parceiro em situações bem específicas. Até porque o que ficou para

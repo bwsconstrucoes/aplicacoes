@@ -651,6 +651,104 @@ nunca rodou contra a base real**. Ele passou pelo parser do Postgres, pelo teste
 de portabilidade e pelos testes com dublê — nenhum dos três olha o número que
 sai.
 
+## A gravação no fato: de uma linha por comando para mil — 15/12/2026
+
+**NÃO PUBLICADO** — no ramo, à espera do "pode" do dono. Sem migração.
+
+Veio do chat de Obras, olhando as Top Queries do Render: duas formas do mesmo
+`INSERT INTO painel.fato` entre as cinco consultas mais chamadas da base
+inteira — 785.313 + 718.752 chamadas, uma linha cada, ~1 ms cada, **33 minutos
+de banco**. (As duas "formas" são o mesmo comando: com os valores escritos no
+texto, um `NULL` numa coluna muda o desenho da consulta para o Render.)
+1,5 milhão de linhas ≈ 8 recálculos inteiros de ~185 mil.
+
+**A causa:** `db._em_lote` usava `execute_batch`, que junta 500 comandos numa
+ida ao banco — mas cada um ainda é um INSERT de UMA linha, que o banco lê,
+planeja e executa sozinho. **O conserto:** o INSERT simples (só marcadores `?`,
+nada depois do VALUES) vira UM comando de até 1.000 linhas (`execute_values`).
+Vale para tudo que grava assim: fato, recebimentos, movimentos.
+
+**O que ficou como estava, de propósito:** DELETE, UPDATE e o INSERT com
+`ON CONFLICT`. Num comando de muitas linhas, a mesma chave duas vezes faz o
+`ON CONFLICT DO UPDATE` dar erro — e uma página do OMIE pode repetir título.
+Há teste para os dois lados.
+
+**Medido aqui** (42 mil linhas, banco na mesma máquina): só a gravação, 6,1 s →
+4,1 s. O recálculo inteiro quase não mudou aqui (11,9 → 11,7 s), porque o tempo
+dele está em MONTAR as linhas, não em gravá-las. **No Render não foi medido**: lá
+cada comando ainda paga a ida à rede; o número a olhar é a mesma Top Queries,
+que deve trocar ~185 mil chamadas por recálculo por ~185.
+
+**O que sobra, e não foi mexido (fica como relatório):**
+
+- **O fato tem 18 índices** — cada linha gravada atualiza os 18. É o grosso dos
+  4 s que sobraram na gravação. Alguns parecem se sobrepor (`ix_fato_pago`,
+  `ix_fato_pago_ano`, `ix_fato_pago_data`); tirar índice exige ver quais telas
+  usam cada um. Não estudado.
+- **Sobre o ponto esperar na fila:** a atualização roda em PROCESSO SEPARADO,
+  com conexões próprias — ela não ocupa as 10 conexões do serviço web. Mas
+  divide o MESMO banco (processador e disco): enquanto ela grava, o resto fica
+  mais lento. A madrugada é a hora dela; recálculo de dia ("Só refazer os
+  números", "Atualizar agora") é o que pode ser sentido.
+
+## "Atualizar só as receitas" — o botão rápido — 14/12/2026
+
+**PUBLICADO em 14/12/2026, 23:05 UTC** (`5095c01f`), com o "pode" do dono. Sem
+migração. Suíte local inteira, com a `main` dentro: 14.255 passaram, nenhuma
+falha.
+
+⚠️ **Lição deste dia, para quem começar num computador novo:** a cópia do
+repositório pode vir com o histórico CORTADO (`git rev-parse
+--is-shallow-repository` = true). Com ele cortado, a junção com a `main` deu
+conflito em dezenas de arquivos de outras áreas e pareceu que a `main` tinha
+sido reescrita — não tinha. `git fetch --unshallow origin` antes de juntar.
+
+O dono: *"queria um botão que eu pudesse atualizar somente receitas, que é
+rápido."* A atualização do dia lê os títulos a pagar (a maior parte da base),
+um mês de pagamentos das duas naturezas, o cadastro de fornecedores, a
+planilha de projetos e as obras dos lançamentos de conta, e refaz o fato
+inteiro (~8 min só o recálculo, pela dica da própria tela).
+
+### O que foi feito
+
+Modo novo `receitas` (botão "Atualizar só as receitas", em Configurações, logo
+depois de "Atualizar agora"), com processo separado e etapas na tela como os
+outros:
+
+1. **Títulos a receber** alterados no OMIE — o mesmo caminho da atualização do
+   dia (`espelho._incremental_de_titulos`, extraído de `sync_incremental` sem
+   mudar nada nele).
+2. **Recebimentos** da mesma janela de um mês (`espelho.sync_so_receitas`):
+   apaga na janela SÓ os movimentos de natureza R e regrava os que o OMIE
+   devolver, na mesma transação. Pagamentos e lançamentos sem título ficam.
+3. **Recálculo só das receitas** (`fato.reconstruir_so_receitas`): apaga e
+   regrava as linhas de títulos a receber; despesas e lançamentos de conta
+   corrente (`MARCA_LANCAMENTO_CC`) não são tocados; a tabela de recebimentos é
+   refeita (ela é só de receitas).
+
+E o **cabeçalho de toda tela**, quando a última atualização foi esta, diz as
+duas datas: "Receitas de [data]" e "o resto de [data da última inteira]" — senão
+"Dados de 14:00" faria parecer que tudo foi atualizado às 14:00.
+
+### O que ele NÃO atualiza (fica para a atualização do dia)
+
+- títulos a pagar e pagamentos;
+- receita lançada **direto na conta**, sem título (rendimento, por exemplo): tem
+  leitura de obra própria, que este botão não faz;
+- cadastro de clientes (cliente novo pode aparecer sem nome até a do dia);
+- planilha de projetos (obra nova pode aparecer "sem projeto" até a do dia);
+- não avança o marcador da janela de pagamentos (ela não foi relida inteira).
+
+### Não verificado
+
+- ⚠️ **O filtro de natureza (`cNatureza`) da listagem de movimentos do OMIE não
+  foi confirmado** contra o OMIE real. Se o OMIE recusar o campo na primeira
+  página, a leitura segue sem ele (mais páginas, mesmo resultado: quem grava
+  separa de novo). Há teste para os dois casos.
+- **Tempo na base real não medido.** Base de teste com 40 mil despesas e 2 mil
+  receitas: recálculo inteiro 6,3 s, só receitas 0,7 s. A leitura do OMIE é a
+  parte que mais pesa na do dia, e esta lê uma fração dela.
+
 ## O "Total" do analítico sem juros e multa, e a conta do cenário guardada — 24/11/2026
 
 **PUBLICADO em 24/11/2026, 18:14 UTC** (`bc0e6aa7`), com o "pode" do dono. Sem
@@ -825,8 +923,10 @@ receitas, que aí fica mais completo."*
 
 ## O extrato conferível — dia a dia, com saldo — 24/11/2026
 
-**NÃO PUBLICADO** — no ramo, à espera do "pode" do dono. **TEM MIGRAÇÃO (029):**
-ao publicar, ele aperta "Aplicar atualizações do banco" em Configurações. Sem
+**PUBLICADO em 24/11/2026, 19:25 UTC** (`578d19de`), com o "pode" do dono. Suíte
+local inteira, com a `main` dentro: 12.883 passaram, nenhuma falha. **TEM
+MIGRAÇÃO (029):** ele foi avisado para apertar "Aplicar atualizações do banco"
+em Configurações — se a tela disser "falta aplicar as atualizações", é isso. Sem
 ela a tela abre do mesmo jeito (só não deixa informar saldo nem marcar dia) —
 testado, por causa da queda de Configurações em 11/11.
 

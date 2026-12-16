@@ -549,7 +549,16 @@
         <option value="30">Últimos 30 dias</option>
       </select></div>
     <div><button class="btn secundario" id="btn-sa-atualizar">Atualizar</button></div>
+    {# ⚑ O RELATÓRIO PARA COLAR NUMA CONVERSA (15/12/2026). Pedido dele:
+       *"seria legal se a gente pudesse gerar um relatório dessa tela (…) e
+       colava aqui para você fazer análise de tudo."* Texto puro de propósito —
+       PDF teria de ser aberto e convertido de volta; texto se cola inteiro. #}
+    <div><button class="btn secundario" id="btn-sa-relatorio">Copiar relatório
+      completo</button></div>
+    <div><button class="btn secundario" id="btn-sa-relatorio-abrir">Abrir em
+      outra aba</button></div>
   </div>
+  <div class="cartao-dica" id="sa-relatorio-aviso" hidden></div>
 
   {# O QUE ESTÁ LIGADO. Credencial cadastrada com o nome trocado não dá erro:
      a função simplesmente não acontece, e todo mundo acha que é assim mesmo.
@@ -576,6 +585,41 @@
       <th class="direita">Lentas</th><th class="direita">Erros</th>
       <th class="direita">Tempo total</th></tr></thead>
       <tbody id="sa-rotas"></tbody></table>
+  </div>
+
+  {# ⚑ A MEDIDA QUE FALTAVA (15/12/2026). Ele abriu a tela às 13h47 e viu "4
+     das 20 linhas ocupadas"; parecia tranquilo, mas 13h47 não é o pico de
+     nada. Média de dia esconde a hora que dói. #}
+  <h4 style="margin-top:18px">Hora a hora — onde está o pico</h4>
+  <div class="cartao-dica">A média do dia esconde o aperto: um dia que vai bem
+    de manhã e trava às 17h tem <b>média boa e equipe irritada</b>. A coluna
+    <b>pico de linhas</b> mostra quantas conexões com o banco chegaram a ficar
+    ocupadas ao mesmo tempo naquela hora — é o número que o painel do Render
+    não dá.</div>
+  <div class="tabela-rolagem" style="margin-top:8px; max-height:300px">
+    <table><thead><tr><th>Hora</th><th class="direita">Aberturas</th>
+      <th>Movimento</th><th class="direita">Média</th>
+      <th class="direita">Pior</th><th class="direita">Lentas</th>
+      <th class="direita">Erros</th>
+      <th class="direita">Pico de linhas</th></tr></thead>
+      <tbody id="sa-horas"></tbody></table>
+  </div>
+
+  {# ⚑ AS MESMAS "Top Queries" DO PAINEL DO RENDER, AQUI DENTRO. Foi essa
+     lista que achou as três maiores ineficiências do sistema em 15/12/2026 —
+     nenhuma delas aparecia como tela lenta, porque o tempo estava espalhado
+     em milhares de chamadas rápidas. #}
+  <h4 style="margin-top:18px">As consultas mais pesadas do banco</h4>
+  <div class="cartao-dica">Mostra o <b>sistema inteiro</b>, não só o ERP — o
+    banco é o mesmo do ponto, do painel e do Análise de SPs, e consulta que
+    segura o banco atrapalha todo mundo. Repare na coluna
+    <b>chamadas</b>: consulta de 2 ms chamada um milhão de vezes custa mais
+    que uma de 3 s chamada dez.</div>
+  <div class="tabela-rolagem" style="margin-top:8px; max-height:320px">
+    <table><thead><tr><th class="direita">Tempo total</th>
+      <th class="direita">Chamadas</th><th class="direita">Média</th>
+      <th class="direita">Linhas</th><th>Consulta</th></tr></thead>
+      <tbody id="sa-consultas"></tbody></table>
   </div>
 
   <h4 style="margin-top:18px">O que ocupa o banco</h4>
@@ -2464,6 +2508,10 @@ async function carregarSaude(){
   try {
     const d = await api("/erp/api/saude?dias=" + (els("sa-dias").value || 7));
     const m = d.memoria, t = d.telas, b = d.banco, a = d.anexos;
+    {# ⚑ AS LINHAS COM O BANCO (15/12/2026). "Tudo lento e a máquina
+       tranquila" é fila por linha de banco, não falta de força — e não dava
+       para ver isso sem entrar no painel do Render. #}
+    const c = d.conexoes || {};
 
     const v = d.versao || {};
     els("sa-versao").innerHTML =
@@ -2498,6 +2546,15 @@ async function carregarSaude(){
         <div class="kpi-rotulo">Erros</div>
         <div class="kpi-valor">${t.erros}</div>
         <div class="kpi-sub">telas que falharam</div></div>
+      <div class="kpi estatico ${
+          c.reservadas && c.ocupadas >= c.reservadas * 0.8 ? "vermelho"
+          : c.reservadas && c.ocupadas >= c.reservadas * 0.5 ? "ambar" : "verde"}">
+        <div class="kpi-rotulo">Linhas com o banco</div>
+        <div class="kpi-valor">${c.ocupadas === null || c.ocupadas === undefined
+          ? "—" : c.ocupadas + " de " + (c.reservadas ?? "—")}</div>
+        <div class="kpi-sub">${c.em_uso_no_banco != null && c.teto_do_banco
+          ? c.em_uso_no_banco + " abertas no banco, de " + c.teto_do_banco + " do plano"
+          : "ocupadas agora"}</div></div>
       <div class="kpi estatico roxo"><div class="kpi-rotulo">Banco</div>
         <div class="kpi-valor">${numero(b.total_mb)} MB</div>
         <div class="kpi-sub">${a.mb_no_banco} MB são documentos</div></div>
@@ -2528,6 +2585,44 @@ async function carregarSaude(){
              credencial com o nome trocado</small>` : ""}</td>
       <td><small>${escapar(i.sem_ela)}</small></td></tr>`).join("");
 
+    {# HORA A HORA. A barra é proporcional à hora de mais movimento, para o
+       pico saltar aos olhos sem precisar comparar número por número. #}
+    const h = d.por_hora || {}, hs = h.horas || [];
+    const maiorMov = hs.reduce((a, x) => Math.max(a, x.chamadas), 0) || 1;
+    els("sa-horas").innerHTML = hs.length
+      ? hs.map(x => {
+          const dor = x.media_ms >= (t.limite_lenta_ms || 1500);
+          const apertou = c.reservadas && x.pico_conexoes >= c.reservadas * 0.8;
+          return `<tr${dor ? ' style="background:var(--fundo-alerta,#fff7e6)"' : ""}>
+          <td class="mono">${String(x.hora).padStart(2, "0")}h</td>
+          <td class="direita mono">${x.chamadas}</td>
+          <td><div style="height:8px;border-radius:4px;background:var(--borda);
+              width:${Math.max(2, Math.round(x.chamadas / maiorMov * 100))}%"></div></td>
+          <td class="direita mono">${x.media_ms} ms</td>
+          <td class="direita mono">${x.pior_ms} ms</td>
+          <td class="direita mono">${x.lentas || "—"}</td>
+          <td class="direita mono">${x.erros || "—"}</td>
+          <td class="direita mono"${apertou ? ' style="color:var(--vermelho)"' : ""}>${
+            x.pico_conexoes || "—"}</td></tr>`;
+        }).join("")
+      : `<tr><td colspan="8" class="vazio">Ainda sem medição por hora — ela
+         começa depois de aplicar as atualizações do banco e do primeiro
+         uso.</td></tr>`;
+
+    {# AS CONSULTAS DO BANCO. Sem a extensão, a tabela explica o que fazer em
+       vez de ficar vazia sem motivo. #}
+    const q = d.consultas || {};
+    els("sa-consultas").innerHTML = q.disponivel && (q.consultas || []).length
+      ? q.consultas.map(x => `<tr>
+          <td class="direita mono">${numero(x.segundos)} s</td>
+          <td class="direita mono">${x.chamadas}</td>
+          <td class="direita mono">${numero(x.ms_media)} ms</td>
+          <td class="direita mono">${x.linhas_devolvidas}</td>
+          <td><small class="mono">${escapar(x.consulta)}</small></td></tr>`).join("")
+      : `<tr><td colspan="5" class="vazio">Indisponível: o banco não tem a
+         extensão <b class="mono">pg_stat_statements</b> ligada. Sem ela, as
+         consultas pesadas só aparecem no painel do Render.</td></tr>`;
+
     els("sa-tabelas").innerHTML = b.tabelas.map(x => `<tr>
       <td>${escapar(x.nome)}</td>
       <td class="direita mono">${numero(x.mb)} MB</td>
@@ -2536,6 +2631,52 @@ async function carregarSaude(){
     els("sa-avisos").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`;
   }
 }
+
+{# ⚑ COPIAR O RELATÓRIO. Três caminhos, porque copiar pela área de
+   transferência falha em navegador antigo e fora de HTTPS — e falhar calado
+   num botão de diagnóstico seria irônico demais. #}
+function enderecoDoRelatorio(){
+  return "/erp/api/saude/relatorio?dias=" + (els("sa-dias").value || 7);
+}
+els("btn-sa-relatorio").addEventListener("click", async () => {
+  const aviso = els("sa-relatorio-aviso");
+  const botao = els("btn-sa-relatorio");
+  const antes = botao.textContent;
+  botao.disabled = true; botao.textContent = "Gerando…";
+  try {
+    const r = await fetch(enderecoDoRelatorio(), {credentials: "same-origin"});
+    if (!r.ok) throw new Error("o servidor respondeu " + r.status);
+    const texto = await r.text();
+    let copiou = false;
+    try {
+      await navigator.clipboard.writeText(texto);
+      copiou = true;
+    } catch(e){
+      // Caminho 2: caixa de texto escondida + comando antigo do navegador.
+      const caixa = document.createElement("textarea");
+      caixa.value = texto;
+      caixa.style.position = "fixed"; caixa.style.opacity = "0";
+      document.body.appendChild(caixa);
+      caixa.select();
+      try { copiou = document.execCommand("copy"); } catch(e2){ copiou = false; }
+      caixa.remove();
+    }
+    aviso.hidden = false;
+    aviso.innerHTML = copiou
+      ? `<b>Relatório copiado</b> (${texto.split("\n").length} linhas). É só
+         colar na conversa.`
+      : `Não consegui copiar por aqui. Clique em <b>Abrir em outra aba</b> e
+         copie de lá (Ctrl+A, Ctrl+C).`;
+  } catch(e){
+    aviso.hidden = false;
+    aviso.innerHTML = `Não consegui gerar o relatório: ${escapar(e.message)}`;
+  } finally {
+    botao.disabled = false; botao.textContent = antes;
+  }
+});
+els("btn-sa-relatorio-abrir").addEventListener("click", () => {
+  window.open(enderecoDoRelatorio(), "_blank");
+});
 
 els("btn-sa-atualizar").addEventListener("click", carregarSaude);
 els("sa-dias").addEventListener("change", carregarSaude);
