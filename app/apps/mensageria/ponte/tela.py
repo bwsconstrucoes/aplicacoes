@@ -360,6 +360,8 @@ def mensagens_api_ponte_carteiros():
     c = GERENTE.conexao(nid)
     if c is not None and c.conectado:
         try:
+            if request.args.get("atualizar") == "1":
+                c.esquecer_grupos()
             grupos = sorted(c.grupos_guardados(), key=lambda g: g["nome"].lower())
         except Exception:  # noqa: BLE001
             logger.warning("Ponte: não consegui listar os grupos", exc_info=True)

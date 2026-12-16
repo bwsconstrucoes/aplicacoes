@@ -503,6 +503,10 @@ class Conexao:
             r = cli.send_message(self._jid(conversa), texto)
         return self._registrar_saida(r, conversa, "texto", texto)
 
+    def esquecer_grupos(self) -> None:
+        """O botão "atualizar grupos": a próxima consulta vai ao WhatsApp."""
+        self._grupos_em = 0
+
     def nomes_dos_grupos(self, validade_s: float = 600) -> dict[str, str]:
         """{"120363…-group": "Obra X"}, guardado por 10 minutos. Cada pedido de
         lista de grupos é uma ida ao WhatsApp; a tela pede a cada abertura, e

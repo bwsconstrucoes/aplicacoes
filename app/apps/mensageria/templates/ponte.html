@@ -299,11 +299,12 @@ async function novoToken(id){
 // ---------------------------------------------------------------------------
 let C_NUMERO = null, C_DADOS = null;
 
-async function verCarteiros(id){
+async function verCarteiros(id, atualizar){
   C_NUMERO = id; pararQr();
   const n = P_DADOS.numeros.find(x => x.id === id);
   try {
-    const d = await api(`/erp/api/mensagens/ponte/carteiros?id=${id}`);
+    const d = await api(`/erp/api/mensagens/ponte/carteiros?id=${id}${atualizar ? "&atualizar=1" : ""}`);
+    if (atualizar) aviso("mensagem", `Lista de grupos atualizada: ${d.grupos.length} grupo(s).`, "ok");
     C_DADOS = d;
     const linhas = d.carteiros.map(c => `<tr>
         <td><b>${escapar(c.grupo_nome || c.grupo)}</b><div style="color:#64748b;font-size:12px">${escapar(c.grupo)}</div></td>
@@ -322,6 +323,7 @@ async function verCarteiros(id){
       ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Apps Script</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
         <tbody>${linhas}</tbody></table>` : `<p>Nenhum grupo ligado a um Apps Script ainda.</p>`}
       <div style="margin-top:8px"><button class="btn" onclick="novoCarteiro()" ${d.erro ? "disabled" : ""}>+ Ligar um grupo</button>
+        <button class="link-btn" onclick="verCarteiros(${id}, true)" title="Busca os grupos no WhatsApp agora (um grupo novo aparece)">atualizar grupos</button>
         <button class="link-btn" onclick="els('p-qr').innerHTML=''">fechar</button></div></div>`;
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }

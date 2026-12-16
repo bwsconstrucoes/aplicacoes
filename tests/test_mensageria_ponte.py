@@ -759,3 +759,14 @@ def test_jid_da_sessao_tem_todos_os_campos_obrigatorios():
     jid.SerializeToString()                                  # levantava EncodeError
     assert (jid.User, jid.Device, jid.Server) == ("5585988429542", 12, "s.whatsapp.net")
     assert motor.jid_da_sessao("") is None and motor.jid_da_sessao("sem-arroba") is None
+
+
+def test_atualizar_grupos_vai_ao_whatsapp_de_novo():
+    c = motor.Conexao({"id": 1, "instancia": "A"},
+                      types.SimpleNamespace(mensagem=lambda *a: None, situacao=lambda *a, **k: None))
+    idas = []
+    c.grupos = lambda: idas.append(1) or [{"id": "1-group", "nome": "Novo"}]
+    c.nomes_dos_grupos(); c.nomes_dos_grupos()
+    assert len(idas) == 1                                    # guardado por 10 minutos
+    c.esquecer_grupos(); c.nomes_dos_grupos()
+    assert len(idas) == 2                                    # o botão força a ida
