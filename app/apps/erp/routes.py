@@ -162,6 +162,7 @@ MODULOS = [
             ("lote", "Lote", "erp.pagina_lote"),
             # 16/12/2026: comprovantes e extrato numa tela só.
             ("baixas", "Comprovantes e extrato", "erp.pagina_baixas"),
+            ("calendario", "Calendário", "erp.pagina_calendario"),
             ("confirmar", "Confirmar", "erp.pagina_confirmar"),
             ("pagamentos", "Pagamentos", "erp.pagina_pagamentos"),
             ("empreitas", "Empreitas", "erp.pagina_empreitas"),
@@ -1115,6 +1116,32 @@ def api_meu_lote_acao():
         return jsonify({"ok": True, **r})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/calendario")
+@login_obrigatorio
+@permissao("pagar")
+def pagina_calendario():
+    """O mês em grade, com o total de cada dia (16/12/2026)."""
+    return render_template("erp_calendario.html", **_contexto("calendario"))
+
+
+@bp.route("/erp/api/calendario")
+@login_obrigatorio
+@permissao("pagar")
+def api_calendario():
+    from app.apps.erp.core.titulos import calendario
+    hoje = date.today()
+    try:
+        ano = int(request.args.get("ano") or hoje.year)
+        mes = int(request.args.get("mes") or hoje.month)
+        if not (1 <= mes <= 12 and 2000 <= ano <= 2100):
+            raise ValueError
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Mês inválido."}), 400
+    with get_session() as s:
+        return jsonify({"ok": True, **calendario.montar(
+            s, ano, mes, request.args.get("recorte") or "geral")})
 
 
 @bp.route("/erp/baixas")
