@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 16/12/2026 (tarde) — SOLICITAÇÕES E LOTE "O MAIS PARECIDO POSSÍVEL" COM O ANÁLISE — no ramo, aguardando o "pode" (sem migração)
+### 16/12/2026 (tarde) — SOLICITAÇÕES E LOTE "O MAIS PARECIDO POSSÍVEL" COM O ANÁLISE — ✔ PUBLICADO em 16/12 (sem migração)
 
 **O pedido, nas palavras dele:** *"eu gostaria que ficasse o mais parecido com as solicitações, pq como
 disse, já estou habituado. Achei muito diferente. Primeiro analise e compreenda melhor o método de uso."*
