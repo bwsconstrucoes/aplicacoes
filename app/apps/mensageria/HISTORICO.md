@@ -7,6 +7,16 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 (noite) — o número não religava depois da publicação: faltava um campo (RawAgent)
+
+Depois de publicar, o número do dono ficou "com erro": `EncodeError: Message neonize.JID is missing
+required fields: RawAgent`. **Causa:** ao religar um número JÁ pareado, a ponte monta o "quem sou eu"
+a partir do aparelho guardado, e esquecia um campo obrigatório. No primeiro arranque (pareamento novo,
+pelo QR Code) esse caminho não é usado — por isso só apareceu na primeira reinicialização com o número
+pareado. **O pareamento NÃO se perdeu**: está guardado no banco; com o conserto, religa sem QR Code.
+**Lição:** "religa sozinho depois da publicação" foi dito ao dono sem nunca ter sido exercitado — o teste
+dublava a biblioteca justamente nesse ponto. Agora há teste que monta o campo de verdade.
+
 ## 16/12/2026 (noite) — O CARTEIRO: grupo do WhatsApp → Apps Script → resposta no grupo (migração 152)
 
 **Pedido do dono:** um app de gestão de obra em Google Apps Script recebe comprovantes num grupo de

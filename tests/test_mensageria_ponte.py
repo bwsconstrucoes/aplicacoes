@@ -751,3 +751,11 @@ def test_motor_marca_o_que_a_ponte_mandou():
     c.cliente, c.conectado = Cli(), True
     c.enviar_texto("1203-group", "oi")
     assert ouvidas[-1]["pela_ponte"] is True and "SAIU9" in c._enviadas
+
+
+def test_jid_da_sessao_tem_todos_os_campos_obrigatorios():
+    """16/12/2026: faltava o RawAgent e o número não religava depois da publicação."""
+    jid = motor.jid_da_sessao("5585988429542:12@s.whatsapp.net")
+    jid.SerializeToString()                                  # levantava EncodeError
+    assert (jid.User, jid.Device, jid.Server) == ("5585988429542", 12, "s.whatsapp.net")
+    assert motor.jid_da_sessao("") is None and motor.jid_da_sessao("sem-arroba") is None

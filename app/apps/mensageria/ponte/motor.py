@@ -243,16 +243,26 @@ def biblioteca_disponivel() -> tuple[bool, str]:
 def _fabrica_neonize(nome_banco: str, uuid: str, sessao_jid: str):
     """Cria o cliente da biblioteca. Separado para os testes trocarem por um dublê."""
     from neonize.client import NewClient
-    from neonize.proto.Neonize_pb2 import JID
 
     logging.getLogger("whatsmeow").setLevel(logging.WARNING)
     logging.getLogger("neonize").setLevel(logging.WARNING)
-    jid = None
-    if sessao_jid and "@" in sessao_jid:
-        usuario, servidor = sessao_jid.split("@", 1)
-        user, _, device = usuario.partition(":")
-        jid = JID(User=user, Device=int(device or 0), Server=servidor, Integrator=0, IsEmpty=False)
+    jid = jid_da_sessao(sessao_jid)
     return NewClient(nome_banco, jid=jid, uuid=uuid, new_device=jid is None)
+
+
+def jid_da_sessao(sessao_jid: str):
+    """O aparelho já pareado ("5585…:12@s.whatsapp.net") como a biblioteca
+    quer. TODOS os campos obrigatórios vão preenchidos: em 16/12/2026 faltou o
+    `RawAgent`, e o número não religava depois da publicação ("Message
+    neonize.JID is missing required fields: RawAgent") — só no SEGUNDO
+    arranque, porque o primeiro é pareamento novo e não monta este JID."""
+    from neonize.proto.Neonize_pb2 import JID
+
+    if not sessao_jid or "@" not in sessao_jid:
+        return None
+    usuario, servidor = sessao_jid.split("@", 1)
+    user, _, device = usuario.partition(":")
+    return JID(User=user, Device=int(device or 0), Server=servidor, Integrator=0, IsEmpty=False, RawAgent=0)
 
 
 class Conexao:
