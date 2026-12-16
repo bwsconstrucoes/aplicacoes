@@ -29,24 +29,59 @@
 {% endblock %}
 
 {% block conteudo %}
+<style>
+  /* A MESMA BARRA DAS SOLICITAÇÕES (16/12/2026): parada no alto, o total da
+     seleção grande no meio e quanto sai de cada conta logo abaixo. */
+  .barra-sol { position: sticky; top: 0; z-index: 5; background: var(--branco);
+    border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra);
+    padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 8px;
+    grid-template-columns: 1fr auto 1fr; align-items: center; }
+  .barra-sol .lado { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .barra-sol .lado.dir { justify-content: flex-end; }
+  .barra-sol .meio { text-align: center; min-width: 220px; }
+  .barra-sol .total-sel { font-size: 24px; font-weight: 800; color: var(--azul); line-height: 1.1; }
+  .barra-sol .por-conta { font-size: 12px; color: var(--tinta-suave); }
+  .barra-sol .btn:disabled { opacity: .45; cursor: not-allowed; }
+  @media (max-width: 900px) { .barra-sol { grid-template-columns: 1fr; } .barra-sol .lado.dir { justify-content: flex-start; } }
+  tbody tr.vencida td { background: #FDF0EE; }
+  tbody tr.agendada td { background: #EEF6F0; }
+  tbody tr.marcada td { background: #E3EBFA; }
+  td.desc2 { max-width: 300px; }
+  td.desc2 div { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; white-space: normal; font-size: 12.5px; line-height: 1.3; }
+  .grupo-numeros { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--tinta-suave); }
+  .grupo-numeros b { color: var(--tinta); font-family: var(--fonte-dados); }
+  .selo.mini { font-size: 10.5px; padding: 1px 6px; margin: 1px 2px 1px 0; }
+  .codigo-linha { font-family: var(--fonte-dados); font-size: 12.5px; word-break: break-all;
+    background: var(--papel); padding: 6px 8px; border-radius: 6px; }
+</style>
 <div id="mensagem"></div>
-<div class="kpis" id="faixa"></div>
 
-<div class="tabela-wrap" style="margin-bottom:12px">
-  <div class="tabela-barra">
-    <span class="resumo" id="resumo-sel"></span>
-    <span class="resumo" id="resumo-contas"></span>
-    <span class="espaco"></span>
-    <span id="acoes" class="oculto" style="display:flex; gap:8px; flex-wrap:wrap">
-      <button class="btn" data-acao="agendado" title="Agendada no banco">✔ Agendado</button>
-      <button class="btn secundario" data-acao="desagendar">Desagendar</button>
-      <button class="btn secundario" data-acao="mover">Mover para grupo…</button>
-      <button class="btn secundario" data-acao="compartilhar"
-        title="As SPs marcadas vão para o topo do lote de outra pessoa">Compartilhar…</button>
-      <button class="btn perigo" data-acao="tirar">Remover do lote</button>
-    </span>
+<div class="barra-sol" id="barra-sol">
+  <div class="lado">
+    <button class="btn" data-acao="agendado" title="Agendada no banco">✔ Agendado</button>
+    <button class="btn secundario" data-acao="desagendar">Desagendar</button>
+    {% if pode.pagar %}
+    <button class="btn" id="b-pago" title="Baixa as SPs marcadas — escolha a conta e a data">$ Marcar Pago</button>
+    {% endif %}
+  </div>
+  <div class="meio">
+    <div class="kpi-rotulo" id="sel-rotulo">Nenhuma SP marcada</div>
+    <div class="total-sel" id="sel-total">R$ 0,00</div>
+    <div class="por-conta" id="sel-contas"></div>
+  </div>
+  <div class="lado dir">
+    {% if pode.pagar %}
+    <button class="btn secundario" id="b-codigos" title="Linha digitável do boleto ou Pix copia e cola, com QR">▦ QR / Código</button>
+    {% endif %}
+    <button class="btn secundario" data-acao="mover">Mover para grupo…</button>
+    <button class="btn secundario" data-acao="compartilhar"
+      title="As SPs marcadas vão para o topo do lote de outra pessoa">Compartilhar…</button>
+    <button class="btn secundario" data-acao="tirar" style="color:var(--vermelho)">Remover do lote</button>
   </div>
 </div>
+
+<div class="kpis" id="faixa"></div>
 
 <div id="grupos"></div>
 
@@ -56,13 +91,20 @@
   <div id="fora"></div>
 </div>
 
+<dialog id="dlg">
+  <div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
+    <button class="topo-btn" style="margin-left:auto" onclick="els('dlg').close()">Fechar</button></div>
+  <div class="dlg-corpo" id="dlg-corpo"></div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
-const ROT_PARC = {ABERTA:"A agendar", AGENDADA:"Agendada", PAGA:"Paga", CANCELADA:"Cancelada"};
+const ROT_PARC = {ABERTA:"Agendar", AGENDADA:"Agendado", PAGA:"Pago", CANCELADA:"Cancelada"};
 const SELO_PARC = {ABERTA:"aguardando", AGENDADA:"aprovado", PAGA:"pago", CANCELADA:"outro"};
-const ROT_FORMA = {PIX:"Pix", BOLETO:"Boleto", TED:"TED"};
+const ROT_PGT = {PAGAR:"Pagar", PAGO_PARCIAL:"Pago Parcial", PAGO:"Pago", CANCELADO:"Cancelado",
+                 EM_APROVACAO:"Em aprovação"};
+const ROT_FORMA = {PIX:"Pix", BOLETO:"Boleto", TED:"TED", DEBITO_AUTOMATICO:"Débito automático", GUIA:"Guia"};
 let D = null, SEL = new Set(), DONO = null;
 
 async function carregar(){
@@ -82,19 +124,39 @@ function passa(x){
   return !b || `${x.numero_sp} ${x.credor} ${x.descricao} ${x.obra}`.toLowerCase().includes(b);
 }
 
+function alertas(x){
+  const s = [];
+  if (x.pix_sem_chave) s.push(["bloqueado", "Atualizar Pix"]);
+  if (x.sem_obra) s.push(["bloqueado", "Atualizar SP"]);
+  if (x.boleto_invalido) s.push(["bloqueado", "Boleto inválido"]);
+  if (x.risco >= 15) s.push(["aguardando", "Risco " + x.risco]);
+  return s.map(([c, r]) => `<span class="selo mini ${c}">${escapar(r)}</span>`).join("");
+}
+
+// A MESMA TABELA DAS SOLICITAÇÕES, na mesma ordem de colunas.
+const CABECALHO = `<tr><th class="sem-ordem" style="width:34px"></th><th>SP</th><th>Vencimento</th>
+  <th>Credor</th><th>Descrição</th><th>Tipo de Despesa</th><th class="direita">Valor</th><th>Obra</th>
+  <th>Status Pgt</th><th>Status Agend</th><th>Forma</th><th>Conta Corrente</th><th>Alertas</th></tr>`;
+
 function linha(x){
-  return `<tr class="${SEL.has(x.parcela_id)?"marcada":""}">
+  const cl = SEL.has(x.parcela_id) ? "marcada" : x.vencido ? "vencida" : x.parcela === "AGENDADA" ? "agendada" : "";
+  return `<tr class="${cl}" data-linha="${x.parcela_id}">
     <td><input type="checkbox" data-sel="${x.parcela_id}" ${SEL.has(x.parcela_id)?"checked":""}></td>
-    <td class="dados" style="white-space:nowrap"><a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.numero_sp)}</a>
-      ${(x.tambem_em||[]).length ? `<span class="selo aguardando" title="Também no lote de ${escapar(x.tambem_em.join(", "))} — cuidado para não agendar duas vezes">também: ${escapar(x.tambem_em.map(n => n.split(" ")[0]).join(", "))}</span>` : ""}</td>
-    <td>${escapar(x.credor)}</td>
-    <td class="desc" title="${escapar(x.descricao||"")}">${escapar(x.descricao||"")}</td>
-    <td>${escapar(x.obra || "—")}</td>
+    <td class="dados" style="white-space:nowrap"><a href="/erp/titulos?titulo=${x.titulo_id}" target="_blank"
+        title="Abrir a ficha">${escapar(x.numero_sp)}</a>
+      ${(x.tambem_em||[]).length ? `<span class="selo mini aguardando" title="Também no lote de ${escapar(x.tambem_em.join(", "))} — cuidado para não agendar duas vezes">também: ${escapar(x.tambem_em.map(n => n.split(" ")[0]).join(", "))}</span>` : ""}</td>
     <td class="dados ${x.vencido?"atrasado":""}">${dataBR(x.vencimento)}</td>
+    <td>${escapar(x.credor)}</td>
+    <td class="desc2" title="${escapar(x.descricao||"")}"><div>${escapar(x.descricao||"")}</div></td>
+    <td class="desc"><b>${escapar((x.tipo||"").split(" · ")[0])}</b> <small>${escapar((x.tipo||"").split(" · ")[1]||"")}</small></td>
     <td class="direita dados">${numero(x.valor)}</td>
+    <td>${escapar(x.obra || "—")}</td>
+    <td><span class="selo ${x.status_pgt==="PAGAR"?"aprovado":["PAGO","PAGO_PARCIAL"].includes(x.status_pgt)?"pago":"outro"}">${
+      ROT_PGT[x.status_pgt] || x.status_pgt}</span></td>
+    <td><span class="selo ${SELO_PARC[x.parcela]||"outro"}">${ROT_PARC[x.parcela]||x.parcela}</span></td>
     <td>${escapar(ROT_FORMA[x.forma] || rotulo(x.forma || ""))}</td>
     <td>${escapar(x.conta || "—")}</td>
-    <td><span class="selo ${SELO_PARC[x.parcela]||"outro"}">${ROT_PARC[x.parcela]||x.parcela}</span></td>
+    <td>${alertas(x)}</td>
   </tr>`;
 }
 
@@ -106,48 +168,50 @@ function desenhar(){
       <div class="kpi-valor">${D.fora_de_lote.quantidade}</div><div class="kpi-sub">${moeda(D.fora_de_lote.total)}</div></div>`;
   els("grupos").innerHTML = D.grupos.map(g => {
     const itens = g.itens.filter(passa);
+    // OS NÚMEROS DO GRUPO, como no Análise: SPs, total, a pagar, pagas e
+    // agendadas — e o relatório completo do grupo, em Excel ou PDF.
     return `<div class="tabela-wrap" style="margin-bottom:14px">
-      <div class="tabela-barra">
+      <div class="tabela-barra" style="flex-wrap:wrap">
         <b style="font-size:15px">${escapar(g.nome)}</b>
         <button class="link-btn" data-renomear="${g.id}" title="Mudar o título do grupo">✎</button>
-        <span class="resumo">${g.quantidade} SP(s)${g.conta ? " · " + escapar(g.conta) : ""}</span>
+        ${g.conta ? `<span class="resumo">${escapar(g.conta)}</span>` : ""}
         <span class="espaco"></span>
-        <span class="resumo">A pagar <b>${moeda(g.a_pagar)}</b> · Agendadas <b>${g.agendadas}</b>
-          · Pagas <b>${g.pagas}</b></span>
+        <span class="grupo-numeros"><span>SPs <b>${g.quantidade}</b></span>
+          <span>A pagar <b>${moeda(g.a_pagar)}</b></span>
+          <span>Agendadas <b>${g.agendadas}</b> · ${moeda(g.total_agendado)}</span>
+          <span>Pagas <b>${g.pagas}</b> · ${moeda(g.total_pago)}</span></span>
         <b style="font-size:20px; font-family:var(--fonte-dados)">${moeda(g.total)}</b>
         <button class="btn secundario" data-marcar="${g.id}">Marcar grupo</button>
+        <button class="btn secundario" data-relatorio="${g.id}" data-formato="xlsx" title="Relatório completo do grupo em Excel">⤓ Excel</button>
+        <button class="btn secundario" data-relatorio="${g.id}" data-formato="pdf" title="Relatório completo do grupo em PDF">⤓ PDF</button>
       </div>
       <div class="tabela-rolagem" style="max-height:none"><table>
-        <thead><tr><th class="sem-ordem" style="width:34px"></th><th>SP</th><th>Credor</th>
-          <th>Descrição</th><th>Obra</th><th>Vencimento</th><th class="direita">Valor</th>
-          <th>Forma</th><th>Conta</th><th>Agendamento</th></tr></thead>
+        <thead>${CABECALHO}</thead>
         <tbody>${itens.map(linha).join("") ||
-          `<tr><td colspan="10" class="cartao-dica">Grupo vazio${g.itens.length ? " neste filtro" : ""}.</td></tr>`}</tbody>
+          `<tr><td colspan="13" class="cartao-dica">Grupo vazio${g.itens.length ? " neste filtro" : ""}.</td></tr>`}</tbody>
       </table></div></div>`;
   }).join("") || `<div class="cartao"><div class="cartao-dica"><b>Lote vazio.</b> Mande SPs pela tela de
       Solicitações (botão "Enviar ao lote") ou cole a mensagem com os números em "Colar SPs".</div></div>`;
 
   const f = D.fora_de_lote;
   els("fora").innerHTML = f.itens.length ? `<table><tbody>${f.itens.map(x => `<tr>
-      <td class="dados"><a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.numero_sp)}</a></td>
+      <td class="dados"><a href="/erp/titulos?titulo=${x.titulo_id}" target="_blank">${escapar(x.numero_sp)}</a></td>
       <td>${escapar(x.credor)}</td><td class="dados">${dataBR(x.vencimento)}</td>
       <td class="direita dados">${numero(x.valor)}</td></tr>`).join("")}</tbody></table>`
     : `<div class="cartao-dica">Nada liberado fora de lote.</div>`;
 
-  const todos = D.grupos.flatMap(g => g.itens);
-  const sel = todos.filter(x => SEL.has(x.parcela_id));
-  els("acoes").classList.toggle("oculto", !sel.length || !D.meu);
-  els("resumo-sel").innerHTML = sel.length
-    ? `<b>${sel.length}</b> marcada(s) · <b style="font-size:20px">${moeda(sel.reduce((a,x)=>a+x.valor,0))}</b>`
-    : `Marque SPs para agendar, mover ou tirar do lote.`;
-  const pc = {};
-  sel.forEach(x => { const k = x.conta || "sem conta"; pc[k] = (pc[k]||0) + x.valor; });
-  els("resumo-contas").innerHTML = Object.entries(pc).sort((a,b)=>b[1]-a[1])
-    .map(([k,v]) => `${escapar(k)} <b>${moeda(v)}</b>`).join(" · ");
+  desenharBarra();
 
   document.querySelectorAll("[data-sel]").forEach(c => c.addEventListener("change", ev => {
     const id = +ev.target.dataset.sel;
     ev.target.checked ? SEL.add(id) : SEL.delete(id);
+    desenhar();
+  }));
+  // Clicar na linha marca, como nas Solicitações.
+  document.querySelectorAll("tr[data-linha]").forEach(tr => tr.addEventListener("click", ev => {
+    if (ev.target.closest("input, button, a")) return;
+    const id = +tr.dataset.linha;
+    SEL.has(id) ? SEL.delete(id) : SEL.add(id);
     desenhar();
   }));
   document.querySelectorAll("[data-marcar]").forEach(b => b.addEventListener("click", () => {
@@ -157,6 +221,10 @@ function desenhar(){
     ids.forEach(i => todosMarcados ? SEL.delete(i) : SEL.add(i));
     desenhar();
   }));
+  document.querySelectorAll("[data-relatorio]").forEach(b => b.addEventListener("click", () => {
+    const g = D.grupos.find(x => x.id === +b.dataset.relatorio);
+    exportarTela({...relatorioDosGrupos([g], g.nome), formato: b.dataset.formato});
+  }));
   document.querySelectorAll("[data-renomear]").forEach(b => b.addEventListener("click", async () => {
     const g = D.grupos.find(x => x.id === +b.dataset.renomear);
     const r = await perguntar({titulo: "Título do grupo", textoOk: "Guardar",
@@ -164,6 +232,105 @@ function desenhar(){
     if (r) acao({acao: "renomear", lote_id: g.id, nome: r.nome});
   }));
 }
+
+function marcadas(){
+  return D ? D.grupos.flatMap(g => g.itens).filter(x => SEL.has(x.parcela_id))
+               .filter((x, i, a) => a.findIndex(y => y.parcela_id === x.parcela_id) === i) : [];
+}
+
+// A BARRA DO ALTO, igual à das Solicitações.
+function desenharBarra(){
+  const sel = marcadas();
+  els("sel-rotulo").textContent = sel.length ? `${sel.length} SP(s) marcada(s)`
+    : "Marque SPs para agendar, pagar, mover ou tirar do lote";
+  els("sel-total").textContent = moeda(sel.reduce((a, x) => a + x.valor, 0));
+  const pc = {};
+  sel.forEach(x => { const k = x.conta || "sem conta"; pc[k] = (pc[k]||0) + x.valor; });
+  els("sel-contas").innerHTML = Object.entries(pc).sort((a,b)=>b[1]-a[1])
+    .map(([k,v]) => `${escapar(k)} <b>${moeda(v)}</b>`).join(" · ");
+  document.querySelectorAll(".barra-sol .lado .btn").forEach(b => {
+    b.disabled = !sel.length || (!D.meu && b.dataset.acao !== undefined); });
+}
+
+function relatorioDosGrupos(grupos, nome){
+  const itens = grupos.flatMap(g => g.itens.filter(passa).map(x => [g, x]));
+  const total = itens.reduce((a, [, x]) => a + x.valor, 0);
+  return {
+    titulo: nome || (D && D.meu ? "Meu lote" : "Lote"),
+    subtitulo: `${itens.length} SPs · ${moeda(total)}`,
+    filtros: [],
+    colunas: ["Grupo","SP","Vencimento","Credor","Descrição","Tipo de Despesa","Valor","Obra",
+              "Status Pgt","Status Agend","Forma","Conta Corrente"]
+      .map(r => ({rotulo: r, tipo: r === "Valor" ? "numero" : "texto"})),
+    linhas: itens.map(([g, x]) => [g.nome, x.numero_sp, dataBR(x.vencimento), x.credor, x.descricao || "",
+      x.tipo || "", numero(x.valor), x.obra || "", ROT_PGT[x.status_pgt] || x.status_pgt,
+      ROT_PARC[x.parcela] || x.parcela, ROT_FORMA[x.forma] || x.forma || "", x.conta || ""]),
+  };
+}
+
+// MARCAR PAGO e QR / CÓDIGO: os mesmos das Solicitações, sobre as SPs marcadas.
+async function marcarPago(){
+  const sel = marcadas();
+  const tids = [...new Set(sel.map(x => x.titulo_id))];
+  if (!tids.length) return;
+  let contas = [];
+  try { contas = (await api("/erp/api/contas")).contas || []; }
+  catch(e) { aviso("mensagem", e.message, "erro"); return; }
+  const freq = {};
+  sel.forEach(x => { if (x.conta) freq[x.conta] = (freq[x.conta] || 0) + 1; });
+  const comum = Object.entries(freq).sort((a, b) => b[1] - a[1])[0];
+  const sugerida = comum ? contas.find(c => c.descricao === comum[0]) : null;
+  const r = await perguntar({
+    titulo: `Marcar ${tids.length} SP(s) como paga(s)`,
+    aviso: `Baixa as parcelas em aberto de cada SP marcada — ${moeda(sel.reduce((a, x) => a + x.valor, 0))}. ` +
+           "A que não puder volta com o motivo, e as outras seguem.",
+    campos: [
+      {nome: "conta_id", rotulo: "Conta de onde o dinheiro saiu", tipo: "select", largura: 4,
+       opcoes: contas.map(c => ({valor: String(c.id), rotulo: c.descricao})),
+       valor: sugerida ? String(sugerida.id) : ""},
+      {nome: "data", rotulo: "Data do pagamento", tipo: "date",
+       valor: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)}],
+    textoOk: "Marcar pago"});
+  if (!r) return;
+  try {
+    const d = await api("/erp/api/solicitacoes/acao", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({acao: "pago", titulo_ids: tids, conta_id: +r.conta_id, data_pagamento: r.data})});
+    let m = `${d.pagas.length} SP(s) baixada(s)${d.pagas.length ? ": " + escapar(d.pagas.join(", ")) : "."}`;
+    if (d.erros.length) m += `<br><b>Ficaram de fora:</b> ` + d.erros.map(e => `${escapar(e.sp)} (${escapar(e.erro)})`).join("; ");
+    aviso("mensagem", m, d.erros.length ? "info" : "ok");
+    SEL.clear(); carregar();
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function mostrarCodigos(){
+  const tids = [...new Set(marcadas().map(x => x.titulo_id))];
+  if (!tids.length) return;
+  try {
+    const d = await api("/erp/api/solicitacoes/codigos?ids=" + tids.join("|"));
+    els("dlg-titulo").textContent = `QR / Código · ${d.itens.length} SP(s)`;
+    els("dlg-corpo").innerHTML = d.itens.map(it => `<div class="cartao" style="box-shadow:none; border:1px solid var(--borda); margin-bottom:10px">
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:baseline">
+        <b>${escapar(it.numero_sp)}</b><span>${escapar(it.credor)}</span>
+        <span style="flex:1"></span><b>${moeda(it.valor)}</b></div>
+      ${it.aviso ? `<div class="aviso info" style="margin-top:6px">${escapar(it.aviso)}</div>` : ""}
+      ${(it.boletos || []).filter(b => b.linha).map(b => `<div style="margin-top:8px; display:flex; gap:6px; align-items:center">
+        <div class="codigo-linha" style="flex:1">${escapar(b.linha)}</div>
+        <button class="btn secundario" data-copiar="${escapar(b.linha)}">Copiar</button></div>`).join("")}
+      ${it.pix ? `<div style="display:flex; gap:12px; margin-top:8px; flex-wrap:wrap">
+        <img src="data:image/png;base64,${it.pix.qr}" alt="QR Pix" style="width:150px; height:150px">
+        <div style="flex:1; min-width:220px"><div class="codigo-linha">${escapar(it.pix.payload)}</div>
+          <button class="btn secundario" style="margin-top:6px" data-copiar="${escapar(it.pix.payload)}">Copiar</button></div></div>` : ""}
+    </div>`).join("");
+    els("dlg-corpo").querySelectorAll("[data-copiar]").forEach(b => b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = "Copiado ✔"; }
+      catch(e) { b.textContent = "Selecione e copie"; }
+    }));
+    els("dlg").showModal();
+  } catch(e) { aviso("mensagem", e.message, "erro"); }
+}
+if (els("b-pago")) els("b-pago").addEventListener("click", marcarPago);
+if (els("b-codigos")) els("b-codigos").addEventListener("click", mostrarCodigos);
 
 // COMPARTILHAR, como no Análise de SPs: as SPs vão para o TOPO do lote da
 // outra pessoa e continuam no meu, a não ser que se marque para tirar.
@@ -237,16 +404,7 @@ els("f-busca").addEventListener("input", () => { clearTimeout(deb); deb = setTim
 
 // EXCEL E PDF DO LOTE INTEIRO, grupo a grupo — o "Lote em Excel" do Análise
 // de SPs. O grupo vai na primeira coluna para o arquivo poder ser filtrado.
-botoesDeExportar("exportar", () => ({
-  titulo: D && D.meu ? "Meu lote" : "Lote",
-  subtitulo: D ? `${D.quantidade} SPs · ${moeda(D.total)}` : "",
-  filtros: [],
-  colunas: ["Grupo","SP","Credor","Descrição","Obra","Vencimento","Valor","Forma","Conta","Agendamento"]
-    .map(r => ({rotulo: r, tipo: r === "Valor" ? "numero" : "texto"})),
-  linhas: (D ? D.grupos : []).flatMap(g => g.itens.filter(passa).map(x => [
-    g.nome, x.numero_sp, x.credor, x.descricao || "", x.obra || "", dataBR(x.vencimento),
-    numero(x.valor), ROT_FORMA[x.forma] || x.forma || "", x.conta || "", ROT_PARC[x.parcela] || x.parcela])),
-}));
+botoesDeExportar("exportar", () => relatorioDosGrupos(D ? D.grupos : []));
 
 carregar();
 </script>
