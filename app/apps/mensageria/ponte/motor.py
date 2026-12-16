@@ -461,6 +461,22 @@ class Conexao:
             self._grupos_em = agora
         return self._grupos_nomes
 
+    def grupos_guardados(self) -> list[dict]:
+        """Os grupos, pela mesma lista de 10 minutos dos nomes (uma ida ao
+        WhatsApp a cada 10 minutos, não uma por busca)."""
+        return [{"id": k, "nome": v} for k, v in self.nomes_dos_grupos().items()]
+
+    def contatos(self) -> list[dict]:
+        """A agenda que o celular passou ao parear, lida do banco da sessão
+        (sem ida ao WhatsApp). Nome da agenda; se não houver, o nome curto."""
+        saida = []
+        for k in self._pronto().contact.get_all_contacts():
+            nome = _txt(getattr(k, "FullName", "")) or _txt(getattr(k, "FirstName", ""))
+            jid = getattr(k, "JID", None)
+            if nome and jid is not None and _txt(getattr(jid, "Server", "")) in ("s.whatsapp.net", "lid"):
+                saida.append({"destino": conversa_de(jid), "nome": nome})
+        return saida
+
     def grupos(self) -> list[dict]:
         saida = []
         for g in self._pronto().get_joined_groups():

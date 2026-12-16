@@ -484,3 +484,128 @@ def test_envio_para_quem_nao_tem_whatsapp_diz_isso_em_portugues():
     with pytest.raises(ValueError, match="não tem WhatsApp"):
         c.enviar_texto("5585988429542", "oi")
     assert c.cliente.enviados == []
+
+
+# ---------------------------------------------------------------------------
+# 16/12/2026 — O CONECTOR DO CLAUDE: vários chats usando o mesmo WhatsApp
+# ---------------------------------------------------------------------------
+from app.apps.mensageria.ponte import conector  # noqa: E402
+
+M = "/ponte/mcp/INST/TOK"
+
+
+def _rpc(c, metodo, params=None, id_=1):
+    corpo = {"jsonrpc": "2.0", "method": metodo, "params": params or {}}
+    if id_ is not None:
+        corpo["id"] = id_
+    return c.post(M, json=corpo)
+
+
+def _chamar(c, ferramenta, **args):
+    r = _rpc(c, "tools/call", {"name": ferramenta, "arguments": args})
+    assert r.status_code == 200
+    res = r.get_json()["result"]
+    return res["content"][0]["text"], res["isError"]
+
+
+@pytest.fixture
+def mcp(ponte, monkeypatch):
+    c, cx = ponte
+    cx.contatos = lambda: [{"destino": "558588429542", "nome": "João Silva PRF"},
+                           {"destino": "5585977776666", "nome": "Maria Obra"}]
+    cx.grupos_guardados = lambda: [{"id": "1203-group", "nome": "Gestão Regional da Frota"}]
+    guardadas = {"558588429542": [
+        {"id": 2, "momento": dt.datetime(2026, 12, 16, 15, 0, tzinfo=dt.timezone.utc), "de_mim": False,
+         "remetente_nome": "João", "tipo": "texto", "texto": "o processo saiu?", "nome_arquivo": ""},
+        {"id": 3, "momento": dt.datetime(2026, 12, 16, 15, 5, tzinfo=dt.timezone.utc), "de_mim": True,
+         "remetente_nome": "", "tipo": "texto", "texto": "saiu sim", "nome_arquivo": ""}]}
+    monkeypatch.setattr(api_zapi.armazem, "mensagens",
+                        lambda conn, nid, conversa="", limite=200, busca="": list(guardadas.get(conversa, []))[:limite])
+    return c, cx
+
+
+def test_conector_com_senha_errada_e_404(mcp):
+    c, _ = mcp
+    assert c.post("/ponte/mcp/INST/ERRADA", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 404
+
+
+def test_conector_inicia_e_lista_as_ferramentas(mcp):
+    c, _ = mcp
+    r = _rpc(c, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                               "clientInfo": {"name": "claude", "version": "1"}}).get_json()["result"]
+    assert r["protocolVersion"] == "2025-06-18" and "tools" in r["capabilities"]
+    assert "OK" in r["instructions"]                                    # pede confirmação antes de enviar
+    assert _rpc(c, "notifications/initialized", id_=None).status_code == 202
+    nomes = [f["name"] for f in _rpc(c, "tools/list").get_json()["result"]["tools"]]
+    assert nomes == ["buscar_contato", "enviar_mensagem", "enviar_arquivo", "ler_conversa", "conversas_recentes"]
+    assert c.get(M).status_code == 405                                  # sem fluxo contínuo
+
+
+def test_conector_versao_desconhecida_responde_a_mais_nova():
+    r = conector.atender({"apelido": "x"}, {"jsonrpc": "2.0", "id": 9, "method": "initialize",
+                                            "params": {"protocolVersion": "1999-01-01"}})
+    assert r["result"]["protocolVersion"] == conector.VERSOES[0]
+    assert conector.atender({}, {"jsonrpc": "2.0", "id": 1, "method": "xyz"})["error"]["code"] == -32601
+
+
+def test_buscar_contato_sem_acento_e_em_qualquer_ordem(mcp):
+    c, _ = mcp
+    texto, erro = _chamar(c, "buscar_contato", nome="prf joao")
+    assert not erro and "João Silva PRF" in texto and "558588429542" in texto and "Maria" not in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="frota")
+    assert "Gestão Regional da Frota (grupo)" in texto and "1203-group" in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="fulano")                 # das conversas guardadas
+    assert "5585999990000" in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="ninguém")
+    assert texto.startswith("Nenhum")
+
+
+def test_enviar_mensagem_poe_o_55_e_respeita_o_grupo(mcp):
+    c, cx = mcp
+    texto, erro = _chamar(c, "enviar_mensagem", destino="(85) 98842-9542", texto="processo saiu")
+    assert not erro and cx.feito[-1][:2] == ("texto", "5585988429542")
+    _chamar(c, "enviar_mensagem", destino="1203-group", texto="bom dia")
+    assert cx.feito[-1][1] == "1203-group"
+    texto, erro = _chamar(c, "enviar_mensagem", destino="5585988429542", texto="  ")
+    assert erro and "vazia" in texto
+
+
+def test_enviar_com_o_whatsapp_desconectado_explica(mcp, monkeypatch):
+    c, _ = mcp
+    monkeypatch.setattr(api_zapi.GERENTE, "conexao", lambda nid: None)
+    texto, erro = _chamar(c, "enviar_mensagem", destino="5585988429542", texto="oi")
+    assert erro and "não está conectado" in texto
+
+
+def test_enviar_arquivo_imagem_vira_foto_e_pdf_vira_documento(mcp):
+    c, cx = mcp
+    png = base64.b64encode(b"\x89PNG").decode()
+    _, erro = _chamar(c, "enviar_arquivo", destino="5585988429542",
+                      endereco=f"data:image/png;base64,{png}", legenda="olha")
+    assert not erro and cx.feito[-1][0] == "imagem"
+    pdf = base64.b64encode(b"%PDF").decode()
+    _, erro = _chamar(c, "enviar_arquivo", destino="5585988429542",
+                      endereco=f"data:application/pdf;base64,{pdf}", nome_arquivo="orcamento.pdf")
+    assert not erro and cx.feito[-1][0] == "documento" and cx.feito[-1][3] == "orcamento.pdf"
+
+
+def test_ler_conversa_acha_pela_grafia_com_o_nove_e_poe_em_ordem(mcp):
+    c, _ = mcp
+    texto, erro = _chamar(c, "ler_conversa", destino="85988429542")       # sem 55 e com o 9
+    assert not erro
+    linhas = texto.splitlines()
+    assert linhas == ["16/12 12:00 — João: o processo saiu?", "16/12 12:05 — Você: saiu sim"]
+    texto, _ = _chamar(c, "ler_conversa", destino="5585911112222")
+    assert texto.startswith("Nenhuma mensagem")
+
+
+def test_conversas_recentes(mcp):
+    c, _ = mcp
+    texto, erro = _chamar(c, "conversas_recentes")
+    assert not erro and "Fulano (conversa, destino 5585999990000)" in texto
+
+
+def test_conversas_do_destino():
+    assert conector.conversas_do_destino("85988429542") == ["5585988429542", "558588429542"]
+    assert conector.conversas_do_destino("1203@g.us") == ["1203-group"]
+    assert conector.conversas_do_destino("abc@lid") == ["abc@lid"]

@@ -360,6 +360,15 @@ vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsA
 - **Mensagens guardadas não têm faxina** ainda. Por número, dá para desligar a
   guarda.
 
+## O conector do Claude (16/12/2026) — o WhatsApp do dono nos chats do Claude
+
+`ponte/conector.py`. Servidor MCP no endereço `https://<serviço>/ponte/mcp/<instancia>/<senha>`
+(a senha vai no endereço). Cola-se UMA vez em Claude › Configurações › Conectores › Adicionar conector
+personalizado; daí todo chat que ligar o conector pode `buscar_contato`, `enviar_mensagem`,
+`enviar_arquivo`, `ler_conversa` e `conversas_recentes` pelo número. O endereço aparece na tela da ponte
+quando a senha é gerada. Trocar a senha derruba o endereço antigo. Detalhes e decisões no `HISTORICO.md`,
+16/12/2026 (tarde).
+
 ## Riscos e limites conhecidos
 
 - **Make lendo a aba TelegramID direto:** se algum cenário do Make lê a planilha

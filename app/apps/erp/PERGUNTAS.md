@@ -4079,6 +4079,12 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).
 
 
+- "Manda para o João da PRF que o processo saiu" — pelo conector do Claude (16/12/2026): busca o
+  contato pelo nome, mostra a mensagem e envia depois do OK.
+- "O que o João me respondeu?" — `ler_conversa`; ⚠️ só o que passou pela ponte desde que o número foi
+  conectado. Conversa mais antiga: **não sei, falta histórico** (a ponte não importa o passado).
+- "Quem falou comigo hoje?" — `conversas_recentes`.
+
 ## A conta de acerto com o parceiro (14/12/2026)
 
 - "Quanto a BWS ainda deve ao Leonardo?" → a conta de acerto dele, "Falta devolver".

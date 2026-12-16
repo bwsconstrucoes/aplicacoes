@@ -7,6 +7,37 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 (tarde) — O CONECTOR DO CLAUDE: o WhatsApp do dono em vários chats ao mesmo tempo
+
+**O objetivo primeiro da ponte, nas palavras do dono:** ele usa o Claude com a extensão do Chrome, em
+vários projetos e chats (um por área: PRF, empresa…), e o WhatsApp Web só vive numa aba — então um chat
+por vez. Ele quer que **cada chat consiga mandar mensagem pelo WhatsApp dele**, sem aba.
+
+**O que foi feito:** `ponte/conector.py` — um servidor MCP (o protocolo dos conectores do Claude) no
+endereço `/ponte/mcp/<instancia>/<senha>`. Sem dependência nova: o protocolo foi escrito à mão, só com
+POST e resposta JSON (sem fluxo contínuo; a especificação permite). Ferramentas: `buscar_contato` (agenda
+do celular + grupos + quem já conversou, sem acento), `enviar_mensagem`, `enviar_arquivo` (de endereço
+https ou base64), `ler_conversa` e `conversas_recentes` (essas duas só do que a ponte guardou).
+
+**Decisões, com o motivo:**
+- **Senha embutida no endereço** — escolha do dono. É o mais simples de colar no Claude; o risco é quem
+  tiver o endereço mandar mensagem pelo número pessoal dele. Trocar a senha na tela invalida o endereço.
+- **O endereço vai nas configurações de conectores do Claude, não nas instruções do projeto nem num
+  skill**: o conector é o que dá as ferramentas; instrução e skill guardam o COMO (que contatos são de
+  qual área, tom, confirmar antes). Senha em instrução de projeto fica à vista de quem abrir o projeto.
+- **Confirmar antes de enviar** vai nas instruções que o próprio conector entrega ao Claude: a mensagem
+  sai em nome do dono e não se apaga.
+- A tela da ponte passou a mostrar o endereço do conector junto da senha — só aparece quando a senha é
+  gerada (ela não é guardada). Para o número pessoal já cadastrado: gerar senha nova.
+
+**Custo, contado:** enviar = 1 ida ao WhatsApp (+1 na primeira vez por telefone). Buscar contato lê a
+agenda do banco da sessão (0 idas) e os grupos (1 ida a cada 10 min, guardada). Ler conversa e
+recentes = só banco.
+
+**Não verificado:** a agenda do celular chega ao servidor algum tempo depois do pareamento (é o celular
+que manda); se a busca não achar alguém da agenda, procurar pelo telefone. Nem testado contra o Claude de
+verdade antes de publicar — o protocolo foi conferido pela especificação e pelos testes.
+
 ## 16/12/2026 — o iPhone CONECTOU; o envio falhava com "no LID found"
 
 Na segunda tentativa (três dias depois da recusa), o número pessoal do dono

@@ -194,6 +194,9 @@ function mostrarSenha(titulo, r){
       <tr><td>Endereço (<code>ZAPI_BASE_URL</code>)</td><td><code>${escapar(r.endereco)}</code></td></tr>
       <tr><td>Instância (<code>ZAPI_INSTANCE_ID</code>)</td><td><code>${escapar(r.instancia)}</code></td></tr>
       <tr><td>Senha (<code>ZAPI_API_TOKEN</code>)</td><td><code>${escapar(r.token)}</code></td></tr>
+      <tr><td><b>Conector do Claude</b></td><td><code>${escapar(r.endereco + "/mcp/" + r.instancia + "/" + r.token)}</code>
+        <div style="color:#64748b;font-size:12px;margin-top:4px">Cole este endereço em Claude › Configurações ›
+          Conectores › Adicionar conector personalizado. Ele já leva a senha: guarde como senha.</div></td></tr>
     </tbody></table></div>`;
 }
 
