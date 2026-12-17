@@ -6,9 +6,10 @@ Memória **desta área**. O chat é descartável; isto não.
 
 ## Onde o trabalho está
 
-**No ar? Ainda não.** O código está pronto e testado; falta a variável
-`CONECTOR_SECRET` no Render e o conector ser adicionado no Claude. Ver
-"Pendente agora".
+**Publicado na `main` em 17/12/2026** (com a suíte inteira verde, RC=0, e sem
+migração). O código está no ar, mas o balcão **ainda recusa tudo**: falta a
+variável `CONECTOR_SECRET` no Render e o conector ser adicionado no Claude.
+Ver "Pendente agora".
 
 ---
 
