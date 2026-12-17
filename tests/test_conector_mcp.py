@@ -341,3 +341,27 @@ def test_nenhuma_ferramenta_escreve_no_banco(app_conector, cenario,
                      "ALTER TABLE"):
         assert proibido not in fonte, (
             f"o conector é SÓ LEITURA e apareceu '{proibido.strip()}'")
+
+
+def test_falha_na_consulta_nao_devolve_o_SQL_para_a_conversa(app_conector,
+                                                             monkeypatch):
+    """⚠️ ACHADO BATENDO NA PORTA DE VERDADE COM `curl` (17/12/2026), e nenhum
+    teste pegaria: a primeira versão devolvia o erro cru do banco — e com ele
+    o SQL inteiro e o nome das tabelas — para dentro de uma conversa.
+
+    A regra do ERP já existia (`recado_de_falha`): *"nome de tabela, de coluna
+    e caminho de arquivo são a intimidade do sistema"*. O conector é o lugar
+    onde isso mais importa, porque a resposta sai da empresa."""
+    from app.apps.conector import consultas
+
+    def _explode(*a, **k):
+        raise RuntimeError('relation "colaboradores" does not exist\n'
+                           'LINE 7: FROM colaboradores c')
+
+    monkeypatch.setattr(consultas, "buscar_colaborador", _explode)
+    r = _chamar(app_conector, "tools/call",
+                {"name": "consultar_colaborador", "arguments": {"termo": "x"}})
+    texto = r.get_json()["result"]["content"][0]["text"]
+    assert r.get_json()["result"]["isError"] is True
+    assert "colaboradores" not in texto and "FROM" not in texto
+    assert "LINE" not in texto

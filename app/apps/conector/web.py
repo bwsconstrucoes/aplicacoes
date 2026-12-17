@@ -269,9 +269,18 @@ def mcp():
             # O recado vai como RESULTADO com `isError`, e não como erro de
             # protocolo: assim o Claude mostra o motivo a quem perguntou em
             # vez de só dizer que a ferramenta quebrou.
+            #
+            # ⚠️ MAS SEM O TEXTO DA EXCEÇÃO, e isto foi achado batendo na
+            # porta de verdade com `curl` (17/12/2026): a primeira versão
+            # devolvia o erro cru, e com ele o SQL inteiro e o nome das
+            # tabelas — para dentro de uma conversa. `recado_de_falha` já
+            # existe no ERP justamente para isso: devolve um código curto e
+            # deixa a exceção inteira no registro do servidor, que é onde ela
+            # serve.
+            from app.apps.erp.core.comum.formato import recado_de_falha
             return _resposta(ident, {
                 "content": [{"type": "text",
-                             "text": f"Não consegui consultar: {e}"}],
+                             "text": recado_de_falha(e, "consultar o ERP")}],
                 "isError": True})
         return _resposta(ident, {
             "content": [{"type": "text",
