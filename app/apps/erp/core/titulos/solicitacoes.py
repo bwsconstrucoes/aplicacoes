@@ -80,7 +80,7 @@ TIPOS_COM_NOTA = {"T1_MATERIAL_NFE", "T2_SERVICO_NFSE", "T3_FRETE_CTE",
 
 SITUACOES = {
     "pendencias": "Pendências (a pagar)",
-    "risco": "Risco de duplicidade",
+    "risco": "Risco (análise automática)",
     "cadastro_incompleto": "Cadastro incompleto",
     "boleto_invalido": "Boleto sem linha digitável",
     "boleto_duplicado": "Boleto duplicado",
@@ -221,6 +221,11 @@ def linhas_magras(s: Session, usuario: Optional[Usuario], status_pgt: list[str],
             .group_by(Parcela.linha_digitavel)
             .having(func.count(func.distinct(Parcela.titulo_id)) > 1)).all())
 
+    limpo = risco_sem_transicao(s, list(linhas))
+    for tid, r in limpo.items():
+        if tid in linhas:
+            linhas[tid]["risco"] = r
+
     contas = {c.id: c.descricao for c in s.scalars(select(ContaBancaria))}
     nomes = {u.id: u.nome for u in s.scalars(select(Usuario).where(
         Usuario.id.in_({l["solic_id"] for l in linhas.values()} or {0})))}
@@ -281,6 +286,36 @@ def linhas_magras(s: Session, usuario: Optional[Usuario], status_pgt: list[str],
 # ---------------------------------------------------------------------------
 # Filtro, contagens, somas e página
 # ---------------------------------------------------------------------------
+# AS PENDÊNCIAS DE TRANSIÇÃO NÃO SÃO RISCO (17/12/2026). Material lançado sem
+# pedido de compra ganha "B1: exige pedido" e "A10: exige documento fiscal",
+# 15 pontos cada, enquanto o suprimento não roda no ERP. Elas CONTINUAM
+# contando para o bloqueio automático (a regra da análise não mudou), mas o
+# selo "Risco" das telas não as conta: senão toda conta de material acendia o
+# selo, e o alerta de verdade (duplicidade, conta nova) se perdia no meio.
+# O dono, ao decidir migrar o financeiro antes do suprimento, concordou.
+CRITICAS_DE_TRANSICAO = {"A10", "B1", "TRANS"}
+_PESO_CRITICA = {"ALERTA": 5, "CRITICA": 15, "BLOQUEIA": 40}
+
+
+def risco_sem_transicao(s: Session, titulo_ids) -> dict[int, int]:
+    """O risco de cada título pela ÚLTIMA análise, sem as pendências de
+    transição. Uma consulta para todos. Título sem análise fica de fora (a
+    tela usa o número guardado no título)."""
+    from app.apps.erp.db.models.financeiro import Analise
+    ids = [int(i) for i in titulo_ids or []]
+    if not ids:
+        return {}
+    ultima = (select(Analise.titulo_id, func.max(Analise.id).label("aid"))
+              .where(Analise.titulo_id.in_(ids)).group_by(Analise.titulo_id).subquery())
+    saida: dict[int, int] = {}
+    for tid, criticas in s.execute(select(Analise.titulo_id, Analise.criticas)
+                                   .join(ultima, ultima.c.aid == Analise.id)):
+        soma = sum(_PESO_CRITICA.get((c or {}).get("severidade"), 0) for c in (criticas or [])
+                   if (c or {}).get("codigo") not in CRITICAS_DE_TRANSICAO)
+        saida[tid] = min(soma, 99)
+    return saida
+
+
 def _termos(busca: str) -> tuple[list[str], list[str]]:
     """Vírgula separa termos que precisam aparecer TODOS (como no Análise);
     "-palavra" tira quem tiver a palavra (como já era no ERP)."""

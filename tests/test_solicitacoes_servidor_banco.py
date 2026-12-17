@@ -167,3 +167,29 @@ def test_rotas(cenario, app_real):
     # o relatório do filtro: todas as linhas, sem o corte da página
     j = cli.get("/erp/api/solicitacoes?busca=srv201&relatorio=1").get_json()
     assert j["ok"] is True and [l["numero_sp"] for l in j["linhas"]] == ["SRV201"]
+
+
+def test_falta_de_pedido_na_transicao_nao_acende_o_selo_de_risco(cenario):
+    """Migrando o financeiro antes do suprimento (17/12/2026), toda conta de
+    material vem sem pedido: B1 + A10 somam 30 pontos e acendiam "Risco" em
+    tudo. O selo deixa de contá-las; o alerta de verdade continua acendendo."""
+    from app.apps.erp.db.models.financeiro import Analise
+    c = cenario
+    s = c["s"]
+    t1 = c["titulo"]("SRV301", "100", descricao="transicao risco")
+    t2 = c["titulo"]("SRV302", "100", descricao="transicao risco")
+    trans = [{"codigo": "B1", "severidade": "CRITICA", "msg": "x"},
+             {"codigo": "A10", "severidade": "CRITICA", "msg": "x"}]
+    t1.score_risco = 30
+    t2.score_risco = 45
+    s.add(Analise(titulo_id=t1.id, motor_versao="t", resultado="APROVACAO_HUMANA",
+                  score=30, criticas=trans))
+    s.add(Analise(titulo_id=t2.id, motor_versao="t", resultado="APROVACAO_HUMANA", score=45,
+                  criticas=trans + [{"codigo": "C7d", "severidade": "CRITICA", "msg": "dup"}]))
+    s.flush()
+    r = sol.consultar(s, c["eu"], sol.ler_filtros({"busca": "transicao risco"}))
+    por_sp = {m["numero_sp"]: m for m in _so_meus(r)}
+    assert por_sp["SRV301"]["risco"] == 0 and por_sp["SRV301"]["alerta_risco"] is False
+    assert por_sp["SRV302"]["risco"] == 15 and por_sp["SRV302"]["alerta_risco"] is True
+    r = sol.consultar(s, c["eu"], sol.ler_filtros({"busca": "transicao risco", "situacoes": "risco"}))
+    assert [m["numero_sp"] for m in _so_meus(r)] == ["SRV302"]

@@ -37,7 +37,36 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 16/12/2026 (tarde) — SOLICITAÇÕES E LOTE "O MAIS PARECIDO POSSÍVEL" COM O ANÁLISE — no ramo, aguardando o "pode" (sem migração)
+### 17/12/2026 — MIGRAR O FINANCEIRO DE 4 OBRAS ANTES DO SUPRIMENTO — decisão dele; selo de risco consertado
+
+**A pergunta dele:** migrar só o financeiro de 4 obras, com os pedidos de compra ainda no sistema antigo
+(nota fiscal sem pedido no ERP). **O que ele esclareceu:** as 4 obras pagam por UMA conta, e ela vai
+ficar só no ERP — "não vou misturar nada". (Antes de ele esclarecer, alertei: conta dividida entre ERP e
+OMIE quebraria a conciliação do OMIE todo dia, e a sincronia + importação de extrato na mesma conta
+lançaria tarifa em dobro — a importação de extrato NÃO confere se a conta está espelhada. Continua
+valendo para qualquer conta que um dia fique nos dois.)
+
+**O roteiro do corte, combinado na conversa:**
+1. Antes: desligar a trava "compra sem pedido" em Suprimentos › Painel (é UMA chave para a empresa
+   inteira; ligada, toda conta de material — plano 3.1 — sem pedido nasce bloqueada pedindo motivo).
+2. Antes: o que está em aberto dessas obras entra no ERP.
+3. No dia: SP nova dessas obras só no ERP (nada no Pipefy); a conta fora da sincronia com o OMIE
+   ("encerrar", se estiver ligada); o extrato dessa conta importado no ERP.
+4. Efeitos: o Painel OMIE deixa de mostrar as 4 obras; nota × pedido continua manual no antigo; a nota
+   entra como número na SP (registro em Financeiro › Notas só nasce com pedido).
+
+**Consertado (pedido dele: "Sim"):** material sem pedido ganha "B1: exige pedido" e "A10: exige
+documento fiscal" (15 pontos cada) — e o selo "Risco" das Solicitações e do Lote, que acende a partir
+de 15, acenderia em TODA conta de material. Agora o selo, a coluna Risco e o filtro Situação › Risco
+contam a última análise SEM essas duas (`solicitacoes.risco_sem_transicao`, uma consulta por tela).
+⚠️ **Elas continuam contando para o bloqueio automático** (40 pontos): B1 + A10 = 30, e mais um
+apontamento médio (possível duplicidade, conta do credor nova) bloqueia a SP. Isso NÃO foi mexido —
+é regra da análise e é decisão dele. O filtro "Risco de duplicidade" passou a se chamar "Risco
+(análise automática)", que é o que ele mede.
+
+---
+
+### 16/12/2026 (tarde) — SOLICITAÇÕES E LOTE "O MAIS PARECIDO POSSÍVEL" COM O ANÁLISE — ✔ PUBLICADO em 16/12 (sem migração)
 
 **O pedido, nas palavras dele:** *"eu gostaria que ficasse o mais parecido com as solicitações, pq como
 disse, já estou habituado. Achei muito diferente. Primeiro analise e compreenda melhor o método de uso."*

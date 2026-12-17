@@ -1153,7 +1153,7 @@ function alertas(t){
   if (t.sem_obra) s.push(["bloqueado", "Atualizar SP", "SP sem obra no rateio"]);
   if (t.boleto_invalido) s.push(["bloqueado", "Boleto inválido", "Boleto sem linha digitável"]);
   if (t.boleto_duplicado) s.push(["bloqueado", "Boleto duplicado", "A mesma linha digitável está em outra SP"]);
-  if (t.alerta_risco) s.push(["aguardando", "Risco " + t.risco, "Possível duplicidade — veja a análise na ficha"]);
+  if (t.alerta_risco) s.push(["aguardando", "Risco " + t.risco, "Apontamentos da análise automática (sem contar a falta de pedido/nota da transição) — veja na ficha"]);
   if (t.sem_nf) s.push(["outro", "Sem NF", "Tipo de despesa que normalmente tem nota"]);
   return s.map(([c, r, d]) => `<span class="selo mini ${c}" title="${escapar(d)}">${escapar(r)}</span>`).join("");
 }

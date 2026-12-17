@@ -94,6 +94,8 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
             .where(LoteItem.parcela_id.in_([it.parcela_id for it in itens] or [0]),
                    Lote.status == "ABERTO", Lote.criado_por != dono_id)):
         tambem[pid].add(nome)
+    from app.apps.erp.core.titulos.solicitacoes import risco_sem_transicao
+    risco_limpo = risco_sem_transicao(s, tids)
     por_grupo: dict[int, list[dict]] = defaultdict(list)
     lote_de = {g.id: g for g in grupos}
     for it in itens:
@@ -114,7 +116,7 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
             # mesma tabela — Tipo de Despesa, Status Pgt e os alertas.
             "tipo": (f"{t.categoria.codigo} · {t.categoria.descricao}" if t.categoria else ""),
             "status_pgt": _status_pgt(t.status.value),
-            "risco": int(t.score_risco or 0),
+            "risco": risco_limpo.get(t.id, int(t.score_risco or 0)),
             "sem_obra": not t.rateios,
             "pix_sem_chave": (t.forma_pagamento is not None
                               and t.forma_pagamento.value in ("PIX", "TED")
