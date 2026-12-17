@@ -239,3 +239,58 @@ def test_com_afastamento_na_ficha_o_arrasto_continua_recusado(sessao_real, pesso
     from app.apps.erp.core.comum.auditoria import ErroValidacao
     with pytest.raises(ErroValidacao, match="Registrar o retorno"):
         svc_pessoas.mover_etapa(sessao_real, pessoa.id, "CONCLUIDO", None)
+
+
+# 17/12/2026 — ele: *"quando a contabilidade der o ok, ele vai automaticamente
+# para concluído? A SDP ela é concluída automaticamente?"*
+
+def _comunicado_do_retorno(s, pessoa, sol_id=None) -> int:
+    return s.execute(text("""
+        INSERT INTO dp_pedidos (numero, template, colaborador_id, situacao,
+                                solicitacao_id)
+        VALUES (:n, 'RETORNO_AFASTAMENTO', :c, 'ENVIADO', :s) RETURNING id"""),
+        {"n": "CT-" + uuid.uuid4().hex[:6], "c": pessoa.id,
+         "s": sol_id}).scalar_one()
+
+
+def test_o_ok_da_contabilidade_conclui_o_cadastro_e_a_sdp(sessao_real,
+                                                          afastado_antigo):
+    from app.apps.erp.core import contabilidade as svc_contab
+    p = _pedir_retorno(sessao_real, afastado_antigo, hoje())
+    pedido = _comunicado_do_retorno(sessao_real, afastado_antigo, p["id"])
+    sessao_real.execute(text("UPDATE dp_solicitacoes SET situacao = 'EM_ANDAMENTO' "
+                             "WHERE id = :i"), {"i": p["id"]})
+    # A volta acontece com o comunicado aberto: ponto liberado, fila do DP.
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    svc_pessoas.mover_etapa(sessao_real, afastado_antigo.id, "CONCLUIDO", None)
+    c = sessao_real.get(Colaborador, afastado_antigo.id)
+    assert (c.etapa, c.situacao) == ("NA_CONTABILIDADE", "ATIVO")
+
+    r = svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
+
+    assert r["etapa"] == "CONCLUIDO"
+    assert sessao_real.get(Colaborador, afastado_antigo.id).etapa == "CONCLUIDO"
+    assert svc_sp.ler(sessao_real, p["id"])["situacao"] == "ATENDIDA"
+
+
+def test_outro_pedido_aberto_segura_o_cadastro(sessao_real, afastado_antigo):
+    from app.apps.erp.core import contabilidade as svc_contab
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    pedido = _comunicado_do_retorno(sessao_real, afastado_antigo)
+    _pedido_a_contabilidade(sessao_real, afastado_antigo.id)   # outro assunto
+    svc_pessoas.mover_etapa(sessao_real, afastado_antigo.id, "CONCLUIDO", None)
+
+    svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
+
+    assert sessao_real.get(Colaborador, afastado_antigo.id).etapa == "NA_CONTABILIDADE"
+
+
+def test_comunicado_do_afastamento_com_a_pessoa_afastada_nao_mexe(sessao_real, pessoa):
+    from app.apps.erp.core import contabilidade as svc_contab
+    pedido = sessao_real.execute(text("""
+        INSERT INTO dp_pedidos (numero, template, colaborador_id, situacao)
+        VALUES ('CT-AF0001', 'AFASTAMENTO', :c, 'ENVIADO') RETURNING id"""),
+        {"c": pessoa.id}).scalar_one()
+    svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
+    c = sessao_real.get(Colaborador, pessoa.id)
+    assert (c.etapa, c.situacao) == ("AFASTADO", "AFASTADO")

@@ -2735,6 +2735,9 @@ simples retorno?"*
   contabilidade é o pedido em DP › Contabilidade. Quem voltou com pedido em
   aberto fica na etapa "Na contabilidade" (que bate ponto). ⚠️ "Voltou" nunca
   quer dizer "a contabilidade já sabe".
+- **"Quem voltou e ainda espera a contabilidade?"** — quem está em "Na
+  contabilidade" com pedido de afastamento/retorno aberto. Concluído o
+  pedido, a pessoa vai sozinha para "Concluído" e a SDP vira Atendida.
 - **"Quem está em Afastado sem afastamento registrado?"** — os que vieram do
   sistema antigo (e do lote de 10/12): etapa Afastado, sem tipo nem data. A
   volta deles não confere ASO, porque não há tipo que diga se ele é devido.

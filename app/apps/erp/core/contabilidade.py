@@ -1544,6 +1544,29 @@ def concluir(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
                 _evento(s, pedido_id, "AVISO",
                         f"pedido concluído, mas a etapa não mudou: {e}",
                         {}, usuario, pelo_agente)
+    # ⚑ A VOLTA DO AFASTAMENTO FECHA O CADASTRO QUANDO A CONTABILIDADE
+    # RESPONDE (17/12/2026). Ele: *"quando a contabilidade der o ok, ele vai
+    # automaticamente para concluído?"* Não ia: quem voltou com pedido aberto
+    # fica em "Na contabilidade" (regra de 12/12), e nenhum dos dois modelos
+    # (afastamento, retorno) movia a etapa — a pessoa ficava para sempre na
+    # fila do DP. Agora, concluído o último pedido aberto dela, vai para
+    # "Concluído". Só quem está ATIVO e sem afastamento em curso: o
+    # comunicado do afastamento concluído com a pessoa ainda afastada não
+    # mexe em nada. E pedido de outro assunto ainda aberto (a assinatura da
+    # carteira, por exemplo) segura — aí quem fecha é o pedido dele.
+    if not moveu and p["template"] in ("AFASTAMENTO", "RETORNO_AFASTAMENTO") \
+            and p.get("colaborador_id"):
+        from app.apps.erp.core.cadastros import afastamentos as svc_afast
+        c = s.get(Colaborador, p["colaborador_id"])
+        if c is not None and (c.etapa or "").upper() == "NA_CONTABILIDADE" \
+                and (c.situacao or "").upper() == "ATIVO" \
+                and svc_afast.aberto(s, c.id) is None \
+                and svc_afast.destino_da_volta(s, c.id) == "CONCLUIDO":
+            svc_pessoas.mover_etapa(
+                s, c.id, "CONCLUIDO", usuario, automatico=True,
+                motivo=f"a contabilidade respondeu o pedido {p['numero']} "
+                       "(volta do afastamento)")
+            moveu = "CONCLUIDO"
     registrar_evento(s, "dp_pedido", pedido_id, "CONCLUIDO",
                      {"numero": p["numero"], "etapa": moveu},
                      usuario.id if usuario else None)

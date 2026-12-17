@@ -604,6 +604,18 @@ registro não há exame a conferir, porque não se sabe o tipo nem a duração.
 **Testado:** 5 casos novos em `tests/test_retorno_pelo_pedido_banco.py`
 (banco de verdade) e a suíte da área, RC=0.
 
+**A segunda metade, no mesmo dia** — ele: *"quando a contabilidade der o ok,
+ele vai automaticamente para concluído? A SDP ela é concluída
+automaticamente?"* A SDP **já fechava** sozinha (vira Atendida quando o pedido
+à contabilidade é concluído, `contabil_processo.fechar_pelo_pedido`). O
+cadastro **não**: os modelos "Afastamento" e "Retorno de afastamento" não
+movem etapa, e a pessoa ficava para sempre em "Na contabilidade", ocupando a
+fila do DP. Agora, ao concluir um desses pedidos, quem está ATIVO, em "Na
+contabilidade", sem afastamento em curso e sem outro pedido aberto vai para
+**"Concluído"** (`contabilidade.concluir`). Outro pedido aberto (a assinatura
+da carteira, por exemplo) segura — quem fecha é ele. Mais 3 casos no mesmo
+arquivo de teste.
+
 **Arquivos compartilhados mexidos:** nenhum (`pessoas.py`, `afastamentos.py`,
 `pessoal_solicitacoes.py`). **Sem migração de banco.**
 
