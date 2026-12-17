@@ -2732,12 +2732,15 @@ simples retorno?"*
 - **"O fulano voltou e o ponto está liberado, mas a contabilidade já
   respondeu?"** — são duas perguntas, e desde 17/12/2026 têm respostas
   separadas: o ponto libera com a volta registrada; a resposta da
-  contabilidade é o pedido em DP › Contabilidade. Quem voltou com pedido em
-  aberto fica na etapa "Na contabilidade" (que bate ponto). ⚠️ "Voltou" nunca
+  contabilidade é a SDP de retorno (Em andamento até ela responder). O
+  cartão vai a "Concluído" na volta (decisão de 17/12). ⚠️ "Concluído" nunca
   quer dizer "a contabilidade já sabe".
-- **"Quem voltou e ainda espera a contabilidade?"** — quem está em "Na
-  contabilidade" com pedido de afastamento/retorno aberto. Concluído o
-  pedido, a pessoa vai sozinha para "Concluído" e a SDP vira Atendida.
+- **"Quem voltou e ainda espera a contabilidade?"** — as SDPs de retorno Em
+  andamento. Concluído o pedido à contabilidade, a SDP vira Atendida.
+- **"Quando a contabilidade vai ser cobrada pela rescisão do fulano?"** — no
+  último dia trabalhado (a 1ª), e de 5 em 5 dias depois, até 3; antes do
+  último dia, nunca. ⚠️ "Último dia" é o último TRABALHADO, não a data de
+  saída do aviso.
 - **"Quem está em Afastado sem afastamento registrado?"** — os que vieram do
   sistema antigo (e do lote de 10/12): etapa Afastado, sem tipo nem data. A
   volta deles não confere ASO, porque não há tipo que diga se ele é devido.

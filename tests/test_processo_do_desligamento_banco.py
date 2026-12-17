@@ -1182,7 +1182,14 @@ def test_o_agente_nao_cobra_a_rescisao_antes_de_as_faltas_irem(mundo, monkeypatc
     r = proc.pedir_faltas(s, _ler(mundo, sid), {"faltas": "0"}, mundo["dp"])
     s.execute(text("UPDATE dp_pedidos SET situacao = 'CONCLUIDO' WHERE id = :i"),
               {"i": r["pedido_id"]})
+    # ⚑ 17/12/2026 — e mesmo com as faltas mandadas, a rescisão só se cobra
+    # a partir do último dia trabalhado (`contabilidade.rescisao_a_cobrar`).
     agente_dp.rodar_cobranca(s, None, hoje=dia)
+    assert ped["id"] not in cobrados
+    ultimo = svc_ct.ultimo_dia_da_rescisao(s, ped["id"])
+    while ultimo.weekday() >= 5:
+        ultimo += dt.timedelta(days=1)
+    agente_dp.rodar_cobranca(s, None, hoje=ultimo)
     assert ped["id"] in cobrados
 
 

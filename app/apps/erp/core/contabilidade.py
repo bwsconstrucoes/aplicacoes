@@ -1093,6 +1093,87 @@ def prazo_do_envio(p: dict[str, Any], regra: dict[str, Any]) -> date:
     return dias_uteis_depois(date.today(), regra["prazo"])
 
 
+# ---------------------------------------------------------------------------
+# ⚑ A RESCISÃO SE COBRA A PARTIR DO ÚLTIMO DIA TRABALHADO (17/12/2026).
+#
+# Ele: *"um colaborador entrou de aviso dia 25/11. A data de saída vai ser
+# 06/01 e o último dia trabalhado é 25/12. Hoje é 17 e ele sequer terminou o
+# aviso e a contabilidade já foi cobrada 2 vezes pela documentação rescisória.
+# A primeira cobrança a gente quer que seja no último dia trabalhado (…) se a
+# gente cobrar antes, o colaborador vai ter quinzena nesse intervalo onde ele
+# está cumprindo o aviso, e vai misturar."* E depois: *"a segunda depois de 5
+# dias (…) até ser recebida essa documentação."*
+#
+# Por que a regra de 10/12 não bastou: ela pôs o PRAZO do envio no último dia,
+# mas (1) pedido enviado antes dela ficou com o prazo antigo; (2) cada
+# cobrança e cada resposta nossa recomeçavam o prazo em dias úteis, sem olhar
+# o último dia. A régua agora é a DATA, não o prazo gravado:
+#   · antes do último dia, a rescisão não se cobra — nunca;
+#   · no último dia, a 1ª cobrança (que avisa que ele trabalhou o último dia);
+#   · depois, de 5 em 5 dias, até o teto do modelo, e aí escala.
+# Cobrança feita antes do último dia (a régua velha) não conta no teto.
+# ---------------------------------------------------------------------------
+TEMPLATES_DA_RESCISAO = ("DESLIGAMENTO", "DESLIGAMENTO_FALTAS")
+INTERVALO_DA_RESCISAO_DIAS = 5
+
+
+def ultimo_dia_da_rescisao(s: Session, pedido_id: int) -> Optional[date]:
+    """O último dia trabalhado (ou a saída, sem ele) do desligamento deste
+    pedido: o do pedido, senão o da solicitação. None se não é rescisão."""
+    from app.apps.erp.core import desligamento_processo as proc
+    l = s.execute(text("""
+        SELECT p.template, p.dados AS dp, sol.dados AS ds
+          FROM dp_pedidos p LEFT JOIN dp_solicitacoes sol ON sol.id = p.solicitacao_id
+         WHERE p.id = :i"""), {"i": pedido_id}).mappings().first()
+    if not l or l["template"] not in TEMPLATES_DA_RESCISAO:
+        return None
+    return proc._limite(l["dp"] or {}) or proc._limite(l["ds"] or {})
+
+
+def _cobrado_antes_do_ultimo_dia(s: Session, pedido_id: int,
+                                 ultimo: date) -> bool:
+    em = s.execute(text("SELECT cobrado_em FROM dp_pedidos WHERE id = :i"),
+                   {"i": pedido_id}).scalar()
+    return em is None or em.date() < ultimo
+
+
+def alinhar_prazo_da_rescisao(s: Session, pedido_id: int,
+                              hoje: Optional[date] = None) -> bool:
+    """O pedido de rescisão gravado com prazo ANTES do último dia (a régua
+    velha) passa a vencer no último dia — a tela e os alertas da fila leem o
+    prazo, e mostravam "contabilidade atrasada" de quem ainda cumpre aviso."""
+    hoje = hoje or date.today()
+    ultimo = ultimo_dia_da_rescisao(s, pedido_id)
+    if ultimo is None or hoje >= ultimo:
+        return False
+    r = s.execute(text("""
+        UPDATE dp_pedidos SET prazo = :u, atualizado_em = now()
+         WHERE id = :i AND situacao = ANY(:esp)
+           AND (prazo IS NULL OR prazo < :u)"""),
+        {"u": ultimo, "i": pedido_id, "esp": list(ESPERANDO)})
+    return bool(r.rowcount)
+
+
+def rescisao_a_cobrar(s: Session, p: dict[str, Any],
+                      hoje: Optional[date] = None) -> Optional[bool]:
+    """Esta rescisão deve ser cobrada hoje? None quando o pedido não é rescisão
+    ou não tem último dia — aí vale a régua comum (o prazo vencido)."""
+    hoje = hoje or date.today()
+    if p.get("template") not in TEMPLATES_DA_RESCISAO \
+            or p.get("situacao") not in ESPERANDO:
+        return None
+    ultimo = ultimo_dia_da_rescisao(s, int(p["id"]))
+    if ultimo is None:
+        return None
+    if hoje < ultimo:
+        return False
+    if _cobrado_antes_do_ultimo_dia(s, int(p["id"]), ultimo):
+        return True              # a 1ª cobrança "de verdade": no último dia
+    prazo = p.get("prazo")
+    prazo = date.fromisoformat(str(prazo)[:10]) if prazo else None
+    return prazo is None or prazo <= hoje
+
+
 def reenviar(s: Session, pedido_id: int, usuario: Optional[Usuario]) -> dict[str, Any]:
     """O MESMO e-mail, de novo (23/11/2026). Ele: *"se de repente eu precisar
     reenviar o e-mail, eu não tenho essa opção."* Mesmo texto, mesmos anexos,
@@ -1196,6 +1277,18 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
             f"O pedido {p['numero']} não está esperando retorno "
             f"(está {p['situacao'].lower()}).")
     regra = TEMPLATES[p["template"]]
+    ultimo = ultimo_dia_da_rescisao(s, pedido_id)
+    if ultimo is not None and p["cobrancas"] \
+            and _cobrado_antes_do_ultimo_dia(s, pedido_id, ultimo) \
+            and date.today() >= ultimo:
+        # As cobranças da régua velha (antes do último dia) não contam no teto.
+        s.execute(text("UPDATE dp_pedidos SET cobrancas = 0 WHERE id = :i"),
+                  {"i": pedido_id})
+        _evento(s, pedido_id, "AVISO",
+                f"{p['cobrancas']} cobrança(s) feita(s) antes do último dia "
+                "trabalhado não contam — a contagem recomeça hoje",
+                {}, usuario, pelo_agente)
+        p = {**p, "cobrancas": 0}
     if p["cobrancas"] >= regra["cobrancas"]:
         s.execute(text("UPDATE dp_pedidos SET escalado_em = now(), "
                        "atualizado_em = now() WHERE id = :id"), {"id": pedido_id})
@@ -1219,7 +1312,21 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
             "Não há conta de e-mail para cobrar. Configure o e-mail do DP em "
             "Pessoal › Contabilidade.")
     vez = p["cobrancas"] + 1
-    corpo = (
+    if ultimo is not None and vez == 1:
+        # A 1ª da rescisão não é "reiteramos": é o aviso de que o último dia
+        # chegou e o prazo de pagamento começou a correr.
+        corpo = (
+            f"Prezados,\n\n"
+            f"Informamos que {ultimo:%d/%m/%Y} foi o último dia trabalhado de "
+            f"{p.get('colaborador_nome') or 'o colaborador'} (pedido "
+            f"{p['marca']}). A partir desta data corre o prazo legal de 10 dias "
+            f"para o pagamento da rescisão (CLT, art. 477, § 6º).\n\n"
+            f"Solicitamos a documentação rescisória "
+            f"({_rotulo_documento(s, regra['espera'])}).\n\n"
+            f"Segue abaixo o pedido original.\n\n"
+            f"{'=' * 50}\n{p['corpo']}")
+    else:
+        corpo = (
         f"Prezados,\n\n"
         f"Reiteramos o pedido {p['marca']} — {regra['nome']} — enviado "
         f"em {p['criado_em'][8:10]}/{p['criado_em'][5:7]}/{p['criado_em'][0:4]}, "
@@ -1243,7 +1350,9 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
                 f"cobrança não saiu: {registro.erro}", {}, usuario, pelo_agente)
         s.flush()
         return {"cobrou": False, "erro": registro.erro}
-    proximo = dias_uteis_depois(date.today(), regra["intervalo"])
+    proximo = (date.today() + timedelta(days=INTERVALO_DA_RESCISAO_DIAS)
+               if ultimo is not None
+               else dias_uteis_depois(date.today(), regra["intervalo"]))
     s.execute(text("""
         UPDATE dp_pedidos SET situacao = 'COBRADO', cobrancas = cobrancas + 1,
                cobrado_em = now(), prazo = :prazo, atualizado_em = now()
@@ -1315,6 +1424,10 @@ def responder(s: Session, pedido_id: int, entrada_id: int, texto_: str,
         return {"enviado": False, "erro": registro.erro}
     regra = TEMPLATES[p["template"]]
     prazo = dias_uteis_depois(date.today(), max(1, regra["prazo"]))
+    # A rescisão não volta a vencer antes do último dia trabalhado (17/12).
+    ultimo = ultimo_dia_da_rescisao(s, pedido_id)
+    if ultimo is not None and prazo < ultimo:
+        prazo = ultimo
     if p["situacao"] in ESPERANDO:
         s.execute(text("UPDATE dp_pedidos SET prazo = :pz, atualizado_em = now() "
                        "WHERE id = :i"), {"pz": prazo, "i": pedido_id})
@@ -1561,7 +1674,7 @@ def concluir(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
         if c is not None and (c.etapa or "").upper() == "NA_CONTABILIDADE" \
                 and (c.situacao or "").upper() == "ATIVO" \
                 and svc_afast.aberto(s, c.id) is None \
-                and svc_afast.destino_da_volta(s, c.id) == "CONCLUIDO":
+                and not svc_afast.tem_pedido_aberto(s, c.id):
             svc_pessoas.mover_etapa(
                 s, c.id, "CONCLUIDO", usuario, automatico=True,
                 motivo=f"a contabilidade respondeu o pedido {p['numero']} "

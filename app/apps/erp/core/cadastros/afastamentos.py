@@ -469,18 +469,28 @@ def o_que_falta_para_voltar(s: Session, colaborador_id: int,
 # ---------------------------------------------------------------------------
 # Voltar
 # ---------------------------------------------------------------------------
-def destino_da_volta(s: Session, colaborador_id: int) -> str:
-    """A etapa de quem volta: "Na contabilidade" se há pedido à contabilidade
-    em aberto (decisão dele em 12/12/2026), senão "Concluído". As DUAS liberam
-    o ponto — a situação das duas é ATIVO. A contabilidade é informada e
-    responde, mas a resposta dela nunca segura a pessoa fora do trabalho."""
-    tem_pedido = s.execute(text("""
+def tem_pedido_aberto(s: Session, colaborador_id: int) -> bool:
+    """Há pedido à contabilidade em aberto para esta pessoa?"""
+    return s.execute(text("""
         SELECT 1 FROM dp_pedidos
          WHERE colaborador_id = :c
            AND situacao IN ('RASCUNHO', 'ENVIADO', 'COBRADO', 'RESPONDIDO',
                             'DIVERGENTE')
-         LIMIT 1"""), {"c": colaborador_id}).first()
-    return "NA_CONTABILIDADE" if tem_pedido else "CONCLUIDO"
+         LIMIT 1"""), {"c": colaborador_id}).first() is not None
+
+
+def destino_da_volta(s: Session, colaborador_id: int) -> str:
+    """A etapa de quem volta: SEMPRE "Concluído".
+
+    ⚑ DECISÃO DELE EM 17/12/2026, e ela troca a de 12/12 (que deixava em "Na
+    contabilidade" quem tinha pedido aberto): *"o DP informar a data de
+    retorno para gravar no histórico. O card automaticamente vai para
+    concluído, mas fica a SDP aguardando o retorno da contabilidade. Só para a
+    contabilidade confirmar que fez a leitura da informação e qualquer ação no
+    eSocial."* O cartão diz se a pessoa TRABALHA; a SDP é que diz se a
+    contabilidade já respondeu. Misturar os dois prendia gente na fila do DP.
+    """
+    return "CONCLUIDO"
 
 
 def voltar_sem_registro(s: Session, colaborador_id: int, volta: dt.date,
@@ -499,8 +509,8 @@ def voltar_sem_registro(s: Session, colaborador_id: int, volta: dt.date,
     registro da carteira e a resposta da contabilidade. Resultado: a pessoa na
     obra, o ponto recusando, à espera de um papel que não tem a ver com a volta.
 
-    Aqui a volta acontece: a etapa vai para `destino_da_volta` (o ponto libera
-    nas duas) e o pedido segue na fila para comunicar a contabilidade. Não há
+    Aqui a volta acontece: a etapa vai para `destino_da_volta` (Concluído) e
+    o pedido segue na fila para comunicar a contabilidade. Não há
     exame a conferir porque não há tipo nem data — é o mesmo que o arrasto do
     quadro já permitia. Devolve a etapa nova, ou None se a pessoa não está
     afastada."""
@@ -513,9 +523,11 @@ def voltar_sem_registro(s: Session, colaborador_id: int, volta: dt.date,
     svc_pessoas.mover_etapa(
         s, c.id, destino, usuario, automatico=True,
         motivo=(f"voltou ao trabalho em {volta:%d/%m/%Y} ({motivo}) — o "
-                "afastamento não estava registrado na ficha"
-                + (" — segue em Contabilidade, há pedido à contabilidade em "
-                   "aberto" if destino == "NA_CONTABILIDADE" else "")))
+                "afastamento não estava registrado na ficha"))
+    # A data da volta fica na trilha da ficha, como a de quem tinha registro.
+    registrar_evento(s, "colaborador", c.id, "AFASTAMENTO_ENCERRADO",
+                     {"tipo": "sem registro", "retorno": volta.isoformat()},
+                     usuario.id if usuario else None)
     s.execute(text("""
         UPDATE dp_solicitacoes SET dados = dados - 'retorno_travado'
          WHERE colaborador_id = :c AND tipo = 'RETORNO_AFASTAMENTO'
@@ -641,13 +653,10 @@ def retornar(s: Session, colaborador_id: int, dados: dict[str, Any],
     # outra, e exigir o registro da CTPS de quem JÁ trabalhava seria cobrar
     # duas vezes o mesmo papel).
     destino = destino_da_volta(s, c.id)
-    tem_pedido = destino == "NA_CONTABILIDADE"
     svc_pessoas.mover_etapa(
         s, c.id, destino, usuario, automatico=True,
         motivo=(f"voltou do afastamento ({t.get('nome', af['tipo'])}) em "
-                f"{volta:%d/%m/%Y}, {situacao['dias']} dias afastada"
-                + (" — segue em Contabilidade, há pedido à contabilidade em "
-                   "aberto" if tem_pedido else "")))
+                f"{volta:%d/%m/%Y}, {situacao['dias']} dias afastada"))
     # A volta aconteceu (por qualquer porta): o alerta de "voltou, mas o ponto
     # está travado" dos pedidos de retorno desta pessoa deixa de ser verdade.
     s.execute(text("""

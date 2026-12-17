@@ -568,6 +568,67 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 17/12/2026 (2) — A rescisão só se cobra a partir do último dia trabalhado
+
+**Ele:** *"entrou de aviso dia 25/11. A data de saída vai ser 06/01 e o
+último dia trabalhado é 25/12. Hoje é 17 e ele sequer terminou o aviso, e a
+contabilidade já foi cobrada 2 vezes pela documentação rescisória. A primeira
+cobrança a gente quer que seja no último dia trabalhado (…) se cobrar antes, o
+colaborador vai ter quinzena nesse intervalo e vai misturar (…) a segunda
+depois de 5 dias."*
+
+**Por que a regra de 10/12 não bastou (lido no código; o pedido real não foi
+aberto):** ela só punha o PRAZO do envio no último dia. Pedido enviado antes
+dela ficou com o prazo velho, e cada resposta nossa à contabilidade recomeçava
+o prazo em dias úteis, sem olhar o último dia. O agente cobra pelo prazo, então
+cobrava no meio do aviso.
+
+**A régua agora é a DATA do último dia** (`contabilidade.rescisao_a_cobrar`;
+vale para a rescisão e para o e-mail das faltas):
+- **antes do último dia, a rescisão não se cobra — nunca**, seja qual for o
+  prazo gravado;
+- **no último dia, a 1ª cobrança**, com texto próprio: "hoje foi o último dia
+  trabalhado de FULANO, corre o prazo de 10 dias para o pagamento (CLT 477
+  §6º), solicitamos a documentação rescisória";
+- depois, **de 5 em 5 dias corridos**, até 3 cobranças; então o agente para e
+  avisa (é hora de ligar);
+- **cobranças feitas antes do último dia não contam** — a conta recomeça;
+- o prazo velho é **alinhado ao último dia** pelo agente, para a fila não
+  mostrar "contabilidade atrasada" de quem ainda cumpre aviso;
+- resposta nossa à contabilidade não faz mais o prazo cair antes do último dia.
+
+**Ponto de atenção que ficou com ele:** 3 cobranças de 5 em 5 dias caem no
+último dia, no 5º e no 10º — a terceira no dia em que vence o prazo de
+pagamento. E o agente não cobra em fim de semana nem sabe de feriado: no caso
+dele, 25/12 é Natal (sexta), e a cobrança sai nesse dia.
+
+**Testado:** `tests/test_cobranca_da_rescisao_banco.py` (5 casos, banco de
+verdade); um caso antigo do processo de desligamento foi ajustado à régua nova.
+
+---
+### 17/12/2026 (3) — Afastamento: o cartão vai a Concluído; quem espera a contabilidade é a SDP
+
+**Ele:** *"o DP informar a data de retorno para gravar no histórico. O card
+automaticamente vai para concluído, mas fica a SDP aguardando o retorno da
+contabilidade. Só para a contabilidade confirmar que fez a leitura da
+informação e qualquer ação no eSocial."* **Troca a decisão de 12/12** (que
+deixava em "Na contabilidade" quem tinha pedido aberto).
+
+- A data do retorno **já existia**: é obrigatória no pedido de retorno (portal
+  e DP) e no "Registrar o retorno" da ficha, e vai para a trilha da ficha
+  ("Voltou do afastamento · volta dd/mm"). O afastado sem registro passou a
+  gravar o mesmo evento.
+- A volta vai **sempre para "Concluído"** (`afastamentos.destino_da_volta`),
+  por qualquer porta: pedido, Atender, ficha, arrasto no quadro.
+- A **SDP de retorno** segue o caminho de sempre: o DP atende (sai o e-mail),
+  ela fica Em andamento e vira **Atendida sozinha** quando o pedido à
+  contabilidade é concluído — pelo agente, se o documento que volta bate com
+  o cadastro e a conferência está em "faz sozinho", ou pelo DP.
+- Quem ficou em "Na contabilidade" pela regra velha sai para "Concluído"
+  quando o pedido de afastamento/retorno for concluído, se não houver outro
+  pedido aberto.
+
+---
 ### 17/12/2026 — A volta do afastamento não espera a contabilidade
 
 **Ele:** *"o retorno de afastamento tá exigindo retorno da contabilidade, mas
@@ -591,9 +652,8 @@ obra com o ponto recusando, à espera da contabilidade.
 - **Arrastar de "Afastado" para "Concluído" não passa mais pela trava de
   concluir.** O cadastro já estava concluído antes do afastamento; voltar
   não é concluir de novo.
-- Em qualquer caminho, vale a regra de 12/12: com pedido à contabilidade em
-  aberto, a pessoa vai para **"Na contabilidade"**; sem pedido, para
-  **"Concluído"**. As duas **liberam o ponto**. O pedido de retorno continua
+- (Substituído no mesmo dia pela entrada "(3)": a volta vai sempre para
+  "Concluído".) As duas etapas **liberam o ponto**. O pedido de retorno continua
   na fila para o DP comunicar à contabilidade e cobrar a resposta.
 
 **O que continua travando, de propósito:** o **ASO de retorno** de quem tem

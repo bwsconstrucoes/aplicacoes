@@ -223,8 +223,8 @@ def test_arrastar_para_concluido_nao_espera_a_contabilidade(sessao_real,
                                 None)
 
     # Sem registro de carteira e com pedido em aberto: antes, recusava.
-    assert c.situacao == "ATIVO"
-    assert c.etapa == "NA_CONTABILIDADE"
+    # Decisão de 17/12: o cartão vai a Concluído; a SDP é que espera.
+    assert (c.etapa, c.situacao) == ("CONCLUIDO", "ATIVO")
 
 
 def test_arrastar_sem_pedido_aberto_vai_a_concluido(sessao_real, afastado_antigo):
@@ -253,35 +253,59 @@ def _comunicado_do_retorno(s, pessoa, sol_id=None) -> int:
          "s": sol_id}).scalar_one()
 
 
-def test_o_ok_da_contabilidade_conclui_o_cadastro_e_a_sdp(sessao_real,
-                                                          afastado_antigo):
+def test_o_cartao_vai_a_concluido_e_a_sdp_espera_a_contabilidade(sessao_real,
+                                                                 afastado_antigo):
     from app.apps.erp.core import contabilidade as svc_contab
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
     p = _pedir_retorno(sessao_real, afastado_antigo, hoje())
     pedido = _comunicado_do_retorno(sessao_real, afastado_antigo, p["id"])
     sessao_real.execute(text("UPDATE dp_solicitacoes SET situacao = 'EM_ANDAMENTO' "
                              "WHERE id = :i"), {"i": p["id"]})
-    # A volta acontece com o comunicado aberto: ponto liberado, fila do DP.
-    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
     svc_pessoas.mover_etapa(sessao_real, afastado_antigo.id, "CONCLUIDO", None)
     c = sessao_real.get(Colaborador, afastado_antigo.id)
-    assert (c.etapa, c.situacao) == ("NA_CONTABILIDADE", "ATIVO")
-
-    r = svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
-
-    assert r["etapa"] == "CONCLUIDO"
-    assert sessao_real.get(Colaborador, afastado_antigo.id).etapa == "CONCLUIDO"
-    assert svc_sp.ler(sessao_real, p["id"])["situacao"] == "ATENDIDA"
-
-
-def test_outro_pedido_aberto_segura_o_cadastro(sessao_real, afastado_antigo):
-    from app.apps.erp.core import contabilidade as svc_contab
-    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
-    pedido = _comunicado_do_retorno(sessao_real, afastado_antigo)
-    _pedido_a_contabilidade(sessao_real, afastado_antigo.id)   # outro assunto
-    svc_pessoas.mover_etapa(sessao_real, afastado_antigo.id, "CONCLUIDO", None)
+    assert (c.etapa, c.situacao) == ("CONCLUIDO", "ATIVO")
+    assert svc_sp.ler(sessao_real, p["id"])["situacao"] == "EM_ANDAMENTO"
 
     svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
 
+    assert svc_sp.ler(sessao_real, p["id"])["situacao"] == "ATENDIDA"
+
+
+def test_a_volta_pelo_pedido_vai_a_concluido_com_a_data_na_trilha(sessao_real,
+                                                                  afastado_antigo):
+    _pedido_a_contabilidade(sessao_real, afastado_antigo.id)
+    p = _pedir_retorno(sessao_real, afastado_antigo, hoje())
+    svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+    assert sessao_real.get(Colaborador, afastado_antigo.id).etapa == "CONCLUIDO"
+    det = sessao_real.execute(text("""
+        SELECT detalhe FROM eventos WHERE entidade_tipo = 'colaborador'
+           AND entidade_id = :c AND acao = 'AFASTAMENTO_ENCERRADO'"""),
+        {"c": afastado_antigo.id}).scalar()
+    assert det["retorno"] == hoje().isoformat()
+
+
+def test_quem_ficou_em_na_contabilidade_sai_com_o_ok(sessao_real, afastado_antigo):
+    """Quem voltou pela regra de 12/12 ficou em "Na contabilidade"."""
+    from app.apps.erp.core import contabilidade as svc_contab
+    pedido = _comunicado_do_retorno(sessao_real, afastado_antigo)
+    sessao_real.execute(text("UPDATE colaboradores SET etapa = 'NA_CONTABILIDADE', "
+                             "situacao = 'ATIVO' WHERE id = :i"),
+                        {"i": afastado_antigo.id})
+    sessao_real.expire_all()
+    r = svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
+    assert r["etapa"] == "CONCLUIDO"
+
+
+def test_outro_pedido_aberto_segura_quem_ficou_em_na_contabilidade(sessao_real,
+                                                                   afastado_antigo):
+    from app.apps.erp.core import contabilidade as svc_contab
+    pedido = _comunicado_do_retorno(sessao_real, afastado_antigo)
+    _pedido_a_contabilidade(sessao_real, afastado_antigo.id)   # outro assunto
+    sessao_real.execute(text("UPDATE colaboradores SET etapa = 'NA_CONTABILIDADE', "
+                             "situacao = 'ATIVO' WHERE id = :i"),
+                        {"i": afastado_antigo.id})
+    sessao_real.expire_all()
+    svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
     assert sessao_real.get(Colaborador, afastado_antigo.id).etapa == "NA_CONTABILIDADE"
 
 

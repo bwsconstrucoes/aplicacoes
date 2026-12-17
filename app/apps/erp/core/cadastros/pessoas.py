@@ -2855,16 +2855,12 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # afastamento em curso (a recusa acima pegaria) — é o afastado que veio
     # do sistema antigo. O cadastro dele já estava concluído antes de afastar;
     # cobrar agora o registro da carteira ou a resposta da contabilidade
-    # deixava a pessoa na obra com o ponto recusando. A volta segue a mesma
-    # regra do `afastamentos.retornar`: com pedido à contabilidade em aberto,
-    # vai para "Na contabilidade" (o ponto libera do mesmo jeito).
+    # deixava a pessoa na obra com o ponto recusando. E a contabilidade não
+    # segura o cartão (decisão dele de 17/12, `afastamentos.destino_da_volta`):
+    # quem espera a resposta dela é a SDP.
     if de == "AFASTADO" and para == "CONCLUIDO" and not (automatico or sem_travas):
-        from app.apps.erp.core.cadastros import afastamentos as svc_afast
-        para = svc_afast.destino_da_volta(s, c.id)
         sem_travas = True
-        motivo = (motivo + " — " if motivo else "") + "voltou do afastamento" + (
-            " (segue em Contabilidade: há pedido à contabilidade em aberto)"
-            if para == "NA_CONTABILIDADE" else "")
+        motivo = (motivo + " — " if motivo else "") + "voltou do afastamento"
     if para == "CONCLUIDO" and not (automatico or sem_travas):
         falta = _o_que_impede_concluir(s, c)
         if falta:
