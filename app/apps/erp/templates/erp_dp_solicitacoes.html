@@ -762,7 +762,9 @@ function blocoDoProcesso(p){
       atualização do banco (Configurações) para marcar os passos.</div>`}
     <table><tbody>${pr.passos.map(x => `<tr>
       <td style="width:28px; text-align:center" title="${escapar(x.estado)}">${ICONE_DO_PASSO[x.estado] || ""}</td>
-      <td><b>${escapar(x.rotulo)}</b><br><small class="desc">${escapar(x.quem)}</small></td>
+      <td><b>${escapar(x.rotulo)}</b>${x.quando
+          ? ` <span class="etiqueta" title="dia em que o passo foi cumprido">${dataBR(x.quando)}</span>` : ""}
+        <br><small class="desc">${escapar(x.quem)}</small></td>
       <td><small>${escapar(x.detalhe)}${x.atrasado ? ` <span class="etiqueta ambar">atrasado</span>` : ""}
         ${(x.analise || []).length ? `<br><b>O agente conferiu:</b>` + x.analise.map(a =>
           `<br>${a.ok === true ? "✔" : a.ok === false ? "⚠️" : "•"} ${escapar(a.texto)}`).join("") : ""}
@@ -1235,6 +1237,11 @@ function mostrarErroDoPedido(msg){
    solicitações (…) precisam trabalhar da mesma forma (…) A gente quer
    velocidade e agilidade."* Vale para TODO pedido à contabilidade que nasce
    de uma solicitação: desligamento, admissão, férias, alteração… #}
+const ROTULO_DO_CAMPO = {nome: "Nome", cpf: "CPF", admissao: "Admissão",
+  data_saida: "Data de saída", cargo: "Cargo", salario: "Salário"};
+const dataOuTexto = v => String(v || "—").split(" ou ").map(x =>
+  /^\d{4}-\d{2}-\d{2}$/.test(x) ? dataBR(x) : x).join(" ou ");
+
 async function verPedidoContabil(id){
   let p;
   try { p = (await api(`/erp/api/dp/pedidos/${id}`)).pedido; }
@@ -1268,6 +1275,17 @@ async function verPedidoContabil(id){
         ${aberto ? `<button class="btn secundario" id="pc-anexar" style="margin-top:6px">Anexar arquivo…</button>` : ""}
       </div>
       ${blocoDoQueVoltou(p)}
+      ${p.situacao === "DIVERGENTE" && (p.divergencias || []).length
+        ? `<div class="aviso erro" style="margin-top:12px"><b>O que não bateu com o cadastro</b>
+            <small class="desc">— o agente leu o documento que voltou e comparou campo a campo</small>
+            <table style="margin-top:6px"><tbody><tr><th>Campo</th><th>No cadastro</th><th>No documento</th></tr>
+            ${p.divergencias.map(d => `<tr><td>${escapar(ROTULO_DO_CAMPO[d.campo] || d.campo)}</td>
+              <td>${escapar(dataOuTexto(d.no_erp))}</td><td>${escapar(dataOuTexto(d.no_documento))}</td></tr>`).join("")}
+            </tbody></table>
+            <small>Se o documento está certo, use <b>Aceitar a divergência</b> com o motivo.
+            Se o cadastro está errado, corrija a ficha e anexe o documento de novo.
+            Se a contabilidade mandou o documento errado (outro papel no lugar do esperado),
+            peça o certo e anexe quando chegar.</small></div>` : ""}
       ${(p.eventos || []).length ? `<div style="margin-top:12px"><b>O que aconteceu com este e-mail</b>
         <small class="desc">— fica guardado no sistema, com de qual conta saiu e para quem</small>
         <div class="tabela-rolagem" style="max-height:180px"><table><tbody>

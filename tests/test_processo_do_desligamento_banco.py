@@ -179,6 +179,10 @@ def test_atender_o_desligamento_de_carteira_abre_o_processo(mundo):
     assert _estado(r, "REGISTRADO") == "FEITO"
     assert _estado(r, "CONTABILIDADE") == "PENDENTE"
     assert not r["processo"]["pode_encerrar"]
+    # ⚑ 17/12/2026 — cada passo cumprido mostra o dia (ele: "o DP analisou e
+    # registrou a saída, mas não tem a data que isso aconteceu").
+    reg = next(p for p in r["processo"]["passos"] if p["codigo"] == "REGISTRADO")
+    assert reg["quando"] == dt.date.today().isoformat()
     # quem não continua não tem o passo da continuidade
     assert not any(p["codigo"] == "CONTINUIDADE" for p in r["processo"]["passos"])
 
@@ -234,6 +238,10 @@ def test_a_cadeia_inteira_ate_encerrar(mundo):
     sol = _ler(mundo, sid)
     assert _estado(sol, "CONTABILIDADE") == "FEITO"
     assert _estado(sol, "DOCUMENTACAO") == "AGUARDANDO"
+    # passo cumprido sem registro do dia (mudado direto no banco): sem data,
+    # e a tela não quebra
+    cont = next(p for p in sol["processo"]["passos"] if p["codigo"] == "CONTABILIDADE")
+    assert cont.get("quando") is None
 
     # a documentação volta
     s.execute(text("UPDATE dp_pedidos SET situacao = 'RESPONDIDO' WHERE id = :i"),

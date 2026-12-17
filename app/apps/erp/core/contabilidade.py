@@ -1509,12 +1509,32 @@ def _comparar(s: Session, p: dict[str, Any], c: Colaborador,
                 return t
         return svc_pessoas._sem_acento(t)
 
+    # ⚑ A DATA DE SAÍDA TEM DUAS DATAS CERTAS (17/12/2026). Ele, sobre um
+    # alerta "voltou diferente do cadastro" que ninguém entendia: *"o aviso
+    # que ela nos mandou (…) está tudo correto."* Com aviso trabalhado, o
+    # documento da contabilidade pode trazer o ÚLTIMO DIA TRABALHADO (o
+    # afastamento) ou a DATA DE SAÍDA projetada pelo aviso — as duas são do
+    # mesmo desligamento. Comparar só com uma acusava diferença no certo.
+    def saidas_validas() -> list[str]:
+        d = p.get("dados") or {}
+        alvo = saiu if (p["template"] == "DESLIGAMENTO" and saiu is not None) else c
+        cands = [getattr(alvo, "demissao", None), getattr(alvo, "ultimo_dia", None),
+                 d.get("data_saida"), d.get("ultimo_dia"), d.get("data_limite")]
+        return [x.isoformat() if hasattr(x, "isoformat") else str(x)[:10]
+                for x in cands if x]
+
     fora = []
     for campo in regra["conferir"]:
         veio = lido.get(campo)
         if veio in (None, ""):
             continue
         aqui = no_erp(campo)
+        if campo == "data_saida":
+            validas = saidas_validas()
+            if any(comparavel(campo, veio) == comparavel(campo, v) for v in validas):
+                continue
+            if validas:
+                aqui = " ou ".join(dict.fromkeys(validas))
         if comparavel(campo, veio) != comparavel(campo, aqui):
             fora.append({"campo": campo,
                          "no_erp": aqui or "—",

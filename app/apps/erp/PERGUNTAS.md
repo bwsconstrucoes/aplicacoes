@@ -2737,6 +2737,12 @@ simples retorno?"*
   quer dizer "a contabilidade já sabe".
 - **"Quem voltou e ainda espera a contabilidade?"** — as SDPs de retorno Em
   andamento. Concluído o pedido à contabilidade, a SDP vira Atendida.
+- **"Em que dia foi cada passo do desligamento do fulano?"** — cada passo
+  cumprido traz o dia (atendimento, envio à contabilidade, volta da
+  documentação, ida à obra, assinatura, pagamento). ⚠️ Passo cumprido sem
+  registro do dia aparece sem data — diga isso, não invente.
+- **"Por que a SDP tal voltou diferente do cadastro?"** — o de/para campo a
+  campo do pedido. ⚠️ Data de saída: o último dia trabalhado também vale.
 - **"Quando a contabilidade vai ser cobrada pela rescisão do fulano?"** — no
   último dia trabalhado (a 1ª), e de 5 em 5 dias depois, até 3; antes do
   último dia, nunca. ⚠️ "Último dia" é o último TRABALHADO, não a data de

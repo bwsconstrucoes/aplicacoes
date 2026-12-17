@@ -98,7 +98,7 @@ def _pedidos_a_contabilidade(s: Session, sol_ids: list[int],
         return {}
     linhas = s.execute(text("""
         SELECT p.id, p.numero, p.solicitacao_id, p.situacao, p.prazo,
-               p.cobrancas, p.escalado_em,
+               p.cobrancas, p.escalado_em, p.divergencias,
                COALESCE(substring(p.assunto from '\\[((SDP|CT)-[0-9]{4,6}(/[0-9]{1,2})?)\\]'),
                         p.numero) AS marca,
                (SELECT e.situacao FROM envios_email e
@@ -111,6 +111,28 @@ def _pedidos_a_contabilidade(s: Session, sol_ids: list[int],
     return {int(l["id"]): dict(l) for l in linhas}
 
 
+ROTULO_DO_CAMPO = {"nome": "nome", "cpf": "CPF", "admissao": "admissão",
+                   "data_saida": "data de saída", "cargo": "cargo",
+                   "salario": "salário"}
+
+
+def _br(v: Any) -> str:
+    t = str(v or "")
+    return " ou ".join(f"{x[8:10]}/{x[5:7]}/{x[0:4]}"
+                       if len(x) == 10 and x[4] == "-" and x[7] == "-" else x
+                       for x in t.split(" ou "))
+
+
+def o_que_divergiu(divergencias: Any) -> str:
+    """'data de saída — no cadastro 06/01/2027, no documento 25/12/2026'."""
+    partes = []
+    for d in divergencias or []:
+        partes.append(f"{ROTULO_DO_CAMPO.get(d.get('campo'), d.get('campo'))} — "
+                      f"no cadastro {_br(d.get('no_erp'))}, "
+                      f"no documento {_br(d.get('no_documento'))}")
+    return "; ".join(partes)
+
+
 def _do_pedido(p: dict[str, Any], hoje: date) -> list[dict]:
     """O que um e-mail à contabilidade em aberto pede de nós."""
     marca = p["marca"] or p["numero"]
@@ -119,8 +141,14 @@ def _do_pedido(p: dict[str, Any], hoje: date) -> list[dict]:
         sai.append(_alerta(CRITICO, f"e-mail {marca} não saiu", True,
                            "abra o pedido e reenvie — a contabilidade não recebeu"))
     if p["situacao"] == "DIVERGENTE":
-        sai.append(_alerta(CRITICO, f"{marca} voltou diferente do cadastro", True,
-                           "resolva a divergência no pedido"))
+        # ⚑ 17/12/2026 — DIZER O QUÊ. Ele: *"SDP número tal voltou diferente
+        # do cadastro. Aí não dá para entender."* O de/para já estava guardado
+        # no pedido; só não aparecia.
+        sai.append(_alerta(CRITICO, f"{marca} voltou diferente do cadastro"
+                           + (": " + o_que_divergiu(p.get("divergencias"))
+                              if p.get("divergencias") else ""), True,
+                           "abra o e-mail na SDP: corrija o cadastro e anexe de "
+                           "novo, ou aceite a diferença com o motivo"))
     elif p["situacao"] == "RESPONDIDO":
         sai.append(_alerta(ATENCAO, f"contabilidade respondeu ({marca}) — conferir",
                            True, "abra, confira o documento e conclua"))

@@ -568,6 +568,36 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 17/12/2026 (4) — A data de cada passo do desligamento, e o "voltou diferente" explicado
+
+**A data em cada passo.** Ele: *"cada ação dessa, nem sempre aparece a data
+(…) o DP analisou e registrou a saída, mas não tem a data que isso
+aconteceu."* Só o passo marcado à mão mostrava data. Agora todo passo
+**cumprido** mostra o dia **ao lado do título**, lido de onde o sistema já
+guarda: o atendimento (registrou a saída), a assinatura do aviso, o envio do
+e-mail à contabilidade (o da rescisão e o das faltas), a volta da
+documentação, a ida para a obra, a assinatura validada, o ASO, o pagamento da
+SP (`desligamento_processo._quando`). Passo sem registro do dia fica sem data,
+sem quebrar a tela. Conferido no navegador.
+
+**O alerta "SDP tal voltou diferente do cadastro".** O de/para campo a campo
+já ficava guardado no pedido, mas **não aparecia em lugar nenhum** — nem no
+alerta, nem no e-mail aberto na SDP. Agora:
+- o alerta diz o quê: *"data de saída — no cadastro 06/01/2027, no documento
+  25/12/2026"* (`dp_alertas.o_que_divergiu`);
+- o e-mail aberto na SDP ganhou o quadro **"O que não bateu com o cadastro"**,
+  com os três caminhos (aceitar com motivo, corrigir a ficha e anexar de novo,
+  pedir o documento certo).
+
+**Provável causa do caso dele (não confirmado — o pedido real não foi
+aberto):** a conferência da rescisão comparava a **data de saída** do
+documento só com a data de saída do cadastro. Com aviso trabalhado, o papel da
+contabilidade pode trazer o **último dia trabalhado** — e aí acusava
+diferença no certo. Agora as duas datas valem (`contabilidade._comparar`).
+⚠️ O pedido que já está marcado como diferente **não se desfaz sozinho**: o DP
+abre, vê o que não bateu e, estando certo, aceita a divergência com o motivo.
+
+---
 ### 17/12/2026 (2) — A rescisão só se cobra a partir do último dia trabalhado
 
 **Ele:** *"entrou de aviso dia 25/11. A data de saída vai ser 06/01 e o

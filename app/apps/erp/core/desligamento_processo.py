@@ -230,6 +230,7 @@ def _devolucao(s: Session, sol: dict[str, Any],
     linha = s.execute(text("""
         SELECT d.id, d.numero, d.situacao, d.prazo, d.cobrancas,
                d.documento_id, d.documento_enviado_id, d.devolvido_em,
+               d.criado_em,
                o.codigo AS obra, doc.anexo_id
           FROM dp_devolucoes d
           LEFT JOIN obras o ON o.id = d.obra_id
@@ -249,7 +250,7 @@ def _devolucao_do_aso(s: Session, sol: dict[str, Any]) -> Optional[dict[str, Any
     if not sol.get("colaborador_id"):
         return None
     linha = s.execute(text("""
-        SELECT d.id, d.numero, d.situacao, d.prazo, doc.anexo_id
+        SELECT d.id, d.numero, d.situacao, d.prazo, d.devolvido_em, doc.anexo_id
           FROM dp_devolucoes d LEFT JOIN documentos doc ON doc.id = d.documento_id
          WHERE d.colaborador_id = :c AND d.documento_esperado = 'ASO'
            AND d.situacao <> 'CANCELADA' AND d.criado_em >= :desde
@@ -361,6 +362,7 @@ def _passo_do_aviso(s: Session, sol: dict[str, Any], forma: str,
                      "prazo": str(t["prazo"]) if t.get("prazo") else None}
     if termos.concluido(t):
         item["estado"] = "FEITO"
+        item["quando"] = _dia(t.get("assinado_em"))
         item["detalhe"] = (f"{t['numero']}: "
                            + termos.FORMA_ROTULOS.get(t.get("forma") or "", "assinado")
                            + (f" em {t['assinado_em']:%d/%m/%Y}" if t.get("assinado_em") else ""))
@@ -827,6 +829,62 @@ def aviso_assinado(s: Session, solicitacao_id: int) -> str:
             + (f", em {quando:%d/%m/%Y}" if quando else ""))
 
 
+def _dia(v: Any) -> Optional[str]:
+    """Data (ou data e hora) → 'aaaa-mm-dd'; vazio → None."""
+    if not v:
+        return None
+    if isinstance(v, str):
+        return v[:10]
+    return (v.date() if hasattr(v, "date") and callable(v.date) else v).isoformat()[:10]
+
+
+def _quando(s: Session, sol: dict[str, Any], cod: str, m: Optional[dict],
+            pedido: Optional[dict], dev: Optional[dict]) -> Optional[str]:
+    """⚑ A DATA DE CADA PASSO (17/12/2026). Ele: *"cada ação dessa, nem sempre
+    aparece a data (…) o DP analisou e registrou a saída, mas não tem a data
+    que isso aconteceu."* O dia em que o passo foi CUMPRIDO, lido de onde o
+    sistema já guarda: o atendimento, o envio do e-mail, a volta do documento,
+    o pagamento. None quando não há registro (o passo marcado pelo sistema
+    antes de existir a data)."""
+    try:
+        with s.begin_nested():     # consulta que falhe não envenena a transação
+            return _quando_bruto(s, sol, cod, m, pedido, dev)
+    except Exception:                                    # noqa: BLE001 — a data é enfeite, nunca derruba a tela
+        logger.warning("ERP/DP: não consegui a data do passo %s", cod, exc_info=True)
+        return None
+
+
+def _quando_bruto(s: Session, sol: dict[str, Any], cod: str, m: Optional[dict],
+                  pedido: Optional[dict], dev: Optional[dict]) -> Optional[str]:
+    if cod == "REGISTRADO":
+        return _dia(s.execute(text(
+            "SELECT atendido_em FROM dp_solicitacoes WHERE id = :i"),
+            {"i": sol["id"]}).scalar())
+    if cod in ("CONTABILIDADE", "FALTAS") and pedido:
+        alvo = pedido["id"]
+        if cod == "FALTAS":
+            comp = _complemento_das_faltas(s, int(sol["id"]))
+            alvo = comp["id"] if comp else pedido["id"]
+        return _dia(s.execute(text("""
+            SELECT min(criado_em) FROM dp_pedido_eventos
+             WHERE pedido_id = :p AND tipo = 'ENVIADO'"""), {"p": alvo}).scalar())
+    if cod == "DOCUMENTACAO" and pedido:
+        return _dia(pedido.get("respondido_em"))
+    if cod == "ENCAMINHADA" and dev:
+        return _dia(dev.get("criado_em"))
+    if cod == "ASSINADA":
+        return _dia((m or {}).get("feito_em") or (dev or {}).get("devolvido_em"))
+    if cod == "ASO_DEMISSIONAL":
+        aso = _devolucao_do_aso(s, sol)
+        return _dia((aso or {}).get("devolvido_em"))
+    if cod in ("RESCISAO_PAGA", "MULTA_PAGA") and m and m.get("titulo_id"):
+        return _dia(s.execute(text("""
+            SELECT max(pg.data_pagamento) FROM pagamentos pg
+              JOIN parcelas pa ON pa.id = pg.parcela_id
+             WHERE pa.titulo_id = :t"""), {"t": m["titulo_id"]}).scalar())
+    return _dia((m or {}).get("feito_em"))
+
+
 def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
     """Os passos deste desligamento, cada um com estado e o que fazer.
 
@@ -872,6 +930,7 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
             externa = (m.get("detalhe") or {}) if m["situacao"] == "FEITO" else {}
             if externa.get("externa"):
                 item["detalhe"] = f"SP {externa.get('numero_sp')} (lançada fora do ERP)"
+            item["quando"] = _dia(m.get("feito_em"))
             saida.append(item)
             continue
 
@@ -1033,6 +1092,8 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
                 item["detalhe"] = SEM_MULTA[forma]
             else:
                 item["detalhe"] = "lance a SP e informe o número aqui"
+        if item["estado"] == "FEITO" and not item.get("quando"):
+            item["quando"] = _quando(s, sol, cod, m, pedido, dev)
         saida.append(item)
 
     # O passo OPCIONAL não conta para o "falta" nem para encerrar.
