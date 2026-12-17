@@ -1020,8 +1020,10 @@ function ligarBotoesDoProcesso(p){
     const ja = x.convocacao || {};
     const r = await perguntar({titulo: x.rotulo || "Convocação",
       aviso: "Registre a convocação como ela foi feita. A data pode ser do passado. "
-           + "O comprovante (o recibo dos Correios, a foto do AR, o print da mensagem) "
-           + "fica guardado no cadastro da pessoa e vai anexo ao e-mail da rescisão.",
+           + (x.dispensavel ? "O print da mensagem é opcional. "
+                            : "O comprovante dos Correios é obrigatório; quando o AR voltar, "
+                              + "use \"corrigir / anexar o AR\" na mesma linha. ")
+           + "O arquivo fica guardado no cadastro da pessoa e vai anexo ao e-mail da rescisão.",
       textoOk: "Registrar",
       campos: [
         {nome: "data", rotulo: "Enviada em", tipo: "date", obrigatorio: true, largura: 2,
@@ -1036,9 +1038,10 @@ function ligarBotoesDoProcesso(p){
          largura: 3, valor: ja.prazo_retorno || ""},
         {nome: "observacao", rotulo: "Observação (opcional)", tipo: "textarea",
          largura: 6, linhas: 2, valor: x.observacao || ""},
-        {nome: "arquivo", rotulo: ja.anexo_id ? "Trocar o comprovante (opcional)"
-                                             : "Comprovante (opcional, foto ou PDF)",
-         tipo: "arquivo", largura: 6}]});
+        {nome: "arquivo", rotulo: ja.anexo_id ? "Trocar o comprovante (opcional — o anexado continua valendo)"
+                                 : x.dispensavel ? "Print da mensagem (opcional, foto ou PDF)"
+                                 : "Comprovante dos Correios — recibo ou AR (obrigatório, foto ou PDF)",
+         tipo: "arquivo", largura: 6, obrigatorio: !ja.anexo_id && !x.dispensavel}]});
     if (!r) return;
     const fd = new FormData();
     fd.append("passo", x.codigo); fd.append("acao", "registrar");

@@ -66,11 +66,14 @@ def _abrir(mundo, **extra):
         mundo["obra_user"])
 
 
-def _convocar(mundo, sid, passo, dias_atras, meio, **extra):
+RECIBO = (b"%PDF-1.4 recibo dos correios", "recibo.pdf")
+
+
+def _convocar(mundo, sid, passo, dias_atras, meio, *, arquivo=RECIBO, **extra):
     return proc.registrar_convocacao(
         mundo["s"], svc.ler(mundo["s"], sid),
         {"passo": passo, "data": (HOJE - dt.timedelta(days=dias_atras)).strftime("%d/%m/%Y"),
-         "meio": meio, **extra}, mundo["dp"])
+         "meio": meio, **extra}, mundo["dp"], arquivo=arquivo)
 
 
 def _passo(sol, cod):
@@ -141,7 +144,7 @@ def test_as_regras_da_convocacao(mundo):
     proc.registrar_convocacao(mundo["s"], svc.ler(mundo["s"], sid),
                               {"passo": "CONVOCACAO_2", "meio": "CARTA_AR",
                                "data": (HOJE - dt.timedelta(days=10)).strftime("%d/%m/%y")},
-                              mundo["dp"])
+                              mundo["dp"], arquivo=RECIBO)
     sol = svc.ler(mundo["s"], sid)
     assert _passo(sol, "CONVOCACAO_2")["quando"] == (HOJE - dt.timedelta(days=10)).isoformat()
 
@@ -190,7 +193,7 @@ def test_o_processo_inteiro_com_o_comprovante_no_arquivo_e_no_email(mundo):
     assert "Convocações feitas" in linha["corpo"]
     assert "AB123456789BR" in linha["corpo"]
     assert "Justa causa por abandono de emprego" in linha["corpo"]
-    assert len(svc_ct.anexos_extras({"dados": linha["dados"]})) == 1
+    assert len(svc_ct.anexos_extras({"dados": linha["dados"]})) == 2  # os dois recibos
     # a rescisão do abandono conta da saída, não do dia em que a pessoa sumiu
     assert svc_ct.ultimo_dia_da_rescisao(s, pid) == HOJE
 
@@ -208,3 +211,20 @@ def test_desfazer_a_convocacao(mundo):
     proc.registrar_convocacao(mundo["s"], svc.ler(mundo["s"], sid),
                               {"passo": "CONVOCACAO_1", "acao": "desfazer"}, mundo["dp"])
     assert _passo(svc.ler(mundo["s"], sid), "CONVOCACAO_1")["estado"] == "PENDENTE"
+
+
+def test_o_comprovante_dos_correios_e_obrigatorio_e_o_print_nao(mundo):
+    """17/12/2026, ele: obrigatório o comprovante do 1º e do 2º telegrama; o
+    print do WhatsApp ou e-mail, opcional."""
+    sid = _abrir(mundo)["id"]
+    with pytest.raises(ErroValidacao, match="comprovante dos Correios"):
+        _convocar(mundo, sid, "CONVOCACAO_1", 20, "TELEGRAMA", arquivo=None)
+    _convocar(mundo, sid, "CONVOCACAO_1", 20, "TELEGRAMA")
+    # corrigir depois (o AR voltou) sem mandar arquivo de novo: o anexado vale
+    _convocar(mundo, sid, "CONVOCACAO_1", 20, "TELEGRAMA", arquivo=None,
+              resultado="ENTREGUE")
+    passo = _passo(svc.ler(mundo["s"], sid), "CONVOCACAO_1")
+    assert passo["anexo_id"] and "entregue" in passo["detalhe"].lower()
+    # a digital passa sem print
+    _convocar(mundo, sid, "CONVOCACAO_DIGITAL", 15, "WHATSAPP", arquivo=None)
+    assert _passo(svc.ler(mundo["s"], sid), "CONVOCACAO_DIGITAL")["estado"] == "FEITO"

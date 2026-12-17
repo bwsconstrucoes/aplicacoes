@@ -1155,7 +1155,8 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
 #   · o DP registra cada convocação — a data pode ser do passado, porque o
 #     procedimento pode ter começado fora do sistema;
 #   · ATENDER (aplicar a justa causa) exige as duas convocações pelos
-#     Correios. A digital pode ser dispensada com motivo (sem telefone nem
+#     Correios, cada uma COM o comprovante anexado (o print da digital é
+#     opcional). A digital pode ser dispensada com motivo (sem telefone nem
 #     e-mail). As dos Correios, não: sem elas não há prova;
 #   · se a pessoa responder e voltar, o pedido se cancela, como qualquer outro.
 # ---------------------------------------------------------------------------
@@ -1436,6 +1437,16 @@ def registrar_convocacao(s: Session, sol: dict[str, Any], dados: dict[str, Any],
         detalhe["anexo_id"] = doc.anexo_id
         detalhe["documento_id"] = doc.id
         detalhe["nome_arquivo"] = nome or "convocacao"
+    # ⚑ 17/12/2026 — O COMPROVANTE DOS CORREIOS É OBRIGATÓRIO. Ele: *"o
+    # comprovante a gente sempre vai ter, então ele tem que ser arquivado (…)
+    # pode colocar como obrigatório esse comprovante do primeiro telegrama, do
+    # segundo (…) os prints das mensagens de WhatsApp (…) não precisa ser
+    # obrigatório."* Registro sem papel vale pouco se a justa causa for
+    # contestada. Ao corrigir (o AR que voltou depois), o já anexado vale.
+    if passo in CONVOCACOES_DOS_CORREIOS and not detalhe.get("documento_id"):
+        raise ErroValidacao(
+            "Anexe o comprovante dos Correios (o recibo do telegrama ou da carta, "
+            "ou o AR) — sem ele a convocação não vale como prova.")
     _gravar(s, sol["id"], passo, "FEITO", usuario, observacao=obs, detalhe=detalhe)
     _evento(s, sol["id"], "CONVOCAÇÃO_REGISTRADA",
             {"passo": meta["rotulo"], "data": quando.isoformat(),

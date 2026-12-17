@@ -605,6 +605,15 @@ assinatura, rescisão paga). O que muda é a forma e o começo do processo.
 - **"A pessoa respondeu"** é um resultado possível: a linha ganha o alerta
   "cancele este pedido se ela vai voltar".
 
+**O comprovante dos Correios é OBRIGATÓRIO** (decisão dele, no mesmo dia: *"o
+comprovante a gente sempre vai ter, então ele tem que ser arquivado (…) pode
+colocar como obrigatório esse comprovante do primeiro telegrama, do segundo
+(…) os prints das mensagens de WhatsApp (…) não precisa ser obrigatório"*).
+Sem o recibo ou o AR anexado, a convocação dos Correios não se registra; ao
+corrigir depois (o AR que volta), o anexo já guardado vale. O print da digital
+é opcional. O sistema não confirma o envio sozinho — confiaria só no que o DP
+digita; a prova é o papel.
+
 **Escolhas feitas sem perguntar (trocáveis):** quem registra as convocações é o
 DP (a obra abre o pedido, não registra telegrama); os 30 dias são alerta, não
 trava; a 2ª convocação não pode ser anterior à 1ª nem nenhuma anterior ao
