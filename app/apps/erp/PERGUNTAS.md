@@ -4018,6 +4018,23 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O abandono de emprego (17/12/2026)
+
+- "Quem está em processo de abandono?" — SDPs de desligamento com forma
+  `ABANDONO` ainda abertas ou em andamento.
+- "Já mandamos o segundo telegrama de Fulano?" — passo "2ª convocação pelos
+  Correios": data, meio, rastreio e resultado ficam no passo.
+- "Qual o código de rastreio do telegrama de Fulano?" — o `rastreio` da
+  convocação. ⚠ Pode ser o número ou o e-mail usado, na digital.
+- "Há quantos dias Fulano não aparece?" — hoje menos o "último dia em que
+  trabalhou" do pedido. ⚠ "não aparece" é o que a OBRA informou, não o ponto.
+- "Por que não consigo atender o abandono de Fulano?" — faltam as duas
+  convocações pelos Correios (a digital pode ser dispensada com motivo).
+- "Fulano respondeu à convocação?" — o resultado "A pessoa respondeu".
+- Ainda NÃO responde: "o AR do telegrama já voltou?" (o sistema só sabe se o DP
+  registrou); "qual convocação está com o prazo vencido?" (o prazo fica
+  guardado, mas ninguém cruza ainda).
+
 ## O desligamento em duas etapas (10/12/2026)
 
 - "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do

@@ -568,6 +568,63 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 17/12/2026 (6) — O abandono de emprego dentro da SDP de desligamento
+
+**O pedido.** Ele: *"nós fizemos aqui um procedimento atual de desligamento de
+colaborador por abandono. E o trâmite é a gente comunicar via Telegrama ou
+carta (…) via Correios, com aviso com AR. 2 vezes. E enviar e-mail ou WhatsApp
+(…) Nós demos início ao procedimento, mas fora do sistema. E eu quero que isso
+fique registrado (…) para entrar dentro das SDPs também."*
+
+**O que foi feito — uma forma nova, não um tipo novo de pedido.** O abandono é
+um desligamento: mesma SDP, mesma cadeia (contabilidade, documentação,
+assinatura, rescisão paga). O que muda é a forma e o começo do processo.
+
+- **Forma "Justa causa por abandono de emprego"** (código `ABANDONO`) na lista
+  do portal e do DP. Ela esconde o aviso prévio e EXIGE o "último dia em que
+  trabalhou" (é dele que se contam os dias de ausência).
+- **Três passos novos, ANTES do registro da saída:** 1ª convocação pelos
+  Correios, 2ª convocação pelos Correios, convocação por WhatsApp ou e-mail.
+  Cada uma guarda data (pode ser do passado — o procedimento pode ter começado
+  fora), meio, rastreio/AR, resultado, prazo dado para voltar, observação e o
+  comprovante (vai para o Arquivo da pessoa e ANEXO ao e-mail da rescisão).
+  Aparecem desde a abertura do pedido, não só depois de atender.
+- **A trava:** atender (aplicar a justa causa) exige as duas dos Correios. A
+  digital pode ser dispensada com motivo (sem telefone nem e-mail); as dos
+  Correios, não — são a prova se a pessoa for à Justiça.
+- **O aviso prévio** do processo fica "não se aplica"; a **multa do FGTS**
+  também ("justa causa não gera multa").
+- **O agente confere:** dias de ausência (alerta abaixo de 30 — a convenção dos
+  tribunais, Súmula 32 do TST por analogia; não é trava), as convocações que
+  faltam, e lembra o que a justa causa paga e não paga.
+- **No atendimento**, o último dia sugerido é o que a obra informou; a saída
+  sugerida é hoje (a data da justa causa).
+- **A rescisão conta da SAÍDA**, não do último dia: no abandono o último dia é
+  o dia em que a pessoa sumiu, semanas antes. A 1ª cobrança à contabilidade
+  fala "data do desligamento por justa causa", não "último dia trabalhado".
+- **"A pessoa respondeu"** é um resultado possível: a linha ganha o alerta
+  "cancele este pedido se ela vai voltar".
+
+**Escolhas feitas sem perguntar (trocáveis):** quem registra as convocações é o
+DP (a obra abre o pedido, não registra telegrama); os 30 dias são alerta, não
+trava; a 2ª convocação não pode ser anterior à 1ª nem nenhuma anterior ao
+último dia trabalhado.
+
+**O que ficou de fora:** o agente não cobra o DP quando o prazo dado na
+convocação vence sem a 2ª ser registrada (dá para pôr no alerta diário); o
+sistema não manda o telegrama (é pelos Correios, por fora) nem a mensagem de
+WhatsApp de convocação.
+
+**Arquivos compartilhados mexidos:** `routes.py` (ação `convocacao` na rota das
+solicitações, aceita formulário com arquivo). **Sem migração** — os passos
+usam a tabela `dp_desligamento_passos` (114), que guarda o código como texto.
+
+**Testes:** `tests/test_abandono_de_emprego_banco.py` (8 casos) e um caso novo
+em `test_cobranca_da_rescisao_banco.py`. Tela conferida no navegador: o
+registro da 1ª convocação com o comprovante, e a janela de atendimento com as
+datas sugeridas.
+
+---
 ### 17/12/2026 (5) — Abreviação de cargo não é divergência; a data da volta como gente escreve
 
 **A divergência de nomenclatura.** Ele: *"a gente pediu auxiliar

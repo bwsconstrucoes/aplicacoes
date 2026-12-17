@@ -298,13 +298,16 @@ PARENTESCO_ROTULOS = {
     "PAI": "Pai", "MAE": "Mãe", "IRMAO": "Irmão/irmã", "AVO": "Avô/avó",
     "OUTRO": "Outro",
 }
+# ⚑ 17/12/2026 — ABANDONO: a justa causa por abandono de emprego (CLT art.
+# 482, "i"). Ver `desligamento_processo` (as convocações pelos Correios).
 FORMAS_DESLIGAMENTO = ("PEDIDO_COLABORADOR", "FIM_EXPERIENCIA",
-                       "AVISO_TRABALHADO", "AVISO_INDENIZADO")
+                       "AVISO_TRABALHADO", "AVISO_INDENIZADO", "ABANDONO")
 FORMA_DESLIGAMENTO_ROTULOS = {
     "PEDIDO_COLABORADOR": "A pedido do colaborador",
     "FIM_EXPERIENCIA": "Encerramento de contrato de experiência",
     "AVISO_TRABALHADO": "Demissão com aviso trabalhado",
     "AVISO_INDENIZADO": "Demissão com aviso indenizado",
+    "ABANDONO": "Justa causa por abandono de emprego",
 }
 MOTIVOS_ALTERACAO = ("MERITO", "PROMOCAO", "DISSIDIO", "ENQUADRAMENTO",
                      "CORRECAO", "TRANSFERENCIA")

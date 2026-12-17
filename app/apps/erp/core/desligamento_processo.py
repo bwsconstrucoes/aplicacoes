@@ -73,6 +73,18 @@ EM_ANDAMENTO = "EM_ANDAMENTO"
 #                 disse que a pessoa continua).
 # ---------------------------------------------------------------------------
 PASSOS: tuple[dict[str, Any], ...] = (
+    # ⚑ O ABANDONO DE EMPREGO (17/12/2026) — ver `CONVOCACOES`, mais abaixo.
+    # Os três passos vêm ANTES do registro da saída: a justa causa só se
+    # aplica depois de a pessoa ter sido chamada e não ter voltado.
+    {"codigo": "CONVOCACAO_1", "como": "registrar", "quem": "DP",
+     "rotulo": "1ª convocação pelos Correios (telegrama ou carta com AR)",
+     "so_na_forma": ("ABANDONO",)},
+    {"codigo": "CONVOCACAO_2", "como": "registrar", "quem": "DP",
+     "rotulo": "2ª convocação pelos Correios (telegrama ou carta com AR)",
+     "so_na_forma": ("ABANDONO",)},
+    {"codigo": "CONVOCACAO_DIGITAL", "como": "registrar", "quem": "DP",
+     "rotulo": "Convocação por WhatsApp ou e-mail",
+     "so_na_forma": ("ABANDONO",)},
     {"codigo": "REGISTRADO", "como": "lido", "quem": "DP",
      "rotulo": "O DP analisou e registrou a saída"},
     {"codigo": "CONTINUIDADE", "como": "decidir", "quem": "DP",
@@ -128,6 +140,7 @@ SEM_MULTA = {
     "PEDIDO_COLABORADOR": "pedido de demissão não gera multa do FGTS",
     "FIM_EXPERIENCIA": "fim do contrato de experiência no prazo não gera "
                        "multa do FGTS",
+    "ABANDONO": "justa causa não gera multa do FGTS",
 }
 
 # Situações de lançamento que não contam: o passo volta a pedir um lançamento.
@@ -340,6 +353,8 @@ def _passo_do_aviso(s: Session, sol: dict[str, Any], forma: str,
         item["estado"] = "NAO_SE_APLICA"
         item["detalhe"] = ("encerramento do contrato de experiência no prazo "
                            "não tem aviso prévio" if forma == "FIM_EXPERIENCIA"
+                           else "justa causa por abandono não tem aviso prévio "
+                           "— a prova são as convocações" if forma == FORMA_ABANDONO
                            else "esta forma não tem aviso para assinar")
         return
     if forma == "PEDIDO_COLABORADOR":
@@ -624,7 +639,13 @@ JANELA_DAS_FALTAS = 7
 
 
 def _limite(dados: dict[str, Any]) -> Optional[date]:
-    for k in ("data_limite", "ultimo_dia", "data_saida"):
+    chaves = ("data_limite", "ultimo_dia", "data_saida")
+    # ⚑ 17/12/2026 — NO ABANDONO o último dia trabalhado é o dia em que a
+    # pessoa sumiu, semanas antes; o contrato termina na data da justa causa
+    # (a saída), e é dela que correm os 10 dias para pagar.
+    if str(dados.get("forma_desligamento") or "").upper() == FORMA_ABANDONO:
+        chaves = ("data_limite", "data_saida", "ultimo_dia")
+    for k in chaves:
         v = dados.get(k)
         if v:
             try:
@@ -909,6 +930,8 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
         if p.get("so_se_continua") and not (
                 continua(dados) or dados.get("continuidade_revista")):
             continue
+        if p.get("so_na_forma") and forma.upper() not in p["so_na_forma"]:
+            continue
         m = marcas.get(p["codigo"])
         item = {"codigo": p["codigo"], "rotulo": p["rotulo"], "quem": p["quem"],
                 "como": p["como"], "estado": "PENDENTE", "detalhe": "",
@@ -917,6 +940,11 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
                        else None),
                 "observacao": (m or {}).get("observacao") or ""}
         cod = p["codigo"]
+
+        if p["como"] == "registrar":
+            _passo_da_convocacao(sol, dados, m, item, hoje)
+            saida.append(item)
+            continue
 
         # Marca explícita do DP vale por cima do que o sistema lê — inclusive
         # "não se aplica", que só existe com motivo escrito.
@@ -1108,6 +1136,319 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# ⚑ O ABANDONO DE EMPREGO (17/12/2026)
+#
+# Ele: *"nós fizemos aqui um procedimento atual de desligamento de colaborador
+# por abandono. E o trâmite é a gente comunicar via Telegrama ou carta (…) via
+# Correios, com aviso com AR. 2 vezes. E enviar e-mail ou WhatsApp (…) Nós
+# demos início ao procedimento, mas fora do sistema. E eu quero que isso fique
+# registrado (…) para entrar dentro das SDPs também."*
+#
+# O QUE É: a justa causa por abandono (CLT art. 482, "i") só se sustenta com
+# PROVA de que a empresa chamou a pessoa de volta e ela não veio. A prova são
+# as convocações — e é por isso que elas são passos do pedido, com data, meio,
+# código de rastreio e o comprovante arquivado no cadastro da pessoa.
+#
+# AS REGRAS:
+#   · a obra ou o DP abrem o pedido (forma "abandono"), com o último dia em
+#     que a pessoa apareceu;
+#   · o DP registra cada convocação — a data pode ser do passado, porque o
+#     procedimento pode ter começado fora do sistema;
+#   · ATENDER (aplicar a justa causa) exige as duas convocações pelos
+#     Correios. A digital pode ser dispensada com motivo (sem telefone nem
+#     e-mail). As dos Correios, não: sem elas não há prova;
+#   · se a pessoa responder e voltar, o pedido se cancela, como qualquer outro.
+# ---------------------------------------------------------------------------
+FORMA_ABANDONO = "ABANDONO"
+CONVOCACOES = ("CONVOCACAO_1", "CONVOCACAO_2", "CONVOCACAO_DIGITAL")
+CONVOCACOES_DOS_CORREIOS = ("CONVOCACAO_1", "CONVOCACAO_2")
+MEIOS_DA_CONVOCACAO = {
+    "TELEGRAMA": "Telegrama com cópia e AR",
+    "CARTA_AR": "Carta registrada com AR",
+    "WHATSAPP": "WhatsApp",
+    "EMAIL": "E-mail",
+}
+MEIOS_DOS_CORREIOS = ("TELEGRAMA", "CARTA_AR")
+RESULTADOS_DA_CONVOCACAO = {
+    "ENVIADA": "Enviada — esperando o AR",
+    "ENTREGUE": "Entregue (AR assinado / mensagem recebida)",
+    "DEVOLVIDA": "Devolvida / não entregue",
+    "SEM_RESPOSTA": "Entregue, sem resposta no prazo",
+    "RESPONDEU": "A pessoa respondeu",
+}
+# A convenção que os tribunais usam para presumir o abandono (Súmula 32 do
+# TST, por analogia): 30 dias de ausência. Informação, não trava — há caso
+# (a pessoa que avisa que arrumou outro emprego) em que menos basta.
+DIAS_DE_AUSENCIA = 30
+
+
+def e_abandono(dados: dict[str, Any]) -> bool:
+    return str((dados or {}).get("forma_desligamento") or "").upper() == FORMA_ABANDONO
+
+
+def ausente_desde(dados: dict[str, Any]) -> Optional[date]:
+    """O último dia em que a pessoa apareceu — o que a obra informou."""
+    for k in ("trabalha_ate", "ultimo_dia"):
+        v = (dados or {}).get(k)
+        if v:
+            try:
+                from app.apps.erp.core.cadastros.afastamentos import ler_data
+                return ler_data(v)
+            except Exception:                            # noqa: BLE001
+                continue
+    return None
+
+
+def _passo_da_convocacao(sol: dict[str, Any], dados: dict[str, Any],
+                         m: Optional[dict], item: dict[str, Any], hoje: date) -> None:
+    item["meios"] = [{"valor": k, "rotulo": v} for k, v in MEIOS_DA_CONVOCACAO.items()
+                     if (k in MEIOS_DOS_CORREIOS) == (item["codigo"] != "CONVOCACAO_DIGITAL")]
+    item["resultados"] = [{"valor": k, "rotulo": v}
+                          for k, v in RESULTADOS_DA_CONVOCACAO.items()]
+    item["dispensavel"] = item["codigo"] not in CONVOCACOES_DOS_CORREIOS
+    if m and m["situacao"] == "NAO_SE_APLICA":
+        item["estado"] = "NAO_SE_APLICA"
+        item["detalhe"] = "dispensada"
+        item["quando"] = _dia(m.get("feito_em"))
+        return
+    if m and m["situacao"] == "FEITO":
+        d = m.get("detalhe") or {}
+        item["estado"] = "FEITO"
+        item["quando"] = d.get("data") or _dia(m.get("feito_em"))
+        item["convocacao"] = d
+        partes = [MEIOS_DA_CONVOCACAO.get(d.get("meio") or "", d.get("meio") or "")]
+        if d.get("rastreio"):
+            partes.append(f"rastreio {d['rastreio']}")
+        if d.get("resultado"):
+            r = RESULTADOS_DA_CONVOCACAO.get(d["resultado"], d["resultado"])
+            partes.append(r[:1].lower() + r[1:])
+        if d.get("prazo_retorno"):
+            try:
+                partes.append(f"prazo para voltar: {date.fromisoformat(d['prazo_retorno']):%d/%m/%Y}")
+            except ValueError:
+                pass
+        item["detalhe"] = " · ".join(x for x in partes if x)
+        if d.get("resultado") == "RESPONDEU":
+            item["atencao"] = ("a pessoa respondeu — se ela vai voltar, cancele "
+                               "este pedido; se não, registre o que ela disse")
+        if d.get("anexo_id"):
+            item["anexo_id"] = d["anexo_id"]
+        return
+    if sol.get("situacao") not in ("ABERTA", "EM_ANALISE", EM_ANDAMENTO):
+        item["detalhe"] = "não registrada"
+        return
+    desde = ausente_desde(dados)
+    if item["codigo"] == "CONVOCACAO_1":
+        item["detalhe"] = "registre a data, o meio, o rastreio e o comprovante"
+        if desde:
+            dias = (hoje - desde).days
+            item["detalhe"] += f" — ausente desde {desde:%d/%m/%Y} ({dias} dia(s))"
+    elif item["codigo"] == "CONVOCACAO_2":
+        item["detalhe"] = "depois de vencido o prazo da 1ª, sem a pessoa voltar"
+    else:
+        item["detalhe"] = ("a mensagem por WhatsApp ou e-mail, com o print — "
+                           "sem telefone nem e-mail, dispense com o motivo")
+
+
+def convocacoes_que_faltam(s: Session, sol: dict[str, Any]) -> list[str]:
+    """Os rótulos das convocações que impedem aplicar a justa causa. As dos
+    Correios têm de estar feitas; a digital, feita ou dispensada."""
+    if not e_abandono(sol.get("dados") or {}):
+        return []
+    if not _tem_tabela(s):
+        return ["a atualização do banco (migração 114)"]
+    marcas = _marcas(s, int(sol["id"]))
+    falta = []
+    for p in PASSOS:
+        if p["codigo"] not in CONVOCACOES:
+            continue
+        m = marcas.get(p["codigo"]) or {}
+        ok = m.get("situacao") == "FEITO" or (
+            m.get("situacao") == "NAO_SE_APLICA"
+            and p["codigo"] not in CONVOCACOES_DOS_CORREIOS)
+        if not ok:
+            falta.append(p["rotulo"])
+    return falta
+
+
+def exigir_convocacoes(s: Session, sol: dict[str, Any]) -> None:
+    falta = convocacoes_que_faltam(s, sol)
+    if falta:
+        raise ErroValidacao(
+            "A justa causa por abandono só se aplica depois das convocações — "
+            "é a prova, se a pessoa questionar na Justiça. Falta registrar: "
+            + "; ".join(falta) + ".")
+
+
+def convocacoes_para_o_email(s: Session, solicitacao_id: int) -> str:
+    """A linha do e-mail da rescisão com as convocações feitas — a
+    contabilidade precisa delas para fundamentar a justa causa."""
+    sol = s.execute(text("SELECT id, dados FROM dp_solicitacoes WHERE id = :i"),
+                    {"i": solicitacao_id}).mappings().first()
+    if sol is None or not e_abandono(sol["dados"] or {}) or not _tem_tabela(s):
+        return ""
+    marcas = _marcas(s, solicitacao_id)
+    linhas = []
+    for cod in CONVOCACOES:
+        m = marcas.get(cod) or {}
+        if m.get("situacao") != "FEITO":
+            continue
+        d = m.get("detalhe") or {}
+        quando = d.get("data") or _dia(m.get("feito_em")) or ""
+        try:
+            quando = date.fromisoformat(quando[:10]).strftime("%d/%m/%Y")
+        except ValueError:
+            pass
+        linhas.append(" ".join(x for x in (
+            quando, MEIOS_DA_CONVOCACAO.get(d.get("meio") or "", d.get("meio") or ""),
+            f"(rastreio {d['rastreio']})" if d.get("rastreio") else "",
+            "— " + RESULTADOS_DA_CONVOCACAO.get(d.get("resultado") or "", "")
+            if d.get("resultado") else "") if x))
+    return "; ".join(linhas)
+
+
+def documentos_das_convocacoes(s: Session, solicitacao_id: int) -> list[dict[str, Any]]:
+    """Os comprovantes das convocações, para irem anexos ao e-mail da rescisão."""
+    if not _tem_tabela(s):
+        return []
+    marcas = _marcas(s, solicitacao_id)
+    saida = []
+    for cod in CONVOCACOES:
+        d = (marcas.get(cod) or {}).get("detalhe") or {}
+        if (marcas.get(cod) or {}).get("situacao") == "FEITO" and d.get("documento_id"):
+            saida.append({"documento_id": int(d["documento_id"]),
+                          "nome": d.get("nome_arquivo") or f"convocacao_{cod.lower()}"})
+    return saida
+
+
+def registrar_convocacao(s: Session, sol: dict[str, Any], dados: dict[str, Any],
+                         usuario: Optional[Usuario], *,
+                         arquivo: Optional[tuple[bytes, str]] = None) -> dict[str, Any]:
+    """Registra (ou corrige, ou desfaz, ou dispensa) uma convocação.
+
+    `dados`: `passo`, `acao` ∈ {registrar, nao_se_aplica, desfazer}, `data`,
+    `meio`, `rastreio`, `resultado`, `prazo_retorno`, `observacao`.
+    `arquivo`: (conteúdo, nome) do comprovante — vai para o Arquivo da pessoa.
+
+    Vale ANTES do atendimento (é a prova que o atendimento exige) e durante o
+    processo (o AR que volta depois)."""
+    from app.apps.erp.core.pessoal_solicitacoes import _evento
+    from app.apps.erp.core.cadastros.afastamentos import ler_data
+
+    _exigir_tabela(s)
+    if not e_abandono(sol.get("dados") or {}):
+        raise ErroValidacao("Convocação só existe no desligamento por abandono.")
+    if sol.get("situacao") not in ("ABERTA", "EM_ANALISE", EM_ANDAMENTO):
+        raise ErroValidacao(f"{sol.get('numero')} já foi encerrado.")
+    passo = str(dados.get("passo") or "").strip().upper()
+    meta = next((p for p in PASSOS if p["codigo"] == passo), None)
+    if meta is None or passo not in CONVOCACOES:
+        raise ErroValidacao("Convocação desconhecida.")
+    acao = str(dados.get("acao") or "registrar").strip().lower()
+    obs = str(dados.get("observacao") or "").strip()
+
+    if acao == "desfazer":
+        s.execute(text("DELETE FROM dp_desligamento_passos "
+                       " WHERE solicitacao_id = :s AND passo = :p"),
+                  {"s": sol["id"], "p": passo})
+        _evento(s, sol["id"], "PASSO_DESFEITO", {"passo": meta["rotulo"]}, usuario)
+        return {"passo": passo, "estado": "desfeito"}
+
+    if acao == "nao_se_aplica":
+        if passo in CONVOCACOES_DOS_CORREIOS:
+            raise ErroValidacao(
+                "As duas convocações pelos Correios não se dispensam: são a "
+                "prova da justa causa.")
+        if len(obs) < 5:
+            raise ErroValidacao("Diga por que não houve convocação por WhatsApp "
+                                "ou e-mail (ex.: a pessoa não tem nenhum dos dois).")
+        _gravar(s, sol["id"], passo, "NAO_SE_APLICA", usuario, observacao=obs)
+        _evento(s, sol["id"], "PASSO_DISPENSADO",
+                {"passo": meta["rotulo"], "motivo": obs}, usuario)
+        return {"passo": passo, "estado": "NAO_SE_APLICA"}
+
+    if acao != "registrar":
+        raise ErroValidacao("Ação desconhecida para a convocação.")
+    try:
+        quando = ler_data(dados.get("data"))
+    except Exception:                                    # noqa: BLE001
+        quando = None
+    if quando is None:
+        raise ErroValidacao("Informe a data em que a convocação foi enviada "
+                            "(dia/mês/ano).")
+    if quando > date.today():
+        raise ErroValidacao("A data da convocação não pode ser no futuro — "
+                            "registre depois de enviar.")
+    desde = ausente_desde(sol.get("dados") or {})
+    if desde and quando < desde:
+        raise ErroValidacao(
+            f"A convocação ({quando:%d/%m/%Y}) é anterior ao último dia em que a "
+            f"pessoa trabalhou ({desde:%d/%m/%Y}). Confira as datas.")
+    meio = str(dados.get("meio") or "").strip().upper()
+    if meio not in MEIOS_DA_CONVOCACAO:
+        raise ErroValidacao("Escolha o meio da convocação.")
+    if passo in CONVOCACOES_DOS_CORREIOS and meio not in MEIOS_DOS_CORREIOS:
+        raise ErroValidacao("Esta convocação é a dos Correios: telegrama ou "
+                            "carta com AR.")
+    if passo == "CONVOCACAO_DIGITAL" and meio in MEIOS_DOS_CORREIOS:
+        raise ErroValidacao("Esta convocação é a digital: WhatsApp ou e-mail.")
+    if passo == "CONVOCACAO_2":
+        primeira = (_marcas(s, int(sol["id"])).get("CONVOCACAO_1") or {})
+        if primeira.get("situacao") != "FEITO":
+            raise ErroValidacao("Registre a 1ª convocação antes da 2ª.")
+        d1 = (primeira.get("detalhe") or {}).get("data")
+        if d1 and quando < date.fromisoformat(d1[:10]):
+            raise ErroValidacao("A 2ª convocação não pode ser anterior à 1ª.")
+    resultado = str(dados.get("resultado") or "ENVIADA").strip().upper()
+    if resultado not in RESULTADOS_DA_CONVOCACAO:
+        raise ErroValidacao("Resultado da convocação desconhecido.")
+    prazo = None
+    if str(dados.get("prazo_retorno") or "").strip():
+        try:
+            prazo = ler_data(dados.get("prazo_retorno"))
+        except Exception:                                # noqa: BLE001
+            raise ErroValidacao("Prazo para voltar em formato inválido "
+                                "(dia/mês/ano).")
+    anterior = ((_marcas(s, int(sol["id"])).get(passo) or {}).get("detalhe") or {})
+    detalhe = {"data": quando.isoformat(), "meio": meio,
+               "rastreio": str(dados.get("rastreio") or "").strip()[:60],
+               "resultado": resultado,
+               "prazo_retorno": prazo.isoformat() if prazo else None,
+               # o comprovante já anexado não se perde ao corrigir o resto
+               "anexo_id": anterior.get("anexo_id"),
+               "documento_id": anterior.get("documento_id")}
+    if arquivo and arquivo[0]:
+        from app.apps.erp.core.arquivo import service as svc_arq
+        conteudo, nome = arquivo
+        if len(conteudo) > 15 * 1024 * 1024:
+            raise ErroValidacao("Arquivo acima de 15 MB — mande uma foto ou um "
+                                "PDF menor.")
+        if not sol.get("colaborador_id"):
+            raise ErroValidacao("O pedido não tem pessoa ligada para guardar o "
+                                "comprovante.")
+        doc = svc_arq.arquivar(
+            s, conteudo, nome or "convocacao", tipo_codigo="DOC-PESSOA-OUTRO",
+            colaborador_id=int(sol["colaborador_id"]),
+            referencia=f"{sol.get('numero')} — {meta['rotulo']}",
+            observacao=f"comprovante da convocação de {quando:%d/%m/%Y} "
+                       "(abandono de emprego)",
+            usuario=usuario)
+        detalhe["anexo_id"] = doc.anexo_id
+        detalhe["documento_id"] = doc.id
+        detalhe["nome_arquivo"] = nome or "convocacao"
+    _gravar(s, sol["id"], passo, "FEITO", usuario, observacao=obs, detalhe=detalhe)
+    _evento(s, sol["id"], "CONVOCAÇÃO_REGISTRADA",
+            {"passo": meta["rotulo"], "data": quando.isoformat(),
+             "meio": MEIOS_DA_CONVOCACAO[meio], "rastreio": detalhe["rastreio"],
+             "resultado": RESULTADOS_DA_CONVOCACAO[resultado]}, usuario)
+    aviso = ""
+    if resultado == "RESPONDEU":
+        aviso = ("A pessoa respondeu. Se ela vai voltar, cancele este pedido; "
+                 "a justa causa não se aplica a quem atendeu a convocação.")
+    return {"passo": passo, "estado": "FEITO", "aviso": aviso}
+
+
+# ---------------------------------------------------------------------------
 # Escrever
 # ---------------------------------------------------------------------------
 def _exigir_em_andamento(sol: dict[str, Any]) -> None:
@@ -1186,7 +1527,8 @@ def marcar(s: Session, sol: dict[str, Any], dados: dict[str, Any],
     _exigir_em_andamento(sol)
     passo = str(dados.get("passo") or "").strip().upper()
     meta = next((p for p in PASSOS if p["codigo"] == passo), None)
-    if meta is None or passo in ("REGISTRADO", "CONTINUIDADE"):
+    if meta is None or passo in ("REGISTRADO", "CONTINUIDADE") \
+            or meta["como"] == "registrar":
         raise ErroValidacao("Este passo não se marca por aqui.")
     acao = str(dados.get("acao") or "").strip().lower()
     obs = str(dados.get("observacao") or "").strip()

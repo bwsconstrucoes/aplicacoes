@@ -222,6 +222,46 @@ def analisar(s: Session, sol: dict[str, Any],
         return [lembrete("a análise automática falhou neste pedido — confira à mão")]
 
 
+def _abandono(s, sol, dados, hoje) -> list[dict[str, Any]]:
+    """O que o agente confere na justa causa por abandono: há quanto tempo a
+    pessoa sumiu, as convocações, e o que a rescisão paga (e não paga)."""
+    from app.apps.erp.core import desligamento_processo as proc
+    itens: list[dict[str, Any]] = []
+    desde = proc.ausente_desde(dados)
+    if desde is None:
+        itens.append(atencao("falta o último dia em que a pessoa compareceu — é "
+                             "dele que se contam os dias de ausência",
+                             "CLT art. 482, \"i\""))
+    else:
+        dias = (hoje - desde).days
+        if dias < proc.DIAS_DE_AUSENCIA:
+            itens.append(atencao(
+                f"ausente desde {_br(desde)} ({dias} dia(s)). Os tribunais costumam "
+                f"presumir o abandono a partir de {proc.DIAS_DE_AUSENCIA} dias de "
+                "ausência; antes disso, a justa causa fica mais frágil — salvo prova "
+                "de que a pessoa não quer voltar (ex.: arrumou outro emprego)",
+                "Súmula 32 do TST, por analogia"))
+        else:
+            itens.append(ok(f"ausente desde {_br(desde)} ({dias} dias) — passou dos "
+                            f"{proc.DIAS_DE_AUSENCIA} dias que os tribunais usam",
+                            "Súmula 32 do TST, por analogia"))
+    if sol.get("id"):
+        falta = proc.convocacoes_que_faltam(s, sol)
+        if falta:
+            itens.append(lembrete("antes de atender, registre: " + "; ".join(falta)
+                                  + " — sem elas o sistema não aplica a justa causa",
+                                  "CLT art. 482, \"i\""))
+        else:
+            itens.append(ok("as convocações estão registradas", "CLT art. 482, \"i\""))
+    itens.append(lembrete(
+        "justa causa: a rescisão paga só o saldo de salário e as férias vencidas "
+        "com 1/3 — sem aviso prévio, 13º e férias proporcionais, multa de 40%, "
+        "saque do FGTS nem seguro-desemprego. A pessoa que responder e voltar não "
+        "pode ser desligada por abandono: cancele o pedido",
+        "CLT art. 482 e 477; Súmula 171 do TST"))
+    return itens
+
+
 def _desligamento(s, sol, dados, p, hoje) -> list[dict[str, Any]]:
     from app.apps.erp.core import pessoal_experiencia as svc_exp
     if p is None or (p["vinculo"] or "CTPS").upper() != "CTPS":
@@ -267,6 +307,10 @@ def _desligamento(s, sol, dados, p, hoje) -> list[dict[str, Any]]:
             f"o contrato de experiência JÁ VENCEU em {_br(_data(exp['fim_total']))} "
             "e virou prazo indeterminado — o encerramento de experiência não cabe "
             "mais; a saída é com aviso prévio", "CLT art. 451"))
+
+    # 1b. ⚑ O ABANDONO DE EMPREGO (17/12/2026) — ver `desligamento_processo`.
+    if forma == "ABANDONO":
+        itens += _abandono(s, sol, dados, hoje)
 
     # 2. AS DATAS DO AVISO.
     if forma in ("AVISO_TRABALHADO", "AVISO_INDENIZADO", "PEDIDO_COLABORADOR") and aviso:
@@ -626,7 +670,18 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
         exp = svc_exp.situacao(p["admissao"], p["contrato_experiencia"], aviso or hoje)
         ultimo = data_saida = None
         texto = ""
-        if forma == "FIM_EXPERIENCIA" and exp["tem"]:
+        if forma == "ABANDONO":
+            # ⚑ 17/12/2026 — o último dia é o que a obra informou (o dia em que a
+            # pessoa sumiu); a saída é o dia em que a justa causa se aplica,
+            # depois das convocações — por padrão, hoje.
+            ultimo = _data(dados.get("trabalha_ate"))
+            data_saida = hoje
+            texto = ((f"a obra informou que a pessoa compareceu até {_br(ultimo)}. "
+                      if ultimo else "")
+                     + "No abandono não há aviso: os dias de ausência não são pagos "
+                       "nem descontados como falta — simplesmente não entram no "
+                       "saldo de salário.")
+        elif forma == "FIM_EXPERIENCIA" and exp["tem"]:
             fim = _data(exp["fim_primeira"]) if exp["fase"] == "primeira" \
                 else _data(exp["fim_total"])
             ultimo = data_saida = fim
@@ -688,6 +743,9 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
             saida["explicacoes"]["data_saida"] = (
                 "na carteira, a data de saída é a projeção do aviso (OJ 82 da "
                 "SDI-1 do TST)" if forma in ("AVISO_TRABALHADO", "AVISO_INDENIZADO")
+                else "a data em que a justa causa se aplica — depois das "
+                     "convocações; dela correm os 10 dias para pagar"
+                if forma == "ABANDONO"
                 else "sem aviso a projetar, a saída é o último dia")
 
         if forma == "PEDIDO_COLABORADOR":
@@ -695,7 +753,8 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
                 "a redução de jornada (2 horas por dia ou 7 dias) é direito de "
                 "quem foi DISPENSADO (CLT art. 488) — no pedido de demissão, "
                 "deixe em branco")
-        elif forma in ("AVISO_TRABALHADO", "AVISO_INDENIZADO", "FIM_EXPERIENCIA"):
+        elif forma in ("AVISO_TRABALHADO", "AVISO_INDENIZADO", "FIM_EXPERIENCIA",
+                       "ABANDONO"):
             saida["explicacoes"]["cumpre_aviso"] = (
                 "só vale no pedido de demissão — aqui, deixe em branco")
             if forma != "AVISO_TRABALHADO":

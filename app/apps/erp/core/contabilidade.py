@@ -672,6 +672,10 @@ def montar_mensagem(s: Session, template: str, c: Colaborador,
     elif template == "DESLIGAMENTO" and d.get("aviso_em_coleta"):
         # 02/12/2026: a rescisão sai enquanto a obra colhe a assinatura.
         miolo.append(_linha("Aviso prévio", d.get("aviso_em_coleta")))
+    if template == "DESLIGAMENTO" and d.get("convocacoes"):
+        miolo.append(_linha("Convocações feitas (abandono de emprego, CLT art. 482 \"i\")",
+                            d.get("convocacoes")
+                            + (" — comprovantes anexos" if d.get("anexos_extras") else "")))
 
     corpo = "\n".join([x for x in miolo if x is not None]
                       + ["", "--- Dados do colaborador ---"]
@@ -781,6 +785,15 @@ def abrir(s: Session, dados: dict[str, Any], usuario: Optional[Usuario],
         elif em_coleta:
             dados = {**dados, "dados": {**(dados.get("dados") or {}),
                                         "aviso_em_coleta": em_coleta}}
+        # ⚑ 17/12/2026 — NO ABANDONO, as convocações vão no e-mail (a prova
+        # da justa causa), com os comprovantes anexos.
+        convocacoes = svc_desl.convocacoes_para_o_email(s, int(dados["solicitacao_id"]))
+        if convocacoes:
+            docs = svc_desl.documentos_das_convocacoes(s, int(dados["solicitacao_id"]))
+            extra = {"convocacoes": convocacoes}
+            if docs:
+                extra["anexos_extras"] = docs
+            dados = {**dados, "dados": {**(dados.get("dados") or {}), **extra}}
     falta = o_que_falta_para_pedir(s, template, c, dados.get("dados") or {})
     if falta:
         # RECUSA ANTES DE SAIR PELA METADE. É a economia da rotina R3 do
@@ -1315,10 +1328,15 @@ def cobrar(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
     if ultimo is not None and vez == 1:
         # A 1ª da rescisão não é "reiteramos": é o aviso de que o último dia
         # chegou e o prazo de pagamento começou a correr.
+        # 17/12/2026: no abandono a data é a da justa causa, não a do último
+        # dia trabalhado (que foi semanas antes).
+        abandono = str((p.get("dados") or {}).get("forma_desligamento") or "").upper() == "ABANDONO"
         corpo = (
             f"Prezados,\n\n"
-            f"Informamos que {ultimo:%d/%m/%Y} foi o último dia trabalhado de "
-            f"{p.get('colaborador_nome') or 'o colaborador'} (pedido "
+            f"Informamos que {ultimo:%d/%m/%Y} "
+            + ("é a data do desligamento por justa causa (abandono de emprego) de "
+               if abandono else "foi o último dia trabalhado de ")
+            + f"{p.get('colaborador_nome') or 'o colaborador'} (pedido "
             f"{p['marca']}). A partir desta data corre o prazo legal de 10 dias "
             f"para o pagamento da rescisão (CLT, art. 477, § 6º).\n\n"
             f"Solicitamos a documentação rescisória "

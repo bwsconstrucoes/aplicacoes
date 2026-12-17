@@ -649,7 +649,24 @@ function blocoDoProcesso(p){
   if (!pr) return "";
   const vivo = p.situacao === "EM_ANDAMENTO" && PODE_ATENDER;
   const deslig = p.tipo === "DESLIGAMENTO";
+  {# ⚑ 17/12/2026 — AS CONVOCAÇÕES DO ABANDONO se registram também ANTES de
+     atender: são a prova que o atendimento exige. #}
+  const convocando = PODE_ATENDER && ["ABERTA", "EM_ANALISE", "EM_ANDAMENTO"].includes(p.situacao);
   const botoes = x => {
+    if (x.como === "registrar") {
+      if (!convocando) return x.anexo_id
+        ? `<a class="link-btn" href="/erp/anexo/${x.anexo_id}" data-ver-anexo="${x.anexo_id}">abrir o comprovante</a>` : "";
+      const c = [];
+      c.push(`<button class="${x.estado === "FEITO" ? "link-btn" : "btn"}" data-pr-conv="${x.codigo}">${
+        x.estado === "FEITO" ? "corrigir / anexar o AR…" : "Registrar a convocação…"}</button>`);
+      if (x.anexo_id)
+        c.push(`<a class="link-btn" href="/erp/anexo/${x.anexo_id}" data-ver-anexo="${x.anexo_id}">abrir o comprovante</a>`);
+      if (x.dispensavel && x.estado === "PENDENTE")
+        c.push(`<button class="link-btn" data-pr-conv-dispensa="${x.codigo}">não houve (sem telefone nem e-mail)…</button>`);
+      if (["FEITO", "NAO_SE_APLICA"].includes(x.estado))
+        c.push(`<button class="link-btn" data-pr-conv-desfaz="${x.codigo}">desfazer</button>`);
+      return c.join(" ");
+    }
     if (!vivo) return "";
     const b = [];
     {# ⚑ O DOCUMENTO PARA A PESSOA ASSINAR (20/11/2026, noite): o aviso
@@ -768,6 +785,7 @@ function blocoDoProcesso(p){
       <td><small>${escapar(x.detalhe)}${x.atrasado ? ` <span class="etiqueta ambar">atrasado</span>` : ""}
         ${(x.analise || []).length ? `<br><b>O agente conferiu:</b>` + x.analise.map(a =>
           `<br>${a.ok === true ? "✔" : a.ok === false ? "⚠️" : "•"} ${escapar(a.texto)}`).join("") : ""}
+        ${x.atencao ? `<br><span class="etiqueta ambar">${escapar(x.atencao)}</span>` : ""}
         ${x.observacao ? `<br><i>${escapar(x.observacao)}</i>` : ""}
         ${x.por ? `<br>${escapar(x.por)}${x.em ? " · " + dataBR(x.em.slice(0, 10)) : ""}` : ""}</small></td>
       <td style="min-width:220px">${botoes(x)}</td></tr>`).join("")}</tbody></table>
@@ -993,6 +1011,59 @@ function ligarBotoesDoProcesso(p){
                 obrigatorio: true, largura: 6, linhas: 2},
                {nome: "dias", rotulo: "Prazo novo (dias)", largura: 2, valor: "3"}]});
     if (r) acao("assinada", {acao: "recusar", ...r});
+  });
+  // ⚑ 17/12/2026 — a convocação do abandono: data (pode ser do passado — o
+  // procedimento pode ter começado fora do sistema), meio, rastreio, resultado
+  // e o comprovante, que vai para o Arquivo da pessoa.
+  um("[data-pr-conv]", async b => {
+    const x = (p.processo.passos || []).find(y => y.codigo === b.dataset.prConv) || {};
+    const ja = x.convocacao || {};
+    const r = await perguntar({titulo: x.rotulo || "Convocação",
+      aviso: "Registre a convocação como ela foi feita. A data pode ser do passado. "
+           + "O comprovante (o recibo dos Correios, a foto do AR, o print da mensagem) "
+           + "fica guardado no cadastro da pessoa e vai anexo ao e-mail da rescisão.",
+      textoOk: "Registrar",
+      campos: [
+        {nome: "data", rotulo: "Enviada em", tipo: "date", obrigatorio: true, largura: 2,
+         valor: ja.data || ""},
+        {nome: "meio", rotulo: "Meio", tipo: "select", obrigatorio: true, largura: 2,
+         valor: ja.meio || "", opcoes: [{valor: "", rotulo: "escolha…"}].concat(x.meios || [])},
+        {nome: "rastreio", rotulo: "Código de rastreio / AR (ou o número/e-mail usado)",
+         largura: 2, valor: ja.rastreio || ""},
+        {nome: "resultado", rotulo: "Resultado", tipo: "select", largura: 3,
+         valor: ja.resultado || "ENVIADA", opcoes: x.resultados || []},
+        {nome: "prazo_retorno", rotulo: "Prazo dado para voltar (opcional)", tipo: "date",
+         largura: 3, valor: ja.prazo_retorno || ""},
+        {nome: "observacao", rotulo: "Observação (opcional)", tipo: "textarea",
+         largura: 6, linhas: 2, valor: x.observacao || ""},
+        {nome: "arquivo", rotulo: ja.anexo_id ? "Trocar o comprovante (opcional)"
+                                             : "Comprovante (opcional, foto ou PDF)",
+         tipo: "arquivo", largura: 6}]});
+    if (!r) return;
+    const fd = new FormData();
+    fd.append("passo", x.codigo); fd.append("acao", "registrar");
+    ["data", "meio", "rastreio", "resultado", "prazo_retorno", "observacao"]
+      .forEach(k => fd.append(k, r[k] || ""));
+    if (r.arquivo) fd.append("arquivo", r.arquivo);
+    try {
+      const resp = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/convocacao`,
+        {method: "POST", body: fd});
+      ABERTA = resp.solicitacao; pintarPedido(); carregar();
+      if (resp.solicitacao && resp.solicitacao.aviso) alert(resp.solicitacao.aviso);
+    } catch(e) { mostrarErroDoPedido(e.message); }
+  });
+  um("[data-pr-conv-dispensa]", async b => {
+    const r = await perguntar({titulo: "Sem convocação por WhatsApp ou e-mail",
+      aviso: "Diga por que não houve — ex.: a pessoa não tem telefone nem e-mail.",
+      textoOk: "Dispensar",
+      campos: [{nome: "observacao", rotulo: "Motivo", tipo: "textarea",
+                obrigatorio: true, largura: 6, linhas: 2}]});
+    if (r) acao("convocacao", {passo: b.dataset.prConvDispensa, acao: "nao_se_aplica",
+                               observacao: r.observacao});
+  });
+  um("[data-pr-conv-desfaz]", b => {
+    if (confirm("Desfazer o registro desta convocação? O comprovante continua no Arquivo da pessoa."))
+      acao("convocacao", {passo: b.dataset.prConvDesfaz, acao: "desfazer"});
   });
   um("[data-pr-feito]", b => acao("passo", {passo: b.dataset.prFeito, acao: "feito"}));
   um("[data-pr-desfaz]", b => {

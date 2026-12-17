@@ -120,3 +120,15 @@ def test_o_agente_nao_cobra_antes_e_cobra_no_dia(sessao_real, email_falso):
                              if ultimo.weekday() < 5 else dia)
     if ultimo.weekday() < 5:
         assert "último dia trabalhado" in email_falso.get("corpo", "")
+
+
+def test_no_abandono_a_primeira_cobranca_fala_da_justa_causa(sessao_real, email_falso):
+    """17/12/2026: no abandono a data é a da justa causa — dizer "último dia
+    trabalhado" apontaria o dia em que a pessoa sumiu, semanas antes."""
+    pid = _pedido(sessao_real, hoje(), prazo=hoje())
+    sessao_real.execute(text("""
+        UPDATE dp_pedidos SET dados = dados || '{"forma_desligamento": "ABANDONO"}'
+         WHERE id = :i"""), {"i": pid})
+    svc_ct.cobrar(sessao_real, pid, None, pelo_agente=True)
+    assert "justa causa (abandono de emprego)" in email_falso["corpo"]
+    assert "último dia trabalhado" not in email_falso["corpo"]
