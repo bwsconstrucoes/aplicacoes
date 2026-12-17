@@ -175,14 +175,47 @@ def opcoes() -> list[dict[str, Any]]:
 def _data(valor: Any, campo: str) -> dt.date:
     if isinstance(valor, dt.date):
         return valor
-    bruto = str(valor or "").strip()[:10]
-    if not bruto:
+    d = ler_data(valor)
+    if d is None and not str(valor or "").strip():
         raise ErroValidacao(f"Informe a {campo}.")
-    try:
-        return dt.date.fromisoformat(bruto)
-    except ValueError:
+    if d is None:
         raise ErroValidacao(f"A {campo} está em formato inválido — use "
                             f"dia/mês/ano.")
+    return d
+
+
+def ler_data(valor: Any) -> Optional[dt.date]:
+    """⚑ A DATA COMO GENTE ESCREVE (17/12/2026). O DP, atendendo um retorno:
+    *"tá lá 19/11/2026 e aparece uma mensagem dizendo que a data que a pessoa
+    voltou está em formato inválido, use dia/mês/ano."* A volta só aceitava
+    2026-11-19 — o formato do campo de data do navegador —, e a própria
+    mensagem pedia o formato que ela recusava. Vale: 2026-11-19, 19/11/2026,
+    19/11/26, 19-11-2026, 19.11.2026 e 19112026. None se não der para ler."""
+    if isinstance(valor, dt.datetime):
+        return valor.date()
+    if isinstance(valor, dt.date):
+        return valor
+    bruto = str(valor or "").strip()
+    if not bruto:
+        return None
+    import re
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", bruto):
+        try:
+            return dt.date.fromisoformat(bruto[:10])
+        except ValueError:
+            return None
+    so = re.sub(r"\D", "", bruto)
+    partes = re.split(r"[/\-.\s]+", bruto)
+    try:
+        if len(partes) == 3 and all(x.isdigit() for x in partes):
+            dia, mes, ano = (int(x) for x in partes)
+            ano += 2000 if ano < 100 else 0
+            return dt.date(ano, mes, dia)
+        if len(so) == 8 and so == bruto:
+            return dt.date(int(so[4:]), int(so[2:4]), int(so[:2]))
+    except ValueError:
+        return None
+    return None
 
 
 def _mais_meses(base: dt.date, meses: int) -> dt.date:

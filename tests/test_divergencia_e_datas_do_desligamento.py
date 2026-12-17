@@ -63,3 +63,33 @@ def test_a_data_do_passo_aceita_data_hora_e_texto():
     assert proc._dia(dt.date(2026, 12, 3)) == "2026-12-03"
     assert proc._dia("2026-12-03T10:00:00") == "2026-12-03"
     assert proc._dia(None) is None
+
+
+# 17/12/2026 — ele: *"a gente pediu auxiliar administrativo (…) dentro da
+# ficha tem AUX. ADMINISTRATIVO. O agente detectou uma diferença (…) só por uma
+# mera nomenclatura."*
+
+def test_abreviacao_de_cargo_nao_e_divergencia():
+    m = svc_ct.mesmo_nome
+    assert m("AUX. ADMINISTRATIVO", "AUXILIAR ADMINISTRATIVO")
+    assert m("Aux Adm", "Auxiliar Administrativo")
+    assert m("AUX. DE PEDREIRO", "AUXILIAR DE PEDREIRO")
+    assert m("AUXILIAR ADMINISTRATIVO", "AUXILIAR ADMINISTRATIVO")
+
+
+def test_cargo_diferente_continua_divergencia():
+    m = svc_ct.mesmo_nome
+    assert not m("PEDREIRO I", "PEDREIRO II"), "nível tem de ser igual"
+    assert not m("AUXILIAR DE OBRAS", "AUXILIAR ADMINISTRATIVO")
+    assert not m("SERVENTE", "PEDREIRO")
+    assert not m("A ADMINISTRATIVO", "AUXILIAR ADMINISTRATIVO"), "1 letra não abrevia"
+    assert not m("ENCARREGADO", "ENCARREGADO DE OBRAS")
+
+
+def test_a_volta_aceita_a_data_como_gente_escreve():
+    from app.apps.erp.core.cadastros import afastamentos
+    ok = dt.date(2026, 11, 19)
+    for v in ("2026-11-19", "19/11/2026", "19/11/26", "19112026", "19-11-2026"):
+        assert afastamentos.ler_data(v) == ok, v
+    assert afastamentos.ler_data("31/02/2026") is None
+    assert afastamentos._data("19/11/2026", "data em que a pessoa voltou") == ok

@@ -318,3 +318,44 @@ def test_comunicado_do_afastamento_com_a_pessoa_afastada_nao_mexe(sessao_real, p
     svc_contab.concluir(sessao_real, pedido, None, motivo="eSocial feito")
     c = sessao_real.get(Colaborador, pessoa.id)
     assert (c.etapa, c.situacao) == ("AFASTADO", "AFASTADO")
+
+
+def test_a_volta_com_a_data_digitada_dia_mes_ano(sessao_real, pessoa):
+    """O DP: *"tá lá 19/11/2026 e aparece que a data está em formato inválido,
+    use dia/mês/ano."*"""
+    _aso(sessao_real, pessoa.id)
+    p = svc_sp.abrir(sessao_real, {"tipo": "RETORNO_AFASTAMENTO",
+                                   "colaborador_id": pessoa.id,
+                                   "retorno_data": hoje().strftime("%d%m%Y"),
+                                   "observacao": "sem barras"}, None)
+    r = svc_sp._registrar_retorno(sessao_real, pessoa.id,
+                                  {"retorno_data": hoje().strftime("%d/%m/%Y")},
+                                  svc_sp.ler(sessao_real, p["id"]), None)
+    assert r["retorno"] in ("registrado na ficha", "já registrado na ficha")
+    assert sessao_real.get(Colaborador, pessoa.id).situacao == "ATIVO"
+
+
+def test_conferir_de_novo_tira_a_divergencia_de_abreviacao(sessao_real, pessoa):
+    import json
+    from app.apps.erp.core import contabilidade as svc_contab
+    from app.apps.erp.db.models.cadastros import Cargo
+    cg = Cargo(nome="AUXILIAR ADMINISTRATIVO")
+    sessao_real.add(cg)
+    sessao_real.flush()
+    c = sessao_real.get(Colaborador, pessoa.id)
+    c.cargo_id = cg.id
+    sessao_real.flush()
+    pid = sessao_real.execute(text("""
+        INSERT INTO dp_pedidos (numero, template, colaborador_id, situacao,
+                                divergencias)
+        VALUES ('CT-ALT001', 'ALTERACAO_CARGO', :c, 'DIVERGENTE', CAST(:d AS jsonb))
+        RETURNING id"""), {"c": pessoa.id, "d": json.dumps([
+            {"campo": "cargo", "no_erp": "AUXILIAR ADMINISTRATIVO",
+             "no_documento": "AUX. ADMINISTRATIVO"}])}).scalar_one()
+
+    r = svc_contab.reconferir(sessao_real, pid, None)
+
+    assert r["situacao"] == "RESPONDIDO"
+    svc_contab.concluir(sessao_real, pid, None, motivo="ok")
+    assert sessao_real.execute(text("SELECT situacao FROM dp_pedidos WHERE id = :i"),
+                               {"i": pid}).scalar() == "CONCLUIDO"

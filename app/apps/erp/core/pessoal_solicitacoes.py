@@ -2618,10 +2618,7 @@ def _registrar_retorno(s: Session, colaborador_id: int, pedido: dict[str, Any],
     o exame de retorno), salvo se o DP já registrou por lá."""
     from app.apps.erp.core.cadastros import afastamentos
     if afastamentos.aberto(s, colaborador_id) is None:
-        try:
-            volta = date.fromisoformat(str(pedido.get("retorno_data") or "")[:10])
-        except ValueError:
-            volta = date.today()
+        volta = afastamentos.ler_data(pedido.get("retorno_data")) or date.today()
         if afastamentos.voltar_sem_registro(s, colaborador_id, volta,
                                             str(p.get("numero") or ""), usuario):
             return {"retorno": "registrado na ficha"}
@@ -2666,9 +2663,8 @@ def efetivar_retorno(s: Session, solicitacao_id: int,
             or l["situacao"] not in A_ATENDER):
         return {}
     dados = dict(l["dados"] or {})
-    try:
-        volta = date.fromisoformat(str(dados.get("retorno_data") or "")[:10])
-    except ValueError:
+    volta = afastamentos.ler_data(dados.get("retorno_data"))
+    if volta is None:
         return {}
     if volta > date.today():
         return {"retorno": "agendado", "data": volta.isoformat()}

@@ -579,6 +579,14 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
     NÃO COBRA NO FIM DE SEMANA quando o parâmetro manda — cobrar no sábado é
     ruído para quem só lê na segunda, e queima a cobrança da segunda.
     """
+    # ⚑ 17/12/2026 — antes de cobrar, o que ficou "diferente do cadastro" é
+    # conferido de novo: a ficha pode ter sido corrigida, e a régua mudou
+    # (abreviação de cargo não é divergência). Erro nosso, conserto nosso —
+    # vale com a cobrança desligada.
+    try:
+        svc_ct.reconferir_divergentes(s)
+    except Exception:                                    # noqa: BLE001
+        logger.warning("Agente: não consegui reconferir os divergentes", exc_info=True)
     m = modo(s, "cobranca")
     if m == "DESLIGADA":
         return {"modo": m, "olhou": 0, "cobrou": 0, "sugeriu": 0}

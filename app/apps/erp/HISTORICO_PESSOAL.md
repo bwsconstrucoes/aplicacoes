@@ -568,6 +568,36 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 17/12/2026 (5) — Abreviação de cargo não é divergência; a data da volta como gente escreve
+
+**A divergência de nomenclatura.** Ele: *"a gente pediu auxiliar
+administrativo. A contabilidade respondeu e dentro da ficha tem AUX.
+ADMINISTRATIVO. O agente detectou uma diferença (…) só por uma mera
+nomenclatura (…) fica travado e a gente não consegue concluir."*
+- Cargo e nome agora se comparam **palavra a palavra**: igual, ou abreviação
+  com 3 letras ou mais (AUX → AUXILIAR, ADM → ADMINISTRATIVO); "de/da/do" não
+  contam. **Número e nível têm de ser iguais** (PEDREIRO I ≠ PEDREIRO II), e
+  palavra a mais ou a menos é diferença (`contabilidade.mesmo_nome`).
+- Botão **"Conferir de novo"** no e-mail divergente (na SDP): compara com a
+  ficha de hoje e, batendo, deixa pronto para concluir. Serve também para
+  depois de corrigir a ficha (`contabilidade.reconferir`).
+- O agente **reconfere sozinho** os divergentes todo dia, antes de cobrar —
+  mesmo com a cobrança desligada, porque o erro era nosso.
+- **O caso que está travado hoje** sai sozinho na próxima rodada do agente, ou
+  na hora com "Conferir de novo". "Aceitar a divergência" continua para o que
+  a régua não pega.
+
+**A data da volta.** O DP: *"tá lá 19/11/2026 e aparece que a data que a
+pessoa voltou está em formato inválido, use dia/mês/ano."* A volta só aceitava
+2026-11-19 (o formato do campo de data do navegador), e a mensagem pedia o
+formato que ela mesma recusava. Agora aceita 19/11/2026, 19/11/26, 19112026,
+19-11-2026 e o do navegador (`afastamentos.ler_data`) — no pedido, no Atender,
+na virada do dia e na ficha.
+
+**Arquivos compartilhados mexidos:** `routes.py` (uma ação a mais na rota do
+pedido à contabilidade: `reconferir`). **Sem migração.**
+
+---
 ### 17/12/2026 (4) — A data de cada passo do desligamento, e o "voltou diferente" explicado
 
 **A data em cada passo.** Ele: *"cada ação dessa, nem sempre aparece a data

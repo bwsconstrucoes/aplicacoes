@@ -17413,6 +17413,8 @@ def api_dp_pedido_acao(pedido_id: int, acao: str):
             elif acao == "concluir":
                 r = svc_ct.concluir(s, pedido_id, usuario,
                                     motivo=str(d.get("motivo") or ""))
+            elif acao == "reconferir":
+                r = svc_ct.reconferir(s, pedido_id, usuario)
             elif acao == "aceitar-divergencia":
                 r = svc_ct.aceitar_divergencia(s, pedido_id, usuario,
                                                motivo=str(d.get("motivo") or ""))

@@ -1308,7 +1308,8 @@ async function verPedidoContabil(id){
         ${p.situacao === "RESPONDIDO"
           ? `<button class="btn" id="pc-concluir">Concluir</button>` : ""}
         ${p.situacao === "DIVERGENTE"
-          ? `<button class="btn secundario" id="pc-aceitar">Aceitar a divergência…</button>
+          ? `<button class="btn" id="pc-reconferir" title="Compara de novo com a ficha de hoje — use depois de corrigir o cadastro">Conferir de novo</button>
+             <button class="btn secundario" id="pc-aceitar">Aceitar a divergência…</button>
              <button class="btn secundario" id="pc-retorno">Anexar o documento corrigido…</button>` : ""}
         ${!aberto && !["CONCLUIDO", "CANCELADO"].includes(p.situacao)
           ? `<button class="link-btn" id="pc-cancelar">cancelar este e-mail…</button>` : ""}
@@ -1347,6 +1348,9 @@ async function verPedidoContabil(id){
     if (confirm(`Concluir ${p.numero}? A solicitação fecha e quem pediu é avisado.`))
       faz("concluir", {}, `${p.numero} concluído.`);
   });
+  liga("pc-reconferir", () => faz("reconferir", {}, r => r.situacao === "RESPONDIDO"
+    ? `${p.numero}: agora bate com o cadastro — pode concluir.`
+    : `${p.numero}: continua diferente — veja o quadro “O que não bateu”.`));
   liga("pc-aceitar", async () => {
     const r = await perguntar({titulo: "Por que a divergência está aceita?", textoOk: "Aceitar",
       campos: [{nome: "motivo", rotulo: "Motivo", tipo: "textarea"}]});

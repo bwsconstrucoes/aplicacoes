@@ -1469,6 +1469,82 @@ def _rotulo_documento(s: Session, codigo: str) -> str:
 # ficha de registro com salário diferente do combinado é um problema que
 # aparece meses depois, no eSocial ou na rescisão, e custa caro.
 # ---------------------------------------------------------------------------
+_LIGACOES = {"DE", "DA", "DO", "DAS", "DOS", "E"}
+
+
+def mesmo_nome(no_documento: str, no_erp: str) -> bool:
+    """⚑ ABREVIAÇÃO NÃO É DIVERGÊNCIA (17/12/2026). Ele: *"a gente pediu
+    auxiliar administrativo. A contabilidade respondeu e dentro da ficha tem
+    AUX. ADMINISTRATIVO. O agente detectou uma diferença de cadastro (…) só
+    por uma mera nomenclatura — o sistema da contabilidade às vezes não é
+    igual ao nosso."*
+
+    Palavra a palavra, na mesma ordem: igual, ou abreviação (o começo da
+    palavra, com 3 letras ou mais: AUX → AUXILIAR, ADM → ADMINISTRATIVO).
+    "de/da/do" não contam. Número e nível têm de ser IGUAIS — "PEDREIRO I"
+    não é "PEDREIRO II", e "I" não abrevia nada."""
+    import re as _re
+
+    def palavras(x: str) -> list[str]:
+        x = svc_pessoas._sem_acento(str(x or "")).upper()
+        return [w for w in _re.split(r"[^A-Z0-9]+", x) if w and w not in _LIGACOES]
+
+    doc, erp = palavras(no_documento), palavras(no_erp)
+    if not doc or len(doc) != len(erp):
+        return False
+    for a, b in zip(doc, erp):
+        if a == b:
+            continue
+        curta, longa = (a, b) if len(a) < len(b) else (b, a)
+        if len(curta) < 3 or not longa.startswith(curta) or curta.isdigit():
+            return False
+    return True
+
+
+def reconferir(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
+               pelo_agente: bool = False) -> dict[str, Any]:
+    """O pedido DIVERGENTE é comparado de novo com o cadastro de HOJE, com o
+    que o documento trouxe (guardado nas próprias divergências). Serve para
+    os dois casos: o DP corrigiu a ficha, ou a régua da conferência mudou (a
+    abreviação, 17/12/2026). Bateu → RESPONDIDO, pronto para concluir."""
+    p = ler(s, pedido_id)
+    if p["situacao"] != "DIVERGENTE":
+        return {"situacao": p["situacao"], "divergencias": p.get("divergencias") or []}
+    c = s.get(Colaborador, p["colaborador_id"]) if p.get("colaborador_id") else None
+    if c is None:
+        return {"situacao": p["situacao"], "divergencias": p.get("divergencias") or []}
+    lido = {d["campo"]: d["no_documento"] for d in (p.get("divergencias") or [])
+            if d.get("campo")}
+    fora = _comparar(s, p, c, lido)
+    if fora:
+        return {"situacao": "DIVERGENTE", "divergencias": fora}
+    import json
+    s.execute(text("""UPDATE dp_pedidos SET situacao = 'RESPONDIDO',
+                             divergencias = CAST(:d AS jsonb), atualizado_em = now()
+                       WHERE id = :i"""), {"d": json.dumps([]), "i": pedido_id})
+    _evento(s, pedido_id, "RECONFERIDO",
+            "conferido de novo: agora bate com o cadastro ("
+            + ", ".join(lido) + ")", {"antes": p.get("divergencias")},
+            usuario, pelo_agente)
+    s.flush()
+    return {"situacao": "RESPONDIDO", "divergencias": []}
+
+
+def reconferir_divergentes(s: Session) -> int:
+    """A rotina do agente: todo pedido DIVERGENTE é conferido de novo."""
+    ids = s.execute(text("SELECT id FROM dp_pedidos WHERE situacao = 'DIVERGENTE'")
+                    ).scalars().all()
+    feitos = 0
+    for i in ids:
+        try:
+            with s.begin_nested():
+                if reconferir(s, int(i), None, pelo_agente=True)["situacao"] == "RESPONDIDO":
+                    feitos += 1
+        except Exception:                                # noqa: BLE001
+            logger.warning("ERP/contabilidade: não reconferi o pedido %s", i, exc_info=True)
+    return feitos
+
+
 def _comparar(s: Session, p: dict[str, Any], c: Colaborador,
               lido: dict[str, Any]) -> list[dict[str, str]]:
     """O de/para do que não bate. Campo que o documento não trouxe NÃO é
@@ -1535,6 +1611,8 @@ def _comparar(s: Session, p: dict[str, Any], c: Colaborador,
                 continue
             if validas:
                 aqui = " ou ".join(dict.fromkeys(validas))
+        if campo in ("cargo", "nome") and mesmo_nome(str(veio), aqui):
+            continue
         if comparavel(campo, veio) != comparavel(campo, aqui):
             fora.append({"campo": campo,
                          "no_erp": aqui or "—",
