@@ -802,6 +802,23 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**17/12/2026 — nasceu o CONECTOR: um balcão de consulta do ERP para a IA
+(`app/apps/conector/`, blueprint novo em `app/main.py`).** Pedido dele: ele
+precisava "disponibilizar informações de cadastro" para perguntar ao Claude, e
+o jeito antigo era o Pipefy espelhado numa planilha ("consulte a planilha
+tal"). ⚑ **A decisão de arquitetura foi NÃO espelhar**: espelho é o que o ERP
+está substituindo, gasta cota do Google e cria uma segunda verdade. O balcão
+consulta o banco na hora. Fala o protocolo de conector do Claude (MCP sobre
+HTTP) em `/conector/mcp`, com três ferramentas de LEITURA — obra (por código,
+nome, **CNO** ou CNPJ), colaborador (nome ou CPF, com a obra do cadastro **e**
+as obras onde bateu ponto, com dias em cada) e quem está na obra pelos dois
+lados. ⚠️ **A porta é uma chave só**: `CONECTOR_SECRET`, no padrão
+`<MODULO>_SECRET`; sem ela o balcão responde 401 a tudo, e não há modo sem
+senha. Salário e dados bancários só saem quando a pergunta pede o cadastro
+completo. As 20 perguntas do catálogo (`core/perguntas/`) ficaram de fora
+porque calculam resposta conforme QUEM pergunta, e o balcão não tem operador
+logado — ligar isso exige decidir como qual operador ele responde.
+
 **15/12/2026 — a tela de Saúde passou a medir HORA A HORA, a ler as consultas
 mais pesadas do banco e a gerar relatório em texto (migração 150).** Pedido
 dele depois de ver a tela num instante de pouco movimento: a média do DIA
