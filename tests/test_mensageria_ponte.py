@@ -770,3 +770,16 @@ def test_atualizar_grupos_vai_ao_whatsapp_de_novo():
     assert len(idas) == 1                                    # guardado por 10 minutos
     c.esquecer_grupos(); c.nomes_dos_grupos()
     assert len(idas) == 2                                    # o botão força a ida
+
+
+def test_grupo_aparece_pelo_nome_do_grupo_e_nao_de_quem_falou(mcp, monkeypatch):
+    """17/12/2026: um grupo aparecia como "Lucius", quem mandou a última mensagem."""
+    c, cx = mcp
+    cx.nomes_dos_grupos = lambda: {"1203-group": "Pedal de domingo"}
+    monkeypatch.setattr(api_zapi.armazem, "conversas", lambda conn, nid, limite: [
+        {"conversa": "1203-group", "eh_grupo": True, "ultimo_nome": "Lucius"},
+        {"conversa": "5585999990000", "eh_grupo": False, "ultimo_nome": "Fulano"}])
+    texto, _ = _chamar(c, "conversas_recentes")
+    assert "Pedal de domingo (grupo" in texto and "Lucius (grupo" not in texto and "Fulano (conversa" in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="lucius")
+    assert texto.startswith("Nenhum")                         # o grupo não se acha pelo nome de quem falou

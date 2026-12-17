@@ -175,6 +175,27 @@ def _conectado(numero: dict):
     return c
 
 
+def _nomes_dos_grupos(numero: dict) -> dict[str, str]:
+    """{"1203…-group": "Nome do grupo"}, da lista guardada por 10 minutos.
+    Vazio se o WhatsApp estiver desconectado."""
+    c = api_zapi._conexao_pronta(numero)
+    if c is None:
+        return {}
+    try:
+        return c.nomes_dos_grupos()
+    except Exception:  # noqa: BLE001
+        logger.warning("Conector: não consegui os nomes dos grupos", exc_info=True)
+        return {}
+
+
+def _nome_da_conversa(conv: dict, grupos: dict[str, str]) -> str:
+    """Grupo pelo NOME DO GRUPO (17/12/2026: aparecia o nome de quem mandou
+    a última mensagem, e um grupo virava "Lucius"); conversa, pelo contato."""
+    if conv.get("eh_grupo"):
+        return grupos.get(conv["conversa"]) or f"grupo sem nome conhecido ({conv['conversa']})"
+    return conv.get("ultimo_nome") or conv["conversa"]
+
+
 def buscar_contato(numero: dict, args: dict) -> str:
     nome = str(args.get("nome") or "").strip()
     if not nome:
@@ -195,10 +216,12 @@ def buscar_contato(numero: dict, args: dict) -> str:
         except Exception:  # noqa: BLE001
             logger.warning("Conector: não consegui listar os grupos", exc_info=True)
     with db.conexao() as conn:
+        grupos = _nomes_dos_grupos(numero)
         for conv in armazem.conversas(conn, numero["id"], limite=1000):
-            if casa_nome(nome, conv.get("ultimo_nome") or ""):
+            nome_conv = _nome_da_conversa(conv, grupos)
+            if casa_nome(nome, nome_conv):
                 achados.setdefault(conv["conversa"], {
-                    "destino": conv["conversa"], "nome": conv["ultimo_nome"],
+                    "destino": conv["conversa"], "nome": nome_conv,
                     "tipo": "grupo" if conv["eh_grupo"] else "conversa"})
     if not achados:
         aviso = "" if c is not None else " (o WhatsApp está desconectado: só procurei nas conversas guardadas)"
@@ -269,13 +292,14 @@ def ler_conversa(numero: dict, args: dict) -> str:
 
 def conversas_recentes(numero: dict, args: dict) -> str:
     qtd = max(1, min(int(args.get("quantidade") or 15), 50))
+    grupos = _nomes_dos_grupos(numero)
     with db.conexao() as conn:
         convs = armazem.conversas(conn, numero["id"], limite=qtd)
         linhas = []
         for conv in convs:
             ultima = armazem.mensagens(conn, numero["id"], conversa=conv["conversa"], limite=1)
             resumo = _linha_da_mensagem(ultima[0]) if ultima else ""
-            nome = conv.get("ultimo_nome") or conv["conversa"]
+            nome = _nome_da_conversa(conv, grupos)
             tipo = "grupo" if conv["eh_grupo"] else "conversa"
             linhas.append(f"- {nome} ({tipo}, destino {conv['conversa']}): {resumo[:200]}")
     return "\n".join(linhas) if linhas else "Nenhuma conversa guardada ainda."
