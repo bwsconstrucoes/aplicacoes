@@ -14834,7 +14834,7 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
                         "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
-                        "lembrar_termo", "responder_email") \
+                        "lembrar_termo", "responder_email", "convocacao") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
@@ -14985,6 +14985,20 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # ⚑ 19/11/2026: o DP corrige o pedido (e o pré-cadastro) na
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
+            elif acao == "convocacao":
+                # ⚑ 17/12/2026 — a convocação do abandono de emprego, com o
+                # comprovante (foto do AR, print do WhatsApp). Vem em
+                # formulário com arquivo, não em JSON.
+                from app.apps.erp.core import desligamento_processo as svc_proc
+                arq = request.files.get("arquivo")
+                campos = {**d, **request.form.to_dict()}
+                feito = svc_proc.registrar_convocacao(
+                    s, svc.ler(s, solicitacao_id), campos, usuario,
+                    arquivo=(arq.read(), arq.filename or "convocacao") if arq else None)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                if feito.get("aviso"):
+                    p["aviso"] = feito["aviso"]
             elif acao in ("passo", "continuidade", "encerrar", "assinar",
                           "assinada", "faltas", "faltas_sugeridas"):
                 from app.apps.erp.core import desligamento_processo as svc_proc
@@ -17413,6 +17427,8 @@ def api_dp_pedido_acao(pedido_id: int, acao: str):
             elif acao == "concluir":
                 r = svc_ct.concluir(s, pedido_id, usuario,
                                     motivo=str(d.get("motivo") or ""))
+            elif acao == "reconferir":
+                r = svc_ct.reconferir(s, pedido_id, usuario)
             elif acao == "aceitar-divergencia":
                 r = svc_ct.aceitar_divergencia(s, pedido_id, usuario,
                                                motivo=str(d.get("motivo") or ""))

@@ -29,7 +29,7 @@ from typing import Callable, Optional
 import requests
 
 from .. import db
-from . import armazem
+from . import armazem, carteiro
 from .motor import Conexao
 
 logger = logging.getLogger("mensageria.ponte.gerente")
@@ -37,6 +37,7 @@ logger = logging.getLogger("mensageria.ponte.gerente")
 CHAVE_DA_TRAVA = 7_504_726_854  # número qualquer, fixo: "a ponte do WhatsApp"
 ESPERA_TRAVA_S = 10
 CONFERE_TRAVA_S = 60
+CARTEIROS_VALIDADE_S = 60        # a lista de carteiros é relida do banco no máximo uma vez por minuto
 
 
 def ligada_no_ambiente() -> bool:
@@ -85,6 +86,8 @@ class Gerente:
         self._parar = threading.Event()
         self._lock = threading.RLock()
         self._thread: Optional[threading.Thread] = None
+        self._carteiros: dict[tuple[int, str], dict] = {}
+        self._carteiros_em = 0.0
 
     # -- vida do gerente ----------------------------------------------------
     def iniciar(self) -> None:
@@ -223,6 +226,39 @@ class Gerente:
         if destino and nova and not msg.get("de_mim"):
             threading.Thread(target=repassar, args=(destino, cfg.get("instancia", ""), msg),
                              name="ponte-repasse", daemon=True).start()
+        # O carteiro (16/12/2026): grupo com Apps Script. Vale também para o que
+        # o PRÓPRIO dono manda do celular no grupo — o número da ponte é o dele —,
+        # mas nunca para o que a ponte mandou (a resposta do Apps Script).
+        if nova and msg.get("eh_grupo") and not msg.get("pela_ponte"):
+            rota = self.carteiro_do_grupo(numero_id, msg.get("conversa", ""))
+            c = self.conexoes.get(numero_id)
+            if rota and c is not None and carteiro.o_que_levar(msg):
+                threading.Thread(target=carteiro.processar, args=(c, rota, msg, self._anotar_carteiro),
+                                 name="ponte-carteiro", daemon=True).start()
+
+    def carteiro_do_grupo(self, numero_id: int, grupo: str) -> Optional[dict]:
+        if time.time() - self._carteiros_em > CARTEIROS_VALIDADE_S:
+            try:
+                with db.conexao() as conn:
+                    self._carteiros = {(r["numero_id"], r["grupo"]): r
+                                       for r in armazem.carteiros(conn) if r["ativo"]}
+                self._carteiros_em = time.time()
+            except Exception:  # noqa: BLE001 — sem a tabela (migração 152 pendente), sem carteiro
+                logger.warning("Ponte: não consegui ler os carteiros", exc_info=True)
+                self._carteiros_em = time.time()
+        return self._carteiros.get((numero_id, grupo))
+
+    def esquecer_carteiros(self) -> None:
+        """A tela mudou um carteiro: a próxima mensagem relê a lista."""
+        self._carteiros_em = 0.0
+
+    @staticmethod
+    def _anotar_carteiro(carteiro_id: int, resultado: str) -> None:
+        try:
+            with db.conexao() as conn:
+                armazem.anotar_carteiro(conn, carteiro_id, resultado)
+        except Exception:  # noqa: BLE001
+            logger.warning("Ponte: não consegui anotar o carteiro %s", carteiro_id, exc_info=True)
 
 
 def no_formato_zapi(instancia: str, msg: dict) -> dict:

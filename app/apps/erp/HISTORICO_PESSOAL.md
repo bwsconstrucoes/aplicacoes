@@ -568,6 +568,244 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 17/12/2026 (6) — O abandono de emprego dentro da SDP de desligamento
+
+**O pedido.** Ele: *"nós fizemos aqui um procedimento atual de desligamento de
+colaborador por abandono. E o trâmite é a gente comunicar via Telegrama ou
+carta (…) via Correios, com aviso com AR. 2 vezes. E enviar e-mail ou WhatsApp
+(…) Nós demos início ao procedimento, mas fora do sistema. E eu quero que isso
+fique registrado (…) para entrar dentro das SDPs também."*
+
+**O que foi feito — uma forma nova, não um tipo novo de pedido.** O abandono é
+um desligamento: mesma SDP, mesma cadeia (contabilidade, documentação,
+assinatura, rescisão paga). O que muda é a forma e o começo do processo.
+
+- **Forma "Justa causa por abandono de emprego"** (código `ABANDONO`) na lista
+  do portal e do DP. Ela esconde o aviso prévio e EXIGE o "último dia em que
+  trabalhou" (é dele que se contam os dias de ausência).
+- **Três passos novos, ANTES do registro da saída:** 1ª convocação pelos
+  Correios, 2ª convocação pelos Correios, convocação por WhatsApp ou e-mail.
+  Cada uma guarda data (pode ser do passado — o procedimento pode ter começado
+  fora), meio, rastreio/AR, resultado, prazo dado para voltar, observação e o
+  comprovante (vai para o Arquivo da pessoa e ANEXO ao e-mail da rescisão).
+  Aparecem desde a abertura do pedido, não só depois de atender.
+- **A trava:** atender (aplicar a justa causa) exige as duas dos Correios. A
+  digital pode ser dispensada com motivo (sem telefone nem e-mail); as dos
+  Correios, não — são a prova se a pessoa for à Justiça.
+- **O aviso prévio** do processo fica "não se aplica"; a **multa do FGTS**
+  também ("justa causa não gera multa").
+- **O agente confere:** dias de ausência (alerta abaixo de 30 — a convenção dos
+  tribunais, Súmula 32 do TST por analogia; não é trava), as convocações que
+  faltam, e lembra o que a justa causa paga e não paga.
+- **No atendimento**, o último dia sugerido é o que a obra informou; a saída
+  sugerida é hoje (a data da justa causa).
+- **A rescisão conta da SAÍDA**, não do último dia: no abandono o último dia é
+  o dia em que a pessoa sumiu, semanas antes. A 1ª cobrança à contabilidade
+  fala "data do desligamento por justa causa", não "último dia trabalhado".
+- **"A pessoa respondeu"** é um resultado possível: a linha ganha o alerta
+  "cancele este pedido se ela vai voltar".
+
+**O comprovante dos Correios é OBRIGATÓRIO** (decisão dele, no mesmo dia: *"o
+comprovante a gente sempre vai ter, então ele tem que ser arquivado (…) pode
+colocar como obrigatório esse comprovante do primeiro telegrama, do segundo
+(…) os prints das mensagens de WhatsApp (…) não precisa ser obrigatório"*).
+Sem o recibo ou o AR anexado, a convocação dos Correios não se registra; ao
+corrigir depois (o AR que volta), o anexo já guardado vale. O print da digital
+é opcional. O sistema não confirma o envio sozinho — confiaria só no que o DP
+digita; a prova é o papel.
+
+**Escolhas feitas sem perguntar (trocáveis):** quem registra as convocações é o
+DP (a obra abre o pedido, não registra telegrama); os 30 dias são alerta, não
+trava; a 2ª convocação não pode ser anterior à 1ª nem nenhuma anterior ao
+último dia trabalhado.
+
+**O que ficou de fora:** o agente não cobra o DP quando o prazo dado na
+convocação vence sem a 2ª ser registrada (dá para pôr no alerta diário); o
+sistema não manda o telegrama (é pelos Correios, por fora) nem a mensagem de
+WhatsApp de convocação.
+
+**Arquivos compartilhados mexidos:** `routes.py` (ação `convocacao` na rota das
+solicitações, aceita formulário com arquivo). **Sem migração** — os passos
+usam a tabela `dp_desligamento_passos` (114), que guarda o código como texto.
+
+**Testes:** `tests/test_abandono_de_emprego_banco.py` (8 casos) e um caso novo
+em `test_cobranca_da_rescisao_banco.py`. Tela conferida no navegador: o
+registro da 1ª convocação com o comprovante, e a janela de atendimento com as
+datas sugeridas.
+
+---
+### 17/12/2026 (5) — Abreviação de cargo não é divergência; a data da volta como gente escreve
+
+**A divergência de nomenclatura.** Ele: *"a gente pediu auxiliar
+administrativo. A contabilidade respondeu e dentro da ficha tem AUX.
+ADMINISTRATIVO. O agente detectou uma diferença (…) só por uma mera
+nomenclatura (…) fica travado e a gente não consegue concluir."*
+- Cargo e nome agora se comparam **palavra a palavra**: igual, ou abreviação
+  com 3 letras ou mais (AUX → AUXILIAR, ADM → ADMINISTRATIVO); "de/da/do" não
+  contam. **Número e nível têm de ser iguais** (PEDREIRO I ≠ PEDREIRO II), e
+  palavra a mais ou a menos é diferença (`contabilidade.mesmo_nome`).
+- Botão **"Conferir de novo"** no e-mail divergente (na SDP): compara com a
+  ficha de hoje e, batendo, deixa pronto para concluir. Serve também para
+  depois de corrigir a ficha (`contabilidade.reconferir`).
+- O agente **reconfere sozinho** os divergentes todo dia, antes de cobrar —
+  mesmo com a cobrança desligada, porque o erro era nosso.
+- **O caso que está travado hoje** sai sozinho na próxima rodada do agente, ou
+  na hora com "Conferir de novo". "Aceitar a divergência" continua para o que
+  a régua não pega.
+
+**A data da volta.** O DP: *"tá lá 19/11/2026 e aparece que a data que a
+pessoa voltou está em formato inválido, use dia/mês/ano."* A volta só aceitava
+2026-11-19 (o formato do campo de data do navegador), e a mensagem pedia o
+formato que ela mesma recusava. Agora aceita 19/11/2026, 19/11/26, 19112026,
+19-11-2026 e o do navegador (`afastamentos.ler_data`) — no pedido, no Atender,
+na virada do dia e na ficha.
+
+**Arquivos compartilhados mexidos:** `routes.py` (uma ação a mais na rota do
+pedido à contabilidade: `reconferir`). **Sem migração.**
+
+---
+### 17/12/2026 (4) — A data de cada passo do desligamento, e o "voltou diferente" explicado
+
+**A data em cada passo.** Ele: *"cada ação dessa, nem sempre aparece a data
+(…) o DP analisou e registrou a saída, mas não tem a data que isso
+aconteceu."* Só o passo marcado à mão mostrava data. Agora todo passo
+**cumprido** mostra o dia **ao lado do título**, lido de onde o sistema já
+guarda: o atendimento (registrou a saída), a assinatura do aviso, o envio do
+e-mail à contabilidade (o da rescisão e o das faltas), a volta da
+documentação, a ida para a obra, a assinatura validada, o ASO, o pagamento da
+SP (`desligamento_processo._quando`). Passo sem registro do dia fica sem data,
+sem quebrar a tela. Conferido no navegador.
+
+**O alerta "SDP tal voltou diferente do cadastro".** O de/para campo a campo
+já ficava guardado no pedido, mas **não aparecia em lugar nenhum** — nem no
+alerta, nem no e-mail aberto na SDP. Agora:
+- o alerta diz o quê: *"data de saída — no cadastro 06/01/2027, no documento
+  25/12/2026"* (`dp_alertas.o_que_divergiu`);
+- o e-mail aberto na SDP ganhou o quadro **"O que não bateu com o cadastro"**,
+  com os três caminhos (aceitar com motivo, corrigir a ficha e anexar de novo,
+  pedir o documento certo).
+
+**Provável causa do caso dele (não confirmado — o pedido real não foi
+aberto):** a conferência da rescisão comparava a **data de saída** do
+documento só com a data de saída do cadastro. Com aviso trabalhado, o papel da
+contabilidade pode trazer o **último dia trabalhado** — e aí acusava
+diferença no certo. Agora as duas datas valem (`contabilidade._comparar`).
+⚠️ O pedido que já está marcado como diferente **não se desfaz sozinho**: o DP
+abre, vê o que não bateu e, estando certo, aceita a divergência com o motivo.
+
+---
+### 17/12/2026 (2) — A rescisão só se cobra a partir do último dia trabalhado
+
+**Ele:** *"entrou de aviso dia 25/11. A data de saída vai ser 06/01 e o
+último dia trabalhado é 25/12. Hoje é 17 e ele sequer terminou o aviso, e a
+contabilidade já foi cobrada 2 vezes pela documentação rescisória. A primeira
+cobrança a gente quer que seja no último dia trabalhado (…) se cobrar antes, o
+colaborador vai ter quinzena nesse intervalo e vai misturar (…) a segunda
+depois de 5 dias."*
+
+**Por que a regra de 10/12 não bastou (lido no código; o pedido real não foi
+aberto):** ela só punha o PRAZO do envio no último dia. Pedido enviado antes
+dela ficou com o prazo velho, e cada resposta nossa à contabilidade recomeçava
+o prazo em dias úteis, sem olhar o último dia. O agente cobra pelo prazo, então
+cobrava no meio do aviso.
+
+**A régua agora é a DATA do último dia** (`contabilidade.rescisao_a_cobrar`;
+vale para a rescisão e para o e-mail das faltas):
+- **antes do último dia, a rescisão não se cobra — nunca**, seja qual for o
+  prazo gravado;
+- **no último dia, a 1ª cobrança**, com texto próprio: "hoje foi o último dia
+  trabalhado de FULANO, corre o prazo de 10 dias para o pagamento (CLT 477
+  §6º), solicitamos a documentação rescisória";
+- depois, **de 5 em 5 dias corridos**, até 3 cobranças; então o agente para e
+  avisa (é hora de ligar);
+- **cobranças feitas antes do último dia não contam** — a conta recomeça;
+- o prazo velho é **alinhado ao último dia** pelo agente, para a fila não
+  mostrar "contabilidade atrasada" de quem ainda cumpre aviso;
+- resposta nossa à contabilidade não faz mais o prazo cair antes do último dia.
+
+**Ponto de atenção que ficou com ele:** 3 cobranças de 5 em 5 dias caem no
+último dia, no 5º e no 10º — a terceira no dia em que vence o prazo de
+pagamento. E o agente não cobra em fim de semana nem sabe de feriado: no caso
+dele, 25/12 é Natal (sexta), e a cobrança sai nesse dia.
+
+**Testado:** `tests/test_cobranca_da_rescisao_banco.py` (5 casos, banco de
+verdade); um caso antigo do processo de desligamento foi ajustado à régua nova.
+
+---
+### 17/12/2026 (3) — Afastamento: o cartão vai a Concluído; quem espera a contabilidade é a SDP
+
+**Ele:** *"o DP informar a data de retorno para gravar no histórico. O card
+automaticamente vai para concluído, mas fica a SDP aguardando o retorno da
+contabilidade. Só para a contabilidade confirmar que fez a leitura da
+informação e qualquer ação no eSocial."* **Troca a decisão de 12/12** (que
+deixava em "Na contabilidade" quem tinha pedido aberto).
+
+- A data do retorno **já existia**: é obrigatória no pedido de retorno (portal
+  e DP) e no "Registrar o retorno" da ficha, e vai para a trilha da ficha
+  ("Voltou do afastamento · volta dd/mm"). O afastado sem registro passou a
+  gravar o mesmo evento.
+- A volta vai **sempre para "Concluído"** (`afastamentos.destino_da_volta`),
+  por qualquer porta: pedido, Atender, ficha, arrasto no quadro.
+- A **SDP de retorno** segue o caminho de sempre: o DP atende (sai o e-mail),
+  ela fica Em andamento e vira **Atendida sozinha** quando o pedido à
+  contabilidade é concluído — pelo agente, se o documento que volta bate com
+  o cadastro e a conferência está em "faz sozinho", ou pelo DP.
+- Quem ficou em "Na contabilidade" pela regra velha sai para "Concluído"
+  quando o pedido de afastamento/retorno for concluído, se não houver outro
+  pedido aberto.
+
+---
+### 17/12/2026 — A volta do afastamento não espera a contabilidade
+
+**Ele:** *"o retorno de afastamento tá exigindo retorno da contabilidade, mas
+isso trava a liberação do ponto do colaborador. Precisamos informar e ter
+retorno, mas não podemos travar a pessoa pra voltar ao trabalho."*
+
+**Onde travava (lido no código; o caso de produção não foi aberto):** o
+conserto de 11/12 só funcionava para quem tinha o **afastamento registrado na
+ficha**. Quem está na etapa "Afastado" **sem registro** — veio do sistema
+antigo ou do lote de 10/12 — passava batido: o pedido de retorno respondia "já
+registrado na ficha" e não fazia nada, e o Atender também não. Sobrava
+arrastar o cartão para "Concluído", e aí a **trava de concluir** (17/11)
+cobrava o registro da carteira (pedido de Assinatura de CTPS concluído) e
+recusava se houvesse pedido à contabilidade em aberto. A pessoa ficava na
+obra com o ponto recusando, à espera da contabilidade.
+
+**O que mudou:**
+- Afastado sem registro **volta pelo pedido de retorno** (na entrada do
+  pedido, no Atender e na virada do dia), como o afastado com registro
+  (`afastamentos.voltar_sem_registro`).
+- **Arrastar de "Afastado" para "Concluído" não passa mais pela trava de
+  concluir.** O cadastro já estava concluído antes do afastamento; voltar
+  não é concluir de novo.
+- (Substituído no mesmo dia pela entrada "(3)": a volta vai sempre para
+  "Concluído".) As duas etapas **liberam o ponto**. O pedido de retorno continua
+  na fila para o DP comunicar à contabilidade e cobrar a resposta.
+
+**O que continua travando, de propósito:** o **ASO de retorno** de quem tem
+afastamento registrado de 30 dias ou mais (decisão dele de 18/11). Não é a
+contabilidade: é o exame que a lei exige antes de voltar. Para o afastado sem
+registro não há exame a conferir, porque não se sabe o tipo nem a duração.
+
+**Testado:** 5 casos novos em `tests/test_retorno_pelo_pedido_banco.py`
+(banco de verdade) e a suíte da área, RC=0.
+
+**A segunda metade, no mesmo dia** — ele: *"quando a contabilidade der o ok,
+ele vai automaticamente para concluído? A SDP ela é concluída
+automaticamente?"* A SDP **já fechava** sozinha (vira Atendida quando o pedido
+à contabilidade é concluído, `contabil_processo.fechar_pelo_pedido`). O
+cadastro **não**: os modelos "Afastamento" e "Retorno de afastamento" não
+movem etapa, e a pessoa ficava para sempre em "Na contabilidade", ocupando a
+fila do DP. Agora, ao concluir um desses pedidos, quem está ATIVO, em "Na
+contabilidade", sem afastamento em curso e sem outro pedido aberto vai para
+**"Concluído"** (`contabilidade.concluir`). Outro pedido aberto (a assinatura
+da carteira, por exemplo) segura — quem fecha é ele. Mais 3 casos no mesmo
+arquivo de teste.
+
+**Arquivos compartilhados mexidos:** nenhum (`pessoas.py`, `afastamentos.py`,
+`pessoal_solicitacoes.py`). **Sem migração de banco.**
+
+---
 ### 16/12/2026 — O vigia já entra configurado no ponto, ao atender a admissão
 
 **A pergunta dele:** *"quando uma pessoa é cadastrada como vigia, a escala dele
@@ -610,9 +848,10 @@ escritas no ponto ao atender — só quando o cargo é vigia.
 `tests/test_vigia_no_ponto_banco.py`. **Nenhum arquivo compartilhado, sem
 migração.** O código do ponto não foi alterado — só chamado.
 
-**Ficou de fora:** quem JÁ é vigia hoje e entrou como produção não foi corrigido
-por isto (vale só para quem for atendido daqui em diante). Para os atuais, a tela
-Ponto › Escalas já aplica em lote.
+**Os vigias que já estavam no ponto** (pedido dele no mesmo dia): em Ponto ›
+Configuração › Escalas, filtrar Funções = vigia, marcar todos e aplicar. A janela
+de confirmação do lote passou a levar também o padrão de batidas e a ronda, já
+marcados como na admissão. Registrado no `app/apps/ponto/HISTORICO.md`.
 
 ---
 ### 14/12/2026 — Prestador achado em "Desligado": a trilha escondia, a readmissão travava

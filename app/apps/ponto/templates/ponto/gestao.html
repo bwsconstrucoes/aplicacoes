@@ -8528,7 +8528,21 @@ async function epAplicar() {
   const desde = await conferirInicioDaEscala([...EP_MARCADAS], els("ep-desde").value);
   if (!desde) return;
   let base = null;
-  const campos = [];
+  // ⚑ OS VIGIAS EM LOTE (16/12/2026): junto com a escala, o padrão de batidas e a ronda. Escala 12x36 já vem com o
+  // padrão do vigia marcado (o mesmo da admissão: 2 batidas e ronda sim; de dia, 2 batidas de dia); as outras, "não mexer".
+  const doze = escala.tipo === "CICLO_12X36";
+  const daNoite = doze && parseInt(String(escala.ciclo_entrada || "0"), 10) >= 17;
+  const campos = [
+    {nome: "tipo_jornada", rotulo: "Padrão de batidas", tipo: "select", largura: 3,
+     valor: doze ? (daNoite ? "VIGIA_NOTURNO_2" : "VIGIA_DIURNO_2") : "",
+     opcoes: [{valor: "", rotulo: "Não mexer (cada um fica como está)"},
+              {valor: "VIGIA_NOTURNO_2", rotulo: "2 batidas — vigia da noite"},
+              {valor: "VIGIA_DIURNO_2", rotulo: "2 batidas — vigia de dia"},
+              {valor: "PADRAO_4", rotulo: "4 batidas (entrada, intervalo, volta, saída)"}]},
+    {nome: "faz_ronda", rotulo: "Ronda surpresa", tipo: "select", largura: 3,
+     valor: daNoite ? "1" : "",
+     opcoes: [{valor: "", rotulo: "Não mexer (cada um fica como está)"},
+              {valor: "1", rotulo: "Sim — faz ronda"}, {valor: "0", rotulo: "Não faz ronda"}]}];
   const r = await perguntar({titulo: `Aplicar a escala ${escapar(escala.nome)} — ${contar(EP_MARCADAS.size, "pessoa", "pessoas")}`,
     aviso: `A partir de <b>${dataBR(desde)}</b>, essas pessoas passam a ser julgadas pela escala <b>${escapar(escala.nome)}</b>
       (faltas, batidas faltando, horas e extras). O que vier antes dessa data continua pelo que valia;
@@ -8538,10 +8552,14 @@ async function epAplicar() {
   if (!r) return;
   try {
     const d = await postar("/erp/api/ponto/escalas/aplicar", {escala_id: escala.id, vigencia_inicio: desde,
-      ciclo_data_base: base, colaboradores: [...EP_MARCADAS]});
+      ciclo_data_base: base, colaboradores: [...EP_MARCADAS],
+      ...(r.tipo_jornada ? {tipo_jornada: r.tipo_jornada} : {}),
+      ...(r.faz_ronda ? {faz_ronda: r.faz_ronda === "1"} : {})});
     EP_MARCADAS.clear();
     await carregarEscalasDasPessoas(); await carregarEscalas();
-    aviso("ep-msg", `${contar(d.aplicadas, "pessoa ficou", "pessoas ficaram")} na escala ${escapar(escala.nome)} desde ${dataBR(desde)}.`, "ok");
+    aviso("ep-msg", `${contar(d.aplicadas, "pessoa ficou", "pessoas ficaram")} na escala ${escapar(escala.nome)} desde ${dataBR(desde)}`
+      + (r.tipo_jornada ? `, com ${r.tipo_jornada === "PADRAO_4" ? "4 batidas" : "2 batidas"}` : "")
+      + (r.faz_ronda ? (r.faz_ronda === "1" ? ", fazendo ronda" : ", sem ronda") : "") + ".", "ok");
   } catch (e) { falhou(e, "ep-msg"); }
 }
 

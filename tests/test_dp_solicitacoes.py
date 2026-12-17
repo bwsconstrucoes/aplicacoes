@@ -180,10 +180,12 @@ def test_os_rotulos_sao_os_do_pipe_e_nao_os_meus():
         _p.CATEGORIAS_ALIMENTACAO)
     assert _p.CATEGORIA_ALIMENTACAO_ROTULOS["SEG_QUI"] == "Segunda à quinta"
     assert svc.ROTULOS["tipo_readmissao"] == "Tipo de Readmissão"
-    # As quatro formas de desligamento, como estão lá.
+    # As quatro formas de desligamento, como estão lá — e a quinta, que o Pipe
+    # não tinha: o abandono de emprego (17/12/2026).
     assert svc.CATEGORIAS["forma_desligamento"] == (
         "À Pedido do Colaborador", "Encerramento de Contrato de Experiência",
-        "Demissão com Aviso Trabalhado", "Demissão com Aviso Indenizado")
+        "Demissão com Aviso Trabalhado", "Demissão com Aviso Indenizado",
+        "Justa Causa por Abandono de Emprego")
 
 
 def test_o_checklist_do_tipo_nasce_com_o_pedido(mundo):

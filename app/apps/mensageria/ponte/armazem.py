@@ -198,3 +198,61 @@ def mensagens(conn: Connection, numero_id: int, conversa: str = "", busca: str =
           FROM mensageria.ponte_mensagens
          WHERE {" AND ".join(filtros)}
          ORDER BY momento DESC, id DESC LIMIT :lim""", **params)
+
+
+# ---------------------------------------------------------------------------
+# Carteiros (migração 152): grupo → endereço do Apps Script
+# ---------------------------------------------------------------------------
+_CAMPOS_CARTEIRO = """id, numero_id, grupo, grupo_nome, url, token, citar, ativo, criado_em, criado_por,
+                      ultimo_envio_em, ultimo_resultado"""
+
+
+def _url_https(url) -> str:
+    url = str(url or "").strip()
+    if not re.match(r"^https://[^\s/]+\.[^\s]+$", url):
+        raise ValueError("o endereço precisa começar com https://")
+    return url[:500]
+
+
+def carteiros(conn: Connection, numero_id: int | None = None) -> list[dict]:
+    filtro = "WHERE numero_id = :n" if numero_id is not None else ""
+    return db.todos(conn, f"SELECT {_CAMPOS_CARTEIRO} FROM mensageria.ponte_carteiros {filtro} ORDER BY id",
+                    n=numero_id)
+
+
+def criar_carteiro(conn: Connection, numero_id: int, grupo: str, grupo_nome: str, url: str,
+                   quem: str = "") -> dict:
+    grupo = str(grupo or "").strip()
+    if not grupo.endswith("-group"):
+        raise ValueError("escolha um grupo")
+    if db.um(conn, "SELECT 1 AS x FROM mensageria.ponte_carteiros WHERE numero_id = :n AND grupo = :g",
+             n=numero_id, g=grupo):
+        raise ValueError("este grupo já tem carteiro neste número")
+    return db.um(conn, f"""
+        INSERT INTO mensageria.ponte_carteiros (numero_id, grupo, grupo_nome, url, token, criado_por)
+        VALUES (:n, :g, :gn, :u, :t, :q) RETURNING {_CAMPOS_CARTEIRO}""",
+        n=numero_id, g=grupo[:80], gn=str(grupo_nome or "")[:200], u=_url_https(url),
+        t=secrets.token_urlsafe(24), q=str(quem or "")[:120])
+
+
+def alterar_carteiro(conn: Connection, carteiro_id: int, **campos) -> None:
+    sets, params = [], {"id": carteiro_id}
+    if campos.get("url") is not None:
+        sets.append("url = :u"); params["u"] = _url_https(campos["url"])
+    for chave in ("citar", "ativo"):
+        if campos.get(chave) is not None:
+            sets.append(f"{chave} = :{chave}"); params[chave] = bool(campos[chave])
+    if campos.get("novo_token"):
+        sets.append("token = :t"); params["t"] = secrets.token_urlsafe(24)
+    if sets:
+        db.executar(conn, f"UPDATE mensageria.ponte_carteiros SET {', '.join(sets)} WHERE id = :id", **params)
+
+
+def apagar_carteiro(conn: Connection, carteiro_id: int) -> None:
+    db.executar(conn, "DELETE FROM mensageria.ponte_carteiros WHERE id = :id", id=carteiro_id)
+
+
+def anotar_carteiro(conn: Connection, carteiro_id: int, resultado: str) -> None:
+    db.executar(conn, """UPDATE mensageria.ponte_carteiros
+                            SET ultimo_envio_em = now(), ultimo_resultado = :r WHERE id = :id""",
+                r=str(resultado or "")[:300], id=carteiro_id)

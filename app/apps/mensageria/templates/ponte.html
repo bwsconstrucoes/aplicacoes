@@ -111,6 +111,7 @@ function desenharPonte(numeros){
     if (!n.conectado_agora) acoes.push(`<button class="link-btn" onclick="conectarNumero(${n.id})">${n.pareado ? "religar" : "conectar (QR Code)"}</button>`);
     if (n.conectado_agora) acoes.push(`<button class="link-btn" onclick="testarNumero(${n.id})">testar</button>`);
     acoes.push(`<button class="link-btn" onclick="editarNumero(${n.id})">editar</button>`);
+    acoes.push(`<button class="link-btn" onclick="verCarteiros(${n.id})">grupos com Apps Script</button>`);
     if (n.conexao_viva) acoes.push(`<button class="link-btn" onclick="desligarNumero(${n.id})">desligar</button>`);
     if (n.pareado) acoes.push(`<button class="link-btn" onclick="sairNumero(${n.id})">desconectar do WhatsApp</button>`);
     acoes.push(`<button class="link-btn" onclick="novoToken(${n.id})">nova senha</button>`);
@@ -194,6 +195,9 @@ function mostrarSenha(titulo, r){
       <tr><td>Endereço (<code>ZAPI_BASE_URL</code>)</td><td><code>${escapar(r.endereco)}</code></td></tr>
       <tr><td>Instância (<code>ZAPI_INSTANCE_ID</code>)</td><td><code>${escapar(r.instancia)}</code></td></tr>
       <tr><td>Senha (<code>ZAPI_API_TOKEN</code>)</td><td><code>${escapar(r.token)}</code></td></tr>
+      <tr><td><b>Conector do Claude</b></td><td><code>${escapar(r.endereco + "/mcp/" + r.instancia + "/" + r.token)}</code>
+        <div style="color:#64748b;font-size:12px;margin-top:4px">Cole este endereço em Claude › Configurações ›
+          Conectores › Adicionar conector personalizado. Ele já leva a senha: guarde como senha.</div></td></tr>
     </tbody></table></div>`;
 }
 
@@ -282,10 +286,99 @@ const apagarNumero = id => acaoSimples("/erp/api/mensagens/ponte/apagar", id,
   "Apagar este número da ponte? Ele é desconectado do WhatsApp e as mensagens guardadas dele são apagadas. Não tem volta.");
 
 async function novoToken(id){
-  if (!confirm("Gerar uma senha nova? A atual deixa de valer na hora — quem usa este número (o Render) precisa da nova.")) return;
+  if (!confirm("Gerar uma senha nova? A atual deixa de valer na hora — quem usa este número (o Render, o conector do Claude, o Make) precisa da nova.")) return;
   try {
     const d = await api("/erp/api/mensagens/ponte/token", {method: "POST", body: JSON.stringify({id})});
     mostrarSenha("Senha nova", d);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+// ---------------------------------------------------------------------------
+// CARTEIROS (16/12/2026): o que chega num grupo vai a um Apps Script, e o que
+// ele responde volta ao grupo. O contrato está em mensageria/CARTEIRO.md.
+// ---------------------------------------------------------------------------
+let C_NUMERO = null, C_DADOS = null;
+
+async function verCarteiros(id, atualizar){
+  C_NUMERO = id; pararQr();
+  const n = P_DADOS.numeros.find(x => x.id === id);
+  try {
+    const d = await api(`/erp/api/mensagens/ponte/carteiros?id=${id}${atualizar ? "&atualizar=1" : ""}`);
+    if (atualizar) aviso("mensagem", `Lista de grupos atualizada: ${d.grupos.length} grupo(s).`, "ok");
+    C_DADOS = d;
+    const linhas = d.carteiros.map(c => `<tr>
+        <td><b>${escapar(c.grupo_nome || c.grupo)}</b><div style="color:#64748b;font-size:12px">${escapar(c.grupo)}</div></td>
+        <td style="word-break:break-all"><code>${escapar(c.url)}</code>
+          <div style="font-size:12px;margin-top:4px">Token: <code>${escapar(c.token)}</code></div></td>
+        <td>${c.ativo ? "ligado" : "<span style='color:#9a6700'>parado</span>"}${c.citar ? " · cita a original" : ""}</td>
+        <td style="font-size:12px">${quando(c.ultimo_envio_em)}<div>${escapar(c.ultimo_resultado || "")}</div></td>
+        <td><button class="link-btn" onclick="testarCarteiro(${c.id})">testar</button>
+            <button class="link-btn" onclick="editarCarteiro(${c.id})">editar</button>
+            <button class="link-btn" onclick="apagarCarteiro(${c.id})">apagar</button></td></tr>`).join("");
+    els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos com Apps Script — ${escapar(n.apelido)}</h3></div>
+      <div class="cartao-dica" style="margin-top:0">O que chega no grupo (comprovante em PDF ou imagem, e texto) é levado ao
+        endereço do Apps Script, e o que ele responder é postado de volta no grupo. Vale também para o que você mesmo
+        mandar do celular no grupo. O Apps Script confere o <b>token</b> em cada envio.</div>
+      ${d.erro ? `<div class="aviso alerta">${escapar(d.erro)}</div>` : ""}
+      ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Apps Script</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody></table>` : `<p>Nenhum grupo ligado a um Apps Script ainda.</p>`}
+      <div style="margin-top:8px"><button class="btn" onclick="novoCarteiro()" ${d.erro ? "disabled" : ""}>+ Ligar um grupo</button>
+        <button class="link-btn" onclick="verCarteiros(${id}, true)" title="Busca os grupos no WhatsApp agora (um grupo novo aparece)">atualizar grupos</button>
+        <button class="link-btn" onclick="els('p-qr').innerHTML=''">fechar</button></div></div>`;
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function novoCarteiro(){
+  if (!C_DADOS.grupos.length) {
+    aviso("mensagem", "Não achei grupos: o número precisa estar conectado e participar do grupo.", "erro"); return;
+  }
+  const r = await perguntar({titulo: "Ligar um grupo a um Apps Script", textoOk: "Ligar", campos: [
+    {rotulo: "Grupo", nome: "grupo", tipo: "select", obrigatorio: true,
+     opcoes: C_DADOS.grupos.map(g => ({valor: g.id, rotulo: g.nome}))},
+    {rotulo: "Endereço do Apps Script", nome: "url", obrigatorio: true,
+     exemplo: "https://script.google.com/macros/s/…/exec",
+     dica: "O endereço da implantação do app da web (termina em /exec)."}]});
+  if (!r) return;
+  const g = C_DADOS.grupos.find(x => x.id === r.grupo);
+  try {
+    await api("/erp/api/mensagens/ponte/carteiros/novo", {method: "POST",
+      body: JSON.stringify({...r, id: C_NUMERO, grupo_nome: g ? g.nome : ""})});
+    verCarteiros(C_NUMERO);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function editarCarteiro(cid){
+  const c = C_DADOS.carteiros.find(x => x.id === cid);
+  const r = await perguntar({titulo: "Editar " + (c.grupo_nome || c.grupo), textoOk: "Gravar", campos: [
+    {rotulo: "Endereço do Apps Script", nome: "url", valor: c.url, obrigatorio: true},
+    {rotulo: "Situação", nome: "ativo", tipo: "select", valor: c.ativo ? "1" : "0",
+     opcoes: [{valor: "1", rotulo: "Ligado"}, {valor: "0", rotulo: "Parado — não leva nada ao Apps Script"}]},
+    {rotulo: "Responder citando a mensagem original", nome: "citar", tipo: "select", valor: c.citar ? "1" : "0",
+     opcoes: [{valor: "1", rotulo: "Sim"}, {valor: "0", rotulo: "Não"}]},
+    {rotulo: "Gerar token novo", nome: "novo_token", tipo: "select", valor: "0",
+     opcoes: [{valor: "0", rotulo: "Não"}, {valor: "1", rotulo: "Sim — o atual deixa de valer; atualize no Apps Script"}]}]});
+  if (!r) return;
+  try {
+    await api("/erp/api/mensagens/ponte/carteiros/alterar", {method: "POST",
+      body: JSON.stringify({...r, novo_token: r.novo_token === "1", carteiro_id: cid})});
+    verCarteiros(C_NUMERO);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function apagarCarteiro(cid){
+  if (!confirm("Desligar este grupo do Apps Script? As mensagens do grupo deixam de ser levadas.")) return;
+  try {
+    await api("/erp/api/mensagens/ponte/carteiros/apagar", {method: "POST", body: JSON.stringify({carteiro_id: cid})});
+    verCarteiros(C_NUMERO);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function testarCarteiro(cid){
+  try {
+    aviso("mensagem", "Testando… pode levar alguns segundos.", "ok");
+    const d = await api("/erp/api/mensagens/ponte/carteiros/testar", {method: "POST", body: JSON.stringify({carteiro_id: cid})});
+    const msgs = d.mensagens.length ? " Respondeu: " + d.mensagens.join(" | ") : "";
+    aviso("mensagem", `Resultado: ${d.resumo}.${msgs} (nada foi postado no grupo)`, d.resumo.startsWith("ok") ? "ok" : "erro");
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }
 

@@ -154,8 +154,10 @@ TIPOS: dict[str, dict[str, Any]] = {
         # Deixar o campo à mostra, mesmo opcional, convida a preencher — e
         # data de aviso prévio onde não há aviso prévio vira conta errada na
         # rescisão.
+        # ⚑ 17/12/2026 — ABANDONO também não tem aviso prévio: a pessoa sumiu.
         "ocultos_se": {"forma_desligamento": {
-            "FIM_EXPERIENCIA": ("aviso_previo",)},
+            "FIM_EXPERIENCIA": ("aviso_previo",),
+            "ABANDONO": ("aviso_previo",)},
             # 04/12/2026: quem trabalha os 30 dias do aviso não tem o que informar aqui
             "cumpre_aviso": {"1": ("trabalha_ate",)}},
         # O "vai trabalhar o aviso?" só existe no pedido de demissão.
@@ -169,10 +171,14 @@ TIPOS: dict[str, dict[str, Any]] = {
         # sabe. O ponto para nesse dia e o auxílio é pago até ele.
         "visiveis_se": {"cumpre_aviso": {"forma_desligamento": ("PEDIDO_COLABORADOR",)},
                         "trabalha_ate": {"forma_desligamento": ("AVISO_INDENIZADO",
-                                                                "PEDIDO_COLABORADOR")}},
+                                                                "PEDIDO_COLABORADOR",
+                                                                "ABANDONO")}},
+        # No abandono, o último dia em que a pessoa APARECEU é o dado central:
+        # é dele que se contam os dias de ausência.
         "obrigatorios_se": {"forma_desligamento": {
             "PEDIDO_COLABORADOR": ("cumpre_aviso",),
-            "AVISO_INDENIZADO": ("trabalha_ate",)},
+            "AVISO_INDENIZADO": ("trabalha_ate",),
+            "ABANDONO": ("trabalha_ate",)},
             "cumpre_aviso": {"0": ("trabalha_ate",)}},
         "por_vinculo": {
             "CTPS": {
@@ -940,7 +946,8 @@ CATEGORIAS: dict[str, tuple[str, ...]] = {
     "saida_prestador": SAIDAS_DE_PRESTADOR,
     "forma_desligamento": (
         "À Pedido do Colaborador", "Encerramento de Contrato de Experiência",
-        "Demissão com Aviso Trabalhado", "Demissão com Aviso Indenizado"),
+        "Demissão com Aviso Trabalhado", "Demissão com Aviso Indenizado",
+        "Justa Causa por Abandono de Emprego"),
     # ⚑ UMA FONTE SÓ PARA O VÍNCULO (17/11/2026), e é isto que ele cobrou:
     #
     #   *"Quando eu falo em equalizar falo em relação aos dois campos abaixo:
@@ -1112,6 +1119,7 @@ DO_PIPE_PARA_O_CODIGO: dict[str, dict[str, str]] = {
         "Encerramento de Contrato de Experiência": "FIM_EXPERIENCIA",
         "Demissão com Aviso Trabalhado": "AVISO_TRABALHADO",
         "Demissão com Aviso Indenizado": "AVISO_INDENIZADO",
+        "Justa Causa por Abandono de Emprego": "ABANDONO",
     },
     # Da mesma fonte das opções, logo acima: o rótulo que a pessoa escolhe
     # volta a ser o código que a coluna `vinculo` guarda.
@@ -2618,6 +2626,10 @@ def _registrar_retorno(s: Session, colaborador_id: int, pedido: dict[str, Any],
     o exame de retorno), salvo se o DP já registrou por lá."""
     from app.apps.erp.core.cadastros import afastamentos
     if afastamentos.aberto(s, colaborador_id) is None:
+        volta = afastamentos.ler_data(pedido.get("retorno_data")) or date.today()
+        if afastamentos.voltar_sem_registro(s, colaborador_id, volta,
+                                            str(p.get("numero") or ""), usuario):
+            return {"retorno": "registrado na ficha"}
         return {"retorno": "já registrado na ficha"}
     afastamentos.retornar(s, colaborador_id, {
         "data_retorno": pedido.get("retorno_data"),
@@ -2659,14 +2671,23 @@ def efetivar_retorno(s: Session, solicitacao_id: int,
             or l["situacao"] not in A_ATENDER):
         return {}
     dados = dict(l["dados"] or {})
-    try:
-        volta = date.fromisoformat(str(dados.get("retorno_data") or "")[:10])
-    except ValueError:
+    volta = afastamentos.ler_data(dados.get("retorno_data"))
+    if volta is None:
         return {}
     if volta > date.today():
         return {"retorno": "agendado", "data": volta.isoformat()}
     cid = int(l["colaborador_id"])
     if afastamentos.aberto(s, cid) is None:
+        # Afastado sem afastamento na ficha (veio do sistema antigo): a volta
+        # vale do mesmo jeito — ver `afastamentos.voltar_sem_registro`.
+        etapa = afastamentos.voltar_sem_registro(s, cid, volta, l["numero"],
+                                                 usuario)
+        if etapa:
+            _evento(s, solicitacao_id, "RETORNO_REGISTRADO",
+                    {"data_retorno": volta.isoformat(), "etapa": etapa},
+                    usuario)
+            return {"retorno": "registrado", "etapa": etapa,
+                    "data": volta.isoformat()}
         return {"retorno": "já registrado na ficha"}
 
     def _gravar(motivo: str) -> None:
@@ -3164,6 +3185,10 @@ def atender(s: Session, solicitacao_id: int, dados: dict[str, Any],
                           if v not in (None, "")}})
     efeito: dict[str, Any] = {}
     executa = regra["executa"]
+    # ⚑ 17/12/2026 — A JUSTA CAUSA POR ABANDONO SÓ SE APLICA COM AS
+    # CONVOCAÇÕES REGISTRADAS (`desligamento_processo.exigir_convocacoes`).
+    if p["tipo"] == "DESLIGAMENTO" and svc_processo.e_abandono(pedido):
+        svc_processo.exigir_convocacoes(s, {**p, "dados": pedido})
     # A diversa à contabilidade precisa de pessoa: o e-mail é sobre alguém.
     if p["tipo"] == "DIVERSOS" and svc_contabil.encaminha_diversa(pedido) \
             and not p.get("colaborador_id"):
@@ -4153,10 +4178,14 @@ def ler(s: Session, solicitacao_id: int) -> dict[str, Any]:
         "resumo": resumo(s, d["tipo"], d["dados"] or {}),
         # Atender/recusar/cancelar: só antes de a saída ser registrada.
         "a_atender": d["situacao"] in A_ATENDER,
+        # 17/12/2026: no abandono, os passos aparecem desde a abertura — as
+        # convocações se registram ANTES de atender.
         "processo": (svc_processo.passos(s, {**d, "dados": d["dados"] or {}})
                      if d["tipo"] == "DESLIGAMENTO"
                      and (d["situacao"] == svc_processo.EM_ANDAMENTO
-                          or (d["dados"] or {}).get("processo_desligamento"))
+                          or (d["dados"] or {}).get("processo_desligamento")
+                          or (d["situacao"] in A_ATENDER
+                              and svc_processo.e_abandono(d["dados"] or {})))
                      else svc_admissao.passos(s, {**d, "dados": d["dados"] or {}})
                      if svc_admissao.e_processo(d["tipo"])
                      and (d["situacao"] == svc_admissao.EM_ANDAMENTO

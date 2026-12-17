@@ -189,6 +189,7 @@ depender do Claude Code no PC. Cada chat nasce de uma cópia limpa da `main` e
 | Ponto eletrônico (REP-P) | `app/apps/ponto/` | `README.md`, `HISTORICO.md`, `PLANO.md`, `CONTEXTO.md` §5.13 e §9 | `HISTORICO.md` |
 | ValidaSP (validação de SP, chamada pelo Make) | `app/apps/validasp/` | `README.md`, `HISTORICO.md`, `CONTEXTO.md` §5.7 | `HISTORICO.md` |
 | AtualizaSPBotão (botão do Pipefy → Make → planilhas + Omie) | `app/apps/atualizaspbotao/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
+| Conector (balcão de consulta para a IA, só leitura) | `app/apps/conector/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
 | Mensageria (tela ERP › Mensagens, `notificador.py`, bot Telegram, chatbot WhatsApp) | `app/apps/mensageria/` (código e memória); mais `notificador.py`, `telegram/`, `chatbot/` | `README.md`, `HISTORICO.md` (na pasta `mensageria/`), `CONTEXTO.md` §4.4, §5.8 e §9 | `mensageria/HISTORICO.md` |
 
 **Ao começar** uma sessão numa área: ler os arquivos da linha, conferir a
@@ -640,11 +641,13 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
    debaixo disso e **não dá para alcançar**. Rodar aqui é o caminho.
-3. **Três bibliotecas faltam nesta máquina** e não faltam no GitHub:
-   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`) e
-   `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
-   `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
-   essas na leitura — mas desconte com o nome na mão, não por suposição.
+3. **Quatro bibliotecas faltam nesta máquina** e não faltam no GitHub:
+   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`),
+   `erpbrasil.transmissao` e `neonize` (a ponte do WhatsApp, acrescentada em
+   17/12/2026 — está no `requirements.txt`, só não vem instalada aqui). Dão 11
+   falhas que **não são de código**. Instale com
+   `python -m pip install --ignore-installed pydantic s3transfer neonize` ou
+   desconte essas na leitura — mas desconte com o nome na mão, não por suposição.
 
 ### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
 

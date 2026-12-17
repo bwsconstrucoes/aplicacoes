@@ -649,7 +649,24 @@ function blocoDoProcesso(p){
   if (!pr) return "";
   const vivo = p.situacao === "EM_ANDAMENTO" && PODE_ATENDER;
   const deslig = p.tipo === "DESLIGAMENTO";
+  {# ⚑ 17/12/2026 — AS CONVOCAÇÕES DO ABANDONO se registram também ANTES de
+     atender: são a prova que o atendimento exige. #}
+  const convocando = PODE_ATENDER && ["ABERTA", "EM_ANALISE", "EM_ANDAMENTO"].includes(p.situacao);
   const botoes = x => {
+    if (x.como === "registrar") {
+      if (!convocando) return x.anexo_id
+        ? `<a class="link-btn" href="/erp/anexo/${x.anexo_id}" data-ver-anexo="${x.anexo_id}">abrir o comprovante</a>` : "";
+      const c = [];
+      c.push(`<button class="${x.estado === "FEITO" ? "link-btn" : "btn"}" data-pr-conv="${x.codigo}">${
+        x.estado === "FEITO" ? "corrigir / anexar o AR…" : "Registrar a convocação…"}</button>`);
+      if (x.anexo_id)
+        c.push(`<a class="link-btn" href="/erp/anexo/${x.anexo_id}" data-ver-anexo="${x.anexo_id}">abrir o comprovante</a>`);
+      if (x.dispensavel && x.estado === "PENDENTE")
+        c.push(`<button class="link-btn" data-pr-conv-dispensa="${x.codigo}">não houve (sem telefone nem e-mail)…</button>`);
+      if (["FEITO", "NAO_SE_APLICA"].includes(x.estado))
+        c.push(`<button class="link-btn" data-pr-conv-desfaz="${x.codigo}">desfazer</button>`);
+      return c.join(" ");
+    }
     if (!vivo) return "";
     const b = [];
     {# ⚑ O DOCUMENTO PARA A PESSOA ASSINAR (20/11/2026, noite): o aviso
@@ -762,10 +779,13 @@ function blocoDoProcesso(p){
       atualização do banco (Configurações) para marcar os passos.</div>`}
     <table><tbody>${pr.passos.map(x => `<tr>
       <td style="width:28px; text-align:center" title="${escapar(x.estado)}">${ICONE_DO_PASSO[x.estado] || ""}</td>
-      <td><b>${escapar(x.rotulo)}</b><br><small class="desc">${escapar(x.quem)}</small></td>
+      <td><b>${escapar(x.rotulo)}</b>${x.quando
+          ? ` <span class="etiqueta" title="dia em que o passo foi cumprido">${dataBR(x.quando)}</span>` : ""}
+        <br><small class="desc">${escapar(x.quem)}</small></td>
       <td><small>${escapar(x.detalhe)}${x.atrasado ? ` <span class="etiqueta ambar">atrasado</span>` : ""}
         ${(x.analise || []).length ? `<br><b>O agente conferiu:</b>` + x.analise.map(a =>
           `<br>${a.ok === true ? "✔" : a.ok === false ? "⚠️" : "•"} ${escapar(a.texto)}`).join("") : ""}
+        ${x.atencao ? `<br><span class="etiqueta ambar">${escapar(x.atencao)}</span>` : ""}
         ${x.observacao ? `<br><i>${escapar(x.observacao)}</i>` : ""}
         ${x.por ? `<br>${escapar(x.por)}${x.em ? " · " + dataBR(x.em.slice(0, 10)) : ""}` : ""}</small></td>
       <td style="min-width:220px">${botoes(x)}</td></tr>`).join("")}</tbody></table>
@@ -991,6 +1011,62 @@ function ligarBotoesDoProcesso(p){
                 obrigatorio: true, largura: 6, linhas: 2},
                {nome: "dias", rotulo: "Prazo novo (dias)", largura: 2, valor: "3"}]});
     if (r) acao("assinada", {acao: "recusar", ...r});
+  });
+  // ⚑ 17/12/2026 — a convocação do abandono: data (pode ser do passado — o
+  // procedimento pode ter começado fora do sistema), meio, rastreio, resultado
+  // e o comprovante, que vai para o Arquivo da pessoa.
+  um("[data-pr-conv]", async b => {
+    const x = (p.processo.passos || []).find(y => y.codigo === b.dataset.prConv) || {};
+    const ja = x.convocacao || {};
+    const r = await perguntar({titulo: x.rotulo || "Convocação",
+      aviso: "Registre a convocação como ela foi feita. A data pode ser do passado. "
+           + (x.dispensavel ? "O print da mensagem é opcional. "
+                            : "O comprovante dos Correios é obrigatório; quando o AR voltar, "
+                              + "use \"corrigir / anexar o AR\" na mesma linha. ")
+           + "O arquivo fica guardado no cadastro da pessoa e vai anexo ao e-mail da rescisão.",
+      textoOk: "Registrar",
+      campos: [
+        {nome: "data", rotulo: "Enviada em", tipo: "date", obrigatorio: true, largura: 2,
+         valor: ja.data || ""},
+        {nome: "meio", rotulo: "Meio", tipo: "select", obrigatorio: true, largura: 2,
+         valor: ja.meio || "", opcoes: [{valor: "", rotulo: "escolha…"}].concat(x.meios || [])},
+        {nome: "rastreio", rotulo: "Código de rastreio / AR (ou o número/e-mail usado)",
+         largura: 2, valor: ja.rastreio || ""},
+        {nome: "resultado", rotulo: "Resultado", tipo: "select", largura: 3,
+         valor: ja.resultado || "ENVIADA", opcoes: x.resultados || []},
+        {nome: "prazo_retorno", rotulo: "Prazo dado para voltar (opcional)", tipo: "date",
+         largura: 3, valor: ja.prazo_retorno || ""},
+        {nome: "observacao", rotulo: "Observação (opcional)", tipo: "textarea",
+         largura: 6, linhas: 2, valor: x.observacao || ""},
+        {nome: "arquivo", rotulo: ja.anexo_id ? "Trocar o comprovante (opcional — o anexado continua valendo)"
+                                 : x.dispensavel ? "Print da mensagem (opcional, foto ou PDF)"
+                                 : "Comprovante dos Correios — recibo ou AR (obrigatório, foto ou PDF)",
+         tipo: "arquivo", largura: 6, obrigatorio: !ja.anexo_id && !x.dispensavel}]});
+    if (!r) return;
+    const fd = new FormData();
+    fd.append("passo", x.codigo); fd.append("acao", "registrar");
+    ["data", "meio", "rastreio", "resultado", "prazo_retorno", "observacao"]
+      .forEach(k => fd.append(k, r[k] || ""));
+    if (r.arquivo) fd.append("arquivo", r.arquivo);
+    try {
+      const resp = await api(`/erp/api/dp/solicitacoes/${ABERTA.id}/convocacao`,
+        {method: "POST", body: fd});
+      ABERTA = resp.solicitacao; pintarPedido(); carregar();
+      if (resp.solicitacao && resp.solicitacao.aviso) alert(resp.solicitacao.aviso);
+    } catch(e) { mostrarErroDoPedido(e.message); }
+  });
+  um("[data-pr-conv-dispensa]", async b => {
+    const r = await perguntar({titulo: "Sem convocação por WhatsApp ou e-mail",
+      aviso: "Diga por que não houve — ex.: a pessoa não tem telefone nem e-mail.",
+      textoOk: "Dispensar",
+      campos: [{nome: "observacao", rotulo: "Motivo", tipo: "textarea",
+                obrigatorio: true, largura: 6, linhas: 2}]});
+    if (r) acao("convocacao", {passo: b.dataset.prConvDispensa, acao: "nao_se_aplica",
+                               observacao: r.observacao});
+  });
+  um("[data-pr-conv-desfaz]", b => {
+    if (confirm("Desfazer o registro desta convocação? O comprovante continua no Arquivo da pessoa."))
+      acao("convocacao", {passo: b.dataset.prConvDesfaz, acao: "desfazer"});
   });
   um("[data-pr-feito]", b => acao("passo", {passo: b.dataset.prFeito, acao: "feito"}));
   um("[data-pr-desfaz]", b => {
@@ -1235,6 +1311,11 @@ function mostrarErroDoPedido(msg){
    solicitações (…) precisam trabalhar da mesma forma (…) A gente quer
    velocidade e agilidade."* Vale para TODO pedido à contabilidade que nasce
    de uma solicitação: desligamento, admissão, férias, alteração… #}
+const ROTULO_DO_CAMPO = {nome: "Nome", cpf: "CPF", admissao: "Admissão",
+  data_saida: "Data de saída", cargo: "Cargo", salario: "Salário"};
+const dataOuTexto = v => String(v || "—").split(" ou ").map(x =>
+  /^\d{4}-\d{2}-\d{2}$/.test(x) ? dataBR(x) : x).join(" ou ");
+
 async function verPedidoContabil(id){
   let p;
   try { p = (await api(`/erp/api/dp/pedidos/${id}`)).pedido; }
@@ -1268,6 +1349,17 @@ async function verPedidoContabil(id){
         ${aberto ? `<button class="btn secundario" id="pc-anexar" style="margin-top:6px">Anexar arquivo…</button>` : ""}
       </div>
       ${blocoDoQueVoltou(p)}
+      ${p.situacao === "DIVERGENTE" && (p.divergencias || []).length
+        ? `<div class="aviso erro" style="margin-top:12px"><b>O que não bateu com o cadastro</b>
+            <small class="desc">— o agente leu o documento que voltou e comparou campo a campo</small>
+            <table style="margin-top:6px"><tbody><tr><th>Campo</th><th>No cadastro</th><th>No documento</th></tr>
+            ${p.divergencias.map(d => `<tr><td>${escapar(ROTULO_DO_CAMPO[d.campo] || d.campo)}</td>
+              <td>${escapar(dataOuTexto(d.no_erp))}</td><td>${escapar(dataOuTexto(d.no_documento))}</td></tr>`).join("")}
+            </tbody></table>
+            <small>Se o documento está certo, use <b>Aceitar a divergência</b> com o motivo.
+            Se o cadastro está errado, corrija a ficha e anexe o documento de novo.
+            Se a contabilidade mandou o documento errado (outro papel no lugar do esperado),
+            peça o certo e anexe quando chegar.</small></div>` : ""}
       ${(p.eventos || []).length ? `<div style="margin-top:12px"><b>O que aconteceu com este e-mail</b>
         <small class="desc">— fica guardado no sistema, com de qual conta saiu e para quem</small>
         <div class="tabela-rolagem" style="max-height:180px"><table><tbody>
@@ -1290,7 +1382,8 @@ async function verPedidoContabil(id){
         ${p.situacao === "RESPONDIDO"
           ? `<button class="btn" id="pc-concluir">Concluir</button>` : ""}
         ${p.situacao === "DIVERGENTE"
-          ? `<button class="btn secundario" id="pc-aceitar">Aceitar a divergência…</button>
+          ? `<button class="btn" id="pc-reconferir" title="Compara de novo com a ficha de hoje — use depois de corrigir o cadastro">Conferir de novo</button>
+             <button class="btn secundario" id="pc-aceitar">Aceitar a divergência…</button>
              <button class="btn secundario" id="pc-retorno">Anexar o documento corrigido…</button>` : ""}
         ${!aberto && !["CONCLUIDO", "CANCELADO"].includes(p.situacao)
           ? `<button class="link-btn" id="pc-cancelar">cancelar este e-mail…</button>` : ""}
@@ -1329,6 +1422,9 @@ async function verPedidoContabil(id){
     if (confirm(`Concluir ${p.numero}? A solicitação fecha e quem pediu é avisado.`))
       faz("concluir", {}, `${p.numero} concluído.`);
   });
+  liga("pc-reconferir", () => faz("reconferir", {}, r => r.situacao === "RESPONDIDO"
+    ? `${p.numero}: agora bate com o cadastro — pode concluir.`
+    : `${p.numero}: continua diferente — veja o quadro “O que não bateu”.`));
   liga("pc-aceitar", async () => {
     const r = await perguntar({titulo: "Por que a divergência está aceita?", textoOk: "Aceitar",
       campos: [{nome: "motivo", rotulo: "Motivo", tipo: "textarea"}]});

@@ -2729,6 +2729,30 @@ simples retorno?"*
   voltado com treinamento vencido, e ninguém olhava.
 - **"Quem foi afastado sem o tipo registrado?"** — são os afastamentos que já
   existiam quando o tipo passou a ser pedido (migração 111).
+- **"O fulano voltou e o ponto está liberado, mas a contabilidade já
+  respondeu?"** — são duas perguntas, e desde 17/12/2026 têm respostas
+  separadas: o ponto libera com a volta registrada; a resposta da
+  contabilidade é a SDP de retorno (Em andamento até ela responder). O
+  cartão vai a "Concluído" na volta (decisão de 17/12). ⚠️ "Concluído" nunca
+  quer dizer "a contabilidade já sabe".
+- **"Quem voltou e ainda espera a contabilidade?"** — as SDPs de retorno Em
+  andamento. Concluído o pedido à contabilidade, a SDP vira Atendida.
+- **"Em que dia foi cada passo do desligamento do fulano?"** — cada passo
+  cumprido traz o dia (atendimento, envio à contabilidade, volta da
+  documentação, ida à obra, assinatura, pagamento). ⚠️ Passo cumprido sem
+  registro do dia aparece sem data — diga isso, não invente.
+- **"Quais retornos da contabilidade estão parados como diferentes?"** — os
+  pedidos DIVERGENTE. ⚠️ Abreviação (AUX. ↔ AUXILIAR) não conta mais como
+  diferença; nível (I, II) conta.
+- **"Por que a SDP tal voltou diferente do cadastro?"** — o de/para campo a
+  campo do pedido. ⚠️ Data de saída: o último dia trabalhado também vale.
+- **"Quando a contabilidade vai ser cobrada pela rescisão do fulano?"** — no
+  último dia trabalhado (a 1ª), e de 5 em 5 dias depois, até 3; antes do
+  último dia, nunca. ⚠️ "Último dia" é o último TRABALHADO, não a data de
+  saída do aviso.
+- **"Quem está em Afastado sem afastamento registrado?"** — os que vieram do
+  sistema antigo (e do lote de 10/12): etapa Afastado, sem tipo nem data. A
+  volta deles não confere ASO, porque não há tipo que diga se ele é devido.
 
 ### Perguntas que o sistema AINDA NÃO responde, e o que falta
 
@@ -3994,6 +4018,23 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O abandono de emprego (17/12/2026)
+
+- "Quem está em processo de abandono?" — SDPs de desligamento com forma
+  `ABANDONO` ainda abertas ou em andamento.
+- "Já mandamos o segundo telegrama de Fulano?" — passo "2ª convocação pelos
+  Correios": data, meio, rastreio e resultado ficam no passo.
+- "Qual o código de rastreio do telegrama de Fulano?" — o `rastreio` da
+  convocação. ⚠ Pode ser o número ou o e-mail usado, na digital.
+- "Há quantos dias Fulano não aparece?" — hoje menos o "último dia em que
+  trabalhou" do pedido. ⚠ "não aparece" é o que a OBRA informou, não o ponto.
+- "Por que não consigo atender o abandono de Fulano?" — faltam as duas
+  convocações pelos Correios (a digital pode ser dispensada com motivo).
+- "Fulano respondeu à convocação?" — o resultado "A pessoa respondeu".
+- Ainda NÃO responde: "o AR do telegrama já voltou?" (o sistema só sabe se o DP
+  registrou); "qual convocação está com o prazo vencido?" (o prazo fica
+  guardado, mas ninguém cruza ainda).
+
 ## O desligamento em duas etapas (10/12/2026)
 
 - "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do
@@ -4095,6 +4136,12 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   assunto — a leitura das conversas é do conector dos chats, que não existe ainda.
   Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).
 
+
+- "Manda para o João da PRF que o processo saiu" — pelo conector do Claude (16/12/2026): busca o
+  contato pelo nome, mostra a mensagem e envia depois do OK.
+- "O que o João me respondeu?" — `ler_conversa`; ⚠️ só o que passou pela ponte desde que o número foi
+  conectado. Conversa mais antiga: **não sei, falta histórico** (a ponte não importa o passado).
+- "Quem falou comigo hoje?" — `conversas_recentes`.
 
 ## A conta de acerto com o parceiro (14/12/2026)
 
