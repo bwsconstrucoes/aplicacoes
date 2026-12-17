@@ -2729,6 +2729,15 @@ simples retorno?"*
   voltado com treinamento vencido, e ninguém olhava.
 - **"Quem foi afastado sem o tipo registrado?"** — são os afastamentos que já
   existiam quando o tipo passou a ser pedido (migração 111).
+- **"O fulano voltou e o ponto está liberado, mas a contabilidade já
+  respondeu?"** — são duas perguntas, e desde 17/12/2026 têm respostas
+  separadas: o ponto libera com a volta registrada; a resposta da
+  contabilidade é o pedido em DP › Contabilidade. Quem voltou com pedido em
+  aberto fica na etapa "Na contabilidade" (que bate ponto). ⚠️ "Voltou" nunca
+  quer dizer "a contabilidade já sabe".
+- **"Quem está em Afastado sem afastamento registrado?"** — os que vieram do
+  sistema antigo (e do lote de 10/12): etapa Afastado, sem tipo nem data. A
+  volta deles não confere ASO, porque não há tipo que diga se ele é devido.
 
 ### Perguntas que o sistema AINDA NÃO responde, e o que falta
 

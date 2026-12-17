@@ -162,3 +162,80 @@ def test_a_volta_por_outra_porta_apaga_o_alerta_do_pedido_travado(sessao_real, p
         "SELECT dados FROM dp_solicitacoes WHERE id = :i"),
         {"i": p["id"]}).scalar_one()
     assert "retorno_travado" not in dados
+
+
+# ---------------------------------------------------------------------------
+# 17/12/2026 — o afastado SEM afastamento na ficha (veio do sistema antigo).
+# Ele: *"Precisamos informar e ter retorno, mas não podemos travar a pessoa
+# pra voltar ao trabalho."* O pedido de retorno não fazia nada para essa
+# pessoa, e arrastar o cartão para Concluído caía na trava de concluir (falta
+# o registro da carteira / pedido à contabilidade em aberto).
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def afastado_antigo(sessao_real):
+    o = Obra(codigo="OBRANT", nome="Obra do Antigo", status="ATIVA")
+    sessao_real.add(o)
+    sessao_real.flush()
+    c = Colaborador(nome="JOSE DO SISTEMA ANTIGO", cpf="11144477735",
+                    situacao="AFASTADO", etapa="AFASTADO", obra_id=o.id,
+                    vinculo="CTPS", admissao=hoje() - dt.timedelta(days=900))
+    sessao_real.add(c)
+    sessao_real.flush()
+    assert svc_afast.aberto(sessao_real, c.id) is None
+    return c
+
+
+def _pedido_a_contabilidade(s, colaborador_id: int) -> None:
+    s.execute(text("""
+        INSERT INTO dp_pedidos (numero, template, colaborador_id, situacao)
+        VALUES (:n, 'RETORNO_AFASTAMENTO', :c, 'ENVIADO')"""),
+        {"n": "CT-" + uuid.uuid4().hex[:6], "c": colaborador_id})
+    s.flush()
+
+
+def test_afastado_antigo_volta_pelo_pedido(sessao_real, afastado_antigo):
+    p = _pedir_retorno(sessao_real, afastado_antigo, hoje())
+
+    r = svc_sp.efetivar_retorno(sessao_real, p["id"], None)
+
+    assert r["retorno"] == "registrado"
+    c = sessao_real.get(Colaborador, afastado_antigo.id)
+    assert c.situacao == "ATIVO"          # o ponto libera
+    # O pedido continua na fila: a contabilidade ainda vai ser informada.
+    assert svc_sp.ler(sessao_real, p["id"])["situacao"] == "ABERTA"
+
+
+def test_afastado_antigo_volta_pelo_atender(sessao_real, afastado_antigo):
+    p = _pedir_retorno(sessao_real, afastado_antigo, hoje())
+    r = svc_sp._registrar_retorno(sessao_real, afastado_antigo.id,
+                                  {"retorno_data": hoje().isoformat()}, p, None)
+    assert r == {"retorno": "registrado na ficha"}
+    assert sessao_real.get(Colaborador, afastado_antigo.id).situacao == "ATIVO"
+
+
+def test_arrastar_para_concluido_nao_espera_a_contabilidade(sessao_real,
+                                                             afastado_antigo):
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    _pedido_a_contabilidade(sessao_real, afastado_antigo.id)
+
+    c = svc_pessoas.mover_etapa(sessao_real, afastado_antigo.id, "CONCLUIDO",
+                                None)
+
+    # Sem registro de carteira e com pedido em aberto: antes, recusava.
+    assert c.situacao == "ATIVO"
+    assert c.etapa == "NA_CONTABILIDADE"
+
+
+def test_arrastar_sem_pedido_aberto_vai_a_concluido(sessao_real, afastado_antigo):
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    c = svc_pessoas.mover_etapa(sessao_real, afastado_antigo.id, "CONCLUIDO",
+                                None)
+    assert (c.etapa, c.situacao) == ("CONCLUIDO", "ATIVO")
+
+
+def test_com_afastamento_na_ficha_o_arrasto_continua_recusado(sessao_real, pessoa):
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    from app.apps.erp.core.comum.auditoria import ErroValidacao
+    with pytest.raises(ErroValidacao, match="Registrar o retorno"):
+        svc_pessoas.mover_etapa(sessao_real, pessoa.id, "CONCLUIDO", None)

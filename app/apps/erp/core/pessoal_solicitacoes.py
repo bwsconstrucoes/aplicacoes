@@ -2618,6 +2618,13 @@ def _registrar_retorno(s: Session, colaborador_id: int, pedido: dict[str, Any],
     o exame de retorno), salvo se o DP já registrou por lá."""
     from app.apps.erp.core.cadastros import afastamentos
     if afastamentos.aberto(s, colaborador_id) is None:
+        try:
+            volta = date.fromisoformat(str(pedido.get("retorno_data") or "")[:10])
+        except ValueError:
+            volta = date.today()
+        if afastamentos.voltar_sem_registro(s, colaborador_id, volta,
+                                            str(p.get("numero") or ""), usuario):
+            return {"retorno": "registrado na ficha"}
         return {"retorno": "já registrado na ficha"}
     afastamentos.retornar(s, colaborador_id, {
         "data_retorno": pedido.get("retorno_data"),
@@ -2667,6 +2674,16 @@ def efetivar_retorno(s: Session, solicitacao_id: int,
         return {"retorno": "agendado", "data": volta.isoformat()}
     cid = int(l["colaborador_id"])
     if afastamentos.aberto(s, cid) is None:
+        # Afastado sem afastamento na ficha (veio do sistema antigo): a volta
+        # vale do mesmo jeito — ver `afastamentos.voltar_sem_registro`.
+        etapa = afastamentos.voltar_sem_registro(s, cid, volta, l["numero"],
+                                                 usuario)
+        if etapa:
+            _evento(s, solicitacao_id, "RETORNO_REGISTRADO",
+                    {"data_retorno": volta.isoformat(), "etapa": etapa},
+                    usuario)
+            return {"retorno": "registrado", "etapa": etapa,
+                    "data": volta.isoformat()}
         return {"retorno": "já registrado na ficha"}
 
     def _gravar(motivo: str) -> None:

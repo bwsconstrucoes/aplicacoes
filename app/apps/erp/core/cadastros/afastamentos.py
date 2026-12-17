@@ -469,6 +469,63 @@ def o_que_falta_para_voltar(s: Session, colaborador_id: int,
 # ---------------------------------------------------------------------------
 # Voltar
 # ---------------------------------------------------------------------------
+def destino_da_volta(s: Session, colaborador_id: int) -> str:
+    """A etapa de quem volta: "Na contabilidade" se há pedido à contabilidade
+    em aberto (decisão dele em 12/12/2026), senão "Concluído". As DUAS liberam
+    o ponto — a situação das duas é ATIVO. A contabilidade é informada e
+    responde, mas a resposta dela nunca segura a pessoa fora do trabalho."""
+    tem_pedido = s.execute(text("""
+        SELECT 1 FROM dp_pedidos
+         WHERE colaborador_id = :c
+           AND situacao IN ('RASCUNHO', 'ENVIADO', 'COBRADO', 'RESPONDIDO',
+                            'DIVERGENTE')
+         LIMIT 1"""), {"c": colaborador_id}).first()
+    return "NA_CONTABILIDADE" if tem_pedido else "CONCLUIDO"
+
+
+def voltar_sem_registro(s: Session, colaborador_id: int, volta: dt.date,
+                        motivo: str, usuario: Optional[Usuario]
+                        ) -> Optional[str]:
+    """⚑ A VOLTA DE QUEM ESTÁ "AFASTADO" SEM AFASTAMENTO NA FICHA (17/12/2026).
+
+    Ele: *"o retorno de afastamento tá exigindo retorno da contabilidade, mas
+    isso trava a liberação do ponto do colaborador. Precisamos informar e ter
+    retorno, mas não podemos travar a pessoa pra voltar ao trabalho."*
+
+    Quem veio do sistema antigo (e o lote de 10/12) está na etapa "Afastado"
+    SEM afastamento registrado — sem tipo, sem data. Para essa pessoa o pedido
+    de retorno não fazia nada ("já registrado na ficha"), e o único caminho
+    era arrastar o cartão para "Concluído" — onde a trava de concluir pedia o
+    registro da carteira e a resposta da contabilidade. Resultado: a pessoa na
+    obra, o ponto recusando, à espera de um papel que não tem a ver com a volta.
+
+    Aqui a volta acontece: a etapa vai para `destino_da_volta` (o ponto libera
+    nas duas) e o pedido segue na fila para comunicar a contabilidade. Não há
+    exame a conferir porque não há tipo nem data — é o mesmo que o arrasto do
+    quadro já permitia. Devolve a etapa nova, ou None se a pessoa não está
+    afastada."""
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    c = s.get(Colaborador, colaborador_id)
+    if c is None or (c.etapa or "").upper() != "AFASTADO" \
+            or aberto(s, colaborador_id) is not None:
+        return None
+    destino = destino_da_volta(s, colaborador_id)
+    svc_pessoas.mover_etapa(
+        s, c.id, destino, usuario, automatico=True,
+        motivo=(f"voltou ao trabalho em {volta:%d/%m/%Y} ({motivo}) — o "
+                "afastamento não estava registrado na ficha"
+                + (" — segue em Contabilidade, há pedido à contabilidade em "
+                   "aberto" if destino == "NA_CONTABILIDADE" else "")))
+    s.execute(text("""
+        UPDATE dp_solicitacoes SET dados = dados - 'retorno_travado'
+         WHERE colaborador_id = :c AND tipo = 'RETORNO_AFASTAMENTO'
+           AND dados ->> 'retorno_travado' IS NOT NULL"""), {"c": c.id})
+    s.flush()
+    logger.info("ERP: %s voltou ao trabalho em %s (afastamento sem registro)",
+                c.nome, volta)
+    return destino
+
+
 def retornar(s: Session, colaborador_id: int, dados: dict[str, Any],
              usuario: Optional[Usuario]) -> dict[str, Any]:
     """Encerra o afastamento, guarda a estabilidade e devolve a pessoa à ativa.
@@ -583,13 +640,8 @@ def retornar(s: Session, colaborador_id: int, dados: dict[str, Any],
     # etapa com `automatico=True`, de propósito: a conferência do retorno é
     # outra, e exigir o registro da CTPS de quem JÁ trabalhava seria cobrar
     # duas vezes o mesmo papel).
-    tem_pedido = s.execute(text("""
-        SELECT 1 FROM dp_pedidos
-         WHERE colaborador_id = :c
-           AND situacao IN ('RASCUNHO', 'ENVIADO', 'COBRADO', 'RESPONDIDO',
-                            'DIVERGENTE')
-         LIMIT 1"""), {"c": c.id}).first()
-    destino = "NA_CONTABILIDADE" if tem_pedido else "CONCLUIDO"
+    destino = destino_da_volta(s, c.id)
+    tem_pedido = destino == "NA_CONTABILIDADE"
     svc_pessoas.mover_etapa(
         s, c.id, destino, usuario, automatico=True,
         motivo=(f"voltou do afastamento ({t.get('nome', af['tipo'])}) em "

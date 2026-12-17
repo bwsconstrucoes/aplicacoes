@@ -568,6 +568,46 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 17/12/2026 — A volta do afastamento não espera a contabilidade
+
+**Ele:** *"o retorno de afastamento tá exigindo retorno da contabilidade, mas
+isso trava a liberação do ponto do colaborador. Precisamos informar e ter
+retorno, mas não podemos travar a pessoa pra voltar ao trabalho."*
+
+**Onde travava (lido no código; o caso de produção não foi aberto):** o
+conserto de 11/12 só funcionava para quem tinha o **afastamento registrado na
+ficha**. Quem está na etapa "Afastado" **sem registro** — veio do sistema
+antigo ou do lote de 10/12 — passava batido: o pedido de retorno respondia "já
+registrado na ficha" e não fazia nada, e o Atender também não. Sobrava
+arrastar o cartão para "Concluído", e aí a **trava de concluir** (17/11)
+cobrava o registro da carteira (pedido de Assinatura de CTPS concluído) e
+recusava se houvesse pedido à contabilidade em aberto. A pessoa ficava na
+obra com o ponto recusando, à espera da contabilidade.
+
+**O que mudou:**
+- Afastado sem registro **volta pelo pedido de retorno** (na entrada do
+  pedido, no Atender e na virada do dia), como o afastado com registro
+  (`afastamentos.voltar_sem_registro`).
+- **Arrastar de "Afastado" para "Concluído" não passa mais pela trava de
+  concluir.** O cadastro já estava concluído antes do afastamento; voltar
+  não é concluir de novo.
+- Em qualquer caminho, vale a regra de 12/12: com pedido à contabilidade em
+  aberto, a pessoa vai para **"Na contabilidade"**; sem pedido, para
+  **"Concluído"**. As duas **liberam o ponto**. O pedido de retorno continua
+  na fila para o DP comunicar à contabilidade e cobrar a resposta.
+
+**O que continua travando, de propósito:** o **ASO de retorno** de quem tem
+afastamento registrado de 30 dias ou mais (decisão dele de 18/11). Não é a
+contabilidade: é o exame que a lei exige antes de voltar. Para o afastado sem
+registro não há exame a conferir, porque não se sabe o tipo nem a duração.
+
+**Testado:** 5 casos novos em `tests/test_retorno_pelo_pedido_banco.py`
+(banco de verdade) e a suíte da área, RC=0.
+
+**Arquivos compartilhados mexidos:** nenhum (`pessoas.py`, `afastamentos.py`,
+`pessoal_solicitacoes.py`). **Sem migração de banco.**
+
+---
 ### 16/12/2026 — O vigia já entra configurado no ponto, ao atender a admissão
 
 **A pergunta dele:** *"quando uma pessoa é cadastrada como vigia, a escala dele

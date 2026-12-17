@@ -2849,6 +2849,22 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # recusa do registro formal ("falta o pedido de Assinatura de CTPS") — uma
     # frase verdadeira e inútil, porque o caminho dessa pessoa não é concluir,
     # é registrar o retorno. A recusa que ensina o caminho tem de vir primeiro.
+    # ⚑ VOLTAR DO AFASTAMENTO NÃO É CONCLUIR O CADASTRO (17/12/2026). Ele:
+    # *"Precisamos informar e ter retorno, mas não podemos travar a pessoa pra
+    # voltar ao trabalho."* Quem chega aqui saindo de "Afastado" não tem
+    # afastamento em curso (a recusa acima pegaria) — é o afastado que veio
+    # do sistema antigo. O cadastro dele já estava concluído antes de afastar;
+    # cobrar agora o registro da carteira ou a resposta da contabilidade
+    # deixava a pessoa na obra com o ponto recusando. A volta segue a mesma
+    # regra do `afastamentos.retornar`: com pedido à contabilidade em aberto,
+    # vai para "Na contabilidade" (o ponto libera do mesmo jeito).
+    if de == "AFASTADO" and para == "CONCLUIDO" and not (automatico or sem_travas):
+        from app.apps.erp.core.cadastros import afastamentos as svc_afast
+        para = svc_afast.destino_da_volta(s, c.id)
+        sem_travas = True
+        motivo = (motivo + " — " if motivo else "") + "voltou do afastamento" + (
+            " (segue em Contabilidade: há pedido à contabilidade em aberto)"
+            if para == "NA_CONTABILIDADE" else "")
     if para == "CONCLUIDO" and not (automatico or sem_travas):
         falta = _o_que_impede_concluir(s, c)
         if falta:
