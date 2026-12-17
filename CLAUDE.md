@@ -641,11 +641,13 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
    debaixo disso e **não dá para alcançar**. Rodar aqui é o caminho.
-3. **Três bibliotecas faltam nesta máquina** e não faltam no GitHub:
-   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`) e
-   `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
-   `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
-   essas na leitura — mas desconte com o nome na mão, não por suposição.
+3. **Quatro bibliotecas faltam nesta máquina** e não faltam no GitHub:
+   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`),
+   `erpbrasil.transmissao` e `neonize` (a ponte do WhatsApp, acrescentada em
+   17/12/2026 — está no `requirements.txt`, só não vem instalada aqui). Dão 11
+   falhas que **não são de código**. Instale com
+   `python -m pip install --ignore-installed pydantic s3transfer neonize` ou
+   desconte essas na leitura — mas desconte com o nome na mão, não por suposição.
 
 ### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
 
