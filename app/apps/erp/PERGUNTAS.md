@@ -189,6 +189,47 @@ pago; um ESTORNADO foi pago e desfeito. São coisas diferentes no dinheiro e no
 imposto, e qualquer resposta sobre "cancelados" tem de dizer qual das duas está
 contando.
 
+#### Lote, comprovantes, calendário e atraso (16/12/2026)
+
+- "O que tem no meu lote hoje, e quanto?" / "O que está no lote da Ana?" — Lote, grupo a grupo.
+- "Quais SPs liberadas ninguém pegou para pagar?" — "Liberadas fora de qualquer lote".
+- "Esta SP está no lote de quem?" / "Tem SP no meu lote que também está no da Ana?" — selo "também:"
+  no Lote e "lote+N" em Solicitações. ⚠️ **muda conforme quem pergunta:** "meu lote" é o de quem
+  olha; a mesma SP pode estar em vários lotes ao mesmo tempo (de propósito, como no Análise).
+- "Quanto vence nesta semana / no dia 20?" — Calendário (total do dia e da semana).
+  ⚠️ **"vence" × "foi pago":** o recorte "pago" usa a data em que SAIU DO BANCO, não o vencimento.
+- "Quanto está vencido, e há quanto tempo?" — Relatórios › Contas a pagar (faixas 1-7 … >90).
+  ⚠️ **"a pagar" aqui inclui o que ainda não foi aprovado** (está em aberto); o calendário separa
+  como "não aprovado".
+- "Com quem a gente mais deve?" / "Quem mais recebeu no mês?" — 30 maiores credores, somados por
+  CNPJ/CPF (o mesmo credor cadastrado duas vezes vira uma linha).
+- "Quais comprovantes ficaram sem baixar?" — Comprovantes e extrato › Para confirmar.
+- "Quanto pagamos de juros por atraso neste mês / nesta obra?" — movimentações `JUROS_ATRASO`
+  (conta 6.1.02), lançadas pela baixa do comprovante desde 16/12/2026. ⚠️ **antes disso** os juros
+  pagos no ERP não foram lançados (a baixa registrava só a parcela); os do OMIE estão no OMIE.
+- "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
+  tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
+- 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.
+- ~~❌ "quanto pagamos de juros por atraso?"~~ — respondido: a diferença vira juros desde 16/12/2026
+  (ver a pergunta dos juros acima).
+
+#### Solicitações no jeito do Análise (16/12/2026, tarde)
+
+- "Quanto falta pagar?" / "Quanto está atrasado?" — quadros do alto das Solicitações, sobre o filtro
+  INTEIRO (não só a página). ⚠️ **"a pagar"** aqui é Status Pgt Pagar + Pago Parcial (LIBERADAS);
+  o que ainda está em aprovação fica fora, ao contrário do relatório de atraso.
+- "Quantas SPs faltam agendar?" / "Quanto está agendado?" — quadro Agendamento, embaixo.
+- "Quanto sai de cada conta?" — Σ por conta corrente (filtro inteiro) e, para o que está marcado, a
+  quebra embaixo do total na barra do alto. ⚠️ A conta é a que pagou → a do lote → a da obra.
+- "Quanto vai em Pix, quanto em boleto?" — Σ por forma.
+- "Quais SPs estão com cadastro incompleto / boleto inválido / boleto duplicado?" — filtro Situação.
+  ⚠️ "Boleto duplicado" = a mesma linha digitável em outra SP não cancelada.
+- "Qual a linha digitável / o Pix desta SP?" — QR / Código. 🔒 exige "pagar" e ver dados de pagamento.
+- "Me dá a lista completa deste filtro" — Relatório Excel/PDF (todas as SPs, não só as 200 da página).
+- 🔒 **Muda conforme quem pergunta:** tudo segue o escopo de quem olha (obra / autoria), e "no meu
+  lote" é o lote de quem olha.
+
+
 ### Obras, contratos e medições
 
 - Quais obras estão em andamento? ⚠️
@@ -2688,6 +2729,30 @@ simples retorno?"*
   voltado com treinamento vencido, e ninguém olhava.
 - **"Quem foi afastado sem o tipo registrado?"** — são os afastamentos que já
   existiam quando o tipo passou a ser pedido (migração 111).
+- **"O fulano voltou e o ponto está liberado, mas a contabilidade já
+  respondeu?"** — são duas perguntas, e desde 17/12/2026 têm respostas
+  separadas: o ponto libera com a volta registrada; a resposta da
+  contabilidade é a SDP de retorno (Em andamento até ela responder). O
+  cartão vai a "Concluído" na volta (decisão de 17/12). ⚠️ "Concluído" nunca
+  quer dizer "a contabilidade já sabe".
+- **"Quem voltou e ainda espera a contabilidade?"** — as SDPs de retorno Em
+  andamento. Concluído o pedido à contabilidade, a SDP vira Atendida.
+- **"Em que dia foi cada passo do desligamento do fulano?"** — cada passo
+  cumprido traz o dia (atendimento, envio à contabilidade, volta da
+  documentação, ida à obra, assinatura, pagamento). ⚠️ Passo cumprido sem
+  registro do dia aparece sem data — diga isso, não invente.
+- **"Quais retornos da contabilidade estão parados como diferentes?"** — os
+  pedidos DIVERGENTE. ⚠️ Abreviação (AUX. ↔ AUXILIAR) não conta mais como
+  diferença; nível (I, II) conta.
+- **"Por que a SDP tal voltou diferente do cadastro?"** — o de/para campo a
+  campo do pedido. ⚠️ Data de saída: o último dia trabalhado também vale.
+- **"Quando a contabilidade vai ser cobrada pela rescisão do fulano?"** — no
+  último dia trabalhado (a 1ª), e de 5 em 5 dias depois, até 3; antes do
+  último dia, nunca. ⚠️ "Último dia" é o último TRABALHADO, não a data de
+  saída do aviso.
+- **"Quem está em Afastado sem afastamento registrado?"** — os que vieram do
+  sistema antigo (e do lote de 10/12): etapa Afastado, sem tipo nem data. A
+  volta deles não confere ASO, porque não há tipo que diga se ele é devido.
 
 ### Perguntas que o sistema AINDA NÃO responde, e o que falta
 
@@ -3953,6 +4018,23 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O abandono de emprego (17/12/2026)
+
+- "Quem está em processo de abandono?" — SDPs de desligamento com forma
+  `ABANDONO` ainda abertas ou em andamento.
+- "Já mandamos o segundo telegrama de Fulano?" — passo "2ª convocação pelos
+  Correios": data, meio, rastreio e resultado ficam no passo.
+- "Qual o código de rastreio do telegrama de Fulano?" — o `rastreio` da
+  convocação. ⚠ Pode ser o número ou o e-mail usado, na digital.
+- "Há quantos dias Fulano não aparece?" — hoje menos o "último dia em que
+  trabalhou" do pedido. ⚠ "não aparece" é o que a OBRA informou, não o ponto.
+- "Por que não consigo atender o abandono de Fulano?" — faltam as duas
+  convocações pelos Correios (a digital pode ser dispensada com motivo).
+- "Fulano respondeu à convocação?" — o resultado "A pessoa respondeu".
+- Ainda NÃO responde: "o AR do telegrama já voltou?" (o sistema só sabe se o DP
+  registrou); "qual convocação está com o prazo vencido?" (o prazo fica
+  guardado, mas ninguém cruza ainda).
+
 ## O desligamento em duas etapas (10/12/2026)
 
 - "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do
@@ -4054,6 +4136,12 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   assunto — a leitura das conversas é do conector dos chats, que não existe ainda.
   Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).
 
+
+- "Manda para o João da PRF que o processo saiu" — pelo conector do Claude (16/12/2026): busca o
+  contato pelo nome, mostra a mensagem e envia depois do OK.
+- "O que o João me respondeu?" — `ler_conversa`; ⚠️ só o que passou pela ponte desde que o número foi
+  conectado. Conversa mais antiga: **não sei, falta histórico** (a ponte não importa o passado).
+- "Quem falou comigo hoje?" — `conversas_recentes`.
 
 ## A conta de acerto com o parceiro (14/12/2026)
 
@@ -4176,3 +4264,25 @@ São quatro coisas diferentes, e só a (c) e a (d) mexem em documento fechado.
   é feita por ninguém.
 - **"Esta folha impressa saiu com a legenda velha ou com a nova?"** Não há
   registro de quando cada folha foi impressa.
+
+## O vigia configurado no ponto ao ser admitido (16/12/2026)
+
+Ao atender a admissão de um vigia, o DP confirma escala, padrão de batidas e
+ronda (vêm pré-marcados: 12x36 da noite, 2 batidas noturno, ronda sim), e isso
+é gravado no ponto. Fica na trilha da ficha como "Ponto configurado (vigia)".
+
+⚠️ **Palavra ambígua: "vigia".** O sistema reconhece pelo NOME do cargo (tem
+"VIGIA" no nome). Porteiro, guarda ou "segurança" não entram — se a empresa
+tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
+
+### Responde hoje
+
+- Este vigia entrou em qual escala no ponto, desde quando, e quem configurou?
+- Ele faz ronda?
+- Quais vigias admitidos este mês já entraram configurados?
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
+  não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
+  ninguém faz hoje.

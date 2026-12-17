@@ -30,6 +30,21 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+
+## 16/12/2026 (tarde) — Solicitações e Lote no jeito do Análise: 3 rotas novas no `routes.py` (chat ERP · Financeiro)
+
+`/erp/api/solicitacoes` (lista filtrada e somada no servidor), `/erp/api/solicitacoes/acao` (Agendado,
+Desagendar, Marcar Pago) e `/erp/api/solicitacoes/codigos` (QR/Código). Detalhes e motivos em
+`HISTORICO_FINANCEIRO.md`, 16/12/2026 (tarde). O ERP passou a importar `analisesps/pix_brcode.py`.
+
+## 16/12/2026 — Telas do Análise de SPs no ERP, migração 151 (chat ERP · Financeiro)
+
+Atravessa áreas por três pontos: a **migração 151** cria `usuario_preferencias` (filtro e colunas
+que cada pessoa deixa numa tela — chave por tela, hoje só "titulos"; serve a qualquer área, via
+`core/comum/preferencias.py` e `GET/POST /erp/api/preferencias?chave=`); o **menu do Financeiro**
+ganhou Lote, Comprovantes e extrato e Calendário (`MODULOS` no `routes.py`); e a fila de trabalhos
+ganhou `avisar_baixas` (`core/comum/trabalhos.py`). Detalhe em `HISTORICO_FINANCEIRO.md`.
+
 ## 14/12/2026 — Conta de acerto com o parceiro, migração 149 (chat ERP · Financeiro)
 
 A tabela `contas_bancarias` ganhou `tipo` ('BANCARIA' | 'ACERTO_PARCEIRO') e

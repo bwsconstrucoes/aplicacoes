@@ -4,6 +4,27 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 16/12/2026 — (feito pelo chat do DP, a pedido do dono) Os vigias em lote: escala, batidas e ronda juntos — SEM MIGRAÇÃO
+
+**O pedido:** depois de o vigia novo passar a entrar configurado ao ser admitido (ver
+`app/apps/erp/HISTORICO_PESSOAL.md`, 16/12/2026), o dono quis acertar os vigias que JÁ estão no
+ponto: *"eu boto todo mundo que é vigia e aplico. Quem tiver ok, ok, quem não tiver passa a ficar ok."*
+
+**Onde:** Ponto › Configuração › Escalas, na lista "quem está em cada escala". Filtra Funções =
+vigia, marca todos, escolhe a escala e "Aplicar às marcadas". A janela de confirmação ganhou dois
+campos: **padrão de batidas** e **ronda surpresa**. Escala 12x36 com entrada a partir das 17h já vem
+com "2 batidas — vigia da noite" e "ronda sim"; 12x36 de dia vem com "2 batidas — vigia de dia";
+qualquer outra escala vem com "não mexer" nos dois.
+
+**Regra:** campo em "não mexer" deixa cada um como está. Tudo na mesma transação da escala: um
+valor inválido recusa o lote inteiro, sem gravar nada para ninguém. A permissão é a mesma do lote
+(`configurar_ponto`).
+
+**Arquivos:** `gestao.py` (rota `/erp/api/ponto/escalas/aplicar`), `templates/ponto/gestao.html`
+(`epAplicar`), `tests/test_ponto_escalas_lote_banco.py`. Nada mais no ponto mudou.
+
+---
+
 ## 15/12/2026, 12h45 (Fortaleza) — PUBLICADO: a lentidão no pico (com o "pode" do dono; `main` em `57adea00`) — MIGRAÇÃO 030
 
 Suíte inteira com banco de verdade RC=0; `main` não tinha andado. **Pendente com o dono:** apertar

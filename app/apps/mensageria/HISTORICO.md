@@ -7,6 +7,152 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 (noite) — o número não religava depois da publicação: faltava um campo (RawAgent)
+
+Depois de publicar, o número do dono ficou "com erro": `EncodeError: Message neonize.JID is missing
+required fields: RawAgent`. **Causa:** ao religar um número JÁ pareado, a ponte monta o "quem sou eu"
+a partir do aparelho guardado, e esquecia um campo obrigatório. No primeiro arranque (pareamento novo,
+pelo QR Code) esse caminho não é usado — por isso só apareceu na primeira reinicialização com o número
+pareado. **O pareamento NÃO se perdeu**: está guardado no banco; com o conserto, religa sem QR Code.
+**Lição:** "religa sozinho depois da publicação" foi dito ao dono sem nunca ter sido exercitado — o teste
+dublava a biblioteca justamente nesse ponto. Agora há teste que monta o campo de verdade.
+
+## 16/12/2026 (noite) — O CARTEIRO: grupo do WhatsApp → Apps Script → resposta no grupo (migração 152)
+
+**Pedido do dono:** um app de gestão de obra em Google Apps Script recebe comprovantes num grupo de
+WhatsApp, lê com IA e pede confirmação ("OK", "1", "2", "cancelar"). *"A lógica toda fica no Apps
+Script; aqui só entra um carteiro."* E: **"é você quem vai decidir qual é a melhor forma dele fazer"** —
+o contrato é da ponte, escrito em `mensageria/CARTEIRO.md`, e é ele que vai para o chat do Apps Script.
+
+**O grupo:** o dono vai criar um grupo só para isso, com ele e talvez mais uma pessoa. O número da ponte
+é o PESSOAL dele — então o que ele manda do próprio celular no grupo chega como "de mim", e precisa ser
+levado; e as respostas do Apps Script saem pelo mesmo número. **A armadilha:** sem cuidado, a resposta
+postada voltaria ao carteiro e viraria conversa infinita. A conexão guarda os ids das últimas 500
+mensagens que ELA mandou (`pela_ponte`), e o carteiro ignora essas.
+
+**O que foi feito:** migração 152 (`mensageria.ponte_carteiros`: número, grupo, endereço, token, citar,
+ligado, último resultado); `ponte/carteiro.py` (decide o que leva, baixa o arquivo, entrega, posta a
+resposta); o gerente passa as mensagens de grupo ao carteiro; a tela ganhou "grupos com Apps Script"
+em cada número (ligar grupo, testar sem postar no grupo, editar, apagar, ver o último resultado).
+
+**Decisões, com o motivo:**
+- **Token gerado pela ponte**, mostrado na tela: um segredo a menos para o dono inventar.
+- **Uma mensagem por vez, na ordem, por grupo**: o "OK" não pode passar na frente do comprovante.
+- **Roda fora da linha da conexão**: o Apps Script leva segundos (IA); não pode segurar o WhatsApp.
+- **Nova tentativa só em 5xx/rede, e o Apps Script ignora `msgId` repetido** — a primeira pode ter
+  sido processada e só a resposta se perdido.
+- **Teto de 10 respostas e 20 MB de arquivo**: Apps Script com defeito não inunda o grupo.
+- **Configuração na tela, não em variável do Render**: mudar grupo ou endereço não reinicia o serviço.
+
+**Custo, contado:** por mensagem do grupo, 1 envio ao Apps Script (+1 em erro 5xx); arquivo, +1 ida ao
+WhatsApp para baixar; cada resposta, 1 envio ao WhatsApp. A lista de carteiros é relida do banco no
+máximo uma vez por minuto (e na hora em que a tela muda algo).
+
+**Não verificado:** contra o WhatsApp e o Apps Script de verdade. Em particular, se o WhatsApp entrega
+ao aparelho conectado o que o dono manda do próprio celular no grupo (deveria: é assim que o WhatsApp
+Web mostra) e o redirecionamento do Google na resposta do Apps Script.
+
+## 16/12/2026 (tarde) — O CONECTOR DO CLAUDE: o WhatsApp do dono em vários chats ao mesmo tempo
+
+**O objetivo primeiro da ponte, nas palavras do dono:** ele usa o Claude com a extensão do Chrome, em
+vários projetos e chats (um por área: PRF, empresa…), e o WhatsApp Web só vive numa aba — então um chat
+por vez. Ele quer que **cada chat consiga mandar mensagem pelo WhatsApp dele**, sem aba.
+
+**O que foi feito:** `ponte/conector.py` — um servidor MCP (o protocolo dos conectores do Claude) no
+endereço `/ponte/mcp/<instancia>/<senha>`. Sem dependência nova: o protocolo foi escrito à mão, só com
+POST e resposta JSON (sem fluxo contínuo; a especificação permite). Ferramentas: `buscar_contato` (agenda
+do celular + grupos + quem já conversou, sem acento), `enviar_mensagem`, `enviar_arquivo` (de endereço
+https ou base64), `ler_conversa` e `conversas_recentes` (essas duas só do que a ponte guardou).
+
+**Decisões, com o motivo:**
+- **Senha embutida no endereço** — escolha do dono. É o mais simples de colar no Claude; o risco é quem
+  tiver o endereço mandar mensagem pelo número pessoal dele. Trocar a senha na tela invalida o endereço.
+- **O endereço vai nas configurações de conectores do Claude, não nas instruções do projeto nem num
+  skill**: o conector é o que dá as ferramentas; instrução e skill guardam o COMO (que contatos são de
+  qual área, tom, confirmar antes). Senha em instrução de projeto fica à vista de quem abrir o projeto.
+- **Confirmar antes de enviar** vai nas instruções que o próprio conector entrega ao Claude: a mensagem
+  sai em nome do dono e não se apaga.
+- A tela da ponte passou a mostrar o endereço do conector junto da senha — só aparece quando a senha é
+  gerada (ela não é guardada). Para o número pessoal já cadastrado: gerar senha nova.
+
+**Custo, contado:** enviar = 1 ida ao WhatsApp (+1 na primeira vez por telefone). Buscar contato lê a
+agenda do banco da sessão (0 idas) e os grupos (1 ida a cada 10 min, guardada). Ler conversa e
+recentes = só banco.
+
+**Não verificado:** a agenda do celular chega ao servidor algum tempo depois do pareamento (é o celular
+que manda); se a busca não achar alguém da agenda, procurar pelo telefone. Nem testado contra o Claude de
+verdade antes de publicar — o protocolo foi conferido pela especificação e pelos testes.
+
+## 16/12/2026 — o iPhone CONECTOU; o envio falhava com "no LID found"
+
+Na segunda tentativa (três dias depois da recusa), o número pessoal do dono
+**pareou**. O castigo do WhatsApp tinha passado; nada mudou no motor.
+
+O teste de envio falhou: `recipient is not on WhatsApp: no LID found for
+5585988429542`. **Causa:** linha antiga está registrada no WhatsApp SEM o nono
+dígito (558588429542). O Z-API corrige isso sozinho; a ponte mandava a grafia
+discada. **Conserto:** antes de enviar a um telefone, a ponte pergunta ao
+WhatsApp "está aí?" pelas duas grafias de uma vez e usa a registrada. A resposta
+fica guardada na conexão: **uma ida ao WhatsApp por destino novo**, não por
+mensagem (some na renovação do serviço — aí é uma ida de novo por destino).
+A conversa da mensagem enviada é guardada com a grafia registrada, para casar
+com as mensagens recebidas da mesma pessoa.
+
+## 13–14/12/2026 — o iPHONE NÃO PAREIA com o motor da ponte; decisão adiada pelo dono
+
+**Linha do tempo:**
+1. Primeira subida no Render: a ponte não abria a sessão. `pq: unrecognized configuration
+   parameter "pool_max_conns"`: o motor fala com o Postgres pelo `lib/pq`, que repassa ao banco todo
+   parâmetro do endereço. Corrigido e publicado (só o `search_path` ficou). **Sem teto de conexões
+   do motor agora**: quantas ele abre não foi medido.
+2. Com o QR Code aparecendo, o celular (**iPhone**, número **antigo**, um único aparelho conectado)
+   recusou na PRIMEIRA leitura: *"não é possível conectar novos dispositivos no momento, tente mais
+   tarde"*. Não é excesso de tentativas.
+
+**O que a pesquisa mostrou** (whatsmeow #1199 e #1212; Baileys #2422, #2705, #2737):
+- iPhone recusando este motor é caso conhecido. Mudar como o aparelho se apresenta (Os,
+  PlatformType) e parear por CÓDIGO em vez de QR **foram tentados por quem relatou e não
+  resolveram**. Por isso as duas mudanças que eu tinha proposto (e ele autorizou) **NÃO foram
+  publicadas**: a evidência apareceu antes.
+- O que resolveu para UMA pessoa foi o aperto de mão da conexão igual ao de um navegador
+  (permessage-deflate, cabeçalhos, cookies). Isso fica dentro da peça compilada do motor; a proposta
+  foi recusada pelo autor do whatsmeow. Ninguém além do autor confirmou.
+- O Baileys (motor da Evolution API) tem falhas parecidas, inclusive QR com iPhone. Trocar de motor
+  não resolve.
+- Depois de uma recusa, o WhatsApp segura novas tentativas por um tempo sem prazo conhecido.
+
+**O que ele já disse que NÃO dá:** mudar esse número para o Z-API, ou para um Android.
+
+**As saídas em aberto (ele: "todas as opções são ruins"; "amanhã decidimos"):**
+1. **Esperar uma versão nova da `neonize`/whatsmeow** que resolva o iPhone. Sem prazo. Ofereci
+   conferir semanalmente e avisar. Sem resposta.
+2. **Montar o motor nós mesmos** com a correção do relato #1199. A montagem leva horas, mas cada teste é
+   uma publicação mais uma leitura dele, com espera entre recusas. Pode levar dias, sem garantia, e
+   manutenção nossa para sempre. Ofereci UMA tentativa com a receita mais completa.
+3. **A via oficial (API da Meta)**: o número no WhatsApp Business (existe para iPhone), ligado à API
+   oficial mantendo o app (o "coexistence" de 2025; **não confirmado como está hoje**). Sem risco de
+   bloqueio. Custa por mensagem iniciada pela empresa, exige modelo aprovado e verificação do CNPJ na
+   Meta. **Grupos: incerto.** Pode inviabilizar o "agente nos grupos". Perguntei para que serve o
+   segundo número (atender/avisar pessoas × acompanhar grupos). **Sem resposta: é a pergunta que
+   decide.**
+
+**Resposta dele (14/12):** *"É o meu número pessoal. E quero fazer um monitoramento completo dele
+com várias vertentes."* Isso **descarta a via oficial** (exige WhatsApp Business e não lê as
+conversas e grupos de um número pessoal) e pede leitura de TUDO, grupos inclusive. Saída nova
+proposta: **um navegador de verdade no servidor abrindo o WhatsApp Web** (o mesmo que a extensão do
+Chrome usa hoje, e que já pareia com o iPhone dele), no lugar do motor `neonize`. Mais pesado
+(memória) e talvez exija serviço separado no Render. Não verificado se o Chromium roda no serviço
+atual.
+
+**Estado agora:** o número deve ficar **desligado** na tela (para a ponte não gerar QR à toa). O
+Z-API, o Make e o resto seguem intactos. A ponte publicada funciona com Android (não testado).
+
+**Uma lição registrada:** ele perguntou por que a tela mostra "ZAPI_BASE_URL / ZAPI_INSTANCE_ID" se
+não é o Z-API, e eu mudei a tela sem ele pedir. Ele: *"Eu não pedi para mudar nada, eu só fiz
+perguntar."* Desfeito antes de publicar. **Pergunta se responde; não se transforma em obra.**
+
+---
+
 ## 15/12/2026 — (feito pelo chat do Ponto) tipo novo no catálogo: "Batida de quem está de atestado"
 
 Só uma entrada no `CATALOGO` (`ponto.batida_em_abono`, política WhatsApp): o aviso ao responsável da obra e ao DP

@@ -438,3 +438,348 @@ def test_nomes_dos_grupos_nao_vai_ao_whatsapp_toda_vez():
     assert idas == [1]
     cx.nomes_dos_grupos(validade_s=0)
     assert idas == [1, 1]
+
+
+# ---------------------------------------------------------------------------
+# 16/12/2026 — "no LID found": linha antiga está no WhatsApp SEM o nono dígito
+# ---------------------------------------------------------------------------
+def test_variantes_do_telefone_cobre_o_nono_digito():
+    assert motor.variantes_do_telefone("5585988429542") == ["5585988429542", "558588429542"]
+    assert motor.variantes_do_telefone("558588429542") == ["558588429542", "5585988429542"]
+    assert motor.variantes_do_telefone("558532221234") == ["558532221234"]      # fixo: não mexe
+    assert motor.variantes_do_telefone("14155550123") == ["14155550123"]        # fora do Brasil
+
+
+def _resp(user, esta):
+    return types.SimpleNamespace(IsIn=esta, JID=types.SimpleNamespace(User=user, Server="s.whatsapp.net"))
+
+
+def test_envio_usa_a_grafia_registrada_e_pergunta_uma_vez_so():
+    class Cli(ClienteFalso):
+        perguntas = []
+
+        def is_on_whatsapp(self, *numeros):
+            self.perguntas.append(numeros)
+            return [_resp("5585988429542", False), _resp("558588429542", True)]
+
+    guardadas = []
+    ouvinte = types.SimpleNamespace(mensagem=lambda nid, m: guardadas.append(m), situacao=lambda *a, **k: None)
+    c = motor.Conexao({"id": 1, "instancia": "A"}, ouvinte)
+    c.cliente, c.conectado = Cli(), True
+    c.enviar_texto("5585988429542", "oi")
+    c.enviar_texto("5585988429542", "de novo")
+    assert [e[1].User for e in c.cliente.enviados] == ["558588429542", "558588429542"]
+    assert Cli.perguntas == [("+5585988429542", "+558588429542")]            # uma ida, não duas
+    assert guardadas[0]["conversa"] == "558588429542"                         # casa com as recebidas
+
+
+def test_envio_para_quem_nao_tem_whatsapp_diz_isso_em_portugues():
+    class Cli(ClienteFalso):
+        def is_on_whatsapp(self, *numeros):
+            return [_resp("", False) for _ in numeros]
+
+    c = motor.Conexao({"id": 1, "instancia": "A"},
+                      types.SimpleNamespace(mensagem=lambda *a: None, situacao=lambda *a, **k: None))
+    c.cliente, c.conectado = Cli(), True
+    with pytest.raises(ValueError, match="não tem WhatsApp"):
+        c.enviar_texto("5585988429542", "oi")
+    assert c.cliente.enviados == []
+
+
+# ---------------------------------------------------------------------------
+# 16/12/2026 — O CONECTOR DO CLAUDE: vários chats usando o mesmo WhatsApp
+# ---------------------------------------------------------------------------
+from app.apps.mensageria.ponte import conector  # noqa: E402
+
+M = "/ponte/mcp/INST/TOK"
+
+
+def _rpc(c, metodo, params=None, id_=1):
+    corpo = {"jsonrpc": "2.0", "method": metodo, "params": params or {}}
+    if id_ is not None:
+        corpo["id"] = id_
+    return c.post(M, json=corpo)
+
+
+def _chamar(c, ferramenta, **args):
+    r = _rpc(c, "tools/call", {"name": ferramenta, "arguments": args})
+    assert r.status_code == 200
+    res = r.get_json()["result"]
+    return res["content"][0]["text"], res["isError"]
+
+
+@pytest.fixture
+def mcp(ponte, monkeypatch):
+    c, cx = ponte
+    cx.contatos = lambda: [{"destino": "558588429542", "nome": "João Silva PRF"},
+                           {"destino": "5585977776666", "nome": "Maria Obra"}]
+    cx.grupos_guardados = lambda: [{"id": "1203-group", "nome": "Gestão Regional da Frota"}]
+    guardadas = {"558588429542": [
+        {"id": 2, "momento": dt.datetime(2026, 12, 16, 15, 0, tzinfo=dt.timezone.utc), "de_mim": False,
+         "remetente_nome": "João", "tipo": "texto", "texto": "o processo saiu?", "nome_arquivo": ""},
+        {"id": 3, "momento": dt.datetime(2026, 12, 16, 15, 5, tzinfo=dt.timezone.utc), "de_mim": True,
+         "remetente_nome": "", "tipo": "texto", "texto": "saiu sim", "nome_arquivo": ""}]}
+    monkeypatch.setattr(api_zapi.armazem, "mensagens",
+                        lambda conn, nid, conversa="", limite=200, busca="": list(guardadas.get(conversa, []))[:limite])
+    return c, cx
+
+
+def test_conector_com_senha_errada_e_404(mcp):
+    c, _ = mcp
+    assert c.post("/ponte/mcp/INST/ERRADA", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 404
+
+
+def test_conector_inicia_e_lista_as_ferramentas(mcp):
+    c, _ = mcp
+    r = _rpc(c, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                               "clientInfo": {"name": "claude", "version": "1"}}).get_json()["result"]
+    assert r["protocolVersion"] == "2025-06-18" and "tools" in r["capabilities"]
+    assert "OK" in r["instructions"]                                    # pede confirmação antes de enviar
+    assert _rpc(c, "notifications/initialized", id_=None).status_code == 202
+    nomes = [f["name"] for f in _rpc(c, "tools/list").get_json()["result"]["tools"]]
+    assert nomes == ["buscar_contato", "enviar_mensagem", "enviar_arquivo", "ler_conversa", "conversas_recentes"]
+    assert c.get(M).status_code == 405                                  # sem fluxo contínuo
+
+
+def test_conector_versao_desconhecida_responde_a_mais_nova():
+    r = conector.atender({"apelido": "x"}, {"jsonrpc": "2.0", "id": 9, "method": "initialize",
+                                            "params": {"protocolVersion": "1999-01-01"}})
+    assert r["result"]["protocolVersion"] == conector.VERSOES[0]
+    assert conector.atender({}, {"jsonrpc": "2.0", "id": 1, "method": "xyz"})["error"]["code"] == -32601
+
+
+def test_buscar_contato_sem_acento_e_em_qualquer_ordem(mcp):
+    c, _ = mcp
+    texto, erro = _chamar(c, "buscar_contato", nome="prf joao")
+    assert not erro and "João Silva PRF" in texto and "558588429542" in texto and "Maria" not in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="frota")
+    assert "Gestão Regional da Frota (grupo)" in texto and "1203-group" in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="fulano")                 # das conversas guardadas
+    assert "5585999990000" in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="ninguém")
+    assert texto.startswith("Nenhum")
+
+
+def test_enviar_mensagem_poe_o_55_e_respeita_o_grupo(mcp):
+    c, cx = mcp
+    texto, erro = _chamar(c, "enviar_mensagem", destino="(85) 98842-9542", texto="processo saiu")
+    assert not erro and cx.feito[-1][:2] == ("texto", "5585988429542")
+    _chamar(c, "enviar_mensagem", destino="1203-group", texto="bom dia")
+    assert cx.feito[-1][1] == "1203-group"
+    texto, erro = _chamar(c, "enviar_mensagem", destino="5585988429542", texto="  ")
+    assert erro and "vazia" in texto
+
+
+def test_enviar_com_o_whatsapp_desconectado_explica(mcp, monkeypatch):
+    c, _ = mcp
+    monkeypatch.setattr(api_zapi.GERENTE, "conexao", lambda nid: None)
+    texto, erro = _chamar(c, "enviar_mensagem", destino="5585988429542", texto="oi")
+    assert erro and "não está conectado" in texto
+
+
+def test_enviar_arquivo_imagem_vira_foto_e_pdf_vira_documento(mcp):
+    c, cx = mcp
+    png = base64.b64encode(b"\x89PNG").decode()
+    _, erro = _chamar(c, "enviar_arquivo", destino="5585988429542",
+                      endereco=f"data:image/png;base64,{png}", legenda="olha")
+    assert not erro and cx.feito[-1][0] == "imagem"
+    pdf = base64.b64encode(b"%PDF").decode()
+    _, erro = _chamar(c, "enviar_arquivo", destino="5585988429542",
+                      endereco=f"data:application/pdf;base64,{pdf}", nome_arquivo="orcamento.pdf")
+    assert not erro and cx.feito[-1][0] == "documento" and cx.feito[-1][3] == "orcamento.pdf"
+
+
+def test_ler_conversa_acha_pela_grafia_com_o_nove_e_poe_em_ordem(mcp):
+    c, _ = mcp
+    texto, erro = _chamar(c, "ler_conversa", destino="85988429542")       # sem 55 e com o 9
+    assert not erro
+    linhas = texto.splitlines()
+    assert linhas == ["16/12 12:00 — João: o processo saiu?", "16/12 12:05 — Você: saiu sim"]
+    texto, _ = _chamar(c, "ler_conversa", destino="5585911112222")
+    assert texto.startswith("Nenhuma mensagem")
+
+
+def test_conversas_recentes(mcp):
+    c, _ = mcp
+    texto, erro = _chamar(c, "conversas_recentes")
+    assert not erro and "Fulano (conversa, destino 5585999990000)" in texto
+
+
+def test_conversas_do_destino():
+    assert conector.conversas_do_destino("85988429542") == ["5585988429542", "558588429542"]
+    assert conector.conversas_do_destino("1203@g.us") == ["1203-group"]
+    assert conector.conversas_do_destino("abc@lid") == ["abc@lid"]
+
+
+# ---------------------------------------------------------------------------
+# 16/12/2026 — O CARTEIRO: grupo → Apps Script → resposta no grupo
+# ---------------------------------------------------------------------------
+from app.apps.mensageria.ponte import carteiro  # noqa: E402
+
+ROTA = {"id": 5, "numero_id": 1, "grupo": "1203-group", "grupo_nome": "Comprovantes", "url": "https://x/exec",
+        "token": "TK", "citar": True, "ativo": True}
+
+
+def _msg(**kw):
+    base = {"mensagem_id": "M1", "conversa": "1203-group", "eh_grupo": True, "remetente": "5585999990000",
+            "remetente_nome": "Fulano", "de_mim": False, "tipo": "texto", "texto": "OK", "nome_arquivo": "",
+            "mime": "", "momento": dt.datetime(2026, 12, 16, 15, 0, tzinfo=dt.timezone.utc), "_evento": "EV"}
+    base.update(kw)
+    return base
+
+
+def test_o_que_o_carteiro_leva():
+    assert carteiro.o_que_levar(_msg()) == "texto"
+    assert carteiro.o_que_levar(_msg(tipo="documento", mime="application/pdf")) == "comprovante"
+    assert carteiro.o_que_levar(_msg(tipo="imagem", mime="image/jpeg", texto="")) == "comprovante"
+    assert carteiro.o_que_levar(_msg(tipo="documento", mime="application/zip")) is None
+    assert carteiro.o_que_levar(_msg(tipo="audio", texto="")) is None
+    assert carteiro.o_que_levar(_msg(texto="   ")) is None
+    assert carteiro.o_que_levar(_msg(pela_ponte=True)) is None          # a resposta do Apps Script não volta
+    assert carteiro.o_que_levar(_msg(de_mim=True)) == "texto"           # o dono mandando do celular vai
+
+
+def test_envio_do_comprovante_segue_o_contrato():
+    c = carteiro.montar_envio(ROTA, _msg(tipo="imagem", mime="image/png", texto="pago"), "comprovante", b"PNG")
+    assert c["token"] == "TK" and c["tipo"] == "comprovante" and c["versao"] == 1
+    assert base64.b64decode(c["arquivoB64"]) == b"PNG" and c["mime"] == "image/png"
+    assert c["nomeArquivo"] == "M1.png" and c["texto"] == "pago"
+    assert c["remetenteJid"] == "5585999990000" and c["remetenteNome"] == "Fulano" and c["deMim"] is False
+    assert c["grupo"] == "1203-group" and c["msgId"] == "M1" and c["momento"].startswith("2026-12-16T15:00")
+    t = carteiro.montar_envio(ROTA, _msg(), "texto")
+    assert "arquivoB64" not in t and t["texto"] == "OK"
+
+
+class _Resp:
+    def __init__(self, status, dados=None, json_ok=True):
+        self.status_code, self._d, self._ok = status, dados, json_ok
+
+    def json(self):
+        if not self._ok:
+            raise ValueError("sem json")
+        return self._d
+
+
+def test_entregar_repete_uma_vez_so_em_5xx():
+    chamadas = []
+
+    def post(url, **kw):
+        chamadas.append(kw["timeout"])
+        return _Resp(500) if len(chamadas) == 1 else _Resp(200, {"mensagens": ["a", "", "b"]})
+    msgs, resumo = carteiro.entregar("https://x", {}, post=post, pausa=0)
+    assert msgs == ["a", "b"] and resumo.startswith("ok") and chamadas == [60, 60]
+
+    chamadas.clear()
+    msgs, resumo = carteiro.entregar("https://x", {}, post=lambda u, **k: chamadas.append(1) or _Resp(403), pausa=0)
+    assert msgs == [] and "recusou" in resumo and chamadas == [1]               # 4xx não repete
+
+    msgs, resumo = carteiro.entregar("https://x", {}, post=lambda u, **k: _Resp(502), pausa=0)
+    assert msgs == [] and "duas tentativas" in resumo
+
+    msgs, resumo = carteiro.entregar("https://x", {}, post=lambda u, **k: _Resp(200, json_ok=False), pausa=0)
+    assert msgs == [] and "sem JSON" in resumo
+
+
+def test_entregar_corta_resposta_que_inundaria_o_grupo():
+    msgs, _ = carteiro.entregar("https://x", {}, post=lambda u, **k: _Resp(200, {"mensagens": list("abcdefghijklmn")}),
+                                pausa=0)
+    assert len(msgs) == carteiro.MAX_RESPOSTAS
+
+
+class _ConexaoDoGrupo:
+    def __init__(self):
+        self.respostas = []
+
+    def baixar(self, ev):
+        return b"%PDF"
+
+    def responder(self, ev, texto, citar=False):
+        self.respostas.append((texto, citar))
+        return "R"
+
+
+def test_processar_baixa_entrega_e_posta_citando_so_a_primeira(monkeypatch):
+    enviados, anotado = [], []
+    monkeypatch.setattr(carteiro, "entregar", lambda url, corpo: (enviados.append(corpo) or
+                                                                   (["Confirma? 1 ou 2", "Valor R$ 10"], "ok, 2 resposta(s)")))
+    cx = _ConexaoDoGrupo()
+    carteiro.processar(cx, ROTA, _msg(tipo="documento", mime="application/pdf", nome_arquivo="c.pdf"),
+                       lambda cid, r: anotado.append((cid, r)))
+    assert base64.b64decode(enviados[0]["arquivoB64"]) == b"%PDF" and enviados[0]["nomeArquivo"] == "c.pdf"
+    assert cx.respostas == [("Confirma? 1 ou 2", True), ("Valor R$ 10", False)]
+    assert anotado == [(5, "comprovante: ok, 2 resposta(s)")]
+
+
+def test_processar_que_falha_anota_e_nao_levanta(monkeypatch):
+    anotado = []
+
+    class Quebrada(_ConexaoDoGrupo):
+        def baixar(self, ev):
+            raise RuntimeError("o WhatsApp não entregou o arquivo")
+    carteiro.processar(Quebrada(), ROTA, _msg(tipo="imagem", mime="image/jpeg"), lambda c, r: anotado.append(r))
+    assert "falhou" in anotado[0] and "não entregou" in anotado[0]
+
+
+def test_gerente_leva_ao_carteiro_so_o_grupo_ligado(monkeypatch):
+    levados = []
+    monkeypatch.setattr(gerente.db, "conexao", contextlib.nullcontext)
+    monkeypatch.setattr(gerente.armazem, "guardar_mensagem", lambda conn, nid, m: True)
+    monkeypatch.setattr(gerente.armazem, "carteiros", lambda conn: [ROTA, {**ROTA, "id": 6, "grupo": "999-group",
+                                                                           "ativo": False}])
+    monkeypatch.setattr(gerente.carteiro, "processar", lambda c, rota, m, anotar: levados.append((rota["id"], m["texto"])))
+    monkeypatch.setattr(gerente.threading, "Thread",
+                        lambda target, args, **kw: types.SimpleNamespace(start=lambda: target(*args)))
+    g = gerente.Gerente()
+    g.config[1] = {"instancia": "A", "guardar_mensagens": True, "webhook_recebidas": ""}
+    g.conexoes[1] = object()
+    g.mensagem(1, _msg(texto="OK"))
+    g.mensagem(1, _msg(mensagem_id="M2", texto="resposta do script", pela_ponte=True))   # eco da ponte: não
+    g.mensagem(1, _msg(mensagem_id="M3", conversa="999-group", texto="grupo parado"))   # carteiro parado: não
+    g.mensagem(1, _msg(mensagem_id="M4", conversa="777-group", texto="outro grupo"))    # sem carteiro: não
+    g.mensagem(1, _msg(mensagem_id="M5", texto="eu mesmo", de_mim=True))                # o dono: sim
+    assert levados == [(5, "OK"), (5, "eu mesmo")]
+
+
+def test_motor_marca_o_que_a_ponte_mandou():
+    ouvidas = []
+    ouvinte = types.SimpleNamespace(mensagem=lambda nid, m: ouvidas.append(m), situacao=lambda *a, **k: None)
+    c = motor.Conexao({"id": 1, "instancia": "A"}, ouvinte)
+
+    class Cli(ClienteFalso):
+        def send_message(self, jid, texto):
+            return types.SimpleNamespace(ID="SAIU9", Timestamp=0)
+    c.cliente, c.conectado = Cli(), True
+    c.enviar_texto("1203-group", "oi")
+    assert ouvidas[-1]["pela_ponte"] is True and "SAIU9" in c._enviadas
+
+
+def test_jid_da_sessao_tem_todos_os_campos_obrigatorios():
+    """16/12/2026: faltava o RawAgent e o número não religava depois da publicação."""
+    jid = motor.jid_da_sessao("5585988429542:12@s.whatsapp.net")
+    jid.SerializeToString()                                  # levantava EncodeError
+    assert (jid.User, jid.Device, jid.Server) == ("5585988429542", 12, "s.whatsapp.net")
+    assert motor.jid_da_sessao("") is None and motor.jid_da_sessao("sem-arroba") is None
+
+
+def test_atualizar_grupos_vai_ao_whatsapp_de_novo():
+    c = motor.Conexao({"id": 1, "instancia": "A"},
+                      types.SimpleNamespace(mensagem=lambda *a: None, situacao=lambda *a, **k: None))
+    idas = []
+    c.grupos = lambda: idas.append(1) or [{"id": "1-group", "nome": "Novo"}]
+    c.nomes_dos_grupos(); c.nomes_dos_grupos()
+    assert len(idas) == 1                                    # guardado por 10 minutos
+    c.esquecer_grupos(); c.nomes_dos_grupos()
+    assert len(idas) == 2                                    # o botão força a ida
+
+
+def test_grupo_aparece_pelo_nome_do_grupo_e_nao_de_quem_falou(mcp, monkeypatch):
+    """17/12/2026: um grupo aparecia como "Lucius", quem mandou a última mensagem."""
+    c, cx = mcp
+    cx.nomes_dos_grupos = lambda: {"1203-group": "Pedal de domingo"}
+    monkeypatch.setattr(api_zapi.armazem, "conversas", lambda conn, nid, limite: [
+        {"conversa": "1203-group", "eh_grupo": True, "ultimo_nome": "Lucius"},
+        {"conversa": "5585999990000", "eh_grupo": False, "ultimo_nome": "Fulano"}])
+    texto, _ = _chamar(c, "conversas_recentes")
+    assert "Pedal de domingo (grupo" in texto and "Lucius (grupo" not in texto and "Fulano (conversa" in texto
+    texto, _ = _chamar(c, "buscar_contato", nome="lucius")
+    assert texto.startswith("Nenhum")                         # o grupo não se acha pelo nome de quem falou

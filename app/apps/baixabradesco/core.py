@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 import uuid
+from decimal import Decimal
 from typing import Dict, Any, List
 
 import requests
 
 from .models import AttachmentInput, ExecutionPlan, MatchResult
-from .utils import b64decode_bytes, fingerprint_bytes, as_string
+from .utils import (as_string, b64decode_bytes, decimal_to_br,
+                    fingerprint_bytes, money_to_decimal)
 from .parser_pdf import extract_pdf_pages, extract_single_page_pdf
 from .parser_bradesco import parse_bradesco_text
 from .parser_sicredi import is_sicredi, parse_sicredi_text
@@ -456,6 +459,32 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
                     match_pendente = match_omie_pendente(rec, sps_omie_pendente)
                     if match_pendente.status == 'localizado':
                         match = match_pendente
+
+            # ⚠️ A TAXA DA FOLHA DA SOMAPAY — 16/12/2026.
+            #
+            # O comprovante da folha é SEMPRE maior que a SP: a SomaPay cobra
+            # R$ 1,00 por colaborador, e a SP tem só o líquido. Quem achou a SP
+            # foi o arquivo de pagamento (identificador), então aqui a conta não
+            # procura nada — ela CONFERE que a diferença está explicada.
+            #
+            # ⚠️ E A TARIFA **NÃO** VIRA ACRÉSCIMO. Decisão do dono no mesmo dia,
+            # depois de eu entregar o contrário: *"essa tarifa não deve entrar
+            # como juros, na hora de baixar não dá só pra atualizar o valor do
+            # título?"* Dá — e é o que o caminho já fazia sozinho. Sem acréscimo,
+            # o passo `AlterarContaPagar` leva o título para o valor do
+            # comprovante e o pagamento fecha exato, sem nada lançado como juros.
+            # O título passa a valer folha + tarifa numa linha só, que é o que
+            # ele escolheu.
+            #
+            # Não fechando a conta, NÃO baixa: uma folha é o pagamento de dezenas
+            # de pessoas, e diferença que ninguém explicou não entra no Omie em
+            # silêncio.
+            if match.status == 'localizado' and match.metodo == 'payment_file' and match.sp:
+                taxa_ok, motivo_taxa = _conferir_taxa_da_folha(rec, match.sp)
+                if not taxa_ok:
+                    match = MatchResult(
+                        status='pendente_validacao', metodo=match.metodo,
+                        id=match.id, sp=match.sp, candidatos=[], motivo=motivo_taxa)
 
             # ⚠️ SP QUE JÁ TEM COMPROVANTE NÃO RECEBE OUTRO — 07/12/2026.
             #
@@ -1041,6 +1070,64 @@ def _pagina_sem_pagamento(rec, texto: str) -> bool:
         return False
     limpo = ' '.join(as_string(texto).split())
     return len(limpo) <= TEXTO_MINIMO_DE_COMPROVANTE
+
+
+def _colaboradores_da_descricao(descricao) -> int:
+    """Quantas pessoas a folha paga, lido da descrição da SP ("Colaboradores: 36")."""
+    achado = re.search(r'Colaboradores\s*:\s*(\d+)', as_string(descricao), re.I)
+    return int(achado.group(1)) if achado else 0
+
+
+def _conferir_taxa_da_folha(rec, sp) -> tuple:
+    """A diferença entre o pago e a SP é mesmo a taxa da SomaPay?
+
+    Devolve `(fecha, motivo)`. A regra é a que o dono deu em 16/12/2026: *"é pra
+    ser 1 real por colaborador"* — e a SP diz quantos são, na descrição que o
+    Análise de SPs escreve ("Colaboradores: 36").
+
+    ⚠️ Esta função NÃO procura SP nenhuma: quem achou foi o arquivo de
+    pagamento. Ela só decide se a diferença de valor está explicada. Por isso
+    pode ser rígida: diferença que não bate com a quantidade de pessoas segura
+    a baixa, em vez de virar um número a mais no Omie.
+
+    ⚠️ E ela NÃO mexe no valor de nada: a tarifa não vira acréscimo. O título é
+    levado ao valor do comprovante pelo passo de alteração que já existe — ver
+    o comentário no lugar onde esta função é chamada.
+    """
+    pago = money_to_decimal(rec.valor_pago)
+    total = money_to_decimal(sp.valor_total)
+    if pago is None or total is None:
+        return False, ('Folha localizada pelo arquivo de pagamento, mas não deu para '
+                           'ler o valor do comprovante ou o da SP. Confira antes de baixar.')
+
+    diferenca = pago - total
+    if diferenca == 0:
+        return True, ''
+
+    quantos = _colaboradores_da_descricao(sp.descricao)
+    esperado = Decimal(quantos) if quantos else None
+
+    if diferenca < 0:
+        return False, (
+            f'Folha localizada pelo arquivo de pagamento, mas o comprovante é MENOR '
+            f'que a SP: pago R$ {decimal_to_br(pago)} contra R$ {decimal_to_br(total)}. '
+            'Pagamento parcial de folha não é baixado automaticamente.')
+
+    if esperado is None:
+        return False, (
+            f'Folha localizada pelo arquivo de pagamento, com diferença de '
+            f'R$ {decimal_to_br(diferenca)} entre o comprovante e a SP — mas a descrição '
+            'da SP não diz quantos colaboradores são, então não dá para conferir se a '
+            'diferença é a taxa. Confira antes de baixar.')
+
+    if diferenca != esperado:
+        return False, (
+            f'Folha localizada pelo arquivo de pagamento, mas a conta da taxa não fecha: '
+            f'pago R$ {decimal_to_br(pago)}, SP R$ {decimal_to_br(total)}, diferença '
+            f'R$ {decimal_to_br(diferenca)} — e a SP diz {quantos} colaborador(es), ou seja '
+            f'R$ {decimal_to_br(esperado)} de taxa. Confira antes de baixar.')
+
+    return True, ''
 
 
 def _executar_em_fases(plans: List[ExecutionPlan], card_data: dict, payload: dict, gc,
