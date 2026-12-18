@@ -31,6 +31,17 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 ---
 
 
+## 18/12/2026 (tarde) — Migração 153: a linha do extrato deixa de ser "um pagamento só" (chat ERP · Financeiro)
+
+A 153 tira o índice ÚNICO `uq_conciliacao_extrato_vigente` (da 031) e põe um índice comum: uma linha
+do extrato pode comprovar vários pagamentos (Pix único de cinco títulos) e se dividir entre
+recebimento e movimentação. A corrida entre duas pessoas passou a ser segurada pela trava da conta
+bancária (`SELECT … FOR UPDATE` em `contas_bancarias`). Cria também `extrato_arquivos` e
+`conciliacao_saldo_inicial`. Cinco rotas novas de conciliação no `routes.py`; o teste da 031 em
+`tests/test_concorrencia.py` foi ajustado. Motivo e o resto em `HISTORICO_FINANCEIRO.md`, 18/12/2026
+(tarde). **Outra área que concilie à mão** (nenhuma hoje) deve usar `conciliar_manual`, que trava a
+conta — inserir em `conciliacoes` direto perdeu a proteção do índice.
+
 ## 18/12/2026 — "Abrir" de documento abre na janela, em toda ficha (chat ERP · Financeiro)
 
 `acoesDoDocumento` (no `erp_base.html`) passou a abrir o arquivo na janela (`data-ver-anexo`), com o

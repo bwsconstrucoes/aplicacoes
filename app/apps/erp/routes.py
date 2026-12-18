@@ -7237,6 +7237,129 @@ def api_candidatos(extrato_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 404
 
 
+# ⚑ 18/12/2026 — UMA LINHA, VÁRIOS LANÇAMENTOS, E O BANCO × ERP LADO A LADO.
+# O dono: o Pix único que pagou cinco títulos (com juros rateados), a entrada
+# de um milhão que é receita de obra E outra coisa, e a tela comparativa.
+# Regra de cada operação em `core/pagamentos/conciliacao_composta.py` e
+# `conciliacao_comparativo.py`; aqui só a porta.
+def _corpo_json() -> dict:
+    return request.get_json(silent=True) or {}
+
+
+@bp.route("/erp/api/conciliacao/parcelas-abertas")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_parcelas_abertas():
+    from app.apps.erp.core.pagamentos.conciliacao_composta import parcelas_em_aberto
+    especie = (request.args.get("especie") or "PAGAR").upper()
+    if especie not in ("PAGAR", "RECEBER"):
+        return jsonify({"ok": False, "erro": "Espécie inválida."}), 400
+    with get_session() as s:
+        return jsonify({"ok": True, "parcelas": parcelas_em_aberto(
+            s, especie=especie, busca=request.args.get("busca", ""))})
+
+
+@bp.route("/erp/api/conciliacao/agrupado", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_agrupado():
+    """Pagar vários títulos com uma linha. `previa=1` só calcula."""
+    from app.apps.erp.core.pagamentos import conciliacao_composta as cc
+    d = _corpo_json()
+    try:
+        with get_session() as s:
+            if d.get("previa"):
+                return jsonify({"ok": True, "previa": cc.previa_agrupado(
+                    s, int(d["extrato_id"]), d.get("parcela_ids") or [])})
+            usuario = _usuario_logado(s)
+            r = cc.pagar_agrupado(s, int(d["extrato_id"]), d.get("parcela_ids") or [],
+                                  usuario, d.get("observacao", ""))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "Escolha a linha do extrato e os títulos."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/dividir", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_dividir():
+    """Uma linha explicada por vários lançamentos (recebimento + movimentação,
+    vários pagamentos já registrados…). Só grava se fechar ao centavo."""
+    from app.apps.erp.core.pagamentos import conciliacao_composta as cc
+    d = _corpo_json()
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            r = cc.dividir_linha(s, int(d["extrato_id"]), d.get("partes") or [],
+                                 usuario, d.get("observacao", ""))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "Pedido incompleto: a linha e as partes."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/comparativo")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_comparativo():
+    from datetime import date as _d
+    from app.apps.erp.core.pagamentos import conciliacao_comparativo as cmp
+    conta = request.args.get("conta_id", type=int)
+    if not conta:
+        return jsonify({"ok": False, "erro": "Escolha a conta."}), 400
+
+    def dia(nome):
+        v = request.args.get(nome)
+        return _d.fromisoformat(v) if v else None
+    try:
+        with get_session() as s:
+            r = cmp.comparativo(s, conta, de=dia("de"), ate=dia("ate"),
+                                agrupar="mes" if request.args.get("agrupar") == "mes" else "dia")
+            r["erp_sem_banco"] = cmp.erp_sem_banco(s, conta)
+        return jsonify({"ok": True, **r})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Data inválida."}), 400
+
+
+@bp.route("/erp/api/conciliacao/comparativo/detalhe")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_comparativo_detalhe():
+    from datetime import date as _d
+    from app.apps.erp.core.pagamentos import conciliacao_comparativo as cmp
+    try:
+        conta = int(request.args["conta_id"])
+        de = _d.fromisoformat(request.args["de"])
+        ate = _d.fromisoformat(request.args.get("ate") or request.args["de"])
+    except (KeyError, ValueError):
+        return jsonify({"ok": False, "erro": "Conta e período."}), 400
+    with get_session() as s:
+        return jsonify({"ok": True, **cmp.detalhe_do_periodo(s, conta, de, ate)})
+
+
+@bp.route("/erp/api/conciliacao/saldo-inicial", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_saldo_inicial():
+    from app.apps.erp.core.pagamentos import conciliacao_comparativo as cmp
+    d = _corpo_json()
+    try:
+        with get_session() as s:
+            cmp.definir_saldo_inicial(s, int(d["conta_id"]), d.get("saldo"), d.get("em"),
+                                      _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True})
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "Conta, saldo e dia."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/api/movimentacoes", methods=["GET", "POST"])
 @login_obrigatorio
 @permissao(GET="conciliar", POST="conciliar")
