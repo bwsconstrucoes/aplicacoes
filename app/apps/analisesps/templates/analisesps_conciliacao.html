@@ -277,6 +277,22 @@
       {% endif %}
     </div>
   </a>
+  {# SALDO CONCILIADO (18/12/2026): o saldo da conta sem o que ainda falta
+     conciliar — a conta inteira, sem filtro, como o saldo ao lado. É o número
+     que se compara com o saldo conciliado do Omie. #}
+  {% if saldos is defined %}
+  <div class="kpi estatico" title="o saldo da conta sem o que ainda falta conciliar — compare com o saldo conciliado do Omie">
+    <div class="kpi-rotulo">Saldo conciliado</div>
+    <div class="kpi-valor">{{ saldos.conciliado|moeda }}</div>
+    <div class="kpi-sub">
+      {% if saldos.fora %}
+        fora: {{ saldos.fora|moeda }} ainda sem conciliar (a conta inteira)
+      {% else %}
+        tudo conciliado — igual ao saldo da conta
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
   <a class="kpi vermelho {{ 'ativo' if filtros.situacao == 'pendentes' }}"
      href="{{ endereco('pendentes') }}" title="listar só o que falta conciliar">
     <div class="kpi-rotulo">Falta conciliar</div>

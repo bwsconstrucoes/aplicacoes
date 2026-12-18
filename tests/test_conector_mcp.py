@@ -28,6 +28,8 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
+from app.apps.conector import web
+
 CHAVE = "chave-de-teste-nao-usar-em-producao"
 
 
@@ -118,17 +120,26 @@ def test_a_chave_nunca_aparece_na_resposta(app_conector):
 # ---------------------------------------------------------------------------
 # 2. O PROTOCOLO
 # ---------------------------------------------------------------------------
-def test_o_balcao_se_apresenta_e_devolve_a_versao_que_pediram(app_conector):
-    """⚑ A numeração do protocolo é uma DATA e muda do lado de lá. Ecoar a que
-    o cliente pediu é o que mantém o balcão funcionando quando ela avançar sem
-    ninguém aqui saber."""
+def test_o_balcao_se_apresenta_na_versao_que_pediram_quando_atende(app_conector):
+    """Pedida uma versão que o balcão atende, ele responde a MESMA — é assim
+    que o cliente sabe que foi atendido."""
     r = _chamar(app_conector, "initialize",
-                {"protocolVersion": "2099-01-01"})
+                {"protocolVersion": "2025-03-26"})
     res = r.get_json()["result"]
-    assert res["protocolVersion"] == "2099-01-01"
+    assert res["protocolVersion"] == "2025-03-26"
     assert res["serverInfo"]["name"]
     assert "tools" in res["capabilities"]
     assert "leitura" in res["instructions"].lower()
+
+
+def test_versao_que_o_balcao_nao_atende_recebe_a_que_ele_fala(app_conector):
+    """⚠️ Até 18/12/2026 aqui se ECOAVA qualquer versão pedida, o que é PROMETER
+    falar uma versão que ninguém leu. O certo é devolver a que se fala e deixar
+    o cliente decidir se segue."""
+    res = _chamar(app_conector, "initialize",
+                  {"protocolVersion": "2099-01-01"}).get_json()["result"]
+    assert res["protocolVersion"] != "2099-01-01"
+    assert res["protocolVersion"] == web.VERSAO_PADRAO
 
 
 def test_as_tres_ferramentas_estao_na_vitrine(app_conector):
@@ -148,9 +159,13 @@ def test_ferramenta_que_nao_existe_devolve_erro_de_protocolo(app_conector):
     assert r.get_json()["error"]["code"] == -32602
 
 
-def test_aviso_do_cliente_nao_tem_resposta(app_conector):
+def test_aviso_do_cliente_e_aceito_com_202_e_sem_corpo(app_conector):
+    """⚠️ 202, não 204. O protocolo manda "202 Accepted" sem corpo para aviso
+    aceito, e cliente rigoroso desiste da ligação se vier outro número — foi o
+    que derrubou a conexão com o Claude em 17 e 18/12/2026."""
     r = _chamar(app_conector, "notifications/initialized")
-    assert r.status_code == 204
+    assert r.status_code == 202
+    assert r.data == b""
 
 
 def test_metodo_desconhecido_nao_derruba_o_balcao(app_conector):

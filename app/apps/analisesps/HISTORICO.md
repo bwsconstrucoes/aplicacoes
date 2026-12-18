@@ -12348,6 +12348,21 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
+
+O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é
+para facilitar o batimento das informações com o sistema."*
+
+- Novo quadro no topo da tela, ao lado de "Saldo da conta": o mesmo saldo (a conta
+  inteira, sem filtro, a partir do saldo inicial) **menos o que ainda não foi marcado
+  como conciliado**. Embaixo, quanto ficou de fora. O saldo inicial conta como
+  conciliado: é o ponto de partida informado do banco, não linha a marcar.
+- Sem consulta a mais: `conciliacao.saldos_da_conta` faz o total e o conciliado na
+  mesma ida ao banco; `saldo_da_conta` continua existindo e usa ela.
+- Teste com banco: `test_o_SALDO_CONCILIADO_tira_do_saldo_o_que_falta_conciliar`.
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), que falham igual na `main`.
+
 #### 15/12/2026 — O grupo novo do lote leva a data e a hora
 
 - O dono: *"toda vida que eu enviasse um lote, seja (…) lá da parte de arquivos gerados,
