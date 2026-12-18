@@ -51,7 +51,7 @@ Análise de SPs; uma **entrada de 1 milhão** que é 750 mil de receita de obra 
 - **Migração 153** (`153_conciliacao_varios_por_linha.sql`): tira o índice único da linha (fica um
   índice comum), cria `extrato_arquivos` (período, saldo declarado de cada OFX importado) e
   `conciliacao_saldo_inicial`. ⚠️ **Precisa do botão "Aplicar atualizações do banco" na hora da
-  junção.** Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
+  junção.** ✔ Aplicada pelo dono em 18/12/2026, logo após a publicação. Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
 - **A regra nova de "linha explicada":** a soma, com sinal, de tudo ligado a ela (pagamentos,
   recebimentos, movimentações, juros da baixa por comprovante) tem de dar o valor da linha. Falta
   alguma coisa → estado **"Em parte"**, com o que falta. Quem segura duas pessoas ligando a mesma
