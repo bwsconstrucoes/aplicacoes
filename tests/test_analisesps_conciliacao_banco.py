@@ -2141,3 +2141,28 @@ def test_o_valor_da_SP_sem_o_acrescimo_e_o_do_CENTAVO_exato():
     assert valores_sem_acrescimo_beevale(Decimal("10.15")) == [Decimal("10.00")]
     assert e_beevale("Beevale Pagamentos e Benefícios Ltda")
     assert e_beevale("PIX BEE-VALE") and not e_beevale("VALE TRANSPORTE")
+
+
+def test_o_SALDO_CONCILIADO_tira_do_saldo_o_que_falta_conciliar(banco_conc):
+    """18/12/2026: "vai sair desse saldo tudo aquilo que não está conciliado
+    ainda" — para bater com o saldo conciliado do sistema."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from app.apps.analisesps.db import consultar
+    conta_id = conta_de_teste(saldo_inicial="1.000,00", saldo_inicial_em="2026-08-31")
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260901", "500.00", "S1"), ("20260902", "-300.00", "S2"),
+        ("20260903", "-50.00", "S3")])), "x.ofx", "T")
+    ids = {r[1]: r[0] for r in consultar(
+        "SELECT id, valor FROM analisesps.conciliacao_extrato WHERE conta_id = ?",
+        (conta_id,))}
+
+    s = conciliacao.saldos_da_conta(conta_id)
+    assert s["total"] == Decimal("1150.00")
+    assert s["conciliado"] == Decimal("1000.00"), "nada marcado: só o saldo inicial"
+
+    conciliacao.marcar([ids[Decimal("500.00")], ids[Decimal("-300.00")]], True, "T")
+    s = conciliacao.saldos_da_conta(conta_id)
+    assert s["total"] == Decimal("1150.00"), "o saldo da conta não muda"
+    assert s["conciliado"] == Decimal("1200.00")
+    assert s["fora"] == Decimal("-50.00")
+    assert conciliacao.saldo_da_conta(conta_id) == s["total"]

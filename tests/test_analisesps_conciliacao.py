@@ -221,6 +221,8 @@ def app_com_dados(app, monkeypatch):
         "com_observacao": 0})
     monkeypatch.setattr(conciliacao, "saldo_da_conta",
                         lambda conta_id, ate=None: Decimal("500.00"))
+    monkeypatch.setattr(conciliacao, "saldos_da_conta", lambda conta_id, ate=None: {
+        "total": Decimal("500.00"), "conciliado": Decimal("500.00"), "fora": Decimal("0")})
     monkeypatch.setattr(conciliacao, "ultimos_arquivos",
                         lambda conta_id, quantos=8: [])
     return app
@@ -233,6 +235,7 @@ def test_a_tela_monta_com_entrada_saida_e_saldo(app_com_dados):
     assert "PIX FULANO" in html
     assert "1.500,00" in html      # a saída, sem o sinal
     assert "2.000,00" in html      # a entrada
+    assert "Saldo conciliado" in html   # 18/12/2026, ao lado do saldo da conta
     assert "500,00" in html        # o saldo
 
 
@@ -361,6 +364,8 @@ def test_o_cadastro_de_conta_tem_UMA_PORTA_so(app, monkeypatch):
     monkeypatch.setattr(conciliacao, "resumo", lambda f: {})
     monkeypatch.setattr(conciliacao, "saldo_da_conta",
                         lambda conta_id, ate=None: Decimal("0"))
+    monkeypatch.setattr(conciliacao, "saldos_da_conta", lambda conta_id, ate=None: {
+        "total": Decimal("0"), "conciliado": Decimal("0"), "fora": Decimal("0")})
     monkeypatch.setattr(conciliacao, "ultimos_arquivos",
                         lambda conta_id, quantos=8: [])
     html = como(app).get("/analisesps/conciliacao").get_data(as_text=True)

@@ -3156,6 +3156,9 @@ def tela_conciliacao():
     # A SP de cada saída (07/10/2026): valor + conta + data de pagamento ou
     # vencimento próximo. Só leitura; a linha mostra o link do card.
     anteriores = conc.anteriores_ao_inicio(filtros["conta_id"]) if filtros["conta_id"] else 0
+    # O saldo da conta e o SALDO CONCILIADO (18/12/2026), numa consulta só.
+    saldos = (conc.saldos_da_conta(filtros["conta_id"]) if filtros["conta_id"]
+              else {"total": 0, "conciliado": 0, "fora": 0})
     sps_das_linhas = conc.sps_das_linhas(conta, linhas)
     for l in linhas:
         l["sps"] = sps_das_linhas.get(l["id"], [])
@@ -3180,8 +3183,8 @@ def tela_conciliacao():
         anteriores_ao_inicio=anteriores,
         por_pagina=conc.POR_PAGINA,
         tem_proxima=len(linhas) == conc.POR_PAGINA,
-        saldo_total=conc.saldo_da_conta(filtros["conta_id"])
-        if filtros["conta_id"] else 0,
+        saldos=saldos,
+        saldo_total=saldos["total"],
         ultimos_arquivos=conc.ultimos_arquivos(filtros["conta_id"])
         if filtros["conta_id"] else [],
         planilha_guardada=_planilha_da_conciliacao(),
