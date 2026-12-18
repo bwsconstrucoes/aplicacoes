@@ -52,11 +52,17 @@ logger = logging.getLogger(__name__)
 
 conector_bp = Blueprint("conector", __name__)
 
-# A versão do protocolo que respondemos quando o cliente não pede nenhuma.
-# ⚑ NORMALMENTE DEVOLVEMOS A QUE ELE PEDIU: a numeração do MCP é uma data e
-# muda sozinha, do lado de lá. Ecoar o que o cliente pediu é o que mantém o
-# balcão funcionando quando a versão avançar sem ninguém aqui saber.
+# A versão do protocolo que respondemos quando não dá para atender a pedida.
 VERSAO_PADRAO = "2025-06-18"
+
+# ⚑ AS VERSÕES QUE ESTE BALCÃO DE FATO ATENDE.
+# Até 18/12/2026 aqui se ecoava CEGAMENTE a versão que o cliente pedisse, com a
+# ideia de "não quebrar quando a numeração avançar". Era o contrário: ecoar é
+# PROMETER que se fala aquela versão. A regra do protocolo é devolver a mesma
+# versão quando se atende a pedida e, quando não, devolver uma que se atenda —
+# e deixar o cliente decidir se segue. Versão nova entra aqui depois de alguém
+# ler o que ela mudou, não sozinha.
+VERSOES_ATENDIDAS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
 NOME = "ERP BWS"
 
@@ -229,13 +235,18 @@ def mcp():
     ident = pedido.get("id")
 
     # Aviso sem resposta: o cliente só comunica que terminou de abrir.
+    # ⚑ 202, e não 204: o protocolo diz que aviso aceito responde "202 Accepted"
+    # sem corpo. Cliente rigoroso trata outro número como recusa e desiste da
+    # ligação logo depois da apresentação — que é exatamente onde a ligação
+    # falhava em 17 e 18/12/2026.
     if metodo.startswith("notifications/"):
-        return "", 204
+        return "", 202
 
     if metodo == "initialize":
-        pedida = ((pedido.get("params") or {}).get("protocolVersion") or "")
+        pedida = str(((pedido.get("params") or {}).get("protocolVersion") or ""))
+        combinada = pedida if pedida in VERSOES_ATENDIDAS else VERSAO_PADRAO
         return _resposta(ident, {
-            "protocolVersion": str(pedida) or VERSAO_PADRAO,
+            "protocolVersion": combinada,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": NOME, "version": "1.0.0"},
             "instructions": (
