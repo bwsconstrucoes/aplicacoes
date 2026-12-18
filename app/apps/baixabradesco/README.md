@@ -21,7 +21,7 @@ substituiu esse cenário.
 | Quem | O que chama | Quando |
 |---|---|---|
 | Cenário do **Make.com** | `POST /api/baixabradesco/executar` | a cada lote de comprovantes que chega |
-| **Grupo de WhatsApp** (ponte da Mensageria, desde 18/12/2026) | `processar_baixabradesco` por dentro do serviço | a cada PDF mandado no grupo; o resultado volta no grupo |
+| **Grupo de WhatsApp** (ponte da Mensageria, desde 18/12/2026) | pela fila da aba Comprovantes do Análise de SPs (mesmo caminho do arraste) | a cada PDF mandado no grupo; aparece na aba e o resultado volta no grupo |
 | **cron-job.org** | `POST /api/baixabradesco/processar-fila-tardia` | de 5 em 5 minutos, para retomar o que ficou parado |
 | Quem estiver investigando | `POST /api/baixabradesco/diagnostico` | quando um comprovante não casou e ninguém sabe por quê |
 | Quem estiver investigando | `POST /api/baixabradesco/reprocessar-fila` | para tentar de novo o que falhou depois do casamento |

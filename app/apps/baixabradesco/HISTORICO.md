@@ -16,6 +16,10 @@ serviço, com o PDF que chegou no grupo, e posta `montar_relatorio` de volta no 
 mudou.** Foto é recusada antes de chegar aqui (não há OCR). Sem cota do Google, usa `adiar_payload`.
 Detalhes em `app/apps/mensageria/HISTORICO.md`, 18/12/2026.
 
+**Atualizado na tarde do mesmo dia:** o grupo passou a ir pela fila da aba Comprovantes do
+Análise de SPs, o mesmo caminho do arraste (`_mandar_ao_robo`). A chamada direta e o `adiar_payload`
+saíram, e o PDF do grupo agora aparece na aba com histórico.
+
 ## 10/12/2026 — (chat da Mensageria) a cópia para a obra sai na hora
 
 A fase 6 chamava a cópia em segundo plano, e a thread morria quando o processo

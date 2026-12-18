@@ -377,7 +377,9 @@ no grupo. **O contrato está em `CARTEIRO.md`** — é o que se entrega a quem e
 
 **Destino Baixa Bradesco (18/12/2026):** em vez de um Apps Script, o grupo pode ir direto para a Baixa
 Bradesco (`interno://baixabradesco` no lugar do endereço): cada PDF vira baixa e o resultado volta no
-grupo. Texto é ignorado; foto é recusada com aviso (a baixa não lê imagem).
+grupo. Texto é ignorado; foto é recusada com aviso (a baixa não lê imagem). Desde a tarde de 18/12 o PDF
+entra pela fila da aba Comprovantes do Análise de SPs, o mesmo caminho do arraste, e aparece lá com
+histórico. O carteiro consulta o envio a cada 20 s, até 40 min, e posta o resultado no grupo.
 
 ## Riscos e limites conhecidos
 

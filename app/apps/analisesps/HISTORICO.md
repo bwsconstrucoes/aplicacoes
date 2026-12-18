@@ -12,6 +12,18 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 18/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) PDF do grupo de comprovantes do WhatsApp entra nesta aba
+
+O grupo de WhatsApp ligado à "Baixa Bradesco" (ponte da Mensageria) agora põe o
+PDF na fila desta tela, pelo mesmo `comprovantes.guardar` + `tarefas.disparar`
+do arraste. O envio aparece com "quem" = `WhatsApp · <grupo> · <quem mandou>`.
+Pedido do dono: *"seria interessante que o que enviarmos via grupo aparecer na
+aba comprovantes, pq lá temos gestão sobre o comprovante e tem histórico."* O
+resultado também é respondido no grupo: o carteiro lê `itens_do_lote` quando o
+envio termina. **Nenhum código deste módulo mudou**, só ganhou um chamador. O
+teste com banco está em `test_analisesps_banco.py`. Detalhe em
+`mensageria/HISTORICO.md`, 18/12/2026, tarde.
+
 ## 09/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) o aviso de pagamento a quem pediu a SP vai LIGADO
 
 A tela de Comprovantes mandava a baixa com `enviar_whatsapp: False` desde

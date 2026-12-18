@@ -7,6 +7,29 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 18/12/2026, tarde — o PDF do grupo passa pela ABA COMPROVANTES do Análise de SPs
+
+O dono, logo depois do grupo estrear ("deu certo"): *"seria interessante que o que
+enviarmos via grupo aparecer na aba comprovantes, pq lá temos gestão sobre o
+comprovante e tem histórico."*
+
+**O que mudou:** o carteiro não chama mais a Baixa Bradesco direto. O PDF entra na
+MESMA fila de quem arrasta o arquivo na aba Comprovantes (`comprovantes.guardar` +
+`tarefas.disparar("comprovantes")`). Na aba, o envio aparece na hora como
+"Aguardando a baixa", com "quem" = `WhatsApp · <grupo> · <quem mandou>`. O
+resultado fica no histórico. O que não baixou vai para o Drive e ganha o "Baixar
+de novo". A espera pela cota do Google também passa a ser a da aba.
+
+**O grupo continua recebendo resposta:** "📥 Recebido — envio nº X" na hora e,
+quando o envio termina, uma linha por página (✅ baixado, ☑️ já baixado, ⚠️ o que
+pede ação, com o motivo). Para isso o carteiro consulta o banco a cada 20 s, até
+40 min. Passou disso, responde "ainda na fila; o resultado fica na aba". Se o
+serviço reiniciar no meio, a resposta no grupo se perde, mas a baixa segue na aba.
+Essa é a parte que antes não se recuperava.
+
+**Saiu:** a chamada direta e o desvio próprio para a fila tardia da Baixa
+Bradesco (`_adiar`). A fila da aba cobre isso. Sem migração.
+
 ## 18/12/2026 — grupo de comprovantes → BAIXA BRADESCO (o carteiro ganhou um segundo destino)
 
 **Pedido do dono:** *"Não tem script, não tem o conector [do Apps Script], que não existe. Eu criei o grupo.

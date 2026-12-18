@@ -791,23 +791,38 @@ def test_grupo_aparece_pelo_nome_do_grupo_e_nao_de_quem_falou(mcp, monkeypatch):
 ROTA_BAIXA = {**ROTA, "url": carteiro.DESTINO_BAIXA}
 
 
-def test_pdf_no_grupo_vai_para_a_baixa_e_o_resultado_volta(monkeypatch):
-    pedidos, anotado = [], []
-    monkeypatch.setattr(carteiro, "_baixar_pela_baixabradesco",
-                        lambda payload: pedidos.append(payload) or {"resumo": {"baixados": 1}})
-    monkeypatch.setattr(carteiro, "_relatorio", lambda r: ["BaixaBradesco — 1 comprovante(s) lidos", "✅ SP 1234"])
-    cx = _ConexaoDoGrupo()
-    carteiro.processar(cx, ROTA_BAIXA, _msg(tipo="documento", mime="application/pdf", nome_arquivo="pix.pdf"),
-                       lambda c, r: anotado.append(r))
-    [p] = pedidos
-    assert p["modo_teste"] is False and p["attachments"][0]["filename"] == "pix.pdf"
-    assert base64.b64decode(p["attachments"][0]["base64"]) == b"%PDF"
-    assert cx.respostas[0] == ("📥 Recebido. Dando baixa…", True)
-    assert "✅ SP 1234" in cx.respostas[1][0] and anotado[0].startswith("baixa:")
+def _fila_falsa(monkeypatch, situacoes):
+    """A aba Comprovantes de mentira: guarda o que entrou e devolve as situações em ordem."""
+    postos = []
+    monkeypatch.setattr(carteiro, "_por_na_fila",
+                        lambda conteudo, nome, quem: postos.append((conteudo, nome, quem)) or 77)
+    seq = iter(situacoes)
+    monkeypatch.setattr(carteiro, "_situacao_do_envio", lambda lote_id: next(seq))
+    monkeypatch.setattr(carteiro.time, "sleep", lambda s: None)
+    return postos
+
+
+def test_pdf_do_grupo_entra_na_aba_comprovantes_e_o_resultado_volta(monkeypatch):
+    """18/12/2026: o que vem pelo grupo aparece na aba Comprovantes (gestão e histórico)."""
+    itens = [{"pagina": 2, "situacao": "NAO_LOCALIZADO", "rotulo": "Não achei a SP", "valor": "R$ 50,00",
+              "motivo_explicado": "nenhuma SP com este valor"},
+             {"pagina": 1, "situacao": "BAIXADO", "rotulo": "Baixado", "sp_id": "1234", "valor": "R$ 10,00"}]
+    postos = _fila_falsa(monkeypatch, [("ESPERANDO", [], ""), ("RODANDO", [], ""), ("PRONTO", itens, "")])
+    cx, anotado = _ConexaoDoGrupo(), []
+    rota = {**ROTA_BAIXA, "grupo_nome": "Comprovantes BWS"}
+    carteiro.processar(cx, rota, _msg(tipo="documento", mime="application/pdf", nome_arquivo="pix.pdf",
+                                      remetente_nome="Ana"), lambda c, r: anotado.append(r))
+    [(conteudo, nome, quem)] = postos
+    assert conteudo == b"%PDF" and nome == "pix.pdf" and quem == "WhatsApp · Comprovantes BWS · Ana"
+    assert "envio nº 77" in cx.respostas[0][0] and "aba Comprovantes" in cx.respostas[0][0]
+    final = cx.respostas[1][0]
+    assert "✅ pág. 1 · Baixado · SP 1234" in final and "⚠️ pág. 2 · Não achei a SP" in final
+    assert "nenhuma SP com este valor" in final
+    assert anotado[0] == "baixa nº 77: na fila" and anotado[1].startswith("baixa nº 77: pronto")
 
 
 def test_grupo_da_baixa_ignora_texto_e_recusa_foto(monkeypatch):
-    monkeypatch.setattr(carteiro, "_baixar_pela_baixabradesco", lambda p: pytest.fail("não podia dar baixa"))
+    monkeypatch.setattr(carteiro, "_por_na_fila", lambda *a: pytest.fail("não podia entrar na fila"))
     cx = _ConexaoDoGrupo()
     carteiro.processar(cx, ROTA_BAIXA, _msg(texto="ok"), lambda c, r: None)
     assert cx.respostas == []                                            # texto: silêncio
@@ -815,22 +830,26 @@ def test_grupo_da_baixa_ignora_texto_e_recusa_foto(monkeypatch):
     assert "PDF do banco" in cx.respostas[0][0]
 
 
-def test_baixa_sem_cota_do_google_fica_guardada(monkeypatch):
-    adiados = []
-
-    def sem_cota(payload):
-        raise RuntimeError("Falha ao carregar dados Google Sheets: 429 Quota exceeded")
-    monkeypatch.setattr(carteiro, "_baixar_pela_baixabradesco", sem_cota)
-    monkeypatch.setattr(carteiro, "_adiar", lambda p, e: adiados.append(p))
+def test_envio_que_parou_avisa_e_aponta_a_aba(monkeypatch):
+    _fila_falsa(monkeypatch, [("FALHOU", [{"pagina": 1, "situacao": "ERRO", "rotulo": "Deu erro"}],
+                               "o Google limitou as leituras")])
     cx = _ConexaoDoGrupo()
     carteiro.processar(cx, ROTA_BAIXA, _msg(tipo="documento", mime="application/pdf"), lambda c, r: None)
-    assert len(adiados) == 1 and "guardado" in cx.respostas[-1][0]
+    assert cx.respostas[-1][0].startswith("❌ O envio nº 77 parou: o Google limitou")
+    assert "processar de novo" in cx.respostas[-1][0]
 
 
-def test_baixa_que_falha_avisa_no_grupo(monkeypatch):
-    def quebra(payload):
-        raise ValueError("PDF ilegível")
-    monkeypatch.setattr(carteiro, "_baixar_pela_baixabradesco", quebra)
+def test_envio_que_demora_nao_prende_a_linha_para_sempre(monkeypatch):
+    _fila_falsa(monkeypatch, [("ESPERANDO", [], "")] * 1000)
+    cx = _ConexaoDoGrupo()
+    carteiro.processar(cx, ROTA_BAIXA, _msg(tipo="documento", mime="application/pdf"), lambda c, r: None)
+    assert cx.respostas[-1][0].startswith("⏳ O envio nº 77 ainda está na fila")
+
+
+def test_pdf_recusado_pela_aba_avisa_no_grupo(monkeypatch):
+    def recusa(*a):
+        raise ValueError("pix.pdf: não consegui ler este PDF")
+    monkeypatch.setattr(carteiro, "_por_na_fila", recusa)
     cx, anotado = _ConexaoDoGrupo(), []
     carteiro.processar(cx, ROTA_BAIXA, _msg(tipo="documento", mime="application/pdf"), lambda c, r: anotado.append(r))
     assert cx.respostas[-1][0].startswith("❌") and "falhou" in anotado[0]
