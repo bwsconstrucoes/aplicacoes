@@ -12360,6 +12360,8 @@ para facilitar o batimento das informações com o sistema."*
 - Sem consulta a mais: `conciliacao.saldos_da_conta` faz o total e o conciliado na
   mesma ida ao banco; `saldo_da_conta` continua existindo e usa ela.
 - Teste com banco: `test_o_SALDO_CONCILIADO_tira_do_saldo_o_que_falta_conciliar`.
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), que falham igual na `main`.
 
 #### 15/12/2026 — O grupo novo do lote leva a data e a hora
 
