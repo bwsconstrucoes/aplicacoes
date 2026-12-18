@@ -511,7 +511,11 @@ def test_o_modulo_nao_depende_de_pandas_nem_de_streamlit():
     # (`historico_pagamentos.py`) — as linhas do filtro da tela, escritas em modo
     # `write_only` (a linha vai para o arquivo e sai da memória), com teto de 60 mil
     # e período de até 12 meses. Não lê a base de SPs.
+    # E a décima segunda, de 18/12/2026: a planilha da comparação BANCO × OMIE
+    # (`conciliacao_comparar.py`) — as linhas de UM extrato do OMIE (centenas),
+    # escritas (não lidas). Não lê a base de SPs.
     LIBERADO_EM = {"beevale.py": {"openpyxl"},
+                   "conciliacao_comparar.py": {"openpyxl"},
                    "historico_pagamentos.py": {"openpyxl"},
                    "centros_de_custo.py": {"openpyxl"},
                    "conciliacao_exportar.py": {"openpyxl"},
@@ -570,6 +574,11 @@ def test_tudo_que_o_modulo_importa_esta_no_requirements():
         # Partir o PDF de comprovantes em levas de dez páginas. Já estava no
         # requirements (o BaixaBradesco usa), então nada novo entrou.
         "pypdf": "pypdf",
+        # Ler o extrato que o OMIE gera em PDF (Banco × OMIE, 18/12/2026): a
+        # ordem em que o PDF foi escrito (`use_text_flow`) é o que separa o nome
+        # comprido do número da SP. Já estava no requirements (o leitor de
+        # documentos usa), então nada novo entrou.
+        "pdfplumber": "pdfplumber",
         # O relatório completo do lote (15/11/2026) embute os anexos com o
         # PyMuPDF, que já estava no requirements (pdf_processor, email_financeiro).
         "fitz": "pymupdf",

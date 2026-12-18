@@ -2607,3 +2607,31 @@ def sps_das_linhas(conta: dict | None, linhas: list) -> dict:
                 sem_baixa=c["status"].lower() not in ("pago", "pago parcial"))
                 for c in achadas[:4]]
     return saida
+
+
+# ---------------------------------------------------------------------------
+# COMPARAR COM O EXTRATO DO OMIE (18/12/2026) — as linhas do banco de um
+# período, para `conciliacao_comparar.casar`. Uma consulta só.
+# ---------------------------------------------------------------------------
+def linhas_para_comparar(conta_id: int, de, ate) -> dict:
+    """`{"linhas": [...], "ultima_data": date|None}` — as linhas do banco
+    entre `de` e `ate` (quem chama já alarga a janela), e até que dia esta
+    conta tem extrato importado."""
+    if not _pronto():
+        return {"linhas": [], "ultima_data": None}
+    from .db import consultar, consultar_um
+    linhas = consultar(
+        "SELECT id, data, descricao, coalesce(documento,''), valor, conciliado "
+        "  FROM analisesps.conciliacao_extrato "
+        " WHERE conta_id = ? AND data BETWEEN ? AND ? "
+        " ORDER BY data, id", (int(conta_id), de, ate))
+    ultima = consultar_um(
+        "SELECT max(data) FROM analisesps.conciliacao_extrato WHERE conta_id = ?",
+        (int(conta_id),))
+    nomes = ["id", "data", "descricao", "documento", "valor", "conciliado"]
+    saida = []
+    for linha in linhas:
+        d = dict(zip(nomes, linha))
+        d["valor"] = Decimal(str(d["valor"])).quantize(_CENTAVO)
+        saida.append(d)
+    return {"linhas": saida, "ultima_data": (ultima or (None,))[0]}

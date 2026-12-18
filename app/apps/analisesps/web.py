@@ -3233,6 +3233,98 @@ def conciliacao_exportar():
                     headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
+# ---------------------------------------------------------------------------
+# BANCO × OMIE (18/12/2026) — o extrato que o OMIE gera, lado a lado com o do
+# banco importado aqui, casado sozinho. Só leitura: nada é gravado, nem aqui
+# nem no OMIE. O porquê de cada regra está em `conciliacao_comparar`.
+# ---------------------------------------------------------------------------
+@bp.route("/conciliacao/comparar", methods=["GET", "POST"])
+@exige_consulta
+def conciliacao_comparar():
+    import datetime as dt
+    from . import agenda
+    from . import conciliacao as conc
+    from . import conciliacao_comparar as cc
+
+    estado = conc.estado()
+    contas = conc.contas() if estado["pronto"] else []
+    base = dict(aba="conciliacao", estado=estado, contas=contas,
+                pode_operar=auth.pode_operar(),
+                perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
+                nome=auth.nome_atual())
+    try:
+        conta_id = int(request.values.get("conta_id") or 0)
+    except ValueError:
+        conta_id = 0
+
+    extrato = erro = chave = None
+    if request.method == "POST":
+        arquivo = request.files.get("extrato")
+        if not arquivo or not arquivo.filename:
+            erro = "Escolha o PDF do extrato que o OMIE gerou."
+        else:
+            try:
+                extrato = cc.ler_pdf(arquivo.read(8 * 1024 * 1024 + 1))
+            except cc.ErroDoExtrato as e:
+                erro = str(e)
+            except Exception as e:  # noqa: BLE001 — a frase vai para a tela
+                logger.exception("Conciliação: falhou ler o extrato do OMIE")
+                erro = f"Não consegui ler o arquivo: {e}"
+    elif request.args.get("chave"):
+        guardada = cc.recuperar(request.args["chave"])
+        if not guardada:
+            erro = ("A comparação expirou (fica guardada por duas horas). "
+                    "Solte o PDF de novo.")
+        else:
+            conta_id, extrato = guardada
+            chave = request.args["chave"]
+
+    if not extrato:
+        return render_template("analisesps_conciliacao_comparar.html",
+                               conta_id=conta_id, erro=erro, **base)
+
+    # Qual conta: a do PDF, se ela bater com uma só cadastrada; senão a escolhida.
+    da_conta = cc.conta_que_casa(
+        extrato["conta"], [(c["id"], conc.numeros_da_conta(c)) for c in contas])
+    aviso_conta = ""
+    if da_conta and conta_id and da_conta != conta_id:
+        aviso_conta = ("O PDF é da conta " + extrato["conta"] + ", e não da conta "
+                       "escolhida. Comparei com a conta do PDF.")
+    conta_id = da_conta or conta_id
+    conta = next((c for c in contas if c["id"] == conta_id), None)
+    if not conta:
+        return render_template(
+            "analisesps_conciliacao_comparar.html", conta_id=0, **base,
+            erro=(f"Não achei a conta {extrato['conta']} (agência "
+                  f"{extrato['agencia']}) entre as cadastradas. Escolha a conta "
+                  "na lista e solte o PDF de novo."))
+
+    folga = dt.timedelta(days=cc.FOLGA_DE_DIAS + 4)
+    banco = conc.linhas_para_comparar(conta_id, extrato["de"] - folga,
+                                      extrato["ate"] + folga)
+    anos = {extrato["de"].year, extrato["ate"].year, extrato["ate"].year + 1}
+    resultado = cc.casar(banco["linhas"], extrato["linhas"],
+                         feriados=agenda._todos_feriados(anos),
+                         de=extrato["de"], ate=extrato["ate"])
+    saldos = {"banco_final": conc.saldo_da_conta(conta_id, extrato["ate"]),
+              "banco_anterior": conc.saldo_da_conta(
+                  conta_id, extrato["de"] - dt.timedelta(days=1))}
+
+    if request.args.get("formato") == "xlsx":
+        conteudo = cc.xlsx(conta, extrato, resultado, saldos)
+        nome = f"banco_x_omie_{extrato['de']:%Y-%m-%d}_{extrato['ate']:%Y-%m-%d}.xlsx"
+        return Response(conteudo, mimetype=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+    chave = chave or cc.guardar(conta_id, extrato)
+    return render_template(
+        "analisesps_conciliacao_comparar.html", conta_id=conta_id, conta=conta,
+        extrato=extrato, resultado=resultado, saldos=saldos, chave=chave,
+        aviso_conta=aviso_conta, ultima_data=banco["ultima_data"],
+        tipos=cc.TIPOS, **base)
+
+
 @bp.route("/conciliacao/panorama")
 @exige_consulta
 def conciliacao_panorama():

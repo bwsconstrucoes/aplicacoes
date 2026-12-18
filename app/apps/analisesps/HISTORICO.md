@@ -12348,6 +12348,48 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 18/12/2026 — Conciliação: Banco × OMIE, e o Excel do extrato virou botão
+
+O dono, mandando o PDF que o OMIE gera ("Extrato de Sicredi LC"): *"uma tela que
+compare um ao lado do outro pra casar as informações. Assim fica fácil de saber o
+que está faltando ou o que está errado. O sistema precisa identificar sozinho e
+casar os lançamentos."* Mais dois casos da prática: um no banco que é a soma de
+dois ou três no OMIE no mesmo dia, e o pagamento que no OMIE está no fim de
+semana e no banco cai na segunda (Bradesco).
+
+- **A exportação em Excel já existia** desde 14/10 (mesma conta, mesmo filtro,
+  todas as páginas), mas era um link miúdo no fim da linha "N linhas neste
+  recorte" — ele perguntou se existia. Virou botão "Exportar Excel" / "PDF" no
+  cabeçalho do cartão do extrato. Nenhum arquivo novo.
+- **Tela nova "Comparar com o OMIE"** (`/conciliacao/comparar`, botão no alto da
+  Conciliação, mesma permissão da tela): solta o PDF do OMIE, a conta é achada pelo
+  número do PDF (com ou sem dígito), e as linhas do banco já importadas do período
+  são casadas sozinhas (`conciliacao_comparar.casar`), do mais seguro ao mais solto:
+  1. mesmo dia e valor (empate: o nome mais parecido);
+  2. fim de semana/feriado num lado → próximo dia útil no outro (feriados do ponto);
+  3. mesmo valor com até 3 dias de diferença;
+  4. **soma**: um de um lado = 2 a 4 do outro, mesmo dia útil, mesmo sinal;
+  5. mesmo dia, valor quase igual (até R$ 1 ou 2%): "valor diferente — confira";
+  6. o que sobra: "só no banco" e "só no OMIE".
+  O que precisa de olho vem primeiro; o que casou certinho fica fechado no fim.
+  Avisos: "Conciliado no OMIE e não está no banco" (o mais sério) e "Não
+  conciliado no OMIE, mas o banco tem" (pode conciliar lá). Saldo final OMIE ×
+  banco na mesma data. Se o extrato do banco importado acaba antes do período do
+  OMIE, a tela diz. Baixa em Excel sem soltar o PDF de novo (fica na memória 2 h).
+- **O leitor confere a si mesmo pelo saldo**: saldo anterior + cada valor tem de dar
+  o saldo de cada linha do OMIE; se não der, a tela diz em que linha — linha perdida
+  pelo leitor não vira "falta no OMIE" calada. Lido com `use_text_flow`: na leitura
+  comum, nome comprido e número da SP saíam embaralhados ("LTDAS-MP1E490124534").
+- **Nada grava**, nem aqui nem no OMIE. Custo: zero chamadas de rede; duas consultas
+  ao banco (linhas do período e saldos) e uma aos feriados.
+- **Ensaio com o PDF real dele** (01 a 18/12, Sicredi LC, 214 lançamentos): todas
+  lidas, o saldo fechou linha a linha até 2.648.784,76. O PDF NÃO entrou no
+  repositório; os testes usam dados inventados
+  (`test_analisesps_conciliacao_comparar*.py`).
+- **Ficou de fora, como sugestão:** buscar o extrato direto do OMIE pela API
+  (`ListarExtrato`, já usado na conferência de saldo do painel) — sem soltar PDF.
+  O formato da resposta nunca foi confirmado contra o OMIE real; o PDF funciona hoje.
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é

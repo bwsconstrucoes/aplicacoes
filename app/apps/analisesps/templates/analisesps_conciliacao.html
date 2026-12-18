@@ -241,6 +241,9 @@
 <h2>Conciliação <small>{{ conta.nome if conta else '' }}</small>
   <a class="btn secundario" style="float:right"
      href="{{ url_for('analisesps.conciliacao_panorama') }}">Panorama de todas as contas</a>
+  {# BANCO × OMIE (18/12/2026): o extrato do OMIE ao lado deste, casado sozinho. #}
+  <a class="btn secundario" style="float:right; margin-right:8px"
+     href="{{ url_for('analisesps.conciliacao_comparar', conta_id=conta.id if conta else None) }}">Comparar com o OMIE</a>
 </h2>
 
 {# O gesto de soltar o arquivo mora na barra lateral; a RESPOSTA aparece aqui,
@@ -326,13 +329,17 @@
       {{ resumo.quantidade or 0 }} linha(s) neste recorte
       {% if total_da_conta %}de {{ total_da_conta }} na conta{% endif %}
       {# EXPORTAR (14/10/2026): o que a tela mostra, todas as páginas. #}
-      {% if resumo.quantidade %}
-        · exportar:
-        <a href="{{ url_for('analisesps.conciliacao_exportar', formato='pdf', **request.args) }}">PDF</a>
-        ·
-        <a href="{{ url_for('analisesps.conciliacao_exportar', formato='xlsx', **request.args) }}">planilha</a>
-      {% endif %}
     </small>
+    {# 18/12/2026: era um link miúdo no fim desta linha, e o dono perguntou se
+       a tela exportava — virou botão. Mesmo arquivo, mesmo filtro da tela. #}
+    {% if resumo.quantidade %}
+      <span style="margin-left:auto; display:flex; gap:8px">
+        <a class="btn secundario"
+           href="{{ url_for('analisesps.conciliacao_exportar', formato='xlsx', **request.args) }}">Exportar Excel</a>
+        <a class="btn secundario"
+           href="{{ url_for('analisesps.conciliacao_exportar', formato='pdf', **request.args) }}">PDF</a>
+      </span>
+    {% endif %}
   </div>
 
   {# ------------------------------------------------------------------------
