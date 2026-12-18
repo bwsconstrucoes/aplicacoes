@@ -375,6 +375,10 @@ quando a senha é gerada. Trocar a senha derruba o endereço antigo. Detalhes e 
 (comprovante PDF/imagem, ou texto) vai por POST a um Apps Script, e o que ele responde é postado de volta
 no grupo. **O contrato está em `CARTEIRO.md`** — é o que se entrega a quem escreve o Apps Script.
 
+**Destino Baixa Bradesco (18/12/2026):** em vez de um Apps Script, o grupo pode ir direto para a Baixa
+Bradesco (`interno://baixabradesco` no lugar do endereço): cada PDF vira baixa e o resultado volta no
+grupo. Texto é ignorado; foto é recusada com aviso (a baixa não lê imagem).
+
 ## Riscos e limites conhecidos
 
 - **Make lendo a aba TelegramID direto:** se algum cenário do Make lê a planilha

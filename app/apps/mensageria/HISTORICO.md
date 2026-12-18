@@ -7,6 +7,34 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 18/12/2026 — grupo de comprovantes → BAIXA BRADESCO (o carteiro ganhou um segundo destino)
+
+**Pedido do dono:** *"Não tem script, não tem o conector [do Apps Script], que não existe. Eu criei o grupo.
+Agora você tem que criar uma conexão desse grupo com a baixa Bradesco."* O plano do Apps Script de
+16/12 ficou sem uso; o carteiro e o contrato (`CARTEIRO.md`) continuam valendo para quando houver um.
+
+**O que foi feito:** o carteiro aceita o destino **Baixa Bradesco**, gravado no lugar do endereço como
+`interno://baixabradesco` (sem migração nova). Na tela, o botão passou a se chamar **"grupos"** e, ao
+ligar um grupo, escolhe-se o destino. PDF no grupo → `processar_baixabradesco` chamado por dentro do
+serviço (sem internet, sem Make), com `modo_teste: False` → o resultado (o mesmo relatório do Telegram)
+volta no grupo. O Telegram continua recebendo, como sempre.
+
+**Decisões, com o motivo (o dono não escolheu; ficam escritas para ele trocar se quiser):**
+- **Resultado volta no grupo**, além do Telegram: quem mandou vê na hora se virou baixa.
+- **Texto no grupo é ignorado**: a Baixa Bradesco só entende comprovante.
+- **Foto é recusada com aviso** ("mande o PDF do banco"): a Baixa Bradesco não lê imagem (não há OCR).
+- **Sem segundo plano da Baixa Bradesco**: quem espera é a linha do carteiro, não uma linha de
+  atendimento; e é assim que o resultado volta ao grupo. A contrapartida: uma publicação no meio da
+  baixa interrompe aquele comprovante (o da rota do Make fica guardado em disco; este não).
+- **Sem cota do Google**: o comprovante vai para a fila de adiados da Baixa Bradesco (a mesma do Make)
+  e o grupo é avisado.
+- **Confirmação ao ligar**: é baixa de verdade no Omie; o grupo deve ter só quem pode fazer isso.
+
+**Custo, contado:** por PDF, 1 ida ao WhatsApp para baixar + a baixa inteira (a mesma do Make) + 2
+mensagens no grupo ("recebido" e o resultado).
+
+**Não verificado:** com um comprovante de verdade — o primeiro PDF no grupo é o teste.
+
 ## 16/12/2026 (noite) — o número não religava depois da publicação: faltava um campo (RawAgent)
 
 Depois de publicar, o número do dono ficou "com erro": `EncodeError: Message neonize.JID is missing
