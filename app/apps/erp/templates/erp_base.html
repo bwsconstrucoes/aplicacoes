@@ -1808,31 +1808,72 @@ function ligarRevisaoDoAgente(lugar, depois){
 // arquivo dos e-mails, o correto é que ele abra no modal."* Qualquer link com
 // `data-ver-anexo="<id>"` (e `data-nome`) em qualquer tela abre aqui — por
 // cima da janela que estiver aberta. A janela nasce na hora, uma só.
+// ⚑ VÁRIOS ARQUIVOS, UMA JANELA (18/12/2026). Ele: *"os anexos de dentro do
+// título também: abrir em modal e permitir mudar de um pro outro, quando tiver
+// vários."* O link dentro de um `data-ver-grupo` leva junto os irmãos do grupo
+// (ou a lista de `data-ver-lista`, JSON [{id, nome}], quando a tela mostra só
+// uma parte): a janela ganha ‹ anterior / próximo › e a lista para escolher.
+// As setas do teclado também trocam.
 let _JANELA_DO_ARQUIVO = null;
-function verArquivoNaJanela(anexoId, nome){
+function verArquivoNaJanela(anexoId, nome, lista){
   if (!_JANELA_DO_ARQUIVO) {
     _JANELA_DO_ARQUIVO = document.createElement("dialog");
     _JANELA_DO_ARQUIVO.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
     document.body.appendChild(_JANELA_DO_ARQUIVO);
     _JANELA_DO_ARQUIVO.addEventListener("close", () => { _JANELA_DO_ARQUIVO.innerHTML = ""; });
+    document.addEventListener("keydown", ev => {
+      if (!_JANELA_DO_ARQUIVO.open || ev.target.tagName === "SELECT") return;
+      const b = ev.key === "ArrowLeft" ? "[data-arq-ant]" : ev.key === "ArrowRight" ? "[data-arq-prox]" : null;
+      const btn = b && _JANELA_DO_ARQUIVO.querySelector(b);
+      if (btn && !btn.disabled) { ev.preventDefault(); btn.click(); }
+    });
   }
-  const url = `/erp/anexo/${encodeURIComponent(anexoId)}`;
-  _JANELA_DO_ARQUIVO.innerHTML = `<div style="display:flex; flex-direction:column; height:100%">
-    <div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px">
-      <b style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapar(nome || "documento")}</b>
-      <a class="btn secundario" href="${url}" download="${escapar(nome || "documento")}">⬇ Baixar</a>
-      <button class="btn" type="button" data-fechar-arquivo="1">Fechar</button></div>
-    <iframe src="${url}" title="documento" style="flex:1; border:0; width:100%; background:#fff"></iframe>
-  </div>`;
-  _JANELA_DO_ARQUIVO.querySelector("[data-fechar-arquivo]").addEventListener("click",
-    () => _JANELA_DO_ARQUIVO.close());
-  _JANELA_DO_ARQUIVO.showModal();
+  lista = (lista && lista.length ? lista : [{id: anexoId, nome}])
+    .filter((x, i, l) => x.id && l.findIndex(y => String(y.id) === String(x.id)) === i);
+  let pos = Math.max(0, lista.findIndex(x => String(x.id) === String(anexoId)));
+  const desenhar = () => {
+    const atual = lista[pos];
+    const url = `/erp/anexo/${encodeURIComponent(atual.id)}`;
+    const nomeAtual = atual.nome || "documento";
+    const varios = lista.length > 1;
+    _JANELA_DO_ARQUIVO.innerHTML = `<div style="display:flex; flex-direction:column; height:100%">
+      <div class="dlg-topo" style="display:flex; gap:8px; align-items:center; padding:10px 14px; flex-wrap:wrap">
+        ${varios ? `<button class="btn secundario" type="button" data-arq-ant="1" ${pos ? "" : "disabled"} title="Anterior (←)">‹</button>
+          <select data-arq-lista="1" style="max-width:min(420px,50vw)">${lista.map((x, i) =>
+            `<option value="${i}" ${i === pos ? "selected" : ""}>${i + 1}/${lista.length} — ${escapar(x.nome || "documento")}</option>`).join("")}</select>
+          <button class="btn secundario" type="button" data-arq-prox="1" ${pos < lista.length - 1 ? "" : "disabled"} title="Próximo (→)">›</button>`
+          : ""}
+        <b style="flex:1; min-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${varios ? "" : escapar(nomeAtual)}</b>
+        <a class="btn secundario" href="${url}" download="${escapar(nomeAtual)}">⬇ Baixar</a>
+        <button class="btn" type="button" data-fechar-arquivo="1">Fechar</button></div>
+      <iframe src="${url}" title="documento" style="flex:1; border:0; width:100%; background:#fff"></iframe>
+    </div>`;
+    const q = sel => _JANELA_DO_ARQUIVO.querySelector(sel);
+    q("[data-fechar-arquivo]").addEventListener("click", () => _JANELA_DO_ARQUIVO.close());
+    if (varios) {
+      q("[data-arq-ant]").addEventListener("click", () => { if (pos > 0) { pos--; desenhar(); } });
+      q("[data-arq-prox]").addEventListener("click", () => { if (pos < lista.length - 1) { pos++; desenhar(); } });
+      q("[data-arq-lista]").addEventListener("change", ev => { pos = +ev.target.value; desenhar(); });
+    }
+  };
+  desenhar();
+  if (!_JANELA_DO_ARQUIVO.open) _JANELA_DO_ARQUIVO.showModal();
+  _JANELA_DO_ARQUIVO.focus();
+}
+function _listaDoGrupo(a){
+  const grupo = a.closest("[data-ver-grupo]");
+  if (!grupo) return null;
+  if (grupo.dataset.verLista) {
+    try { return JSON.parse(grupo.dataset.verLista); } catch(e) { /* cai no DOM */ }
+  }
+  return [...grupo.querySelectorAll("[data-ver-anexo]")].map(x =>
+    ({id: x.dataset.verAnexo, nome: x.dataset.nome || x.textContent.trim()}));
 }
 document.addEventListener("click", ev => {
   const a = ev.target.closest && ev.target.closest("[data-ver-anexo]");
   if (!a) return;
   ev.preventDefault();
-  verArquivoNaJanela(a.dataset.verAnexo, a.dataset.nome || a.textContent.trim());
+  verArquivoNaJanela(a.dataset.verAnexo, a.dataset.nome || a.textContent.trim(), _listaDoGrupo(a));
 });
 
 {# ⚑ A SOLICITAÇÃO ABRE POR CIMA DA TELA EM QUE SE ESTÁ (02/12/2026). Ele, no
@@ -2120,7 +2161,8 @@ const TIPOS_DE_DOCUMENTO = [
 
 function acoesDoDocumento(a){
   if (!a || !a.id) return "";
-  return `<a class="btn secundario" href="/erp/anexo/${a.id}" target="_blank">Abrir</a>
+  return `<a class="btn secundario" href="/erp/anexo/${a.id}" data-ver-anexo="${a.id}"
+      data-nome="${escapar(a.nome||"documento")}">Abrir</a>
     <button class="link-btn" data-doc-corrigir="${a.id}"
       data-doc-categoria="${escapar(a.categoria||"OUTRO")}"
       data-doc-descricao="${escapar(a.descricao||"")}"

@@ -37,6 +37,52 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 18/12/2026 — A SINCRONIA NÃO TRAZIA OS ANEXOS; O COMPROVANTE NÃO VINHA; ANEXO ABRE NA JANELA
+
+**O pedido dele:** *"a sincronização não tá trazendo os anexos do Pipefy. Vê por que e confirma como
+eles serão gravados. Eles devem abrir num modal, conforme abre em analisesps. Precisa importar também
+o comprovante de pagamento."*
+
+**Por que não vinham — três defeitos somados, todos em silêncio** (não foi possível ver a produção
+daqui; a leitura é pelo código):
+
+1. Os campos de anexo do card eram procurados por uma **lista fixa de identificadores**
+   (`CAMPOS_ANEXO`: "anexos", "danfe", "comprovante"…) escrita sem o pipe na frente. Campo com outro
+   identificador era ignorado — e a sincronia, ao contrário do importador, nem denunciava.
+2. A SP que vinha sem nada era **marcada como "buscada" e nunca mais tentada**.
+3. O token: o ERP só lê `PIPEFY_API_TOKEN`/`PIPEFY_TOKEN` do Render; o Análise lê também da aba
+   Credenciais. Se o token só estiver na planilha, o ERP não lia o Pipefy (aparecia em Avisos).
+
+**O conserto:**
+
+- **Primeira fonte: a base do Análise de SPs** (`analisesps.sps`, mesmo banco) — colunas Anexo e
+  Comprovante, os mesmos links que o Análise abre. Custo: **uma consulta ao banco por rodada, zero
+  idas ao Pipefy**. Dropbox baixa com `dl=1`; Drive pela conta de serviço; link que devolve página de
+  login é recusado (não vira "nota fiscal").
+- **Segunda fonte: o card**, em lotes de 25 por chamada como antes, agora pegando **todo campo do tipo
+  anexo**; a categoria sai da lista quando o campo está nela, senão do rótulo (comprovante, boleto,
+  nota/DANFE/XML, prestação de contas, guia, contrato, outro).
+- **Comprovante:** entra como COMPROVANTE e é **ligado ao pagamento** — aparece em "Como foi pago" e
+  no ícone 🧾 da lista. SP paga DEPOIS da primeira busca: toda rodada confere, só pelo banco, os
+  pagamentos desta conta sem comprovante (até 40 downloads por rodada).
+- Sem Pipefy (token/fora do ar), a base do Análise ainda traz o que tem e a SP **fica na fila**. Falha
+  de download também deixa na fila e vira aviso com o nome do arquivo.
+- **Uma vez só** (chave `sincronia_anexos_revistos_em` em `parametros`): as SPs que a busca antiga
+  marcou como buscadas e ficaram sem anexo voltam para a fila. Sem migração.
+- O resumo da rodada mostra comprovantes trazidos e quantas SPs ainda estão na fila (40 por rodada).
+
+**Como são gravados** (não mudou): baixados, reduzidos (PDF e imagem), presos à SP com a categoria.
+Com a gravação no Drive ligada, vão para a pasta da obra/gaveta; senão, ou se o Drive falhar na hora,
+ficam no banco e a rotina de mudança leva depois.
+
+**Janela:** clipe 📎, recibo 🧾, "ver" do comprovante e "Abrir" dos anexos na ficha abrem na janela
+(baixar fica dentro dela). Com VÁRIOS arquivos (pedido dele, no meio do trabalho), a janela ganha ‹ › , a lista "1/3 — nome" e as setas do teclado; da lista vão todos os arquivos da SP (mesmo os que não viraram ícone), da ficha vão anexos e comprovantes juntos. O "Abrir" mexeu em `acoesDoDocumento` do `erp_base.html` (compartilhado):
+vale também para a ficha da obra.
+
+**Ficou de fora / não verificado:** o importador avulso de cards continua com a lista fixa (ele já
+denuncia campo desconhecido); não vi um card real do pipe nem a produção — se depois de publicado a
+rodada ainda disser "0 anexos", o aviso da rodada diz o motivo.
+
 ### 17/12/2026 — MIGRAR O FINANCEIRO DE 4 OBRAS ANTES DO SUPRIMENTO — decisão dele; selo de risco consertado
 
 **A pergunta dele:** migrar só o financeiro de 4 obras, com os pedidos de compra ainda no sistema antigo
