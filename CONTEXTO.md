@@ -13,12 +13,13 @@
 - **Domínios customizados configurados:**
   - `link.bwsconstrucoes.com.br` → módulo `encurtador`
   - `pdf.bwsconstrucoes.com.br` → rotas de PDF (`/compilar`, `/pdf2texto`)
-  - `aplicacoes.bwsconstrucoes.com.br` → app geral (visto nos logs 2026-07)
+  - `aplicacoes.bwsconstrucoes.com.br` → app geral. **É por aqui que o ERP é
+    acessado** — confirmado pelo dono e testado de fora em 18/12/2026
 - **URL pública padrão Render:** ⚠️ preencher (ex.: `https://aplicacoes-xxx.onrender.com`)
 - **Plano Render:** Pago (serviço não hiberna — confirmado 2026-07). Instância com **4 GB de RAM e 2 CPUs desde 15/10/2026** (antes, 2 GB e 1 CPU — o limite que causava OOM, ver §9).
 - **Service ID Render:** `srv-d167o5qli9vc73cvq83g`
 - **Repositório Git:** `https://github.com/bwsconstrucoes/aplicacoes.git` (branch principal `main`)
-- **Branch deploy automático:** ⚠️ preencher
+- **Branch deploy automático:** `main` (juntar na `main` publica na hora)
 - **Região Render:** ⚠️ preencher
 
 ---
@@ -801,6 +802,25 @@ Quando eu pedir nova feature ou adaptação:
 ---
 
 ## 9. Histórico de decisões arquiteturais
+
+**18/12/2026 — o conector entrou no ar e foi LIGADO.** A chave
+(`CONECTOR_SECRET`) foi criada no Render pelo dono e o conector personalizado foi
+adicionado no Claude dele, apontando para
+`https://aplicacoes.bwsconstrucoes.com.br/conector/mcp`. ⚠️ **O endereço NÃO leva
+`/erp`** — o balcão é blueprint irmão do ERP, não rota de dentro dele; com `/erp`
+responde 404. Na tela do Claude: método de login **"API key"**, com a chave crua e
+**"Authorization: Bearer"** em *Send as* (o próprio Claude acrescenta a palavra
+`Bearer`; não se digita cabeçalho à mão).
+
+**18/12/2026 — este repositório pode CONFERIR A PRODUÇÃO de dentro do chat.**
+O host `aplicacoes.bwsconstrucoes.com.br` foi liberado na rede do ambiente
+padrão da nuvem (aprovado pelo dono), então **qualquer chat de qualquer área**
+consegue bater numa rota do sistema no ar e ver o que ela responde. Antes só
+dava para ler código e supor. ⚑ Isso NÃO dá acesso a dado: o ERP continua
+exigindo login e o chat não tem usuário nem chave — serve para diagnóstico
+("esta rota existe?", "está recusando certo?", "a versão no ar é a de hoje?").
+Foi assim que se provou, em 18/12, que o balcão tinha subido e que o endereço
+com `/erp` estava errado.
 
 **17/12/2026 — nasceu o CONECTOR: um balcão de consulta do ERP para a IA
 (`app/apps/conector/`, blueprint novo em `app/main.py`).** Pedido dele: ele

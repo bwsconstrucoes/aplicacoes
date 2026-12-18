@@ -6,23 +6,39 @@ Memória **desta área**. O chat é descartável; isto não.
 
 ## Onde o trabalho está
 
-**Publicado na `main` em 17/12/2026** (com a suíte inteira verde, RC=0, e sem
-migração). O código está no ar, mas o balcão **ainda recusa tudo**: falta a
-variável `CONECTOR_SECRET` no Render e o conector ser adicionado no Claude.
-Ver "Pendente agora".
+**NO AR E LIGADO desde 18/12/2026.** Publicado na `main` em 17/12 (suíte
+inteira verde, RC=0, sem migração); no dia 18 o dono criou a `CONECTOR_SECRET`
+no Render e adicionou o conector no Claude dele. Conectou. Falta só o uso com
+pergunta de verdade — ver "Pendente agora".
 
 ---
 
 ## ⚑ PENDENTE AGORA
 
-1. **Criar `CONECTOR_SECRET` no Render** (texto longo e aleatório). Sem ela o
-   balcão recusa tudo com 401 — de propósito.
-2. **Adicionar o conector no Claude**, apontando para
-   `https://<endereço-do-ERP>/conector/mcp`, com a chave no campo de
-   cabeçalhos.
-3. **Experimentar com pergunta de verdade** — uma guia de FGTS com CNO, uma
+1. **Experimentar com pergunta de verdade** — uma guia de FGTS com CNO, uma
    pessoa pelo CPF — e dizer o que faltou. As descrições das ferramentas são
-   o que faz o Claude escolher certo; é aí que o ajuste fino acontece.
+   o que faz o Claude escolher certo; é aí que o ajuste fino acontece. **Esta é
+   a única pendência que sobrou**, e ela só anda com o dono usando.
+2. **Decidir se as 20 perguntas do catálogo entram** (`core/perguntas/`): "o que
+   tem a pagar hoje", "o que está vencido", "custo da obra". Ficaram de fora de
+   propósito — elas calculam conforme QUEM pergunta (escopo por obra e por
+   autoria) e o balcão não tem operador logado. Ligar exige decidir **como qual
+   operador** o conector responde.
+
+### ✔ Feito em 18/12/2026 (era pendência 1 e 2)
+
+A `CONECTOR_SECRET` foi criada no Render e o conector foi adicionado no Claude
+do dono. O endereço é `https://aplicacoes.bwsconstrucoes.com.br/conector/mcp`
+— ⚠️ **sem `/erp` no meio**: o balcão é blueprint irmão do ERP, e com `/erp`
+responde 404. Na tela do Claude: login por **"API key"**, chave crua, e
+**"Authorization: Bearer"** em *Send as* — o Claude põe a palavra `Bearer`
+sozinho, não se digita cabeçalho à mão.
+
+⚑ **E dá para conferir isto de dentro do chat**: o host
+`aplicacoes.bwsconstrucoes.com.br` foi liberado na rede do ambiente padrão da
+nuvem em 18/12. Um POST sem chave em `/conector/mcp` tem de responder 401
+`{"error": "não autorizado"}`; um endereço inventado responde 404. Foi assim que
+se provou que o balcão subiu e que o `/erp` estava errado.
 
 ---
 
