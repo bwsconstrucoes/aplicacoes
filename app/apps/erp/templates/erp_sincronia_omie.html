@@ -191,8 +191,9 @@ function resumoHtml(r, ensaio){
     ${n("baixas_novas", "baixa(s) nova(s)")}${n("baixas_removidas", "baixa(s) desfeita(s) no OMIE")}
     ${n("movimentos_novos", "transferência(s)/tarifa(s) nova(s)")}${n("movimentos_atualizados", "movimento(s) atualizado(s)")}
     ${n("movimentos_removidos", "movimento(s) que saíram do OMIE")}
-    ${n("anexos_arquivos", "anexo(s) trazido(s) do Pipefy")}${n("anexos_cards", "card(s) do Pipefy consultado(s)")}
-    ${n("anexos_falhas", "anexo(s) que não vieram")}</ul>
+    ${n("anexos_arquivos", "anexo(s) trazido(s) (Pipefy e base do Análise)")}${n("comprovantes_trazidos", "comprovante(s) de pagamento trazido(s)")}
+    ${n("anexos_cards", "SP(s) com anexos conferidos")}
+    ${n("anexos_falhas", "anexo(s) que não vieram")}${n("anexos_faltam", "SP(s) ainda na fila dos anexos (vêm nas próximas rodadas, 40 por vez)")}</ul>
     ${r.pendentes.length ? `<p style="margin-top:8px"><b>${r.pendentes.length} ficaram de fora</b> até a tradução abaixo:</p>
       <div style="max-height:220px;overflow:auto"><table><tbody>${r.pendentes.map(p =>
         `<tr><td>${escapar(p.sp)}</td><td>${escapar(p.falta)}</td></tr>`).join("")}</tbody></table></div>` : ""}
