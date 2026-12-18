@@ -31,6 +31,13 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 ---
 
 
+## 18/12/2026 — "Abrir" de documento abre na janela, em toda ficha (chat ERP · Financeiro)
+
+`acoesDoDocumento` (no `erp_base.html`) passou a abrir o arquivo na janela (`data-ver-anexo`), com o
+botão Baixar dentro dela — a mesma regra de 30/11 ("o arquivo abre no modal"). Vale para a ficha da
+SP e para a da obra. Motivo e o resto da entrega (anexos e comprovante da sincronia OMIE) em
+`HISTORICO_FINANCEIRO.md`, 18/12/2026.
+
 ## 16/12/2026 (tarde) — Solicitações e Lote no jeito do Análise: 3 rotas novas no `routes.py` (chat ERP · Financeiro)
 
 `/erp/api/solicitacoes` (lista filtrada e somada no servidor), `/erp/api/solicitacoes/acao` (Agendado,
