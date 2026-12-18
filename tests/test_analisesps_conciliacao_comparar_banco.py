@@ -85,3 +85,40 @@ def test_a_tela_do_extrato_tem_os_botoes(banco_conc, app):
         _entrar(cliente)
         html = cliente.get(f"/analisesps/conciliacao?conta_id={conta_id}").get_data(as_text=True)
     assert "Comparar com o OMIE" in html and "Exportar Excel" in html
+
+
+def test_BUSCAR_NO_OMIE_compara_sem_PDF_e_a_resposta_crua_pode_ser_baixada(
+        banco_conc, app, monkeypatch):
+    """O OMIE de verdade não é alcançável daqui: a chamada é dublada, e o resto
+    — leitura, casamento, tela, planilha e a resposta crua — é o de verdade."""
+    from app.apps.analisesps import conciliacao, conciliacao_comparar as cc, conciliacao_ofx
+    conta_id = conta_de_teste(omie_conta_corrente="4242", saldo_inicial="1.000,00",
+                              saldo_inicial_em="2026-02-28")
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260303", "-150.00", "C1")], ini="20260301", fim="20260331")), "x.ofx", "T")
+    pedidos = []
+
+    def falso(codigo, de, ate, cliente=None):
+        pedidos.append((codigo, de, ate))
+        return {"resposta": {"nSaldoAnterior": 1000, "nSaldoAtual": 850,
+                             "listaMovimentos": [{
+                                 "dDataLancamento": "03/03/2026", "nValorDocumento": 150,
+                                 "cNatureza": "P", "cSituacao": "Não conciliado",
+                                 "cDesCliente": "FORNECEDOR ALFA",
+                                 "cNumero": "SP1000000009"}]}}
+    monkeypatch.setattr(cc, "buscar_no_omie", falso)
+    with app.test_client() as cliente:
+        _entrar(cliente)
+        html = cliente.post("/analisesps/conciliacao/comparar", data={
+            "origem": "omie", "conta_id": str(conta_id),
+            "de": "2026-03-01", "ate": "2026-03-31"}).get_data(as_text=True)
+        assert pedidos == [(4242, dt.date(2026, 3, 1), dt.date(2026, 3, 31))]
+        assert "Direto do OMIE" in html and "conferido pelo saldo" in html
+        assert "pode conciliar" in html                     # Não conciliado lá, o banco tem
+        import re
+        chave = re.search(r"chave=([\w-]+)", html).group(1)
+        cru = cliente.get(f"/analisesps/conciliacao/comparar?chave={chave}&formato=json")
+        assert cru.status_code == 200 and b"SP1000000009" in cru.data
+        planilha = cliente.get(f"/analisesps/conciliacao/comparar?chave={chave}&formato=xlsx")
+        assert planilha.data[:2] == b"PK"
+    assert len(pedidos) == 1, "baixar a planilha e a resposta não chama o OMIE de novo"

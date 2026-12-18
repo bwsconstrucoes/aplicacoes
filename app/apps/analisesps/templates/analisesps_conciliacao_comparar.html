@@ -22,30 +22,57 @@
     atualização do banco em <a href="{{ url_for('analisesps.configuracoes') }}">Configurações</a>.</p></div>
 {% else %}
 
-<form method="post" enctype="multipart/form-data"
-      action="{{ url_for('analisesps.conciliacao_comparar') }}" class="cartao"
+{# O CAMINHO PRINCIPAL (18/12/2026, o dono: "se você consegue buscar no OMIE,
+   faça isso, é o ideal"): conta e período, e o extrato vem do OMIE na hora. #}
+<form method="post" action="{{ url_for('analisesps.conciliacao_comparar') }}" class="cartao"
       style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end">
+  <input type="hidden" name="origem" value="omie">
   <div>
     <label class="rotulo-campo">Conta</label>
-    <select name="conta_id">
-      <option value="">— a do PDF —</option>
+    <select name="conta_id" required>
+      <option value="">— escolha —</option>
       {% for c in contas %}
-        <option value="{{ c.id }}" {% if c.id == conta_id %}selected{% endif %}>{{ c.nome }}</option>
+        <option value="{{ c.id }}" {% if c.id == conta_id %}selected{% endif %}>{{ c.nome }}{% if not c.omie_conta_corrente %} (sem código do OMIE){% endif %}</option>
       {% endfor %}
     </select>
   </div>
-  <div>
-    <label class="rotulo-campo">Extrato do OMIE (PDF)</label>
-    <input type="file" name="extrato" accept=".pdf,application/pdf" required>
-  </div>
-  <button class="btn" type="submit">Comparar</button>
+  <div><label class="rotulo-campo">De</label>
+    <input type="date" name="de" value="{{ de_padrao }}" required></div>
+  <div><label class="rotulo-campo">Até</label>
+    <input type="date" name="ate" value="{{ ate_padrao }}" required></div>
+  <button class="btn" type="submit">Buscar no OMIE e comparar</button>
   <span class="cartao-dica" style="margin:0; flex-basis:100%">
-    No OMIE: Finanças › Extrato de conta corrente, o período que quiser, e
-    imprimir em PDF. A conta é reconhecida pelo número que vem no PDF. Antes,
-    importe aqui o extrato do banco do mesmo período — o que faltar dele
-    aparece como "só no OMIE".
+    O extrato vem direto do OMIE e é casado com o extrato do banco importado
+    aqui no mesmo período — o que faltar importar aparece como "só no OMIE".
   </span>
 </form>
+
+{# A RESERVA: o PDF que o OMIE gera, para quando o OMIE não responder. #}
+<details class="cartao">
+  <summary>Ou solte o PDF do extrato do OMIE</summary>
+  <form method="post" enctype="multipart/form-data"
+        action="{{ url_for('analisesps.conciliacao_comparar') }}"
+        style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; margin-top:10px">
+    <div>
+      <label class="rotulo-campo">Conta</label>
+      <select name="conta_id">
+        <option value="">— a do PDF —</option>
+        {% for c in contas %}
+          <option value="{{ c.id }}" {% if c.id == conta_id %}selected{% endif %}>{{ c.nome }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="rotulo-campo">Extrato do OMIE (PDF)</label>
+      <input type="file" name="extrato" accept=".pdf,application/pdf" required>
+    </div>
+    <button class="btn secundario" type="submit">Comparar pelo PDF</button>
+    <span class="cartao-dica" style="margin:0; flex-basis:100%">
+      No OMIE: Finanças › Extrato de conta corrente, imprimir em PDF. A conta é
+      reconhecida pelo número que vem no PDF.
+    </span>
+  </form>
+</details>
 
 {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
 
@@ -54,11 +81,18 @@
 
 <div class="cartao">
   <small>
-    <b>OMIE:</b> {{ extrato.banco }} · agência {{ extrato.agencia }} · conta {{ extrato.conta }}
+    {% if extrato.origem == 'omie' %}
+      <b>Direto do OMIE:</b> {{ conta.nome }}
+    {% else %}
+      <b>PDF do OMIE:</b> {{ extrato.banco }} · agência {{ extrato.agencia }} · conta {{ extrato.conta }}
+    {% endif %}
     · de {{ extrato.de|data_br }} a {{ extrato.ate|data_br }}
     · {{ extrato.linhas|length }} lançamento(s) lido(s)
-    {% if extrato.confere %} · <b>conferido pelo saldo, linha a linha</b>{% endif %}
+    {% if extrato.confere %} · <b>conferido pelo saldo</b>{% endif %}
     · <a href="{{ url_for('analisesps.conciliacao_comparar', chave=chave, formato='xlsx') }}">baixar a comparação (Excel)</a>
+    {% if extrato.origem == 'omie' %}
+      · <a href="{{ url_for('analisesps.conciliacao_comparar', chave=chave, formato='json') }}">baixar a resposta do OMIE</a>
+    {% endif %}
   </small>
 </div>
 

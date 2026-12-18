@@ -511,3 +511,185 @@ def recuperar(chave: str) -> tuple | None:
     if not item or time.time() - item[0] > _VALIDADE_S:
         return None
     return item[1], item[2]
+
+
+# ---------------------------------------------------------------------------
+# 5. BUSCAR O EXTRATO DIRETO NO OMIE (18/12/2026)
+#
+# O dono, depois de ver a tela pelo PDF: *"se você consegue buscar no OMIE,
+# faça isso, é o ideal, mais rápido e instantâneo."* É a MESMA consulta que a
+# conferência de saldo do painel usa (`ListarExtrato`, em `financas/extrato/`).
+#
+# ⚠️ O FORMATO DA RESPOSTA NÃO FOI CONFERIDO CONTRA O OMIE REAL DAQUI — a
+# máquina do chat não alcança o OMIE. Os nomes vêm de quem usa a mesma consulta
+# em projetos públicos: `nSaldoAnterior`, `nSaldoAtual` e a lista
+# `listaMovimentos`, cada um com `dDataLancamento`, `nValorDocumento`,
+# `cNatureza` (P paga, R recebe), `cSituacao`, `cDesCliente`, `cNumero`,
+# `cDesCategoria` e `nSaldo`. Duas armadilhas relatadas por eles:
+#   1. no meio dos movimentos vêm LINHAS DE SALDO do dia — sem natureza e com
+#      valor zero — que não são lançamento;
+#   2. o sinal: o valor pode vir sem sinal, e quem diz se saiu é a natureza.
+# POR ISSO A LEITURA SE CONFERE PELO SALDO, igual à do PDF: o saldo anterior
+# mais os lançamentos tem de dar o saldo final. Se não der, a tela diz, e a
+# resposta crua pode ser baixada para acertar a leitura com o dado de verdade.
+# ---------------------------------------------------------------------------
+def _campo(d: dict, *nomes, contem: str = ""):
+    """O primeiro campo que existe, pelo nome exato (sem caixa) ou que contenha
+    um pedaço. O OMIE varia a grafia entre consultas."""
+    baixo = {str(k).lower(): v for k, v in d.items()}
+    for nome in nomes:
+        if nome.lower() in baixo and baixo[nome.lower()] not in (None, ""):
+            return baixo[nome.lower()]
+    if contem:
+        for k, v in baixo.items():
+            if contem in k and v not in (None, ""):
+                return v
+    return None
+
+
+def _decimal(v) -> Decimal | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        return Decimal(str(v)).quantize(Decimal("0.01"))
+    texto = str(v).strip()
+    try:
+        if "," in texto:
+            return numero_br(texto).quantize(Decimal("0.01"))
+        return Decimal(texto).quantize(Decimal("0.01"))
+    except Exception:  # noqa: BLE001 — número ilegível é "não achei"
+        return None
+
+
+def _data_omie(v) -> dt.date | None:
+    for formato in ("%d/%m/%Y", "%Y-%m-%d", "%d/%m/%y"):
+        try:
+            return dt.datetime.strptime(str(v).strip()[:10], formato).date()
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _lista_de_movimentos(resposta) -> list:
+    if not isinstance(resposta, dict):
+        return []
+    for chave in ("listaMovimentos", "lista_movimentos", "movimentos"):
+        for k, v in resposta.items():
+            if str(k).lower() == chave.lower() and isinstance(v, list):
+                return v
+    # Qualquer lista de registros, no primeiro nível.
+    for v in resposta.values():
+        if isinstance(v, list) and v and isinstance(v[0], dict):
+            return v
+    return []
+
+
+def _ler_movimentos(brutos: list, assinar_pela_natureza: bool) -> list:
+    linhas = []
+    for m in brutos:
+        if not isinstance(m, dict):
+            continue
+        natureza = str(_campo(m, "cNatureza") or "").strip().upper()[:1]
+        valor = _decimal(_campo(m, "nValorDocumento", "nValor", "nValorLancamento"))
+        situacao = " ".join(str(_campo(m, "cSituacao", "cStatus") or "").split())
+        if valor is None:
+            continue
+        # A linha de SALDO do dia: sem natureza e zerada (armadilha 1).
+        if not natureza and valor == 0:
+            continue
+        if "previs" in _sem_acento(situacao):
+            continue
+        if assinar_pela_natureza and natureza in ("P", "R"):
+            valor = -abs(valor) if natureza == "P" else abs(valor)
+        data = _data_omie(_campo(m, "dDataLancamento", "dDtLancamento", "dData",
+                                 contem="ddata"))
+        if not data:
+            continue
+        cliente = str(_campo(m, "cDesCliente", "cRazCliente", "cNomeCliente",
+                             "cDescricao") or "").strip()
+        documento = str(_campo(m, "cNumero", "cNumDocumento", "cDocumento") or "").strip()
+        categoria = str(_campo(m, "cDesCategoria", "cCodCategoria") or "").strip()
+        linhas.append({
+            "seq": len(linhas) + 1, "data": data, "situacao": situacao or "—",
+            "cliente": cliente, "documento": documento, "categoria": categoria,
+            "texto": " ".join(p for p in (cliente, documento, categoria) if p),
+            "valor": valor, "saldo": _decimal(_campo(m, "nSaldo")),
+        })
+    # O extrato vem em ordem de data; o `sorted` é estável e não embaralha o dia.
+    return sorted(linhas, key=lambda l: l["data"])
+
+
+def ler_resposta_do_omie(resposta, de: dt.date, ate: dt.date,
+                         banco: str = "", agencia: str = "", conta: str = "") -> dict:
+    """A resposta do `ListarExtrato` → o mesmo formato de `ler_texto`.
+
+    O sinal é decidido PELO SALDO: lê dos dois jeitos (valor como veio, e
+    valor assinado pela natureza) e fica com o que fecha o saldo final. Se
+    nenhum fecha, fica com o assinado pela natureza e a tela avisa."""
+    if not isinstance(resposta, dict):
+        raise ErroDoExtrato("O OMIE não devolveu um extrato.")
+    anterior = _decimal(_campo(resposta, "nSaldoAnterior", contem="saldoanterior"))
+    final = _decimal(_campo(resposta, "nSaldoAtual", "nSaldoFinal",
+                            contem="saldoatual"))
+    brutos = _lista_de_movimentos(resposta)
+
+    opcoes = [_ler_movimentos(brutos, True), _ler_movimentos(brutos, False)]
+    escolhida, fecha = opcoes[0], False
+    if anterior is not None and final is not None:
+        for linhas in opcoes:
+            if anterior + sum((l["valor"] for l in linhas), Decimal("0")) == final:
+                escolhida, fecha = linhas, True
+                break
+
+    avisos = []
+    if anterior is None or final is None:
+        avisos.append("O OMIE não trouxe o saldo anterior e o final com os nomes "
+                      "que conheço: não deu para conferir se li todas as linhas. "
+                      "Baixe a resposta do OMIE e me mande.")
+    elif not fecha:
+        soma = anterior + sum((l["valor"] for l in escolhida), Decimal("0"))
+        avisos.append(f"O saldo não fechou: o OMIE diz {final} no fim, e o saldo "
+                      f"anterior ({anterior}) mais os lançamentos lidos dá {soma}. "
+                      "Pode haver lançamento que eu li errado — baixe a resposta "
+                      "do OMIE e me mande.")
+    if not escolhida and not avisos and anterior != final:
+        avisos.append("O OMIE não devolveu nenhum lançamento no período.")
+
+    # O saldo de cada linha, como no PDF: o OMIE manda o dele quando tem; o
+    # daqui preenche o que faltar.
+    corrente = anterior
+    for l in escolhida:
+        if corrente is not None:
+            corrente += l["valor"]
+            if l["saldo"] is None:
+                l["saldo"] = corrente
+
+    return {"banco": banco, "agencia": agencia, "conta": conta, "de": de, "ate": ate,
+            "saldo_anterior": anterior,
+            "saldo_final": final if final is not None else corrente,
+            "linhas": escolhida, "avisos": avisos, "confere": not avisos,
+            "origem": "omie"}
+
+
+PERIODO_MAXIMO_DIAS = 186
+
+
+def buscar_no_omie(codigo_conta_omie, de: dt.date, ate: dt.date, cliente=None) -> dict:
+    """Uma chamada ao OMIE. Devolve `{"resposta": crua}` — quem lê é
+    `ler_resposta_do_omie`. A crua fica guardada para poder ser baixada."""
+    if not codigo_conta_omie:
+        raise ErroDoExtrato(
+            "Esta conta não tem o código da conta corrente no OMIE. Ele se põe "
+            "em Contas, na tela da conciliação (o mesmo usado para lançar tarifas).")
+    if ate < de:
+        raise ErroDoExtrato("A data final é antes da inicial.")
+    if (ate - de).days > PERIODO_MAXIMO_DIAS:
+        raise ErroDoExtrato("O período vai até seis meses por vez.")
+    if cliente is None:
+        from .conciliacao_omie import _cliente
+        cliente = _cliente()
+    try:
+        return {"resposta": cliente.extrato(int(codigo_conta_omie),
+                                            f"{de:%d/%m/%Y}", f"{ate:%d/%m/%Y}")}
+    except Exception as e:  # noqa: BLE001 — a frase do OMIE vai para a tela
+        raise ErroDoExtrato(f"O OMIE não respondeu ao pedido do extrato: {e}") from e

@@ -12380,15 +12380,32 @@ semana e no banco cai na segunda (Bradesco).
   o saldo de cada linha do OMIE; se não der, a tela diz em que linha — linha perdida
   pelo leitor não vira "falta no OMIE" calada. Lido com `use_text_flow`: na leitura
   comum, nome comprido e número da SP saíam embaralhados ("LTDAS-MP1E490124534").
-- **Nada grava**, nem aqui nem no OMIE. Custo: zero chamadas de rede; duas consultas
-  ao banco (linhas do período e saldos) e uma aos feriados.
+- **Nada grava**, nem aqui nem no OMIE. Custo: UMA chamada ao OMIE por comparação
+  (zero pelo PDF); baixar a planilha ou a resposta crua reusa a guardada; duas
+  consultas ao banco (linhas do período e saldos) e uma aos feriados.
 - **Ensaio com o PDF real dele** (01 a 18/12, Sicredi LC, 214 lançamentos): todas
   lidas, o saldo fechou linha a linha até 2.648.784,76. O PDF NÃO entrou no
   repositório; os testes usam dados inventados
   (`test_analisesps_conciliacao_comparar*.py`).
-- **Ficou de fora, como sugestão:** buscar o extrato direto do OMIE pela API
-  (`ListarExtrato`, já usado na conferência de saldo do painel) — sem soltar PDF.
-  O formato da resposta nunca foi confirmado contra o OMIE real; o PDF funciona hoje.
+- **E BUSCA DIRETO NO OMIE, que virou o caminho principal.** O dono, ao ver a
+  sugestão: *"se você consegue buscar no OMIE, faça isso, é o ideal, mais rápido e
+  instantâneo."* Conta + período (até seis meses) → uma chamada `ListarExtrato`
+  (a mesma da conferência de saldo do painel, com o cliente de tela do
+  `conciliacao_omie`), usando o código da conta corrente no OMIE já cadastrado
+  na conta. O PDF ficou como reserva, fechado embaixo, para quando o OMIE não
+  responder — ⚠️ se ele preferir, sai.
+  ⚠️ **O FORMATO DA RESPOSTA NÃO FOI CONFERIDO CONTRA O OMIE REAL** (a máquina do
+  chat não alcança o OMIE). Os nomes vieram de quem usa a mesma consulta em
+  projetos públicos (`nSaldoAnterior`, `nSaldoAtual`, `listaMovimentos` com
+  `dDataLancamento`, `nValorDocumento`, `cNatureza`, `cSituacao`, `cDesCliente`,
+  `cNumero`, `cDesCategoria`), com as duas armadilhas que eles relatam tratadas:
+  linhas de saldo do dia no meio (sem natureza, valor zero) e valor sem sinal
+  (quem diz é a natureza P/R). **A proteção é a conferência pelo saldo**: lê dos
+  dois jeitos de sinal e fica com o que fecha o saldo final; se nenhum fecha, ou
+  se os saldos não vierem, a tela avisa e oferece "baixar a resposta do OMIE"
+  (JSON cru) para acertar a leitura. Previsões ficam de fora. Se a consulta
+  paginar e só vier a primeira página, o saldo não fecha e a tela avisa.
+  **Pendente: o primeiro uso real confirma o formato.**
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 

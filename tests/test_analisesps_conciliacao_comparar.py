@@ -269,3 +269,85 @@ def test_a_comparacao_guardada_volta_pela_chave():
     chave = cc.guardar(7, {"linhas": []})
     assert cc.recuperar(chave) == (7, {"linhas": []})
     assert cc.recuperar("nao-existe") is None
+
+
+# ---------------------------------------------------------------------------
+# Direto do OMIE (ListarExtrato) — o formato NÃO foi conferido contra o OMIE
+# real; estes testes prendem as duas armadilhas relatadas por quem usa a mesma
+# consulta e, sobretudo, a conferência pelo saldo que protege do resto.
+# ---------------------------------------------------------------------------
+DE, ATE = dt.date(2026, 3, 1), dt.date(2026, 3, 31)
+
+
+def mov(data, valor, natureza="P", situacao="Conciliado", cliente="FORNECEDOR",
+        numero="SP1000000001"):
+    return {"dDataLancamento": data, "nValorDocumento": valor, "cNatureza": natureza,
+            "cSituacao": situacao, "cDesCliente": cliente, "cNumero": numero,
+            "cDesCategoria": "Material"}
+
+
+def test_OMIE_valor_SEM_SINAL_e_a_natureza_que_diz_se_saiu():
+    resposta = {"nSaldoAnterior": 1000, "nSaldoAtual": 870,
+                "listaMovimentos": [mov("02/03/2026", 150.0, "P"),
+                                    mov("03/03/2026", 20.0, "R")]}
+    lido = cc.ler_resposta_do_omie(resposta, DE, ATE)
+    assert [l["valor"] for l in lido["linhas"]] == [D("-150.00"), D("20.00")]
+    assert lido["confere"] and lido["saldo_final"] == D("870.00")
+    assert lido["linhas"][0]["documento"] == "SP1000000001"
+
+
+def test_OMIE_valor_JA_COM_SINAL_tambem_fecha():
+    resposta = {"nSaldoAnterior": "1.000,00", "nSaldoAtual": "870,00",
+                "listaMovimentos": [mov("02/03/2026", -150.0, "P"),
+                                    mov("03/03/2026", 20.0, "R")]}
+    lido = cc.ler_resposta_do_omie(resposta, DE, ATE)
+    assert lido["confere"] and lido["linhas"][0]["valor"] == D("-150.00")
+
+
+def test_OMIE_a_LINHA_DE_SALDO_do_dia_no_meio_nao_e_lancamento():
+    resposta = {"nSaldoAnterior": 1000, "nSaldoAtual": 850,
+                "listaMovimentos": [mov("02/03/2026", 150.0),
+                                    {"dDataLancamento": "02/03/2026",
+                                     "nValorDocumento": 0, "cDesCliente": "SALDO",
+                                     "nSaldo": 850}]}
+    lido = cc.ler_resposta_do_omie(resposta, DE, ATE)
+    assert len(lido["linhas"]) == 1 and lido["confere"]
+
+
+def test_OMIE_previsao_fica_de_fora():
+    resposta = {"nSaldoAnterior": 1000, "nSaldoAtual": 900,
+                "listaMovimentos": [mov("02/03/2026", 100.0),
+                                    mov("30/03/2026", 55.0, situacao="Previsto")]}
+    lido = cc.ler_resposta_do_omie(resposta, DE, ATE)
+    assert len(lido["linhas"]) == 1 and lido["confere"]
+
+
+def test_OMIE_saldo_que_NAO_FECHA_avisa_e_manda_baixar_a_resposta():
+    resposta = {"nSaldoAnterior": 1000, "nSaldoAtual": 500,
+                "listaMovimentos": [mov("02/03/2026", 150.0)]}
+    lido = cc.ler_resposta_do_omie(resposta, DE, ATE)
+    assert not lido["confere"]
+    assert "não fechou" in lido["avisos"][0] and "baixe a resposta" in lido["avisos"][0]
+
+
+def test_OMIE_sem_os_saldos_avisa_que_nao_deu_para_conferir():
+    lido = cc.ler_resposta_do_omie({"listaMovimentos": [mov("02/03/2026", 1.0)]}, DE, ATE)
+    assert not lido["confere"] and "não deu para conferir" in lido["avisos"][0]
+
+
+def test_buscar_no_OMIE_pede_o_periodo_certo_e_recusa_o_que_nao_da():
+    import pytest
+
+    class Falso:
+        pedido = None
+
+        def extrato(self, conta, de, ate):
+            Falso.pedido = (conta, de, ate)
+            return {"nSaldoAnterior": 0, "nSaldoAtual": 0, "listaMovimentos": []}
+
+    cc.buscar_no_omie("555", DE, ATE, cliente=Falso())
+    assert Falso.pedido == (555, "01/03/2026", "31/03/2026")
+    with pytest.raises(cc.ErroDoExtrato, match="código da conta corrente"):
+        cc.buscar_no_omie(None, DE, ATE, cliente=Falso())
+    with pytest.raises(cc.ErroDoExtrato, match="seis meses"):
+        cc.buscar_no_omie("555", DE, DE + dt.timedelta(days=400), cliente=Falso())

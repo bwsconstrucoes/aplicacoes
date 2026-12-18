@@ -3248,7 +3248,11 @@ def conciliacao_comparar():
 
     estado = conc.estado()
     contas = conc.contas() if estado["pronto"] else []
+    from .horario import agora
+    hoje = agora().date()
     base = dict(aba="conciliacao", estado=estado, contas=contas,
+                de_padrao=request.form.get("de") or hoje.replace(day=1).isoformat(),
+                ate_padrao=request.form.get("ate") or hoje.isoformat(),
                 pode_operar=auth.pode_operar(),
                 perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
                 nome=auth.nome_atual())
@@ -3258,7 +3262,30 @@ def conciliacao_comparar():
         conta_id = 0
 
     extrato = erro = chave = None
-    if request.method == "POST":
+    if request.method == "POST" and request.form.get("origem") == "omie":
+        # O CAMINHO PRINCIPAL (18/12/2026): o extrato direto do OMIE, sem PDF.
+        from .formatos import para_data
+        conta = next((c for c in contas if c["id"] == conta_id), None)
+        de = para_data(request.form.get("de") or "")
+        ate = para_data(request.form.get("ate") or "")
+        if not conta:
+            erro = "Escolha a conta."
+        elif not de or not ate:
+            erro = "Informe o período."
+        else:
+            try:
+                cru = cc.buscar_no_omie(conta.get("omie_conta_corrente"), de, ate)
+                extrato = cc.ler_resposta_do_omie(
+                    cru["resposta"], de, ate, banco=conta.get("nome") or "",
+                    agencia=conta.get("agencia") or "",
+                    conta=conta.get("numero") or "")
+                extrato["cru"] = cru["resposta"]
+            except cc.ErroDoExtrato as e:
+                erro = str(e)
+            except Exception as e:  # noqa: BLE001 — a frase vai para a tela
+                logger.exception("Conciliação: falhou buscar o extrato no OMIE")
+                erro = f"Não consegui buscar no OMIE: {e}"
+    elif request.method == "POST":
         arquivo = request.files.get("extrato")
         if not arquivo or not arquivo.filename:
             erro = "Escolha o PDF do extrato que o OMIE gerou."
@@ -3283,8 +3310,17 @@ def conciliacao_comparar():
         return render_template("analisesps_conciliacao_comparar.html",
                                conta_id=conta_id, erro=erro, **base)
 
+    # A resposta crua do OMIE, para conferir a leitura com o dado de verdade.
+    if request.args.get("formato") == "json" and extrato.get("cru") is not None:
+        import json
+        return Response(json.dumps(extrato["cru"], ensure_ascii=False, indent=1,
+                                   default=str), mimetype="application/json",
+                        headers={"Content-Disposition":
+                                 'attachment; filename="extrato_do_omie.json"'})
+
     # Qual conta: a do PDF, se ela bater com uma só cadastrada; senão a escolhida.
-    da_conta = cc.conta_que_casa(
+    # Vindo direto do OMIE, é a escolhida — foi ela que foi pedida.
+    da_conta = None if extrato.get("origem") == "omie" else cc.conta_que_casa(
         extrato["conta"], [(c["id"], conc.numeros_da_conta(c)) for c in contas])
     aviso_conta = ""
     if da_conta and conta_id and da_conta != conta_id:
