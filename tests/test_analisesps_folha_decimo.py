@@ -506,3 +506,20 @@ def test_a_ANALISE_do_arquivo_do_13o_nao_mostra_dias():
         aba = load_workbook(io.BytesIO(fg.analise_xlsx(
             [], ano=2026, mes=11, tipo=tipo, detalhe=detalhe)))["Por funcionário"]
         assert ("Dias" in [c.value for c in aba[1]]) is tem
+
+
+def test_QUEM_SAI_NO_FIM_DO_PERIODO_ainda_nao_e_desligado_antes_disso():
+    """18/12/2026: com a 2ª parcela do 13º lendo até 31/12, quem sai em 31/12
+    aparecia "desligado" no dia 18. A pergunta "já saiu?" é feita HOJE quando o
+    período ainda não acabou; depois dele, no fim do período, como sempre."""
+    from app.apps.analisesps import colaboradores, folha_gestao
+    hoje = dt.date.today()
+    fim_futuro = hoje + dt.timedelta(days=13)
+    assert folha_gestao.data_da_situacao((hoje.replace(day=1), fim_futuro), hoje) == hoje
+    fim_passado = hoje - dt.timedelta(days=5)
+    assert folha_gestao.data_da_situacao((fim_passado - dt.timedelta(days=14), fim_passado),
+                                         hoje) == fim_passado
+    assert folha_gestao.data_da_situacao(None) is None
+    ficha = {"fase": "Concluído", "data_saida": fim_futuro}
+    assert colaboradores.situacao_no_pagamento(ficha, hoje)["situacao"] == "saindo"
+    assert colaboradores.situacao_no_pagamento(ficha, fim_futuro)["situacao"] == "saiu"

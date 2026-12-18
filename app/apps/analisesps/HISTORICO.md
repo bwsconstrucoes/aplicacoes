@@ -12348,6 +12348,28 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 18/12/2026 — 13º: quem sai em 31/12 não é "desligado" no dia 18, e "trocar obra…" na linha
+
+Dois pedidos do dono na mesma tarde, os dois na folha do 13º:
+
+1. *"Ficaram muitas pessoas consideradas desligadas, sendo que o cara só está saindo
+   no dia 31 de dezembro (…) ele não está desligado ainda, que hoje são 18."* Efeito
+   colateral da leva de dezembro (abaixo): a pergunta "já saiu?" era feita no FIM DO
+   PERÍODO, que passou a ser 31/12. Agora é feita no fim do período **ou hoje, o que
+   vier antes** (`folha_gestao.data_da_situacao`). Pagamento depois do período (a
+   quinzena de 1 a 15 paga no dia 20) segue igual. Quem sai em 31/12 aparece "em
+   desligamento", não "desligado".
+2. *"Tem uns que tá a obra do ponto, mas eu preciso alterar a obra de pagamento. E aqui
+   não tem opção (…) São pessoas que têm regra de rateio, algumas, outras não. (…)
+   especificamente para o 13º."* O "outra obra…" só aparecia para quem NÃO tinha
+   obra; quem tinha dependia do "ajustar" miúdo ao lado do nome. Agora, **na folha do
+   13º**, toda linha com obra tem **"trocar obra…"** (a mesma janela de escolha) e,
+   depois de trocada, **"desfazer a troca"**. É o ajuste de mão de sempre: vence o
+   ponto e a regra de rateio, e vale só para ESTE pagamento (competência + tipo + CPF) —
+   a regra da pessoa não muda. Na folha do mês nada mudou (pedido "só no 13º").
+- Testes: `test_QUEM_SAI_NO_FIM_DO_PERIODO_ainda_nao_e_desligado_antes_disso`,
+  `test_no_13o_quem_TEM_OBRA_DO_PONTO_tambem_pode_TROCAR_A_OBRA` e o da folha do mês.
+
 #### 18/12/2026 — 13º: a 2ª parcela passa a ler o ponto de DEZEMBRO
 
 O dono: *"uma pessoa que foi admitida no dia 3 de dezembro, hoje é 18, ele tem ponto
