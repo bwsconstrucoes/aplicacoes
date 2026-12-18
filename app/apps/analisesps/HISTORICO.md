@@ -12367,6 +12367,8 @@ em dezembro, mas não está entrando no rateio."*
   Desligada, esses meses aparecem como "Sem ponto carregado" na tela do 13º.
 - Teste: `test_cada_parcela_le_o_ponto_de_JANEIRO_ao_fim_do_MES_DELA`; o teste da leitura
   do ano guardado ajustado (a 2ª parcela lê os doze meses).
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
 
 #### 18/12/2026 — Conciliação: Banco × OMIE, e o Excel do extrato virou botão
 
