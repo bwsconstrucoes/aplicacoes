@@ -56,6 +56,15 @@ def _conta_de(t: Titulo, lote: Optional[Lote], pagos: dict, contas: dict) -> str
                               if r.obra is not None and r.obra.conta_bancaria_id} - {""}))
 
 
+def _status_pgt(status: str) -> str:
+    """O Status Pgt do Análise, o mesmo de `core/titulos/solicitacoes.py`."""
+    from app.apps.erp.core.titulos.solicitacoes import STATUS_PGT
+    for grupo, conj in STATUS_PGT.items():
+        if status in {x.value for x in conj}:
+            return grupo
+    return "EM_APROVACAO"
+
+
 def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[str, Any]:
     """O lote de uma pessoa (padrão: quem está olhando), em grupos."""
     dono_id = int(dono_id or usuario.id)
@@ -64,7 +73,9 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
                       .options(selectinload(LoteItem.parcela).selectinload(Parcela.titulo)
                                .selectinload(Titulo.fornecedor),
                                selectinload(LoteItem.parcela).selectinload(Parcela.titulo)
-                               .selectinload(Titulo.rateios).selectinload(Rateio.obra))
+                               .selectinload(Titulo.rateios).selectinload(Rateio.obra),
+                               selectinload(LoteItem.parcela).selectinload(Parcela.titulo)
+                               .selectinload(Titulo.categoria))
                       .order_by(LoteItem.ordem)).all()
     contas = {c.id: c.descricao for c in s.scalars(select(ContaBancaria))}
     tids = {it.parcela.titulo_id for it in itens}
@@ -83,6 +94,8 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
             .where(LoteItem.parcela_id.in_([it.parcela_id for it in itens] or [0]),
                    Lote.status == "ABERTO", Lote.criado_por != dono_id)):
         tambem[pid].add(nome)
+    from app.apps.erp.core.titulos.solicitacoes import risco_sem_transicao
+    risco_limpo = risco_sem_transicao(s, tids)
     por_grupo: dict[int, list[dict]] = defaultdict(list)
     lote_de = {g.id: g for g in grupos}
     for it in itens:
@@ -99,6 +112,17 @@ def montar(s: Session, usuario: Usuario, dono_id: Optional[int] = None) -> dict[
             "parcela": p.status.value, "situacao": t.status.value,
             "pago_em": (pagos[t.id].data_pagamento.isoformat() if t.id in pagos else None),
             "tambem_em": sorted(tambem.get(p.id, ())),
+            # AS COLUNAS DA TELA DE SOLICITAÇÕES (16/12/2026): o lote usa a
+            # mesma tabela — Tipo de Despesa, Status Pgt e os alertas.
+            "tipo": (f"{t.categoria.codigo} · {t.categoria.descricao}" if t.categoria else ""),
+            "status_pgt": _status_pgt(t.status.value),
+            "risco": risco_limpo.get(t.id, int(t.score_risco or 0)),
+            "sem_obra": not t.rateios,
+            "pix_sem_chave": (t.forma_pagamento is not None
+                              and t.forma_pagamento.value in ("PIX", "TED")
+                              and not t.fornecedor_conta_id),
+            "boleto_invalido": (t.forma_pagamento is not None and t.forma_pagamento.value == "BOLETO"
+                                and p.status != StatusParcela.PAGA and not p.linha_digitavel),
         })
     saida = []
     for g in grupos:

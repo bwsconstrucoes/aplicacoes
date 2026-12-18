@@ -37,7 +37,113 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 16/12/2026 — AS TELAS DO ANÁLISE DE SPs DENTRO DO ERP — no ramo, aguardando o "pode" (migração 151)
+### 17/12/2026 — MIGRAR O FINANCEIRO DE 4 OBRAS ANTES DO SUPRIMENTO — decisão dele; selo de risco consertado
+
+**A pergunta dele:** migrar só o financeiro de 4 obras, com os pedidos de compra ainda no sistema antigo
+(nota fiscal sem pedido no ERP). **O que ele esclareceu:** as 4 obras pagam por UMA conta, e ela vai
+ficar só no ERP — "não vou misturar nada". (Antes de ele esclarecer, alertei: conta dividida entre ERP e
+OMIE quebraria a conciliação do OMIE todo dia, e a sincronia + importação de extrato na mesma conta
+lançaria tarifa em dobro — a importação de extrato NÃO confere se a conta está espelhada. Continua
+valendo para qualquer conta que um dia fique nos dois.)
+
+**O roteiro do corte, combinado na conversa:**
+1. Antes: desligar a trava "compra sem pedido" em Suprimentos › Painel (é UMA chave para a empresa
+   inteira; ligada, toda conta de material — plano 3.1 — sem pedido nasce bloqueada pedindo motivo).
+2. Antes: o que está em aberto dessas obras entra no ERP.
+3. No dia: SP nova dessas obras só no ERP (nada no Pipefy); a conta fora da sincronia com o OMIE
+   ("encerrar", se estiver ligada); o extrato dessa conta importado no ERP.
+4. Efeitos: o Painel OMIE deixa de mostrar as 4 obras; nota × pedido continua manual no antigo; a nota
+   entra como número na SP (registro em Financeiro › Notas só nasce com pedido).
+
+**Consertado (pedido dele: "Sim"):** material sem pedido ganha "B1: exige pedido" e "A10: exige
+documento fiscal" (15 pontos cada) — e o selo "Risco" das Solicitações e do Lote, que acende a partir
+de 15, acenderia em TODA conta de material. Agora o selo, a coluna Risco e o filtro Situação › Risco
+contam a última análise SEM essas duas (`solicitacoes.risco_sem_transicao`, uma consulta por tela).
+⚠️ **Elas continuam contando para o bloqueio automático** (40 pontos): B1 + A10 = 30, e mais um
+apontamento médio (possível duplicidade, conta do credor nova) bloqueia a SP. Isso NÃO foi mexido —
+é regra da análise e é decisão dele. O filtro "Risco de duplicidade" passou a se chamar "Risco
+(análise automática)", que é o que ele mede.
+
+---
+
+### 16/12/2026 (tarde) — SOLICITAÇÕES E LOTE "O MAIS PARECIDO POSSÍVEL" COM O ANÁLISE — ✔ PUBLICADO em 16/12 (sem migração)
+
+**O pedido, nas palavras dele:** *"eu gostaria que ficasse o mais parecido com as solicitações, pq como
+disse, já estou habituado. Achei muito diferente. Primeiro analise e compreenda melhor o método de uso."*
+Depois da comparação, pedi a opinião dele sobre o que copiar; ele: *"concordo, pode fazer tudo e
+publicar no final"*. A lista combinada, e o que foi feito de cada item:
+
+**Copiado como está:**
+1. Barra de ações PARADA no alto, com o total da seleção grande no meio e a quebra por conta embaixo.
+   A seleção ATRAVESSA AS PÁGINAS (marca na 1, vai à 2, soma tudo). No celular a barra deixa de ficar
+   parada (ocupava meia tela).
+2. Colunas **Status Pgt** (Pagar, Pago Parcial, Pago, Cancelado, e "Em aprovação" — a fase que o Análise
+   não tinha) e **Status Agend** (Agendar, Agendado, Pago).
+3. Colunas padrão na ordem e com os nomes do Análise: SP, Vencimento, Credor, Descrição, Tipo de
+   Despesa, Valor, Obra, Status Pgt, Status Agend, Forma, Conta Corrente, Alertas. As outras (Autorização,
+   CPF/CNPJ, Projeto, Competência, Data Pgt, NF, Responsável, Risco) ficam no ☰ Colunas.
+4. Descrição em 2 linhas + botão "▤ Descrição" para esconder/mostrar (guardado por pessoa).
+5. Selos ao lado do número (lote, aguardando autorização, vence hoje) e ícones 📎/🧾 que abrem o anexo
+   e o comprovante direto. Coluna Alertas: Atualizar Pix, Atualizar SP (sem obra), Boleto inválido,
+   Boleto duplicado, Risco, Sem NF.
+6. A ficha abre numa JANELA por cima da lista (dois cliques na linha, ou clique no número). Um clique na
+   linha MARCA, como lá. ⚠️ Antes a ficha abria embaixo da linha — mudou por ser o costume dele.
+7. Quadros de baixo: agendamento, Σ por conta corrente, Σ por forma.
+8. **Filtro, contagem e soma NO SERVIDOR, sobre a base inteira, 200 por página** (Anterior/Próxima). A
+   tela antiga trazia 500 e filtrava obra/credor/forma SÓ no que trouxe — com mais de 500 em aberto,
+   filtrar uma obra podia mostrar parte dela com um total que parecia o total. Código:
+   `core/titulos/solicitacoes.py`; rota `GET /erp/api/solicitacoes`.
+9. Filtros Status Agend e **Situação** (pendências, risco de duplicidade, cadastro incompleto, boleto
+   sem linha digitável, boleto duplicado), mais Autorização e Tipo de despesa. O número ao lado de cada
+   caixinha é o que aparece se você marcá-la (os outros filtros já aplicados).
+10. Relatório do mesmo filtro: botões "Relatório Excel/PDF" nas Solicitações trazem TODAS as SPs do
+    filtro (não só a página), com os totais no alto. ⚠️ **Decisão minha, para ele conferir:** a tela
+    Relatórios (DRE, fluxo, ABC) NÃO passou a usar o filtro das Solicitações — ela trabalha por
+    competência e com outros cortes; o relatório "do filtro" do Análise ficou nas próprias Solicitações.
+11. Lote com a MESMA tabela e a mesma barra; por grupo: SPs, total, a pagar, agendadas e pagas (com
+    valor), "Marcar grupo" e **relatório completo do grupo** (Excel/PDF). Clicar na linha marca.
+
+**Copiado com ajuste:**
+12. **Marcar Pago** abre uma janela com a conta já sugerida (a mais comum entre as marcadas: a do lote
+    ou a da obra) e a data de hoje. Baixa as parcelas em aberto; a SP que não pode (não liberada)
+    volta com o motivo e as outras seguem. Data futura é recusada. Também no Lote.
+13. À vista só os botões do dia a dia: Agendado, Desagendar, Marcar Pago, Enviar ao lote, Encaminhar,
+    Anexos, QR/Código. O resto (Liberar, Devolver, Reanalisar, Cancelar, Reclassificar, Pagamento
+    devolvido, Desfazer baixa, com o campo de motivo) foi para "Mais…".
+14. Quadros do alto: SPs no filtro, Valor total, A pagar, Atrasados (clicar filtra os atrasados). Os de
+    dedutibilidade e de aprovação saíram desta tela (a dedutibilidade continua no filtro).
+15. Clique no número da SP abre a ficha.
+16. A tela abre em **Pagar + Pago Parcial**. A preferência guardada da tela antiga é IGNORADA uma vez
+    (versão 2): todo mundo começa no padrão novo e daí em diante a tela lembra.
+- **Agendado só agenda SP liberada** — no lugar do "Validar" com senha do Análise. A aguardando
+  autorização volta com o motivo.
+- **QR / Código:** linha digitável do boleto, ou Pix copia e cola + QR (pela chave da conta do credor),
+  com botão de copiar. Usa o gerador de Pix do Análise de SPs (`analisesps/pix_brcode.py`) — o ERP
+  passou a DEPENDER desse arquivo; se o Análise for desligado, ele precisa ser copiado para o ERP.
+- **Anexos:** baixa os anexos e comprovantes das marcadas, um por vez (o navegador pode pedir
+  permissão para vários downloads).
+- **Encaminhar:** uma SP por vez (como já era).
+
+**Não copiado (combinado):** Pago Parcial como botão; Validar com senha; Falha Agendar (vem com o robô);
+Abrir cards, Consultar Omie, Atualizar da planilha; select "Ordenar por" (ordena clicando no
+cabeçalho, e quem ordena é o servidor — vale para a base inteira); Lote em texto livre; BeeVale (vem
+com a Folha).
+
+**Custo, contado:** 7 idas ao banco por clique de filtro, qualquer que seja o tamanho da base (1
+consulta magra + 5 em lote + 1 contagem do Status Pgt) e mais 4 para montar os 200 da página. O que
+cresce é o TAMANHO da resposta: o recorte padrão é de centenas; marcar "Pago" traz o histórico inteiro e
+fica mais pesado. Marcar Pago: 1 baixa por parcela (cada uma com o seu aviso e o envio ao Drive, como
+qualquer baixa). QR/Código: 0 idas à internet (o QR nasce no servidor).
+
+**O que NÃO foi verificado:** com a base de produção (milhares de títulos) — o tempo do clique com
+"Pago" marcado só se mede lá. Se ficar lento, o caminho é limitar o "Pago" a um período.
+
+**Arquivos compartilhados tocados:** `routes.py` (3 rotas: `/erp/api/solicitacoes`, `/acao`,
+`/codigos`). Sem migração.
+
+---
+
+### 16/12/2026 — AS TELAS DO ANÁLISE DE SPs DENTRO DO ERP — ✔ PUBLICADO em 16/12 (migração 151: botão apertado)
 
 **O pedido, nas palavras dele:** *"Atualmente eu venho tratando o financeiro via analisesps. Lá temos uma
 diversidade de telas que foram com o tempo sendo modeladas para o nosso uso, e eu gostaria que o ERP fosse

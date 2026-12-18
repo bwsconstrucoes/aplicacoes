@@ -7,6 +7,82 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 16/12/2026 (noite) — o número não religava depois da publicação: faltava um campo (RawAgent)
+
+Depois de publicar, o número do dono ficou "com erro": `EncodeError: Message neonize.JID is missing
+required fields: RawAgent`. **Causa:** ao religar um número JÁ pareado, a ponte monta o "quem sou eu"
+a partir do aparelho guardado, e esquecia um campo obrigatório. No primeiro arranque (pareamento novo,
+pelo QR Code) esse caminho não é usado — por isso só apareceu na primeira reinicialização com o número
+pareado. **O pareamento NÃO se perdeu**: está guardado no banco; com o conserto, religa sem QR Code.
+**Lição:** "religa sozinho depois da publicação" foi dito ao dono sem nunca ter sido exercitado — o teste
+dublava a biblioteca justamente nesse ponto. Agora há teste que monta o campo de verdade.
+
+## 16/12/2026 (noite) — O CARTEIRO: grupo do WhatsApp → Apps Script → resposta no grupo (migração 152)
+
+**Pedido do dono:** um app de gestão de obra em Google Apps Script recebe comprovantes num grupo de
+WhatsApp, lê com IA e pede confirmação ("OK", "1", "2", "cancelar"). *"A lógica toda fica no Apps
+Script; aqui só entra um carteiro."* E: **"é você quem vai decidir qual é a melhor forma dele fazer"** —
+o contrato é da ponte, escrito em `mensageria/CARTEIRO.md`, e é ele que vai para o chat do Apps Script.
+
+**O grupo:** o dono vai criar um grupo só para isso, com ele e talvez mais uma pessoa. O número da ponte
+é o PESSOAL dele — então o que ele manda do próprio celular no grupo chega como "de mim", e precisa ser
+levado; e as respostas do Apps Script saem pelo mesmo número. **A armadilha:** sem cuidado, a resposta
+postada voltaria ao carteiro e viraria conversa infinita. A conexão guarda os ids das últimas 500
+mensagens que ELA mandou (`pela_ponte`), e o carteiro ignora essas.
+
+**O que foi feito:** migração 152 (`mensageria.ponte_carteiros`: número, grupo, endereço, token, citar,
+ligado, último resultado); `ponte/carteiro.py` (decide o que leva, baixa o arquivo, entrega, posta a
+resposta); o gerente passa as mensagens de grupo ao carteiro; a tela ganhou "grupos com Apps Script"
+em cada número (ligar grupo, testar sem postar no grupo, editar, apagar, ver o último resultado).
+
+**Decisões, com o motivo:**
+- **Token gerado pela ponte**, mostrado na tela: um segredo a menos para o dono inventar.
+- **Uma mensagem por vez, na ordem, por grupo**: o "OK" não pode passar na frente do comprovante.
+- **Roda fora da linha da conexão**: o Apps Script leva segundos (IA); não pode segurar o WhatsApp.
+- **Nova tentativa só em 5xx/rede, e o Apps Script ignora `msgId` repetido** — a primeira pode ter
+  sido processada e só a resposta se perdido.
+- **Teto de 10 respostas e 20 MB de arquivo**: Apps Script com defeito não inunda o grupo.
+- **Configuração na tela, não em variável do Render**: mudar grupo ou endereço não reinicia o serviço.
+
+**Custo, contado:** por mensagem do grupo, 1 envio ao Apps Script (+1 em erro 5xx); arquivo, +1 ida ao
+WhatsApp para baixar; cada resposta, 1 envio ao WhatsApp. A lista de carteiros é relida do banco no
+máximo uma vez por minuto (e na hora em que a tela muda algo).
+
+**Não verificado:** contra o WhatsApp e o Apps Script de verdade. Em particular, se o WhatsApp entrega
+ao aparelho conectado o que o dono manda do próprio celular no grupo (deveria: é assim que o WhatsApp
+Web mostra) e o redirecionamento do Google na resposta do Apps Script.
+
+## 16/12/2026 (tarde) — O CONECTOR DO CLAUDE: o WhatsApp do dono em vários chats ao mesmo tempo
+
+**O objetivo primeiro da ponte, nas palavras do dono:** ele usa o Claude com a extensão do Chrome, em
+vários projetos e chats (um por área: PRF, empresa…), e o WhatsApp Web só vive numa aba — então um chat
+por vez. Ele quer que **cada chat consiga mandar mensagem pelo WhatsApp dele**, sem aba.
+
+**O que foi feito:** `ponte/conector.py` — um servidor MCP (o protocolo dos conectores do Claude) no
+endereço `/ponte/mcp/<instancia>/<senha>`. Sem dependência nova: o protocolo foi escrito à mão, só com
+POST e resposta JSON (sem fluxo contínuo; a especificação permite). Ferramentas: `buscar_contato` (agenda
+do celular + grupos + quem já conversou, sem acento), `enviar_mensagem`, `enviar_arquivo` (de endereço
+https ou base64), `ler_conversa` e `conversas_recentes` (essas duas só do que a ponte guardou).
+
+**Decisões, com o motivo:**
+- **Senha embutida no endereço** — escolha do dono. É o mais simples de colar no Claude; o risco é quem
+  tiver o endereço mandar mensagem pelo número pessoal dele. Trocar a senha na tela invalida o endereço.
+- **O endereço vai nas configurações de conectores do Claude, não nas instruções do projeto nem num
+  skill**: o conector é o que dá as ferramentas; instrução e skill guardam o COMO (que contatos são de
+  qual área, tom, confirmar antes). Senha em instrução de projeto fica à vista de quem abrir o projeto.
+- **Confirmar antes de enviar** vai nas instruções que o próprio conector entrega ao Claude: a mensagem
+  sai em nome do dono e não se apaga.
+- A tela da ponte passou a mostrar o endereço do conector junto da senha — só aparece quando a senha é
+  gerada (ela não é guardada). Para o número pessoal já cadastrado: gerar senha nova.
+
+**Custo, contado:** enviar = 1 ida ao WhatsApp (+1 na primeira vez por telefone). Buscar contato lê a
+agenda do banco da sessão (0 idas) e os grupos (1 ida a cada 10 min, guardada). Ler conversa e
+recentes = só banco.
+
+**Não verificado:** a agenda do celular chega ao servidor algum tempo depois do pareamento (é o celular
+que manda); se a busca não achar alguém da agenda, procurar pelo telefone. Nem testado contra o Claude de
+verdade antes de publicar — o protocolo foi conferido pela especificação e pelos testes.
+
 ## 16/12/2026 — o iPhone CONECTOU; o envio falhava com "no LID found"
 
 Na segunda tentativa (três dias depois da recusa), o número pessoal do dono

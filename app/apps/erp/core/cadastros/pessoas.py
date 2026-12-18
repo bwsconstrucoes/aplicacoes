@@ -298,13 +298,16 @@ PARENTESCO_ROTULOS = {
     "PAI": "Pai", "MAE": "Mãe", "IRMAO": "Irmão/irmã", "AVO": "Avô/avó",
     "OUTRO": "Outro",
 }
+# ⚑ 17/12/2026 — ABANDONO: a justa causa por abandono de emprego (CLT art.
+# 482, "i"). Ver `desligamento_processo` (as convocações pelos Correios).
 FORMAS_DESLIGAMENTO = ("PEDIDO_COLABORADOR", "FIM_EXPERIENCIA",
-                       "AVISO_TRABALHADO", "AVISO_INDENIZADO")
+                       "AVISO_TRABALHADO", "AVISO_INDENIZADO", "ABANDONO")
 FORMA_DESLIGAMENTO_ROTULOS = {
     "PEDIDO_COLABORADOR": "A pedido do colaborador",
     "FIM_EXPERIENCIA": "Encerramento de contrato de experiência",
     "AVISO_TRABALHADO": "Demissão com aviso trabalhado",
     "AVISO_INDENIZADO": "Demissão com aviso indenizado",
+    "ABANDONO": "Justa causa por abandono de emprego",
 }
 MOTIVOS_ALTERACAO = ("MERITO", "PROMOCAO", "DISSIDIO", "ENQUADRAMENTO",
                      "CORRECAO", "TRANSFERENCIA")
@@ -1784,6 +1787,7 @@ ROTULO_DO_EVENTO = {
     "ID_FORTES_PELO_AGENTE": "Código do Fortes",
     "DEVOLUCAO_PEDIDA": "Devolução pedida à obra",
     "CADASTRO_REMOVIDO": "Cadastro removido",
+    "PONTO_CONFIGURADO": "Ponto configurado (vigia)",
 }
 
 
@@ -2848,6 +2852,18 @@ def mover_etapa(s: Session, colaborador_id: int, para: str,
     # recusa do registro formal ("falta o pedido de Assinatura de CTPS") — uma
     # frase verdadeira e inútil, porque o caminho dessa pessoa não é concluir,
     # é registrar o retorno. A recusa que ensina o caminho tem de vir primeiro.
+    # ⚑ VOLTAR DO AFASTAMENTO NÃO É CONCLUIR O CADASTRO (17/12/2026). Ele:
+    # *"Precisamos informar e ter retorno, mas não podemos travar a pessoa pra
+    # voltar ao trabalho."* Quem chega aqui saindo de "Afastado" não tem
+    # afastamento em curso (a recusa acima pegaria) — é o afastado que veio
+    # do sistema antigo. O cadastro dele já estava concluído antes de afastar;
+    # cobrar agora o registro da carteira ou a resposta da contabilidade
+    # deixava a pessoa na obra com o ponto recusando. E a contabilidade não
+    # segura o cartão (decisão dele de 17/12, `afastamentos.destino_da_volta`):
+    # quem espera a resposta dela é a SDP.
+    if de == "AFASTADO" and para == "CONCLUIDO" and not (automatico or sem_travas):
+        sem_travas = True
+        motivo = (motivo + " — " if motivo else "") + "voltou do afastamento"
     if para == "CONCLUIDO" and not (automatico or sem_travas):
         falta = _o_que_impede_concluir(s, c)
         if falta:
