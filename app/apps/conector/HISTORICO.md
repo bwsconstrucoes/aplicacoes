@@ -42,6 +42,54 @@ se provou que o balcão subiu e que o `/erp` estava errado.
 
 ---
 
+## 18/12/2026 — o PRIMEIRO USO DE VERDADE, e o defeito que ele achou
+
+Ligado o conector, ele apareceu **no próprio chat que o construiu** — então o
+teste de verdade foi feito aqui, com dado de produção, em vez de ficar esperando.
+
+**O que funcionou, com caso real:**
+
+| Teste | Resultado |
+|---|---|
+| CNO digitado **sem pontuação nenhuma** (`900296719076`) | achou a obra certa — é o caso da guia de FGTS |
+| pessoas de uma obra | 13 lotadas no cadastro × **17 que bateram ponto**; quatro bateram numa obra onde não estão lotadas |
+| uma pessoa, pelo nome sem acento | **quatro obras em 60 dias: 33, 32, 3 e 3 dias** — rateio pronto |
+
+⚑ **O número das batidas é o que sustenta o rateio, e a prova veio sozinha:**
+pela última batida aquele encarregado seria 100% de uma obra só. Pelos dias, ele
+é 48% / 46% / 4% / 4%.
+
+### ⚠️ O DEFEITO: a lista vinha cortada em 50 e dizia `quantas: 50`, CALADA
+
+Pedir a lista de obras devolvia 50 linhas sem nenhum aviso. A empresa tem mais
+que isso — dava para ver porque a lista parava no "E" do alfabeto, e outra
+consulta trouxe três obras ativas em "ESC" que não estavam nela.
+
+**Por que isto é o pior defeito possível aqui:** quem perguntasse *"quantas obras
+ativas temos?"* receberia **50**, com cara de resposta certa e sem jeito de
+desconfiar. Número errado com cara de certo é pior que resposta nenhuma — é o
+risco que o `CLAUDE.md` descreve para o assistente, e ele apareceu no balcão.
+
+**O conserto:** cada consulta pede **uma linha A MAIS** que o teto. Se ela vier,
+há mais, e a resposta sai com `aviso_de_corte`. A apresentação do balcão manda o
+cliente repassar esse aviso e não usar a contagem como total. Vale para as três
+ferramentas.
+
+⚑ **E repare de onde veio:** não de teste, não de leitura de código. Veio de
+**usar**. A suíte tinha 25 testes verdes sobre este mesmo arquivo.
+
+### Pendente de decisão do dono
+
+O teto de 50 por resposta continua. Dá para subir, ou fazer a listagem geral vir
+enxuta (só código e nome) e aí cabem todas. Depende de como ele vai usar; não foi
+mexido.
+
+**Não testado ainda:** a busca por CPF (só por nome) e o `completo=true`, que traz
+salário e dados bancários — não se puxou dado de salário de gente de verdade sem
+necessidade.
+
+---
+
 ## 18/12/2026 — a ligação com o Claude falhava, e eram DOIS defeitos no aperto de mão
 
 **O sintoma:** o conector ficava configurado, mas toda tentativa voltava erro —

@@ -1,0 +1,214 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}Banco × OMIE — Análise de SPs{% endblock %}
+
+{% block conteudo %}
+{# ---------------------------------------------------------------------------
+   BANCO × OMIE — pedido do dono em 18/12/2026: *"uma tela que compare um ao
+   lado do outro pra casar as informações. Assim fica fácil de saber o que está
+   faltando ou o que está errado."*
+
+   ⚠️ O QUE PRECISA DE OLHO VEM PRIMEIRO: o que só está de um lado, o valor que
+   não bate, o que casou por soma. O que casou certinho (a maioria) fica
+   fechado no fim — senão as 200 linhas iguais escondem as 5 que importam.
+   Nada aqui grava: é leitura.
+--------------------------------------------------------------------------- #}
+<h2>Banco × OMIE <small>{{ conta.nome if conta else '' }}</small>
+  <a class="btn secundario" style="float:right"
+     href="{{ url_for('analisesps.tela_conciliacao', conta_id=conta_id or None) }}">Voltar ao extrato</a>
+</h2>
+
+{% if not estado.pronto %}
+  <div class="cartao"><p>A Conciliação ainda não foi ligada — falta aplicar a
+    atualização do banco em <a href="{{ url_for('analisesps.configuracoes') }}">Configurações</a>.</p></div>
+{% else %}
+
+{# O CAMINHO PRINCIPAL (18/12/2026, o dono: "se você consegue buscar no OMIE,
+   faça isso, é o ideal"): conta e período, e o extrato vem do OMIE na hora. #}
+<form method="post" action="{{ url_for('analisesps.conciliacao_comparar') }}" class="cartao"
+      style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end">
+  <input type="hidden" name="origem" value="omie">
+  <div>
+    <label class="rotulo-campo">Conta</label>
+    <select name="conta_id" required>
+      <option value="">— escolha —</option>
+      {% for c in contas %}
+        <option value="{{ c.id }}" {% if c.id == conta_id %}selected{% endif %}>{{ c.nome }}{% if not c.omie_conta_corrente %} (sem código do OMIE){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div><label class="rotulo-campo">De</label>
+    <input type="date" name="de" value="{{ de_padrao }}" required></div>
+  <div><label class="rotulo-campo">Até</label>
+    <input type="date" name="ate" value="{{ ate_padrao }}" required></div>
+  <button class="btn" type="submit">Buscar no OMIE e comparar</button>
+  <span class="cartao-dica" style="margin:0; flex-basis:100%">
+    O extrato vem direto do OMIE e é casado com o extrato do banco importado
+    aqui no mesmo período — o que faltar importar aparece como "só no OMIE".
+  </span>
+</form>
+
+{# A RESERVA: o PDF que o OMIE gera, para quando o OMIE não responder. #}
+<details class="cartao">
+  <summary>Ou solte o PDF do extrato do OMIE</summary>
+  <form method="post" enctype="multipart/form-data"
+        action="{{ url_for('analisesps.conciliacao_comparar') }}"
+        style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; margin-top:10px">
+    <div>
+      <label class="rotulo-campo">Conta</label>
+      <select name="conta_id">
+        <option value="">— a do PDF —</option>
+        {% for c in contas %}
+          <option value="{{ c.id }}" {% if c.id == conta_id %}selected{% endif %}>{{ c.nome }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="rotulo-campo">Extrato do OMIE (PDF)</label>
+      <input type="file" name="extrato" accept=".pdf,application/pdf" required>
+    </div>
+    <button class="btn secundario" type="submit">Comparar pelo PDF</button>
+    <span class="cartao-dica" style="margin:0; flex-basis:100%">
+      No OMIE: Finanças › Extrato de conta corrente, imprimir em PDF. A conta é
+      reconhecida pelo número que vem no PDF.
+    </span>
+  </form>
+</details>
+
+{% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+
+{% if resultado %}
+{% set r = resultado.resumo %}
+
+<div class="cartao">
+  <small>
+    {% if extrato.origem == 'omie' %}
+      <b>Direto do OMIE:</b> {{ conta.nome }}
+    {% else %}
+      <b>PDF do OMIE:</b> {{ extrato.banco }} · agência {{ extrato.agencia }} · conta {{ extrato.conta }}
+    {% endif %}
+    · de {{ extrato.de|data_br }} a {{ extrato.ate|data_br }}
+    · {{ extrato.linhas|length }} lançamento(s) lido(s)
+    {% if extrato.confere %} · <b>conferido pelo saldo</b>{% endif %}
+    · <a href="{{ url_for('analisesps.conciliacao_comparar', chave=chave, formato='xlsx') }}">baixar a comparação (Excel)</a>
+    {% if extrato.origem == 'omie' %}
+      · <a href="{{ url_for('analisesps.conciliacao_comparar', chave=chave, formato='json') }}">baixar a resposta do OMIE</a>
+    {% endif %}
+  </small>
+</div>
+
+{% if aviso_conta %}<div class="aviso atencao">{{ aviso_conta }}</div>{% endif %}
+{% for a in extrato.avisos %}<div class="aviso erro">{{ a }}</div>{% endfor %}
+{% if not ultima_data or ultima_data < extrato.ate %}
+  <div class="aviso atencao">
+    <b>O extrato do banco aqui vai só até
+      {{ ultima_data|data_br if ultima_data else '— nada importado' }}.</b>
+    O que o OMIE tem depois disso aparece como "só no OMIE" até o extrato do
+    banco ser importado.
+  </div>
+{% endif %}
+
+<div class="kpis">
+  <div class="kpi estatico verde">
+    <div class="kpi-rotulo">Casados</div>
+    <div class="kpi-valor">{{ r.casados }}</div>
+    <div class="kpi-sub">sozinhos, dos dois lados</div>
+  </div>
+  <div class="kpi estatico vermelho">
+    <div class="kpi-rotulo">Só no banco</div>
+    <div class="kpi-valor">{{ r.so_banco.quantos }}</div>
+    <div class="kpi-sub">{{ r.so_banco.banco|moeda }} · falta no OMIE?</div>
+  </div>
+  <div class="kpi estatico vermelho">
+    <div class="kpi-rotulo">Só no OMIE</div>
+    <div class="kpi-valor">{{ r.so_omie.quantos }}</div>
+    <div class="kpi-sub">{{ r.so_omie.omie|moeda }} · não saiu no banco?</div>
+  </div>
+  <div class="kpi estatico laranja">
+    <div class="kpi-rotulo">Valor diferente</div>
+    <div class="kpi-valor">{{ r.conferir }}</div>
+    <div class="kpi-sub">mesmo dia, valor quase igual</div>
+  </div>
+  <div class="kpi estatico {{ 'verde' if extrato.saldo_final == saldos.banco_final else 'laranja' }}">
+    <div class="kpi-rotulo">Saldo em {{ extrato.ate|data_br }}</div>
+    <div class="kpi-valor">{{ (saldos.banco_final - extrato.saldo_final)|moeda }}</div>
+    <div class="kpi-sub">de diferença · OMIE {{ extrato.saldo_final|moeda }} ·
+      banco aqui {{ saldos.banco_final|moeda }}</div>
+  </div>
+</div>
+
+{% if r.omie_conciliado_sem_banco %}
+  <div class="aviso erro">
+    <b>{{ r.omie_conciliado_sem_banco }} lançamento(s) estão "Conciliado" no OMIE
+    e não aparecem no banco.</b> É o caso mais sério da tela: alguém conciliou
+    no OMIE algo que o extrato não mostra. Estão na lista "só no OMIE".
+  </div>
+{% endif %}
+{% if r.omie_pendentes %}
+  <div class="aviso ok">
+    <b>{{ r.omie_pendentes }} lançamento(s) estão "Não conciliado" no OMIE, mas o
+    banco já tem.</b> Esses podem ser conciliados lá — estão marcados na coluna
+    da situação.
+  </div>
+{% endif %}
+
+{% macro linhas_do_grupo(g) %}
+  {% set altura = [g.banco|length, g.omie|length, 1]|max %}
+  {% for i in range(altura) %}
+    {% set b = g.banco[i] if i < g.banco|length else none %}
+    {% set o = g.omie[i] if i < g.omie|length else none %}
+    <tr>
+      {% if i == 0 %}
+        <td rowspan="{{ altura }}"><small>{{ g.rotulo }}
+          {% if g.dias %}<br>{{ g.dias|abs }} dia(s){% endif %}
+          {% if g.diferenca %}<br><b>diferença {{ g.diferenca|moeda }}</b>{% endif %}</small></td>
+      {% endif %}
+      <td>{{ b.data|data_br if b else '' }}</td>
+      <td>{{ b.descricao if b else '' }}</td>
+      <td class="direita">{{ b.valor|moeda if b else '' }}</td>
+      <td>{{ o.data|data_br if o else '' }}</td>
+      <td>{{ o.cliente if o else '' }}
+        {% if o and o.documento %}<br><small>{{ o.documento }} · {{ o.categoria }}</small>{% endif %}</td>
+      <td class="direita">{{ o.valor|moeda if o else '' }}</td>
+      <td>{% if o %}{{ o.situacao }}{% if g.omie_pendente and 'Não' in o.situacao %} <b>· pode conciliar</b>{% endif %}{% endif %}</td>
+    </tr>
+  {% endfor %}
+{% endmacro %}
+
+{% macro tabela(grupos) %}
+  <div class="rolagem-tabela">
+  <table class="sps">
+    <thead>
+      <tr><th>Como casou</th>
+        <th>Data</th><th>Banco</th><th class="direita">Valor</th>
+        <th>Data</th><th>OMIE</th><th class="direita">Valor</th><th>Situação no OMIE</th></tr>
+    </thead>
+    <tbody>
+      {% for g in grupos %}{{ linhas_do_grupo(g) }}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endmacro %}
+
+{% set olhar = resultado.grupos|rejectattr('tipo', 'in', ['igual', 'dia_util'])|list %}
+{% set certos = resultado.grupos|selectattr('tipo', 'in', ['igual', 'dia_util'])|list %}
+
+<div class="cartao">
+  <div class="cartao-cab">
+    <h3>O que precisa de olho</h3>
+    <small>{{ olhar|length }} — o que falta de um lado, o valor que não bate,
+      e o que casou por soma ou com data diferente</small>
+  </div>
+  {% if olhar %}{{ tabela(olhar) }}{% else %}<p>Nada: tudo casou certinho.</p>{% endif %}
+</div>
+
+<div class="cartao">
+  <details>
+    <summary><b>Casou certinho: {{ certos|length }}</b> — mesmo valor, no mesmo dia
+      ou no dia útil seguinte ao fim de semana</summary>
+    {{ tabela(certos) }}
+  </details>
+</div>
+
+{% endif %}
+{% endif %}
+{% endblock %}
