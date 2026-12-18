@@ -1027,3 +1027,124 @@ def test_diagnostico_destaca_o_pago_para_obra_que_nao_e_da_conta(cenario):
     assert [i["sp"] for i in fora["ESCABREU"]["itens"]] == ["SP81001"]
     obras = {o["obra"]: o for o in d["por_obra"]}
     assert obras["ESCABREU"]["fora_da_conta"] and not obras["Obra piloto"]["fora_da_conta"]
+
+
+# ---------------------------------------------------------------------------
+# OS ANEXOS E O COMPROVANTE (18/12/2026) — o dono: "a sincronização não está
+# trazendo os anexos do Pipefy (…) precisa importar também o comprovante".
+# A internet é dublada; o que se prova é de onde vêm e onde ficam.
+# ---------------------------------------------------------------------------
+class _Resp:
+    def __init__(self, c):
+        self._c = c
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, n):
+        yield self._c
+
+
+def _dublar(monkeypatch, cards=()):
+    from app.apps.erp.core.importadores import pipefy_cards as pc
+    pedidas = []
+
+    def get(url, **kw):
+        pedidas.append(url)
+        return _Resp(b"%PDF-1.4 " + url.encode())
+
+    monkeypatch.setattr(pc.requests, "get", get)
+    monkeypatch.setattr(pc, "_token", lambda: "x")
+    monkeypatch.setattr(pc, "buscar_cards", lambda ids: [c for c in cards if c["id"] in ids])
+    return pedidas
+
+
+def _base_do_analise(s, linhas):
+    s.execute(text("CREATE SCHEMA IF NOT EXISTS analisesps; CREATE TABLE IF NOT EXISTS "
+                   "analisesps.sps (id TEXT PRIMARY KEY, anexo_link TEXT, comprovante TEXT)"))
+    for i, a, c in linhas:
+        s.execute(text("INSERT INTO analisesps.sps (id, anexo_link, comprovante) "
+                       "VALUES (:i, :a, :c)"), {"i": i, "a": a, "c": c})
+
+
+def _anexos(s, sp):
+    t = _titulo(s, sp)
+    return s.execute(text("SELECT nome_arquivo, categoria_anexo FROM anexos WHERE "
+                          "entidade_tipo = 'titulo' AND entidade_id = :i ORDER BY id"),
+                     {"i": t["id"]}).all()
+
+
+def test_anexo_e_comprovante_vem_da_base_do_analise_e_de_qualquer_campo_de_anexo(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    _base_do_analise(s, [("12345", "https://www.dropbox.com/s/a/nota.pdf?dl=0",
+                          "https://www.dropbox.com/s/b/comprovante.pdf?dl=0")])
+    # campo com identificador que a lista fixa não conhecia — o defeito de antes
+    card = {"id": "12345", "fields": [
+        {"field": {"id": "boleto_do_fornecedor", "label": "Boleto do fornecedor",
+                   "type": "attachment"}, "value": '["https://pipefy.s3.amazonaws.com/x/boleto.pdf"]'},
+        {"field": {"id": "valor", "label": "Valor", "type": "currency"}, "value": "985"}]}
+    pedidas = _dublar(monkeypatch, [card])
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    cfg = so._conta(s, cenario["id"])
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    cats = {c for _, c in _anexos(s, "SP12345")}
+    assert cats == {"OUTRO", "COMPROVANTE", "BOLETO"}, _anexos(s, "SP12345")
+    assert all("dl=1" in u for u in pedidas if "dropbox" in u), "Dropbox baixa o arquivo, não a página"
+    assert r["comprovantes_trazidos"] == 1
+    # o comprovante fica ligado ao pagamento: é o que aparece em "Como foi pago"
+    t = _titulo(s, "SP12345")
+    comp = s.execute(text("SELECT p.comprovante_anexo_id FROM pagamentos p JOIN parcelas pa "
+                          "ON pa.id = p.parcela_id WHERE pa.titulo_id = :i"), {"i": t["id"]}).scalar()
+    assert comp is not None
+    # rodar de novo não baixa nada (a SP já foi buscada)
+    n = len(pedidas)
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    assert len(pedidas) == n
+
+
+def test_sem_pipefy_a_base_do_analise_ainda_traz_e_a_sp_fica_na_fila(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    _base_do_analise(s, [("12345", "https://www.dropbox.com/s/a/nota.pdf?dl=0", "")])
+    _dublar(monkeypatch)
+    from app.apps.erp.core.importadores import pipefy_cards as pc
+
+    def sem_token():
+        raise pc.ErroPipefy("PIPEFY_API_TOKEN não configurado no serviço.")
+    monkeypatch.setattr(pc, "_token", sem_token)
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
+    assert len(_anexos(s, "SP12345")) == 1
+    assert any("Pipefy não lido" in a for a in r["avisos"])
+    t = _titulo(s, "SP12345")
+    assert s.execute(text("SELECT anexos_buscados_em FROM sincronia_omie_vinculos WHERE "
+                          "tipo = 'TITULO' AND erp_id = :i"), {"i": t["id"]}).scalar() is None
+
+
+def test_comprovante_que_chega_depois_do_pagamento_e_trazido_na_rodada_seguinte(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    _base_do_analise(s, [("12345", "", "")])
+    _dublar(monkeypatch, [{"id": "12345", "fields": []}])
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    cfg = so._conta(s, cenario["id"])
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    assert _anexos(s, "SP12345") == []
+    s.execute(text("UPDATE analisesps.sps SET comprovante = 'https://www.dropbox.com/s/c/comp.pdf' "
+                   "WHERE id = '12345'"))
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    assert [c for _, c in _anexos(s, "SP12345")] == ["COMPROVANTE"]
+
+
+def test_busca_antiga_que_nao_achou_nada_volta_para_a_fila_uma_vez(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() - interval '2 days' "
+                   "WHERE tipo = 'TITULO'"))
+    s.execute(text("DELETE FROM parametros WHERE chave = :c"), {"c": so.CHAVE_REVISAO_ANEXOS})
+    _base_do_analise(s, [("12345", "https://www.dropbox.com/s/a/nota.pdf", "")])
+    _dublar(monkeypatch)
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
+    assert len(_anexos(s, "SP12345")) == 1

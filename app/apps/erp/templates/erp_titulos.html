@@ -682,7 +682,7 @@ function montarFicha(t){
             <td class="direita dados"><b>${numero(p.valor)}</b></td>
             <td>${rotulo(p.meio)}</td><td>${p.conta}</td><td>${p.por}</td>
             <td>${p.comprovante_id
-              ? `<a class="btn secundario" href="/erp/anexo/${p.comprovante_id}" target="_blank">ver</a>`
+              ? `<a class="btn secundario" href="/erp/anexo/${p.comprovante_id}" data-ver-anexo="${p.comprovante_id}" data-nome="Comprovante de pagamento">ver</a>`
               : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
 
       <h4>Rateio por obra</h4><div class="cartao" style="padding:0"><table><thead><tr><th>Obra</th>
@@ -816,6 +816,7 @@ async function fichaNaJanela(id){
     FICHA = {id, t};
     els("dlg-titulo").textContent = `${t.cabecalho.numero_sp} — ${t.cabecalho.fornecedor}`;
     els("dlg-corpo").innerHTML = montarFicha(t);
+    els("dlg-corpo").dataset.verGrupo = "1";   // anexos e comprovantes da ficha andam juntos
     ligarFicha(id, t, els("dlg-corpo"));
     carregarHistorico(id);
     if (!els("dlg").open) els("dlg").showModal();
@@ -1139,12 +1140,15 @@ function selosDoNumero(t){
 
 // OS ÍCONES QUE ABREM DIRETO: o clipe abre o anexo, o recibo abre o comprovante.
 function icones(t){
+  // o grupo leva TODOS os arquivos da SP, mesmo os que não viraram ícone
+  const todos = (t.anexos || []).map(a => ({id: a.id, nome: a.nome || "anexo"}));
+  if (t.comprovante_id) todos.push({id: t.comprovante_id, nome: "Comprovante de pagamento"});
   let h = "";
   (t.anexos || []).slice(0, 3).forEach(a =>
-    h += `<a class="ico" href="/erp/anexo/${a.id}" target="_blank" title="${escapar(a.nome || "anexo")}">📎</a>`);
+    h += `<a class="ico" href="/erp/anexo/${a.id}" data-ver-anexo="${a.id}" data-nome="${escapar(a.nome || "anexo")}" title="${escapar(a.nome || "anexo")}">📎</a>`);
   if (t.comprovante_id)
-    h += `<a class="ico" href="/erp/anexo/${t.comprovante_id}" target="_blank" title="Comprovante">🧾</a>`;
-  return h;
+    h += `<a class="ico" href="/erp/anexo/${t.comprovante_id}" data-ver-anexo="${t.comprovante_id}" data-nome="Comprovante de pagamento" title="Comprovante">🧾</a>`;
+  return h ? `<span data-ver-grupo="1" data-ver-lista="${escapar(JSON.stringify(todos))}">${h}</span>` : h;
 }
 
 function alertas(t){

@@ -1440,52 +1440,194 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
 # ---------------------------------------------------------------------------
 # Os anexos do Pipefy — uma vez por título, com teto por rodada
 # ---------------------------------------------------------------------------
+# ⚑ 18/12/2026 — o dono: *"a sincronização não está trazendo os anexos do
+# Pipefy (…) precisa importar também o comprovante de pagamento"*. O que estava
+# errado, e o que mudou:
+#   · os campos de anexo eram procurados por uma LISTA FIXA de identificadores
+#     escrita sem o pipe na frente; campo com outro nome ficava para trás em
+#     silêncio. Agora vale o TIPO do campo (`pipefy_cards.anexos_do_card`);
+#   · a SP achada sem nada era marcada "buscada" e nunca mais tentada;
+#   · o comprovante não vinha: ele quase nunca está no card — está na coluna
+#     "Comprovante" da base do Análise de SPs (o link que a baixa grava).
+# A PRIMEIRA FONTE AGORA É A BASE DO ANÁLISE (`analisesps.sps`, no mesmo
+# banco): o anexo e o comprovante de cada SP já estão lá, em link. Custo:
+# UMA consulta ao banco para a rodada inteira, zero idas ao Pipefy. O card do
+# Pipefy continua sendo lido (em lotes de 25) para o que só ele tem.
+CHAVE_REVISAO_ANEXOS = "sincronia_anexos_revistos_em"
+
+
+def _tem_base_do_analise(s: Session) -> bool:
+    return s.execute(text(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema = 'analisesps' "
+        "AND table_name = 'sps'")).first() is not None
+
+
+def _links_do_analise(s: Session, cards: list[str]) -> dict[str, dict[str, list[str]]]:
+    """{card: {"anexos": [...], "comprovantes": [...]}} pela base do Análise."""
+    if not cards or not _tem_base_do_analise(s):
+        return {}
+    from app.apps.analisesps.formatos import links_da_celula
+    saida: dict[str, dict[str, list[str]]] = {}
+    for sp_id, anexo, comp in s.execute(text(
+            "SELECT id, coalesce(anexo_link, ''), coalesce(comprovante, '') "
+            "FROM analisesps.sps WHERE id = ANY(:ids)"), {"ids": list(cards)}):
+        saida[str(sp_id)] = {"anexos": links_da_celula(anexo),
+                             "comprovantes": links_da_celula(comp)}
+    return saida
+
+
+def _revisar_buscas_antigas(s: Session) -> None:
+    """UMA VEZ: a SP que a busca antiga marcou como "buscada" e ficou sem
+    nenhum anexo volta para a fila — a busca nova acha o que a antiga perdia."""
+    from app.apps.erp.db.models.cadastros import Parametro
+    if s.get(Parametro, CHAVE_REVISAO_ANEXOS) is not None:
+        return
+    s.execute(text("""
+        UPDATE sincronia_omie_vinculos v SET anexos_buscados_em = NULL
+         WHERE v.tipo = 'TITULO' AND v.anexos_buscados_em IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM anexos a WHERE a.entidade_tipo = 'titulo'
+                                                   AND a.entidade_id = v.erp_id)"""))
+    s.add(Parametro(chave=CHAVE_REVISAO_ANEXOS, valor=date.today().isoformat()))
+    s.flush()
+
+
+def _ligar_comprovante(s: Session, titulo_id: int) -> bool:
+    """O comprovante guardado no título vai para o pagamento que não tem
+    (o mais recente primeiro): é ele que aparece em "Como foi pago" e no
+    ícone de recibo da lista. Devolve se ligou algum."""
+    comps = [l[0] for l in s.execute(text(
+        "SELECT id FROM anexos WHERE entidade_tipo = 'titulo' AND entidade_id = :t "
+        "AND categoria_anexo = 'COMPROVANTE' AND id NOT IN (SELECT comprovante_anexo_id "
+        "FROM pagamentos WHERE comprovante_anexo_id IS NOT NULL) ORDER BY id"),
+        {"t": titulo_id})]
+    if not comps:
+        return False
+    pags = [l[0] for l in s.execute(text(
+        "SELECT p.id FROM pagamentos p JOIN parcelas pa ON pa.id = p.parcela_id "
+        "WHERE pa.titulo_id = :t AND p.estorna_pagamento_id IS NULL "
+        "AND p.comprovante_anexo_id IS NULL ORDER BY p.data_pagamento, p.id"),
+        {"t": titulo_id})]
+    ligou = False
+    for pag, comp in zip(pags, comps):
+        s.execute(text("UPDATE pagamentos SET comprovante_anexo_id = :a WHERE id = :p"),
+                  {"a": comp, "p": pag})
+        ligou = True
+    return ligou
+
+
 def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=None) -> None:
     andamento = andamento or _sem_andamento
     from app.apps.erp.core.importadores import pipefy_cards
+    _revisar_buscas_antigas(s)
+    s.commit()
+    r.setdefault("comprovantes_trazidos", 0)
     pendentes = s.execute(text("""
         SELECT v.chave_omie, v.erp_id, t.ref_pipefy
           FROM sincronia_omie_vinculos v JOIN titulos t ON t.id = v.erp_id
          WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NULL
            AND t.ref_pipefy IS NOT NULL
          ORDER BY v.criado_em LIMIT :n"""), {"c": cfg["id"], "n": ANEXOS_POR_RODADA}).all()
-    if not pendentes:
-        return
-    try:
-        pipefy_cards._token()
-    except Exception as e:
-        r["avisos"].append(f"Anexos do Pipefy não buscados: {e}")
-        return
-    por_card: dict[str, list[tuple[str, int]]] = {}
-    for chave, titulo_id, card in pendentes:
-        por_card.setdefault(card, []).append((chave, titulo_id))
-    # Os cards vêm do Pipefy em LOTES (25 por chamada), não um por um: 40 cards
-    # = 2 chamadas. O que custa uma ida por arquivo é só o download do anexo,
-    # que cada um tem o seu endereço (dono, 13/12/2026).
-    andamento(0, len(por_card), f"Anexos do Pipefy: buscando {len(por_card)} card(s) em lote")
-    try:
-        achados = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(list(por_card))}
-    except Exception as e:
-        r["avisos"].append(f"Anexos do Pipefy não buscados: {e}")
-        return
-    for k, (card, titulos) in enumerate(por_card.items(), start=1):
-        andamento(k, len(por_card), f"Anexos do Pipefy: card {k} de {len(por_card)}")
+    r["anexos_faltam"] = max(0, (s.execute(text("""
+        SELECT count(*) FROM sincronia_omie_vinculos v JOIN titulos t ON t.id = v.erp_id
+         WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NULL
+           AND t.ref_pipefy IS NOT NULL"""), {"c": cfg["id"]}).scalar() or 0) - len(pendentes))
+    if pendentes:
+        por_card: dict[str, list[tuple[str, int]]] = {}
+        for chave, titulo_id, card in pendentes:
+            por_card.setdefault(pipefy_cards.somente_digitos(str(card)), []).append((chave, titulo_id))
+        do_analise = _links_do_analise(s, list(por_card))
+        # Os cards vêm do Pipefy em LOTES (25 por chamada), não um por um: 40
+        # cards = 2 chamadas. Sem token, ou com o Pipefy fora, a base do
+        # Análise ainda traz o que tem — e a SP NÃO é marcada como buscada,
+        # para o card ser lido na rodada seguinte.
+        achados: dict[str, dict] = {}
+        pipefy_ok = True
         try:
-            r["anexos_cards"] += 1
-            achado = achados.get(pipefy_cards.somente_digitos(str(card)))
-            campos = pipefy_cards._mapa_campos(achado) if achado else {}
-            for chave, titulo_id in titulos:
-                with s.begin_nested():
-                    trazidos = pipefy_cards.baixar_anexos_do_card(s, campos, titulo_id, usuario) \
-                        if campos else []
-                r["anexos_arquivos"] += len([x for x in trazidos if not x.get("erro")])
-                r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
-                s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() "
-                               "WHERE tipo = 'TITULO' AND chave_omie = :c"), {"c": chave})
+            pipefy_cards._token()
+            andamento(0, len(por_card), f"Anexos: lendo {len(por_card)} card(s) do Pipefy em lote")
+            achados = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(list(por_card))}
+        except Exception as e:  # noqa: BLE001 — sem Pipefy, segue com a base do Análise
+            pipefy_ok = False
+            r["avisos"].append(f"Pipefy não lido nesta rodada ({e}) — os anexos vieram só da "
+                               "base do Análise de SPs; o card será lido na próxima.")
+        for k, (card, titulos) in enumerate(por_card.items(), start=1):
+            andamento(k, len(por_card), f"Anexos: SP {k} de {len(por_card)}")
+            try:
+                r["anexos_cards"] += 1
+                itens: list[tuple[str, str, str]] = []
+                links = do_analise.get(card) or {}
+                itens += [("anexo do Análise", "OUTRO", u) for u in links.get("anexos", [])]
+                itens += [("comprovante do Análise", "COMPROVANTE", u)
+                          for u in links.get("comprovantes", [])]
+                vistos = {u for _, _, u in itens}
+                itens += [x for x in pipefy_cards.anexos_do_card(achados.get(card) or {})
+                          if x[2] not in vistos]
+                for chave, titulo_id in titulos:
+                    with s.begin_nested():
+                        trazidos = pipefy_cards.guardar_anexos(s, itens, titulo_id, usuario,
+                                                               origem="Pipefy/Análise")
+                        _ligar_comprovante(s, titulo_id)
+                    r["anexos_arquivos"] += len([x for x in trazidos if not x.get("erro")])
+                    r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
+                    r["comprovantes_trazidos"] += len([x for x in trazidos if not x.get("erro")
+                                                       and x.get("categoria") == "COMPROVANTE"])
+                    falhou = any(x.get("erro") for x in trazidos)
+                    if pipefy_ok and not falhou:
+                        s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() "
+                                       "WHERE tipo = 'TITULO' AND chave_omie = :c"), {"c": chave})
+                    elif falhou:
+                        r["avisos"].append(f"SP {card}: "
+                                           + "; ".join(f"{x['arquivo']} — {x['erro']}"
+                                                       for x in trazidos if x.get("erro"))[:300])
+                s.commit()
+            except Exception as e:  # noqa: BLE001 — um card não derruba os outros
+                s.rollback()
+                logger.warning("Sincronia OMIE: anexos da SP %s falharam (%s)", card, e)
+                r["anexos_falhas"] += 1
+    _comprovantes_que_chegaram_depois(s, cfg, usuario, r)
+
+
+def _comprovantes_que_chegaram_depois(s: Session, cfg, usuario, r: dict[str, Any]) -> None:
+    """A SP que foi PAGA depois da primeira busca: o comprovante aparece na
+    base do Análise mais tarde. Toda rodada confere, pelo banco (sem Pipefy),
+    os pagamentos desta conta que ainda não têm comprovante."""
+    from app.apps.erp.core.importadores import pipefy_cards
+    if not _tem_base_do_analise(s):
+        return
+    linhas = s.execute(text("""
+        SELECT DISTINCT t.id, t.ref_pipefy
+          FROM sincronia_omie_vinculos v
+          JOIN titulos t ON t.id = v.erp_id
+          JOIN parcelas pa ON pa.titulo_id = t.id
+          JOIN pagamentos p ON p.parcela_id = pa.id
+         WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NOT NULL
+           AND t.ref_pipefy IS NOT NULL
+           AND p.comprovante_anexo_id IS NULL AND p.estorna_pagamento_id IS NULL
+         LIMIT :n"""), {"c": cfg["id"], "n": ANEXOS_POR_RODADA * 5}).all()
+    if not linhas:
+        return
+    links = _links_do_analise(s, [pipefy_cards.somente_digitos(str(c)) for _, c in linhas])
+    feitos = 0
+    for titulo_id, card in linhas:
+        if feitos >= ANEXOS_POR_RODADA:
+            break
+        comps = (links.get(pipefy_cards.somente_digitos(str(card))) or {}).get("comprovantes") or []
+        try:
+            with s.begin_nested():
+                if _ligar_comprovante(s, titulo_id) or not comps:
+                    continue
+                feitos += 1
+                trazidos = pipefy_cards.guardar_anexos(
+                    s, [("comprovante do Análise", "COMPROVANTE", u) for u in comps],
+                    titulo_id, usuario, origem="Pipefy/Análise")
+                _ligar_comprovante(s, titulo_id)
+            r["comprovantes_trazidos"] += len([x for x in trazidos if not x.get("erro")])
+            r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
             s.commit()
-        except Exception as e:
-            logger.warning("Sincronia OMIE: card %s do Pipefy falhou (%s)", card, e)
-            r["anexos_falhas"] += 1
+        except Exception as e:  # noqa: BLE001
+            s.rollback()
+            logger.warning("Sincronia OMIE: comprovante da SP %s falhou (%s)", card, e)
+    s.commit()
 
 
 # ---------------------------------------------------------------------------
