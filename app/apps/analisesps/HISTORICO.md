@@ -12369,6 +12369,8 @@ Dois pedidos do dono na mesma tarde, os dois na folha do 13º:
    a regra da pessoa não muda. Na folha do mês nada mudou (pedido "só no 13º").
 - Testes: `test_QUEM_SAI_NO_FIM_DO_PERIODO_ainda_nao_e_desligado_antes_disso`,
   `test_no_13o_quem_TEM_OBRA_DO_PONTO_tambem_pode_TROCAR_A_OBRA` e o da folha do mês.
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
 
 #### 18/12/2026 — 13º: a 2ª parcela passa a ler o ponto de DEZEMBRO
 
