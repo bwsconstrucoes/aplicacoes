@@ -12406,6 +12406,9 @@ semana e no banco cai na segunda (Bradesco).
   (JSON cru) para acertar a leitura. Previsões ficam de fora. Se a consulta
   paginar e só vier a primeira página, o saldo não fecha e a tela avisa.
   **Pendente: o primeiro uso real confirma o formato.**
+- **Publicado em 18/12/2026** (sem migração), junto com o botão do Excel. Suíte com
+  banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e
+  `neonize`), que falham igual na `main`.
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
