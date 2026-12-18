@@ -12348,6 +12348,26 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 18/12/2026 — 13º: a 2ª parcela passa a ler o ponto de DEZEMBRO
+
+O dono: *"uma pessoa que foi admitida no dia 3 de dezembro, hoje é 18, ele tem ponto
+em dezembro, mas não está entrando no rateio."*
+
+- **Era a regra, não o ponto:** as duas parcelas liam o ponto de 01/01 a **30/11**
+  (escolha minha de 25/11, "a confirmar", para as duas caírem nas obras na mesma
+  proporção). Quem entrou em dezembro ficava sem nenhum dia → "sem obra".
+- **Agora:** cada parcela lê de 01/01 ao **fim do mês dela** — a 1ª (novembro) até
+  30/11, como antes; a 2ª (dezembro) até 31/12, na prática até hoje (o ponto nunca é
+  lido depois de hoje). `folha_apropriacao.periodo_do_pagamento`.
+- **O que isso muda além do caso dele:** a 2ª parcela de todo mundo passa a contar
+  dezembro (mais um mês nos avos), então a proporção por obra da 2ª pode ficar um
+  pouco diferente da 1ª. Pagamento já gerado não muda (o fechamento é congelado).
+- **Novembro e dezembro vêm do ponto eletrônico** (base mista, corte 16/10) **só com a
+  chave "a folha lê o ponto eletrônico" ligada** (Ponto › Configuração › Geral).
+  Desligada, esses meses aparecem como "Sem ponto carregado" na tela do 13º.
+- Teste: `test_cada_parcela_le_o_ponto_de_JANEIRO_ao_fim_do_MES_DELA`; o teste da leitura
+  do ano guardado ajustado (a 2ª parcela lê os doze meses).
+
 #### 18/12/2026 — Conciliação: Banco × OMIE, e o Excel do extrato virou botão
 
 O dono, mandando o PDF que o OMIE gera ("Extrato de Sicredi LC"): *"uma tela que

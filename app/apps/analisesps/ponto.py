@@ -1692,7 +1692,7 @@ def dias_do_ano(ini, fim) -> dict:
 
 def dias_do_pagamento(ano: int, mes: int, tipo: str) -> dict:
     """Os dias que a apropriação de UM pagamento lê: o mês, na quinzena e no fim
-    de mês; o ano até novembro, no 13º. É a porta única — a tela, o fechamento e a
+    de mês; o ano até o fim do mês da parcela, no 13º. É a porta única — a tela, o fechamento e a
     complementar passam por aqui, e a conta não diverge entre elas."""
     from .folha_apropriacao import periodo_do_pagamento
     if tipo in ("decimo_1", "decimo_2"):
