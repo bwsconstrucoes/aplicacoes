@@ -258,7 +258,9 @@ def mcp():
                 "trabalha; e `pessoas_da_obra` para ratear algo entre obras "
                 "conforme onde o pessoal bateu ponto. Quando a resposta "
                 "trouxer `aviso_do_ponto`, diga isso a quem perguntou em vez "
-                "de supor a obra."),
+                "de supor a obra. E quando trouxer `aviso_de_corte`, a lista "
+                "está INCOMPLETA: diga isso e não use a contagem como se fosse "
+                "o total."),
         })
 
     if metodo == "ping":

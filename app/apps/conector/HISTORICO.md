@@ -42,6 +42,69 @@ se provou que o balcão subiu e que o `/erp` estava errado.
 
 ---
 
+## 18/12/2026 — a ligação com o Claude falhava, e eram DOIS defeitos no aperto de mão
+
+**O sintoma:** o conector ficava configurado, mas toda tentativa voltava erro —
+primeiro 502, depois "não consegui fazer a ligação". ⚑ **O erro NUNCA dizia que a
+chave foi recusada**, e foi essa pista que levou ao lugar certo: o problema não
+estava na tranca, estava no protocolo.
+
+**Causa 1 — o número errado no aviso de "estou pronto" (esta é a que derrubava).**
+O aperto de mão tem três passos: o cliente se apresenta (`initialize`), o balcão
+responde, e o cliente manda `notifications/initialized`. O balcão respondia **204**
+a esse aviso. A especificação manda **202 Accepted sem corpo**, e é um MUST —
+cliente rigoroso trata outro número como recusa e desiste **logo depois da
+apresentação**, que é exatamente onde a ligação morria.
+
+⚠️ **E havia um TESTE verde conferindo o 204.** Ele provava a coisa errada. Só
+apareceu quando se foi ler a especificação em vez de confiar no próprio código.
+**Teste escrito pela mesma cabeça que escreveu o defeito não acha o defeito** —
+protocolo de terceiro se confere na fonte dele.
+
+**Causa 2 — a versão do protocolo era ECOADA às cegas.** O balcão devolvia
+qualquer versão que o cliente pedisse, com a ideia de "nunca ficar para trás". É o
+contrário: devolver uma versão é **PROMETER falar aquela versão**. Agora há
+`VERSOES_ATENDIDAS`; fora da lista, devolve-se a que o balcão fala e o cliente
+decide se segue. Versão nova entra depois de alguém ler o que mudou.
+
+**Como se achou:** subindo o sistema aqui e refazendo o aperto de mão por HTTP com
+os cabeçalhos que o Claude manda. O dublê de teste não pega isso.
+
+### ⚑ TODA PUBLICAÇÃO DERRUBA O BALCÃO POR ~20 SEGUNDOS
+
+E quem publica são os doze chats, não só este. No Render o serviço fica 15 a 20 s
+sem responder enquanto sobe, e nessa janela o conector volta **502**. O serviço
+também se renova sozinho a cada 5.000 acessos, com o mesmo efeito.
+
+**Então: 502 no conector é para tentar de novo, não para investigar.** Só insistir
+depois de um minuto é defeito. O primeiro 502 de 17/12 foi exatamente isto — a
+publicação deste mesmo trabalho, na hora em que o dono testava.
+
+⚑ **Dá para melhorar** (fazer o Render só tirar a versão velha depois que a nova
+responde), mas é configuração do serviço, não código. Não foi mexido: é decisão
+dele.
+
+### Como conferir o balcão de dentro do chat
+
+Com o host liberado na rede (ver `CONTEXTO.md` §9, 18/12/2026):
+
+| O que bater | O que TEM de voltar |
+|---|---|
+| `POST /conector/mcp` sem chave | 401 `{"error": "não autorizado"}` |
+| `POST /conector/mcp` com chave errada | 401 igual |
+| `GET /` (raiz do serviço) | 200, e a lista de módulos **tem de citar `conector`** |
+| `POST /erp/conector/mcp` | 404 — o endereço certo não leva `/erp` |
+
+⚠️ **O que NÃO dá para saber de fora:** se a `CONECTOR_SECRET` está mesmo
+configurada no Render. Chave ausente e chave errada dão a MESMA resposta (401),
+de propósito. Para saber, é o painel do Render.
+
+⚑ **A lista de módulos da raiz virou marcador de versão**: ela só cita `conector`
+a partir de 18/12/2026, então ver `conector` ali prova que a versão nova subiu.
+(Até 18/12 o conector não estava na lista — esquecimento de quem criou a área.)
+
+---
+
 ## 17/12/2026 — o balcão nasceu
 
 **Pedido dele**, depois de explicar como trabalhava com o Pipefy espelhado em

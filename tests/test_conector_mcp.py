@@ -28,7 +28,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
-from app.apps.conector import web
+from app.apps.conector import consultas, web
 
 CHAVE = "chave-de-teste-nao-usar-em-producao"
 
@@ -380,3 +380,38 @@ def test_falha_na_consulta_nao_devolve_o_SQL_para_a_conversa(app_conector,
     assert r.get_json()["result"]["isError"] is True
     assert "colaboradores" not in texto and "FROM" not in texto
     assert "LINE" not in texto
+
+
+# ---------------------------------------------------------------------------
+# 4. O TETO DE LINHAS — cortar calado é entregar número errado
+# ---------------------------------------------------------------------------
+def test_lista_cortada_no_teto_avisa_que_cortou():
+    """⚠️ Defeito real, achado no primeiro uso de verdade em 18/12/2026: pedir
+    a lista de obras devolvia 50 linhas e `quantas: 50`, SEM dizer que havia
+    mais. Quem perguntasse "quantas obras ativas temos?" receberia 50 com cara
+    de resposta certa."""
+    cortadas, aviso = consultas._ate_o_teto([1, 2, 3], 2)
+    assert cortadas == [1, 2]
+    assert aviso and "MAIS" in aviso
+
+
+def test_lista_que_cabe_no_teto_nao_inventa_aviso():
+    cabem, aviso = consultas._ate_o_teto([1, 2], 2)
+    assert cabem == [1, 2] and aviso is None
+
+
+def test_busca_de_obra_no_teto_sai_com_aviso_de_corte(sessao_real, cenario):
+    """Com duas obras e teto de uma, a resposta diz que está cortada."""
+    d = consultas.buscar_obra(sessao_real, "CONEC", limite=1)
+    assert d["quantas"] == 1
+    assert d["aviso_de_corte"]
+
+
+def test_busca_de_obra_folgada_nao_traz_aviso(app_conector, cenario):
+    d = _ferramenta(app_conector, "consultar_obra", {"termo": "CONEC-01"})
+    assert d["quantas"] == 1 and d["aviso_de_corte"] is None
+
+
+def test_pessoas_da_obra_no_teto_sai_com_aviso_de_corte(sessao_real, cenario):
+    d = consultas.pessoas_da_obra(sessao_real, "CONEC-01", limite=1)
+    assert "aviso_de_corte" in d
