@@ -67,6 +67,26 @@ BATIDA_VALIDA = "m.status <> 'REJEITADA'"
 
 TETO_DE_LINHAS = 50
 
+
+def _ate_o_teto(linhas: list, limite: int) -> tuple[list, str | None]:
+    """Corta no teto e DIZ que cortou.
+
+    ⚠️ Esta função existe por um defeito real, achado em 18/12/2026 no primeiro
+    uso de verdade: pedir a lista de obras devolvia 50 linhas e `quantas: 50`,
+    calado — e a empresa tinha mais que isso. Quem perguntasse "quantas obras
+    ativas temos?" receberia 50 com cara de resposta certa. Número errado com
+    cara de certo é pior que resposta nenhuma, porque não dá para conferir.
+
+    Por isso a consulta pede uma linha A MAIS que o teto: se ela vier, é porque
+    há mais, e aí o aviso sai junto.
+    """
+    if len(linhas) > limite:
+        return list(linhas[:limite]), (
+            f"Há MAIS resultados do que estes {limite}. Esta lista está "
+            f"cortada, então não serve para contar nem para dizer 'são todos' "
+            f"— refine a busca para ver o que falta.")
+    return list(linhas), None
+
 # Sem período na pergunta, o ponto é olhado nos últimos 60 dias: o bastante
 # para a guia do mês e para a da competência anterior, sem varrer a tabela
 # inteira — que é grande e é de outra área.
@@ -137,7 +157,8 @@ def buscar_obra(s: Session, termo: str = "",
     """
     termo = (termo or "").strip()
     digitos = _digitos(termo)
-    onde, p = [], {"limite": max(1, min(limite, TETO_DE_LINHAS))}
+    teto = max(1, min(limite, TETO_DE_LINHAS))
+    onde, p = [], {"limite": teto + 1}
     if termo:
         pedacos = [
             f"{_SEM_ACENTO_SQL.format(col='o.codigo')} LIKE :termo",
@@ -163,8 +184,9 @@ def buscar_obra(s: Session, termo: str = "",
           {filtro}
          ORDER BY (o.status = 'ATIVA') DESC, o.codigo
          LIMIT :limite"""), p).mappings().all()
+    linhas, cortou = _ate_o_teto(list(linhas), teto)
     return {"obras": _linhas(linhas), "quantas": len(linhas),
-            "procurado": termo or "(todas)"}
+            "procurado": termo or "(todas)", "aviso_de_corte": cortou}
 
 
 # ===========================================================================
@@ -204,7 +226,8 @@ def buscar_colaborador(s: Session, termo: str = "", *, completo: bool = False,
     """
     termo = (termo or "").strip()
     digitos = _digitos(termo)
-    onde, p = [], {"limite": max(1, min(limite, TETO_DE_LINHAS))}
+    teto = max(1, min(limite, TETO_DE_LINHAS))
+    onde, p = [], {"limite": teto + 1}
     if termo:
         pedacos = [f"{_SEM_ACENTO_SQL.format(col='c.nome')} LIKE :termo"]
         p["termo"] = _como_termo(termo)
@@ -225,6 +248,7 @@ def buscar_colaborador(s: Session, termo: str = "", *, completo: bool = False,
           {filtro}
          ORDER BY (c.situacao = 'ATIVO') DESC, c.nome
          LIMIT :limite"""), p).mappings().all()
+    linhas, cortou = _ate_o_teto(list(linhas), teto)
     pessoas = _linhas(linhas)
 
     # A OBRA DO PONTO, para todas as pessoas achadas, numa consulta só.
@@ -239,7 +263,7 @@ def buscar_colaborador(s: Session, termo: str = "", *, completo: bool = False,
         else:
             pessoa["obra_do_ponto"] = ponto.get(pessoa["cpf"], [])
     return {"pessoas": pessoas, "quantas": len(pessoas),
-            "procurado": termo or "(todos)",
+            "procurado": termo or "(todos)", "aviso_de_corte": cortou,
             "periodo_do_ponto": _periodo(de, ate),
             "cadastro_completo": completo}
 
@@ -311,7 +335,8 @@ def pessoas_da_obra(s: Session, obra: str, *, de: Optional[date] = None,
                 "candidatas": [{"codigo": o["codigo"], "nome": o["nome"]}
                                for o in achadas]}
     alvo = achadas[0]
-    p = {"cod": alvo["codigo"], "limite": max(1, min(limite, TETO_DE_LINHAS))}
+    teto = max(1, min(limite, TETO_DE_LINHAS))
+    p = {"cod": alvo["codigo"], "limite": teto + 1}
 
     do_cadastro = s.execute(text("""
         SELECT c.nome, c.cpf, cg.nome AS cargo, c.situacao, c.admissao
@@ -339,14 +364,20 @@ def pessoas_da_obra(s: Session, obra: str, *, de: Optional[date] = None,
         de=de or (date.today() - timedelta(days=DIAS_PADRAO)),
         ate=ate or date.today(), limite=p["limite"])
 
+    cadastro_cortado, corte_cadastro = _ate_o_teto(list(do_cadastro), teto)
+    ponto_cortado, corte_ponto = _ate_o_teto(list(do_ponto or []), teto)
+    if do_ponto is None:
+        ponto_cortado, corte_ponto = [], None
+
     return {
         "obra": {"codigo": alvo["codigo"], "nome": alvo["nome"],
                  "cno": alvo["cno"], "status": alvo["status"]},
         "periodo_do_ponto": _periodo(de, ate),
-        "lotados_no_cadastro": _linhas(do_cadastro),
+        "lotados_no_cadastro": _linhas(cadastro_cortado),
         "bateram_ponto_na_obra": (None if do_ponto is None
-                                  else _linhas(do_ponto)),
+                                  else _linhas(ponto_cortado)),
         "aviso": (None if do_ponto is not None else
                   "Não consegui consultar as batidas (o módulo do ponto não "
                   "respondeu). A lista do cadastro acima continua valendo."),
+        "aviso_de_corte": corte_cadastro or corte_ponto,
     }
