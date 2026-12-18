@@ -573,7 +573,7 @@ def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,
     valor = _assinado(pg)
     if abs(falta) <= Decimal("0.01"):
         raise ErroValidacao(
-            "Esta linha do extrato já está inteiramente explicada. "
+            "Esta linha do extrato já está conciliada por inteiro. "
             "Atualize a tela; se o casamento anterior está errado, desfaça-o antes.")
     if (valor > 0) != (falta > 0):
         raise ErroValidacao("A linha é uma " + ("entrada" if falta > 0 else "saída")
