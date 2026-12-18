@@ -683,6 +683,28 @@ conferência do próprio sistema:**
   obra; antes o relatório olhava a situação do título e mostrava título pago
   pela metade como inteiramente em aberto.
 
+**Perguntas que o banco × ERP de 18/12/2026 tornou possíveis** (tela
+Conciliação › "Banco × ERP, lado a lado"):
+
+- O saldo da conta X no ERP bate com o do banco? Quanto é a diferença?
+  ⚠️ **Depende do SALDO INICIAL** — a comparação parte do saldo "no fim de um
+  dia" definido na tela (ou, sem ele, do que a sincronia com o OMIE gravou).
+  Sem saldo inicial, os dois partem de zero e só a DIFERENÇA vale.
+- Em que mês (ou dia) o banco e o ERP começaram a divergir?
+- O que o ERP baixou e o banco não mostrou? (só dentro do período que os
+  extratos cobrem — fora dele, quem falta é o extrato)
+- O que passou pelo banco e não tem nada no ERP?
+- Faltou importar extrato de algum período? (o "buraco de extrato")
+- O saldo que o banco declarou no arquivo bate com o que o extrato soma?
+  (não batendo, faltou linha na importação)
+- Quais linhas do extrato estão explicadas só EM PARTE, e quanto falta?
+- Esse Pix pagou quais títulos? Quanto foi de juros em cada um?
+  📌 Juros de pagamento agrupado são rateados pelo valor de cada título e
+  lançados como JUROS_ATRASO ligados à linha do extrato.
+- ❌ **Ainda não responde:** "quanto pagamos de juros por atraso, por credor"
+  só soma direito o que entrou pelo ERP; o que veio do OMIE não traz juros
+  separados.
+
 ### Quem vê o quê (perguntas que o recorte por obra tornou possíveis)
 
 Desde 12/09/2026 o padrão do ERP é **limitar a informação a quem está

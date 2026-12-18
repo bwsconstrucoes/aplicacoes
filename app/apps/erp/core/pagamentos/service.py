@@ -146,6 +146,26 @@ def registrar_pagamento(s: Session, *, parcela_id: int, conta_bancaria_id: int,
 # ---------------------------------------------------------------------------
 # Importação de extrato OFX
 # ---------------------------------------------------------------------------
+def _guardar_arquivo(s: Session, conteudo: bytes, conta_id: int, transacoes: int,
+                     novas: int, usuario: Optional[Usuario]) -> None:
+    """O período e o saldo declarado do arquivo (migração 153). Antes do botão
+    da atualização do banco a tabela não existe: aí só não guarda."""
+    from sqlalchemy import text
+    from app.apps.erp.core.pagamentos.ofx import resumo_do_arquivo
+    r = resumo_do_arquivo(conteudo)
+    try:
+        with s.begin_nested():
+            s.execute(text("""INSERT INTO extrato_arquivos
+                (conta_bancaria_id, inicio, fim, saldo_declarado, saldo_em, transacoes, novas,
+                 importado_por) VALUES (:c, :i, :f, :sd, :se, :t, :n, :u)"""),
+                {"c": conta_id, "i": r.get("inicio"), "f": r.get("fim"),
+                 "sd": r.get("saldo"), "se": r.get("saldo_em"), "t": transacoes,
+                 "n": novas, "u": usuario.id if usuario else None})
+    except Exception as e:  # noqa: BLE001 — sem a migração 153, segue sem guardar
+        import logging
+        logging.getLogger(__name__).info("Extrato: período/saldo não guardados (%s)", e)
+
+
 def importar_ofx(s: Session, conteudo: bytes, conta_bancaria_id: int,
                  usuario: Optional[Usuario] = None) -> dict[str, int]:
     conta = s.get(ContaBancaria, conta_bancaria_id)
@@ -167,6 +187,7 @@ def importar_ofx(s: Session, conteudo: bytes, conta_bancaria_id: int,
                       hash_linha=l.hash_linha))
         novos += 1
     s.flush()
+    _guardar_arquivo(s, conteudo, conta_bancaria_id, len(lancs), novos, usuario)
     registrar_evento(s, "extrato", conta_bancaria_id, "OFX_IMPORTADO",
                      {"transacoes_no_arquivo": len(lancs), "novas": novos,
                       "ja_existentes": len(lancs) - novos},
