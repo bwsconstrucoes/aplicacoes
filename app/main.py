@@ -115,7 +115,7 @@ def create_app():
                 "pdf_processor", "encurtador", "email_financeiro",
                 "sheets_sync", "atualizaspbotao", "validasp",
                 "chatbot", "baixabradesco", "sync_logs", "processarnovasp",
-                "emissao", "telegram", "erp",
+                "emissao", "telegram", "erp", "conector",
             ] + (["painel"] if painel_bp is not None else [])
               + (["analisesps"] if analisesps_bp is not None else [])
               + (["ponto"] if ponto_bp is not None else [])
