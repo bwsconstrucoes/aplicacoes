@@ -4803,7 +4803,7 @@ def api_solicitacoes():
                 m = r["magras"][tid]
                 for k in ("status_pgt", "agend", "autorizacao", "vence_hoje", "alerta_risco",
                           "sem_obra", "pix_sem_chave", "cadastro_incompleto", "boleto_invalido",
-                          "boleto_duplicado", "sem_nf", "em_aprovacao", "a_pagar"):
+                          "boleto_duplicado", "sem_nf", "em_aprovacao", "a_pagar", "risco"):
                     l[k] = m[k]
                 linhas.append(l)
     except ErroNaoEncontrado:
