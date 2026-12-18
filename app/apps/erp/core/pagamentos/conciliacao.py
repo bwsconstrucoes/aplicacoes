@@ -41,6 +41,11 @@ from app.apps.erp.db.models.financeiro import (
 
 logger = logging.getLogger(__name__)
 
+
+def _brl(v) -> str:
+    """R$ 1.234,56 — o valor do jeito que a pessoa lê."""
+    return "R$ " + f"{Decimal(str(v)):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
 JANELA_DIAS = 5
 CONFIANCA_AUTO = Decimal("0.70")
 _MAX_GRUPO_PERMUTACAO = 7        # acima disso, resolve por ordem de data
@@ -115,9 +120,22 @@ def _no_banco(pg: Pagamento) -> Decimal:
     return getattr(pg, "_no_banco", None) or Decimal(pg.valor_pago)
 
 
+def _assinado(pg: Pagamento) -> Decimal:
+    """O pagamento com o sinal do extrato: SAI (negativo) quando o título é a
+    pagar, ENTRA (positivo) quando é a receber. `_sinal` é posto por quem
+    carregou o título; sem ele, vale saída (o caso de sempre)."""
+    return Decimal(getattr(pg, "_sinal", -1)) * _no_banco(pg)
+
+
+def _marcar_sinal(pagamentos: list) -> None:
+    for pg in pagamentos:
+        t = pg.parcela.titulo if pg.parcela is not None else None
+        pg._sinal = 1 if t is not None and str(getattr(t.especie, "value", t.especie)) == "RECEBER" else -1
+
+
 def _custo(pg: Pagamento, ext: Extrato, credor: str) -> Optional[Decimal]:
     """Custo do par (quanto menor, melhor). None = par impossível."""
-    if abs(Decimal(ext.valor) + _no_banco(pg)) > Decimal("0.01"):
+    if abs(Decimal(ext.valor) - _assinado(pg)) > Decimal("0.01"):
         return None
     dias = abs((ext.data_lancamento - pg.data_pagamento).days)
     if dias > JANELA_DIAS:
@@ -198,12 +216,143 @@ def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
     return pares, False
 
 
+def _travar_contas(s: Session, conta_ids) -> None:
+    """Uma conciliação por CONTA de cada vez (18/12/2026, migração 153).
+
+    Desde que uma linha pode comprovar vários lançamentos, o banco não barra
+    mais duas pessoas enchendo a mesma linha ao mesmo tempo. A trava passa a
+    ser aqui: quem concilia a conta X espera quem já está conciliando X."""
+    ids = sorted({int(c) for c in conta_ids if c})
+    if not ids:
+        return
+    s.execute(select(ContaBancaria.id).where(ContaBancaria.id.in_(ids))
+              .order_by(ContaBancaria.id).with_for_update())
+
+
+def explicado_por_linha(s: Session, extrato_ids) -> dict[int, Decimal]:
+    """Quanto de cada linha do extrato já está explicado, COM O SINAL dela:
+    pagamentos conciliados (saída negativa, recebimento positivo) mais as
+    movimentações ligadas a ela (os juros de uma baixa entre elas)."""
+    from sqlalchemy import text
+    ids = [int(i) for i in extrato_ids]
+    saida: dict[int, Decimal] = {}
+    if not ids:
+        return saida
+    for eid, v in s.execute(text("""
+            SELECT c.extrato_id,
+                   sum(CASE WHEN t.especie::text = 'RECEBER' THEN p.valor_pago ELSE -p.valor_pago END)
+              FROM conciliacoes c
+              JOIN pagamentos p ON p.id = c.pagamento_id
+              JOIN parcelas pa ON pa.id = p.parcela_id
+              JOIN titulos t ON t.id = pa.titulo_id
+             WHERE c.desfeita_em IS NULL AND c.extrato_id = ANY(:ids)
+             GROUP BY c.extrato_id"""), {"ids": ids}).all():
+        saida[eid] = saida.get(eid, Decimal("0")) + Decimal(v or 0)
+    for eid, v in s.execute(text("""
+            SELECT extrato_saida_id, -sum(valor) FROM movimentacoes
+             WHERE extrato_saida_id = ANY(:ids) GROUP BY 1
+            UNION ALL
+            SELECT extrato_entrada_id, sum(valor) FROM movimentacoes
+             WHERE extrato_entrada_id = ANY(:ids) GROUP BY 1"""), {"ids": ids}).all():
+        saida[eid] = saida.get(eid, Decimal("0")) + Decimal(v or 0)
+    # Os juros de uma baixa por comprovante andam com o pagamento (mesmo anexo)
+    # e não apontam para a linha: sem isto, a linha ficaria "em parte" no valor
+    # exato dos juros que saíram junto.
+    for eid, v in s.execute(text("""
+            SELECT c.extrato_id, -sum(m.valor)
+              FROM conciliacoes c
+              JOIN pagamentos p ON p.id = c.pagamento_id
+              JOIN movimentacoes m ON m.comprovante_anexo_id = p.comprovante_anexo_id
+                                  AND m.tipo = 'JUROS_ATRASO' AND m.extrato_saida_id IS NULL
+             WHERE c.desfeita_em IS NULL AND c.extrato_id = ANY(:ids)
+               AND p.comprovante_anexo_id IS NOT NULL
+             GROUP BY 1"""), {"ids": ids}).all():
+        saida[eid] = saida.get(eid, Decimal("0")) + Decimal(v or 0)
+    return saida
+
+
+def falta_na_linha(s: Session, ex: Extrato) -> Decimal:
+    """O que ainda falta explicar na linha, com o sinal dela (zero = fechada)."""
+    return (Decimal(ex.valor) - explicado_por_linha(s, [ex.id]).get(ex.id, Decimal("0"))
+            ).quantize(Decimal("0.01"))
+
+
+def _movimentacoes_livres(s: Session, conta_ids: set, inicio: date, fim: date) -> list[dict]:
+    """Movimentações desta(s) conta(s) que ainda não apontam para a linha do
+    extrato do lado delas — as que a sincronia trouxe do OMIE (tarifa,
+    transferência, aporte) e as lançadas à mão. Os juros de uma baixa por
+    comprovante ficam de fora: eles andam junto com o pagamento."""
+    from app.apps.erp.db.models.financeiro import Movimentacao
+    saida = []
+    for m in s.scalars(select(Movimentacao).where(
+            Movimentacao.data_movimento.between(inicio, fim),
+            (Movimentacao.conta_origem_id.in_(conta_ids) & Movimentacao.extrato_saida_id.is_(None))
+            | (Movimentacao.conta_destino_id.in_(conta_ids) & Movimentacao.extrato_entrada_id.is_(None)))):
+        if m.tipo == "JUROS_ATRASO" and m.comprovante_anexo_id:
+            continue
+        if m.conta_origem_id in conta_ids and m.extrato_saida_id is None:
+            saida.append({"mov": m, "conta": m.conta_origem_id, "lado": "saida",
+                          "valor": -Decimal(m.valor), "data": m.data_movimento})
+        if m.conta_destino_id in conta_ids and m.extrato_entrada_id is None:
+            saida.append({"mov": m, "conta": m.conta_destino_id, "lado": "entrada",
+                          "valor": Decimal(m.valor), "data": m.data_movimento})
+    return saida
+
+
+def _ligar_movimentacao(item: dict, ex: Extrato) -> None:
+    if item["lado"] == "saida":
+        item["mov"].extrato_saida_id = ex.id
+    else:
+        item["mov"].extrato_entrada_id = ex.id
+
+
+# Pagamento AGRUPADO no extrato (18/12/2026): o credor pediu UM Pix pelos cinco
+# títulos, ou o OMIE baixou cinco títulos no mesmo dia que o banco mostra numa
+# linha só. Procura-se, entre o que sobrou, o conjunto cuja soma dá a linha.
+GRUPO_JANELA_DIAS = 1
+GRUPO_MAX_CANDIDATOS = 12
+
+
+def _subconjuntos_que_somam(valores: list[int], alvo: int, teto: int = 2) -> list[tuple]:
+    """Índices dos conjuntos (de 2 ou mais) cuja soma é `alvo` — em centavos.
+    Para quando acha `teto` soluções: mais que uma já é dúvida."""
+    from itertools import combinations
+    achados: list[tuple] = []
+    n = len(valores)
+    for k in range(2, n + 1):
+        for combo in combinations(range(n), k):
+            if sum(valores[i] for i in combo) == alvo:
+                achados.append(combo)
+                if len(achados) >= teto:
+                    return achados
+    return achados
+
+
 def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
                          usuario: Optional[Usuario] = None) -> dict[str, Any]:
-    """Casa pagamentos com o extrato. Só deixa em aberto o que é ambíguo ou o
-    que não tem contrapartida."""
+    """Casa o extrato com o que o ERP registrou. Só deixa em aberto o que é
+    ambíguo ou o que não tem contrapartida.
+
+    Três passadas, da mais segura para a menos:
+      1. pagamento × linha, um para um (atribuição ótima — vale para saída E
+         para recebimento de título a receber);
+      2. movimentação × linha, um para um (tarifa, transferência e aporte que
+         a sincronia trouxe do OMIE: assim o extrato não lança a tarifa de
+         novo — 18/12/2026);
+      3. VÁRIOS × uma linha: o conjunto de pagamentos/movimentações do mesmo
+         dia cuja soma dá a linha. Só casa sozinho quando há UM conjunto só."""
+    from app.apps.erp.db.models.financeiro import Movimentacao  # noqa: F401
     ja_pg = select(Conciliacao.pagamento_id).where(Conciliacao.desfeita_em.is_(None))
-    ja_ex = select(Conciliacao.extrato_id).where(Conciliacao.desfeita_em.is_(None))
+
+    stmt_ex = select(Extrato)
+    if conta_bancaria_id:
+        stmt_ex = stmt_ex.where(Extrato.conta_bancaria_id == conta_bancaria_id)
+    todos_ex = list(s.scalars(stmt_ex).all())
+    _travar_contas(s, {e.conta_bancaria_id for e in todos_ex})
+    explicado = explicado_por_linha(s, [e.id for e in todos_ex])
+    # Só a linha INTEIRAMENTE livre entra no automático: a que já tem uma parte
+    # ligada é obra de alguém e se completa à mão.
+    extratos = [e for e in todos_ex if e.id not in explicado]
 
     stmt_pg = (select(Pagamento).where(Pagamento.id.not_in(ja_pg),
                                        Pagamento.estorna_pagamento_id.is_(None))
@@ -212,56 +361,56 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
     if conta_bancaria_id:
         stmt_pg = stmt_pg.where(Pagamento.conta_bancaria_id == conta_bancaria_id)
     pagamentos = list(s.scalars(stmt_pg).all())
+    _marcar_sinal(pagamentos)
 
-    stmt_ex = select(Extrato).where(Extrato.id.not_in(ja_ex), Extrato.valor < 0)
-    if conta_bancaria_id:
-        stmt_ex = stmt_ex.where(Extrato.conta_bancaria_id == conta_bancaria_id)
-    extratos = list(s.scalars(stmt_ex).all())
-
-    credores = {p.id: p.parcela.titulo.fornecedor.razao_social for p in pagamentos}
+    credores = {p.id: (p.parcela.titulo.fornecedor.razao_social
+                       if p.parcela.titulo.fornecedor else "") for p in pagamentos}
     juros = _juros_das_baixas(s, pagamentos)
 
-    # agrupa por (conta, valor absoluto) — o casamento só acontece dentro do grupo
+    # 1. Um para um: agrupa por (conta, valor com sinal)
     grupos: dict[tuple[int, str], dict[str, list]] = {}
     for pg in pagamentos:
-        ch = (pg.conta_bancaria_id, f"{_no_banco(pg):.2f}")
+        ch = (pg.conta_bancaria_id, f"{_assinado(pg):.2f}")
         grupos.setdefault(ch, {"pg": [], "ex": []})["pg"].append(pg)
     for ex in extratos:
-        ch = (ex.conta_bancaria_id, f"{abs(Decimal(ex.valor)):.2f}")
+        ch = (ex.conta_bancaria_id, f"{Decimal(ex.valor):.2f}")
         grupos.setdefault(ch, {"pg": [], "ex": []})["ex"].append(ex)
 
     conciliados, ambiguos = 0, []
     extratos_usados: set[int] = set()
+    pagamentos_usados: set[int] = set()
+    em_duvida: set[int] = set()
+
+    def _pg_json(p):
+        return {"pagamento_id": p.id, "titulo": p.parcela.titulo.numero_sp,
+                "credor": credores.get(p.id, ""), "data": p.data_pagamento.isoformat()}
+
+    def _ex_json(e):
+        return {"extrato_id": e.id, "data": e.data_lancamento.isoformat(),
+                "historico": (e.historico or "")[:90], "nome": e.nome_contraparte}
+
     for (conta, valor), g in grupos.items():
         if not g["pg"] or not g["ex"]:
             continue
         pares, ambiguo = _resolver_grupo(g["pg"], g["ex"], credores)
         if ambiguo:
             ambiguos.append({
-                "valor": float(valor), "conta_bancaria_id": conta,
-                "pagamentos": [{"pagamento_id": p.id,
-                                "titulo": p.parcela.titulo.numero_sp,
-                                "credor": credores.get(p.id, ""),
-                                "data": p.data_pagamento.isoformat()} for p in g["pg"]],
-                "extratos": [{"extrato_id": e.id, "data": e.data_lancamento.isoformat(),
-                              "historico": (e.historico or "")[:90],
-                              "nome": e.nome_contraparte} for e in g["ex"]],
+                "valor": abs(float(valor)), "conta_bancaria_id": conta,
+                "pagamentos": [_pg_json(p) for p in g["pg"]],
+                "extratos": [_ex_json(e) for e in g["ex"]],
                 "motivo": "mesmo valor e datas equivalentes — o nome no extrato não "
                           "distingue os pagamentos"})
+            em_duvida.update(e.id for e in g["ex"])
+            pagamentos_usados.update(p.id for p in g["pg"])
             continue
         for pg, ex, conf in pares:
             if conf < CONFIANCA_AUTO:
                 ambiguos.append({
                     "valor": float(pg.valor_pago), "conta_bancaria_id": conta,
-                    "pagamentos": [{"pagamento_id": pg.id,
-                                    "titulo": pg.parcela.titulo.numero_sp,
-                                    "credor": credores.get(pg.id, ""),
-                                    "data": pg.data_pagamento.isoformat()}],
-                    "extratos": [{"extrato_id": ex.id,
-                                  "data": ex.data_lancamento.isoformat(),
-                                  "historico": (ex.historico or "")[:90],
-                                  "nome": ex.nome_contraparte}],
+                    "pagamentos": [_pg_json(pg)], "extratos": [_ex_json(ex)],
                     "motivo": f"confiança baixa ({conf}) — nome no extrato diverge do credor"})
+                em_duvida.add(ex.id)
+                pagamentos_usados.add(pg.id)
                 continue
             s.add(Conciliacao(
                 pagamento_id=pg.id, extrato_id=ex.id, metodo="AUTOMATICA",
@@ -269,16 +418,95 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             if pg.id in juros:
                 juros[pg.id].extrato_saida_id = ex.id
             extratos_usados.add(ex.id)
+            pagamentos_usados.add(pg.id)
             conciliados += 1
+
+    # 2. Movimentações, um para um
+    restantes = [e for e in extratos if e.id not in extratos_usados and e.id not in em_duvida]
+    movimentos = 0
+    movs: list[dict] = []
+    if restantes:
+        inicio = min(e.data_lancamento for e in restantes) - timedelta(days=JANELA_DIAS)
+        fim = max(e.data_lancamento for e in restantes) + timedelta(days=JANELA_DIAS)
+        movs = _movimentacoes_livres(s, {e.conta_bancaria_id for e in restantes}, inicio, fim)
+        usados_mov: set[int] = set()
+        for ex in sorted(restantes, key=lambda e: (e.data_lancamento, e.id)):
+            cands = [(abs((m["data"] - ex.data_lancamento).days), k) for k, m in enumerate(movs)
+                     if k not in usados_mov and m["conta"] == ex.conta_bancaria_id
+                     and abs(m["valor"] - Decimal(ex.valor)) <= Decimal("0.01")
+                     and abs((m["data"] - ex.data_lancamento).days) <= 3]
+            if not cands:
+                continue
+            k = min(cands)[1]
+            _ligar_movimentacao(movs[k], ex)
+            usados_mov.add(k)
+            extratos_usados.add(ex.id)
+            movimentos += 1
+        movs = [m for k, m in enumerate(movs) if k not in usados_mov]
+
+    # 3. Vários lançamentos numa linha só
+    agrupados = 0
+    restantes = [e for e in extratos if e.id not in extratos_usados and e.id not in em_duvida]
+    livres_pg = [p for p in pagamentos if p.id not in pagamentos_usados]
+    itens = ([{"tipo": "pg", "obj": p, "conta": p.conta_bancaria_id, "valor": _assinado(p),
+               "data": p.data_pagamento, "credor": _normalizar(credores.get(p.id, ""))}
+              for p in livres_pg]
+             + [{"tipo": "mov", "obj": m, "conta": m["conta"], "valor": m["valor"],
+                 "data": m["data"], "credor": ""} for m in movs])
+    usados_itens: set[int] = set()
+    for ex in sorted(restantes, key=lambda e: (e.data_lancamento, e.id)):
+        valor_ex = Decimal(ex.valor)
+        cands = [k for k, it in enumerate(itens)
+                 if k not in usados_itens and it["conta"] == ex.conta_bancaria_id
+                 and (it["valor"] > 0) == (valor_ex > 0)
+                 and abs(it["valor"]) < abs(valor_ex)
+                 and abs((it["data"] - ex.data_lancamento).days) <= GRUPO_JANELA_DIAS]
+        if len(cands) < 2:
+            continue
+        cands.sort(key=lambda k: abs((itens[k]["data"] - ex.data_lancamento).days))
+        cands = cands[:GRUPO_MAX_CANDIDATOS]
+        cent = [int((itens[k]["valor"] * 100).to_integral_value()) for k in cands]
+        alvo = int((valor_ex * 100).to_integral_value())
+        solucoes = _subconjuntos_que_somam(cent, alvo)
+        if not solucoes:
+            continue
+        if len(solucoes) > 1:
+            # Dúvida: um conjunto do MESMO credor desempata (é o caso dos cinco
+            # títulos de um fornecedor só); senão, vai para a pessoa decidir.
+            mesmo = [c for c in solucoes if len({itens[cands[i]]["credor"] for i in c}) == 1
+                     and itens[cands[c[0]]]["credor"]]
+            if len(mesmo) != 1:
+                ambiguos.append({
+                    "valor": abs(float(valor_ex)), "conta_bancaria_id": ex.conta_bancaria_id,
+                    "pagamentos": [_pg_json(itens[k]["obj"]) for k in cands if itens[k]["tipo"] == "pg"],
+                    "extratos": [_ex_json(ex)],
+                    "motivo": "a soma de vários lançamentos do dia bate com esta linha "
+                              "de mais de um jeito — escolha na linha (Resolver)"})
+                em_duvida.add(ex.id)
+                continue
+            solucoes = mesmo
+        for i in solucoes[0]:
+            it = itens[cands[i]]
+            usados_itens.add(cands[i])
+            if it["tipo"] == "pg":
+                s.add(Conciliacao(pagamento_id=it["obj"].id, extrato_id=ex.id,
+                                  metodo="AUTOMATICA_GRUPO", confianca=Decimal("0.800"),
+                                  conciliado_por=(usuario.id if usuario else None)))
+                if it["obj"].id in juros:
+                    juros[it["obj"].id].extrato_saida_id = ex.id
+            else:
+                _ligar_movimentacao(it["obj"], ex)
+        extratos_usados.add(ex.id)
+        agrupados += 1
     s.flush()
 
-    # sobras: o que saiu do banco e não casou com nenhum pagamento
+    # sobras: o que passou pelo banco e não casou com nada do ERP
     sobras = []
     for ex in extratos:
-        if ex.id in extratos_usados:
+        if ex.id in extratos_usados or ex.id in em_duvida:
             continue
-        if any(ex.id == e["extrato_id"] for a in ambiguos for e in a["extratos"]):
-            continue
+        if Decimal(ex.valor) > 0:
+            continue          # entradas soltas têm lista própria
         tipo = classificar_extrato(ex.historico or "", ex.nome_contraparte or "")
         sobras.append({
             "extrato_id": ex.id, "data": ex.data_lancamento.isoformat(),
@@ -286,11 +514,13 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             "nome": ex.nome_contraparte, "classificacao": tipo,
             "sugestao": _sugestao(tipo)})
 
-    if conciliados:
+    if conciliados or movimentos or agrupados:
         registrar_evento(s, "conciliacao", 0, "AUTOMATICA", {
-            "conciliados": conciliados, "ambiguos": len(ambiguos),
+            "conciliados": conciliados, "movimentacoes": movimentos,
+            "agrupados": agrupados, "ambiguos": len(ambiguos),
             "sobras": len(sobras)}, usuario.id if usuario else None)
-    return {"conciliados": conciliados, "ambiguos": ambiguos, "sobras": sobras,
+    return {"conciliados": conciliados, "movimentacoes": movimentos,
+            "agrupados": agrupados, "ambiguos": ambiguos, "sobras": sobras,
             "pagamentos_analisados": len(pagamentos), "extratos_analisados": len(extratos)}
 
 
@@ -311,15 +541,14 @@ def _sugestao(tipo: Optional[str]) -> str:
 
 def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,
                      usuario: Usuario, observacao: str = "") -> Conciliacao:
-    pg = s.get(Pagamento, pagamento_id)
+    """Liga UM pagamento a uma linha. Desde 18/12/2026 a linha pode receber
+    vários (pagamento agrupado): o pagamento só precisa CABER no que falta
+    nela. Quando ele é a linha inteira, é o casamento de sempre."""
+    pg = s.get(Pagamento, pagamento_id, options=[
+        selectinload(Pagamento.parcela).selectinload(Parcela.titulo)])
     ex = s.get(Extrato, extrato_id)
     if pg is None or ex is None:
         raise ErroValidacao("Pagamento ou lançamento do extrato inexistente.")
-    juros = _juros_das_baixas(s, [pg])
-    if abs(Decimal(ex.valor) + _no_banco(pg)) > Decimal("0.01"):
-        raise ErroValidacao(
-            f"Valores não conferem: extrato R$ {abs(Decimal(ex.valor))} × "
-            f"pagamento R$ {_no_banco(pg)}. Ajuste o título antes de conciliar.")
 
     # A linha do banco X só comprova pagamento SAÍDO do banco X. A tela já só
     # oferece candidatos da mesma conta, mas a regra tem de estar aqui — quem
@@ -329,22 +558,30 @@ def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,
             "A linha do extrato é de outra conta bancária, não da conta de onde "
             "este pagamento saiu. Conciliação entre contas diferentes não prova "
             "nada — confira a conta antes de casar.")
+    _travar_contas(s, [ex.conta_bancaria_id])
+    juros = _juros_das_baixas(s, [pg])
+    _marcar_sinal([pg])
 
-    # Já casados: dizer o que aconteceu, em vez de deixar o banco recusar com
-    # texto de programador na tela.
-    ja_ex = s.scalar(select(Conciliacao.id).where(
-        Conciliacao.extrato_id == ex.id, Conciliacao.desfeita_em.is_(None)))
-    if ja_ex:
-        raise ErroValidacao(
-            "Esta linha do extrato já está conciliada com um pagamento. "
-            "Atualize a tela; se o casamento anterior está errado, desfaça a "
-            "baixa do título antes de conciliar de novo.")
     ja_pg = s.scalar(select(Conciliacao.id).where(
         Conciliacao.pagamento_id == pg.id, Conciliacao.desfeita_em.is_(None)))
     if ja_pg:
         raise ErroValidacao(
             "Este pagamento já está conciliado com uma linha do extrato. "
             "Atualize a tela para ver o casamento que já existe.")
+
+    falta = falta_na_linha(s, ex)
+    valor = _assinado(pg)
+    if abs(falta) <= Decimal("0.01"):
+        raise ErroValidacao(
+            "Esta linha do extrato já está conciliada por inteiro. "
+            "Atualize a tela; se o casamento anterior está errado, desfaça-o antes.")
+    if (valor > 0) != (falta > 0):
+        raise ErroValidacao("A linha é uma " + ("entrada" if falta > 0 else "saída")
+                            + " e este lançamento é o contrário — não se casam.")
+    if abs(valor) > abs(falta) + Decimal("0.01"):
+        raise ErroValidacao(
+            f"Não cabe: falta explicar {_brl(abs(falta))} nesta linha e o pagamento é de "
+            f"{_brl(abs(valor))}. Ajuste o título antes de conciliar.")
 
     c = Conciliacao(pagamento_id=pg.id, extrato_id=ex.id, metodo="MANUAL",
                     conciliado_por=usuario.id)
@@ -354,6 +591,7 @@ def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,
     s.flush()
     registrar_evento(s, "conciliacao", c.id, "MANUAL",
                      {"pagamento_id": pg.id, "extrato_id": ex.id,
+                      "falta_depois": str(abs(falta - valor)),
                       "observacao": observacao}, usuario.id)
     return c
 
@@ -371,7 +609,9 @@ def painel(s: Session, conta_bancaria_id: Optional[int] = None) -> dict[str, Any
     pagamentos = list(s.scalars(q_pg).all())
     extratos = list(s.scalars(q_ex).all())
     ids_pg = set(s.scalars(ja_pg).all())
-    ids_ex = set(s.scalars(ja_ex).all())
+    explicado = explicado_por_linha(s, [e.id for e in extratos])
+    ids_ex = {e.id for e in extratos
+              if abs(Decimal(e.valor) - explicado.get(e.id, Decimal("0"))) <= Decimal("0.01")}
 
     return {
         "pagamentos_total": len(pagamentos),
@@ -391,7 +631,12 @@ def painel(s: Session, conta_bancaria_id: Optional[int] = None) -> dict[str, Any
 def extrato_detalhado(s: Session, conta_bancaria_id: Optional[int] = None,
                       situacao: str = "todos", limite: int = 800) -> list[dict[str, Any]]:
     """O extrato linha a linha com a situação de cada lançamento — é o que a
-    tela de conciliação mostra: conciliado, pendente ou sem título."""
+    tela de conciliação mostra: conciliado, movimentação, PARCIAL (parte da
+    linha explicada, parte não) ou sem título.
+
+    Cada linha traz as suas PARTES (18/12/2026): uma linha pode comprovar
+    vários pagamentos (os cinco títulos pagos num Pix só) ou se dividir entre
+    recebimento e movimentação (a entrada de um milhão)."""
     from app.apps.erp.db.models.financeiro import Movimentacao
 
     q = select(Extrato).order_by(Extrato.data_lancamento.desc(), Extrato.id.desc())
@@ -402,44 +647,74 @@ def extrato_detalhado(s: Session, conta_bancaria_id: Optional[int] = None,
         return []
 
     ids = [e.id for e in extratos]
-    concs = {c.extrato_id: c for c in s.scalars(
-        select(Conciliacao).where(Conciliacao.extrato_id.in_(ids),
-                                  Conciliacao.desfeita_em.is_(None))).all()}
+    concs: dict[int, list] = {}
+    for c in s.scalars(select(Conciliacao).where(Conciliacao.extrato_id.in_(ids),
+                                                 Conciliacao.desfeita_em.is_(None))).all():
+        concs.setdefault(c.extrato_id, []).append(c)
     pagamentos = {p.id: p for p in s.scalars(
-        select(Pagamento).where(Pagamento.id.in_([c.pagamento_id for c in concs.values()] or [0]))
+        select(Pagamento).where(Pagamento.id.in_(
+            [c.pagamento_id for cs in concs.values() for c in cs] or [0]))
         .options(selectinload(Pagamento.parcela).selectinload(Parcela.titulo)
                  .selectinload(Titulo.fornecedor))).all()}
-    movs = s.scalars(select(Movimentacao).where(
-        Movimentacao.extrato_saida_id.in_(ids) | Movimentacao.extrato_entrada_id.in_(ids))).all()
-    mov_por_extrato: dict[int, Any] = {}
-    for m in movs:
-        for eid in (m.extrato_saida_id, m.extrato_entrada_id):
-            if eid:
-                mov_por_extrato[eid] = m
+    movs_por_extrato: dict[int, list] = {}
+    for m in s.scalars(select(Movimentacao).where(
+            Movimentacao.extrato_saida_id.in_(ids) | Movimentacao.extrato_entrada_id.in_(ids))).all():
+        if m.extrato_saida_id in ids:
+            movs_por_extrato.setdefault(m.extrato_saida_id, []).append((m, -Decimal(m.valor)))
+        if m.extrato_entrada_id in ids:
+            movs_por_extrato.setdefault(m.extrato_entrada_id, []).append((m, Decimal(m.valor)))
     contas = {c.id: c.descricao for c in s.scalars(select(ContaBancaria)).all()}
+    # juros da baixa por comprovante: saem na mesma linha do pagamento
+    juros = {pid: m for pid, m in _juros_das_baixas(s, list(pagamentos.values())).items()
+             if m.extrato_saida_id is None}
 
     linhas = []
     for e in extratos:
-        c = concs.get(e.id)
-        mov = mov_por_extrato.get(e.id)
-        if c is not None:
+        partes, explicado = [], Decimal("0")
+        for c in concs.get(e.id, []):
             pg = pagamentos.get(c.pagamento_id)
             t = pg.parcela.titulo if pg else None
-            estado, detalhe = "CONCILIADO", {
-                "titulo": t.numero_sp if t else None,
-                "titulo_id": t.id if t else None,
-                "credor": t.fornecedor.razao_social if t else None,
-                "metodo": c.metodo, "confianca": float(c.confianca or 0) or None,
-            }
-        elif mov is not None:
-            estado, detalhe = "MOVIMENTACAO", {
-                "movimentacao_id": mov.id, "tipo": mov.tipo,
-                "descricao": mov.descricao}
-        else:
-            estado, detalhe = "SEM_TITULO", {
-                "classificacao": classificar_extrato(e.historico or "", e.nome_contraparte or ""),
-            }
+            receber = t is not None and str(getattr(t.especie, "value", t.especie)) == "RECEBER"
+            v = Decimal(pg.valor_pago) if pg else Decimal("0")
+            if pg and pg.id in juros:
+                v += Decimal(juros[pg.id].valor)
+            v = v if receber else -v
+            explicado += v
+            partes.append({"tipo": "PAGAMENTO", "conciliacao_id": c.id,
+                           "pagamento_id": c.pagamento_id, "valor": float(v),
+                           "titulo": t.numero_sp if t else None,
+                           "titulo_id": t.id if t else None,
+                           "credor": (t.fornecedor.razao_social if t and t.fornecedor else None),
+                           "metodo": c.metodo,
+                           "confianca": float(c.confianca or 0) or None})
+        for m, v in movs_por_extrato.get(e.id, []):
+            explicado += v
+            partes.append({"tipo": "MOVIMENTACAO", "movimentacao_id": m.id, "valor": float(v),
+                           "mov_tipo": m.tipo, "descricao": m.descricao})
+        falta = (Decimal(e.valor) - explicado).quantize(Decimal("0.01"))
+        so_pg = [p for p in partes if p["tipo"] == "PAGAMENTO"]
+        if not partes:
+            estado = "SEM_TITULO"
+            detalhe = {"classificacao": classificar_extrato(e.historico or "",
+                                                            e.nome_contraparte or "")}
             detalhe["sugestao"] = _sugestao(detalhe["classificacao"])
+        elif abs(falta) > Decimal("0.01"):
+            estado, detalhe = "PARCIAL", {}
+        elif so_pg:
+            estado = "CONCILIADO"
+            p0 = so_pg[0]
+            detalhe = {"titulo": p0["titulo"] if len(so_pg) == 1 else f"{len(so_pg)} títulos",
+                       "titulo_id": p0["titulo_id"] if len(so_pg) == 1 else None,
+                       "credor": p0["credor"], "metodo": p0["metodo"],
+                       "confianca": p0["confianca"]}
+        else:
+            m0 = partes[0]
+            estado = "MOVIMENTACAO"
+            detalhe = {"movimentacao_id": m0["movimentacao_id"], "tipo": m0["mov_tipo"],
+                       "descricao": m0["descricao"] if len(partes) == 1
+                       else f"{len(partes)} movimentações"}
+        detalhe["partes"] = partes
+        detalhe["falta"] = float(falta)
         if situacao != "todos" and situacao.upper() != estado:
             continue
         linhas.append({
@@ -461,7 +736,7 @@ def candidatos_para_extrato(s: Session, extrato_id: int,
     if e is None:
         raise ErroValidacao("Lançamento do extrato não encontrado.")
     ja = select(Conciliacao.pagamento_id).where(Conciliacao.desfeita_em.is_(None))
-    alvo = abs(Decimal(e.valor))
+    alvo = abs(falta_na_linha(s, e))
     inicio = e.data_lancamento - timedelta(days=janela_dias)
     fim = e.data_lancamento + timedelta(days=janela_dias)
     pgs = s.scalars(select(Pagamento).where(
@@ -471,18 +746,24 @@ def candidatos_para_extrato(s: Session, extrato_id: int,
         .options(selectinload(Pagamento.parcela).selectinload(Parcela.titulo)
                  .selectinload(Titulo.fornecedor))).all()
     _juros_das_baixas(s, list(pgs))
+    _marcar_sinal(list(pgs))
     saida = []
     for pg in pgs:
         t = pg.parcela.titulo
+        if (_assinado(pg) > 0) != (Decimal(e.valor) > 0):
+            continue                   # entrada com entrada, saída com saída
         dif = (_no_banco(pg) - alvo).quantize(Decimal("0.01"))
         saida.append({
             "pagamento_id": pg.id, "titulo": t.numero_sp,
-            "credor": t.fornecedor.razao_social, "descricao": t.descricao,
+            "credor": t.fornecedor.razao_social if t.fornecedor else "", "descricao": t.descricao,
             "valor": float(pg.valor_pago), "data": pg.data_pagamento.isoformat(),
             "diferenca": float(dif), "valor_confere": abs(dif) <= Decimal("0.01"),
+            "cabe": _no_banco(pg) <= alvo + Decimal("0.01"),
+            "no_banco": float(_no_banco(pg)),
             "dias": abs((pg.data_pagamento - e.data_lancamento).days),
             "semelhanca_nome": round(
-                _semelhanca_nome(e.nome_contraparte, t.fornecedor.razao_social), 2),
+                _semelhanca_nome(e.nome_contraparte,
+                                 t.fornecedor.razao_social if t.fornecedor else ""), 2),
         })
     saida.sort(key=lambda x: (not x["valor_confere"], x["dias"], -x["semelhanca_nome"]))
     return saida

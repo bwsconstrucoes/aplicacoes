@@ -37,6 +37,53 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 18/12/2026 (tarde) — UMA LINHA DO EXTRATO, VÁRIOS LANÇAMENTOS; BANCO × ERP LADO A LADO
+
+**O pedido dele:** jogar os extratos para conciliar o que a sincronia trouxe do OMIE, "para ficar
+100%"; uma **tela comparativa** ("interessante visualmente"); pescar o que prestar da conciliação do
+Análise de SPs; uma **entrada de 1 milhão** que é 750 mil de receita de obra + 250 mil de outra coisa
+("no OMIE não tem como resolver isso"); e **cinco títulos atrasados pagos num Pix só**, com os juros
+"distribuídos proporcionalmente a cada um". Pergunta dele: *"Isso já é possível?"* — **não era**: um
+índice único no banco (migração 031) dizia "uma linha do extrato = um pagamento".
+
+**O que mudou:**
+
+- **Migração 153** (`153_conciliacao_varios_por_linha.sql`): tira o índice único da linha (fica um
+  índice comum), cria `extrato_arquivos` (período, saldo declarado de cada OFX importado) e
+  `conciliacao_saldo_inicial`. ⚠️ **Precisa do botão "Aplicar atualizações do banco" na hora da
+  junção.** Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
+- **A regra nova de "linha explicada":** a soma, com sinal, de tudo ligado a ela (pagamentos,
+  recebimentos, movimentações, juros da baixa por comprovante) tem de dar o valor da linha. Falta
+  alguma coisa → estado **"Em parte"**, com o que falta. Quem segura duas pessoas ligando a mesma
+  linha ao mesmo tempo passou a ser a **trava da conta** (`_travar_contas`), não mais o índice.
+- **Resolver ganhou três saídas:** vincular VÁRIOS pagamentos já baixados (soma corrente na tela);
+  **pagar vários títulos com esta linha** (prévia com os juros rateados por título; linha menor que
+  a soma é recusada — desconto não se presume; juros acima de 10% dão alerta); **dividir a linha**
+  (recebimento de título a receber + movimentação; só grava se fechar ao centavo, senão nada fica).
+- **O automático ganhou dois passes:** liga movimentação já lançada (tarifa espelhada do OMIE) à
+  linha igual em até 3 dias — **sem isso a tarifa ia ser lançada duas vezes** (uma pela sincronia,
+  outra pelo lançamento automático do extrato); e casa **uma linha com um grupo** de pagamentos do
+  mesmo dia (±1) que somam exatamente o valor (até 12 candidatos; duas combinações possíveis =
+  vai para "precisa da sua decisão", nunca chuta).
+- **Banco × ERP, lado a lado** (botão no topo da Conciliação): saldo inicial, saldo pelo banco (e o
+  conciliado), saldo pelo ERP, a diferença, o saldo que o banco DECLAROU no arquivo × o que o
+  extrato soma, o **buraco de extrato**, tabela por mês/dia (clique abre os dois lados do período,
+  com "Resolver" na linha sem par) e a lista **"Baixado no ERP e não visto no banco"**.
+- **Pescado do Análise de SPs:** saldo inicial "no fim de um dia", saldo conciliado ao lado do total,
+  o buraco de extrato. **Não trouxe:** a conciliação por planilha e o "desfazer importação" (o ERP
+  já ignora linha repetida pelo identificador do banco; desfazer importação fica para quando ele
+  pedir).
+
+**Custo:** só leitura do banco do ERP — três consultas por conta no comparativo, uma por período no
+detalhe. Nenhuma ida à internet. O automático lê o que já lia, mais as movimentações da janela.
+
+**O que ficou para ele decidir:** não existe tipo de movimentação "entrada não contabilizada". Os
+250 mil do exemplo hoje entram como Aporte recebido, Empréstimo captado ou Recebimento indevido —
+falta ele dizer o que aquilo é, para criar o tipo certo (com a conta do plano dele).
+
+**Arquivos compartilhados tocados:** `routes.py` (5 rotas novas de conciliação), migração 153,
+`tests/test_concorrencia.py` (o teste da 031 agora espera o índice comum).
+
 ### 18/12/2026 — A SINCRONIA NÃO TRAZIA OS ANEXOS; O COMPROVANTE NÃO VINHA; ANEXO ABRE NA JANELA
 
 **O pedido dele:** *"a sincronização não tá trazendo os anexos do Pipefy. Vê por que e confirma como
