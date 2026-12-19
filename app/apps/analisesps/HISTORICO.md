@@ -12,6 +12,18 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 18/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) PDF do grupo de comprovantes do WhatsApp entra nesta aba
+
+O grupo de WhatsApp ligado à "Baixa Bradesco" (ponte da Mensageria) agora põe o
+PDF na fila desta tela, pelo mesmo `comprovantes.guardar` + `tarefas.disparar`
+do arraste. O envio aparece com "quem" = `WhatsApp · <grupo> · <quem mandou>`.
+Pedido do dono: *"seria interessante que o que enviarmos via grupo aparecer na
+aba comprovantes, pq lá temos gestão sobre o comprovante e tem histórico."* O
+resultado também é respondido no grupo: o carteiro lê `itens_do_lote` quando o
+envio termina. **Nenhum código deste módulo mudou**, só ganhou um chamador. O
+teste com banco está em `test_analisesps_banco.py`. Detalhe em
+`mensageria/HISTORICO.md`, 18/12/2026, tarde.
+
 ## 09/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) o aviso de pagamento a quem pediu a SP vai LIGADO
 
 A tela de Comprovantes mandava a baixa com `enviar_whatsapp: False` desde
@@ -12347,6 +12359,129 @@ somente Solicitações de uma conta especifica"*.
   "Unificar SPs", gravar só o que mudou (SPs e planilhas de apoio), a busca uma vez por
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+#### 18/12/2026 — 13º: quem sai em 31/12 não é "desligado" no dia 18, e "trocar obra…" na linha
+
+Dois pedidos do dono na mesma tarde, os dois na folha do 13º:
+
+1. *"Ficaram muitas pessoas consideradas desligadas, sendo que o cara só está saindo
+   no dia 31 de dezembro (…) ele não está desligado ainda, que hoje são 18."* Efeito
+   colateral da leva de dezembro (abaixo): a pergunta "já saiu?" era feita no FIM DO
+   PERÍODO, que passou a ser 31/12. Agora é feita no fim do período **ou hoje, o que
+   vier antes** (`folha_gestao.data_da_situacao`). Pagamento depois do período (a
+   quinzena de 1 a 15 paga no dia 20) segue igual. Quem sai em 31/12 aparece "em
+   desligamento", não "desligado".
+2. *"Tem uns que tá a obra do ponto, mas eu preciso alterar a obra de pagamento. E aqui
+   não tem opção (…) São pessoas que têm regra de rateio, algumas, outras não. (…)
+   especificamente para o 13º."* O "outra obra…" só aparecia para quem NÃO tinha
+   obra; quem tinha dependia do "ajustar" miúdo ao lado do nome. Agora, **na folha do
+   13º**, toda linha com obra tem **"trocar obra…"** (a mesma janela de escolha) e,
+   depois de trocada, **"desfazer a troca"**. É o ajuste de mão de sempre: vence o
+   ponto e a regra de rateio, e vale só para ESTE pagamento (competência + tipo + CPF) —
+   a regra da pessoa não muda. Na folha do mês nada mudou (pedido "só no 13º").
+- Testes: `test_QUEM_SAI_NO_FIM_DO_PERIODO_ainda_nao_e_desligado_antes_disso`,
+  `test_no_13o_quem_TEM_OBRA_DO_PONTO_tambem_pode_TROCAR_A_OBRA` e o da folha do mês.
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
+#### 18/12/2026 — 13º: a 2ª parcela passa a ler o ponto de DEZEMBRO
+
+O dono: *"uma pessoa que foi admitida no dia 3 de dezembro, hoje é 18, ele tem ponto
+em dezembro, mas não está entrando no rateio."*
+
+- **Era a regra, não o ponto:** as duas parcelas liam o ponto de 01/01 a **30/11**
+  (escolha minha de 25/11, "a confirmar", para as duas caírem nas obras na mesma
+  proporção). Quem entrou em dezembro ficava sem nenhum dia → "sem obra".
+- **Agora:** cada parcela lê de 01/01 ao **fim do mês dela** — a 1ª (novembro) até
+  30/11, como antes; a 2ª (dezembro) até 31/12, na prática até hoje (o ponto nunca é
+  lido depois de hoje). `folha_apropriacao.periodo_do_pagamento`.
+- **O que isso muda além do caso dele:** a 2ª parcela de todo mundo passa a contar
+  dezembro (mais um mês nos avos), então a proporção por obra da 2ª pode ficar um
+  pouco diferente da 1ª. Pagamento já gerado não muda (o fechamento é congelado).
+- **Novembro e dezembro vêm do ponto eletrônico** (base mista, corte 16/10) **só com a
+  chave "a folha lê o ponto eletrônico" ligada** (Ponto › Configuração › Geral).
+  Desligada, esses meses aparecem como "Sem ponto carregado" na tela do 13º.
+- Teste: `test_cada_parcela_le_o_ponto_de_JANEIRO_ao_fim_do_MES_DELA`; o teste da leitura
+  do ano guardado ajustado (a 2ª parcela lê os doze meses).
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
+#### 18/12/2026 — Conciliação: Banco × OMIE, e o Excel do extrato virou botão
+
+O dono, mandando o PDF que o OMIE gera ("Extrato de Sicredi LC"): *"uma tela que
+compare um ao lado do outro pra casar as informações. Assim fica fácil de saber o
+que está faltando ou o que está errado. O sistema precisa identificar sozinho e
+casar os lançamentos."* Mais dois casos da prática: um no banco que é a soma de
+dois ou três no OMIE no mesmo dia, e o pagamento que no OMIE está no fim de
+semana e no banco cai na segunda (Bradesco).
+
+- **A exportação em Excel já existia** desde 14/10 (mesma conta, mesmo filtro,
+  todas as páginas), mas era um link miúdo no fim da linha "N linhas neste
+  recorte" — ele perguntou se existia. Virou botão "Exportar Excel" / "PDF" no
+  cabeçalho do cartão do extrato. Nenhum arquivo novo.
+- **Tela nova "Comparar com o OMIE"** (`/conciliacao/comparar`, botão no alto da
+  Conciliação, mesma permissão da tela): solta o PDF do OMIE, a conta é achada pelo
+  número do PDF (com ou sem dígito), e as linhas do banco já importadas do período
+  são casadas sozinhas (`conciliacao_comparar.casar`), do mais seguro ao mais solto:
+  1. mesmo dia e valor (empate: o nome mais parecido);
+  2. fim de semana/feriado num lado → próximo dia útil no outro (feriados do ponto);
+  3. mesmo valor com até 3 dias de diferença;
+  4. **soma**: um de um lado = 2 a 4 do outro, mesmo dia útil, mesmo sinal;
+  5. mesmo dia, valor quase igual (até R$ 1 ou 2%): "valor diferente — confira";
+  6. o que sobra: "só no banco" e "só no OMIE".
+  O que precisa de olho vem primeiro; o que casou certinho fica fechado no fim.
+  Avisos: "Conciliado no OMIE e não está no banco" (o mais sério) e "Não
+  conciliado no OMIE, mas o banco tem" (pode conciliar lá). Saldo final OMIE ×
+  banco na mesma data. Se o extrato do banco importado acaba antes do período do
+  OMIE, a tela diz. Baixa em Excel sem soltar o PDF de novo (fica na memória 2 h).
+- **O leitor confere a si mesmo pelo saldo**: saldo anterior + cada valor tem de dar
+  o saldo de cada linha do OMIE; se não der, a tela diz em que linha — linha perdida
+  pelo leitor não vira "falta no OMIE" calada. Lido com `use_text_flow`: na leitura
+  comum, nome comprido e número da SP saíam embaralhados ("LTDAS-MP1E490124534").
+- **Nada grava**, nem aqui nem no OMIE. Custo: UMA chamada ao OMIE por comparação
+  (zero pelo PDF); baixar a planilha ou a resposta crua reusa a guardada; duas
+  consultas ao banco (linhas do período e saldos) e uma aos feriados.
+- **Ensaio com o PDF real dele** (01 a 18/12, Sicredi LC, 214 lançamentos): todas
+  lidas, o saldo fechou linha a linha até 2.648.784,76. O PDF NÃO entrou no
+  repositório; os testes usam dados inventados
+  (`test_analisesps_conciliacao_comparar*.py`).
+- **E BUSCA DIRETO NO OMIE, que virou o caminho principal.** O dono, ao ver a
+  sugestão: *"se você consegue buscar no OMIE, faça isso, é o ideal, mais rápido e
+  instantâneo."* Conta + período (até seis meses) → uma chamada `ListarExtrato`
+  (a mesma da conferência de saldo do painel, com o cliente de tela do
+  `conciliacao_omie`), usando o código da conta corrente no OMIE já cadastrado
+  na conta. O PDF ficou como reserva, fechado embaixo, para quando o OMIE não
+  responder — ⚠️ se ele preferir, sai.
+  ⚠️ **O FORMATO DA RESPOSTA NÃO FOI CONFERIDO CONTRA O OMIE REAL** (a máquina do
+  chat não alcança o OMIE). Os nomes vieram de quem usa a mesma consulta em
+  projetos públicos (`nSaldoAnterior`, `nSaldoAtual`, `listaMovimentos` com
+  `dDataLancamento`, `nValorDocumento`, `cNatureza`, `cSituacao`, `cDesCliente`,
+  `cNumero`, `cDesCategoria`), com as duas armadilhas que eles relatam tratadas:
+  linhas de saldo do dia no meio (sem natureza, valor zero) e valor sem sinal
+  (quem diz é a natureza P/R). **A proteção é a conferência pelo saldo**: lê dos
+  dois jeitos de sinal e fica com o que fecha o saldo final; se nenhum fecha, ou
+  se os saldos não vierem, a tela avisa e oferece "baixar a resposta do OMIE"
+  (JSON cru) para acertar a leitura. Previsões ficam de fora. Se a consulta
+  paginar e só vier a primeira página, o saldo não fecha e a tela avisa.
+  **Pendente: o primeiro uso real confirma o formato.**
+- **Publicado em 18/12/2026** (sem migração), junto com o botão do Excel. Suíte com
+  banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e
+  `neonize`), que falham igual na `main`.
+
+#### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
+
+O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é
+para facilitar o batimento das informações com o sistema."*
+
+- Novo quadro no topo da tela, ao lado de "Saldo da conta": o mesmo saldo (a conta
+  inteira, sem filtro, a partir do saldo inicial) **menos o que ainda não foi marcado
+  como conciliado**. Embaixo, quanto ficou de fora. O saldo inicial conta como
+  conciliado: é o ponto de partida informado do banco, não linha a marcar.
+- Sem consulta a mais: `conciliacao.saldos_da_conta` faz o total e o conciliado na
+  mesma ida ao banco; `saldo_da_conta` continua existindo e usa ela.
+- Teste com banco: `test_o_SALDO_CONCILIADO_tira_do_saldo_o_que_falta_conciliar`.
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), que falham igual na `main`.
 
 #### 15/12/2026 — O grupo novo do lote leva a data e a hora
 

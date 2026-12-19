@@ -180,6 +180,119 @@ def campos_de_anexo_desconhecidos(card: dict[str, Any]) -> list[dict[str, str]]:
     return achados
 
 
+def _categoria_pelo_rotulo(rotulo: str) -> str:
+    """A categoria do anexo pelo NOME do campo, quando o identificador não está
+    em `CAMPOS_ANEXO`. Comprovante antes de nota: "comprovante da nota" é
+    comprovante."""
+    import unicodedata
+    r = "".join(c for c in unicodedata.normalize("NFKD", str(rotulo or ""))
+                if not unicodedata.combining(c)).lower()
+    if "comprovante" in r:
+        return "COMPROVANTE"
+    if "prestac" in r:
+        return "PRESTACAO_CONTAS"
+    if "boleto" in r:
+        return "BOLETO"
+    if any(p in r for p in ("danfe", "nota", "xml", "nf-e", "nfs")):
+        return "NOTA"
+    if "guia" in r:
+        return "GUIA"
+    if "contrato" in r:
+        return "CONTRATO"
+    return "OUTRO"
+
+
+def anexos_do_card(card: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """[(campo, categoria, url)] de TODOS os campos de anexo do card.
+
+    ⚑ 18/12/2026 — o dono: *"a sincronização não está trazendo os anexos do
+    Pipefy"*. A lista fixa `CAMPOS_ANEXO` foi escrita sem o pipe na frente
+    ("anexos", "danfe", "comprovante"…); campo com outro identificador era
+    ignorado EM SILÊNCIO. Aqui vale o TIPO do campo (attachment): o que está
+    na lista usa a categoria dela; o resto, a categoria pelo rótulo."""
+    saida: list[tuple[str, str, str]] = []
+    vistos: set[str] = set()
+    for f in card.get("fields") or []:
+        campo = f.get("field") or {}
+        fid = campo.get("id") or ""
+        tipo = (campo.get("type") or "").lower()
+        if tipo != "attachment" and fid not in CAMPOS_ANEXO:
+            continue
+        categoria = CAMPOS_ANEXO.get(fid) or _categoria_pelo_rotulo(campo.get("label") or fid)
+        for url in extrair_urls_anexo(f.get("value") or f.get("report_value")):
+            if url not in vistos:
+                vistos.add(url)
+                saida.append((fid, categoria, url))
+    return saida
+
+
+_DRIVE_ID = re.compile(r"drive\.google\.com/(?:file/d/([\w-]+)|open\?id=([\w-]+)|"
+                       r"uc\?[^ ]*?id=([\w-]+))")
+
+
+def baixar_url(url: str) -> bytes:
+    """O conteúdo de um link de anexo, com teto de tamanho. Levanta exceção com
+    o motivo em português.
+
+    Serve aos três lugares onde os anexos das SPs moram hoje: o depósito do
+    Pipefy (link assinado), o Dropbox (onde o Make copia o anexo e a baixa
+    grava o comprovante) e o Google Drive (pela conta de serviço, que lê também
+    o arquivo restrito — é o mesmo caminho do Análise de SPs)."""
+    url = str(url or "").strip()
+    achado = _DRIVE_ID.search(url)
+    if achado:
+        from app.apps.analisesps import drive
+        conteudo = drive.baixar_arquivo(next(g for g in achado.groups() if g))
+        if len(conteudo) > MAX_ANEXO_BYTES:
+            raise ValueError(f"arquivo acima de {MAX_ANEXO_BYTES // (1024*1024)} MB")
+        return conteudo
+    if "dropbox.com" in url:
+        url = re.sub(r"([?&])dl=0", r"\1dl=1", url)
+        if "dl=1" not in url and "raw=1" not in url:
+            url += ("&" if "?" in url else "?") + "dl=1"
+    resp = requests.get(url, timeout=60, stream=True)
+    resp.raise_for_status()
+    conteudo = b""
+    for pedaco in resp.iter_content(64 * 1024):
+        conteudo += pedaco
+        if len(conteudo) > MAX_ANEXO_BYTES:
+            raise ValueError(f"arquivo acima de {MAX_ANEXO_BYTES // (1024*1024)} MB")
+    # Link vencido ou privado do Dropbox/Drive devolve a PÁGINA de login, não o
+    # arquivo. Guardar essa página como "nota fiscal" seria o pior desfecho.
+    if conteudo[:512].lstrip()[:1] == b"<" and ("dropbox" in url or "google" in url):
+        raise ValueError("o link devolveu uma página, não o arquivo (link privado ou vencido)")
+    return conteudo
+
+
+def _nome_pela_url(url: str, padrao: str) -> str:
+    from urllib.parse import unquote, urlparse
+    return unquote(os.path.basename(urlparse(url).path)) or padrao
+
+
+def guardar_anexos(s, itens: list[tuple[str, str, str]], titulo_id: int, usuario,
+                   origem: str = "Pipefy") -> list[dict[str, Any]]:
+    """Baixa cada (campo, categoria, url) e guarda preso ao título. Falha de um
+    arquivo não interrompe os outros: fica relatada. O mesmo arquivo vindo de
+    dois lugares vira UM anexo (o armazenamento guarda por hash)."""
+    from app.apps.erp.core.documentos.armazenamento import salvar
+
+    trazidos = []
+    for campo, categoria, url in itens:
+        nome = _nome_pela_url(url, f"{campo}.bin")
+        try:
+            conteudo = baixar_url(url)
+            anexo = salvar(s, conteudo, nome, entidade_tipo="titulo",
+                           entidade_id=titulo_id, categoria=categoria,
+                           descricao=f"Importado do {origem} ({campo})", usuario=usuario)
+            trazidos.append({"campo": campo, "arquivo": anexo.nome_arquivo, "id": anexo.id,
+                             "categoria": anexo.categoria_anexo,
+                             "kb": round((anexo.tamanho_bytes or 0) / 1024, 1)})
+        except Exception as e:
+            logger.warning("%s: anexo %s não veio (%s)", origem, nome, e)
+            trazidos.append({"campo": campo, "arquivo": nome, "erro": str(e)[:120]})
+    return trazidos
+
+
 def baixar_anexos_do_card(s, card_campos: dict[str, Any], titulo_id: int,
                           usuario) -> list[dict[str, Any]]:
     """Traz os arquivos do card para o banco do ERP.
@@ -188,32 +301,9 @@ def baixar_anexos_do_card(s, card_campos: dict[str, Any], titulo_id: int,
     justamente o que se precisa consultar depois. Falha de download não
     interrompe a importação: fica relatada.
     """
-    from urllib.parse import unquote, urlparse
-
-    from app.apps.erp.core.documentos.armazenamento import salvar
-
-    trazidos = []
-    for campo, categoria in CAMPOS_ANEXO.items():
-        for url in extrair_urls_anexo(card_campos.get(campo)):
-            nome = unquote(os.path.basename(urlparse(url).path)) or f"{campo}.bin"
-            try:
-                resp = requests.get(url, timeout=60, stream=True)
-                resp.raise_for_status()
-                conteudo = b""
-                for pedaco in resp.iter_content(64 * 1024):
-                    conteudo += pedaco
-                    if len(conteudo) > MAX_ANEXO_BYTES:
-                        raise ValueError(f"arquivo acima de "
-                                         f"{MAX_ANEXO_BYTES // (1024*1024)} MB")
-                anexo = salvar(s, conteudo, nome, entidade_tipo="titulo",
-                               entidade_id=titulo_id, categoria=categoria,
-                               descricao=f"Importado do Pipefy ({campo})", usuario=usuario)
-                trazidos.append({"campo": campo, "arquivo": anexo.nome_arquivo,
-                                 "kb": round((anexo.tamanho_bytes or 0) / 1024, 1)})
-            except Exception as e:
-                logger.warning("Pipefy: anexo %s não veio (%s)", nome, e)
-                trazidos.append({"campo": campo, "arquivo": nome, "erro": str(e)[:120]})
-    return trazidos
+    itens = [(campo, categoria, url) for campo, categoria in CAMPOS_ANEXO.items()
+             for url in extrair_urls_anexo(card_campos.get(campo))]
+    return guardar_anexos(s, itens, titulo_id, usuario)
 
 
 def _conta_do_card(s, fornecedor, dados: dict[str, Any], usuario):

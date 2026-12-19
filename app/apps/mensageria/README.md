@@ -360,6 +360,27 @@ vierem). Código em `ponte/`; tela em ERP › Mensagens › **Números do WhatsA
 - **Mensagens guardadas não têm faxina** ainda. Por número, dá para desligar a
   guarda.
 
+## O conector do Claude (16/12/2026) — o WhatsApp do dono nos chats do Claude
+
+`ponte/conector.py`. Servidor MCP no endereço `https://<serviço>/ponte/mcp/<instancia>/<senha>`
+(a senha vai no endereço). Cola-se UMA vez em Claude › Configurações › Conectores › Adicionar conector
+personalizado; daí todo chat que ligar o conector pode `buscar_contato`, `enviar_mensagem`,
+`enviar_arquivo`, `ler_conversa` e `conversas_recentes` pelo número. O endereço aparece na tela da ponte
+quando a senha é gerada. Trocar a senha derruba o endereço antigo. Detalhes e decisões no `HISTORICO.md`,
+16/12/2026 (tarde).
+
+## O carteiro (16/12/2026) — grupo do WhatsApp → Apps Script
+
+`ponte/carteiro.py`, migração 152. Em cada número, "grupos com Apps Script": o que chega no grupo
+(comprovante PDF/imagem, ou texto) vai por POST a um Apps Script, e o que ele responde é postado de volta
+no grupo. **O contrato está em `CARTEIRO.md`** — é o que se entrega a quem escreve o Apps Script.
+
+**Destino Baixa Bradesco (18/12/2026):** em vez de um Apps Script, o grupo pode ir direto para a Baixa
+Bradesco (`interno://baixabradesco` no lugar do endereço): cada PDF vira baixa e o resultado volta no
+grupo. Texto é ignorado; foto é recusada com aviso (a baixa não lê imagem). Desde a tarde de 18/12 o PDF
+entra pela fila da aba Comprovantes do Análise de SPs, o mesmo caminho do arraste, e aparece lá com
+histórico. O carteiro consulta o envio a cada 20 s, até 40 min, e posta o resultado no grupo.
+
 ## Riscos e limites conhecidos
 
 - **Make lendo a aba TelegramID direto:** se algum cenário do Make lê a planilha

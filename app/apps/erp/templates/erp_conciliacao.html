@@ -13,6 +13,8 @@
         <span class="rotulo">Conciliados</span><span class="qtd" id="q-conc"></span></label>
       <label class="opcao"><input type="radio" name="sit" value="SEM_TITULO">
         <span class="rotulo">Sem título associado</span><span class="qtd" id="q-sem"></span></label>
+      <label class="opcao"><input type="radio" name="sit" value="PARCIAL">
+        <span class="rotulo">Explicados em parte</span><span class="qtd" id="q-parc"></span></label>
       <label class="opcao"><input type="radio" name="sit" value="MOVIMENTACAO">
         <span class="rotulo">Movimentações</span><span class="qtd" id="q-mov"></span></label>
     </div>
@@ -30,7 +32,13 @@
 {% endblock %}
 
 {% block conteudo %}
+<div class="abas-visao" style="display:flex; gap:6px; margin-bottom:10px">
+  <button class="btn" id="v-extrato" data-visao="extrato">Extrato, linha a linha</button>
+  <button class="btn secundario" id="v-comparativo" data-visao="comparativo">Banco × ERP, lado a lado</button>
+</div>
 <div id="mensagem"></div>
+<div id="comparativo" class="oculto"></div>
+<div id="visao-extrato">
 <div class="kpis" id="kpis"></div>
 <div id="pendencias"></div>
 
@@ -50,6 +58,7 @@
   </div>
   <div class="vazio oculto" id="vazio"></div>
 </div>
+</div>
 
 <dialog id="dlg"><div class="dlg-topo"><h3 id="dlg-titulo">—</h3>
   <button class="topo-btn" style="margin-left:auto" onclick="els('dlg').close()">Fechar</button></div>
@@ -60,7 +69,14 @@
 <script>
 let LINHAS = [], CONTAS = [], TIPOS_MOV = [], OBRAS_MOV = [], SEL = new Set();
 const ESTADOS = {CONCILIADO: "Conciliado", SEM_TITULO: "Sem título",
-                 MOVIMENTACAO: "Movimentação"};
+                 MOVIMENTACAO: "Movimentação", PARCIAL: "Em parte"};
+const JSONP = corpo => ({method:"POST", headers:{"Content-Type":"application/json"},
+                         body: JSON.stringify(corpo)});
+const dinheiro = v => { // aceita "1.234,56", "1234.56" e número
+  if (typeof v === "number") return v;
+  v = String(v||"").trim(); if (!v) return 0;
+  if (v.includes(",")) v = v.replace(/\./g,"").replace(",",".");
+  return parseFloat(v) || 0; };
 const rotuloEstado = e => ESTADOS[e] || e;
 
 document.querySelectorAll(".filtro-cab").forEach(b =>
@@ -128,6 +144,8 @@ function desenhar(){
   const conc = LINHAS.filter(l=>l.estado==="CONCILIADO");
   const sem = LINHAS.filter(l=>l.estado==="SEM_TITULO");
   const mov = LINHAS.filter(l=>l.estado==="MOVIMENTACAO");
+  const parc = LINHAS.filter(l=>l.estado==="PARCIAL");
+  els("q-parc").textContent = parc.length;
   els("q-todos").textContent = LINHAS.length;
   els("q-conc").textContent = conc.length;
   els("q-sem").textContent = sem.length;
@@ -139,6 +157,8 @@ function desenhar(){
       <div class="kpi-valor">${pct}%</div><div class="kpi-sub">${conc.length} de ${LINHAS.length} lançamentos</div></div>
     <div class="kpi estatico vermelho"><div class="kpi-rotulo">Sem título associado</div>
       <div class="kpi-valor">${sem.length}</div><div class="kpi-sub">${moeda(soma(sem))}</div></div>
+    ${parc.length?`<div class="kpi estatico amarelo"><div class="kpi-rotulo">Explicados em parte</div>
+      <div class="kpi-valor">${parc.length}</div><div class="kpi-sub">faltam ${moeda(parc.reduce((a,l)=>a+Math.abs(l.detalhe.falta||0),0))}</div></div>`:""}
     <div class="kpi estatico ciano"><div class="kpi-rotulo">Movimentações</div>
       <div class="kpi-valor">${mov.length}</div><div class="kpi-sub">${moeda(soma(mov))}</div></div>
     <div class="kpi estatico"><div class="kpi-rotulo">Saldo do período</div>
@@ -151,8 +171,14 @@ function desenhar(){
     : "<b>Extrato vazio</b>Importe o arquivo OFX do banco para começar.";
   els("corpo").innerHTML = l.map(x => {
     const d = x.detalhe || {};
-    const selo = {CONCILIADO:"aprovado", SEM_TITULO:"bloqueado", MOVIMENTACAO:"pago"}[x.estado];
-    const vinculo = x.estado === "CONCILIADO"
+    const selo = {CONCILIADO:"aprovado", SEM_TITULO:"bloqueado", MOVIMENTACAO:"pago",
+                  PARCIAL:"pendente"}[x.estado];
+    const varias = (d.partes||[]).length > 1 || x.estado === "PARCIAL";
+    const vinculo = varias
+      ? `${(d.partes||[]).map(p => p.tipo==="PAGAMENTO"
+            ? `${escapar(p.titulo||"")} ${moeda(p.valor)}` : `${rotulo(p.mov_tipo||"")} ${moeda(p.valor)}`).join(" + ")}
+         ${x.estado==="PARCIAL"?`<small style="color:var(--vermelho)">falta ${moeda(Math.abs(d.falta))}</small>`:`<small>${(d.partes||[]).length} lançamentos</small>`}`
+      : x.estado === "CONCILIADO"
       ? `<a href="/erp/titulos">${d.titulo||""}</a><small>${d.credor||""} · ${rotulo(d.metodo||"")}${d.confianca?` ${Math.round(d.confianca*100)}%`:""}</small>`
       : x.estado === "MOVIMENTACAO"
         ? `${rotulo(d.tipo||"")}<small>${d.descricao||""}</small>`
@@ -166,7 +192,7 @@ function desenhar(){
       <td class="desc">${x.historico}${x.nome?`<small>${x.nome}</small>`:""}</td>
       <td><span class="selo ${selo}">${rotuloEstado(x.estado)}</span></td>
       <td class="desc">${vinculo}</td>
-      <td>${x.estado==="SEM_TITULO"
+      <td>${x.estado==="SEM_TITULO" || x.estado==="PARCIAL"
         ? `<button class="btn secundario" data-resolver="${x.extrato_id}">Resolver</button>` : ""}</td>
     </tr>`; }).join("");
   document.querySelectorAll("[data-resolver]").forEach(b =>
@@ -185,24 +211,53 @@ async function resolver(extratoId){
   const linha = LINHAS.find(l=>l.extrato_id===extratoId);
   let candidatos = [];
   try { candidatos = (await api(`/erp/api/conciliacao/candidatos/${extratoId}`)).candidatos; } catch(e){}
-  els("dlg-titulo").textContent = `${dataBR(linha.data)} · ${moeda(linha.valor)}`;
+  const falta = linha.detalhe.falta != null ? linha.detalhe.falta : linha.valor;
+  const alvo = Math.abs(falta);
+  els("dlg-titulo").textContent = `${dataBR(linha.data)} · ${moeda(linha.valor)}` +
+    (Math.abs(falta - linha.valor) > 0.009 ? ` · falta ${moeda(alvo)}` : "");
   els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
     <div class="cartao-dica">${linha.historico}${linha.nome?` · ${linha.nome}`:""} · conta ${linha.conta}</div>
     ${linha.detalhe.sugestao?`<div class="aviso info">${linha.detalhe.sugestao}</div>`:""}
 
-    <h4>1 · Vincular a um pagamento já registrado</h4>
-    ${candidatos.length ? `<table><thead><tr><th></th><th>Título</th><th>Credor</th>
-      <th class="direita">Valor</th><th>Data</th><th>Nome</th></tr></thead><tbody>
-      ${candidatos.map(c=>`<tr><td><input type="radio" name="cand" value="${c.pagamento_id}"
-          ${c.valor_confere?"":"disabled title='valor diferente'"}></td>
-        <td class="dados">${c.titulo}</td><td>${c.credor}</td>
-        <td class="direita dados">${numero(c.valor)}${c.valor_confere?"":` <small style="color:var(--vermelho)">dif ${numero(c.diferenca)}</small>`}</td>
+    ${(linha.detalhe.partes||[]).length ? `<div class="cartao-dica"><b>Já explicado:</b>
+      ${linha.detalhe.partes.map(p => p.tipo==="PAGAMENTO" ? `${escapar(p.titulo||"")} (${moeda(p.valor)})`
+        : `${rotulo(p.mov_tipo||"")} (${moeda(p.valor)})`).join(" + ")}</div>` : ""}
+
+    <h4>1 · Vincular a pagamentos já registrados</h4>
+    ${candidatos.length ? `<div class="cartao-dica">Marque um ou vários — o Pix único que
+      pagou vários títulos já baixados (pelo OMIE, por exemplo) se resolve aqui.</div>
+      <table><thead><tr><th></th><th>Título</th><th>Credor</th>
+      <th class="direita">No banco</th><th>Data</th><th>Nome</th></tr></thead><tbody>
+      ${candidatos.map(c=>`<tr><td><input type="checkbox" data-cand="${c.pagamento_id}"
+          data-v="${c.no_banco}" ${c.cabe?"":"disabled title='maior que o que falta na linha'"}></td>
+        <td class="dados">${escapar(c.titulo||"")}</td><td>${escapar(c.credor||"")}</td>
+        <td class="direita dados">${numero(c.no_banco)}${c.valor_confere?` <small style="color:var(--verde)">fecha</small>`:""}</td>
         <td class="dados">${dataBR(c.data)}</td>
         <td>${Math.round(c.semelhanca_nome*100)}%</td></tr>`).join("")}</tbody></table>
-      <button class="btn" style="margin-top:8px" id="b-vincular">Vincular</button>`
+      <div style="margin-top:8px; display:flex; gap:10px; align-items:center">
+        <button class="btn" id="b-vincular">Vincular os marcados</button>
+        <span id="cand-soma" class="dica"></span></div>`
       : `<div class="cartao-dica">Nenhum pagamento compatível na janela de 10 dias.</div>`}
 
-    <h4>2 · Registrar como movimentação (não é despesa)</h4>
+    ${falta < 0 ? `<h4>2 · Pagar vários títulos com esta linha</h4>
+    <div class="cartao-dica">Títulos em aberto pagos de uma vez (o credor pediu um Pix só).
+      Se a linha for maior que a soma, a diferença vira <b>juros</b>, rateados pelo valor
+      de cada título. Se for menor, o sistema recusa — desconto não se presume.</div>
+    <div class="form-grade"><div class="campo" style="grid-column:span 2"><label>Buscar título a pagar</label>
+      <input id="ag-busca" placeholder="SP, credor ou descrição"></div></div>
+    <div id="ag-lista"></div><div id="ag-previa"></div>` : ""}
+
+    <h4>${falta < 0 ? "3" : "2"} · Dividir esta linha em vários lançamentos</h4>
+    <div class="cartao-dica">Uma linha do banco, várias coisas no sistema — ex.: uma entrada
+      que é parte receita de obra e parte aporte. Só grava se a soma fechar com a linha.</div>
+    <div id="dv-partes"></div>
+    <div style="display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap">
+      ${falta > 0 ? `<button class="btn secundario" id="dv-mais-rec">+ Recebimento de título</button>` : ""}
+      <button class="btn secundario" id="dv-mais-mov">+ Movimentação</button>
+      <span class="espaco"></span><span id="dv-soma" class="dica"></span>
+      <button class="btn" id="dv-ok">Gravar a divisão</button></div>
+
+    <h4>${falta < 0 ? "4" : "3"} · Registrar como uma movimentação só (não é despesa)</h4>
     <div class="cartao-dica">Para dinheiro que <b>entrou ou saiu por engano</b> e foi
       devolvido/ressarcido, escolha um dos tipos de <b>movimentação neutra</b>: o par se
       anula e não aparece em relatório nenhum.</div>
@@ -226,7 +281,7 @@ async function resolver(extratoId){
     </div>
     <button class="btn" style="margin-top:8px" id="b-mov">Registrar movimentação</button>
 
-    <h4>3 · Foi um pagamento não lançado</h4>
+    <h4>${falta < 0 ? "5" : "4"} · Foi um pagamento não lançado</h4>
     <div class="cartao-dica">Se saiu dinheiro sem título no sistema, lance a solicitação
       (com o documento, se houver) e depois volte aqui para vincular.</div>
     <a class="btn secundario" href="/erp/lancar" style="text-decoration:none; display:inline-block; margin-top:8px">Ir para o lançamento</a>`;
@@ -240,16 +295,27 @@ async function resolver(extratoId){
   } catch(e) {}
 
   const bv = els("b-vincular");
+  const marcados = () => [...document.querySelectorAll("[data-cand]:checked")];
+  document.querySelectorAll("[data-cand]").forEach(cb => cb.addEventListener("change", () => {
+    const soma = marcados().reduce((a,c)=>a+(+c.dataset.v),0);
+    const resta = alvo - soma;
+    els("cand-soma").innerHTML = marcados().length ? `soma ${moeda(soma)} · ` +
+      (Math.abs(resta) < 0.01 ? `<b style="color:var(--verde)">fecha a linha</b>`
+        : resta > 0 ? `ainda faltam ${moeda(resta)}` : `<b style="color:var(--vermelho)">passa ${moeda(-resta)}</b>`) : "";
+  }));
   if (bv) bv.addEventListener("click", async () => {
-    const esc = document.querySelector('[name="cand"]:checked');
-    if (!esc) { aviso("dlg-msg","Escolha o pagamento.","erro"); return; }
+    const esc = marcados();
+    if (!esc.length) { aviso("dlg-msg","Marque o pagamento.","erro"); return; }
     try {
-      await api("/erp/api/conciliacao/manual", {method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({pagamento_id:+esc.value, extrato_id: extratoId})});
+      if (esc.length === 1) await api("/erp/api/conciliacao/manual",
+        JSONP({pagamento_id:+esc[0].dataset.cand, extrato_id: extratoId}));
+      else await api("/erp/api/conciliacao/dividir", JSONP({extrato_id: extratoId,
+        partes: esc.map(c => ({tipo:"PAGAMENTO", pagamento_id:+c.dataset.cand}))}));
       els("dlg").close(); aviso("mensagem","Lançamento conciliado.","ok"); carregar();
     } catch(e){ aviso("dlg-msg", e.message, "erro"); }
   });
+  if (falta < 0) ligarAgrupado(extratoId, alvo);
+  ligarDivisao(extratoId, falta);
   ligarCentroDeCusto("m");
   els("b-mov").addEventListener("click", async () => {
     try {
@@ -321,6 +387,151 @@ els("btn-par").addEventListener("click", () => {
   });
   els("dlg").showModal();
 });
+
+// ⚑ 18/12/2026 — N TÍTULOS NUMA LINHA, COM OS JUROS RATEADOS.
+function ligarAgrupado(extratoId, alvo){
+  const escolhidas = new Map();
+  let deb2;
+  const desenharLista = lista => {
+    els("ag-lista").innerHTML = lista.length ? `<table><thead><tr><th></th><th>Título</th>
+      <th>Credor</th><th>Vence</th><th class="direita">Valor</th></tr></thead><tbody>
+      ${lista.map(p=>`<tr><td><input type="checkbox" data-ag="${p.parcela_id}"
+          ${escolhidas.has(p.parcela_id)?"checked":""}></td>
+        <td class="dados">${escapar(p.titulo||"")}${p.parcela>1?` /${p.parcela}`:""}</td>
+        <td>${escapar(p.credor)}<small>${escapar(p.descricao)}</small></td>
+        <td class="dados">${dataBR(p.vencimento)}</td>
+        <td class="direita dados">${numero(p.valor)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="cartao-dica">Nenhum título a pagar em aberto com essa busca.</div>`;
+    document.querySelectorAll("[data-ag]").forEach(cb => cb.addEventListener("change", () => {
+      const p = lista.find(x => x.parcela_id === +cb.dataset.ag);
+      cb.checked ? escolhidas.set(p.parcela_id, p) : escolhidas.delete(p.parcela_id);
+      previa();
+    }));
+  };
+  const buscar = async () => {
+    try {
+      const d = await api(`/erp/api/conciliacao/parcelas-abertas?especie=PAGAR&busca=${encodeURIComponent(els("ag-busca").value)}`);
+      // o que já foi marcado continua visível mesmo saindo da busca
+      const ids = new Set(d.parcelas.map(p=>p.parcela_id));
+      desenharLista([...[...escolhidas.values()].filter(p=>!ids.has(p.parcela_id)), ...d.parcelas]);
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  };
+  const previa = async () => {
+    if (!escolhidas.size) { els("ag-previa").innerHTML = ""; return; }
+    try {
+      const d = await api("/erp/api/conciliacao/agrupado",
+        JSONP({extrato_id: extratoId, parcela_ids: [...escolhidas.keys()], previa: 1}));
+      const p = d.previa;
+      const menor = p.juros < -0.009;
+      els("ag-previa").innerHTML = `<div class="cartao" style="margin-top:8px">
+        <table><thead><tr><th>Título</th><th>Credor</th><th class="direita">Valor</th>
+          <th class="direita">Juros rateados</th><th class="direita">Sai do banco</th></tr></thead><tbody>
+        ${p.itens.map(i=>`<tr><td class="dados">${escapar(i.titulo||"")}</td><td>${escapar(i.credor)}</td>
+          <td class="direita dados">${numero(i.valor)}</td><td class="direita dados">${numero(i.juros)}</td>
+          <td class="direita dados">${numero(i.valor + i.juros)}</td></tr>`).join("")}
+        <tr style="font-weight:600"><td colspan="2">Total</td><td class="direita dados">${numero(p.soma_titulos)}</td>
+          <td class="direita dados">${numero(p.juros)}</td><td class="direita dados">${numero(p.linha)}</td></tr>
+        </tbody></table>
+        ${!menor && p.juros > p.soma_titulos * 0.10 ? `<div class="critica CRITICA">Os juros dariam
+            ${moeda(p.juros)} — ${Math.round(p.juros / p.soma_titulos * 100)}% sobre os títulos. É muito para
+            atraso: confira se não falta título nesta lista.</div>` : ""}
+        ${menor ? `<div class="critica BLOQUEIA">A linha (${moeda(p.linha)}) é menor que a soma dos
+            títulos (${moeda(p.soma_titulos)}). Tire algum título — desconto não se presume.</div>`
+          : `<button class="btn" style="margin-top:8px" id="ag-ok">Pagar ${p.itens.length} título(s)
+              com esta linha${p.juros>0.009?` e lançar ${moeda(p.juros)} de juros`:""}</button>`}</div>`;
+      const ok = els("ag-ok");
+      if (ok) ok.addEventListener("click", async () => {
+        ok.disabled = true;
+        try {
+          const r = await api("/erp/api/conciliacao/agrupado",
+            JSONP({extrato_id: extratoId, parcela_ids: [...escolhidas.keys()]}));
+          els("dlg").close();
+          aviso("mensagem", `${r.titulos.length} título(s) pagos com uma linha` +
+            (r.juros>0.009?` · juros de ${moeda(r.juros)} rateados`:""), "ok");
+          carregar();
+        } catch(e){ ok.disabled = false; aviso("dlg-msg", e.message, "erro"); }
+      });
+    } catch(e){ els("ag-previa").innerHTML = ""; aviso("dlg-msg", e.message, "erro"); }
+  };
+  els("ag-busca").addEventListener("input", () => { clearTimeout(deb2); deb2 = setTimeout(buscar, 300); });
+  buscar();
+}
+
+// ⚑ 18/12/2026 — UMA LINHA, VÁRIOS LANÇAMENTOS (a entrada de um milhão).
+function ligarDivisao(extratoId, falta){
+  const entrada = falta > 0, alvo = Math.abs(falta);
+  let n = 0, RECEBER = null;
+  const soma = () => {
+    const t = [...document.querySelectorAll("[data-dv-valor]")].reduce((a,i)=>a+dinheiro(i.value),0);
+    const resta = alvo - t;
+    els("dv-soma").innerHTML = document.querySelector("[data-dv]") ? `soma ${moeda(t)} · ` +
+      (Math.abs(resta) < 0.01 ? `<b style="color:var(--verde)">fecha a linha</b>`
+        : resta > 0 ? `faltam ${moeda(resta)}` : `<b style="color:var(--vermelho)">passa ${moeda(-resta)}</b>`) : "";
+  };
+  const restante = () => {
+    const t = [...document.querySelectorAll("[data-dv-valor]")].reduce((a,i)=>a+dinheiro(i.value),0);
+    return Math.max(0, alvo - t).toFixed(2).replace(".", ",");
+  };
+  const remover = id => { const el = document.querySelector(`[data-dv="${id}"]`); if (el) el.remove(); soma(); };
+  els("dv-mais-mov").addEventListener("click", () => {
+    const id = ++n;
+    // só os tipos que cabem numa conta só, do lado certo (entrada não tem conta de saída)
+    const tipos = TIPOS_MOV.filter(t => entrada ? !t.exige_origem : !t.exige_destino);
+    els("dv-partes").insertAdjacentHTML("beforeend", `<div class="form-grade cartao" data-dv="${id}" data-dv-tipo="MOVIMENTACAO" style="margin-top:6px">
+      <div class="campo"><label>Movimentação</label><select data-dv-mov>
+        ${tipos.map(t=>`<option value="${t.chave}">${t.rotulo}</option>`).join("")}</select></div>
+      <div class="campo"><label>Valor *</label><input data-dv-valor inputmode="decimal" value="${restante()}"></div>
+      <div class="campo" data-dv-obra-campo><label>Centro de custo *</label>
+        <select data-dv-obra>${opcoesCentroDeCusto()}</select></div>
+      <div class="campo"><label>Descrição</label><input data-dv-desc></div>
+      <div class="campo" style="grid-column:span 2"><label>Motivo (obrigatório nas neutras)</label><input data-dv-motivo></div>
+      <div class="campo"><label>&nbsp;</label><button class="btn secundario" type="button" data-dv-tirar>Tirar</button></div>
+    </div>`);
+    const bloco = document.querySelector(`[data-dv="${id}"]`);
+    const mostrar = () => {
+      const t = TIPOS_MOV.find(x => x.chave === bloco.querySelector("[data-dv-mov]").value);
+      bloco.querySelector("[data-dv-obra-campo]").style.display = t && t.exige_obra ? "" : "none";
+    };
+    bloco.querySelector("[data-dv-mov]").addEventListener("change", mostrar); mostrar();
+    bloco.querySelector("[data-dv-valor]").addEventListener("input", soma);
+    bloco.querySelector("[data-dv-tirar]").addEventListener("click", () => remover(id));
+    soma();
+  });
+  const maisRec = els("dv-mais-rec");
+  if (maisRec) maisRec.addEventListener("click", async () => {
+    if (!RECEBER) {
+      try { RECEBER = (await api("/erp/api/conciliacao/parcelas-abertas?especie=RECEBER")).parcelas; }
+      catch(e){ aviso("dlg-msg", e.message, "erro"); return; }
+    }
+    if (!RECEBER.length) { aviso("dlg-msg","Não há título a receber em aberto. Lance a medição/receita primeiro.","erro"); return; }
+    const id = ++n;
+    els("dv-partes").insertAdjacentHTML("beforeend", `<div class="form-grade cartao" data-dv="${id}" data-dv-tipo="RECEBIMENTO" style="margin-top:6px">
+      <div class="campo" style="grid-column:span 2"><label>Título a receber</label><select data-dv-parcela>
+        ${RECEBER.map(p=>`<option value="${p.parcela_id}" data-valor="${p.valor}">${escapar(p.titulo||"")} · ${escapar(p.credor)} · ${moeda(p.valor)}${p.vencimento?" · vence "+dataBR(p.vencimento):""}</option>`).join("")}</select></div>
+      <div class="campo"><label>Valor recebido *</label><input data-dv-valor inputmode="decimal" value="${restante()}"></div>
+      <div class="campo"><label>&nbsp;</label><button class="btn secundario" type="button" data-dv-tirar>Tirar</button></div>
+    </div>`);
+    const bloco = document.querySelector(`[data-dv="${id}"]`);
+    bloco.querySelector("[data-dv-valor]").addEventListener("input", soma);
+    bloco.querySelector("[data-dv-tirar]").addEventListener("click", () => remover(id));
+    soma();
+  });
+  els("dv-ok").addEventListener("click", async () => {
+    const partes = [...document.querySelectorAll("[data-dv]")].map(b => b.dataset.dvTipo === "RECEBIMENTO"
+      ? {tipo:"RECEBIMENTO", parcela_id:+b.querySelector("[data-dv-parcela]").value,
+         valor: dinheiro(b.querySelector("[data-dv-valor]").value)}
+      : {tipo:"MOVIMENTACAO", mov_tipo: b.querySelector("[data-dv-mov]").value,
+         valor: dinheiro(b.querySelector("[data-dv-valor]").value),
+         obra_id: b.querySelector("[data-dv-obra]").value || null,
+         descricao: b.querySelector("[data-dv-desc]").value,
+         motivo: b.querySelector("[data-dv-motivo]").value});
+    if (!partes.length) { aviso("dlg-msg","Acrescente as partes.","erro"); return; }
+    try {
+      await api("/erp/api/conciliacao/dividir", JSONP({extrato_id: extratoId, partes}));
+      els("dlg").close(); aviso("mensagem", `Linha dividida em ${partes.length} lançamento(s).`, "ok"); carregar();
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  });
+}
 
 // NADA SEM CENTRO DE CUSTO (13/12/2026): tarifa, rendimento e aporte em obra
 // dizem de qual obra (ou da sede) são. O campo aparece só para esses tipos.
@@ -403,6 +614,8 @@ els("btn-conciliar").addEventListener("click", async () => {
       aviso("mensagem","Par conciliado.","ok"); els("btn-conciliar").click();
     }));
     aviso("mensagem", `${r.conciliados} conciliado(s) automaticamente` +
+      (r.movimentacoes?` · ${r.movimentacoes} movimentação(ões) ligada(s)`:"") +
+      (r.agrupados?` · ${r.agrupados} linha(s) que pagaram vários títulos`:"") +
       (r.ambiguos.length?` · ${r.ambiguos.length} para decidir`:"") +
       (r.sobras.length?` · ${r.sobras.length} sem título`:""), r.ambiguos.length?"info":"ok");
     carregar();
@@ -410,6 +623,164 @@ els("btn-conciliar").addEventListener("click", async () => {
   b.disabled = false; b.textContent = "Conciliar automaticamente";
 });
 
+// ⚑ 18/12/2026 — BANCO × ERP, LADO A LADO. O que o banco mostrou ao lado do
+// que o ERP registrou, dia a dia ou mês a mês, partindo do mesmo saldo.
+let VISAO = "extrato", AGRUPAR = "mes";
+function trocarVisao(v){
+  VISAO = v;
+  els("v-extrato").className = v === "extrato" ? "btn" : "btn secundario";
+  els("v-comparativo").className = v === "comparativo" ? "btn" : "btn secundario";
+  els("visao-extrato").classList.toggle("oculto", v !== "extrato");
+  els("comparativo").classList.toggle("oculto", v !== "comparativo");
+  if (v === "comparativo") carregarComparativo();
+}
+document.querySelectorAll("[data-visao]").forEach(b =>
+  b.addEventListener("click", () => trocarVisao(b.dataset.visao)));
+
+async function carregarComparativo(){
+  const conta = els("conta").value;
+  const C = els("comparativo");
+  if (!conta) { C.innerHTML = `<div class="vazio"><b>Escolha uma conta</b>O comparativo é
+    conta a conta — o saldo de uma não se mistura com o da outra.</div>`; return; }
+  C.innerHTML = `<div class="cartao-dica">Carregando…</div>`;
+  try {
+    const d = await api(`/erp/api/conciliacao/comparativo?conta_id=${conta}&agrupar=${AGRUPAR}`);
+    desenharComparativo(d);
+  } catch(e){ C.innerHTML = ""; aviso("mensagem", e.message, "erro"); }
+}
+
+function desenharComparativo(d){
+  const ini = d.saldo_inicial, dec = d.banco_declarado;
+  const cor = v => Math.abs(v) < 0.01 ? "verde" : "vermelho";
+  const fonteIni = ini ? (ini.origem === "SINCRONIA_OMIE" ? "vindo da sincronia com o OMIE" : "definido aqui") : "";
+  els("comparativo").innerHTML = `
+  <div class="kpis">
+    <div class="kpi estatico"><div class="kpi-rotulo">Saldo inicial</div>
+      <div class="kpi-valor" style="font-size:19px">${ini ? moeda(ini.saldo) : "—"}</div>
+      <div class="kpi-sub">${ini ? `no fim de ${dataBR(ini.em)} · ${fonteIni}` : "não definido"}
+        · <a href="#" id="cmp-ini">${ini?"trocar":"definir"}</a></div></div>
+    <div class="kpi estatico"><div class="kpi-rotulo">Saldo pelo banco</div>
+      <div class="kpi-valor" style="font-size:19px">${moeda(d.saldo_banco)}</div>
+      <div class="kpi-sub">conciliado: ${moeda(d.saldo_banco_conciliado)}</div></div>
+    <div class="kpi estatico"><div class="kpi-rotulo">Saldo pelo ERP</div>
+      <div class="kpi-valor" style="font-size:19px">${moeda(d.saldo_erp)}</div>
+      <div class="kpi-sub">mesmo saldo inicial</div></div>
+    <div class="kpi estatico ${cor(d.diferenca)}"><div class="kpi-rotulo">ERP − banco</div>
+      <div class="kpi-valor" style="font-size:19px">${moeda(d.diferenca)}</div>
+      <div class="kpi-sub">${Math.abs(d.diferenca)<0.01?"bate":"não bate"}</div></div>
+    ${dec ? `<div class="kpi estatico ${cor(dec.diferenca)}"><div class="kpi-rotulo">Saldo que o banco declarou</div>
+      <div class="kpi-valor" style="font-size:19px">${moeda(dec.saldo)}</div>
+      <div class="kpi-sub">em ${dataBR(dec.em)} · extrato soma ${moeda(dec.extrato_soma)}${
+        Math.abs(dec.diferenca)<0.01?"":` · <b>dif ${moeda(dec.diferenca)}</b>`}</div></div>` : ""}
+  </div>
+  ${d.buracos.length ? `<div class="critica CRITICA" style="margin:8px 0"><b>Buraco de extrato</b> —
+    dias que nenhum arquivo importado cobre. Neles, o saldo do banco não é confiável:
+    ${d.buracos.slice(0,8).map(b=>`${dataBR(b.de)}${b.ate!==b.de?" a "+dataBR(b.ate):""} (${b.dias}d)`).join(" · ")}
+    ${d.buracos.length>8?` e mais ${d.buracos.length-8}`:""}</div>` : ""}
+  ${!d.extrato_de ? `<div class="vazio"><b>Nenhum extrato desta conta</b>Importe o OFX do banco
+    para comparar com o que a sincronia trouxe do OMIE.</div>` : `
+  <div class="tabela-wrap"><div class="tabela-barra">
+    <span class="resumo">Extratos de ${dataBR(d.extrato_de)} a ${dataBR(d.extrato_ate)} ·
+      ${d.arquivos} arquivo(s)</span><span class="espaco"></span>
+    <button class="btn ${AGRUPAR==="mes"?"":"secundario"}" data-agrupar="mes">Por mês</button>
+    <button class="btn ${AGRUPAR==="dia"?"":"secundario"}" data-agrupar="dia">Por dia</button></div>
+  <div class="tabela-rolagem"><table><thead><tr><th>${AGRUPAR==="mes"?"Mês":"Dia"}</th>
+    <th class="direita">Banco entra</th><th class="direita">Banco sai</th>
+    <th class="direita">ERP entra</th><th class="direita">ERP sai</th>
+    <th class="direita">Diferença</th><th class="direita">No banco sem ERP</th>
+    <th class="direita">No ERP sem banco</th><th class="direita">Saldo banco</th>
+    <th class="direita">Saldo ERP</th></tr></thead><tbody>
+    ${d.linhas.map(l=>`<tr data-periodo="${l.periodo}" style="cursor:pointer">
+      <td class="dados">${AGRUPAR==="mes"?l.periodo.slice(5)+"/"+l.periodo.slice(0,4):dataBR(l.periodo)}</td>
+      <td class="direita dados" style="color:var(--verde)">${numero(l.banco_entra)}</td>
+      <td class="direita dados">${numero(l.banco_sai)}</td>
+      <td class="direita dados" style="color:var(--verde)">${numero(l.erp_entra)}</td>
+      <td class="direita dados">${numero(l.erp_sai)}</td>
+      <td class="direita dados" style="${Math.abs(l.diferenca)>=0.01?"color:var(--vermelho);font-weight:600":""}">${Math.abs(l.diferenca)<0.01?"—":numero(l.diferenca)}</td>
+      <td class="direita dados">${l.banco_sem_erp?numero(l.banco_sem_erp):"—"}</td>
+      <td class="direita dados">${l.erp_sem_banco?numero(l.erp_sem_banco):"—"}</td>
+      <td class="direita dados">${numero(l.saldo_banco)}</td>
+      <td class="direita dados" style="${Math.abs(l.diferenca_acumulada)>=0.01?"color:var(--vermelho)":""}">${numero(l.saldo_erp)}</td>
+    </tr>`).join("")}</tbody></table></div>
+  <div class="cartao-dica">Clique numa linha para ver, lado a lado, o que o banco mostrou e o
+    que o ERP registrou naquele ${AGRUPAR==="mes"?"mês":"dia"}.</div></div>
+  <div class="cartao" style="margin-top:12px"><div class="cartao-cab"><h3>Baixado no ERP e não visto no banco</h3>
+    <small>dentro do período que os extratos cobrem — ${d.erp_sem_banco.length} lançamento(s),
+    ${moeda(d.erp_sem_banco.reduce((a,x)=>a+x.valor,0))}</small></div>
+    ${d.erp_sem_banco.length ? tabelaLado(d.erp_sem_banco, "erp")
+      : `<div class="cartao-dica">Nada. Tudo que o ERP baixou nesta conta aparece no extrato.</div>`}
+  </div>`}`;
+  const bi = els("cmp-ini");
+  if (bi) bi.addEventListener("click", ev => { ev.preventDefault(); definirSaldoInicial(ini); });
+  document.querySelectorAll("[data-agrupar]").forEach(b => b.addEventListener("click", () => {
+    AGRUPAR = b.dataset.agrupar; carregarComparativo(); }));
+  document.querySelectorAll("[data-periodo]").forEach(tr => tr.addEventListener("click", () =>
+    detalheDoPeriodo(tr.dataset.periodo)));
+}
+
+function tabelaLado(itens, lado){
+  const selo = {OK:["aprovado","casado"], PARCIAL:["pendente","em parte"], SEM_PAR:["bloqueado","sem par"]};
+  return `<table><thead><tr><th>Data</th><th>${lado==="banco"?"Histórico":"Lançamento"}</th>
+    <th class="direita">Valor</th><th></th></tr></thead><tbody>
+    ${itens.map(x=>`<tr><td class="dados">${dataBR(x.data)}</td>
+      <td class="desc">${lado==="banco" ? escapar(x.historico)+(x.nome?`<small>${escapar(x.nome)}</small>`:"")
+        : (x.tipo==="PAGAMENTO" ? `${x.titulo_id?`<a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.referencia||"")}</a>`:escapar(x.referencia||"")}`
+          : rotulo(x.referencia||"")) + `<small>${escapar(x.nome||"")}${x.descricao?" · "+escapar(x.descricao.slice(0,80)):""}</small>`}</td>
+      <td class="direita dados" style="${x.valor>0?"color:var(--verde)":""}">${numero(x.valor)}</td>
+      <td><span class="selo ${selo[x.situacao][0]}">${selo[x.situacao][1]}</span>
+        ${lado==="banco"&&x.situacao!=="OK"?`<button class="btn secundario" data-resolver-cmp="${x.extrato_id}">Resolver</button>`:""}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+async function detalheDoPeriodo(periodo){
+  const conta = els("conta").value;
+  let de = periodo, ate = periodo;
+  if (AGRUPAR === "mes") {
+    de = periodo + "-01";
+    const [a, m] = periodo.split("-").map(Number);
+    ate = new Date(Date.UTC(a, m, 0)).toISOString().slice(0,10);
+  }
+  try {
+    const d = await api(`/erp/api/conciliacao/comparativo/detalhe?conta_id=${conta}&de=${de}&ate=${ate}`);
+    els("dlg-titulo").textContent = AGRUPAR==="mes" ? `${periodo.slice(5)}/${periodo.slice(0,4)} — banco × ERP` : `${dataBR(de)} — banco × ERP`;
+    els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px">
+        <div><h4>O que o banco mostrou · ${moeda(d.soma_banco)}</h4>${d.banco.length?tabelaLado(d.banco,"banco"):"<div class='cartao-dica'>Nada.</div>"}</div>
+        <div><h4>O que o ERP registrou · ${moeda(d.soma_erp)}</h4>${d.erp.length?tabelaLado(d.erp,"erp"):"<div class='cartao-dica'>Nada.</div>"}</div>
+      </div>`;
+    document.querySelectorAll("[data-resolver-cmp]").forEach(b => b.addEventListener("click", async () => {
+      // a linha pode não estar na lista carregada (filtro de conta): recarrega antes
+      if (!LINHAS.find(l => l.extrato_id === +b.dataset.resolverCmp)) await carregar();
+      if (LINHAS.find(l => l.extrato_id === +b.dataset.resolverCmp)) resolver(+b.dataset.resolverCmp);
+      else aviso("dlg-msg", "Linha fora da lista carregada.", "erro");
+    }));
+    if (!els("dlg").open) els("dlg").showModal();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+function definirSaldoInicial(ini){
+  els("dlg-titulo").textContent = "Saldo inicial da conciliação";
+  els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
+    <div class="cartao-dica">O saldo da conta <b>no fim de um dia</b>. A comparação banco × ERP
+      parte dele: o que veio antes não entra na conta.${ini&&ini.origem==="SINCRONIA_OMIE"
+      ? " Hoje ele vem da sincronia com o OMIE; definir aqui passa a valer no lugar." : ""}</div>
+    <div class="form-grade">
+      <div class="campo"><label>Saldo *</label><input id="si-saldo" inputmode="decimal"
+        value="${ini?String(ini.saldo.toFixed(2)).replace(".",","):""}"></div>
+      <div class="campo"><label>No fim do dia *</label><input type="date" id="si-em" value="${ini?ini.em:""}"></div>
+    </div>
+    <button class="btn" style="margin-top:10px" id="si-ok">Gravar</button>`;
+  els("si-ok").addEventListener("click", async () => {
+    try {
+      await api("/erp/api/conciliacao/saldo-inicial", JSONP({conta_id:+els("conta").value,
+        saldo: dinheiro(els("si-saldo").value), em: els("si-em").value}));
+      els("dlg").close(); carregarComparativo();
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  });
+  els("dlg").showModal();
+}
+
+els("conta").addEventListener("change", () => { if (VISAO === "comparativo") carregarComparativo(); });
 els("conta").addEventListener("change", carregar);
 document.querySelectorAll('[name="sit"]').forEach(r=>r.addEventListener("change", desenhar));
 ["f-saidas","f-entradas"].forEach(i=>els(i).addEventListener("change", desenhar));

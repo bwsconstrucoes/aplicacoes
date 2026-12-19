@@ -32,11 +32,13 @@ def test_o_TITULO_separa_o_13o_da_quinzena(titulo, tipo):
     assert fs.tipo_sugerido(titulo) == tipo
 
 
-def test_as_duas_parcelas_leem_o_ponto_de_JANEIRO_a_NOVEMBRO():
+def test_cada_parcela_le_o_ponto_de_JANEIRO_ao_fim_do_MES_DELA():
     assert ap.periodo_do_pagamento(2026, 11, "decimo_1") == (dt.date(2026, 1, 1),
                                                             dt.date(2026, 11, 30))
+    # 18/12/2026: a 2ª parcela vê DEZEMBRO — quem foi admitido em dezembro
+    # ficava "sem obra" quando o período parava em 30/11.
     assert ap.periodo_do_pagamento(2026, 12, "decimo_2") == (dt.date(2026, 1, 1),
-                                                            dt.date(2026, 11, 30))
+                                                            dt.date(2026, 12, 31))
     # a 1ª parcela paga antes (com as férias, por exemplo): até o fim daquele mês
     assert ap.periodo_do_pagamento(2026, 7, "decimo_1")[1] == dt.date(2026, 7, 31)
 
@@ -99,11 +101,14 @@ def test_o_ponto_do_ano_e_lido_MES_A_MES_e_enxuto(monkeypatch):
     assert primeiro == {"data": dt.date(2026, 1, 3), "marcacoes": ["A"],
                         "presenca": "", "falta": ""}
     assert ponto.dias_do_ano(dt.date(2026, 1, 1), dt.date(2026, 11, 30))["meses_sem_ponto"] == ["02/2026"]
-    ponto.dias_do_pagamento(2026, 12, "decimo_2")
+    ponto.dias_do_pagamento(2026, 11, "decimo_1")
     assert len(lidos) == 11, "guardado: a segunda abertura não relê o ano"
+    # 18/12/2026: a 2ª parcela lê até DEZEMBRO — os doze meses.
+    ponto.dias_do_pagamento(2026, 12, "decimo_2")
+    assert lidos[11:] == list(range(1, 13))
     # a folha do mês continua lendo só o mês
     ponto.dias_do_pagamento(2026, 11, "quinzena")
-    assert lidos[-1] == 11 and len(lidos) == 12
+    assert lidos[-1] == 11 and len(lidos) == 24
     ponto._ANO_GUARDADO.clear()
 
 
@@ -501,3 +506,20 @@ def test_a_ANALISE_do_arquivo_do_13o_nao_mostra_dias():
         aba = load_workbook(io.BytesIO(fg.analise_xlsx(
             [], ano=2026, mes=11, tipo=tipo, detalhe=detalhe)))["Por funcionário"]
         assert ("Dias" in [c.value for c in aba[1]]) is tem
+
+
+def test_QUEM_SAI_NO_FIM_DO_PERIODO_ainda_nao_e_desligado_antes_disso():
+    """18/12/2026: com a 2ª parcela do 13º lendo até 31/12, quem sai em 31/12
+    aparecia "desligado" no dia 18. A pergunta "já saiu?" é feita HOJE quando o
+    período ainda não acabou; depois dele, no fim do período, como sempre."""
+    from app.apps.analisesps import colaboradores, folha_gestao
+    hoje = dt.date.today()
+    fim_futuro = hoje + dt.timedelta(days=13)
+    assert folha_gestao.data_da_situacao((hoje.replace(day=1), fim_futuro), hoje) == hoje
+    fim_passado = hoje - dt.timedelta(days=5)
+    assert folha_gestao.data_da_situacao((fim_passado - dt.timedelta(days=14), fim_passado),
+                                         hoje) == fim_passado
+    assert folha_gestao.data_da_situacao(None) is None
+    ficha = {"fase": "Concluído", "data_saida": fim_futuro}
+    assert colaboradores.situacao_no_pagamento(ficha, hoje)["situacao"] == "saindo"
+    assert colaboradores.situacao_no_pagamento(ficha, fim_futuro)["situacao"] == "saiu"

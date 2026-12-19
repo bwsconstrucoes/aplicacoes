@@ -1160,6 +1160,20 @@ def quantas_na_conta(conta_id: int) -> int:
 
 def saldo_da_conta(conta_id: int, ate=None) -> Decimal:
     """O saldo da conta até uma data — a soma de tudo, sem filtro nenhum.
+    Ver `saldos_da_conta`, que faz a conta (e traz junto o conciliado)."""
+    return saldos_da_conta(conta_id, ate)["total"]
+
+
+def saldos_da_conta(conta_id: int, ate=None) -> dict:
+    """O saldo da conta e o SALDO CONCILIADO, numa ida só ao banco.
+
+    `total`: a soma de tudo, sem filtro nenhum.
+    `conciliado`: o mesmo saldo SEM o que ainda falta conciliar — pedido do
+    dono em 18/12/2026: *"vai sair desse saldo tudo aquilo que não está
+    conciliado ainda. Isso é para facilitar o batimento das informações com o
+    sistema."* É o número que se põe ao lado do saldo conciliado do Omie.
+    `fora`: a diferença entre os dois (o que falta conciliar, a conta inteira).
+
 
     É o número que se compara com o saldo que o banco declara no OFX. Ele
     IGNORA o filtro da tela de propósito: saldo com filtro não é saldo.
@@ -1171,8 +1185,9 @@ def saldo_da_conta(conta_id: int, ate=None) -> Decimal:
     e foi o que ele viu: *"o saldo não está batendo de uma determinada
     conta"*.
     """
+    zero = Decimal("0")
     if not _pronto():
-        return Decimal("0")
+        return {"total": zero, "conciliado": zero, "fora": zero}
     from .db import consultar_um
     conta = next((c for c in contas(so_ativas=False)
                   if c["id"] == int(conta_id)), None) or {}
@@ -1192,10 +1207,15 @@ def saldo_da_conta(conta_id: int, ate=None) -> Decimal:
         onde.append("data <= ?")
         params.append(ate)
     linha = consultar_um(
-        "SELECT coalesce(sum(valor), 0) FROM analisesps.conciliacao_extrato "
+        "SELECT coalesce(sum(valor), 0), "
+        "       coalesce(sum(valor) FILTER (WHERE NOT conciliado), 0) "
+        "  FROM analisesps.conciliacao_extrato "
         " WHERE " + " AND ".join(onde), tuple(params))
-    movimento = (linha or (Decimal("0"),))[0] or Decimal("0")
-    return inicial + movimento
+    movimento, fora = [Decimal(str(x or 0)) for x in (linha or (0, 0))]
+    total = inicial + movimento
+    # O saldo inicial conta como conciliado: é o ponto de partida que a
+    # pessoa informou do banco, não uma linha a marcar.
+    return {"total": total, "conciliado": total - fora, "fora": fora}
 
 
 def marcar(ids: list, conciliado: bool, quem: str = "") -> int:
@@ -2587,3 +2607,31 @@ def sps_das_linhas(conta: dict | None, linhas: list) -> dict:
                 sem_baixa=c["status"].lower() not in ("pago", "pago parcial"))
                 for c in achadas[:4]]
     return saida
+
+
+# ---------------------------------------------------------------------------
+# COMPARAR COM O EXTRATO DO OMIE (18/12/2026) — as linhas do banco de um
+# período, para `conciliacao_comparar.casar`. Uma consulta só.
+# ---------------------------------------------------------------------------
+def linhas_para_comparar(conta_id: int, de, ate) -> dict:
+    """`{"linhas": [...], "ultima_data": date|None}` — as linhas do banco
+    entre `de` e `ate` (quem chama já alarga a janela), e até que dia esta
+    conta tem extrato importado."""
+    if not _pronto():
+        return {"linhas": [], "ultima_data": None}
+    from .db import consultar, consultar_um
+    linhas = consultar(
+        "SELECT id, data, descricao, coalesce(documento,''), valor, conciliado "
+        "  FROM analisesps.conciliacao_extrato "
+        " WHERE conta_id = ? AND data BETWEEN ? AND ? "
+        " ORDER BY data, id", (int(conta_id), de, ate))
+    ultima = consultar_um(
+        "SELECT max(data) FROM analisesps.conciliacao_extrato WHERE conta_id = ?",
+        (int(conta_id),))
+    nomes = ["id", "data", "descricao", "documento", "valor", "conciliado"]
+    saida = []
+    for linha in linhas:
+        d = dict(zip(nomes, linha))
+        d["valor"] = Decimal(str(d["valor"])).quantize(_CENTAVO)
+        saida.append(d)
+    return {"linhas": saida, "ultima_data": (ultima or (None,))[0]}

@@ -319,3 +319,111 @@ def mensagens_api_ponte_mensagens():
     for m in linhas:
         m["momento"] = m["momento"].isoformat() if m["momento"] else None
     return jsonify({"ok": True, "mensagens": linhas})
+
+
+# ---------------------------------------------------------------------------
+# CARTEIROS (16/12/2026): grupo → Apps Script. O contrato está em
+# app/apps/mensageria/CARTEIRO.md.
+# ---------------------------------------------------------------------------
+CARTEIRO_NAO_INSTALADO = ("Os carteiros ainda não estão instalados no banco: um administrador precisa apertar "
+                          "“Aplicar atualizações do banco” em Configurações (atualização 152).")
+
+
+def _carteiro_id(d: dict) -> int:
+    try:
+        return int(d.get("carteiro_id"))
+    except (TypeError, ValueError):
+        raise ValueError("carteiro não informado")
+
+
+def _sem_tabela(e: Exception) -> bool:
+    return "ponte_carteiros" in str(e)
+
+
+@bp.route("/erp/api/mensagens/ponte/carteiros")
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_carteiros():
+    nid = request.args.get("id", type=int)
+    try:
+        with db.conexao() as conn:
+            _numero_ou_erro(conn, nid)
+            lista = armazem.carteiros(conn, nid)
+    except ValueError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        if _sem_tabela(e):
+            return jsonify({"ok": True, "carteiros": [], "grupos": [], "erro": CARTEIRO_NAO_INSTALADO})
+        raise
+    grupos = []
+    c = GERENTE.conexao(nid)
+    if c is not None and c.conectado:
+        try:
+            if request.args.get("atualizar") == "1":
+                c.esquecer_grupos()
+            grupos = sorted(c.grupos_guardados(), key=lambda g: g["nome"].lower())
+        except Exception:  # noqa: BLE001
+            logger.warning("Ponte: não consegui listar os grupos", exc_info=True)
+    for r in lista:
+        r["ultimo_envio_em"] = r["ultimo_envio_em"].isoformat() if r["ultimo_envio_em"] else None
+        r["criado_em"] = r["criado_em"].isoformat() if r["criado_em"] else None
+    return jsonify({"ok": True, "carteiros": lista, "grupos": grupos})
+
+
+@bp.route("/erp/api/mensagens/ponte/carteiros/novo", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_carteiro_novo():
+    d = _corpo()
+    nid = _id(d)
+    with db.conexao() as conn:
+        _numero_ou_erro(conn, nid)
+        r = armazem.criar_carteiro(conn, nid, str(d.get("grupo") or ""), str(d.get("grupo_nome") or ""),
+                                   str(d.get("url") or ""), _quem())
+    GERENTE.esquecer_carteiros()
+    return jsonify({"ok": True, "carteiro": {"id": r["id"], "token": r["token"]}})
+
+
+@bp.route("/erp/api/mensagens/ponte/carteiros/alterar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_carteiro_alterar():
+    d = _corpo()
+    campos = {"url": d.get("url"), "novo_token": bool(d.get("novo_token"))}
+    for chave in ("citar", "ativo"):
+        if chave in d:
+            campos[chave] = str(d[chave]) in ("1", "true", "True", "sim")
+    with db.conexao() as conn:
+        armazem.alterar_carteiro(conn, _carteiro_id(d), **campos)
+    GERENTE.esquecer_carteiros()
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/carteiros/apagar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_carteiro_apagar():
+    with db.conexao() as conn:
+        armazem.apagar_carteiro(conn, _carteiro_id(_corpo()))
+    GERENTE.esquecer_carteiros()
+    return jsonify({"ok": True})
+
+
+@bp.route("/erp/api/mensagens/ponte/carteiros/testar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_carteiro_testar():
+    """Manda um envio "teste" ao Apps Script e mostra a resposta — sem postar no grupo."""
+    from . import carteiro
+    cid = _carteiro_id(_corpo())
+    with db.conexao() as conn:
+        rota = next((r for r in armazem.carteiros(conn) if r["id"] == cid), None)
+    if rota is None:
+        raise ValueError("carteiro não encontrado")
+    mensagens, resumo = carteiro.testar(rota)
+    return jsonify({"ok": True, "resumo": resumo, "mensagens": mensagens})

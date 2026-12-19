@@ -66,3 +66,38 @@ def test_fotos_de_cadastro_tela_e_tirar(app, mundo):
     assert dp.get("/erp/ponto/fotos-cadastro").status_code == 200
     assert dp.post(f"/erp/api/ponto/pessoas/{mundo['joao']}/foto-cadastral/tirar").status_code == 404
     assert como(app, mundo["fin"]).get("/erp/api/ponto/fotos-cadastro").status_code == 403
+
+
+def test_vigias_em_lote_levam_escala_batidas_e_ronda_juntos(app, mundo, banco):
+    """16/12/2026, o dono: "eu boto todo mundo que é vigia e aplico. Quem tiver ok, ok, quem não tiver passa a
+    ficar ok." A escala, o padrão de batidas e a ronda, de uma vez; o que não vier fica como está."""
+    from sqlalchemy import text
+    dp = como(app, mundo["dp"])
+    inicio = dp.get("/erp/api/ponto/escalas/pessoas").get_json()["inicio_do_ponto"]
+    e = dp.post("/erp/api/ponto/escalas", json={"nome": "Vigia noite lote", "tipo": "CICLO_12X36",
+                                                 "ciclo_entrada": "19:00", "ciclo_saida": "07:00"})
+    vigia = e.get_json()["escala"]["id"]
+    gente = [mundo["joao"], mundo["maria"]]
+
+    def config():
+        with banco.connect() as c:
+            return {r[0]: (r[1], r[2]) for r in c.execute(text(
+                "SELECT colaborador_id, tipo_jornada, faz_ronda FROM ponto.colaborador_config "
+                "WHERE colaborador_id = ANY(:i)"), {"i": gente})}
+
+    r = dp.post("/erp/api/ponto/escalas/aplicar", json={
+        "escala_id": vigia, "vigencia_inicio": inicio, "colaboradores": gente,
+        "tipo_jornada": "VIGIA_NOTURNO_2", "faz_ronda": True})
+    assert r.status_code == 200, r.get_json()
+    assert config() == {g: ("VIGIA_NOTURNO_2", True) for g in gente}
+    # sem os dois campos, só a escala muda: quem estava ok continua ok
+    r = dp.post("/erp/api/ponto/escalas/aplicar", json={
+        "escala_id": vigia, "vigencia_inicio": inicio, "colaboradores": gente})
+    assert r.status_code == 200
+    assert config() == {g: ("VIGIA_NOTURNO_2", True) for g in gente}
+    # padrão de batidas inválido: nada entra, nem a escala de ninguém
+    r = dp.post("/erp/api/ponto/escalas/aplicar", json={
+        "escala_id": mundo["escala"], "vigencia_inicio": inicio, "colaboradores": gente,
+        "tipo_jornada": "QUALQUER", "faz_ronda": False})
+    assert r.status_code == 400
+    assert config() == {g: ("VIGIA_NOTURNO_2", True) for g in gente}

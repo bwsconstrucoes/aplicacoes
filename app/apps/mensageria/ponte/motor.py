@@ -26,6 +26,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from typing import Any, Callable, Optional, Protocol
 
 logger = logging.getLogger("mensageria.ponte.motor")
@@ -166,6 +167,19 @@ def _conteudo(msg: Any) -> tuple[str, str, str]:
     return "outro", "", ""
 
 
+def _mime(msg: Any) -> str:
+    """O tipo do arquivo (application/pdf, image/jpeg…) de imagem ou documento."""
+    if msg is None:
+        return ""
+    for embrulho in ("ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "documentWithCaptionMessage"):
+        if _tem(msg, embrulho):
+            return _mime(getattr(getattr(msg, embrulho), "message", None))
+    for campo in ("imageMessage", "documentMessage"):
+        if _tem(msg, campo):
+            return _txt(getattr(getattr(msg, campo), "mimetype", "")).split(";")[0].strip().lower()
+    return ""
+
+
 def traduzir_mensagem(ev: Any) -> Optional[dict]:
     """O evento de mensagem da biblioteca → dicionário do armazém. Devolve None
     para o que não é conversa (recibos, sincronização interna, reações)."""
@@ -193,6 +207,7 @@ def traduzir_mensagem(ev: Any) -> Optional[dict]:
         "tipo": tipo,
         "texto": texto,
         "nome_arquivo": arquivo,
+        "mime": _mime(getattr(ev, "Message", None)),
         "momento": _momento(getattr(info, "Timestamp", 0)),
     }
 
@@ -228,16 +243,26 @@ def biblioteca_disponivel() -> tuple[bool, str]:
 def _fabrica_neonize(nome_banco: str, uuid: str, sessao_jid: str):
     """Cria o cliente da biblioteca. Separado para os testes trocarem por um dublê."""
     from neonize.client import NewClient
-    from neonize.proto.Neonize_pb2 import JID
 
     logging.getLogger("whatsmeow").setLevel(logging.WARNING)
     logging.getLogger("neonize").setLevel(logging.WARNING)
-    jid = None
-    if sessao_jid and "@" in sessao_jid:
-        usuario, servidor = sessao_jid.split("@", 1)
-        user, _, device = usuario.partition(":")
-        jid = JID(User=user, Device=int(device or 0), Server=servidor, Integrator=0, IsEmpty=False)
+    jid = jid_da_sessao(sessao_jid)
     return NewClient(nome_banco, jid=jid, uuid=uuid, new_device=jid is None)
+
+
+def jid_da_sessao(sessao_jid: str):
+    """O aparelho já pareado ("5585…:12@s.whatsapp.net") como a biblioteca
+    quer. TODOS os campos obrigatórios vão preenchidos: em 16/12/2026 faltou o
+    `RawAgent`, e o número não religava depois da publicação ("Message
+    neonize.JID is missing required fields: RawAgent") — só no SEGUNDO
+    arranque, porque o primeiro é pareamento novo e não monta este JID."""
+    from neonize.proto.Neonize_pb2 import JID
+
+    if not sessao_jid or "@" not in sessao_jid:
+        return None
+    usuario, servidor = sessao_jid.split("@", 1)
+    user, _, device = usuario.partition(":")
+    return JID(User=user, Device=int(device or 0), Server=servidor, Integrator=0, IsEmpty=False, RawAgent=0)
 
 
 class Conexao:
@@ -256,6 +281,11 @@ class Conexao:
         self.qr_em: float = 0.0
         self.conectado = False
         self._registrados: dict[str, Any] = {}   # telefone discado → JID no WhatsApp
+        # As últimas mensagens que a PRÓPRIA ponte mandou. Num grupo com
+        # carteiro, a resposta do Apps Script sai pelo mesmo número de quem
+        # manda os comprovantes; sem isto, a resposta voltaria ao carteiro e
+        # viraria conversa infinita.
+        self._enviadas: deque[str] = deque(maxlen=500)
         self._parando = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -366,6 +396,8 @@ class Conexao:
         try:
             m = traduzir_mensagem(ev)
             if m and m["mensagem_id"]:
+                m["pela_ponte"] = m["mensagem_id"] in self._enviadas
+                m["_evento"] = ev                      # para o carteiro baixar o arquivo e citar
                 self.ouvinte.mensagem(self.numero_id, m)
         except Exception:  # noqa: BLE001 — uma mensagem estranha não derruba a conexão
             logger.exception("Ponte %s: erro ao tratar mensagem", self.instancia)
@@ -416,6 +448,8 @@ class Conexao:
     def _registrar_saida(self, resposta: Any, destino: str, tipo: str, texto: str = "",
                          arquivo: str = "") -> str:
         mid = _txt(getattr(resposta, "ID", ""))
+        if mid:
+            self._enviadas.append(mid)
         try:
             user, server = jid_do_destino(destino)
             if user in self._registrados:
@@ -423,7 +457,7 @@ class Conexao:
             self.ouvinte.mensagem(self.numero_id, {
                 "mensagem_id": mid or f"saida-{time.time_ns()}", "conversa": conversa_de(
                     type("J", (), {"User": user, "Server": server})()),
-                "eh_grupo": server == "g.us", "de_mim": True, "tipo": tipo, "texto": texto,
+                "eh_grupo": server == "g.us", "de_mim": True, "pela_ponte": True, "tipo": tipo, "texto": texto,
                 "nome_arquivo": arquivo, "momento": _momento(getattr(resposta, "Timestamp", 0))})
         except Exception:  # noqa: BLE001 — guardar é bom; não guardar não desfaz o envio
             logger.warning("Ponte %s: enviada, mas não guardada", self.instancia, exc_info=True)
@@ -451,6 +485,28 @@ class Conexao:
         r = self._pronto().send_video(self._jid(destino), dados, caption=legenda or None)
         return self._registrar_saida(r, destino, "video", legenda)
 
+    def baixar(self, ev: Any) -> bytes:
+        """O arquivo de uma mensagem recebida (uma ida ao servidor de arquivos do WhatsApp)."""
+        dados = self._pronto().download_any(ev.Message)
+        if not dados:
+            raise RuntimeError("o WhatsApp não entregou o arquivo")
+        return bytes(dados)
+
+    def responder(self, ev: Any, texto: str, citar: bool = False) -> str:
+        """Responde na conversa de onde a mensagem veio; com `citar`, como
+        resposta àquela mensagem (o balão com a original em cima)."""
+        cli = self._pronto()
+        conversa = conversa_de(ev.Info.MessageSource.Chat)
+        if citar:
+            r = cli.reply_message(texto, quoted=ev)
+        else:
+            r = cli.send_message(self._jid(conversa), texto)
+        return self._registrar_saida(r, conversa, "texto", texto)
+
+    def esquecer_grupos(self) -> None:
+        """O botão "atualizar grupos": a próxima consulta vai ao WhatsApp."""
+        self._grupos_em = 0
+
     def nomes_dos_grupos(self, validade_s: float = 600) -> dict[str, str]:
         """{"120363…-group": "Obra X"}, guardado por 10 minutos. Cada pedido de
         lista de grupos é uma ida ao WhatsApp; a tela pede a cada abertura, e
@@ -460,6 +516,22 @@ class Conexao:
             self._grupos_nomes = {g["id"]: g["nome"] for g in self.grupos()}
             self._grupos_em = agora
         return self._grupos_nomes
+
+    def grupos_guardados(self) -> list[dict]:
+        """Os grupos, pela mesma lista de 10 minutos dos nomes (uma ida ao
+        WhatsApp a cada 10 minutos, não uma por busca)."""
+        return [{"id": k, "nome": v} for k, v in self.nomes_dos_grupos().items()]
+
+    def contatos(self) -> list[dict]:
+        """A agenda que o celular passou ao parear, lida do banco da sessão
+        (sem ida ao WhatsApp). Nome da agenda; se não houver, o nome curto."""
+        saida = []
+        for k in self._pronto().contact.get_all_contacts():
+            nome = _txt(getattr(k, "FullName", "")) or _txt(getattr(k, "FirstName", ""))
+            jid = getattr(k, "JID", None)
+            if nome and jid is not None and _txt(getattr(jid, "Server", "")) in ("s.whatsapp.net", "lid"):
+                saida.append({"destino": conversa_de(jid), "nome": nome})
+        return saida
 
     def grupos(self) -> list[dict]:
         saida = []

@@ -4760,6 +4760,112 @@ def api_titulos():
                                 "tem_mais", "de", "ate", "resumo")}})
 
 
+# ---------------------------------------------------------------------------
+# SOLICITAÇÕES NO JEITO DO ANÁLISE DE SPs (16/12/2026). Filtra, conta e soma a
+# base INTEIRA no servidor — a tela antiga filtrava só os 500 que trazia. Ver
+# `core/titulos/solicitacoes.py`.
+# ---------------------------------------------------------------------------
+@bp.route("/erp/api/solicitacoes")
+@login_obrigatorio
+@permissao("ver_erp")
+def api_solicitacoes():
+    from sqlalchemy import select
+    from app.apps.erp.core.titulos import solicitacoes as sol
+    from app.apps.erp.core.titulos.lista_extras import extras as _extras
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            from app.apps.erp.core.titulos.aval import pode_ver_dados_pagamento
+            ver_pg = pode_ver_dados_pagamento(usuario)
+            filtros = sol.ler_filtros(request.args)
+            relatorio = request.args.get("relatorio") == "1"
+            r = sol.consultar(s, usuario, filtros, pagina=request.args.get("pagina") or 1,
+                              ordem=request.args.get("ordem") or "vencimento",
+                              asc=request.args.get("asc", "1") != "0", todas=relatorio)
+            if relatorio:
+                # O RELATÓRIO DO FILTRO: as linhas magras de tudo que passou
+                # no filtro, sem o corte de 200 — nada de objeto completo.
+                return jsonify({"ok": True, "linhas": r["todas"], "resumo": r["resumo"]})
+            titulos = {t.id: t for t in s.scalars(
+                svc_titulos._com_carregamentos(
+                    select(svc_titulos.Titulo).where(svc_titulos.Titulo.id.in_(r["ids"] or [0]))))}
+            hoje = date.today()
+            mais = _extras(s, list(titulos.values()), usuario)
+            anexos = sol.anexos_da_pagina(s, r["ids"])
+            linhas = []
+            for tid in r["ids"]:
+                t = titulos.get(tid)
+                if t is None:
+                    continue
+                l = _serializar(t, hoje, ver_pg)
+                l.update(mais.get(tid, {}))
+                l.update(anexos.get(tid, {}))
+                m = r["magras"][tid]
+                for k in ("status_pgt", "agend", "autorizacao", "vence_hoje", "alerta_risco",
+                          "sem_obra", "pix_sem_chave", "cadastro_incompleto", "boleto_invalido",
+                          "boleto_duplicado", "sem_nf", "em_aprovacao", "a_pagar", "risco"):
+                    l[k] = m[k]
+                linhas.append(l)
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha ao listar as solicitações")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+    return jsonify({"ok": True, "titulos": linhas, "resumo": r["resumo"],
+                    "contagens": r["contagens"], "pagina": r["pagina"],
+                    "status_pgt": r["status_pgt_marcado"]})
+
+
+@bp.route("/erp/api/solicitacoes/acao", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_solicitacoes_acao():
+    """Os botões da barra: Agendado, Desagendar e Marcar Pago."""
+    from app.apps.erp.core.titulos import solicitacoes as sol
+    d = request.get_json(silent=True) or {}
+    acao = (d.get("acao") or "").strip()
+    ids = d.get("titulo_ids") or d.get("ids")
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            if acao in ("agendado", "desagendar"):
+                r = sol.agendar(s, usuario, ids, acao == "agendado")
+            elif acao == "pago":
+                r = sol.marcar_pago(s, usuario, ids, d.get("conta_id"),
+                                    d.get("data_pagamento"))
+            else:
+                return jsonify({"ok": False, "erro": "Ação desconhecida."}), 400
+            s.commit()
+    except ErroNaoEncontrado:
+        raise
+    except (ErroValidacao, ErroPermissao) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha na ação das solicitações (%s)", acao)
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+    return jsonify({"ok": True, **r})
+
+
+@bp.route("/erp/api/solicitacoes/codigos")
+@login_obrigatorio
+@permissao("pagar")
+def api_solicitacoes_codigos():
+    """QR / Código: linha digitável ou Pix copia e cola das SPs marcadas."""
+    from app.apps.erp.core.titulos import solicitacoes as sol
+    ids = [i for i in (request.args.get("ids") or "").split("|") if i]
+    try:
+        with get_session() as s:
+            itens = sol.codigos(s, _usuario_logado(s), ids)
+    except ErroNaoEncontrado:
+        raise
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:
+        logger.exception("ERP: falha ao montar os códigos de pagamento")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+    return jsonify({"ok": True, "itens": itens})
+
+
 def _conta_do_credor_do_titulo(s, t) -> dict | None:
     """A conta bancária que este título vai pagar, com a situação dela.
 
@@ -7129,6 +7235,129 @@ def api_candidatos(extrato_id: int):
             return jsonify({"ok": True, "candidatos": candidatos_para_extrato(s, extrato_id)})
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+# ⚑ 18/12/2026 — UMA LINHA, VÁRIOS LANÇAMENTOS, E O BANCO × ERP LADO A LADO.
+# O dono: o Pix único que pagou cinco títulos (com juros rateados), a entrada
+# de um milhão que é receita de obra E outra coisa, e a tela comparativa.
+# Regra de cada operação em `core/pagamentos/conciliacao_composta.py` e
+# `conciliacao_comparativo.py`; aqui só a porta.
+def _corpo_json() -> dict:
+    return request.get_json(silent=True) or {}
+
+
+@bp.route("/erp/api/conciliacao/parcelas-abertas")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_parcelas_abertas():
+    from app.apps.erp.core.pagamentos.conciliacao_composta import parcelas_em_aberto
+    especie = (request.args.get("especie") or "PAGAR").upper()
+    if especie not in ("PAGAR", "RECEBER"):
+        return jsonify({"ok": False, "erro": "Espécie inválida."}), 400
+    with get_session() as s:
+        return jsonify({"ok": True, "parcelas": parcelas_em_aberto(
+            s, especie=especie, busca=request.args.get("busca", ""))})
+
+
+@bp.route("/erp/api/conciliacao/agrupado", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_agrupado():
+    """Pagar vários títulos com uma linha. `previa=1` só calcula."""
+    from app.apps.erp.core.pagamentos import conciliacao_composta as cc
+    d = _corpo_json()
+    try:
+        with get_session() as s:
+            if d.get("previa"):
+                return jsonify({"ok": True, "previa": cc.previa_agrupado(
+                    s, int(d["extrato_id"]), d.get("parcela_ids") or [])})
+            usuario = _usuario_logado(s)
+            r = cc.pagar_agrupado(s, int(d["extrato_id"]), d.get("parcela_ids") or [],
+                                  usuario, d.get("observacao", ""))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "Escolha a linha do extrato e os títulos."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/dividir", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_dividir():
+    """Uma linha explicada por vários lançamentos (recebimento + movimentação,
+    vários pagamentos já registrados…). Só grava se fechar ao centavo."""
+    from app.apps.erp.core.pagamentos import conciliacao_composta as cc
+    d = _corpo_json()
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            r = cc.dividir_linha(s, int(d["extrato_id"]), d.get("partes") or [],
+                                 usuario, d.get("observacao", ""))
+            s.commit()
+        return jsonify({"ok": True, **r})
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "Pedido incompleto: a linha e as partes."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/comparativo")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_comparativo():
+    from datetime import date as _d
+    from app.apps.erp.core.pagamentos import conciliacao_comparativo as cmp
+    conta = request.args.get("conta_id", type=int)
+    if not conta:
+        return jsonify({"ok": False, "erro": "Escolha a conta."}), 400
+
+    def dia(nome):
+        v = request.args.get(nome)
+        return _d.fromisoformat(v) if v else None
+    try:
+        with get_session() as s:
+            r = cmp.comparativo(s, conta, de=dia("de"), ate=dia("ate"),
+                                agrupar="mes" if request.args.get("agrupar") == "mes" else "dia")
+            r["erp_sem_banco"] = cmp.erp_sem_banco(s, conta)
+        return jsonify({"ok": True, **r})
+    except ValueError:
+        return jsonify({"ok": False, "erro": "Data inválida."}), 400
+
+
+@bp.route("/erp/api/conciliacao/comparativo/detalhe")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_comparativo_detalhe():
+    from datetime import date as _d
+    from app.apps.erp.core.pagamentos import conciliacao_comparativo as cmp
+    try:
+        conta = int(request.args["conta_id"])
+        de = _d.fromisoformat(request.args["de"])
+        ate = _d.fromisoformat(request.args.get("ate") or request.args["de"])
+    except (KeyError, ValueError):
+        return jsonify({"ok": False, "erro": "Conta e período."}), 400
+    with get_session() as s:
+        return jsonify({"ok": True, **cmp.detalhe_do_periodo(s, conta, de, ate)})
+
+
+@bp.route("/erp/api/conciliacao/saldo-inicial", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_saldo_inicial():
+    from app.apps.erp.core.pagamentos import conciliacao_comparativo as cmp
+    d = _corpo_json()
+    try:
+        with get_session() as s:
+            cmp.definir_saldo_inicial(s, int(d["conta_id"]), d.get("saldo"), d.get("em"),
+                                      _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True})
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "Conta, saldo e dia."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/movimentacoes", methods=["GET", "POST"])
@@ -14728,7 +14957,7 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
                         "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
-                        "lembrar_termo", "responder_email") \
+                        "lembrar_termo", "responder_email", "convocacao") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
@@ -14879,6 +15108,20 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # ⚑ 19/11/2026: o DP corrige o pedido (e o pré-cadastro) na
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
+            elif acao == "convocacao":
+                # ⚑ 17/12/2026 — a convocação do abandono de emprego, com o
+                # comprovante (foto do AR, print do WhatsApp). Vem em
+                # formulário com arquivo, não em JSON.
+                from app.apps.erp.core import desligamento_processo as svc_proc
+                arq = request.files.get("arquivo")
+                campos = {**d, **request.form.to_dict()}
+                feito = svc_proc.registrar_convocacao(
+                    s, svc.ler(s, solicitacao_id), campos, usuario,
+                    arquivo=(arq.read(), arq.filename or "convocacao") if arq else None)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                if feito.get("aviso"):
+                    p["aviso"] = feito["aviso"]
             elif acao in ("passo", "continuidade", "encerrar", "assinar",
                           "assinada", "faltas", "faltas_sugeridas"):
                 from app.apps.erp.core import desligamento_processo as svc_proc
@@ -17307,6 +17550,8 @@ def api_dp_pedido_acao(pedido_id: int, acao: str):
             elif acao == "concluir":
                 r = svc_ct.concluir(s, pedido_id, usuario,
                                     motivo=str(d.get("motivo") or ""))
+            elif acao == "reconferir":
+                r = svc_ct.reconferir(s, pedido_id, usuario)
             elif acao == "aceitar-divergencia":
                 r = svc_ct.aceitar_divergencia(s, pedido_id, usuario,
                                                motivo=str(d.get("motivo") or ""))

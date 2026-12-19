@@ -37,7 +37,206 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 16/12/2026 — AS TELAS DO ANÁLISE DE SPs DENTRO DO ERP — no ramo, aguardando o "pode" (migração 151)
+### 18/12/2026 (tarde) — UMA LINHA DO EXTRATO, VÁRIOS LANÇAMENTOS; BANCO × ERP LADO A LADO
+
+**O pedido dele:** jogar os extratos para conciliar o que a sincronia trouxe do OMIE, "para ficar
+100%"; uma **tela comparativa** ("interessante visualmente"); pescar o que prestar da conciliação do
+Análise de SPs; uma **entrada de 1 milhão** que é 750 mil de receita de obra + 250 mil de outra coisa
+("no OMIE não tem como resolver isso"); e **cinco títulos atrasados pagos num Pix só**, com os juros
+"distribuídos proporcionalmente a cada um". Pergunta dele: *"Isso já é possível?"* — **não era**: um
+índice único no banco (migração 031) dizia "uma linha do extrato = um pagamento".
+
+**O que mudou:**
+
+- **Migração 153** (`153_conciliacao_varios_por_linha.sql`): tira o índice único da linha (fica um
+  índice comum), cria `extrato_arquivos` (período, saldo declarado de cada OFX importado) e
+  `conciliacao_saldo_inicial`. ⚠️ **Precisa do botão "Aplicar atualizações do banco" na hora da
+  junção.** Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
+- **A regra nova de "linha explicada":** a soma, com sinal, de tudo ligado a ela (pagamentos,
+  recebimentos, movimentações, juros da baixa por comprovante) tem de dar o valor da linha. Falta
+  alguma coisa → estado **"Em parte"**, com o que falta. Quem segura duas pessoas ligando a mesma
+  linha ao mesmo tempo passou a ser a **trava da conta** (`_travar_contas`), não mais o índice.
+- **Resolver ganhou três saídas:** vincular VÁRIOS pagamentos já baixados (soma corrente na tela);
+  **pagar vários títulos com esta linha** (prévia com os juros rateados por título; linha menor que
+  a soma é recusada — desconto não se presume; juros acima de 10% dão alerta); **dividir a linha**
+  (recebimento de título a receber + movimentação; só grava se fechar ao centavo, senão nada fica).
+- **O automático ganhou dois passes:** liga movimentação já lançada (tarifa espelhada do OMIE) à
+  linha igual em até 3 dias — **sem isso a tarifa ia ser lançada duas vezes** (uma pela sincronia,
+  outra pelo lançamento automático do extrato); e casa **uma linha com um grupo** de pagamentos do
+  mesmo dia (±1) que somam exatamente o valor (até 12 candidatos; duas combinações possíveis =
+  vai para "precisa da sua decisão", nunca chuta).
+- **Banco × ERP, lado a lado** (botão no topo da Conciliação): saldo inicial, saldo pelo banco (e o
+  conciliado), saldo pelo ERP, a diferença, o saldo que o banco DECLAROU no arquivo × o que o
+  extrato soma, o **buraco de extrato**, tabela por mês/dia (clique abre os dois lados do período,
+  com "Resolver" na linha sem par) e a lista **"Baixado no ERP e não visto no banco"**.
+- **Pescado do Análise de SPs:** saldo inicial "no fim de um dia", saldo conciliado ao lado do total,
+  o buraco de extrato. **Não trouxe:** a conciliação por planilha e o "desfazer importação" (o ERP
+  já ignora linha repetida pelo identificador do banco; desfazer importação fica para quando ele
+  pedir).
+
+**Custo:** só leitura do banco do ERP — três consultas por conta no comparativo, uma por período no
+detalhe. Nenhuma ida à internet. O automático lê o que já lia, mais as movimentações da janela.
+
+**O que ficou para ele decidir:** não existe tipo de movimentação "entrada não contabilizada". Os
+250 mil do exemplo hoje entram como Aporte recebido, Empréstimo captado ou Recebimento indevido —
+falta ele dizer o que aquilo é, para criar o tipo certo (com a conta do plano dele).
+
+**Arquivos compartilhados tocados:** `routes.py` (5 rotas novas de conciliação), migração 153,
+`tests/test_concorrencia.py` (o teste da 031 agora espera o índice comum).
+
+### 18/12/2026 — A SINCRONIA NÃO TRAZIA OS ANEXOS; O COMPROVANTE NÃO VINHA; ANEXO ABRE NA JANELA
+
+**O pedido dele:** *"a sincronização não tá trazendo os anexos do Pipefy. Vê por que e confirma como
+eles serão gravados. Eles devem abrir num modal, conforme abre em analisesps. Precisa importar também
+o comprovante de pagamento."*
+
+**Por que não vinham — três defeitos somados, todos em silêncio** (não foi possível ver a produção
+daqui; a leitura é pelo código):
+
+1. Os campos de anexo do card eram procurados por uma **lista fixa de identificadores**
+   (`CAMPOS_ANEXO`: "anexos", "danfe", "comprovante"…) escrita sem o pipe na frente. Campo com outro
+   identificador era ignorado — e a sincronia, ao contrário do importador, nem denunciava.
+2. A SP que vinha sem nada era **marcada como "buscada" e nunca mais tentada**.
+3. O token: o ERP só lê `PIPEFY_API_TOKEN`/`PIPEFY_TOKEN` do Render; o Análise lê também da aba
+   Credenciais. Se o token só estiver na planilha, o ERP não lia o Pipefy (aparecia em Avisos).
+
+**O conserto:**
+
+- **Primeira fonte: a base do Análise de SPs** (`analisesps.sps`, mesmo banco) — colunas Anexo e
+  Comprovante, os mesmos links que o Análise abre. Custo: **uma consulta ao banco por rodada, zero
+  idas ao Pipefy**. Dropbox baixa com `dl=1`; Drive pela conta de serviço; link que devolve página de
+  login é recusado (não vira "nota fiscal").
+- **Segunda fonte: o card**, em lotes de 25 por chamada como antes, agora pegando **todo campo do tipo
+  anexo**; a categoria sai da lista quando o campo está nela, senão do rótulo (comprovante, boleto,
+  nota/DANFE/XML, prestação de contas, guia, contrato, outro).
+- **Comprovante:** entra como COMPROVANTE e é **ligado ao pagamento** — aparece em "Como foi pago" e
+  no ícone 🧾 da lista. SP paga DEPOIS da primeira busca: toda rodada confere, só pelo banco, os
+  pagamentos desta conta sem comprovante (até 40 downloads por rodada).
+- Sem Pipefy (token/fora do ar), a base do Análise ainda traz o que tem e a SP **fica na fila**. Falha
+  de download também deixa na fila e vira aviso com o nome do arquivo.
+- **Uma vez só** (chave `sincronia_anexos_revistos_em` em `parametros`): as SPs que a busca antiga
+  marcou como buscadas e ficaram sem anexo voltam para a fila. Sem migração.
+- O resumo da rodada mostra comprovantes trazidos e quantas SPs ainda estão na fila (40 por rodada).
+
+**Como são gravados** (não mudou): baixados, reduzidos (PDF e imagem), presos à SP com a categoria.
+Com a gravação no Drive ligada, vão para a pasta da obra/gaveta; senão, ou se o Drive falhar na hora,
+ficam no banco e a rotina de mudança leva depois.
+
+**Janela:** clipe 📎, recibo 🧾, "ver" do comprovante e "Abrir" dos anexos na ficha abrem na janela
+(baixar fica dentro dela). Com VÁRIOS arquivos (pedido dele, no meio do trabalho), a janela ganha ‹ › , a lista "1/3 — nome" e as setas do teclado; da lista vão todos os arquivos da SP (mesmo os que não viraram ícone), da ficha vão anexos e comprovantes juntos. O "Abrir" mexeu em `acoesDoDocumento` do `erp_base.html` (compartilhado):
+vale também para a ficha da obra.
+
+**Ficou de fora / não verificado:** o importador avulso de cards continua com a lista fixa (ele já
+denuncia campo desconhecido); não vi um card real do pipe nem a produção — se depois de publicado a
+rodada ainda disser "0 anexos", o aviso da rodada diz o motivo.
+
+### 17/12/2026 — MIGRAR O FINANCEIRO DE 4 OBRAS ANTES DO SUPRIMENTO — decisão dele; selo de risco consertado
+
+**A pergunta dele:** migrar só o financeiro de 4 obras, com os pedidos de compra ainda no sistema antigo
+(nota fiscal sem pedido no ERP). **O que ele esclareceu:** as 4 obras pagam por UMA conta, e ela vai
+ficar só no ERP — "não vou misturar nada". (Antes de ele esclarecer, alertei: conta dividida entre ERP e
+OMIE quebraria a conciliação do OMIE todo dia, e a sincronia + importação de extrato na mesma conta
+lançaria tarifa em dobro — a importação de extrato NÃO confere se a conta está espelhada. Continua
+valendo para qualquer conta que um dia fique nos dois.)
+
+**O roteiro do corte, combinado na conversa:**
+1. Antes: desligar a trava "compra sem pedido" em Suprimentos › Painel (é UMA chave para a empresa
+   inteira; ligada, toda conta de material — plano 3.1 — sem pedido nasce bloqueada pedindo motivo).
+2. Antes: o que está em aberto dessas obras entra no ERP.
+3. No dia: SP nova dessas obras só no ERP (nada no Pipefy); a conta fora da sincronia com o OMIE
+   ("encerrar", se estiver ligada); o extrato dessa conta importado no ERP.
+4. Efeitos: o Painel OMIE deixa de mostrar as 4 obras; nota × pedido continua manual no antigo; a nota
+   entra como número na SP (registro em Financeiro › Notas só nasce com pedido).
+
+**Consertado (pedido dele: "Sim"):** material sem pedido ganha "B1: exige pedido" e "A10: exige
+documento fiscal" (15 pontos cada) — e o selo "Risco" das Solicitações e do Lote, que acende a partir
+de 15, acenderia em TODA conta de material. Agora o selo, a coluna Risco e o filtro Situação › Risco
+contam a última análise SEM essas duas (`solicitacoes.risco_sem_transicao`, uma consulta por tela).
+⚠️ **Elas continuam contando para o bloqueio automático** (40 pontos): B1 + A10 = 30, e mais um
+apontamento médio (possível duplicidade, conta do credor nova) bloqueia a SP. Isso NÃO foi mexido —
+é regra da análise e é decisão dele. O filtro "Risco de duplicidade" passou a se chamar "Risco
+(análise automática)", que é o que ele mede.
+
+---
+
+### 16/12/2026 (tarde) — SOLICITAÇÕES E LOTE "O MAIS PARECIDO POSSÍVEL" COM O ANÁLISE — ✔ PUBLICADO em 16/12 (sem migração)
+
+**O pedido, nas palavras dele:** *"eu gostaria que ficasse o mais parecido com as solicitações, pq como
+disse, já estou habituado. Achei muito diferente. Primeiro analise e compreenda melhor o método de uso."*
+Depois da comparação, pedi a opinião dele sobre o que copiar; ele: *"concordo, pode fazer tudo e
+publicar no final"*. A lista combinada, e o que foi feito de cada item:
+
+**Copiado como está:**
+1. Barra de ações PARADA no alto, com o total da seleção grande no meio e a quebra por conta embaixo.
+   A seleção ATRAVESSA AS PÁGINAS (marca na 1, vai à 2, soma tudo). No celular a barra deixa de ficar
+   parada (ocupava meia tela).
+2. Colunas **Status Pgt** (Pagar, Pago Parcial, Pago, Cancelado, e "Em aprovação" — a fase que o Análise
+   não tinha) e **Status Agend** (Agendar, Agendado, Pago).
+3. Colunas padrão na ordem e com os nomes do Análise: SP, Vencimento, Credor, Descrição, Tipo de
+   Despesa, Valor, Obra, Status Pgt, Status Agend, Forma, Conta Corrente, Alertas. As outras (Autorização,
+   CPF/CNPJ, Projeto, Competência, Data Pgt, NF, Responsável, Risco) ficam no ☰ Colunas.
+4. Descrição em 2 linhas + botão "▤ Descrição" para esconder/mostrar (guardado por pessoa).
+5. Selos ao lado do número (lote, aguardando autorização, vence hoje) e ícones 📎/🧾 que abrem o anexo
+   e o comprovante direto. Coluna Alertas: Atualizar Pix, Atualizar SP (sem obra), Boleto inválido,
+   Boleto duplicado, Risco, Sem NF.
+6. A ficha abre numa JANELA por cima da lista (dois cliques na linha, ou clique no número). Um clique na
+   linha MARCA, como lá. ⚠️ Antes a ficha abria embaixo da linha — mudou por ser o costume dele.
+7. Quadros de baixo: agendamento, Σ por conta corrente, Σ por forma.
+8. **Filtro, contagem e soma NO SERVIDOR, sobre a base inteira, 200 por página** (Anterior/Próxima). A
+   tela antiga trazia 500 e filtrava obra/credor/forma SÓ no que trouxe — com mais de 500 em aberto,
+   filtrar uma obra podia mostrar parte dela com um total que parecia o total. Código:
+   `core/titulos/solicitacoes.py`; rota `GET /erp/api/solicitacoes`.
+9. Filtros Status Agend e **Situação** (pendências, risco de duplicidade, cadastro incompleto, boleto
+   sem linha digitável, boleto duplicado), mais Autorização e Tipo de despesa. O número ao lado de cada
+   caixinha é o que aparece se você marcá-la (os outros filtros já aplicados).
+10. Relatório do mesmo filtro: botões "Relatório Excel/PDF" nas Solicitações trazem TODAS as SPs do
+    filtro (não só a página), com os totais no alto. ⚠️ **Decisão minha, para ele conferir:** a tela
+    Relatórios (DRE, fluxo, ABC) NÃO passou a usar o filtro das Solicitações — ela trabalha por
+    competência e com outros cortes; o relatório "do filtro" do Análise ficou nas próprias Solicitações.
+11. Lote com a MESMA tabela e a mesma barra; por grupo: SPs, total, a pagar, agendadas e pagas (com
+    valor), "Marcar grupo" e **relatório completo do grupo** (Excel/PDF). Clicar na linha marca.
+
+**Copiado com ajuste:**
+12. **Marcar Pago** abre uma janela com a conta já sugerida (a mais comum entre as marcadas: a do lote
+    ou a da obra) e a data de hoje. Baixa as parcelas em aberto; a SP que não pode (não liberada)
+    volta com o motivo e as outras seguem. Data futura é recusada. Também no Lote.
+13. À vista só os botões do dia a dia: Agendado, Desagendar, Marcar Pago, Enviar ao lote, Encaminhar,
+    Anexos, QR/Código. O resto (Liberar, Devolver, Reanalisar, Cancelar, Reclassificar, Pagamento
+    devolvido, Desfazer baixa, com o campo de motivo) foi para "Mais…".
+14. Quadros do alto: SPs no filtro, Valor total, A pagar, Atrasados (clicar filtra os atrasados). Os de
+    dedutibilidade e de aprovação saíram desta tela (a dedutibilidade continua no filtro).
+15. Clique no número da SP abre a ficha.
+16. A tela abre em **Pagar + Pago Parcial**. A preferência guardada da tela antiga é IGNORADA uma vez
+    (versão 2): todo mundo começa no padrão novo e daí em diante a tela lembra.
+- **Agendado só agenda SP liberada** — no lugar do "Validar" com senha do Análise. A aguardando
+  autorização volta com o motivo.
+- **QR / Código:** linha digitável do boleto, ou Pix copia e cola + QR (pela chave da conta do credor),
+  com botão de copiar. Usa o gerador de Pix do Análise de SPs (`analisesps/pix_brcode.py`) — o ERP
+  passou a DEPENDER desse arquivo; se o Análise for desligado, ele precisa ser copiado para o ERP.
+- **Anexos:** baixa os anexos e comprovantes das marcadas, um por vez (o navegador pode pedir
+  permissão para vários downloads).
+- **Encaminhar:** uma SP por vez (como já era).
+
+**Não copiado (combinado):** Pago Parcial como botão; Validar com senha; Falha Agendar (vem com o robô);
+Abrir cards, Consultar Omie, Atualizar da planilha; select "Ordenar por" (ordena clicando no
+cabeçalho, e quem ordena é o servidor — vale para a base inteira); Lote em texto livre; BeeVale (vem
+com a Folha).
+
+**Custo, contado:** 7 idas ao banco por clique de filtro, qualquer que seja o tamanho da base (1
+consulta magra + 5 em lote + 1 contagem do Status Pgt) e mais 4 para montar os 200 da página. O que
+cresce é o TAMANHO da resposta: o recorte padrão é de centenas; marcar "Pago" traz o histórico inteiro e
+fica mais pesado. Marcar Pago: 1 baixa por parcela (cada uma com o seu aviso e o envio ao Drive, como
+qualquer baixa). QR/Código: 0 idas à internet (o QR nasce no servidor).
+
+**O que NÃO foi verificado:** com a base de produção (milhares de títulos) — o tempo do clique com
+"Pago" marcado só se mede lá. Se ficar lento, o caminho é limitar o "Pago" a um período.
+
+**Arquivos compartilhados tocados:** `routes.py` (3 rotas: `/erp/api/solicitacoes`, `/acao`,
+`/codigos`). Sem migração.
+
+---
+
+### 16/12/2026 — AS TELAS DO ANÁLISE DE SPs DENTRO DO ERP — ✔ PUBLICADO em 16/12 (migração 151: botão apertado)
 
 **O pedido, nas palavras dele:** *"Atualmente eu venho tratando o financeiro via analisesps. Lá temos uma
 diversidade de telas que foram com o tempo sendo modeladas para o nosso uso, e eu gostaria que o ERP fosse
