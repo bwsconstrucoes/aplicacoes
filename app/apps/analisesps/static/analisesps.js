@@ -1080,13 +1080,12 @@ window.ligarFicha = function (raiz) {
   });
 
   // "Limpar Pgto": Status Pgt volta para "Pagar", o Agendado fica vazio e — desde
-  // 19/12/2026, pedido do dono — o LINK DO COMPROVANTE sai. Comprovante de um
-  // pagamento desfeito ficava na SP como se ela estivesse paga. Data e conta do
-  // pagamento NÃO são tocadas (ele pediu só o comprovante).
+  // 19/12/2026, pedido do dono — o LINK DO COMPROVANTE e a DATA DE PAGAMENTO
+  // saem. A conta do pagamento NÃO é tocada (ele não pediu).
   const limpar = caixa.querySelector("#ficha-limpar");
   if (limpar) limpar.addEventListener("click", async () => {
     if (!confirm(`Limpar o pagamento da SP ${sp}: Status Pgt volta para "Pagar", `
-                 + `o Agendado fica vazio e o link do comprovante sai.`
+                 + `o Agendado fica vazio e saem o link do comprovante e a data de pagamento.`
                  + `\n\nIsto escreve na planilha SPsBD. Confirma?`)) return;
     limpar.disabled = true;
     try {

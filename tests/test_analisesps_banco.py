@@ -7656,11 +7656,12 @@ def test_carimbo_em_DIA_MES_ANO_nao_faz_a_planilha_inteira_voltar(banco_analises
     assert resultado["alteradas"] == 1
 
 
-def test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_so_ele(banco_analisesps, monkeypatch):
+def test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_a_data_de_pagamento(banco_analisesps,
+                                                                     monkeypatch):
     """19/12/2026, o dono: *"confirma se a função Limpar Pgto está removendo o link
-    do comprovante"* — não estava. Agora sai, pelo mesmo caminho de toda gravação
-    (banco, fila da planilha, log com o valor anterior). A data do pagamento e a
-    conta não são tocadas: ele pediu só o comprovante."""
+    do comprovante"* — não estava. Depois: *"quero que apague o link e a data de
+    pagamento."* Saem a AG e a X, pelo mesmo caminho de toda gravação (banco, fila
+    da planilha, log com o valor anterior). A conta (AK) não é tocada."""
     from flask import Flask
 
     from app.apps.analisesps import tarefas, web
@@ -7688,7 +7689,11 @@ def test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_so_ele(banco_analisesps, monke
 
     um = consultar_um("SELECT status_pgt, comprovante, data_pagamento "
                       "  FROM analisesps.sps WHERE id = '1'")
-    assert um[0] == "Pagar" and (um[1] or "") == "" and um[2] == "10/12/2026"
+    assert um[0] == "Pagar" and (um[1] or "") == "" and (um[2] or "") == ""
+    assert consultar_um("SELECT data_pagamento_d FROM analisesps.sps WHERE id = '1'")[0] is None
+    assert consultar_um("SELECT valor FROM analisesps.fila WHERE sp_id = '1' "
+                        "   AND coluna = 'data_pagamento'")[0] == ""
+    assert consultar_um("SELECT count(*) FROM analisesps.fila WHERE coluna = '_ak'")[0] == 0
     assert consultar_um("SELECT comprovante FROM analisesps.sps WHERE id = '2'")[0] \
         == "https://exemplo/outro.pdf"
     assert consultar_um("SELECT valor FROM analisesps.fila WHERE sp_id = '1' "
