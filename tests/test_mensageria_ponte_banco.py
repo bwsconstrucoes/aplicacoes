@@ -147,3 +147,9 @@ def test_carteiros_migracao_152(conn):
     assert r["ultimo_resultado"].startswith("texto: ok") and r["ultimo_envio_em"] is not None
     armazem.apagar_numero(conn, n["id"])                         # apagar o número leva os carteiros junto
     assert armazem.carteiros(conn) == []
+
+
+def test_destino_baixa_bradesco_e_aceito_sem_https(conn):
+    n, _ = armazem.criar_numero(conn, "Pessoal")
+    c = armazem.criar_carteiro(conn, n["id"], "1203-group", "Comprovantes", "interno://baixabradesco")
+    assert c["url"] == "interno://baixabradesco"

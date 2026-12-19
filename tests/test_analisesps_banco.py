@@ -7701,3 +7701,36 @@ def test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_a_data_de_pagamento(banco_anal
     log = consultar("SELECT valor_anterior FROM analisesps.log_alteracoes "
                     " WHERE sp_id = '1' AND coluna = 'comprovante'")
     assert log == [("https://exemplo/comp.pdf",)], "o link antigo fica no log"
+
+
+@pytest.mark.banco
+def test_PDF_do_grupo_do_WhatsApp_aparece_na_aba_Comprovantes(banco_analisesps, monkeypatch, tmp_path):
+    """18/12/2026, pedido do dono: o que vem pelo grupo de comprovantes aparece na
+    aba, com gestão e histórico — e o resultado volta ao grupo, lido da aba."""
+    from app.apps.analisesps import comprovantes, tarefas
+    from app.apps.mensageria.ponte import carteiro
+
+    monkeypatch.setattr(comprovantes, "PASTA", str(tmp_path))
+    monkeypatch.setattr(comprovantes, "_mandar_ao_robo", _robo_falso(1))
+    monkeypatch.setattr(comprovantes, "guardar_paginas_no_drive", lambda *a, **k: {})
+    monkeypatch.setattr(comprovantes, "guardar_inteiro_no_drive", lambda *a, **k: "")
+    disparos = []
+    monkeypatch.setattr(tarefas, "disparar", lambda modo, disparo="": disparos.append((modo, disparo)) or {})
+
+    respostas = []
+    conexao = type("C", (), {"baixar": lambda self, ev: _pdf(1),
+                             "responder": lambda self, ev, texto, citar=False: respostas.append(texto)})()
+    rota = {"id": 1, "numero_id": 1, "grupo": "1203-group", "grupo_nome": "Comprovantes",
+            "url": carteiro.DESTINO_BAIXA, "citar": True}
+    msg = {"tipo": "documento", "mime": "application/pdf", "nome_arquivo": "pix.pdf",
+           "remetente_nome": "Ana", "_evento": "EV"}
+    lote_id = carteiro.para_a_baixa(conexao, rota, msg, lambda *a: None)
+
+    [primeiro] = comprovantes.historico()
+    assert primeiro["id"] == lote_id and primeiro["quem"] == "WhatsApp · Comprovantes · Ana"
+    assert [i["situacao"] for i in comprovantes.itens_do_lote(lote_id)] == [comprovantes.AGUARDANDO]
+    assert disparos == [("comprovantes", "WhatsApp · Comprovantes · Ana")]
+
+    assert comprovantes.processar_um(lote_id)["ok"]         # o processo separado
+    carteiro._acompanhar(conexao, "EV", rota, lote_id, lambda *a: None, dormir=lambda s: None)
+    assert f"Envio nº {lote_id}" in respostas[-1] and "✅ pág. 1 · Baixado · SP sp0" in respostas[-1]

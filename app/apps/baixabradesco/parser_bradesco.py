@@ -98,11 +98,27 @@ def parse_bradesco_text(filename: str, page: int, text: str, drive_link: str = '
 
 
 def extract_id_pipefy(text: str) -> str:
+    """O número da SP escrito no comprovante.
+
+    ⚠️ O LIMITE `(?![0-9A-Za-z])` É O CONSERTO DE 19/12/2026, e ele vale dinheiro.
+
+    O Pix do FGTS traz, na Descrição, o identificador da transação da CAIXA:
+    `9990874ec4414be8892affdcdb8db3e6` — trinta e dois caracteres de hexadecimal.
+    Com o limite antigo (`(?!\d)`), os sete primeiros dígitos eram lidos como se
+    fossem o número da SP: o robô "localizou" a SP 9990874, que não existe, e
+    pediu ao Omie para baixar `Int9990874`. O Omie recusou ("Lançamento não
+    cadastrado") — então não houve pagamento errado —, mas a SP de verdade
+    (R$ 71.036,39 de FGTS) ficou sem baixar, e a mensagem de erro mandava
+    "resolver no Omie", que não era o problema.
+
+    Com o limite novo, dígitos grudados em letra não são número de SP. O
+    comprovante segue para o casamento por valor, que é o certo para o FGTS.
+    """
     patterns = [
-        r'Descri[cç][aã]o\s*:?\s*(\d{7,12})(?!\d)',
-        r'DESCRI[CÇ][AÃ]O\s*:?\s*(\d{7,12})(?!\d)',
-        r'\bSP\s*:?\s*(\d{7,12})(?!\d)\b',
-        r'\bID\s*:?\s*(\d{7,12})(?!\d)\b',
+        r'Descri[cç][aã]o\s*:?\s*(\d{7,12})(?![0-9A-Za-z])',
+        r'DESCRI[CÇ][AÃ]O\s*:?\s*(\d{7,12})(?![0-9A-Za-z])',
+        r'\bSP\s*:?\s*(\d{7,12})(?![0-9A-Za-z])\b',
+        r'\bID\s*:?\s*(\d{7,12})(?![0-9A-Za-z])\b',
     ]
     for p in patterns:
         m = re.search(p, text or '', flags=re.I)

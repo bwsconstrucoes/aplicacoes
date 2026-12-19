@@ -111,7 +111,7 @@ function desenharPonte(numeros){
     if (!n.conectado_agora) acoes.push(`<button class="link-btn" onclick="conectarNumero(${n.id})">${n.pareado ? "religar" : "conectar (QR Code)"}</button>`);
     if (n.conectado_agora) acoes.push(`<button class="link-btn" onclick="testarNumero(${n.id})">testar</button>`);
     acoes.push(`<button class="link-btn" onclick="editarNumero(${n.id})">editar</button>`);
-    acoes.push(`<button class="link-btn" onclick="verCarteiros(${n.id})">grupos com Apps Script</button>`);
+    acoes.push(`<button class="link-btn" onclick="verCarteiros(${n.id})">grupos</button>`);
     if (n.conexao_viva) acoes.push(`<button class="link-btn" onclick="desligarNumero(${n.id})">desligar</button>`);
     if (n.pareado) acoes.push(`<button class="link-btn" onclick="sairNumero(${n.id})">desconectar do WhatsApp</button>`);
     acoes.push(`<button class="link-btn" onclick="novoToken(${n.id})">nova senha</button>`);
@@ -298,6 +298,7 @@ async function novoToken(id){
 // ele responde volta ao grupo. O contrato está em mensageria/CARTEIRO.md.
 // ---------------------------------------------------------------------------
 let C_NUMERO = null, C_DADOS = null;
+const DESTINO_BAIXA = "interno://baixabradesco";   // o mesmo de carteiro.DESTINO_BAIXA
 
 async function verCarteiros(id, atualizar){
   C_NUMERO = id; pararQr();
@@ -308,19 +309,22 @@ async function verCarteiros(id, atualizar){
     C_DADOS = d;
     const linhas = d.carteiros.map(c => `<tr>
         <td><b>${escapar(c.grupo_nome || c.grupo)}</b><div style="color:#64748b;font-size:12px">${escapar(c.grupo)}</div></td>
-        <td style="word-break:break-all"><code>${escapar(c.url)}</code>
-          <div style="font-size:12px;margin-top:4px">Token: <code>${escapar(c.token)}</code></div></td>
+        <td style="word-break:break-all">${c.url === DESTINO_BAIXA
+            ? `<b>Baixa Bradesco</b><div style="font-size:12px;color:#64748b">PDF do banco → baixa no Omie, planilha, Pipefy e Dropbox; o resultado volta no grupo</div>`
+            : `Apps Script: <code>${escapar(c.url)}</code>
+               <div style="font-size:12px;margin-top:4px">Token: <code>${escapar(c.token)}</code></div>`}</td>
         <td>${c.ativo ? "ligado" : "<span style='color:#9a6700'>parado</span>"}${c.citar ? " · cita a original" : ""}</td>
         <td style="font-size:12px">${quando(c.ultimo_envio_em)}<div>${escapar(c.ultimo_resultado || "")}</div></td>
         <td><button class="link-btn" onclick="testarCarteiro(${c.id})">testar</button>
             <button class="link-btn" onclick="editarCarteiro(${c.id})">editar</button>
             <button class="link-btn" onclick="apagarCarteiro(${c.id})">apagar</button></td></tr>`).join("");
-    els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos com Apps Script — ${escapar(n.apelido)}</h3></div>
-      <div class="cartao-dica" style="margin-top:0">O que chega no grupo (comprovante em PDF ou imagem, e texto) é levado ao
-        endereço do Apps Script, e o que ele responder é postado de volta no grupo. Vale também para o que você mesmo
-        mandar do celular no grupo. O Apps Script confere o <b>token</b> em cada envio.</div>
+    els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos ligados — ${escapar(n.apelido)}</h3></div>
+      <div class="cartao-dica" style="margin-top:0">Um grupo ligado leva o que chega nele a um destino e responde no grupo.
+        <b>Baixa Bradesco</b>: cada PDF de comprovante vira baixa (Omie, planilha, Pipefy, Dropbox) e o resultado volta
+        no grupo; texto é ignorado. <b>Apps Script</b>: comprovante e texto vão ao endereço, que confere o token e diz o
+        que responder. Vale também para o que você mesmo mandar do celular no grupo.</div>
       ${d.erro ? `<div class="aviso alerta">${escapar(d.erro)}</div>` : ""}
-      ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Apps Script</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
+      ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Destino</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
         <tbody>${linhas}</tbody></table>` : `<p>Nenhum grupo ligado a um Apps Script ainda.</p>`}
       <div style="margin-top:8px"><button class="btn" onclick="novoCarteiro()" ${d.erro ? "disabled" : ""}>+ Ligar um grupo</button>
         <button class="link-btn" onclick="verCarteiros(${id}, true)" title="Busca os grupos no WhatsApp agora (um grupo novo aparece)">atualizar grupos</button>
@@ -332,13 +336,19 @@ async function novoCarteiro(){
   if (!C_DADOS.grupos.length) {
     aviso("mensagem", "Não achei grupos: o número precisa estar conectado e participar do grupo.", "erro"); return;
   }
-  const r = await perguntar({titulo: "Ligar um grupo a um Apps Script", textoOk: "Ligar", campos: [
+  const r = await perguntar({titulo: "Ligar um grupo", textoOk: "Ligar", campos: [
     {rotulo: "Grupo", nome: "grupo", tipo: "select", obrigatorio: true,
      opcoes: C_DADOS.grupos.map(g => ({valor: g.id, rotulo: g.nome}))},
-    {rotulo: "Endereço do Apps Script", nome: "url", obrigatorio: true,
-     exemplo: "https://script.google.com/macros/s/…/exec",
-     dica: "O endereço da implantação do app da web (termina em /exec)."}]});
+    {rotulo: "Destino", nome: "destino", tipo: "select", valor: "baixa", opcoes: [
+      {valor: "baixa", rotulo: "Baixa Bradesco — cada PDF de comprovante vira baixa"},
+      {valor: "apps", rotulo: "Apps Script — informe o endereço abaixo"}]},
+    {rotulo: "Endereço do Apps Script (só se o destino for Apps Script)", nome: "url",
+     exemplo: "https://script.google.com/macros/s/…/exec"}]});
   if (!r) return;
+  if (r.destino === "baixa") r.url = DESTINO_BAIXA;
+  else if (!(r.url || "").trim()) { aviso("mensagem", "Informe o endereço do Apps Script.", "erro"); return; }
+  if (r.destino === "baixa" && !confirm("Cada PDF de comprovante mandado neste grupo vai virar BAIXA DE VERDADE no Omie. "
+      + "Deixe no grupo só quem pode fazer isso. Ligar?")) return;
   const g = C_DADOS.grupos.find(x => x.id === r.grupo);
   try {
     await api("/erp/api/mensagens/ponte/carteiros/novo", {method: "POST",
@@ -349,14 +359,15 @@ async function novoCarteiro(){
 
 async function editarCarteiro(cid){
   const c = C_DADOS.carteiros.find(x => x.id === cid);
+  const baixa = c.url === DESTINO_BAIXA;
   const r = await perguntar({titulo: "Editar " + (c.grupo_nome || c.grupo), textoOk: "Gravar", campos: [
-    {rotulo: "Endereço do Apps Script", nome: "url", valor: c.url, obrigatorio: true},
+    ...(baixa ? [] : [{rotulo: "Endereço do Apps Script", nome: "url", valor: c.url, obrigatorio: true}]),
     {rotulo: "Situação", nome: "ativo", tipo: "select", valor: c.ativo ? "1" : "0",
      opcoes: [{valor: "1", rotulo: "Ligado"}, {valor: "0", rotulo: "Parado — não leva nada ao Apps Script"}]},
     {rotulo: "Responder citando a mensagem original", nome: "citar", tipo: "select", valor: c.citar ? "1" : "0",
      opcoes: [{valor: "1", rotulo: "Sim"}, {valor: "0", rotulo: "Não"}]},
-    {rotulo: "Gerar token novo", nome: "novo_token", tipo: "select", valor: "0",
-     opcoes: [{valor: "0", rotulo: "Não"}, {valor: "1", rotulo: "Sim — o atual deixa de valer; atualize no Apps Script"}]}]});
+    ...(baixa ? [] : [{rotulo: "Gerar token novo", nome: "novo_token", tipo: "select", valor: "0",
+     opcoes: [{valor: "0", rotulo: "Não"}, {valor: "1", rotulo: "Sim — o atual deixa de valer; atualize no Apps Script"}]}])]});
   if (!r) return;
   try {
     await api("/erp/api/mensagens/ponte/carteiros/alterar", {method: "POST",
@@ -366,7 +377,7 @@ async function editarCarteiro(cid){
 }
 
 async function apagarCarteiro(cid){
-  if (!confirm("Desligar este grupo do Apps Script? As mensagens do grupo deixam de ser levadas.")) return;
+  if (!confirm("Desligar este grupo? As mensagens do grupo deixam de ser levadas ao destino.")) return;
   try {
     await api("/erp/api/mensagens/ponte/carteiros/apagar", {method: "POST", body: JSON.stringify({carteiro_id: cid})});
     verCarteiros(C_NUMERO);
