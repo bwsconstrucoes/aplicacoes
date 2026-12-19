@@ -12377,6 +12377,8 @@ do Pipefy não é tocado. O "Marcar Pagar" avulso continua sem mexer no comprova
   daqui apaga a data de pagamento. Se ele a vê sumir, a limpeza vem da planilha
   (fórmula) ou de automação fora daqui — não verificado.
 - Teste: `test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_a_data_de_pagamento`.
+- **Publicado em 19/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
 
 #### 18/12/2026 — 13º: quem sai em 31/12 não é "desligado" no dia 18, e "trocar obra…" na linha
 
