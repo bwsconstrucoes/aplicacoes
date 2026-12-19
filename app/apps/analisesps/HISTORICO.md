@@ -12360,6 +12360,26 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 19/12/2026 — "Limpar Pgto" tira o link do comprovante e a data de pagamento
+
+⚑ **Atualização do mesmo dia:** depois de ler a resposta abaixo, ele decidiu:
+*"quero que apague o link e a data de pagamento."* O Limpar Pgto apaga o comprovante
+(AG) **e a data de pagamento (X)**; a conta (AK) continua intocada.
+
+O dono: *"confirma se a função Limpar Pgto está removendo o link do comprovante"*. Não
+estava: o botão mexia só em Status Pgt ("Pagar") e Agendado ("Desagendar"); o
+comprovante (AG) ficava na SP como se ela estivesse paga. Agora sai também, pelo mesmo
+caminho de toda gravação (banco, fila da planilha, log com o valor anterior — o link
+antigo é recuperável pelo log). **Só o comprovante**: a data de pagamento (X) e a conta
+(AK) não são tocadas — eu ofereci as três e ele cortou: *"Eu falei em conta?"*. O card
+do Pipefy não é tocado. O "Marcar Pagar" avulso continua sem mexer no comprovante.
+- Pergunta dele no meio: *"A data já limpa?"* — **por este sistema, não**: nenhum código
+  daqui apaga a data de pagamento. Se ele a vê sumir, a limpeza vem da planilha
+  (fórmula) ou de automação fora daqui — não verificado.
+- Teste: `test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_a_data_de_pagamento`.
+- **Publicado em 19/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
 #### 18/12/2026 — 13º: quem sai em 31/12 não é "desligado" no dia 18, e "trocar obra…" na linha
 
 Dois pedidos do dono na mesma tarde, os dois na folha do 13º:

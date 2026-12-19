@@ -1335,6 +1335,17 @@ def alterar():
                 "liberadas": [i for i in ids if i not in motivos]}, 409
 
     resposta = _gravar_alteracao(ids, coluna, valor, acao)
+    # LIMPAR PGTO TIRA O LINK DO COMPROVANTE E A DATA DE PAGAMENTO (19/12/2026).
+    # O dono perguntou se tirava — não tirava: o pagamento era desfeito e o
+    # comprovante e a data ficavam na SP como se ela estivesse paga. *"Quero que
+    # apague o link e a data de pagamento."* A CONTA (AK) fica — ele não pediu.
+    # Mesmo caminho de toda gravação (banco, fila da planilha, log com o valor
+    # anterior — dá para recuperar pelo log). O card do Pipefy não é tocado.
+    if (coluna == "status_pgt" and valor.lower() == "pagar"
+            and dados.get("limpar_comprovante")
+            and isinstance(resposta, dict) and resposta.get("ok")):
+        _gravar_valores([(sp_id, c, "") for sp_id in ids
+                         for c in ("comprovante", "data_pagamento")], acao)
     # MARCAR PAGO GRAVA TAMBÉM A DATA, O COMPROVANTE E A CONTA (08/10/2026),
     # lidos do card. O dono: *"a função Marcar Pago precisa também gravar a
     # data e o comprovante"*. Se o Pipefy falhar, o "Pago" já está gravado —

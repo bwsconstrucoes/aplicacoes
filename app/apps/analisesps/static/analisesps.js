@@ -996,11 +996,11 @@ window.ligarFicha = function (raiz) {
   const url = caixa.dataset.urlAlterar;
 
   async function mandar(mudancas, rotulo) {
-    for (const [coluna, valor] of mudancas) {
+    for (const [coluna, valor, extra] of mudancas) {
       const r = await fetch(url, {
         method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ids: [sp], coluna: coluna, valor: valor,
-                              acao: rotulo})
+        body: JSON.stringify(Object.assign({ids: [sp], coluna: coluna, valor: valor,
+                                            acao: rotulo}, extra || {}))
       });
       const d = await r.json();
       if (!d.ok) { alert("Não deu certo: " + (d.erro || "erro desconhecido")); return false; }
@@ -1079,16 +1079,18 @@ window.ligarFicha = function (raiz) {
     finally { semRisco.disabled = false; }
   });
 
-  // "Limpar Pgto": as duas colunas de uma vez, como no Streamlit — Status Pgt
-  // volta para "Pagar" e o Agendado fica vazio.
+  // "Limpar Pgto": Status Pgt volta para "Pagar", o Agendado fica vazio e — desde
+  // 19/12/2026, pedido do dono — o LINK DO COMPROVANTE e a DATA DE PAGAMENTO
+  // saem. A conta do pagamento NÃO é tocada (ele não pediu).
   const limpar = caixa.querySelector("#ficha-limpar");
   if (limpar) limpar.addEventListener("click", async () => {
-    if (!confirm(`Limpar o pagamento da SP ${sp}: Status Pgt volta para "Pagar" `
-                 + `e o Agendado fica vazio.\n\nIsto escreve na planilha SPsBD. `
-                 + `Confirma?`)) return;
+    if (!confirm(`Limpar o pagamento da SP ${sp}: Status Pgt volta para "Pagar", `
+                 + `o Agendado fica vazio e saem o link do comprovante e a data de pagamento.`
+                 + `\n\nIsto escreve na planilha SPsBD. Confirma?`)) return;
     limpar.disabled = true;
     try {
-      const ok = await mandar([["status_pgt", "Pagar"], ["agendado", "Desagendar"]],
+      const ok = await mandar([["status_pgt", "Pagar", {limpar_comprovante: true}],
+                               ["agendado", "Desagendar"]],
                               "Ficha: Limpar Pgto");
       if (ok) location.reload();
     } catch (e) { alert("Falhou a comunicação com o servidor: " + e); }
