@@ -44,7 +44,8 @@ mantendo o formato.
 import pytest
 
 from app.apps.baixabradesco.matcher import match_receipt, _so_as_abertas
-from app.apps.baixabradesco.models import ExtractedReceipt, SpRecord
+from app.apps.baixabradesco.models import (ExtractedReceipt, MatchResult,
+                                           SpRecord)
 
 VALOR = '1.369,00'
 CREDOR = 'AUTO POSTO EXEMPLO LTDA'
@@ -255,3 +256,88 @@ def test_o_desempate_por_lote_NAO_desfaz_a_trava(monkeypatch):
     assert plano['match']['candidatos'] == []
     assert plano['pode_executar'] is False
     assert 'JÁ TEM outro comprovante' in plano['match']['motivo']
+
+
+# =====================================================================
+# 7. O número da SP não pode sair de dentro de um identificador — 19/12/2026
+# =====================================================================
+
+def test_numero_da_SP_nao_sai_de_dentro_de_um_txid():
+    """O caso real: o Pix do FGTS traz na Descrição o identificador da CAIXA,
+    `9990874ec4414be8892affdcdb8db3e6`. Os sete primeiros dígitos eram lidos
+    como número de SP, o robô "localizava" a SP 9990874 — que não existe — e
+    pedia ao Omie para baixar `Int9990874`. O Omie recusou, então não houve
+    pagamento errado; mas a SP de verdade (R$ 71.036,39) ficou sem baixar."""
+    from app.apps.baixabradesco.parser_bradesco import extract_id_pipefy
+
+    assert extract_id_pipefy('Descrição: 9990874ec4414be8892affdcdb8db3e6') == ''
+    assert extract_id_pipefy('Descrição: 1493345992') == '1493345992'
+    assert extract_id_pipefy('Descrição: 1493345992 pagamento') == '1493345992'
+
+
+def test_numero_NAO_confirmado_na_planilha_precisa_ter_cara_de_SP():
+    """A trava de dentro: este caminho manda o Omie pagar `Int<numero>` apoiado
+    só na leitura do PDF. Número curto, sem confirmação, é aposta."""
+    curto = ExtractedReceipt(filename='x.pdf', page=1, tipo_comprovante='pix',
+                             id_pipefy='9990874', valor_pago=VALOR,
+                             data_pagamento='18/12/2026', forma_pagamento='Pix',
+                             conta_origem=CONTA, fingerprint='fp:1')
+    r = match_receipt(curto, {}, [])
+    assert r.metodo != 'id_comprovante_sem_spsbd'
+    assert r.id == ''
+
+    longo = ExtractedReceipt(filename='x.pdf', page=1, tipo_comprovante='pix',
+                             id_pipefy='1493345992', valor_pago=VALOR,
+                             data_pagamento='18/12/2026', forma_pagamento='Pix',
+                             conta_origem=CONTA, fingerprint='fp:1')
+    r = match_receipt(longo, {}, [])
+    assert r.metodo == 'id_comprovante_sem_spsbd'
+    assert r.id == '1493345992'
+
+
+def test_numero_CONFIRMADO_no_indice_vale_de_qualquer_tamanho():
+    """É a confirmação que dá segurança, não o tamanho."""
+    sp = SpRecord(row_number=0, id='7001', valor_total=VALOR, status_pgt='Pagar',
+                  status_agendamento='agendado')
+    rec = ExtractedReceipt(filename='x.pdf', page=1, tipo_comprovante='pix',
+                           id_pipefy='7001', valor_pago=VALOR,
+                           data_pagamento='18/12/2026', forma_pagamento='Pix',
+                           conta_origem=CONTA, fingerprint='fp:1')
+    r = match_receipt(rec, {'7001': sp}, [])
+    assert r.status == 'localizado' and r.id == '7001'
+
+
+# =====================================================================
+# 8. Transferência sem SP NÃO é lançada, e a resposta não mente — 19/12/2026
+# =====================================================================
+
+def test_transferencia_sem_SP_nao_e_dada_como_executavel():
+    """O dono em 19/12: *"erro grave, lançou transferência não sei como"* — e na
+    verdade NADA foi lançado. O plano do Omie só nasce com número de SP; o
+    lançamento direto foi desligado em 12/11 junto com a regra da Somapay. O que
+    existia era o pior dos dois mundos: nada acontecia E a tela dizia que tinha
+    acontecido."""
+    from app.apps.baixabradesco.core import _decidir_execucao
+    from app.apps.baixabradesco.models import ExecutionPlan
+
+    plano = ExecutionPlan(receipt=ExtractedReceipt(filename='x.pdf', page=1,
+                                                   tipo_comprovante='transferencia'),
+                          match=MatchResult(status='transferencia_sem_sp'))
+    _decidir_execucao(plano, True, True, True, False)
+
+    assert plano.pode_executar is False
+    assert plano.acao == 'transferencia_sem_sp'
+    assert 'NÃO lança' in ' '.join(plano.motivos_bloqueio)
+
+
+def test_movimentacao_sem_SP_tambem_nao():
+    from app.apps.baixabradesco.core import _decidir_execucao
+    from app.apps.baixabradesco.models import ExecutionPlan
+
+    plano = ExecutionPlan(receipt=ExtractedReceipt(filename='x.pdf', page=1,
+                                                   tipo_comprovante='movimentacao'),
+                          match=MatchResult(status='nao_localizado'))
+    _decidir_execucao(plano, True, True, True, False)
+
+    assert plano.pode_executar is False
+    assert 'NÃO lança' in ' '.join(plano.motivos_bloqueio)

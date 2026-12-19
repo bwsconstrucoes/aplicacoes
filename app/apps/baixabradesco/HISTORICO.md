@@ -79,6 +79,72 @@ estragou alguma coisa.
 
 ### O que está pendente AGORA
 
+**19/12/2026 — DOIS defeitos num envio só: SP lida de dentro de um identificador,
+e "transferência lançada" que nunca foi lançada.** Em ramo, aguardando o "pode".
+Sem migração.
+
+**1) O número da SP saía de dentro do identificador da transação.**
+O Pix do FGTS (R$ 71.036,39, SP 1493345992) traz na Descrição o txid da CAIXA:
+`9990874ec4414be8892affdcdb8db3e6`. O leitor pegava os sete primeiros dígitos
+como se fossem o número da SP, porque o limite do padrão era só "não vir outro
+dígito" (`(?!\d)`) — e depois do `9990874` vem a letra `e`.
+
+Consequência: o robô deu como **localizada** a SP 9990874, que não existe, e
+mandou o Omie baixar `Int9990874`. O Omie recusou (*"Lançamento não cadastrado
+para o Código de Integração"*), então **não houve pagamento errado** — mas a SP
+de verdade ficou sem baixar, e a mensagem mandava "resolver no Omie", que não
+era o problema.
+
+**Duas travas:** o limite virou `(?![0-9A-Za-z])` nos dois leitores (Bradesco e
+Sicredi) — dígito grudado em letra não é número de SP. E, por dentro, o caminho
+que aceita um número **não confirmado na planilha** passou a exigir pelo menos
+9 dígitos: ele é o mais perigoso que existe, porque manda pagar `Int<numero>`
+apoiado só na leitura do PDF. Quando o índice confirma, qualquer tamanho vale —
+a confirmação é que dá segurança, não o tamanho. Com isso o comprovante segue
+para o casamento por valor, que é o certo para o FGTS, e acha a 1493345992.
+
+**2) A folha da SomaPay tem DOIS rótulos, e eu só tinha coberto um.**
+O comprovante de 16/12 trazia `PAYMENT_FILE_798104` na Descrição. O de 18/12
+(leiaute **"Confirmação de Operação"**, não "Comprovante de Transação Bancária")
+traz `CashInPlatform759039`. A chave Pix da SP traz **os dois**, em campos
+diferentes do código EMV — procurar só um deixava metade dos comprovantes de
+fora. Agora os dois valem, e a referência é procurada na Descrição **e** no
+texto inteiro do papel (às vezes ela só aparece no TXID). Os rótulos não se
+misturam: o arquivo 900104 não é a referência 900104.
+
+Com isso o comprovante de R$ 1.423,14 acha a SP 1493382572 (R$ 1.422,14 + R$ 1,00
+de um colaborador).
+
+**3) ⚠️ E O QUE ELE CHAMOU DE "ERRO GRAVE" — a transferência — é regressão
+minha, e nada foi lançado.**
+Sem reconhecer a SP, o comprovante caía em `transferencia_sem_sp`, com
+`pode_executar = True` e a ação `lancar_movimentacao_omie_sem_sp` — que a tela
+do Análise de SPs traduz como **"lançado no Omie como transferência"**.
+
+Só que o plano do Omie **só nasce quando há número de SP** (`plan.match.id`), e
+ali não havia: nada foi enviado ao Omie. O lançamento direto (`IncluirLancCC`)
+existia e **eu mesmo o tirei em 12/11/2026, junto com a regra da Somapay** — o
+pedido dele era tirar a regra especial de baixa, e o lançamento da transferência
+saiu de carona, sem eu avisar. Ficou o pior dos dois mundos: **nada acontecia e
+a tela dizia que tinha acontecido.**
+
+Agora `movimentacao` e `transferencia_sem_sp` são marcadas **não executáveis**,
+com o motivo escrito ("o robô NÃO lança isso no Omie — foi desligado em
+12/11/2026; lance à mão ou peça para religar").
+
+⚠️ **Dois avisos que ficam:**
+- **A tela do Análise de SPs vai mostrar o nome cru da ação**, porque o de-para
+  dela (`comprovantes.py`, "lançado no Omie como transferência") não conhece os
+  nomes novos. É feio, mas é melhor que mentir. Aquela área precisa atualizar o
+  rótulo.
+- **Religar o lançamento direto da transferência é decisão do dono**: é escrever
+  no Omie sem SP nenhuma para conferir. Não foi religado.
+
+**Conferido com os dois comprovantes reais**: o do FGTS acha a 1493345992 (por
+valor) e o da folha acha a 1493382572 (pela referência `CashInPlatform759039`).
+Os 464 testes da área passam, RC=0.
+
+
 **16/12/2026 — a folha paga pela SomaPay passa a baixar, casando pelo ARQUIVO DE
 PAGAMENTO.** Em ramo, aguardando o "pode". Sem migração.
 

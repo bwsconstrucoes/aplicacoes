@@ -36,9 +36,8 @@ import pytest
 
 from app.apps.baixabradesco.core import (_colaboradores_da_descricao,
                                          _conferir_taxa_da_folha)
-from app.apps.baixabradesco.matcher import (extrair_payment_file, match_receipt,
-                                            match_payment_file,
-                                            payment_files_da_sp)
+from app.apps.baixabradesco.matcher import (extrair_referencias_folha,
+                                            match_receipt, referencias_da_sp)
 from app.apps.baixabradesco.models import ExtractedReceipt, SpRecord
 from app.apps.baixabradesco.utils import money_to_decimal
 
@@ -81,27 +80,48 @@ def _comprovante(arquivo=SP_A, valor='10.036,00', conta='99999-9'):
 # 1. Ler o número do arquivo dos dois lados
 # =====================================================================
 
-def test_le_o_arquivo_na_descricao_do_comprovante():
-    assert extrair_payment_file('PAYMENT_FILE_900104') == '900104'
-    assert extrair_payment_file('Descrição: payment file 900104') == '900104'
-    assert extrair_payment_file('') == ''
-    assert extrair_payment_file('Pagamento de boleto') == ''
+def test_le_a_referencia_na_descricao_do_comprovante():
+    assert extrair_referencias_folha('PAYMENT_FILE_900104') == {'PAYMENTFILE:900104'}
+    assert extrair_referencias_folha('Descrição: payment file 900104') == {'PAYMENTFILE:900104'}
+    assert extrair_referencias_folha('') == set()
+    assert extrair_referencias_folha('Pagamento de boleto') == set()
+
+
+def test_le_TAMBEM_a_referencia_CashInPlatform():
+    """⚠️ São dois rótulos, e isso custou um comprovante não baixado em
+    19/12/2026: o leiaute "Confirmação de Operação" traz `CashInPlatform759039`
+    em vez de `PAYMENT_FILE_x`. Procurar só um deixava metade de fora."""
+    assert extrair_referencias_folha('Descrição: CashInPlatform759039') == {
+        'CASHINPLATFORM:759039'}
+    assert extrair_referencias_folha('TXID: CashInPlatform759039') == {
+        'CASHINPLATFORM:759039'}
+
+
+def test_os_dois_rotulos_nao_se_misturam():
+    """O arquivo 900104 não é a referência 900104."""
+    a = extrair_referencias_folha('PAYMENT_FILE_900104')
+    b = extrair_referencias_folha('CashInPlatform900104')
+    assert a != b and not (a & b)
 
 
 def test_le_o_arquivo_na_chave_pix_SEM_arrastar_os_campos_seguintes():
     """⚠️ A pegadinha: na chave os campos vêm colados. Ler "os dígitos depois do
     rótulo" devolveria 9001045204000053039865… e não casaria com nada."""
-    achados = payment_files_da_sp(_chave_pix(SP_A, '10036.00'))
-    assert achados == {'900104'}
+    achados = referencias_da_sp(_chave_pix(SP_A, '10036.00'))
+
+    # o que importa é o NÚMERO: seis dígitos, não a corrida inteira de dígitos
+    assert 'PAYMENTFILE:900104' in achados
+    assert not any(a.startswith('PAYMENTFILE:') and a != 'PAYMENTFILE:900104'
+                   for a in achados)
 
 
 def test_chave_estranha_nao_inventa_numero():
     """Chave truncada ou formato novo: melhor não achar do que achar a SP errada
     numa folha de dezenas de pessoas."""
-    assert payment_files_da_sp('') == set()
-    assert payment_files_da_sp('sem arquivo de pagamento aqui') == set()
+    assert referencias_da_sp('') == set()
+    assert referencias_da_sp('sem arquivo de pagamento aqui') == set()
     # tamanho declarado absurdo: devolve o bruto, que não casa por igualdade
-    assert '900104' not in payment_files_da_sp('01PAYMENT_FILE_900104520400')
+    assert 'PAYMENTFILE:900104' not in referencias_da_sp('01PAYMENT_FILE_900104520400')
 
 
 # =====================================================================
@@ -243,3 +263,42 @@ def test_le_a_quantidade_de_colaboradores():
     assert _colaboradores_da_descricao('colaboradores:234') == 234
     assert _colaboradores_da_descricao('Folha sem a contagem') == 0
     assert _colaboradores_da_descricao('') == 0
+
+
+def test_a_folha_do_leiaute_Confirmacao_de_Operacao_tambem_acha(  ):
+    """O caso de 19/12/2026: comprovante "Confirmação de Operação", sem
+    `PAYMENT_FILE` na Descrição — só `CashInPlatform`. A chave Pix da SP traz os
+    dois, em campos diferentes do código EMV, então o casamento fecha pelo que
+    veio."""
+    chave = ('Chave Pix: 00020126810014br.gov.bcb.pix0136aaaa1111-b222-c333-d444-'
+             'eeee55556666021 9PAYMENT_FILE_9001045204000053039865408001423.145802BR'
+             '5920EMPRESA EXEMPLO LTDA6008EUSEBIO 6109'
+             '61766-68062240520CashInPlatform90010863046ABC').replace('021 9', '0219')
+    sp = SpRecord(row_number=0, id='1000000003', nome_credor='EMPRESA EXEMPLO LTDA',
+                  valor_total='1.422,14', tipo_pagamento='Pix', conta_pagamento='99999-9',
+                  status_pgt='Pagar', status_agendamento='agendado', info_pgt=chave,
+                  descricao='Folha — Arquivo de pagamento: SomaPay Colaboradores: 1')
+    rec = _comprovante(valor='1.423,14')
+    rec.descricao = 'CashInPlatform900108'
+    rec.text = 'Confirmação de Operação Pagar Descrição: CashInPlatform900108'
+    rec.tipo_comprovante = 'transferencia'
+    rec.forma_pagamento = 'Transferência Bancária'
+
+    r = match_receipt(rec, {sp.id: sp}, [sp])
+
+    assert r.status == 'localizado'
+    assert r.metodo == 'payment_file'
+    assert r.id == '1000000003'
+
+
+def test_a_referencia_tambem_e_procurada_no_TEXTO_do_comprovante():
+    """Nem sempre ela vem na Descrição: às vezes só no TXID."""
+    chave = _chave_pix(SP_A, '10036.00')
+    sp = _sp('1000000001', SP_A, '10.000,00', 36, '10036.00')
+    rec = _comprovante(valor='10.036,00')
+    rec.descricao = 'Pagamento'
+    rec.text = f'PIX Valor R$ 10.036,00 transacao.lbl_txid PAYMENT_FILE_{SP_A}'
+
+    r = match_receipt(rec, {sp.id: sp}, [sp])
+
+    assert r.id == '1000000001'
