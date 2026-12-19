@@ -8,6 +8,58 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 19/12/2026 (tarde) — Pix lido como "transferência": a palavra "doc" dentro de "Documento"
+
+O dono mandou dois comprovantes do Bradesco: *"isso aqui tá sendo identificado
+como transferência, mas não é. É um pix só que saíram sem o número da SP"*.
+
+**A causa.** O layout **"Confirmação de Operação / Pagar"** do Bradesco **não
+escreve a palavra "Pix" em lugar nenhum**. A classificação procurava, nesta
+ordem: `pix` → `boleto` → `'transferencia' in texto or 'ted' in texto or 'doc'
+in texto`. E `'doc'` é **pedaço de "Documento"** — linha que todo comprovante do
+Bradesco traz (`Documento: 0`). Logo, `'doc' in texto` era verdadeiro **sempre**,
+e todo comprovante desse layout caía em "transferência".
+
+**O estrago não era o nome errado.** O casador por valor + conta
+(`match_valor_conta_tipo`) compara o tipo do comprovante com o tipo da SP:
+"Transferência Bancária" contra SP "Pix" **não bate**, então a SP certa era
+descartada antes de qualquer conferência. O comprovante terminava em
+`transferencia_sem_sp` — a mensagem criada de manhã, dizendo que o robô não
+lança transferência no Omie — e a SP ficava em aberto. Ou seja: o conserto da
+manhã estava certo e **mostrou** um defeito mais antigo, que até então aparecia
+como "não localizado".
+
+**O conserto, em cinco pontos, todos no `parser_bradesco.py`:**
+
+1. `doc` e `ted` passam a valer só como **palavra inteira** (`MARCA_TRANSFERENCIA`).
+2. **Marca positiva de Pix** quando a palavra não existe (`_tem_marca_de_pix`): o
+   **EndToEnd** no campo Identificação (`E` + 8 dígitos do banco + 12 de data +
+   11 livres), o campo **TXID** ou o campo **Chave** — nenhum deles existe em
+   TED/DOC. Não valem num papel com cara de boleto, para não mexer em quem já
+   era lido certo.
+3. As duas classificações (`tipo_comprovante` e `classify_payment_type`) passaram
+   a usar os **mesmos** três ajudantes, para não divergirem de novo.
+4. **Nome de quem recebeu** era lido vazio: neste layout o rótulo é só `Nome:`,
+   dentro do bloco "Dados de quem recebeu".
+5. **Documento de quem recebeu** vinha errado quando o CPF chegava mascarado
+   (`***.444.344-**`): a varredura solta tirava 14 dígitos **de dentro do
+   EndToEnd** e devolvia um CNPJ inexistente. Agora exige borda, e com o CPF
+   mascarado devolve vazio — que é a verdade.
+6. **Identificador** passou a ser o EndToEnd, que é **por pagamento**. Antes só
+   sobrava o `N° de controle`, que é **do lote**: os dois comprovantes do dono
+   têm o mesmo número, e identificador repetido trava o desempate por lote
+   (`resolver_empates_do_lote` exige identificadores distintos).
+
+**Testes:** `tests/test_baixabradesco_pix_sem_a_palavra_pix.py`, 14 casos — o
+papel sem a palavra "Pix", a armadilha do "Documento", a SP voltando a ser
+achada por valor + conta, e TED/DOC/boleto continuando como eram.
+
+⚠️ **O que este layout NÃO dá, e é limite do papel, não do robô:** com o CPF
+mascarado, não há como casar por documento do credor — sobram valor + conta de
+saída + nome. E a `Descrição`, onde entraria o número da SP, chega como `***`.
+
+---
+
 ## 18/12/2026 — nova porta de entrada: o grupo de WhatsApp (feito pelo chat da Mensageria)
 
 Um grupo de WhatsApp ligado pela ponte da Mensageria (tela Números do WhatsApp › grupos › destino
