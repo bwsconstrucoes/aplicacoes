@@ -1148,3 +1148,38 @@ def test_busca_antiga_que_nao_achou_nada_volta_para_a_fila_uma_vez(cenario, monk
     r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
     so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
     assert len(_anexos(s, "SP12345")) == 1
+
+
+# ---------------------------------------------------------------------------
+# 20/12/2026 — "Entrada não contabilizada é um recurso que só entra e
+# contabiliza na DRE." De 13/12 a 20/12 ia para 9.1.02 (dinheiro de terceiro,
+# fora da DRE) e aparecia no ERP como "Recebimento indevido".
+# ---------------------------------------------------------------------------
+def test_entrada_nao_contabilizada_deixa_de_ser_recebimento_indevido(cenario):
+    s = cenario["s"]
+    terceiros = Categoria(codigo="9.1.02", descricao="Valores de terceiros", natureza="FLUXO")
+    s.add(terceiros)
+    s.flush()
+    s.execute(text("""
+      INSERT INTO painel.cat (codigo, descricao, transferencia) VALUES ('1.09.01', 'Entrada não Contabilizada', 'N');
+      INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ddtpagamento, nvalpago, bruto)
+      VALUES ('R', '1.09.01', :cc, :pg, 250000, '{"detalhes": {"nCodMovCC": 4446}}')"""),
+        {"cc": CC, "pg": br(_pago_em())})
+    so.definir_depara(s, "CATEGORIA", "1.09.01", terceiros.id, cenario["quem"])   # o estado de 13/12
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+
+    def mov():
+        return s.execute(text("SELECT m.tipo, c.codigo FROM movimentacoes m JOIN categorias c "
+                              "ON c.id = m.categoria_id WHERE m.valor = 250000")).first()
+    assert mov() == ("RECEBIMENTO_INDEVIDO", "9.1.02")
+
+    # sem as contas novas no plano, a revisão espera (e não se dá por feita)
+    assert so._revisar_nao_contabilizada(s) == 0
+    s.add_all([Categoria(codigo="1.2.05", descricao="Entradas não contabilizadas",
+                         grupo_codigo="1"),
+               Categoria(codigo="5.3.11", descricao="Saídas não contabilizadas",
+                         grupo_codigo="5")])
+    s.flush()
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert mov() == ("ENTRADA_NAO_CONTABILIZADA", "1.2.05")
+    assert so._revisar_nao_contabilizada(s) == 0, "uma vez só"

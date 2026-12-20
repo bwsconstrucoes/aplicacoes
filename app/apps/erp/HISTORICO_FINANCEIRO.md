@@ -37,6 +37,46 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 — ENTRADA E SAÍDA NÃO CONTABILIZADA SÃO RESULTADO; A DRE PASSA A SOMAR MOVIMENTAÇÃO
+
+**O que ele disse:** *"Entrada não contabilizada é um recurso que só entra e contabiliza na DRE. Da
+mesma forma deveríamos ter a saída não contabilizada. Se isso ficou como Recebimento Indevido, não é
+uma boa nomenclatura."* Quer dizer: é resultado da empresa (aparece na DRE gerencial), só não passa
+pela contabilidade oficial.
+
+**Por que estava errado — e de onde veio:** o documento que ele mandou em 13/12 ("Pedido para o Claude
+Code — plano financeiro e sincronia OMIE", Bloco 2, item 3) pedia "Entrada/Saída não Contabilizada →
+9.1.02" (valores de terceiros, fora da DRE). Foi feito assim. Como a 9.1.02 é a conta do tipo
+"Recebimento indevido", a sincronia transformava o movimento do OMIE nesse tipo — é o nome que ele viu.
+**A decisão de 20/12 substitui a de 13/12.**
+
+**O que mudou:**
+- Plano: **1.2.05 Entradas não contabilizadas** (receita, subgrupo "Outras receitas operacionais") e
+  **5.3.11 Saídas não contabilizadas** (despesa, "Operação administrativa"). Ambas RESULTADO, tipo EXC.
+  ⚠️ Escolha minha para a saída: 5.3 (administrativa). Se ela costuma ser custo de obra, o lugar é 3.4 —
+  muda só a linha da DRE (Custos × Despesas), não o resultado, e o custo POR OBRA já sai pelo centro de
+  custo.
+- Tipos de movimentação **Entrada não contabilizada** e **Saída não contabilizada**, com centro de custo
+  obrigatório. "Recebimento indevido" continua existindo, só para o dinheiro de terceiro que caiu por
+  engano.
+- De-para: os dois nomes do OMIE apontam para 1.2.05 / 5.3.11.
+- Sincronia: **correção única** (`_revisar_nao_contabilizada`) troca as traduções gravadas que ainda
+  apontam para a 9.1.02; a rodada seguinte leva títulos e movimentos para as contas novas (e o tipo do
+  movimento vira "Entrada/Saída não contabilizada"). Só acontece depois que o plano tiver as duas contas.
+- **A DRE gerencial soma movimentação de resultado** (`_filtros_movimentacao` em `relatorios.py`).
+  Achado de passagem, e maior que o pedido: a DRE só lia TÍTULO. Tarifa, rendimento, juros por atraso
+  (inclusive os rateados no Pix único) e agora a entrada/saída não contabilizada **não apareciam nela**.
+  Entram só as contas RESULTADO; transferência, aporte e empréstimo (FLUXO) continuam fora. Filtro por
+  credor ou "só pagos" não alcança movimentação. Quem vê por obra vê só a movimentação das obras dele.
+  **Efeito que ele vai sentir:** a DRE passa a mostrar tarifas e rendimentos que antes faltavam — o
+  resultado muda, para mais certo.
+
+**O que ele precisa apertar depois de publicado:** Configurações › "Instalar plano padrão BWS" (cria
+1.2.05 e 5.3.11) e "Instalar traduções padrão". Na próxima rodada da sincronia o resto se ajeita.
+
+**Não mexido (relatado):** o relatório "custo por obra" e o assistente também somam só título — tarifa
+e juros por obra não aparecem lá. Mesma correção, fica para ele decidir.
+
 ### 18/12/2026 (tarde) — UMA LINHA DO EXTRATO, VÁRIOS LANÇAMENTOS; BANCO × ERP LADO A LADO
 
 **O pedido dele:** jogar os extratos para conciliar o que a sincronia trouxe do OMIE, "para ficar

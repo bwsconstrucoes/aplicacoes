@@ -113,6 +113,14 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "É receita porque não houve gasto nosso: é dinheiro que entra pelo "
          "descumprimento de um terceiro. Devolução de material que compramos "
          "é outra coisa e vai em 3.5.01."),
+        # 20/12/2026 (dono): "entrada não contabilizada é um recurso que só entra
+        # e contabiliza na DRE". É RESULTADO, não é dinheiro de terceiro — até
+        # 13/12 o de-para mandava para 9.1.02, fora da DRE.
+        ("1.2.05", "Entradas não contabilizadas", "RESULTADO", True, [EXC],
+         "Recurso que entra na conta e é resultado da empresa (aparece na DRE "
+         "gerencial), mas não passa pela contabilidade oficial. A saída "
+         "equivalente é 5.3.11. Não confundir com 9.1.02: lá o dinheiro é de "
+         "terceiro, entra e sai igual, e fica fora da DRE."),
     ]),
     ("1", "Receitas", "1.3", "Receitas financeiras", [
         ("1.3.01", "Rendimentos de Aplicações", "RESULTADO", True, [],
@@ -561,6 +569,11 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Deve ser revisada de tempos em tempos — item que se repete aqui "
          "merece conta própria. Deixada solta, vira depósito de tudo e o "
          "relatório de despesas perde o sentido."),
+        ("5.3.11", "Saídas não contabilizadas", "RESULTADO", True, [EXC],
+         "Recurso que sai da conta e é despesa da empresa (aparece na DRE "
+         "gerencial), mas não passa pela contabilidade oficial. A entrada "
+         "equivalente é 1.2.05. Dinheiro de terceiro que só passa pela conta "
+         "vai em 9.1.02, fora da DRE."),
     ]),
 
     # --------------------------------------------------------- 6 FINANCEIRAS

@@ -283,6 +283,11 @@ TIPOS_MOVIMENTO = {
     # dela, e "a diferença lança como juros" — aqui, ligada ao mesmo anexo.
     "JUROS_ATRASO": ("Juros e multa por atraso a fornecedor", "6.1.02", True, False),
     "RENDIMENTO": ("Rendimento de aplicação", "1.3.01", False, True),
+    # 20/12/2026 (dono): entra e sai da conta, conta na DRE gerencial, fica
+    # fora da contabilidade oficial. NÃO é recebimento indevido (aquilo é
+    # dinheiro de terceiro que volta, fora da DRE).
+    "ENTRADA_NAO_CONTABILIZADA": ("Entrada não contabilizada", "1.2.05", False, True),
+    "SAIDA_NAO_CONTABILIZADA": ("Saída não contabilizada", "5.3.11", True, False),
     # ---- neutras: passam pelo extrato, mas não são receita nem despesa
     "RECEBIMENTO_INDEVIDO": ("Recebimento indevido (a devolver)", "9.1.02", False, True),
     "DEVOLUCAO_INDEVIDO": ("Devolução de valor recebido por engano", "9.1.02", True, False),
@@ -300,7 +305,8 @@ TIPOS_MOVIMENTO = {
 # NADA SEM CENTRO DE CUSTO (13/12/2026, dono): o que é receita ou despesa — e o
 # aporte, que se conta por obra — diz de qual obra (ou da sede) é.
 TIPOS_COM_CENTRO_DE_CUSTO = {"TARIFA", "RENDIMENTO", "APORTE_CONCEDIDO_PARCERIA",
-                             "APORTE_BWS_NA_OBRA", "JUROS_ATRASO"}
+                             "APORTE_BWS_NA_OBRA", "JUROS_ATRASO",
+                             "ENTRADA_NAO_CONTABILIZADA", "SAIDA_NAO_CONTABILIZADA"}
 
 # tipos cuja natureza é neutra por definição: o par se anula
 TIPOS_NEUTROS = {"RECEBIMENTO_INDEVIDO", "DEVOLUCAO_INDEVIDO",

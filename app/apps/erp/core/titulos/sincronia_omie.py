@@ -208,9 +208,49 @@ def _conta(s: Session, conta_id: int) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # A tradução: categoria do OMIE → categoria do ERP; departamento → obra
 # ---------------------------------------------------------------------------
+CHAVE_REVISAO_NAO_CONTABILIZADA = "sincronia_nao_contabilizada_revista_em"
+_NAO_CONTABILIZADA = {"entrada nao contabilizada": "1.2.05",
+                      "saida nao contabilizada": "5.3.11"}
+
+
+def _revisar_nao_contabilizada(s: Session) -> int:
+    """UMA VEZ (20/12/2026): "Entrada/Saída não Contabilizada" do OMIE iam para
+    9.1.02 (dinheiro de terceiro, fora da DRE). O dono corrigiu: são resultado e
+    entram na DRE. As traduções gravadas que ainda apontam para a 9.1.02 passam
+    para 1.2.05 / 5.3.11; a próxima rodada leva os títulos e movimentos junto
+    (a assinatura muda com a conta). Só roda depois que o plano tem as duas
+    contas novas — antes disso, espera, sem marcar como feita."""
+    from app.apps.erp.core.cadastros.depara import normalizar
+    from app.apps.erp.db.models.cadastros import Parametro
+    if s.get(Parametro, CHAVE_REVISAO_NAO_CONTABILIZADA) is not None:
+        return 0
+    if not s.execute(text("SELECT to_regclass('painel.cat')")).scalar():
+        return 0
+    ids = {c: i for c, i in s.execute(text(
+        "SELECT codigo, id FROM categorias WHERE ativo AND codigo IN ('9.1.02', '1.2.05', '5.3.11')")).all()}
+    if "1.2.05" not in ids or "5.3.11" not in ids:
+        return 0
+    trocadas = 0
+    for cod, nome in s.execute(text("SELECT codigo, descricao FROM painel.cat")).all():
+        novo = _NAO_CONTABILIZADA.get(normalizar(nome or ""))
+        if not novo or "9.1.02" not in ids:
+            continue
+        trocadas += s.execute(text(
+            "UPDATE sincronia_omie_depara SET erp_id = :novo WHERE tipo = 'CATEGORIA' "
+            "AND codigo_omie = :cod AND erp_id = :velho"),
+            {"novo": ids[novo], "cod": str(cod), "velho": ids["9.1.02"]}).rowcount
+    s.add(Parametro(chave=CHAVE_REVISAO_NAO_CONTABILIZADA, valor=date.today().isoformat()))
+    if trocadas:
+        registrar_evento(s, "sincronia_omie", 0, "NAO_CONTABILIZADA_REVISTA",
+                         {"traducoes": trocadas}, None)
+    s.flush()
+    return trocadas
+
+
 def _depara(s: Session) -> dict[str, dict[str, int]]:
     """O que foi dito na tela vence; na falta, o código do OMIE que o próprio
     cadastro já tem (`categorias.codigo_omie`, `obras.codigo_omie_depto`)."""
+    _revisar_nao_contabilizada(s)
     m: dict[str, dict[str, int]] = {"CATEGORIA": {}, "DEPARTAMENTO": {}}
     for l in s.execute(text("SELECT id, codigo_omie FROM categorias "
                             "WHERE codigo_omie IS NOT NULL AND ativo")).all():

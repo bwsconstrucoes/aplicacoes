@@ -170,9 +170,12 @@ MAPA_PADRAO: dict[str, str] = {
     # ser despesa — 9.1.04, fluxo. Abatimento de despesa que existiu é 3.5.02.
     "Estorno de Pagamento": "9.1.04",
     "Pagamento Estornado": "9.1.04",
-    # Recurso de terceiro que passa pela conta a pedido (entra e sai igual).
-    "Entrada não Contabilizada": "9.1.02",
-    "Saída não Contabilizada": "9.1.02",
+    # 20/12/2026 (dono): "entrada não contabilizada é um recurso que só entra
+    # e contabiliza na DRE" — é RESULTADO. De 13/12 a 20/12 ia para 9.1.02
+    # (dinheiro de terceiro, fora da DRE); a sincronia corrige as traduções
+    # antigas uma vez (`_revisar_nao_contabilizada`).
+    "Entrada não Contabilizada": "1.2.05",
+    "Saída não Contabilizada": "5.3.11",
 
     # ---------------- receitas
     "Receita de Obras": "1.1.01",
