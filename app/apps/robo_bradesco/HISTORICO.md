@@ -24,13 +24,50 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
-7. **Pix com conta diferente da 7011 não passa** (ver 20/12, 15h32). O log confirmou que o
-   robô leu **None** nas duas tentativas. Desde 20/12, 15h46, ele registra o que copia em
-   cada ponto do painel. **O próximo Pix com conta diferente da 7011 vai mostrar no log
-   (depois de PARAR e INICIAR) o texto copiado**, e daí sai o conserto.
+7. **Pix com conta diferente da 7011 — causa achada, conserto na VM desde 17h05 (20/12), ainda
+   NÃO visto funcionando.** O registro do 2º Pix (SP 1493369154, 17h00) mostrou que o robô
+   copiava o próprio RÓTULO ("Agência | Conta:", "Saldo:"): o número fica à direita do
+   rótulo, na mesma linha. Ver a seção de 17h05. **Próximo Pix com conta ≠ 7011: ler no
+   `logs/servico.log` as linhas "Painel do Pix … copiei em".** Se ainda vier rótulo ou
+   vazio, o print da falha em `prints/` mostra onde o número está.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (17h03–17h05 na VM) — mensagens do WhatsApp em português de gente; a conta do Pix lida no lugar certo
+
+**Textos (pedido do dono, ao ver "Pedido agendar_20261220_165954_marcelo: 1 SP(s)").** O
+início e o resumo do agendamento deixaram de mostrar o nome técnico do pedido e os status
+crus. Agora: *"🏦 Bradesco — começando a agendar 1 pagamento, pedido por MARCELO (Análise de
+SPs)."* e, no fim, *"pronto: o pagamento foi agendado"* / *"não consegui agendar o
+pagamento"* / *"terminei: 2 de 3 agendados"*, com cada status traduzido ("para conferir no
+banco", "não começou (voltou ao status anterior)"…), o valor por conta e uma linha por SP
+com o motivo embaixo quando não deu certo. Também o aviso de pausa e o de "não consegui
+começar". O nome do pedido continua no `resultados/` e no log. Troca às 17h03
+(`bradesco_servico.py`, 27980 bytes; anterior em `legado/v3_antes_20261220_textos/`).
+
+**A conta do Pix (item 7 do pendente).** O dono pediu o 2º Pix da SP 1493369154 (conta
+624 | 22069-8) às 17h00 e veio `ContaNaoConfirmada` de novo — nada foi ao banco, e a SP
+voltou ao status anterior (AB64131 = vazio, como manda a regra das 15h46). Desta vez o log
+tinha o que o robô copiou:
+
+| Onde clicou | O que veio |
+|---|---|
+| dentro do rótulo achado (x 902, a 30% da largura) | `'Agência | Conta:'` |
+| abaixo dele (+14 e +30 px) | `'Saldo:'` |
+
+Ou seja: o painel tem DUAS colunas, e o robô clicava na dos rótulos. O número fica à
+direita, na mesma linha. `ler_painel_conta_pix` (em `fluxos.py`) agora tenta primeiro
+20, 55 e 100 px à direita do fim do rótulo, na altura do meio dele, e só depois o ponto
+antigo de baixo. A troca é só de LEITURA: não muda o que o robô digita nem quando ele
+confirma, e se nenhum ponto der a conta esperada o pagamento continua parando antes de ir
+ao banco, como hoje. Troca às 17h05 (`fluxos.py`, 20418 bytes; o anterior em
+`legado/v3_antes_20261220_painelpix/`). Conferido que o arquivo novo difere do antigo
+SÓ nesse trecho (diferença de tamanho = exatamente o trecho trocado).
+
+**Não verificado:** não vi a tela (o print fica no Dropbox, e a rede desta sessão não
+baixa imagem de lá) — os 55/100 px são estimativa a partir do tamanho do rótulo (97 px).
+O teste é o próximo Pix com conta diferente da 7011.
 
 ## 20/12/2026 (16h55 na VM) — grupo próprio "agendador bradesco": robô e sistema no mesmo grupo, sem repetir mensagem
 
