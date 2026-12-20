@@ -606,6 +606,8 @@ function montarFicha(t){
         ${t.pedido ? `<span class="kpi-rotulo">compra ${elo("pedido", t.pedido.id, t.pedido.numero)}</span>` : ""}
         <span style="flex:1"></span>
         ${botaoDeLink(c.numero_sp, c.fornecedor)}
+        ${t.ref_pipefy && t.pode_editar ? `<button class="link-btn" id="btn-pipefy"
+          title="Lê o card ${escapar(t.ref_pipefy)} no Pipefy e completa o que falta aqui: descrição, número da nota, anexos, comprovante e juros. Não apaga nada.">↻ Completar pelo Pipefy</button>` : ""}
         <button class="link-btn" id="btn-fechar-ficha">Fechar ✕</button></div>
       ${t.porque_status ? `<div class="aviso info"><b>${ROTULOS[c.status]||c.status}.</b>
         ${t.porque_status}</div>` : ""}
@@ -757,6 +759,19 @@ function montarFicha(t){
 // Liga os botões da ficha. `raiz` é onde ela foi desenhada: a linha que
 // expandiu, ou a janela no caminho do endereço direto.
 function ligarFicha(id, t, raiz){
+    const bPf = raiz.querySelector("#btn-pipefy");
+    if (bPf) bPf.addEventListener("click", async () => {
+      bPf.disabled = true; bPf.textContent = "lendo o Pipefy…";
+      try {
+        const r = await api(`/erp/api/titulos/${id}/completar-pipefy`, {method: "POST"});
+        const partes = [r.descricoes && "descrição completada", r.notas && "número da nota",
+          r.arquivos && `${r.arquivos} arquivo(s)`, r.comprovantes && "comprovante",
+          r.juros && `juros de ${moeda(+r.juros_valor)}`].filter(Boolean);
+        aviso("mensagem", (partes.length ? `Do Pipefy: ${partes.join(", ")}.` : "O Pipefy não tinha nada que faltasse aqui.")
+          + (r.avisos.length ? " " + r.avisos.join(" ") : ""), r.avisos.length ? "alerta" : "ok");
+        fichaNaJanela(id);
+      } catch(e){ aviso("mensagem", e.message, "erro"); bPf.disabled = false; bPf.textContent = "↻ Completar pelo Pipefy"; }
+    });
     const bFec = raiz.querySelector("#btn-fechar-ficha");
     if (bFec) bFec.addEventListener("click", () => {
       els("dlg").close();

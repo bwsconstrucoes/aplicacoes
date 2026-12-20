@@ -44,6 +44,14 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 > o **portal da obra** e as movimentações só aceitam essas; lista vazia = sem restrição. Detalhes em
 > `HISTORICO_FINANCEIRO.md`.
 
+## 21/12/2026 — Migração 155 e o Pipefy completando os títulos (chat ERP · Financeiro)
+
+Tabela nova `pipefy_complemento` (migração **155** — o próximo número livre é 156). Arquivos
+compartilhados tocados: `routes.py` (rota `/erp/api/titulos/<id>/completar-pipefy` e
+`ref_pipefy` no detalhe do título), `core/comum/trabalhos.py` (tarefa `complemento_pipefy`).
+A sincronia do OMIE passa a chamar o complemento no fim de cada rodada. Detalhes em
+`HISTORICO_FINANCEIRO.md`.
+
 ## 18/12/2026 (tarde) — Migração 153: a linha do extrato deixa de ser "um pagamento só" (chat ERP · Financeiro)
 
 A 153 tira o índice ÚNICO `uq_conciliacao_extrato_vigente` (da 031) e põe um índice comum: uma linha

@@ -286,3 +286,82 @@ def test_confirmar_na_tela_lanca_a_diferenca_como_juros_e_recusa_diferenca_absur
                                       usuario=c["eu"])
     assert b["valor"] == 500.0 and b["juros"] == 12.0 and "Juros" in b["aviso_juros"]
     assert s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one().valor == Decimal("12.00")
+
+
+def test_conciliacao_a_mao_ensina_o_nome_do_banco(c):
+    """21/12/2026 (o banco lançou 3 dias depois da baixa: nome estranho e data
+    longe somam dúvida). Conciliado à mão 'OUTRO NOME DO BANCO' com a SP da CASA DO
+    CONSTRUTOR, a próxima linha com esse nome concilia sozinha."""
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("A900", "321.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    e1 = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=3), valor=Decimal("-321.00"),
+                 historico="PIX_DEB LOJAO DO BAIRRO", nome_contraparte="DEB LOJAO DO BAIRRO",
+                 hash_linha="apr-1")
+    s.add(e1)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["conciliados"] == 0, "nome desconhecido: vai para a pessoa"
+    C.conciliar_manual(s, pg.id, e1.id, c["eu"])
+    assert C.apelidos_aprendidos(s, [_t.fornecedor_id]) == {_t.fornecedor_id: {"LOJAO DO BAIRRO"}}
+
+    _t2, p2 = c["titulo"]("A901", "654.00")
+    svc_pag.registrar_pagamento(s, parcela_id=p2.id, conta_bancaria_id=c["brad"].id,
+                                data_pagamento=hoje(), usuario=c["eu"])
+    s.add(Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=3), valor=Decimal("-654.00"),
+                  historico="PIX_DEB LOJAO DO BAIRRO", nome_contraparte="DEB 123 LOJAO DO BAIRRO",
+                  hash_linha="apr-2"))
+    s.flush()
+    r2 = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r2["conciliados"] == 1 and not r2["ambiguos"]
+
+
+def test_linha_maior_que_a_baixa_concilia_com_juros_e_por_que_explica(c):
+    """21/12/2026 (dono): 'não conciliou por conta de diferença nos juros'. O
+    banco tirou a parcela + juros; a baixa ficou com o valor do título."""
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.core.pagamentos.conciliacao_comparativo import por_que_sem_par
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("J100", "1000.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    ex = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=1),
+                 valor=Decimal("-1023.40"), historico="PIX_DEB 11222333000181 CASA DO CONSTRUTOR",
+                 nome_contraparte="DEB 11222333000181 CASA DO CONSTRUTOR", hash_linha="jur-1")
+    s.add(ex)
+    s.flush()
+
+    pq = por_que_sem_par(s, pg.id)
+    assert any("juros" in a for a in pq["achados"]), pq["achados"]
+    assert pq["linhas"][0]["extrato_id"] == ex.id and pq["linhas"][0]["motivo"] == "VALOR_PERTO"
+
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 1
+    mov = s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one()
+    assert mov.valor == Decimal("23.40") and mov.extrato_saida_id == ex.id
+    assert mov.obra_id == c["o1"].id
+    assert C.falta_na_linha(s, ex) == 0, "a linha fecha: baixa + juros"
+
+
+def test_juros_acima_de_10_por_cento_fica_para_a_pessoa_e_a_tela_lanca(c):
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("J200", "1000.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    ex = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje(), valor=Decimal("-1150.00"),
+                 historico="PIX_DEB CASA DO CONSTRUTOR", nome_contraparte="CASA DO CONSTRUTOR",
+                 hash_linha="jur-2")
+    s.add(ex)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 0, "15% não se presume juros"
+    rel = C.conciliar_manual_com_juros(s, pg.id, ex.id, c["eu"])
+    assert rel["juros"] == 150.0 and C.falta_na_linha(s, ex) == 0
+    with pytest.raises(Exception):
+        C.conciliar_manual_com_juros(s, pg.id, ex.id, c["eu"])

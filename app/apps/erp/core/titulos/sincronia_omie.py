@@ -1007,6 +1007,12 @@ def _gravar_titulo(s: Session, cfg, titulo_id, t, desejo, liquido, total_ret, re
     tit.fornecedor_id = desejo["fornecedor"]
     if desejo["natureza"] == "R":
         tit.cliente_id = desejo["fornecedor"]
+    # ⚑ 21/12/2026: a descrição que o Pipefy completou não é desfeita a cada
+    # mudança no OMIE (`complemento_pipefy`) — a do OMIE é a mais pobre.
+    from app.apps.erp.core.titulos.complemento_pipefy import descricao_guardada
+    do_pipefy = descricao_guardada(s, titulo_id)
+    if do_pipefy and len(do_pipefy) > len(descricao.strip()):
+        descricao = do_pipefy
     tit.descricao = descricao[:2000]
     tit.valor_bruto = Decimal(desejo["bruto"])
     tit.valor_retencoes = total_ret
@@ -2096,7 +2102,10 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
             s.commit()
             raise
         s.commit()
-        return {k: v for k, v in r.items()}
+        saida = {k: v for k, v in r.items()}
+        if not parametros.get("ensaio"):
+            saida["pipefy"] = _completar_pelo_pipefy(s, usuario, andamento)
+        return saida
     saida = {}
     for (conta_id,) in s.execute(text("SELECT id FROM sincronia_omie_contas WHERE ativa "
                                       "ORDER BY id")).all():
@@ -2108,7 +2117,23 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
             s.rollback()
             logger.exception("Sincronia OMIE: a rodada da conta %s falhou", conta_id)
             saida[str(conta_id)] = {"erro": str(e)[:300]}
+    saida["pipefy"] = _completar_pelo_pipefy(s, None, andamento)
     return saida
+
+
+def _completar_pelo_pipefy(s: Session, usuario, andamento) -> dict[str, Any]:
+    """Depois do OMIE, o Pipefy completa o que o OMIE não tem (descrição, nota,
+    anexos que faltaram, comprovante, juros) — `complemento_pipefy`. Sem token
+    ou com o Pipefy fora, a rodada do OMIE não é afetada: vira aviso."""
+    from app.apps.erp.core.titulos import complemento_pipefy
+    try:
+        r = complemento_pipefy.completar(s, usuario, andamento=andamento)
+        s.commit()
+        return {**r, "avisos": r["avisos"][:50]}
+    except Exception as e:  # noqa: BLE001
+        s.rollback()
+        logger.warning("Sincronia OMIE: o complemento pelo Pipefy falhou (%s)", e)
+        return {"erro": str(e)[:300]}
 
 
 # ---------------------------------------------------------------------------
