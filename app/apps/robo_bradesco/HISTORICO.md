@@ -21,16 +21,57 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
-7. **Pix com conta diferente da 7011 não passa** (ver 20/12, 15h32): falta o log da
-   execução para saber o que o robô copiou do painel.
-8. **PROPOSTA (dono, 20/12): falar com o robô pelo WhatsApp.** A porta já existe: o
-   chatbot do sistema recebe o WhatsApp pela Z-API (`/api/chatbot/webhook`, com número
-   "mestre") e o sistema já grava na `fila/` do Dropbox. Seria um comando do número
-   mestre que vira pedido: status, print da tela, extrato, liberar, refazer um
-   agendamento, e talvez responder "ok" ao aviso de CAPTCHA. O código fica na área da
-   **Mensageria** (`app/apps/chatbot/`), que é arquivo de outra área. Nada foi feito:
-   falta o dono escolher os comandos e se quem pode mandar é só o número mestre.
+7. **Pix com conta diferente da 7011 não passa** (ver 20/12, 15h32). O log confirmou que o
+   robô leu **None** nas duas tentativas. Desde 20/12, 15h46, ele registra o que copia em
+   cada ponto do painel. **O próximo Pix com conta diferente da 7011 vai mostrar no log
+   (depois de PARAR e INICIAR) o texto copiado**, e daí sai o conserto.
+9. **SP 1493369154 ficou com `falhaagendar` na planilha** (gravado antes da regra nova). O
+   dono acha que o status não mudou: no Análise de SPs ela deve aparecer "Agendando" até
+   a sincronização trazer a planilha. Precisa voltar à mão (desagendar ou limpar a AB) para
+   ser reenviada.
+8. **PROPOSTA (dono, 20/12): falar com o robô pelo WhatsApp, num GRUPO**, com outro
+   número, que já está ligado à Mensageria. Comandos que ele citou: **login, print,
+   agendar de novo, status, extrato, suspender um envio, parar e desagendar**.
+   **A segurança, que foi a pergunta dele:** o robô continua obedecendo SÓ à pasta `fila/`
+   do Dropbox, sem nenhuma porta aberta na VM. O WhatsApp chega ao SISTEMA (Mensageria),
+   que confere o número numa lista de autorizados daquele grupo e só então grava o pedido
+   na `fila/`, como o botão Agendar Banco faz hoje. Os comandos que mexem em dinheiro
+   (agendar de novo, desagendar) pedem uma confirmação ("responda SIM <SP>"). Status,
+   print, login e extrato vão direto. "Suspender" e "parar" precisam de pedido novo no
+   robô (hoje só existe o arquivo `estado/PARAR`, que desliga o serviço inteiro).
+   O código fica na **Mensageria**, que é outra área. Nada foi feito ainda.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (15h46 na VM) — "falha" deixa de virar falhaagendar; o robô passa a contar o que copia
+
+**O dono, sobre a SP 1493369154:** *"falha agendar não deveria ser (…) até porque nada
+aconteceu."* **Regra nova:** `falha` (o robô parou ANTES do Confirmar final, então nada foi
+ao banco) faz a coluna AB **voltar ao que era antes do pedido**, como já fazia o
+`nao_iniciado`. O aviso continua no resumo do WhatsApp e na Log2. `pix_fora` e `invalido`
+continuam `falhaagendar`: ele não falou deles. **Se quiser os dois iguais, é uma linha.**
+Por segurança, se algum dia uma `falha` chegar com `submetido` verdadeiro (hoje o código
+não produz isso), ela continua `falhaagendar`.
+
+**O log da execução (chegou depois do PARAR/INICIAR):** `Painel mostra None` nas duas
+tentativas, e `SPsBD AB64131 = falhaagendar` gravado às 15:33:56. Ou seja, a planilha
+**foi** alterada. O "não mudou" que o dono viu deve ser o Análise de SPs, que mostra
+"Agendando" (gravado na hora do clique) até a sincronização. Na mesma ida veio a causa do
+silêncio de 19/12 até 20/12 15h23: o banco parou no **componente de segurança (Topaz)**, e
+o robô pediu ajuda humana às 15:26.
+
+**Trocado no robô** (originais em `legado/v3_antes_20261220_tarde/`):
+
+| Arquivo | Mudança |
+|---|---|
+| `retorno.py` | `falha` sem envio → AB volta ao `ab_anterior` |
+| `fluxos.py` | `ler_painel_conta_pix` registra no log o que copiou em cada ponto e se achou o rótulo do painel. **Só diagnóstico: o jeito de ler não mudou** |
+| `LEIAME.md` | a tabela da coluna AB; o log é um só (`servico.log`) e só sincroniza quando o serviço reinicia |
+
+**Como foi conferido:** antes de trocar, a cópia local do original foi comparada byte a byte
+com o Dropbox (o mesmo `content_hash`), e o arquivo enviado também. A regra nova foi
+ensaiada com a planilha dublada (falha → volta; pix_fora, invalido, agendado e verificar
+sem mudança). O robô reiniciou sozinho às 15:46:12 com o código novo. **Ainda não rodou
+num Pix real.**
 
 ## 20/12/2026 (15h32 na VM) — primeiro Agendar Banco de verdade: Pix parou na conta
 
