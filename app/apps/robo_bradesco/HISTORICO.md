@@ -36,6 +36,9 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    (agendar de novo, desagendar) pedem uma confirmação ("responda SIM <SP>"). Status,
    print, login e extrato vão direto. "Suspender" e "parar" precisam de pedido novo no
    robô (hoje só existe o arquivo `estado/PARAR`, que desliga o serviço inteiro).
+   **Iniciar pelo WhatsApp não dá** (robô desligado não lê a `fila/`), e o dono concordou.
+   Reiniciar dá (o `INICIAR_SERVICO.bat` religa em 5 s). Proposta: **"pausar"/"retomar"**
+   no lugar de "parar", porque um "parar" completo só se desfaz na VM.
    O código fica na **Mensageria**, que é outra área. Nada foi feito ainda.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
