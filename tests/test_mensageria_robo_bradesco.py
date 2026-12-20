@@ -170,19 +170,18 @@ def test_agendar_so_mostra_e_pede_sim(dropbox, monkeypatch):
     assert chamado == []                                          # nada foi ao robô
 
 
-def test_sim_manda_e_o_resultado_volta(dropbox, monkeypatch):
+def test_sim_manda_e_quem_avisa_o_resumo_e_o_robo(dropbox, monkeypatch):
+    """O resumo do lote vem do próprio robô (Z-API no mesmo grupo): o sistema não repete."""
     arquivos, _ = dropbox
     chamado = []
     _sps(monkeypatch, chamado)
-    arquivos[f"{PASTA}/resultados/agendar_20261220_160000_ana.json"] = json.dumps({
-        "status": "ok", "pedido": "agendar_20261220_160000_ana", "resumo": {"total_agendado": "R$ 10,00"},
-        "itens": [{"id": "111111", "status": "agendado"}]}).encode()
+    monkeypatch.setattr(rb, "_ler", lambda c: pytest.fail("não fica esperando o resultado"))
     cx = _Grupo()
     _rodar(cx, "agendar 111111")
     _rodar(cx, "sim 111111", remetente_nome="Bia")                # qualquer um do grupo confirma
     assert chamado == [(["111111"], "Bia (WhatsApp)", "WhatsApp")]
-    assert "Agendando" in cx.respostas[1]
-    assert "✅ 111111 · agendado" in cx.respostas[2] and "R$ 10,00" in cx.respostas[2]
+    assert "Agendando" in cx.respostas[1] and "O robô avisa aqui" in cx.respostas[1]
+    assert len(cx.respostas) == 2
 
 
 def test_sim_sem_agendar_antes_ou_com_outros_numeros_nao_manda(dropbox, monkeypatch):
@@ -228,3 +227,15 @@ def test_testar_mostra_o_status_sem_postar(dropbox, monkeypatch):
     arquivos[f"{PASTA}/estado/status.json"] = json.dumps({"estado": "aguardando"}).encode()
     msgs, resumo = carteiro.testar(ROTA)
     assert resumo.startswith("ok") and "Estado: aguardando" in msgs[0]
+
+
+@pytest.mark.parametrize("aviso_do_robo", [
+    "🤖 *Robô Bradesco v3.0.0* voltou ao ar (o programa tinha parado sem aviso, ou a VM reiniciou).",
+    "🏦 *Bradesco · Pagamentos*\n▶ Pedido agendar_x: 2 SP(s)\nSolicitante: Ana (WhatsApp)",
+    "⏸ *Bradesco* — pausado no meio do pedido agendar_x: as SPs que faltavam voltam ao status anterior.",
+    "🙋 *Bradesco* — preciso de você na VM: o banco pediu os NÚMEROS DA IMAGEM",
+    "*Robô Bradesco* status ok",
+])
+def test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando(aviso_do_robo):
+    """O número do Z-API do robô está no mesmo grupo: o que ele escreve não pode virar pedido."""
+    assert rb.entender(aviso_do_robo) == (None, [])

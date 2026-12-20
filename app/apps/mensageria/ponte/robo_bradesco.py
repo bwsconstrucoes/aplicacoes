@@ -384,11 +384,13 @@ def _agendar_de_verdade(conexao, rota, msg, ev, ids, quem, anotar, dormir, citar
     for p in feito.get("presas") or []:
         linhas.append(f"🚫 {p['id']} — {'; '.join(p['motivos'])[:150]}")
     if feito.get("pedido"):
-        linhas.append("Respondo aqui com o resultado.")
+        # O RESUMO QUEM MANDA É O ROBÔ (20/12/2026): o número do Z-API do robô está no
+        # mesmo grupo (decisão do dono: "um grupo exclusivo para o robô e todas as
+        # mensagens nele"), e ele já avisa o início e o resumo de cada lote — repetir
+        # aqui era mensagem em dobro.
+        linhas.append("O robô avisa aqui o início e o resumo.")
     conexao.responder(ev, "\n".join(linhas) or "Nada foi enviado.", citar=citar)
     anotar(rota["id"], f"agendar: {feito.get('pedido') or 'nada enviado'}")
-    if feito.get("pedido"):
-        _acompanhar(conexao, rota, msg, ev, "agendar", feito["pedido"], anotar, dormir, ESPERA_LONGA_S)
 
 
 def _acompanhar(conexao, rota, msg, ev, tipo, nome, anotar, dormir, espera_s) -> None:

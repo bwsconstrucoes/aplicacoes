@@ -8,13 +8,15 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 2. ~~FLUXOGRAMA.html~~ — **trocado**: o da pasta é de 20/12 15h45 (UTC), conferido pelo Dropbox.
 6. ~~Robô mudo desde 19/12~~ — era a reinstalação da VM e o componente Topaz; voltou em 20/12.
 10. **COMANDOS PELO WHATSAPP — PUBLICADOS em 20/12/2026 (~16h20)**, com o "pode" do dono
-    (sem carga nem sincronização rodando). Falta **ligar o grupo**: ERP › Mensagens › Ponte ›
-    Grupos ligados → destino "Robô Bradesco". **Decisão do dono (20/12): um GRUPO SÓ DO ROBÔ,
-    no número da Ponte** — não o "Comprovantes Baixa". Chegou a ser feito (no ramo, nunca
-    publicado) o grupo da baixa levar também os comandos; foi desfeito: lá está todo mundo
-    que manda comprovante, e no grupo do robô deve estar só quem pode pausar e agendar.
-    O dono cria o grupo, põe o número da Ponte nele e liga na tela.
-    Primeiro uso real: mandar "ajuda" e "status" no grupo e conferir as respostas.
+    (sem carga nem sincronização rodando). **Grupo próprio criado e ligado pelo dono em
+    20/12 (~17h): "agendador bradesco", `120363432099844613-group`**, com o número da Ponte
+    (o do dono, que LÊ os comandos) e o número da BWS no Z-API (por onde o robô AVISA).
+    Não é o "Comprovantes Baixa": chegou a ser feito (no ramo, nunca publicado) o grupo da
+    baixa levar também os comandos e foi desfeito — lá está todo mundo que manda
+    comprovante, e no grupo do robô deve estar só quem pode pausar e agendar.
+    **Falta o primeiro uso real:** "ajuda" e "status" no grupo, digitados pelo celular do
+    dono E por outra pessoa (ver "Grupo próprio" abaixo). Ajuste para o grupo compartilhado
+    (sem mensagem repetida) feito no robô às 16h55 e no ramo do sistema — publicar.
     Nota da publicação: a suíte local acusou 19 falhas da NFS-e por uma biblioteca de
     assinatura (`signxml`) mais nova nesta máquina que a fixada (5.3.1); com a fixada, passam.
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
@@ -29,6 +31,43 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (16h55 na VM) — grupo próprio "agendador bradesco": robô e sistema no mesmo grupo, sem repetir mensagem
+
+**Decisão do dono:** *"o ideal é um grupo novo exclusivo para o robô e todas as mensagens
+nele. E eu coloco o número do zapi."* Ficam DOIS números no grupo: o da **Ponte** (o
+WhatsApp do dono, que lê os comandos e responde) e o da **BWS no Z-API** (por onde o robô
+manda os avisos dele). Não interferem: o carteiro só trata como comando texto que não foi
+mandado pela própria Ponte, e os avisos do Z-API não batem com nenhum comando (testado:
+`test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando`). Mensagem que o dono DIGITA
+no celular dele conta como comando (a Ponte só ignora as que ela mesma enviou), mas isso
+ainda não foi visto ao vivo.
+
+**O que se ajustou para nada chegar repetido:**
+
+| Onde | Antes | Agora |
+|---|---|---|
+| robô, `pausar`/`retomar` | avisava "PAUSADO/RETOMADO" pelo Z-API | não avisa: a resposta do sistema no mesmo grupo basta |
+| sistema, depois do "SIM" do agendar | esperava o resultado (até 90 min, consultando o Dropbox a cada 20 s) e postava o resumo | diz "o robô avisa aqui o início e o resumo" e para: o robô já manda início e resumo pelo Z-API |
+
+O segundo também é economia: um agendamento de 30 SPs deixava uma linha da Ponte
+consultando o Dropbox ~270 vezes (90 min ÷ 20 s); agora, zero.
+
+**Destino do robô sem abrir o segredo.** O dono trocou o TELEFONE do `zapi_config.txt` na
+VM e, em paralelo, o robô ganhou o arquivo `whatsapp_destino.txt` (pasta do robô, SEM
+segredo nenhum): a primeira linha sem `#` substitui o TELEFONE. Hoje tem o
+`120363432099844613-group`. Os dois apontam para o mesmo grupo; se divergirem, vale o
+arquivo; apagá-lo volta ao TELEFONE. Assim, trocar o grupo no futuro é editar um texto no
+Dropbox — o `zapi_config.txt` continua sem passar pelo chat.
+
+**Troca no Dropbox:** `bradesco_servico.py` (26031 bytes) e `whatsapp.py` (2993 bytes);
+os anteriores em `legado/v3_antes_20261220_grupo/`. O robô voltou às 16h55m36s (hora da
+VM), "aguardando", e a marca `SAIDA_PLANEJADA` foi consumida — nada de "voltou ao ar".
+⚠️ **Lição da troca:** mover os DOIS originais para o legado antes de renomear os `.novo`
+deixou o `whatsapp.py` uns 15 s fora da pasta (o Dropbox recusou uma das renomeações por
+excesso de escrita e foi preciso repetir). Deu certo porque o `.bat` relança o robô em
+qualquer saída, mas na próxima troca de mais de um arquivo: **um arquivo por vez, e
+conferir o resultado de cada movimento antes do seguinte.**
 
 ## 20/12/2026 (16h na VM) — o grupo do WhatsApp comanda o robô; "no ar" só depois de queda
 

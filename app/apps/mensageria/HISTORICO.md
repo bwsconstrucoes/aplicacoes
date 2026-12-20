@@ -7,6 +7,14 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 20/12/2026, fim de tarde — Robô Bradesco: o "SIM" do agendar não fica mais esperando o resultado (feito pelo chat do Robô Bradesco V3)
+
+O grupo do robô ("agendador bradesco") tem também o número do Z-API do próprio robô, que
+já avisa início e resumo do agendamento. Por isso `robo_bradesco._agendar_de_verdade`
+deixou de consultar `resultados/` por até 90 min e de postar o resumo (saía repetido).
+Os avisos do robô no grupo não viram comando (teste novo). Detalhes em
+`app/apps/robo_bradesco/HISTORICO.md` (20/12, 16h55).
+
 ## 20/12/2026 — o carteiro ganha um TERCEIRO destino: "Robô Bradesco" (feito pelo chat do Robô Bradesco V3)
 
 Grupo ligado com destino `interno://robobradesco` (guardado no campo do endereço, como a
