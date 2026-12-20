@@ -40,12 +40,14 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 12. **Pix fora do ar → o robô tenta de novo sozinho — na VM desde 17h30 (20/12), ainda não visto
     acontecer.** Padrões escolhidos sem o dono: a cada 15 min, até 8 tentativas, nunca depois das
     19h nem no dia seguinte. São três números no topo do `bradesco_servico.py`; ele pode pedir outros.
-13. **Teste instável fora da área:** `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
+13. **Testes instáveis fora da área** (passam sozinhos e no GitHub; aqui, com 4 em paralelo,
+    falham às vezes): `test_virada_do_dia_dos_desligamentos_banco.py::test_a_PRIMEIRA_requisicao_do_dia_ja_desliga_e_ja_recusa`
+    (DP, 20/12 noite) e `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
     travou a suíte inteira em 99% (uma conexão "parada dentro de transação" segurando outra). Sozinho
     passa, e no GitHub também passa. Travou de novo nas duas rodadas de 20/12 (noite). É do ERP
     (Saúde do sistema), só nesta máquina com 4 em paralelo; registrar lá se voltar.
-14. **DESAFIO DE IMAGENS PELO GRUPO — robô trocado às 18h53, valendo desde 19h02 (20/12); o lado do sistema está no
-    ramo, falta publicar.** Ver a seção de 20/12 (19h). Não visto com desafio de verdade.
+14. **DESAFIO DE IMAGENS PELO GRUPO — robô trocado às 18h53, valendo desde 19h02 (20/12); o lado do sistema foi
+    PUBLICADO em 20/12 (~19h40) com o "pode" do dono.** Ver a seção de 20/12 (19h). Não visto com desafio de verdade.
 15. **"Manter logado" só de segunda a sexta, sem feriado; e PARA depois de desafio sem resposta** —
     no robô desde 19h02 (20/12; confirmado: domingo não tenta mais entrar). Ver a mesma seção.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
