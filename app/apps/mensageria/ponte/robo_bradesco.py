@@ -15,9 +15,21 @@ A SEGURANÇA, que é a pergunta dele:
 * Só o grupo ligado na tela (Mensagens › Ponte › Grupos ligados) é ouvido; e
   dentro dele, qualquer pessoa pode mandar (decisão do dono). Quem manda vai
   no "solicitante" do pedido, então fica no registro do robô e no log.
-* O que mexe em DINHEIRO (agendar) pede confirmação: a primeira mensagem só
-  mostra as SPs; só "SIM <números>" no mesmo grupo, em até 10 minutos, manda.
-  E passa pelas MESMAS travas do botão (`agendar_banco.agendar`).
+* AGENDAR SEM "SIM" (20/12/2026, 17h). Primeiro pedia confirmação; o dono
+  decidiu: *"mandou, atendeu os critérios, agenda; do contrário informa que não
+  vai agendar por algum motivo."* Vale para "agendar 123" e para QUALQUER
+  mensagem com número de SP — inclusive a mensagem-padrão de pedido de
+  agendamento que a equipe recebe, encaminhada ao grupo. Os números da mensagem
+  são conferidos na base: só o que for SP de verdade conta (CNPJ, valor e
+  código de barras não batem com nenhuma). As travas são as MESMAS do botão
+  (`agendar_banco.agendar`), e o pagamento agendado ainda espera a aprovação
+  dos representantes no banco — a última barreira humana continua lá.
+* VÁRIAS MENSAGENS VIRAM UM LOTE: cada SP aceita espera ESPERA_DO_LOTE_S; se
+  chegar outra nesse meio-tempo, o prazo recomeça. No fim, UM pedido ao robô
+  (um "começando" e um resumo dele) e UMA resposta daqui — e uma leitura da
+  planilha em vez de uma por mensagem.
+* As mensagens do PRÓPRIO robô no grupo (o Z-API dele está lá) são ignoradas:
+  o resumo dele tem número de SP, e reler isso reagendaria a SP que falhou.
 * Não existe "iniciar" e não existe "parar de vez": com o serviço parado,
   ninguém lê a fila, e só quem está na VM o religaria. "Parar" vira PAUSAR —
   nenhum agendamento novo começa, o que estiver rodando para antes da SP
@@ -47,12 +59,12 @@ logger = logging.getLogger("mensageria.ponte.robo_bradesco")
 
 DESTINO_ROBO = "interno://robobradesco"
 
-CONFIRMACAO_VALE_S = 10 * 60
+ESPERA_DO_LOTE_S = 40            # depois da última mensagem com SP, junta e manda
 INTERVALO_DA_CONSULTA_S = 20
 ESPERA_CURTA_S = 15 * 60          # print, login, pausar, retomar, reiniciar
 ESPERA_LONGA_S = 90 * 60          # agendar, extrato — o robô pode estar no meio de outro pedido
 SEM_SINAL_MIN = 10                # status.json mais velho que isso: o robô provavelmente caiu
-MAX_SPS = 30                      # por comando no WhatsApp (o botão aceita 100)
+MAX_SPS = 100                     # por lote (o mesmo teto do botão)
 
 AJUDA = (
     "🤖 *Robô Bradesco — comandos*\n"
@@ -60,7 +72,9 @@ AJUDA = (
     "• *print* — foto da tela do banco\n"
     "• *login* — entra no banco (se tiver saído)\n"
     "• *extrato* — baixa os extratos (padrão do robô)\n"
-    "• *agendar 123 456* — manda SPs ao robô (pede confirmação)\n"
+    "• *agendar 123 456* — ou só os números, ou a mensagem de pedido de agendamento "
+    "encaminhada: o que estiver pronto vai direto ao robô; o que não estiver, digo por quê. "
+    "Várias mensagens seguidas viram um lote só\n"
     "• *pausar* — nenhum agendamento novo começa; o que está rodando para antes da próxima SP\n"
     "• *retomar* — volta a agendar\n"
     "• *reiniciar* — reinicia o programa do robô na VM\n"
@@ -76,10 +90,26 @@ PALAVRAS = {
     "pausar": "pausar", "pausa": "pausar", "parar": "pausar", "suspender": "pausar",
     "retomar": "retomar", "continuar": "retomar", "despausar": "retomar",
     "reiniciar": "reiniciar",
-    "agendar": "agendar",
+    "agendar": "agendar", "agenda": "agendar", "agende": "agendar",
     "ajuda": "ajuda", "comandos": "ajuda", "menu": "ajuda",
-    "sim": "sim",
 }
+
+# O que o PRÓPRIO robô escreve no grupo pelo Z-API (ver bradesco_servico.py):
+# tudo começa com um emoji e "*Bradesco" ou "*Robô Bradesco", em negrito.
+_DO_ROBO = re.compile(r"^\W{0,6}\*(rob[oô] )?bradesco", re.IGNORECASE)
+
+# Número que pode ser SP: 8 a 12 algarismos SOLTOS — não pedaço de CNPJ, CPF,
+# valor, data ou código de barras (vizinho de ponto, barra, vírgula ou hífen).
+_NUMERO_SOLTO = re.compile(r"(?<![\d.,/-])\d{8,12}(?![\d.,/-]?\d)")
+
+
+def eh_do_robo(texto: str) -> bool:
+    return bool(_DO_ROBO.match(str(texto or "").strip()))
+
+
+def numeros_soltos(texto: str) -> list[str]:
+    """Candidatos a número de SP numa mensagem qualquer. PURA."""
+    return list(dict.fromkeys(_NUMERO_SOLTO.findall(str(texto or ""))))
 
 
 def _normal(texto) -> str:
@@ -99,8 +129,11 @@ def entender(texto: str) -> tuple[str | None, list[str]]:
     comando = PALAVRAS.get(re.sub(r"[^a-z]", "", palavras[0]))
     if comando is None:
         return None, []
-    numeros = re.findall(r"\d{5,}", " ".join(palavras[1:]))
-    if comando not in ("agendar", "sim"):
+    # Os mesmos números "soltos" (ver _NUMERO_SOLTO), a partir de 5 algarismos:
+    # "agendar" na frente de uma mensagem-padrão não pode pegar pedaço de código
+    # de barras ("23793.38128") nem de CNPJ.
+    numeros = re.findall(r"(?<![\d.,/-])\d{5,12}(?![\d.,/-]?\d)", " ".join(palavras[1:]))
+    if comando != "agendar":
         # "status" sozinho, sim; "status da obra x" é conversa.
         return (comando, []) if len(palavras) <= 2 else (None, [])
     return comando, list(dict.fromkeys(numeros))
@@ -251,41 +284,58 @@ def _texto_do_extrato(res: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Confirmação do agendar
+# O lote: várias mensagens seguidas viram UM pedido ao robô
 # ---------------------------------------------------------------------------
-_pendentes: dict[tuple, float] = {}     # (grupo, ids…) → até quando vale
-_pendentes_trava = threading.Lock()
+_lotes: dict[str, dict] = {}           # grupo → {ids, quem, ev, conexao, rota, anotar, relogio}
+_lotes_trava = threading.Lock()
+_Relogio = threading.Timer               # os testes trocam por um que não espera
 
 
-def _guardar_pendente(grupo: str, ids: list, agora_s: float) -> None:
-    with _pendentes_trava:
-        for chave in [k for k, ate in _pendentes.items() if ate < agora_s]:
-            _pendentes.pop(chave, None)
-        _pendentes[(grupo, *sorted(ids))] = agora_s + CONFIRMACAO_VALE_S
-
-
-def _tirar_pendente(grupo: str, ids: list, agora_s: float) -> bool:
-    with _pendentes_trava:
-        ate = _pendentes.pop((grupo, *sorted(ids)), None)
-    return bool(ate and ate >= agora_s)
-
-
-def previa_do_agendar(ids: list) -> tuple[list, list]:
-    """(prontas [(id, credor, valor)], presas [(id, motivos)]) — as mesmas travas
-    do botão, só lendo (nada é gravado)."""
+def _sps_que_existem(ids: list) -> list:
     from app.apps.analisesps import agendar_banco
     sps = agendar_banco._ler_sps(ids)
-    prontas, presas = [], []
-    for i in ids:
-        if i not in sps:
-            presas.append((i, ["não existe na base"]))
-            continue
-        item, motivos = agendar_banco.pagamento(sps[i])
-        if motivos:
-            presas.append((i, motivos))
+    return [i for i in ids if i in sps]
+
+
+def _entrar_no_lote(conexao, rota, ev, ids, quem, anotar) -> None:
+    grupo = rota["grupo"]
+    with _lotes_trava:
+        lote = _lotes.get(grupo)
+        if lote is None:
+            lote = _lotes[grupo] = {"ids": [], "quem": [], "conexao": conexao, "rota": rota,
+                                    "anotar": anotar}
         else:
-            prontas.append((i, str(sps[i].get("credor") or "")[:30], str(sps[i].get("valor") or "")))
-    return prontas, presas
+            lote["relogio"].cancel()
+        for i in ids:
+            if i not in lote["ids"]:
+                lote["ids"].append(i)
+        if quem not in lote["quem"]:
+            lote["quem"].append(quem)
+        lote["ev"] = ev
+        lote["relogio"] = _Relogio(ESPERA_DO_LOTE_S, soltar_lote, args=(grupo,))
+        lote["relogio"].daemon = True
+        lote["relogio"].start()
+
+
+def soltar_lote(grupo: str) -> None:
+    """Manda o lote do grupo ao robô e responde UMA vez. Nunca levanta."""
+    with _lotes_trava:
+        lote = _lotes.pop(grupo, None)
+    if not lote:
+        return
+    conexao, rota, ev, anotar = lote["conexao"], lote["rota"], lote["ev"], lote["anotar"]
+    citar = bool(rota.get("citar"))
+    ids, sobra = lote["ids"][:MAX_SPS], lote["ids"][MAX_SPS:]
+    quem = ", ".join(lote["quem"])[:80]
+    try:
+        _agendar_de_verdade(conexao, rota, ev, ids, quem, anotar, citar, sobra)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Robô Bradesco pelo WhatsApp: o lote do grupo %s falhou", grupo)
+        anotar(rota["id"], f"agendar: falhou ({type(e).__name__}: {str(e)[:120]})")
+        try:
+            conexao.responder(ev, f"❌ Não consegui mandar ao robô: {str(e)[:200]}", citar=False)
+        except Exception:  # noqa: BLE001
+            logger.warning("Robô Bradesco: nem a resposta de falha saiu", exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -296,9 +346,15 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
     """Nunca levanta: o que der errado vira resposta no grupo e nota na tela."""
     if msg.get("pela_ponte") or msg.get("tipo") != "texto":
         return
-    comando, ids = entender(msg.get("texto") or "")
-    if comando is None:
+    texto = msg.get("texto") or ""
+    if eh_do_robo(texto):
         return
+    comando, ids = entender(texto)
+    if comando is None:
+        ids = numeros_soltos(texto)
+        if not ids:
+            return
+        comando = "solto"
     ev = msg.get("_evento")
     quem = (msg.get("remetente_nome") or msg.get("remetente") or "alguém do grupo")[:60]
     try:
@@ -325,17 +381,19 @@ def _executar(conexao, rota, msg, ev, comando, ids, quem, anotar, dormir, relogi
                           citar=citar)
         anotar(rota["id"], "status: respondido")
         return
-    if comando == "agendar":
-        _pedir_confirmacao(conexao, rota, ev, ids, anotar, relogio, citar)
-        return
-    if comando == "sim":
-        if not ids or not _tirar_pendente(rota["grupo"], ids, relogio()):
-            if ids:
-                conexao.responder(ev, "Não há agendamento esperando confirmação com esses números "
-                                      "(vale 10 min depois do \"agendar\"). Mande \"agendar …\" de novo.",
-                                  citar=citar)
+    if comando in ("agendar", "solto"):
+        if comando == "agendar" and not ids:
+            conexao.responder(ev, "Diga os números das SPs: *agendar 1482934787 1482934790*", citar=citar)
             return
-        _agendar_de_verdade(conexao, rota, msg, ev, ids, quem, anotar, dormir, citar)
+        existem = _sps_que_existem(ids)
+        if comando == "solto" and not existem:
+            return                      # números que não são SP: conversa do grupo
+        nao_existem = [i for i in ids if i not in existem]
+        if comando == "agendar" and nao_existem:
+            conexao.responder(ev, "🚫 Não existe na base: " + ", ".join(nao_existem), citar=citar)
+        if existem:
+            _entrar_no_lote(conexao, rota, ev, existem, quem, anotar)
+            anotar(rota["id"], f"agendar: {len(existem)} SP(s) no lote")
         return
 
     nome = mandar_pedido(comando, quem)
@@ -346,30 +404,7 @@ def _executar(conexao, rota, msg, ev, comando, ids, quem, anotar, dormir, relogi
     _acompanhar(conexao, rota, msg, ev, comando, nome, anotar, dormir, espera)
 
 
-def _pedir_confirmacao(conexao, rota, ev, ids, anotar, relogio, citar) -> None:
-    if not ids:
-        conexao.responder(ev, "Diga os números das SPs: *agendar 1482934787 1482934790*", citar=citar)
-        return
-    if len(ids) > MAX_SPS:
-        conexao.responder(ev, f"São no máximo {MAX_SPS} SPs por vez pelo WhatsApp.", citar=citar)
-        return
-    prontas, presas = previa_do_agendar(ids)
-    linhas = []
-    if prontas:
-        linhas.append(f"🏦 *Agendar no banco* — {len(prontas)} SP(s):")
-        linhas += [f"• {i} · {credor} · {valor}" for i, credor, valor in prontas]
-    if presas:
-        linhas.append("🚫 Não vão (trate antes):")
-        linhas += [f"• {i} — {'; '.join(m)[:150]}" for i, m in presas]
-    if prontas:
-        numeros = " ".join(i for i, _, _ in prontas)
-        _guardar_pendente(rota["grupo"], [i for i, _, _ in prontas], relogio())
-        linhas.append(f"\nPara mandar, responda em até 10 min:\n*SIM {numeros}*")
-    conexao.responder(ev, "\n".join(linhas)[:4000], citar=citar)
-    anotar(rota["id"], f"agendar: {len(prontas)} esperando confirmação, {len(presas)} presa(s)")
-
-
-def _agendar_de_verdade(conexao, rota, msg, ev, ids, quem, anotar, dormir, citar) -> None:
+def _agendar_de_verdade(conexao, rota, ev, ids, quem, anotar, citar, sobra=()) -> None:
     from app.apps.analisesps import agendar_banco
     try:
         feito = agendar_banco.agendar(ids, f"{quem} (WhatsApp)", "WhatsApp")
@@ -377,20 +412,23 @@ def _agendar_de_verdade(conexao, rota, msg, ev, ids, quem, anotar, dormir, citar
         conexao.responder(ev, f"❌ {e}", citar=citar)
         anotar(rota["id"], f"agendar: recusado ({str(e)[:120]})")
         return
+    enviadas, presas = feito.get("enviadas") or [], feito.get("presas") or []
     linhas = []
-    if feito.get("enviadas"):
-        linhas.append(f"📨 {len(feito['enviadas'])} SP(s) com o robô (\"Agendando\"): "
-                      + ", ".join(feito["enviadas"]))
-    for p in feito.get("presas") or []:
-        linhas.append(f"🚫 {p['id']} — {'; '.join(p['motivos'])[:150]}")
-    if feito.get("pedido"):
-        # O RESUMO QUEM MANDA É O ROBÔ (20/12/2026): o número do Z-API do robô está no
-        # mesmo grupo (decisão do dono: "um grupo exclusivo para o robô e todas as
-        # mensagens nele"), e ele já avisa o início e o resumo de cada lote — repetir
-        # aqui era mensagem em dobro.
-        linhas.append("O robô avisa aqui o início e o resumo.")
-    conexao.responder(ev, "\n".join(linhas) or "Nada foi enviado.", citar=citar)
-    anotar(rota["id"], f"agendar: {feito.get('pedido') or 'nada enviado'}")
+    if enviadas:
+        # O RESUMO QUEM MANDA É O ROBÔ (20/12/2026): o número do Z-API dele está no
+        # mesmo grupo e já avisa o início e o resumo de cada lote — repetir aqui era
+        # mensagem em dobro.
+        linhas.append(f"📨 Mandei ao robô {len(enviadas)} SP(s): " + ", ".join(enviadas)
+                      + ". Ele avisa aqui quando começar e quando terminar.")
+    if presas:
+        linhas.append("🚫 Não vou agendar:" if enviadas else "🚫 Nenhuma vai agendar:")
+        linhas += [f"• {p['id']} — {'; '.join(p['motivos'])[:150]}" for p in presas]
+    if sobra:
+        linhas.append(f"⚠️ Ficaram de fora {len(sobra)} SP(s) (o máximo é {MAX_SPS} por vez): "
+                      + ", ".join(sobra[:20]) + ("…" if len(sobra) > 20 else "") + ". Mande de novo.")
+    conexao.responder(ev, "\n".join(linhas)[:4000] or "Nada foi enviado.", citar=citar)
+    anotar(rota["id"], f"agendar: {feito.get('pedido') or 'nada enviado'}"
+                       f" ({len(enviadas)} ao robô, {len(presas)} presa(s))")
 
 
 def _acompanhar(conexao, rota, msg, ev, tipo, nome, anotar, dormir, espera_s) -> None:

@@ -32,7 +32,66 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    vazio, o print da falha em `prints/` mostra onde o número está.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
+11. **AGENDAR PELO WHATSAPP SEM "SIM" — no ramo, falta publicar.** Ver a seção de 20/12 (noite).
+    Pedir ao dono um exemplo da "mensagem padrão" que a equipe encaminha, para conferir a leitura.
+12. **Pix fora do ar → o robô tenta de novo sozinho — na VM desde 17h30 (20/12), ainda não visto
+    acontecer.** Padrões escolhidos sem o dono: a cada 15 min, até 8 tentativas, nunca depois das
+    19h nem no dia seguinte. São três números no topo do `bradesco_servico.py`; ele pode pedir outros.
+13. **Teste instável fora da área:** `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
+    travou a suíte inteira em 99% (uma conexão "parada dentro de transação" segurando outra). Sozinho
+    passa. É do ERP (Saúde do sistema); registrar lá se voltar.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (noite) — agendar pelo WhatsApp direto, em lote; e Pix fora do ar tenta de novo
+
+### Agendar pelo grupo, sem "SIM" (sistema, `mensageria/ponte/robo_bradesco.py`, no ramo)
+
+Pedido do dono: *"mandou, atendeu os critérios, agenda, do contrário informa que não vai
+agendar por algum motivo."* Três formas de mandar, todas no grupo "agendador bradesco":
+
+1. `agendar 1493369154 1493369200` — o comando de sempre.
+2. **Só o número da SP**, solto na mensagem.
+3. **A mensagem padrão que a equipe recebe, encaminhada inteira.** Ela tem outros números
+   (valor, CNPJ, código de barras); o sistema pega os números de 8 a 12 dígitos que não
+   fazem parte de número maior e **confere quais existem na base de SPs** (uma consulta ao
+   banco). Só esses entram. Se nenhum existe, a mensagem é tratada como conversa e o
+   sistema fica calado — para não responder a toda mensagem com número.
+
+**Decisões:**
+- **Não pede mais "SIM".** O pedido dele é "mandou, agenda". A barreira humana que fica é
+  a aprovação dos representantes no banco (20h) — o robô só AGENDA, não aprova.
+- **Várias mensagens viram UM pedido.** O sistema espera 40 s depois da última mensagem
+  com SP e manda tudo junto ao robô (máximo 100 SPs; o resto é avisado). Motivo: cada
+  pedido custa 1 leitura de coluna da planilha + 1 gravação + 1 envio ao Dropbox; dez
+  mensagens encaminhadas seriam dez disso e dez rodadas do robô — em lote, uma.
+- As mesmas travas do botão Agendar Banco (`agendar_banco.agendar`). O que não passa vem na
+  resposta: "🚫 Não vou agendar: SP · motivo".
+- **Mensagem do próprio robô não vira comando** (o resumo traz números de SP).
+- Qualquer pessoa do grupo pode mandar (decisão dele, de antes).
+
+**Riscos ditos ao dono:** sem confirmação, um número digitado errado que exista e esteja
+pronto vai ser agendado (o banco ainda pede aprovação); se o serviço reiniciar dentro dos
+40 s de espera, aquele lote se perde e é preciso mandar de novo.
+
+### Pix fora do ar: o robô tenta de novo (robô, `bradesco_servico.py`, trocado às 17h30 na VM)
+
+Pedido dele: *"quando ele não conseguir, aí já tentar depois de um tempo… e continuar…
+só não sei até quando."* Antes, Pix fora do ar devolvia a SP ao status anterior e acabava.
+
+Agora o robô grava na `fila/` um pedido novo só com os Pix que ficaram de fora, com hora
+mínima para rodar (`nao_antes_de`) e o número da tentativa. Enquanto isso **a SP continua
+"Agendando"** (o sistema não é avisado) e o resumo diz "Pix fora do ar — tento de novo às
+HH:MM (tentativa n de 8)". O aviso de início da nova rodada diz que é nova tentativa.
+Boleto do mesmo pedido segue normal.
+
+**Até quando (escolha minha, ajustável):** a cada **15 min**, no máximo **8 tentativas**
+(~2 h), e **nunca depois das 19h** nem virando o dia — o banco pede a aprovação dos
+representantes às 20h. Desistindo, a SP volta ao status anterior com "desisti depois de N
+tentativas", como antes.
+
+Testado aqui com dublês (não no banco): requeue com as SPs certas, desistência na 8ª, corte
+das 19h. **Não visto ao vivo** — depende de o Pix cair de verdade. Cópia anterior em
+`legado/v3_antes_20261220_pixdenovo/`.
 
 ## 20/12/2026 (17h03–17h05 na VM) — mensagens do WhatsApp em português de gente; a conta do Pix lida no lugar certo
 

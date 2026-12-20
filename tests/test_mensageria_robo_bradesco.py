@@ -53,8 +53,24 @@ def dropbox(monkeypatch):
     monkeypatch.setattr(rb, "_subir", subir)
     monkeypatch.setattr(rb, "_ler", lambda caminho: arquivos.get(caminho))
     monkeypatch.setattr(rb, "INTERVALO_DA_CONSULTA_S", 1)
-    rb._pendentes.clear()
+    monkeypatch.setattr(rb, "_Relogio", _RelogioParado)
+    rb._lotes.clear()
     return arquivos, respostas
+
+
+class _RelogioParado:
+    """No lugar do threading.Timer: não dispara sozinho — o teste solta o lote."""
+    criados: list = []
+
+    def __init__(self, espera, funcao, args=()):
+        self.espera, self.funcao, self.args, self.cancelado = espera, funcao, args, False
+        _RelogioParado.criados.append(self)
+
+    def start(self):
+        pass
+
+    def cancel(self):
+        self.cancelado = True
 
 
 def _rodar(cx, texto, anotado=None, **kw):
@@ -71,8 +87,10 @@ def _rodar(cx, texto, anotado=None, **kw):
     ("parar", ("pausar", [])),                                  # parar de vez não existe: vira pausa
     ("Situação", ("status", [])),
     ("agendar 1482934787, 1482934790 1482934787", ("agendar", ["1482934787", "1482934790"])),
-    ("SIM 1482934787", ("sim", ["1482934787"])),
+    ("SIM 1482934787", (None, [])),                              # não existe mais: vira número solto
     ("bom dia pessoal", (None, [])),
+    ("Agendar SP 1482934787 boleto 23793.38128 60000.000003 CNPJ 12.345.678/0001-90 R$ 55.080,00",
+     ("agendar", ["1482934787"])),
     ("status da obra de Russas está atrasado", (None, [])),     # conversa, não comando
     ("", (None, [])),
 ])
@@ -143,74 +161,100 @@ def test_status_le_o_arquivo_sem_mandar_pedido(dropbox, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Agendar: só com "SIM", e pelas mesmas travas do botão
+# Agendar: direto, sem "SIM" (decisão do dono, 20/12/2026 17h), pelas travas do botão
 # ---------------------------------------------------------------------------
-def _sps(monkeypatch, chamado):
-    sps = {"111111": {"id": "111111", "credor": "ENEL", "valor": "R$ 10,00"},
-           "222222": {"id": "222222", "credor": "X", "valor": "R$ 5,00"}}
+def _sps(monkeypatch, chamado, presas=("222222",)):
+    sps = {"1111111111": {"id": "1111111111"}, "222222": {"id": "222222"}, "3333333333": {"id": "3333333333"}}
     monkeypatch.setattr(agendar_banco, "_ler_sps", lambda ids: {i: sps[i] for i in ids if i in sps})
-    monkeypatch.setattr(agendar_banco, "pagamento",
-                        lambda sp: ({"id": sp["id"]}, []) if sp["id"] == "111111" else (None, ["sem validação"]))
 
     def agendar(ids, quem, perfil=""):
-        chamado.append((ids, quem, perfil))
-        return {"ok": True, "enviadas": ids, "presas": [], "pedido": "agendar_20261220_160000_ana"}
+        chamado.append((list(ids), quem, perfil))
+        foram = [i for i in ids if i not in presas]
+        return {"ok": bool(foram), "enviadas": foram,
+                "presas": [{"id": i, "motivos": ["sem validação"]} for i in ids if i in presas],
+                "pedido": "agendar_20261220_160000_ana" if foram else None}
     monkeypatch.setattr(agendar_banco, "agendar", agendar)
 
 
-def test_agendar_so_mostra_e_pede_sim(dropbox, monkeypatch):
-    chamado = []
-    _sps(monkeypatch, chamado)
-    cx = _Grupo()
-    _rodar(cx, "agendar 111111 222222 333333")
-    texto = cx.respostas[0]
-    assert "111111 · ENEL · R$ 10,00" in texto
-    assert "222222 — sem validação" in texto and "333333 — não existe na base" in texto
-    assert "*SIM 111111*" in texto
-    assert chamado == []                                          # nada foi ao robô
+@pytest.mark.parametrize("texto, esperado", [
+    ("1493369154", ["1493369154"]),
+    ("Agendar SP 1493369154 e 1493369155 por favor", ["1493369154", "1493369155"]),
+    ("Fornecedor 12.345.678/0001-90 valor R$ 1.234,50 venc 20/12/2026", []),
+    ("23793.38128 60000.000003 00000.000400 1 99990000012345", []),
+    ("23793381286000000000300000000400199990000012345", []),
+    ("bom dia", []),
+])
+def test_numeros_soltos(texto, esperado):
+    assert rb.numeros_soltos(texto) == esperado
 
 
-def test_sim_manda_e_quem_avisa_o_resumo_e_o_robo(dropbox, monkeypatch):
-    """O resumo do lote vem do próprio robô (Z-API no mesmo grupo): o sistema não repete."""
-    arquivos, _ = dropbox
+def test_agendar_manda_direto_sem_sim(dropbox, monkeypatch):
     chamado = []
     _sps(monkeypatch, chamado)
     monkeypatch.setattr(rb, "_ler", lambda c: pytest.fail("não fica esperando o resultado"))
     cx = _Grupo()
-    _rodar(cx, "agendar 111111")
-    _rodar(cx, "sim 111111", remetente_nome="Bia")                # qualquer um do grupo confirma
-    assert chamado == [(["111111"], "Bia (WhatsApp)", "WhatsApp")]
-    assert "Agendando" in cx.respostas[1] and "O robô avisa aqui" in cx.respostas[1]
-    assert len(cx.respostas) == 2
+    _rodar(cx, "agendar 1111111111 222222 999999")
+    assert cx.respostas == ["🚫 Não existe na base: 999999"]      # o resto vai para o lote
+    rb.soltar_lote(ROTA["grupo"])
+    assert chamado == [(["1111111111", "222222"], "Ana (WhatsApp)", "WhatsApp")]
+    resposta = cx.respostas[-1]
+    assert "Mandei ao robô 1 SP(s): 1111111111" in resposta and "222222 — sem validação" in resposta
 
 
-def test_sim_sem_agendar_antes_ou_com_outros_numeros_nao_manda(dropbox, monkeypatch):
+def test_mensagem_padrao_encaminhada_agenda_so_as_sps_que_existem(dropbox, monkeypatch):
     chamado = []
     _sps(monkeypatch, chamado)
     cx = _Grupo()
-    _rodar(cx, "sim 111111")
-    _rodar(cx, "agendar 111111")
-    _rodar(cx, "sim 999999")
-    assert chamado == [] and "Não há agendamento esperando" in cx.respostas[-1]
+    _rodar(cx, "Bom dia! Favor agendar o pagamento da SP 1111111111\nFornecedor X, CNPJ "
+               "12.345.678/0001-90, valor R$ 550,80, vencimento 22/12/2026. Contato 85999990000")
+    assert cx.respostas == []
+    rb.soltar_lote(ROTA["grupo"])
+    assert chamado == [(["1111111111"], "Ana (WhatsApp)", "WhatsApp")]
 
 
-def test_confirmacao_vencida_nao_vale(dropbox, monkeypatch):
+def test_varias_mensagens_viram_um_lote_so(dropbox, monkeypatch):
+    chamado = []
+    _sps(monkeypatch, chamado, presas=())
+    _RelogioParado.criados.clear()
+    cx = _Grupo()
+    _rodar(cx, "1111111111")
+    _rodar(cx, "segue a outra: 3333333333", remetente_nome="Bia")
+    _rodar(cx, "1111111111")                                         # repetida não duplica
+    assert [r.cancelado for r in _RelogioParado.criados] == [True, True, False]   # o prazo recomeça
+    rb.soltar_lote(ROTA["grupo"])
+    assert chamado == [(["1111111111", "3333333333"], "Ana, Bia (WhatsApp)", "WhatsApp")]
+    assert len(cx.respostas) == 1
+    rb.soltar_lote(ROTA["grupo"])                                    # nada sobrando
+    assert len(chamado) == 1
+
+
+def test_numero_que_nao_e_sp_e_conversa(dropbox, monkeypatch):
     chamado = []
     _sps(monkeypatch, chamado)
-    relogio = iter([1000.0, 1000.0 + rb.CONFIRMACAO_VALE_S + 1])
     cx = _Grupo()
-    for texto in ("agendar 111111", "sim 111111"):
-        rb.processar(cx, ROTA, _msg(texto), lambda c, r: None, relogio=lambda: next(relogio))
-    assert chamado == []
+    _rodar(cx, "liga pra mim no 85999990000")
+    rb.soltar_lote(ROTA["grupo"])
+    assert cx.respostas == [] and chamado == []
 
 
-def test_confirmacao_e_por_grupo(dropbox, monkeypatch):
+def test_nenhuma_pronta_diz_o_motivo(dropbox, monkeypatch):
     chamado = []
     _sps(monkeypatch, chamado)
     cx = _Grupo()
-    _rodar(cx, "agendar 111111")
-    carteiro.processar(cx, {**ROTA, "grupo": "9999-group"}, _msg("sim 111111"), lambda c, r: None)
-    assert chamado == []
+    _rodar(cx, "222222 agendar")                                     # número solto curto não conta…
+    _rodar(cx, "agendar 222222")                                     # …mas com "agendar" conta
+    rb.soltar_lote(ROTA["grupo"])
+    assert "Nenhuma vai agendar" in cx.respostas[-1] and "222222 — sem validação" in cx.respostas[-1]
+
+
+def test_lotes_sao_por_grupo(dropbox, monkeypatch):
+    chamado = []
+    _sps(monkeypatch, chamado, presas=())
+    cx = _Grupo()
+    _rodar(cx, "1111111111")
+    carteiro.processar(cx, {**ROTA, "grupo": "9999-group"}, _msg("3333333333"), lambda c, r: None)
+    rb.soltar_lote(ROTA["grupo"])
+    assert chamado == [(["1111111111"], "Ana (WhatsApp)", "WhatsApp")]
 
 
 def test_falha_vira_resposta_e_nao_derruba(dropbox, monkeypatch):
@@ -230,12 +274,20 @@ def test_testar_mostra_o_status_sem_postar(dropbox, monkeypatch):
 
 
 @pytest.mark.parametrize("aviso_do_robo", [
+    "🏦 *Bradesco* — não consegui agendar o pagamento.\n\n❌ 1 com falha\n\n❌ SP 1111111111 · BEE · 550,80",
+    "🏦 *Bradesco · Resumo — agendar_x*\n\n❌ falha: 1\n\n❌ 1111111111 | BEE VALE | 550,80",
     "🤖 *Robô Bradesco v3.0.0* voltou ao ar (o programa tinha parado sem aviso, ou a VM reiniciou).",
     "🏦 *Bradesco · Pagamentos*\n▶ Pedido agendar_x: 2 SP(s)\nSolicitante: Ana (WhatsApp)",
     "⏸ *Bradesco* — pausado no meio do pedido agendar_x: as SPs que faltavam voltam ao status anterior.",
     "🙋 *Bradesco* — preciso de você na VM: o banco pediu os NÚMEROS DA IMAGEM",
     "*Robô Bradesco* status ok",
 ])
-def test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando(aviso_do_robo):
-    """O número do Z-API do robô está no mesmo grupo: o que ele escreve não pode virar pedido."""
-    assert rb.entender(aviso_do_robo) == (None, [])
+def test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando(aviso_do_robo, dropbox, monkeypatch):
+    """O número do Z-API do robô está no mesmo grupo: o que ele escreve não pode virar pedido —
+    o resumo traz o número da SP que FALHOU, e relê-lo a reagendaria."""
+    chamado = []
+    _sps(monkeypatch, chamado, presas=())
+    cx = _Grupo()
+    _rodar(cx, aviso_do_robo)
+    rb.soltar_lote(ROTA["grupo"])
+    assert rb.eh_do_robo(aviso_do_robo) and cx.respostas == [] and chamado == []

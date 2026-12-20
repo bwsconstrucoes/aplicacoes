@@ -7,6 +7,14 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 20/12/2026, noite — Robô Bradesco: agendar sem "SIM", por número solto ou mensagem encaminhada, em lote (feito pelo chat do Robô Bradesco V3)
+
+`ponte/robo_bradesco.py`: o agendar vai direto (pedido do dono: "mandou, atendeu os
+critérios, agenda"). Número de SP solto ou mensagem padrão encaminhada também agenda — só
+os números que existem na base. Mensagens de 40 s viram um lote só (até 100 SPs). Mensagem
+do próprio robô é ignorada. Detalhes e riscos em `app/apps/robo_bradesco/HISTORICO.md`
+(20/12, noite).
+
 ## 20/12/2026, fim de tarde — Robô Bradesco: o "SIM" do agendar não fica mais esperando o resultado (feito pelo chat do Robô Bradesco V3)
 
 O grupo do robô ("agendador bradesco") tem também o número do Z-API do próprio robô, que
