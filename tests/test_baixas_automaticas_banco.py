@@ -339,6 +339,14 @@ def test_linha_maior_que_a_baixa_concilia_com_juros_e_por_que_explica(c):
     assert any("juros" in a for a in pq["achados"]), pq["achados"]
     assert pq["linhas"][0]["extrato_id"] == ex.id and pq["linhas"][0]["motivo"] == "VALOR_PERTO"
 
+    # sem comprovante lido, a diferença não se presume juros (21/12/2026: sem
+    # régua de porcentagem — "os comprovantes têm a informação de juros")
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 0
+    from sqlalchemy import text
+    s.execute(text("""INSERT INTO comprovantes_lidos (hash_conteudo, situacao, pagamento_id, valor,
+                      data_pagamento) VALUES ('h-jur-1', 'BAIXADO', :p, 1023.40, :d)"""),
+              {"p": pg.id, "d": hoje()})
     r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
     assert r["com_juros"] == 1
     mov = s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one()
@@ -347,7 +355,7 @@ def test_linha_maior_que_a_baixa_concilia_com_juros_e_por_que_explica(c):
     assert C.falta_na_linha(s, ex) == 0, "a linha fecha: baixa + juros"
 
 
-def test_juros_acima_de_10_por_cento_fica_para_a_pessoa_e_a_tela_lanca(c):
+def test_juros_sem_comprovante_fica_para_a_pessoa_e_a_tela_lanca(c):
     from app.apps.erp.core.pagamentos import conciliacao as C
     from app.apps.erp.db.models.financeiro import Extrato
     s = c["s"]
@@ -360,8 +368,30 @@ def test_juros_acima_de_10_por_cento_fica_para_a_pessoa_e_a_tela_lanca(c):
     s.add(ex)
     s.flush()
     r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
-    assert r["com_juros"] == 0, "15% não se presume juros"
+    assert r["com_juros"] == 0, "sem comprovante dizendo o total, não se presume juros"
     rel = C.conciliar_manual_com_juros(s, pg.id, ex.id, c["eu"])
     assert rel["juros"] == 150.0 and C.falta_na_linha(s, ex) == 0
     with pytest.raises(Exception):
         C.conciliar_manual_com_juros(s, pg.id, ex.id, c["eu"])
+
+
+def test_comprovante_lido_vale_mais_que_porcentagem_juros_de_30_por_cento_conciliam(c):
+    """21/12/2026 — o dono: 'os comprovantes têm a informação de juros e
+    acréscimos, portanto não precisa dessa régua de 10%'."""
+    from sqlalchemy import text
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("J300", "1000.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    s.execute(text("""INSERT INTO comprovantes_lidos (hash_conteudo, situacao, pagamento_id, valor,
+                      data_pagamento) VALUES ('h-jur-3', 'BAIXADO', :p, 1300.00, :d)"""),
+              {"p": pg.id, "d": hoje()})
+    ex = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje(), valor=Decimal("-1300.00"),
+                 historico="PIX_DEB 11222333000181 CASA DO CONSTRUTOR",
+                 nome_contraparte="CASA DO CONSTRUTOR", hash_linha="jur-3")
+    s.add(ex)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 1 and C.falta_na_linha(s, ex) == 0

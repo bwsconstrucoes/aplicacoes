@@ -30,7 +30,7 @@ from difflib import SequenceMatcher
 from itertools import permutations
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.apps.erp.core.comum.auditoria import ErroValidacao, registrar_evento
@@ -40,6 +40,11 @@ from app.apps.erp.db.models.financeiro import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _tabela_existe_conc(s: Session, nome: str) -> bool:
+    return s.execute(text("SELECT 1 FROM information_schema.tables WHERE table_schema = "
+                          "current_schema() AND table_name = :n"), {"n": nome}).first() is not None
 
 
 def _brl(v) -> str:
@@ -615,17 +620,27 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
     # par no banco": "eu estou vendo o comprovante, mas não conciliou por conta
     # de diferença nos juros". O banco debitou a parcela MAIS os juros, e a
     # baixa (do OMIE, quase sempre) ficou com o valor do título. Mesma conta,
-    # até 5 dias, mesmo credor (CNPJ, nome aprendido ou nome parecido) e a
-    # linha maior em até 10%: concilia e lança a diferença como JUROS_ATRASO —
-    # a regra que ele já deu para o comprovante ("diferença pequena o sistema
-    # já entende como juros"). Só quando o par é ÚNICO dos dois lados.
+    # até 5 dias, mesmo credor (CNPJ, nome aprendido ou nome parecido) e o
+    # COMPROVANTE lido dizendo que saiu o valor da linha: concilia e lança a
+    # diferença como JUROS_ATRASO. Só quando o par é ÚNICO dos dois lados.
     com_juros = 0
     usados_pg3 = {itens[k]["obj"].id for k in usados_itens if itens[k]["tipo"] == "pg"}
     livres4 = [p for p in livres_pg if p.id not in usados_pg3 and _assinado(p) < 0]
     linhas4 = [e for e in extratos if e.id not in extratos_usados and e.id not in em_duvida
                and Decimal(e.valor) < 0]
     if livres4 and linhas4:
-        from app.apps.erp.core.pagamentos.comprovante import JUROS_AUTOMATICO
+        # ⚑ 21/12/2026 — sem régua de 10%. O dono: "os comprovantes têm a
+        # informação de juros e acréscimos, portanto não precisa dessa régua".
+        # A prova é o COMPROVANTE: o total que ele diz que saiu tem de ser o da
+        # linha do banco. Os juros do OMIE e do Pipefy já chegam lançados e
+        # casam na 1ª passada; aqui fica só a baixa cujo comprovante foi lido.
+        total_lido = {}
+        if _tabela_existe_conc(s, "comprovantes_lidos"):
+            for pid, v in s.execute(text(
+                    "SELECT DISTINCT ON (pagamento_id) pagamento_id, valor FROM comprovantes_lidos "
+                    "WHERE pagamento_id = ANY(:i) AND valor IS NOT NULL "
+                    "ORDER BY pagamento_id, id DESC"), {"i": [p.id for p in livres4]}).all():
+                total_lido[pid] = Decimal(v)
         por_conta: dict[int, list] = {}
         for e in linhas4:
             por_conta.setdefault(e.conta_bancaria_id, []).append(e)
@@ -634,7 +649,9 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             base = _no_banco(p)
             for e in por_conta.get(p.conta_bancaria_id, []):
                 dif = abs(Decimal(e.valor)) - base
-                if not (Decimal("0.01") < dif <= (base * JUROS_AUTOMATICO).quantize(Decimal("0.01"))):
+                if dif <= Decimal("0.01"):
+                    continue
+                if p.id not in total_lido or abs(total_lido[p.id] - abs(Decimal(e.valor))) > Decimal("0.01"):
                     continue
                 if abs((e.data_lancamento - p.data_pagamento).days) > JANELA_DIAS:
                     continue

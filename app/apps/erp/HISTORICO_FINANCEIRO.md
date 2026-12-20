@@ -37,6 +37,28 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — SEM RÉGUA DE 10%: VALE O COMPROVANTE; A SINCRONIA TRAZ OS JUROS DO OMIE — no ramo
+
+Ele, depois da publicação: *"os comprovantes têm a informação de juros e acréscimos, portanto
+não precisa dessa régua de 10%. Quanto à sincronia com o OMIE, você precisa resgatar esses
+valores de lá"* — e mandou confirmar no BaixaBradesco. Confirmado: os leitores do Bradesco e
+da Sicredi tiram juros + multa do comprovante, e a baixa no OMIE é lançada com o TOTAL pago e
+`juros` à parte; o título no OMIE fica com o valor do documento.
+
+1. **Sincronia do OMIE** (`_baixas`): `njuros + nmulta` da baixa consolidada saem da baixa e
+   viram movimentação "Juros e multa por atraso" (vínculo `JUR|…`, 6.1.02, obra do título). A
+   parcela fica com o valor do documento. Antes essa diferença virava "tarifa" (até R$ 50) ou
+   aviso "mais baixas do que o título comporta". Os juros pegam o comprovante da baixa quando
+   ele chega (`_ligar_comprovante`) — é por ele que a conciliação soma baixa + juros.
+   ⚠️ Títulos já sincronizados: a baixa antiga muda de valor; se não estava conciliada, é
+   refeita sozinha na próxima rodada; se estava, vira aviso para conferir.
+2. **Leitura do comprovante pelo número da SP**: juros só quando os acréscimos DO COMPROVANTE
+   explicam a diferença (qualquer tamanho). Sem acréscimo no comprovante (Pix, por exemplo), a
+   diferença pede confirmação — não se presume juros. `JUROS_AUTOMATICO` ficou fora de uso.
+3. **Conciliação, 4ª passada**: sem porcentagem; concilia baixa + juros quando o comprovante
+   lido daquela baixa diz que saiu exatamente o valor da linha do banco. O resto fica no
+   Resolver / "Por quê?" (um clique).
+
 ### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — ✔ PUBLICADO em 20/12 à noite (apertar "Aplicar atualizações do banco")
 
 Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
