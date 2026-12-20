@@ -78,6 +78,8 @@ AJUDA = (
     "• *pausar* — nenhum agendamento novo começa; o que está rodando para antes da próxima SP\n"
     "• *retomar* — volta a agendar\n"
     "• *reiniciar* — reinicia o programa do robô na VM\n"
+    "• Desafio de imagens do banco: o robô manda as fotos numeradas; responda com os "
+    "números das certas (*1 4 7*), *0* se nenhuma, *outra* para trocar o desafio\n"
     "Ligar o robô depois de desligado só na VM (INICIAR_SERVICO.bat). "
     "Desagendar continua no Análise de SPs (exige excluir no banco antes).")
 
@@ -97,6 +99,15 @@ PALAVRAS = {
 # O que o PRÓPRIO robô escreve no grupo pelo Z-API (ver bradesco_servico.py):
 # tudo começa com um emoji e "*Bradesco" ou "*Robô Bradesco", em negrito.
 _DO_ROBO = re.compile(r"^\W{0,6}\*(rob[oô] )?bradesco", re.IGNORECASE)
+
+# Resposta ao desafio de imagens ("Não sou um robô") que o robô manda numerado ao grupo:
+# só números pequenos ("1 4 7", "1,4,7", "147") ou as palavras de controle. Só vira
+# resposta enquanto o robô estiver esperando (estado/captcha/pendente.json); fora
+# disso é conversa do grupo e fica sem resposta.
+_RESPOSTA_DESAFIO = re.compile(
+    r"^\s*(?:\d{1,2}(?:\s*(?:,|;|e|\s)\s*\d{1,2})*|[1-9]{2,9}|0|nenhuma|nenhum|verificar"
+    r"|outra|outro|trocar)\s*[.!]?\s*$", re.IGNORECASE)
+DESAFIO_VALE_S = 15 * 60
 
 # Número que pode ser SP: 8 a 12 algarismos SOLTOS — não pedaço de CNPJ, CPF,
 # valor, data ou código de barras (vizinho de ponto, barra, vírgula ou hífen).
@@ -359,6 +370,12 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
     texto = msg.get("texto") or ""
     if eh_do_robo(texto):
         return
+    if _RESPOSTA_DESAFIO.match(texto):
+        try:
+            if responder_desafio(conexao, rota, msg, texto, anotar, relogio or time.time):
+                return
+        except Exception:  # noqa: BLE001
+            logger.exception("Robô Bradesco: resposta ao desafio de imagens falhou")
     comando, ids = entender(texto)
     if comando is None:
         ids = numeros_soltos(texto)
@@ -377,6 +394,29 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
             conexao.responder(ev, f"❌ Não consegui: {str(e)[:200]}", citar=False)
         except Exception:  # noqa: BLE001
             logger.warning("Robô Bradesco: nem a resposta de falha saiu", exc_info=True)
+
+
+def responder_desafio(conexao, rota, msg, texto, anotar, relogio) -> bool:
+    """Leva ao robô a resposta do desafio de imagens. False = o robô não está esperando
+    (aí a mensagem é conversa e segue o caminho normal)."""
+    pasta = f"{pasta_do_robo()}/estado/captcha"
+    bruto = _ler(f"{pasta}/pendente.json")
+    if not bruto:
+        return False
+    try:
+        desde = float(json.loads(bruto).get("desde") or 0)
+    except (ValueError, TypeError, AttributeError):
+        desde = 0
+    agora = relogio()
+    if agora - desde > DESAFIO_VALE_S:
+        return False                    # sobrou de um desafio antigo (o robô caiu no meio)
+    quem = (msg.get("remetente_nome") or msg.get("remetente") or "alguém do grupo")[:60]
+    corpo = {"texto": texto.strip()[:60], "quem": quem, "epoch": agora}
+    _subir(json.dumps(corpo, ensure_ascii=False).encode("utf-8"),
+           f"{pasta}/resposta_{int(agora * 1000)}_{secrets.token_hex(2)}.json")
+    conexao.responder(msg.get("_evento"), f"👆 Levei ao robô: *{texto.strip()[:30]}*", citar=False)
+    anotar(rota["id"], "desafio de imagens: resposta levada ao robô")
+    return True
 
 
 def _executar(conexao, rota, msg, ev, comando, ids, quem, anotar, dormir, relogio) -> None:

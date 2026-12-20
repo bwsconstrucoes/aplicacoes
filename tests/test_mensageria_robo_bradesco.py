@@ -45,7 +45,7 @@ def dropbox(monkeypatch):
     def subir(conteudo, caminho):
         arquivos[caminho] = conteudo
         nome = caminho.rsplit("/", 1)[1][:-5]
-        tipo = json.loads(conteudo)["tipo"]
+        tipo = json.loads(conteudo).get("tipo")
         if tipo in respostas:
             arquivos[f"{PASTA}/resultados/{nome}.json"] = json.dumps(respostas[tipo]).encode()
 
@@ -317,3 +317,41 @@ def test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando(aviso_do_robo, dro
     _rodar(cx, aviso_do_robo)
     rb.soltar_lote(ROTA["grupo"])
     assert rb.eh_do_robo(aviso_do_robo) and cx.respostas == [] and chamado == []
+
+
+# ---------------------------------------------------------------------------
+# Desafio de imagens: o grupo responde, o sistema leva ao robô (20/12/2026)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("texto", ["1 4 7", "1,4,7", "147", "1 e 4", "12 16", "0", "outra", "Nenhuma", "verificar"])
+def test_resposta_do_desafio_reconhecida(texto):
+    assert rb._RESPOSTA_DESAFIO.match(texto)
+
+
+@pytest.mark.parametrize("texto", ["bom dia", "1493613471", "agendar 1 4", "status", "R$ 1,50 hoje"])
+def test_conversa_nao_vira_resposta_do_desafio(texto):
+    assert not rb._RESPOSTA_DESAFIO.match(texto)
+
+
+def test_resposta_vai_ao_robo_so_quando_ele_espera(dropbox, monkeypatch):
+    arquivos, _ = dropbox
+    monkeypatch.setattr(rb.time, "time", lambda: 1_000_000.0)
+    cx = _Grupo()
+    _rodar(cx, "1 4 7")                                     # o robô não está esperando: conversa
+    assert cx.respostas == [] and not [c for c in arquivos if "/captcha/resposta_" in c]
+
+    arquivos[f"{PASTA}/estado/captcha/pendente.json"] = json.dumps({"desde": 1_000_000.0 - 60}).encode()
+    _rodar(cx, "1 4 7")
+    enviadas = [c for c in arquivos if "/estado/captcha/resposta_" in c]
+    assert len(enviadas) == 1
+    corpo = json.loads(arquivos[enviadas[0]])
+    assert corpo["texto"] == "1 4 7" and corpo["quem"] == "Ana" and corpo["epoch"] == 1_000_000.0
+    assert cx.respostas == ["👆 Levei ao robô: *1 4 7*"]
+
+
+def test_pendente_velho_nao_leva_resposta(dropbox, monkeypatch):
+    arquivos, _ = dropbox
+    monkeypatch.setattr(rb.time, "time", lambda: 1_000_000.0)
+    arquivos[f"{PASTA}/estado/captcha/pendente.json"] = json.dumps({"desde": 1_000_000.0 - 3600}).encode()
+    cx = _Grupo()
+    _rodar(cx, "outra")
+    assert cx.respostas == [] and not [c for c in arquivos if "/captcha/resposta_" in c]
