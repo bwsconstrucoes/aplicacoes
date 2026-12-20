@@ -311,7 +311,7 @@ async function verCarteiros(id, atualizar){
     const linhas = d.carteiros.map(c => `<tr>
         <td><b>${escapar(c.grupo_nome || c.grupo)}</b><div style="color:#64748b;font-size:12px">${escapar(c.grupo)}</div></td>
         <td style="word-break:break-all">${c.url === DESTINO_BAIXA
-            ? `<b>Baixa Bradesco</b><div style="font-size:12px;color:#64748b">PDF do banco → baixa no Omie, planilha, Pipefy e Dropbox; o resultado volta no grupo. Texto com comando ("ajuda") vai ao Robô Bradesco</div>`
+            ? `<b>Baixa Bradesco</b><div style="font-size:12px;color:#64748b">PDF do banco → baixa no Omie, planilha, Pipefy e Dropbox; o resultado volta no grupo</div>`
             : c.url === DESTINO_ROBO
             ? `<b>Robô Bradesco</b><div style="font-size:12px;color:#64748b">comandos de texto (status, print, login, extrato, agendar, pausar, retomar, reiniciar) → fila do robô; "ajuda" lista</div>`
             : `Apps Script: <code>${escapar(c.url)}</code>
@@ -324,7 +324,7 @@ async function verCarteiros(id, atualizar){
     els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos ligados — ${escapar(n.apelido)}</h3></div>
       <div class="cartao-dica" style="margin-top:0">Um grupo ligado leva o que chega nele a um destino e responde no grupo.
         <b>Baixa Bradesco</b>: cada PDF de comprovante vira baixa (Omie, planilha, Pipefy, Dropbox) e o resultado volta
-        no grupo; texto com comando ("ajuda", "status", "pausar"…) vai ao robô do banco. <b>Robô Bradesco</b>: texto vira comando ao robô do banco ("ajuda" no grupo lista
+        no grupo; texto é ignorado. <b>Robô Bradesco</b>: texto vira comando ao robô do banco ("ajuda" no grupo lista
         os comandos); agendar pede "SIM" antes de mandar. <b>Apps Script</b>: comprovante e texto vão ao endereço, que confere o token e diz o
         que responder. Vale também para o que você mesmo mandar do celular no grupo.</div>
       ${d.erro ? `<div class="aviso alerta">${escapar(d.erro)}</div>` : ""}
