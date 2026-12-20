@@ -228,7 +228,7 @@ function desenhar(){
               <small style="display:inline">${escapar(q.credor||"")}${q.mesmo_documento?" · mesmo CNPJ":""} —
               ${q.tipo==="ABERTA" ? `<b>em aberto</b>, falta a baixa (venc. ${dataBR(q.data)})`
                 : `baixada em ${dataBR(q.data)}${q.outra_conta?" <b>por outra conta</b>":""}, sem conciliar`}</small></div>`).join("")}
-           <small>SP do mesmo valor — confira e use Resolver.</small>`
+           <small>SP do mesmo valor — confira e use Resolver. Se for a mesma conta e o mesmo dia, a baixa chegou depois do extrato: <b>Conciliar automaticamente</b> casa.</small>`
         : `<small>${d.sugestao||""}</small>`;
     return `<tr>
       <td>${x.estado==="SEM_TITULO"
@@ -775,10 +775,12 @@ function desenharAmbiguos(ambiguos){
           ${r.a.pagamentos.map(p => `${linkSP(p)} ${moeda(p.valor||0)}`).join(" · ")}</small></td>
         <td><button class="btn secundario" data-resolver-amb="${r.e.extrato_id}">Resolver</button></td></tr>`
       : `<tr data-k="${k}">
-        <td><input type="checkbox" data-amb-marca="${k}" ${r.sug!=null?"checked":""}></td>
+        <td><input type="checkbox" data-amb-marca="${k}" ${r.sug!=null && !r.a.nome_diverge?"checked":""}
+          ${r.a.nome_diverge ? `title="O nome no banco não é o do credor da SP — confira antes de marcar"` : ""}></td>
         <td class="dados">${dataBR(r.e.data)}</td>
         <td class="direita dados">${moeda(Math.abs(r.e.valor||r.a.valor))}</td>
-        <td>${escapar(r.e.historico||"")}</td>
+        <td>${escapar(r.e.historico||"")}${r.a.nome_diverge
+          ? `<br><small style="color:var(--vermelho)">nome diferente do credor — confira</small>` : ""}</td>
         ${ladoSP(r, k)}
         <td><button class="btn secundario" data-amb-um="${k}">Conciliar</button></td></tr>`).join("")}
     </tbody></table></div></div>`;
@@ -1092,7 +1094,14 @@ async function mandarOfx(it){
 }
 function desenharImportados(feitos){
   const ok = feitos.filter(f => f.d);
-  const amb = ok.flatMap(f => f.d.ambiguos || []);
+  // ⚑ 21/12/2026 — cada arquivo roda a conciliação na CONTA INTEIRA, então a
+  // mesma dúvida volta em todos os arquivos da conta (12 arquivos = a mesma
+  // linha 12 vezes, o dono viu). Fica a última de cada (linhas + SPs).
+  const vistasAmb = new Map();
+  ok.flatMap(f => f.d.ambiguos || []).forEach(a => vistasAmb.set(
+    a.extratos.map(e => e.extrato_id).sort().join(",") + "|" +
+    a.pagamentos.map(p => p.pagamento_id).sort().join(","), a));
+  const amb = [...vistasAmb.values()];
   const semCentro = ok.flatMap(f => (f.d.tarifas.sem_centro || []).map(x => ({...x, conta_id: f.d.conta.id, obras: f.d.obras || []})));
   els("res-ofx").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Extrato importado</h3>
     <button class="topo-btn" style="margin-left:auto" onclick="els('res-ofx').innerHTML=''">Fechar</button></div>

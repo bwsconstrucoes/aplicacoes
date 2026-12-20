@@ -103,12 +103,25 @@ def test_automatico_pelo_numero_com_valor_menor_baixa_parcial(c):
     assert t.status == StatusTitulo.PAGO_PARCIAL
 
 
-def test_automatico_pelo_numero_com_pouco_a_mais_lanca_juros(c):
+def test_automatico_pelo_numero_com_pouco_a_mais_sem_juros_no_comprovante_pede_confirmacao(c):
+    """21/12/2026 — sem régua de 10%: o dono, "os comprovantes têm a informação
+    de juros e acréscimos". Se o comprovante NÃO mostra acréscimo, a diferença
+    não se presume juros, por pequena que seja."""
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    s = c["s"]
+    t, p = c["titulo"]("T207", "1000", ref="5550001")
+    r = baixa_automatica.processar_arquivos(s, [("c.pdf", _pdf(_texto("1.030,00", "5550001")))],
+                                            usuario=c["eu"])
+    assert r["resumo"] == {"CONFIRMAR": 1}, r
+    assert p.status == StatusParcela.ABERTA
+
+
+def test_automatico_pelo_numero_com_juros_no_comprovante_lanca_juros(c):
     from app.apps.erp.core.pagamentos import baixa_automatica
     s = c["s"]
     t, p = c["titulo"]("T208", "1000", ref="5550002")
-    r = baixa_automatica.processar_arquivos(s, [("c.pdf", _pdf(_texto("1.030,00", "5550002")))],
-                                            usuario=c["eu"])
+    texto = _texto("1.030,00", "5550002") + "\nJuros: R$ 30,00"
+    r = baixa_automatica.processar_arquivos(s, [("c.pdf", _pdf(texto))], usuario=c["eu"])
     assert r["resumo"] == {"BAIXADO": 1}, r
     assert p.status == StatusParcela.PAGA
     assert [Decimal(m.valor) for m in s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO")] == [Decimal("30.00")]
