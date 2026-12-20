@@ -37,6 +37,92 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — no ramo
+
+Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
+anexo que não tenha vindo, comprovante, descrição se não tiver completa, número de nota (…)
+para ficar tudo 100% (…) em lote."* Módulo `core/titulos/complemento_pipefy.py`.
+
+- **O que completa, só se faltar:** descrição (quando a do ERP está vazia, é a genérica
+  "… (OMIE)" ou é um pedaço da do card — corrigida à mão fica), número da nota (acrescenta à
+  lista), anexos e comprovante que ainda não vieram (o comprovante vai para a baixa que não
+  tinha), e **juros**: "Total em acréscimos" do card, ou "Valor total pago" − baixas,
+  descontado o que o ERP já explica (tarifa da sincronia do OMIE, juros já lançados) → uma
+  movimentação JUROS_ATRASO ligada ao comprovante. É isso que faz a conciliação casar a linha
+  única do banco (parcela + juros) sozinha.
+- **Juros só com comprovante e com o título quitado.** Sem comprovante, a conciliação não acha
+  os juros pela baixa e lançaria de novo (4ª passada); espera a rodada seguinte. Baixa já
+  conciliada sem juros, ou juros acima de 50% das baixas: aviso, não lança.
+- **Quando roda:** no fim de toda rodada da sincronia do OMIE (a das 6h40 e o botão), até 100
+  títulos por vez; e o botão "↻ Completar pelo Pipefy" na ficha do título (um card).
+- **Quem entra:** título com card nunca lido; título que ganhou baixa depois da última leitura;
+  baixa sem comprovante, relida uma vez por dia por até 10 dias.
+- **Custo:** cards em lotes de 25 por chamada (100 títulos = 4 chamadas). Cada arquivo que falta
+  é uma ida (Pipefy/Dropbox/Drive); o já trazido fica anotado pelo caminho (o link do Pipefy
+  muda de assinatura a cada leitura) e não é baixado de novo.
+- **A sincronia do OMIE não desfaz a descrição do Pipefy** (ela regravava a cada mudança lá).
+- Sem token ou com o Pipefy fora, nada é marcado como lido — volta na rodada seguinte.
+- ⚠️ **Não verificado contra o Pipefy de verdade** (esta máquina não alcança o Pipefy). O campo
+  "Total em acréscimos" é achado pelo RÓTULO (qualquer campo com "acresc" no nome): o
+  identificador dele não está escrito em lugar nenhum do repositório. Primeiro teste real: o
+  botão da ficha numa SP paga com juros.
+- Tabela `pipefy_complemento` (migração 155), e não coluna em `titulos`, para o ERP não cair
+  entre a publicação e o botão do banco. Sem a migração, o complemento só não roda.
+
+### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
+
+Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por
+valor, botão "abrir título" em cada uma, nada de marcar/desmarcar todos) e várias dúvidas 1×1
+que eram óbvias ("RIO DOCE COMBUSTIVEIS" × SP do "POSTO TVC", "CEF MATRIZ" × "CAIXA").
+
+1. **O CNPJ do histórico do banco casa com o do cadastro do credor** (inteiro, ou a raiz de 8
+   dígitos — matriz × filial). Casando, o nome divergente deixa de pesar: esses pares conciliam
+   sozinhos (`_mesmo_documento`, `_custo(..., doc)`). Teste `test_cnpj_no_historico_*`.
+2. **"Precisa da sua decisão" virou UMA tabela**: caixinha · data · valor · linha do banco · SP
+   (o número abre a ficha por cima, sem botão) · credor · baixa · "Conciliar" por linha. No alto:
+   Marcar todos, Desmarcar todos, contador e "Conciliar os marcados". Valor com várias SPs vira
+   uma escolha na própria linha. "Marcar todos" só marca linha que tem SP escolhida.
+3. **"Sem título" agora diz se existe SP do mesmo valor**: em aberto (falta a baixa) ou baixada
+   e não conciliada (inclusive por outra conta), com o mesmo CNPJ primeiro. Duas consultas por
+   carga da lista. Resposta à pergunta dele: "sem título" = nenhuma BAIXA ligada à linha; não
+   quer dizer que a SP não existe.
+4. A caixinha das linhas "Sem título" (que só serve para o par que se anula) ganhou explicação
+   ao passar o mouse e um aviso ao marcar a primeira.
+
+5. **O sistema aprende o nome que o banco usa** (pergunta dele: "à medida que a gente fosse
+   validando, ele poderia aprender?"). Sem tabela nova: toda conciliação feita À MÃO (método
+   MANUAL) ensina "este nome no banco é deste credor" (sem os números e sem DEB/CRED/PIX na
+   frente). Na rodada seguinte, o mesmo nome conta como o mesmo credor. Desfazer a conciliação
+   desfaz o aprendizado. Uma consulta a mais por rodada. Não aprende das automáticas (para não
+   reforçar erro) nem das agrupadas/divididas (uma linha para vários credores ensinaria errado).
+   ⚠️ Observado no teste, comportamento antigo: valor igual, MESMO DIA e candidato único concilia
+   sozinho mesmo com nome nada a ver (confiança ~75%). Na prática acerta quase sempre; se o dono
+   quiser mais rigor, é subir o `CONFIANCA_AUTO` (0,70).
+
+6. **Juros: linha do banco MAIOR que a baixa** (ele: "não conciliou por conta de diferença nos
+   juros. E agora?"). A causa está na sincronia do OMIE: ela traz a baixa pelo valor da parcela
+   e só entende sobra de até R$ 50 como tarifa — juros de boleto atrasado não vêm. Agora:
+   - **sozinho** (4ª passada da conciliação): saída do banco maior que a baixa, até **10%** a
+     mais, mesma conta, até 5 dias, mesmo credor (nome, CNPJ ou nome aprendido) e par ÚNICO →
+     concilia e lança a diferença como movimentação "Juros e multa por atraso" (JUROS_ATRASO),
+     na obra do maior rateio do título, ligada à mesma linha do banco. Método AUTOMATICA_JUROS.
+   - **à mão**: no Resolver, marcar UMA baixa menor que a saída pergunta "Conciliar com juros";
+     e no botão "Por quê?" (abaixo) há o botão "Conciliar com juros de R$ X".
+   - A régua de 10% é decisão a confirmar com ele (`JUROS_AUTOMATICO`).
+7. **"Por quê?" em cada baixa sem par no banco** (ele: "baixada no ERP e não visto no banco…
+   tem inclusive o comprovante… e não existe"). Abre um diagnóstico: linha de mesmo valor na
+   mesma conta (até 60 dias — fora da janela de 5?), em OUTRA conta (baixa na conta errada?),
+   valor perto (até 10% para menos/mais e até 50% para mais = juros), extrato que não cobre o
+   dia ou tem buraco, baixa em dobro no mesmo título, de onde a baixa veio (OMIE, robô, ERP) e
+   o que o comprovante lido diz (data/valor diferentes). Com botões para conciliar ali mesmo.
+   Umas 6 consultas por clique, nada por carga da tela.
+
+**Pagamento de fim de semana** (SP baixada 19/12 sábado, banco 21/12): a janela de casamento é
+de 5 dias, não atrapalha. Aquele par caiu na dúvida pelo nome (o banco diz LC ENGENHARIA, a SP
+é da BWS MATRIZ), não pela data. Linha com data futura no OFX = agendamento que o banco já
+mostra; se o agendamento for cancelado, a linha some do próximo extrato mas fica no ERP.
+
+
 ### 20/12/2026 (madrugada) — CONCILIAÇÃO: DÚVIDAS, NÚMEROS DO ARQUIVO, DEVOLUÇÃO E FICHA DO TÍTULO — no ramo, sem migração
 
 Cinco coisas que o dono viu olhando a conciliação com o extrato da Sicredi LC (jan a dez):

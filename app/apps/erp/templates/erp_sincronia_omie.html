@@ -194,6 +194,14 @@ function resumoHtml(r, ensaio){
     ${n("anexos_arquivos", "anexo(s) trazido(s) (Pipefy e base do Análise)")}${n("comprovantes_trazidos", "comprovante(s) de pagamento trazido(s)")}
     ${n("anexos_cards", "SP(s) com anexos conferidos")}
     ${n("anexos_falhas", "anexo(s) que não vieram")}${n("anexos_faltam", "SP(s) ainda na fila dos anexos (vêm nas próximas rodadas, 40 por vez)")}</ul>
+    ${r.pipefy && !r.pipefy.erro && r.pipefy.lidos ? `<p style="margin-top:8px"><b>Completado pelo Pipefy</b>
+      (${r.pipefy.lidos} card(s) lidos em lote):</p><ul style="margin:6px 0 0 18px">
+      ${[["descricoes","descrição(ões) completada(s)"],["notas","título(s) com número de nota"],
+         ["arquivos","arquivo(s) que faltavam"],["comprovantes","comprovante(s)"],
+         ["juros","juros lançado(s)"]].map(([k,t]) => r.pipefy[k] ? `<li><b>${r.pipefy[k]}</b> ${t}</li>` : "").join("")}
+      ${r.pipefy.juros ? `<li>somando ${moeda(+r.pipefy.juros_valor)} de juros</li>` : ""}
+      </ul>${(r.pipefy.avisos||[]).length ? `<p style="margin-top:6px"><small>${r.pipefy.avisos.map(escapar).join("<br>")}</small></p>` : ""}` : ""}
+    ${r.pipefy && r.pipefy.erro ? `<p style="margin-top:8px">O Pipefy não foi lido nesta rodada: ${escapar(r.pipefy.erro)}</p>` : ""}
     ${r.pendentes.length ? `<p style="margin-top:8px"><b>${r.pendentes.length} ficaram de fora</b> até a tradução abaixo:</p>
       <div style="max-height:220px;overflow:auto"><table><tbody>${r.pendentes.map(p =>
         `<tr><td>${escapar(p.sp)}</td><td>${escapar(p.falta)}</td></tr>`).join("")}</tbody></table></div>` : ""}

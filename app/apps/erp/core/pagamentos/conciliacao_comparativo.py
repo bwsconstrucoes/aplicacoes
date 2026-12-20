@@ -36,6 +36,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.apps.erp.core.comum.auditoria import ErroValidacao, registrar_evento
+from app.apps.erp.core.pagamentos.conciliacao import _brl
 
 _ZERO = Decimal("0.00")
 
@@ -284,3 +285,141 @@ def erp_sem_banco(s: Session, conta_id: int, limite: int = 300) -> list[dict[str
         return []
     d = detalhe_do_periodo(s, conta_id, lim[0], lim[1])
     return [x for x in d["erp"] if x["situacao"] == "SEM_PAR"][:limite]
+
+
+# ---------------------------------------------------------------------------
+# ⚑ 21/12/2026 — "POR QUÊ?": A BAIXA QUE O BANCO NÃO MOSTRA.
+# O dono: "coisas que estão baixadas no ERP e não vistas no banco (…) um título
+# do dia 19 de maio, que tem inclusive o comprovante do banco, da conta que eu
+# estou conciliando, e não existe. Tá muito esquisito." Sem olhar o dado não dá
+# para saber qual das explicações é — então a tela passa a OLHAR por ele, baixa
+# por baixa, e dizer o que achou: a linha existe com outra data? em outra
+# conta? com outro valor? já presa a outra SP? o extrato nem cobre aquele dia?
+# ---------------------------------------------------------------------------
+def por_que_sem_par(s: Session, pagamento_id: int) -> dict[str, Any]:
+    p = s.execute(text("""
+        SELECT p.id, p.data_pagamento, p.valor_pago, p.conta_bancaria_id, p.executado_por_robo,
+               p.comprovante_anexo_id, t.id AS titulo_id, t.numero_sp, t.especie::text AS especie,
+               coalesce(f.razao_social, '') AS credor, coalesce(f.cnpj_cpf, '') AS doc,
+               cb.descricao AS conta
+          FROM pagamentos p JOIN parcelas pa ON pa.id = p.parcela_id
+          JOIN titulos t ON t.id = pa.titulo_id LEFT JOIN fornecedores f ON f.id = t.fornecedor_id
+          LEFT JOIN contas_bancarias cb ON cb.id = p.conta_bancaria_id
+         WHERE p.id = :p"""), {"p": pagamento_id}).mappings().first()
+    if p is None:
+        raise ErroValidacao("Baixa não encontrada.")
+    dia, conta = p["data_pagamento"], p["conta_bancaria_id"]
+    juros = s.execute(text("""SELECT coalesce(sum(m.valor), 0) FROM movimentacoes m
+        WHERE m.tipo = 'JUROS_ATRASO' AND m.comprovante_anexo_id IS NOT NULL
+          AND m.comprovante_anexo_id = :a"""), {"a": p["comprovante_anexo_id"]}).scalar() \
+        if p["comprovante_anexo_id"] else _ZERO
+    no_banco = Decimal(p["valor_pago"]) + Decimal(juros or 0)
+    sinal = Decimal(1) if p["especie"] == "RECEBER" else Decimal(-1)
+    alvo = sinal * no_banco
+    achados: list[str] = []
+    linhas = []
+
+    def _linhas(onde: str, params: dict) -> list:
+        return s.execute(text(f"""
+            SELECT e.id, e.data_lancamento, e.valor, e.historico, e.conta_bancaria_id,
+                   cb.descricao AS conta,
+                   (SELECT string_agg(t.numero_sp, ', ') FROM conciliacoes c
+                      JOIN pagamentos p2 ON p2.id = c.pagamento_id
+                      JOIN parcelas pa ON pa.id = p2.parcela_id JOIN titulos t ON t.id = pa.titulo_id
+                     WHERE c.extrato_id = e.id AND c.desfeita_em IS NULL) AS presa_a,
+                   (SELECT string_agg(m.tipo, ', ') FROM movimentacoes m
+                     WHERE m.extrato_saida_id = e.id OR m.extrato_entrada_id = e.id) AS movs
+              FROM extratos e JOIN contas_bancarias cb ON cb.id = e.conta_bancaria_id
+             WHERE {onde} ORDER BY abs(e.data_lancamento - :d), e.id LIMIT 8"""),
+            {"d": dia, **params}).mappings().all()
+
+    # 1. mesmo valor, mesma conta, até 60 dias para lá ou para cá
+    for l in _linhas("e.conta_bancaria_id = :c AND abs(e.valor - :v) <= 0.01 "
+                     "AND e.data_lancamento BETWEEN :d - 60 AND :d + 60", {"c": conta, "v": alvo}):
+        linhas.append({**l, "motivo": "MESMA_CONTA"})
+    # 2. mesmo valor em OUTRA conta, até 10 dias
+    for l in _linhas("e.conta_bancaria_id <> :c AND abs(e.valor - :v) <= 0.01 "
+                     "AND e.data_lancamento BETWEEN :d - 10 AND :d + 10", {"c": conta, "v": alvo}):
+        linhas.append({**l, "motivo": "OUTRA_CONTA"})
+    # 3. mesma conta, até 5 dias, valor parecido: até 10% para menos ou para mais
+    #    (desconto, tarifa junto) — e, para MAIS, até 50% (juros de boleto atrasado
+    #    passam fácil dos 10%, e são justamente os que a automática não pega).
+    if not linhas:
+        for l in _linhas("e.conta_bancaria_id = :c AND e.valor * :s > 0 "
+                         "AND (abs(e.valor - :v) <= greatest(abs(:v) * 0.1, 5) "
+                         "     OR (abs(e.valor) > abs(:v) AND abs(e.valor) <= abs(:v) * 1.5)) "
+                         "AND e.data_lancamento BETWEEN :d - 5 AND :d + 5",
+                         {"c": conta, "v": alvo, "s": sinal}):
+            linhas.append({**l, "motivo": "VALOR_PERTO"})
+
+    for l in linhas:
+        dif = (l["data_lancamento"] - dia).days
+        quando = "no mesmo dia" if dif == 0 else (f"{abs(dif)} dia(s) {'depois' if dif > 0 else 'antes'}")
+        if l["motivo"] == "OUTRA_CONTA":
+            achados.append(f"Há uma linha de mesmo valor na conta {l['conta']}, {quando} — "
+                           f"a baixa pode estar na conta errada.")
+        elif l["motivo"] == "VALOR_PERTO":
+            achados.append(f"Há uma linha de {_brl(abs(Decimal(l['valor'])))} {quando} — valor "
+                           f"diferente da baixa ({_brl(no_banco)}): juros, desconto ou tarifa junto?")
+        elif l["presa_a"] or l["movs"]:
+            achados.append(f"A linha de mesmo valor {quando} já está ligada a "
+                           f"{l['presa_a'] or l['movs']} — pode ser baixa em dobro.")
+        elif abs(dif) > 5:
+            achados.append(f"A linha de mesmo valor existe, {quando} — fora da janela de 5 dias "
+                           "da conciliação automática. Concilie à mão se for ela.")
+        else:
+            achados.append(f"A linha de mesmo valor existe, {quando}, livre — a conciliação "
+                           "ainda não rodou depois dela, ou o nome não bateu. Concilie à mão.")
+
+    # 4. o extrato cobre aquele dia?
+    cob = s.execute(text("""SELECT min(data_lancamento), max(data_lancamento),
+            count(*) FILTER (WHERE data_lancamento = :d),
+            count(*) FILTER (WHERE data_lancamento BETWEEN :d - 3 AND :d + 3)
+          FROM extratos WHERE conta_bancaria_id = :c"""), {"c": conta, "d": dia}).first()
+    if not cob or not cob[0] or dia < cob[0] or dia > cob[1]:
+        achados.append("O extrato importado desta conta não cobre esse dia — falta importar o período.")
+    elif not cob[3]:
+        achados.append("O extrato desta conta não tem NENHUMA linha entre 3 dias antes e 3 depois — "
+                       "parece um buraco no arquivo importado.")
+    # 5. outras baixas do mesmo título (baixa em dobro)
+    outras = s.execute(text("""SELECT p2.id, p2.data_pagamento, p2.valor_pago, cb.descricao
+          FROM pagamentos p2 JOIN parcelas pa ON pa.id = p2.parcela_id
+          LEFT JOIN contas_bancarias cb ON cb.id = p2.conta_bancaria_id
+         WHERE pa.titulo_id = :t AND p2.id <> :p AND p2.estorna_pagamento_id IS NULL"""),
+        {"t": p["titulo_id"], "p": pagamento_id}).all()
+    for o in outras:
+        if Decimal(o[2]) == Decimal(p["valor_pago"]):
+            achados.append(f"{p['numero_sp']} tem OUTRA baixa de mesmo valor ({_brl(o[2])} "
+                           f"em {o[1]:%d/%m/%Y}, {o[3] or 'sem conta'}) — baixa em dobro?")
+    # 6. de onde veio a baixa e o que diz o comprovante
+    veio = None
+    if _tabela_existe(s, "sincronia_omie_vinculos") and s.execute(text(
+            "SELECT 1 FROM sincronia_omie_vinculos WHERE tipo = 'BAIXA' AND erp_id = :p"),
+            {"p": pagamento_id}).first():
+        veio = "OMIE"
+    lido = s.execute(text("""SELECT data_pagamento, valor FROM comprovantes_lidos
+         WHERE pagamento_id = :p ORDER BY id DESC LIMIT 1"""), {"p": pagamento_id}).first() \
+        if _tabela_existe(s, "comprovantes_lidos") else None
+    if lido and lido[0] and lido[0] != dia:
+        achados.append(f"O comprovante diz pago em {lido[0]:%d/%m/%Y}, mas a baixa está em "
+                       f"{dia:%d/%m/%Y}.")
+    if lido and lido[1] and Decimal(lido[1]) != no_banco:
+        achados.append(f"O comprovante diz {_brl(lido[1])}; a baixa é de {_brl(no_banco)}.")
+    if not achados:
+        achados.append("Nenhuma linha parecida no banco: nem nesta conta (60 dias, mesmo valor), "
+                       "nem em outra (10 dias), nem de valor parecido. Ou o pagamento não saiu, ou "
+                       "saiu junto com outros numa linha só (pagamento agrupado — use Resolver na "
+                       "linha do banco), ou o extrato do período está incompleto.")
+    return {
+        "baixa": {"pagamento_id": p["id"], "titulo_id": p["titulo_id"], "numero_sp": p["numero_sp"],
+                  "credor": p["credor"], "data": dia.isoformat(), "valor": float(no_banco),
+                  "conta": p["conta"], "origem": veio or ("ROBÔ" if p["executado_por_robo"] else "ERP"),
+                  "comprovante_anexo_id": p["comprovante_anexo_id"]},
+        "achados": achados,
+        "linhas": [{"extrato_id": l["id"], "data": l["data_lancamento"].isoformat(),
+                    "valor": float(l["valor"]), "historico": (l["historico"] or "")[:120],
+                    "conta": l["conta"], "presa_a": l["presa_a"], "movs": l["movs"],
+                    "motivo": l["motivo"],
+                    "pode_ligar": l["motivo"] == "MESMA_CONTA" and not l["presa_a"] and not l["movs"]}
+                   for l in linhas],
+    }
