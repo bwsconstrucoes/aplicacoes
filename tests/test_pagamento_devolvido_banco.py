@@ -136,3 +136,46 @@ def test_recusa_valor_acima_do_pago_titulo_nao_pago_e_espelho_do_omie(base):
     with pytest.raises(ErroValidacao, match="sincronia com o OMIE"):
         _devolver(d, espelho, "10")
     assert s.scalars(select(Movimentacao)).first() is None, "recusa não deixa movimento"
+
+
+# ---------------------------------------------------------------------------
+# 20/12/2026 — a DEVOLUÇÃO no extrato acha a saída que ela desfaz
+# ---------------------------------------------------------------------------
+def test_devolucao_no_extrato_acha_o_pagamento_pelo_cnpj_e_fica_ligada(base):
+    from app.apps.erp.core.pagamentos.conciliacao import (
+        explicado_por_linha, origem_da_devolucao)
+    from app.apps.erp.db.models.financeiro import Conciliacao, Extrato
+    d, s = base, base["s"]
+    t = _pago(d, "SP-DEV", [(d["obra_a"], "2064.28")])
+    pg = s.scalars(select(Pagamento).join(Parcela).where(Parcela.titulo_id == t.id)).one()
+    quando = pg.data_pagamento
+    saida = Extrato(conta_bancaria_id=d["conta"].id, data_lancamento=quando,
+                    valor=Decimal("-2064.28"), hash_linha="dev-1",
+                    historico="PAGAMENTO PIX-PIX_DEB 16988607000161 MaxMilhas",
+                    nome_contraparte="DEB 16988607000161 MAXMILHAS")
+    outra = Extrato(conta_bancaria_id=d["conta"].id, data_lancamento=quando,
+                    valor=Decimal("-2064.28"), hash_linha="dev-2",
+                    historico="PAGAMENTO PIX-PIX_DEB 11444777000161 OUTRO",
+                    nome_contraparte="DEB 11444777000161 OUTRO")
+    volta = Extrato(conta_bancaria_id=d["conta"].id, data_lancamento=quando + timedelta(days=3),
+                    valor=Decimal("2064.28"), hash_linha="dev-3",
+                    historico="DEVOLUCAO PIX-PIX_CRED 16988607000161 MaxMilhas",
+                    nome_contraparte="CRED 16988607000161 MAXMILHAS")
+    s.add_all([saida, outra, volta])
+    s.flush()
+    s.add(Conciliacao(pagamento_id=pg.id, extrato_id=saida.id, metodo="MANUAL",
+                      confianca=Decimal("1")))
+    s.flush()
+
+    origens = origem_da_devolucao(s, volta.id)
+    assert origens[0]["extrato_id"] == saida.id, "o mesmo CNPJ vem primeiro"
+    assert origens[0]["mesmo_documento"] and origens[0]["mesmo_valor"]
+    assert [x["numero_sp"] for x in origens[0]["titulos"]] == ["SP-DEV"]
+    assert origem_da_devolucao(s, saida.id) == [], "saída não é devolução"
+
+    r = pagamento_devolvido(s, t.id, valor="2064.28", data=volta.data_lancamento.isoformat(),
+                            conta_bancaria_id=d["conta"].id, motivo="Pix devolvido pelo banco",
+                            usuario=d["fin"], extrato_id=volta.id)
+    mov = s.get(Movimentacao, r["movimentacao_id"])
+    assert mov.extrato_entrada_id == volta.id
+    assert volta.id in explicado_por_linha(s, [volta.id]), "a linha da volta fica explicada"

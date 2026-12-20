@@ -1550,10 +1550,25 @@ if (btnLote) btnLote.addEventListener("click", async () => {
 
 // Vindo de outra tela ("ver o título"), o endereço traz ?titulo=N e a ficha
 // abre na janela por cima da lista.
+{% if embutido %}
+{# 20/12/2026 (dono, na conciliação): "clico e ele abre a tela de solicitações
+   (…) eu preciso abrir o modal com o detalhamento do título". Embutida em outra
+   tela, só a ficha abre — a lista de 200 SPs nem é carregada — e fechar a ficha
+   fecha a janela de fora. Mesmo contrato da obra e da solicitação do DP. #}
+{
+  const pedido = new URLSearchParams(location.search).get("titulo");
+  if (pedido) fichaNaJanela(+pedido);
+  els("dlg").addEventListener("close", () => {
+    if (window.parent !== window)
+      window.parent.postMessage({tipo: "bws-titulo", acao: "fechar"}, location.origin);
+  });
+}
+{% else %}
 aplicarPreferencias().then(() => carregar()).then(() => {
   const pedido = new URLSearchParams(location.search).get("titulo");
   if (pedido) fichaNaJanela(+pedido);
 });
+{% endif %}
 
 // Excel e PDF do que está na tela (a página), com os filtros no cabeçalho.
 botoesDeExportar("exportar");

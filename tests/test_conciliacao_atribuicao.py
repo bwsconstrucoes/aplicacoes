@@ -189,3 +189,55 @@ def test_nome_ausente_nao_gera_semelhanca():
 
 def test_nomes_distintos_tem_semelhanca_baixa():
     assert C._semelhanca_nome("ALFA CONSTRUCOES", "ZETA TRANSPORTES") < 0.5
+
+
+def test_dois_homonimos_num_grupo_de_varios_nomes_nao_travam_o_grupo():
+    """Caso do dono (20/12/2026): 7 SPs de R$ 1.146,18, cada uma com o nome
+    da pessoa no extrato, e duas delas do MESMO nome. A troca entre os dois
+    homônimos dá no mesmo; o grupo inteiro não pode virar dúvida por isso."""
+    from datetime import timedelta
+    hoje = date.today()
+    nomes = ["EDVALDO JOSE", "CRISTIANO SILVA", "CRISTIANO SILVA", "MARIA LUCIA",
+             "JOAO PEDRO", "ANA PAULA", "FRANCISCO ALVES"]
+    pgs = [novo_pagamento(i + 1, valor="1146.18", data=hoje - timedelta(days=3))
+           for i in range(7)]
+    exs = [novo_extrato(i + 1, valor="-1146.18", data=hoje - timedelta(days=3),
+                        nome=f"DEB 0956123 {n}") for i, n in enumerate(reversed(nomes))]
+    credores = {i + 1: n for i, n in enumerate(nomes)}
+
+    pares, ambiguo = C._resolver_grupo(pgs, exs, credores)
+
+    assert ambiguo is False
+    assert len(pares) == 7
+    for pg, ex, _ in pares:
+        assert credores[pg.id] in ex.nome_contraparte
+
+
+def test_homonimos_nao_escondem_uma_duvida_de_verdade():
+    """Dois homônimos MAIS duas linhas sem nome: aí a troca muda o credor."""
+    from datetime import timedelta
+    d = date.today() - timedelta(days=2)
+    pgs = [novo_pagamento(i, valor="500.00", data=d) for i in (1, 2, 3, 4)]
+    exs = [novo_extrato(1, valor="-500.00", data=d, nome="CRISTIANO SILVA"),
+           novo_extrato(2, valor="-500.00", data=d, nome="CRISTIANO SILVA"),
+           novo_extrato(3, valor="-500.00", data=d),
+           novo_extrato(4, valor="-500.00", data=d)]
+    credores = {1: "CRISTIANO SILVA", 2: "CRISTIANO SILVA", 3: "ALFA", 4: "BETA"}
+
+    pares, ambiguo = C._resolver_grupo(pgs, exs, credores)
+
+    assert ambiguo is True
+
+
+def test_sugestao_do_cartao_so_vem_quando_o_nome_da_linha_aponta():
+    from datetime import timedelta
+    d = date.today() - timedelta(days=2)
+    pg1 = novo_pagamento(1, valor="500.00", data=d)
+    pg2 = novo_pagamento(2, valor="500.00", data=d)
+    com_nome = novo_extrato(7, valor="-500.00", data=d, nome="DEB 123 BETA OBRAS LTDA")
+    sem_nome = novo_extrato(8, valor="-500.00", data=d)
+    credores = {1: "ALFA SERVICOS LTDA", 2: "BETA OBRAS LTDA"}
+
+    sug = C._sugerir([pg1, pg2], [com_nome, sem_nome], credores)
+
+    assert sug == {"7": 2}, "a linha sem nome fica sem palpite"
