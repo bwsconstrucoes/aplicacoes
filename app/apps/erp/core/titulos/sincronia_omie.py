@@ -1274,7 +1274,20 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
         r["baixas_novas"] += 1
     _acertar_parcelas(s, titulo_id, liquido, None, quitado=quitado)
     _tarifa_da_baixa(s, cfg, titulo_id, codigo, tarifa, r, sp=rot)
-    _tarifa_da_baixa(s, cfg, titulo_id, codigo, juros, r, sp=rot, tipo="JUROS_ATRASO")
+    # ⚑ 21/12/2026 — A BEEVALE NÃO COBRA JUROS, COBRA TAXA. O dono, mostrando
+    # no OMIE uma baixa de 3.538,29 com "juros 52,29": "foi interpretada como
+    # juros, o que é até errado, era pra ser tarifa." É o 1,5% que a Beevale
+    # cobra por cima do valor da SP. Mesmo corte da baixa, outra natureza:
+    # TARIFA (6.2.01) e não juros por atraso.
+    beevale = False
+    if juros:
+        from app.apps.erp.core.pagamentos.conciliacao import e_beevale
+        beevale = e_beevale(s.execute(text(
+            "SELECT coalesce(f.razao_social, '') || ' ' || coalesce(f.nome_fantasia, '') "
+            "FROM titulos t LEFT JOIN fornecedores f ON f.id = t.fornecedor_id WHERE t.id = :t"),
+            {"t": titulo_id}).scalar())
+    _tarifa_da_baixa(s, cfg, titulo_id, codigo, juros, r, sp=rot, tipo="JUROS_ATRASO",
+                     taxa_beevale=beevale)
 
 
 def _juros_do_omie(movs: list[dict[str, Any]]) -> Decimal:
@@ -1289,7 +1302,8 @@ def _juros_do_omie(movs: list[dict[str, Any]]) -> Decimal:
 
 
 def _tarifa_da_baixa(s: Session, cfg, titulo_id: int, codigo: int, tarifa: Optional[dict[str, Any]],
-                     r: dict[str, Any], *, sp: str, tipo: str = "TARIFA") -> None:
+                     r: dict[str, Any], *, sp: str, tipo: str = "TARIFA",
+                     taxa_beevale: bool = False) -> None:
     """A tarifa que o OMIE pôs DENTRO da baixa vira movimentação própria. O
     vínculo é "TAR|…" — fica fora da limpeza dos movimentos sem título.
 
@@ -1299,6 +1313,10 @@ def _tarifa_da_baixa(s: Session, cfg, titulo_id: int, codigo: int, tarifa: Optio
     pre = "JUR" if tipo == "JUROS_ATRASO" else "TAR"
     from app.apps.erp.db.models.financeiro import Movimentacao
     chave = f"{pre}|{codigo}|{tarifa['dia']}|{tarifa['valor']}|{tarifa['cc'] or ''}" if tarifa else None
+    if chave and taxa_beevale:
+        # o "juros" da baixa é a taxa da Beevale: mesma chave + marca, para a
+        # versão antiga (lançada como juros) ser trocada na próxima rodada
+        chave += "|BEE"
     for c, mov_id in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
                                     "WHERE tipo = 'MOVIMENTO' AND chave_omie LIKE :p"),
                                {"p": f"{pre}|{codigo}|%"}).all():
@@ -1322,21 +1340,23 @@ def _tarifa_da_baixa(s: Session, cfg, titulo_id: int, codigo: int, tarifa: Optio
     obra = s.execute(text("SELECT obra_id FROM rateios WHERE titulo_id = :t ORDER BY valor DESC LIMIT 1"),
                      {"t": titulo_id}).scalar()
     cat = s.execute(text("SELECT id FROM categorias WHERE codigo = :c AND ativo"),
-                    {"c": "6.1.02" if pre == "JUR" else "6.2.01"}).scalar()
+                    {"c": "6.1.02" if pre == "JUR" and not taxa_beevale else "6.2.01"}).scalar()
     comp = s.execute(text(
         "SELECT p.comprovante_anexo_id FROM pagamentos p JOIN parcelas pa ON pa.id = p.parcela_id "
         "WHERE pa.titulo_id = :t AND p.comprovante_anexo_id IS NOT NULL "
         "ORDER BY p.data_pagamento DESC, p.id DESC LIMIT 1"), {"t": titulo_id}).scalar() \
         if pre == "JUR" else None
-    mov = Movimentacao(tipo=tipo, comprovante_anexo_id=comp, conta_origem_id=conta, sentido="SAIDA", valor=tarifa["valor"],
+    mov = Movimentacao(tipo="TARIFA" if taxa_beevale else tipo, comprovante_anexo_id=comp, conta_origem_id=conta, sentido="SAIDA", valor=tarifa["valor"],
                        data_movimento=tarifa["dia"], categoria_id=cat, obra_id=obra,
-                       descricao=(f"Juros/multa por atraso — SP {sp} (registrados na baixa do OMIE)"
+                       descricao=(f"Taxa da Beevale (1,5%) — SP {sp} (o OMIE registrou como juros na baixa)"
+                                  if taxa_beevale else
+                                  f"Juros/multa por atraso — SP {sp} (registrados na baixa do OMIE)"
                                   if pre == "JUR" else
                                   f"Tarifa paga junto com {sp} (diferença a mais na baixa do OMIE)")[:500])
     s.add(mov)
     s.flush()
     _gravar_vinculo(s, "MOVIMENTO", chave, mov.id, cfg["id"], chave)
-    k = "juros_na_baixa" if pre == "JUR" else "tarifas_na_baixa"
+    k = "juros_na_baixa" if pre == "JUR" and not taxa_beevale else "tarifas_na_baixa"
     r[k] = r.get(k, 0) + 1
 
 
