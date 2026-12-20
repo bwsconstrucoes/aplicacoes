@@ -2163,6 +2163,7 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
         saida = {k: v for k, v in r.items()}
         if not parametros.get("ensaio"):
             saida["pipefy"] = _completar_pelo_pipefy(s, usuario, andamento)
+            saida["conciliacao"] = _conciliar_depois(s, usuario, andamento)
         return saida
     saida = {}
     for (conta_id,) in s.execute(text("SELECT id FROM sincronia_omie_contas WHERE ativa "
@@ -2176,7 +2177,38 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
             logger.exception("Sincronia OMIE: a rodada da conta %s falhou", conta_id)
             saida[str(conta_id)] = {"erro": str(e)[:300]}
     saida["pipefy"] = _completar_pelo_pipefy(s, None, andamento)
+    saida["conciliacao"] = _conciliar_depois(s, None, andamento)
     return saida
+
+
+def _conciliar_depois(s: Session, usuario, andamento) -> dict[str, Any]:
+    """Concilia as contas ligadas ao OMIE depois da rodada.
+
+    ⚑ 21/12/2026 — o dono: "não consigo entender essa situação" — linha do
+    banco de 400,00 em 15/09, a SP do mesmo credor (mesmo CPF) baixada no
+    mesmo dia e na mesma conta, e as duas soltas. A conciliação só rodava ao
+    importar o extrato ou no botão; a baixa que a sincronia trouxe DEPOIS do
+    extrato ficava esperando alguém. Agora a rodada termina conciliando — e
+    depois do Pipefy, para os juros que ele lançou já entrarem na soma. Só
+    banco de dados: nenhuma ida à internet."""
+    from app.apps.erp.core.pagamentos.conciliacao import conciliar_automatico
+    feito: dict[str, Any] = {"conciliados": 0, "com_juros": 0, "duvidas": 0}
+    contas = [l[0] for l in s.execute(text(
+        "SELECT DISTINCT conta_bancaria_id FROM sincronia_omie_contas WHERE ativa "
+        "UNION SELECT id FROM contas_bancarias WHERE codigo_omie IS NOT NULL")).all() if l[0]]
+    for conta in contas:
+        andamento(1, 1, "Conciliando com o extrato")
+        try:
+            with s.begin_nested():
+                rel = conciliar_automatico(s, conta_bancaria_id=conta, usuario=usuario)
+            s.commit()
+            feito["conciliados"] += rel.get("conciliados", 0) + rel.get("agrupados", 0)
+            feito["com_juros"] += rel.get("com_juros", 0)
+            feito["duvidas"] += len(rel.get("ambiguos") or [])
+        except Exception as e:  # noqa: BLE001 — uma conta não derruba a outra
+            s.rollback()
+            logger.warning("Sincronia OMIE: conciliação da conta %s falhou (%s)", conta, e)
+    return feito
 
 
 def _completar_pelo_pipefy(s: Session, usuario, andamento) -> dict[str, Any]:

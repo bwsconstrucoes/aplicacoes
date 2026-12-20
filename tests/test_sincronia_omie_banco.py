@@ -1197,3 +1197,22 @@ def test_juros_que_o_omie_guarda_na_baixa_viram_juros_no_erp(cenario):
                               "AND descricao LIKE '%SP80003%'")).first()
     so.sincronizar(s, cenario["id"], cenario["quem"])
     assert s.execute(text("SELECT count(*) FROM movimentacoes WHERE descricao LIKE '%SP80003%'")).scalar() == 1
+
+
+def test_baixa_que_chega_depois_do_extrato_e_conciliada_no_fim_da_rodada(cenario):
+    """21/12/2026 — o dono: "não consigo entender essa situação". Linha de 400,00
+    no banco, a SP do mesmo credor baixada no mesmo dia e na mesma conta, e as
+    duas soltas: o extrato entrou ANTES de a sincronia trazer a baixa, e a
+    conciliação só rodava ao importar o extrato."""
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = cenario["s"]
+    _titulo_com_baixas(s, 8004, "SP80004", 400, [(_pago_em(), 400)], status="PAGO")
+    s.add(Extrato(conta_bancaria_id=cenario["conta"].id, data_lancamento=_pago_em(),
+                  valor=Decimal("-400.00"), historico="PIX_DEB 11222333000181 CASA DO CONSTRUTOR",
+                  nome_contraparte="DEB 11222333000181 CASA DO CONSTRUTOR", hash_linha="sinc-conc-1"))
+    s.commit()
+    r = so.tarefa(s, {"conta_id": cenario["id"], "usuario_id": cenario["quem"].id}, lambda *a, **k: None)
+    assert r["conciliacao"]["conciliados"] >= 1, r.get("conciliacao")
+    assert s.execute(text("""SELECT 1 FROM conciliacoes c JOIN pagamentos p ON p.id = c.pagamento_id
+        JOIN parcelas pa ON pa.id = p.parcela_id JOIN titulos t ON t.id = pa.titulo_id
+        WHERE t.numero_sp = 'SP80004' AND c.desfeita_em IS NULL""")).first()

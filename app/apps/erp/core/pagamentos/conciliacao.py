@@ -524,6 +524,10 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
                 ambiguos.append({
                     "valor": float(pg.valor_pago), "conta_bancaria_id": conta,
                     "pagamentos": [_pg_json(pg)], "extratos": [_ex_json(ex)],
+                    # 21/12/2026: o par existe, mas o nome não confere — a
+                    # caixinha NÃO vem marcada (o "Conciliar os marcados" não
+                    # pode levar um par desses sem a pessoa olhar)
+                    "nome_diverge": True,
                     "motivo": f"confiança baixa ({conf}) — nome no extrato diverge do credor"})
                 em_duvida.add(ex.id)
                 pagamentos_usados.add(pg.id)
