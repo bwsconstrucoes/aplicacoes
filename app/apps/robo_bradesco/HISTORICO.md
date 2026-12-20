@@ -23,6 +23,33 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 20/12/2026 (15h32 na VM) — primeiro Agendar Banco de verdade: Pix parou na conta
+
+**O que aconteceu:** pedido `agendar_20261220_152511_marcelo`, SP **1493369154** (BeeVale,
+Pix copia e cola, R$ 550,80, conta de débito **22069-8**). O dono viu o robô "mexendo na
+tela, copiando várias vezes", até dar erro. Resultado: **`falha` — ContaNaoConfirmada:
+"Não consegui confirmar a conta 624 | 22069-8 no painel do Pix"**, `submetido: false`.
+**Nada foi ao banco.** A coluna AB foi para `falhaagendar`, e o registro anti-duplicidade
+guardou `falha`, o que **não** bloqueia um novo envio.
+
+**O caminho no código (`fluxos.selecionar_conta_pix`):** a conta não é a padrão (7011),
+então o robô precisa trocar. Ele lê o painel da direita com **triplo clique + Ctrl+C** em
+3 pontos abaixo da imagem `pix_lbl_painelconta.png`. Faz isso antes de trocar e depois de
+cada uma das 2 tentativas: são até 9 cópias, mais 2 colagens da conta. É o "mexendo na
+tela" que o dono viu. Esse trecho **nunca tinha rodado antes**: em 19/12 só houve logins.
+
+**O que não deu para ver daqui:** o print (`prints/20261220_153334_1493369154_falha.png`)
+não abre pelo conector, e o servidor de download do Dropbox muda de endereço a cada link.
+O **log** desta execução também não chegou: o Dropbox da VM só sincroniza o `servico.log`
+quando o serviço reinicia e solta o arquivo. Ver em 19/12: a última cópia é do momento da
+reinicialização. ⚠ Todo o log vai para `servico.log`: os módulos pedem "robo", mas o
+logger é um só e fica com o primeiro arquivo aberto. Não existe `robo.log`.
+
+**Hipóteses, sem confirmação:** (a) o ponto do clique (14 e 30 px abaixo do rótulo) cai fora
+do texto da conta, porque a tela ou o zoom mudou na reinstalação ou nunca foi medido;
+(b) o painel escreve a conta sem o formato `624 | 22069-8`; (c) colar a conta no seletor
+não trocou a conta.
+
 ## 20/12/2026 (noite) — reinstalação da VM e uma falha que nunca tinha aparecido
 
 O dono teve de reinstalar programas da VM, Python inclusive, e por isso o robô estava sem
