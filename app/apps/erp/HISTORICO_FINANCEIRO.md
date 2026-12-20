@@ -37,6 +37,38 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — no ramo
+
+Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
+anexo que não tenha vindo, comprovante, descrição se não tiver completa, número de nota (…)
+para ficar tudo 100% (…) em lote."* Módulo `core/titulos/complemento_pipefy.py`.
+
+- **O que completa, só se faltar:** descrição (quando a do ERP está vazia, é a genérica
+  "… (OMIE)" ou é um pedaço da do card — corrigida à mão fica), número da nota (acrescenta à
+  lista), anexos e comprovante que ainda não vieram (o comprovante vai para a baixa que não
+  tinha), e **juros**: "Total em acréscimos" do card, ou "Valor total pago" − baixas,
+  descontado o que o ERP já explica (tarifa da sincronia do OMIE, juros já lançados) → uma
+  movimentação JUROS_ATRASO ligada ao comprovante. É isso que faz a conciliação casar a linha
+  única do banco (parcela + juros) sozinha.
+- **Juros só com comprovante e com o título quitado.** Sem comprovante, a conciliação não acha
+  os juros pela baixa e lançaria de novo (4ª passada); espera a rodada seguinte. Baixa já
+  conciliada sem juros, ou juros acima de 50% das baixas: aviso, não lança.
+- **Quando roda:** no fim de toda rodada da sincronia do OMIE (a das 6h40 e o botão), até 100
+  títulos por vez; e o botão "↻ Completar pelo Pipefy" na ficha do título (um card).
+- **Quem entra:** título com card nunca lido; título que ganhou baixa depois da última leitura;
+  baixa sem comprovante, relida uma vez por dia por até 10 dias.
+- **Custo:** cards em lotes de 25 por chamada (100 títulos = 4 chamadas). Cada arquivo que falta
+  é uma ida (Pipefy/Dropbox/Drive); o já trazido fica anotado pelo caminho (o link do Pipefy
+  muda de assinatura a cada leitura) e não é baixado de novo.
+- **A sincronia do OMIE não desfaz a descrição do Pipefy** (ela regravava a cada mudança lá).
+- Sem token ou com o Pipefy fora, nada é marcado como lido — volta na rodada seguinte.
+- ⚠️ **Não verificado contra o Pipefy de verdade** (esta máquina não alcança o Pipefy). O campo
+  "Total em acréscimos" é achado pelo RÓTULO (qualquer campo com "acresc" no nome): o
+  identificador dele não está escrito em lugar nenhum do repositório. Primeiro teste real: o
+  botão da ficha numa SP paga com juros.
+- Tabela `pipefy_complemento` (migração 155), e não coluna em `titulos`, para o ERP não cair
+  entre a publicação e o botão do banco. Sem a migração, o complemento só não roda.
+
 ### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
 
 Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por

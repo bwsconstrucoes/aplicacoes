@@ -4624,6 +4624,31 @@ def api_sincronia_omie_revisar(titulo_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+@bp.route("/erp/api/titulos/<int:titulo_id>/completar-pipefy", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_titulo_completar_pipefy(titulo_id: int):
+    """Lê o card deste título no Pipefy e completa o que falta (descrição, nota,
+    anexos, comprovante, juros) — `complemento_pipefy`. Um card: uma chamada."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos import complemento_pipefy as cp
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            r = cp.completar(s, usuario, titulo_ids=[titulo_id])
+            s.commit()
+            if not r["lidos"] and not r["avisos"]:
+                r["avisos"].append("O card deste título não veio do Pipefy.")
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:  # noqa: BLE001 — o Pipefy fora do ar vira mensagem
+        if e.__class__.__name__ == "ErroNaoEncontrado":
+            raise
+        return jsonify({"ok": False, "erro": f"Não consegui ler o Pipefy: {e}"}), 502
+
+
 @bp.route("/erp/api/sincronia-omie/<int:conta_id>/rodar", methods=["POST"])
 @login_obrigatorio
 @permissao("importar")
@@ -5082,6 +5107,7 @@ def api_titulo_detalhe(titulo_id: int):
                 # chega todo mês é uma despesa órfã: quem confere não sabe de
                 # qual contrato é, nem se o valor bate com o que está em obra.
                 "origem": _origem_do_titulo(s, t),
+                "ref_pipefy": t.ref_pipefy,
                 "pode_editar": ver_pg,
                 "avais": historico_avais(s, t.id),
                 "solicitante": solicitante.nome if solicitante else "—",

@@ -686,6 +686,18 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Que nomes o banco usa para este credor? (aprendido das conciliações À MÃO;
   as automáticas não ensinam)
 
+**Complemento pelo Pipefy (21/12/2026):**
+
+- O que o Pipefy completou neste título, e quando? (trilha do título:
+  COMPLETADO_PELO_PIPEFY; tabela `pipefy_complemento`)
+- Quantos títulos ainda não foram lidos no Pipefy? (ref_pipefy preenchido e
+  sem linha em `pipefy_complemento`)
+- Quais baixas continuam sem comprovante mesmo depois do Pipefy? (pagamento
+  sem comprovante e título já lido 10 vezes)
+- Quanto de juros veio do Pipefy? ⚠️ "juros" aqui = JUROS_ATRASO lançados
+  pelo complemento (evento com "juros"); some com os da conciliação e do
+  comprovante para o total.
+
 **Devoluções e o extrato de cada arquivo (20/12/2026):**
 
 - Quais devoluções de Pix entraram e ainda não foram ligadas a pagamento
