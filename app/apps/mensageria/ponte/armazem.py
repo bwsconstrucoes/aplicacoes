@@ -209,7 +209,7 @@ _CAMPOS_CARTEIRO = """id, numero_id, grupo, grupo_nome, url, token, citar, ativo
 
 def _url_https(url) -> str:
     url = str(url or "").strip()
-    if url == "interno://baixabradesco":           # o destino Baixa Bradesco (carteiro.DESTINO_BAIXA)
+    if url in ("interno://baixabradesco", "interno://robobradesco"):   # carteiro.DESTINOS_INTERNOS
         return url
     if not re.match(r"^https://[^\s/]+\.[^\s]+$", url):
         raise ValueError("o endereço precisa começar com https://")

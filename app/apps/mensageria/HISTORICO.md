@@ -7,6 +7,17 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 20/12/2026 — o carteiro ganha um TERCEIRO destino: "Robô Bradesco" (feito pelo chat do Robô Bradesco V3)
+
+Grupo ligado com destino `interno://robobradesco` (guardado no campo do endereço, como a
+Baixa — sem migração): texto do grupo vira comando ao robô do banco (status, print, login,
+extrato, agendar com "SIM", pausar, retomar, reiniciar, ajuda). Código em
+`ponte/robo_bradesco.py`; o carteiro só desvia (`carteiro.DESTINO_ROBO`); a tela
+(`templates/ponte.html`) ganhou a opção e um aviso ao ligar; `armazem._url_https` aceita o
+destino. Testes em `tests/test_mensageria_robo_bradesco.py`. O porquê e as decisões estão
+em `app/apps/robo_bradesco/HISTORICO.md` (20/12, 16h). Qualquer pessoa do grupo comanda
+(decisão do dono) — por isso a tela pede confirmação ao ligar.
+
 ## 18/12/2026, tarde — o PDF do grupo passa pela ABA COMPROVANTES do Análise de SPs
 
 O dono, logo depois do grupo estrear ("deu certo"): *"seria interessante que o que

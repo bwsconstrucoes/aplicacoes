@@ -4,18 +4,14 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 
 ## Pendente AGORA (20/12/2026)
 
-1. **O primeiro "Agendar Banco" de verdade ainda não aconteceu.** Nada do que está abaixo
-   rodou na VM. Conferir no primeiro clique: o pedido aparece em `fila/`, o robô o pega,
-   a coluna AB da SPsBD sai de "Agendando" para o resultado, e o WhatsApp mostra o
-   solicitante.
+1. ~~O primeiro "Agendar Banco" de verdade~~ — **aconteceu em 20/12, 15h32** (ver abaixo).
 2. ~~FLUXOGRAMA.html~~ — **trocado**: o da pasta é de 20/12 15h45 (UTC), conferido pelo Dropbox.
-6. **O robô está mudo desde 19/12 ~24h (hora da VM)** — conferido em 20/12 pelo Dropbox:
-   `estado/status.json` parou no batimento de 19/12 23:59:52 e o `servico.log` termina em
-   19/12 23:52 (última reinicialização). Os arquivos trocados em 20/12 (12h32 de Brasília)
-   **não** geraram a linha "Código atualizado — reiniciando", então a VM ainda roda o
-   código de 19/12 ou está parada. Causa não conhecida daqui (VM desligada, Dropbox da VM
-   sem sincronizar ou serviço fechado). Enquanto não voltar, um Agendar Banco deixa a SP
-   em "Agendando" sem ninguém para pegar.
+6. ~~Robô mudo desde 19/12~~ — era a reinstalação da VM e o componente Topaz; voltou em 20/12.
+10. **COMANDOS PELO WHATSAPP — PRONTOS NO RAMO, NÃO PUBLICADOS** (ver 20/12, 16h, abaixo).
+    O lado do robô JÁ ESTÁ NA VM e foi testado de verdade (pausar e retomar, 7 s cada).
+    O lado do sistema (Mensageria) precisa do "pode" para ir à `main`. Depois de publicar:
+    em ERP › Mensagens › Ponte › Grupos ligados, **ligar o grupo** escolhendo o destino
+    "Robô Bradesco" (o dono precisa dizer qual grupo/número; ainda não disse).
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
    de destino vêm escritas na coluna Y ("Info de Pgt"). Perguntar ao dono um exemplo real.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
@@ -26,21 +22,67 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    cada ponto do painel. **O próximo Pix com conta diferente da 7011 vai mostrar no log
    (depois de PARAR e INICIAR) o texto copiado**, e daí sai o conserto.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
-8. **PROPOSTA (dono, 20/12): falar com o robô pelo WhatsApp, num GRUPO**, com outro
-   número, que já está ligado à Mensageria. Comandos que ele citou: **login, print,
-   agendar de novo, status, extrato, suspender um envio, parar e desagendar**.
-   **A segurança, que foi a pergunta dele:** o robô continua obedecendo SÓ à pasta `fila/`
-   do Dropbox, sem nenhuma porta aberta na VM. O WhatsApp chega ao SISTEMA (Mensageria),
-   que confere o número numa lista de autorizados daquele grupo e só então grava o pedido
-   na `fila/`, como o botão Agendar Banco faz hoje. Os comandos que mexem em dinheiro
-   (agendar de novo, desagendar) pedem uma confirmação ("responda SIM <SP>"). Status,
-   print, login e extrato vão direto. "Suspender" e "parar" precisam de pedido novo no
-   robô (hoje só existe o arquivo `estado/PARAR`, que desliga o serviço inteiro).
-   **Iniciar pelo WhatsApp não dá** (robô desligado não lê a `fila/`), e o dono concordou.
-   Reiniciar dá (o `INICIAR_SERVICO.bat` religa em 5 s). Proposta: **"pausar"/"retomar"**
-   no lugar de "parar", porque um "parar" completo só se desfaz na VM.
-   O código fica na **Mensageria**, que é outra área. Nada foi feito ainda.
+8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (16h na VM) — o grupo do WhatsApp comanda o robô; "no ar" só depois de queda
+
+**Pedido do dono:** *"poderíamos incrementar as possibilidades de login, pedir print, pedir
+pra tentar agendar novamente, status, extrato… suspender algum envio, parar, desagendar… A
+grande questão é como esse robô recebe os comandos com segurança."* Depois: *"Comando pode
+ser de qualquer um do grupo."* E, no meio do trabalho: *"quando o robô está ativo, ele fica
+mandando msg com frequência que está no ar. Não precisa."*
+
+### Como chega o comando (a segurança)
+Grupo do WhatsApp → **sistema** (Mensageria, o "carteiro", destino novo
+`interno://robobradesco`, código em `app/apps/mensageria/ponte/robo_bradesco.py`) → arquivo
+em `fila/` do Dropbox → robô. **O robô continua sem porta aberta e não sabe que existe
+WhatsApp.** Só o grupo ligado na tela é ouvido; dentro dele, qualquer pessoa (decisão do
+dono). Quem mandou vai no "solicitante". Agendar pede **"SIM <números>"** em até 10 min,
+no mesmo grupo, e passa pelas MESMAS travas do botão Agendar Banco (`agendar_banco.agendar`).
+
+| No grupo | O que faz |
+|---|---|
+| `status` | lê `estado/status.json` (1 leitura, sem pedido) — avisa "sem sinal há X min" se o robô parou |
+| `print` / `login` | pedido ao robô; volta a **imagem** da tela no grupo |
+| `extrato` | pedido `extrato` com o padrão do robô (as 4 contas, desde o último baixado) |
+| `agendar 123 456` | mostra as SPs e as travas; só manda com `SIM 123 456` |
+| `pausar` (ou `parar`, `suspender`) | nenhum agendamento novo começa; o que está rodando para **antes da SP seguinte** (as que faltavam voltam ao status anterior) |
+| `retomar` | volta |
+| `reiniciar` | o programa reinicia na VM (volta em ~5 s) |
+| `ajuda` | a lista |
+
+**Decisões, com o motivo:**
+- **"Parar" virou PAUSAR.** Um parar de verdade só se desfaz na VM; pausar se desfaz pelo
+  próprio grupo. Iniciar pelo WhatsApp é impossível (o dono concordou).
+- **Desagendar NÃO entrou.** Ele exige excluir o pagamento no banco antes, à mão — pelo
+  celular, sem essa exclusão, é o caminho do pagamento em dobro. Continua no Análise de SPs.
+- **"Suspender um envio específico" não existe**: o pausar cobre (segura a fila inteira).
+- Texto que não começa por comando é conversa do grupo: silêncio.
+
+### No robô (`bradesco_servico.py`, trocado na VM às 16h04 e 16h10)
+- Pedidos novos `pausar` (cria `estado/PAUSADO`), `retomar` (apaga), `reiniciar` (grava o
+  resultado e sai com código 3). Pausado, `agendar` espera na `fila/`; os outros seguem.
+  Entre uma SP e outra o robô olha se está pausado ou se há um `pausar` na fila.
+- `status.json` ganhou `"pausado"`.
+- **"No ar" só depois de queda:** saída de propósito (código novo, reiniciar, PARAR) deixa
+  `estado/SAIDA_PLANEJADA`; a partida seguinte apaga e não manda nada. Sem ela (queda ou VM
+  reiniciada), manda "voltou ao ar". A mensagem saía a cada partida — e hoje foram muitas.
+- Originais em `legado/v3_antes_20261220_whatsapp/` (e o LEIAME) e
+  `legado/v3_antes_20261220_noar/`. LEIAME com seção nova.
+- **Testado de verdade:** `pausar` 16:06:28 → ok; `retomar` 16:07:31 → ok, `estava_pausado: true`.
+
+### Custo (conta pedida pelo CLAUDE.md)
+Por comando: 1 envio ao Dropbox + 1 consulta a cada 20 s até o resultado (o robô responde em
+~7 s parado; se estiver no meio de um lote, espera o lote). `status`: 1 leitura. Print: +1
+download. Nada de Google; agendar gasta o mesmo que o botão.
+
+### O que NÃO foi verificado
+- O lado do sistema não rodou com WhatsApp de verdade (não está publicado). Testes: 23 novos.
+- `extrato` pelo grupo: o texto do resultado é genérico (não conferi o formato exato que o
+  `extrato.py` devolve).
+- `print` pelo grupo depende de o Dropbox da VM subir o PNG antes da consulta; se não subir,
+  vai só o texto.
 
 ## 20/12/2026 (15h46 na VM) — "falha" deixa de virar falhaagendar; o robô passa a contar o que copia
 
