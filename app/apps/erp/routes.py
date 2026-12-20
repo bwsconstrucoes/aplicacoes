@@ -7213,16 +7213,43 @@ def api_relatorios_csv():
 def api_extrato():
     from app.apps.erp.core.pagamentos.conciliacao import extrato_detalhado
     try:
+        # 20/12/2026: a lista cortava em 800 linhas SEM avisar — o mais antigo
+        # sumia e parecia não existir. Agora a tela sabe o total e pede mais.
+        from sqlalchemy import func as _f, select as _sel
+        from app.apps.erp.db.models.financeiro import Extrato as _Ex
+        conta_id = request.args.get("conta_id", type=int)
+        limite = min(max(request.args.get("limite", 800, type=int), 100), 20000)
         with get_session() as s:
             linhas = extrato_detalhado(
-                s, conta_bancaria_id=request.args.get("conta_id", type=int),
-                situacao=request.args.get("situacao", "todos"))
-        return jsonify({"ok": True, "linhas": linhas})
+                s, conta_bancaria_id=conta_id,
+                situacao=request.args.get("situacao", "todos"), limite=limite)
+            q = _sel(_f.count(_Ex.id))
+            if conta_id:
+                q = q.where(_Ex.conta_bancaria_id == conta_id)
+            total = s.scalar(q) or 0
+        return jsonify({"ok": True, "linhas": linhas, "total": total, "limite": limite})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao listar extrato")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/conciliacao/<int:conciliacao_id>/desfazer", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_desfazer_conciliacao(conciliacao_id: int):
+    """Solta um pagamento da linha do extrato (20/12/2026). O pagamento
+    continua registrado; só deixa de estar casado com esta linha."""
+    from app.apps.erp.core.pagamentos.service import desfazer_conciliacao
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            desfazer_conciliacao(s, conciliacao_id, d.get("motivo", ""), _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True})
+    except (ErroValidacao, ErroPermissao) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/conciliacao/candidatos/<int:extrato_id>")

@@ -68,6 +68,7 @@
     </tr></thead><tbody id="corpo"></tbody></table>
   </div>
   <div class="vazio oculto" id="vazio"></div>
+  <div id="corte" class="oculto" style="padding:10px;text-align:center"></div>
 </div>
 </div>
 
@@ -99,6 +100,7 @@ const rotuloEstado = e => ESTADOS[e] || e;
 document.querySelectorAll(".filtro-cab").forEach(b =>
   b.addEventListener("click", () => b.closest(".filtro").classList.toggle("aberto")));
 
+let LIMITE = 800, CONTA_CARREGADA = null;
 async function carregar(){
   try {
     if (!CONTAS.length) {
@@ -114,9 +116,18 @@ async function carregar(){
       TIPOS_MOV = m.tipos; OBRAS_MOV = m.obras || [];
     }
     const conta = els("conta").value;
-    const d = await api("/erp/api/conciliacao/extrato" + (conta?`?conta_id=${conta}`:""));
+    if (conta !== CONTA_CARREGADA) { LIMITE = 800; CONTA_CARREGADA = conta; }
+    const d = await api(`/erp/api/conciliacao/extrato?limite=${LIMITE}` + (conta?`&conta_id=${conta}`:""));
     LINHAS = d.linhas;
     desenhar();
+    // a lista não corta mais em silêncio: diz quantas ficaram de fora
+    const fora = (d.total || 0) - LINHAS.length;
+    els("corte").classList.toggle("oculto", fora <= 0);
+    if (fora > 0) {
+      els("corte").innerHTML = `Mostrando as <b>${LINHAS.length}</b> linhas mais recentes de <b>${d.total}</b>.
+        <button class="btn secundario" id="btn-mais">Carregar mais ${Math.min(fora, LIMITE)}</button>`;
+      els("btn-mais").addEventListener("click", () => { LIMITE += 800; carregar(); });
+    }
     avisarNeutrasSoltas();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
@@ -210,10 +221,14 @@ function desenhar(){
       <td><span class="selo ${selo}">${rotuloEstado(x.estado)}</span></td>
       <td class="desc">${vinculo}</td>
       <td>${x.estado==="SEM_TITULO" || x.estado==="PARCIAL"
-        ? `<button class="btn secundario" data-resolver="${x.extrato_id}">Resolver</button>` : ""}</td>
+        ? `<button class="btn secundario" data-resolver="${x.extrato_id}">Resolver</button>` : ""}
+        ${(d.partes||[]).some(p => p.tipo==="PAGAMENTO")
+        ? `<button class="btn secundario" data-desfazer="${x.extrato_id}" title="Soltar o pagamento desta linha">Desfazer</button>` : ""}</td>
     </tr>`; }).join("");
   document.querySelectorAll("[data-resolver]").forEach(b =>
     b.addEventListener("click", () => resolver(+b.dataset.resolver)));
+  document.querySelectorAll("[data-desfazer]").forEach(b =>
+    b.addEventListener("click", () => desfazerLinha(+b.dataset.desfazer)));
   document.querySelectorAll("[data-sel]").forEach(cb => cb.addEventListener("change", ev => {
     const id = +ev.target.dataset.sel;
     ev.target.checked ? SEL.add(id) : SEL.delete(id);
@@ -222,6 +237,30 @@ function desenhar(){
       aviso("mensagem","Selecione exatamente duas linhas: a entrada e a saída.","erro"); }
   }));
   els("resumo").innerHTML = `<b>${l.length}</b> lançamento(s) · <b>${moeda(l.reduce((a,x)=>a+x.valor,0))}</b>`;
+}
+
+// Desfazer conciliação (20/12/2026): a função existia, a tela não tinha botão.
+// Solta o pagamento da linha; o pagamento continua registrado e a linha volta
+// a pedir resolução.
+async function desfazerLinha(extratoId){
+  const linha = LINHAS.find(l => l.extrato_id === extratoId);
+  const pgs = (linha.detalhe.partes||[]).filter(p => p.tipo === "PAGAMENTO");
+  const campos = [];
+  if (pgs.length > 1) campos.push({nome: "qual", rotulo: "Soltar qual?", tipo: "select", obrigatorio: true,
+    opcoes: [{valor: "todos", rotulo: `Todos os ${pgs.length}`}].concat(pgs.map(p => ({valor: p.conciliacao_id,
+      rotulo: `${p.titulo||""} · ${p.credor||""} · ${moeda(p.valor)}`})))});
+  campos.push({nome: "motivo", rotulo: "Motivo", obrigatorio: true});
+  const r = await perguntar({titulo: `Desfazer a conciliação de ${dataBR(linha.data)} · ${moeda(linha.valor)}`,
+    aviso: pgs.length === 1 ? `Solta ${pgs[0].titulo||"o pagamento"} desta linha. O pagamento continua registrado.`
+      : "O pagamento continua registrado; só deixa de estar casado com esta linha.",
+    campos, textoOk: "Desfazer"});
+  if (!r) return;
+  const ids = pgs.length === 1 || r.qual === "todos" ? pgs.map(p => p.conciliacao_id) : [+r.qual];
+  try {
+    for (const id of ids) await api(`/erp/api/conciliacao/${id}/desfazer`, JSONP({motivo: r.motivo}));
+    aviso("mensagem", ids.length > 1 ? `${ids.length} conciliações desfeitas.` : "Conciliação desfeita.", "ok");
+    carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
 async function resolver(extratoId){
