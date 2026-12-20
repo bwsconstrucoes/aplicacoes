@@ -149,14 +149,54 @@ def _mesmo_documento(ext: Extrato, doc: str) -> bool:
     return len(doc) == 14 and any(len(a) == 14 and a[:8] == doc[:8] for a in achados)
 
 
-def _custo(pg: Pagamento, ext: Extrato, credor: str, doc: str = "") -> Optional[Decimal]:
+# ⚑ 21/12/2026 — O SISTEMA APRENDE O NOME QUE O BANCO USA. Pergunta do dono:
+# "à medida que a gente fosse validando vários dessa forma, ele poderia
+# aprender, não?" Pode, e sem tabela nova: cada conciliação que uma PESSOA fez
+# (método não automático) já diz "este nome no banco é deste credor". Na
+# próxima rodada, o mesmo nome no banco conta como o mesmo credor. Desfazer a
+# conciliação desfaz o aprendizado junto — ele mora nos pares, não à parte.
+_RUIDO_NOME = re.compile(r"^(?:(?:DEB|CRED|CX\d*|PIX|TED|DOC)\s+)+")
+
+
+def _chave_nome(nome: Optional[str]) -> str:
+    t = _normalizar(re.sub(r"[\d./-]+", " ", nome or ""))
+    t = _RUIDO_NOME.sub("", t).strip()
+    return t if len(t) >= 4 else ""
+
+
+def apelidos_aprendidos(s: Session, fornecedor_ids) -> dict[int, set[str]]:
+    """{fornecedor_id: nomes do banco que alguém já conciliou com ele à mão}."""
+    from sqlalchemy import text
+    ids = sorted({int(f) for f in fornecedor_ids if f})
+    if not ids:
+        return {}
+    saida: dict[int, set[str]] = {}
+    for nome, fid in s.execute(text("""
+            SELECT DISTINCT e.nome_contraparte, t.fornecedor_id
+              FROM conciliacoes c
+              JOIN extratos e ON e.id = c.extrato_id
+              JOIN pagamentos pg ON pg.id = c.pagamento_id
+              JOIN parcelas pa ON pa.id = pg.parcela_id
+              JOIN titulos t ON t.id = pa.titulo_id
+             WHERE c.desfeita_em IS NULL AND c.metodo = 'MANUAL'
+               AND e.nome_contraparte IS NOT NULL AND t.fornecedor_id = ANY(:f)
+             LIMIT 20000"""), {"f": ids}).all():
+        k = _chave_nome(nome)
+        if k:
+            saida.setdefault(int(fid), set()).add(k)
+    return saida
+
+
+def _custo(pg: Pagamento, ext: Extrato, credor: str, doc: str = "",
+           conhecidos: frozenset | set = frozenset()) -> Optional[Decimal]:
     """Custo do par (quanto menor, melhor). None = par impossível."""
     if abs(Decimal(ext.valor) - _assinado(pg)) > Decimal("0.01"):
         return None
     dias = abs((ext.data_lancamento - pg.data_pagamento).days)
     if dias > JANELA_DIAS:
         return None
-    if doc and _mesmo_documento(ext, doc):
+    if (doc and _mesmo_documento(ext, doc)) or \
+            (conhecidos and _chave_nome(ext.nome_contraparte) in conhecidos):
         return Decimal(dias) * Decimal("0.10")      # mesmo credor, sem penalidade de nome
     sim = _semelhanca_nome(ext.nome_contraparte, credor)
     # custo = distância de data + penalidade por nome divergente
@@ -172,7 +212,8 @@ def _confianca(custo: Decimal) -> Decimal:
 
 def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
                     credores: dict[int, str],
-                    docs: Optional[dict[int, str]] = None) -> tuple[list[tuple], bool]:
+                    docs: Optional[dict[int, str]] = None,
+                    apelidos: Optional[dict[int, set]] = None) -> tuple[list[tuple], bool]:
     """Encontra a atribuição de custo mínimo entre pagamentos e extratos de
     mesmo valor. Devolve (pares, ambiguo)."""
     n, m = len(pagamentos), len(extratos)
@@ -182,7 +223,8 @@ def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
     custos: dict[tuple[int, int], Decimal] = {}
     for i, pg in enumerate(pagamentos):
         for j, ex in enumerate(extratos):
-            c = _custo(pg, ex, credores.get(pg.id, ""), (docs or {}).get(pg.id, ""))
+            c = _custo(pg, ex, credores.get(pg.id, ""), (docs or {}).get(pg.id, ""),
+                       (apelidos or {}).get(pg.id, frozenset()))
             if c is not None:
                 custos[(i, j)] = c
     if not custos:
@@ -248,7 +290,8 @@ def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
 
 
 def _sugerir(pagamentos: list, extratos: list, credores: dict[int, str],
-             docs: Optional[dict[int, str]] = None) -> dict[str, int]:
+             docs: Optional[dict[int, str]] = None,
+             apelidos: Optional[dict[int, set]] = None) -> dict[str, int]:
     """Palpite para o cartão de dúvida: cada linha com o pagamento de menor
     custo ainda livre, as linhas mais certas primeiro. É só a sugestão que
     vem marcada na tela — quem concilia é a pessoa. {extrato_id: pagamento_id}"""
@@ -258,10 +301,11 @@ def _sugerir(pagamentos: list, extratos: list, credores: dict[int, str],
     for pg in pagamentos:
         for ex in extratos:
             doc = (docs or {}).get(pg.id, "")
-            if not _mesmo_documento(ex, doc) and \
-                    _semelhanca_nome(ex.nome_contraparte, credores.get(pg.id, "")) < 0.6:
+            conhecidos = (apelidos or {}).get(pg.id, frozenset())
+            if not _mesmo_documento(ex, doc) and _chave_nome(ex.nome_contraparte) not in conhecidos \
+                    and _semelhanca_nome(ex.nome_contraparte, credores.get(pg.id, "")) < 0.6:
                 continue
-            c = _custo(pg, ex, credores.get(pg.id, ""), doc)
+            c = _custo(pg, ex, credores.get(pg.id, ""), doc, conhecidos)
             if c is not None:
                 pares.append((c, ex.id, pg.id))
     pares.sort()
@@ -425,6 +469,8 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
                        if p.parcela.titulo.fornecedor else "") for p in pagamentos}
     docs = {p.id: (p.parcela.titulo.fornecedor.cnpj_cpf or "")
             for p in pagamentos if p.parcela.titulo.fornecedor}
+    _aprendidos = apelidos_aprendidos(s, {p.parcela.titulo.fornecedor_id for p in pagamentos})
+    apelidos = {p.id: _aprendidos.get(p.parcela.titulo.fornecedor_id, set()) for p in pagamentos}
     juros = _juros_das_baixas(s, pagamentos)
 
     # 1. Um para um: agrupa por (conta, valor com sinal)
@@ -456,13 +502,13 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
     for (conta, valor), g in grupos.items():
         if not g["pg"] or not g["ex"]:
             continue
-        pares, ambiguo = _resolver_grupo(g["pg"], g["ex"], credores, docs)
+        pares, ambiguo = _resolver_grupo(g["pg"], g["ex"], credores, docs, apelidos)
         if ambiguo:
             ambiguos.append({
                 "valor": abs(float(valor)), "conta_bancaria_id": conta,
                 "pagamentos": [_pg_json(p) for p in g["pg"]],
                 "extratos": [_ex_json(e) for e in g["ex"]],
-                "sugestao": _sugerir(g["pg"], g["ex"], credores, docs),
+                "sugestao": _sugerir(g["pg"], g["ex"], credores, docs, apelidos),
                 "motivo": "mesmo valor e datas equivalentes — o nome no extrato não "
                           "distingue os pagamentos"})
             em_duvida.update(e.id for e in g["ex"])

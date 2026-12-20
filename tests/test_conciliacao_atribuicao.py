@@ -263,3 +263,17 @@ def test_cnpj_no_historico_casa_razao_social_com_nome_fantasia():
     assert outro == sem_doc
     pares, ambiguo = C._resolver_grupo([pg], [ex], {1: "POSTO TVC"}, {1: "32215442000141"})
     assert not ambiguo and len(pares) == 1
+
+
+def test_nome_aprendido_do_banco_conta_como_o_mesmo_credor():
+    """Pergunta do dono (21/12/2026): conciliado à mão uma vez 'CEF MATRIZ'
+    com a SP da 'CAIXA ECONOMICA FEDERAL', na próxima o sistema já sabe."""
+    from datetime import timedelta
+    d = date.today() - timedelta(days=2)
+    pg = novo_pagamento(1, valor="3302.09", data=d)
+    ex = novo_extrato(1, valor="-3302.09", data=d, nome="DEB 00360305000104 CEF MATRIZ")
+
+    assert C._chave_nome("DEB 00360305000104 CEF MATRIZ") == "CEF MATRIZ"
+    sem = C._custo(pg, ex, "CAIXA ECONOMICA FEDERAL")
+    com = C._custo(pg, ex, "CAIXA ECONOMICA FEDERAL", conhecidos={"CEF MATRIZ"})
+    assert C._confianca(com) >= C.CONFIANCA_AUTO > C._confianca(sem)

@@ -57,6 +57,16 @@ que eram óbvias ("RIO DOCE COMBUSTIVEIS" × SP do "POSTO TVC", "CEF MATRIZ" × 
 4. A caixinha das linhas "Sem título" (que só serve para o par que se anula) ganhou explicação
    ao passar o mouse e um aviso ao marcar a primeira.
 
+5. **O sistema aprende o nome que o banco usa** (pergunta dele: "à medida que a gente fosse
+   validando, ele poderia aprender?"). Sem tabela nova: toda conciliação feita À MÃO (método
+   MANUAL) ensina "este nome no banco é deste credor" (sem os números e sem DEB/CRED/PIX na
+   frente). Na rodada seguinte, o mesmo nome conta como o mesmo credor. Desfazer a conciliação
+   desfaz o aprendizado. Uma consulta a mais por rodada. Não aprende das automáticas (para não
+   reforçar erro) nem das agrupadas/divididas (uma linha para vários credores ensinaria errado).
+   ⚠️ Observado no teste, comportamento antigo: valor igual, MESMO DIA e candidato único concilia
+   sozinho mesmo com nome nada a ver (confiança ~75%). Na prática acerta quase sempre; se o dono
+   quiser mais rigor, é subir o `CONFIANCA_AUTO` (0,70).
+
 **Pagamento de fim de semana** (SP baixada 19/12 sábado, banco 21/12): a janela de casamento é
 de 5 dias, não atrapalha. Aquele par caiu na dúvida pelo nome (o banco diz LC ENGENHARIA, a SP
 é da BWS MATRIZ), não pela data. Linha com data futura no OFX = agendamento que o banco já

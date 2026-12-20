@@ -286,3 +286,34 @@ def test_confirmar_na_tela_lanca_a_diferenca_como_juros_e_recusa_diferenca_absur
                                       usuario=c["eu"])
     assert b["valor"] == 500.0 and b["juros"] == 12.0 and "Juros" in b["aviso_juros"]
     assert s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one().valor == Decimal("12.00")
+
+
+def test_conciliacao_a_mao_ensina_o_nome_do_banco(c):
+    """21/12/2026 (o banco lançou 3 dias depois da baixa: nome estranho e data
+    longe somam dúvida). Conciliado à mão 'OUTRO NOME DO BANCO' com a SP da CASA DO
+    CONSTRUTOR, a próxima linha com esse nome concilia sozinha."""
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("A900", "321.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    e1 = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=3), valor=Decimal("-321.00"),
+                 historico="PIX_DEB LOJAO DO BAIRRO", nome_contraparte="DEB LOJAO DO BAIRRO",
+                 hash_linha="apr-1")
+    s.add(e1)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["conciliados"] == 0, "nome desconhecido: vai para a pessoa"
+    C.conciliar_manual(s, pg.id, e1.id, c["eu"])
+    assert C.apelidos_aprendidos(s, [_t.fornecedor_id]) == {_t.fornecedor_id: {"LOJAO DO BAIRRO"}}
+
+    _t2, p2 = c["titulo"]("A901", "654.00")
+    svc_pag.registrar_pagamento(s, parcela_id=p2.id, conta_bancaria_id=c["brad"].id,
+                                data_pagamento=hoje(), usuario=c["eu"])
+    s.add(Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=3), valor=Decimal("-654.00"),
+                  historico="PIX_DEB LOJAO DO BAIRRO", nome_contraparte="DEB 123 LOJAO DO BAIRRO",
+                  hash_linha="apr-2"))
+    s.flush()
+    r2 = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r2["conciliados"] == 1 and not r2["ambiguos"]
