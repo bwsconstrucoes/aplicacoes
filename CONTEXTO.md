@@ -813,6 +813,14 @@ publicação depois disso (BaixaBradesco, 19/12 ~19h) — não dava para conferi
 5.3.1 assina; 5.5.1 recusa, com qualquer versão da `cryptography`. Descoberto pelo chat ERP · Financeiro
 ao ir publicar. **Lição:** biblioteca que assina ou transmite documento fiscal não fica sem versão.
 
+**20/12/2026 — área nova: Robô Bradesco V3.** Pedido do dono, para tratar num chat só o
+robô que agenda pagamentos no Bradesco pela VM e o botão **Agendar Banco** do Análise de
+SPs. O código do robô mora no **Dropbox** (é de lá que a VM roda), não neste repositório;
+a memória fica em `app/apps/robo_bradesco/` (`README.md`, `HISTORICO.md`). O lado do
+sistema é `app/apps/analisesps/agendar_banco.py`, que passa a ser desta área. Linha nova
+na tabela de áreas do `CLAUDE.md` e na mensagem de abertura. Chats na nuvem não alcançam o
+Chrome da VM (a extensão só está no chat do Claude desktop do dono).
+
 **18/12/2026 — o conector entrou no ar e foi LIGADO.** A chave
 (`CONECTOR_SECRET`) foi criada no Render pelo dono e o conector personalizado foi
 adicionado no Claude dele, apontando para

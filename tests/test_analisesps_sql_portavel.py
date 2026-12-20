@@ -579,6 +579,10 @@ def test_tudo_que_o_modulo_importa_esta_no_requirements():
         # comprido do número da SP. Já estava no requirements (o leitor de
         # documentos usa), então nada novo entrou.
         "pdfplumber": "pdfplumber",
+        # O "Agendar Banco" (20/12/2026) põe o pedido na pasta do robô do
+        # Bradesco pelo MESMO cliente do Dropbox da baixa de comprovantes. Já
+        # estava no requirements (o BaixaBradesco usa).
+        "dropbox": "dropbox",
         # O relatório completo do lote (15/11/2026) embute os anexos com o
         # PyMuPDF, que já estava no requirements (pdf_processor, email_financeiro).
         "fitz": "pymupdf",

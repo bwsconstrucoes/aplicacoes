@@ -12360,6 +12360,77 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 20/12/2026 — "Agendar Banco": o pedido direto ao Robô Bradesco v3
+
+⚑ **Desde 20/12/2026 o Agendar Banco é da área "Robô Bradesco V3"** (`app/apps/robo_bradesco/`,
+pedido do dono). `agendar_banco.py` e a integração com o robô se tratam lá; o resto do
+Análise de SPs continua aqui.
+
+O dono: *"eu tenho um robô python que faz a leitura da planilha e agenda no banco (…)
+ele utiliza o Agendar como parâmetro. Eu criei uma nova versão do robô. Vou manter as
+duas versões. Só que a V3 o robô recebe as informações e já executa de imediato (…)
+quero criar um novo botão chamado Agendar Banco."* Mandou o FLUXOGRAMA.html do robô
+(pasta `Dropbox\MARCELO\MARCELO\Python\BWS\Bradesco_Pgt_VM`, lida pelo conector) e o
+filtro da aba SPsAgendar, de onde o robô ANTIGO lê:
+`J in (Pix | BeeVale com "Beevale" em Y | Boleto sem "INVALIDO" em AI | Transferência
+Bancária) and O = 'Pagar' and AB in (agendar, Agendar, falhaagendar) and AH = 'Sim'`.
+
+- **Botão "Agendar Banco"** na barra (Solicitações/Lote) e na ficha, ao lado do
+  "Agendar" (que continua: é o do robô antigo). Rota `/api/agendar-banco`, só operador.
+  Regra em `agendar_banco.py`.
+- **As travas**: as do Agendar (validação "Sim", chave "Atualizar Chave", sem obra) +
+  as do filtro da SPsAgendar: Status Pgt = "Pagar"; não está Agendado/Agendando/
+  verificar; **não está "Agendar"** (está na fila do robô antigo — mandar ao novo
+  pagaria em dobro); forma que o robô paga; BeeVale exige "Beevale" em Y; boleto com
+  código de 44/47/48 dígitos (convênio = começa com 8); Pix com chave RECONHECIDA
+  (e-mail, CPF, CNPJ, telefone, aleatória, copia e cola — mesmas regras do QR; texto
+  que não for claramente uma chave não vai). Cada SP presa volta com o motivo.
+- **A ordem**: (1) coluna AB = **"Agendando"** na planilha, NA HORA (não pela fila de
+  escrita — atrasada, ela apagaria o resultado do robô), e no banco daqui; isso tira a
+  SP do filtro do robô antigo. Pendente da fila para a AB dessas SPs sai. Se a planilha
+  recusar, nada vai. (2) o pedido JSON na pasta `fila/` do robô no Dropbox (o mesmo
+  cliente do Dropbox da baixa de comprovantes — é a mesma conta, conferido), com
+  `"origem": "planilha"`, a `linha_planilha` de cada SP (achada pela coluna A, como a
+  fila faz), conta de débito (coluna U), empresa "consorcio" para IFPESANTACRUZ e
+  **`solicitante` = quem apertou** (pedido dele). Se o Dropbox recusar, a AB volta.
+  O robô grava Agendado / verificar / falhaagendar na AB; a sincronização traz.
+- **"Agendando"** aparece nas telas (status e filtro). SP "Agendando" não aceita o
+  "Agendar" antigo nem o "Agendado" à mão (409); "Desagendar"/"Falha Agendar" passam
+  (saída manual se o robô não responder).
+- **Desagendar avisa o robô** (pedido `liberar`) para as SPs que passaram pelo Agendar
+  Banco — senão o robô as devolveria "ignorado" para sempre. O aviso do Desagendar
+  agora manda excluir o pagamento no banco antes.
+- **Transferência bancária ficou de fora**: o formato de agência/conta na coluna Y não
+  é conhecido daqui. Vai pelo "Agendar" antigo. ⚠️ Perguntar o formato ao dono.
+- Custo por clique: 2 idas ao Google (coluna A + gravação da AB) e 1 ao Dropbox.
+- **Trava da conta 92945** (o dono, mesmo dia: *"se a conta for 92945-9"*): não vai ao robô.
+  Vale pelo número, com qualquer dígito (no OMIE ela aparece como 92945-8).
+- **`ab_anterior` em cada pagamento**: o que a AB tinha antes do "Agendando". O dono: *"Se
+  há uma falha antes de começar, acho que bastaria avisar. Não haverá mudança de status,
+  continuará como Pagar. Não tem sentido pôr em falha."* O robô devolve esse valor.
+- **O ROBÔ V3 FOI ALTERADO (20/12/2026, com o "pode atualizar tudo" dele)**, direto na pasta
+  do Dropbox. Os originais estão em `Bradesco_Pgt_VM/legado/v3_antes_20261220/`:
+  - `pedidos.py`: lê o `ab_anterior`; `ja_registrado_por(sp, pedido)`.
+  - `planilha.py`: `gravar_texto()` (escreve qualquer texto na AB, inclusive vazio).
+  - `retorno.py`: `nao_iniciado` → AB volta ao `ab_anterior` (antes: falhaagendar);
+    `ignorado` → regrava Agendado/verificar (antes: não gravava, ficava "Agendando");
+    `devolver_pedido()` e `marcar_verificar()`.
+  - `bradesco_servico.py`: pedido que não começa (login não gravado, JSON inválido) → só
+    avisa no WhatsApp e devolve as AB; `ignorado` passa pelo retorno; interrompido e erro
+    no meio → "verificar" nas SPs sem resultado daquele pedido; cabeçalho corrigido.
+  - `LEIAME.md`: tabela "O que vai para a coluna AB" e o Agendar Banco.
+  - `FLUXOGRAMA.html` NÃO foi trocado (40 KB — a versão atualizada foi entregue ao dono
+    para ele substituir).
+  - Conferido aqui: compila, e a lógica nova rodou com planilha dublada. **Não rodou na VM.**
+- **Ficou como o original de propósito**: `falha`, `pix_fora` e `invalido` continuam
+  `falhaagendar` (houve tentativa ou o dado está errado).
+- **Publicado em 20/12/2026** (sem migração), junto com a área nova Robô Bradesco V3. Suíte com
+  banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e `neonize`).
+- Testes: `tests/test_analisesps_agendar_banco.py` (chave, cada trava, a ordem com banco
+  de verdade, Dropbox e planilha recusando, Agendando × Agendar, Desagendar → liberar).
+- **Não verificado**: o envio real ao Dropbox de produção (credencial no Render) e o
+  robô pegando o pedido. O primeiro clique de verdade confirma.
+
 #### 19/12/2026 — "Limpar Pgto" tira o link do comprovante e a data de pagamento
 
 ⚑ **Atualização do mesmo dia:** depois de ler a resposta abaixo, ele decidiu:
