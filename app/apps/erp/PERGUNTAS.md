@@ -661,6 +661,54 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 
 ### Conciliação e banco
 
+**Comprovante solto no título e baixa parcial (20/12/2026):**
+
+- Quais títulos foram pagos em parte, e quanto ainda falta de cada um?
+  (título "pago em parte" com parcela em aberto nascida de baixa parcial — a
+  trilha guarda BAIXA_PARCIAL com o pago e o que restou)
+- Quais baixas foram feitas apesar de um aviso (favorecido ou CNPJ diferente
+  do credor)? ⚠️ ainda NÃO: o "conferi os avisos" não fica guardado por aviso;
+  falta registrar quais avisos a pessoa aceitou.
+- Quanto pagamos de juros por atraso este mês, e em quais títulos?
+  ("este mês" = data do pagamento; juros são movimentações JUROS_ATRASO)
+
+**Juros, "Por quê?" e o nome que o banco usa (21/12/2026):**
+
+- Quantas baixas conciliaram com juros, e quanto de juros a conciliação
+  lançou sozinha? (conciliações com método AUTOMATICA_JUROS; os juros são
+  JUROS_ATRASO ligados à mesma linha do banco — ⚠️ juros também nascem pelo
+  comprovante do título; para "quanto pagamos de juros" some os dois)
+- Por que esta SP está baixada e não aparece no banco? (o "Por quê?" da
+  baixa: linha em outra conta, fora da janela, valor com juros, extrato com
+  buraco, baixa em dobro)
+- Quais baixas vieram do OMIE sem os juros que o banco debitou? ⚠️ ainda
+  NÃO como lista: só baixa a baixa, pelo "Por quê?".
+- Que nomes o banco usa para este credor? (aprendido das conciliações À MÃO;
+  as automáticas não ensinam)
+
+**Complemento pelo Pipefy (21/12/2026):**
+
+- O que o Pipefy completou neste título, e quando? (trilha do título:
+  COMPLETADO_PELO_PIPEFY; tabela `pipefy_complemento`)
+- Quantos títulos ainda não foram lidos no Pipefy? (ref_pipefy preenchido e
+  sem linha em `pipefy_complemento`)
+- Quais baixas continuam sem comprovante mesmo depois do Pipefy? (pagamento
+  sem comprovante e título já lido 10 vezes)
+- Quanto de juros veio do Pipefy? ⚠️ "juros" aqui = JUROS_ATRASO lançados
+  pelo complemento (evento com "juros"); some com os da conciliação e do
+  comprovante para o total.
+
+**Devoluções e o extrato de cada arquivo (20/12/2026):**
+
+- Quais devoluções de Pix entraram e ainda não foram ligadas a pagamento
+  nenhum? (linhas de entrada "Sem título" classificadas como devolução)
+- Esta devolução é de qual pagamento? (mesmo CPF/CNPJ no histórico da saída e
+  da volta, mesmo valor, até 120 dias antes — é SUGESTÃO, não certeza)
+- Quanto voltou de pagamentos este ano, e de quais títulos? (conta 9.1.04 —
+  fora da DRE)
+- Do extrato de dezembro, quantas linhas ainda falta olhar? ⚠️ "do extrato
+  de dezembro" = linhas DAQUELE arquivo, não da conta inteira.
+
 - Quantos títulos ainda não estão conciliados? Quanto somam?
 - Quais lançamentos do extrato não têm título correspondente?
 - Qual o saldo de cada conta bancária?
@@ -701,6 +749,12 @@ Conciliação › "Banco × ERP, lado a lado"):
 - Esse Pix pagou quais títulos? Quanto foi de juros em cada um?
   📌 Juros de pagamento agrupado são rateados pelo valor de cada título e
   lançados como JUROS_ATRASO ligados à linha do extrato.
+- Quanto entrou "não contabilizado" e ainda não saiu?
+  📌 É o saldo da conta 9.1.02 "Entradas e saídas não contabilizadas" (até
+  20/12/2026 o tipo se chamava "Recebimento indevido"). Fica fora da DRE e não
+  tem obra.
+- A DRE inclui tarifa, rendimento e juros? Sim, desde 20/12/2026 (antes só
+  somava título e esses ficavam de fora).
 - ❌ **Ainda não responde:** "quanto pagamos de juros por atraso, por credor"
   só soma direito o que entrou pelo ERP; o que veio do OMIE não traz juros
   separados.

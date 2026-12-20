@@ -37,6 +37,262 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — no ramo
+
+Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
+anexo que não tenha vindo, comprovante, descrição se não tiver completa, número de nota (…)
+para ficar tudo 100% (…) em lote."* Módulo `core/titulos/complemento_pipefy.py`.
+
+- **O que completa, só se faltar:** descrição (quando a do ERP está vazia, é a genérica
+  "… (OMIE)" ou é um pedaço da do card — corrigida à mão fica), número da nota (acrescenta à
+  lista), anexos e comprovante que ainda não vieram (o comprovante vai para a baixa que não
+  tinha), e **juros**: "Total em acréscimos" do card, ou "Valor total pago" − baixas,
+  descontado o que o ERP já explica (tarifa da sincronia do OMIE, juros já lançados) → uma
+  movimentação JUROS_ATRASO ligada ao comprovante. É isso que faz a conciliação casar a linha
+  única do banco (parcela + juros) sozinha.
+- **Juros só com comprovante e com o título quitado.** Sem comprovante, a conciliação não acha
+  os juros pela baixa e lançaria de novo (4ª passada); espera a rodada seguinte. Baixa já
+  conciliada sem juros, ou juros acima de 50% das baixas: aviso, não lança.
+- **Quando roda:** no fim de toda rodada da sincronia do OMIE (a das 6h40 e o botão), até 100
+  títulos por vez; e o botão "↻ Completar pelo Pipefy" na ficha do título (um card).
+- **Quem entra:** título com card nunca lido; título que ganhou baixa depois da última leitura;
+  baixa sem comprovante, relida uma vez por dia por até 10 dias.
+- **Custo:** cards em lotes de 25 por chamada (100 títulos = 4 chamadas). Cada arquivo que falta
+  é uma ida (Pipefy/Dropbox/Drive); o já trazido fica anotado pelo caminho (o link do Pipefy
+  muda de assinatura a cada leitura) e não é baixado de novo.
+- **A sincronia do OMIE não desfaz a descrição do Pipefy** (ela regravava a cada mudança lá).
+- Sem token ou com o Pipefy fora, nada é marcado como lido — volta na rodada seguinte.
+- ⚠️ **Não verificado contra o Pipefy de verdade** (esta máquina não alcança o Pipefy). O campo
+  "Total em acréscimos" é achado pelo RÓTULO (qualquer campo com "acresc" no nome): o
+  identificador dele não está escrito em lugar nenhum do repositório. Primeiro teste real: o
+  botão da ficha numa SP paga com juros.
+- Tabela `pipefy_complemento` (migração 155), e não coluna em `titulos`, para o ERP não cair
+  entre a publicação e o botão do banco. Sem a migração, o complemento só não roda.
+
+### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
+
+Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por
+valor, botão "abrir título" em cada uma, nada de marcar/desmarcar todos) e várias dúvidas 1×1
+que eram óbvias ("RIO DOCE COMBUSTIVEIS" × SP do "POSTO TVC", "CEF MATRIZ" × "CAIXA").
+
+1. **O CNPJ do histórico do banco casa com o do cadastro do credor** (inteiro, ou a raiz de 8
+   dígitos — matriz × filial). Casando, o nome divergente deixa de pesar: esses pares conciliam
+   sozinhos (`_mesmo_documento`, `_custo(..., doc)`). Teste `test_cnpj_no_historico_*`.
+2. **"Precisa da sua decisão" virou UMA tabela**: caixinha · data · valor · linha do banco · SP
+   (o número abre a ficha por cima, sem botão) · credor · baixa · "Conciliar" por linha. No alto:
+   Marcar todos, Desmarcar todos, contador e "Conciliar os marcados". Valor com várias SPs vira
+   uma escolha na própria linha. "Marcar todos" só marca linha que tem SP escolhida.
+3. **"Sem título" agora diz se existe SP do mesmo valor**: em aberto (falta a baixa) ou baixada
+   e não conciliada (inclusive por outra conta), com o mesmo CNPJ primeiro. Duas consultas por
+   carga da lista. Resposta à pergunta dele: "sem título" = nenhuma BAIXA ligada à linha; não
+   quer dizer que a SP não existe.
+4. A caixinha das linhas "Sem título" (que só serve para o par que se anula) ganhou explicação
+   ao passar o mouse e um aviso ao marcar a primeira.
+
+5. **O sistema aprende o nome que o banco usa** (pergunta dele: "à medida que a gente fosse
+   validando, ele poderia aprender?"). Sem tabela nova: toda conciliação feita À MÃO (método
+   MANUAL) ensina "este nome no banco é deste credor" (sem os números e sem DEB/CRED/PIX na
+   frente). Na rodada seguinte, o mesmo nome conta como o mesmo credor. Desfazer a conciliação
+   desfaz o aprendizado. Uma consulta a mais por rodada. Não aprende das automáticas (para não
+   reforçar erro) nem das agrupadas/divididas (uma linha para vários credores ensinaria errado).
+   ⚠️ Observado no teste, comportamento antigo: valor igual, MESMO DIA e candidato único concilia
+   sozinho mesmo com nome nada a ver (confiança ~75%). Na prática acerta quase sempre; se o dono
+   quiser mais rigor, é subir o `CONFIANCA_AUTO` (0,70).
+
+6. **Juros: linha do banco MAIOR que a baixa** (ele: "não conciliou por conta de diferença nos
+   juros. E agora?"). A causa está na sincronia do OMIE: ela traz a baixa pelo valor da parcela
+   e só entende sobra de até R$ 50 como tarifa — juros de boleto atrasado não vêm. Agora:
+   - **sozinho** (4ª passada da conciliação): saída do banco maior que a baixa, até **10%** a
+     mais, mesma conta, até 5 dias, mesmo credor (nome, CNPJ ou nome aprendido) e par ÚNICO →
+     concilia e lança a diferença como movimentação "Juros e multa por atraso" (JUROS_ATRASO),
+     na obra do maior rateio do título, ligada à mesma linha do banco. Método AUTOMATICA_JUROS.
+   - **à mão**: no Resolver, marcar UMA baixa menor que a saída pergunta "Conciliar com juros";
+     e no botão "Por quê?" (abaixo) há o botão "Conciliar com juros de R$ X".
+   - A régua de 10% é decisão a confirmar com ele (`JUROS_AUTOMATICO`).
+7. **"Por quê?" em cada baixa sem par no banco** (ele: "baixada no ERP e não visto no banco…
+   tem inclusive o comprovante… e não existe"). Abre um diagnóstico: linha de mesmo valor na
+   mesma conta (até 60 dias — fora da janela de 5?), em OUTRA conta (baixa na conta errada?),
+   valor perto (até 10% para menos/mais e até 50% para mais = juros), extrato que não cobre o
+   dia ou tem buraco, baixa em dobro no mesmo título, de onde a baixa veio (OMIE, robô, ERP) e
+   o que o comprovante lido diz (data/valor diferentes). Com botões para conciliar ali mesmo.
+   Umas 6 consultas por clique, nada por carga da tela.
+
+**Pagamento de fim de semana** (SP baixada 19/12 sábado, banco 21/12): a janela de casamento é
+de 5 dias, não atrapalha. Aquele par caiu na dúvida pelo nome (o banco diz LC ENGENHARIA, a SP
+é da BWS MATRIZ), não pela data. Linha com data futura no OFX = agendamento que o banco já
+mostra; se o agendamento for cancelado, a linha some do próximo extrato mas fica no ERP.
+
+
+### 20/12/2026 (madrugada) — CONCILIAÇÃO: DÚVIDAS, NÚMEROS DO ARQUIVO, DEVOLUÇÃO E FICHA DO TÍTULO — no ramo, sem migração
+
+Cinco coisas que o dono viu olhando a conciliação com o extrato da Sicredi LC (jan a dez):
+
+1. **Grupo de 7 SPs × 7 linhas de R$ 1.146,18 caindo em "Precisa da sua decisão"** com os
+   nomes batendo um a um. A causa estava numa regra de desempate: quando havia empate
+   entre atribuições, ela olhava o GRUPO inteiro, e bastava o grupo ter dois credores
+   diferentes para tudo virar dúvida — mesmo quando o empate era só a troca entre dois
+   homônimos (os dois CRISTIANO). Agora a pergunta é a certa: as atribuições empatadas
+   mandam alguma linha para OUTRO credor? Se não, concilia sozinho
+   (`_resolver_grupo`, testes `test_dois_homonimos_*` e `test_homonimos_nao_escondem_*`).
+   O nome no histórico (PIX_DEB 0956… NOME) JÁ era lido — a hipótese de que não era
+   lido foi conferida e descartada.
+2. **O cartão de dúvida virou lista de pares**: cada linha do banco com data e valor, a
+   SP sugerida já escolhida (só quando o nome da linha aponta para ela — sem nome não há
+   palpite, de propósito), a baixa e o valor da SP, e um botão "Conciliar os pares
+   marcados". Ele sugeriu arrastar setas; a lista com a sugestão marcada faz o mesmo em
+   um clique e funciona no celular. Se ele quiser as setas, é troca de tela, não de regra.
+3. **Tabela do extrato importado: "novos 256, conciliados 254, para olhar 194"** — as duas
+   últimas colunas contavam a CONTA inteira (a conciliação roda na conta toda, e "para
+   olhar" acumulava todos os meses). Agora contam só as linhas DO ARQUIVO, e fecham:
+   conciliados + tarifas + para olhar = linhas do arquivo. O que a rodada conciliou de
+   meses anteriores aparece à parte ("+N de outros meses").
+4. **Devolução de Pix** ("DEVOLUCAO PIX-PIX_CRED <CNPJ> …"): o Resolver da linha procura a
+   saída que ela desfaz — mesmo CNPJ no histórico (o banco repete), mesmo valor, até 120
+   dias antes. Se a saída pagou um título: botão "Devolução no título", que usa o
+   "Pagamento devolvido" que já existia (13/12, conta 9.1.04, fora da DRE) e já liga a
+   entrada à linha do banco. Se não tinha título: "Par que se anula" (o par neutro que já
+   existia). Título vindo do OMIE continua com a regra de antes: devolver no OMIE.
+   **Só sugere — não casa sozinho**, porque mexe no custo da obra.
+5. **Clicar na SP abria a tela de Solicitações**: agora abre a ficha do título POR CIMA da
+   conciliação (mesmo jeito da ficha da obra: a própria tela de Solicitações em modo
+   embutido, sem carregar a lista). Na linha conciliada: 🧾 abre o comprovante, 📎 diz
+   quantos anexos o título tem e abre a ficha. Vale para qualquer tela que use
+   `data-abrir-titulo` (está no `erp_base.html`). Custo: uma consulta de contagem de
+   anexos por página do extrato.
+
+**Perguntas abertas ao dono (não mexidas):**
+- As entradas grandes "TED … PMCSA PAG FORN" (R$ 679.884,04, R$ 471.952,97 em 08/2026)
+  estão no OMIE como **Estorno de Pagamento**, e entraram assim no ERP. PMCSA PAG FORN é
+  a Prefeitura do Cabo pagando fornecedor — parece RECEITA (medição), não estorno. Ele
+  mesmo achou estranho. Precisa dizer o que eram antes de reclassificar.
+- A movimentação de R$ 10.022,14 da Sicredi LC para a BWS (PIX_DEB 00079526000109 BWS
+  CONSTRUCOES) veio do OMIE como Transferência. Entre empresas do grupo (LC → BWS), é
+  transferência mesmo — mas se ele trata como empréstimo/aporte, o tipo muda.
+
+
+### 20/12/2026 (noite) — SÓ 5 OBRAS NO FINANCEIRO DO ERP (MIGRAÇÃO 154) — no ramo
+
+Ele: *"vou iniciar a utilização com 5 obras (…) na parte de fazer lançamentos, escolher a obra, a gente
+poder manusear somente essas 5 obras. As outras obras não estariam disponíveis. Embora tenha a obra
+cadastrada."* E sobre onde: *"lá na parte de administração, configurações do sistema."*
+
+Feito: Administração › Configurações › Obras › "Obras no financeiro do ERP" (marcar exige `configurar`).
+Tabela própria `obras_no_financeiro` (migração 154), lida por SQL com conferência de existência — coluna
+nova em `obras` derrubaria o ERP antes do botão. **Lista vazia = todas liberadas** (nada muda até marcar).
+Vale para: o Lançar (a lista de obras e a gravação), o portal da obra (mesma gravação), as movimentações
+(lista e gravação) e o seletor de obra das tarifas na conciliação. NÃO vale (pendente de decisão dele):
+título que nasce sozinho em outra área — folha/DP, medição de empreita, locação — e a sincronia do OMIE.
+
+### 20/12/2026 (noite) — DIFERENÇA DE VALOR: AJUSTAR O TÍTULO, E A BAIXA AUTOMÁTICA PELO NÚMERO
+
+Decisões dele: *"desconto não necessariamente tem que ser desconto (…) a gente altera o valor do título
+(…) não queria que entrasse na DRE (…) fica registrado lá no histórico (…) quem vai fazer isso é o
+financeiro. Então não precisa dessa trava e aval."* E: *"vem um comprovante que o valor não bateu
+integralmente com o título e ele baixou parcial porque casou a informação do título (…) e quando a
+diferença é pequena, o sistema automaticamente já entende como juros e lança."*
+
+Feito: (1) no comprovante solto no título, a opção "Ajustar o valor do título" (para mais ou menos): o
+título passa a valer o que foi pago, o rateio acompanha na proporção, evento VALOR_AJUSTADO no histórico,
+sem lançamento à parte e sem novo aval. (2) Na baixa automática (Conciliação): comprovante com o NÚMERO de
+um título (SP ou card) e valor diferente — a menos → baixa PARCIAL sozinha (o resto vira parcela nova);
+a mais até 10% da parcela → juros sozinho (`JUROS_AUTOMATICO`); acima disso, ou CNPJ divergente, vai para
+"confirmar". (3) Defeito antigo consertado: confirmar um comprovante MENOR na lista "para confirmar"
+baixava a parcela INTEIRA; agora recusa e manda para a ficha do título. Os 10% são escolha minha — a
+BaixaBradesco não tem limite (ela sempre altera o valor no OMIE para o pago menos os acréscimos).
+
+### 20/12/2026 (noite) — COMPROVANTE SOLTO DENTRO DO TÍTULO, COM CRÍTICA E BAIXA PARCIAL
+
+Ele: *"tenho um título que não foi detectado via comprovante, daí eu poder abrir esse título, jogar o
+comprovante nele, o sistema critica (…) e se houver diferença de valor, vamos ajustar valor do título ou
+aplicar juros ou desconto ao título, ou baixar parcial."*
+
+Feito no ramo (`core/pagamentos/comprovante_titulo.py`, rota `/erp/api/titulos/<id>/comprovante`, bloco
+na ficha do título, só para quem pode pagar): solta → lê (sem IA quando o texto do banco basta) → critica
+(título não aprovado/espelhado/sem parcela aberta TRAVA; CNPJ ou favorecido diferente, nº de outra SP,
+data futura, conta de outra empresa AVISAM e exigem "conferi"; atraso grande informa) → a pessoa escolhe
+parcela e conta → baixa. Pagou a mais = juros (6.1.02, como já era). Pagou a menos = baixa parcial: a
+parcela fica com o pago e o resto vira parcela nova, mesmo vencimento — o custo do título não muda.
+Comprovante já usado é recusado (mesma trava do banco).
+
+**Ficou de fora, esperando decisão dele:** DESCONTO e AJUSTAR O VALOR DO TÍTULO. Os dois mudam o custo da
+obra (a DRE soma o rateio) e o segundo mexe em valor que já passou pelo aval em duas pessoas. Perguntas:
+desconto entra como receita financeira (conta própria, "descontos obtidos") ou reduz o custo da obra? E
+ajustar valor do título para MAIS precisa de novo aval?
+
+### 20/12/2026 (tarde) — "COMPROVANTES E EXTRATO" DEIXA DE SER TELA E VIRA PARTE DA CONCILIAÇÃO
+
+Ele, ao ver as duas telas: *"Não precisa separar dessa forma. No sidebar de conciliação pode ficar o
+local de jogar os arquivos. Dentro de conciliação ficam todas as informações pertinentes a essa
+subárea."* Feito no ramo: a área da barra lateral aceita OFX E comprovante (PDF/foto) juntos — o arquivo
+diz o que é; comprovante é processado antes, para o extrato que vem junto já conciliar com a baixa. A
+lista "Comprovantes para confirmar" mora dentro da Conciliação. A aba saiu do menu e o endereço
+`/erp/baixas` leva para a Conciliação. Diferença: a escolha manual "Conta que pagou" da tela antiga não
+veio — a conta sai do comprovante, do lote ou da obra (era só para forçar). Também no ramo: botão
+Desfazer na linha conciliada e o aviso "mostrando 800 de N" com "carregar mais".
+
+### 20/12/2026 — SOLTAR O EXTRATO NA PRÓPRIA CONCILIAÇÃO; O QUE FALTA PARA ALCANÇAR O ANÁLISE DE SPs
+
+Publicado em 20/12 (merge `18789ebf`), junto com a renomeação abaixo e a `signxml` fixada.
+
+Cobrança dele: *"o botão de importar extrato OFX tá abrindo a tela de importar. nada a ver. o que
+deveria ter é uma área para soltar os extratos pro sistema realizar a conciliação. A sensação é que a
+parte de conciliação (…) tá bem aquém da conciliação de analisesps."*
+
+**Feito:** na barra lateral da conciliação, uma área de soltar (vários `.ofx`, clique ou colar o
+texto). Usa o mesmo `processar_extrato` da tela de Baixas: descobre a conta (quando não reconhece,
+PERGUNTA — nunca chuta), importa, concilia e lança tarifas; o resultado aparece por arquivo, com a
+escolha de obra para tarifa sem centro de custo. De quebra, um defeito antigo: o cartão "Precisa da sua
+decisão" era apagado logo depois de aparecer (o aviso de pares neutros escrevia no mesmo lugar). Agora
+tem lugar próprio.
+
+**O que o Análise tem e o ERP não** (comparação lida nos dois códigos, ordem do que ele mais sente):
+1. saldo corrido por linha e saldo real da conta (o ERP soma só as linhas carregadas);
+2. observação em cada linha, escrita ali mesmo, e que entra na busca;
+3. desfazer conciliação pela tela (a função existe no código, sem botão);
+4. filtros de período, valor e por coluna; 5. páginas — o ERP corta em 800 linhas SEM avisar;
+6. os números do topo como filtro; 7. total das linhas marcadas;
+8. **conferir antes de gravar** e **desfazer uma importação**; 9. excluir linha com motivo;
+10. "não acha um lançamento?" em todas as contas; 11. panorama de todas as contas (extrato que falta);
+12. exportar Excel/PDF; 13. data de início por conta.
+O que o ERP já faz melhor: casar sozinho com título, pagamento agrupado com juros, dividir linha, pares
+neutros, comparativo banco × ERP.
+
+### 20/12/2026 — "RECEBIMENTO INDEVIDO" PASSA A SE CHAMAR ENTRADA NÃO CONTABILIZADA; A DRE SOMA MOVIMENTAÇÃO
+
+**O que ele disse, em duas mensagens** (a segunda corrige a leitura da primeira):
+
+> *"Entrada não contabilizada é um recurso que só entra e contabiliza na DRE. Da mesma forma deveríamos
+> ter a saída não contabilizada. Se isso ficou como Recebimento Indevido, não é uma boa nomenclatura."*
+
+> *"Essa receita indevida é na verdade a Entrada Não Contabilizada. Só que essa nomenclatura não tá boa.
+> E ela não pode exigir centro de custo, pois não tá associada a nenhuma obra. Dinheiro entra e dinheiro
+> depois sai noutro lançamento. (…) Entrou um dinheiro, parte dele é receita de obra e parte dele não
+> deve ser contabilizado."*
+
+⚠️ **A primeira mensagem foi lida errado** ("contabiliza na DRE" virou "é resultado") e cheguei a criar
+duas contas de resultado (1.2.05 e 5.3.11) com centro de custo obrigatório. A segunda mensagem desfez
+isso — **nunca foi publicado**. Lição: "não contabilizada" para ele é **fora do resultado**, sem obra; o
+dinheiro entra e sai depois. É o que o documento dele de 13/12 já dizia (9.1.02).
+
+**O que ficou:**
+- Conta **9.1.02** renomeada para **"Entradas e saídas não contabilizadas"** (FLUXO, fora da DRE, sem
+  centro de custo). A descrição diz que pode ser só PARTE de uma entrada.
+- Tipos de movimentação: **"Recebimento indevido" → "Entrada não contabilizada"** e **"Devolução de valor
+  recebido por engano" → "Saída não contabilizada"**. Só o NOME mudou: a chave interna
+  (`RECEBIMENTO_INDEVIDO`/`DEVOLUCAO_INDEVIDO`) é a mesma, porque já está gravada. Continuam "neutras":
+  pedem uma linha de motivo e aparecem como ponta solta até a saída ser registrada.
+- O caso "parte receita de obra, parte não contabilizada" é o **Dividir esta linha** da Conciliação
+  (18/12): recebimento do título da obra + movimentação "Entrada não contabilizada". Teste cobre.
+- **A DRE gerencial soma movimentação de RESULTADO** (`_filtros_movimentacao` em `relatorios.py`).
+  Achado de passagem: a DRE só lia TÍTULO, e tarifa, rendimento e juros por atraso (inclusive os
+  rateados no Pix único) não apareciam nela. FLUXO continua fora (transferência, aporte, empréstimo,
+  não contabilizada). Filtro por credor ou "só pagos" não alcança movimentação; quem vê por obra vê só
+  a movimentação das obras dele. **A DRE dele vai mudar** — para mais certa.
+
+**Não mexido (relatado):** "custo por obra" e o assistente também somam só título; a mesma correção
+cabe lá, se ele quiser. E o par "entrou × saiu" é um para um: se a saída sair em vários lançamentos, a
+ponta solta não fecha sozinha — o saldo da 9.1.02 é que mostra o que falta sair.
+
 ### 18/12/2026 (tarde) — UMA LINHA DO EXTRATO, VÁRIOS LANÇAMENTOS; BANCO × ERP LADO A LADO
 
 **O pedido dele:** jogar os extratos para conciliar o que a sincronia trouxe do OMIE, "para ficar
@@ -51,7 +307,7 @@ Análise de SPs; uma **entrada de 1 milhão** que é 750 mil de receita de obra 
 - **Migração 153** (`153_conciliacao_varios_por_linha.sql`): tira o índice único da linha (fica um
   índice comum), cria `extrato_arquivos` (período, saldo declarado de cada OFX importado) e
   `conciliacao_saldo_inicial`. ⚠️ **Precisa do botão "Aplicar atualizações do banco" na hora da
-  junção.** Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
+  junção.** ✔ Aplicada pelo dono em 18/12/2026, logo após a publicação. Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
 - **A regra nova de "linha explicada":** a soma, com sinal, de tudo ligado a ela (pagamentos,
   recebimentos, movimentações, juros da baixa por comprovante) tem de dar o valor da linha. Falta
   alguma coisa → estado **"Em parte"**, com o que falta. Quem segura duas pessoas ligando a mesma

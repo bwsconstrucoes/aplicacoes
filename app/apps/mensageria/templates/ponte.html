@@ -299,6 +299,7 @@ async function novoToken(id){
 // ---------------------------------------------------------------------------
 let C_NUMERO = null, C_DADOS = null;
 const DESTINO_BAIXA = "interno://baixabradesco";   // o mesmo de carteiro.DESTINO_BAIXA
+const DESTINO_ROBO = "interno://robobradesco";     // o mesmo de carteiro.DESTINO_ROBO
 
 async function verCarteiros(id, atualizar){
   C_NUMERO = id; pararQr();
@@ -311,6 +312,8 @@ async function verCarteiros(id, atualizar){
         <td><b>${escapar(c.grupo_nome || c.grupo)}</b><div style="color:#64748b;font-size:12px">${escapar(c.grupo)}</div></td>
         <td style="word-break:break-all">${c.url === DESTINO_BAIXA
             ? `<b>Baixa Bradesco</b><div style="font-size:12px;color:#64748b">PDF do banco → baixa no Omie, planilha, Pipefy e Dropbox; o resultado volta no grupo</div>`
+            : c.url === DESTINO_ROBO
+            ? `<b>Robô Bradesco</b><div style="font-size:12px;color:#64748b">comandos de texto (status, print, login, extrato, agendar, pausar, retomar, reiniciar) → fila do robô; "ajuda" lista</div>`
             : `Apps Script: <code>${escapar(c.url)}</code>
                <div style="font-size:12px;margin-top:4px">Token: <code>${escapar(c.token)}</code></div>`}</td>
         <td>${c.ativo ? "ligado" : "<span style='color:#9a6700'>parado</span>"}${c.citar ? " · cita a original" : ""}</td>
@@ -321,7 +324,8 @@ async function verCarteiros(id, atualizar){
     els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos ligados — ${escapar(n.apelido)}</h3></div>
       <div class="cartao-dica" style="margin-top:0">Um grupo ligado leva o que chega nele a um destino e responde no grupo.
         <b>Baixa Bradesco</b>: cada PDF de comprovante vira baixa (Omie, planilha, Pipefy, Dropbox) e o resultado volta
-        no grupo; texto é ignorado. <b>Apps Script</b>: comprovante e texto vão ao endereço, que confere o token e diz o
+        no grupo; texto é ignorado. <b>Robô Bradesco</b>: texto vira comando ao robô do banco ("ajuda" no grupo lista
+        os comandos); agendar pede "SIM" antes de mandar. <b>Apps Script</b>: comprovante e texto vão ao endereço, que confere o token e diz o
         que responder. Vale também para o que você mesmo mandar do celular no grupo.</div>
       ${d.erro ? `<div class="aviso alerta">${escapar(d.erro)}</div>` : ""}
       ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Destino</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
@@ -341,12 +345,16 @@ async function novoCarteiro(){
      opcoes: C_DADOS.grupos.map(g => ({valor: g.id, rotulo: g.nome}))},
     {rotulo: "Destino", nome: "destino", tipo: "select", valor: "baixa", opcoes: [
       {valor: "baixa", rotulo: "Baixa Bradesco — cada PDF de comprovante vira baixa"},
+      {valor: "robo", rotulo: "Robô Bradesco — comandos ao robô do banco (status, print, agendar…)"},
       {valor: "apps", rotulo: "Apps Script — informe o endereço abaixo"}]},
     {rotulo: "Endereço do Apps Script (só se o destino for Apps Script)", nome: "url",
      exemplo: "https://script.google.com/macros/s/…/exec"}]});
   if (!r) return;
   if (r.destino === "baixa") r.url = DESTINO_BAIXA;
+  else if (r.destino === "robo") r.url = DESTINO_ROBO;
   else if (!(r.url || "").trim()) { aviso("mensagem", "Informe o endereço do Apps Script.", "erro"); return; }
+  if (r.destino === "robo" && !confirm("Qualquer pessoa deste grupo vai poder comandar o robô do banco: "
+      + "pausar, reiniciar, pedir print e AGENDAR pagamentos (com confirmação \"SIM\"). Deixe no grupo só quem pode. Ligar?")) return;
   if (r.destino === "baixa" && !confirm("Cada PDF de comprovante mandado neste grupo vai virar BAIXA DE VERDADE no Omie. "
       + "Deixe no grupo só quem pode fazer isso. Ligar?")) return;
   const g = C_DADOS.grupos.find(x => x.id === r.grupo);
@@ -359,7 +367,7 @@ async function novoCarteiro(){
 
 async function editarCarteiro(cid){
   const c = C_DADOS.carteiros.find(x => x.id === cid);
-  const baixa = c.url === DESTINO_BAIXA;
+  const baixa = c.url === DESTINO_BAIXA || c.url === DESTINO_ROBO;   // interno: sem endereço nem token
   const r = await perguntar({titulo: "Editar " + (c.grupo_nome || c.grupo), textoOk: "Gravar", campos: [
     ...(baixa ? [] : [{rotulo: "Endereço do Apps Script", nome: "url", valor: c.url, obrigatorio: true}]),
     {rotulo: "Situação", nome: "ativo", tipo: "select", valor: c.ativo ? "1" : "0",

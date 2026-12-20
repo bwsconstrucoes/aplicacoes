@@ -639,10 +639,16 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "se anulam: não é receita nem despesa. Dinheiro da BWS indo para "
          "a conta de uma obra em parceria não é transferência: é aporte "
          "(9.3.04 na saída, 9.3.07 na entrada)."),
-        ("9.1.02", "Valores de terceiros recebidos e devolvidos", "FLUXO", True, [EXC],
-         "Dinheiro que NÃO É NOSSO passando pela nossa conta: o que caiu por "
-         "engano e foi devolvido, e o recurso de terceiro que passa pela conta "
-         "a pedido dele (entra e sai igual, sem ser receita nem despesa). A "
+        # 20/12/2026 (dono): o nome era "Valores de terceiros recebidos e
+        # devolvidos", e o tipo de movimentação, "Recebimento indevido". Ele chama
+        # isso de ENTRADA/SAÍDA NÃO CONTABILIZADA: entra, sai depois em outro
+        # lançamento, não é de obra nenhuma e fica fora da DRE.
+        ("9.1.02", "Entradas e saídas não contabilizadas", "FLUXO", True, [EXC],
+         "Dinheiro que entra na conta e depois sai em outro lançamento, sem ser "
+         "receita nem despesa e sem obra: o que caiu por engano e foi "
+         "devolvido, e o recurso que passa pela conta a pedido de alguém. Pode "
+         "ser só PARTE de uma entrada (parte é receita da obra, parte não "
+         "conta). A "
          "MESMA conta registra as duas pontas: a entrada e a saída. Saldo "
          "diferente de zero significa que alguma devolução ficou pendente."),
         ("9.1.03", "Pagamentos por conta errada e ressarcimentos", "FLUXO", True, [EXC],

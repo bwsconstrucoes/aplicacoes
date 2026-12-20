@@ -803,6 +803,16 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**20/12/2026 — `signxml` fixada em 5.3.1 (atravessa áreas: `requirements.txt`; a área é a Emissão de
+NFS-e).** A conferência do GitHub ficou VERMELHA a partir de 19/12/2026 ~19h, com 21 testes da emissão
+falhando, sem ninguém ter mexido na emissão. A causa: a `signxml` 5.5 saiu e passou a recusar assinatura
+SHA1 (*"SHA1-based algorithms are not supported for signing"*) — e o padrão da NFS-e (nacional e ABRASF)
+EXIGE RSA-SHA1. O `requirements.txt` não fixava versão, então o GitHub e **cada publicação no Render**
+instalam a mais nova. ⚠️ **Provável que a emissão de nota em produção tenha parado** desde a primeira
+publicação depois disso (BaixaBradesco, 19/12 ~19h) — não dava para conferir daqui. Testado à parte:
+5.3.1 assina; 5.5.1 recusa, com qualquer versão da `cryptography`. Descoberto pelo chat ERP · Financeiro
+ao ir publicar. **Lição:** biblioteca que assina ou transmite documento fiscal não fica sem versão.
+
 **20/12/2026 — área nova: Robô Bradesco V3.** Pedido do dono, para tratar num chat só o
 robô que agenda pagamentos no Bradesco pela VM e o botão **Agendar Banco** do Análise de
 SPs. O código do robô mora no **Dropbox** (é de lá que a VM roda), não neste repositório;

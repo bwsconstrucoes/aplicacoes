@@ -21,6 +21,7 @@ de chegar depois do comprovante.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import threading
 import time
@@ -43,6 +44,10 @@ TIPOS_DE_ARQUIVO = ("application/pdf", "image/jpeg", "image/png", "image/webp")
 # baixa Bradesco." Guardado no lugar do endereço, para não precisar de
 # migração nova.
 DESTINO_BAIXA = "interno://baixabradesco"
+# O TERCEIRO (20/12/2026): o grupo que comanda o Robô Bradesco v3 — texto vira
+# pedido na fila do robô. Ver `robo_bradesco.py`.
+DESTINO_ROBO = "interno://robobradesco"
+DESTINOS_INTERNOS = (DESTINO_BAIXA, DESTINO_ROBO)
 
 _filas: dict[str, threading.Lock] = {}
 _filas_trava = threading.Lock()
@@ -141,6 +146,11 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
                 except Exception:  # noqa: BLE001 — a baixa segue na aba; só a resposta se perde
                     logger.exception("Carteiro: não consegui acompanhar o envio %s", lote_id)
         return                                  # texto no grupo da baixa: ignorado
+    if rota.get("url") == DESTINO_ROBO:
+        if tipo == "texto":
+            from . import robo_bradesco
+            robo_bradesco.processar(conexao, rota, msg, anotar)
+        return                                  # arquivo no grupo do robô: ignorado
     with _fila_do_grupo(f"{rota['numero_id']}:{rota['grupo']}"):
         ev = msg.get("_evento")
         try:
@@ -169,6 +179,16 @@ def testar(rota: dict, *, post: Callable = requests.post) -> tuple[list[str], st
         except Exception as e:  # noqa: BLE001
             return [], f"a aba Comprovantes ou a Baixa Bradesco não carregou neste servidor: {str(e)[:120]}"
         return [], "ok, a aba Comprovantes e a Baixa Bradesco estão carregadas (o teste não dá baixa em nada)"
+    if rota.get("url") == DESTINO_ROBO:
+        try:
+            from . import robo_bradesco
+            bruto = robo_bradesco._ler(f"{robo_bradesco.pasta_do_robo()}/estado/status.json")
+        except Exception as e:  # noqa: BLE001
+            return [], f"não consegui ler o status do robô no Dropbox: {str(e)[:120]}"
+        if not bruto:
+            return [], "o Dropbox respondeu, mas não há estado/status.json na pasta do robô"
+        from app.apps.analisesps.horario import agora
+        return [robo_bradesco.texto_do_status(json.loads(bruto), agora())], "ok, o Dropbox do robô respondeu"
     corpo = {"versao": VERSAO, "token": rota["token"], "tipo": "teste", "msgId": f"teste-{int(time.time())}",
              "grupo": rota["grupo"], "grupoNome": rota.get("grupo_nome", ""), "texto": "teste da ponte"}
     return entregar(rota["url"], corpo, post=post, pausa=0)
