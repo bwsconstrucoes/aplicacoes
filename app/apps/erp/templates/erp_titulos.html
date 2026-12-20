@@ -956,7 +956,7 @@ function desenharConferencia(id, raiz, d){
   const l = d.lido;
   res.innerHTML = `
     <div class="cartao-dica" style="margin-top:10px"><b>${moeda(l.valor)}</b> · ${l.data ? dataBR(l.data) : "sem data"}
-      · favorecido <b>${escapar(l.favorecido || "—")}</b>${l.documento ? ` (${escapar(l.documento)})` : ""}</div>
+      · favorecido <b>${escapar(l.favorecido || "—")}</b>${l.documento ? ` (${documento(l.documento)})` : ""}</div>
     ${d.criticas.map(c => `<div class="aviso ${cor[c.nivel] || "info"}" style="margin:4px 0">${
       c.nivel === "ok" ? "✔ " : c.nivel === "bloqueia" ? "⛔ " : c.nivel === "alerta" ? "⚠️ " : ""}${escapar(c.msg)}</div>`).join("")}
     ${d.bloqueado ? "" : `
