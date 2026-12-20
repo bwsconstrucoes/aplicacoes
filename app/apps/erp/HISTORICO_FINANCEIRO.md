@@ -37,7 +37,43 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — no ramo
+### 21/12/2026 (noite) — 12 DÚVIDAS IGUAIS, E A BAIXA QUE CHEGA DEPOIS DO EXTRATO
+
+1. **"12 lançamentos iguais"** (print dele): ele soltou vários OFX da mesma conta; cada um roda
+   a conciliação na CONTA INTEIRA e devolve as mesmas dúvidas, e a tela juntava todas. Agora a
+   tela tira as repetidas (mesmas linhas + mesmas SPs).
+2. Naquele print o par era EDINALDO (banco) × SP de RENÉE, e a caixinha vinha MARCADA: par 1×1
+   de confiança baixa (nome diverge) era pré-marcado, e "Conciliar os marcados" o levaria sem
+   olhar. Agora vem desmarcado, com "nome diferente do credor — confira".
+3. **EDVALDO, 400,00 em 15/09** (ele: "não consigo entender"): banco e SP do mesmo CPF, mesmo
+   dia, mesma conta, soltos. A conciliação só rodava ao importar extrato ou no botão; a baixa
+   veio pela sincronia do OMIE DEPOIS do extrato. Agora a rodada da sincronia (6h40 e botão)
+   termina conciliando as contas ligadas ao OMIE, depois do Pipefy (só banco de dados).
+   Até publicar, o botão "Conciliar automaticamente" resolve esses.
+
+### 21/12/2026 — SEM RÉGUA DE 10%: VALE O COMPROVANTE; A SINCRONIA TRAZ OS JUROS DO OMIE — no ramo
+
+Ele, depois da publicação: *"os comprovantes têm a informação de juros e acréscimos, portanto
+não precisa dessa régua de 10%. Quanto à sincronia com o OMIE, você precisa resgatar esses
+valores de lá"* — e mandou confirmar no BaixaBradesco. Confirmado: os leitores do Bradesco e
+da Sicredi tiram juros + multa do comprovante, e a baixa no OMIE é lançada com o TOTAL pago e
+`juros` à parte; o título no OMIE fica com o valor do documento.
+
+1. **Sincronia do OMIE** (`_baixas`): `njuros + nmulta` da baixa consolidada saem da baixa e
+   viram movimentação "Juros e multa por atraso" (vínculo `JUR|…`, 6.1.02, obra do título). A
+   parcela fica com o valor do documento. Antes essa diferença virava "tarifa" (até R$ 50) ou
+   aviso "mais baixas do que o título comporta". Os juros pegam o comprovante da baixa quando
+   ele chega (`_ligar_comprovante`) — é por ele que a conciliação soma baixa + juros.
+   ⚠️ Títulos já sincronizados: a baixa antiga muda de valor; se não estava conciliada, é
+   refeita sozinha na próxima rodada; se estava, vira aviso para conferir.
+2. **Leitura do comprovante pelo número da SP**: juros só quando os acréscimos DO COMPROVANTE
+   explicam a diferença (qualquer tamanho). Sem acréscimo no comprovante (Pix, por exemplo), a
+   diferença pede confirmação — não se presume juros. `JUROS_AUTOMATICO` ficou fora de uso.
+3. **Conciliação, 4ª passada**: sem porcentagem; concilia baixa + juros quando o comprovante
+   lido daquela baixa diz que saiu exatamente o valor da linha do banco. O resto fica no
+   Resolver / "Por quê?" (um clique).
+
+### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — ✔ PUBLICADO em 20/12 à noite (apertar "Aplicar atualizações do banco")
 
 Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
 anexo que não tenha vindo, comprovante, descrição se não tiver completa, número de nota (…)
@@ -66,10 +102,15 @@ para ficar tudo 100% (…) em lote."* Módulo `core/titulos/complemento_pipefy.p
   "Total em acréscimos" é achado pelo RÓTULO (qualquer campo com "acresc" no nome): o
   identificador dele não está escrito em lugar nenhum do repositório. Primeiro teste real: o
   botão da ficha numa SP paga com juros.
+- **Na publicação, a suíte travou (aqui e no GitHub)** — não por este código: o teste da Saúde
+  (`test_a_gravacao_desce_as_horas_para_o_banco`) usava a hora 17 de HOJE; das 17h às 18h o
+  próprio sistema grava essa hora por outra conexão e as duas se esperavam para sempre. Bomba-
+  relógio de horário (a mesma família das datas fixas do CLAUDE.md). Desarmada: dia de dez
+  anos atrás e limpeza pela mesma via da gravação.
 - Tabela `pipefy_complemento` (migração 155), e não coluna em `titulos`, para o ERP não cair
   entre a publicação e o botão do banco. Sem a migração, o complemento só não roda.
 
-### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
+### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — ✔ PUBLICADO junto (com juros e "Por quê?")
 
 Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por
 valor, botão "abrir título" em cada uma, nada de marcar/desmarcar todos) e várias dúvidas 1×1

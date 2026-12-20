@@ -201,6 +201,8 @@ function resumoHtml(r, ensaio){
          ["juros","juros lançado(s)"]].map(([k,t]) => r.pipefy[k] ? `<li><b>${r.pipefy[k]}</b> ${t}</li>` : "").join("")}
       ${r.pipefy.juros ? `<li>somando ${moeda(+r.pipefy.juros_valor)} de juros</li>` : ""}
       </ul>${(r.pipefy.avisos||[]).length ? `<p style="margin-top:6px"><small>${r.pipefy.avisos.map(escapar).join("<br>")}</small></p>` : ""}` : ""}
+    ${r.conciliacao && (r.conciliacao.conciliados || r.conciliacao.com_juros) ? `<p style="margin-top:8px"><b>Conciliação depois da rodada:</b>
+      ${r.conciliacao.conciliados} lançamento(s) casados com o extrato${r.conciliacao.com_juros ? `, ${r.conciliacao.com_juros} com juros` : ""}.</p>` : ""}
     ${r.pipefy && r.pipefy.erro ? `<p style="margin-top:8px">O Pipefy não foi lido nesta rodada: ${escapar(r.pipefy.erro)}</p>` : ""}
     ${r.pendentes.length ? `<p style="margin-top:8px"><b>${r.pendentes.length} ficaram de fora</b> até a tradução abaixo:</p>
       <div style="max-height:220px;overflow:auto"><table><tbody>${r.pendentes.map(p =>

@@ -46,7 +46,7 @@ JANELA_DIAS = 7
 # parcela o sistema entende sozinho como juros/multa (20/12/2026, o dono:
 # "quando a diferença é pequena, o sistema automaticamente já entende como
 # juros e lança"). Acima disso, pede confirmação.
-JUROS_AUTOMATICO = Decimal("0.10")
+JUROS_AUTOMATICO = Decimal("0.10")   # ⚠️ fora de uso desde 21/12/2026: vale o comprovante
 CONFIANCA_AUTOMATICA = 0.80
 
 
@@ -437,7 +437,13 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                                and somente_digitos(documento) != doc_credor)
             if not doc_diverge and dif < 0:
                 modo_numero = "PARCIAL"
-            elif not doc_diverge and 0 < dif <= Decimal(p0.valor) * JUROS_AUTOMATICO:
+            elif not doc_diverge and dif > 0 and acrescimo > 0 and abs(acrescimo - dif) <= Decimal("0.01"):
+                # ⚑ 21/12/2026 — sem régua de porcentagem. O dono: "os
+                # comprovantes têm a informação de juros e acréscimos, portanto
+                # não precisa dessa régua de 10%". Vale o que o COMPROVANTE diz:
+                # os acréscimos dele explicam a diferença, é juros — de
+                # qualquer tamanho. Sem acréscimo no comprovante, a diferença
+                # não se presume juros: a pessoa confirma.
                 modo_numero = "JUROS"
             motivo = (f"nº {numero_sp or referencia} no comprovante; pago "
                       f"{'a menos' if dif < 0 else 'a mais'} que a parcela "
