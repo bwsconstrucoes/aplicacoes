@@ -4,18 +4,169 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 
 ## Pendente AGORA (20/12/2026)
 
-1. **O primeiro "Agendar Banco" de verdade ainda não aconteceu.** Nada do que está abaixo
-   rodou na VM. Conferir no primeiro clique: o pedido aparece em `fila/`, o robô o pega,
-   a coluna AB da SPsBD sai de "Agendando" para o resultado, e o WhatsApp mostra o
-   solicitante.
-2. **O `FLUXOGRAMA.html` atualizado foi entregue ao dono** (no chat do Análise de SPs) para
-   ele substituir na pasta — o da pasta ainda é o de 19/12. Confirmar se trocou.
+1. ~~O primeiro "Agendar Banco" de verdade~~ — **aconteceu em 20/12, 15h32** (ver abaixo).
+2. ~~FLUXOGRAMA.html~~ — **trocado**: o da pasta é de 20/12 15h45 (UTC), conferido pelo Dropbox.
+6. ~~Robô mudo desde 19/12~~ — era a reinstalação da VM e o componente Topaz; voltou em 20/12.
+10. **COMANDOS PELO WHATSAPP — PUBLICADOS em 20/12/2026 (~16h20)**, com o "pode" do dono
+    (sem carga nem sincronização rodando). Falta **ligar o grupo**: ERP › Mensagens › Ponte ›
+    Grupos ligados → destino "Robô Bradesco". Qual grupo/número, o dono ainda não disse.
+    Primeiro uso real: mandar "ajuda" e "status" no grupo e conferir as respostas.
+    Nota da publicação: a suíte local acusou 19 falhas da NFS-e por uma biblioteca de
+    assinatura (`signxml`) mais nova nesta máquina que a fixada (5.3.1); com a fixada, passam.
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
    de destino vêm escritas na coluna Y ("Info de Pgt"). Perguntar ao dono um exemplo real.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
+7. **Pix com conta diferente da 7011 não passa** (ver 20/12, 15h32). O log confirmou que o
+   robô leu **None** nas duas tentativas. Desde 20/12, 15h46, ele registra o que copia em
+   cada ponto do painel. **O próximo Pix com conta diferente da 7011 vai mostrar no log
+   (depois de PARAR e INICIAR) o texto copiado**, e daí sai o conserto.
+9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
+8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (16h na VM) — o grupo do WhatsApp comanda o robô; "no ar" só depois de queda
+
+**Pedido do dono:** *"poderíamos incrementar as possibilidades de login, pedir print, pedir
+pra tentar agendar novamente, status, extrato… suspender algum envio, parar, desagendar… A
+grande questão é como esse robô recebe os comandos com segurança."* Depois: *"Comando pode
+ser de qualquer um do grupo."* E, no meio do trabalho: *"quando o robô está ativo, ele fica
+mandando msg com frequência que está no ar. Não precisa."*
+
+### Como chega o comando (a segurança)
+Grupo do WhatsApp → **sistema** (Mensageria, o "carteiro", destino novo
+`interno://robobradesco`, código em `app/apps/mensageria/ponte/robo_bradesco.py`) → arquivo
+em `fila/` do Dropbox → robô. **O robô continua sem porta aberta e não sabe que existe
+WhatsApp.** Só o grupo ligado na tela é ouvido; dentro dele, qualquer pessoa (decisão do
+dono). Quem mandou vai no "solicitante". Agendar pede **"SIM <números>"** em até 10 min,
+no mesmo grupo, e passa pelas MESMAS travas do botão Agendar Banco (`agendar_banco.agendar`).
+
+| No grupo | O que faz |
+|---|---|
+| `status` | lê `estado/status.json` (1 leitura, sem pedido) — avisa "sem sinal há X min" se o robô parou |
+| `print` / `login` | pedido ao robô; volta a **imagem** da tela no grupo |
+| `extrato` | pedido `extrato` com o padrão do robô (as 4 contas, desde o último baixado) |
+| `agendar 123 456` | mostra as SPs e as travas; só manda com `SIM 123 456` |
+| `pausar` (ou `parar`, `suspender`) | nenhum agendamento novo começa; o que está rodando para **antes da SP seguinte** (as que faltavam voltam ao status anterior) |
+| `retomar` | volta |
+| `reiniciar` | o programa reinicia na VM (volta em ~5 s) |
+| `ajuda` | a lista |
+
+**Decisões, com o motivo:**
+- **"Parar" virou PAUSAR.** Um parar de verdade só se desfaz na VM; pausar se desfaz pelo
+  próprio grupo. Iniciar pelo WhatsApp é impossível (o dono concordou).
+- **Desagendar NÃO entrou.** Ele exige excluir o pagamento no banco antes, à mão — pelo
+  celular, sem essa exclusão, é o caminho do pagamento em dobro. Continua no Análise de SPs.
+- **"Suspender um envio específico" não existe**: o pausar cobre (segura a fila inteira).
+- Texto que não começa por comando é conversa do grupo: silêncio.
+
+### No robô (`bradesco_servico.py`, trocado na VM às 16h04 e 16h10)
+- Pedidos novos `pausar` (cria `estado/PAUSADO`), `retomar` (apaga), `reiniciar` (grava o
+  resultado e sai com código 3). Pausado, `agendar` espera na `fila/`; os outros seguem.
+  Entre uma SP e outra o robô olha se está pausado ou se há um `pausar` na fila.
+- `status.json` ganhou `"pausado"`.
+- **"No ar" só depois de queda:** saída de propósito (código novo, reiniciar, PARAR) deixa
+  `estado/SAIDA_PLANEJADA`; a partida seguinte apaga e não manda nada. Sem ela (queda ou VM
+  reiniciada), manda "voltou ao ar". A mensagem saía a cada partida — e hoje foram muitas.
+- Originais em `legado/v3_antes_20261220_whatsapp/` (e o LEIAME) e
+  `legado/v3_antes_20261220_noar/`. LEIAME com seção nova.
+- **Testado de verdade:** `pausar` 16:06:28 → ok; `retomar` 16:07:31 → ok, `estava_pausado: true`.
+
+### Custo (conta pedida pelo CLAUDE.md)
+Por comando: 1 envio ao Dropbox + 1 consulta a cada 20 s até o resultado (o robô responde em
+~7 s parado; se estiver no meio de um lote, espera o lote). `status`: 1 leitura. Print: +1
+download. Nada de Google; agendar gasta o mesmo que o botão.
+
+### O que NÃO foi verificado
+- O lado do sistema não rodou com WhatsApp de verdade (não está publicado). Testes: 23 novos.
+- `extrato` pelo grupo: o texto do resultado é genérico (não conferi o formato exato que o
+  `extrato.py` devolve).
+- `print` pelo grupo depende de o Dropbox da VM subir o PNG antes da consulta; se não subir,
+  vai só o texto.
+
+## 20/12/2026 (15h46 na VM) — "falha" deixa de virar falhaagendar; o robô passa a contar o que copia
+
+**O dono, sobre a SP 1493369154:** *"falha agendar não deveria ser (…) até porque nada
+aconteceu."* **Regra nova:** `falha` (o robô parou ANTES do Confirmar final, então nada foi
+ao banco) faz a coluna AB **voltar ao que era antes do pedido**, como já fazia o
+`nao_iniciado`. O aviso continua no resumo do WhatsApp e na Log2. `pix_fora` e `invalido`
+continuavam `falhaagendar`. **Perguntado logo depois, ele decidiu:** *"pix fora do ar sim.
+Dado inválido, isso é uma falha real."* Então **`pix_fora` também volta ao anterior** (o
+`retorno.py` foi trocado de novo às 15h51, original em `legado/v3_antes_20261220_pixfora/`,
+com a mesma conferência byte a byte e o mesmo ensaio). **Só `invalido` vira
+`falhaagendar`.** O LEIAME foi atualizado junto.
+Por segurança, se algum dia uma `falha` chegar com `submetido` verdadeiro (hoje o código
+não produz isso), ela continua `falhaagendar`.
+
+**O log da execução (chegou depois do PARAR/INICIAR):** `Painel mostra None` nas duas
+tentativas, e `SPsBD AB64131 = falhaagendar` gravado às 15:33:56. Ou seja, a planilha
+**foi** alterada. O "não mudou" que o dono viu deve ser o Análise de SPs, que mostra
+"Agendando" (gravado na hora do clique) até a sincronização. Na mesma ida veio a causa do
+silêncio de 19/12 até 20/12 15h23: o banco parou no **componente de segurança (Topaz)**, e
+o robô pediu ajuda humana às 15:26.
+
+**Trocado no robô** (originais em `legado/v3_antes_20261220_tarde/`):
+
+| Arquivo | Mudança |
+|---|---|
+| `retorno.py` | `falha` sem envio → AB volta ao `ab_anterior` |
+| `fluxos.py` | `ler_painel_conta_pix` registra no log o que copiou em cada ponto e se achou o rótulo do painel. **Só diagnóstico: o jeito de ler não mudou** |
+| `LEIAME.md` | a tabela da coluna AB; o log é um só (`servico.log`) e só sincroniza quando o serviço reinicia |
+
+**Como foi conferido:** antes de trocar, a cópia local do original foi comparada byte a byte
+com o Dropbox (o mesmo `content_hash`), e o arquivo enviado também. A regra nova foi
+ensaiada com a planilha dublada (falha → volta; pix_fora, invalido, agendado e verificar
+sem mudança). O robô reiniciou sozinho às 15:46:12 com o código novo. **Ainda não rodou
+num Pix real.**
+
+## 20/12/2026 (15h32 na VM) — primeiro Agendar Banco de verdade: Pix parou na conta
+
+**O que aconteceu:** pedido `agendar_20261220_152511_marcelo`, SP **1493369154** (BeeVale,
+Pix copia e cola, R$ 550,80, conta de débito **22069-8**). O dono viu o robô "mexendo na
+tela, copiando várias vezes", até dar erro. Resultado: **`falha` — ContaNaoConfirmada:
+"Não consegui confirmar a conta 624 | 22069-8 no painel do Pix"**, `submetido: false`.
+**Nada foi ao banco.** A coluna AB foi para `falhaagendar`, e o registro anti-duplicidade
+guardou `falha`, o que **não** bloqueia um novo envio.
+
+**O caminho no código (`fluxos.selecionar_conta_pix`):** a conta não é a padrão (7011),
+então o robô precisa trocar. Ele lê o painel da direita com **triplo clique + Ctrl+C** em
+3 pontos abaixo da imagem `pix_lbl_painelconta.png`. Faz isso antes de trocar e depois de
+cada uma das 2 tentativas: são até 9 cópias, mais 2 colagens da conta. É o "mexendo na
+tela" que o dono viu. Esse trecho **nunca tinha rodado antes**: em 19/12 só houve logins.
+
+**O que não deu para ver daqui:** o print (`prints/20261220_153334_1493369154_falha.png`)
+não abre pelo conector, e o servidor de download do Dropbox muda de endereço a cada link.
+O **log** desta execução também não chegou: o Dropbox da VM só sincroniza o `servico.log`
+quando o serviço reinicia e solta o arquivo. Ver em 19/12: a última cópia é do momento da
+reinicialização. ⚠ Todo o log vai para `servico.log`: os módulos pedem "robo", mas o
+logger é um só e fica com o primeiro arquivo aberto. Não existe `robo.log`.
+
+**O dono olhou o print: "me pareceu tudo certo"**, ou seja, a conta certa aparecia na tela.
+Isso enfraquece a hipótese (c) e aponta para a LEITURA: o robô copiou algo que não
+reconheceu, ou copiou do lugar errado. Para fechar a questão falta o log, que chega quando o
+serviço reiniciar (PARAR.bat e depois INICIAR_SERVICO.bat).
+
+**Hipóteses, sem confirmação:** (a) o ponto do clique (14 e 30 px abaixo do rótulo) cai fora
+do texto da conta, porque a tela ou o zoom mudou na reinstalação ou nunca foi medido;
+(b) o painel escreve a conta sem o formato `624 | 22069-8`; (c) colar a conta no seletor
+não trocou a conta.
+
+## 20/12/2026 (noite) — reinstalação da VM e uma falha que nunca tinha aparecido
+
+O dono teve de reinstalar programas da VM, Python inclusive, e por isso o robô estava sem
+sinal desde 19/12. Foram passados a ele os passos para reinstalar.
+
+**Achado ao conferir as bibliotecas contra o código:** o `planilha.py` usa o fuso
+`America/Fortaleza` (`zoneinfo`). No Windows, o Python **não traz a tabela de fusos**: ela
+vem do pacote `tzdata`, e o `INSTALAR.bat` não o instala. Sem ele, **todo pedido `agendar`
+quebra logo no começo** (o `retorno` importa o `planilha`), e até o "verificar" de
+emergência falha, porque passa pelo mesmo `planilha`. A SP ficaria em "Agendando". Nunca
+tinha aparecido porque em 19/12 só rodaram pedidos de login e de status. A orientação foi
+instalar o `tzdata` junto. Com o "pode incluir" do dono, o **`INSTALAR.bat` passou a
+instalar o `tzdata`** (20/12, 13h01 de Brasília). Original em
+`legado/v3_antes_20261220/INSTALAR.bat`. A troca foi feita em três passos, um de cada vez:
+criar o `.novo`, guardar o original e renomear o novo.
 
 ## 20/12/2026 — a área nasce, o botão Agendar Banco e as mudanças no robô
 
