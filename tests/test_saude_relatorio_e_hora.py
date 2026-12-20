@@ -21,7 +21,7 @@ Daí as duas coisas que estes testes protegem:
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -307,10 +307,21 @@ def test_a_gravacao_desce_as_horas_para_o_banco(sessao_real):
 
     from app.apps.erp.core.comum import saude
 
-    hoje = date.today()
-    sessao_real.execute(text("DELETE FROM saude_horas WHERE dia = :d"),
-                        {"d": hoje})
-    sessao_real.commit()
+    # ⚠️ NÃO "hoje" (bomba-relógio desarmada em 21/12/2026): das 17h às 18h o
+    # próprio sistema grava a hora 17 de hoje, por OUTRA conexão, a cada
+    # requisição de teste; o DELETE abaixo trava essa linha na transação do
+    # teste e a gravação fica esperando para sempre — a suíte inteira parou
+    # assim, aqui e no GitHub. Um dia de dez anos atrás ninguém mais escreve.
+    hoje = date.today() - timedelta(days=3650)
+    # e a limpeza pela MESMA via da gravação (conexão própria, confirmada):
+    # apagar pela sessão do teste trava a linha que `gravar` vai somar.
+    proprio = sessao_real.get_bind()
+    proprio = getattr(proprio, "engine", proprio)
+
+    def _limpar():
+        with proprio.begin() as c:
+            c.execute(text("DELETE FROM saude_horas WHERE dia = :d"), {"d": hoje})
+    _limpar()
 
     saude._acumulado.clear()
     saude._acumulado_hora.clear()
@@ -341,9 +352,7 @@ def test_a_gravacao_desce_as_horas_para_o_banco(sessao_real):
         "  FROM saude_horas WHERE dia = :d AND hora = 17"), {"d": hoje}).first()
     assert tuple(linha) == (5, 7000, 4000, 11), (
         "soma as chamadas e guarda o MAIOR pico, não o último")
-    sessao_real.execute(text("DELETE FROM saude_horas WHERE dia = :d"),
-                        {"d": hoje})
-    sessao_real.commit()
+    _limpar()
 
 
 @pytest.mark.banco
