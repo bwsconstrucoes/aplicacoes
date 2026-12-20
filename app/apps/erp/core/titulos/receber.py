@@ -347,6 +347,10 @@ def criar_movimentacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> M
     if tipo in TIPOS_COM_CENTRO_DE_CUSTO and not obra_id:
         raise ErroValidacao(f"{rotulo}: informe o centro de custo (a obra, ou a sede) — "
                             "nada fica sem centro de custo.")
+    if obra_id:
+        # só as obras que o financeiro do ERP opera (20/12/2026)
+        from app.apps.erp.core.cadastros import obras_financeiro
+        obras_financeiro.exigir(s, [obra_id])
     if obra_id and s.get(Obra, int(obra_id)) is None:
         raise ErroValidacao("Centro de custo (obra) inexistente.")
 

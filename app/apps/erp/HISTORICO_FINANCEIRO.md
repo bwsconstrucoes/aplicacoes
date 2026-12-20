@@ -37,6 +37,93 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 (noite) — SÓ 5 OBRAS NO FINANCEIRO DO ERP (MIGRAÇÃO 154) — no ramo
+
+Ele: *"vou iniciar a utilização com 5 obras (…) na parte de fazer lançamentos, escolher a obra, a gente
+poder manusear somente essas 5 obras. As outras obras não estariam disponíveis. Embora tenha a obra
+cadastrada."* E sobre onde: *"lá na parte de administração, configurações do sistema."*
+
+Feito: Administração › Configurações › Obras › "Obras no financeiro do ERP" (marcar exige `configurar`).
+Tabela própria `obras_no_financeiro` (migração 154), lida por SQL com conferência de existência — coluna
+nova em `obras` derrubaria o ERP antes do botão. **Lista vazia = todas liberadas** (nada muda até marcar).
+Vale para: o Lançar (a lista de obras e a gravação), o portal da obra (mesma gravação), as movimentações
+(lista e gravação) e o seletor de obra das tarifas na conciliação. NÃO vale (pendente de decisão dele):
+título que nasce sozinho em outra área — folha/DP, medição de empreita, locação — e a sincronia do OMIE.
+
+### 20/12/2026 (noite) — DIFERENÇA DE VALOR: AJUSTAR O TÍTULO, E A BAIXA AUTOMÁTICA PELO NÚMERO
+
+Decisões dele: *"desconto não necessariamente tem que ser desconto (…) a gente altera o valor do título
+(…) não queria que entrasse na DRE (…) fica registrado lá no histórico (…) quem vai fazer isso é o
+financeiro. Então não precisa dessa trava e aval."* E: *"vem um comprovante que o valor não bateu
+integralmente com o título e ele baixou parcial porque casou a informação do título (…) e quando a
+diferença é pequena, o sistema automaticamente já entende como juros e lança."*
+
+Feito: (1) no comprovante solto no título, a opção "Ajustar o valor do título" (para mais ou menos): o
+título passa a valer o que foi pago, o rateio acompanha na proporção, evento VALOR_AJUSTADO no histórico,
+sem lançamento à parte e sem novo aval. (2) Na baixa automática (Conciliação): comprovante com o NÚMERO de
+um título (SP ou card) e valor diferente — a menos → baixa PARCIAL sozinha (o resto vira parcela nova);
+a mais até 10% da parcela → juros sozinho (`JUROS_AUTOMATICO`); acima disso, ou CNPJ divergente, vai para
+"confirmar". (3) Defeito antigo consertado: confirmar um comprovante MENOR na lista "para confirmar"
+baixava a parcela INTEIRA; agora recusa e manda para a ficha do título. Os 10% são escolha minha — a
+BaixaBradesco não tem limite (ela sempre altera o valor no OMIE para o pago menos os acréscimos).
+
+### 20/12/2026 (noite) — COMPROVANTE SOLTO DENTRO DO TÍTULO, COM CRÍTICA E BAIXA PARCIAL
+
+Ele: *"tenho um título que não foi detectado via comprovante, daí eu poder abrir esse título, jogar o
+comprovante nele, o sistema critica (…) e se houver diferença de valor, vamos ajustar valor do título ou
+aplicar juros ou desconto ao título, ou baixar parcial."*
+
+Feito no ramo (`core/pagamentos/comprovante_titulo.py`, rota `/erp/api/titulos/<id>/comprovante`, bloco
+na ficha do título, só para quem pode pagar): solta → lê (sem IA quando o texto do banco basta) → critica
+(título não aprovado/espelhado/sem parcela aberta TRAVA; CNPJ ou favorecido diferente, nº de outra SP,
+data futura, conta de outra empresa AVISAM e exigem "conferi"; atraso grande informa) → a pessoa escolhe
+parcela e conta → baixa. Pagou a mais = juros (6.1.02, como já era). Pagou a menos = baixa parcial: a
+parcela fica com o pago e o resto vira parcela nova, mesmo vencimento — o custo do título não muda.
+Comprovante já usado é recusado (mesma trava do banco).
+
+**Ficou de fora, esperando decisão dele:** DESCONTO e AJUSTAR O VALOR DO TÍTULO. Os dois mudam o custo da
+obra (a DRE soma o rateio) e o segundo mexe em valor que já passou pelo aval em duas pessoas. Perguntas:
+desconto entra como receita financeira (conta própria, "descontos obtidos") ou reduz o custo da obra? E
+ajustar valor do título para MAIS precisa de novo aval?
+
+### 20/12/2026 (tarde) — "COMPROVANTES E EXTRATO" DEIXA DE SER TELA E VIRA PARTE DA CONCILIAÇÃO
+
+Ele, ao ver as duas telas: *"Não precisa separar dessa forma. No sidebar de conciliação pode ficar o
+local de jogar os arquivos. Dentro de conciliação ficam todas as informações pertinentes a essa
+subárea."* Feito no ramo: a área da barra lateral aceita OFX E comprovante (PDF/foto) juntos — o arquivo
+diz o que é; comprovante é processado antes, para o extrato que vem junto já conciliar com a baixa. A
+lista "Comprovantes para confirmar" mora dentro da Conciliação. A aba saiu do menu e o endereço
+`/erp/baixas` leva para a Conciliação. Diferença: a escolha manual "Conta que pagou" da tela antiga não
+veio — a conta sai do comprovante, do lote ou da obra (era só para forçar). Também no ramo: botão
+Desfazer na linha conciliada e o aviso "mostrando 800 de N" com "carregar mais".
+
+### 20/12/2026 — SOLTAR O EXTRATO NA PRÓPRIA CONCILIAÇÃO; O QUE FALTA PARA ALCANÇAR O ANÁLISE DE SPs
+
+Publicado em 20/12 (merge `18789ebf`), junto com a renomeação abaixo e a `signxml` fixada.
+
+Cobrança dele: *"o botão de importar extrato OFX tá abrindo a tela de importar. nada a ver. o que
+deveria ter é uma área para soltar os extratos pro sistema realizar a conciliação. A sensação é que a
+parte de conciliação (…) tá bem aquém da conciliação de analisesps."*
+
+**Feito:** na barra lateral da conciliação, uma área de soltar (vários `.ofx`, clique ou colar o
+texto). Usa o mesmo `processar_extrato` da tela de Baixas: descobre a conta (quando não reconhece,
+PERGUNTA — nunca chuta), importa, concilia e lança tarifas; o resultado aparece por arquivo, com a
+escolha de obra para tarifa sem centro de custo. De quebra, um defeito antigo: o cartão "Precisa da sua
+decisão" era apagado logo depois de aparecer (o aviso de pares neutros escrevia no mesmo lugar). Agora
+tem lugar próprio.
+
+**O que o Análise tem e o ERP não** (comparação lida nos dois códigos, ordem do que ele mais sente):
+1. saldo corrido por linha e saldo real da conta (o ERP soma só as linhas carregadas);
+2. observação em cada linha, escrita ali mesmo, e que entra na busca;
+3. desfazer conciliação pela tela (a função existe no código, sem botão);
+4. filtros de período, valor e por coluna; 5. páginas — o ERP corta em 800 linhas SEM avisar;
+6. os números do topo como filtro; 7. total das linhas marcadas;
+8. **conferir antes de gravar** e **desfazer uma importação**; 9. excluir linha com motivo;
+10. "não acha um lançamento?" em todas as contas; 11. panorama de todas as contas (extrato que falta);
+12. exportar Excel/PDF; 13. data de início por conta.
+O que o ERP já faz melhor: casar sozinho com título, pagamento agrupado com juros, dividir linha, pares
+neutros, comparativo banco × ERP.
+
 ### 20/12/2026 — "RECEBIMENTO INDEVIDO" PASSA A SE CHAMAR ENTRADA NÃO CONTABILIZADA; A DRE SOMA MOVIMENTAÇÃO
 
 **O que ele disse, em duas mensagens** (a segunda corrige a leitura da primeira):
