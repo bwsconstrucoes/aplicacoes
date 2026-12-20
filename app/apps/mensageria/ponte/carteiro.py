@@ -145,7 +145,12 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
                     _acompanhar(conexao, msg.get("_evento"), rota, lote_id, anotar)
                 except Exception:  # noqa: BLE001 — a baixa segue na aba; só a resposta se perde
                     logger.exception("Carteiro: não consegui acompanhar o envio %s", lote_id)
-        return                                  # texto no grupo da baixa: ignorado
+        elif tipo == "texto":
+            # 20/12/2026: o dono quis os comandos do robô NO MESMO grupo da baixa
+            # ("é o grupo Comprovantes Baixa"). Texto que não é comando segue ignorado.
+            from . import robo_bradesco
+            robo_bradesco.processar(conexao, rota, msg, anotar)
+        return
     if rota.get("url") == DESTINO_ROBO:
         if tipo == "texto":
             from . import robo_bradesco

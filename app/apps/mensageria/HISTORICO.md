@@ -18,6 +18,10 @@ destino. Testes em `tests/test_mensageria_robo_bradesco.py`. O porquê e as deci
 em `app/apps/robo_bradesco/HISTORICO.md` (20/12, 16h). Qualquer pessoa do grupo comanda
 (decisão do dono) — por isso a tela pede confirmação ao ligar.
 
+**Mesmo dia, depois:** o dono disse que o grupo é o **"Comprovantes Baixa"**, já ligado à
+Baixa Bradesco. Um grupo tem um destino só; então o destino da **baixa** passou a mandar o
+TEXTO com comando ao robô (`carteiro.processar`). PDF segue para a baixa; conversa, silêncio.
+
 ## 18/12/2026, tarde — o PDF do grupo passa pela ABA COMPROVANTES do Análise de SPs
 
 O dono, logo depois do grupo estrear ("deu certo"): *"seria interessante que o que

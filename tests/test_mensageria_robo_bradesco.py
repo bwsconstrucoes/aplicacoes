@@ -228,3 +228,16 @@ def test_testar_mostra_o_status_sem_postar(dropbox, monkeypatch):
     arquivos[f"{PASTA}/estado/status.json"] = json.dumps({"estado": "aguardando"}).encode()
     msgs, resumo = carteiro.testar(ROTA)
     assert resumo.startswith("ok") and "Estado: aguardando" in msgs[0]
+
+
+def test_o_grupo_da_baixa_tambem_comanda_o_robo(dropbox):
+    """20/12/2026: os comandos ficam no grupo "Comprovantes Baixa", que já é da baixa."""
+    arquivos, respostas = dropbox
+    respostas["pausar"] = {"status": "ok"}
+    cx = _Grupo()
+    rota = {**ROTA, "url": carteiro.DESTINO_BAIXA}
+    carteiro.processar(cx, rota, _msg("ok, baixado"), lambda c, r: None)
+    assert cx.respostas == [] and arquivos == {}               # conversa: silêncio
+    carteiro.processar(cx, rota, _msg("pausar"), lambda c, r: None)
+    assert any("/fila/pausar_" in k for k in arquivos)
+    assert cx.respostas[-1].startswith("⏸ Robô PAUSADO")
