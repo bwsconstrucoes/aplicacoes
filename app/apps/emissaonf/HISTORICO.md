@@ -8,6 +8,16 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+
+## 20/12/2026 — a assinatura parou por uma biblioteca nova (`signxml` 5.5); versão fixada em 5.3.1
+
+Registrado pelo chat ERP · Financeiro, que achou ao ir publicar. A `signxml` 5.5 recusa assinar em SHA1,
+que o padrão nacional e o ABRASF exigem; sem versão no `requirements.txt`, o GitHub e o Render instalaram
+a nova a partir de 19/12/2026 ~19h. **A emissão em produção provavelmente falhou desde então** com a
+mensagem "SHA1-based algorithms are not supported for signing" — conferir com o dono se alguma nota
+tentou sair nesse intervalo. O código da emissão não foi tocado; só a versão foi fixada. Detalhe em
+`CONTEXTO.md` §9, 20/12/2026.
+
 ## Como esta memória nasceu — 21/09/2026
 
 Esta área entrou na tabela do `CLAUDE.md` **sem memória nenhuma**: era a única

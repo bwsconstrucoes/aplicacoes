@@ -37,6 +37,42 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 — "RECEBIMENTO INDEVIDO" PASSA A SE CHAMAR ENTRADA NÃO CONTABILIZADA; A DRE SOMA MOVIMENTAÇÃO
+
+**O que ele disse, em duas mensagens** (a segunda corrige a leitura da primeira):
+
+> *"Entrada não contabilizada é um recurso que só entra e contabiliza na DRE. Da mesma forma deveríamos
+> ter a saída não contabilizada. Se isso ficou como Recebimento Indevido, não é uma boa nomenclatura."*
+
+> *"Essa receita indevida é na verdade a Entrada Não Contabilizada. Só que essa nomenclatura não tá boa.
+> E ela não pode exigir centro de custo, pois não tá associada a nenhuma obra. Dinheiro entra e dinheiro
+> depois sai noutro lançamento. (…) Entrou um dinheiro, parte dele é receita de obra e parte dele não
+> deve ser contabilizado."*
+
+⚠️ **A primeira mensagem foi lida errado** ("contabiliza na DRE" virou "é resultado") e cheguei a criar
+duas contas de resultado (1.2.05 e 5.3.11) com centro de custo obrigatório. A segunda mensagem desfez
+isso — **nunca foi publicado**. Lição: "não contabilizada" para ele é **fora do resultado**, sem obra; o
+dinheiro entra e sai depois. É o que o documento dele de 13/12 já dizia (9.1.02).
+
+**O que ficou:**
+- Conta **9.1.02** renomeada para **"Entradas e saídas não contabilizadas"** (FLUXO, fora da DRE, sem
+  centro de custo). A descrição diz que pode ser só PARTE de uma entrada.
+- Tipos de movimentação: **"Recebimento indevido" → "Entrada não contabilizada"** e **"Devolução de valor
+  recebido por engano" → "Saída não contabilizada"**. Só o NOME mudou: a chave interna
+  (`RECEBIMENTO_INDEVIDO`/`DEVOLUCAO_INDEVIDO`) é a mesma, porque já está gravada. Continuam "neutras":
+  pedem uma linha de motivo e aparecem como ponta solta até a saída ser registrada.
+- O caso "parte receita de obra, parte não contabilizada" é o **Dividir esta linha** da Conciliação
+  (18/12): recebimento do título da obra + movimentação "Entrada não contabilizada". Teste cobre.
+- **A DRE gerencial soma movimentação de RESULTADO** (`_filtros_movimentacao` em `relatorios.py`).
+  Achado de passagem: a DRE só lia TÍTULO, e tarifa, rendimento e juros por atraso (inclusive os
+  rateados no Pix único) não apareciam nela. FLUXO continua fora (transferência, aporte, empréstimo,
+  não contabilizada). Filtro por credor ou "só pagos" não alcança movimentação; quem vê por obra vê só
+  a movimentação das obras dele. **A DRE dele vai mudar** — para mais certa.
+
+**Não mexido (relatado):** "custo por obra" e o assistente também somam só título; a mesma correção
+cabe lá, se ele quiser. E o par "entrou × saiu" é um para um: se a saída sair em vários lançamentos, a
+ponta solta não fecha sozinha — o saldo da 9.1.02 é que mostra o que falta sair.
+
 ### 18/12/2026 (tarde) — UMA LINHA DO EXTRATO, VÁRIOS LANÇAMENTOS; BANCO × ERP LADO A LADO
 
 **O pedido dele:** jogar os extratos para conciliar o que a sincronia trouxe do OMIE, "para ficar
@@ -51,7 +87,7 @@ Análise de SPs; uma **entrada de 1 milhão** que é 750 mil de receita de obra 
 - **Migração 153** (`153_conciliacao_varios_por_linha.sql`): tira o índice único da linha (fica um
   índice comum), cria `extrato_arquivos` (período, saldo declarado de cada OFX importado) e
   `conciliacao_saldo_inicial`. ⚠️ **Precisa do botão "Aplicar atualizações do banco" na hora da
-  junção.** Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
+  junção.** ✔ Aplicada pelo dono em 18/12/2026, logo após a publicação. Sem ela o código sobe e funciona como antes (as tabelas novas são lidas só se existirem).
 - **A regra nova de "linha explicada":** a soma, com sinal, de tudo ligado a ela (pagamentos,
   recebimentos, movimentações, juros da baixa por comprovante) tem de dar o valor da linha. Falta
   alguma coisa → estado **"Em parte"**, com o que falta. Quem segura duas pessoas ligando a mesma

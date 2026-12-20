@@ -479,7 +479,7 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
                 ambiguos.append({
                     "valor": abs(float(valor_ex)), "conta_bancaria_id": ex.conta_bancaria_id,
                     "pagamentos": [_pg_json(itens[k]["obj"]) for k in cands if itens[k]["tipo"] == "pg"],
-                    "extratos": [_ex_json(ex)],
+                    "extratos": [_ex_json(ex)], "grupo": True,
                     "motivo": "a soma de vários lançamentos do dia bate com esta linha "
                               "de mais de um jeito — escolha na linha (Resolver)"})
                 em_duvida.add(ex.id)

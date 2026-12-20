@@ -1148,3 +1148,25 @@ def test_busca_antiga_que_nao_achou_nada_volta_para_a_fila_uma_vez(cenario, monk
     r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
     so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
     assert len(_anexos(s, "SP12345")) == 1
+
+
+# ---------------------------------------------------------------------------
+# 20/12/2026 — "essa receita indevida é na verdade a Entrada Não Contabilizada".
+# Entra e sai depois em outro lançamento, sem obra, fora da DRE (9.1.02).
+# ---------------------------------------------------------------------------
+def test_entrada_nao_contabilizada_entra_sem_obra_com_o_nome_dela(cenario):
+    from app.apps.erp.core.titulos.receber import TIPOS_MOVIMENTO
+    s = cenario["s"]
+    nc = Categoria(codigo="9.1.02", descricao="Entradas e saídas não contabilizadas",
+                   natureza="FLUXO")
+    s.add(nc)
+    s.flush()
+    s.execute(text("""
+      INSERT INTO painel.cat (codigo, descricao, transferencia) VALUES ('1.09.01', 'Entrada não Contabilizada', 'N');
+      INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ddtpagamento, nvalpago, bruto)
+      VALUES ('R', '1.09.01', :cc, :pg, 250000, '{"detalhes": {"nCodMovCC": 4446}}')"""),
+        {"cc": CC, "pg": br(_pago_em())})
+    so.definir_depara(s, "CATEGORIA", "1.09.01", nc.id, cenario["quem"])
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    tipo = s.execute(text("SELECT tipo FROM movimentacoes WHERE valor = 250000")).scalar()
+    assert TIPOS_MOVIMENTO[tipo][0] == "Entrada não contabilizada"
