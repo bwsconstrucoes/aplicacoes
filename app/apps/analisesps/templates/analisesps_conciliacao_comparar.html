@@ -98,6 +98,20 @@
 
 {% if aviso_conta %}<div class="aviso atencao">{{ aviso_conta }}</div>{% endif %}
 {% for a in extrato.avisos %}<div class="aviso erro">{{ a }}</div>{% endfor %}
+{% set ac = extrato.acrescimos or {} %}
+{% if ac.falhou %}
+  <div class="aviso atencao">Não consegui ler juros, multa e desconto das baixas
+    (a cópia do OMIE no painel não respondeu). Pagamento atrasado vai aparecer
+    com o valor original do título.</div>
+{% elif ac.linhas %}
+  <div class="aviso">Somei juros e multa (e tirei desconto) em <b>{{ ac.linhas }}</b>
+    lançamento(s) do OMIE, total de <b>{{ ac.total|moeda }}</b> — o OMIE mostra o
+    valor original do título, e o banco o que foi pago. Vem da cópia do OMIE que o
+    painel atualiza de madrugada: baixa feita hoje ainda não entra.</div>
+{% elif extrato.origem == 'omie' or conta.omie_conta_corrente %}
+  <div class="aviso"><small>Nenhuma baixa com juros, multa ou desconto no
+    período, pela cópia do OMIE que o painel atualiza de madrugada.</small></div>
+{% endif %}
 {% if not ultima_data or ultima_data < extrato.ate %}
   <div class="aviso atencao">
     <b>O extrato do banco aqui vai só até
@@ -168,7 +182,8 @@
       <td>{{ o.data|data_br if o else '' }}</td>
       <td>{{ o.cliente if o else '' }}
         {% if o and o.documento %}<br><small>{{ o.documento }} · {{ o.categoria }}</small>{% endif %}</td>
-      <td class="direita">{{ o.valor|moeda if o else '' }}</td>
+      <td class="direita">{{ o.valor|moeda if o else '' }}
+        {% if o and o.detalhe_acrescimo %}<br><small title="somado aqui; no OMIE a linha mostra o valor do título">{{ o.detalhe_acrescimo }}</small>{% endif %}</td>
       <td>{% if o %}{{ o.situacao }}{% if g.omie_pendente and 'Não' in o.situacao %} <b>· pode conciliar</b>{% endif %}{% endif %}</td>
     </tr>
   {% endfor %}

@@ -432,7 +432,8 @@ def xlsx(conta: dict, extrato: dict, resultado: dict, saldos: dict) -> bytes:
     aba.append([])
     cabecalho = ["Como casou", "Data banco", "Histórico do banco", "Valor banco",
                  "Data OMIE", "Cliente ou fornecedor (OMIE)", "Documento",
-                 "Categoria", "Valor OMIE", "Situação no OMIE", "Diferença"]
+                 "Categoria", "Valor OMIE", "Situação no OMIE", "Diferença",
+                 "Juros e multa somados"]
     aba.append(cabecalho)
     for celula in aba[5]:
         celula.font = Font(bold=True)
@@ -447,8 +448,9 @@ def xlsx(conta: dict, extrato: dict, resultado: dict, saldos: dict) -> bytes:
                 o.get("data"), o.get("cliente") or o.get("texto") or "",
                 o.get("documento") or "", o.get("categoria") or "",
                 o.get("valor"), o.get("situacao") or "",
-                g["diferenca"] if (i == 0 and g["diferenca"]) else None])
-    for i, largura in enumerate([34, 12, 44, 14, 12, 40, 16, 34, 14, 16, 12], start=1):
+                g["diferenca"] if (i == 0 and g["diferenca"]) else None,
+                o.get("detalhe_acrescimo") or ""])
+    for i, largura in enumerate([34, 12, 44, 14, 12, 40, 16, 34, 14, 16, 12, 40], start=1):
         aba.column_dimensions[get_column_letter(i)].width = largura
     for linha in aba.iter_rows(min_row=6):
         for c in (1, 4):
@@ -693,3 +695,101 @@ def buscar_no_omie(codigo_conta_omie, de: dt.date, ate: dt.date, cliente=None) -
                                             f"{de:%d/%m/%Y}", f"{ate:%d/%m/%Y}")}
     except Exception as e:  # noqa: BLE001 — a frase do OMIE vai para a tela
         raise ErroDoExtrato(f"O OMIE não respondeu ao pedido do extrato: {e}") from e
+
+
+# ---------------------------------------------------------------------------
+# 6. JUROS, MULTA E DESCONTO DA BAIXA (20/12/2026)
+#
+# O dono: *"você precisa somar, senão nunca vai bater."* O extrato do OMIE traz
+# o título pelo valor ORIGINAL; o banco debita o que foi pago de fato — com
+# juros e multa do boleto atrasado, ou menos o desconto. Sem somar, todo
+# pagamento atrasado caía em "valor diferente" ou em "só de um lado".
+#
+# DE ONDE VEM: da cópia do OMIE que o painel guarda (`painel.movimentos`, a
+# mesma do `aportes_de_para`), que já tem juros, multa e desconto de cada
+# baixa. ZERO chamada a mais ao OMIE. O preço: a cópia é atualizada de
+# madrugada, então baixa feita HOJE ainda não está nela — essa continua
+# aparecendo como "valor diferente", como antes.
+#
+# A REGRA, e ela não soma duas vezes: só mexe na linha cujo valor é IGUAL ao
+# valor do título baixado naquele dia, naquela conta, e que tem acréscimo ou
+# desconto. Se o OMIE já tiver posto o valor pago na linha, ela não bate com
+# o valor do título e fica como veio.
+# ---------------------------------------------------------------------------
+def _dias(de: dt.date, ate: dt.date) -> list:
+    return [f"{de + dt.timedelta(days=n):%d/%m/%Y}"
+            for n in range((ate - de).days + 1)]
+
+
+def acrescimos_das_baixas(codigo_conta_omie, de: dt.date, ate: dt.date,
+                          consultar=None) -> list:
+    """As baixas com juros, multa ou desconto da conta no período, lidas da
+    cópia do OMIE do painel. Lista vazia se a cópia não responder — a
+    comparação segue sem a soma, e a tela diz."""
+    if not codigo_conta_omie or ate < de:
+        return []
+    if consultar is None:
+        from .db import consultar
+    dias = _dias(de, ate)
+    marcas = ", ".join(["?"] * len(dias))
+    linhas = consultar(
+        "SELECT ncodtitulo, ddtpagamento, nvalortitulo, nvalpago, "
+        "       COALESCE(njuros, 0), COALESCE(nmulta, 0), COALESCE(ndesconto, 0) "
+        "  FROM painel.movimentos "
+        " WHERE ncodcc = ? AND cliquidado = 'S' "
+        "   AND (COALESCE(njuros, 0) <> 0 OR COALESCE(nmulta, 0) <> 0 "
+        "        OR COALESCE(ndesconto, 0) <> 0 "
+        "        OR ABS(COALESCE(nvalpago, 0)) <> ABS(COALESCE(nvalortitulo, 0))) "
+        f"  AND ddtpagamento IN ({marcas})",
+        tuple([int(codigo_conta_omie)] + dias))
+    saida = []
+    for cod, dia, titulo, pago, juros, multa, desconto in linhas:
+        data = _data_omie(dia)
+        titulo = _decimal(titulo)
+        if not data or not titulo:
+            continue
+        saida.append({"codigo": cod, "data": data, "titulo": abs(titulo),
+                      "pago": abs(_decimal(pago) or Decimal("0")),
+                      "juros": _decimal(juros) or Decimal("0"),
+                      "multa": _decimal(multa) or Decimal("0"),
+                      "desconto": _decimal(desconto) or Decimal("0")})
+    return saida
+
+
+def somar_acrescimos(linhas: list, baixas: list) -> dict:
+    """Soma juros e multa (e tira o desconto) nas linhas do OMIE que trazem o
+    valor original do título. Mexe nas linhas no lugar; devolve o resumo."""
+    usadas, mexidas, total = set(), 0, Decimal("0")
+    for b in baixas:
+        extra = b["juros"] + b["multa"] - b["desconto"]
+        # Baixa com o valor pago maior que o título, mas sem juros preenchido
+        # (quem baixou digitou o total): a diferença é o acréscimo.
+        sem_detalhe = not extra and b["pago"] and b["pago"] != b["titulo"]
+        if sem_detalhe:
+            extra = b["pago"] - b["titulo"]
+        if not extra:
+            continue
+        for i, l in enumerate(linhas):
+            if i in usadas or l.get("acrescimo") or l["data"] != b["data"]:
+                continue
+            if abs(l["valor"]) != b["titulo"]:
+                continue
+            sinal = -1 if l["valor"] < 0 else 1
+            l["valor_titulo"] = l["valor"]
+            l["acrescimo"] = extra
+            l["valor"] = sinal * (b["titulo"] + extra)
+            texto = f"título {b['titulo']:.2f}"
+            if sem_detalhe:
+                texto += f" + diferença paga {extra:.2f}"
+            if b["juros"]:
+                texto += f" + juros {b['juros']:.2f}"
+            if b["multa"]:
+                texto += f" + multa {b['multa']:.2f}"
+            if b["desconto"]:
+                texto += f" − desconto {b['desconto']:.2f}"
+            l["detalhe_acrescimo"] = texto.replace(".", ",")
+            usadas.add(i)
+            mexidas += 1
+            total += extra
+            break
+    return {"linhas": mexidas, "total": total}

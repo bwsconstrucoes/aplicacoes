@@ -8,6 +8,7 @@ import pytest
 
 from tests.test_analisesps_conciliacao_banco import (  # noqa: F401 — fixtures
     app, banco_acesso, banco_conc, conta_de_teste, ofx)
+from tests.test_analisesps_aportes_banco import banco_aportes  # noqa: F401 — fixture
 from tests.test_analisesps_conciliacao_comparar import texto_do_omie
 
 pytestmark = pytest.mark.banco
@@ -122,3 +123,45 @@ def test_BUSCAR_NO_OMIE_compara_sem_PDF_e_a_resposta_crua_pode_ser_baixada(
         planilha = cliente.get(f"/analisesps/conciliacao/comparar?chave={chave}&formato=xlsx")
         assert planilha.data[:2] == b"PK"
     assert len(pedidos) == 1, "baixar a planilha e a resposta não chama o OMIE de novo"
+
+
+def test_JUROS_DA_BAIXA_vem_da_copia_do_painel_e_o_atrasado_casa(
+        banco_conc, banco_aportes, app, monkeypatch):
+    """20/12/2026 — *"você precisa somar, senão nunca vai bater."* O OMIE traz
+    o título pelo valor original (1.000); o banco debitou 1.030,40. Os juros e a
+    multa saem da cópia do OMIE que o painel guarda, com a migração de verdade
+    (a 010 troca as colunas de dinheiro para NUMERIC)."""
+    from sqlalchemy import text
+    from app.apps.analisesps import conciliacao, conciliacao_comparar as cc, conciliacao_ofx
+    # Data fixa DE PROPÓSITO: nada aqui depende de "hoje".
+    with banco_aportes.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO painel.movimentos (ncodtitulo, ncodcc, ddtpagamento, "
+            "  cliquidado, nvalortitulo, nvalpago, njuros, nmulta, ndesconto) "
+            "VALUES (1, 4242, '03/03/2026', 'S', 1000, 1030.40, 10.40, 20, 0), "
+            "       (2, 9999, '03/03/2026', 'S', 150, 160, 10, 0, 0)"))
+        conn.commit()
+    conta_id = conta_de_teste(omie_conta_corrente="4242", saldo_inicial="1.000,00",
+                              saldo_inicial_em="2026-02-28")
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260303", "-1030.40", "C1"), ("20260303", "-150.00", "C2")],
+        ini="20260301", fim="20260331")), "x.ofx", "T")
+
+    def falso(codigo, de, ate, cliente=None):
+        return {"resposta": {"nSaldoAnterior": 1000, "nSaldoAtual": -150,
+                             "listaMovimentos": [
+                                 {"dDataLancamento": "03/03/2026", "nValorDocumento": 1000,
+                                  "cNatureza": "P", "cSituacao": "Conciliado",
+                                  "cDesCliente": "FORNECEDOR ATRASADO"},
+                                 {"dDataLancamento": "03/03/2026", "nValorDocumento": 150,
+                                  "cNatureza": "P", "cSituacao": "Conciliado",
+                                  "cDesCliente": "FORNECEDOR EM DIA"}]}}
+    monkeypatch.setattr(cc, "buscar_no_omie", falso)
+    with app.test_client() as cliente:
+        _entrar(cliente)
+        html = cliente.post("/analisesps/conciliacao/comparar", data={
+            "origem": "omie", "conta_id": str(conta_id),
+            "de": "2026-03-01", "ate": "2026-03-31"}).get_data(as_text=True)
+    assert "Somei juros e multa" in html
+    assert "título 1000,00 + juros 10,40 + multa 20,00" in html
+    assert "Casou certinho: 2" in html        # o de outra conta não entrou no de 150
