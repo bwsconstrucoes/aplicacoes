@@ -67,6 +67,24 @@ que eram óbvias ("RIO DOCE COMBUSTIVEIS" × SP do "POSTO TVC", "CEF MATRIZ" × 
    sozinho mesmo com nome nada a ver (confiança ~75%). Na prática acerta quase sempre; se o dono
    quiser mais rigor, é subir o `CONFIANCA_AUTO` (0,70).
 
+6. **Juros: linha do banco MAIOR que a baixa** (ele: "não conciliou por conta de diferença nos
+   juros. E agora?"). A causa está na sincronia do OMIE: ela traz a baixa pelo valor da parcela
+   e só entende sobra de até R$ 50 como tarifa — juros de boleto atrasado não vêm. Agora:
+   - **sozinho** (4ª passada da conciliação): saída do banco maior que a baixa, até **10%** a
+     mais, mesma conta, até 5 dias, mesmo credor (nome, CNPJ ou nome aprendido) e par ÚNICO →
+     concilia e lança a diferença como movimentação "Juros e multa por atraso" (JUROS_ATRASO),
+     na obra do maior rateio do título, ligada à mesma linha do banco. Método AUTOMATICA_JUROS.
+   - **à mão**: no Resolver, marcar UMA baixa menor que a saída pergunta "Conciliar com juros";
+     e no botão "Por quê?" (abaixo) há o botão "Conciliar com juros de R$ X".
+   - A régua de 10% é decisão a confirmar com ele (`JUROS_AUTOMATICO`).
+7. **"Por quê?" em cada baixa sem par no banco** (ele: "baixada no ERP e não visto no banco…
+   tem inclusive o comprovante… e não existe"). Abre um diagnóstico: linha de mesmo valor na
+   mesma conta (até 60 dias — fora da janela de 5?), em OUTRA conta (baixa na conta errada?),
+   valor perto (até 10% para menos/mais e até 50% para mais = juros), extrato que não cobre o
+   dia ou tem buraco, baixa em dobro no mesmo título, de onde a baixa veio (OMIE, robô, ERP) e
+   o que o comprovante lido diz (data/valor diferentes). Com botões para conciliar ali mesmo.
+   Umas 6 consultas por clique, nada por carga da tela.
+
 **Pagamento de fim de semana** (SP baixada 19/12 sábado, banco 21/12): a janela de casamento é
 de 5 dias, não atrapalha. Aquele par caiu na dúvida pelo nome (o banco diz LC ENGENHARIA, a SP
 é da BWS MATRIZ), não pela data. Linha com data futura no OFX = agendamento que o banco já

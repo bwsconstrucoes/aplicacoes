@@ -611,6 +611,57 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
         agrupados += 1
     s.flush()
 
+    # 4. Baixa + JUROS numa linha (21/12/2026). O dono, olhando as baixas "sem
+    # par no banco": "eu estou vendo o comprovante, mas não conciliou por conta
+    # de diferença nos juros". O banco debitou a parcela MAIS os juros, e a
+    # baixa (do OMIE, quase sempre) ficou com o valor do título. Mesma conta,
+    # até 5 dias, mesmo credor (CNPJ, nome aprendido ou nome parecido) e a
+    # linha maior em até 10%: concilia e lança a diferença como JUROS_ATRASO —
+    # a regra que ele já deu para o comprovante ("diferença pequena o sistema
+    # já entende como juros"). Só quando o par é ÚNICO dos dois lados.
+    com_juros = 0
+    usados_pg3 = {itens[k]["obj"].id for k in usados_itens if itens[k]["tipo"] == "pg"}
+    livres4 = [p for p in livres_pg if p.id not in usados_pg3 and _assinado(p) < 0]
+    linhas4 = [e for e in extratos if e.id not in extratos_usados and e.id not in em_duvida
+               and Decimal(e.valor) < 0]
+    if livres4 and linhas4:
+        from app.apps.erp.core.pagamentos.comprovante import JUROS_AUTOMATICO
+        por_conta: dict[int, list] = {}
+        for e in linhas4:
+            por_conta.setdefault(e.conta_bancaria_id, []).append(e)
+        pares4 = []
+        for p in livres4:
+            base = _no_banco(p)
+            for e in por_conta.get(p.conta_bancaria_id, []):
+                dif = abs(Decimal(e.valor)) - base
+                if not (Decimal("0.01") < dif <= (base * JUROS_AUTOMATICO).quantize(Decimal("0.01"))):
+                    continue
+                if abs((e.data_lancamento - p.data_pagamento).days) > JANELA_DIAS:
+                    continue
+                credor = credores.get(p.id, "")
+                if not (_mesmo_documento(e, docs.get(p.id, ""))
+                        or _chave_nome(e.nome_contraparte) in apelidos.get(p.id, set())
+                        or _semelhanca_nome(e.nome_contraparte, credor) >= 0.6):
+                    continue
+                pares4.append((p, e, dif))
+        n_pg: dict[int, int] = {}
+        n_ex: dict[int, int] = {}
+        for p, e, _d in pares4:
+            n_pg[p.id] = n_pg.get(p.id, 0) + 1
+            n_ex[e.id] = n_ex.get(e.id, 0) + 1
+        for p, e, dif in pares4:
+            if n_pg[p.id] != 1 or n_ex[e.id] != 1 or p.id in juros:
+                continue
+            try:
+                with s.begin_nested():
+                    conciliar_com_juros(s, p, e, dif, usuario, metodo="AUTOMATICA_JUROS")
+            except ErroValidacao:
+                continue          # sem obra para os juros: fica para a pessoa
+            extratos_usados.add(e.id)
+            pagamentos_usados.add(p.id)
+            com_juros += 1
+        s.flush()
+
     # sobras: o que passou pelo banco e não casou com nada do ERP
     sobras = []
     for ex in extratos:
@@ -625,13 +676,14 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             "nome": ex.nome_contraparte, "classificacao": tipo,
             "sugestao": _sugestao(tipo)})
 
-    if conciliados or movimentos or agrupados:
+    if conciliados or movimentos or agrupados or com_juros:
         registrar_evento(s, "conciliacao", 0, "AUTOMATICA", {
             "conciliados": conciliados, "movimentacoes": movimentos,
-            "agrupados": agrupados, "ambiguos": len(ambiguos),
+            "agrupados": agrupados, "com_juros": com_juros, "ambiguos": len(ambiguos),
             "sobras": len(sobras)}, usuario.id if usuario else None)
     return {"conciliados": conciliados, "movimentacoes": movimentos,
-            "agrupados": agrupados, "ambiguos": ambiguos, "sobras": sobras,
+            "agrupados": agrupados, "com_juros": com_juros,
+            "ambiguos": ambiguos, "sobras": sobras,
             "pagamentos_analisados": len(pagamentos), "extratos_analisados": len(extratos)}
 
 
@@ -648,6 +700,66 @@ def _sugestao(tipo: Optional[str]) -> str:
         "NEUTRA": "Parece devolução, estorno ou ressarcimento — registre como movimentação "
                   "NEUTRA e ligue à contraparte: o par se anula e some dos relatórios.",
     }.get(tipo or "", "Saiu do banco sem título correspondente — investigar.")
+
+
+def conciliar_com_juros(s: Session, pg: Pagamento, ex: Extrato, juros: Decimal,
+                        usuario: Optional[Usuario], *, metodo: str = "MANUAL",
+                        observacao: str = "") -> dict[str, Any]:
+    """Liga a baixa à linha do banco e lança a diferença (a linha é MAIOR) como
+    juros por atraso, na obra do título e na mesma linha — a linha fecha."""
+    from app.apps.erp.core.titulos import receber
+    t = pg.parcela.titulo
+    rateios = sorted(t.rateios or [], key=lambda r: Decimal(r.valor), reverse=True)
+    obra_id = rateios[0].obra_id if rateios else None
+    if obra_id is None:
+        raise ErroValidacao(f"{t.numero_sp} não tem obra: os juros ({_brl(juros)}) ficariam sem "
+                            "centro de custo. Acerte o rateio do título antes.")
+    c = Conciliacao(pagamento_id=pg.id, extrato_id=ex.id, metodo=metodo,
+                    confianca=Decimal("0.850") if metodo != "MANUAL" else None,
+                    conciliado_por=(usuario.id if usuario else None))
+    s.add(c)
+    mov = receber.criar_movimentacao(s, {
+        "tipo": "JUROS_ATRASO", "valor": str(juros),
+        "data_movimento": ex.data_lancamento.isoformat(),
+        "conta_origem_id": ex.conta_bancaria_id, "obra_id": obra_id,
+        "contraparte": t.fornecedor.razao_social if t.fornecedor else None,
+        "descricao": f"Juros/multa por atraso — SP {t.numero_sp} (diferença na conciliação)",
+        "extrato_saida_id": ex.id}, usuario)
+    s.flush()
+    registrar_evento(s, "conciliacao", c.id, "COM_JUROS", {
+        "pagamento_id": pg.id, "extrato_id": ex.id, "titulo": t.numero_sp,
+        "juros": str(juros), "movimentacao_id": mov.id, "metodo": metodo,
+        "observacao": observacao}, usuario.id if usuario else None)
+    return {"titulo": t.numero_sp, "juros": float(juros), "movimentacao_id": mov.id}
+
+
+def conciliar_manual_com_juros(s: Session, pagamento_id: int, extrato_id: int,
+                               usuario: Usuario, observacao: str = "") -> dict[str, Any]:
+    """A mesma coisa, pela tela: a pessoa viu a linha maior e confirmou juros."""
+    pg = s.get(Pagamento, pagamento_id, options=[
+        selectinload(Pagamento.parcela).selectinload(Parcela.titulo).selectinload(Titulo.rateios)])
+    ex = s.get(Extrato, extrato_id)
+    if pg is None or ex is None:
+        raise ErroValidacao("Pagamento ou lançamento do extrato inexistente.")
+    if ex.conta_bancaria_id != pg.conta_bancaria_id:
+        raise ErroValidacao("A linha do extrato é de outra conta bancária, não da conta da baixa.")
+    _travar_contas(s, [ex.conta_bancaria_id])
+    if s.scalar(select(Conciliacao.id).where(Conciliacao.pagamento_id == pg.id,
+                                             Conciliacao.desfeita_em.is_(None))):
+        raise ErroValidacao("Este pagamento já está conciliado. Atualize a tela.")
+    if abs(explicado_por_linha(s, [ex.id]).get(ex.id, Decimal("0"))) > Decimal("0.01"):
+        raise ErroValidacao("Esta linha já tem lançamentos ligados — use Resolver para completá-la.")
+    _juros_das_baixas(s, [pg])
+    _marcar_sinal([pg])
+    if Decimal(ex.valor) >= 0 or _assinado(pg) >= 0:
+        raise ErroValidacao("Juros só se lança em SAÍDA (pagamento a fornecedor).")
+    dif = (abs(Decimal(ex.valor)) - _no_banco(pg)).quantize(Decimal("0.01"))
+    if dif <= Decimal("0.01"):
+        raise ErroValidacao("A linha não é maior que a baixa — não há juros a lançar.")
+    if dif > _no_banco(pg):
+        raise ErroValidacao(f"A diferença ({_brl(dif)}) é maior que a própria baixa — isso não "
+                            "é juros. Confira se a linha não paga outros títulos junto.")
+    return conciliar_com_juros(s, pg, ex, dif, usuario, observacao=observacao)
 
 
 def conciliar_manual(s: Session, pagamento_id: int, extrato_id: int,

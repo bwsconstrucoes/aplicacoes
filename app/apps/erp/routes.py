@@ -7336,6 +7336,38 @@ def api_desfazer_conciliacao(conciliacao_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+@bp.route("/erp/api/conciliacao/com-juros", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliar_com_juros():
+    """A linha do banco é a baixa MAIS juros: concilia e lança a diferença (21/12/2026)."""
+    from app.apps.erp.core.pagamentos.conciliacao import conciliar_manual_com_juros
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            rel = conciliar_manual_com_juros(s, int(d["pagamento_id"]), int(d["extrato_id"]),
+                                             _usuario_logado(s), d.get("observacao", ""))
+            s.commit()
+        return jsonify({"ok": True, "resultado": rel})
+    except (KeyError, ValueError):
+        return jsonify({"ok": False, "erro": "Informe a baixa e a linha do extrato."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/pagamento/<int:pagamento_id>/por-que")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_por_que(pagamento_id: int):
+    """A baixa que o banco não mostra: o que se achou no extrato (21/12/2026)."""
+    from app.apps.erp.core.pagamentos.conciliacao_comparativo import por_que_sem_par
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, **por_que_sem_par(s, pagamento_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
 @bp.route("/erp/api/conciliacao/<int:extrato_id>/origem-devolucao")
 @login_obrigatorio
 @permissao("conciliar")

@@ -338,7 +338,7 @@ def processar_extrato(s: Session, conteudo: bytes, usuario: Usuario, *,
                   "para_olhar": len(ids_arq) - len(explicadas)}
     # linhas que ESTA rodada explicou, na conta toda e só no arquivo
     rodada_conta = (conc["conciliados"] + conc.get("movimentacoes", 0)
-                    + conc.get("agrupados", 0))
+                    + conc.get("agrupados", 0) + conc.get("com_juros", 0))
     rodada_arq = len((explicadas - antes) - tarifas_arq)
 
     no_arquivo = contar_transacoes(conteudo)

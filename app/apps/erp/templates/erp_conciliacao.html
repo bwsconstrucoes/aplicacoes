@@ -408,7 +408,17 @@ async function resolver(extratoId){
     const esc = marcados();
     if (!esc.length) { aviso("dlg-msg","Marque o pagamento.","erro"); return; }
     try {
-      if (esc.length === 1) await api("/erp/api/conciliacao/manual",
+      // 21/12/2026: uma baixa só, MENOR que a saída do banco = a diferença é
+      // juros (o banco debitou a parcela mais o acréscimo). Pergunta e lança.
+      const dif = Math.abs(falta) - (+esc[0].dataset.v);
+      if (esc.length === 1 && falta < 0 && dif > 0.009) {
+        const r = await perguntar({titulo: "A linha do banco é maior que a baixa",
+          aviso: `Saíram ${moeda(Math.abs(falta))} e a baixa é de ${moeda(+esc[0].dataset.v)}. ` +
+            `A diferença de ${moeda(dif)} vai como juros por atraso, na obra do título, ligada a esta linha.`,
+          campos: [], textoOk: "Conciliar com juros"});
+        if (!r) return;
+        await api("/erp/api/conciliacao/com-juros", JSONP({pagamento_id:+esc[0].dataset.cand, extrato_id: extratoId}));
+      } else if (esc.length === 1) await api("/erp/api/conciliacao/manual",
         JSONP({pagamento_id:+esc[0].dataset.cand, extrato_id: extratoId}));
       else await api("/erp/api/conciliacao/dividir", JSONP({extrato_id: extratoId,
         partes: esc.map(c => ({tipo:"PAGAMENTO", pagamento_id:+c.dataset.cand}))}));
@@ -833,6 +843,7 @@ els("btn-conciliar").addEventListener("click", async () => {
     aviso("mensagem", `${r.conciliados} conciliado(s) automaticamente` +
       (r.movimentacoes?` · ${r.movimentacoes} movimentação(ões) ligada(s)`:"") +
       (r.agrupados?` · ${r.agrupados} linha(s) que pagaram vários títulos`:"") +
+      (r.com_juros?` · ${r.com_juros} com juros lançados`:"") +
       (r.ambiguos.length?` · ${r.ambiguos.length} para decidir`:"") +
       (r.sobras.length?` · ${r.sobras.length} sem título`:""), r.ambiguos.length?"info":"ok");
     carregar();
@@ -945,8 +956,56 @@ function tabelaLado(itens, lado){
           : rotulo(x.referencia||"")) + `<small>${escapar(x.nome||"")}${x.descricao?" · "+escapar(x.descricao.slice(0,80)):""}</small>`}</td>
       <td class="direita dados" style="${x.valor>0?"color:var(--verde)":""}">${numero(x.valor)}</td>
       <td><span class="selo ${selo[x.situacao][0]}">${selo[x.situacao][1]}</span>
-        ${lado==="banco"&&x.situacao!=="OK"?`<button class="btn secundario" data-resolver-cmp="${x.extrato_id}">Resolver</button>`:""}</td>
+        ${lado==="banco"&&x.situacao!=="OK"?`<button class="btn secundario" data-resolver-cmp="${x.extrato_id}">Resolver</button>`:""}
+        ${lado==="erp"&&x.situacao==="SEM_PAR"&&x.tipo==="PAGAMENTO"?`<button class="btn secundario" data-por-que="${x.id}" title="Procurar no extrato por que esta baixa não achou par">Por quê?</button>`:""}</td>
     </tr>`).join("")}</tbody></table>`;
+}
+
+// ⚑ 21/12/2026 — "POR QUÊ?" na baixa sem par: o sistema procura no extrato e
+// diz o que achou (outra data, outra conta, juros, baixa em dobro, buraco no
+// arquivo), com o botão de conciliar quando a linha certa aparece.
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("[data-por-que]");
+  if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  porQue(+b.dataset.porQue);
+});
+async function porQue(pagamentoId){
+  let d;
+  try { d = await api(`/erp/api/conciliacao/pagamento/${pagamentoId}/por-que`); }
+  catch(e){ aviso("mensagem", e.message, "erro"); return; }
+  const b = d.baixa;
+  const rot = {MESMA_CONTA:"mesmo valor", OUTRA_CONTA:"outra conta", VALOR_PERTO:"valor perto"};
+  els("dlg-titulo").textContent = `Por que ${b.numero_sp} não achou par no banco`;
+  els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
+    <div class="cartao-dica"><a href="/erp/titulos?titulo=${b.titulo_id}" data-abrir-titulo="${b.titulo_id}">${escapar(b.numero_sp)}</a>
+      · ${escapar(b.credor)} · baixa de <b>${moeda(b.valor)}</b> em <b>${dataBR(b.data)}</b> na conta ${escapar(b.conta||"")}
+      · veio de ${escapar(b.origem)}
+      ${b.comprovante_anexo_id?` · <a href="/erp/anexo/${b.comprovante_anexo_id}" data-ver-anexo="${b.comprovante_anexo_id}" data-nome="Comprovante">🧾 comprovante</a>`:""}</div>
+    <h4>O que se achou</h4><ul>${d.achados.map(a => `<li>${escapar(a)}</li>`).join("")}</ul>
+    ${d.linhas.length ? `<h4>Linhas do banco parecidas</h4><table><thead><tr><th>Data</th><th>Conta</th>
+      <th class="direita">Valor</th><th>Histórico</th><th>Por quê</th><th></th></tr></thead><tbody>
+      ${d.linhas.map((l,k) => {
+        const maior = l.motivo==="VALOR_PERTO" && Math.abs(l.valor) > b.valor + 0.009 && !l.presa_a && !l.movs;
+        return `<tr><td class="dados">${dataBR(l.data)}</td><td><small>${escapar(l.conta)}</small></td>
+        <td class="direita dados">${numero(l.valor)}</td><td>${escapar(l.historico)}</td>
+        <td><small>${rot[l.motivo]}${l.presa_a?` · já ligada a ${escapar(l.presa_a)}`:""}${l.movs?` · ${escapar(l.movs)}`:""}</small></td>
+        <td>${l.pode_ligar ? `<button class="btn" data-pq-ligar="${l.extrato_id}">Conciliar</button>`
+          : maior ? `<button class="btn" data-pq-juros="${l.extrato_id}">Conciliar com juros de ${moeda(Math.abs(l.valor) - b.valor)}</button>` : ""}</td></tr>`;}).join("")}
+      </tbody></table>` : ""}`;
+  document.querySelectorAll("[data-pq-ligar]").forEach(x => x.addEventListener("click", async () => {
+    try { await api("/erp/api/conciliacao/manual", JSONP({pagamento_id: pagamentoId, extrato_id: +x.dataset.pqLigar}));
+      els("dlg").close(); aviso("mensagem", `${b.numero_sp} conciliada.`, "ok");
+      if (VISAO === "comparativo") carregarComparativo(); else carregar(); }
+    catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  }));
+  document.querySelectorAll("[data-pq-juros]").forEach(x => x.addEventListener("click", async () => {
+    try { const r = await api("/erp/api/conciliacao/com-juros", JSONP({pagamento_id: pagamentoId, extrato_id: +x.dataset.pqJuros}));
+      els("dlg").close(); aviso("mensagem", `${b.numero_sp} conciliada; ${moeda(r.resultado.juros)} lançados como juros.`, "ok");
+      if (VISAO === "comparativo") carregarComparativo(); else carregar(); }
+    catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  }));
+  if (!els("dlg").open) els("dlg").showModal();
 }
 
 async function detalheDoPeriodo(periodo){
