@@ -23,6 +23,20 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 20/12/2026 (noite) — reinstalação da VM e uma falha que nunca tinha aparecido
+
+O dono teve de reinstalar programas da VM, Python inclusive, e por isso o robô estava sem
+sinal desde 19/12. Foram passados a ele os passos para reinstalar.
+
+**Achado ao conferir as bibliotecas contra o código:** o `planilha.py` usa o fuso
+`America/Fortaleza` (`zoneinfo`). No Windows, o Python **não traz a tabela de fusos**: ela
+vem do pacote `tzdata`, e o `INSTALAR.bat` não o instala. Sem ele, **todo pedido `agendar`
+quebra logo no começo** (o `retorno` importa o `planilha`), e até o "verificar" de
+emergência falha, porque passa pelo mesmo `planilha`. A SP ficaria em "Agendando". Nunca
+tinha aparecido porque em 19/12 só rodaram pedidos de login e de status. A orientação foi
+instalar o `tzdata` junto. **O `INSTALAR.bat` não foi alterado**: ele podia estar rodando
+na VM naquela hora, e o Windows lê o `.bat` aos pedaços enquanto ele roda.
+
 ## 20/12/2026 — a área nasce, o botão Agendar Banco e as mudanças no robô
 
 **Publicado em 20/12/2026** (o lado do sistema: botão, travas, área no `CLAUDE.md`). Sem migração.
