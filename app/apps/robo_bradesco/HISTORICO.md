@@ -47,7 +47,31 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     PUBLICADO em 20/12 (~19h40) com o "pode" do dono.** Ver a seção de 20/12 (19h). Não visto com desafio de verdade.
 15. **"Manter logado" só de segunda a sexta, sem feriado; e PARA depois de desafio sem resposta** —
     no robô desde 19h02 (20/12; confirmado: domingo não tenta mais entrar). Ver a mesma seção.
+16. **Chrome em tela cheia — na VM desde 20h25 (20/12), ainda não visto num pagamento.** Ver a seção de
+    20/12 (20h25). O 1º reenvio é a SP 1493373894 (Prefeitura, R$ 140,34), com o dono olhando a tela.
+17. **"QR Code já foi pago" aparece como "Sistema indisponível"** (SP 1493369154, 20h12: o print mostrou
+    "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
+    no grupo; não feito, aguardando o "pode".
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (20h25 na VM) — Chrome em tela cheia; a rolagem ia para o Explorer
+
+SP 1493373894 (Prefeitura, boleto, R$ 140,34) falhou às 20h20 com "Botão Confirmar final não
+encontrado". O dono estava olhando: *"quando ele foi rolar (…) foi o Explorer que estava por trás"*.
+Confirmado no código e no print: antes de rolar, o robô estaciona o mouse na borda DIREITA da tela; com
+o Chrome em 72% da largura, essa borda é outra janela, e a rodinha rola a janela debaixo do mouse. Nada
+foi enviado (parou antes do Confirmar; a senha foi digitada no campo do banco).
+
+**O que mudou (`tela.py` e `navegador.py`; originais em `legado/v3_antes_20261220_telacheia/`):**
+- O Chrome fica MAXIMIZADO (pedido do dono). Se o Windows recusar, volta aos 72% e anota no registro.
+- Antes de cada rolagem: traz o Chrome para a frente se outra janela estiver na frente (só pelo
+  Windows, sem clique) e põe o mouse na beira direita — que agora é o próprio Chrome.
+- Ao começar cada pedido, sobe a página para o topo (pedido do dono: a tela tinha ficado parada lá
+  embaixo, na senha, e o menu não aparece assim).
+- A janela preta do robô fica atrás do Chrome; o acompanhamento é pelo WhatsApp.
+
+**Não verificado:** a maximização numa VM de verdade, e se alguma imagem do banco muda com a janela
+mais larga (o conteúdo do banco é centralizado e de largura fixa, então não deve mudar).
 
 ## 20/12/2026 (20h09 na VM) — conferência da conta de débito RETIRADA
 
