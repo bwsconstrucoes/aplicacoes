@@ -25,10 +25,7 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    robô leu **None** nas duas tentativas. Desde 20/12, 15h46, ele registra o que copia em
    cada ponto do painel. **O próximo Pix com conta diferente da 7011 vai mostrar no log
    (depois de PARAR e INICIAR) o texto copiado**, e daí sai o conserto.
-9. **SP 1493369154 ficou com `falhaagendar` na planilha** (gravado antes da regra nova). O
-   dono acha que o status não mudou: no Análise de SPs ela deve aparecer "Agendando" até
-   a sincronização trazer a planilha. Precisa voltar à mão (desagendar ou limpar a AB) para
-   ser reenviada.
+9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. **PROPOSTA (dono, 20/12): falar com o robô pelo WhatsApp, num GRUPO**, com outro
    número, que já está ligado à Mensageria. Comandos que ele citou: **login, print,
    agendar de novo, status, extrato, suspender um envio, parar e desagendar**.
@@ -48,7 +45,11 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 aconteceu."* **Regra nova:** `falha` (o robô parou ANTES do Confirmar final, então nada foi
 ao banco) faz a coluna AB **voltar ao que era antes do pedido**, como já fazia o
 `nao_iniciado`. O aviso continua no resumo do WhatsApp e na Log2. `pix_fora` e `invalido`
-continuam `falhaagendar`: ele não falou deles. **Se quiser os dois iguais, é uma linha.**
+continuavam `falhaagendar`. **Perguntado logo depois, ele decidiu:** *"pix fora do ar sim.
+Dado inválido, isso é uma falha real."* Então **`pix_fora` também volta ao anterior** (o
+`retorno.py` foi trocado de novo às 15h51, original em `legado/v3_antes_20261220_pixfora/`,
+com a mesma conferência byte a byte e o mesmo ensaio). **Só `invalido` vira
+`falhaagendar`.** O LEIAME foi atualizado junto.
 Por segurança, se algum dia uma `falha` chegar com `submetido` verdadeiro (hoje o código
 não produz isso), ela continua `falhaagendar`.
 
