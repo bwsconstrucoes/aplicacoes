@@ -37,6 +37,17 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 (tarde) — "COMPROVANTES E EXTRATO" DEIXA DE SER TELA E VIRA PARTE DA CONCILIAÇÃO
+
+Ele, ao ver as duas telas: *"Não precisa separar dessa forma. No sidebar de conciliação pode ficar o
+local de jogar os arquivos. Dentro de conciliação ficam todas as informações pertinentes a essa
+subárea."* Feito no ramo: a área da barra lateral aceita OFX E comprovante (PDF/foto) juntos — o arquivo
+diz o que é; comprovante é processado antes, para o extrato que vem junto já conciliar com a baixa. A
+lista "Comprovantes para confirmar" mora dentro da Conciliação. A aba saiu do menu e o endereço
+`/erp/baixas` leva para a Conciliação. Diferença: a escolha manual "Conta que pagou" da tela antiga não
+veio — a conta sai do comprovante, do lote ou da obra (era só para forçar). Também no ramo: botão
+Desfazer na linha conciliada e o aviso "mostrando 800 de N" com "carregar mais".
+
 ### 20/12/2026 — SOLTAR O EXTRATO NA PRÓPRIA CONCILIAÇÃO; O QUE FALTA PARA ALCANÇAR O ANÁLISE DE SPs
 
 Publicado em 20/12 (merge `18789ebf`), junto com a renomeação abaixo e a `signxml` fixada.

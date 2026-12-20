@@ -160,8 +160,8 @@ MODULOS = [
             ("titulos", "Solicitações", "erp.pagina_titulos"),
             # 16/12/2026: a tela de Lote com o jeito do Análise de SPs.
             ("lote", "Lote", "erp.pagina_lote"),
-            # 16/12/2026: comprovantes e extrato numa tela só.
-            ("baixas", "Comprovantes e extrato", "erp.pagina_baixas"),
+            # "Comprovantes e extrato" SAIU DAQUI em 20/12/2026: virou parte da
+            # Conciliação (o dono: "não precisa separar dessa forma").
             ("calendario", "Calendário", "erp.pagina_calendario"),
             ("confirmar", "Confirmar", "erp.pagina_confirmar"),
             ("pagamentos", "Pagamentos", "erp.pagina_pagamentos"),
@@ -1149,9 +1149,10 @@ def api_calendario():
 @login_obrigatorio
 @permissao("pagar")
 def pagina_baixas():
-    """Comprovantes e extrato numa tela só (16/12/2026): solta o arquivo, o
-    sistema lê, baixa, concilia e lança as tarifas."""
-    return render_template("erp_baixas.html", **_contexto("baixas"))
+    """Comprovantes e extrato viraram parte da Conciliação (20/12/2026). O
+    endereço antigo continua levando para lá — favorito e link velho não
+    quebram."""
+    return redirect(url_for("erp.pagina_conciliacao"))
 
 
 def _avisar_baixas_depois(s, resultados: list) -> None:

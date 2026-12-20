@@ -211,7 +211,9 @@ def test_rotas(c, app_real):
     s = c["s"]
     t, p = c["titulo"]("B151", "100", ref="8880001")
     cli = como(app_real, c["eu"].id)
-    assert cli.get("/erp/baixas").status_code == 200
+    # a tela antiga virou parte da Conciliação (20/12/2026); o endereço leva para lá
+    assert cli.get("/erp/baixas").headers["Location"].endswith("/erp/conciliacao")
+    assert "comprovantes" in cli.get("/erp/conciliacao").get_data(as_text=True)
     assert cli.get("/erp/api/baixas/comprovantes").get_json()["pendentes"] == []
     r = cli.post("/erp/api/baixas/comprovantes", data={
         "arquivos": (io.BytesIO(_pdf(_texto("100,00", "8880001"))), "c.pdf")},
