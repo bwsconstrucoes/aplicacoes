@@ -251,6 +251,46 @@ def _linhas_na_planilha(aba, ids: list) -> dict:
     return achadas
 
 
+def _conferir_agendando(aba, sps: dict, ids: list) -> None:
+    """"Agendando" aqui pode ser velho: confere na PLANILHA e corrige o banco daqui.
+
+    20/12/2026 (SP 1493373894): o robô parou antes de enviar e devolveu o status
+    anterior NA PLANILHA — é lá que ele escreve. Mas a sincronização só traz a linha
+    cujo carimbo mudou, e a escrita do robô não muda o carimbo: o banco daqui ficou
+    "Agendando" e o reenvio pelo WhatsApp foi recusado ("já está Agendando").
+    Só custa uma leitura ao Google quando há SP em "Agendando"; se a planilha também
+    disser "Agendando" (o robô ainda está nela), a trava continua."""
+    from . import colunas
+    from .sincronizacao import _ler_colunas
+    try:
+        lidas = _ler_colunas(aba, ["id", "agendado"])
+    except Exception:  # noqa: BLE001 — sem a planilha, vale o que o banco diz
+        logger.warning("Agendar Banco: não consegui conferir o \"Agendando\" na planilha.",
+                       exc_info=True)
+        return
+    col_id, col_ab = lidas["id"], lidas["agendado"]
+    quero, vistas, corrigidas = set(ids), set(), {}
+    for numero in range(colunas.PRIMEIRA_LINHA_DADOS, len(col_id) + 1):
+        sp_id = str(col_id[numero - 1] or "").strip()
+        if sp_id not in quero or sp_id in vistas:
+            continue
+        vistas.add(sp_id)
+        valor = str(col_ab[numero - 1] or "").strip() if numero - 1 < len(col_ab) else ""
+        if _normal(valor) != "agendando":
+            corrigidas[sp_id] = valor
+    if not corrigidas:
+        return
+    from .db import conexao
+    with conexao() as conn:
+        for sp_id, valor in corrigidas.items():
+            conn.execute("UPDATE analisesps.sps SET agendado = ?, atualizado_em = now() "
+                         " WHERE id = ?", (valor, sp_id))
+        conn.commit()
+    for sp_id, valor in corrigidas.items():
+        sps[sp_id]["agendado"] = valor
+    logger.info("Agendar Banco: \"Agendando\" velho corrigido pela planilha: %s", corrigidas)
+
+
 def _escrever_ab(aba, linhas: dict, valores: dict) -> None:
     from . import colunas
     from .credenciais import com_retry
@@ -304,6 +344,12 @@ def agendar(ids: list, quem: str, perfil: str = "", agora: dt.datetime | None = 
     if len(ids) > MAXIMO_POR_PEDIDO:
         raise ErroDoAgendamento(f"São no máximo {MAXIMO_POR_PEDIDO} SPs por pedido ao robô.")
     sps = _ler_sps(ids)
+    no_agendando = [i for i in ids if i in sps and _normal(sps[i].get("agendado")) == "agendando"]
+    if no_agendando:
+        if aba is None:
+            from .sincronizacao import _aba_sps
+            aba = _aba_sps()
+        _conferir_agendando(aba, sps, no_agendando)
     presas = [{"id": i, "motivos": ["não existe na base"]} for i in ids if i not in sps]
     prontos = {}
     for i in ids:

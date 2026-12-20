@@ -21,7 +21,11 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     assinatura (`signxml`) mais nova nesta máquina que a fixada (5.3.1); com a fixada, passam.
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
    de destino vêm escritas na coluna Y ("Info de Pgt"). Perguntar ao dono um exemplo real.
-4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
+4. ⚑ **"Agendando" VELHO no banco do sistema — achado em 20/12 (20h30), conserto no RAMO, não publicado.**
+   O robô devolve o status anterior NA PLANILHA, mas a sincronização não traz essa escrita (não muda o
+   carimbo da linha): o reenvio da SP 1493373894 pelo grupo foi recusado com "já está Agendando".
+   Agora o Agendar Banco confere na planilha quando o banco daqui diz "Agendando". Ver 20/12 (20h30).
+   **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
 7. ~~Pix com conta diferente da 7011 / leitura do painel~~ — **a conferência da conta foi RETIRADA
@@ -53,6 +57,23 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
     no grupo; não feito, aguardando o "pode".
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (20h30) — "já está Agendando" depois de uma falha: o banco daqui não via a planilha
+
+O reenvio da SP 1493373894 pelo grupo respondeu "🚫 Nenhuma vai agendar: já está Agendando". O
+robô tinha feito a parte dele: na falha (antes de enviar), devolveu à coluna AB da PLANILHA o valor
+anterior. Mas o Agendar Banco confere a cópia do banco do sistema (`analisesps.sps`), e a sincronização
+delta só traz a linha cujo carimbo mudou — a escrita do robô pela API não muda o carimbo, e a coluna AB
+não está entre as conferidas. O "Agendando" do banco ficou para sempre.
+
+**Conserto (`analisesps/agendar_banco.py`, `_conferir_agendando`, no ramo):** quando o banco daqui diz
+"Agendando", lê ID e AB da planilha (um pedido ao Google, só nesse caso); se a planilha diz outra coisa,
+corrige o banco e segue. Se a planilha também diz "Agendando" (o robô ainda está nela), a trava fica.
+Teste com banco de verdade em `tests/test_analisesps_agendar_banco.py`.
+
+**Não feito (relatório):** pôr a coluna AB entre as conferidas da sincronização resolveria também a TELA
+do Análise de SPs (que segue mostrando "Agendando" até alguém reenviar), mas custa ler mais uma coluna
+de 52 mil linhas a cada rodada, e é arquivo da área do Análise de SPs.
 
 ## 20/12/2026 (20h25 na VM) — Chrome em tela cheia; a rolagem ia para o Explorer
 
