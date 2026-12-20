@@ -3401,6 +3401,18 @@ def conciliacao_comparar():
                   f"{extrato['agencia']}) entre as cadastradas. Escolha a conta "
                   "na lista e solte o PDF de novo."))
 
+    # Juros, multa e desconto da baixa (20/12/2026): o OMIE traz o título pelo
+    # valor original, o banco debita o pago. Uma vez por extrato — o guardado
+    # para o Excel já volta somado.
+    if "acrescimos" not in extrato:
+        try:
+            extrato["acrescimos"] = cc.somar_acrescimos(
+                extrato["linhas"], cc.acrescimos_das_baixas(
+                    conta.get("omie_conta_corrente"), extrato["de"], extrato["ate"]))
+        except Exception:  # noqa: BLE001 — sem a soma, a comparação segue
+            logger.exception("Conciliação: não consegui ler juros e multa das baixas")
+            extrato["acrescimos"] = {"falhou": True}
+
     folga = dt.timedelta(days=cc.FOLGA_DE_DIAS + 4)
     banco = conc.linhas_para_comparar(conta_id, extrato["de"] - folga,
                                       extrato["ate"] + folga)

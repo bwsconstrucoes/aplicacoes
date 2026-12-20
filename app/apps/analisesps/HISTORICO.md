@@ -12559,6 +12559,40 @@ semana e no banco cai na segunda (Bradesco).
   banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e
   `neonize`), que falham igual na `main`.
 
+#### 20/12/2026 — Banco × OMIE: juros, multa e desconto da baixa entram na soma
+
+O dono: *"você precisa somar, senão nunca vai bater."* O extrato do OMIE traz o
+título pelo valor ORIGINAL; o banco debita o que foi pago (boleto atrasado com juros
+e multa, ou com desconto). Antes, todo pagamento atrasado caía em "valor diferente"
+(até 2%) ou em "só de um lado".
+
+- **De onde vêm os juros:** da cópia do OMIE que o painel guarda (`painel.movimentos`:
+  `njuros`, `nmulta`, `ndesconto`, `nvalortitulo`, `nvalpago`). ZERO chamada a mais ao
+  OMIE: uma consulta ao banco por comparação, filtrada pela conta e pelos dias.
+  `conciliacao_comparar.acrescimos_das_baixas` + `somar_acrescimos`, chamados na rota
+  para os dois caminhos (direto do OMIE e PDF), uma vez por extrato.
+- **A regra, que não soma duas vezes:** só mexe na linha do OMIE cujo valor é IGUAL ao
+  valor do título baixado naquele dia, naquela conta, com acréscimo ou desconto. Se o
+  OMIE já trouxer o valor pago na linha, ela não bate com o título e fica como veio.
+  Baixa com o total digitado e sem juros preenchido: a diferença pago − título vale
+  como acréscimo ("diferença paga").
+- **Na tela:** aviso com quantas linhas e o total somado; embaixo do valor de cada
+  linha somada, "título X + juros Y + multa Z". No Excel, coluna "Juros e multa somados".
+- ⚠️ **O preço:** a cópia do painel é atualizada de madrugada — baixa feita HOJE ainda
+  não está nela e aparece como antes ("valor diferente").
+- ⚠️ **Não conferido com dado real.** Se a BWS baixa no OMIE pelo valor da parcela, sem
+  registrar juros nem valor pago maior, a cópia não tem o que somar e nada muda. O chat
+  do ERP · Financeiro anotou em 20/12 que "juros de boleto atrasado não vêm" na
+  sincronia do OMIE de lá (ele resolveu pelo campo de acréscimos do Pipefy). Primeiro
+  uso real responde: se aparecer "Nenhuma baixa com juros", é isso.
+- **Não confundir com a conciliação do ERP** (`app/apps/erp`, chat ERP · Financeiro),
+  que cuida de juros do lado dela (`JUROS_ATRASO`, 4ª passada). São telas diferentes.
+- Testes: `test_analisesps_conciliacao_comparar.py` (soma, desconto, recebimento, não
+  soma duas vezes, mesmo dia, leitura da cópia) e, com banco de verdade e as migrações
+  do painel, `test_JUROS_DA_BAIXA_vem_da_copia_do_painel_e_o_atrasado_casa`.
+- **Publicado em 20/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é

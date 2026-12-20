@@ -7,6 +7,12 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 20/12/2026, 19h — Robô Bradesco: resposta ao desafio de imagens pelo grupo (feito pelo chat do Robô Bradesco V3)
+
+`ponte/robo_bradesco.py`: quando o robô está esperando o desafio de imagens do banco, uma
+mensagem só de números ("1 4 7") ou "0/outra" vai ao robô pelo Dropbox. Fora disso, é
+conversa e fica sem resposta. Detalhes em `app/apps/robo_bradesco/HISTORICO.md` (20/12, 19h).
+
 ## 20/12/2026, noite — Robô Bradesco: agendar sem "SIM", por número solto ou mensagem encaminhada, em lote (feito pelo chat do Robô Bradesco V3)
 
 `ponte/robo_bradesco.py`: o agendar vai direto (pedido do dono: "mandou, atendeu os

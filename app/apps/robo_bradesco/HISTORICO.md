@@ -40,11 +40,72 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 12. **Pix fora do ar → o robô tenta de novo sozinho — na VM desde 17h30 (20/12), ainda não visto
     acontecer.** Padrões escolhidos sem o dono: a cada 15 min, até 8 tentativas, nunca depois das
     19h nem no dia seguinte. São três números no topo do `bradesco_servico.py`; ele pode pedir outros.
-13. **Teste instável fora da área:** `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
+13. **Testes instáveis fora da área** (passam sozinhos e no GitHub; aqui, com 4 em paralelo,
+    falham às vezes): `test_virada_do_dia_dos_desligamentos_banco.py::test_a_PRIMEIRA_requisicao_do_dia_ja_desliga_e_ja_recusa`
+    (DP, 20/12 noite) e `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
     travou a suíte inteira em 99% (uma conexão "parada dentro de transação" segurando outra). Sozinho
     passa, e no GitHub também passa. Travou de novo nas duas rodadas de 20/12 (noite). É do ERP
     (Saúde do sistema), só nesta máquina com 4 em paralelo; registrar lá se voltar.
+14. **DESAFIO DE IMAGENS PELO GRUPO — robô trocado às 18h53, valendo desde 19h02 (20/12); o lado do sistema foi
+    PUBLICADO em 20/12 (~19h40) com o "pode" do dono.** Ver a seção de 20/12 (19h). Não visto com desafio de verdade.
+15. **"Manter logado" só de segunda a sexta, sem feriado; e PARA depois de desafio sem resposta** —
+    no robô desde 19h02 (20/12; confirmado: domingo não tenta mais entrar). Ver a mesma seção.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (19h) — desafio de imagens resolvido pelo grupo; logado só em dia útil; para depois de desafio
+
+O dono mandou o print do banco parado no desafio de imagens ("Selecione todas as imagens com
+um ônibus") num DOMINGO, e perguntou por que o robô tentava entrar a cada 10 min.
+
+### O que a conta mostrou
+
+- `config.py` dizia `MANTER_LOGADO_DIAS = [0..6]` — **todo dia, domingo incluído**, das 7h30
+  às 20h30, com login novo a cada 56 min (a sessão do banco dura 60). ~14 logins por dia,
+  ~100 por semana, quase todos sem pedido. Cada login é uma chance de o banco pedir o desafio.
+  **O dono não pediu domingo**: o arquivo veio assim da montagem do v3 (19/12, 23h30 na VM),
+  antes desta área existir; não há registro de quem escolheu.
+- Login que falhava (desafio sem resposta em 10 min) voltava a tentar **a cada 10 min**, cada
+  vez com aviso e print no grupo.
+
+### O que mudou no robô (trocado às 18h53, valendo desde 19h02 — o robô estava preso na espera antiga de 10 min; originais em `legado/v3_antes_20261220_captcha/`)
+
+1. **`config.py`**: manter logado só **segunda a sexta** (`MANTER_LOGADO_DIAS = [0..4]`) e
+   **não nos feriados** (`MANTER_LOGADO_FERIADOS = False`). Fora disso, entra só quando chega
+   pedido — como já era fora do horário.
+2. **`bradesco_servico.py`**: `feriado(dia)` — os feriados nacionais fixos (inclui 20/11) +
+   Sexta-feira Santa (calculada pela Páscoa) **e Carnaval (seg e ter) e Corpus Christi**, que
+   não são feriado nacional por lei mas não têm expediente bancário. Escolha minha; o dono
+   pode tirar. Feriado municipal/estadual não entra.
+3. **`bradesco_servico.py`**: depois de desafio sem resposta (ou senha recusada duas vezes),
+   o "manter logado" **PARA** — manda UM aviso ("parei de tentar entrar no banco…") e só
+   olha a tela a cada minuto: quando alguém resolve na VM, volta ao normal sozinho. Pedido
+   novo (agendar, login, extrato) ou "reiniciar" pelo grupo tentam de novo. Queda de
+   internet e outros erros continuam tentando a cada 10 min (não pedem gente).
+4. **`captcha_zap.py` (novo) + `sessao.py`**: o desafio vai ao grupo **com as fotos
+   numeradas** (1–9, ou 1–16 no 4×4), e quem responder "1 4 7" faz o robô clicar nelas e em
+   VERIFICAR. Se o banco trocar fotos ou mandar outro desafio, a tela nova vai ao grupo.
+   "0" = só verificar; "outra" = trocar o desafio. Sem resposta em 10 min, para (item 3).
+   - O desafio é achado pela **cor** (cabeçalho e botão azuis), não por imagem de
+     referência. Medido no print do dono (1920×1200): quadro e botão batem ao pixel.
+   - Caminho da resposta: grupo → sistema → `estado/captcha/resposta_*.json` no Dropbox →
+     robô. Enquanto espera, o robô deixa `estado/captcha/pendente.json`; o sistema só
+     repassa números quando ele existe (e tem menos de 15 min). Fora disso, "1" é conversa.
+   - Ao mandar um desafio novo, o robô apaga respostas velhas — assim não depende do
+     relógio da VM bater com o do sistema.
+   - Quando o desafio já aparece aberto, o robô manda na hora (antes esperava 30 s; o
+     desafio expira em ~2 min).
+
+**Testado aqui** com o print real e dublês: acha o quadro, numera, clica 1/4/7 nos centros
+certos, recusa resposta inválida, aperta Verificar. **Não visto no banco.** Pontos sem
+confirmação: (a) se depois da validação a tela pede "Avançar" — o robô tenta o botão de
+login, se aparecer; (b) o tempo de ida e volta (grupo → Dropbox → VM) contra os ~2 min do
+desafio; (c) o desafio em que a foto clicada é trocada por outra — cada rodada vai ao grupo.
+
+### Lado do sistema (`mensageria/ponte/robo_bradesco.py`, no ramo)
+
+`responder_desafio`: mensagem só de números pequenos ou "0/nenhuma/verificar/outra/trocar"
+→ lê `pendente.json` (1 leitura no Dropbox, só nessas mensagens) → grava a resposta e
+responde "👆 Levei ao robô". Ajuda do grupo atualizada. Testes novos.
 
 ## 20/12/2026 (noite) — agendar pelo WhatsApp direto, em lote; e Pix fora do ar tenta de novo
 
