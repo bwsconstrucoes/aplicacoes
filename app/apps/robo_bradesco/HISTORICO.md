@@ -21,6 +21,15 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
+7. **Pix com conta diferente da 7011 não passa** (ver 20/12, 15h32): falta o log da
+   execução para saber o que o robô copiou do painel.
+8. **PROPOSTA (dono, 20/12): falar com o robô pelo WhatsApp.** A porta já existe: o
+   chatbot do sistema recebe o WhatsApp pela Z-API (`/api/chatbot/webhook`, com número
+   "mestre") e o sistema já grava na `fila/` do Dropbox. Seria um comando do número
+   mestre que vira pedido: status, print da tela, extrato, liberar, refazer um
+   agendamento, e talvez responder "ok" ao aviso de CAPTCHA. O código fica na área da
+   **Mensageria** (`app/apps/chatbot/`), que é arquivo de outra área. Nada foi feito:
+   falta o dono escolher os comandos e se quem pode mandar é só o número mestre.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
 ## 20/12/2026 (15h32 na VM) — primeiro Agendar Banco de verdade: Pix parou na conta
@@ -44,6 +53,11 @@ O **log** desta execução também não chegou: o Dropbox da VM só sincroniza o
 quando o serviço reinicia e solta o arquivo. Ver em 19/12: a última cópia é do momento da
 reinicialização. ⚠ Todo o log vai para `servico.log`: os módulos pedem "robo", mas o
 logger é um só e fica com o primeiro arquivo aberto. Não existe `robo.log`.
+
+**O dono olhou o print: "me pareceu tudo certo"**, ou seja, a conta certa aparecia na tela.
+Isso enfraquece a hipótese (c) e aponta para a LEITURA: o robô copiou algo que não
+reconheceu, ou copiou do lugar errado. Para fechar a questão falta o log, que chega quando o
+serviço reiniciar (PARAR.bat e depois INICIAR_SERVICO.bat).
 
 **Hipóteses, sem confirmação:** (a) o ponto do clique (14 e 30 px abaixo do rótulo) cai fora
 do texto da conta, porque a tela ou o zoom mudou na reinstalação ou nunca foi medido;
