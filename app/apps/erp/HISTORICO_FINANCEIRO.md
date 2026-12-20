@@ -37,6 +37,33 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 — SOLTAR O EXTRATO NA PRÓPRIA CONCILIAÇÃO; O QUE FALTA PARA ALCANÇAR O ANÁLISE DE SPs
+
+Publicado em 20/12 (merge `18789ebf`), junto com a renomeação abaixo e a `signxml` fixada.
+
+Cobrança dele: *"o botão de importar extrato OFX tá abrindo a tela de importar. nada a ver. o que
+deveria ter é uma área para soltar os extratos pro sistema realizar a conciliação. A sensação é que a
+parte de conciliação (…) tá bem aquém da conciliação de analisesps."*
+
+**Feito:** na barra lateral da conciliação, uma área de soltar (vários `.ofx`, clique ou colar o
+texto). Usa o mesmo `processar_extrato` da tela de Baixas: descobre a conta (quando não reconhece,
+PERGUNTA — nunca chuta), importa, concilia e lança tarifas; o resultado aparece por arquivo, com a
+escolha de obra para tarifa sem centro de custo. De quebra, um defeito antigo: o cartão "Precisa da sua
+decisão" era apagado logo depois de aparecer (o aviso de pares neutros escrevia no mesmo lugar). Agora
+tem lugar próprio.
+
+**O que o Análise tem e o ERP não** (comparação lida nos dois códigos, ordem do que ele mais sente):
+1. saldo corrido por linha e saldo real da conta (o ERP soma só as linhas carregadas);
+2. observação em cada linha, escrita ali mesmo, e que entra na busca;
+3. desfazer conciliação pela tela (a função existe no código, sem botão);
+4. filtros de período, valor e por coluna; 5. páginas — o ERP corta em 800 linhas SEM avisar;
+6. os números do topo como filtro; 7. total das linhas marcadas;
+8. **conferir antes de gravar** e **desfazer uma importação**; 9. excluir linha com motivo;
+10. "não acha um lançamento?" em todas as contas; 11. panorama de todas as contas (extrato que falta);
+12. exportar Excel/PDF; 13. data de início por conta.
+O que o ERP já faz melhor: casar sozinho com título, pagamento agrupado com juros, dividir linha, pares
+neutros, comparativo banco × ERP.
+
 ### 20/12/2026 — "RECEBIMENTO INDEVIDO" PASSA A SE CHAMAR ENTRADA NÃO CONTABILIZADA; A DRE SOMA MOVIMENTAÇÃO
 
 **O que ele disse, em duas mensagens** (a segunda corrige a leitura da primeira):
