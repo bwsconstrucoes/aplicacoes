@@ -7,11 +7,12 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 1. ~~O primeiro "Agendar Banco" de verdade~~ — **aconteceu em 20/12, 15h32** (ver abaixo).
 2. ~~FLUXOGRAMA.html~~ — **trocado**: o da pasta é de 20/12 15h45 (UTC), conferido pelo Dropbox.
 6. ~~Robô mudo desde 19/12~~ — era a reinstalação da VM e o componente Topaz; voltou em 20/12.
-10. **COMANDOS PELO WHATSAPP — PRONTOS NO RAMO, NÃO PUBLICADOS** (ver 20/12, 16h, abaixo).
-    O lado do robô JÁ ESTÁ NA VM e foi testado de verdade (pausar e retomar, 7 s cada).
-    O lado do sistema (Mensageria) precisa do "pode" para ir à `main`. Depois de publicar:
-    em ERP › Mensagens › Ponte › Grupos ligados, **ligar o grupo** escolhendo o destino
-    "Robô Bradesco" (o dono precisa dizer qual grupo/número; ainda não disse).
+10. **COMANDOS PELO WHATSAPP — PUBLICADOS em 20/12/2026 (~16h20)**, com o "pode" do dono
+    (sem carga nem sincronização rodando). Falta **ligar o grupo**: ERP › Mensagens › Ponte ›
+    Grupos ligados → destino "Robô Bradesco". Qual grupo/número, o dono ainda não disse.
+    Primeiro uso real: mandar "ajuda" e "status" no grupo e conferir as respostas.
+    Nota da publicação: a suíte local acusou 19 falhas da NFS-e por uma biblioteca de
+    assinatura (`signxml`) mais nova nesta máquina que a fixada (5.3.1); com a fixada, passam.
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
    de destino vêm escritas na coluna Y ("Info de Pgt"). Perguntar ao dono um exemplo real.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
