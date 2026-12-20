@@ -32,14 +32,18 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    vazio, o print da falha em `prints/` mostra onde o número está.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
-11. **AGENDAR PELO WHATSAPP SEM "SIM" — no ramo, falta publicar.** Ver a seção de 20/12 (noite).
-    Pedir ao dono um exemplo da "mensagem padrão" que a equipe encaminha, para conferir a leitura.
+11. **AGENDAR PELO WHATSAPP SEM "SIM" — PUBLICADO em 20/12/2026 (~17h50)**, com o "pode" do dono.
+    Ver a seção de 20/12 (noite). O dono mandou a mensagem padrão real; ela virou teste (vale a
+    linha "Nº da SP"; o telefone de quem pediu fica de fora). Ele avisou que nem sempre vem a
+    mensagem padrão: "agendar 000000" (5+ algarismos) e número solto (8+) continuam valendo.
+    **Falta o primeiro uso real no grupo.**
 12. **Pix fora do ar → o robô tenta de novo sozinho — na VM desde 17h30 (20/12), ainda não visto
     acontecer.** Padrões escolhidos sem o dono: a cada 15 min, até 8 tentativas, nunca depois das
     19h nem no dia seguinte. São três números no topo do `bradesco_servico.py`; ele pode pedir outros.
 13. **Teste instável fora da área:** `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
     travou a suíte inteira em 99% (uma conexão "parada dentro de transação" segurando outra). Sozinho
-    passa. É do ERP (Saúde do sistema); registrar lá se voltar.
+    passa, e no GitHub também passa. Travou de novo nas duas rodadas de 20/12 (noite). É do ERP
+    (Saúde do sistema), só nesta máquina com 4 em paralelo; registrar lá se voltar.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
 ## 20/12/2026 (noite) — agendar pelo WhatsApp direto, em lote; e Pix fora do ar tenta de novo
