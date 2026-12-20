@@ -711,6 +711,23 @@
               {% elif p.origem == 'mao' %}
                 <br><span class="cartao-dica">ajuste manual</span>
               {% endif %}
+              {# TROCAR A OBRA NA PRÓPRIA LINHA, NO 13º (18/12/2026). O dono: *"tem
+                 uns que tá a obra do ponto, mas eu preciso alterar a obra de
+                 pagamento. E aqui não tem opção (…) São pessoas que têm regra de
+                 rateio, algumas, outras não. (…) especificamente para o 13º."*
+                 O "outra obra…" só aparecia para quem NÃO tinha obra; quem tinha
+                 dependia do "ajustar" miúdo ao lado do nome. É o MESMO ajuste de
+                 mão de sempre: vence o ponto e a regra, e vale só para ESTE
+                 pagamento (competência + tipo + CPF) — a regra de rateio não muda. #}
+              {% if montado.ponto.do_ano and pode_operar and p.cpf and not p.fora %}
+                <br><button type="button" class="link-btn escolher-obra"
+                        data-sugerida="{{ (p.por_obra[0].obra if p.por_obra else '') }}"
+                        >trocar obra…</button>
+                {% if p.origem == 'mao' %}
+                  · <button type="button" class="link-btn desfazer-ajuste"
+                            >desfazer a troca</button>
+                {% endif %}
+              {% endif %}
             {% elif p.obra_do_cadastro %}
               {# ⚠️ A OBRA DO CADASTRO APARECE, MAS NÃO APROPRIA. Decisão do dono:
                  a obra é a do ponto; sem ponto, "usar a de cadastro" — e usar
@@ -1672,6 +1689,18 @@ tabela.addEventListener("click", e => {
     const tr = e.target.closest("tr.linha-pessoa");
     const dias = tr.nextElementSibling;
     if (dias && dias.classList.contains("dias-da-pessoa")) dias.hidden = !dias.hidden;
+    return;
+  }
+  // "voltar ao ponto / à regra" (13º, 18/12/2026): tira o ajuste de mão desta
+  // pessoa neste pagamento — o mesmo "remover ajuste" da linha de baixo.
+  if (e.target.classList.contains("desfazer-ajuste")) {
+    const tr = e.target.closest("tr.linha-pessoa");
+    if (!confirm("Remover a troca de obra de " + tr.dataset.nome + "? Volta a valer " +
+                 "o ponto e a regra de rateio.")) return;
+    e.target.disabled = true;
+    mandar([{cpf: tr.dataset.cpf, nome: tr.dataset.nome, entra: true, limpar: true}])
+      .then(() => location.reload())
+      .catch(err => { alert(err); e.target.disabled = false; });
     return;
   }
   // "usar esta": joga o valor inteiro na obra do cadastro. É um ajuste de mão, e

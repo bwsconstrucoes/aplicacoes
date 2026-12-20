@@ -8,6 +8,70 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 19/12/2026 (tarde) — Pix lido como "transferência": a palavra "doc" dentro de "Documento"
+
+O dono mandou dois comprovantes do Bradesco: *"isso aqui tá sendo identificado
+como transferência, mas não é. É um pix só que saíram sem o número da SP"*.
+
+**A causa.** O layout **"Confirmação de Operação / Pagar"** do Bradesco **não
+escreve a palavra "Pix" em lugar nenhum**. A classificação procurava, nesta
+ordem: `pix` → `boleto` → `'transferencia' in texto or 'ted' in texto or 'doc'
+in texto`. E `'doc'` é **pedaço de "Documento"** — linha que todo comprovante do
+Bradesco traz (`Documento: 0`). Logo, `'doc' in texto` era verdadeiro **sempre**,
+e todo comprovante desse layout caía em "transferência".
+
+**O estrago não era o nome errado.** O casador por valor + conta
+(`match_valor_conta_tipo`) compara o tipo do comprovante com o tipo da SP:
+"Transferência Bancária" contra SP "Pix" **não bate**, então a SP certa era
+descartada antes de qualquer conferência. O comprovante terminava em
+`transferencia_sem_sp` — a mensagem criada de manhã, dizendo que o robô não
+lança transferência no Omie — e a SP ficava em aberto. Ou seja: o conserto da
+manhã estava certo e **mostrou** um defeito mais antigo, que até então aparecia
+como "não localizado".
+
+**O conserto, em cinco pontos, todos no `parser_bradesco.py`:**
+
+1. `doc` e `ted` passam a valer só como **palavra inteira** (`MARCA_TRANSFERENCIA`).
+2. **Marca positiva de Pix** quando a palavra não existe (`_tem_marca_de_pix`): o
+   **EndToEnd** no campo Identificação (`E` + 8 dígitos do banco + 12 de data +
+   11 livres), o campo **TXID** ou o campo **Chave** — nenhum deles existe em
+   TED/DOC. Não valem num papel com cara de boleto, para não mexer em quem já
+   era lido certo.
+3. As duas classificações (`tipo_comprovante` e `classify_payment_type`) passaram
+   a usar os **mesmos** três ajudantes, para não divergirem de novo.
+4. **Nome de quem recebeu** era lido vazio: neste layout o rótulo é só `Nome:`,
+   dentro do bloco "Dados de quem recebeu".
+5. **Documento de quem recebeu** vinha errado quando o CPF chegava mascarado
+   (`***.444.344-**`): a varredura solta tirava 14 dígitos **de dentro do
+   EndToEnd** e devolvia um CNPJ inexistente. Agora exige borda, e com o CPF
+   mascarado devolve vazio — que é a verdade.
+6. **Identificador** passou a ser o EndToEnd, que é **por pagamento**. Antes só
+   sobrava o `N° de controle`, que é **do lote**: os dois comprovantes do dono
+   têm o mesmo número, e identificador repetido trava o desempate por lote
+   (`resolver_empates_do_lote` exige identificadores distintos).
+
+**Testes:** `tests/test_baixabradesco_pix_sem_a_palavra_pix.py`, 14 casos — o
+papel sem a palavra "Pix", a armadilha do "Documento", a SP voltando a ser
+achada por valor + conta, e TED/DOC/boleto continuando como eram.
+
+⚠️ **O que este layout NÃO dá, e é limite do papel, não do robô:** com o CPF
+mascarado, não há como casar por documento do credor — sobram valor + conta de
+saída + nome. E a `Descrição`, onde entraria o número da SP, chega como `***`.
+
+---
+
+## 18/12/2026 — nova porta de entrada: o grupo de WhatsApp (feito pelo chat da Mensageria)
+
+Um grupo de WhatsApp ligado pela ponte da Mensageria (tela Números do WhatsApp › grupos › destino
+"Baixa Bradesco") chama `processar_baixabradesco(payload, em_segundo_plano=False)` por dentro do
+serviço, com o PDF que chegou no grupo, e posta `montar_relatorio` de volta no grupo. **Nada desta pasta
+mudou.** Foto é recusada antes de chegar aqui (não há OCR). Sem cota do Google, usa `adiar_payload`.
+Detalhes em `app/apps/mensageria/HISTORICO.md`, 18/12/2026.
+
+**Atualizado na tarde do mesmo dia:** o grupo passou a ir pela fila da aba Comprovantes do
+Análise de SPs, o mesmo caminho do arraste (`_mandar_ao_robo`). A chamada direta e o `adiar_payload`
+saíram, e o PDF do grupo agora aparece na aba com histórico.
+
 ## 10/12/2026 — (chat da Mensageria) a cópia para a obra sai na hora
 
 A fase 6 chamava a cópia em segundo plano, e a thread morria quando o processo
@@ -78,6 +142,72 @@ ele passa hoje e quebra num dia qualquer, dando a impressão de que alguém
 estragou alguma coisa.
 
 ### O que está pendente AGORA
+
+**19/12/2026 — DOIS defeitos num envio só: SP lida de dentro de um identificador,
+e "transferência lançada" que nunca foi lançada.** Em ramo, aguardando o "pode".
+Sem migração.
+
+**1) O número da SP saía de dentro do identificador da transação.**
+O Pix do FGTS (R$ 71.036,39, SP 1493345992) traz na Descrição o txid da CAIXA:
+`9990874ec4414be8892affdcdb8db3e6`. O leitor pegava os sete primeiros dígitos
+como se fossem o número da SP, porque o limite do padrão era só "não vir outro
+dígito" (`(?!\d)`) — e depois do `9990874` vem a letra `e`.
+
+Consequência: o robô deu como **localizada** a SP 9990874, que não existe, e
+mandou o Omie baixar `Int9990874`. O Omie recusou (*"Lançamento não cadastrado
+para o Código de Integração"*), então **não houve pagamento errado** — mas a SP
+de verdade ficou sem baixar, e a mensagem mandava "resolver no Omie", que não
+era o problema.
+
+**Duas travas:** o limite virou `(?![0-9A-Za-z])` nos dois leitores (Bradesco e
+Sicredi) — dígito grudado em letra não é número de SP. E, por dentro, o caminho
+que aceita um número **não confirmado na planilha** passou a exigir pelo menos
+9 dígitos: ele é o mais perigoso que existe, porque manda pagar `Int<numero>`
+apoiado só na leitura do PDF. Quando o índice confirma, qualquer tamanho vale —
+a confirmação é que dá segurança, não o tamanho. Com isso o comprovante segue
+para o casamento por valor, que é o certo para o FGTS, e acha a 1493345992.
+
+**2) A folha da SomaPay tem DOIS rótulos, e eu só tinha coberto um.**
+O comprovante de 16/12 trazia `PAYMENT_FILE_798104` na Descrição. O de 18/12
+(leiaute **"Confirmação de Operação"**, não "Comprovante de Transação Bancária")
+traz `CashInPlatform759039`. A chave Pix da SP traz **os dois**, em campos
+diferentes do código EMV — procurar só um deixava metade dos comprovantes de
+fora. Agora os dois valem, e a referência é procurada na Descrição **e** no
+texto inteiro do papel (às vezes ela só aparece no TXID). Os rótulos não se
+misturam: o arquivo 900104 não é a referência 900104.
+
+Com isso o comprovante de R$ 1.423,14 acha a SP 1493382572 (R$ 1.422,14 + R$ 1,00
+de um colaborador).
+
+**3) ⚠️ E O QUE ELE CHAMOU DE "ERRO GRAVE" — a transferência — é regressão
+minha, e nada foi lançado.**
+Sem reconhecer a SP, o comprovante caía em `transferencia_sem_sp`, com
+`pode_executar = True` e a ação `lancar_movimentacao_omie_sem_sp` — que a tela
+do Análise de SPs traduz como **"lançado no Omie como transferência"**.
+
+Só que o plano do Omie **só nasce quando há número de SP** (`plan.match.id`), e
+ali não havia: nada foi enviado ao Omie. O lançamento direto (`IncluirLancCC`)
+existia e **eu mesmo o tirei em 12/11/2026, junto com a regra da Somapay** — o
+pedido dele era tirar a regra especial de baixa, e o lançamento da transferência
+saiu de carona, sem eu avisar. Ficou o pior dos dois mundos: **nada acontecia e
+a tela dizia que tinha acontecido.**
+
+Agora `movimentacao` e `transferencia_sem_sp` são marcadas **não executáveis**,
+com o motivo escrito ("o robô NÃO lança isso no Omie — foi desligado em
+12/11/2026; lance à mão ou peça para religar").
+
+⚠️ **Dois avisos que ficam:**
+- **A tela do Análise de SPs vai mostrar o nome cru da ação**, porque o de-para
+  dela (`comprovantes.py`, "lançado no Omie como transferência") não conhece os
+  nomes novos. É feio, mas é melhor que mentir. Aquela área precisa atualizar o
+  rótulo.
+- **Religar o lançamento direto da transferência é decisão do dono**: é escrever
+  no Omie sem SP nenhuma para conferir. Não foi religado.
+
+**Conferido com os dois comprovantes reais**: o do FGTS acha a 1493345992 (por
+valor) e o da folha acha a 1493382572 (pela referência `CashInPlatform759039`).
+Os 464 testes da área passam, RC=0.
+
 
 **16/12/2026 — a folha paga pela SomaPay passa a baixar, casando pelo ARQUIVO DE
 PAGAMENTO.** Em ramo, aguardando o "pode". Sem migração.

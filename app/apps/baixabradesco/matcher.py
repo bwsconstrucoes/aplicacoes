@@ -36,8 +36,22 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
         sp = sps_index.get(receipt.id_pipefy)
         if sp:
             return MatchResult(status='localizado', metodo='id_comprovante', id=receipt.id_pipefy, sp=sp, motivo='ID localizado no comprovante e encontrado na SPsBD.')
-        # ID não encontrado — se parece QR Code EMV, ignora e tenta fallback
-        if not receipt.id_pipefy.startswith('000201'):
+        # ⚠️ NÚMERO LIDO DO PAPEL E NÃO CONFIRMADO NA PLANILHA — segunda trava
+        # do caso de 19/12/2026, e ela existe porque este caminho é o mais
+        # perigoso que há: ele manda o Omie pagar `Int<numero>` apoiado só no
+        # que a leitura do PDF achou, sem nenhuma confirmação.
+        #
+        # No caso real, o número saiu de dentro do identificador da transação do
+        # FGTS (`9990874ec4414be8...`). O Omie recusou porque `Int9990874` não
+        # existia; se existisse, teria pago o título errado.
+        #
+        # O limite no leitor (ver `extract_id_pipefy`) já corta esse caso na
+        # origem. Aqui vai a trava de dentro: número de SP tem DEZ dígitos nesta
+        # base (1493345992, 1491598681, …), e aceitar sete ou oito sem conferir
+        # é apostar. Quando o índice confirma, qualquer tamanho vale — a
+        # confirmação é que dá segurança, não o tamanho.
+        if (not receipt.id_pipefy.startswith('000201')
+                and len(receipt.id_pipefy) >= 9):
             return MatchResult(status='localizado', metodo='id_comprovante_sem_spsbd', id=receipt.id_pipefy, sp=None, motivo='ID localizado no comprovante, mas não encontrado no índice local da SPsBD.')
 
     if receipt.tipo_comprovante == 'beevale':
@@ -66,15 +80,19 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
 
     # ⚠️ ANTES DAS BUSCAS POR VALOR, de propósito: o arquivo de pagamento é
     # identificador, e identificador ganha de semelhança. Ver `match_payment_file`.
-    arquivo_pgto = extrair_payment_file(receipt.descricao)
-    if arquivo_pgto:
-        cands = match_payment_file(arquivo_pgto, sps_agendar)
+    # A referência pode estar na Descrição ou no TXID — procura nas duas, que é
+    # o texto inteiro do papel.
+    refs = (extrair_referencias_folha(receipt.descricao)
+            or extrair_referencias_folha(receipt.text))
+    if refs:
+        cands = match_referencia_folha(refs, sps_agendar)
         if not cands:
-            cands = match_payment_file(arquivo_pgto, list(sps_index.values()))
+            cands = match_referencia_folha(refs, list(sps_index.values()))
         if cands:
+            mostrar = ', '.join(sorted(r.replace(':', ' ') for r in refs))
             return _result_from_candidates(
                 cands, 'payment_file',
-                f'Folha SomaPay localizada pelo arquivo de pagamento {arquivo_pgto}.')
+                f'Folha SomaPay localizada pela referência do pagamento ({mostrar}).')
 
     cands = _so_as_abertas(match_valor_conta_tipo(receipt, sps_agendar), sps_index)
     if cands:
@@ -95,7 +113,14 @@ def match_receipt(receipt: ExtractedReceipt, sps_index: Dict[str, SpRecord], sps
 # O identificador que a SomaPay põe no Pix da folha. No comprovante ele chega na
 # "Descrição" (`PAYMENT_FILE_798104`); na SP ele está dentro da chave Pix, no
 # campo 02 do código EMV (`...0219PAYMENT_FILE_798104...`).
-PAYMENT_FILE = re.compile(r'PAYMENT[_\s-]?FILE[_\s-]?(\d{3,})', re.I)
+# ⚠️ SÃO DOIS RÓTULOS, e descobrir isso custou um comprovante não baixado em
+# 19/12/2026. O Pix da folha às vezes chega com `PAYMENT_FILE_798104` na
+# Descrição (comprovante "Comprovante de Transação Bancária") e às vezes com
+# `CashInPlatform759039` (comprovante "Confirmação de Operação" — outro leiaute
+# do mesmo banco). A chave Pix da SP traz OS DOIS, em campos diferentes do
+# código EMV. Procurar só um deixava metade dos comprovantes de fora.
+ROTULOS_FOLHA = r'PAYMENT[_\s-]?FILE[_\s-]?|CASH[_\s-]?IN[_\s-]?PLATFORM[_\s-]?'
+REFERENCIA_FOLHA = re.compile(r'(' + ROTULOS_FOLHA + r')(\d{3,})', re.I)
 
 # ⚠️ Na SP o número NÃO termina: a chave Pix é um código EMV, onde os campos vêm
 # colados (`...0219PAYMENT_FILE_798104` + `5204` + `0000` + …). Ler "os dígitos
@@ -103,17 +128,24 @@ PAYMENT_FILE = re.compile(r'PAYMENT[_\s-]?FILE[_\s-]?(\d{3,})', re.I)
 # jeito que eu tentei, e ele não casa com nada. O tamanho vem declarado nos DOIS
 # dígitos antes do rótulo (`19` = o tanto de `PAYMENT_FILE_798104`), e é por ele
 # que se sabe onde o número acaba.
-PAYMENT_FILE_NA_CHAVE = re.compile(
-    r'(?P<tam>\d{2})(?P<rotulo>PAYMENT[_\s-]?FILE[_\s-]?)(?P<digitos>\d+)', re.I)
+REFERENCIA_NA_CHAVE = re.compile(
+    r'(?P<tam>\d{2})(?P<rotulo>' + ROTULOS_FOLHA + r')(?P<digitos>\d+)', re.I)
 
 
-def extrair_payment_file(texto) -> str:
-    """O número do arquivo de pagamento da folha, ou vazio."""
-    achado = PAYMENT_FILE.search(as_string(texto))
-    return achado.group(1) if achado else ''
+def _marca(rotulo: str, numero: str) -> str:
+    """Rótulo + número, normalizados. Mantém os dois rótulos separados: o
+    arquivo 798104 não é a referência 798104."""
+    so_letras = ''.join(c for c in as_string(rotulo).upper() if c.isalpha())
+    return f'{so_letras}:{numero}'
 
 
-def payment_files_da_sp(info_pgt) -> set:
+def extrair_referencias_folha(texto) -> set:
+    """As referências da folha escritas em TEXTO LIMPO (o comprovante)."""
+    return {_marca(m.group(1), m.group(2))
+            for m in REFERENCIA_FOLHA.finditer(as_string(texto))}
+
+
+def referencias_da_sp(info_pgt) -> set:
     """Os arquivos de pagamento citados na chave Pix da SP.
 
     Usa o tamanho declarado pelo próprio código EMV para saber onde o número
@@ -123,17 +155,18 @@ def payment_files_da_sp(info_pgt) -> set:
     achar a SP errada numa folha de dezenas de pessoas.
     """
     achados = set()
-    for m in PAYMENT_FILE_NA_CHAVE.finditer(as_string(info_pgt)):
+    for m in REFERENCIA_NA_CHAVE.finditer(as_string(info_pgt)):
         digitos = m.group('digitos')
         try:
             quantos = int(m.group('tam')) - len(m.group('rotulo'))
         except Exception:
             quantos = 0
-        achados.add(digitos[:quantos] if 0 < quantos <= len(digitos) else digitos)
+        numero = digitos[:quantos] if 0 < quantos <= len(digitos) else digitos
+        achados.add(_marca(m.group('rotulo'), numero))
     return achados
 
 
-def match_payment_file(numero: str, records: List[SpRecord]) -> List[SpRecord]:
+def match_referencia_folha(refs: set, records: List[SpRecord]) -> List[SpRecord]:
     """A folha da SomaPay casa pelo ARQUIVO DE PAGAMENTO, não pelo valor.
 
     ⚠️ ESTA É A REGRA QUE FALTAVA, e o caso que a pediu é de 16/12/2026.
@@ -156,10 +189,9 @@ def match_payment_file(numero: str, records: List[SpRecord]) -> List[SpRecord]:
     ⚠️ A fronteira do número importa: `798104` não pode casar com `7981040`.
     Por isso a comparação exige que o dígito seguinte não seja dígito.
     """
-    numero = as_string(numero).strip()
-    if not numero:
+    if not refs:
         return []
-    return [r for r in records if numero in payment_files_da_sp(r.info_pgt)]
+    return [r for r in records if refs & referencias_da_sp(r.info_pgt)]
 
 
 def _so_as_abertas(cands: List[SpRecord], sps_index: Dict[str, SpRecord]) -> List[SpRecord]:

@@ -37,6 +37,13 @@ LIMITE_ARQUIVO = 20 * 1024 * 1024  # comprovante é coisa de 100–500 KB; 20 MB
 MAX_RESPOSTAS = 10                 # o Apps Script com defeito não inunda o grupo
 TIPOS_DE_ARQUIVO = ("application/pdf", "image/jpeg", "image/png", "image/webp")
 
+# O SEGUNDO DESTINO (18/12/2026): a Baixa Bradesco, chamada por dentro do
+# próprio serviço — sem internet, sem Make, sem Apps Script. Pedido do dono:
+# "eu criei o grupo. Agora você tem que criar uma conexão desse grupo com a
+# baixa Bradesco." Guardado no lugar do endereço, para não precisar de
+# migração nova.
+DESTINO_BAIXA = "interno://baixabradesco"
+
 _filas: dict[str, threading.Lock] = {}
 _filas_trava = threading.Lock()
 
@@ -122,6 +129,18 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
     tipo = o_que_levar(msg)
     if tipo is None:
         return
+    if rota.get("url") == DESTINO_BAIXA:
+        if tipo == "comprovante":
+            # Sem a fila do grupo: a ordem quem garante é a aba (envio por envio,
+            # pelo número), e esperar o resultado de um PDF não pode segurar o
+            # PDF seguinte.
+            lote_id = para_a_baixa(conexao, rota, msg, anotar)
+            if lote_id:
+                try:
+                    _acompanhar(conexao, msg.get("_evento"), rota, lote_id, anotar)
+                except Exception:  # noqa: BLE001 — a baixa segue na aba; só a resposta se perde
+                    logger.exception("Carteiro: não consegui acompanhar o envio %s", lote_id)
+        return                                  # texto no grupo da baixa: ignorado
     with _fila_do_grupo(f"{rota['numero_id']}:{rota['grupo']}"):
         ev = msg.get("_evento")
         try:
@@ -143,6 +162,149 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
 def testar(rota: dict, *, post: Callable = requests.post) -> tuple[list[str], str]:
     """O botão "testar" da tela: manda um envio do tipo "teste" e mostra a
     resposta, SEM postar nada no grupo."""
+    if rota.get("url") == DESTINO_BAIXA:
+        try:
+            from app.apps.analisesps import comprovantes, tarefas  # noqa: F401
+            from app.apps.baixabradesco.core import processar_baixabradesco  # noqa: F401
+        except Exception as e:  # noqa: BLE001
+            return [], f"a aba Comprovantes ou a Baixa Bradesco não carregou neste servidor: {str(e)[:120]}"
+        return [], "ok, a aba Comprovantes e a Baixa Bradesco estão carregadas (o teste não dá baixa em nada)"
     corpo = {"versao": VERSAO, "token": rota["token"], "tipo": "teste", "msgId": f"teste-{int(time.time())}",
              "grupo": rota["grupo"], "grupoNome": rota.get("grupo_nome", ""), "texto": "teste da ponte"}
     return entregar(rota["url"], corpo, post=post, pausa=0)
+
+
+# ---------------------------------------------------------------------------
+# Destino "Baixa Bradesco"
+# ---------------------------------------------------------------------------
+FOTO_NAO_SERVE = ("📷 Foto não dá baixa: o robô só lê o *PDF do banco* (não há leitura de imagem). "
+                  "Mande o comprovante em PDF, como o banco gera.")
+
+
+# A FILA DA ABA COMPROVANTES (18/12/2026, tarde). Pedido do dono, no mesmo dia
+# em que o grupo estreou: "seria interessante que o que enviarmos via grupo
+# aparecer na aba comprovantes, pq lá temos gestão sobre o comprovante e tem
+# histórico." Então o PDF do grupo não chama mais a Baixa Bradesco direto: entra
+# na MESMA fila de quem arrasta o arquivo na aba Comprovantes do Análise de SPs —
+# a linha aparece lá como "Aguardando a baixa", o resultado fica no histórico, o
+# que não baixou vai para o Drive e tem "Baixar de novo". A cota do Google também
+# passa a ser tratada por lá (espera o minuto virar e tenta de novo).
+#
+# Custo para o grupo: nada a mais na baixa (é a mesma chamada que a aba faz); a
+# espera pelo resultado é 1 consulta ao banco a cada 20 s, só enquanto o envio
+# daquele PDF não termina.
+ESPERA_DO_RESULTADO_S = 40 * 60
+INTERVALO_DA_CONSULTA_S = 20
+
+
+def _por_na_fila(conteudo: bytes, nome: str, quem: str) -> int:
+    """Abre o envio na aba Comprovantes e dispara o processamento. Devolve o
+    número do envio. Separado para os testes trocarem por um dublê."""
+    from app.apps.analisesps import comprovantes, tarefas
+    lote_id = comprovantes.guardar(conteudo, nome, "", quem)
+    # Se já houver outra atualização rodando, o disparo é recusado e o envio
+    # entra sozinho quando ela terminar — igual a quem arrasta na aba.
+    tarefas.disparar("comprovantes", disparo=quem or "WhatsApp")
+    return lote_id
+
+
+def _situacao_do_envio(lote_id: int) -> tuple[str, list[dict], str]:
+    """(situação do envio, páginas, erro). Situação: ESPERANDO, RODANDO, PRONTO, FALHOU."""
+    from app.apps.analisesps import comprovantes
+    from app.apps.analisesps.db import consultar_um
+    linha = consultar_um("SELECT situacao, erro FROM analisesps.comprovantes_lote WHERE id = ?",
+                         (int(lote_id),))
+    if not linha:
+        return "SUMIU", [], ""
+    if linha[0] not in ("PRONTO", "FALHOU"):
+        return linha[0], [], ""
+    return linha[0], comprovantes.itens_do_lote(lote_id), comprovantes.explicar_erro(linha[1]) or (linha[1] or "")
+
+
+def resumo_do_envio(lote_id: int, situacao: str, itens: list[dict], erro: str = "") -> str:
+    """O texto que volta ao grupo: uma linha por página, o que pede ação primeiro
+    (a ordem já vem assim da aba)."""
+    if situacao == "FALHOU" and not any(i.get("situacao") not in ("AGUARDANDO", "ERRO") for i in itens):
+        return (f"❌ O envio nº {lote_id} parou: {erro[:200] or 'motivo não informado'}. "
+                "Ele está na aba Comprovantes do Análise de SPs, com o botão para processar de novo.")
+    icone = {"BAIXADO": "✅", "DUPLICADO": "☑️", "SEM_PAGAMENTO": "▫️"}
+    linhas = [f"Envio nº {lote_id} — resultado (está na aba Comprovantes):"]
+    for i in itens:
+        partes = [f"pág. {i.get('pagina') or '?'}", i.get("rotulo") or i.get("situacao") or ""]
+        if i.get("sp_id"):
+            partes.append(f"SP {i['sp_id']}")
+        if i.get("valor"):
+            partes.append(str(i["valor"]))
+        if i.get("recebedor"):
+            partes.append(str(i["recebedor"])[:40])
+        texto = " · ".join(p for p in partes if p)
+        if i.get("situacao") not in ("BAIXADO", "DUPLICADO", "SEM_PAGAMENTO"):
+            motivo = i.get("motivo_explicado") or i.get("motivo") or ""
+            if motivo:
+                texto += f" — {str(motivo)[:160]}"
+        linhas.append(f"{icone.get(i.get('situacao'), '⚠️')} {texto}")
+    if len(linhas) == 1:
+        linhas.append("Nenhuma página voltou da baixa.")
+    return "\n".join(linhas)
+
+
+def _acompanhar(conexao: Any, ev: Any, rota: dict, lote_id: int, anotar: Callable,
+                *, dormir: Callable | None = None, espera_s: int = ESPERA_DO_RESULTADO_S) -> None:
+    """Espera o envio terminar e responde no grupo. Se o serviço reiniciar no
+    meio, a resposta não vem — mas o envio segue na aba e termina por lá."""
+    passado = 0
+    while passado <= espera_s:
+        situacao, itens, erro = _situacao_do_envio(lote_id)
+        if situacao in ("PRONTO", "FALHOU"):
+            conexao.responder(ev, resumo_do_envio(lote_id, situacao, itens, erro)[:4000], citar=False)
+            contagem: dict = {}
+            for i in itens:
+                contagem[i.get("situacao")] = contagem.get(i.get("situacao"), 0) + 1
+            anotar(rota["id"], f"baixa nº {lote_id}: {situacao.lower()} {contagem}"[:200])
+            return
+        if situacao == "SUMIU":
+            anotar(rota["id"], f"baixa nº {lote_id}: o envio sumiu da aba")
+            return
+        (dormir or time.sleep)(INTERVALO_DA_CONSULTA_S)
+        passado += INTERVALO_DA_CONSULTA_S
+    conexao.responder(ev, f"⏳ O envio nº {lote_id} ainda está na fila. O resultado fica na aba "
+                          "Comprovantes do Análise de SPs.", citar=False)
+    anotar(rota["id"], f"baixa nº {lote_id}: ainda na fila depois de {espera_s // 60} min")
+
+
+def para_a_baixa(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], None]) -> int | None:
+    """Um comprovante do grupo → a fila da aba Comprovantes. Devolve o número
+    do envio (None se não entrou). A espera pelo resultado é `_acompanhar`.
+
+    O que a baixa faz é o mesmo de quando se arrasta o PDF na aba: acha a SP,
+    baixa no Omie, marca a planilha, move o card, guarda no Dropbox. O mesmo PDF
+    duas vezes não vira duas baixas (a Baixa Bradesco guarda a impressão digital
+    de cada página já baixada)."""
+    ev = msg.get("_evento")
+    citar = bool(rota.get("citar"))
+    if (msg.get("mime") or "") != "application/pdf":
+        conexao.responder(ev, FOTO_NAO_SERVE, citar=citar)
+        anotar(rota["id"], "foto recusada: só PDF dá baixa")
+        return None
+    try:
+        arquivo = conexao.baixar(ev)
+        nome = msg.get("nome_arquivo") or f"{msg.get('mensagem_id') or 'comprovante'}.pdf"
+        quem = " · ".join(p for p in ("WhatsApp", rota.get("grupo_nome") or "grupo",
+                                      msg.get("remetente_nome") or "") if p)[:120]
+        lote_id = _por_na_fila(arquivo, nome, quem)
+    except Exception as e:  # noqa: BLE001 — inclui o PDF recusado (protegido, vazio, grande demais)
+        _falhou(conexao, ev, rota, anotar, e)
+        return None
+    conexao.responder(ev, f"📥 Recebido — envio nº {lote_id}, já na aba Comprovantes como "
+                          "\"Aguardando a baixa\". Respondo aqui quando terminar.", citar=citar)
+    anotar(rota["id"], f"baixa nº {lote_id}: na fila")
+    return lote_id
+
+
+def _falhou(conexao: Any, ev: Any, rota: dict, anotar: Callable, erro: Exception) -> None:
+    logger.exception("Carteiro: a baixa falhou (%s)", rota.get("grupo"))
+    anotar(rota["id"], f"baixa falhou: {type(erro).__name__}: {str(erro)[:150]}")
+    try:
+        conexao.responder(ev, f"❌ Não consegui dar baixa neste comprovante: {str(erro)[:200]}", citar=False)
+    except Exception:  # noqa: BLE001
+        logger.warning("Carteiro: nem a resposta de falha saiu", exc_info=True)

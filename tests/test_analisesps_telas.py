@@ -8833,3 +8833,26 @@ def test_o_envio_VOLTA_para_a_pagina_de_onde_veio_e_nao_sai_do_modulo(app_lote, 
     assert destino.startswith("/analisesps/codigos?id=1&id=2&comprovantes_aviso=")
     for fora in ("https://exemplo.com/x", "//exemplo.com", "/outra-coisa"):
         assert "/analisesps/comprovantes" in mandar(fora).headers["Location"]
+
+
+def test_no_13o_quem_TEM_OBRA_DO_PONTO_tambem_pode_TROCAR_A_OBRA(app, monkeypatch):
+    """18/12/2026, o dono: *"tem uns que tá a obra do ponto, mas eu preciso alterar
+    a obra de pagamento. E aqui não tem opção (…) especificamente para o 13º."*"""
+    from app.apps.analisesps import folha_arquivo as fa, ponto, ponto_anual
+    _preparar_folha_aberta(monkeypatch, dias=_dias_do_mes())
+    folha = fa.abrir(1)
+    folha.update({"tipo": "decimo_2", "mes": 12, "competencia": "12/2026",
+                  "rotulo_do_tipo": "13º salário — 2ª parcela"})
+    monkeypatch.setattr(fa, "abrir", lambda i: folha)
+    monkeypatch.setattr(ponto_anual, "carregar", lambda ano: None)
+    ponto._ANO_GUARDADO.clear()
+    html = _como_mestre(app).get("/analisesps/folha/1").get_data(as_text=True)
+    ponto._ANO_GUARDADO.clear()
+    assert "trocar obra…" in html and 'id="dialogo-obra"' in html
+
+
+def test_na_folha_do_MES_o_trocar_obra_da_linha_nao_aparece(app, monkeypatch):
+    """Pedido "especificamente para o 13º": na quinzena segue o "ajustar"."""
+    _preparar_folha_aberta(monkeypatch, dias=_dias_do_mes())
+    html = _como_mestre(app).get("/analisesps/folha/1").get_data(as_text=True)
+    assert "trocar obra…" not in html

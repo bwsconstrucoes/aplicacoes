@@ -12,6 +12,18 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 18/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) PDF do grupo de comprovantes do WhatsApp entra nesta aba
+
+O grupo de WhatsApp ligado à "Baixa Bradesco" (ponte da Mensageria) agora põe o
+PDF na fila desta tela, pelo mesmo `comprovantes.guardar` + `tarefas.disparar`
+do arraste. O envio aparece com "quem" = `WhatsApp · <grupo> · <quem mandou>`.
+Pedido do dono: *"seria interessante que o que enviarmos via grupo aparecer na
+aba comprovantes, pq lá temos gestão sobre o comprovante e tem histórico."* O
+resultado também é respondido no grupo: o carteiro lê `itens_do_lote` quando o
+envio termina. **Nenhum código deste módulo mudou**, só ganhou um chamador. O
+teste com banco está em `test_analisesps_banco.py`. Detalhe em
+`mensageria/HISTORICO.md`, 18/12/2026, tarde.
+
 ## 09/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) o aviso de pagamento a quem pediu a SP vai LIGADO
 
 A tela de Comprovantes mandava a baixa com `enviar_whatsapp: False` desde
@@ -12347,6 +12359,72 @@ somente Solicitações de uma conta especifica"*.
   "Unificar SPs", gravar só o que mudou (SPs e planilhas de apoio), a busca uma vez por
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
+
+#### 19/12/2026 — "Limpar Pgto" tira o link do comprovante e a data de pagamento
+
+⚑ **Atualização do mesmo dia:** depois de ler a resposta abaixo, ele decidiu:
+*"quero que apague o link e a data de pagamento."* O Limpar Pgto apaga o comprovante
+(AG) **e a data de pagamento (X)**; a conta (AK) continua intocada.
+
+O dono: *"confirma se a função Limpar Pgto está removendo o link do comprovante"*. Não
+estava: o botão mexia só em Status Pgt ("Pagar") e Agendado ("Desagendar"); o
+comprovante (AG) ficava na SP como se ela estivesse paga. Agora sai também, pelo mesmo
+caminho de toda gravação (banco, fila da planilha, log com o valor anterior — o link
+antigo é recuperável pelo log). **Só o comprovante**: a data de pagamento (X) e a conta
+(AK) não são tocadas — eu ofereci as três e ele cortou: *"Eu falei em conta?"*. O card
+do Pipefy não é tocado. O "Marcar Pagar" avulso continua sem mexer no comprovante.
+- Pergunta dele no meio: *"A data já limpa?"* — **por este sistema, não**: nenhum código
+  daqui apaga a data de pagamento. Se ele a vê sumir, a limpeza vem da planilha
+  (fórmula) ou de automação fora daqui — não verificado.
+- Teste: `test_LIMPAR_PGTO_tira_o_link_do_comprovante_e_a_data_de_pagamento`.
+- **Publicado em 19/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
+#### 18/12/2026 — 13º: quem sai em 31/12 não é "desligado" no dia 18, e "trocar obra…" na linha
+
+Dois pedidos do dono na mesma tarde, os dois na folha do 13º:
+
+1. *"Ficaram muitas pessoas consideradas desligadas, sendo que o cara só está saindo
+   no dia 31 de dezembro (…) ele não está desligado ainda, que hoje são 18."* Efeito
+   colateral da leva de dezembro (abaixo): a pergunta "já saiu?" era feita no FIM DO
+   PERÍODO, que passou a ser 31/12. Agora é feita no fim do período **ou hoje, o que
+   vier antes** (`folha_gestao.data_da_situacao`). Pagamento depois do período (a
+   quinzena de 1 a 15 paga no dia 20) segue igual. Quem sai em 31/12 aparece "em
+   desligamento", não "desligado".
+2. *"Tem uns que tá a obra do ponto, mas eu preciso alterar a obra de pagamento. E aqui
+   não tem opção (…) São pessoas que têm regra de rateio, algumas, outras não. (…)
+   especificamente para o 13º."* O "outra obra…" só aparecia para quem NÃO tinha
+   obra; quem tinha dependia do "ajustar" miúdo ao lado do nome. Agora, **na folha do
+   13º**, toda linha com obra tem **"trocar obra…"** (a mesma janela de escolha) e,
+   depois de trocada, **"desfazer a troca"**. É o ajuste de mão de sempre: vence o
+   ponto e a regra de rateio, e vale só para ESTE pagamento (competência + tipo + CPF) —
+   a regra da pessoa não muda. Na folha do mês nada mudou (pedido "só no 13º").
+- Testes: `test_QUEM_SAI_NO_FIM_DO_PERIODO_ainda_nao_e_desligado_antes_disso`,
+  `test_no_13o_quem_TEM_OBRA_DO_PONTO_tambem_pode_TROCAR_A_OBRA` e o da folha do mês.
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
+#### 18/12/2026 — 13º: a 2ª parcela passa a ler o ponto de DEZEMBRO
+
+O dono: *"uma pessoa que foi admitida no dia 3 de dezembro, hoje é 18, ele tem ponto
+em dezembro, mas não está entrando no rateio."*
+
+- **Era a regra, não o ponto:** as duas parcelas liam o ponto de 01/01 a **30/11**
+  (escolha minha de 25/11, "a confirmar", para as duas caírem nas obras na mesma
+  proporção). Quem entrou em dezembro ficava sem nenhum dia → "sem obra".
+- **Agora:** cada parcela lê de 01/01 ao **fim do mês dela** — a 1ª (novembro) até
+  30/11, como antes; a 2ª (dezembro) até 31/12, na prática até hoje (o ponto nunca é
+  lido depois de hoje). `folha_apropriacao.periodo_do_pagamento`.
+- **O que isso muda além do caso dele:** a 2ª parcela de todo mundo passa a contar
+  dezembro (mais um mês nos avos), então a proporção por obra da 2ª pode ficar um
+  pouco diferente da 1ª. Pagamento já gerado não muda (o fechamento é congelado).
+- **Novembro e dezembro vêm do ponto eletrônico** (base mista, corte 16/10) **só com a
+  chave "a folha lê o ponto eletrônico" ligada** (Ponto › Configuração › Geral).
+  Desligada, esses meses aparecem como "Sem ponto carregado" na tela do 13º.
+- Teste: `test_cada_parcela_le_o_ponto_de_JANEIRO_ao_fim_do_MES_DELA`; o teste da leitura
+  do ano guardado ajustado (a 2ª parcela lê os doze meses).
+- **Publicado em 18/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
 
 #### 18/12/2026 — Conciliação: Banco × OMIE, e o Excel do extrato virou botão
 

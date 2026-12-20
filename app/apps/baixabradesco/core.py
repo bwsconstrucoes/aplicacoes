@@ -821,15 +821,38 @@ def _decidir_execucao(plan: ExecutionPlan, executar_omie: bool, atualizar_pipefy
                       atualizar_spsbd: bool, enviar_whatsapp: bool):
     rec = plan.receipt
 
-    # Movimentação sem SP — lança diretamente no Omie sem card Pipefy
+    # ⚠️ MOVIMENTAÇÃO E TRANSFERÊNCIA SEM SP NÃO EXECUTAM NADA — 19/12/2026.
+    #
+    # Isto era `pode_executar = True`, e a tela do Análise de SPs traduz a ação
+    # como "lançado no Omie como transferência". Só que **não é lançado**: o
+    # plano do Omie só nasce quando há número de SP (`plan.match.id`), e aqui
+    # não há. O lançamento direto (`IncluirLancCC`) existiu, e eu mesmo o tirei
+    # junto com a regra da Somapay, em 12/11/2026 — o pedido do dono era tirar a
+    # regra especial de baixa, e o lançamento da transferência saiu de carona.
+    #
+    # Então o estado real era o pior dos dois: nada acontecia E a tela dizia que
+    # tinha acontecido. O dono tropeçou nisso em 19/12: *"erro grave, lançou
+    # transferência não sei como"* — e na verdade nada foi lançado.
+    #
+    # Marcar como NÃO executável é dizer a verdade. Religar o lançamento direto
+    # é decisão dele: é escrever no Omie sem SP nenhuma para conferir.
     if rec.tipo_comprovante == 'movimentacao':
-        plan.acao = 'lancar_movimentacao_omie'
-        plan.pode_executar = True
+        plan.acao = 'movimentacao_sem_sp'
+        plan.pode_executar = False
+        plan.motivos_bloqueio.append(
+            'Comprovante de movimentação entre contas, sem SP. O robô NÃO lança '
+            'isso no Omie — o lançamento direto foi desligado em 12/11/2026 '
+            'junto com a regra da Somapay. Lance à mão, ou peça para religar.')
         return
 
     if plan.match.status == 'transferencia_sem_sp':
-        plan.acao = 'lancar_movimentacao_omie_sem_sp'
-        plan.pode_executar = True
+        plan.acao = 'transferencia_sem_sp'
+        plan.pode_executar = False
+        plan.motivos_bloqueio.append(
+            'Transferência sem SP identificada. O robô NÃO lança transferência '
+            'no Omie — o lançamento direto foi desligado em 12/11/2026 junto com '
+            'a regra da Somapay. Se este comprovante é de uma SP, ela não foi '
+            'reconhecida: confira o número ou a referência do pagamento.')
         return
 
     if plan.match.status != 'localizado' or not plan.match.id:

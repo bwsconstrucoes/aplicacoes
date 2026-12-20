@@ -7,6 +7,57 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 18/12/2026, tarde — o PDF do grupo passa pela ABA COMPROVANTES do Análise de SPs
+
+O dono, logo depois do grupo estrear ("deu certo"): *"seria interessante que o que
+enviarmos via grupo aparecer na aba comprovantes, pq lá temos gestão sobre o
+comprovante e tem histórico."*
+
+**O que mudou:** o carteiro não chama mais a Baixa Bradesco direto. O PDF entra na
+MESMA fila de quem arrasta o arquivo na aba Comprovantes (`comprovantes.guardar` +
+`tarefas.disparar("comprovantes")`). Na aba, o envio aparece na hora como
+"Aguardando a baixa", com "quem" = `WhatsApp · <grupo> · <quem mandou>`. O
+resultado fica no histórico. O que não baixou vai para o Drive e ganha o "Baixar
+de novo". A espera pela cota do Google também passa a ser a da aba.
+
+**O grupo continua recebendo resposta:** "📥 Recebido — envio nº X" na hora e,
+quando o envio termina, uma linha por página (✅ baixado, ☑️ já baixado, ⚠️ o que
+pede ação, com o motivo). Para isso o carteiro consulta o banco a cada 20 s, até
+40 min. Passou disso, responde "ainda na fila; o resultado fica na aba". Se o
+serviço reiniciar no meio, a resposta no grupo se perde, mas a baixa segue na aba.
+Essa é a parte que antes não se recuperava.
+
+**Saiu:** a chamada direta e o desvio próprio para a fila tardia da Baixa
+Bradesco (`_adiar`). A fila da aba cobre isso. Sem migração.
+
+## 18/12/2026 — grupo de comprovantes → BAIXA BRADESCO (o carteiro ganhou um segundo destino)
+
+**Pedido do dono:** *"Não tem script, não tem o conector [do Apps Script], que não existe. Eu criei o grupo.
+Agora você tem que criar uma conexão desse grupo com a baixa Bradesco."* O plano do Apps Script de
+16/12 ficou sem uso; o carteiro e o contrato (`CARTEIRO.md`) continuam valendo para quando houver um.
+
+**O que foi feito:** o carteiro aceita o destino **Baixa Bradesco**, gravado no lugar do endereço como
+`interno://baixabradesco` (sem migração nova). Na tela, o botão passou a se chamar **"grupos"** e, ao
+ligar um grupo, escolhe-se o destino. PDF no grupo → `processar_baixabradesco` chamado por dentro do
+serviço (sem internet, sem Make), com `modo_teste: False` → o resultado (o mesmo relatório do Telegram)
+volta no grupo. O Telegram continua recebendo, como sempre.
+
+**Decisões, com o motivo (o dono não escolheu; ficam escritas para ele trocar se quiser):**
+- **Resultado volta no grupo**, além do Telegram: quem mandou vê na hora se virou baixa.
+- **Texto no grupo é ignorado**: a Baixa Bradesco só entende comprovante.
+- **Foto é recusada com aviso** ("mande o PDF do banco"): a Baixa Bradesco não lê imagem (não há OCR).
+- **Sem segundo plano da Baixa Bradesco**: quem espera é a linha do carteiro, não uma linha de
+  atendimento; e é assim que o resultado volta ao grupo. A contrapartida: uma publicação no meio da
+  baixa interrompe aquele comprovante (o da rota do Make fica guardado em disco; este não).
+- **Sem cota do Google**: o comprovante vai para a fila de adiados da Baixa Bradesco (a mesma do Make)
+  e o grupo é avisado.
+- **Confirmação ao ligar**: é baixa de verdade no Omie; o grupo deve ter só quem pode fazer isso.
+
+**Custo, contado:** por PDF, 1 ida ao WhatsApp para baixar + a baixa inteira (a mesma do Make) + 2
+mensagens no grupo ("recebido" e o resultado).
+
+**Não verificado:** com um comprovante de verdade — o primeiro PDF no grupo é o teste.
+
 ## 16/12/2026 (noite) — o número não religava depois da publicação: faltava um campo (RawAgent)
 
 Depois de publicar, o número do dono ficou "com erro": `EncodeError: Message neonize.JID is missing
