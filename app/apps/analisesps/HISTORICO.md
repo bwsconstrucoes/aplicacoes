@@ -12362,6 +12362,10 @@ somente Solicitações de uma conta especifica"*.
 
 #### 20/12/2026 — "Agendar Banco": o pedido direto ao Robô Bradesco v3
 
+⚑ **Desde 20/12/2026 o Agendar Banco é da área "Robô Bradesco V3"** (`app/apps/robo_bradesco/`,
+pedido do dono). `agendar_banco.py` e a integração com o robô se tratam lá; o resto do
+Análise de SPs continua aqui.
+
 O dono: *"eu tenho um robô python que faz a leitura da planilha e agenda no banco (…)
 ele utiliza o Agendar como parâmetro. Eu criei uma nova versão do robô. Vou manter as
 duas versões. Só que a V3 o robô recebe as informações e já executa de imediato (…)

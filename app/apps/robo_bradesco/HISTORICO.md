@@ -1,0 +1,80 @@
+# Robô Bradesco V3 — histórico
+
+Escrito para quem nunca viu a conversa. O mais recente no topo.
+
+## Pendente AGORA (20/12/2026)
+
+1. **O primeiro "Agendar Banco" de verdade ainda não aconteceu.** Nada do que está abaixo
+   rodou na VM. Conferir no primeiro clique: o pedido aparece em `fila/`, o robô o pega,
+   a coluna AB da SPsBD sai de "Agendando" para o resultado, e o WhatsApp mostra o
+   solicitante.
+2. **O `FLUXOGRAMA.html` atualizado foi entregue ao dono** (no chat do Análise de SPs) para
+   ele substituir na pasta — o da pasta ainda é o de 19/12. Confirmar se trocou.
+3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
+   de destino vêm escritas na coluna Y ("Info de Pgt"). Perguntar ao dono um exemplo real.
+4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
+   "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
+   `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
+5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 — a área nasce, o botão Agendar Banco e as mudanças no robô
+
+### Por que existe
+
+O dono tinha o robô V2 (lê a aba **SPsAgendar** da planilha e agenda o que estiver em
+"Agendar"). Fez o **V3**, que recebe tudo num JSON pela pasta do Dropbox e executa na
+hora. *"Vou manter as duas versões."* Pediu o botão **Agendar Banco** no Análise de SPs e,
+depois, um chat só para o robô.
+
+### O filtro do robô antigo (a aba SPsAgendar), que virou trava do botão novo
+
+```
+=QUERY(SPsBD!A:AI; "Select A, D, E, G, Y, AC, J, AI, AB, H, C, F where A is not null and
+ (J = 'Pix' or (J = 'BeeVale' and Y contains 'Beevale') or (J = 'Boleto' and not AI contains
+ 'INVALIDO') or J = 'Transferência Bancária') and O = 'Pagar' and (AB = 'agendar' or AB =
+ 'Agendar' or AB = 'falhaagendar') and AH = 'Sim' order by J desc, G desc"; 1)
+```
+
+A SPsAgendar ainda tem, calculadas por fórmula, "Conta Corrente" (`0624 | 0050024-0`),
+"TAG" (tipo da chave: `cnpj`…), "Valor" (em centavos) e "Chave". As fórmulas não foram
+lidas (a planilha tem 25 MB e não exporta); o Agendar Banco calcula o mesmo a partir dos
+dados do banco do Análise de SPs.
+
+### O botão (lado do sistema — `analisesps/agendar_banco.py`)
+
+- **Travas**: validação "Sim"; chave "Atualizar Chave"; sem obra; Status Pgt = "Pagar";
+  não estar Agendado/Agendando/verificar; **não estar "Agendar"** (fila do robô antigo —
+  pagaria em dobro); forma que o robô paga; BeeVale com "Beevale" em Y; boleto com código
+  de 44/47/48 dígitos (convênio = começa com 8); Pix com chave reconhecida (e-mail, CPF,
+  CNPJ, telefone, aleatória, copia e cola); **conta 92945** (qualquer dígito) não vai.
+- **Ordem**: (1) AB = "Agendando" na planilha, na hora — tira a SP do filtro do robô
+  antigo; (2) o JSON vai para `fila/` com `"origem": "planilha"`, `linha_planilha`,
+  `ab_anterior` (o que a AB tinha antes), `conta_debito` (coluna U), `empresa:
+  consorcio` para IFPESANTACRUZ e `solicitante` = quem apertou. Dropbox recusou → a AB volta.
+- **Desagendar** manda `liberar` ao robô para as SPs que passaram pelo Agendar Banco.
+
+### O que foi mudado NO ROBÔ (com o "pode atualizar tudo" do dono)
+
+Originais em `Bradesco_Pgt_VM/legado/v3_antes_20261220/`.
+
+| Arquivo | Mudança |
+|---|---|
+| `pedidos.py` | lê `ab_anterior` de cada pagamento; `ja_registrado_por(sp, pedido)` |
+| `planilha.py` | `gravar_texto()` — escreve qualquer texto na AB (inclusive vazio) |
+| `retorno.py` | `nao_iniciado` → AB volta ao `ab_anterior` (antes: falhaagendar); `ignorado` → regrava Agendado/verificar (antes não gravava: a SP ficava "Agendando" para sempre); `devolver_pedido()`; `marcar_verificar()` |
+| `bradesco_servico.py` | pedido que **não começa** (login não gravado, JSON inválido) só avisa no WhatsApp e devolve as AB; `ignorado` passa pelo retorno; **interrompido** e erro no meio → "verificar" nas SPs sem resultado daquele pedido; cabeçalho corrigido |
+| `LEIAME.md` | tabela "O que vai para a coluna AB"; o Agendar Banco |
+
+**A regra do dono por trás:** *"Se há uma falha antes de começar, bastaria avisar. Não
+haverá mudança de status, continuará como Pagar. Não tem sentido pôr em falha."*
+`falha`, `pix_fora` e `invalido` continuam `falhaagendar` (houve tentativa, ou o dado está
+errado).
+
+**Conferido**: os arquivos compilam e a lógica nova rodou aqui com a planilha dublada.
+**Não rodou na VM.**
+
+### Achados no robô que ficaram como estavam
+
+- O `FLUXOGRAMA.html` citava `empresa: ambas/outra`; o código só aceita `bws`/`consorcio`
+  (corrigido na versão entregue ao dono).
+- `planilha.ler_agendar()`, `tipo()`, `elegivel()` sobram do V2 — o V3 não lê planilha.

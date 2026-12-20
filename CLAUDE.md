@@ -190,6 +190,7 @@ depender do Claude Code no PC. Cada chat nasce de uma cópia limpa da `main` e
 | ValidaSP (validação de SP, chamada pelo Make) | `app/apps/validasp/` | `README.md`, `HISTORICO.md`, `CONTEXTO.md` §5.7 | `HISTORICO.md` |
 | AtualizaSPBotão (botão do Pipefy → Make → planilhas + Omie) | `app/apps/atualizaspbotao/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
 | Conector (balcão de consulta para a IA, só leitura) | `app/apps/conector/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
+| Robô Bradesco V3 (agenda pagamentos no Bradesco pela VM; o botão Agendar Banco) | código do robô no **Dropbox** (`MARCELO/MARCELO/Python/BWS/Bradesco_Pgt_VM`); memória em `app/apps/robo_bradesco/`; o lado do sistema em `app/apps/analisesps/agendar_banco.py` | `README.md`, `HISTORICO.md` (na pasta `robo_bradesco/`) | `robo_bradesco/HISTORICO.md` |
 | Mensageria (tela ERP › Mensagens, `notificador.py`, bot Telegram, chatbot WhatsApp) | `app/apps/mensageria/` (código e memória); mais `notificador.py`, `telegram/`, `chatbot/` | `README.md`, `HISTORICO.md` (na pasta `mensageria/`), `CONTEXTO.md` §4.4, §5.8 e §9 | `mensageria/HISTORICO.md` |
 
 **Ao começar** uma sessão numa área: ler os arquivos da linha, conferir a
@@ -377,7 +378,7 @@ histórico **perdeu** o que aprendeu — o chat não é memória, o repositório
 > Trabalhe na área **[ERP · Pessoal e DP / ERP · Suprimentos / ERP ·
 > Financeiro / ERP · Obras e Arquivo / Painel OMIE / Análise de SPs /
 > BaixaBradesco / Emissão de NFS-e / Ponto eletrônico / Mensageria /
-> ValidaSP / AtualizaSPBotão]** deste repositório.
+> ValidaSP / AtualizaSPBotão / Robô Bradesco V3]** deste repositório.
 > Leia o `CLAUDE.md` e os arquivos da área indicados nele, me diga em que pé o
 > trabalho está e o que consta como pendente, e confirme comigo antes de
 > começar. Não mexa nas outras áreas. Trabalhe no seu ramo e me pergunte antes
