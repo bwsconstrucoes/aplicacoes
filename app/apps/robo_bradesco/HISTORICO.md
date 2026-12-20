@@ -8,9 +8,15 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 2. ~~FLUXOGRAMA.html~~ — **trocado**: o da pasta é de 20/12 15h45 (UTC), conferido pelo Dropbox.
 6. ~~Robô mudo desde 19/12~~ — era a reinstalação da VM e o componente Topaz; voltou em 20/12.
 10. **COMANDOS PELO WHATSAPP — PUBLICADOS em 20/12/2026 (~16h20)**, com o "pode" do dono
-    (sem carga nem sincronização rodando). Falta **ligar o grupo**: ERP › Mensagens › Ponte ›
-    Grupos ligados → destino "Robô Bradesco". Qual grupo/número, o dono ainda não disse.
-    Primeiro uso real: mandar "ajuda" e "status" no grupo e conferir as respostas.
+    (sem carga nem sincronização rodando). **Grupo próprio criado e ligado pelo dono em
+    20/12 (~17h): "agendador bradesco", `120363432099844613-group`**, com o número da Ponte
+    (o do dono, que LÊ os comandos) e o número da BWS no Z-API (por onde o robô AVISA).
+    Não é o "Comprovantes Baixa": chegou a ser feito (no ramo, nunca publicado) o grupo da
+    baixa levar também os comandos e foi desfeito — lá está todo mundo que manda
+    comprovante, e no grupo do robô deve estar só quem pode pausar e agendar.
+    **Falta o primeiro uso real:** "ajuda" e "status" no grupo, digitados pelo celular do
+    dono E por outra pessoa (ver "Grupo próprio" abaixo). Ajuste para o grupo compartilhado
+    (sem mensagem repetida) feito no robô às 16h55 e no ramo do sistema — publicar.
     Nota da publicação: a suíte local acusou 19 falhas da NFS-e por uma biblioteca de
     assinatura (`signxml`) mais nova nesta máquina que a fixada (5.3.1); com a fixada, passam.
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
@@ -18,13 +24,150 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
-7. **Pix com conta diferente da 7011 não passa** (ver 20/12, 15h32). O log confirmou que o
-   robô leu **None** nas duas tentativas. Desde 20/12, 15h46, ele registra o que copia em
-   cada ponto do painel. **O próximo Pix com conta diferente da 7011 vai mostrar no log
-   (depois de PARAR e INICIAR) o texto copiado**, e daí sai o conserto.
+7. **Pix com conta diferente da 7011 — causa achada, conserto na VM desde 17h05 (20/12), ainda
+   NÃO visto funcionando.** O registro do 2º Pix (SP 1493369154, 17h00) mostrou que o robô
+   copiava o próprio RÓTULO ("Agência | Conta:", "Saldo:"): o número fica à direita do
+   rótulo, na mesma linha. Ver a seção de 17h05. **Próximo Pix com conta ≠ 7011: ler no
+   `logs/servico.log` as linhas "Painel do Pix … copiei em".** Se ainda vier rótulo ou
+   vazio, o print da falha em `prints/` mostra onde o número está.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
+11. **AGENDAR PELO WHATSAPP SEM "SIM" — PUBLICADO em 20/12/2026 (~17h50)**, com o "pode" do dono.
+    Ver a seção de 20/12 (noite). O dono mandou a mensagem padrão real; ela virou teste (vale a
+    linha "Nº da SP"; o telefone de quem pediu fica de fora). Ele avisou que nem sempre vem a
+    mensagem padrão: "agendar 000000" (5+ algarismos) e número solto (8+) continuam valendo.
+    **Falta o primeiro uso real no grupo.**
+12. **Pix fora do ar → o robô tenta de novo sozinho — na VM desde 17h30 (20/12), ainda não visto
+    acontecer.** Padrões escolhidos sem o dono: a cada 15 min, até 8 tentativas, nunca depois das
+    19h nem no dia seguinte. São três números no topo do `bradesco_servico.py`; ele pode pedir outros.
+13. **Teste instável fora da área:** `test_saude_relatorio_e_hora.py::test_a_gravacao_desce_as_horas_para_o_banco`
+    travou a suíte inteira em 99% (uma conexão "parada dentro de transação" segurando outra). Sozinho
+    passa, e no GitHub também passa. Travou de novo nas duas rodadas de 20/12 (noite). É do ERP
+    (Saúde do sistema), só nesta máquina com 4 em paralelo; registrar lá se voltar.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (noite) — agendar pelo WhatsApp direto, em lote; e Pix fora do ar tenta de novo
+
+### Agendar pelo grupo, sem "SIM" (sistema, `mensageria/ponte/robo_bradesco.py`, no ramo)
+
+Pedido do dono: *"mandou, atendeu os critérios, agenda, do contrário informa que não vai
+agendar por algum motivo."* Três formas de mandar, todas no grupo "agendador bradesco":
+
+1. `agendar 1493369154 1493369200` — o comando de sempre.
+2. **Só o número da SP**, solto na mensagem.
+3. **A mensagem padrão que a equipe recebe, encaminhada inteira.** Ela tem outros números
+   (valor, CNPJ, código de barras); o sistema pega os números de 8 a 12 dígitos que não
+   fazem parte de número maior e **confere quais existem na base de SPs** (uma consulta ao
+   banco). Só esses entram. Se nenhum existe, a mensagem é tratada como conversa e o
+   sistema fica calado — para não responder a toda mensagem com número.
+
+**Decisões:**
+- **Não pede mais "SIM".** O pedido dele é "mandou, agenda". A barreira humana que fica é
+  a aprovação dos representantes no banco (20h) — o robô só AGENDA, não aprova.
+- **Várias mensagens viram UM pedido.** O sistema espera 40 s depois da última mensagem
+  com SP e manda tudo junto ao robô (máximo 100 SPs; o resto é avisado). Motivo: cada
+  pedido custa 1 leitura de coluna da planilha + 1 gravação + 1 envio ao Dropbox; dez
+  mensagens encaminhadas seriam dez disso e dez rodadas do robô — em lote, uma.
+- As mesmas travas do botão Agendar Banco (`agendar_banco.agendar`). O que não passa vem na
+  resposta: "🚫 Não vou agendar: SP · motivo".
+- **Mensagem do próprio robô não vira comando** (o resumo traz números de SP).
+- Qualquer pessoa do grupo pode mandar (decisão dele, de antes).
+
+**Riscos ditos ao dono:** sem confirmação, um número digitado errado que exista e esteja
+pronto vai ser agendado (o banco ainda pede aprovação); se o serviço reiniciar dentro dos
+40 s de espera, aquele lote se perde e é preciso mandar de novo.
+
+### Pix fora do ar: o robô tenta de novo (robô, `bradesco_servico.py`, trocado às 17h30 na VM)
+
+Pedido dele: *"quando ele não conseguir, aí já tentar depois de um tempo… e continuar…
+só não sei até quando."* Antes, Pix fora do ar devolvia a SP ao status anterior e acabava.
+
+Agora o robô grava na `fila/` um pedido novo só com os Pix que ficaram de fora, com hora
+mínima para rodar (`nao_antes_de`) e o número da tentativa. Enquanto isso **a SP continua
+"Agendando"** (o sistema não é avisado) e o resumo diz "Pix fora do ar — tento de novo às
+HH:MM (tentativa n de 8)". O aviso de início da nova rodada diz que é nova tentativa.
+Boleto do mesmo pedido segue normal.
+
+**Até quando (escolha minha, ajustável):** a cada **15 min**, no máximo **8 tentativas**
+(~2 h), e **nunca depois das 19h** nem virando o dia — o banco pede a aprovação dos
+representantes às 20h. Desistindo, a SP volta ao status anterior com "desisti depois de N
+tentativas", como antes.
+
+Testado aqui com dublês (não no banco): requeue com as SPs certas, desistência na 8ª, corte
+das 19h. **Não visto ao vivo** — depende de o Pix cair de verdade. Cópia anterior em
+`legado/v3_antes_20261220_pixdenovo/`.
+
+## 20/12/2026 (17h03–17h05 na VM) — mensagens do WhatsApp em português de gente; a conta do Pix lida no lugar certo
+
+**Textos (pedido do dono, ao ver "Pedido agendar_20261220_165954_marcelo: 1 SP(s)").** O
+início e o resumo do agendamento deixaram de mostrar o nome técnico do pedido e os status
+crus. Agora: *"🏦 Bradesco — começando a agendar 1 pagamento, pedido por MARCELO (Análise de
+SPs)."* e, no fim, *"pronto: o pagamento foi agendado"* / *"não consegui agendar o
+pagamento"* / *"terminei: 2 de 3 agendados"*, com cada status traduzido ("para conferir no
+banco", "não começou (voltou ao status anterior)"…), o valor por conta e uma linha por SP
+com o motivo embaixo quando não deu certo. Também o aviso de pausa e o de "não consegui
+começar". O nome do pedido continua no `resultados/` e no log. Troca às 17h03
+(`bradesco_servico.py`, 27980 bytes; anterior em `legado/v3_antes_20261220_textos/`).
+
+**A conta do Pix (item 7 do pendente).** O dono pediu o 2º Pix da SP 1493369154 (conta
+624 | 22069-8) às 17h00 e veio `ContaNaoConfirmada` de novo — nada foi ao banco, e a SP
+voltou ao status anterior (AB64131 = vazio, como manda a regra das 15h46). Desta vez o log
+tinha o que o robô copiou:
+
+| Onde clicou | O que veio |
+|---|---|
+| dentro do rótulo achado (x 902, a 30% da largura) | `'Agência | Conta:'` |
+| abaixo dele (+14 e +30 px) | `'Saldo:'` |
+
+Ou seja: o painel tem DUAS colunas, e o robô clicava na dos rótulos. O número fica à
+direita, na mesma linha. `ler_painel_conta_pix` (em `fluxos.py`) agora tenta primeiro
+20, 55 e 100 px à direita do fim do rótulo, na altura do meio dele, e só depois o ponto
+antigo de baixo. A troca é só de LEITURA: não muda o que o robô digita nem quando ele
+confirma, e se nenhum ponto der a conta esperada o pagamento continua parando antes de ir
+ao banco, como hoje. Troca às 17h05 (`fluxos.py`, 20418 bytes; o anterior em
+`legado/v3_antes_20261220_painelpix/`). Conferido que o arquivo novo difere do antigo
+SÓ nesse trecho (diferença de tamanho = exatamente o trecho trocado).
+
+**Não verificado:** não vi a tela (o print fica no Dropbox, e a rede desta sessão não
+baixa imagem de lá) — os 55/100 px são estimativa a partir do tamanho do rótulo (97 px).
+O teste é o próximo Pix com conta diferente da 7011.
+
+## 20/12/2026 (16h55 na VM) — grupo próprio "agendador bradesco": robô e sistema no mesmo grupo, sem repetir mensagem
+
+**Decisão do dono:** *"o ideal é um grupo novo exclusivo para o robô e todas as mensagens
+nele. E eu coloco o número do zapi."* Ficam DOIS números no grupo: o da **Ponte** (o
+WhatsApp do dono, que lê os comandos e responde) e o da **BWS no Z-API** (por onde o robô
+manda os avisos dele). Não interferem: o carteiro só trata como comando texto que não foi
+mandado pela própria Ponte, e os avisos do Z-API não batem com nenhum comando (testado:
+`test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando`). Mensagem que o dono DIGITA
+no celular dele conta como comando (a Ponte só ignora as que ela mesma enviou), mas isso
+ainda não foi visto ao vivo.
+
+**O que se ajustou para nada chegar repetido:**
+
+| Onde | Antes | Agora |
+|---|---|---|
+| robô, `pausar`/`retomar` | avisava "PAUSADO/RETOMADO" pelo Z-API | não avisa: a resposta do sistema no mesmo grupo basta |
+| sistema, depois do "SIM" do agendar | esperava o resultado (até 90 min, consultando o Dropbox a cada 20 s) e postava o resumo | diz "o robô avisa aqui o início e o resumo" e para: o robô já manda início e resumo pelo Z-API |
+
+O segundo também é economia: um agendamento de 30 SPs deixava uma linha da Ponte
+consultando o Dropbox ~270 vezes (90 min ÷ 20 s); agora, zero.
+
+**Destino do robô sem abrir o segredo.** O dono trocou o TELEFONE do `zapi_config.txt` na
+VM e, em paralelo, o robô ganhou o arquivo `whatsapp_destino.txt` (pasta do robô, SEM
+segredo nenhum): a primeira linha sem `#` substitui o TELEFONE. Hoje tem o
+`120363432099844613-group`. Os dois apontam para o mesmo grupo; se divergirem, vale o
+arquivo; apagá-lo volta ao TELEFONE. Assim, trocar o grupo no futuro é editar um texto no
+Dropbox — o `zapi_config.txt` continua sem passar pelo chat.
+
+**Troca no Dropbox:** `bradesco_servico.py` (26031 bytes) e `whatsapp.py` (2993 bytes);
+os anteriores em `legado/v3_antes_20261220_grupo/`. O robô voltou às 16h55m36s (hora da
+VM), "aguardando", e a marca `SAIDA_PLANEJADA` foi consumida — nada de "voltou ao ar".
+⚠️ **Lição da troca:** mover os DOIS originais para o legado antes de renomear os `.novo`
+deixou o `whatsapp.py` uns 15 s fora da pasta (o Dropbox recusou uma das renomeações por
+excesso de escrita e foi preciso repetir). Deu certo porque o `.bat` relança o robô em
+qualquer saída, mas na próxima troca de mais de um arquivo: **um arquivo por vez, e
+conferir o resultado de cada movimento antes do seguinte.**
 
 ## 20/12/2026 (16h na VM) — o grupo do WhatsApp comanda o robô; "no ar" só depois de queda
 
