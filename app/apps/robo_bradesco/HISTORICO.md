@@ -34,8 +34,10 @@ vem do pacote `tzdata`, e o `INSTALAR.bat` não o instala. Sem ele, **todo pedid
 quebra logo no começo** (o `retorno` importa o `planilha`), e até o "verificar" de
 emergência falha, porque passa pelo mesmo `planilha`. A SP ficaria em "Agendando". Nunca
 tinha aparecido porque em 19/12 só rodaram pedidos de login e de status. A orientação foi
-instalar o `tzdata` junto. **O `INSTALAR.bat` não foi alterado**: ele podia estar rodando
-na VM naquela hora, e o Windows lê o `.bat` aos pedaços enquanto ele roda.
+instalar o `tzdata` junto. Com o "pode incluir" do dono, o **`INSTALAR.bat` passou a
+instalar o `tzdata`** (20/12, 13h01 de Brasília). Original em
+`legado/v3_antes_20261220/INSTALAR.bat`. A troca foi feita em três passos, um de cada vez:
+criar o `.novo`, guardar o original e renomear o novo.
 
 ## 20/12/2026 — a área nasce, o botão Agendar Banco e as mudanças no robô
 
