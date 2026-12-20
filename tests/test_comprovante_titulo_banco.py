@@ -74,3 +74,51 @@ def test_titulo_nao_aprovado_bloqueia(c):
     s.flush()
     r = ct.conferir(s, t.id, _pdf(_texto("100,00", "pix")), "c.pdf", c["eu"])
     assert r["bloqueado"]
+
+
+def test_ajustar_o_valor_do_titulo_sem_lancamento_a_parte(c):
+    s = c["s"]
+    t, p = c["titulo"]("T206", "100")
+    r = ct.conferir(s, t.id, _pdf(_texto("92,00", "pix")), "c.pdf", c["eu"])
+    b = ct.baixar(s, t.id, leitura_id=r["leitura_id"], parcela_id=p.id, conta_id=None,
+                  diferenca="AJUSTAR", conferido=True, usuario=c["eu"])
+    assert b["ajuste"] == -8 and b["valor"] == 92
+    assert Decimal(t.valor_liquido) == Decimal("92.00") and Decimal(t.valor_bruto) == Decimal("92.00")
+    assert sum(Decimal(r_.valor) for r_ in t.rateios) == Decimal("92.00")   # o rateio acompanha
+    assert t.status == StatusTitulo.PAGO
+    assert s.query(Movimentacao).count() == 0                                 # nada de desconto à parte
+
+
+# ---- a baixa automática (Conciliação) casando pelo NÚMERO do título
+
+def test_automatico_pelo_numero_com_valor_menor_baixa_parcial(c):
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    s = c["s"]
+    t, p = c["titulo"]("T207", "1000", ref="5550001")
+    r = baixa_automatica.processar_arquivos(s, [("c.pdf", _pdf(_texto("400,00", "5550001")))],
+                                            usuario=c["eu"])
+    assert r["resumo"] == {"BAIXADO": 1}, r
+    assert "PARCIAL" in r["resultados"][0]["mensagem"]
+    assert sorted(Decimal(x.valor) for x in t.parcelas) == [Decimal("400.00"), Decimal("600.00")]
+    assert t.status == StatusTitulo.PAGO_PARCIAL
+
+
+def test_automatico_pelo_numero_com_pouco_a_mais_lanca_juros(c):
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    s = c["s"]
+    t, p = c["titulo"]("T208", "1000", ref="5550002")
+    r = baixa_automatica.processar_arquivos(s, [("c.pdf", _pdf(_texto("1.030,00", "5550002")))],
+                                            usuario=c["eu"])
+    assert r["resumo"] == {"BAIXADO": 1}, r
+    assert p.status == StatusParcela.PAGA
+    assert [Decimal(m.valor) for m in s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO")] == [Decimal("30.00")]
+
+
+def test_automatico_pelo_numero_com_muito_a_mais_pede_confirmacao(c):
+    from app.apps.erp.core.pagamentos import baixa_automatica
+    s = c["s"]
+    t, p = c["titulo"]("T209", "1000", ref="5550003")
+    r = baixa_automatica.processar_arquivos(s, [("c.pdf", _pdf(_texto("1.300,00", "5550003")))],
+                                            usuario=c["eu"])
+    assert r["resumo"] == {"CONFIRMAR": 1}, r
+    assert p.status == StatusParcela.ABERTA

@@ -31,6 +31,12 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 ---
 
 
+
+> **20/12/2026 — Financeiro (atravessa áreas):** migração **154** (`obras_no_financeiro`) e o bloco
+> "Obras no financeiro do ERP" em Administração › Configurações › Obras. Marcadas as obras, o Lançar,
+> o **portal da obra** e as movimentações só aceitam essas; lista vazia = sem restrição. Detalhes em
+> `HISTORICO_FINANCEIRO.md`.
+
 ## 18/12/2026 (tarde) — Migração 153: a linha do extrato deixa de ser "um pagamento só" (chat ERP · Financeiro)
 
 A 153 tira o índice ÚNICO `uq_conciliacao_extrato_vigente` (da 031) e põe um índice comum: uma linha

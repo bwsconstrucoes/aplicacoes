@@ -962,7 +962,7 @@ function desenharConferencia(id, raiz, d){
     ${d.bloqueado ? "" : `
     <div class="form-grade" style="margin-top:8px">
       <div class="campo"><label>Parcela</label><select id="ct-parc">${d.parcelas.map(p =>
-        `<option value="${p.parcela_id}" data-dif="${p.diferenca}">${p.numero} · ${moeda(p.valor)} · vence ${dataBR(p.vencimento)}</option>`).join("")}</select></div>
+        `<option value="${p.parcela_id}" data-dif="${p.diferenca}" data-valor="${p.valor}">${p.numero} · ${moeda(p.valor)} · vence ${dataBR(p.vencimento)}</option>`).join("")}</select></div>
       <div class="campo"><label>Conta que pagou</label><select id="ct-conta">${d.contas.map(c =>
         `<option value="${c.id}" ${c.id === d.conta_id ? "selected" : ""}>${escapar(c.descricao)}</option>`).join("")}</select></div>
     </div>
@@ -975,13 +975,16 @@ function desenharConferencia(id, raiz, d){
     const dif = +raiz.querySelector("#ct-parc").selectedOptions[0].dataset.dif;
     const box = raiz.querySelector("#ct-dif");
     if (Math.abs(dif) <= 0.01) { box.innerHTML = `<div class="aviso ok" style="margin:6px 0">✔ O valor pago é o da parcela.</div>`; return; }
+    const ajustar = `<label style="display:block; margin-top:4px"><input type="radio" name="ct-trat" value="AJUSTAR">
+         Ajustar o valor do título para ${moeda(+raiz.querySelector("#ct-parc").selectedOptions[0].dataset.valor + dif)}
+         <small>(o valor estava errado: o título passa a valer o que foi pago, o rateio por obra acompanha e a mudança fica no histórico)</small></label>`;
     box.innerHTML = dif > 0
       ? `<div class="aviso alerta" style="margin:6px 0">Pagou <b>${moeda(dif)}</b> a mais que a parcela.</div>
-         <label><input type="radio" name="ct-trat" value="JUROS" checked> Lançar a diferença como juros/multa por atraso
-         <small>(a parcela é baixada pelo valor dela; os juros entram à parte, na obra do título)</small></label>`
+         <label style="display:block"><input type="radio" name="ct-trat" value="JUROS" checked> Lançar a diferença como juros/multa por atraso
+         <small>(a parcela é baixada pelo valor dela; os juros entram à parte, na obra do título)</small></label>${ajustar}`
       : `<div class="aviso alerta" style="margin:6px 0">Pagou <b>${moeda(-dif)}</b> a menos que a parcela.</div>
-         <label><input type="radio" name="ct-trat" value="PARCIAL" checked> Baixa parcial
-         <small>(baixa o que foi pago; os ${moeda(-dif)} continuam em aberto, numa parcela nova com o mesmo vencimento)</small></label>`;
+         <label style="display:block"><input type="radio" name="ct-trat" value="PARCIAL" checked> Baixa parcial
+         <small>(baixa o que foi pago; os ${moeda(-dif)} continuam em aberto, numa parcela nova com o mesmo vencimento)</small></label>${ajustar}`;
   };
   raiz.querySelector("#ct-parc").addEventListener("change", mostrarDif); mostrarDif();
   raiz.querySelector("#ct-baixar").addEventListener("click", async () => {
@@ -997,7 +1000,8 @@ function desenharConferencia(id, raiz, d){
       const b = r.baixa;
       aviso("mensagem", `${escapar(b.numero_sp)} baixado: ${moeda(b.valor)} em ${escapar(b.conta)}, comprovante anexado.` +
         (b.aviso_juros ? " " + escapar(b.aviso_juros) : "") +
-        (b.resta ? ` Continuam em aberto ${moeda(b.resta)}.` : ""), "ok");
+        (b.resta ? ` Continuam em aberto ${moeda(b.resta)}.` : "") +
+        (b.ajuste ? ` Valor do título ajustado em ${moeda(b.ajuste)}.` : ""), "ok");
       recarregarFicha(id);
     } catch(e){ aviso("mensagem", e.message, "erro"); }
   });

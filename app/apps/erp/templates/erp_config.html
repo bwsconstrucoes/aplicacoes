@@ -110,6 +110,18 @@
     <a class="btn secundario" href="/erp/obras">Ir para o painel de Obras</a></div>
 </div>
 
+{# ⚑ 20/12/2026 — o dono vai começar o financeiro do ERP com 5 obras: "as outras
+   obras não estariam disponíveis, embora tenha a obra cadastrada". #}
+<div class="cartao" data-secao="obras">
+  <div class="cartao-cab"><h3>Obras no financeiro do ERP</h3>
+    <small>só as marcadas aparecem para lançar — as outras continuam no sistema antigo</small></div>
+  <div class="cartao-dica">Vale para o Lançar, o portal da obra, as movimentações e as tarifas da
+    conciliação. Obra desmarcada continua cadastrada e visível em todo o resto (ponto, DP, diário,
+    suprimentos). <b>Nenhuma marcada = todas liberadas</b>, como era antes.</div>
+  <div id="obras-fin" style="margin-top:10px"><small>carregando…</small></div>
+  {% if pode.configurar %}<button class="btn" id="obras-fin-salvar" style="margin-top:10px">Salvar</button>{% endif %}
+</div>
+
 {# O CATÁLOGO DE TIPOS DE DOCUMENTO. Fica aqui porque é instalação de uma vez
    só, como o plano de contas — e porque, quando falta, quem vê o aviso é quem
    está no Arquivo, que pode não ser quem tem permissão de instalar. #}
@@ -2734,5 +2746,29 @@ async function agirNoTrabalho(id, acao){
 els("btn-tr-atualizar").addEventListener("click", carregarTrabalhos);
 els("tr-todas").addEventListener("change", carregarTrabalhos);
 carregarTrabalhos();
+
+// ---------------------------------------------- obras no financeiro do ERP
+(async () => {
+  const box = els("obras-fin"); if (!box) return;
+  const desenhar = d => {
+    const n = d.obras.filter(o => o.liberada).length;
+    box.innerHTML = `<div class="cartao-dica">${n ? `<b>${n}</b> obra(s) liberada(s)` : "Sem restrição: todas as obras liberadas"}</div>
+      <div style="columns: 2 280px; margin-top:6px">${d.obras.map(o => `<label style="display:block; margin:3px 0">
+        <input type="checkbox" data-obra-fin="${o.id}" ${o.liberada ? "checked" : ""} {% if not pode.configurar %}disabled{% endif %}>
+        <b>${escapar(o.codigo)}</b> ${escapar(o.nome)}${o.status !== "ATIVA" ? ` <small>(${escapar(String(o.status).toLowerCase())})</small>` : ""}</label>`).join("")}</div>`;
+  };
+  try { desenhar(await api("/erp/api/financeiro/obras")); }
+  catch(e){ box.innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; }
+  const b = els("obras-fin-salvar");
+  if (b) b.addEventListener("click", async () => {
+    const ids = [...box.querySelectorAll("[data-obra-fin]:checked")].map(x => +x.dataset.obraFin);
+    try {
+      const d = await api("/erp/api/financeiro/obras", {method: "POST",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({obra_ids: ids})});
+      desenhar(d);
+      aviso("mensagem", ids.length ? `${ids.length} obra(s) liberada(s) no financeiro do ERP.` : "Sem restrição: todas as obras liberadas.", "ok");
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  });
+})();
 </script>
 {% endblock %}

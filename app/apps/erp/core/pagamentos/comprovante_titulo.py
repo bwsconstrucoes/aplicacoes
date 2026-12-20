@@ -19,9 +19,9 @@ O que a diferença pode virar:
 - pago A MENOS → PARCIAL: baixa o que foi pago e a diferença continua em aberto,
   numa parcela nova com o mesmo vencimento. O custo do título não muda.
 
-Desconto e "ajustar o valor do título" ficaram de fora DE PROPÓSITO, até o dono
-decidir: os dois mudam o custo da obra (a DRE soma o rateio do título) e o
-segundo mexe num valor que já passou pelo aval em duas pessoas.
+- qualquer diferença → AJUSTAR: o título passa a valer o que foi pago (para mais
+  ou para menos). Decisão do dono, 20/12/2026: é o financeiro quem faz, sem novo
+  aval, sem lançamento de desconto à parte — "fica registrado lá no histórico".
 """
 from __future__ import annotations
 
@@ -230,30 +230,86 @@ def baixar(s: Session, titulo_id: int, *, leitura_id: int, parcela_id: int,
 
     if abs(dif) <= _CENT:
         pass
+    elif diferenca == "AJUSTAR":
+        # o valor do título estava errado: passa a ser o que foi pago
+        ajustar_valor_da_parcela(s, p, pago, usuario,
+                                 motivo="ajustado ao comprovante, na baixa pelo título")
     elif dif > 0:
         if diferenca != "JUROS":
-            raise ErroValidacao(f"Pagou {_brl(dif)} a mais que a parcela — escolha lançar como juros.")
+            raise ErroValidacao(f"Pagou {_brl(dif)} a mais que a parcela — escolha juros ou "
+                                f"ajustar o valor do título.")
         # o limite de "juros de verdade" é o do confirmar_leitura (metade da parcela)
     else:
         if diferenca != "PARCIAL":
-            raise ErroValidacao(f"Pagou {_brl(-dif)} a menos que a parcela — escolha baixa parcial.")
-        resto = -dif
-        numero = (s.scalar(select(func.max(Parcela.numero)).where(
-            Parcela.titulo_id == t.id)) or 0) + 1
-        # pela coleção do título, para a baixa logo abaixo enxergar a parcela
-        # nova e deixar o título "pago em parte", não "pago"
-        t.parcelas.append(Parcela(numero=numero, vencimento=p.vencimento,
-                                  valor=resto, status=StatusParcela.ABERTA))
-        p.valor = pago
-        s.flush()
-        registrar_evento(s, "titulo", t.id, "BAIXA_PARCIAL", {
-            "numero_sp": t.numero_sp, "parcela": p.numero, "pago": str(pago),
-            "resta": str(resto), "parcela_nova": numero},
-            usuario.id if usuario else None)
+            raise ErroValidacao(f"Pagou {_brl(-dif)} a menos que a parcela — escolha baixa "
+                                f"parcial ou ajustar o valor do título.")
+        separar_o_resto(s, p, pago, usuario)
 
     r = cp.confirmar_leitura(s, leitura_id=reg.id, parcela_id=p.id,
                              conta_bancaria_id=conta_id, usuario=usuario,
                              confirmar_outra_empresa=True)
     if diferenca == "PARCIAL" and dif < 0:
         r["resta"] = float(-dif)
+    if diferenca == "AJUSTAR" and abs(dif) > _CENT:
+        r["ajuste"] = float(dif)
     return r
+
+
+def separar_o_resto(s: Session, p: Parcela, pago: Decimal, usuario: Optional[Usuario]) -> Decimal:
+    """BAIXA PARCIAL: a parcela fica com o que foi pago e o resto vira parcela
+    nova, em aberto, com o mesmo vencimento. O valor do título não muda."""
+    t = p.titulo
+    resto = (Decimal(p.valor) - pago).quantize(_CENT)
+    if resto <= 0:
+        raise ErroValidacao("Baixa parcial é para quando se pagou menos que a parcela.")
+    numero = (s.scalar(select(func.max(Parcela.numero)).where(
+        Parcela.titulo_id == t.id)) or 0) + 1
+    # pela coleção do título, para a baixa logo depois enxergar a parcela nova
+    # e deixar o título "pago em parte", não "pago"
+    t.parcelas.append(Parcela(numero=numero, vencimento=p.vencimento,
+                              valor=resto, status=StatusParcela.ABERTA))
+    p.valor = pago
+    s.flush()
+    registrar_evento(s, "titulo", t.id, "BAIXA_PARCIAL", {
+        "numero_sp": t.numero_sp, "parcela": p.numero, "pago": str(pago),
+        "resta": str(resto), "parcela_nova": numero}, usuario.id if usuario else None)
+    return resto
+
+
+def ajustar_valor_da_parcela(s: Session, p: Parcela, novo: Decimal,
+                             usuario: Optional[Usuario], motivo: str) -> Decimal:
+    """AJUSTAR O VALOR DO TÍTULO (decisão do dono, 20/12/2026): para mais ou
+    para menos, feito pelo financeiro, SEM novo aval — "fica registrado lá no
+    histórico". Não vira lançamento à parte (nem desconto, nem juros): o título
+    passa a valer o que foi pago, e o rateio por obra acompanha na proporção."""
+    from app.apps.erp.db.models.financeiro import Rateio  # noqa: F401 — tipo do rateio
+    t = p.titulo
+    novo = Decimal(novo).quantize(_CENT)
+    if novo <= 0:
+        raise ErroValidacao("O valor ajustado tem de ser maior que zero.")
+    antes_parcela = Decimal(p.valor)
+    delta = (novo - antes_parcela).quantize(_CENT)
+    if delta == 0:
+        return delta
+    antes_liq, antes_bruto = Decimal(t.valor_liquido), Decimal(t.valor_bruto)
+    t.valor_liquido = (antes_liq + delta).quantize(_CENT)
+    t.valor_bruto = (antes_bruto + delta).quantize(_CENT)
+    if t.valor_liquido <= 0:
+        raise ErroValidacao("O ajuste deixaria o título sem valor.")
+    # o rateio soma o líquido: acompanha na proporção, e o centavo do
+    # arredondamento fica na obra de maior parte
+    rats = sorted(t.rateios or [], key=lambda r: Decimal(r.valor), reverse=True)
+    if rats:
+        fator = Decimal(t.valor_liquido) / antes_liq if antes_liq else Decimal(1)
+        for r in rats:
+            r.valor = (Decimal(r.valor) * fator).quantize(_CENT)
+        rats[0].valor = Decimal(rats[0].valor) + (Decimal(t.valor_liquido)
+                                                   - sum(Decimal(r.valor) for r in rats))
+    p.valor = novo
+    s.flush()
+    registrar_evento(s, "titulo", t.id, "VALOR_AJUSTADO", {
+        "numero_sp": t.numero_sp, "parcela": p.numero,
+        "parcela_antes": str(antes_parcela), "parcela_depois": str(novo),
+        "liquido_antes": str(antes_liq), "liquido_depois": str(t.valor_liquido),
+        "motivo": motivo}, usuario.id if usuario else None)
+    return delta

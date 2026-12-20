@@ -347,5 +347,9 @@ def obras_para_escolher(s: Session, conta_id: Optional[int]) -> list[dict[str, A
     centro de custo das tarifas."""
     obras = list(s.scalars(select(Obra).where(Obra.status != "ENCERRADA")
                            .order_by(Obra.codigo)).all())
+    from app.apps.erp.core.cadastros import obras_financeiro
+    lib = obras_financeiro.liberadas(s)          # só as do financeiro do ERP
+    if lib is not None:
+        obras = [o for o in obras if o.id in lib]
     obras.sort(key=lambda o: (o.conta_bancaria_id != conta_id, o.codigo))
     return [{"id": o.id, "rotulo": f"{o.codigo} — {o.nome}"} for o in obras]

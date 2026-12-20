@@ -42,6 +42,11 @@ from app.apps.erp.db.models.financeiro import (
 logger = logging.getLogger(__name__)
 
 JANELA_DIAS = 7
+# Pagou A MAIS e o comprovante traz o número do título: até este tanto da
+# parcela o sistema entende sozinho como juros/multa (20/12/2026, o dono:
+# "quando a diferença é pequena, o sistema automaticamente já entende como
+# juros e lança"). Acima disso, pede confirmação.
+JUROS_AUTOMATICO = Decimal("0.10")
 CONFIANCA_AUTOMATICA = 0.80
 
 
@@ -409,6 +414,46 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                                 parcelas=parcelas)
         if sem_juros:
             candidatas, juros = sem_juros, acrescimo
+    # ⚑ 20/12/2026 — O NÚMERO DO TÍTULO NO COMPROVANTE, COM VALOR DIFERENTE.
+    # O robô agenda levando o número do título, e o banco devolve no
+    # comprovante. O dono: "vem um comprovante que o valor não bateu
+    # integralmente com o título e ele baixou parcial porque casou a informação
+    # do título com aquele valor menor (…) ou integral, e quando a diferença é
+    # pequena, o sistema automaticamente já entende como juros e lança."
+    # Só decide sozinho com UM título com aquele número e sem CNPJ divergente.
+    modo_numero = None
+    if not candidatas and (numero_sp or referencia):
+        mesmos = {}
+        for p in parcelas:
+            if _mesmo_numero(p.titulo, numero_sp, referencia):
+                mesmos.setdefault(p.titulo_id, []).append(p)
+        if len(mesmos) == 1:
+            abertas = sorted(next(iter(mesmos.values())),
+                             key=lambda p: (abs(Decimal(p.valor) - valor), p.vencimento))
+            p0, t0 = abertas[0], abertas[0].titulo
+            dif = (valor - Decimal(p0.valor)).quantize(Decimal("0.01"))
+            doc_credor = somente_digitos(t0.fornecedor.cnpj_cpf or "") if t0.fornecedor else ""
+            doc_diverge = bool(documento and doc_credor
+                               and somente_digitos(documento) != doc_credor)
+            if not doc_diverge and dif < 0:
+                modo_numero = "PARCIAL"
+            elif not doc_diverge and 0 < dif <= Decimal(p0.valor) * JUROS_AUTOMATICO:
+                modo_numero = "JUROS"
+            motivo = (f"nº {numero_sp or referencia} no comprovante; pago "
+                      f"{'a menos' if dif < 0 else 'a mais'} que a parcela "
+                      f"(diferença de R$ {abs(dif)})")
+            candidatas = [{
+                "parcela_id": p0.id, "titulo_id": t0.id, "numero_sp": t0.numero_sp,
+                "credor": t0.fornecedor.razao_social if t0.fornecedor else "",
+                "documento": t0.fornecedor.cnpj_cpf if t0.fornecedor else "",
+                "descricao": t0.descricao, "valor": float(p0.valor),
+                "vencimento": p0.vencimento.isoformat(),
+                "confianca": 0.9 if modo_numero else 0.5,
+                "motivos": [motivo] + (["CNPJ/CPF diverge"] if doc_diverge else []),
+                "diferenca": float(dif)}]
+            if modo_numero == "JUROS":
+                juros = dif
+
     if not candidatas:
         msg = (f"Nenhuma parcela em aberto de R$ {valor} para um credor parecido "
                f"com {favorecido or 'o favorecido do comprovante'}. O pagamento "
@@ -464,6 +509,10 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                             f"de pagamentos, com justificativa."}
 
     from app.apps.erp.core.pagamentos import service as svc_pag
+    resta = None
+    if modo_numero == "PARCIAL":
+        from app.apps.erp.core.pagamentos.comprovante_titulo import separar_o_resto
+        resta = separar_o_resto(s, s.get(Parcela, melhor["parcela_id"]), valor, usuario)
     pg = svc_pag.registrar_pagamento(
         s, parcela_id=melhor["parcela_id"], conta_bancaria_id=conta.id,
         data_pagamento=data_efetiva, usuario=usuario, robo=True)
@@ -492,7 +541,8 @@ def processar_comprovante(s: Session, conteudo: bytes, nome_arquivo: str, *,
                       "motivos": melhor["motivos"],
                       "anexo_id": anexo.id if anexo else None,
                       "juros": float(juros) if juros else None},
-            "mensagem": f"{melhor['numero_sp']} baixado e comprovante anexado.{aviso_juros}"}
+            "mensagem": f"{melhor['numero_sp']} baixado e comprovante anexado.{aviso_juros}"
+                        + (f" Baixa PARCIAL: continuam em aberto R$ {resta}." if resta else "")}
 
 
 def lancar_juros(s: Session, pg: Any, juros: Decimal, usuario: Optional[Usuario]) -> str:
@@ -671,6 +721,14 @@ def confirmar_leitura(s: Session, *, leitura_id: int, parcela_id: int,
     # O comprovante pagou MAIS que a parcela: "a diferença lança como juros".
     total = Decimal(reg.valor) if reg.valor is not None else None
     juros = (total - Decimal(p.valor)) if total is not None else Decimal("0")
+    if total is not None and total < Decimal(p.valor) - Decimal("0.01"):
+        # Antes de 20/12/2026 isto baixava a parcela INTEIRA com um comprovante
+        # menor. Pago a menos tem escolha (baixa parcial ou ajustar o valor),
+        # e ela mora na ficha do título.
+        raise ErroValidacao(
+            f"O comprovante é de R$ {total} e a parcela de {p.titulo.numero_sp} é de "
+            f"R$ {p.valor}. Abra o título e solte o comprovante lá: dá para baixar "
+            f"parcial ou ajustar o valor do título.")
     juros = juros if juros > Decimal("0.01") else Decimal("0")
     if juros > Decimal(p.valor) / 2:
         # Diferença desse tamanho não é juros de atraso: é parcela errada.

@@ -6467,6 +6467,11 @@ def api_dados_lancamento():
                               .order_by(Fornecedor.razao_social)).all()
             obras = s.scalars(select(Obra).where(Obra.status == "ATIVA")
                               .order_by(Obra.codigo)).all()
+            # só as obras que o financeiro do ERP opera (20/12/2026)
+            from app.apps.erp.core.cadastros import obras_financeiro
+            _lib = obras_financeiro.liberadas(s)
+            if _lib is not None:
+                obras = [o for o in obras if o.id in _lib]
             from app.apps.erp.core.cadastros.sugestao import categorias_do_usuario
             permitidas = categorias_do_usuario(s, _usuario_logado(s))
             stmt_cat = select(Categoria).where(Categoria.ativo.is_(True))
@@ -6609,6 +6614,37 @@ def api_criar_titulo():
 
 
 
+def _obras_do_financeiro(s, obras: list[dict]) -> list[dict]:
+    """Só as obras que o financeiro do ERP opera (20/12/2026); sem lista, todas."""
+    from app.apps.erp.core.cadastros import obras_financeiro
+    lib = obras_financeiro.liberadas(s)
+    return obras if lib is None else [o for o in obras if o["id"] in lib]
+
+
+@bp.route("/erp/api/financeiro/obras", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao(GET="pagar", POST="configurar")
+def api_obras_no_financeiro():
+    """As obras que o financeiro do ERP opera. GET: a lista com a marcação;
+    POST {obra_ids: [...]}: troca a lista (vazia = sem restrição)."""
+    from sqlalchemy import text as _t
+    from app.apps.erp.core.cadastros import obras_financeiro
+    try:
+        with get_session() as s:
+            if request.method == "POST":
+                ids = (request.get_json(silent=True) or {}).get("obra_ids") or []
+                obras_financeiro.definir(s, ids, _usuario_logado(s))
+                s.commit()
+            lib = obras_financeiro.liberadas(s) or set()
+            obras = [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, nome, status FROM obras ORDER BY codigo")).mappings().all()]
+            for o in obras:
+                o["liberada"] = o["id"] in lib
+            return jsonify({"ok": True, "obras": obras, "restrito": bool(lib)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 def _gravar_lancamento(s, d: dict, usuario, *, porta: str, apos_criar=None,
                        documentos: list | None = None):
     """Grava o título — o MESMO caminho para a tela Lançar do ERP e para o
@@ -6640,6 +6676,10 @@ def _gravar_lancamento(s, d: dict, usuario, *, porta: str, apos_criar=None,
     # ⚑ QUEM É DA OBRA SÓ LANÇA NAS OBRAS DELE. O rateio não era conferido
     # contra o alcance: o administrativo de obra lançaria na obra de outro.
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo, so_portal
+    # ⚑ 20/12/2026 — só as obras que o financeiro do ERP já opera (as outras
+    # continuam no sistema antigo). Lista vazia = sem restrição.
+    from app.apps.erp.core.cadastros import obras_financeiro
+    obras_financeiro.exigir(s, [r.get("obra_id") for r in (d.get("rateios") or [])])
     if so_portal(usuario.perfil):
         for r in (d.get("rateios") or []):
             if r.get("obra_id"):
@@ -7444,9 +7484,9 @@ def api_movimentacoes():
                                            "exige_origem": v[2], "exige_destino": v[3],
                                            "exige_obra": k in TIPOS_COM_CENTRO_DE_CUSTO}
                                           for k, v in TIPOS_MOVIMENTO.items()],
-                                "obras": [dict(l) for l in s.execute(_t(
+                                "obras": _obras_do_financeiro(s, [dict(l) for l in s.execute(_t(
                                     "SELECT id, codigo, nome FROM obras ORDER BY codigo"
-                                )).mappings().all()]})
+                                )).mappings().all()])})
         except ErroNaoEncontrado:
             raise        # recusa de escopo vira 404, nunca 500
         except Exception as e:
