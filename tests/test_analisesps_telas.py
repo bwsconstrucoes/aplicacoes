@@ -4147,11 +4147,11 @@ def test_agir_sobre_a_selecao_apaga_a_memoria_dela():
     from pathlib import Path
     js = Path("app/apps/analisesps/static/analisesps.js").read_text(encoding="utf-8")
     assert "function selecaoConsumida()" in js
-    # As sete ações que ALTERAM alguma coisa têm de chamar (a quinta, de
+    # As oito ações que ALTERAM alguma coisa têm de chamar (a quinta, de
     # 08/10/2026, é o "Marcar Pago" do modal Consultar Omie; a sexta, de
     # 24/10/2026, o "Mover para novo lote"; a sétima, de 26/11/2026, o
-    # "Cancelar SP").
-    assert js.count("selecaoConsumida();") == 7, (
+    # "Cancelar SP"; a oitava, de 20/12/2026, o "Agendar Banco").
+    assert js.count("selecaoConsumida();") == 8, (
         "cada ação que altera precisa apagar a memória da seleção")
 
 

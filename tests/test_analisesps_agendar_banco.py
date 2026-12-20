@@ -66,7 +66,8 @@ def test_o_PIX_pronto_para_o_robo():
     assert motivos == []
     assert item == {"id": "9001", "credor": "FORNECEDOR TESTE",
                     "documento": "11.222.333/0001-81", "linha_planilha": 57,
-                    "conta_debito": "50024-0", "tipo": "pix", "pix_tipo": "email",
+                    "conta_debito": "50024-0", "ab_anterior": "",
+                    "tipo": "pix", "pix_tipo": "email",
                     "chave": "x@exemplo.com", "valor": 1234.56}
 
 
@@ -98,6 +99,9 @@ def test_o_CONSORCIO_vai_com_a_empresa_certa():
     ({"forma_pagamento": "Boleto", "codigo_barras": "INVALIDO"}, "código de barras"),
     ({"forma_pagamento": "Transferência Bancária"}, "transferência"),
     ({"forma_pagamento": "Dinheiro"}, "não é paga pelo robô"),
+    # 20/12/2026: "se a conta for 92945-9" — e qualquer dígito da mesma conta.
+    ({"conta": "92945-9"}, "não é paga pelo robô do banco"),
+    ({"conta": "92945-8"}, "não é paga pelo robô do banco"),
 ])
 def test_cada_TRAVA_segura_a_SP_e_diz_por_que(campos, trecho):
     item, motivos = ab.pagamento(sp(**campos))
@@ -162,6 +166,7 @@ def test_AGENDAR_BANCO_marca_agendando_e_manda_o_pedido(banco_analisesps):
     corpo = json.loads(conteudo)
     assert corpo["origem"] == "planilha" and corpo["solicitante"] == "Marcelo (Análise de SPs)"
     assert corpo["pagamentos"][0]["linha_planilha"] == 3
+    assert corpo["pagamentos"][0]["ab_anterior"] == "", "o robô devolve se não começar"
     assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1001'")[0] == "Agendando"
     assert consultar_um("SELECT count(*) FROM analisesps.fila WHERE sp_id = '1001'")[0] == 0, \
         "o 'Agendar' atrasado na fila apagaria o resultado do robô"

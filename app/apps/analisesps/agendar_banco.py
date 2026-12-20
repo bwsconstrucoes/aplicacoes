@@ -52,6 +52,10 @@ PASTA_DA_FILA = os.getenv("ANALISESPS_ROBO_BRADESCO_FILA",
 AGENDANDO = "Agendando"
 ACAO = "Agendar Banco"
 CENTRO_DO_CONSORCIO = "IFPESANTACRUZ"
+# Conta que NÃO é paga pelo robô do Bradesco (20/12/2026, o dono: *"uma outra
+# trava para que não dispara o botão: se a conta for 92945-9"*). Vale pelo
+# número, com qualquer dígito: a mesma conta aparece como 92945-8 no OMIE.
+CONTAS_FORA_DO_ROBO = ("92945",)
 MAXIMO_POR_PEDIDO = 100
 
 
@@ -159,8 +163,15 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
     if linha:
         item["linha_planilha"] = int(linha)
     conta = str(sp.get("conta") or "").strip()
+    numero_da_conta = re.sub(r"\D", "", conta.split("-")[0]).lstrip("0")
+    if numero_da_conta in CONTAS_FORA_DO_ROBO:
+        motivos.append(f"a conta {conta} não é paga pelo robô do banco")
     if re.search(r"\d+\s*-\s*\w", conta):
         item["conta_debito"] = conta
+    # O que a coluna AB tinha ANTES do "Agendando": o robô devolve esse valor se o
+    # pedido não chegar a começar (o dono, 20/12/2026: *"bastaria avisar. Não
+    # haverá mudança de status"*).
+    item["ab_anterior"] = str(sp.get("agendado") or "")
     if _normal(sp.get("centro_custo")) == _normal(CENTRO_DO_CONSORCIO):
         item["empresa"] = "consorcio"
 

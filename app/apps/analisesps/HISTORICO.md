@@ -12399,15 +12399,27 @@ Bancária) and O = 'Pagar' and AB in (agendar, Agendar, falhaagendar) and AH = '
 - **Transferência bancária ficou de fora**: o formato de agência/conta na coluna Y não
   é conhecido daqui. Vai pelo "Agendar" antigo. ⚠️ Perguntar o formato ao dono.
 - Custo por clique: 2 idas ao Google (coluna A + gravação da AB) e 1 ao Dropbox.
-- **Achados no robô v3 (relatados ao dono, não mexidos — o código é dele)**:
-  1. SP devolvida como **"ignorado"** (já processada antes) não chama o retorno → a AB
-     ficaria "Agendando" para sempre. Sugestão: com origem planilha, gravar o status
-     anterior (Agendado/verificar).
-  2. Pedido que falha inteiro (`status: erro` — login não gravado, exceção) ou
-     **"interrompido"** não grava nada na AB → também fica "Agendando".
-  3. O cabeçalho de `bradesco_servico.py` ainda diz que a SP Agendado/verificar "na
-     planilha" nunca é refeita — ele não lê planilha; a trava é o registro local.
-  4. O fluxograma cita `empresa: ambas/outra`; o código só aceita `bws`/`consorcio`.
+- **Trava da conta 92945** (o dono, mesmo dia: *"se a conta for 92945-9"*): não vai ao robô.
+  Vale pelo número, com qualquer dígito (no OMIE ela aparece como 92945-8).
+- **`ab_anterior` em cada pagamento**: o que a AB tinha antes do "Agendando". O dono: *"Se
+  há uma falha antes de começar, acho que bastaria avisar. Não haverá mudança de status,
+  continuará como Pagar. Não tem sentido pôr em falha."* O robô devolve esse valor.
+- **O ROBÔ V3 FOI ALTERADO (20/12/2026, com o "pode atualizar tudo" dele)**, direto na pasta
+  do Dropbox. Os originais estão em `Bradesco_Pgt_VM/legado/v3_antes_20261220/`:
+  - `pedidos.py`: lê o `ab_anterior`; `ja_registrado_por(sp, pedido)`.
+  - `planilha.py`: `gravar_texto()` (escreve qualquer texto na AB, inclusive vazio).
+  - `retorno.py`: `nao_iniciado` → AB volta ao `ab_anterior` (antes: falhaagendar);
+    `ignorado` → regrava Agendado/verificar (antes: não gravava, ficava "Agendando");
+    `devolver_pedido()` e `marcar_verificar()`.
+  - `bradesco_servico.py`: pedido que não começa (login não gravado, JSON inválido) → só
+    avisa no WhatsApp e devolve as AB; `ignorado` passa pelo retorno; interrompido e erro
+    no meio → "verificar" nas SPs sem resultado daquele pedido; cabeçalho corrigido.
+  - `LEIAME.md`: tabela "O que vai para a coluna AB" e o Agendar Banco.
+  - `FLUXOGRAMA.html` NÃO foi trocado (40 KB — a versão atualizada foi entregue ao dono
+    para ele substituir).
+  - Conferido aqui: compila, e a lógica nova rodou com planilha dublada. **Não rodou na VM.**
+- **Ficou como o original de propósito**: `falha`, `pix_fora` e `invalido` continuam
+  `falhaagendar` (houve tentativa ou o dado está errado).
 - Testes: `tests/test_analisesps_agendar_banco.py` (chave, cada trava, a ordem com banco
   de verdade, Dropbox e planilha recusando, Agendando × Agendar, Desagendar → liberar).
 - **Não verificado**: o envio real ao Dropbox de produção (credencial no Render) e o
