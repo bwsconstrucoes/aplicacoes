@@ -37,6 +37,53 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 (madrugada) — CONCILIAÇÃO: DÚVIDAS, NÚMEROS DO ARQUIVO, DEVOLUÇÃO E FICHA DO TÍTULO — no ramo, sem migração
+
+Cinco coisas que o dono viu olhando a conciliação com o extrato da Sicredi LC (jan a dez):
+
+1. **Grupo de 7 SPs × 7 linhas de R$ 1.146,18 caindo em "Precisa da sua decisão"** com os
+   nomes batendo um a um. A causa estava numa regra de desempate: quando havia empate
+   entre atribuições, ela olhava o GRUPO inteiro, e bastava o grupo ter dois credores
+   diferentes para tudo virar dúvida — mesmo quando o empate era só a troca entre dois
+   homônimos (os dois CRISTIANO). Agora a pergunta é a certa: as atribuições empatadas
+   mandam alguma linha para OUTRO credor? Se não, concilia sozinho
+   (`_resolver_grupo`, testes `test_dois_homonimos_*` e `test_homonimos_nao_escondem_*`).
+   O nome no histórico (PIX_DEB 0956… NOME) JÁ era lido — a hipótese de que não era
+   lido foi conferida e descartada.
+2. **O cartão de dúvida virou lista de pares**: cada linha do banco com data e valor, a
+   SP sugerida já escolhida (só quando o nome da linha aponta para ela — sem nome não há
+   palpite, de propósito), a baixa e o valor da SP, e um botão "Conciliar os pares
+   marcados". Ele sugeriu arrastar setas; a lista com a sugestão marcada faz o mesmo em
+   um clique e funciona no celular. Se ele quiser as setas, é troca de tela, não de regra.
+3. **Tabela do extrato importado: "novos 256, conciliados 254, para olhar 194"** — as duas
+   últimas colunas contavam a CONTA inteira (a conciliação roda na conta toda, e "para
+   olhar" acumulava todos os meses). Agora contam só as linhas DO ARQUIVO, e fecham:
+   conciliados + tarifas + para olhar = linhas do arquivo. O que a rodada conciliou de
+   meses anteriores aparece à parte ("+N de outros meses").
+4. **Devolução de Pix** ("DEVOLUCAO PIX-PIX_CRED <CNPJ> …"): o Resolver da linha procura a
+   saída que ela desfaz — mesmo CNPJ no histórico (o banco repete), mesmo valor, até 120
+   dias antes. Se a saída pagou um título: botão "Devolução no título", que usa o
+   "Pagamento devolvido" que já existia (13/12, conta 9.1.04, fora da DRE) e já liga a
+   entrada à linha do banco. Se não tinha título: "Par que se anula" (o par neutro que já
+   existia). Título vindo do OMIE continua com a regra de antes: devolver no OMIE.
+   **Só sugere — não casa sozinho**, porque mexe no custo da obra.
+5. **Clicar na SP abria a tela de Solicitações**: agora abre a ficha do título POR CIMA da
+   conciliação (mesmo jeito da ficha da obra: a própria tela de Solicitações em modo
+   embutido, sem carregar a lista). Na linha conciliada: 🧾 abre o comprovante, 📎 diz
+   quantos anexos o título tem e abre a ficha. Vale para qualquer tela que use
+   `data-abrir-titulo` (está no `erp_base.html`). Custo: uma consulta de contagem de
+   anexos por página do extrato.
+
+**Perguntas abertas ao dono (não mexidas):**
+- As entradas grandes "TED … PMCSA PAG FORN" (R$ 679.884,04, R$ 471.952,97 em 08/2026)
+  estão no OMIE como **Estorno de Pagamento**, e entraram assim no ERP. PMCSA PAG FORN é
+  a Prefeitura do Cabo pagando fornecedor — parece RECEITA (medição), não estorno. Ele
+  mesmo achou estranho. Precisa dizer o que eram antes de reclassificar.
+- A movimentação de R$ 10.022,14 da Sicredi LC para a BWS (PIX_DEB 00079526000109 BWS
+  CONSTRUCOES) veio do OMIE como Transferência. Entre empresas do grupo (LC → BWS), é
+  transferência mesmo — mas se ele trata como empréstimo/aporte, o tipo muda.
+
+
 ### 20/12/2026 (noite) — SÓ 5 OBRAS NO FINANCEIRO DO ERP (MIGRAÇÃO 154) — no ramo
 
 Ele: *"vou iniciar a utilização com 5 obras (…) na parte de fazer lançamentos, escolher a obra, a gente

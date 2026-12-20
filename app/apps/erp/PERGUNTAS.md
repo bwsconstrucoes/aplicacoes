@@ -672,6 +672,17 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Quanto pagamos de juros por atraso este mês, e em quais títulos?
   ("este mês" = data do pagamento; juros são movimentações JUROS_ATRASO)
 
+**Devoluções e o extrato de cada arquivo (20/12/2026):**
+
+- Quais devoluções de Pix entraram e ainda não foram ligadas a pagamento
+  nenhum? (linhas de entrada "Sem título" classificadas como devolução)
+- Esta devolução é de qual pagamento? (mesmo CPF/CNPJ no histórico da saída e
+  da volta, mesmo valor, até 120 dias antes — é SUGESTÃO, não certeza)
+- Quanto voltou de pagamentos este ano, e de quais títulos? (conta 9.1.04 —
+  fora da DRE)
+- Do extrato de dezembro, quantas linhas ainda falta olhar? ⚠️ "do extrato
+  de dezembro" = linhas DAQUELE arquivo, não da conta inteira.
+
 - Quantos títulos ainda não estão conciliados? Quanto somam?
 - Quais lançamentos do extrato não têm título correspondente?
 - Qual o saldo de cada conta bancária?

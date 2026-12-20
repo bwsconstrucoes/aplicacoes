@@ -993,7 +993,10 @@ def sair():
 @login_obrigatorio
 @permissao("ver_titulos")
 def pagina_titulos():
-    return render_template("erp_titulos.html", **_contexto("titulos"))
+    # 20/12/2026: `?embutido=1&titulo=N` — só a ficha do título, para abrir POR
+    # CIMA de outra tela (a conciliação), sem mandar a pessoa para Solicitações.
+    return render_template("erp_titulos.html", **_contexto("titulos"),
+                           embutido=request.args.get("embutido") == "1")
 
 
 @bp.route("/erp/inicio")
@@ -7333,6 +7336,19 @@ def api_desfazer_conciliacao(conciliacao_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+@bp.route("/erp/api/conciliacao/<int:extrato_id>/origem-devolucao")
+@login_obrigatorio
+@permissao("conciliar")
+def api_origem_devolucao(extrato_id: int):
+    """A entrada que parece devolução: de qual saída ela é a volta (20/12/2026)."""
+    from app.apps.erp.core.pagamentos.conciliacao import origem_da_devolucao
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "origens": origem_da_devolucao(s, extrato_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
 @bp.route("/erp/api/conciliacao/candidatos/<int:extrato_id>")
 @login_obrigatorio
 @permissao("conciliar")
@@ -7614,7 +7630,8 @@ def api_pagamento_devolvido(titulo_id: int):
             exigir_titulo_no_escopo(s, usuario, titulo_id)
             rel = pagamento_devolvido(s, titulo_id, valor=d.get("valor"), data=d.get("data"),
                                       conta_bancaria_id=d.get("conta_bancaria_id"),
-                                      motivo=d.get("motivo", ""), usuario=usuario)
+                                      motivo=d.get("motivo", ""), usuario=usuario,
+                                      extrato_id=d.get("extrato_id"))
             s.commit()
         return jsonify({"ok": True, "relatorio": rel})
     except ErroValidacao as e:

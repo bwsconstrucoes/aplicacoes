@@ -180,10 +180,25 @@ def test_extrato_descobre_a_conta_concilia_e_lanca_tarifas(c):
     assert [x["valor"] for x in r["entradas"]] == [5000.0]
     movs = s.query(Movimentacao).all()
     assert len(movs) == 2 and all(m.obra_id == c["o1"].id for m in movs)
+    # 20/12/2026: os números da tabela são DO ARQUIVO e fecham a conta
+    assert r["do_arquivo"] == {"linhas": 5, "conciliados": 1, "tarifas": 2, "para_olhar": 2}
+    assert r["de_outros_meses"] == 0
 
     de_novo = baixa_automatica.processar_extrato(s, ofx, c["eu"])
     assert de_novo["novas"] == 0 and de_novo["tarifas"]["lancados"] == []
     assert s.query(Movimentacao).count() == 2
+    assert de_novo["do_arquivo"]["linhas"] == 5 and de_novo["de_outros_meses"] == 0
+
+    # A SP do FULANO só é baixada depois: o extrato SEGUINTE concilia a linha
+    # antiga, e isso aparece à parte — não infla os números do arquivo novo.
+    t2, p2 = c["titulo"]("B142", "999")
+    svc_pag.registrar_pagamento(s, parcela_id=p2.id, conta_bancaria_id=c["brad"].id,
+                                data_pagamento=hoje(), usuario=c["eu"])
+    outro = baixa_automatica.processar_extrato(
+        s, _ofx(("-7.00", "TARIFA BANCARIA TRANSF PGTO PIX", "")).replace(
+            b"<FITID>0<", b"<FITID>99<"), c["eu"])
+    assert outro["do_arquivo"] == {"linhas": 1, "conciliados": 0, "tarifas": 1, "para_olhar": 0}
+    assert outro["de_outros_meses"] == 1
 
 
 def test_conta_com_varias_obras_pede_o_centro_de_custo(c):

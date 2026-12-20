@@ -212,10 +212,13 @@ function desenhar(){
     const varias = (d.partes||[]).length > 1 || x.estado === "PARCIAL";
     const vinculo = varias
       ? `${(d.partes||[]).map(p => p.tipo==="PAGAMENTO"
-            ? `${escapar(p.titulo||"")} ${moeda(p.valor)}` : `${rotulo(p.mov_tipo||"")} ${moeda(p.valor)}`).join(" + ")}
+            ? `${p.titulo_id ? `<a href="/erp/titulos?titulo=${p.titulo_id}" data-abrir-titulo="${p.titulo_id}">${escapar(p.titulo||"")}</a>` : escapar(p.titulo||"")}${p.comprovante_anexo_id ? ` <a href="/erp/anexo/${p.comprovante_anexo_id}" data-ver-anexo="${p.comprovante_anexo_id}" data-nome="Comprovante" title="Ver o comprovante">🧾</a>` : ""} ${moeda(p.valor)}` : `${rotulo(p.mov_tipo||"")} ${moeda(p.valor)}`).join(" + ")}
          ${x.estado==="PARCIAL"?`<small style="color:var(--vermelho)">falta ${moeda(Math.abs(d.falta))}</small>`:`<small>${(d.partes||[]).length} lançamentos</small>`}`
       : x.estado === "CONCILIADO"
-      ? `<a href="/erp/titulos">${d.titulo||""}</a><small>${d.credor||""} · ${rotulo(d.metodo||"")}${d.confianca?` ${Math.round(d.confianca*100)}%`:""}</small>`
+      ? `${d.titulo_id ? `<a href="/erp/titulos?titulo=${d.titulo_id}" data-abrir-titulo="${d.titulo_id}" title="Abrir a ficha do título">${d.titulo||""}</a>`
+            + (d.comprovante_anexo_id ? ` <a href="/erp/anexo/${d.comprovante_anexo_id}" data-ver-anexo="${d.comprovante_anexo_id}" data-nome="Comprovante ${escapar(d.titulo||"")}" title="Ver o comprovante">🧾</a>` : "")
+            + (d.anexos ? ` <a href="/erp/titulos?titulo=${d.titulo_id}" data-abrir-titulo="${d.titulo_id}" title="${d.anexos} anexo(s) — abrir a ficha">📎${d.anexos > 1 ? d.anexos : ""}</a>` : "")
+          : (d.titulo||"")}<small>${d.credor||""} · ${rotulo(d.metodo||"")}${d.confianca?` ${Math.round(d.confianca*100)}%`:""}</small>`
       : x.estado === "MOVIMENTACAO"
         ? `${rotulo(d.tipo||"")}<small>${d.descricao||""}</small>`
         : `<small>${d.sugestao||""}</small>`;
@@ -275,6 +278,11 @@ async function resolver(extratoId){
   const linha = LINHAS.find(l=>l.extrato_id===extratoId);
   let candidatos = [];
   try { candidatos = (await api(`/erp/api/conciliacao/candidatos/${extratoId}`)).candidatos; } catch(e){}
+  // ⚑ 20/12/2026 — entrada que parece devolução procura a saída que ela desfaz
+  let origens = [];
+  if (linha.valor > 0 && (linha.detalhe.partes||[]).length === 0) {
+    try { origens = (await api(`/erp/api/conciliacao/${extratoId}/origem-devolucao`)).origens; } catch(e){}
+  }
   const falta = linha.detalhe.falta != null ? linha.detalhe.falta : linha.valor;
   const alvo = Math.abs(falta);
   els("dlg-titulo").textContent = `${dataBR(linha.data)} · ${moeda(linha.valor)}` +
@@ -282,6 +290,22 @@ async function resolver(extratoId){
   els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
     <div class="cartao-dica">${linha.historico}${linha.nome?` · ${linha.nome}`:""} · conta ${linha.conta}</div>
     ${linha.detalhe.sugestao?`<div class="aviso info">${linha.detalhe.sugestao}</div>`:""}
+
+    ${origens.length ? `<h4>Isto é a volta de um pagamento?</h4>
+    <div class="cartao-dica">Saídas desta conta que esta entrada pode estar devolvendo — o banco
+      repete o CPF/CNPJ na saída e na volta. Escolha a certa: se ela pagou um título, a devolução
+      entra no título (o valor sai do custo da obra e vai para <b>Pagamentos devolvidos</b>, fora da DRE);
+      se não tinha título, as duas linhas viram um par que se anula.</div>
+    <table><thead><tr><th>Saída</th><th class="direita">Valor</th><th>Histórico</th><th>O que ela é</th><th></th></tr></thead><tbody>
+    ${origens.map((o,k) => `<tr><td class="dados">${dataBR(o.data)}</td>
+      <td class="direita dados">${moeda(o.valor)}${o.mesmo_valor?` <small style="color:var(--verde)">mesmo valor</small>`:""}</td>
+      <td>${escapar(o.historico)}${o.mesmo_documento?` <small style="color:var(--verde)">mesmo CPF/CNPJ</small>`:""}</td>
+      <td>${o.titulos.length ? o.titulos.map(t => `<a href="/erp/titulos?titulo=${t.titulo_id}" data-abrir-titulo="${t.titulo_id}">${escapar(t.numero_sp||"")}</a> ${escapar(t.credor||"")}`).join("<br>")
+          : o.situacao === "MOVIMENTACAO" ? "movimentação" : "sem título"}</td>
+      <td>${o.titulos.length === 1 ? `<button class="btn" data-dev-tit="${k}">Devolução no título</button>`
+          : o.situacao === "SEM_TITULO" && o.mesmo_valor ? `<button class="btn" data-dev-par="${k}">Par que se anula</button>`
+          : `<small>resolva pela própria saída</small>`}</td></tr>`).join("")}
+    </tbody></table>` : ""}
 
     ${(linha.detalhe.partes||[]).length ? `<div class="cartao-dica"><b>Já explicado:</b>
       ${linha.detalhe.partes.map(p => p.tipo==="PAGAMENTO" ? `${escapar(p.titulo||"")} (${moeda(p.valor)})`
@@ -379,6 +403,35 @@ async function resolver(extratoId){
       els("dlg").close(); aviso("mensagem","Lançamento conciliado.","ok"); carregar();
     } catch(e){ aviso("dlg-msg", e.message, "erro"); }
   });
+  document.querySelectorAll("[data-dev-tit]").forEach(b => b.addEventListener("click", async () => {
+    const o = origens[+b.dataset.devTit], t = o.titulos[0];
+    if (t.do_omie) { aviso("dlg-msg", `${t.numero_sp} vem da sincronia com o OMIE: registre a devolução lá
+      (categoria Pagamento Estornado) e ela chega aqui na próxima rodada.`, "erro"); return; }
+    const r = await perguntar({titulo: `Devolução de ${t.numero_sp} · ${moeda(linha.valor)}`,
+      aviso: `O valor devolvido sai do custo de ${t.numero_sp} e vai para Pagamentos devolvidos (fora da DRE). ` +
+        `A entrada fica ligada a esta linha do banco.`,
+      campos: [{nome: "motivo", rotulo: "O que aconteceu", obrigatorio: true,
+                valor: "Devolução do banco (Pix devolvido)"}], textoOk: "Registrar devolução"});
+    if (!r) return;
+    try {
+      await api(`/erp/api/titulos/${t.titulo_id}/pagamento-devolvido`, JSONP({valor: linha.valor,
+        data: linha.data, conta_bancaria_id: linha.conta_id, motivo: r.motivo, extrato_id: extratoId}));
+      els("dlg").close(); aviso("mensagem", `Devolução registrada em ${t.numero_sp}.`, "ok"); carregar();
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  }));
+  document.querySelectorAll("[data-dev-par]").forEach(b => b.addEventListener("click", async () => {
+    const o = origens[+b.dataset.devPar];
+    const r = await perguntar({titulo: `Par que se anula · ${moeda(linha.valor)}`,
+      aviso: `A saída de ${dataBR(o.data)} e esta entrada se anulam e não entram em relatório nenhum.`,
+      campos: [{nome: "motivo", rotulo: "O que aconteceu", obrigatorio: true,
+                valor: "Pix devolvido pelo banco"}], textoOk: "Marcar o par"});
+    if (!r) return;
+    try {
+      await api("/erp/api/conciliacao/par-neutro", JSONP({extrato_entrada_id: extratoId,
+        extrato_saida_id: o.extrato_id, motivo: r.motivo, contraparte: linha.nome || ""}));
+      els("dlg").close(); aviso("mensagem", "Par marcado: as duas linhas se anulam.", "ok"); carregar();
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  }));
   if (falta < 0) ligarAgrupado(extratoId, alvo);
   ligarDivisao(extratoId, falta);
   ligarCentroDeCusto("m");
@@ -649,38 +702,74 @@ els("btn-mov").addEventListener("click", () => {
 // As dúvidas têm lugar PRÓPRIO (20/12/2026): dividiam o "pendencias" com o
 // aviso das neutras, que é redesenhado a cada carregar() — e apagava as
 // dúvidas um instante depois de aparecerem.
+// ⚑ 20/12/2026 — A DÚVIDA VIRA LISTA DE PARES. Pedido do dono ao ver 7 SPs
+// contra 7 linhas do mesmo valor: "os 7 casam com os 7, eu tenho só que
+// correlacionar". Cada linha do banco ganha a SP sugerida já escolhida (pelo
+// nome e pela data), com valor e data dos dois lados e o título clicável
+// para abrir a ficha. A pessoa confere, troca o que estiver errado e concilia
+// tudo de uma vez. A soma de vários (grupo) continua indo para o Resolver.
 function desenharAmbiguos(ambiguos){
-  const r = {ambiguos};
-    els("duvidas").innerHTML = r.ambiguos.length ? `<div class="cartao">
+  const r = {ambiguos: ambiguos || []};
+  const linkSP = p => `<a href="/erp/titulos?titulo=${p.titulo_id}" data-abrir-titulo="${p.titulo_id}">${escapar(p.titulo||"")}</a>`;
+  const rotuloPg = p => `${p.titulo||""} · ${p.credor||""} · baixa ${dataBR(p.data)} · ${moeda(p.valor||0)}`;
+  els("duvidas").innerHTML = r.ambiguos.length ? `<div class="cartao">
     <div class="cartao-cab"><h3>Precisa da sua decisão</h3>
-      <small>mesmo valor e data, credores diferentes</small></div>` +
-    r.ambiguos.map((a,i)=>`<div class="critica CRITICA" style="margin-bottom:10px">
+      <small>cada linha do banco já vem com a SP sugerida — confira, troque se precisar, e concilie</small></div>` +
+    r.ambiguos.map((a,i)=> a.grupo ? `<div class="critica CRITICA" style="margin-bottom:10px">
       <b>${moeda(a.valor)}</b> — ${a.motivo}
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px">
-        <div><div class="kpi-rotulo">Pagamentos</div>
-          ${a.pagamentos.map(p=>`<label class="opcao"><input type="radio" name="ap${i}" value="${p.pagamento_id}">
-            <span class="rotulo">${p.titulo} · ${p.credor}</span></label>`).join("")}</div>
-        <div><div class="kpi-rotulo">Extrato</div>
-          ${a.extratos.map(e=>`<label class="opcao"><input type="radio" name="ae${i}" value="${e.extrato_id}">
-            <span class="rotulo">${dataBR(e.data)} · ${e.historico}</span></label>`).join("")}</div>
-      </div>
-      ${a.grupo ? `<button class="btn" style="margin-top:8px" data-resolver-amb="${a.extratos[0].extrato_id}">Resolver esta linha (marcar os que somam)</button>`
-        : `<button class="btn" style="margin-top:8px" data-par="${i}">Conciliar par</button>`}
+      <div style="margin-top:6px">${a.extratos.map(e=>`${dataBR(e.data)} · ${moeda(e.valor||0)} · ${escapar(e.historico||"")}`).join("<br>")}</div>
+      <div style="margin-top:6px"><small>Candidatos: ${a.pagamentos.map(p=>`${linkSP(p)} ${escapar(p.credor||"")} ${moeda(p.valor||0)} (${dataBR(p.data)})`).join(" · ")}</small></div>
+      <button class="btn" style="margin-top:8px" data-resolver-amb="${a.extratos[0].extrato_id}">Resolver esta linha (marcar os que somam)</button>
+    </div>` : `<div class="critica CRITICA" style="margin-bottom:10px" data-amb="${i}">
+      <b>${moeda(a.valor)}</b> — ${a.extratos.length} linha(s) do banco × ${a.pagamentos.length} SP(s) do mesmo valor
+      <table style="margin-top:8px"><thead><tr><th></th><th>Linha do banco</th><th>SP que ela pagou</th><th></th></tr></thead><tbody>
+      ${a.extratos.map(e => {
+        const sug = (a.sugestao||{})[String(e.extrato_id)] ?? (a.pagamentos.length===1 && a.extratos.length===1 ? a.pagamentos[0].pagamento_id : null);
+        return `<tr data-ex="${e.extrato_id}">
+          <td><input type="checkbox" data-marca ${sug!=null?"checked":""}></td>
+          <td>${dataBR(e.data)} · <b>${moeda(Math.abs(e.valor||a.valor))}</b><small>${escapar(e.historico||"")}</small></td>
+          <td><select data-sp data-sem-busca><option value="">— nenhuma —</option>${a.pagamentos.map(p =>
+            `<option value="${p.pagamento_id}" data-titulo="${p.titulo_id}" ${p.pagamento_id===sug?"selected":""}>${escapar(rotuloPg(p))}</option>`).join("")}</select></td>
+          <td><a data-abrir href="#" title="Abrir a ficha do título (anexos, comprovante)">abrir título</a></td></tr>`;}).join("")}
+      </tbody></table>
+      <small>SPs deste valor: ${a.pagamentos.map(p => `${linkSP(p)} (${escapar(p.credor||"")})`).join(" · ")}</small>
+      <div><button class="btn" style="margin-top:8px" data-pares="${i}">Conciliar os pares marcados</button></div>
     </div>`).join("") + `</div>` : "";
+
   document.querySelectorAll("[data-resolver-amb]").forEach(b2 => b2.addEventListener("click", async () => {
     const id = +b2.dataset.resolverAmb;
     if (!LINHAS.find(l => l.extrato_id === id)) await carregar();
     if (LINHAS.find(l => l.extrato_id === id)) resolver(id);
   }));
-  document.querySelectorAll("[data-par]").forEach(b2 => b2.addEventListener("click", async () => {
-    const i = b2.dataset.par;
-    const pg = document.querySelector(`[name="ap${i}"]:checked`);
-    const ex = document.querySelector(`[name="ae${i}"]:checked`);
-    if (!pg || !ex) { aviso("mensagem","Escolha um de cada lado.","erro"); return; }
-    await api("/erp/api/conciliacao/manual", {method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({pagamento_id:+pg.value, extrato_id:+ex.value})});
-    aviso("mensagem","Par conciliado.","ok"); els("btn-conciliar").click();
+  document.querySelectorAll("[data-amb] tr[data-ex]").forEach(tr => {
+    const sel = tr.querySelector("[data-sp]"), marca = tr.querySelector("[data-marca]");
+    sel.addEventListener("change", () => { marca.checked = !!sel.value; });
+    tr.querySelector("[data-abrir]").addEventListener("click", ev => {
+      ev.preventDefault();
+      const op = sel.selectedOptions[0];
+      if (!op || !op.dataset.titulo) { aviso("mensagem","Escolha a SP da linha primeiro.","erro"); return; }
+      abrirTituloNaJanela(op.dataset.titulo);
+    });
+  });
+  document.querySelectorAll("[data-pares]").forEach(b2 => b2.addEventListener("click", async () => {
+    const bloco = document.querySelector(`[data-amb="${b2.dataset.pares}"]`);
+    const pares = [...bloco.querySelectorAll("tr[data-ex]")]
+      .filter(tr => tr.querySelector("[data-marca]").checked && tr.querySelector("[data-sp]").value)
+      .map(tr => ({extrato_id: +tr.dataset.ex, pagamento_id: +tr.querySelector("[data-sp]").value}));
+    if (!pares.length) { aviso("mensagem","Marque ao menos uma linha com a SP escolhida.","erro"); return; }
+    const sps = pares.map(p => p.pagamento_id);
+    if (new Set(sps).size !== sps.length) {
+      aviso("mensagem","A mesma SP foi escolhida para duas linhas — uma SP paga uma linha só.","erro"); return; }
+    b2.disabled = true; b2.textContent = "Conciliando…";
+    let ok = 0; const erros = [];
+    for (const p of pares) {
+      try { await api("/erp/api/conciliacao/manual", {method:"POST",
+              headers:{"Content-Type":"application/json"}, body: JSON.stringify(p)}); ok++; }
+      catch(e){ erros.push(e.message); }
+    }
+    aviso("mensagem", `${ok} par(es) conciliado(s)` + (erros.length ? ` · ${erros.length} com erro: ${erros[0]}` : ""),
+          erros.length ? "erro" : "ok");
+    els("btn-conciliar").click();
   }));
 }
 
@@ -803,7 +892,7 @@ function tabelaLado(itens, lado){
     <th class="direita">Valor</th><th></th></tr></thead><tbody>
     ${itens.map(x=>`<tr><td class="dados">${dataBR(x.data)}</td>
       <td class="desc">${lado==="banco" ? escapar(x.historico)+(x.nome?`<small>${escapar(x.nome)}</small>`:"")
-        : (x.tipo==="PAGAMENTO" ? `${x.titulo_id?`<a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.referencia||"")}</a>`:escapar(x.referencia||"")}`
+        : (x.tipo==="PAGAMENTO" ? `${x.titulo_id?`<a href="/erp/titulos?titulo=${x.titulo_id}" data-abrir-titulo="${x.titulo_id}">${escapar(x.referencia||"")}</a>`:escapar(x.referencia||"")}`
           : rotulo(x.referencia||"")) + `<small>${escapar(x.nome||"")}${x.descricao?" · "+escapar(x.descricao.slice(0,80)):""}</small>`}</td>
       <td class="direita dados" style="${x.valor>0?"color:var(--verde)":""}">${numero(x.valor)}</td>
       <td><span class="selo ${selo[x.situacao][0]}">${selo[x.situacao][1]}</span>
@@ -907,15 +996,18 @@ function desenharImportados(feitos){
             ? `<small style="color:var(--vermelho)">o arquivo tem ${f.d.no_arquivo} lançamentos; só ${f.d.reconhecidas} reconhecidos</small>` : ""}</td>
         <td>${escapar(f.d.conta.descricao)}</td>
         <td class="direita dados">${f.d.novas}</td><td class="direita dados">${f.d.duplicadas}</td>
-        <td class="direita dados">${f.d.conciliados}</td>
-        <td class="direita dados">${f.d.tarifas.lancados.length}</td>
-        <td class="direita dados">${f.d.ambiguos.length + f.d.sobras.length + f.d.entradas.length + f.d.tarifas.sem_centro.length}</td></tr>`).join("")}
+        <td class="direita dados">${f.d.do_arquivo ? f.d.do_arquivo.conciliados : f.d.conciliados}${f.d.de_outros_meses
+            ? `<small title="A conciliação roda na conta inteira: linhas de extratos anteriores que só agora acharam o título">+${f.d.de_outros_meses} de outros meses</small>` : ""}</td>
+        <td class="direita dados">${f.d.do_arquivo ? f.d.do_arquivo.tarifas : f.d.tarifas.lancados.length}</td>
+        <td class="direita dados">${f.d.do_arquivo ? f.d.do_arquivo.para_olhar
+            : f.d.ambiguos.length + f.d.sobras.length + f.d.entradas.length + f.d.tarifas.sem_centro.length}</td></tr>`).join("")}
     </tbody></table>
     ${semCentro.length ? `<div class="critica CRITICA" style="margin-top:10px">${semCentro.length} tarifa(s)
       esperando o centro de custo: <select id="ofx-obra">${(semCentro[0].obras||[]).map(o => `<option value="${o.id}">${escapar(o.rotulo)}</option>`).join("")}</select>
       <button class="btn" id="ofx-tarifas">Lançar nesta obra</button></div>` : ""}
-    <div class="cartao-dica">O que ficou sem par aparece na lista abaixo como <b>Sem título</b> — use
-      <b>Resolver</b> em cada linha.${amb.length ? " As dúvidas (mesmo valor, credores diferentes) estão logo abaixo." : ""}</div>
+    <div class="cartao-dica">Os números são <b>de cada arquivo</b>: novos + já tinha = linhas do arquivo,
+      e conciliados + tarifas + para olhar também. O que ficou para olhar aparece na lista abaixo como
+      <b>Sem título</b> (ou <b>Parcial</b>) — use <b>Resolver</b> em cada linha.${amb.length ? " As dúvidas (mesmo valor, credores diferentes) estão logo abaixo." : ""}</div>
   </div>`;
   desenharAmbiguos(amb);
   const b = els("ofx-tarifas");
