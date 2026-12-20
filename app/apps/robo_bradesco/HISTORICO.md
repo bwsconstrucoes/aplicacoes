@@ -24,12 +24,9 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
-7. **Pix com conta diferente da 7011 — causa achada, conserto na VM desde 17h05 (20/12), ainda
-   NÃO visto funcionando.** O registro do 2º Pix (SP 1493369154, 17h00) mostrou que o robô
-   copiava o próprio RÓTULO ("Agência | Conta:", "Saldo:"): o número fica à direita do
-   rótulo, na mesma linha. Ver a seção de 17h05. **Próximo Pix com conta ≠ 7011: ler no
-   `logs/servico.log` as linhas "Painel do Pix … copiei em".** Se ainda vier rótulo ou
-   vazio, o print da falha em `prints/` mostra onde o número está.
+7. ~~Pix com conta diferente da 7011 / leitura do painel~~ — **a conferência da conta foi RETIRADA
+   em 20/12 (20h09 na VM), a pedido do dono.** Ver a seção de 20/12 (20h). Falta ver o primeiro
+   Pix/boleto com conta ≠ 7011 passar.
 9. ~~SP 1493369154 com `falhaagendar`~~ — **o dono voltou o status à mão** (20/12).
 8. ~~Proposta do WhatsApp~~ — **feita**, item 10.
 11. **AGENDAR PELO WHATSAPP SEM "SIM" — PUBLICADO em 20/12/2026 (~17h50)**, com o "pode" do dono.
@@ -51,6 +48,26 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 15. **"Manter logado" só de segunda a sexta, sem feriado; e PARA depois de desafio sem resposta** —
     no robô desde 19h02 (20/12; confirmado: domingo não tenta mais entrar). Ver a mesma seção.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (20h09 na VM) — conferência da conta de débito RETIRADA
+
+O 3º Pix real (SP 1493369154, BEE VALE, R$ 550,80, conta 0624 | 22069-8) falhou às 20h05 de novo
+com `ContaNaoConfirmada`: o robô colou a conta, mas não conseguiu RELER a conta no painel da direita
+e parou. O dono: *"essa regra não existia, você criou e ela não funciona, quero tirar."*
+
+(Para o registro, sem discutir: a conferência veio com a v3, montada em 19/12 antes desta área
+existir; esta área só mexeu, às 17h05, em ONDE ela lia. Nas três tentativas reais ela nunca leu.)
+
+**O que mudou (`fluxos.py`; original em `legado/v3_antes_20261220_semconferencia/`):**
+- Pix: escolhe o campo, cola a conta, move o mouse e segue. Não relê mais o painel.
+- Boleto/convênio/transferência: cola a conta e segue; só ANOTA no registro se apareceu
+  "Definir como conta padrão" (sinal de que trocou). Não para mais por isso.
+- Continua parando (`nao`-iniciado/falha) se o CAMPO da conta não aparecer.
+- `ler_painel_conta_pix` ficou no arquivo, sem uso.
+
+**O risco, dito ao dono:** se a colagem da conta falhar em silêncio, o pagamento pode ser
+lançado na conta padrão (7011). A barreira que sobra é a aprovação dos representantes no banco,
+que mostra a conta de débito — conferir ali.
 
 ## 20/12/2026 (19h) — desafio de imagens resolvido pelo grupo; logado só em dia útil; para depois de desafio
 
