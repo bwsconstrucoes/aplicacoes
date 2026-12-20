@@ -28,7 +28,16 @@
   </div>
   <div class="campo"><label>Busca no histórico</label><input id="f-busca" placeholder="tarifa, pix, nome…"></div>
   <button class="btn amarelo" id="btn-conciliar" style="width:100%; margin-top:10px">Conciliar automaticamente</button>
-  <a class="btn secundario" href="/erp/importar" style="display:block; text-align:center; margin-top:8px; text-decoration:none">Importar extrato (OFX)</a>
+  {# ⚑ 20/12/2026 — o dono: "o botão de importar extrato OFX tá abrindo a tela
+     de importar. Nada a ver. O que deveria ter é uma área para soltar os
+     extratos pro sistema realizar a conciliação." Na barra lateral, abaixo dos
+     filtros — o lugar que ele escolheu no Análise de SPs. #}
+  <div class="soltar-ofx" id="zona-ofx" tabindex="0">
+    <b>Solte os extratos OFX aqui</b><br>
+    <small>ou clique para escolher, ou cole o texto (Ctrl+V). Pode soltar vários: o
+      sistema descobre a conta, importa, concilia e lança tarifas sozinho.</small>
+    <input type="file" id="arq-ofx" accept=".ofx,.OFX,.txt" multiple hidden>
+  </div>
 {% endblock %}
 
 {% block conteudo %}
@@ -37,9 +46,11 @@
   <button class="btn secundario" id="v-comparativo" data-visao="comparativo">Banco × ERP, lado a lado</button>
 </div>
 <div id="mensagem"></div>
+<div id="res-ofx"></div>
 <div id="comparativo" class="oculto"></div>
 <div id="visao-extrato">
 <div class="kpis" id="kpis"></div>
+<div id="duvidas"></div>
 <div id="pendencias"></div>
 
 <div class="tabela-wrap">
@@ -66,6 +77,12 @@
 {% endblock %}
 
 {% block scripts %}
+<style>
+  .soltar-ofx { border: 2px dashed var(--borda); border-radius: 10px; padding: 16px 10px;
+                text-align: center; cursor: pointer; margin-top: 12px; line-height: 1.5;
+                background: var(--fundo-cartao, #FAFBFD); }
+  .soltar-ofx.sobre { border-color: var(--azul); background: #EEF3FB; }
+</style>
 <script>
 let LINHAS = [], CONTAS = [], TIPOS_MOV = [], OBRAS_MOV = [], SEL = new Set();
 const ESTADOS = {CONCILIADO: "Conciliado", SEM_TITULO: "Sem título",
@@ -582,6 +599,44 @@ els("btn-mov").addEventListener("click", () => {
   els("dlg").showModal();
 });
 
+// As dúvidas têm lugar PRÓPRIO (20/12/2026): dividiam o "pendencias" com o
+// aviso das neutras, que é redesenhado a cada carregar() — e apagava as
+// dúvidas um instante depois de aparecerem.
+function desenharAmbiguos(ambiguos){
+  const r = {ambiguos};
+    els("duvidas").innerHTML = r.ambiguos.length ? `<div class="cartao">
+    <div class="cartao-cab"><h3>Precisa da sua decisão</h3>
+      <small>mesmo valor e data, credores diferentes</small></div>` +
+    r.ambiguos.map((a,i)=>`<div class="critica CRITICA" style="margin-bottom:10px">
+      <b>${moeda(a.valor)}</b> — ${a.motivo}
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px">
+        <div><div class="kpi-rotulo">Pagamentos</div>
+          ${a.pagamentos.map(p=>`<label class="opcao"><input type="radio" name="ap${i}" value="${p.pagamento_id}">
+            <span class="rotulo">${p.titulo} · ${p.credor}</span></label>`).join("")}</div>
+        <div><div class="kpi-rotulo">Extrato</div>
+          ${a.extratos.map(e=>`<label class="opcao"><input type="radio" name="ae${i}" value="${e.extrato_id}">
+            <span class="rotulo">${dataBR(e.data)} · ${e.historico}</span></label>`).join("")}</div>
+      </div>
+      ${a.grupo ? `<button class="btn" style="margin-top:8px" data-resolver-amb="${a.extratos[0].extrato_id}">Resolver esta linha (marcar os que somam)</button>`
+        : `<button class="btn" style="margin-top:8px" data-par="${i}">Conciliar par</button>`}
+    </div>`).join("") + `</div>` : "";
+  document.querySelectorAll("[data-resolver-amb]").forEach(b2 => b2.addEventListener("click", async () => {
+    const id = +b2.dataset.resolverAmb;
+    if (!LINHAS.find(l => l.extrato_id === id)) await carregar();
+    if (LINHAS.find(l => l.extrato_id === id)) resolver(id);
+  }));
+  document.querySelectorAll("[data-par]").forEach(b2 => b2.addEventListener("click", async () => {
+    const i = b2.dataset.par;
+    const pg = document.querySelector(`[name="ap${i}"]:checked`);
+    const ex = document.querySelector(`[name="ae${i}"]:checked`);
+    if (!pg || !ex) { aviso("mensagem","Escolha um de cada lado.","erro"); return; }
+    await api("/erp/api/conciliacao/manual", {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({pagamento_id:+pg.value, extrato_id:+ex.value})});
+    aviso("mensagem","Par conciliado.","ok"); els("btn-conciliar").click();
+  }));
+}
+
 els("btn-conciliar").addEventListener("click", async () => {
   const b = els("btn-conciliar"); b.disabled = true; b.textContent = "Conciliando…";
   try {
@@ -589,31 +644,7 @@ els("btn-conciliar").addEventListener("click", async () => {
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({conta_id: els("conta").value ? +els("conta").value : null})});
     const r = d.relatorio;
-    els("pendencias").innerHTML = r.ambiguos.length ? `<div class="cartao">
-      <div class="cartao-cab"><h3>Precisa da sua decisão</h3>
-        <small>mesmo valor e data, credores diferentes</small></div>` +
-      r.ambiguos.map((a,i)=>`<div class="critica CRITICA" style="margin-bottom:10px">
-        <b>${moeda(a.valor)}</b> — ${a.motivo}
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px">
-          <div><div class="kpi-rotulo">Pagamentos</div>
-            ${a.pagamentos.map(p=>`<label class="opcao"><input type="radio" name="ap${i}" value="${p.pagamento_id}">
-              <span class="rotulo">${p.titulo} · ${p.credor}</span></label>`).join("")}</div>
-          <div><div class="kpi-rotulo">Extrato</div>
-            ${a.extratos.map(e=>`<label class="opcao"><input type="radio" name="ae${i}" value="${e.extrato_id}">
-              <span class="rotulo">${dataBR(e.data)} · ${e.historico}</span></label>`).join("")}</div>
-        </div>
-        <button class="btn" style="margin-top:8px" data-par="${i}">Conciliar par</button>
-      </div>`).join("") + `</div>` : "";
-    document.querySelectorAll("[data-par]").forEach(b2 => b2.addEventListener("click", async () => {
-      const i = b2.dataset.par;
-      const pg = document.querySelector(`[name="ap${i}"]:checked`);
-      const ex = document.querySelector(`[name="ae${i}"]:checked`);
-      if (!pg || !ex) { aviso("mensagem","Escolha um de cada lado.","erro"); return; }
-      await api("/erp/api/conciliacao/manual", {method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({pagamento_id:+pg.value, extrato_id:+ex.value})});
-      aviso("mensagem","Par conciliado.","ok"); els("btn-conciliar").click();
-    }));
+    desenharAmbiguos(r.ambiguos);
     aviso("mensagem", `${r.conciliados} conciliado(s) automaticamente` +
       (r.movimentacoes?` · ${r.movimentacoes} movimentação(ões) ligada(s)`:"") +
       (r.agrupados?` · ${r.agrupados} linha(s) que pagaram vários títulos`:"") +
@@ -780,6 +811,105 @@ function definirSaldoInicial(ini){
   });
   els("dlg").showModal();
 }
+
+// ⚑ 20/12/2026 — SOLTAR O EXTRATO AQUI MESMO. Usa a mesma porta da tela de
+// comprovantes (/erp/api/baixas/extrato): importa, concilia e lança tarifas,
+// IOF e rendimentos. Vários arquivos vão um atrás do outro.
+async function enviarOfx(itens){
+  const feitos = [];
+  for (let i = 0; i < itens.length; i++) {
+    const it = itens[i];
+    els("res-ofx").innerHTML = `<div class="cartao-dica">Lendo ${itens.length > 1 ? `${i+1} de ${itens.length}: ` : ""}${escapar(it.nome)}…</div>`;
+    let d;
+    try { d = await mandarOfx(it); }
+    catch(e){ feitos.push({nome: it.nome, erro: e.message}); continue; }
+    if (d && d.precisa_conta) {
+      const r = await perguntar({titulo: `De qual conta é ${it.nome}?`, campos: [
+        {nome: "conta", rotulo: d.mensagem, tipo: "select", obrigatorio: true,
+         opcoes: d.contas.map(c => ({valor: c.id, rotulo: c.descricao}))}], textoOk: "Importar"});
+      if (!r) { feitos.push({nome: it.nome, erro: "conta não escolhida — nada importado"}); continue; }
+      try { d = await mandarOfx({...it, conta_id: r.conta}); }
+      catch(e){ feitos.push({nome: it.nome, erro: e.message}); continue; }
+    }
+    feitos.push({nome: it.nome, d});
+  }
+  desenharImportados(feitos);
+  // a lista passa a mostrar a conta do (último) extrato
+  const ult = feitos.filter(f => f.d && f.d.conta).pop();
+  if (ult && els("conta").value != ult.d.conta.id) els("conta").value = ult.d.conta.id;
+  await carregar();
+  if (VISAO === "comparativo") carregarComparativo();
+}
+async function mandarOfx(it){
+  const f = new FormData();
+  if (it.arquivo) f.append("arquivo", it.arquivo); else f.append("texto", it.texto);
+  if (it.conta_id) f.append("conta_id", it.conta_id);
+  return api("/erp/api/baixas/extrato", {method: "POST", body: f});
+}
+function desenharImportados(feitos){
+  const ok = feitos.filter(f => f.d);
+  const amb = ok.flatMap(f => f.d.ambiguos || []);
+  const semCentro = ok.flatMap(f => (f.d.tarifas.sem_centro || []).map(x => ({...x, conta_id: f.d.conta.id, obras: f.d.obras || []})));
+  els("res-ofx").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Extrato importado</h3>
+    <button class="topo-btn" style="margin-left:auto" onclick="els('res-ofx').innerHTML=''">Fechar</button></div>
+    <table><thead><tr><th>Arquivo</th><th>Conta</th><th class="direita">Novos</th>
+      <th class="direita">Já tinha</th><th class="direita">Conciliados</th>
+      <th class="direita">Tarifas lançadas</th><th class="direita">Para olhar</th></tr></thead><tbody>
+    ${feitos.map(f => f.erro ? `<tr><td>${escapar(f.nome)}</td><td colspan="6" style="color:var(--vermelho)">${escapar(f.erro)}</td></tr>`
+      : `<tr><td>${escapar(f.nome)}${f.d.no_arquivo && f.d.reconhecidas < f.d.no_arquivo
+            ? `<small style="color:var(--vermelho)">o arquivo tem ${f.d.no_arquivo} lançamentos; só ${f.d.reconhecidas} reconhecidos</small>` : ""}</td>
+        <td>${escapar(f.d.conta.descricao)}</td>
+        <td class="direita dados">${f.d.novas}</td><td class="direita dados">${f.d.duplicadas}</td>
+        <td class="direita dados">${f.d.conciliados}</td>
+        <td class="direita dados">${f.d.tarifas.lancados.length}</td>
+        <td class="direita dados">${f.d.ambiguos.length + f.d.sobras.length + f.d.entradas.length + f.d.tarifas.sem_centro.length}</td></tr>`).join("")}
+    </tbody></table>
+    ${semCentro.length ? `<div class="critica CRITICA" style="margin-top:10px">${semCentro.length} tarifa(s)
+      esperando o centro de custo: <select id="ofx-obra">${(semCentro[0].obras||[]).map(o => `<option value="${o.id}">${escapar(o.rotulo)}</option>`).join("")}</select>
+      <button class="btn" id="ofx-tarifas">Lançar nesta obra</button></div>` : ""}
+    <div class="cartao-dica">O que ficou sem par aparece na lista abaixo como <b>Sem título</b> — use
+      <b>Resolver</b> em cada linha.${amb.length ? " As dúvidas (mesmo valor, credores diferentes) estão logo abaixo." : ""}</div>
+  </div>`;
+  desenharAmbiguos(amb);
+  const b = els("ofx-tarifas");
+  if (b) b.addEventListener("click", async () => {
+    try {
+      const contas = [...new Set(semCentro.map(x => x.conta_id))];
+      let n = 0;
+      for (const c of contas) {
+        const r = await api("/erp/api/baixas/tarifas", {method: "POST", body: JSON.stringify({
+          conta_id: c, obra_id: +els("ofx-obra").value,
+          extrato_ids: semCentro.filter(x => x.conta_id === c).map(x => x.extrato_id)})});
+        n += r.lancados.length;
+      }
+      aviso("mensagem", `${n} tarifa(s) lançada(s).`, "ok");
+      b.closest(".critica").remove(); carregar();
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  });
+}
+(() => {
+  const z = els("zona-ofx"), inp = els("arq-ofx");
+  const receber = arqs => {
+    const ofx = arqs.filter(a => /\.(ofx|txt)$/i.test(a.name));
+    if (!ofx.length) { aviso("mensagem", "Nenhum arquivo .OFX no que foi solto.", "erro"); return; }
+    enviarOfx(ofx.map(a => ({arquivo: a, nome: a.name})));
+  };
+  z.addEventListener("click", () => inp.click());
+  inp.addEventListener("change", () => { if (inp.files.length) receber([...inp.files]); inp.value = ""; });
+  z.addEventListener("dragover", ev => { ev.preventDefault(); z.classList.add("sobre"); });
+  z.addEventListener("dragleave", () => z.classList.remove("sobre"));
+  z.addEventListener("drop", ev => { ev.preventDefault(); z.classList.remove("sobre");
+    if (ev.dataTransfer.files.length) receber([...ev.dataTransfer.files]); });
+  // soltar em qualquer lugar da tela também vale
+  document.addEventListener("dragover", ev => { if ([...(ev.dataTransfer?.types||[])].includes("Files")) ev.preventDefault(); });
+  document.addEventListener("drop", ev => { if (ev.target.closest && ev.target.closest("#zona-ofx")) return;
+    if (ev.dataTransfer?.files?.length) { ev.preventDefault(); receber([...ev.dataTransfer.files]); } });
+  document.addEventListener("paste", ev => {
+    if (ev.target.closest && ev.target.closest("input, textarea, select")) return;
+    const texto = ev.clipboardData?.getData("text") || "";
+    if (/<OFX/i.test(texto)) { ev.preventDefault(); enviarOfx([{texto, nome: "extrato colado"}]); }
+  });
+})();
 
 els("conta").addEventListener("change", () => { if (VISAO === "comparativo") carregarComparativo(); });
 els("conta").addEventListener("change", carregar);
