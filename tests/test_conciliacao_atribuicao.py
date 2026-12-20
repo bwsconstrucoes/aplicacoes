@@ -241,3 +241,25 @@ def test_sugestao_do_cartao_so_vem_quando_o_nome_da_linha_aponta():
     sug = C._sugerir([pg1, pg2], [com_nome, sem_nome], credores)
 
     assert sug == {"7": 2}, "a linha sem nome fica sem palpite"
+
+
+def test_cnpj_no_historico_casa_razao_social_com_nome_fantasia():
+    """Caso do dono (21/12/2026): 'RIO DOCE COMBUSTIVEIS' no banco, SP do
+    'POSTO TVC'. O CNPJ no histórico é o do cadastro: mesmo credor."""
+    from datetime import timedelta
+    d = date.today() - timedelta(days=3)
+    pg = novo_pagamento(1, valor="1188.66", data=d)
+    ex = novo_extrato(1, valor="-1188.66", data=d,
+                      nome="DEB 32215442000141 RIO DOCE COMBUSTIVEIS")
+    ex.historico = "PAGAMENTO PIX-PIX_DEB 32215442000141 RIO DOCE COMBUSTIVEIS"
+
+    sem_doc = C._custo(pg, ex, "POSTO TVC")
+    com_doc = C._custo(pg, ex, "POSTO TVC", "32.215.442/0001-41")
+    filial = C._custo(pg, ex, "POSTO TVC", "32215442000222")
+    outro = C._custo(pg, ex, "POSTO TVC", "11222333000181")
+
+    assert C._confianca(com_doc) >= C.CONFIANCA_AUTO > C._confianca(sem_doc)
+    assert filial == com_doc, "matriz e filial: mesma raiz de 8 dígitos"
+    assert outro == sem_doc
+    pares, ambiguo = C._resolver_grupo([pg], [ex], {1: "POSTO TVC"}, {1: "32215442000141"})
+    assert not ambiguo and len(pares) == 1

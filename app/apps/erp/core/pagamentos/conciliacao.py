@@ -133,13 +133,31 @@ def _marcar_sinal(pagamentos: list) -> None:
         pg._sinal = 1 if t is not None and str(getattr(t.especie, "value", t.especie)) == "RECEBER" else -1
 
 
-def _custo(pg: Pagamento, ext: Extrato, credor: str) -> Optional[Decimal]:
+# ⚑ 21/12/2026 — O CNPJ DA LINHA DO BANCO VALE MAIS QUE O NOME. O dono viu no
+# quadro de dúvida "RIO DOCE COMBUSTIVEIS" × SP do "POSTO TVC", "CEF MATRIZ" ×
+# "CAIXA ECONOMICA FEDERAL": razão social contra nome fantasia, o par certo e
+# único, travado por "nome diverge". O banco escreve o CPF/CNPJ do favorecido no
+# histórico (PIX_DEB 32215442000141 …) e o cadastro do credor tem o dele: se
+# batem — inteiro, ou a raiz de 8 dígitos (matriz × filial) —, é o mesmo credor.
+def _mesmo_documento(ext: Extrato, doc: str) -> bool:
+    doc = re.sub(r"\D", "", doc or "")
+    if len(doc) not in (11, 14):
+        return False
+    achados = _documentos(f"{ext.historico or ''} {ext.nome_contraparte or ''}")
+    if doc in achados:
+        return True
+    return len(doc) == 14 and any(len(a) == 14 and a[:8] == doc[:8] for a in achados)
+
+
+def _custo(pg: Pagamento, ext: Extrato, credor: str, doc: str = "") -> Optional[Decimal]:
     """Custo do par (quanto menor, melhor). None = par impossível."""
     if abs(Decimal(ext.valor) - _assinado(pg)) > Decimal("0.01"):
         return None
     dias = abs((ext.data_lancamento - pg.data_pagamento).days)
     if dias > JANELA_DIAS:
         return None
+    if doc and _mesmo_documento(ext, doc):
+        return Decimal(dias) * Decimal("0.10")      # mesmo credor, sem penalidade de nome
     sim = _semelhanca_nome(ext.nome_contraparte, credor)
     # custo = distância de data + penalidade por nome divergente
     custo = Decimal(dias) * Decimal("0.10")
@@ -153,7 +171,8 @@ def _confianca(custo: Decimal) -> Decimal:
 
 
 def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
-                    credores: dict[int, str]) -> tuple[list[tuple], bool]:
+                    credores: dict[int, str],
+                    docs: Optional[dict[int, str]] = None) -> tuple[list[tuple], bool]:
     """Encontra a atribuição de custo mínimo entre pagamentos e extratos de
     mesmo valor. Devolve (pares, ambiguo)."""
     n, m = len(pagamentos), len(extratos)
@@ -163,7 +182,7 @@ def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
     custos: dict[tuple[int, int], Decimal] = {}
     for i, pg in enumerate(pagamentos):
         for j, ex in enumerate(extratos):
-            c = _custo(pg, ex, credores.get(pg.id, ""))
+            c = _custo(pg, ex, credores.get(pg.id, ""), (docs or {}).get(pg.id, ""))
             if c is not None:
                 custos[(i, j)] = c
     if not custos:
@@ -228,7 +247,8 @@ def _resolver_grupo(pagamentos: list[Pagamento], extratos: list[Extrato],
     return pares, False
 
 
-def _sugerir(pagamentos: list, extratos: list, credores: dict[int, str]) -> dict[str, int]:
+def _sugerir(pagamentos: list, extratos: list, credores: dict[int, str],
+             docs: Optional[dict[int, str]] = None) -> dict[str, int]:
     """Palpite para o cartão de dúvida: cada linha com o pagamento de menor
     custo ainda livre, as linhas mais certas primeiro. É só a sugestão que
     vem marcada na tela — quem concilia é a pessoa. {extrato_id: pagamento_id}"""
@@ -237,9 +257,11 @@ def _sugerir(pagamentos: list, extratos: list, credores: dict[int, str]) -> dict
     pares = []
     for pg in pagamentos:
         for ex in extratos:
-            if _semelhanca_nome(ex.nome_contraparte, credores.get(pg.id, "")) < 0.6:
+            doc = (docs or {}).get(pg.id, "")
+            if not _mesmo_documento(ex, doc) and \
+                    _semelhanca_nome(ex.nome_contraparte, credores.get(pg.id, "")) < 0.6:
                 continue
-            c = _custo(pg, ex, credores.get(pg.id, ""))
+            c = _custo(pg, ex, credores.get(pg.id, ""), doc)
             if c is not None:
                 pares.append((c, ex.id, pg.id))
     pares.sort()
@@ -401,6 +423,8 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
 
     credores = {p.id: (p.parcela.titulo.fornecedor.razao_social
                        if p.parcela.titulo.fornecedor else "") for p in pagamentos}
+    docs = {p.id: (p.parcela.titulo.fornecedor.cnpj_cpf or "")
+            for p in pagamentos if p.parcela.titulo.fornecedor}
     juros = _juros_das_baixas(s, pagamentos)
 
     # 1. Um para um: agrupa por (conta, valor com sinal)
@@ -432,13 +456,13 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
     for (conta, valor), g in grupos.items():
         if not g["pg"] or not g["ex"]:
             continue
-        pares, ambiguo = _resolver_grupo(g["pg"], g["ex"], credores)
+        pares, ambiguo = _resolver_grupo(g["pg"], g["ex"], credores, docs)
         if ambiguo:
             ambiguos.append({
                 "valor": abs(float(valor)), "conta_bancaria_id": conta,
                 "pagamentos": [_pg_json(p) for p in g["pg"]],
                 "extratos": [_ex_json(e) for e in g["ex"]],
-                "sugestao": _sugerir(g["pg"], g["ex"], credores),
+                "sugestao": _sugerir(g["pg"], g["ex"], credores, docs),
                 "motivo": "mesmo valor e datas equivalentes — o nome no extrato não "
                           "distingue os pagamentos"})
             em_duvida.update(e.id for e in g["ex"])
@@ -780,7 +804,68 @@ def extrato_detalhado(s: Session, conta_bancaria_id: Optional[int] = None,
             tid = l["detalhe"].get("titulo_id")
             if tid:
                 l["detalhe"]["anexos"] = int(n.get(tid, 0))
+    _pistas_sem_titulo(s, linhas)
     return linhas
+
+
+# ⚑ 21/12/2026 — "SEM TÍTULO" NÃO QUER DIZER QUE NÃO EXISTE. O dono perguntou se
+# a linha sem título é a que não tem nada no sistema. Não necessariamente: quer
+# dizer que nenhuma BAIXA está ligada a ela. A SP pode existir e estar em
+# aberto (falta a baixa), ou baixada com data, conta ou valor que não casou.
+# Aqui se procura, para cada saída sem título da página, a SP com o mesmo
+# valor — duas consultas para a página toda — e a tela diz qual é o caso.
+def _pistas_sem_titulo(s: Session, linhas: list[dict]) -> None:
+    from sqlalchemy import text
+    alvo = [l for l in linhas if l["estado"] == "SEM_TITULO" and l["valor"] < 0]
+    if not alvo:
+        return
+    vals = sorted({Decimal(str(abs(l["valor"]))).quantize(Decimal("0.01")) for l in alvo})
+    abertas = s.execute(text("""
+        SELECT pa.valor, t.id, t.numero_sp, coalesce(f.razao_social, ''), coalesce(f.cnpj_cpf, ''),
+               pa.vencimento
+          FROM parcelas pa JOIN titulos t ON t.id = pa.titulo_id
+          LEFT JOIN fornecedores f ON f.id = t.fornecedor_id
+         WHERE pa.status IN ('ABERTA', 'AGENDADA') AND t.especie = 'PAGAR'
+           AND t.status NOT IN ('CANCELADO', 'ESTORNADO', 'RASCUNHO')
+           AND pa.valor = ANY(:v)
+         LIMIT 400"""), {"v": vals}).all()
+    soltas = s.execute(text("""
+        SELECT pg.valor_pago, t.id, t.numero_sp, coalesce(f.razao_social, ''), coalesce(f.cnpj_cpf, ''),
+               pg.data_pagamento, pg.conta_bancaria_id
+          FROM pagamentos pg JOIN parcelas pa ON pa.id = pg.parcela_id
+          JOIN titulos t ON t.id = pa.titulo_id
+          LEFT JOIN fornecedores f ON f.id = t.fornecedor_id
+         WHERE pg.estorna_pagamento_id IS NULL AND pg.valor_pago = ANY(:v)
+           AND NOT EXISTS (SELECT 1 FROM conciliacoes c
+                            WHERE c.pagamento_id = pg.id AND c.desfeita_em IS NULL)
+         LIMIT 400"""), {"v": vals}).all()
+    por_valor: dict[Decimal, list] = {}
+    for v, tid, sp, nome, doc, venc in abertas:
+        por_valor.setdefault(Decimal(v), []).append(
+            {"tipo": "ABERTA", "titulo_id": tid, "numero_sp": sp, "credor": nome,
+             "doc": doc, "data": venc})
+    for v, tid, sp, nome, doc, quando, conta in soltas:
+        por_valor.setdefault(Decimal(v), []).append(
+            {"tipo": "BAIXA_SOLTA", "titulo_id": tid, "numero_sp": sp, "credor": nome,
+             "doc": doc, "data": quando, "conta_id": conta})
+    for l in alvo:
+        cands = por_valor.get(Decimal(str(abs(l["valor"]))).quantize(Decimal("0.01")), [])
+        if not cands:
+            continue
+        falsa = Extrato(historico=l["historico"], nome_contraparte=l["nome"])
+        dia = date.fromisoformat(l["data"])
+
+        def nota(c):
+            mesmo = _mesmo_documento(falsa, c["doc"])
+            sim = _semelhanca_nome(l["nome"], c["credor"])
+            return (0 if mesmo else 1, -sim, abs((c["data"] - dia).days) if c["data"] else 999)
+        melhores = sorted(cands, key=nota)[:3]
+        l["detalhe"]["pistas"] = [{
+            "tipo": c["tipo"], "titulo_id": c["titulo_id"], "numero_sp": c["numero_sp"],
+            "credor": c["credor"], "data": c["data"].isoformat() if c["data"] else None,
+            "mesmo_documento": _mesmo_documento(falsa, c["doc"]),
+            "outra_conta": c["tipo"] == "BAIXA_SOLTA" and c.get("conta_id") != l["conta_id"],
+        } for c in melhores]
 
 
 def candidatos_para_extrato(s: Session, extrato_id: int,

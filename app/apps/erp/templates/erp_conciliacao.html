@@ -65,6 +65,8 @@
   <div class="tabela-barra">
     <span class="resumo" id="resumo"></span>
     <span class="espaco"></span>
+    <span id="dica-par" class="oculto dica">Marque a outra ponta: a entrada e a saída do mesmo valor
+      que se anulam (ex.: Pix que foi e voltou).</span>
     <span id="acao-par" class="oculto"><button class="btn amarelo" id="btn-par">
       ⇄ Marcar as 2 selecionadas como par que se anula</button></span>
     <button class="btn secundario" id="btn-mov">+ Movimentação entre contas</button>
@@ -221,10 +223,17 @@ function desenhar(){
           : (d.titulo||"")}<small>${d.credor||""} · ${rotulo(d.metodo||"")}${d.confianca?` ${Math.round(d.confianca*100)}%`:""}</small>`
       : x.estado === "MOVIMENTACAO"
         ? `${rotulo(d.tipo||"")}<small>${d.descricao||""}</small>`
+        : (d.pistas||[]).length
+        ? `${d.pistas.map(q => `<div><a href="/erp/titulos?titulo=${q.titulo_id}" data-abrir-titulo="${q.titulo_id}">${escapar(q.numero_sp||"")}</a>
+              <small style="display:inline">${escapar(q.credor||"")}${q.mesmo_documento?" · mesmo CNPJ":""} —
+              ${q.tipo==="ABERTA" ? `<b>em aberto</b>, falta a baixa (venc. ${dataBR(q.data)})`
+                : `baixada em ${dataBR(q.data)}${q.outra_conta?" <b>por outra conta</b>":""}, sem conciliar`}</small></div>`).join("")}
+           <small>SP do mesmo valor — confira e use Resolver.</small>`
         : `<small>${d.sugestao||""}</small>`;
     return `<tr>
       <td>${x.estado==="SEM_TITULO"
-        ? `<input type="checkbox" data-sel="${x.extrato_id}" ${SEL.has(x.extrato_id)?"checked":""}>` : ""}</td>
+        ? `<input type="checkbox" data-sel="${x.extrato_id}" ${SEL.has(x.extrato_id)?"checked":""}
+             title="Para marcar duas linhas que se anulam (uma entrada e uma saída do mesmo valor)">` : ""}</td>
       <td class="dados">${dataBR(x.data)}</td>
       <td><small>${x.conta}</small></td>
       <td class="direita dados ${x.valor<0?"":"" }" style="${x.valor>0?"color:var(--verde)":""}">${numero(x.valor)}</td>
@@ -243,7 +252,10 @@ function desenhar(){
   document.querySelectorAll("[data-sel]").forEach(cb => cb.addEventListener("change", ev => {
     const id = +ev.target.dataset.sel;
     ev.target.checked ? SEL.add(id) : SEL.delete(id);
+    // 21/12/2026 (dono: "para que serve a seleção deles?"): a caixinha só
+    // existe para o par que se anula — a tela agora diz isso na hora.
     els("acao-par").classList.toggle("oculto", SEL.size !== 2);
+    els("dica-par").classList.toggle("oculto", SEL.size !== 1);
     if (SEL.size > 2) { SEL.delete(id); ev.target.checked = false;
       aviso("mensagem","Selecione exatamente duas linhas: a entrada e a saída.","erro"); }
   }));
@@ -702,74 +714,111 @@ els("btn-mov").addEventListener("click", () => {
 // As dúvidas têm lugar PRÓPRIO (20/12/2026): dividiam o "pendencias" com o
 // aviso das neutras, que é redesenhado a cada carregar() — e apagava as
 // dúvidas um instante depois de aparecerem.
-// ⚑ 20/12/2026 — A DÚVIDA VIRA LISTA DE PARES. Pedido do dono ao ver 7 SPs
-// contra 7 linhas do mesmo valor: "os 7 casam com os 7, eu tenho só que
-// correlacionar". Cada linha do banco ganha a SP sugerida já escolhida (pelo
-// nome e pela data), com valor e data dos dois lados e o título clicável
-// para abrir a ficha. A pessoa confere, troca o que estiver errado e concilia
-// tudo de uma vez. A soma de vários (grupo) continua indo para o Resolver.
+// ⚑ 20–21/12/2026 — A DÚVIDA É UMA TABELA SÓ, LADO A LADO. O dono, depois da
+// primeira versão (uma caixa por valor, botão "abrir título" em cada linha):
+// "visualmente é terrível (…) se tiver muita coisa, eu tenho que sair clicando
+// e abrindo um por um (…) tem que mostrar um do lado do outro, uma caixinha
+// para selecionar, um botão conciliar tudo (…) desmarcar tudo, marcar tudo,
+// conciliar marcados, ou conciliar individualmente."
+// Cada linha: banco à esquerda, SP à direita (o número abre a ficha por cima,
+// sem botão), caixinha na frente e "Conciliar" no fim. Quando o mesmo valor
+// tem várias SPs candidatas, a célula vira uma escolha — e o número da SP
+// escolhida continua clicável ao lado.
+let DUVIDAS = [];
 function desenharAmbiguos(ambiguos){
-  const r = {ambiguos: ambiguos || []};
-  const linkSP = p => `<a href="/erp/titulos?titulo=${p.titulo_id}" data-abrir-titulo="${p.titulo_id}">${escapar(p.titulo||"")}</a>`;
-  const rotuloPg = p => `${p.titulo||""} · ${p.credor||""} · baixa ${dataBR(p.data)} · ${moeda(p.valor||0)}`;
-  els("duvidas").innerHTML = r.ambiguos.length ? `<div class="cartao">
-    <div class="cartao-cab"><h3>Precisa da sua decisão</h3>
-      <small>cada linha do banco já vem com a SP sugerida — confira, troque se precisar, e concilie</small></div>` +
-    r.ambiguos.map((a,i)=> a.grupo ? `<div class="critica CRITICA" style="margin-bottom:10px">
-      <b>${moeda(a.valor)}</b> — ${a.motivo}
-      <div style="margin-top:6px">${a.extratos.map(e=>`${dataBR(e.data)} · ${moeda(e.valor||0)} · ${escapar(e.historico||"")}`).join("<br>")}</div>
-      <div style="margin-top:6px"><small>Candidatos: ${a.pagamentos.map(p=>`${linkSP(p)} ${escapar(p.credor||"")} ${moeda(p.valor||0)} (${dataBR(p.data)})`).join(" · ")}</small></div>
-      <button class="btn" style="margin-top:8px" data-resolver-amb="${a.extratos[0].extrato_id}">Resolver esta linha (marcar os que somam)</button>
-    </div>` : `<div class="critica CRITICA" style="margin-bottom:10px" data-amb="${i}">
-      <b>${moeda(a.valor)}</b> — ${a.extratos.length} linha(s) do banco × ${a.pagamentos.length} SP(s) do mesmo valor
-      <table style="margin-top:8px"><thead><tr><th></th><th>Linha do banco</th><th>SP que ela pagou</th><th></th></tr></thead><tbody>
-      ${a.extratos.map(e => {
-        const sug = (a.sugestao||{})[String(e.extrato_id)] ?? (a.pagamentos.length===1 && a.extratos.length===1 ? a.pagamentos[0].pagamento_id : null);
-        return `<tr data-ex="${e.extrato_id}">
-          <td><input type="checkbox" data-marca ${sug!=null?"checked":""}></td>
-          <td>${dataBR(e.data)} · <b>${moeda(Math.abs(e.valor||a.valor))}</b><small>${escapar(e.historico||"")}</small></td>
-          <td><select data-sp data-sem-busca><option value="">— nenhuma —</option>${a.pagamentos.map(p =>
-            `<option value="${p.pagamento_id}" data-titulo="${p.titulo_id}" ${p.pagamento_id===sug?"selected":""}>${escapar(rotuloPg(p))}</option>`).join("")}</select></td>
-          <td><a data-abrir href="#" title="Abrir a ficha do título (anexos, comprovante)">abrir título</a></td></tr>`;}).join("")}
-      </tbody></table>
-      <small>SPs deste valor: ${a.pagamentos.map(p => `${linkSP(p)} (${escapar(p.credor||"")})`).join(" · ")}</small>
-      <div><button class="btn" style="margin-top:8px" data-pares="${i}">Conciliar os pares marcados</button></div>
-    </div>`).join("") + `</div>` : "";
+  DUVIDAS = [];
+  (ambiguos || []).forEach(a => {
+    if (a.grupo) { DUVIDAS.push({grupo: true, a, e: a.extratos[0]}); return; }
+    a.extratos.forEach(e => {
+      const sug = (a.sugestao||{})[String(e.extrato_id)] ??
+        (a.pagamentos.length === 1 && a.extratos.length === 1 ? a.pagamentos[0].pagamento_id : null);
+      DUVIDAS.push({a, e, sug});
+    });
+  });
+  if (!DUVIDAS.length) { els("duvidas").innerHTML = ""; return; }
+  const linkSP = p => p ? `<a href="/erp/titulos?titulo=${p.titulo_id}" data-abrir-titulo="${p.titulo_id}"
+      title="Abrir a ficha do título">${escapar(p.titulo||"")}</a>` : "";
+  const ladoSP = (r, k) => {
+    const pgs = r.a.pagamentos, p = pgs.find(x => x.pagamento_id === r.sug);
+    if (pgs.length === 1) return `<td>${linkSP(pgs[0])}</td><td>${escapar(pgs[0].credor||"")}</td>
+      <td class="dados">${dataBR(pgs[0].data)}</td>`;
+    return `<td data-sp-link="${k}">${linkSP(p)}</td><td colspan="2"><select data-sp="${k}" data-sem-busca>
+      <option value="">— escolha a SP (${pgs.length} deste valor) —</option>${pgs.map(x =>
+        `<option value="${x.pagamento_id}" ${x.pagamento_id===r.sug?"selected":""}>${escapar(x.titulo||"")} · ${escapar(x.credor||"")} · baixa ${dataBR(x.data)}</option>`).join("")}</select></td>`;
+  };
+  const pares = DUVIDAS.filter(r => !r.grupo).length;
+  els("duvidas").innerHTML = `<div class="cartao">
+    <div class="cartao-cab"><h3>Precisa da sua decisão (${DUVIDAS.length})</h3>
+      <small>a linha do banco ao lado da SP sugerida — confira, desmarque o que não for, e concilie</small></div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px">
+      <button class="btn secundario" id="amb-todos">Marcar todos</button>
+      <button class="btn secundario" id="amb-nenhum">Desmarcar todos</button>
+      <span class="espaco"></span><span class="dica" id="amb-conta"></span>
+      <button class="btn" id="amb-conciliar">Conciliar os marcados</button></div>
+    <div class="tabela-rolagem"><table><thead><tr>
+      <th style="width:34px"></th><th>Data</th><th class="direita">Valor</th><th>Linha do banco</th>
+      <th>SP</th><th>Credor na SP</th><th>Baixa</th><th></th></tr></thead><tbody>
+    ${DUVIDAS.map((r,k) => r.grupo ? `<tr>
+        <td></td><td class="dados">${dataBR(r.e.data)}</td><td class="direita dados">${moeda(Math.abs(r.e.valor||r.a.valor))}</td>
+        <td>${escapar(r.e.historico||"")}</td>
+        <td colspan="3"><small>a soma de várias SPs bate com esta linha de mais de um jeito:
+          ${r.a.pagamentos.map(p => `${linkSP(p)} ${moeda(p.valor||0)}`).join(" · ")}</small></td>
+        <td><button class="btn secundario" data-resolver-amb="${r.e.extrato_id}">Resolver</button></td></tr>`
+      : `<tr data-k="${k}">
+        <td><input type="checkbox" data-amb-marca="${k}" ${r.sug!=null?"checked":""}></td>
+        <td class="dados">${dataBR(r.e.data)}</td>
+        <td class="direita dados">${moeda(Math.abs(r.e.valor||r.a.valor))}</td>
+        <td>${escapar(r.e.historico||"")}</td>
+        ${ladoSP(r, k)}
+        <td><button class="btn secundario" data-amb-um="${k}">Conciliar</button></td></tr>`).join("")}
+    </tbody></table></div></div>`;
 
+  const marcadas = () => [...document.querySelectorAll("[data-amb-marca]")].filter(c => c.checked);
+  const contar = () => { els("amb-conta").textContent = `${marcadas().length} de ${pares} marcada(s)`; };
+  const escolhaDe = k => {
+    const r = DUVIDAS[k], sel = document.querySelector(`[data-sp="${k}"]`);
+    return sel ? (sel.value ? +sel.value : null) : r.a.pagamentos[0].pagamento_id;
+  };
+  contar();
+  document.querySelectorAll("[data-amb-marca]").forEach(c => c.addEventListener("change", contar));
+  document.querySelectorAll("[data-sp]").forEach(sel => sel.addEventListener("change", () => {
+    const k = +sel.dataset.sp, p = DUVIDAS[k].a.pagamentos.find(x => x.pagamento_id === +sel.value);
+    document.querySelector(`[data-sp-link="${k}"]`).innerHTML = linkSP(p);
+    document.querySelector(`[data-amb-marca="${k}"]`).checked = !!sel.value; contar();
+  }));
+  els("amb-todos").addEventListener("click", () => {
+    document.querySelectorAll("[data-amb-marca]").forEach(c => { c.checked = escolhaDe(+c.dataset.ambMarca) != null; }); contar(); });
+  els("amb-nenhum").addEventListener("click", () => {
+    document.querySelectorAll("[data-amb-marca]").forEach(c => { c.checked = false; }); contar(); });
+
+  async function conciliar(ks, botao){
+    const lista = ks.map(k => ({k, extrato_id: DUVIDAS[k].e.extrato_id, pagamento_id: escolhaDe(k)}));
+    const sem = lista.filter(x => !x.pagamento_id);
+    if (sem.length) { aviso("mensagem", `Escolha a SP de ${sem.length} linha(s) marcada(s) antes de conciliar.`, "erro"); return; }
+    const sps = lista.map(x => x.pagamento_id);
+    if (new Set(sps).size !== sps.length) {
+      aviso("mensagem", "A mesma SP foi escolhida para duas linhas — uma SP paga uma linha só.", "erro"); return; }
+    const txt = botao.textContent; botao.disabled = true; botao.textContent = "Conciliando…";
+    let ok = 0; const erros = [];
+    for (const x of lista) {
+      try { await api("/erp/api/conciliacao/manual", JSONP({extrato_id: x.extrato_id, pagamento_id: x.pagamento_id})); ok++; }
+      catch(e){ erros.push(e.message); }
+    }
+    botao.disabled = false; botao.textContent = txt;
+    aviso("mensagem", `${ok} conciliada(s)` + (erros.length ? ` · ${erros.length} com erro: ${erros[0]}` : ""),
+          erros.length ? "erro" : "ok");
+    els("btn-conciliar").click();
+  }
+  els("amb-conciliar").addEventListener("click", ev => {
+    const ks = marcadas().map(c => +c.dataset.ambMarca);
+    if (!ks.length) { aviso("mensagem", "Nenhuma linha marcada.", "erro"); return; }
+    conciliar(ks, ev.currentTarget);
+  });
+  document.querySelectorAll("[data-amb-um]").forEach(b => b.addEventListener("click", () => conciliar([+b.dataset.ambUm], b)));
   document.querySelectorAll("[data-resolver-amb]").forEach(b2 => b2.addEventListener("click", async () => {
     const id = +b2.dataset.resolverAmb;
     if (!LINHAS.find(l => l.extrato_id === id)) await carregar();
     if (LINHAS.find(l => l.extrato_id === id)) resolver(id);
-  }));
-  document.querySelectorAll("[data-amb] tr[data-ex]").forEach(tr => {
-    const sel = tr.querySelector("[data-sp]"), marca = tr.querySelector("[data-marca]");
-    sel.addEventListener("change", () => { marca.checked = !!sel.value; });
-    tr.querySelector("[data-abrir]").addEventListener("click", ev => {
-      ev.preventDefault();
-      const op = sel.selectedOptions[0];
-      if (!op || !op.dataset.titulo) { aviso("mensagem","Escolha a SP da linha primeiro.","erro"); return; }
-      abrirTituloNaJanela(op.dataset.titulo);
-    });
-  });
-  document.querySelectorAll("[data-pares]").forEach(b2 => b2.addEventListener("click", async () => {
-    const bloco = document.querySelector(`[data-amb="${b2.dataset.pares}"]`);
-    const pares = [...bloco.querySelectorAll("tr[data-ex]")]
-      .filter(tr => tr.querySelector("[data-marca]").checked && tr.querySelector("[data-sp]").value)
-      .map(tr => ({extrato_id: +tr.dataset.ex, pagamento_id: +tr.querySelector("[data-sp]").value}));
-    if (!pares.length) { aviso("mensagem","Marque ao menos uma linha com a SP escolhida.","erro"); return; }
-    const sps = pares.map(p => p.pagamento_id);
-    if (new Set(sps).size !== sps.length) {
-      aviso("mensagem","A mesma SP foi escolhida para duas linhas — uma SP paga uma linha só.","erro"); return; }
-    b2.disabled = true; b2.textContent = "Conciliando…";
-    let ok = 0; const erros = [];
-    for (const p of pares) {
-      try { await api("/erp/api/conciliacao/manual", {method:"POST",
-              headers:{"Content-Type":"application/json"}, body: JSON.stringify(p)}); ok++; }
-      catch(e){ erros.push(e.message); }
-    }
-    aviso("mensagem", `${ok} par(es) conciliado(s)` + (erros.length ? ` · ${erros.length} com erro: ${erros[0]}` : ""),
-          erros.length ? "erro" : "ok");
-    els("btn-conciliar").click();
   }));
 }
 

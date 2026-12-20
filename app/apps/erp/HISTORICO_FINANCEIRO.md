@@ -37,6 +37,32 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
+
+Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por
+valor, botão "abrir título" em cada uma, nada de marcar/desmarcar todos) e várias dúvidas 1×1
+que eram óbvias ("RIO DOCE COMBUSTIVEIS" × SP do "POSTO TVC", "CEF MATRIZ" × "CAIXA").
+
+1. **O CNPJ do histórico do banco casa com o do cadastro do credor** (inteiro, ou a raiz de 8
+   dígitos — matriz × filial). Casando, o nome divergente deixa de pesar: esses pares conciliam
+   sozinhos (`_mesmo_documento`, `_custo(..., doc)`). Teste `test_cnpj_no_historico_*`.
+2. **"Precisa da sua decisão" virou UMA tabela**: caixinha · data · valor · linha do banco · SP
+   (o número abre a ficha por cima, sem botão) · credor · baixa · "Conciliar" por linha. No alto:
+   Marcar todos, Desmarcar todos, contador e "Conciliar os marcados". Valor com várias SPs vira
+   uma escolha na própria linha. "Marcar todos" só marca linha que tem SP escolhida.
+3. **"Sem título" agora diz se existe SP do mesmo valor**: em aberto (falta a baixa) ou baixada
+   e não conciliada (inclusive por outra conta), com o mesmo CNPJ primeiro. Duas consultas por
+   carga da lista. Resposta à pergunta dele: "sem título" = nenhuma BAIXA ligada à linha; não
+   quer dizer que a SP não existe.
+4. A caixinha das linhas "Sem título" (que só serve para o par que se anula) ganhou explicação
+   ao passar o mouse e um aviso ao marcar a primeira.
+
+**Pagamento de fim de semana** (SP baixada 19/12 sábado, banco 21/12): a janela de casamento é
+de 5 dias, não atrapalha. Aquele par caiu na dúvida pelo nome (o banco diz LC ENGENHARIA, a SP
+é da BWS MATRIZ), não pela data. Linha com data futura no OFX = agendamento que o banco já
+mostra; se o agendamento for cancelado, a linha some do próximo extrato mas fica no ERP.
+
+
 ### 20/12/2026 (madrugada) — CONCILIAÇÃO: DÚVIDAS, NÚMEROS DO ARQUIVO, DEVOLUÇÃO E FICHA DO TÍTULO — no ramo, sem migração
 
 Cinco coisas que o dono viu olhando a conciliação com o extrato da Sicredi LC (jan a dez):
