@@ -661,6 +661,17 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 
 ### Conciliação e banco
 
+**Comprovante solto no título e baixa parcial (20/12/2026):**
+
+- Quais títulos foram pagos em parte, e quanto ainda falta de cada um?
+  (título "pago em parte" com parcela em aberto nascida de baixa parcial — a
+  trilha guarda BAIXA_PARCIAL com o pago e o que restou)
+- Quais baixas foram feitas apesar de um aviso (favorecido ou CNPJ diferente
+  do credor)? ⚠️ ainda NÃO: o "conferi os avisos" não fica guardado por aviso;
+  falta registrar quais avisos a pessoa aceitou.
+- Quanto pagamos de juros por atraso este mês, e em quais títulos?
+  ("este mês" = data do pagamento; juros são movimentações JUROS_ATRASO)
+
 - Quantos títulos ainda não estão conciliados? Quanto somam?
 - Quais lançamentos do extrato não têm título correspondente?
 - Qual o saldo de cada conta bancária?

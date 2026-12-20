@@ -1236,6 +1236,46 @@ def api_baixas_confirmar():
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+# ⚑ 20/12/2026 — o comprovante solto DENTRO do título: lê, critica e só baixa
+# depois que a pessoa confere (core/pagamentos/comprovante_titulo.py).
+@bp.route("/erp/api/titulos/<int:titulo_id>/comprovante", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_titulo_comprovante(titulo_id: int):
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.pagamentos import comprovante_titulo as ct
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            if request.is_json:
+                d = request.get_json(silent=True) or {}
+                r = ct.baixar(s, titulo_id, leitura_id=int(d["leitura_id"]),
+                              parcela_id=int(d["parcela_id"]),
+                              conta_id=d.get("conta_id") or None,
+                              diferenca=d.get("diferenca") or "",
+                              conferido=bool(d.get("conferido")), usuario=usuario)
+                s.commit()
+                _avisar_baixas_depois(s, [{"situacao": "BAIXADO",
+                                           "baixa": {"parcela_id": int(d["parcela_id"])}}])
+                return jsonify({"ok": True, "baixa": r})
+            f = request.files.get("arquivo")
+            if not f:
+                return jsonify({"ok": False, "erro": "Solte o comprovante."}), 400
+            r = ct.conferir(s, titulo_id, f.read(), f.filename or "comprovante.pdf", usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"ok": False, "erro": "Pedido incompleto."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha no comprovante do título")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
 @bp.route("/erp/api/baixas/extrato", methods=["POST"])
 @login_obrigatorio
 @permissao("conciliar")

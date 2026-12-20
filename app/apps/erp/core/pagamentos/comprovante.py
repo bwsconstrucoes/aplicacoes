@@ -650,7 +650,8 @@ def pendentes(s: Session, *, dias: int = 60, limite: int = 100) -> list[dict[str
 
 def confirmar_leitura(s: Session, *, leitura_id: int, parcela_id: int,
                       conta_bancaria_id: Optional[int] = None,
-                      usuario: Optional[Usuario] = None) -> dict[str, Any]:
+                      usuario: Optional[Usuario] = None,
+                      confirmar_outra_empresa: bool = False) -> dict[str, Any]:
     """A pessoa escolheu a parcela de um comprovante pendente: baixa, anexa o
     arquivo guardado na leitura e fecha o registro — que passa a valer como
     trava contra a mesma baixa de novo."""
@@ -689,7 +690,8 @@ def confirmar_leitura(s: Session, *, leitura_id: int, parcela_id: int,
         raise ErroValidacao(f"{p.titulo.numero_sp} já tem uma baixa deste valor nesta "
                             f"data. Nenhuma baixa nova foi feita.")
     pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=conta.id,
-                                     data_pagamento=data_efetiva, usuario=usuario)
+                                     data_pagamento=data_efetiva, usuario=usuario,
+                                     confirmar_outra_empresa=confirmar_outra_empresa)
     reg.pagamento_id = pg.id
     reg.mensagem = f"{p.titulo.numero_sp} baixado (confirmado na tela)."
     anexo = s.scalars(select(Anexo).where(Anexo.entidade_tipo == "comprovante_lido",

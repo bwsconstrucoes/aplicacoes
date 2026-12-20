@@ -37,6 +37,25 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 20/12/2026 (noite) — COMPROVANTE SOLTO DENTRO DO TÍTULO, COM CRÍTICA E BAIXA PARCIAL
+
+Ele: *"tenho um título que não foi detectado via comprovante, daí eu poder abrir esse título, jogar o
+comprovante nele, o sistema critica (…) e se houver diferença de valor, vamos ajustar valor do título ou
+aplicar juros ou desconto ao título, ou baixar parcial."*
+
+Feito no ramo (`core/pagamentos/comprovante_titulo.py`, rota `/erp/api/titulos/<id>/comprovante`, bloco
+na ficha do título, só para quem pode pagar): solta → lê (sem IA quando o texto do banco basta) → critica
+(título não aprovado/espelhado/sem parcela aberta TRAVA; CNPJ ou favorecido diferente, nº de outra SP,
+data futura, conta de outra empresa AVISAM e exigem "conferi"; atraso grande informa) → a pessoa escolhe
+parcela e conta → baixa. Pagou a mais = juros (6.1.02, como já era). Pagou a menos = baixa parcial: a
+parcela fica com o pago e o resto vira parcela nova, mesmo vencimento — o custo do título não muda.
+Comprovante já usado é recusado (mesma trava do banco).
+
+**Ficou de fora, esperando decisão dele:** DESCONTO e AJUSTAR O VALOR DO TÍTULO. Os dois mudam o custo da
+obra (a DRE soma o rateio) e o segundo mexe em valor que já passou pelo aval em duas pessoas. Perguntas:
+desconto entra como receita financeira (conta própria, "descontos obtidos") ou reduz o custo da obra? E
+ajustar valor do título para MAIS precisa de novo aval?
+
 ### 20/12/2026 (tarde) — "COMPROVANTES E EXTRATO" DEIXA DE SER TELA E VIRA PARTE DA CONCILIAÇÃO
 
 Ele, ao ver as duas telas: *"Não precisa separar dessa forma. No sidebar de conciliação pode ficar o
