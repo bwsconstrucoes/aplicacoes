@@ -192,7 +192,8 @@ def importar_ofx(s: Session, conteudo: bytes, conta_bancaria_id: int,
                      {"transacoes_no_arquivo": len(lancs), "novas": novos,
                       "ja_existentes": len(lancs) - novos},
                      usuario.id if usuario else None)
-    return {"no_arquivo": len(lancs), "novas": novos, "duplicadas": len(lancs) - novos}
+    return {"no_arquivo": len(lancs), "novas": novos, "duplicadas": len(lancs) - novos,
+            "hashes": [l.hash_linha for l in lancs]}
 
 
 # ---------------------------------------------------------------------------

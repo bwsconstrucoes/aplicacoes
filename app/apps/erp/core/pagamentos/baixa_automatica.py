@@ -310,6 +310,11 @@ def processar_extrato(s: Session, conteudo: bytes, usuario: Usuario, *,
                              f"confira o número dela no cadastro.")}
 
     imp = svc.importar_ofx(s, conteudo, conta.id, usuario)
+    from app.apps.erp.core.pagamentos.conciliacao import explicado_por_linha
+    ids_arq = set(s.scalars(select(Extrato.id).where(
+        Extrato.conta_bancaria_id == conta.id,
+        Extrato.hash_linha.in_(imp.get("hashes") or [""]))).all())
+    antes = set(explicado_por_linha(s, ids_arq)) if ids_arq else set()
     conc = conciliar_automatico(s, conta_bancaria_id=conta.id, usuario=usuario)
     auto = lancar_automaticos(s, conta.id, usuario)
 
@@ -319,8 +324,27 @@ def processar_extrato(s: Session, conteudo: bytes, usuario: Usuario, *,
     sobras = [x for x in conc["sobras"] if x["extrato_id"] not in tirar]
     entradas = _entradas_soltas(s, conta.id, tirar)
 
+    # ⚑ 20/12/2026 — OS NÚMEROS SÃO DO ARQUIVO. O dono viu "novos 256,
+    # conciliados 254, para olhar 194" no extrato de dezembro e não entendeu
+    # — com razão: a conciliação roda na CONTA inteira, então "conciliados"
+    # somava linhas de meses anteriores que só agora acharam par, e "para
+    # olhar" era o acumulado de todos os meses. Agora as duas colunas contam
+    # só as linhas DESTE arquivo; o que a rodada fez a mais na conta vai à parte.
+    explicadas = set(explicado_por_linha(s, ids_arq)) if ids_arq else set()
+    tarifas_arq = {x["extrato_id"] for x in auto["lancados"]} & ids_arq
+    conc_arq = len(explicadas - tarifas_arq)
+    do_arquivo = {"linhas": len(ids_arq), "conciliados": conc_arq,
+                  "tarifas": len(tarifas_arq),
+                  "para_olhar": len(ids_arq) - len(explicadas)}
+    # linhas que ESTA rodada explicou, na conta toda e só no arquivo
+    rodada_conta = (conc["conciliados"] + conc.get("movimentacoes", 0)
+                    + conc.get("agrupados", 0))
+    rodada_arq = len((explicadas - antes) - tarifas_arq)
+
     no_arquivo = contar_transacoes(conteudo)
     return {
+        "do_arquivo": do_arquivo,
+        "de_outros_meses": max(0, rodada_conta - rodada_arq),
         "conta": {"id": conta.id, "descricao": conta.descricao},
         "no_arquivo": no_arquivo, "reconhecidas": imp["no_arquivo"],
         "novas": imp["novas"], "duplicadas": imp["duplicadas"],
@@ -347,5 +371,9 @@ def obras_para_escolher(s: Session, conta_id: Optional[int]) -> list[dict[str, A
     centro de custo das tarifas."""
     obras = list(s.scalars(select(Obra).where(Obra.status != "ENCERRADA")
                            .order_by(Obra.codigo)).all())
+    from app.apps.erp.core.cadastros import obras_financeiro
+    lib = obras_financeiro.liberadas(s)          # só as do financeiro do ERP
+    if lib is not None:
+        obras = [o for o in obras if o.id in lib]
     obras.sort(key=lambda o: (o.conta_bancaria_id != conta_id, o.codigo))
     return [{"id": o.id, "rotulo": f"{o.codigo} — {o.nome}"} for o in obras]

@@ -28,7 +28,22 @@
   </div>
   <div class="campo"><label>Busca no histórico</label><input id="f-busca" placeholder="tarifa, pix, nome…"></div>
   <button class="btn amarelo" id="btn-conciliar" style="width:100%; margin-top:10px">Conciliar automaticamente</button>
-  <a class="btn secundario" href="/erp/importar" style="display:block; text-align:center; margin-top:8px; text-decoration:none">Importar extrato (OFX)</a>
+  {# ⚑ 20/12/2026 — o dono: "o botão de importar extrato OFX tá abrindo a tela
+     de importar. Nada a ver. O que deveria ter é uma área para soltar os
+     extratos pro sistema realizar a conciliação." Na barra lateral, abaixo dos
+     filtros — o lugar que ele escolheu no Análise de SPs. #}
+  {# 20/12/2026 — e no mesmo dia, depois de ver "Comprovantes e extrato" como
+     tela à parte: "Não precisa separar dessa forma. No sidebar de conciliação
+     pode ficar o local de jogar os arquivos. Dentro de conciliação ficam todas
+     as informações pertinentes a essa subárea." Um lugar só para soltar: o
+     arquivo diz o que é (OFX → extrato; PDF ou foto → comprovante). #}
+  <div class="soltar-ofx" id="zona-ofx" tabindex="0">
+    <b>Solte aqui extratos{% if pode.pagar %} e comprovantes{% endif %}</b><br>
+    <small>OFX do banco{% if pode.pagar %}, PDF ou foto do comprovante{% endif %} — vários de uma vez.
+      Também dá para clicar e escolher, ou colar (Ctrl+V). O sistema descobre a conta,
+      {% if pode.pagar %}baixa a SP, {% endif %}concilia e lança as tarifas sozinho.</small>
+    <input type="file" id="arq-ofx" accept=".ofx,.OFX,.txt{% if pode.pagar %},.pdf,.png,.jpg,.jpeg,.webp{% endif %}" multiple hidden>
+  </div>
 {% endblock %}
 
 {% block conteudo %}
@@ -37,9 +52,13 @@
   <button class="btn secundario" id="v-comparativo" data-visao="comparativo">Banco × ERP, lado a lado</button>
 </div>
 <div id="mensagem"></div>
+<div id="res-comp"></div>
+<div id="res-ofx"></div>
 <div id="comparativo" class="oculto"></div>
 <div id="visao-extrato">
 <div class="kpis" id="kpis"></div>
+<div id="duvidas"></div>
+<div id="comp-pendentes"></div>
 <div id="pendencias"></div>
 
 <div class="tabela-wrap">
@@ -57,6 +76,7 @@
     </tr></thead><tbody id="corpo"></tbody></table>
   </div>
   <div class="vazio oculto" id="vazio"></div>
+  <div id="corte" class="oculto" style="padding:10px;text-align:center"></div>
 </div>
 </div>
 
@@ -66,6 +86,12 @@
 {% endblock %}
 
 {% block scripts %}
+<style>
+  .soltar-ofx { border: 2px dashed var(--borda); border-radius: 10px; padding: 16px 10px;
+                text-align: center; cursor: pointer; margin-top: 12px; line-height: 1.5;
+                background: var(--fundo-cartao, #FAFBFD); }
+  .soltar-ofx.sobre { border-color: var(--azul); background: #EEF3FB; }
+</style>
 <script>
 let LINHAS = [], CONTAS = [], TIPOS_MOV = [], OBRAS_MOV = [], SEL = new Set();
 const ESTADOS = {CONCILIADO: "Conciliado", SEM_TITULO: "Sem título",
@@ -82,6 +108,7 @@ const rotuloEstado = e => ESTADOS[e] || e;
 document.querySelectorAll(".filtro-cab").forEach(b =>
   b.addEventListener("click", () => b.closest(".filtro").classList.toggle("aberto")));
 
+let LIMITE = 800, CONTA_CARREGADA = null;
 async function carregar(){
   try {
     if (!CONTAS.length) {
@@ -97,9 +124,18 @@ async function carregar(){
       TIPOS_MOV = m.tipos; OBRAS_MOV = m.obras || [];
     }
     const conta = els("conta").value;
-    const d = await api("/erp/api/conciliacao/extrato" + (conta?`?conta_id=${conta}`:""));
+    if (conta !== CONTA_CARREGADA) { LIMITE = 800; CONTA_CARREGADA = conta; }
+    const d = await api(`/erp/api/conciliacao/extrato?limite=${LIMITE}` + (conta?`&conta_id=${conta}`:""));
     LINHAS = d.linhas;
     desenhar();
+    // a lista não corta mais em silêncio: diz quantas ficaram de fora
+    const fora = (d.total || 0) - LINHAS.length;
+    els("corte").classList.toggle("oculto", fora <= 0);
+    if (fora > 0) {
+      els("corte").innerHTML = `Mostrando as <b>${LINHAS.length}</b> linhas mais recentes de <b>${d.total}</b>.
+        <button class="btn secundario" id="btn-mais">Carregar mais ${Math.min(fora, LIMITE)}</button>`;
+      els("btn-mais").addEventListener("click", () => { LIMITE += 800; carregar(); });
+    }
     avisarNeutrasSoltas();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
@@ -125,7 +161,7 @@ async function avisarNeutrasSoltas(){
     const n = await api("/erp/api/movimentacoes/neutras");
     els("pendencias").innerHTML = n.pendentes.length ? `<div class="cartao">
       <div class="cartao-cab"><h3>Movimentações neutras sem contraparte</h3>
-        <small>entrou e não foi devolvido, ou saiu e não foi ressarcido</small></div>
+        <small>entrada não contabilizada que ainda não saiu, ou saiu e não foi ressarcido</small></div>
       <table><thead><tr><th>Data</th><th>O que foi</th><th class="direita">Valor</th>
         <th>Contraparte</th><th>Aguardando</th><th>Há</th></tr></thead><tbody>
         ${n.pendentes.map(x=>`<tr><td class="dados">${dataBR(x.data)}</td>
@@ -176,10 +212,13 @@ function desenhar(){
     const varias = (d.partes||[]).length > 1 || x.estado === "PARCIAL";
     const vinculo = varias
       ? `${(d.partes||[]).map(p => p.tipo==="PAGAMENTO"
-            ? `${escapar(p.titulo||"")} ${moeda(p.valor)}` : `${rotulo(p.mov_tipo||"")} ${moeda(p.valor)}`).join(" + ")}
+            ? `${p.titulo_id ? `<a href="/erp/titulos?titulo=${p.titulo_id}" data-abrir-titulo="${p.titulo_id}">${escapar(p.titulo||"")}</a>` : escapar(p.titulo||"")}${p.comprovante_anexo_id ? ` <a href="/erp/anexo/${p.comprovante_anexo_id}" data-ver-anexo="${p.comprovante_anexo_id}" data-nome="Comprovante" title="Ver o comprovante">🧾</a>` : ""} ${moeda(p.valor)}` : `${rotulo(p.mov_tipo||"")} ${moeda(p.valor)}`).join(" + ")}
          ${x.estado==="PARCIAL"?`<small style="color:var(--vermelho)">falta ${moeda(Math.abs(d.falta))}</small>`:`<small>${(d.partes||[]).length} lançamentos</small>`}`
       : x.estado === "CONCILIADO"
-      ? `<a href="/erp/titulos">${d.titulo||""}</a><small>${d.credor||""} · ${rotulo(d.metodo||"")}${d.confianca?` ${Math.round(d.confianca*100)}%`:""}</small>`
+      ? `${d.titulo_id ? `<a href="/erp/titulos?titulo=${d.titulo_id}" data-abrir-titulo="${d.titulo_id}" title="Abrir a ficha do título">${d.titulo||""}</a>`
+            + (d.comprovante_anexo_id ? ` <a href="/erp/anexo/${d.comprovante_anexo_id}" data-ver-anexo="${d.comprovante_anexo_id}" data-nome="Comprovante ${escapar(d.titulo||"")}" title="Ver o comprovante">🧾</a>` : "")
+            + (d.anexos ? ` <a href="/erp/titulos?titulo=${d.titulo_id}" data-abrir-titulo="${d.titulo_id}" title="${d.anexos} anexo(s) — abrir a ficha">📎${d.anexos > 1 ? d.anexos : ""}</a>` : "")
+          : (d.titulo||"")}<small>${d.credor||""} · ${rotulo(d.metodo||"")}${d.confianca?` ${Math.round(d.confianca*100)}%`:""}</small>`
       : x.estado === "MOVIMENTACAO"
         ? `${rotulo(d.tipo||"")}<small>${d.descricao||""}</small>`
         : `<small>${d.sugestao||""}</small>`;
@@ -193,10 +232,14 @@ function desenhar(){
       <td><span class="selo ${selo}">${rotuloEstado(x.estado)}</span></td>
       <td class="desc">${vinculo}</td>
       <td>${x.estado==="SEM_TITULO" || x.estado==="PARCIAL"
-        ? `<button class="btn secundario" data-resolver="${x.extrato_id}">Resolver</button>` : ""}</td>
+        ? `<button class="btn secundario" data-resolver="${x.extrato_id}">Resolver</button>` : ""}
+        ${(d.partes||[]).some(p => p.tipo==="PAGAMENTO")
+        ? `<button class="btn secundario" data-desfazer="${x.extrato_id}" title="Soltar o pagamento desta linha">Desfazer</button>` : ""}</td>
     </tr>`; }).join("");
   document.querySelectorAll("[data-resolver]").forEach(b =>
     b.addEventListener("click", () => resolver(+b.dataset.resolver)));
+  document.querySelectorAll("[data-desfazer]").forEach(b =>
+    b.addEventListener("click", () => desfazerLinha(+b.dataset.desfazer)));
   document.querySelectorAll("[data-sel]").forEach(cb => cb.addEventListener("change", ev => {
     const id = +ev.target.dataset.sel;
     ev.target.checked ? SEL.add(id) : SEL.delete(id);
@@ -207,10 +250,39 @@ function desenhar(){
   els("resumo").innerHTML = `<b>${l.length}</b> lançamento(s) · <b>${moeda(l.reduce((a,x)=>a+x.valor,0))}</b>`;
 }
 
+// Desfazer conciliação (20/12/2026): a função existia, a tela não tinha botão.
+// Solta o pagamento da linha; o pagamento continua registrado e a linha volta
+// a pedir resolução.
+async function desfazerLinha(extratoId){
+  const linha = LINHAS.find(l => l.extrato_id === extratoId);
+  const pgs = (linha.detalhe.partes||[]).filter(p => p.tipo === "PAGAMENTO");
+  const campos = [];
+  if (pgs.length > 1) campos.push({nome: "qual", rotulo: "Soltar qual?", tipo: "select", obrigatorio: true,
+    opcoes: [{valor: "todos", rotulo: `Todos os ${pgs.length}`}].concat(pgs.map(p => ({valor: p.conciliacao_id,
+      rotulo: `${p.titulo||""} · ${p.credor||""} · ${moeda(p.valor)}`})))});
+  campos.push({nome: "motivo", rotulo: "Motivo", obrigatorio: true});
+  const r = await perguntar({titulo: `Desfazer a conciliação de ${dataBR(linha.data)} · ${moeda(linha.valor)}`,
+    aviso: pgs.length === 1 ? `Solta ${pgs[0].titulo||"o pagamento"} desta linha. O pagamento continua registrado.`
+      : "O pagamento continua registrado; só deixa de estar casado com esta linha.",
+    campos, textoOk: "Desfazer"});
+  if (!r) return;
+  const ids = pgs.length === 1 || r.qual === "todos" ? pgs.map(p => p.conciliacao_id) : [+r.qual];
+  try {
+    for (const id of ids) await api(`/erp/api/conciliacao/${id}/desfazer`, JSONP({motivo: r.motivo}));
+    aviso("mensagem", ids.length > 1 ? `${ids.length} conciliações desfeitas.` : "Conciliação desfeita.", "ok");
+    carregar();
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
 async function resolver(extratoId){
   const linha = LINHAS.find(l=>l.extrato_id===extratoId);
   let candidatos = [];
   try { candidatos = (await api(`/erp/api/conciliacao/candidatos/${extratoId}`)).candidatos; } catch(e){}
+  // ⚑ 20/12/2026 — entrada que parece devolução procura a saída que ela desfaz
+  let origens = [];
+  if (linha.valor > 0 && (linha.detalhe.partes||[]).length === 0) {
+    try { origens = (await api(`/erp/api/conciliacao/${extratoId}/origem-devolucao`)).origens; } catch(e){}
+  }
   const falta = linha.detalhe.falta != null ? linha.detalhe.falta : linha.valor;
   const alvo = Math.abs(falta);
   els("dlg-titulo").textContent = `${dataBR(linha.data)} · ${moeda(linha.valor)}` +
@@ -218,6 +290,22 @@ async function resolver(extratoId){
   els("dlg-corpo").innerHTML = `<div id="dlg-msg"></div>
     <div class="cartao-dica">${linha.historico}${linha.nome?` · ${linha.nome}`:""} · conta ${linha.conta}</div>
     ${linha.detalhe.sugestao?`<div class="aviso info">${linha.detalhe.sugestao}</div>`:""}
+
+    ${origens.length ? `<h4>Isto é a volta de um pagamento?</h4>
+    <div class="cartao-dica">Saídas desta conta que esta entrada pode estar devolvendo — o banco
+      repete o CPF/CNPJ na saída e na volta. Escolha a certa: se ela pagou um título, a devolução
+      entra no título (o valor sai do custo da obra e vai para <b>Pagamentos devolvidos</b>, fora da DRE);
+      se não tinha título, as duas linhas viram um par que se anula.</div>
+    <table><thead><tr><th>Saída</th><th class="direita">Valor</th><th>Histórico</th><th>O que ela é</th><th></th></tr></thead><tbody>
+    ${origens.map((o,k) => `<tr><td class="dados">${dataBR(o.data)}</td>
+      <td class="direita dados">${moeda(o.valor)}${o.mesmo_valor?` <small style="color:var(--verde)">mesmo valor</small>`:""}</td>
+      <td>${escapar(o.historico)}${o.mesmo_documento?` <small style="color:var(--verde)">mesmo CPF/CNPJ</small>`:""}</td>
+      <td>${o.titulos.length ? o.titulos.map(t => `<a href="/erp/titulos?titulo=${t.titulo_id}" data-abrir-titulo="${t.titulo_id}">${escapar(t.numero_sp||"")}</a> ${escapar(t.credor||"")}`).join("<br>")
+          : o.situacao === "MOVIMENTACAO" ? "movimentação" : "sem título"}</td>
+      <td>${o.titulos.length === 1 ? `<button class="btn" data-dev-tit="${k}">Devolução no título</button>`
+          : o.situacao === "SEM_TITULO" && o.mesmo_valor ? `<button class="btn" data-dev-par="${k}">Par que se anula</button>`
+          : `<small>resolva pela própria saída</small>`}</td></tr>`).join("")}
+    </tbody></table>` : ""}
 
     ${(linha.detalhe.partes||[]).length ? `<div class="cartao-dica"><b>Já explicado:</b>
       ${linha.detalhe.partes.map(p => p.tipo==="PAGAMENTO" ? `${escapar(p.titulo||"")} (${moeda(p.valor)})`
@@ -258,8 +346,9 @@ async function resolver(extratoId){
       <button class="btn" id="dv-ok">Gravar a divisão</button></div>
 
     <h4>${falta < 0 ? "4" : "3"} · Registrar como uma movimentação só (não é despesa)</h4>
-    <div class="cartao-dica">Para dinheiro que <b>entrou ou saiu por engano</b> e foi
-      devolvido/ressarcido, escolha um dos tipos de <b>movimentação neutra</b>: o par se
+    <div class="cartao-dica">Para dinheiro que <b>entra e depois sai em outro lançamento</b>
+      (entrada/saída não contabilizada, sem obra) ou que saiu pela conta errada e foi
+      ressarcido, escolha um dos tipos de <b>movimentação neutra</b>: o par se
       anula e não aparece em relatório nenhum.</div>
     <div class="form-grade">
       <div class="campo"><label>Tipo</label><select id="m-tipo">
@@ -272,7 +361,7 @@ async function resolver(extratoId){
       <div class="campo" id="m-obra-campo"><label>Centro de custo (obra ou sede) *</label>
         <select id="m-obra">${opcoesCentroDeCusto()}</select></div>
       <div class="campo" style="grid-column:span 2"><label>Motivo (obrigatório nas neutras)</label>
-        <input id="m-motivo" placeholder="ex.: parceiro depositou na conta errada; será devolvido"></div>
+        <input id="m-motivo" placeholder="ex.: recurso de terceiro; sai depois para o destino dele"></div>
       <div class="campo"><label>Contraparte</label>
         <input id="m-contra" placeholder="empresa/parceiro envolvido"></div>
       <div class="campo"><label>Anula qual movimentação?</label>
@@ -314,6 +403,35 @@ async function resolver(extratoId){
       els("dlg").close(); aviso("mensagem","Lançamento conciliado.","ok"); carregar();
     } catch(e){ aviso("dlg-msg", e.message, "erro"); }
   });
+  document.querySelectorAll("[data-dev-tit]").forEach(b => b.addEventListener("click", async () => {
+    const o = origens[+b.dataset.devTit], t = o.titulos[0];
+    if (t.do_omie) { aviso("dlg-msg", `${t.numero_sp} vem da sincronia com o OMIE: registre a devolução lá
+      (categoria Pagamento Estornado) e ela chega aqui na próxima rodada.`, "erro"); return; }
+    const r = await perguntar({titulo: `Devolução de ${t.numero_sp} · ${moeda(linha.valor)}`,
+      aviso: `O valor devolvido sai do custo de ${t.numero_sp} e vai para Pagamentos devolvidos (fora da DRE). ` +
+        `A entrada fica ligada a esta linha do banco.`,
+      campos: [{nome: "motivo", rotulo: "O que aconteceu", obrigatorio: true,
+                valor: "Devolução do banco (Pix devolvido)"}], textoOk: "Registrar devolução"});
+    if (!r) return;
+    try {
+      await api(`/erp/api/titulos/${t.titulo_id}/pagamento-devolvido`, JSONP({valor: linha.valor,
+        data: linha.data, conta_bancaria_id: linha.conta_id, motivo: r.motivo, extrato_id: extratoId}));
+      els("dlg").close(); aviso("mensagem", `Devolução registrada em ${t.numero_sp}.`, "ok"); carregar();
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  }));
+  document.querySelectorAll("[data-dev-par]").forEach(b => b.addEventListener("click", async () => {
+    const o = origens[+b.dataset.devPar];
+    const r = await perguntar({titulo: `Par que se anula · ${moeda(linha.valor)}`,
+      aviso: `A saída de ${dataBR(o.data)} e esta entrada se anulam e não entram em relatório nenhum.`,
+      campos: [{nome: "motivo", rotulo: "O que aconteceu", obrigatorio: true,
+                valor: "Pix devolvido pelo banco"}], textoOk: "Marcar o par"});
+    if (!r) return;
+    try {
+      await api("/erp/api/conciliacao/par-neutro", JSONP({extrato_entrada_id: extratoId,
+        extrato_saida_id: o.extrato_id, motivo: r.motivo, contraparte: linha.nome || ""}));
+      els("dlg").close(); aviso("mensagem", "Par marcado: as duas linhas se anulam.", "ok"); carregar();
+    } catch(e){ aviso("dlg-msg", e.message, "erro"); }
+  }));
   if (falta < 0) ligarAgrupado(extratoId, alvo);
   ligarDivisao(extratoId, falta);
   ligarCentroDeCusto("m");
@@ -362,7 +480,7 @@ els("btn-par").addEventListener("click", () => {
          (diferença de ${moeda(Math.abs(entrada.valor + saida.valor))}).</div>` : ""}
     <div class="form-grade" style="margin-top:12px">
       <div class="campo"><label>O que aconteceu</label><select id="p-tipo">
-        <option value="RECEBIMENTO_INDEVIDO">Recebemos por engano e devolvemos (conta 9.1.02)</option>
+        <option value="RECEBIMENTO_INDEVIDO">Entrada não contabilizada: entrou e saiu depois (conta 9.1.02)</option>
         <option value="RESSARCIMENTO">Pagamos pela conta errada e fomos ressarcidos (conta 9.1.03)</option>
       </select></div>
       <div class="campo"><label>Contraparte</label>
@@ -581,6 +699,80 @@ els("btn-mov").addEventListener("click", () => {
   els("dlg").showModal();
 });
 
+// As dúvidas têm lugar PRÓPRIO (20/12/2026): dividiam o "pendencias" com o
+// aviso das neutras, que é redesenhado a cada carregar() — e apagava as
+// dúvidas um instante depois de aparecerem.
+// ⚑ 20/12/2026 — A DÚVIDA VIRA LISTA DE PARES. Pedido do dono ao ver 7 SPs
+// contra 7 linhas do mesmo valor: "os 7 casam com os 7, eu tenho só que
+// correlacionar". Cada linha do banco ganha a SP sugerida já escolhida (pelo
+// nome e pela data), com valor e data dos dois lados e o título clicável
+// para abrir a ficha. A pessoa confere, troca o que estiver errado e concilia
+// tudo de uma vez. A soma de vários (grupo) continua indo para o Resolver.
+function desenharAmbiguos(ambiguos){
+  const r = {ambiguos: ambiguos || []};
+  const linkSP = p => `<a href="/erp/titulos?titulo=${p.titulo_id}" data-abrir-titulo="${p.titulo_id}">${escapar(p.titulo||"")}</a>`;
+  const rotuloPg = p => `${p.titulo||""} · ${p.credor||""} · baixa ${dataBR(p.data)} · ${moeda(p.valor||0)}`;
+  els("duvidas").innerHTML = r.ambiguos.length ? `<div class="cartao">
+    <div class="cartao-cab"><h3>Precisa da sua decisão</h3>
+      <small>cada linha do banco já vem com a SP sugerida — confira, troque se precisar, e concilie</small></div>` +
+    r.ambiguos.map((a,i)=> a.grupo ? `<div class="critica CRITICA" style="margin-bottom:10px">
+      <b>${moeda(a.valor)}</b> — ${a.motivo}
+      <div style="margin-top:6px">${a.extratos.map(e=>`${dataBR(e.data)} · ${moeda(e.valor||0)} · ${escapar(e.historico||"")}`).join("<br>")}</div>
+      <div style="margin-top:6px"><small>Candidatos: ${a.pagamentos.map(p=>`${linkSP(p)} ${escapar(p.credor||"")} ${moeda(p.valor||0)} (${dataBR(p.data)})`).join(" · ")}</small></div>
+      <button class="btn" style="margin-top:8px" data-resolver-amb="${a.extratos[0].extrato_id}">Resolver esta linha (marcar os que somam)</button>
+    </div>` : `<div class="critica CRITICA" style="margin-bottom:10px" data-amb="${i}">
+      <b>${moeda(a.valor)}</b> — ${a.extratos.length} linha(s) do banco × ${a.pagamentos.length} SP(s) do mesmo valor
+      <table style="margin-top:8px"><thead><tr><th></th><th>Linha do banco</th><th>SP que ela pagou</th><th></th></tr></thead><tbody>
+      ${a.extratos.map(e => {
+        const sug = (a.sugestao||{})[String(e.extrato_id)] ?? (a.pagamentos.length===1 && a.extratos.length===1 ? a.pagamentos[0].pagamento_id : null);
+        return `<tr data-ex="${e.extrato_id}">
+          <td><input type="checkbox" data-marca ${sug!=null?"checked":""}></td>
+          <td>${dataBR(e.data)} · <b>${moeda(Math.abs(e.valor||a.valor))}</b><small>${escapar(e.historico||"")}</small></td>
+          <td><select data-sp data-sem-busca><option value="">— nenhuma —</option>${a.pagamentos.map(p =>
+            `<option value="${p.pagamento_id}" data-titulo="${p.titulo_id}" ${p.pagamento_id===sug?"selected":""}>${escapar(rotuloPg(p))}</option>`).join("")}</select></td>
+          <td><a data-abrir href="#" title="Abrir a ficha do título (anexos, comprovante)">abrir título</a></td></tr>`;}).join("")}
+      </tbody></table>
+      <small>SPs deste valor: ${a.pagamentos.map(p => `${linkSP(p)} (${escapar(p.credor||"")})`).join(" · ")}</small>
+      <div><button class="btn" style="margin-top:8px" data-pares="${i}">Conciliar os pares marcados</button></div>
+    </div>`).join("") + `</div>` : "";
+
+  document.querySelectorAll("[data-resolver-amb]").forEach(b2 => b2.addEventListener("click", async () => {
+    const id = +b2.dataset.resolverAmb;
+    if (!LINHAS.find(l => l.extrato_id === id)) await carregar();
+    if (LINHAS.find(l => l.extrato_id === id)) resolver(id);
+  }));
+  document.querySelectorAll("[data-amb] tr[data-ex]").forEach(tr => {
+    const sel = tr.querySelector("[data-sp]"), marca = tr.querySelector("[data-marca]");
+    sel.addEventListener("change", () => { marca.checked = !!sel.value; });
+    tr.querySelector("[data-abrir]").addEventListener("click", ev => {
+      ev.preventDefault();
+      const op = sel.selectedOptions[0];
+      if (!op || !op.dataset.titulo) { aviso("mensagem","Escolha a SP da linha primeiro.","erro"); return; }
+      abrirTituloNaJanela(op.dataset.titulo);
+    });
+  });
+  document.querySelectorAll("[data-pares]").forEach(b2 => b2.addEventListener("click", async () => {
+    const bloco = document.querySelector(`[data-amb="${b2.dataset.pares}"]`);
+    const pares = [...bloco.querySelectorAll("tr[data-ex]")]
+      .filter(tr => tr.querySelector("[data-marca]").checked && tr.querySelector("[data-sp]").value)
+      .map(tr => ({extrato_id: +tr.dataset.ex, pagamento_id: +tr.querySelector("[data-sp]").value}));
+    if (!pares.length) { aviso("mensagem","Marque ao menos uma linha com a SP escolhida.","erro"); return; }
+    const sps = pares.map(p => p.pagamento_id);
+    if (new Set(sps).size !== sps.length) {
+      aviso("mensagem","A mesma SP foi escolhida para duas linhas — uma SP paga uma linha só.","erro"); return; }
+    b2.disabled = true; b2.textContent = "Conciliando…";
+    let ok = 0; const erros = [];
+    for (const p of pares) {
+      try { await api("/erp/api/conciliacao/manual", {method:"POST",
+              headers:{"Content-Type":"application/json"}, body: JSON.stringify(p)}); ok++; }
+      catch(e){ erros.push(e.message); }
+    }
+    aviso("mensagem", `${ok} par(es) conciliado(s)` + (erros.length ? ` · ${erros.length} com erro: ${erros[0]}` : ""),
+          erros.length ? "erro" : "ok");
+    els("btn-conciliar").click();
+  }));
+}
+
 els("btn-conciliar").addEventListener("click", async () => {
   const b = els("btn-conciliar"); b.disabled = true; b.textContent = "Conciliando…";
   try {
@@ -588,31 +780,7 @@ els("btn-conciliar").addEventListener("click", async () => {
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({conta_id: els("conta").value ? +els("conta").value : null})});
     const r = d.relatorio;
-    els("pendencias").innerHTML = r.ambiguos.length ? `<div class="cartao">
-      <div class="cartao-cab"><h3>Precisa da sua decisão</h3>
-        <small>mesmo valor e data, credores diferentes</small></div>` +
-      r.ambiguos.map((a,i)=>`<div class="critica CRITICA" style="margin-bottom:10px">
-        <b>${moeda(a.valor)}</b> — ${a.motivo}
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px">
-          <div><div class="kpi-rotulo">Pagamentos</div>
-            ${a.pagamentos.map(p=>`<label class="opcao"><input type="radio" name="ap${i}" value="${p.pagamento_id}">
-              <span class="rotulo">${p.titulo} · ${p.credor}</span></label>`).join("")}</div>
-          <div><div class="kpi-rotulo">Extrato</div>
-            ${a.extratos.map(e=>`<label class="opcao"><input type="radio" name="ae${i}" value="${e.extrato_id}">
-              <span class="rotulo">${dataBR(e.data)} · ${e.historico}</span></label>`).join("")}</div>
-        </div>
-        <button class="btn" style="margin-top:8px" data-par="${i}">Conciliar par</button>
-      </div>`).join("") + `</div>` : "";
-    document.querySelectorAll("[data-par]").forEach(b2 => b2.addEventListener("click", async () => {
-      const i = b2.dataset.par;
-      const pg = document.querySelector(`[name="ap${i}"]:checked`);
-      const ex = document.querySelector(`[name="ae${i}"]:checked`);
-      if (!pg || !ex) { aviso("mensagem","Escolha um de cada lado.","erro"); return; }
-      await api("/erp/api/conciliacao/manual", {method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({pagamento_id:+pg.value, extrato_id:+ex.value})});
-      aviso("mensagem","Par conciliado.","ok"); els("btn-conciliar").click();
-    }));
+    desenharAmbiguos(r.ambiguos);
     aviso("mensagem", `${r.conciliados} conciliado(s) automaticamente` +
       (r.movimentacoes?` · ${r.movimentacoes} movimentação(ões) ligada(s)`:"") +
       (r.agrupados?` · ${r.agrupados} linha(s) que pagaram vários títulos`:"") +
@@ -724,7 +892,7 @@ function tabelaLado(itens, lado){
     <th class="direita">Valor</th><th></th></tr></thead><tbody>
     ${itens.map(x=>`<tr><td class="dados">${dataBR(x.data)}</td>
       <td class="desc">${lado==="banco" ? escapar(x.historico)+(x.nome?`<small>${escapar(x.nome)}</small>`:"")
-        : (x.tipo==="PAGAMENTO" ? `${x.titulo_id?`<a href="/erp/titulos?titulo=${x.titulo_id}">${escapar(x.referencia||"")}</a>`:escapar(x.referencia||"")}`
+        : (x.tipo==="PAGAMENTO" ? `${x.titulo_id?`<a href="/erp/titulos?titulo=${x.titulo_id}" data-abrir-titulo="${x.titulo_id}">${escapar(x.referencia||"")}</a>`:escapar(x.referencia||"")}`
           : rotulo(x.referencia||"")) + `<small>${escapar(x.nome||"")}${x.descricao?" · "+escapar(x.descricao.slice(0,80)):""}</small>`}</td>
       <td class="direita dados" style="${x.valor>0?"color:var(--verde)":""}">${numero(x.valor)}</td>
       <td><span class="selo ${selo[x.situacao][0]}">${selo[x.situacao][1]}</span>
@@ -779,6 +947,200 @@ function definirSaldoInicial(ini){
   });
   els("dlg").showModal();
 }
+
+// ⚑ 20/12/2026 — SOLTAR O EXTRATO AQUI MESMO. Usa a mesma porta da tela de
+// comprovantes (/erp/api/baixas/extrato): importa, concilia e lança tarifas,
+// IOF e rendimentos. Vários arquivos vão um atrás do outro.
+async function enviarOfx(itens){
+  const feitos = [];
+  for (let i = 0; i < itens.length; i++) {
+    const it = itens[i];
+    els("res-ofx").innerHTML = `<div class="cartao-dica">Lendo ${itens.length > 1 ? `${i+1} de ${itens.length}: ` : ""}${escapar(it.nome)}…</div>`;
+    let d;
+    try { d = await mandarOfx(it); }
+    catch(e){ feitos.push({nome: it.nome, erro: e.message}); continue; }
+    if (d && d.precisa_conta) {
+      const r = await perguntar({titulo: `De qual conta é ${it.nome}?`, campos: [
+        {nome: "conta", rotulo: d.mensagem, tipo: "select", obrigatorio: true,
+         opcoes: d.contas.map(c => ({valor: c.id, rotulo: c.descricao}))}], textoOk: "Importar"});
+      if (!r) { feitos.push({nome: it.nome, erro: "conta não escolhida — nada importado"}); continue; }
+      try { d = await mandarOfx({...it, conta_id: r.conta}); }
+      catch(e){ feitos.push({nome: it.nome, erro: e.message}); continue; }
+    }
+    feitos.push({nome: it.nome, d});
+  }
+  desenharImportados(feitos);
+  // a lista passa a mostrar a conta do (último) extrato
+  const ult = feitos.filter(f => f.d && f.d.conta).pop();
+  if (ult && els("conta").value != ult.d.conta.id) els("conta").value = ult.d.conta.id;
+  await carregar();
+  if (VISAO === "comparativo") carregarComparativo();
+}
+async function mandarOfx(it){
+  const f = new FormData();
+  if (it.arquivo) f.append("arquivo", it.arquivo); else f.append("texto", it.texto);
+  if (it.conta_id) f.append("conta_id", it.conta_id);
+  return api("/erp/api/baixas/extrato", {method: "POST", body: f});
+}
+function desenharImportados(feitos){
+  const ok = feitos.filter(f => f.d);
+  const amb = ok.flatMap(f => f.d.ambiguos || []);
+  const semCentro = ok.flatMap(f => (f.d.tarifas.sem_centro || []).map(x => ({...x, conta_id: f.d.conta.id, obras: f.d.obras || []})));
+  els("res-ofx").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Extrato importado</h3>
+    <button class="topo-btn" style="margin-left:auto" onclick="els('res-ofx').innerHTML=''">Fechar</button></div>
+    <table><thead><tr><th>Arquivo</th><th>Conta</th><th class="direita">Novos</th>
+      <th class="direita">Já tinha</th><th class="direita">Conciliados</th>
+      <th class="direita">Tarifas lançadas</th><th class="direita">Para olhar</th></tr></thead><tbody>
+    ${feitos.map(f => f.erro ? `<tr><td>${escapar(f.nome)}</td><td colspan="6" style="color:var(--vermelho)">${escapar(f.erro)}</td></tr>`
+      : `<tr><td>${escapar(f.nome)}${f.d.no_arquivo && f.d.reconhecidas < f.d.no_arquivo
+            ? `<small style="color:var(--vermelho)">o arquivo tem ${f.d.no_arquivo} lançamentos; só ${f.d.reconhecidas} reconhecidos</small>` : ""}</td>
+        <td>${escapar(f.d.conta.descricao)}</td>
+        <td class="direita dados">${f.d.novas}</td><td class="direita dados">${f.d.duplicadas}</td>
+        <td class="direita dados">${f.d.do_arquivo ? f.d.do_arquivo.conciliados : f.d.conciliados}${f.d.de_outros_meses
+            ? `<small title="A conciliação roda na conta inteira: linhas de extratos anteriores que só agora acharam o título">+${f.d.de_outros_meses} de outros meses</small>` : ""}</td>
+        <td class="direita dados">${f.d.do_arquivo ? f.d.do_arquivo.tarifas : f.d.tarifas.lancados.length}</td>
+        <td class="direita dados">${f.d.do_arquivo ? f.d.do_arquivo.para_olhar
+            : f.d.ambiguos.length + f.d.sobras.length + f.d.entradas.length + f.d.tarifas.sem_centro.length}</td></tr>`).join("")}
+    </tbody></table>
+    ${semCentro.length ? `<div class="critica CRITICA" style="margin-top:10px">${semCentro.length} tarifa(s)
+      esperando o centro de custo: <select id="ofx-obra">${(semCentro[0].obras||[]).map(o => `<option value="${o.id}">${escapar(o.rotulo)}</option>`).join("")}</select>
+      <button class="btn" id="ofx-tarifas">Lançar nesta obra</button></div>` : ""}
+    <div class="cartao-dica">Os números são <b>de cada arquivo</b>: novos + já tinha = linhas do arquivo,
+      e conciliados + tarifas + para olhar também. O que ficou para olhar aparece na lista abaixo como
+      <b>Sem título</b> (ou <b>Parcial</b>) — use <b>Resolver</b> em cada linha.${amb.length ? " As dúvidas (mesmo valor, credores diferentes) estão logo abaixo." : ""}</div>
+  </div>`;
+  desenharAmbiguos(amb);
+  const b = els("ofx-tarifas");
+  if (b) b.addEventListener("click", async () => {
+    try {
+      const contas = [...new Set(semCentro.map(x => x.conta_id))];
+      let n = 0;
+      for (const c of contas) {
+        const r = await api("/erp/api/baixas/tarifas", {method: "POST", body: JSON.stringify({
+          conta_id: c, obra_id: +els("ofx-obra").value,
+          extrato_ids: semCentro.filter(x => x.conta_id === c).map(x => x.extrato_id)})});
+        n += r.lancados.length;
+      }
+      aviso("mensagem", `${n} tarifa(s) lançada(s).`, "ok");
+      b.closest(".critica").remove(); carregar();
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  });
+}
+(() => {
+  const z = els("zona-ofx"), inp = els("arq-ofx");
+  // O arquivo diz o que é: OFX vai para o extrato; PDF e foto, para comprovante.
+  const receber = async arqs => {
+    const ofx = arqs.filter(a => /\.(ofx|txt)$/i.test(a.name));
+    const comp = PODE_PAGAR ? arqs.filter(a => /\.(pdf|png|jpe?g|webp)$/i.test(a.name) || /^image\//.test(a.type)) : [];
+    if (!ofx.length && !comp.length) {
+      aviso("mensagem", PODE_PAGAR ? "Solte extrato OFX, PDF ou foto de comprovante." : "Nenhum arquivo .OFX no que foi solto.", "erro");
+      return;
+    }
+    // comprovante primeiro: a baixa entra, e o extrato que vem junto já concilia com ela
+    if (comp.length) await enviarComprovantes(comp);
+    if (ofx.length) await enviarOfx(ofx.map(a => ({arquivo: a, nome: a.name})));
+  };
+  z.addEventListener("click", () => inp.click());
+  inp.addEventListener("change", () => { if (inp.files.length) receber([...inp.files]); inp.value = ""; });
+  z.addEventListener("dragover", ev => { ev.preventDefault(); z.classList.add("sobre"); });
+  z.addEventListener("dragleave", () => z.classList.remove("sobre"));
+  z.addEventListener("drop", ev => { ev.preventDefault(); z.classList.remove("sobre");
+    if (ev.dataTransfer.files.length) receber([...ev.dataTransfer.files]); });
+  // soltar em qualquer lugar da tela também vale
+  document.addEventListener("dragover", ev => { if ([...(ev.dataTransfer?.types||[])].includes("Files")) ev.preventDefault(); });
+  document.addEventListener("drop", ev => { if (ev.target.closest && ev.target.closest("#zona-ofx")) return;
+    if (ev.dataTransfer?.files?.length) { ev.preventDefault(); receber([...ev.dataTransfer.files]); } });
+  document.addEventListener("paste", ev => {
+    if (ev.target.closest && ev.target.closest("input, textarea, select")) return;
+    const texto = ev.clipboardData?.getData("text") || "";
+    const arquivos = [...(ev.clipboardData?.files || [])];
+    if (/<OFX/i.test(texto)) { ev.preventDefault(); enviarOfx([{texto, nome: "extrato colado"}]); }
+    else if (arquivos.length && PODE_PAGAR) { ev.preventDefault(); enviarComprovantes(arquivos); }
+  });
+})();
+
+// ---------------------------------------------------------------- comprovantes
+// Vieram da antiga tela "Comprovantes e extrato" (20/12/2026). A conta é a
+// escrita no comprovante; sem ela, a do grupo do lote; sem ela, a da obra.
+const PODE_PAGAR = {{ 'true' if pode.pagar else 'false' }};
+const SITU = {
+  BAIXADO: ["pago", "Baixado"], CONFIRMAR: ["aguardando", "Confirmar"],
+  SEM_TITULO: ["bloqueado", "Sem SP"], DUPLICADO: ["outro", "Já lido"],
+  ILEGIVEL: ["bloqueado", "Ilegível"], MOVIMENTACAO: ["outro", "Não é SP"],
+  RECUSADO: ["bloqueado", "Não efetivado"],
+};
+const rotuloSitu = k => (SITU[k] || ["", k])[1].toLowerCase();
+const seloSitu = x => { const [c, r] = SITU[x] || ["outro", x]; return `<span class="selo ${c}">${r}</span>`; };
+
+async function enviarComprovantes(arquivos){
+  const f = new FormData();
+  arquivos.forEach(a => f.append("arquivos", a, a.name || "print.png"));
+  els("res-comp").innerHTML = `<div class="cartao-dica">Lendo ${arquivos.length} comprovante(s)…</div>`;
+  try {
+    const d = await api("/erp/api/baixas/comprovantes", {method: "POST", body: f});
+    const partes = Object.entries(d.resumo || {}).map(([k, q]) => q + " " + rotuloSitu(k));
+    els("res-comp").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Comprovantes lidos</h3>
+      <small>${partes.join(" · ")} — ${d.leituras.sem_ia} pelo texto do banco, ${d.leituras.ia} pela IA</small>
+      <button class="topo-btn" style="margin-left:auto" onclick="els('res-comp').innerHTML=''">Fechar</button></div>
+      <div class="tabela-rolagem"><table><thead><tr>
+        <th>Arquivo</th><th>Situação</th><th>SP</th><th>Favorecido</th><th class="direita">Valor</th>
+        <th>Data</th><th>Conta</th><th>O que aconteceu</th></tr></thead><tbody>
+      ${d.resultados.map(x => { const l = x.leitura || {}, b = x.baixa || {};
+        return `<tr><td>${escapar(x.arquivo || "")}</td><td>${seloSitu(x.situacao)}</td>
+          <td>${escapar(b.numero_sp || (x.anterior || {}).numero_sp || "")}</td>
+          <td>${escapar(l.favorecido || "")}</td><td class="direita">${l.valor != null ? moeda(l.valor) : ""}</td>
+          <td>${dataBR(l.data)}</td><td>${escapar(b.conta || "")}</td><td class="desc">${escapar(x.mensagem || "")}</td></tr>`;
+      }).join("")}</tbody></table></div></div>`;
+    desenharCompPendentes(d.pendentes);
+    if ((d.resumo || {}).BAIXADO) await carregar();
+  } catch (e) { els("res-comp").innerHTML = ""; aviso("mensagem", e.message, "erro"); }
+}
+
+function desenharCompPendentes(lista){
+  const P = lista || [];
+  if (!P.length) { els("comp-pendentes").innerHTML = ""; return; }
+  els("comp-pendentes").innerHTML = `<div class="cartao"><div class="cartao-cab">
+    <h3>Comprovantes para confirmar (${P.length})</h3>
+    <small>lidos, mas o sistema não baixou sozinho — escolha a SP ou descarte</small></div>
+    <div class="tabela-rolagem"><table><thead><tr>
+    <th>Arquivo</th><th>Favorecido</th><th class="direita">Valor</th><th>Data</th><th>SPs que combinam</th><th></th>
+    </tr></thead><tbody>${P.map(p => `<tr>
+      <td>${escapar(p.arquivo || "")}<small>${escapar(p.mensagem || "")}</small></td>
+      <td>${escapar(p.favorecido || "")}</td><td class="direita">${p.valor != null ? moeda(p.valor) : ""}</td>
+      <td>${dataBR(p.data)}</td>
+      <td class="desc">${p.candidatas.length ? p.candidatas.map(c => `<div style="margin:3px 0">
+          <button class="btn" data-cbaixar="${p.leitura_id}" data-parcela="${c.parcela_id}">Baixar ${escapar(c.numero_sp)}</button>
+          ${escapar(c.credor)} · ${moeda(c.valor)} · vence ${dataBR(c.vencimento)}
+          <small>(${escapar(c.motivos.join(", "))})</small></div>`).join("")
+        : `<small>nenhuma SP em aberto com este valor</small>`}
+        <button class="btn secundario" data-csp="${p.leitura_id}">Outra SP…</button></td>
+      <td><button class="btn perigo" data-cdescartar="${p.leitura_id}">Descartar</button></td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  const C = els("comp-pendentes");
+  C.querySelectorAll("[data-cbaixar]").forEach(b => b.addEventListener("click", () =>
+    confirmarComp({leitura_id: +b.dataset.cbaixar, parcela_id: +b.dataset.parcela})));
+  C.querySelectorAll("[data-csp]").forEach(b => b.addEventListener("click", async () => {
+    const r = await perguntar({titulo: "Baixar em outra SP", campos: [
+      {nome: "sp", rotulo: "Número da SP", obrigatorio: true}], textoOk: "Baixar"});
+    if (r) confirmarComp({leitura_id: +b.dataset.csp, numero_sp: r.sp});
+  }));
+  C.querySelectorAll("[data-cdescartar]").forEach(b => b.addEventListener("click", async () => {
+    const r = await perguntar({titulo: "Descartar comprovante", campos: [
+      {nome: "motivo", rotulo: "Por que não vai ser baixado?", tipo: "textarea", obrigatorio: true}],
+      textoOk: "Descartar", aviso: "O registro fica — e o mesmo arquivo continua sem poder ser lido de novo."});
+    if (r) confirmarComp({leitura_id: +b.dataset.cdescartar, descartar: true, motivo: r.motivo});
+  }));
+}
+
+async function confirmarComp(corpo){
+  try {
+    const d = await api("/erp/api/baixas/comprovantes/confirmar", JSONP(corpo));
+    if (d.baixa) aviso("mensagem", `${escapar(d.baixa.numero_sp)} baixado (${moeda(d.baixa.valor)}, ${escapar(d.baixa.conta)}) e comprovante anexado.${d.baixa.aviso_juros ? " " + escapar(d.baixa.aviso_juros) : ""}`, "ok");
+    desenharCompPendentes(d.pendentes);
+    if (d.baixa) carregar();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+if (PODE_PAGAR) api("/erp/api/baixas/comprovantes").then(d => desenharCompPendentes(d.pendentes)).catch(() => {});
 
 els("conta").addEventListener("change", () => { if (VISAO === "comparativo") carregarComparativo(); });
 els("conta").addEventListener("change", carregar);

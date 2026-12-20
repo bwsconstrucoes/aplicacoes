@@ -661,6 +661,28 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 
 ### Conciliação e banco
 
+**Comprovante solto no título e baixa parcial (20/12/2026):**
+
+- Quais títulos foram pagos em parte, e quanto ainda falta de cada um?
+  (título "pago em parte" com parcela em aberto nascida de baixa parcial — a
+  trilha guarda BAIXA_PARCIAL com o pago e o que restou)
+- Quais baixas foram feitas apesar de um aviso (favorecido ou CNPJ diferente
+  do credor)? ⚠️ ainda NÃO: o "conferi os avisos" não fica guardado por aviso;
+  falta registrar quais avisos a pessoa aceitou.
+- Quanto pagamos de juros por atraso este mês, e em quais títulos?
+  ("este mês" = data do pagamento; juros são movimentações JUROS_ATRASO)
+
+**Devoluções e o extrato de cada arquivo (20/12/2026):**
+
+- Quais devoluções de Pix entraram e ainda não foram ligadas a pagamento
+  nenhum? (linhas de entrada "Sem título" classificadas como devolução)
+- Esta devolução é de qual pagamento? (mesmo CPF/CNPJ no histórico da saída e
+  da volta, mesmo valor, até 120 dias antes — é SUGESTÃO, não certeza)
+- Quanto voltou de pagamentos este ano, e de quais títulos? (conta 9.1.04 —
+  fora da DRE)
+- Do extrato de dezembro, quantas linhas ainda falta olhar? ⚠️ "do extrato
+  de dezembro" = linhas DAQUELE arquivo, não da conta inteira.
+
 - Quantos títulos ainda não estão conciliados? Quanto somam?
 - Quais lançamentos do extrato não têm título correspondente?
 - Qual o saldo de cada conta bancária?
@@ -701,6 +723,12 @@ Conciliação › "Banco × ERP, lado a lado"):
 - Esse Pix pagou quais títulos? Quanto foi de juros em cada um?
   📌 Juros de pagamento agrupado são rateados pelo valor de cada título e
   lançados como JUROS_ATRASO ligados à linha do extrato.
+- Quanto entrou "não contabilizado" e ainda não saiu?
+  📌 É o saldo da conta 9.1.02 "Entradas e saídas não contabilizadas" (até
+  20/12/2026 o tipo se chamava "Recebimento indevido"). Fica fora da DRE e não
+  tem obra.
+- A DRE inclui tarifa, rendimento e juros? Sim, desde 20/12/2026 (antes só
+  somava título e esses ficavam de fora).
 - ❌ **Ainda não responde:** "quanto pagamos de juros por atraso, por credor"
   só soma direito o que entrou pelo ERP; o que veio do OMIE não traz juros
   separados.

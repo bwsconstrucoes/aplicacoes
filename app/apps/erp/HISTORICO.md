@@ -31,6 +31,19 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 ---
 
 
+
+> **20/12/2026 (madrugada) — Financeiro (atravessa áreas):** `erp_base.html` ganhou
+> `abrirTituloNaJanela(id)` e o atalho `data-abrir-titulo="N"`: qualquer tela abre a ficha do
+> título POR CIMA de si, sem ir para Solicitações (mesmo desenho da ficha da obra, de 08/12).
+> `/erp/titulos?titulo=N&embutido=1` serve só a ficha, sem carregar a lista. Ctrl+clique segue
+> abrindo em outra aba. Hoje usado na conciliação; calendário, lote, locações e pagamentos ainda
+> usam o link antigo (vão para Solicitações) — é trocar o atributo, se o dono quiser.
+
+> **20/12/2026 — Financeiro (atravessa áreas):** migração **154** (`obras_no_financeiro`) e o bloco
+> "Obras no financeiro do ERP" em Administração › Configurações › Obras. Marcadas as obras, o Lançar,
+> o **portal da obra** e as movimentações só aceitam essas; lista vazia = sem restrição. Detalhes em
+> `HISTORICO_FINANCEIRO.md`.
+
 ## 18/12/2026 (tarde) — Migração 153: a linha do extrato deixa de ser "um pagamento só" (chat ERP · Financeiro)
 
 A 153 tira o índice ÚNICO `uq_conciliacao_extrato_vigente` (da 031) e põe um índice comum: uma linha

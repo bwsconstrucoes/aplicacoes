@@ -1956,6 +1956,39 @@ document.addEventListener("click", ev => {
   abrirCadastroDeObraNaJanela(a.dataset.abrirObra, a.dataset.obraAba);
 });
 
+{# ⚑ A FICHA DO TÍTULO POR CIMA DA TELA QUE VOCÊ ESTÁ (20/12/2026).
+   Ele, na conciliação: "estou clicando e ele abre a tela de solicitações. Eu
+   preciso ver o título específico (…) abrir o modal com o detalhamento".
+   Mesmo desenho da obra: a PRÓPRIA tela de Solicitações, `?embutido=1`, num
+   quadro. Qualquer link com `data-abrir-titulo="N"` passa a abrir assim. #}
+let _JANELA_DO_TITULO = null;
+function abrirTituloNaJanela(tituloId){
+  if (!tituloId) return;
+  if (!_JANELA_DO_TITULO) {
+    _JANELA_DO_TITULO = document.createElement("dialog");
+    _JANELA_DO_TITULO.style.cssText = "width:min(1100px,96vw); height:92vh; padding:0";
+    document.body.appendChild(_JANELA_DO_TITULO);
+    _JANELA_DO_TITULO.addEventListener("close", () => {
+      _JANELA_DO_TITULO.innerHTML = "";
+      document.dispatchEvent(new CustomEvent("bws-titulo-fechou"));
+    });
+  }
+  _JANELA_DO_TITULO.innerHTML = `<iframe src="/erp/titulos?titulo=${encodeURIComponent(tituloId)}&embutido=1"
+    title="ficha do título" style="width:100%; height:100%; border:0; background:#fff"></iframe>`;
+  _JANELA_DO_TITULO.showModal();
+}
+window.addEventListener("message", ev => {
+  const d = ev.data || {};
+  if (ev.origin !== location.origin || d.tipo !== "bws-titulo" || d.acao !== "fechar") return;
+  if (_JANELA_DO_TITULO && _JANELA_DO_TITULO.open) _JANELA_DO_TITULO.close();
+});
+document.addEventListener("click", ev => {
+  const a = ev.target.closest && ev.target.closest("[data-abrir-titulo]");
+  if (!a || ev.ctrlKey || ev.metaKey) return;   // Ctrl+clique continua abrindo em outra aba
+  ev.preventDefault();
+  abrirTituloNaJanela(a.dataset.abrirTitulo);
+});
+
 function blocoDoQueVoltou(p){
   const rs = p.respostas || [], ds = p.documentos_que_voltaram || [];
   if (!rs.length && !ds.length) return "";
