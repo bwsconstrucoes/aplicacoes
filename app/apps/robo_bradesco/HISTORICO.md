@@ -8,8 +8,14 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    rodou na VM. Conferir no primeiro clique: o pedido aparece em `fila/`, o robô o pega,
    a coluna AB da SPsBD sai de "Agendando" para o resultado, e o WhatsApp mostra o
    solicitante.
-2. **O `FLUXOGRAMA.html` atualizado foi entregue ao dono** (no chat do Análise de SPs) para
-   ele substituir na pasta — o da pasta ainda é o de 19/12. Confirmar se trocou.
+2. ~~FLUXOGRAMA.html~~ — **trocado**: o da pasta é de 20/12 15h45 (UTC), conferido pelo Dropbox.
+6. **O robô está mudo desde 19/12 ~24h (hora da VM)** — conferido em 20/12 pelo Dropbox:
+   `estado/status.json` parou no batimento de 19/12 23:59:52 e o `servico.log` termina em
+   19/12 23:52 (última reinicialização). Os arquivos trocados em 20/12 (12h32 de Brasília)
+   **não** geraram a linha "Código atualizado — reiniciando", então a VM ainda roda o
+   código de 19/12 ou está parada. Causa não conhecida daqui (VM desligada, Dropbox da VM
+   sem sincronizar ou serviço fechado). Enquanto não voltar, um Agendar Banco deixa a SP
+   em "Agendando" sem ninguém para pegar.
 3. **Transferência bancária não vai pelo Agendar Banco**: não se sabe como agência e conta
    de destino vêm escritas na coluna Y ("Info de Pgt"). Perguntar ao dono um exemplo real.
 4. **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
