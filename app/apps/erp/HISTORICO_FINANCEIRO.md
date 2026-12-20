@@ -37,7 +37,7 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — no ramo
+### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — ✔ PUBLICADO em 20/12 à noite (apertar "Aplicar atualizações do banco")
 
 Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
 anexo que não tenha vindo, comprovante, descrição se não tiver completa, número de nota (…)
@@ -66,10 +66,15 @@ para ficar tudo 100% (…) em lote."* Módulo `core/titulos/complemento_pipefy.p
   "Total em acréscimos" é achado pelo RÓTULO (qualquer campo com "acresc" no nome): o
   identificador dele não está escrito em lugar nenhum do repositório. Primeiro teste real: o
   botão da ficha numa SP paga com juros.
+- **Na publicação, a suíte travou (aqui e no GitHub)** — não por este código: o teste da Saúde
+  (`test_a_gravacao_desce_as_horas_para_o_banco`) usava a hora 17 de HOJE; das 17h às 18h o
+  próprio sistema grava essa hora por outra conexão e as duas se esperavam para sempre. Bomba-
+  relógio de horário (a mesma família das datas fixas do CLAUDE.md). Desarmada: dia de dez
+  anos atrás e limpeza pela mesma via da gravação.
 - Tabela `pipefy_complemento` (migração 155), e não coluna em `titulos`, para o ERP não cair
   entre a publicação e o botão do banco. Sem a migração, o complemento só não roda.
 
-### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
+### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — ✔ PUBLICADO junto (com juros e "Por quê?")
 
 Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por
 valor, botão "abrir título" em cada uma, nada de marcar/desmarcar todos) e várias dúvidas 1×1
