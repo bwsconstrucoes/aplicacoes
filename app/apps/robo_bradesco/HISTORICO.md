@@ -9,7 +9,11 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 6. ~~Robô mudo desde 19/12~~ — era a reinstalação da VM e o componente Topaz; voltou em 20/12.
 10. **COMANDOS PELO WHATSAPP — PUBLICADOS em 20/12/2026 (~16h20)**, com o "pode" do dono
     (sem carga nem sincronização rodando). Falta **ligar o grupo**: ERP › Mensagens › Ponte ›
-    Grupos ligados → destino "Robô Bradesco". Qual grupo/número, o dono ainda não disse.
+    Grupos ligados → destino "Robô Bradesco". **Decisão do dono (20/12): um GRUPO SÓ DO ROBÔ,
+    no número da Ponte** — não o "Comprovantes Baixa". Chegou a ser feito (no ramo, nunca
+    publicado) o grupo da baixa levar também os comandos; foi desfeito: lá está todo mundo
+    que manda comprovante, e no grupo do robô deve estar só quem pode pausar e agendar.
+    O dono cria o grupo, põe o número da Ponte nele e liga na tela.
     Primeiro uso real: mandar "ajuda" e "status" no grupo e conferir as respostas.
     Nota da publicação: a suíte local acusou 19 falhas da NFS-e por uma biblioteca de
     assinatura (`signxml`) mais nova nesta máquina que a fixada (5.3.1); com a fixada, passam.
