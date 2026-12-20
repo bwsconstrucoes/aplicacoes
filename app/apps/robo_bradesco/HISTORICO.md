@@ -44,10 +44,10 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     travou a suíte inteira em 99% (uma conexão "parada dentro de transação" segurando outra). Sozinho
     passa, e no GitHub também passa. Travou de novo nas duas rodadas de 20/12 (noite). É do ERP
     (Saúde do sistema), só nesta máquina com 4 em paralelo; registrar lá se voltar.
-14. **DESAFIO DE IMAGENS PELO GRUPO — robô trocado às 18h53 (20/12); o lado do sistema está no
+14. **DESAFIO DE IMAGENS PELO GRUPO — robô trocado às 18h53, valendo desde 19h02 (20/12); o lado do sistema está no
     ramo, falta publicar.** Ver a seção de 20/12 (19h). Não visto com desafio de verdade.
 15. **"Manter logado" só de segunda a sexta, sem feriado; e PARA depois de desafio sem resposta** —
-    no robô desde 18h53 (20/12). Ver a mesma seção.
+    no robô desde 19h02 (20/12; confirmado: domingo não tenta mais entrar). Ver a mesma seção.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
 ## 20/12/2026 (19h) — desafio de imagens resolvido pelo grupo; logado só em dia útil; para depois de desafio
@@ -65,7 +65,7 @@ um ônibus") num DOMINGO, e perguntou por que o robô tentava entrar a cada 10 m
 - Login que falhava (desafio sem resposta em 10 min) voltava a tentar **a cada 10 min**, cada
   vez com aviso e print no grupo.
 
-### O que mudou no robô (trocado às 18h53 na VM; originais em `legado/v3_antes_20261220_captcha/`)
+### O que mudou no robô (trocado às 18h53, valendo desde 19h02 — o robô estava preso na espera antiga de 10 min; originais em `legado/v3_antes_20261220_captcha/`)
 
 1. **`config.py`**: manter logado só **segunda a sexta** (`MANTER_LOGADO_DIAS = [0..4]`) e
    **não nos feriados** (`MANTER_LOGADO_FERIADOS = False`). Fora disso, entra só quando chega
