@@ -37,45 +37,41 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 20/12/2026 — ENTRADA E SAÍDA NÃO CONTABILIZADA SÃO RESULTADO; A DRE PASSA A SOMAR MOVIMENTAÇÃO
+### 20/12/2026 — "RECEBIMENTO INDEVIDO" PASSA A SE CHAMAR ENTRADA NÃO CONTABILIZADA; A DRE SOMA MOVIMENTAÇÃO
 
-**O que ele disse:** *"Entrada não contabilizada é um recurso que só entra e contabiliza na DRE. Da
-mesma forma deveríamos ter a saída não contabilizada. Se isso ficou como Recebimento Indevido, não é
-uma boa nomenclatura."* Quer dizer: é resultado da empresa (aparece na DRE gerencial), só não passa
-pela contabilidade oficial.
+**O que ele disse, em duas mensagens** (a segunda corrige a leitura da primeira):
 
-**Por que estava errado — e de onde veio:** o documento que ele mandou em 13/12 ("Pedido para o Claude
-Code — plano financeiro e sincronia OMIE", Bloco 2, item 3) pedia "Entrada/Saída não Contabilizada →
-9.1.02" (valores de terceiros, fora da DRE). Foi feito assim. Como a 9.1.02 é a conta do tipo
-"Recebimento indevido", a sincronia transformava o movimento do OMIE nesse tipo — é o nome que ele viu.
-**A decisão de 20/12 substitui a de 13/12.**
+> *"Entrada não contabilizada é um recurso que só entra e contabiliza na DRE. Da mesma forma deveríamos
+> ter a saída não contabilizada. Se isso ficou como Recebimento Indevido, não é uma boa nomenclatura."*
 
-**O que mudou:**
-- Plano: **1.2.05 Entradas não contabilizadas** (receita, subgrupo "Outras receitas operacionais") e
-  **5.3.11 Saídas não contabilizadas** (despesa, "Operação administrativa"). Ambas RESULTADO, tipo EXC.
-  ⚠️ Escolha minha para a saída: 5.3 (administrativa). Se ela costuma ser custo de obra, o lugar é 3.4 —
-  muda só a linha da DRE (Custos × Despesas), não o resultado, e o custo POR OBRA já sai pelo centro de
-  custo.
-- Tipos de movimentação **Entrada não contabilizada** e **Saída não contabilizada**, com centro de custo
-  obrigatório. "Recebimento indevido" continua existindo, só para o dinheiro de terceiro que caiu por
-  engano.
-- De-para: os dois nomes do OMIE apontam para 1.2.05 / 5.3.11.
-- Sincronia: **correção única** (`_revisar_nao_contabilizada`) troca as traduções gravadas que ainda
-  apontam para a 9.1.02; a rodada seguinte leva títulos e movimentos para as contas novas (e o tipo do
-  movimento vira "Entrada/Saída não contabilizada"). Só acontece depois que o plano tiver as duas contas.
-- **A DRE gerencial soma movimentação de resultado** (`_filtros_movimentacao` em `relatorios.py`).
-  Achado de passagem, e maior que o pedido: a DRE só lia TÍTULO. Tarifa, rendimento, juros por atraso
-  (inclusive os rateados no Pix único) e agora a entrada/saída não contabilizada **não apareciam nela**.
-  Entram só as contas RESULTADO; transferência, aporte e empréstimo (FLUXO) continuam fora. Filtro por
-  credor ou "só pagos" não alcança movimentação. Quem vê por obra vê só a movimentação das obras dele.
-  **Efeito que ele vai sentir:** a DRE passa a mostrar tarifas e rendimentos que antes faltavam — o
-  resultado muda, para mais certo.
+> *"Essa receita indevida é na verdade a Entrada Não Contabilizada. Só que essa nomenclatura não tá boa.
+> E ela não pode exigir centro de custo, pois não tá associada a nenhuma obra. Dinheiro entra e dinheiro
+> depois sai noutro lançamento. (…) Entrou um dinheiro, parte dele é receita de obra e parte dele não
+> deve ser contabilizado."*
 
-**O que ele precisa apertar depois de publicado:** Configurações › "Instalar plano padrão BWS" (cria
-1.2.05 e 5.3.11) e "Instalar traduções padrão". Na próxima rodada da sincronia o resto se ajeita.
+⚠️ **A primeira mensagem foi lida errado** ("contabiliza na DRE" virou "é resultado") e cheguei a criar
+duas contas de resultado (1.2.05 e 5.3.11) com centro de custo obrigatório. A segunda mensagem desfez
+isso — **nunca foi publicado**. Lição: "não contabilizada" para ele é **fora do resultado**, sem obra; o
+dinheiro entra e sai depois. É o que o documento dele de 13/12 já dizia (9.1.02).
 
-**Não mexido (relatado):** o relatório "custo por obra" e o assistente também somam só título — tarifa
-e juros por obra não aparecem lá. Mesma correção, fica para ele decidir.
+**O que ficou:**
+- Conta **9.1.02** renomeada para **"Entradas e saídas não contabilizadas"** (FLUXO, fora da DRE, sem
+  centro de custo). A descrição diz que pode ser só PARTE de uma entrada.
+- Tipos de movimentação: **"Recebimento indevido" → "Entrada não contabilizada"** e **"Devolução de valor
+  recebido por engano" → "Saída não contabilizada"**. Só o NOME mudou: a chave interna
+  (`RECEBIMENTO_INDEVIDO`/`DEVOLUCAO_INDEVIDO`) é a mesma, porque já está gravada. Continuam "neutras":
+  pedem uma linha de motivo e aparecem como ponta solta até a saída ser registrada.
+- O caso "parte receita de obra, parte não contabilizada" é o **Dividir esta linha** da Conciliação
+  (18/12): recebimento do título da obra + movimentação "Entrada não contabilizada". Teste cobre.
+- **A DRE gerencial soma movimentação de RESULTADO** (`_filtros_movimentacao` em `relatorios.py`).
+  Achado de passagem: a DRE só lia TÍTULO, e tarifa, rendimento e juros por atraso (inclusive os
+  rateados no Pix único) não apareciam nela. FLUXO continua fora (transferência, aporte, empréstimo,
+  não contabilizada). Filtro por credor ou "só pagos" não alcança movimentação; quem vê por obra vê só
+  a movimentação das obras dele. **A DRE dele vai mudar** — para mais certa.
+
+**Não mexido (relatado):** "custo por obra" e o assistente também somam só título; a mesma correção
+cabe lá, se ele quiser. E o par "entrou × saiu" é um para um: se a saída sair em vários lançamentos, a
+ponta solta não fecha sozinha — o saldo da 9.1.02 é que mostra o que falta sair.
 
 ### 18/12/2026 (tarde) — UMA LINHA DO EXTRATO, VÁRIOS LANÇAMENTOS; BANCO × ERP LADO A LADO
 

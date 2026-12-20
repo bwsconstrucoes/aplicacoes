@@ -701,11 +701,10 @@ Conciliação › "Banco × ERP, lado a lado"):
 - Esse Pix pagou quais títulos? Quanto foi de juros em cada um?
   📌 Juros de pagamento agrupado são rateados pelo valor de cada título e
   lançados como JUROS_ATRASO ligados à linha do extrato.
-- Quanto entrou e saiu "não contabilizado" no mês? Por obra?
-  📌 Desde 20/12/2026: contas 1.2.05 e 5.3.11, e estão na DRE gerencial.
-  ⚠️ "Não contabilizada" = fora da contabilidade OFICIAL, mas DENTRO do
-  resultado gerencial. Não confundir com "recebimento indevido" (dinheiro de
-  terceiro, fora da DRE).
+- Quanto entrou "não contabilizado" e ainda não saiu?
+  📌 É o saldo da conta 9.1.02 "Entradas e saídas não contabilizadas" (até
+  20/12/2026 o tipo se chamava "Recebimento indevido"). Fica fora da DRE e não
+  tem obra.
 - A DRE inclui tarifa, rendimento e juros? Sim, desde 20/12/2026 (antes só
   somava título e esses ficavam de fora).
 - ❌ **Ainda não responde:** "quanto pagamos de juros por atraso, por credor"

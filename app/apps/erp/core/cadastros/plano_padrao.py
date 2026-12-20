@@ -113,14 +113,6 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "É receita porque não houve gasto nosso: é dinheiro que entra pelo "
          "descumprimento de um terceiro. Devolução de material que compramos "
          "é outra coisa e vai em 3.5.01."),
-        # 20/12/2026 (dono): "entrada não contabilizada é um recurso que só entra
-        # e contabiliza na DRE". É RESULTADO, não é dinheiro de terceiro — até
-        # 13/12 o de-para mandava para 9.1.02, fora da DRE.
-        ("1.2.05", "Entradas não contabilizadas", "RESULTADO", True, [EXC],
-         "Recurso que entra na conta e é resultado da empresa (aparece na DRE "
-         "gerencial), mas não passa pela contabilidade oficial. A saída "
-         "equivalente é 5.3.11. Não confundir com 9.1.02: lá o dinheiro é de "
-         "terceiro, entra e sai igual, e fica fora da DRE."),
     ]),
     ("1", "Receitas", "1.3", "Receitas financeiras", [
         ("1.3.01", "Rendimentos de Aplicações", "RESULTADO", True, [],
@@ -569,11 +561,6 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "Deve ser revisada de tempos em tempos — item que se repete aqui "
          "merece conta própria. Deixada solta, vira depósito de tudo e o "
          "relatório de despesas perde o sentido."),
-        ("5.3.11", "Saídas não contabilizadas", "RESULTADO", True, [EXC],
-         "Recurso que sai da conta e é despesa da empresa (aparece na DRE "
-         "gerencial), mas não passa pela contabilidade oficial. A entrada "
-         "equivalente é 1.2.05. Dinheiro de terceiro que só passa pela conta "
-         "vai em 9.1.02, fora da DRE."),
     ]),
 
     # --------------------------------------------------------- 6 FINANCEIRAS
@@ -652,10 +639,16 @@ PLANO: list[tuple[str, str, str, str, list[tuple]]] = [
          "se anulam: não é receita nem despesa. Dinheiro da BWS indo para "
          "a conta de uma obra em parceria não é transferência: é aporte "
          "(9.3.04 na saída, 9.3.07 na entrada)."),
-        ("9.1.02", "Valores de terceiros recebidos e devolvidos", "FLUXO", True, [EXC],
-         "Dinheiro que NÃO É NOSSO passando pela nossa conta: o que caiu por "
-         "engano e foi devolvido, e o recurso de terceiro que passa pela conta "
-         "a pedido dele (entra e sai igual, sem ser receita nem despesa). A "
+        # 20/12/2026 (dono): o nome era "Valores de terceiros recebidos e
+        # devolvidos", e o tipo de movimentação, "Recebimento indevido". Ele chama
+        # isso de ENTRADA/SAÍDA NÃO CONTABILIZADA: entra, sai depois em outro
+        # lançamento, não é de obra nenhuma e fica fora da DRE.
+        ("9.1.02", "Entradas e saídas não contabilizadas", "FLUXO", True, [EXC],
+         "Dinheiro que entra na conta e depois sai em outro lançamento, sem ser "
+         "receita nem despesa e sem obra: o que caiu por engano e foi "
+         "devolvido, e o recurso que passa pela conta a pedido de alguém. Pode "
+         "ser só PARTE de uma entrada (parte é receita da obra, parte não "
+         "conta). A "
          "MESMA conta registra as duas pontas: a entrada e a saída. Saldo "
          "diferente de zero significa que alguma devolução ficou pendente."),
         ("9.1.03", "Pagamentos por conta errada e ressarcimentos", "FLUXO", True, [EXC],

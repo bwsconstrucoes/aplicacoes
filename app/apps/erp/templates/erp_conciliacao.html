@@ -125,7 +125,7 @@ async function avisarNeutrasSoltas(){
     const n = await api("/erp/api/movimentacoes/neutras");
     els("pendencias").innerHTML = n.pendentes.length ? `<div class="cartao">
       <div class="cartao-cab"><h3>Movimentações neutras sem contraparte</h3>
-        <small>entrou e não foi devolvido, ou saiu e não foi ressarcido</small></div>
+        <small>entrada não contabilizada que ainda não saiu, ou saiu e não foi ressarcido</small></div>
       <table><thead><tr><th>Data</th><th>O que foi</th><th class="direita">Valor</th>
         <th>Contraparte</th><th>Aguardando</th><th>Há</th></tr></thead><tbody>
         ${n.pendentes.map(x=>`<tr><td class="dados">${dataBR(x.data)}</td>
@@ -258,8 +258,9 @@ async function resolver(extratoId){
       <button class="btn" id="dv-ok">Gravar a divisão</button></div>
 
     <h4>${falta < 0 ? "4" : "3"} · Registrar como uma movimentação só (não é despesa)</h4>
-    <div class="cartao-dica">Para dinheiro que <b>entrou ou saiu por engano</b> e foi
-      devolvido/ressarcido, escolha um dos tipos de <b>movimentação neutra</b>: o par se
+    <div class="cartao-dica">Para dinheiro que <b>entra e depois sai em outro lançamento</b>
+      (entrada/saída não contabilizada, sem obra) ou que saiu pela conta errada e foi
+      ressarcido, escolha um dos tipos de <b>movimentação neutra</b>: o par se
       anula e não aparece em relatório nenhum.</div>
     <div class="form-grade">
       <div class="campo"><label>Tipo</label><select id="m-tipo">
@@ -272,7 +273,7 @@ async function resolver(extratoId){
       <div class="campo" id="m-obra-campo"><label>Centro de custo (obra ou sede) *</label>
         <select id="m-obra">${opcoesCentroDeCusto()}</select></div>
       <div class="campo" style="grid-column:span 2"><label>Motivo (obrigatório nas neutras)</label>
-        <input id="m-motivo" placeholder="ex.: parceiro depositou na conta errada; será devolvido"></div>
+        <input id="m-motivo" placeholder="ex.: recurso de terceiro; sai depois para o destino dele"></div>
       <div class="campo"><label>Contraparte</label>
         <input id="m-contra" placeholder="empresa/parceiro envolvido"></div>
       <div class="campo"><label>Anula qual movimentação?</label>
@@ -362,7 +363,7 @@ els("btn-par").addEventListener("click", () => {
          (diferença de ${moeda(Math.abs(entrada.valor + saida.valor))}).</div>` : ""}
     <div class="form-grade" style="margin-top:12px">
       <div class="campo"><label>O que aconteceu</label><select id="p-tipo">
-        <option value="RECEBIMENTO_INDEVIDO">Recebemos por engano e devolvemos (conta 9.1.02)</option>
+        <option value="RECEBIMENTO_INDEVIDO">Entrada não contabilizada: entrou e saiu depois (conta 9.1.02)</option>
         <option value="RESSARCIMENTO">Pagamos pela conta errada e fomos ressarcidos (conta 9.1.03)</option>
       </select></div>
       <div class="campo"><label>Contraparte</label>

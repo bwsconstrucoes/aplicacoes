@@ -139,7 +139,9 @@ def test_linha_menor_que_os_titulos_e_recusada(c):
 
 
 # --------------------------------------- a entrada de um milhão, dividida
-def test_entrada_dividida_em_receita_de_obra_e_aporte(c):
+def test_entrada_dividida_em_receita_de_obra_e_nao_contabilizada(c):
+    """750 mil de receita da obra + 250 mil de entrada não contabilizada (sem
+    obra, fora da DRE) numa linha só — o exemplo do dono."""
     s = c["s"]
     _, receita = c["titulo"]("750000", especie=EspecieTitulo.RECEBER, vence=0)
     ex = c["linha"]("1000000.00", historico="TED RECEBIDA")
@@ -147,14 +149,16 @@ def test_entrada_dividida_em_receita_de_obra_e_aporte(c):
     with pytest.raises(ErroValidacao):        # não fecha: nada é gravado
         cc.dividir_linha(s, ex.id, [
             {"tipo": "RECEBIMENTO", "parcela_id": receita.id, "valor": "750000"},
-            {"tipo": "MOVIMENTACAO", "mov_tipo": "APORTE_RECEBIDO", "valor": "200000"},
+            {"tipo": "MOVIMENTACAO", "mov_tipo": "RECEBIMENTO_INDEVIDO", "valor": "200000",
+             "motivo": "não contabilizada: sai depois"},
         ], c["eu"])
     s.refresh(receita)
     assert receita.status == StatusParcela.ABERTA
 
     r = cc.dividir_linha(s, ex.id, [
         {"tipo": "RECEBIMENTO", "parcela_id": receita.id, "valor": "750.000,00"},
-        {"tipo": "MOVIMENTACAO", "mov_tipo": "APORTE_RECEBIDO", "valor": "250000"},
+        {"tipo": "MOVIMENTACAO", "mov_tipo": "RECEBIMENTO_INDEVIDO", "valor": "250000",
+         "motivo": "não contabilizada: sai depois"},
     ], c["eu"])
     assert len(r["partes"]) == 2
     s.refresh(receita)

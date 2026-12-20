@@ -220,8 +220,8 @@ def analitico(s: Session, filtros: dict[str, Any], usuario: Usuario,
 
 def _filtros_movimentacao(f: dict[str, Any], s: Session,
                           usuario: Usuario) -> Optional[tuple[str, dict[str, Any]]]:
-    """O WHERE das MOVIMENTAÇÕES de resultado (tarifa, rendimento, juros,
-    entrada/saída não contabilizada) com os mesmos filtros da tela. None =
+    """O WHERE das MOVIMENTAÇÕES de resultado (tarifa, rendimento, juros
+    por atraso) com os mesmos filtros da tela. None =
     o filtro escolhido não alcança movimentação (credor, título pago)."""
     if f.get("credor_id") or f.get("apenas_pagos"):
         return None
@@ -286,11 +286,11 @@ def dre_gerencial(s: Session, filtros: dict[str, Any],
          ORDER BY c.grupo_codigo, sub_cod
     """)
     linhas = list(s.execute(sql, params))
-    # MOVIMENTAÇÕES DE RESULTADO (20/12/2026). Tarifa, rendimento, juros por
-    # atraso e entrada/saída não contabilizada são lançados como movimentação,
-    # não como título — e a DRE só somava título: ficavam de fora, calados.
-    # Só as contas de natureza RESULTADO; transferência, aporte e empréstimo
-    # (FLUXO) continuam fora.
+    # MOVIMENTAÇÕES DE RESULTADO (20/12/2026). Tarifa, rendimento e juros por
+    # atraso são lançados como movimentação, não como título — e a DRE só
+    # somava título: ficavam de fora, calados. Só as contas de natureza
+    # RESULTADO; transferência, aporte, empréstimo e a entrada/saída não
+    # contabilizada (FLUXO) continuam fora.
     fm = _filtros_movimentacao(filtros, s, usuario)
     if fm:
         linhas += list(s.execute(text(f"""

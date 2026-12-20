@@ -1151,35 +1151,22 @@ def test_busca_antiga_que_nao_achou_nada_volta_para_a_fila_uma_vez(cenario, monk
 
 
 # ---------------------------------------------------------------------------
-# 20/12/2026 — "Entrada não contabilizada é um recurso que só entra e
-# contabiliza na DRE." De 13/12 a 20/12 ia para 9.1.02 (dinheiro de terceiro,
-# fora da DRE) e aparecia no ERP como "Recebimento indevido".
+# 20/12/2026 — "essa receita indevida é na verdade a Entrada Não Contabilizada".
+# Entra e sai depois em outro lançamento, sem obra, fora da DRE (9.1.02).
 # ---------------------------------------------------------------------------
-def test_entrada_nao_contabilizada_deixa_de_ser_recebimento_indevido(cenario):
+def test_entrada_nao_contabilizada_entra_sem_obra_com_o_nome_dela(cenario):
+    from app.apps.erp.core.titulos.receber import TIPOS_MOVIMENTO
     s = cenario["s"]
-    terceiros = Categoria(codigo="9.1.02", descricao="Valores de terceiros", natureza="FLUXO")
-    s.add(terceiros)
+    nc = Categoria(codigo="9.1.02", descricao="Entradas e saídas não contabilizadas",
+                   natureza="FLUXO")
+    s.add(nc)
     s.flush()
     s.execute(text("""
       INSERT INTO painel.cat (codigo, descricao, transferencia) VALUES ('1.09.01', 'Entrada não Contabilizada', 'N');
       INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ddtpagamento, nvalpago, bruto)
       VALUES ('R', '1.09.01', :cc, :pg, 250000, '{"detalhes": {"nCodMovCC": 4446}}')"""),
         {"cc": CC, "pg": br(_pago_em())})
-    so.definir_depara(s, "CATEGORIA", "1.09.01", terceiros.id, cenario["quem"])   # o estado de 13/12
+    so.definir_depara(s, "CATEGORIA", "1.09.01", nc.id, cenario["quem"])
     so.sincronizar(s, cenario["id"], cenario["quem"])
-
-    def mov():
-        return s.execute(text("SELECT m.tipo, c.codigo FROM movimentacoes m JOIN categorias c "
-                              "ON c.id = m.categoria_id WHERE m.valor = 250000")).first()
-    assert mov() == ("RECEBIMENTO_INDEVIDO", "9.1.02")
-
-    # sem as contas novas no plano, a revisão espera (e não se dá por feita)
-    assert so._revisar_nao_contabilizada(s) == 0
-    s.add_all([Categoria(codigo="1.2.05", descricao="Entradas não contabilizadas",
-                         grupo_codigo="1"),
-               Categoria(codigo="5.3.11", descricao="Saídas não contabilizadas",
-                         grupo_codigo="5")])
-    s.flush()
-    so.sincronizar(s, cenario["id"], cenario["quem"])
-    assert mov() == ("ENTRADA_NAO_CONTABILIZADA", "1.2.05")
-    assert so._revisar_nao_contabilizada(s) == 0, "uma vez só"
+    tipo = s.execute(text("SELECT tipo FROM movimentacoes WHERE valor = 250000")).scalar()
+    assert TIPOS_MOVIMENTO[tipo][0] == "Entrada não contabilizada"
