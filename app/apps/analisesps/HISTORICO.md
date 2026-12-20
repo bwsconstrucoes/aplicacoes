@@ -12590,6 +12590,8 @@ e multa, ou com desconto). Antes, todo pagamento atrasado caía em "valor difere
 - Testes: `test_analisesps_conciliacao_comparar.py` (soma, desconto, recebimento, não
   soma duas vezes, mesmo dia, leitura da cópia) e, com banco de verdade e as migrações
   do painel, `test_JUROS_DA_BAIXA_vem_da_copia_do_painel_e_o_atrasado_casa`.
+- **Publicado em 20/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
