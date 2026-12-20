@@ -107,9 +107,19 @@ def eh_do_robo(texto: str) -> bool:
     return bool(_DO_ROBO.match(str(texto or "").strip()))
 
 
+# A mensagem padrão ("Solicitação de Pagamento Validada") diz o número numa linha
+# própria: "Nº da SP: 1493613471". Quando essa linha existe, vale só ela — a mesma
+# mensagem traz o telefone de quem pediu (11 algarismos), que seria candidato.
+_LINHA_DA_SP = re.compile(r"\bN[º°o.]{0,2}\s*d[ao]\s+SP\s*:?\s*(\d{8,12})\b", re.IGNORECASE)
+
+
 def numeros_soltos(texto: str) -> list[str]:
     """Candidatos a número de SP numa mensagem qualquer. PURA."""
-    return list(dict.fromkeys(_NUMERO_SOLTO.findall(str(texto or ""))))
+    texto = str(texto or "")
+    rotulados = _LINHA_DA_SP.findall(texto)
+    if rotulados:
+        return list(dict.fromkeys(rotulados))
+    return list(dict.fromkeys(_NUMERO_SOLTO.findall(texto)))
 
 
 def _normal(texto) -> str:

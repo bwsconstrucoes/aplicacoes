@@ -188,6 +188,32 @@ def test_numeros_soltos(texto, esperado):
     assert rb.numeros_soltos(texto) == esperado
 
 
+# A mensagem padrão de verdade, mandada pelo dono em 20/12/2026. Tem o telefone de quem
+# pediu (11 algarismos) além do número da SP: só a linha "Nº da SP" vale.
+MENSAGEM_PADRAO = """✅💵💵✅
+Solicitação de Pagamento Validada
+
+Nº da SP: 1493613471
+Data da Solicitação: 19/12/2026 - Hora: 11:02
+Data de Vencimento: 19/12/2026
+Descrição da Despesa: PAGAMENTO REF 6 DIÁRIAS COMO VIGIA BA OBRA DE AREIAS
+Valor: 720,00
+Tipo de Despesa: Serviços de Terceiros (Pessoa Física ou Jurídica)
+Centro de Custo: CREPEAREIAS
+Credor: LAERTE GALDINO DA SILVA
+CPF ou CNPJ do Credor: 067.626.854-47
+Responsável pela Solicitação: FABIANE GONCALVES DOS SANTOS MAGNO - 81973316813
+Forma de Pagamento: Pix"""
+
+
+def test_mensagem_padrao_real_le_so_o_numero_da_sp():
+    assert rb.entender(MENSAGEM_PADRAO) == (None, [])
+    assert not rb.eh_do_robo(MENSAGEM_PADRAO)
+    assert rb.numeros_soltos(MENSAGEM_PADRAO) == ["1493613471"]
+    duas = MENSAGEM_PADRAO + "\n\n" + MENSAGEM_PADRAO.replace("1493613471", "1493613999")
+    assert rb.numeros_soltos(duas) == ["1493613471", "1493613999"]
+
+
 def test_agendar_manda_direto_sem_sim(dropbox, monkeypatch):
     chamado = []
     _sps(monkeypatch, chamado)
