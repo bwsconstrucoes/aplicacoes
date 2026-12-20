@@ -19,6 +19,7 @@
 --------------------------------------------------------------------------- #}
 <div class="barra-acoes" id="barra-acoes"
      data-url-alterar="{{ url_for('analisesps.alterar') }}"
+     data-url-agendar-banco="{{ url_for('analisesps.agendar_banco') }}"
      data-url-codigos="{{ url_for('analisesps.codigos') }}"
      data-url-validar="{{ url_for('analisesps.validar') }}"
      data-url-enviar-lote="{{ url_for('analisesps.enviar_ao_lote') }}"
@@ -51,6 +52,10 @@
       <div class="ba-grupo">
         <button class="btn secundario" data-coluna="agendado" data-valor="Agendar"
                 data-precisa-selecao>Agendar</button>
+        {# AGENDAR BANCO (20/12/2026): o pedido vai direto ao Robô Bradesco v3,
+           que agenda na hora. O "Agendar" ao lado é o do robô antigo. #}
+        <button class="btn" type="button" id="ba-agendar-banco" data-precisa-selecao
+                title="Manda as SPs ao robô do banco (v3), que agenda na hora">Agendar Banco</button>
         <button class="btn secundario" data-coluna="agendado" data-valor="Agendado"
                 data-precisa-selecao>Agendado</button>
         <button class="btn secundario" data-coluna="agendado" data-valor="Falha Agendar"

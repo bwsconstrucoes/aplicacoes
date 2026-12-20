@@ -141,6 +141,7 @@
 {% if pode_operar %}
   <div class="ficha-acoes" data-sp="{{ sp.id }}"
        data-url-alterar="{{ url_for('analisesps.alterar') }}"
+       data-url-agendar-banco="{{ url_for('analisesps.agendar_banco') }}"
        data-url-validar="{{ url_for('analisesps.validar') }}"
        data-url-sem-risco="{{ url_for('analisesps.sem_risco') }}">
     {% if not validado %}
@@ -170,6 +171,10 @@
        simplesmente não fazia nada. Assim a trava continua valendo — nada é
        gravado —, mas o clique diz por que não foi, e oferece validar ali. #}
     <div class="ba-grupo">
+      {# AGENDAR BANCO (20/12/2026): direto ao Robô Bradesco v3. As travas são
+         conferidas no servidor, que diz o motivo de cada SP que não pôde ir. #}
+      <button class="btn" type="button" id="ficha-agendar-banco"
+              title="Manda a SP ao robô do banco (v3), que agenda na hora">Agendar Banco</button>
       {% for v in ['Agendar', 'Agendado', 'Desagendar', 'Falha Agendar'] %}
         {% set trava_pix = pix_atualizar and v in ('Agendar', 'Agendado') %}
         {% set trava_obra = sem_obra and v in ('Agendar', 'Agendado') %}

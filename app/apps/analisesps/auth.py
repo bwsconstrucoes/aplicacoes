@@ -465,6 +465,7 @@ TELA_DA_ROTA = {
     "analisesps.atualizar_sp_da_planilha": ("solicitacoes",),
     "analisesps.exportar": ("solicitacoes",),
     "analisesps.alterar": ("solicitacoes",),
+    "analisesps.agendar_banco": ("solicitacoes",),
     "analisesps.enviar_ao_lote": ("solicitacoes",),
     "analisesps.omie_consultar": ("solicitacoes",),
     "analisesps.omie_marcar_pago": ("solicitacoes",),

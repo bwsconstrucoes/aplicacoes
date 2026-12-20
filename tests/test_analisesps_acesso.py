@@ -328,6 +328,7 @@ TODAS_AS_TELAS = [
     ("GET", "/analisesps/api/andamento"),
     ("GET", "/analisesps/api/frescor"),
     ("POST", "/analisesps/api/alterar"),
+    ("POST", "/analisesps/api/agendar-banco"),
     ("POST", "/analisesps/api/validar"),
     ("POST", "/analisesps/api/sem-risco"),
     ("POST", "/analisesps/api/enviar-ao-lote"),

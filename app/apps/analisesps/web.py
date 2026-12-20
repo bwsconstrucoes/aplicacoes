@@ -1313,6 +1313,15 @@ def alterar():
     # E A SP NÃO VALIDADA (17/10/2026): *"a gente não pode agendar (…) alguma
     # coisa que não esteja validado (…) era para ter algum modal de alerta"*.
     # A ficha já travava no botão; a barra (agendar em lote) não travava nada.
+    # ⚠️ SP "AGENDANDO" ESTÁ COM O ROBÔ V3 (Agendar Banco, 20/12/2026): marcá-la
+    # "Agendar" a poria TAMBÉM na fila do robô antigo — pagamento em dobro. Só
+    # "Desagendar"/"Falha Agendar" passam (a saída manual, se o robô não responder).
+    if coluna == "agendado" and valor.lower() in ("agendar", "agendado"):
+        com_o_robo = _sps_agendando(ids)
+        if com_o_robo:
+            return {"ok": False, "erro": (
+                f"{len(com_o_robo)} SP(s) estão \"Agendando\" — o robô do banco está "
+                "com elas (" + ", ".join(com_o_robo[:10]) + "). Espere o resultado.")}, 409
     if coluna == "agendado" and valor.lower() in ("agendar", "agendado"):
         pix, sem_obra, sem_validar = _sps_presas_no_agendar(ids)
         if pix or sem_obra or sem_validar:
@@ -1335,6 +1344,18 @@ def alterar():
                 "liberadas": [i for i in ids if i not in motivos]}, 409
 
     resposta = _gravar_alteracao(ids, coluna, valor, acao)
+    # DESAGENDAR AVISA O ROBÔ V3 ("liberar"), para as SPs que passaram por ele —
+    # senão ele as recusaria para sempre como "já processadas". Ver
+    # `agendar_banco.liberar`. Não bloqueia: o desagendar aqui já valeu.
+    if (coluna == "agendado" and valor.lower() == "desagendar"
+            and isinstance(resposta, dict) and resposta.get("ok")):
+        try:
+            from . import agendar_banco
+            avisado = agendar_banco.liberar(ids, auth.nome_atual())
+            if avisado["liberadas"] or avisado["erro"]:
+                resposta["robo"] = avisado
+        except Exception:  # noqa: BLE001
+            logger.exception("Desagendar: não consegui avisar o robô")
     # LIMPAR PGTO TIRA O LINK DO COMPROVANTE E A DATA DE PAGAMENTO (19/12/2026).
     # O dono perguntou se tirava — não tirava: o pagamento era desfeito e o
     # comprovante e a data ficavam na SP como se ela estivesse paga. *"Quero que
@@ -1354,6 +1375,40 @@ def alterar():
             and isinstance(resposta, dict) and resposta.get("ok")):
         resposta["complemento"] = _completar_pagamento(ids, acao, mover=False)
     return resposta
+
+
+def _sps_agendando(ids) -> list:
+    """As SPs pedidas que estão "Agendando" (com o robô v3)."""
+    from .db import consultar
+    marcadores = ", ".join("?" for _ in ids)
+    return [str(l[0]) for l in consultar(
+        f"SELECT id FROM analisesps.sps WHERE id IN ({marcadores}) "
+        "   AND lower(trim(coalesce(agendado,''))) = 'agendando'", tuple(ids))]
+
+
+# ---------------------------------------------------------------------------
+# AGENDAR BANCO (20/12/2026) — o pedido ao Robô Bradesco v3, pela pasta do
+# Dropbox. A regra e a ordem (planilha antes, Dropbox depois) estão em
+# `agendar_banco`. O "Agendar" de sempre continua: é o do robô antigo.
+# ---------------------------------------------------------------------------
+@bp.route("/api/agendar-banco", methods=["POST"])
+@exige_operador
+def agendar_banco():
+    from . import agendar_banco as ab
+    dados = request.get_json(silent=True) or {}
+    ids, erro = _ids_do_pedido(dados)
+    if erro:
+        return erro
+    try:
+        feito = ab.agendar(ids, auth.nome_atual(), auth.perfil_atual() or "?")
+    except ab.ErroDoAgendamento as e:
+        return {"ok": False, "erro": str(e)}, 409
+    except Exception as e:  # noqa: BLE001 — a frase vai para a tela
+        logger.exception("Agendar Banco: falhou")
+        return {"ok": False, "erro": f"Não consegui mandar ao robô: {e}"}, 500
+    if not feito["enviadas"]:
+        return {"ok": False, "erro": "Nenhuma SP pôde ir ao robô.", **feito}, 409
+    return feito
 
 
 def _sps_presas_no_agendar(ids) -> tuple[list, list, list]:

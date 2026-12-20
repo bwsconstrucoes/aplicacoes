@@ -12360,6 +12360,59 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 20/12/2026 — "Agendar Banco": o pedido direto ao Robô Bradesco v3
+
+O dono: *"eu tenho um robô python que faz a leitura da planilha e agenda no banco (…)
+ele utiliza o Agendar como parâmetro. Eu criei uma nova versão do robô. Vou manter as
+duas versões. Só que a V3 o robô recebe as informações e já executa de imediato (…)
+quero criar um novo botão chamado Agendar Banco."* Mandou o FLUXOGRAMA.html do robô
+(pasta `Dropbox\MARCELO\MARCELO\Python\BWS\Bradesco_Pgt_VM`, lida pelo conector) e o
+filtro da aba SPsAgendar, de onde o robô ANTIGO lê:
+`J in (Pix | BeeVale com "Beevale" em Y | Boleto sem "INVALIDO" em AI | Transferência
+Bancária) and O = 'Pagar' and AB in (agendar, Agendar, falhaagendar) and AH = 'Sim'`.
+
+- **Botão "Agendar Banco"** na barra (Solicitações/Lote) e na ficha, ao lado do
+  "Agendar" (que continua: é o do robô antigo). Rota `/api/agendar-banco`, só operador.
+  Regra em `agendar_banco.py`.
+- **As travas**: as do Agendar (validação "Sim", chave "Atualizar Chave", sem obra) +
+  as do filtro da SPsAgendar: Status Pgt = "Pagar"; não está Agendado/Agendando/
+  verificar; **não está "Agendar"** (está na fila do robô antigo — mandar ao novo
+  pagaria em dobro); forma que o robô paga; BeeVale exige "Beevale" em Y; boleto com
+  código de 44/47/48 dígitos (convênio = começa com 8); Pix com chave RECONHECIDA
+  (e-mail, CPF, CNPJ, telefone, aleatória, copia e cola — mesmas regras do QR; texto
+  que não for claramente uma chave não vai). Cada SP presa volta com o motivo.
+- **A ordem**: (1) coluna AB = **"Agendando"** na planilha, NA HORA (não pela fila de
+  escrita — atrasada, ela apagaria o resultado do robô), e no banco daqui; isso tira a
+  SP do filtro do robô antigo. Pendente da fila para a AB dessas SPs sai. Se a planilha
+  recusar, nada vai. (2) o pedido JSON na pasta `fila/` do robô no Dropbox (o mesmo
+  cliente do Dropbox da baixa de comprovantes — é a mesma conta, conferido), com
+  `"origem": "planilha"`, a `linha_planilha` de cada SP (achada pela coluna A, como a
+  fila faz), conta de débito (coluna U), empresa "consorcio" para IFPESANTACRUZ e
+  **`solicitante` = quem apertou** (pedido dele). Se o Dropbox recusar, a AB volta.
+  O robô grava Agendado / verificar / falhaagendar na AB; a sincronização traz.
+- **"Agendando"** aparece nas telas (status e filtro). SP "Agendando" não aceita o
+  "Agendar" antigo nem o "Agendado" à mão (409); "Desagendar"/"Falha Agendar" passam
+  (saída manual se o robô não responder).
+- **Desagendar avisa o robô** (pedido `liberar`) para as SPs que passaram pelo Agendar
+  Banco — senão o robô as devolveria "ignorado" para sempre. O aviso do Desagendar
+  agora manda excluir o pagamento no banco antes.
+- **Transferência bancária ficou de fora**: o formato de agência/conta na coluna Y não
+  é conhecido daqui. Vai pelo "Agendar" antigo. ⚠️ Perguntar o formato ao dono.
+- Custo por clique: 2 idas ao Google (coluna A + gravação da AB) e 1 ao Dropbox.
+- **Achados no robô v3 (relatados ao dono, não mexidos — o código é dele)**:
+  1. SP devolvida como **"ignorado"** (já processada antes) não chama o retorno → a AB
+     ficaria "Agendando" para sempre. Sugestão: com origem planilha, gravar o status
+     anterior (Agendado/verificar).
+  2. Pedido que falha inteiro (`status: erro` — login não gravado, exceção) ou
+     **"interrompido"** não grava nada na AB → também fica "Agendando".
+  3. O cabeçalho de `bradesco_servico.py` ainda diz que a SP Agendado/verificar "na
+     planilha" nunca é refeita — ele não lê planilha; a trava é o registro local.
+  4. O fluxograma cita `empresa: ambas/outra`; o código só aceita `bws`/`consorcio`.
+- Testes: `tests/test_analisesps_agendar_banco.py` (chave, cada trava, a ordem com banco
+  de verdade, Dropbox e planilha recusando, Agendando × Agendar, Desagendar → liberar).
+- **Não verificado**: o envio real ao Dropbox de produção (credencial no Render) e o
+  robô pegando o pedido. O primeiro clique de verdade confirma.
+
 #### 19/12/2026 — "Limpar Pgto" tira o link do comprovante e a data de pagamento
 
 ⚑ **Atualização do mesmo dia:** depois de ler a resposta abaixo, ele decidiu:
