@@ -2,13 +2,21 @@
 {% block titulo %}Conciliação — ERP BWS{% endblock %}
 
 {% block filtros %}
-  <div class="filtros-cab"><h2>Extrato</h2></div>
+  <div class="filtros-cab"><h2>Extrato</h2>
+    <a href="#" id="f-limpar" style="margin-left:auto;font-size:12px">Limpar</a></div>
   <div class="campo"><label>Conta corrente</label><select id="conta"></select></div>
+  {# ⚑ 21/12/2026 — o dono: "Olha a riqueza de informações que a tela de lá
+     [Análise de SPs] traz. A qtd de possibilidade de filtros, kpis, dashboard
+     (…) Não consigo fazer gestão em cima do extrato." Período, valor, sentido
+     e busca agora vão para o BANCO (antes filtravam só as 800 linhas mais
+     recentes que a tela tinha trazido), e ficam guardados por pessoa. #}
   <div class="filtro aberto">
     <button class="filtro-cab" type="button"><span>Situação</span><span class="seta">▾</span></button>
     <div class="filtro-cont">
       <label class="opcao"><input type="radio" name="sit" value="todos" checked>
-        <span class="rotulo">Todos</span><span class="qtd" id="q-todos"></span></label>
+        <span class="rotulo">Tudo</span><span class="qtd" id="q-todos"></span></label>
+      <label class="opcao"><input type="radio" name="sit" value="PENDENTES">
+        <span class="rotulo">Falta conciliar</span><span class="qtd" id="q-pend"></span></label>
       <label class="opcao"><input type="radio" name="sit" value="CONCILIADO">
         <span class="rotulo">Conciliados</span><span class="qtd" id="q-conc"></span></label>
       <label class="opcao"><input type="radio" name="sit" value="SEM_TITULO">
@@ -17,16 +25,47 @@
         <span class="rotulo">Explicados em parte</span><span class="qtd" id="q-parc"></span></label>
       <label class="opcao"><input type="radio" name="sit" value="MOVIMENTACAO">
         <span class="rotulo">Movimentações</span><span class="qtd" id="q-mov"></span></label>
+      <label class="opcao"><input type="radio" name="sit" value="COM_OBSERVACAO">
+        <span class="rotulo">Com observação</span><span class="qtd" id="q-obs"></span></label>
     </div>
   </div>
   <div class="filtro aberto">
-    <button class="filtro-cab" type="button"><span>Tipo</span><span class="seta">▾</span></button>
+    <button class="filtro-cab" type="button"><span>Período</span><span class="seta">▾</span></button>
     <div class="filtro-cont">
-      <label class="opcao"><input type="checkbox" id="f-saidas" checked><span class="rotulo">Saídas</span></label>
-      <label class="opcao"><input type="checkbox" id="f-entradas" checked><span class="rotulo">Entradas</span></label>
+      <div style="display:flex;gap:6px">
+        <div class="campo" style="flex:1"><label>De</label><input type="date" id="f-de"></div>
+        <div class="campo" style="flex:1"><label>Até</label><input type="date" id="f-ate"></div>
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">
+        <button type="button" class="chip-periodo" data-periodo="mes">Este mês</button>
+        <button type="button" class="chip-periodo" data-periodo="anterior">Mês passado</button>
+        <button type="button" class="chip-periodo" data-periodo="30">30 dias</button>
+        <button type="button" class="chip-periodo" data-periodo="ano">Este ano</button>
+      </div>
     </div>
   </div>
-  <div class="campo"><label>Busca no histórico</label><input id="f-busca" placeholder="tarifa, pix, nome…"></div>
+  <div class="filtro aberto">
+    <button class="filtro-cab" type="button"><span>Valor</span><span class="seta">▾</span></button>
+    <div class="filtro-cont">
+      <div class="campo"><select id="f-sentido">
+        <option value="">Entradas e saídas</option><option value="E">Só entradas</option>
+        <option value="S">Só saídas</option></select></div>
+      <div style="display:flex;gap:6px">
+        <div class="campo" style="flex:1"><label>De</label><input id="f-vde" inputmode="decimal" placeholder="0,00"></div>
+        <div class="campo" style="flex:1"><label>Até</label><input id="f-vate" inputmode="decimal" placeholder="0,00"></div>
+      </div>
+    </div>
+  </div>
+  <div class="campo"><label>Procurar</label><input id="f-busca" placeholder="histórico, nome ou documento"
+    title="Vírgula separa termos, e todos precisam aparecer: &quot;pix, beevale&quot;. Valor com vírgula (1.608,18) acha pelo valor."></div>
+  <button class="btn secundario" id="f-aplicar" style="width:100%">Aplicar</button>
+  <details class="nao-acha"><summary>Não acha um lançamento?</summary>
+    <div class="campo"><input id="pa-valor" inputmode="decimal" placeholder="valor, ex.: 56.284,17"></div>
+    <div class="campo"><input id="pa-texto" placeholder="ou um pedaço do histórico"></div>
+    <button class="btn secundario" id="pa-ir" style="width:100%">Procurar em todas as contas</button>
+    <small>ignora conta, período e qualquer filtro</small>
+    <div id="pa-res"></div>
+  </details>
   <button class="btn amarelo" id="btn-conciliar" style="width:100%; margin-top:10px">Conciliar automaticamente</button>
   {# ⚑ 20/12/2026 — o dono: "o botão de importar extrato OFX tá abrindo a tela
      de importar. Nada a ver. O que deveria ter é uma área para soltar os
@@ -49,12 +88,14 @@
 {% block conteudo %}
 <div class="abas-visao" style="display:flex; gap:6px; margin-bottom:10px">
   <button class="btn" id="v-extrato" data-visao="extrato">Extrato, linha a linha</button>
+  <button class="btn secundario" id="v-panorama" data-visao="panorama">Panorama das contas</button>
   <button class="btn secundario" id="v-comparativo" data-visao="comparativo">Banco × ERP, lado a lado</button>
 </div>
 <div id="mensagem"></div>
 <div id="res-comp"></div>
 <div id="res-ofx"></div>
 <div id="comparativo" class="oculto"></div>
+<div id="panorama" class="oculto"></div>
 <div id="visao-extrato">
 <div class="kpis" id="kpis"></div>
 <div id="duvidas"></div>
@@ -65,6 +106,8 @@
   <div class="tabela-barra">
     <span class="resumo" id="resumo"></span>
     <span class="espaco"></span>
+    <span id="sel-barra" class="oculto sel-barra"></span>
+    <a class="btn secundario" id="btn-exportar" href="#" title="O recorte desta tela, todas as linhas">Exportar Excel</a>
     <span id="dica-par" class="oculto dica">Marque a outra ponta: a entrada e a saída do mesmo valor
       que se anulam (ex.: Pix que foi e voltou).</span>
     <span id="acao-par" class="oculto"><button class="btn amarelo" id="btn-par">
@@ -73,8 +116,24 @@
   </div>
   <div class="tabela-rolagem">
     <table><thead><tr>
-      <th style="width:34px"></th><th>Data</th><th>Conta</th><th class="direita">Valor</th>
-      <th>Histórico</th><th>Situação</th><th>Vinculado a</th><th></th>
+      <th style="width:34px"><input type="checkbox" id="sel-todos" title="Marcar todos os visíveis"></th>
+      <th data-ordem="data" class="ordenavel">Data</th><th data-ordem="conta" class="ordenavel col-conta">Conta</th>
+      <th data-ordem="historico" class="ordenavel">Histórico</th>
+      <th data-ordem="entrada" class="ordenavel direita">Entrada</th><th data-ordem="saida" class="ordenavel direita">Saída</th>
+      <th data-ordem="saldo" class="ordenavel direita col-saldo">Saldo</th>
+      <th data-ordem="estado" class="ordenavel">Situação</th><th>Vinculado a</th>
+      <th data-ordem="observacao" class="ordenavel">Observação</th><th></th>
+    </tr>
+    <tr class="filtro-colunas">
+      <th></th><th><input data-fc="data" placeholder="dd/mm"></th><th class="col-conta"><input data-fc="conta"></th>
+      <th><input data-fc="historico" placeholder="filtrar"></th>
+      <th><input data-fc="entrada" placeholder="valor"></th><th><input data-fc="saida" placeholder="valor"></th>
+      <th class="col-saldo"></th>
+      <th><select data-fc="estado" data-sem-busca><option value="">todas</option><option value="CONCILIADO">Conciliado</option>
+        <option value="SEM_TITULO">Sem título</option><option value="PARCIAL">Em parte</option>
+        <option value="MOVIMENTACAO">Movimentação</option></select></th>
+      <th><input data-fc="vinculo" placeholder="SP, credor"></th>
+      <th><input data-fc="observacao" placeholder="filtrar"></th><th></th>
     </tr></thead><tbody id="corpo"></tbody></table>
   </div>
   <div class="vazio oculto" id="vazio"></div>
@@ -93,6 +152,34 @@
                 text-align: center; cursor: pointer; margin-top: 12px; line-height: 1.5;
                 background: var(--fundo-cartao, #FAFBFD); }
   .soltar-ofx.sobre { border-color: var(--azul); background: #EEF3FB; }
+  .chip-periodo { font-size: 11px; padding: 2px 7px; border: 1px solid var(--borda); border-radius: 10px;
+                  background: transparent; cursor: pointer; color: inherit; }
+  .chip-periodo:hover { border-color: var(--azul); }
+  .nao-acha { margin-top: 10px; font-size: 13px; }
+  .nao-acha summary { cursor: pointer; color: var(--azul); }
+  .nao-acha small { display:block; color: var(--texto-2, #6b7280); margin-top: 3px; }
+  .kpi.clicavel { cursor: pointer; } .kpi.ativo { outline: 2px solid var(--azul); }
+  th.ordenavel { cursor: pointer; user-select: none; white-space: nowrap; }
+  th.ordenavel.asc::after { content: " ▲"; font-size: 9px; } th.ordenavel.desc::after { content: " ▼"; font-size: 9px; }
+  tr.filtro-colunas th { padding: 2px 4px; } tr.filtro-colunas input, tr.filtro-colunas select
+    { width: 100%; min-width: 50px; font-size: 12px; padding: 2px 4px; }
+  textarea.obs { width: 100%; min-width: 140px; font-size: 12px; border: 1px solid transparent; background: transparent;
+                 resize: vertical; min-height: 24px; font-family: inherit; color: inherit; }
+  textarea.obs:hover, textarea.obs:focus { border-color: var(--borda); background: var(--fundo, #fff); }
+  textarea.obs.salvo { border-color: var(--verde); }
+  .sel-barra { font-size: 13px; margin-right: 8px; }
+  tr.conciliada td:first-child { box-shadow: inset 3px 0 0 var(--verde); }
+  .faixa { display: inline-flex; gap: 2px; } .faixa span { width: 16px; height: 16px; border-radius: 3px;
+          font-size: 9px; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+  .faixa .m-cheio { background: #3B7DD8; } .faixa .m-buraco { background: var(--vermelho, #D33); }
+  .faixa .m-falta { background: #E0A100; } .faixa .m-vazio, .faixa .m-futuro { background: #E5E7EB; color: #9CA3AF; }
+  .faixa .m-cheio.pend { background: #8DB4EA; }
+  #panorama td small { display: block; }
+  .recado.ruim { color: var(--vermelho); font-weight: 600; } .recado.atencao { color: #B7791F; }
+  .recado.bom { color: var(--verde); }
+  .grafico-mes { width: 100%; height: 220px; }
+  .pan-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+  @media (max-width: 700px) { .pan-grade { grid-template-columns: 1fr; } }
 </style>
 <script>
 let LINHAS = [], CONTAS = [], TIPOS_MOV = [], OBRAS_MOV = [], SEL = new Set();
@@ -110,7 +197,47 @@ const rotuloEstado = e => ESTADOS[e] || e;
 document.querySelectorAll(".filtro-cab").forEach(b =>
   b.addEventListener("click", () => b.closest(".filtro").classList.toggle("aberto")));
 
-let LIMITE = 800, CONTA_CARREGADA = null;
+let LIMITE = 800, CONTA_CARREGADA = null, RESUMO = null, ORDEM = {campo: "data", dir: "desc"};
+const FC = {};   // filtros por coluna (na própria tabela, sobre o que já veio)
+
+// ---- O recorte: o que a barra lateral pede ao banco -----------------------
+function filtrosAtuais(){
+  return {conta_id: els("conta").value, data_ini: els("f-de").value, data_fim: els("f-ate").value,
+          sentido: els("f-sentido").value, valor_ini: els("f-vde").value, valor_fim: els("f-vate").value,
+          busca: els("f-busca").value.trim(), situacao: situacaoEscolhida()};
+}
+function consulta(f){
+  const q = new URLSearchParams();
+  Object.entries(f).forEach(([k,v]) => { if (v) q.set(k, v); });
+  return q.toString();
+}
+async function guardarFiltros(){
+  try { await api("/erp/api/preferencias?chave=conciliacao.filtros", JSONP({valor: filtrosAtuais()})); } catch(e) {}
+}
+async function lembrarFiltros(){
+  try {
+    const p = await api("/erp/api/preferencias?chave=conciliacao.filtros");
+    const v = p.valor || {};
+    if (v.conta_id !== undefined) els("conta").value = v.conta_id || "";
+    els("f-de").value = v.data_ini || ""; els("f-ate").value = v.data_fim || "";
+    els("f-sentido").value = v.sentido || ""; els("f-vde").value = v.valor_ini || "";
+    els("f-vate").value = v.valor_fim || ""; els("f-busca").value = v.busca || "";
+    const r = document.querySelector(`[name="sit"][value="${v.situacao||"todos"}"]`);
+    if (r) r.checked = true;
+  } catch(e) {}
+}
+function iso(d){ return d.toISOString().slice(0,10); }
+document.querySelectorAll("[data-periodo]").forEach(b => b.addEventListener("click", () => {
+  const h = new Date(); let de, ate = h;
+  if (b.dataset.periodo === "mes") de = new Date(h.getFullYear(), h.getMonth(), 1);
+  if (b.dataset.periodo === "anterior") { de = new Date(h.getFullYear(), h.getMonth()-1, 1);
+                                          ate = new Date(h.getFullYear(), h.getMonth(), 0); }
+  if (b.dataset.periodo === "30") de = new Date(h.getTime() - 30*864e5);
+  if (b.dataset.periodo === "ano") de = new Date(h.getFullYear(), 0, 1);
+  els("f-de").value = iso(de); els("f-ate").value = iso(ate); aplicar();
+}));
+function aplicar(){ LIMITE = 800; guardarFiltros(); carregar(); }
+
 async function carregar(){
   try {
     if (!CONTAS.length) {
@@ -124,21 +251,25 @@ async function carregar(){
           c.empresa_nome ? " · " + escapar(c.empresa_nome) : " · sem empresa"}</option>`).join("");
       const m = await api("/erp/api/movimentacoes");
       TIPOS_MOV = m.tipos; OBRAS_MOV = m.obras || [];
+      await lembrarFiltros();
     }
     const conta = els("conta").value;
     if (conta !== CONTA_CARREGADA) { LIMITE = 800; CONTA_CARREGADA = conta; }
-    const d = await api(`/erp/api/conciliacao/extrato?limite=${LIMITE}` + (conta?`&conta_id=${conta}`:""));
-    LINHAS = d.linhas;
+    const f = filtrosAtuais(); delete f.situacao;
+    const d = await api(`/erp/api/conciliacao/extrato?limite=${LIMITE}&` + consulta(f));
+    LINHAS = d.linhas; RESUMO = d.resumo;
     desenhar();
     // a lista não corta mais em silêncio: diz quantas ficaram de fora
     const fora = (d.total || 0) - LINHAS.length;
     els("corte").classList.toggle("oculto", fora <= 0);
     if (fora > 0) {
-      els("corte").innerHTML = `Mostrando as <b>${LINHAS.length}</b> linhas mais recentes de <b>${d.total}</b>.
-        <button class="btn secundario" id="btn-mais">Carregar mais ${Math.min(fora, LIMITE)}</button>`;
+      els("corte").innerHTML = `Mostrando as <b>${LINHAS.length}</b> linhas mais recentes de <b>${d.total}</b> deste recorte.
+        <button class="btn secundario" id="btn-mais">Carregar mais ${Math.min(fora, LIMITE)}</button>
+        <small style="display:block">Os números do alto contam o recorte inteiro, não só o que está na tela.</small>`;
       els("btn-mais").addEventListener("click", () => { LIMITE += 800; carregar(); });
     }
     avisarNeutrasSoltas();
+    if (VISAO === "panorama") carregarPanorama();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
 
@@ -146,16 +277,44 @@ function situacaoEscolhida(){
   return document.querySelector('[name="sit"]:checked').value;
 }
 
+function casaSituacao(l, sit){
+  if (sit === "todos") return true;
+  if (sit === "PENDENTES") return l.estado === "SEM_TITULO" || l.estado === "PARCIAL";
+  if (sit === "COM_OBSERVACAO") return !!(l.observacao||"").trim();
+  return l.estado === sit;
+}
+const semAcento = t => String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+function textoVinculo(l){
+  return (l.detalhe.partes||[]).map(p => `${p.titulo||""} ${p.credor||""} ${p.mov_tipo||""} ${p.descricao||""}`).join(" ")
+    + " " + (l.detalhe.pistas||[]).map(q => `${q.numero_sp||""} ${q.credor||""}`).join(" ");
+}
+function casaColunas(l){
+  for (const [k, v0] of Object.entries(FC)) {
+    const v = semAcento(v0).trim(); if (!v) continue;
+    if (k === "data" && !dataBR(l.data).includes(v)) return false;
+    if (k === "conta" && !semAcento(l.conta).includes(v)) return false;
+    if (k === "historico" && !semAcento(`${l.historico} ${l.nome||""} ${l.documento||""}`).includes(v)) return false;
+    if (k === "entrada" && !(l.valor > 0 && Math.abs(l.valor - dinheiro(v)) < 0.005)) return false;
+    if (k === "saida" && !(l.valor < 0 && Math.abs(-l.valor - dinheiro(v)) < 0.005)) return false;
+    if (k === "estado" && l.estado !== v0) return false;
+    if (k === "vinculo" && !semAcento(textoVinculo(l)).includes(v)) return false;
+    if (k === "observacao" && !semAcento(l.observacao).includes(v)) return false;
+  }
+  return true;
+}
+function chaveOrdem(l, c){
+  if (c === "entrada") return l.valor > 0 ? l.valor : -Infinity;
+  if (c === "saida") return l.valor < 0 ? -l.valor : -Infinity;
+  if (c === "saldo") return l.saldo ?? -Infinity;
+  if (c === "data") return l.data + String(l.extrato_id).padStart(12, "0");
+  return semAcento(c === "estado" ? rotuloEstado(l.estado) : l[c]);
+}
 function visiveis(){
   const sit = situacaoEscolhida();
-  const busca = (els("f-busca").value||"").toLowerCase().trim();
-  return LINHAS.filter(l => {
-    if (sit !== "todos" && l.estado !== sit) return false;
-    if (!els("f-saidas").checked && !l.entrada) return false;
-    if (!els("f-entradas").checked && l.entrada) return false;
-    if (busca && !`${l.historico} ${l.nome||""}`.toLowerCase().includes(busca)) return false;
-    return true;
-  });
+  const l = LINHAS.filter(x => casaSituacao(x, sit) && casaColunas(x));
+  const {campo, dir} = ORDEM, m = dir === "asc" ? 1 : -1;
+  return l.sort((a, b) => { const x = chaveOrdem(a, campo), y = chaveOrdem(b, campo);
+                            return x < y ? -m : x > y ? m : 0; });
 }
 
 async function avisarNeutrasSoltas(){
@@ -178,35 +337,77 @@ async function avisarNeutrasSoltas(){
   } catch(e) {}
 }
 
-function desenhar(){
-  const conc = LINHAS.filter(l=>l.estado==="CONCILIADO");
-  const sem = LINHAS.filter(l=>l.estado==="SEM_TITULO");
-  const mov = LINHAS.filter(l=>l.estado==="MOVIMENTACAO");
-  const parc = LINHAS.filter(l=>l.estado==="PARCIAL");
-  els("q-parc").textContent = parc.length;
-  els("q-todos").textContent = LINHAS.length;
-  els("q-conc").textContent = conc.length;
-  els("q-sem").textContent = sem.length;
-  els("q-mov").textContent = mov.length;
-  const soma = a => a.reduce((x,l)=>x+Math.abs(l.valor),0);
-  const pct = LINHAS.length ? Math.round(conc.length/LINHAS.length*100) : 0;
-  els("kpis").innerHTML = `
-    <div class="kpi estatico ${pct===100?"verde":""}"><div class="kpi-rotulo">Extrato conciliado</div>
-      <div class="kpi-valor">${pct}%</div><div class="kpi-sub">${conc.length} de ${LINHAS.length} lançamentos</div></div>
-    <div class="kpi estatico vermelho"><div class="kpi-rotulo">Sem título associado</div>
-      <div class="kpi-valor">${sem.length}</div><div class="kpi-sub">${moeda(soma(sem))}</div></div>
-    ${parc.length?`<div class="kpi estatico amarelo"><div class="kpi-rotulo">Explicados em parte</div>
-      <div class="kpi-valor">${parc.length}</div><div class="kpi-sub">faltam ${moeda(parc.reduce((a,l)=>a+Math.abs(l.detalhe.falta||0),0))}</div></div>`:""}
-    <div class="kpi estatico ciano"><div class="kpi-rotulo">Movimentações</div>
-      <div class="kpi-valor">${mov.length}</div><div class="kpi-sub">${moeda(soma(mov))}</div></div>
-    <div class="kpi estatico"><div class="kpi-rotulo">Saldo do período</div>
-      <div class="kpi-valor" style="font-size:19px">${moeda(LINHAS.reduce((a,l)=>a+l.valor,0))}</div></div>`;
 
+// ---- Os indicadores do alto: contam o RECORTE INTEIRO (no banco), não só
+// o que está na tela; clicar escolhe a situação. ---------------------------
+function kpi(rotulo, valor, sub, cor, sit, extra){
+  const ativo = sit && situacaoEscolhida() === sit;
+  return `<div class="kpi ${sit?"clicavel":"estatico"} ${cor||""} ${ativo?"ativo":""}" ${sit?`data-kpi-sit="${sit}"`:""} ${extra||""}>
+    <div class="kpi-rotulo">${rotulo}</div><div class="kpi-valor" ${String(valor).length>9?'style="font-size:19px"':""}>${valor}</div>
+    <div class="kpi-sub">${sub}</div></div>`;
+}
+function desenharKpis(){
+  const r = RESUMO; if (!r) return;
+  const c = r.conta;
+  const ini = c && c.inicial_em
+    ? `vale depois de ${dataBR(c.inicial_em)}, que fechou em ${moeda(c.inicial)}`
+    : `<b>sem saldo inicial</b> — é por isso que pode não bater (defina em Banco × ERP)`;
+  els("kpis").innerHTML =
+    (c ? kpi("Saldo da conta", moeda(c.saldo), ini, "", "todos")
+       + kpi("Saldo conciliado", moeda(c.conciliado),
+             Math.abs(c.fora) < 0.01 ? "tudo conciliado — igual ao saldo da conta"
+                                     : `fora: ${moeda(c.fora)} ainda sem conciliar (a conta inteira)`, "", "") : "")
+    + kpi("Falta conciliar", r.pendentes, `${moeda(Math.abs(r.pendentes_valor))} no recorte`,
+          r.pendentes ? "vermelho" : "verde", "PENDENTES")
+    + kpi("Já conciliado", `${r.pct}%`, `${r.quantidade - r.pendentes} de ${r.quantidade} no recorte`,
+          r.pct === 100 ? "verde" : "", "CONCILIADO")
+    + kpi("Sem título associado", r.sem_titulo,
+          `saiu ${moeda(r.sem_titulo_saidas)} · entrou ${moeda(r.sem_titulo_entradas)}`, "vermelho", "SEM_TITULO")
+    + (r.parciais ? kpi("Explicados em parte", r.parciais, `faltam ${moeda(Math.abs(r.parciais_falta))}`, "amarelo", "PARCIAL") : "")
+    + kpi("Movimentações", r.movimentacoes, "transferência, tarifa, aporte…", "ciano", "MOVIMENTACAO")
+    + (r.observacao_disponivel ? kpi("Com observação", r.com_observacao, "pendências anotadas", "amarelo", "COM_OBSERVACAO") : "")
+    + kpi("No recorte", moeda(r.saldo), `${moeda(r.entradas)} entrou · ${moeda(Math.abs(r.saidas))} saiu`
+          + (r.de ? `<br>${dataBR(r.de)} a ${dataBR(r.ate)}` : ""), "", "");
+  document.querySelectorAll("[data-kpi-sit]").forEach(k => k.addEventListener("click", () => {
+    const r2 = document.querySelector(`[name="sit"][value="${k.dataset.kpiSit}"]`);
+    if (r2) { r2.checked = true; guardarFiltros(); desenhar(); }
+  }));
+  els("q-todos").textContent = r.quantidade; els("q-pend").textContent = r.pendentes;
+  els("q-conc").textContent = r.conciliados; els("q-sem").textContent = r.sem_titulo;
+  els("q-parc").textContent = r.parciais; els("q-mov").textContent = r.movimentacoes;
+  els("q-obs").textContent = r.observacao_disponivel ? r.com_observacao : "";
+  // o filtro esconde linhas? diz quantas
+  const esc = (r.total_da_conta || 0) - r.quantidade;
+  if (esc > 0) els("kpis").insertAdjacentHTML("beforeend",
+    `<div class="cartao-dica" style="grid-column:1/-1">O filtro está escondendo <b>${esc}</b> linha(s) desta conta.
+      <a href="#" id="ver-todas">ver todas</a></div>`);
+  const vt = els("ver-todas");
+  if (vt) vt.addEventListener("click", ev => { ev.preventDefault(); limparFiltros(); });
+}
+function limparFiltros(){
+  ["f-de","f-ate","f-vde","f-vate","f-busca"].forEach(i => els(i).value = "");
+  els("f-sentido").value = "";
+  document.querySelector('[name="sit"][value="todos"]').checked = true;
+  document.querySelectorAll("[data-fc]").forEach(i => i.value = "");
+  Object.keys(FC).forEach(k => delete FC[k]);
+  aplicar();
+}
+
+function desenhar(){
+  desenharKpis();
+  const porConta = !!els("conta").value;
+  document.querySelectorAll(".col-saldo").forEach(c => c.classList.toggle("oculto", !porConta));
+  document.querySelectorAll(".col-conta").forEach(c => c.classList.toggle("oculto", porConta));
+  document.querySelectorAll("th[data-ordem]").forEach(th => {
+    th.classList.toggle("asc", ORDEM.campo === th.dataset.ordem && ORDEM.dir === "asc");
+    th.classList.toggle("desc", ORDEM.campo === th.dataset.ordem && ORDEM.dir === "desc");
+  });
   const l = visiveis();
   els("vazio").classList.toggle("oculto", l.length>0);
   if (!l.length) els("vazio").innerHTML = LINHAS.length
-    ? "<b>Nada nesta situação</b>Troque o filtro."
-    : "<b>Extrato vazio</b>Importe o arquivo OFX do banco para começar.";
+    ? "<b>Nada neste recorte</b>Troque o filtro."
+    : (RESUMO && RESUMO.quantidade === 0 && (els("f-de").value || els("f-busca").value || els("f-vde").value)
+       ? "<b>Nada neste recorte</b>Troque o filtro." : "<b>Extrato vazio</b>Importe o arquivo OFX do banco para começar.");
   els("corpo").innerHTML = l.map(x => {
     const d = x.detalhe || {};
     const selo = {CONCILIADO:"aprovado", SEM_TITULO:"bloqueado", MOVIMENTACAO:"pago",
@@ -225,21 +426,23 @@ function desenhar(){
         ? `${rotulo(d.tipo||"")}<small>${d.descricao||""}</small>`
         : (d.pistas||[]).length
         ? `${d.pistas.map(q => `<div><a href="/erp/titulos?titulo=${q.titulo_id}" data-abrir-titulo="${q.titulo_id}">${escapar(q.numero_sp||"")}</a>
-              <small style="display:inline">${escapar(q.credor||"")}${q.mesmo_documento?" · mesmo CNPJ":""} —
+              <small style="display:inline">${escapar(q.credor||"")}${q.mesmo_documento?" · mesmo CNPJ":""}${q.beevale?" · <b>valor sem a taxa de 1,5% da Beevale</b>":""} —
               ${q.tipo==="ABERTA" ? `<b>em aberto</b>, falta a baixa (venc. ${dataBR(q.data)})`
                 : `baixada em ${dataBR(q.data)}${q.outra_conta?" <b>por outra conta</b>":""}, sem conciliar`}</small></div>`).join("")}
            <small>SP do mesmo valor — confira e use Resolver. Se for a mesma conta e o mesmo dia, a baixa chegou depois do extrato: <b>Conciliar automaticamente</b> casa.</small>`
         : `<small>${d.sugestao||""}</small>`;
-    return `<tr>
-      <td>${x.estado==="SEM_TITULO"
-        ? `<input type="checkbox" data-sel="${x.extrato_id}" ${SEL.has(x.extrato_id)?"checked":""}
-             title="Para marcar duas linhas que se anulam (uma entrada e uma saída do mesmo valor)">` : ""}</td>
+    return `<tr class="${x.estado==="CONCILIADO"||x.estado==="MOVIMENTACAO"?"conciliada":""}">
+      <td><input type="checkbox" data-sel="${x.extrato_id}" ${SEL.has(x.extrato_id)?"checked":""}></td>
       <td class="dados">${dataBR(x.data)}</td>
-      <td><small>${x.conta}</small></td>
-      <td class="direita dados ${x.valor<0?"":"" }" style="${x.valor>0?"color:var(--verde)":""}">${numero(x.valor)}</td>
-      <td class="desc">${x.historico}${x.nome?`<small>${x.nome}</small>`:""}</td>
+      <td class="col-conta ${porConta?"oculto":""}"><small>${x.conta}</small></td>
+      <td class="desc">${escapar(x.historico)}${x.nome?`<small>${escapar(x.nome)}</small>`:""}</td>
+      <td class="direita dados" style="color:var(--verde)">${x.valor>0?numero(x.valor):""}</td>
+      <td class="direita dados">${x.valor<0?numero(-x.valor):""}</td>
+      <td class="direita dados col-saldo ${porConta?"":"oculto"}">${x.saldo!=null?numero(x.saldo):""}</td>
       <td><span class="selo ${selo}">${rotuloEstado(x.estado)}</span></td>
       <td class="desc">${vinculo}</td>
+      <td><textarea class="obs" rows="1" data-obs="${x.extrato_id}" placeholder="anotar…"
+        title="${x.observacao_por?`anotado por ${escapar(x.observacao_por)} · `:""}grava ao sair do campo">${escapar(x.observacao||"")}</textarea></td>
       <td>${x.estado==="SEM_TITULO" || x.estado==="PARCIAL"
         ? `<button class="btn secundario" data-resolver="${x.extrato_id}">Resolver</button>` : ""}
         ${(d.partes||[]).some(p => p.tipo==="PAGAMENTO")
@@ -252,15 +455,88 @@ function desenhar(){
   document.querySelectorAll("[data-sel]").forEach(cb => cb.addEventListener("change", ev => {
     const id = +ev.target.dataset.sel;
     ev.target.checked ? SEL.add(id) : SEL.delete(id);
-    // 21/12/2026 (dono: "para que serve a seleção deles?"): a caixinha só
-    // existe para o par que se anula — a tela agora diz isso na hora.
-    els("acao-par").classList.toggle("oculto", SEL.size !== 2);
-    els("dica-par").classList.toggle("oculto", SEL.size !== 1);
-    if (SEL.size > 2) { SEL.delete(id); ev.target.checked = false;
-      aviso("mensagem","Selecione exatamente duas linhas: a entrada e a saída.","erro"); }
+    atualizarSelecao();
   }));
-  els("resumo").innerHTML = `<b>${l.length}</b> lançamento(s) · <b>${moeda(l.reduce((a,x)=>a+x.valor,0))}</b>`;
+  document.querySelectorAll("[data-obs]").forEach(t => {
+    t.addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.ctrlKey) t.blur(); });
+    t.addEventListener("change", async () => {
+      const id = +t.dataset.obs;
+      try {
+        await api(`/erp/api/conciliacao/${id}/observacao`, JSONP({texto: t.value}));
+        const ln = LINHAS.find(x => x.extrato_id === id); if (ln) ln.observacao = t.value;
+        t.classList.add("salvo"); setTimeout(() => t.classList.remove("salvo"), 1200);
+        if (RESUMO) { RESUMO.com_observacao = LINHAS.filter(x => (x.observacao||"").trim()).length; }
+      } catch(e){ aviso("mensagem", e.message, "erro"); }
+    });
+  });
+  els("resumo").innerHTML = `<b>${l.length}</b> na tela · entrou <b>${moeda(l.filter(x=>x.valor>0).reduce((a,x)=>a+x.valor,0))}</b>
+    · saiu <b>${moeda(-l.filter(x=>x.valor<0).reduce((a,x)=>a+x.valor,0))}</b>`;
+  const f = filtrosAtuais();
+  els("btn-exportar").href = "/erp/conciliacao/exportar?" + consulta(f);
+  atualizarSelecao();
 }
+
+// A seleção (21/12/2026): soma o que foi marcado, como no Análise de SPs; e
+// duas linhas SEM TÍTULO (uma entrada e uma saída) viram o "par que se anula".
+function atualizarSelecao(){
+  const sel = LINHAS.filter(l => SEL.has(l.extrato_id));
+  const ent = sel.filter(l => l.valor > 0), sai = sel.filter(l => l.valor < 0);
+  const somar = a => a.reduce((x, l) => x + Math.round(l.valor*100), 0) / 100;
+  els("sel-barra").classList.toggle("oculto", !sel.length);
+  els("sel-barra").innerHTML = sel.length ? `Selecionados: <b>${sel.length}</b> · entradas
+    <b>${moeda(somar(ent))}</b> (${ent.length}) · saídas <b>${moeda(-somar(sai))}</b> (${sai.length}) ·
+    total <b>${moeda(somar(sel))}</b> <a href="#" id="sel-limpar">desmarcar</a>` : "";
+  const lim = els("sel-limpar");
+  if (lim) lim.addEventListener("click", ev => { ev.preventDefault(); SEL.clear(); desenhar(); });
+  const sem = sel.filter(l => l.estado === "SEM_TITULO");
+  const par = sel.length === 2 && sem.length === 2;
+  els("acao-par").classList.toggle("oculto", !par);
+  els("dica-par").classList.toggle("oculto", !(sel.length === 1 && sem.length === 1));
+}
+els("sel-todos").addEventListener("change", ev => {
+  visiveis().forEach(l => ev.target.checked ? SEL.add(l.extrato_id) : SEL.delete(l.extrato_id));
+  desenhar();
+});
+document.querySelectorAll("th[data-ordem]").forEach(th => th.addEventListener("click", () => {
+  const c = th.dataset.ordem;
+  ORDEM = ORDEM.campo === c ? {campo: c, dir: ORDEM.dir === "asc" ? "desc" : "asc"}
+                            : {campo: c, dir: ["data","entrada","saida","saldo"].includes(c) ? "desc" : "asc"};
+  desenhar();
+}));
+let debFc;
+document.querySelectorAll("[data-fc]").forEach(i => i.addEventListener(i.tagName === "SELECT" ? "change" : "input", () => {
+  FC[i.dataset.fc] = i.value; clearTimeout(debFc); debFc = setTimeout(desenhar, 200);
+}));
+
+// ---- "Não acha um lançamento?" — todas as contas, sem filtro -------------
+els("pa-ir").addEventListener("click", async () => {
+  const q = consulta({valor: els("pa-valor").value, texto: els("pa-texto").value.trim()});
+  if (!q) return;
+  try {
+    const d = await api("/erp/api/conciliacao/procurar?" + q);
+    els("pa-res").innerHTML = d.achados.length ? d.achados.map(a => `<div style="border-top:1px solid var(--borda);padding:4px 0">
+        <b>${escapar(a.conta)}</b> · ${dataBR(a.data)} · <b>${moeda(a.valor)}</b><br>
+        <small style="display:block">${escapar(a.historico)} — ${rotuloEstado(a.estado)}${a.observacao?` · 📝 ${escapar(a.observacao)}`:""}</small>
+        <a href="#" data-pa-ver="${a.conta_id}|${a.data}|${Math.abs(a.valor)}">ver no extrato</a></div>`).join("")
+      : `<b>Não existe em conta nenhuma.</b><small>Se o pagamento saiu, o extrato daquele dia ainda não foi trazido.</small>`;
+    document.querySelectorAll("[data-pa-ver]").forEach(a => a.addEventListener("click", ev => {
+      ev.preventDefault(); const [c, d2, v] = a.dataset.paVer.split("|");
+      irParaLinha(c, d2, v);
+    }));
+  } catch(e){ aviso("mensagem", e.message, "erro"); }
+});
+function irParaLinha(conta, dia, valor){
+  els("conta").value = conta; els("f-de").value = dia; els("f-ate").value = dia;
+  const v = valor ? numero(+valor) : "";
+  els("f-vde").value = v; els("f-vate").value = v; els("f-busca").value = ""; els("f-sentido").value = "";
+  document.querySelector('[name="sit"][value="todos"]').checked = true;
+  trocarVisao("extrato"); aplicar();
+}
+els("f-aplicar").addEventListener("click", aplicar);
+els("f-limpar").addEventListener("click", ev => { ev.preventDefault(); limparFiltros(); });
+["f-de","f-ate","f-sentido"].forEach(i => els(i).addEventListener("change", aplicar));
+["f-busca","f-vde","f-vate"].forEach(i => els(i).addEventListener("keydown", ev => { if (ev.key === "Enter") aplicar(); }));
+document.querySelectorAll('[name="sit"]').forEach(r => r.addEventListener("change", () => { guardarFiltros(); desenhar(); }));
 
 // Desfazer conciliação (20/12/2026): a função existia, a tela não tinha botão.
 // Solta o pagamento da linha; o pagamento continua registrado e a linha volta
@@ -477,7 +753,7 @@ async function resolver(extratoId){
 }
 
 els("btn-par").addEventListener("click", () => {
-  const escolhidas = LINHAS.filter(l => SEL.has(l.extrato_id));
+  const escolhidas = LINHAS.filter(l => SEL.has(l.extrato_id) && l.estado === "SEM_TITULO");
   const entrada = escolhidas.find(l => l.valor > 0);
   const saida = escolhidas.find(l => l.valor < 0);
   if (!entrada || !saida) {
@@ -846,6 +1122,7 @@ els("btn-conciliar").addEventListener("click", async () => {
       (r.movimentacoes?` · ${r.movimentacoes} movimentação(ões) ligada(s)`:"") +
       (r.agrupados?` · ${r.agrupados} linha(s) que pagaram vários títulos`:"") +
       (r.com_juros?` · ${r.com_juros} com juros lançados`:"") +
+      (r.beevale?` · ${r.beevale} da Beevale (taxa de 1,5% lançada)`:"") +
       (r.ambiguos.length?` · ${r.ambiguos.length} para decidir`:"") +
       (r.sobras.length?` · ${r.sobras.length} sem título`:""), r.ambiguos.length?"info":"ok");
     carregar();
@@ -858,14 +1135,135 @@ els("btn-conciliar").addEventListener("click", async () => {
 let VISAO = "extrato", AGRUPAR = "mes";
 function trocarVisao(v){
   VISAO = v;
-  els("v-extrato").className = v === "extrato" ? "btn" : "btn secundario";
-  els("v-comparativo").className = v === "comparativo" ? "btn" : "btn secundario";
+  ["extrato","panorama","comparativo"].forEach(k =>
+    els("v-" + k).className = v === k ? "btn" : "btn secundario");
   els("visao-extrato").classList.toggle("oculto", v !== "extrato");
   els("comparativo").classList.toggle("oculto", v !== "comparativo");
+  els("panorama").classList.toggle("oculto", v !== "panorama");
   if (v === "comparativo") carregarComparativo();
+  if (v === "panorama") carregarPanorama();
 }
 document.querySelectorAll("[data-visao]").forEach(b =>
   b.addEventListener("click", () => trocarVisao(b.dataset.visao)));
+
+// ⚑ 21/12/2026 — PANORAMA DAS CONTAS. O que o Análise de SPs mostrava e o ERP
+// não tinha: "em que eu não posso confiar" — buraco no extrato, conta sem
+// extrato há semanas, o que falta conciliar e há quanto tempo, os maiores sem
+// conferência, mês a mês e quem conciliou. Mais o gráfico do mês a mês.
+let ANO_PAN = null;
+async function carregarPanorama(){
+  const P = els("panorama");
+  P.innerHTML = `<div class="cartao-dica">Carregando o panorama…</div>`;
+  try {
+    const d = await api("/erp/api/conciliacao/panorama" + (ANO_PAN ? `?ano=${ANO_PAN}` : ""));
+    desenharPanorama(d);
+  } catch(e){ P.innerHTML = ""; aviso("mensagem", e.message, "erro"); }
+}
+function graficoMes(m){
+  // barras: entrou (verde) para cima, saiu (vermelho) para baixo; o número
+  // de linhas por conciliar em cima de cada mês
+  const W = 720, H = 220, mT = 18, mB = 22, mL = 8, larg = (W - mL*2) / 12;
+  const todos = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+  const por = Object.fromEntries(m.map(x => [x.mes, x]));
+  const max = Math.max(1, ...m.map(x => Math.max(x.entrou, -x.saiu)));
+  const meio = mT + (H - mT - mB) / 2, alt = (H - mT - mB) / 2 - 4;
+  const fmt = v => v >= 1e6 ? (v/1e6).toFixed(1).replace(".",",") + " mi" : v >= 1e3 ? Math.round(v/1e3) + " mil" : Math.round(v);
+  let svg = `<svg class="grafico-mes" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Entradas e saídas por mês">
+    <line x1="0" x2="${W}" y1="${meio}" y2="${meio}" stroke="currentColor" stroke-opacity=".25"/>`;
+  todos.forEach((k, i) => {
+    const x = por[k], cx = mL + i*larg, bw = larg*0.6, bx = cx + (larg - bw)/2;
+    if (x) {
+      const he = x.entrou / max * alt, hs = -x.saiu / max * alt;
+      svg += `<rect x="${bx}" y="${meio - he}" width="${bw}" height="${he}" rx="2" fill="#2E9E5B"><title>${k}: entrou ${moeda(x.entrou)}</title></rect>
+        <rect x="${bx}" y="${meio}" width="${bw}" height="${hs}" rx="2" fill="#D24545"><title>${k}: saiu ${moeda(-x.saiu)}</title></rect>`;
+      if (x.pendentes) svg += `<text x="${cx + larg/2}" y="${mT - 5}" text-anchor="middle" font-size="10" fill="#B7791F">${x.pendentes} ⚠</text>`;
+      if (he > 14) svg += `<text x="${cx + larg/2}" y="${meio - he + 11}" text-anchor="middle" font-size="9" fill="#fff">${fmt(x.entrou)}</text>`;
+      if (hs > 14) svg += `<text x="${cx + larg/2}" y="${meio + hs - 4}" text-anchor="middle" font-size="9" fill="#fff">${fmt(-x.saiu)}</text>`;
+    }
+    svg += `<text x="${cx + larg/2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="currentColor">${k}</text>`;
+  });
+  return svg + `</svg>`;
+}
+function desenharPanorama(d){
+  const k = d.kpis;
+  const verConta = (id, sit) => `data-pan-conta="${id}" data-pan-sit="${sit||"todos"}"`;
+  els("panorama").innerHTML = `
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+    <label>Ano <select id="pan-ano" data-sem-busca>${d.anos.map(a => `<option ${a===d.ano?"selected":""}>${a}</option>`).join("")}</select></label>
+    <small>O movimento é do ano escolhido; o atraso do extrato é sempre contado até hoje.</small>
+  </div>
+  <div class="kpis">
+    ${kpi("Contas que precisam de alguém", k.precisam, `de ${k.contas} · ${k.em_dia} em dia`, k.ruins ? "vermelho" : k.precisam ? "amarelo" : "verde", "")}
+    ${kpi("Contas com buraco no extrato", k.com_buraco, "mês faltando no meio — o saldo está errado", k.com_buraco ? "vermelho" : "verde", "")}
+    ${kpi("Falta conciliar", k.pendentes, `${moeda(Math.abs(k.pendentes_valor))} em ${d.ano}`, k.pendentes ? "vermelho" : "verde", "")}
+    ${kpi("Conciliado em " + d.ano, k.pct + "%", `${k.lancamentos - k.pendentes} de ${k.lancamentos} lançamentos`, k.pct === 100 ? "verde" : "", "")}
+    ${kpi("Movimento em " + d.ano, moeda(k.entrou - k.saiu), `${moeda(k.entrou)} entrou · ${moeda(-k.saiu)} saiu`, "", "")}
+    ${kpi("Com observação", k.com_observacao, "pendências anotadas", "amarelo", "")}
+  </div>
+  ${k.sem_inicio ? `<div class="aviso info">${k.sem_inicio} conta(s) sem saldo inicial — o saldo delas pode não bater com o banco.
+     Defina em <b>Banco × ERP</b>, conta a conta.</div>` : ""}
+  <div class="cartao"><div class="cartao-cab"><h3>Conta a conta</h3><small>a que mais precisa de atenção primeiro</small></div>
+    <div class="tabela-rolagem"><table><thead><tr><th>Conta</th><th>O que ela precisa</th><th>Meses de ${d.ano}</th>
+      <th class="direita">Saldo</th><th class="direita">Movimento</th><th class="direita">Falta conciliar</th><th>Último lançamento</th></tr></thead>
+    <tbody>${d.contas.map(c => `<tr>
+      <td class="desc"><a href="#" ${verConta(c.id)}>${escapar(c.descricao)}</a><small>${escapar(c.empresa||"")}</small></td>
+      <td class="recado ${c.recado.grau}">${escapar(c.recado.texto)}</td>
+      <td><span class="faixa">${c.faixa.map(f => `<span class="m-${f.estado} ${f.pendentes?"pend":""}"
+          title="${f.mes}: ${f.n} lançamento(s)${f.pendentes?` · ${f.pendentes} por conciliar`:""}${f.estado==="buraco"?" · SEM EXTRATO":f.estado==="falta"?" · ainda não veio":""}">${f.mes[0]}</span>`).join("")}</span>
+          <small>${c.lancamentos} lançamento(s)</small></td>
+      <td class="direita dados">${moeda(c.saldo)}${c.sem_inicio?`<small style="color:var(--vermelho)">sem saldo inicial</small>`:""}</td>
+      <td class="direita dados">${moeda(c.entrou - c.saiu)}</td>
+      <td class="direita dados">${c.pendentes ? `<a href="#" ${verConta(c.id, "PENDENTES")}>${c.pendentes}</a><small>${moeda(Math.abs(c.pendentes_valor))}</small>` : "—"}</td>
+      <td class="dados">${c.ultimo ? `${dataBR(c.ultimo)}<small>há ${c.dias} dia(s)</small>` : "—"}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="cartao-dica"><span class="faixa"><span class="m-cheio">j</span></span> com extrato ·
+      <span class="faixa"><span class="m-cheio pend">j</span></span> com pendência ·
+      <span class="faixa"><span class="m-buraco">j</span></span> buraco no meio ·
+      <span class="faixa"><span class="m-falta">j</span></span> ainda não veio</div>
+  </div>
+  <div class="cartao" style="margin-top:12px"><div class="cartao-cab"><h3>Mês a mês de ${d.ano}</h3>
+    <small>verde entrou, vermelho saiu; ⚠ lançamentos por conciliar</small></div>
+    ${graficoMes(d.mes_a_mes)}
+    <div class="tabela-rolagem"><table><thead><tr><th>Mês</th><th class="direita">Lançamentos</th><th class="direita">Entrou</th>
+      <th class="direita">Saiu</th><th class="direita">Líquido</th><th class="direita">Falta conciliar</th></tr></thead><tbody>
+      ${d.mes_a_mes.map(m => `<tr><td>${m.mes}</td><td class="direita dados">${m.n}</td>
+        <td class="direita dados" style="color:var(--verde)">${moeda(m.entrou)}</td><td class="direita dados">${moeda(Math.abs(m.saiu))}</td>
+        <td class="direita dados">${moeda(m.liquido)}</td>
+        <td class="direita dados">${m.pendentes ? `${m.pendentes}<small>${moeda(Math.abs(m.pendentes_valor))}</small>` : "—"}</td></tr>`).join("")}
+    </tbody></table></div></div>
+  <div class="pan-grade">
+    <div class="cartao"><div class="cartao-cab"><h3>A idade do que falta conciliar</h3><small>todas as contas, todos os anos</small></div>
+      <div class="kpis">
+        ${kpi("Parado há mais de 90 dias", d.idade.mais_90, `${moeda(d.idade.mais_90_valor)}${d.idade.mais_antiga?` · a mais antiga é de ${dataBR(d.idade.mais_antiga)}`:""}`, d.idade.mais_90 ? "vermelho" : "verde", "")}
+        ${kpi("Entre 30 e 90 dias", d.idade.de_30_a_90, `${moeda(d.idade.de_30_a_90_valor)} · ainda dá para lembrar o que era`, d.idade.de_30_a_90 ? "amarelo" : "verde", "")}
+        ${kpi("Últimos 30 dias", d.idade.ate_30, moeda(d.idade.ate_30_valor), "", "")}
+      </div></div>
+    <div class="cartao"><div class="cartao-cab"><h3>Quem conciliou em ${d.ano}</h3></div>
+      <table><thead><tr><th>Quem</th><th class="direita">Linhas</th><th>Última vez</th></tr></thead><tbody>
+      ${d.quem.length ? d.quem.map(q => `<tr><td>${escapar(q.nome)}</td><td class="direita dados">${q.linhas}</td>
+        <td class="dados">${q.ultima ? dataBR(q.ultima.slice(0,10)) : "—"}</td></tr>`).join("") : `<tr><td colspan="3">ninguém ainda</td></tr>`}
+      </tbody></table></div>
+  </div>
+  <div class="cartao" style="margin-top:12px"><div class="cartao-cab"><h3>Os maiores sem conferência</h3><small>todas as contas, todos os anos</small></div>
+    <div class="tabela-rolagem"><table><thead><tr><th>Conta</th><th>Data</th><th>Histórico</th><th class="direita">Falta</th><th>Observação</th><th></th></tr></thead><tbody>
+    ${d.maiores.map(m => `<tr><td><small>${escapar(m.conta)}</small></td><td class="dados">${dataBR(m.data)}</td>
+      <td class="desc">${escapar(m.historico.slice(0,70))}${m.nome?`<small>${escapar(m.nome)}</small>`:""}</td>
+      <td class="direita dados" style="${m.falta>0?"color:var(--verde)":""}">${moeda(m.falta)}</td>
+      <td><small>${escapar(m.observacao||"")}</small></td>
+      <td><a href="#" data-pan-linha="${m.conta_id}|${m.data}|${Math.abs(m.valor)}">ver</a></td></tr>`).join("") || `<tr><td colspan="6">nada pendente</td></tr>`}
+    </tbody></table></div></div>`;
+  els("pan-ano").addEventListener("change", ev => { ANO_PAN = +ev.target.value; carregarPanorama(); });
+  document.querySelectorAll("[data-pan-conta]").forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault();
+    els("conta").value = a.dataset.panConta;
+    ["f-de","f-ate","f-vde","f-vate","f-busca"].forEach(i => els(i).value = ""); els("f-sentido").value = "";
+    const r = document.querySelector(`[name="sit"][value="${a.dataset.panSit}"]`); if (r) r.checked = true;
+    trocarVisao("extrato"); aplicar();
+  }));
+  document.querySelectorAll("[data-pan-linha]").forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault(); const [c, dd, v] = a.dataset.panLinha.split("|"); irParaLinha(c, dd, v);
+  }));
+}
 
 async function carregarComparativo(){
   const conta = els("conta").value;
@@ -1260,10 +1658,8 @@ async function confirmarComp(corpo){
 if (PODE_PAGAR) api("/erp/api/baixas/comprovantes").then(d => desenharCompPendentes(d.pendentes)).catch(() => {});
 
 els("conta").addEventListener("change", () => { if (VISAO === "comparativo") carregarComparativo(); });
-els("conta").addEventListener("change", carregar);
+els("conta").addEventListener("change", aplicar);
 document.querySelectorAll('[name="sit"]').forEach(r=>r.addEventListener("change", desenhar));
-["f-saidas","f-entradas"].forEach(i=>els(i).addEventListener("change", desenhar));
-let deb; els("f-busca").addEventListener("input", ()=>{clearTimeout(deb); deb=setTimeout(desenhar,250);});
 carregar();
 </script>
 {% endblock %}

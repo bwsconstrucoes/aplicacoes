@@ -37,6 +37,43 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 (madrugada) — GESTÃO EM CIMA DO EXTRATO, E A TAXA DA BEEVALE — no ramo, migração 156
+
+**Ele, cobrando pela segunda vez:** *"Olha a riqueza de informações que a tela de lá [Análise de
+SPs] traz. A qtd de possibilidade de filtros, kpis, dashboard. Aqui não temos nada daquilo. Não
+consigo fazer gestão em cima do extrato."* A lição: "trazer o que há de bom" era a TELA DE GESTÃO
+(indicadores, recortes, panorama), não só as regras de casamento — que é o que eu vinha trazendo.
+
+O que entrou (inventário da tela de lá feito antes, item por item):
+- **Indicadores clicáveis** contando o RECORTE INTEIRO no banco (não só as linhas na tela):
+  saldo da conta, saldo conciliado, falta conciliar, já conciliado %, sem título (saiu/entrou),
+  em parte, movimentações, com observação, o recorte (entrou/saiu/período).
+- **Recorte no banco**: período (com atalhos), valor de/até, sentido, procurar (vírgula = "e";
+  "1.608,18" acha pelo valor). Antes a tela trazia as 800 mais recentes e filtrava em cima delas.
+  Filtros guardados por pessoa (preferência `conciliacao.filtros`).
+- **Tabela**: Entrada/Saída separadas, **saldo corrido** (com conta escolhida), ordenar clicando
+  na coluna, filtro por coluna, **observação por linha** (migração 156, `extrato_observacoes`),
+  seleção com soma (entradas, saídas, total), **Exportar Excel** do recorte.
+- **"Não acha um lançamento?"** — procura por valor/texto em TODAS as contas.
+- **Panorama das contas** (aba nova): conta a conta com a faixa dos 12 meses (buraco no meio em
+  vermelho, mês que não veio em amarelo), o recado do que cada conta precisa (o pior primeiro —
+  lá no Análise a ordem saía alfabética e o pior ficava por último), idade do que falta
+  conciliar, os 10 maiores sem conferência, mês a mês com GRÁFICO, quem conciliou.
+- Custo: tudo SQL, zero ida à internet. Panorama = 7 consultas fixas (lá: ~15 + 4 por conta).
+
+**Beevale (Pix de 3.538,29 "sem título" com SP e baixa no OMIE):** a Beevale cobra 1,5% por cima
+(3.538,29 = 3.486,00 × 1,015). O OMIE guardou a baixa com "juros 52,29". Três consertos:
+1. a sincronia passa a lançar esse "juros" como **TARIFA** (6.2.01, "Taxa da Beevale") quando o
+   credor é a Beevale — ele: *"era pra ser tarifa"*. Chave do vínculo ganha "|BEE", então o que já
+   tinha entrado como juros é trocado na próxima rodada (se não estiver conciliado);
+2. a conciliação liga a baixa aos juros/taxa dela **pelo vínculo do OMIE** (mesmo título, mesmo
+   dia), não só pelo comprovante — sem comprovante, a linha ficava "sem título". Vale para
+   QUALQUER baixa com juros do OMIE sem comprovante, não só Beevale;
+3. passada nova: linha da Beevale + baixa no valor ÷ 1,015 (baixa feita sem os 1,5%) → concilia
+   e lança a diferença como taxa. E a pista do "sem título" procura o valor ÷ 1,015.
+
+Pendente: ele aplicar a migração 156 ao publicar (sem ela tudo funciona, menos a observação).
+
 ### 21/12/2026 (noite) — 12 DÚVIDAS IGUAIS, E A BAIXA QUE CHEGA DEPOIS DO EXTRATO
 
 1. **"12 lançamentos iguais"** (print dele): ele soltou vários OFX da mesma conta; cada um roda

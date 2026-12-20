@@ -7329,20 +7329,95 @@ def api_extrato():
         from app.apps.erp.db.models.financeiro import Extrato as _Ex
         conta_id = request.args.get("conta_id", type=int)
         limite = min(max(request.args.get("limite", 800, type=int), 100), 20000)
+        # 21/12/2026: o RECORTE (período, valor, sentido, busca) vai para o
+        # banco — antes a tela trazia as 800 mais recentes e filtrava em
+        # cima delas, e o que era mais antigo não aparecia no filtro.
+        from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+        filtros = _g.ler_filtros(request.args)
         with get_session() as s:
             linhas = extrato_detalhado(
                 s, conta_bancaria_id=conta_id,
-                situacao=request.args.get("situacao", "todos"), limite=limite)
-            q = _sel(_f.count(_Ex.id))
-            if conta_id:
-                q = q.where(_Ex.conta_bancaria_id == conta_id)
-            total = s.scalar(q) or 0
-        return jsonify({"ok": True, "linhas": linhas, "total": total, "limite": limite})
+                situacao=request.args.get("situacao", "todos"), limite=limite,
+                filtros=filtros)
+            ids = [l["extrato_id"] for l in linhas]
+            obs = _g.observacoes(s, ids)
+            saldo = _g.saldo_corrido(s, conta_id, ids) if conta_id else {}
+            for l in linhas:
+                o = obs.get(l["extrato_id"])
+                l["observacao"] = o["texto"] if o else ""
+                l["observacao_por"] = o["por"] if o else None
+                l["saldo"] = saldo.get(l["extrato_id"])
+            onde, par = _g.onde_do_recorte(filtros)
+            from sqlalchemy import text as _t
+            total = s.execute(_t(f"SELECT count(*) FROM extratos e WHERE {onde}"), par).scalar() or 0
+            resumo = _g.resumo(s, filtros)
+        return jsonify({"ok": True, "linhas": linhas, "total": total, "limite": limite,
+                        "resumo": resumo})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao listar extrato")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/conciliacao/panorama")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_panorama():
+    """O panorama das contas (21/12/2026): em que não dá para confiar —
+    buraco no extrato, conta atrasada, o que falta conciliar e há quanto
+    tempo. Tudo em SQL, sem ida à internet."""
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, **_g.panorama(s, request.args.get("ano", type=int))})
+    except Exception as e:
+        logger.exception("ERP: falha no panorama da conciliação")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/conciliacao/procurar")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_procurar():
+    """"Não acha um lançamento?" — procura em TODAS as contas, sem filtro."""
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    with get_session() as s:
+        return jsonify({"ok": True, "achados": _g.procurar_em_todas(
+            s, request.args.get("valor"), request.args.get("texto", ""))})
+
+
+@bp.route("/erp/api/conciliacao/<int:extrato_id>/observacao", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_observacao(extrato_id: int):
+    """Anotação na linha do extrato (migração 156) — "pendência anotada"."""
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            u = _usuario_logado(s)
+            _g.anotar(s, extrato_id, d.get("texto", ""), u.id if u else None)
+            s.commit()
+        return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/conciliacao/exportar")
+@login_obrigatorio
+@permissao("conciliar")
+def conciliacao_exportar():
+    """O recorte da tela em Excel — mesmos filtros, todas as páginas."""
+    from flask import Response as _R
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    f = _g.ler_filtros(request.args)
+    with get_session() as s:
+        dados = _g.exportar_xlsx(s, f, (request.args.get("situacao") or "todos").upper()
+                                 if request.args.get("situacao") not in (None, "", "todos") else "todos")
+    nome = f"extrato_{date.today().isoformat()}.xlsx"
+    return _R(dados, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
 @bp.route("/erp/api/conciliacao/<int:conciliacao_id>/desfazer", methods=["POST"])
