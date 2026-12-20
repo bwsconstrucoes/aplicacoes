@@ -12424,6 +12424,8 @@ Bancária) and O = 'Pagar' and AB in (agendar, Agendar, falhaagendar) and AH = '
   - Conferido aqui: compila, e a lógica nova rodou com planilha dublada. **Não rodou na VM.**
 - **Ficou como o original de propósito**: `falha`, `pix_fora` e `invalido` continuam
   `falhaagendar` (houve tentativa ou o dado está errado).
+- **Publicado em 20/12/2026** (sem migração), junto com a área nova Robô Bradesco V3. Suíte com
+  banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e `neonize`).
 - Testes: `tests/test_analisesps_agendar_banco.py` (chave, cada trava, a ordem com banco
   de verdade, Dropbox e planilha recusando, Agendando × Agendar, Desagendar → liberar).
 - **Não verificado**: o envio real ao Dropbox de produção (credencial no Render) e o

@@ -19,6 +19,8 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 
 ## 20/12/2026 — a área nasce, o botão Agendar Banco e as mudanças no robô
 
+**Publicado em 20/12/2026** (o lado do sistema: botão, travas, área no `CLAUDE.md`). Sem migração.
+
 ### Por que existe
 
 O dono tinha o robô V2 (lê a aba **SPsAgendar** da planilha e agenda o que estiver em
