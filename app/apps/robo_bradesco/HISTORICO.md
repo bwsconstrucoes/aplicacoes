@@ -52,7 +52,8 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     PUBLICADO em 20/12 (~19h40) com o "pode" do dono.** Ver a seção de 20/12 (19h). Não visto com desafio de verdade.
 15. **"Manter logado" só de segunda a sexta, sem feriado; e PARA depois de desafio sem resposta** —
     no robô desde 19h02 (20/12; confirmado: domingo não tenta mais entrar). Ver a mesma seção.
-16. **Chrome em tela cheia — na VM desde 20h25 (20/12), ainda não visto num pagamento.** Ver a seção de
+16. **Chrome em tela cheia — na VM desde 20h25 (20/12); visto funcionando no print das 21h32.**
+    **Componente de segurança: aba nova → reabrir Chrome → chamar alguém, na VM desde 21h49, não visto ainda.** Ver a seção de
     20/12 (20h25). O 1º reenvio é a SP 1493373894 (Prefeitura, R$ 140,34), com o dono olhando a tela.
 17. **"QR Code já foi pago" aparece como "Sistema indisponível"** (SP 1493369154, 20h12: o print mostrou
     "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
@@ -70,8 +71,9 @@ login), com a SP 1493373894 no meio — o robô chamou alguém na VM, como antes
 e aba nova (abre a nova, fecha a antiga, abre o banco); 2ª vez: aviso e fecha/reabre o Chrome (o login
 recomeça); 3ª vez: chama alguém na VM, como sempre. Cada tentativa dá mais 25 voltas ao laço do login.
 Simulado aqui com a tela fingida (sequência e tempos certos, ~3 min até chamar alguém); não visto na VM.
-**Ficou pronto na pasta como `.novo`** às 21h38 porque o robô estava no meio do pedido; a troca
-espera ele ficar livre. **Atenção:** se o serviço do Topaz parou na VM, aba nova e navegador novo não
+**Na VM desde 21h49** (o robô estava no meio do pedido às 21h38 e a troca esperou; originais em
+`legado/v3_antes_20261220_componente/`). O dono confirmou que o componente ESTÁ instalado e a tela
+aparece mesmo assim, de vez em quando — é o caso que a aba nova/navegador novo tentam resolver. **Atenção:** se o serviço do Topaz parou na VM, aba nova e navegador novo não
 resolvem — é instalar/reiniciar o componente na VM (foi o que aconteceu na reinstalação de 20/12).
 
 ## 20/12/2026 (21h) — "desagendar" pelo grupo do WhatsApp
