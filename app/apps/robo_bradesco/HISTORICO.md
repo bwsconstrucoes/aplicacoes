@@ -130,6 +130,18 @@ mesmo"* — a tela andou; o que se perdeu foi o Confirmar, porque a busca **subi
 com a página do banco encurtada, a rolagem tirou o botão da vista. **Mudado às 11h18, a pedido dele:** procurar o
 botão onde a tela está (até 5 s); se não achar, rolar para baixo aos poucos até o fim; o topo só por último. Vale
 para a busca do Confirmar e para a espera da senha/agendado. Original em `legado/v3_antes_20261221_rolagem/`.
+
+**11h25 — de novo "Nem campo de senha nem confirmação de agendado".** A foto final mostra o robô parado em
+"Os dados estão certos?" com o Confirmar à vista; o registro diz que ele reclicou o Confirmar duas vezes. Medido
+na foto: a imagem do Confirmar bate 100% no botão, e a do **Continuar bate 90,5% no MESMO botão** (o corte é 75%).
+Ou seja, nessa tela todo clique — de "Continuar" ou de "Confirmar" — cai no mesmo lugar. O dono: *"o robô deu
+erro no confirmar"* e *"não tenho certeza"* se o banco ainda tem o segundo Continuar. **Hipótese (não provada):**
+depois da SP o antigo dá DOIS Continuar; se o banco hoje tem um só, o segundo Continuar já aperta o Confirmar e o
+robô fica um passo adiantado — o "Confirmar" dele cai na tela seguinte (a da senha) sem senha.
+**Mudado às 11h32:** um Continuar só depois da SP. Funciona nos dois casos: se o banco ainda tiver a tela do
+segundo Continuar, a busca do Confirmar (75%) aperta esse Continuar, e a espera da senha reclica o Confirmar
+(até 2x) na tela seguinte. Só o Pix por chave mudou; o Copia e Cola continua igual ao antigo. Original em
+`legado/v3_antes_20261221_umcontinuar/`. **Não testado no banco.**
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
