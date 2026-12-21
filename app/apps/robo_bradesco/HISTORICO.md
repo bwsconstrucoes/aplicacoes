@@ -66,6 +66,18 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     Decisão do dono pendente: reenviar em horário comercial ou o robô preencher pelo código. Ver 20/12 (22h) a (22h35).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 20/12/2026 (22h42) — mais espera depois do "Sim" e trava: só digita a senha se o banco aceitou o Avançar
+
+- Depois do "Sim", 6 s (antes 1 s) antes do "Hoje", e 3 s depois dele: o banco preenche vencimento/valor no ritmo
+  de gente, e o robô corria.
+- **Trava nova:** depois do Avançar, só procura a senha se o botão Avançar SUMIU (a tela trocou). Às 22h35 o banco
+  recusou o Avançar e o robô foi procurar a senha mesmo assim, aceitando uma imagem antiga com confiança baixa:
+  **pode ter digitado a senha de transação em algum campo da tela do formulário** — não dá para saber pelo print.
+  Conferido nas fotos: o Avançar casa 100% nas telas de formulário (22h29 e 22h35).
+- **Hipótese em aberto, a testar pelo dono:** à mão ele NÃO troca a conta, e o banco preenche. O robô troca a conta
+  ANTES do "Sim" — trocar a conta pode recarregar a tela e fazer o banco não buscar vencimento/valor. Teste pedido:
+  à mão, trocar para a 50302-9 antes do "Sim" e ver se vencimento/valor aparecem.
+
 ## 20/12/2026 (22h35) — conta, "Sim", "Hoje" e descrição OK; o banco não preencheu vencimento e valor
 
 Reenvio da SP 1493373894 com o conserto das 22h33: `falha — Botão Confirmar final não encontrado`,
