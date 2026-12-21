@@ -33,6 +33,39 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — o que a tela de Saúde mostrou, e o que ela NÃO mostra
+
+Do relatório exportado de 21/12 às 16:48 (7 dias). **Nada disto foi
+consertado** — fica anotado porque o número já está levantado e some quando o
+chat acabar.
+
+**Dois itens são desta área:**
+
+1. **Baixar anexo: 1 s por clique × 435 cliques = 453 s em sete dias.** Barato
+   por vez, caro no total. É documento vindo do Drive. Não foi investigado se
+   a ida ao Drive se repete por documento ou se dá para guardar.
+
+2. ⚠️ **A medição de Saúde só enxerga o ERP, e isso não está escrito na
+   tela.** O registro acontece apenas nas rotas do ERP — ponto, chatbot,
+   encurtador, processarnovasp e os outros aplicativos só aparecem quando
+   passam pelo ERP. **Quem ler o relatório como "o sistema inteiro" vai tirar
+   conclusão errada**, e o travamento de 21/12 é a prova: a rota que segurou
+   as seis linhas da web (`processarnovasp`) **não aparece em lugar nenhum do
+   relatório**. Fazer a medição valer para o monorepo inteiro é obra pequena
+   (é onde o registro é chamado), mas não foi pedida.
+
+**O resto foi relatado ao dono por área** (Mensageria, Análise de SPs, Ponto,
+Pessoal e DP), com os números, e não foi mexido. Os maiores: as consultas do
+Análise de SPs somam mais de 1.200 s em sete dias, com uma devolvendo 71
+milhões de linhas; o reconhecimento de rosto do ponto tem média de 73 s e pior
+caso de 208 s.
+
+⚑ **E uma decisão que é dele, não de chat nenhum:** quatro aplicativos em
+produção **não têm linha na tabela de áreas do `CLAUDE.md`** e portanto não têm
+chat dono — `processarnovasp` (a causa do travamento de hoje), `encurtador`,
+`pdf_processor` e `email_financeiro`. Achado nesses quatro fica órfão.
+
+
 ### 16/12/2026 — corrigir a legenda da foto depois de o dia fechar
 
 Pedido dele: *"preciso poder editar as descrições das fotos inseridas no
