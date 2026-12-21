@@ -64,8 +64,36 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     22h23: a conta TROCOU; parou no calendário que cobre a descrição. 22h33: "Hoje" antes da descrição (como o
     dono fez à mão). 22h35: passou por tudo; o banco deixou vencimento/valor vazios (intermitente à noite).
     22h52: causa provável — o robô mexia com o banco ainda carregando; agora espera o Avançar de baixo aparecer.
-    Reenviar "agendar 1493373894". Ver 20/12 (22h) a (22h52).
+    22h53: de novo vencimento/valor vazios (a trava das 22h42 parou antes da senha — nada enviado).
+    **22h57: a causa achada pelo dono — a conta ia em minúscula ("conta-corrente"); o banco só aceita
+    "Conta-Corrente".** O robô agora cola no formato do banco. Reenviar "agendar 1493373894".
+    Ver 20/12 (22h) a (22h57).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h57) — A CAUSA: a conta ia em minúscula, e o banco não a selecionava de verdade
+
+**Quem achou foi o dono**, olhando a tela: a planilha guarda a conta como `0624 | 0050302-9 | conta-corrente`
+(minúscula), e a lista do banco mostra `0624 | 0050302-9 | Conta-Corrente`. O robô colava o texto da planilha;
+o campo ficava MOSTRANDO o texto digitado, mas o banco não dava a opção por escolhida. Sem conta escolhida de
+verdade, o banco não preenche vencimento e valor depois do "Sim" — que é exatamente o que se viu às 22h23,
+22h35 e 22h53 ("Digite a data de vencimento / o valor").
+
+**Por que a conferência da conta não pegou:** ela confere se o texto da conta PADRÃO sumiu do campo. Sumiu —
+porque o campo passou a mostrar o texto colado. Deu "trocou" sem ter trocado. Falso positivo.
+
+**Por que o robô antigo funcionava** colando o mesmo valor: não confirmado. O mais provável é que a planilha,
+na época, trouxesse a conta com maiúscula, ou o banco aceitasse; não deu para verificar.
+
+**O que mudou (trocado às 22h57, robô reiniciado às 22h57:49; anterior em `legado/v3_antes_20261220_maiuscula/`):**
+o boleto agora cola a conta no formato da lista do banco — "conta-corrente" vira "Conta-Corrente" e
+"conta-poupança" vira "Conta-Poupança"; o resto do texto fica igual. O Pix não foi mexido (lá a conta é
+conferida por outro caminho, que já ignora maiúscula).
+
+**Resultado das 22h53 (versão anterior):** nao_iniciado, "o banco não aceitou o Avançar" — a trava das 22h42
+funcionou: parou antes da senha, nada foi enviado.
+
+**O que fica de pé até o teste:** as esperas das 22h42 e 22h52 continuam (não atrapalham, só deixam mais lento
+uns segundos). Se o teste passar, dá para revê-las.
 
 ## 20/12/2026 (22h52) — a causa provável: o robô mexia na tela com o banco AINDA carregando
 
