@@ -63,8 +63,25 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     antes de enviar. A SP 1493373894 não foi ao banco em nenhuma tentativa; reenviar com "agendar 1493373894".
     22h23: a conta TROCOU; parou no calendário que cobre a descrição. 22h33: "Hoje" antes da descrição (como o
     dono fez à mão). 22h35: passou por tudo; o banco deixou vencimento/valor vazios (intermitente à noite).
-    Decisão do dono pendente: reenviar em horário comercial ou o robô preencher pelo código. Ver 20/12 (22h) a (22h35).
+    22h52: causa provável — o robô mexia com o banco ainda carregando; agora espera o Avançar de baixo aparecer.
+    Reenviar "agendar 1493373894". Ver 20/12 (22h) a (22h52).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h52) — a causa provável: o robô mexia na tela com o banco AINDA carregando
+
+O dono testou à mão das duas formas (trocando e sem trocar a conta, "Sim" antes e depois): **sempre preenche**, e
+o vencimento aparece **logo depois do "Sim"**. A suspeita da ordem da conta caiu.
+
+**O que as fotos mostram:** em `…_223522_…_conta_1_antes_de_fechar.png` (e na mesma das 22h23) o robô está com a
+lista de contas aberta enquanto a **rodinha de carregamento do banco ainda gira** embaixo do "Sim", e o botão
+Avançar de baixo ainda nem existe. Uma pessoa espera a rodinha sumir; o robô começava a mexer assim que via o "Sim"
+(que aparece ANTES de a carga terminar). É o que explica o banco não buscar vencimento/valor e mostrar "Operações
+em lote indisponível".
+
+**O conserto (`fluxos.py`, na VM desde 22h52; anterior em `legado/v3_antes_20261220_carga/`):** depois do Avançar
+do código, espera o **Avançar de baixo aparecer** (até 40 s) — ele só surge quando a carga termina. Conferido nas
+fotos: 55% com a rodinha girando (não acha), 100% com a tela carregada. Só então mexe na conta.
+**Não verificado:** não rodou ainda.
 
 ## 20/12/2026 (22h42) — mais espera depois do "Sim" e trava: só digita a senha se o banco aceitou o Avançar
 
