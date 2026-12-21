@@ -26,6 +26,7 @@ import gspread
 from google.oauth2.service_account import Credentials
 
 from .utils import as_string, to_number_br
+from .retry import prazo_do_google
 from .lookups import normalizar_codigo_barras
 from . import rateio as rateio_mod
 from . import boleto as boleto_mod
@@ -37,6 +38,14 @@ from . import notify as notify_mod
 from . import payload_adapter
 
 logger = logging.getLogger(__name__)
+
+# Teto de tempo do ProcessarNovaSP INTEIRO (21/12/2026).
+# ⚠️ Por que existe: em 21/12 cinco chamadas desta rota tomaram CINCO das seis
+# linhas de atendimento da web, a mais velha por 13 minutos (778 s), e o sistema
+# ficou com uma linha só para a empresa toda. A causa são duas camadas de
+# insistência empilhadas (esta e a do gspread), que se multiplicam. O teto não
+# acelera nada: impede que uma SP lenta vire o sistema parado.
+PRAZO_TOTAL_S = float(os.getenv("PROCESSARNOVASP_PRAZO_TOTAL_S", "180"))
 
 SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets',
@@ -106,6 +115,11 @@ def _determinar_rota(payload: dict) -> str:
 # -----------------------------------------------------------------------------
 
 def executar(payload: dict) -> dict:
+    with prazo_do_google(PRAZO_TOTAL_S):
+        return _executar_com_prazo(payload)
+
+
+def _executar_com_prazo(payload: dict) -> dict:
     # Adapta payload do Make (estrutura nested com 'fields') para chaves planas
     payload = payload_adapter.adaptar(payload)
 
