@@ -106,6 +106,14 @@ O robô antigo nunca viu esse aviso — é recurso novo do Chrome. Conserto prop
 configurações de preenchimento automático do Chrome (sem mexer no robô). Também chamou atenção: a chave CNPJ
 da SP da Madeireira Severo mostrou como recebedora "MAISA MARIA ALVES NASCIMENTO DE MELO" — avisado ao dono.
 
+**10h46–10h55 — mais três tentativas, o mesmo defeito: o campo Valor ficou VAZIO em todas.** O valor ia certo
+("2350,00", colado como o antigo colava). O problema é ONDE ele caía: o antigo cola "às cegas" 3 s depois do
+Continuar, e o banco demora a buscar o nome de quem recebe — a colagem chegava antes da tela, e o aviso do
+Chrome também roubava o foco. Duas vezes o robô seguiu clicando no Continuar cinza e acabou numa página em
+branco (10h47, 10h50). Ajuste preparado (único, neste trecho): esperar a imagem `pix_titulo_valor.png` (até
+20 s) e clicar no campo Valor (166 px abaixo do título, conferido no print real) antes de colar. **Ainda não
+instalado na VM** — falta enviar o arquivo ao Dropbox.
+
 ## 21/12/2026 (9h34 na VM) — login depois do componente: a tela sumia no meio e o robô desistia por 10 min
 
 O dono: *"o robô tentou logar, se deparou com a baixa de componente, mas não tentou novamente o login."*
