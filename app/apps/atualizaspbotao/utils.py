@@ -104,3 +104,23 @@ def normalizar_percentual_omie(valor) -> float:
 def as_boolean_omie_sn(valor) -> str:
     s = as_string(valor).lower()
     return 'S' if s in ('sim', 's', 'true', '1') else 'N'
+
+def prazo_do_google(segundos: float):
+    """Contexto que faz as re-tentativas do gspread pararem de dormir no prazo.
+
+    ⚠️ Existe por causa do travamento de 21/12/2026: com o Google devolvendo
+    503, cada chamada insiste seis vezes dormindo até 65 s entre elas. Isso é o
+    certo para trabalho de fundo e é o errado dentro de um pedido da web, onde
+    segura uma LINHA DE ATENDIMENTO.
+
+    O patch de re-tentativas vive no emissaonf e é instalado na CLASSE do
+    gspread quando o monorepo sobe. A importação aqui é tardia e tolerante
+    porque aquele módulo é alcançável por dois nomes; o prazo em si fica
+    guardado na classe, então tanto faz por qual deles se chega (ver o
+    comentário em `gspread_retry.py`).
+    """
+    try:
+        import gspread_retry
+    except ImportError:  # pragma: no cover - só se o emissaonf não tiver subido
+        from app.apps.emissaonf import gspread_retry
+    return gspread_retry.prazo(segundos)

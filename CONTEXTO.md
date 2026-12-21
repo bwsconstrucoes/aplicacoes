@@ -803,6 +803,24 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**21/12/2026 — as re-tentativas do Google podem ter PRAZO, e por padrão não
+têm** (`app/apps/emissaonf/gspread_retry.py`, arquivo que TODOS os apps que
+falam com planilha usam, porque o patch é instalado na classe do gspread
+quando o monorepo sobe). Continuação do travamento do mesmo dia: a camada de
+re-tentativas insiste 6 vezes dormindo até 65 s entre elas, o que é o
+comportamento **certo** para trabalho de fundo (emissão de nota, baixa de
+comprovante, ponto) e **errado** dentro de um pedido da web, onde segura uma
+linha de atendimento. Agora existe `with gspread_retry.prazo(60):` — dentro do
+contexto, a espera que não cabe no prazo simplesmente não acontece e o erro do
+Google sobe na hora. ⚑ **É opcional: fora do `with`, nada mudou para ninguém**,
+e há teste guardando isso. ⚠️ **O prazo é guardado na classe do gspread, não
+numa variável do módulo**, porque este arquivo é alcançável por dois nomes no
+monorepo (`gspread_retry` e `app.apps.emissaonf.gspread_retry`) — duas cópias
+com variáveis separadas dariam falha silenciosa. Quem usa até agora: o botão do
+Pipefy — a etapa da planilha de cálculo com 60 s e o botão inteiro com teto de
+180 s, porque as outras etapas dele também falam com o Google. O
+ProcessarNovaSP tem o mesmo problema e **não** foi mexido (outra área). Detalhes e números em `app/apps/atualizaspbotao/HISTORICO.md`.
+
 **21/12/2026 — o alarme de lentidão achava que eram 4 linhas, e são 6 desde
 30/11/2026** (`app/lentidao.py`, arquivo compartilhado por todas as áreas). Ele
 disparava na QUARTA linha de atendimento, com duas ainda livres, e escrevia

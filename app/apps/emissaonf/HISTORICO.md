@@ -9,6 +9,26 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 ---
 
 
+## 21/12/2026 — o `gspread_retry.py` daqui ganhou PRAZO opcional (pedido de outra área)
+
+⚠️ **Mexido pelo chat de Obras e Arquivo, a pedido do dono, por causa de um
+travamento no botão do Pipefy** — não por nada da emissão de nota.
+
+**O que mudou:** `gspread_retry.prazo(segundos)` — um contexto que faz as
+re-tentativas pararem de dormir quando o prazo acaba. **Fora dele, nada mudou**:
+a emissão de nota continua insistindo 6 vezes esperando até 65 s, que é o certo
+para trabalho de fundo. Há teste garantindo que o comportamento sem prazo é
+idêntico ao de antes.
+
+**Por que mora aqui:** o patch de re-tentativas é deste arquivo e vale para o
+monorepo inteiro (é instalado na classe do gspread na subida). O prazo em si é
+guardado **na classe do gspread**, e não numa variável do módulo, porque este
+arquivo é importado por dois nomes diferentes — duas cópias com variáveis
+separadas dariam falha silenciosa.
+
+Motivo e números: `app/apps/atualizaspbotao/HISTORICO.md`, 21/12/2026.
+
+
 ## 20/12/2026 — a assinatura parou por uma biblioteca nova (`signxml` 5.5); versão fixada em 5.3.1
 
 Registrado pelo chat ERP · Financeiro, que achou ao ir publicar. A `signxml` 5.5 recusa assinar em SHA1,
