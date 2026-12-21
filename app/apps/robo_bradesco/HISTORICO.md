@@ -154,6 +154,14 @@ só clica quando o botão está no mesmo lugar nas duas (a página do Chrome des
 a posição da última olhada; (2) clica como gente — leva o mouse até o botão em 0,3 s, para meio segundo em cima,
 aperta e solta. O resto do fluxo não mudou. Original em `legado/v3_antes_20261221_cliquegente/`.
 Causa NÃO provada: o clique chegava ao botão e o banco não reagia; o dono, à mão, passa de primeira.
+
+**11h43 — testado: mesmo erro** (dois cliques no Confirmar registrados, banco parado). O dono decidiu fazer o Pix
+passo a passo pela extensão do Chrome, num chat aberto lá — este chat (na nuvem) não alcança a extensão nem a VM.
+**Preparado e NÃO instalado:** `fluxos.py.novo7` na pasta do robô — igual ao vivo, só acrescenta uma foto 1,5 s
+depois de cada clique no Confirmar do Pix (`prints/..._pix_depois_botaopixconfirmar_...png`). Não foi trocado
+porque a troca reinicia o robô, e ao reiniciar ele confere o login e mexe no Chrome — disputaria a tela com o chat
+da extensão. Instalar depois do teste pela extensão (ou descartar, se o teste já mostrar a causa).
+**O que falta saber:** o que aparece logo depois do Confirmar em "Os dados estão certos?".
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
