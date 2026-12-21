@@ -71,8 +71,32 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     conferências da conta do boleto tiradas, por ordem do dono. 23h16: senha colada (como o antigo).
     **23h25: o boleto voltou ao fluxo do robô antigo (cópia fiel) — e AGENDOU.** O dono: *"foi só
     trocar o fluxo e deu certo o agendamento."* Resolvido. Ver 20/12 (22h) a (23h25).
-19. **"liberar" pelo WhatsApp (21/12) está no ramo, NÃO publicado** — espera o "pode". Ver 21/12.
+19. **"liberar" pelo WhatsApp: publicado em 21/12** (junto com os históricos). Ver 21/12.
+20. **PIX no fluxo do robô antigo desde 21/12 (10h29 na VM) — falta o primeiro Pix de teste.** Pedido do dono
+    depois da falha das 9h58 (SP 1493334826). Ver 21/12 (10h29). Convênio e transferência continuam no fluxo
+    novo, sem teste.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 21/12/2026 (10h29 na VM) — PIX volta ao fluxo do robô antigo (mesmo caminho do boleto)
+
+**O que aconteceu às 9h58.** SP 1493334826 (Madeireira Severo, R$ 2.350,00, chave CNPJ, mandada pelo Rafael)
+falhou com "Tela da chave Pix não apareceu". O print mostrou a conta **certa** escolhida (624 | 50024-0) e a tela
+parada na escolha da conta — o banco não foi adiante. Nada saiu.
+
+**A conta em minúscula NÃO é o erro no Pix.** O dono achou que era (por causa do boleto, onde era). Na lista do
+Pix o próprio banco escreve "conta-corrente" em minúscula, e o robô antigo também colava assim. O print das 9h58
+confirma: a conta foi selecionada. Não mudar isso no Pix.
+
+**Causa provável (não confirmada):** o mesmo que no boleto — o fluxo novo clicava rápido (0,4 s entre cliques,
+contra 3 s do antigo) e o clique fora da lista de contas era opcional.
+
+**Decisão do dono:** *"pode passar o pix pro fluxo antigo"*. Feito como no boleto: `pagar_pix` chama
+`_pix_como_antigo()`, cópia dos passos do `legado/BradescoRafaelV2.py` — 3 s depois de cada clique, confiança
+0,75, clique fora da lista de contas obrigatório, segunda chance no Confirmar. Do fluxo novo ficaram só: a senha
+colada, a nova tentativa quando o Pix está fora do ar e a leitura do "Pendente" no fim. O código antigo do Pix
+novo ficou no arquivo, sem uso. Simulado com tela de mentira: chave e copia-e-cola seguem a ordem do antigo.
+
+Original em `legado/v3_antes_20261221_pixantigo/fluxos.py`. **Não verificado no banco**: falta reenviar a SP.
 
 ## 21/12/2026 (9h34 na VM) — login depois do componente: a tela sumia no meio e o robô desistia por 10 min
 
