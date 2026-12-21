@@ -81,8 +81,9 @@ AJUDA = (
     "• Desafio de imagens do banco: o robô manda as fotos numeradas; responda com os "
     "números das certas (*1 4 7*), *0* se nenhuma, *outra* para trocar o desafio\n"
     "Ligar o robô depois de desligado só na VM (INICIAR_SERVICO.bat). "
-    "• *desagendar 123 456* — só o que NÃO foi ao banco (Agendar, falha). Agendado ou "
-    "\"verificar\": exclua no banco e desagende pelo Análise de SPs")
+    "• *desagendar 123 456* — tira da fila o que NÃO foi ao banco (Agendar, falha)\n"
+    "• *liberar 123 456* — para Agendado ou \"verificar\": desagenda e solta no robô "
+    "(no banco, é só não aprovar ou excluir)")
 
 # Palavra do grupo → tipo do pedido ao robô.
 PALAVRAS = {
@@ -95,6 +96,7 @@ PALAVRAS = {
     "reiniciar": "reiniciar",
     "agendar": "agendar", "agenda": "agendar", "agende": "agendar",
     "desagendar": "desagendar", "desagenda": "desagendar", "desagende": "desagendar",
+    "liberar": "liberar", "libera": "liberar", "libere": "liberar",
     "ajuda": "ajuda", "comandos": "ajuda", "menu": "ajuda",
 }
 
@@ -156,7 +158,7 @@ def entender(texto: str) -> tuple[str | None, list[str]]:
     # "agendar" na frente de uma mensagem-padrão não pode pegar pedaço de código
     # de barras ("23793.38128") nem de CNPJ.
     numeros = re.findall(r"(?<![\d.,/-])\d{5,12}(?![\d.,/-]?\d)", " ".join(palavras[1:]))
-    if comando not in ("agendar", "desagendar"):
+    if comando not in ("agendar", "desagendar", "liberar"):
         # "status" sozinho, sim; "status da obra x" é conversa.
         return (comando, []) if len(palavras) <= 2 else (None, [])
     return comando, list(dict.fromkeys(numeros))
@@ -448,8 +450,8 @@ def _executar(conexao, rota, msg, ev, comando, ids, quem, anotar, dormir, relogi
             anotar(rota["id"], f"agendar: {len(existem)} SP(s) no lote")
         return
 
-    if comando == "desagendar":
-        _desagendar(conexao, rota, ev, ids, quem, anotar, citar)
+    if comando in ("desagendar", "liberar"):
+        _desagendar(conexao, rota, ev, ids, quem, anotar, citar, forcar=comando == "liberar")
         return
 
     nome = mandar_pedido(comando, quem)
@@ -487,27 +489,41 @@ def _agendar_de_verdade(conexao, rota, ev, ids, quem, anotar, citar, sobra=()) -
                        f" ({len(enviadas)} ao robô, {len(presas)} presa(s))")
 
 
-def _desagendar(conexao, rota, ev, ids, quem, anotar, citar) -> None:
-    """Na hora, sem lote: desagendar não vai ao robô (só tira da fila)."""
+def _desagendar(conexao, rota, ev, ids, quem, anotar, citar, forcar=False) -> None:
+    """Na hora, sem lote. `forcar` é o *liberar*: desagenda também Agendado/"verificar"
+    (quem manda conferiu no banco). Nos dois casos o robô é avisado ("liberar") das que
+    passaram por ele, como no desagendar da tela."""
+    palavra = "liberar" if forcar else "desagendar"
     if not ids:
-        conexao.responder(ev, "Diga os números das SPs: *desagendar 1482934787*", citar=citar)
+        conexao.responder(ev, f"Diga os números das SPs: *{palavra} 1482934787*", citar=citar)
         return
     from app.apps.analisesps import agendar_banco
     try:
-        feito = agendar_banco.desagendar(ids, f"{quem} (WhatsApp)")
+        if forcar:
+            feito = agendar_banco.desagendar(ids, f"{quem} (WhatsApp)", forcar=True)
+        else:
+            feito = agendar_banco.desagendar(ids, f"{quem} (WhatsApp)")
     except agendar_banco.ErroDoAgendamento as e:
         conexao.responder(ev, f"❌ {e}", citar=citar)
-        anotar(rota["id"], f"desagendar: recusado ({str(e)[:120]})")
+        anotar(rota["id"], f"{palavra}: recusado ({str(e)[:120]})")
         return
     feitas, presas = feito.get("desagendadas") or [], feito.get("presas") or []
+    conferir = feito.get("conferir") or []
+    robo = feito.get("robo") or {}
     linhas = []
     if feitas:
         linhas.append(f"↩️ Desagendei {len(feitas)} SP(s): " + ", ".join(feitas))
+        if robo.get("liberadas"):
+            linhas.append("🔓 Soltei no robô (pode agendar de novo): " + ", ".join(robo["liberadas"]))
+        if robo.get("erro"):
+            linhas.append(f"⚠️ Não consegui soltar no robô — {robo['erro'][:150]}")
     if presas:
         linhas.append("🚫 Não desagendei:" if feitas else "🚫 Nenhuma desagendada:")
         linhas += [f"• {p['id']} — {'; '.join(p['motivos'])[:200]}" for p in presas]
+    if conferir:
+        linhas.append("👉 Para desfazer, mande: *liberar " + " ".join(conferir) + "*")
     conexao.responder(ev, "\n".join(linhas)[:4000], citar=citar)
-    anotar(rota["id"], f"desagendar: {len(feitas)} feita(s), {len(presas)} presa(s)")
+    anotar(rota["id"], f"{palavra}: {len(feitas)} feita(s), {len(presas)} presa(s)")
 
 
 def _acompanhar(conexao, rota, msg, ev, tipo, nome, anotar, dormir, espera_s) -> None:

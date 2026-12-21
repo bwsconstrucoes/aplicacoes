@@ -68,9 +68,33 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     **22h57: a causa achada pelo dono — a conta ia em minúscula ("conta-corrente"); o banco só aceita
     "Conta-Corrente".** O robô agora cola no formato do banco. 23h00: a conta TROCOU certo, mas a
     conferência (imagem parecida demais) achou que não, digitou de novo por cima e parou. 23h05: TODAS as
-    conferências da conta do boleto tiradas, por ordem do dono. Reenviar "agendar 1493373894".
-    Ver 20/12 (22h) a (23h05).
+    conferências da conta do boleto tiradas, por ordem do dono. 23h16: senha colada (como o antigo).
+    **23h25: o boleto voltou ao fluxo do robô antigo (cópia fiel) — e AGENDOU.** O dono: *"foi só
+    trocar o fluxo e deu certo o agendamento."* Resolvido. Ver 20/12 (22h) a (23h25).
+19. **"liberar" pelo WhatsApp (21/12) está no ramo, NÃO publicado** — espera o "pode". Ver 21/12.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 21/12/2026 — "liberar" pelo WhatsApp: desfazer SP Agendada ou "verificar" (sistema, no ramo)
+
+O dono mandou *desagendar 1493373894* com a SP em "verificar" e o grupo recusou ("foi ao banco, exclua
+lá e desagende pelo Análise de SPs"). Ele: *"nessa situação era pra conseguir reverter."*
+
+**De onde veio a recusa — minha suposição, não dele.** Em 20/12 (21h) eu tratei Agendado/"verificar"
+como "dinheiro já saiu, exclua no banco antes". Nunca perguntei. **Como funciona de verdade (o dono, 21/12):
+o agendado fica no banco esperando a aprovação dos representantes, até as 20h** — antes disso, é só não
+aprovar ou excluir. E o texto da resposta: *"basta dizer que foi agendado."*
+
+O que mudou:
+- **`liberar 123 456`** (ou *libera*, *libere*) — desagenda também Agendado/"verificar" e manda o
+  "liberar" ao robô (senão o robô recusaria a SP para sempre como "já processada"). É o mesmo que o
+  desagendar da tela do Análise de SPs já fazia.
+- **`desagendar`** continua não mexendo em Agendado/"verificar": responde "foi agendada" (ou "está
+  'verificar'") e **"Para desfazer, mande: *liberar 1493373894*"**. Duas palavras diferentes para não
+  desfazer agendamento por engano.
+- O `desagendar` do WhatsApp agora também avisa o robô ("liberar") das SPs que passaram por ele,
+  como a tela já fazia.
+- Arquivos: `analisesps/agendar_banco.py` (`desagendar(..., forcar=)`), `mensageria/ponte/robo_bradesco.py`.
+  Testes com banco de verdade passaram (RC=0).
 
 ## 20/12/2026 (23h25) — BOLETO volta ao fluxo do robô antigo (cópia fiel)
 
