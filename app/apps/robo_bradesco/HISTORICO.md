@@ -61,9 +61,29 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 18. **Boleto: tela de Pagamentos (22h00) ok; conta de débito do boleto refeita às 22h21 copiando o robô antigo —
     não vista chegando ao fim ainda.** A tentativa das 22h15 (digitar + Enter) NÃO trocou a conta e a trava parou
     antes de enviar. A SP 1493373894 não foi ao banco em nenhuma tentativa; reenviar com "agendar 1493373894".
-    22h23: a conta TROCOU; parou porque o banco (domingo 22h) não preencheu vencimento/valor. Reenviar em
-    horário comercial. Ver as seções de 20/12 (22h), (22h12), (22h21) e (22h23).
+    22h23: a conta TROCOU; parou no calendário que cobre a descrição. 22h33: "Hoje" antes da descrição (como o
+    dono fez à mão). Reenviar "agendar 1493373894". Ver as seções de 20/12 (22h) a (22h33).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h33) — boleto: "Hoje" ANTES da descrição (o dono fez à mão e passou)
+
+**Correção da seção das 22h23:** o banco NÃO estava fora do ar. O dono abriu a tela que o robô deixou, clicou em
+"Hoje" e tudo assentou: vencimento 21/12/2026 e valor 140,34 preenchidos, calendário fechado, descrição à mostra
+(print `prints/20261220_223001_pedido.png`). O aviso amarelo era a tela ainda carregando. O que travou o robô foi o
+**calendário do vencimento abrindo por cima do campo Descrição** logo depois do "Sim" — e o robô procurava a
+descrição antes de clicar em "Hoje" (a mesma ordem do robô antigo).
+
+No mesmo print a conta aparece 0624 | 7011-4 **porque o dono refez à mão sem trocar a conta** — não foi o banco
+que voltou a conta (ele confirmou: "eu fiz manual, não mudei a conta").
+
+**O conserto (`fluxos.py`, na VM desde 22h33; anterior em `legado/v3_antes_20261220_hoje/`):**
+- depois do "Sim", espera 1 s, clica **"Hoje"** (fecha o calendário), espera 1,5 s e só então preenche a descrição;
+- **proteção**: depois da descrição e de novo logo antes do Avançar, se a conta padrão estiver na lista, escolhe
+  outra vez; se continuar, para antes de enviar (foto `<sp>_conta_voltou`).
+
+Conferido aqui com as imagens do robô contra as duas telas: "Hoje" é achado com 100% na tela travada e cai
+para 71% depois de marcado (por isso o segundo clique é opcional); a descrição passa de 77% (coberta) para 100%
+(livre). **Não verificado:** não rodou ainda.
 
 ## 20/12/2026 (22h23) — a conta TROCOU; parou porque o banco não preencheu vencimento e valor
 
@@ -77,9 +97,8 @@ Nada foi ao banco. As fotos (`prints/20261220_222310_…_conta_1_antes_de_fechar
   indisponível no momento…". A linha digitável traz vencimento 21/12/2026 e R$ 140,34 (fator 1667) — quem não
   preencheu foi o banco, provavelmente porque a consulta dele estava fora do ar no domingo à noite.
 
-**O robô antigo também não preenchia vencimento nem valor no boleto** (confirmado no `BradescoRafaelV2.py`): com
-o banco nesse estado ele teria parado no mesmo lugar. **Decisão: não mexer no código** (o dono pediu "não inventa
-moda"); reenviar em horário comercial, quando o banco preenche os dois sozinho.
+~~O banco estava fora do ar~~ — **errado, corrigido às 22h33** (ver a seção acima): era a tela ainda carregando;
+o dono clicou em "Hoje" e o banco preencheu tudo.
 
 ⚠️ **Achado de passagem:** o `legado/BradescoRafaelV2.py` tem a **senha de confirmação de pagamentos escrita no
 próprio arquivo**, no Dropbox. Não foi copiada para cá. Relatado ao dono; trocar ou não é decisão dele.
