@@ -72,7 +72,8 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     **23h25: o boleto voltou ao fluxo do robô antigo (cópia fiel) — e AGENDOU.** O dono: *"foi só
     trocar o fluxo e deu certo o agendamento."* Resolvido. Ver 20/12 (22h) a (23h25).
 19. **"liberar" pelo WhatsApp: publicado em 21/12** (junto com os históricos). Ver 21/12.
-20. **PIX no fluxo do robô antigo desde 21/12 (10h29 na VM) — falta o primeiro Pix de teste.** Pedido do dono
+20. **PIX por chave AGENDOU sozinho em 21/12, 14h55** (SP 1493334826) — depois das mudanças das 13h15–14h42
+    do chat da extensão. Ver 21/12 (10h29), parte "13h30–14h55". Antes: **PIX no fluxo do robô antigo desde 21/12 (10h29 na VM).** Pedido do dono
     depois da falha das 9h58 (SP 1493334826). Ver 21/12 (10h29). Convênio e transferência continuam no fluxo
     novo, sem teste.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
@@ -178,6 +179,33 @@ Não mexido: Copia e Cola. O `fluxos.py.novo7` (foto depois do Confirmar, sem es
 **13h30 (mesmo chat da extensão):** `tela.mouse_neutro()` antes de esperar o `botaopixhoje.png` e dentro do
 `_clicar_confirmar_end` (antes do END) — com o mouse em cima, o botão Hoje muda de cor e a imagem não bate. Robô
 reiniciou às 13h32.
+
+**13h30–14h55 — o resto da tarde, pelo registro e pelas fotos (mudanças todas do chat da extensão).**
+Tentativas com o robô: 13h29 e 13h35 (mesmo erro no Confirmar), 13h43 e 13h54 ("Hoje/Agendar não avançou").
+- **13h38:** só segue depois que a tela do Hoje SOME (até 10 s); se não sumir, mais um Continuar; se ainda
+  não sumir, para (nada enviado).
+- **13h48 / 14h01:** o clique no Continuar dessa tela passou a ter diagnóstico (onde achou, onde clicou, foto 1 s
+  depois). Ele mostrou o defeito: a busca é em tons de cinza, e o botão **Hoje** (azul) batia 0,761 com a imagem
+  do Continuar — o robô clicava no Hoje (top=410) em vez do Continuar (top=518). Agora junta todas as
+  ocorrências e usa só a que fica ABAIXO do Hoje.
+- **14h30 — "verificar" que NÃO foi ao banco.** O recliques do Confirmar caíam no Confirmar da PRÓPRIA tela de
+  senha, com o campo vazio: o banco respondeu **"Autenticação inválida"** (foto 14h30). Nada foi enviado.
+- **14h42:** sem recliques — depois do Confirmar só OLHA (até 15 s) se veio a senha ou o "agendado". A senha é
+  colada clicando DENTRO do campo (um pouco acima da linha) e **conferida** (conta os pontinhos na faixa do
+  campo) antes do Confirmar final; se não entrar em 2 tentativas, para SEM confirmar. Fotos depois do clique e
+  depois de colar (mostram só os pontinhos).
+- **14h50:** falha — a foto mostra o **valor em 0,00** (o valor não entrou) e o Continuar apagado. Intermitente;
+  não mexido.
+- **14h55 — PRIMEIRO PIX AGENDADO PELO ROBÔ SOZINHO:** SP 1493334826, Madeireira Severo, R$ 2.350,00, conta
+  0624 | 0050024-0. Passou pelo "Pra quando?", pela senha conferida e pelo Confirmar final. 14h57: a SP
+  1493548323 já entrou em seguida pelo mesmo caminho.
+⚠️ **Senha de transação errada conta tentativa no banco.** Hoje houve ao menos uma "Autenticação inválida"
+(14h30), e talvez outras nos recliques das 13h30/13h36 (sem foto). Se o banco bloquear a senha, nenhum
+pagamento sai. A versão das 14h42 não clica mais Confirmar com o campo vazio.
+⚠️ **Conferir no banco que há UM só Pix de R$ 2.350,00 para a Madeireira** (a das 14h30 não foi, pela foto, mas
+o robô a marcou "verificar").
+Pendente: o valor que às vezes não entra (14h50); Copia e Cola, boleto e transferência não usam estas mudanças.
+
 **Lição:** as minhas três tentativas da manhã (rolagem, um Continuar só, clique "de gente") mexeram no sintoma sem
 ver a tela; o dono tinha razão em "o problema é na execução do fluxo". Uma olhada passo a passo resolveu.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
