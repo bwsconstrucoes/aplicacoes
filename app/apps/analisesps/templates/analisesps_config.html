@@ -78,6 +78,15 @@
     mais é um passo seu, na tela seguinte.</p>
   <a class="btn secundario" href="{{ url_for('analisesps.tela_repetidas') }}">Procurar SPs repetidas</a>
 </div>
+
+{# FILA DE VALIDAÇÃO (21/12/2026) — as SPs validadas esperando o "Sim" na SPsBD. #}
+<div class="cartao">
+  <div class="cartao-cab"><h3>Fila de validação</h3></div>
+  <p class="cartao-dica" style="margin:0 0 8px">As SPs validadas que ainda esperam o “Sim” na
+    coluna Validação da SPsBD, com o motivo de cada uma. O sistema insiste sozinho; daqui dá
+    para ver a lista e limpar a fila.</p>
+  <a class="btn secundario" href="{{ url_for('analisesps.tela_fila_validacao') }}">Ver a fila de validação</a>
+</div>
 </section>
 
 <section class="config-sub" data-sub="certificados"{% if aba_config != "certificados" %} hidden{% endif %}>

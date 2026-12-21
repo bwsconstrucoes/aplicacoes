@@ -39,12 +39,20 @@ que passa pela fila de 30 em 30 s:
   `FalhaProcessar` como "Validar" (o caminho antigo).
 - o que estava em disco passa para o banco assim que o banco responder.
 
+## Tela
+
+No **Análise de SPs › Configurações › Ver a fila de validação**: a lista do
+que espera, com o motivo, e o botão **Limpar** (só o mestre, como a tela de SPs repetidas).
+As já gravadas saem sozinhas de hora em hora. As rotas da tela moram no
+`analisesps/web.py`; a fila continua sendo deste módulo.
+
 ## Rotas
 
 | Método | Rota | O que faz |
 |---|---|---|
 | POST | `/executar` | A validação (payload do Make, com `secret` e `id`) |
 | POST | `/fila` | Resumo da fila: pendentes, a mais antiga, desistidas recentes |
+| POST | `/fila/limpar` | Apaga as terminadas; com `incluir_pendentes: true`, tudo |
 | POST | `/fila/processar` | Anda com a fila agora, sem esperar o vigia |
 
 Todas exigem o `secret` (`VALIDASP_SECRET`) no corpo — ou, nas duas da fila,
