@@ -72,6 +72,21 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     Ver 20/12 (22h) a (23h05).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 20/12/2026 (23h25) — BOLETO volta ao fluxo do robô antigo (cópia fiel)
+
+23h20 (versão das 23h16): formulário PERFEITO (conta 0050302-9, "Sim", vencimento 21/12, R$ 140,34, "Hoje", descrição),
+mas o Avançar não andou e a trava parou antes da senha. Nada enviado.
+
+Decisão do dono ("tenho um código de fluxo que funciona… a ideia era pequenos ajustes, principalmente no login, e
+ajustar as imagens"): o boleto agora roda `_boleto_como_antigo()`, cópia passo a passo do `pagar_boleto()` de
+`legado/BradescoRafaelV2.py` — mesma ordem (código → conta → Sim → descrição → Hoje → Avançar → rola → senha colada →
+Confirmar), mesmas pausas, mesma confiança 0.75. Só três diferenças: abrir Pagamentos/campo do código como no Chrome
+(validado 22h00), conta com "Conta-Corrente" maiúscula, e esperar a tela de Pendente para dizer "agendado".
+Pix, convênio e transferência NÃO mudaram (exceto a senha colada, desde 23h16, que vale para todos).
+Robô reiniciado 23:25:04; anterior em `legado/v3_antes_20261220_2325_fluxoantigo/`.
+
+**Regra para a próxima vez:** falhou o boleto/Pix → abrir o robô antigo e comparar o passo ANTES de remendar.
+
 ## 20/12/2026 (23h16) — "Sim" que não marcava e senha que não entrava; robô antigo vs. novo
 
 - 23h07: "Código de barras inválido" com o campo vazio — a colagem do código não entrou (parte não mexida; causa não achada).
