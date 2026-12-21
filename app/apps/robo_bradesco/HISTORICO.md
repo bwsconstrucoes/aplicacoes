@@ -142,6 +142,18 @@ robô fica um passo adiantado — o "Confirmar" dele cai na tela seguinte (a da 
 segundo Continuar, a busca do Confirmar (75%) aperta esse Continuar, e a espera da senha reclica o Confirmar
 (até 2x) na tela seguinte. Só o Pix por chave mudou; o Copia e Cola continua igual ao antigo. Original em
 `legado/v3_antes_20261221_umcontinuar/`. **Não testado no banco.**
+
+**11h35 — testado: mesmo erro.** O dono viu a sequência: *"valor e SP — continuar — continuar — tela de
+confirmação, Confirmar (aqui parou) — mexe a tela pra baixo, pra cima, mas não clica"*. Então o banco TEM o
+segundo Continuar (a busca do Confirmar apertou ele, como previsto). A foto das 11h36 mostra o Chrome com
+"javascript:;" no canto — o mouse estava EM CIMA do Confirmar — e o registro anotou dois cliques, mas o banco não
+andou. Na foto, só o botão Confirmar passa dos 75% (não há outro lugar parecido acima dele). Perguntas do dono:
+*"essa mexida na tela tá certa? de repente você grava a posição e tenta clicar depois de mexer?"*
+**Mudado às 11h41, só nos cliques do Confirmar do Pix:** (1) olha a tela duas vezes com meio segundo entre elas e
+só clica quando o botão está no mesmo lugar nas duas (a página do Chrome desliza um instante depois de rolar), com
+a posição da última olhada; (2) clica como gente — leva o mouse até o botão em 0,3 s, para meio segundo em cima,
+aperta e solta. O resto do fluxo não mudou. Original em `legado/v3_antes_20261221_cliquegente/`.
+Causa NÃO provada: o clique chegava ao botão e o banco não reagia; o dono, à mão, passa de primeira.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
