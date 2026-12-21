@@ -61,8 +61,28 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 18. **Boleto: tela de Pagamentos (22h00) ok; conta de débito do boleto refeita às 22h21 copiando o robô antigo —
     não vista chegando ao fim ainda.** A tentativa das 22h15 (digitar + Enter) NÃO trocou a conta e a trava parou
     antes de enviar. A SP 1493373894 não foi ao banco em nenhuma tentativa; reenviar com "agendar 1493373894".
-    Ver as seções de 20/12 (22h), (22h12) e (22h21).
+    22h23: a conta TROCOU; parou porque o banco (domingo 22h) não preencheu vencimento/valor. Reenviar em
+    horário comercial. Ver as seções de 20/12 (22h), (22h12), (22h21) e (22h23).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h23) — a conta TROCOU; parou porque o banco não preencheu vencimento e valor
+
+**Resultado do reenvio (SP 1493373894):** `falha — Campo de descrição não encontrado`, `submetido: false`.
+Nada foi ao banco. As fotos (`prints/20261220_222310_…_conta_1_antes_de_fechar.png` e `…_222327_…_falha.png`):
+- **a conta de débito trocou para 0624 | 0050302-9** — o jeito do robô antigo funcionou;
+- o **"Sim" do banco destinatário ficou marcado**;
+- **nem "Hoje" nem "Agendar para" estavam marcados** — o robô não clicou em "Agendar para" (o dono achou que sim);
+- o banco deixou **"Data do vencimento" em branco e "Valor" em 0,00**, abriu o **calendário do vencimento por
+  cima do campo Descrição** (por isso a imagem dele não foi achada) e mostrou o aviso amarelo "Operações em lote
+  indisponível no momento…". A linha digitável traz vencimento 21/12/2026 e R$ 140,34 (fator 1667) — quem não
+  preencheu foi o banco, provavelmente porque a consulta dele estava fora do ar no domingo à noite.
+
+**O robô antigo também não preenchia vencimento nem valor no boleto** (confirmado no `BradescoRafaelV2.py`): com
+o banco nesse estado ele teria parado no mesmo lugar. **Decisão: não mexer no código** (o dono pediu "não inventa
+moda"); reenviar em horário comercial, quando o banco preenche os dois sozinho.
+
+⚠️ **Achado de passagem:** o `legado/BradescoRafaelV2.py` tem a **senha de confirmação de pagamentos escrita no
+próprio arquivo**, no Dropbox. Não foi copiada para cá. Relatado ao dono; trocar ou não é decisão dele.
 
 ## 20/12/2026 (22h21) — conta do boleto: copiado EXATAMENTE o jeito do robô antigo
 
