@@ -37,6 +37,31 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — A LISTA FIXA DE PENDÊNCIAS DA SINCRONIA — no ramo, migração 157
+
+**Ele, depois de ler o relatório de uma rodada:** *"esses avisos tinham que ficar todos
+registrados em algum canto pra eu saber que precisam ser tratados, né? Inclusive dos anexos que
+não deram certo."* Antes, cada aviso morava só no resumo da rodada — e a rodada do relógio (6h40)
+jogava pendentes e avisos fora. Quem não abria a rodada certa perdia o aviso.
+
+O que entrou (tabela `sincronia_pendencias`, `core/titulos/pendencias_sincronia.py`, quadro
+"Pendências da sincronia" no alto da tela Sincronia OMIE):
+- **Não entraram no ERP** (tradução, conta não ligada, sem centro de custo, sem CNPJ) — sai
+  SOZINHA quando a rodada completa da conta não acusa mais. Não tem "Resolvido" à mão de
+  propósito: só some quando a causa some.
+- **Arquivos que não vieram** (acima de 20 MB, link vencido, recusado) — da busca de anexos, do
+  comprovante que chega depois e do complemento pelo Pipefy. Sai sozinho quando o MESMO arquivo
+  (mesmo título) vier depois; ou à mão.
+- **Avisos para conferir** — da rodada da conta: saem sozinhos quando somem; do complemento pelo
+  Pipefy (que lê cards diferentes a cada vez): só à mão.
+- O mesmo problema na rodada seguinte não duplica: soma "vezes". O que foi marcado à mão não volta.
+- "Ver as que já saíram" mostra como saiu (sozinha / à mão, por quem, quando).
+- Custo: só banco, nenhuma ida à internet a mais. Ensaio não grava nada na lista.
+- Gravar na lista nunca derruba a rodada (cada gravação no seu ponto de retorno).
+
+Pendente: ele aplicar a migração 157 ao publicar (sem ela a sincronia roda igual, a tela pede a
+atualização). A lista começa vazia — enche a partir da primeira rodada depois de publicar.
+
 ### 21/12/2026 (madrugada) — GESTÃO EM CIMA DO EXTRATO, E A TAXA DA BEEVALE — no ramo, migração 156
 
 **Ele, cobrando pela segunda vez:** *"Olha a riqueza de informações que a tela de lá [Análise de

@@ -264,7 +264,14 @@ def _completar_um(s: Session, titulo_id: int, lido: dict[str, Any], ja_vieram: s
             feito["arquivos"] = [x["arquivo"] for x in ok]
         for x in trazidos:
             if x.get("erro"):
-                r["avisos"].append(f"{t.numero_sp}: {x['arquivo']} não veio — {x['erro']}")
+                aviso = f"{t.numero_sp}: {x['arquivo']} não veio — {x['erro']}"
+                r["avisos"].append(aviso)
+                r.setdefault("_avisos_arquivo", []).append(aviso)
+        # ⚑ 21/12/2026: o arquivo que não veio fica na lista fixa de pendências
+        from app.apps.erp.core.titulos import pendencias_sincronia
+        pendencias_sincronia.com_seguranca(
+            pendencias_sincronia.registrar_arquivos, s, titulo_id=titulo_id, sp=t.numero_sp,
+            itens=faltam, trazidos=trazidos)
     if _ligar_comprovante(s, titulo_id):
         feito["comprovante_ligado"] = True
     s.flush()

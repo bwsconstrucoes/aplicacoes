@@ -93,7 +93,10 @@ def cenario(sessao_real):
                    "painel.contas_correntes, painel.sync_state"))
     quem = Usuario(nome="Financeiro", email="sinc@teste.local", ativo=True,
                    senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161")
+    # Outro arquivo do mesmo trabalhador pode ter deixado gravada uma empresa
+    # com este CNPJ (é o CNPJ válido de teste mais usado): reaproveita.
+    emp = (s.query(Empresa).filter_by(cnpj="11444777000161").first()
+           or Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161"))
     s.add_all([quem, emp])
     s.flush()
     obra = Obra(codigo="SINC01", nome="Obra piloto", empresa_id=emp.id)
