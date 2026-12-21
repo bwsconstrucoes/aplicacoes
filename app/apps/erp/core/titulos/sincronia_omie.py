@@ -935,6 +935,19 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
               "status": t.get("status_titulo"),
               "movs": [(m.get("ddtpagamento"), str(m.get("nvalpago")), m.get("ncodcc"),
                         m.get("cliquidado")) for m in movs]}
+    # ⚑ 21/12/2026 — os juros do OMIE (njuros + nmulta) e a regra da Beevale
+    # entram na "assinatura" do título SÓ quando há juros: sem isso, título
+    # que já tinha passado pela sincronia era pulado como "igual" e nunca
+    # ganhava os juros (nem a troca por taxa da Beevale). Título sem juros
+    # continua com a mesma assinatura — não é refeito à toa.
+    acr = _juros_do_omie(movs) if t["natureza"] != "R" else Decimal("0")
+    if acr >= _CENT:
+        desejo["juros"] = str(acr)
+        if forn:
+            from app.apps.erp.core.pagamentos.conciliacao import e_beevale
+            desejo["beevale"] = e_beevale(s.execute(text(
+                "SELECT coalesce(razao_social, '') || ' ' || coalesce(nome_fantasia, '') "
+                "FROM fornecedores WHERE id = :f"), {"f": forn}).scalar())
     ass = _assinatura(desejo)
     if v and v["assinatura"] == ass:
         r["titulos_iguais"] += 1
