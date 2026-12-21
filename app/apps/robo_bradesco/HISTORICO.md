@@ -98,6 +98,14 @@ novo ficou no arquivo, sem uso. Simulado com tela de mentira: chave e copia-e-co
 
 Original em `legado/v3_antes_20261221_pixantigo/fluxos.py`. **Não verificado no banco**: falta reenviar a SP.
 
+**10h35 — primeiro teste no fluxo antigo: passou da conta e da chave, parou no VALOR.** O print mostra a tela
+"digitar o valor" com o campo VAZIO e, por cima, um aviso do **próprio Chrome** ("Salvar documento de
+identificação", oferecendo guardar o CNPJ da chave). O aviso tomou o foco: o valor e o ID colados foram para
+lugar nenhum, o Continuar ficou cinza e o robô parou ("botaopixcontinuar.png não apareceu"). Nada enviado.
+O robô antigo nunca viu esse aviso — é recurso novo do Chrome. Conserto proposto: desligar na VM, nas
+configurações de preenchimento automático do Chrome (sem mexer no robô). Também chamou atenção: a chave CNPJ
+da SP da Madeireira Severo mostrou como recebedora "MAISA MARIA ALVES NASCIMENTO DE MELO" — avisado ao dono.
+
 ## 21/12/2026 (9h34 na VM) — login depois do componente: a tela sumia no meio e o robô desistia por 10 min
 
 O dono: *"o robô tentou logar, se deparou com a baixa de componente, mas não tentou novamente o login."*
