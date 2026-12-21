@@ -4680,6 +4680,32 @@ def api_sincronia_omie_andamento():
                         "copia": so.situacao_da_copia(s)})
 
 
+@bp.route("/erp/api/sincronia-omie/pendencias")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_pendencias():
+    """A lista fixa de pendências da sincronia (21/12/2026): o que alguma
+    rodada acusou e ainda não foi resolvido — ou, com ?resolvidas=1, o que já
+    saiu da lista (sozinho ou à mão)."""
+    from app.apps.erp.core.titulos import pendencias_sincronia as ps
+    with get_session() as s:
+        return jsonify({"ok": True, **ps.listar(s, abertas=request.args.get("resolvidas") != "1")})
+
+
+@bp.route("/erp/api/sincronia-omie/pendencias/<int:pendencia_id>/resolver", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_pendencia_resolver(pendencia_id: int):
+    from app.apps.erp.core.titulos import pendencias_sincronia as ps
+    try:
+        with get_session() as s:
+            ps.resolver(s, pendencia_id, getattr(_usuario_logado(s), "id", None))
+            s.commit()
+            return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 @bp.route("/erp/api/sincronia-omie/<int:conta_id>/encerrar", methods=["POST"])
 @login_obrigatorio
 @permissao("importar")

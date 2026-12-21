@@ -789,6 +789,12 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
                        "WHERE id = :i"), {"e": str(e)[:500], "r": json.dumps(r, default=str), "i": rodada_id})
         s.commit()
         raise
+    if not ensaio:
+        # ⚑ 21/12/2026: a lista fixa de pendências — o que esta rodada acusou
+        # fica até ser resolvido; o que não acusou mais, sai sozinho.
+        from app.apps.erp.core.titulos import pendencias_sincronia
+        pendencias_sincronia.com_seguranca(pendencias_sincronia.registrar_rodada, s, conta_id, r)
+    r.pop("_avisos_arquivo", None)
     r["pendentes"] = r["pendentes"][:300]
     s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), resumo = CAST(:r AS jsonb) WHERE id = :i"),
               {"r": json.dumps(r, default=str), "i": rodada_id})
@@ -897,12 +903,13 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
                      + " do OMIE, que não está ligada a nenhuma conta do ERP")
     if falta:
         vistos.add(chave)              # não remove o que já existe por causa disso
-        r["pendentes"].append({"sp": rot, "falta": "; ".join(falta)})
+        r["pendentes"].append({"sp": rot, "falta": "; ".join(falta), "chave": f"T{chave}"})
         return
     forn = _fornecedor(s, t.get("codigo_cliente_fornecedor"))
     if not forn:
         vistos.add(chave)
-        r["pendentes"].append({"sp": rot, "falta": "fornecedor sem CNPJ/CPF na cópia do OMIE"})
+        r["pendentes"].append({"sp": rot, "falta": "fornecedor sem CNPJ/CPF na cópia do OMIE",
+                               "chave": f"T{chave}"})
         return
     vistos.add(chave)
     # Categoria do OMIE que vira mais de uma conta: o sistema escolhe (regra,
@@ -935,6 +942,19 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
               "status": t.get("status_titulo"),
               "movs": [(m.get("ddtpagamento"), str(m.get("nvalpago")), m.get("ncodcc"),
                         m.get("cliquidado")) for m in movs]}
+    # ⚑ 21/12/2026 — os juros do OMIE (njuros + nmulta) e a regra da Beevale
+    # entram na "assinatura" do título SÓ quando há juros: sem isso, título
+    # que já tinha passado pela sincronia era pulado como "igual" e nunca
+    # ganhava os juros (nem a troca por taxa da Beevale). Título sem juros
+    # continua com a mesma assinatura — não é refeito à toa.
+    acr = _juros_do_omie(movs) if t["natureza"] != "R" else Decimal("0")
+    if acr >= _CENT:
+        desejo["juros"] = str(acr)
+        if forn:
+            from app.apps.erp.core.pagamentos.conciliacao import e_beevale
+            desejo["beevale"] = e_beevale(s.execute(text(
+                "SELECT coalesce(razao_social, '') || ' ' || coalesce(nome_fantasia, '') "
+                "FROM fornecedores WHERE id = :f"), {"f": forn}).scalar())
     ass = _assinatura(desejo)
     if v and v["assinatura"] == ass:
         r["titulos_iguais"] += 1
@@ -1458,14 +1478,15 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
         cat_id = dp["CATEGORIA"].get(str(m["ccodcateg"] or ""))
         if not cat_id and not transf:
             r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
-                                   "falta": f"categoria {m['ccodcateg'] or '(vazia)'}"})
+                                   "falta": f"categoria {m['ccodcateg'] or '(vazia)'}",
+                                   "chave": chave})
             continue
         natureza = str(m["cnatureza"] or "P").upper()
         tipo = _tipo_do_movimento(s, cat_id, transf, natureza)
         obra_id, falta_obra = _obra_do_movimento(s, cfg, dp, chave, tipo, m.get("bruto"))
         if falta_obra:
             r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
-                                   "falta": falta_obra})
+                                   "falta": falta_obra, "chave": chave})
             continue
         desejo = {"dia": str(dia), "valor": str(valor), "cat": cat_id, "nat": natureza,
                   "transf": transf, "obs": bruto.get("cObs") or bruto.get("cObservacao") or "",
@@ -1602,6 +1623,7 @@ def _ligar_comprovante(s: Session, titulo_id: int) -> bool:
 def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=None) -> None:
     andamento = andamento or _sem_andamento
     from app.apps.erp.core.importadores import pipefy_cards
+    from app.apps.erp.core.titulos import pendencias_sincronia
     _revisar_buscas_antigas(s)
     s.commit()
     r.setdefault("comprovantes_trazidos", 0)
@@ -1660,9 +1682,13 @@ def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=Non
                         s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() "
                                        "WHERE tipo = 'TITULO' AND chave_omie = :c"), {"c": chave})
                     elif falhou:
-                        r["avisos"].append(f"SP {card}: "
-                                           + "; ".join(f"{x['arquivo']} — {x['erro']}"
-                                                       for x in trazidos if x.get("erro"))[:300])
+                        aviso = (f"SP {card}: " + "; ".join(f"{x['arquivo']} — {x['erro']}"
+                                                            for x in trazidos if x.get("erro"))[:300])
+                        r["avisos"].append(aviso)
+                        r.setdefault("_avisos_arquivo", []).append(aviso)
+                    pendencias_sincronia.com_seguranca(
+                        pendencias_sincronia.registrar_arquivos, s, titulo_id=titulo_id, sp=card,
+                        itens=itens, trazidos=trazidos, conta_id=cfg["id"])
                 s.commit()
             except Exception as e:  # noqa: BLE001 — um card não derruba os outros
                 s.rollback()
@@ -1676,6 +1702,7 @@ def _comprovantes_que_chegaram_depois(s: Session, cfg, usuario, r: dict[str, Any
     base do Análise mais tarde. Toda rodada confere, pelo banco (sem Pipefy),
     os pagamentos desta conta que ainda não têm comprovante."""
     from app.apps.erp.core.importadores import pipefy_cards
+    from app.apps.erp.core.titulos import pendencias_sincronia
     if not _tem_base_do_analise(s):
         return
     linhas = s.execute(text("""
@@ -1701,10 +1728,13 @@ def _comprovantes_que_chegaram_depois(s: Session, cfg, usuario, r: dict[str, Any
                 if _ligar_comprovante(s, titulo_id) or not comps:
                     continue
                 feitos += 1
-                trazidos = pipefy_cards.guardar_anexos(
-                    s, [("comprovante do Análise", "COMPROVANTE", u) for u in comps],
-                    titulo_id, usuario, origem="Pipefy/Análise")
+                itens = [("comprovante do Análise", "COMPROVANTE", u) for u in comps]
+                trazidos = pipefy_cards.guardar_anexos(s, itens, titulo_id, usuario,
+                                                       origem="Pipefy/Análise")
                 _ligar_comprovante(s, titulo_id)
+            pendencias_sincronia.com_seguranca(
+                pendencias_sincronia.registrar_arquivos, s, titulo_id=titulo_id, sp=card,
+                itens=itens, trazidos=trazidos, conta_id=cfg["id"])
             r["comprovantes_trazidos"] += len([x for x in trazidos if not x.get("erro")])
             r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
             s.commit()
@@ -2239,6 +2269,13 @@ def _completar_pelo_pipefy(s: Session, usuario, andamento) -> dict[str, Any]:
     try:
         r = complemento_pipefy.completar(s, usuario, andamento=andamento)
         s.commit()
+        # os avisos que não são de arquivo (esses o complemento já anotou)
+        from app.apps.erp.core.titulos import pendencias_sincronia
+        pendencias_sincronia.com_seguranca(
+            pendencias_sincronia.registrar_avisos_soltos, s,
+            [a for a in r["avisos"] if a not in set(r.get("_avisos_arquivo") or [])])
+        s.commit()
+        r.pop("_avisos_arquivo", None)
         return {**r, "avisos": r["avisos"][:50]}
     except Exception as e:  # noqa: BLE001
         s.rollback()

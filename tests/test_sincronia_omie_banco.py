@@ -93,7 +93,10 @@ def cenario(sessao_real):
                    "painel.contas_correntes, painel.sync_state"))
     quem = Usuario(nome="Financeiro", email="sinc@teste.local", ativo=True,
                    senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161")
+    # Outro arquivo do mesmo trabalhador pode ter deixado gravada uma empresa
+    # com este CNPJ (é o CNPJ válido de teste mais usado): reaproveita.
+    emp = (s.query(Empresa).filter_by(cnpj="11444777000161").first()
+           or Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161"))
     s.add_all([quem, emp])
     s.flush()
     obra = Obra(codigo="SINC01", nome="Obra piloto", empresa_id=emp.id)
@@ -1174,6 +1177,29 @@ def test_entrada_nao_contabilizada_entra_sem_obra_com_o_nome_dela(cenario):
     assert TIPOS_MOVIMENTO[tipo][0] == "Entrada não contabilizada"
 
 
+def test_titulo_ja_sincronizado_sem_juros_ganha_os_juros_na_rodada_seguinte(cenario):
+    """O título passou pela sincronia ANTES de ela ler os juros: a assinatura
+    antiga não tinha juros, e ele era pulado como "igual" para sempre."""
+    s = cenario["s"]
+    s.execute(text("INSERT INTO categorias (codigo, descricao, natureza, ativo) "
+                   "VALUES ('6.1.02', 'Juros pagos', 'RESULTADO', true) ON CONFLICT DO NOTHING"))
+    _titulo_com_baixas(s, 8006, "SP80006", 1000, [], status="PAGO")
+    s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
+                   "cliquidado, nvalpago, nvalliquido, njuros, nmulta) "
+                   "VALUES (8006, 'P', :cc, :d, 'S', 1050, 1050, 50, 0)"),
+              {"cc": CC, "d": br(_pago_em())})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    # simula a versão antiga: sem juros e com a assinatura sem eles
+    s.execute(text("DELETE FROM movimentacoes WHERE descricao LIKE '%SP80006%'"))
+    s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE chave_omie LIKE 'JUR|8006|%'"))
+    desejo_antigo = "antiga-sem-juros"
+    s.execute(text("UPDATE sincronia_omie_vinculos SET assinatura = :a WHERE tipo = 'TITULO' "
+                   "AND chave_omie = '8006'"), {"a": desejo_antigo})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert s.execute(text("SELECT tipo FROM movimentacoes WHERE descricao LIKE '%SP80006%'")).scalar() \
+        == "JUROS_ATRASO"
+
+
 def test_juros_que_o_omie_guarda_na_baixa_viram_juros_no_erp(cenario):
     """21/12/2026 — o dono: "quanto à sincronia com o OMIE, você precisa resgatar
     esses valores de lá". O BaixaBradesco lança no OMIE o total pago com os
@@ -1241,8 +1267,7 @@ def test_juros_da_beevale_viram_taxa_e_a_linha_concilia_sem_comprovante(cenario)
     # o credor é a Beevale: a rodada seguinte troca os juros por TAXA
     s.execute(text("UPDATE fornecedores SET razao_social = 'BEE VALE PAGAMENTOS E BENEFICIOS LTDA' "
                    "WHERE id = (SELECT fornecedor_id FROM titulos WHERE numero_sp = 'SP80005')"))
-    s.execute(text("UPDATE sincronia_omie_vinculos SET assinatura = 'x' WHERE tipo = 'TITULO' "
-                   "AND chave_omie = '8005'"))
+    # (sem forçar nada: o credor virar Beevale muda a assinatura do título)
     so.sincronizar(s, cenario["id"], cenario["quem"])
     movs = s.execute(text("SELECT tipo, valor FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).all()
     assert [(t, Decimal(v)) for t, v in movs] == [("TARIFA", Decimal("52.29"))]
