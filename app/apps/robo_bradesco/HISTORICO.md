@@ -58,9 +58,45 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 17. **"QR Code já foi pago" aparece como "Sistema indisponível"** (SP 1493369154, 20h12: o print mostrou
     "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
     no grupo; não feito, aguardando o "pode".
-18. **"Campo do código de barras não encontrado" — corrigido, na VM desde ~22h00 (20/12), não visto ainda.**
-    A SP 1493373894 pode ser reenviada ("agendar 1493373894"); nada dela foi ao banco. Ver a seção de 20/12 (22h).
+18. **Boleto: tela de Pagamentos (22h00) e conta de débito do boleto (22h12) corrigidas na VM — não vistas
+    chegando ao fim ainda.** A SP 1493373894 não foi ao banco em nenhuma das tentativas; reenviar com
+    "agendar 1493373894". Ver as seções de 20/12 (22h) e (22h12).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h12) — a conta de débito do BOLETO nunca trocava; o robô pagaria pela conta padrão
+
+**O que o reenvio das 22h06 mostrou** (SP 1493373894, parou em "Campo de descrição não encontrado"): a
+tela de Pagamentos abriu (o conserto das 22h valeu), mas no print a **conta continuava 0624 | 7011-4** (a
+padrão) em vez da 50302-9, e o **"Sim" do banco destinatário estava desmarcado**. O dono também apontou a
+conta. Nada foi enviado.
+
+**Por que a conta não trocava (o mais grave):** a conta de débito do boleto é uma **lista de escolha**, e o
+robô COLAVA o texto (ctrl+v) — colar numa lista não faz nada no Chrome. Isso vem desde a v3: a "conferência"
+do boleto só registrava "não vi 'Definir como conta padrão' — sigo assim mesmo". Sem a conferência, **o robô
+teria agendado pela conta padrão** sempre que a SP pedisse outra conta; desta vez só não foi porque emperrou
+antes, na descrição. (Depois do envio o pagamento ainda fica pendente de aprovação dos representantes — é a
+última barreira — mas isso não pode ser a única.)
+
+**Por que o "Sim" não pegou:** depois de colar o código e clicar Avançar, o robô esperava "a tela seguinte"
+pela conta de débito — que JÁ está na tela antes de o banco validar o código. Seguia na hora, clicava enquanto
+o banco ainda validava, e a validação redesenhava a tela por cima.
+
+**O conserto (`fluxos.py`, trocado às 22h12; anterior em `legado/v3_antes_20261220_contaboleto/`):**
+- depois do Avançar, espera o que **só aparece depois da validação** (o "Sim" do destinatário, a descrição,
+  o "hoje") e mais 1,5 s;
+- a conta: clica na lista, **digita** "0624 | 0050302-9" (a lista pula para a opção) e Enter;
+- **confere que a conta padrão saiu da lista** (imagem exata do texto "0624 | 0007011-4 | Conta-Corrente").
+  Se não saiu, tenta de novo; se ainda assim não, **para antes de enviar** (`nao_iniciado`, "a conta de débito
+  não trocou — parei antes de enviar");
+- o "Sim" é clicado na bolinha, não no meio da palavra, com 4 s de espera.
+
+**Isto não reabre a conferência que o dono mandou tirar.** Aquela lia texto no painel do Pix e nunca conseguiu.
+Esta só olha uma imagem exata no boleto, e protege contra pagar pela conta errada. O Pix continua sem
+conferência, como ele pediu. Foi dito a ele na resposta.
+
+**Não verificado:** se a digitação na lista escolhe a conta certa no Chrome da VM (é o comportamento padrão de
+lista no Chrome, mas não vi rodar). Se falhar, o robô para sem enviar — o pior caso é parar, não errar a conta.
+A transferência usa a mesma função e herda o conserto.
 
 ## 20/12/2026 (22h) — "Campo do código de barras não encontrado" com o banco na Página Inicial
 
