@@ -1165,7 +1165,8 @@ def exportar():
 # ---------------------------------------------------------------------------
 # Alteração — só o Operador
 # ---------------------------------------------------------------------------
-def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str):
+def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str,
+                      perfil: str | None = None, quem: str | None = None):
     """O caminho de TODA alteração — e é o que garante que nada se perca:
 
       1. grava no banco na hora — quem está na tela vê o efeito já;
@@ -1182,8 +1183,10 @@ def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str):
     from .db import conexao
 
     from .db import tem_coluna
-    perfil = auth.perfil_atual() or "?"
-    quem = auth.nome_atual()
+    # `perfil`/`quem` de fora: o "desagendar" pelo grupo do WhatsApp (20/12/2026), que
+    # não tem sessão de tela. Sem eles, quem está logado.
+    perfil = perfil or auth.perfil_atual() or "?"
+    quem = quem if quem is not None else auth.nome_atual()
     com_pessoa = tem_coluna("log_alteracoes", "pessoa")
     with conexao() as conn:
         marcadores = ",".join(["?"] * len(ids))

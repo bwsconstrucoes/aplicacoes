@@ -12,6 +12,17 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 20/12/2026 (noite) — (feito pelo chat do Robô Bradesco V3) Agendar Banco: "Agendando" velho e desagendar pelo WhatsApp
+
+Mexido nesta área: `agendar_banco.py` (o lado do sistema do robô) e uma linha de `web.py`.
+- `_gravar_alteracao` aceita `perfil` e `quem` de fora (sem eles, continua o de quem está logado):
+  o "desagendar" pelo grupo do WhatsApp grava pelo MESMO caminho da tela (banco, fila, log).
+- "Agendando" no banco daqui é conferido na PLANILHA antes de recusar: o robô devolve o status
+  anterior lá quando falha antes de enviar, e a sincronização delta não traz essa escrita (não muda
+  o carimbo; a coluna AB não é conferida). **A tela segue mostrando "Agendando"** nesses casos até
+  alguém reenviar — pôr a AB entre as conferidas resolveria, ao custo de ler mais uma coluna inteira
+  a cada rodada; não feito (decisão do dono). Detalhes em `robo_bradesco/HISTORICO.md`.
+
 ## 18/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) PDF do grupo de comprovantes do WhatsApp entra nesta aba
 
 O grupo de WhatsApp ligado à "Baixa Bradesco" (ponte da Mensageria) agora põe o

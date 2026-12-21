@@ -267,3 +267,31 @@ def test_AGENDANDO_VELHO_aqui_e_conferido_na_planilha(banco_analisesps):
     assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1001'")[0] == "Agendando", \
         "corrigida pela planilha e marcada de novo pelo envio"
     assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1002'")[0] == "Agendando"
+
+
+@pytest.mark.banco
+def test_DESAGENDAR_pelo_WhatsApp_so_o_que_nao_foi_ao_banco(banco_analisesps, monkeypatch):
+    from app.apps.analisesps import tarefas
+    from app.apps.analisesps.db import consultar, consultar_um
+    from tests.test_analisesps_banco import semear, sp as sp_planilha
+
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: {"ok": True})
+    semear([sp_planilha("1001", agendado="falhaagendar"), sp_planilha("1002", agendado="Agendado"),
+            sp_planilha("1003", agendado="verificar"), sp_planilha("1004", agendado="Agendando"),
+            sp_planilha("1005", agendado="Agendando"), sp_planilha("1006", agendado="")])
+    # na planilha, a 1004 já voltou (falha do robô); a 1005 o robô ainda está fazendo
+    aba = AbaFalsa(["1001", "1002", "1003", "1004", "1005", "1006"],
+                   agendados=["falhaagendar", "Agendado", "verificar", "Agendar", "Agendando", ""])
+    feito = ab.desagendar(["1001", "1002", "1003", "1004", "1005", "1006", "9999"],
+                          "Ana (WhatsApp)", aba=aba)
+
+    assert feito["desagendadas"] == ["1001", "1004"]
+    motivos = {p["id"]: p["motivos"][0] for p in feito["presas"]}
+    assert "foi ao banco" in motivos["1002"] and "foi ao banco" in motivos["1003"]
+    assert "ainda está com ela" in motivos["1005"]
+    assert motivos["1006"] == "não está agendada" and motivos["9999"] == "não existe na base"
+    assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1004'")[0] == "Desagendar"
+    assert consultar("SELECT sp_id, valor FROM analisesps.fila ORDER BY sp_id") \
+        == [("1001", "Desagendar"), ("1004", "Desagendar")], "vai à planilha pela fila"
+    assert consultar_um("SELECT pessoa, perfil FROM analisesps.log_alteracoes WHERE sp_id = '1001'") \
+        == ("Ana (WhatsApp)", "WhatsApp")

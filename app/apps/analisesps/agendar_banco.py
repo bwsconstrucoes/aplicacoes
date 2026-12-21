@@ -406,6 +406,56 @@ def agendar(ids: list, quem: str, perfil: str = "", agora: dt.datetime | None = 
 
 
 # ---------------------------------------------------------------------------
+# DESAGENDAR PELO GRUPO DO WHATSAPP (20/12/2026)
+#
+# O dono: *"poderia ter o comando desagendar pelo WhatsApp"*. Só o que NÃO foi ao
+# banco: "Agendado" e "verificar" continuam na tela do Análise de SPs, porque ali o
+# desagendar libera o robô para mandar de novo — e isso só pode depois de excluir
+# no banco (senão sai em dobro). Pelo grupo, qualquer um do grupo manda.
+# ---------------------------------------------------------------------------
+def desagendar(ids: list, quem: str, aba=None) -> dict:
+    """`{"desagendadas": [...], "presas": [{id, motivos}]}`. Grava "Desagendar" pelo
+    mesmo caminho da tela (banco daqui, fila da planilha e log)."""
+    ids = [str(i).strip() for i in ids if str(i).strip()]
+    if not ids:
+        raise ErroDoAgendamento("Nenhuma SP informada.")
+    if len(ids) > MAXIMO_POR_PEDIDO:
+        raise ErroDoAgendamento(f"São no máximo {MAXIMO_POR_PEDIDO} SPs por vez.")
+    sps = _ler_sps(ids)
+    no_agendando = [i for i in ids if i in sps and _normal(sps[i].get("agendado")) == "agendando"]
+    if no_agendando:
+        if aba is None:
+            from .sincronizacao import _aba_sps
+            aba = _aba_sps()
+        _conferir_agendando(aba, sps, no_agendando)
+    presas, prontas = [], []
+    for i in ids:
+        if i not in sps:
+            presas.append({"id": i, "motivos": ["não existe na base"]})
+            continue
+        agend = _normal(sps[i].get("agendado"))
+        if agend in ("agendado", "verificar"):
+            presas.append({"id": i, "motivos": [
+                f"está \"{sps[i].get('agendado')}\" — foi ao banco. Exclua lá e desagende "
+                "pelo Análise de SPs (é a trava contra pagar em dobro)"]})
+        elif agend == "agendando":
+            presas.append({"id": i, "motivos": ["o robô ainda está com ela — espere o resultado"]})
+        elif agend in ("", "desagendar"):
+            presas.append({"id": i, "motivos": ["não está agendada"]})
+        else:
+            prontas.append(i)
+    if prontas:
+        from .web import _gravar_alteracao
+        resposta = _gravar_alteracao(prontas, "agendado", "Desagendar", "Desagendar",
+                                     perfil="WhatsApp", quem=quem)
+        if not (isinstance(resposta, dict) and resposta.get("ok")):
+            erro = resposta[0].get("erro") if isinstance(resposta, tuple) else str(resposta)
+            raise ErroDoAgendamento(f"Não consegui desagendar ({erro}).")
+        logger.info("Desagendar pelo WhatsApp: %s desagendou %s", quem, prontas)
+    return {"desagendadas": prontas, "presas": presas}
+
+
+# ---------------------------------------------------------------------------
 # DESAGENDAR → "liberar" (o fluxograma do robô, seção "Sistema")
 #
 # O robô v3 guarda tudo o que já mandou ao banco e devolve "ignorado" se a mesma SP

@@ -25,6 +25,7 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
    O robô devolve o status anterior NA PLANILHA, mas a sincronização não traz essa escrita (não muda o
    carimbo da linha): o reenvio da SP 1493373894 pelo grupo foi recusado com "já está Agendando".
    Agora o Agendar Banco confere na planilha quando o banco daqui diz "Agendando". Ver 20/12 (20h30).
+   Junto, no mesmo ramo: o comando **desagendar** pelo grupo (ver 20/12, 21h).
    **SP presa em "Agendando"** (o robô não respondeu): hoje a saída é manual —
    "Desagendar" ou "Falha Agendar". Se acontecer com frequência, o sistema pode ler
    `resultados/` pelo Dropbox e destravar sozinho (proposto, não feito).
@@ -57,6 +58,15 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
     no grupo; não feito, aguardando o "pode".
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (21h) — "desagendar" pelo grupo do WhatsApp
+
+O dono: *"poderia ter o comando desagendar pelo WhatsApp"*. **Decisão minha, dita a ele:** pelo grupo
+só sai o que NÃO foi ao banco — "Agendar" (fila do robô antigo), "falhaagendar" e "Agendando" que a
+planilha já devolveu. "Agendado" e "verificar" são recusados com o motivo: ali desagendar libera o robô
+para mandar de novo, e isso só pode depois de excluir no banco (a regra "liberar só depois de excluir").
+"Agendando" que a planilha confirma (o robô está nela) também é recusado. Não vai ao robô: grava
+"Desagendar" pelo mesmo caminho da tela (banco, fila da planilha, log com "Fulano (WhatsApp)").
 
 ## 20/12/2026 (20h30) — "já está Agendando" depois de uma falha: o banco daqui não via a planilha
 

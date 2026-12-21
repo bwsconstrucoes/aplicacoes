@@ -92,6 +92,7 @@ def _rodar(cx, texto, anotado=None, **kw):
     ("Agendar SP 1482934787 boleto 23793.38128 60000.000003 CNPJ 12.345.678/0001-90 R$ 55.080,00",
      ("agendar", ["1482934787"])),
     ("status da obra de Russas está atrasado", (None, [])),     # conversa, não comando
+    ("desagendar 1493373894", ("desagendar", ["1493373894"])),
     ("", (None, [])),
 ])
 def test_entender(texto, esperado):
@@ -355,3 +356,20 @@ def test_pendente_velho_nao_leva_resposta(dropbox, monkeypatch):
     cx = _Grupo()
     _rodar(cx, "outra")
     assert cx.respostas == [] and not [c for c in arquivos if "/captcha/resposta_" in c]
+
+
+def test_DESAGENDAR_pelo_grupo_responde_na_hora(dropbox, monkeypatch):
+    """20/12/2026, o dono: "poderia ter o comando desagendar pelo WhatsApp"."""
+    chamado = []
+
+    def desagendar(ids, quem, aba=None):
+        chamado.append((list(ids), quem))
+        return {"desagendadas": ["1111111111"],
+                "presas": [{"id": "222222", "motivos": ["está \"Agendado\" — foi ao banco"]}]}
+    monkeypatch.setattr(agendar_banco, "desagendar", desagendar)
+    cx = _Grupo()
+    _rodar(cx, "desagendar 1111111111 222222")
+    assert chamado == [(["1111111111", "222222"], "Ana (WhatsApp)")]
+    assert "Desagendei 1 SP(s): 1111111111" in cx.respostas[0]
+    assert "222222 — está \"Agendado\"" in cx.respostas[0]
+    assert not [k for k in dropbox if "/fila/" in k], "desagendar não vai ao robô"
