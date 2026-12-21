@@ -803,6 +803,31 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**21/12/2026 — RE-TENTATIVA DENTRO DE RE-TENTATIVA NÃO SOMA, MULTIPLICA**
+(descoberto no ProcessarNovaSP; a lição vale para o repositório inteiro). O
+segundo aperto do dia: cinco chamadas de `/api/processarnovasp/executar` tomaram
+**cinco das seis linhas de atendimento** da web, a mais velha por 13 minutos
+(778 s), deixando uma linha para a empresa toda (nada caiu — o ponto e o diário
+responderam por ela). A causa principal não estava no log, e sim no código:
+o `com_retry` daquele módulo tenta **5 vezes**, e cada chamada que ele faz ao
+Google **já insiste 6 vezes por dentro**, no patch global do gspread. ⚑ **As
+duas camadas se multiplicam: até 30 tentativas para UMA leitura**, com esperas
+de até 65 s nas duas — minutos por leitura, e são várias por SP. Nenhuma sabia
+da outra. **Ao embrulhar uma chamada que já tem insistência própria: ou se tira
+uma das duas, ou as duas compartilham um prazo.** Consertado com o mecanismo
+criado no mesmo dia (`gspread_retry.prazo`), que agora as DUAS camadas leem;
+mais a recusa de chamada repetida da mesma SP (409, que o botão tinha desde
+13/11 e esta rota nunca teve) e o compartilhamento das leituras de aba inteira
+entre SPs simultâneas. Números, custo e o que ficou de fora em
+`app/apps/processarnovasp/HISTORICO.md`.
+
+⚠️ **E o buraco de processo que isto expôs:** o ProcessarNovaSP existia desde
+maio de 2026 **sem `HISTORICO.md` e sem linha na tabela de áreas do
+`CLAUDE.md`** — nenhum chat era mandado ler coisa alguma antes de mexer nele.
+É parte da razão de o mesmo defeito do botão do Pipefy ter sobrevivido meses aqui
+depois de consertado lá. O histórico foi criado em 21/12/2026; a linha na tabela
+é decisão do dono, porque muda como ele organiza os chats.
+
 **21/12/2026 — as re-tentativas do Google podem ter PRAZO, e por padrão não
 têm** (`app/apps/emissaonf/gspread_retry.py`, arquivo que TODOS os apps que
 falam com planilha usam, porque o patch é instalado na classe do gspread

@@ -24,6 +24,7 @@ Headers REAIS (verificados via Google Drive em 16/05/2026):
      → chave em B, valor em C
 """
 
+import os
 import re
 import logging
 import threading
@@ -82,19 +83,71 @@ _CACHE: dict = {}     # tabela -> {'expira': ts, 'mapa': {chave: valor}}
 # 5min corta ~90% dos reads redundantes entre SPs concorrentes.
 _CACHE_TTL_S = 300
 
+# ⚠️ 21/12/2026 — QUEM CHEGA JUNTO ESPERA, EM VEZ DE LER A MESMA ABA DE NOVO.
+# Até hoje, cinco SPs chegando ao mesmo tempo liam as MESMAS abas inteiras cinco
+# vezes, todas na mesma conta do Google — a receita para estourar a cota por
+# minuto e cair nas esperas de 30 e 65 s, que foi o que tomou cinco das seis
+# linhas de atendimento naquele dia. Agora a primeira lê e as outras aproveitam.
+#
+# ⚑ E a espera TEM PRAZO, de propósito: tranca sem prazo em volta de uma leitura
+# do Google é exatamente o defeito que travou o botão do Pipefy de manhã. Passado
+# o prazo, quem esperava lê por conta própria — volta ao que era antes, nunca
+# pior.
+_LOCKS_DE_CARGA: dict = {}   # tabela -> threading.Lock
+ESPERA_PELA_CARGA_S = float(os.getenv("PROCESSARNOVASP_ESPERA_CARGA_S", "20"))
+
 
 def _agora() -> float:
     import time
     return time.time()
 
 
-def _carregar_tabela(gc, tabela: str) -> dict:
-    """Lê a aba inteira e devolve mapa chave→valor. Cacheia por TTL."""
+def _do_cache(tabela: str):
+    """Devolve o mapa guardado se ainda estiver dentro do prazo; senão, None."""
     with _CACHE_LOCK:
         item = _CACHE.get(tabela)
         if item and item['expira'] > _agora():
             return item['mapa']
+    return None
 
+
+def _lock_da_tabela(tabela: str) -> threading.Lock:
+    with _CACHE_LOCK:
+        lock = _LOCKS_DE_CARGA.get(tabela)
+        if lock is None:
+            lock = threading.Lock()
+            _LOCKS_DE_CARGA[tabela] = lock
+        return lock
+
+
+def _carregar_tabela(gc, tabela: str) -> dict:
+    """Devolve o mapa chave→valor da aba, lendo do Google só quando precisa."""
+    mapa = _do_cache(tabela)
+    if mapa is not None:
+        return mapa
+
+    lock = _lock_da_tabela(tabela)
+    peguei = lock.acquire(timeout=ESPERA_PELA_CARGA_S)
+    try:
+        if peguei:
+            # O primeiro da fila pode ter acabado de guardar enquanto eu esperava.
+            mapa = _do_cache(tabela)
+            if mapa is not None:
+                logger.info(f"[lookups] tabela={tabela} aproveitada da leitura "
+                            f"de outra SP (nenhuma ida ao Google)")
+                return mapa
+        else:
+            logger.info(
+                f"[lookups] tabela={tabela}: esperei {ESPERA_PELA_CARGA_S:.0f} s "
+                f"pela leitura de outra SP e desisti — lendo por conta própria")
+        return _ler_e_guardar(gc, tabela)
+    finally:
+        if peguei:
+            lock.release()
+
+
+def _ler_e_guardar(gc, tabela: str) -> dict:
+    """Lê a aba inteira e guarda no cache por TTL."""
     cfg = SHEETS_CONFIG[tabela]
     sh = gc.open_by_key(cfg['spreadsheet_id']).worksheet(cfg['sheet_name'])
     todas = com_retry(lambda: sh.get_all_values(),
@@ -204,6 +257,7 @@ def invalidar_cache():
     """Limpa cache (chamado pelo testing ou manualmente)."""
     with _CACHE_LOCK:
         _CACHE.clear()
+        _LOCKS_DE_CARGA.clear()
 
 
 # -----------------------------------------------------------------------------
