@@ -125,6 +125,11 @@ confirmar. O robô ainda procurou o Confirmar rolando, "reclicou" duas vezes e d
 as imagens novas `botaopixconfirmar.png` e `botaopixcontinuar.png` são 91% parecidas (mesmo botão vermelho) e o
 fluxo antigo procura com 75% — uma pode ser tomada pela outra. Causa do clique perdido NÃO confirmada; hipótese
 principal: a lista de sugestões do Chrome abaixo do campo Descrição (o ID colado) por cima do Continuar.
+Correção do dono: *"cliquei novamente e foi pra tela de senha, ou seja, o problema era a questão do valor
+mesmo"* — a tela andou; o que se perdeu foi o Confirmar, porque a busca **subia ao topo antes de descer** e,
+com a página do banco encurtada, a rolagem tirou o botão da vista. **Mudado às 11h18, a pedido dele:** procurar o
+botão onde a tela está (até 5 s); se não achar, rolar para baixo aos poucos até o fim; o topo só por último. Vale
+para a busca do Confirmar e para a espera da senha/agendado. Original em `legado/v3_antes_20261221_rolagem/`.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
