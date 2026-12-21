@@ -686,6 +686,25 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Que nomes o banco usa para este credor? (aprendido das conciliações À MÃO;
   as automáticas não ensinam)
 
+**Gestão em cima do extrato e Beevale (21/12/2026):**
+
+- Quais contas estão com buraco no extrato este ano? (mês sem nenhuma linha
+  ENTRE dois meses com linhas — panorama › faixa dos meses)
+- Há quanto tempo não chega extrato da conta X? (último lançamento × hoje)
+- Quanto falta conciliar, e há quanto tempo? (⚠️ "falta conciliar" = linhas
+  SEM TÍTULO + EM PARTE; o valor é o que falta explicar, com sinal; idade
+  pela data do BANCO, não da importação)
+- Quais são os maiores lançamentos sem conferência? (top 10 por valor que
+  falta explicar, todas as contas e anos)
+- O que está anotado como pendência? (observação na linha — migração 156)
+- Qual é o saldo da conta X e quanto dele está conciliado? (⚠️ depende do
+  saldo inicial: sem ele, o "saldo" é só a soma do extrato)
+- Quem conciliou mais este ano? (⚠️ conta LINHAS ligadas por pessoa; o
+  automático aparece como "o sistema")
+- Quanto pagamos de taxa à Beevale? (TARIFA com descrição "Taxa da Beevale")
+- ⚠️ ainda NÃO: "quanto entrou/saiu por categoria no extrato" — a linha do
+  banco não tem categoria própria; vem do título ou da movimentação ligada.
+
 **Complemento pelo Pipefy (21/12/2026):**
 
 - O que o Pipefy completou neste título, e quando? (trilha do título:

@@ -1216,3 +1216,44 @@ def test_baixa_que_chega_depois_do_extrato_e_conciliada_no_fim_da_rodada(cenario
     assert s.execute(text("""SELECT 1 FROM conciliacoes c JOIN pagamentos p ON p.id = c.pagamento_id
         JOIN parcelas pa ON pa.id = p.parcela_id JOIN titulos t ON t.id = pa.titulo_id
         WHERE t.numero_sp = 'SP80004' AND c.desfeita_em IS NULL""")).first()
+
+
+def test_juros_da_beevale_viram_taxa_e_a_linha_concilia_sem_comprovante(cenario):
+    """21/12/2026 — o dono, com a baixa da Beevale no OMIE (3.538,29 pagos,
+    "juros" 52,29): "foi interpretada como juros, o que é até errado, era pra
+    ser tarifa". E a linha do banco ficava "sem título": sem comprovante no
+    título, a conciliação não sabia que os 52,29 andavam com a baixa."""
+    from app.apps.erp.core.pagamentos.conciliacao import conciliar_automatico
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = cenario["s"]
+    for cod, desc in (("6.1.02", "Juros pagos"), ("6.2.01", "Tarifas")):
+        s.execute(text("INSERT INTO categorias (codigo, descricao, natureza, ativo) "
+                       "VALUES (:c, :d, 'RESULTADO', true) ON CONFLICT DO NOTHING"), {"c": cod, "d": desc})
+    _titulo_com_baixas(s, 8005, "SP80005", 3486, [], status="PAGO")
+    s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
+                   "cliquidado, nvalpago, nvalliquido, njuros, nmulta) "
+                   "VALUES (8005, 'P', :cc, :d, 'S', 3538.29, 3538.29, 52.29, 0)"),
+              {"cc": CC, "d": br(_pago_em())})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    # 1ª rodada com o credor de sempre: é juros
+    assert s.execute(text("SELECT tipo FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).scalar() \
+        == "JUROS_ATRASO"
+    # o credor é a Beevale: a rodada seguinte troca os juros por TAXA
+    s.execute(text("UPDATE fornecedores SET razao_social = 'BEE VALE PAGAMENTOS E BENEFICIOS LTDA' "
+                   "WHERE id = (SELECT fornecedor_id FROM titulos WHERE numero_sp = 'SP80005')"))
+    s.execute(text("UPDATE sincronia_omie_vinculos SET assinatura = 'x' WHERE tipo = 'TITULO' "
+                   "AND chave_omie = '8005'"))
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    movs = s.execute(text("SELECT tipo, valor FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).all()
+    assert [(t, Decimal(v)) for t, v in movs] == [("TARIFA", Decimal("52.29"))]
+
+    ex = Extrato(conta_bancaria_id=cenario["conta"].id, data_lancamento=_pago_em(),
+                 valor=Decimal("-3538.29"),
+                 historico="PAGAMENTO PIX-PIX_DEB 31749082000103 Beevale Pagamentos e Beneficios Ltda",
+                 hash_linha="bee-1")
+    s.add(ex)
+    s.flush()
+    r = conciliar_automatico(s, conta_bancaria_id=cenario["conta"].id, usuario=cenario["quem"])
+    assert r["conciliados"] == 1, r
+    assert s.execute(text("SELECT extrato_saida_id FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).scalar() \
+        == ex.id
