@@ -7,6 +7,13 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 20/12/2026, noite — Robô Bradesco: "desagendar" pelo grupo (feito pelo chat do Robô Bradesco V3)
+
+`ponte/robo_bradesco.py`: o comando *desagendar 123 456* responde na hora, sem lote e sem ir ao robô.
+Só desagenda o que NÃO foi ao banco (Agendar, falhaagendar, "Agendando" que a planilha já devolveu);
+Agendado e "verificar" são recusados com o motivo (exclua no banco e desagende pelo Análise de SPs).
+A regra mora em `analisesps/agendar_banco.desagendar`. Pedido do dono.
+
 ## 20/12/2026, 19h — Robô Bradesco: resposta ao desafio de imagens pelo grupo (feito pelo chat do Robô Bradesco V3)
 
 `ponte/robo_bradesco.py`: quando o robô está esperando o desafio de imagens do banco, uma

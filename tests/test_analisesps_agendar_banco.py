@@ -126,11 +126,15 @@ def test_o_PEDIDO_leva_a_origem_planilha_e_QUEM_disparou():
 # A ordem, com banco de verdade: planilha → banco daqui → Dropbox
 # ---------------------------------------------------------------------------
 class AbaFalsa:
-    def __init__(self, ids, falhar=False):
+    def __init__(self, ids, falhar=False, agendados=None):
         self.ids, self.falhar, self.gravado = ["ID"] + ids, falhar, []
+        self.agendados = ["Agendado"] + list(agendados or [])
 
     def col_values(self, n):
         return self.ids
+
+    def batch_get(self, faixas, major_dimension=None):
+        return [[self.ids] if f.startswith("A:") else [self.agendados] for f in faixas]
 
     def batch_update(self, atualizacoes, value_input_option=None):
         if self.falhar:
@@ -240,3 +244,54 @@ def test_AGENDANDO_nao_aceita_o_Agendar_antigo_e_DESAGENDAR_avisa_o_robo(banco_a
     corpo = json.loads(conteudo)
     assert corpo["tipo"] == "liberar" and corpo["ids"] == ["1001"]
     assert corpo["solicitante"].endswith("(Análise de SPs)"), "quem desagendou vai junto"
+
+
+@pytest.mark.banco
+def test_AGENDANDO_VELHO_aqui_e_conferido_na_planilha(banco_analisesps):
+    """20/12/2026, SP 1493373894: o robô parou antes de enviar e devolveu o status na
+    PLANILHA; o banco daqui seguiu "Agendando" e o reenvio foi recusado."""
+    from app.apps.analisesps.db import consultar_um
+    from tests.test_analisesps_banco import semear, sp as sp_planilha
+
+    pronta = dict(status_pgt="Pagar", forma_pagamento="Pix", info_pgt="Chave Pix: x@exemplo.com",
+                  validacao="Sim", centro_custo="OBRATESTE", valor="100,00", agendado="Agendando")
+    semear([sp_planilha("1001", **pronta), sp_planilha("1002", **pronta)])
+    # na planilha: a 1001 já voltou ("" = o anterior); a 1002 o robô ainda está fazendo
+    aba, subidos = AbaFalsa(["1001", "1002"], agendados=["", "Agendando"]), []
+    feito = ab.agendar(["1001", "1002"], "Marcelo", aba=aba,
+                       subir=lambda conteudo, caminho: subidos.append(caminho))
+
+    assert feito["enviadas"] == ["1001"]
+    assert feito["presas"] == [{"id": "1002", "motivos": ["já está \"Agendando\""]}]
+    assert len(subidos) == 1
+    assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1001'")[0] == "Agendando", \
+        "corrigida pela planilha e marcada de novo pelo envio"
+    assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1002'")[0] == "Agendando"
+
+
+@pytest.mark.banco
+def test_DESAGENDAR_pelo_WhatsApp_so_o_que_nao_foi_ao_banco(banco_analisesps, monkeypatch):
+    from app.apps.analisesps import tarefas
+    from app.apps.analisesps.db import consultar, consultar_um
+    from tests.test_analisesps_banco import semear, sp as sp_planilha
+
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: {"ok": True})
+    semear([sp_planilha("1001", agendado="falhaagendar"), sp_planilha("1002", agendado="Agendado"),
+            sp_planilha("1003", agendado="verificar"), sp_planilha("1004", agendado="Agendando"),
+            sp_planilha("1005", agendado="Agendando"), sp_planilha("1006", agendado="")])
+    # na planilha, a 1004 já voltou (falha do robô); a 1005 o robô ainda está fazendo
+    aba = AbaFalsa(["1001", "1002", "1003", "1004", "1005", "1006"],
+                   agendados=["falhaagendar", "Agendado", "verificar", "Agendar", "Agendando", ""])
+    feito = ab.desagendar(["1001", "1002", "1003", "1004", "1005", "1006", "9999"],
+                          "Ana (WhatsApp)", aba=aba)
+
+    assert feito["desagendadas"] == ["1001", "1004"]
+    motivos = {p["id"]: p["motivos"][0] for p in feito["presas"]}
+    assert "foi ao banco" in motivos["1002"] and "foi ao banco" in motivos["1003"]
+    assert "ainda está com ela" in motivos["1005"]
+    assert motivos["1006"] == "não está agendada" and motivos["9999"] == "não existe na base"
+    assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1004'")[0] == "Desagendar"
+    assert consultar("SELECT sp_id, valor FROM analisesps.fila ORDER BY sp_id") \
+        == [("1001", "Desagendar"), ("1004", "Desagendar")], "vai à planilha pela fila"
+    assert consultar_um("SELECT pessoa, perfil FROM analisesps.log_alteracoes WHERE sp_id = '1001'") \
+        == ("Ana (WhatsApp)", "WhatsApp")
