@@ -92,7 +92,20 @@ de login mudar no meio do preenchimento, o robô só olha a tela de novo e segue
 9h35 **o componente voltou DEPOIS de digitar usuário e senha**. Ou seja: não é só a aba que trava — o banco
 não está reconhecendo o Topaz nesta VM de forma intermitente. O robô consegue insistir (aba nova, reabrir o
 Chrome), mas se o banco não enxergar o componente, só uma pessoa na VM resolve (reiniciar o serviço do
-Topaz ou reinstalar). O registro parou de chegar ao Dropbox às 9h36 — não deu para ver o desfecho.
+Topaz ou reinstalar). O registro atrasou no Dropbox; o desfecho chegou depois: 9h39 aba nova, 9h40 tela de login — e o robô
+**PAROU DE VEZ** ("Login não concluído — não tento de novo sozinho"), mandando "confira a senha".
+
+**O segundo defeito (trocado às 9h44; original em `legado/v3_antes_20261221_contagemlogin/`):** a trava
+"no máximo 2 logins" (existe para senha errada não bloquear o acesso) contava também os logins que o
+COMPONENTE interrompeu. Na 3ª tela de login — logo depois da aba nova — o robô parava antes de chegar ao
+"reabrir o Chrome". Agora a contagem zera a cada aba nova / navegador reaberto. Senha errada continua
+parando na 3ª.
+
+**O que salvou às 9h40:** a troca do arquivo das 9h34 reiniciou o robô logo depois que ele parou; na volta,
+entrou sem componente (login → "Sessão encerrada" → login → "Não sou um robô" → tela inicial às 9h42).
+
+⚠️ Mesmo com os dois consertos, o login das 9h40 usou 2 das 2 tentativas (o "Sessão encerrada" no meio
+conta). Se isso virar frequente, a mesma trava vai parar o robô sem senha errada nenhuma — vigiar.
 
 **Achado de passagem, NÃO mexido:** desde 9h24 há uma SEGUNDA janela do INICIAR_SERVICO aberta na VM. Ela
 tenta subir, vê que já há um robô, sai e volta a cada ~6 s (mais de 40 linhas de erro no log em 6 min).
