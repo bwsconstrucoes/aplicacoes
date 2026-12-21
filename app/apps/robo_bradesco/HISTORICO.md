@@ -114,7 +114,10 @@ seguiu clicando no Continuar cinza e acabou numa página em branco (10h47, 10h50
 
 **Ajuste (único):** no Pix do fluxo antigo, cola o valor só com os números ("2350,00" → "235000"). Primeiro
 preparei esperar a imagem do título e clicar no campo — o dono vetou (*"essa imagem Agora não existia no meu
-fluxo"*), e saiu. **Ainda não instalado na VM** — falta enviar o arquivo ao Dropbox.
+fluxo"*), e saiu. **Instalado às 11h01** (original em `legado/v3_antes_20261221_valorcentavos/`).
+A conta do Pix continua em minúscula: a planilha manda "Conta-Corrente" (o dono conferiu), mas o robô antigo
+trocava para "conta-corrente" antes de colar no Pix (`conta.replace(...)`), e nas tentativas das 10h35–10h55 a
+conta passou certo.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
