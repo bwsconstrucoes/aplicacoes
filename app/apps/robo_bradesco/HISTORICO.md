@@ -58,10 +58,36 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 17. **"QR Code já foi pago" aparece como "Sistema indisponível"** (SP 1493369154, 20h12: o print mostrou
     "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
     no grupo; não feito, aguardando o "pode".
-18. **Boleto: tela de Pagamentos (22h00) e conta de débito do boleto (22h12) corrigidas na VM — não vistas
-    chegando ao fim ainda.** A SP 1493373894 não foi ao banco em nenhuma das tentativas; reenviar com
-    "agendar 1493373894". Ver as seções de 20/12 (22h) e (22h12).
+18. **Boleto: tela de Pagamentos (22h00) ok; conta de débito do boleto refeita às 22h21 copiando o robô antigo —
+    não vista chegando ao fim ainda.** A tentativa das 22h15 (digitar + Enter) NÃO trocou a conta e a trava parou
+    antes de enviar. A SP 1493373894 não foi ao banco em nenhuma tentativa; reenviar com "agendar 1493373894".
+    Ver as seções de 20/12 (22h), (22h12) e (22h21).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h21) — conta do boleto: copiado EXATAMENTE o jeito do robô antigo
+
+**O que o reenvio das 22h15 mostrou:** o conserto das 22h12 (clicar na lista, digitar "0624 | 0050302-9" e
+Enter) **não trocou a conta** nas duas tentativas. A trava funcionou: `nao_iniciado`, "a conta de débito não
+trocou para 624 | 50302-9 — parei antes de enviar". Nada foi ao banco. O print mostrou a lista ainda em 7011-4.
+
+**A cobrança do dono, e ela estava certa:** *"Checa o codigo antigo (…) nele funcionava. Acho que tu nao ta
+colando a conta completa."* O robô antigo (`legado/BradescoRafaelV2.py`, linhas ~736–749) fazia assim: clica
+em `botaoselecionaconta.png`, **cola o texto da coluna "Conta Corrente" da planilha INTEIRO, como está, SEM
+ctrl+a antes**, e clica no rótulo "Conta de Débito:" (`botaomovemouse.png`, ou `botaomovemouse2.png`) para
+fechar. A v3 tinha duas diferenças: apertava ctrl+a antes de colar (`colar(..., limpar=True)`) e, às 22h12,
+passou a digitar a conta ENCURTADA ("0624 | 0050302-9") com Enter. O erro foi inventar outro jeito em vez de
+abrir o que funcionava — a lição vale para a área inteira: **antes de "consertar" um passo de tela, abrir o
+`BradescoRafaelV2.py` e ver como ele fazia.**
+
+**O conserto (`fluxos.py`, na VM desde 22h21; anterior em `legado/v3_antes_20261220_contacomoantigo/`):**
+- 1ª tentativa: igual ao robô antigo — clica, cola o texto da planilha inteiro sem ctrl+a, espera, clica no
+  rótulo para fechar;
+- 2ª tentativa: o mesmo, mas DIGITANDO o texto inteiro letra a letra;
+- tira print antes de fechar a lista (`<sp>_conta_<n>_antes_de_fechar`) e quando não troca
+  (`<sp>_conta_<n>_nao_trocou`) — se falhar de novo, os prints mostram em que passo;
+- a trava continua: se a conta padrão não sair da lista, para antes de enviar.
+
+**Não verificado:** não rodou ainda. O dono reenvia "agendar 1493373894".
 
 ## 20/12/2026 (22h12) — a conta de débito do BOLETO nunca trocava; o robô pagaria pela conta padrão
 
