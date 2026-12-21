@@ -162,6 +162,21 @@ depois de cada clique no Confirmar do Pix (`prints/..._pix_depois_botaopixconfir
 porque a troca reinicia o robô, e ao reiniciar ele confere o login e mexe no Chrome — disputaria a tela com o chat
 da extensão. Instalar depois do teste pela extensão (ou descartar, se o teste já mostrar a causa).
 **O que falta saber:** o que aparece logo depois do Confirmar em "Os dados estão certos?".
+
+**13h15 — CAUSA ACHADA no teste passo a passo (chat da extensão, na VM, com o dono).** Mudança feita por
+aquele chat direto no `fluxos.py` (backup dele: `legado/fluxos_antes_20261221_1315.py`); o robô reiniciou às 13h19.
+1. **Existe uma tela "Pra quando?" depois do valor** (botões Hoje/Agendar + Continuar). O Continuar dela é 88%
+   igual ao Confirmar, então o "Confirmar" do robô caía nele e o robô chegava a "Os dados estão certos?" um passo
+   atrasado. Agora: Continuar; se aparecer o botão Hoje (imagem nova `imagens/botaopixhoje.png`, 75%, até 5 s),
+   Continuar de novo — sem clicar em Hoje, que já vem marcado. (Os dois Continuar do robô antigo eram isso.)
+2. **O clique no Confirmar caía fora:** rolando com a rodinha, a página voltava sozinha ao topo antes do clique e
+   ele caía no texto "CPF/CNPJ". Agora `_clicar_confirmar_end`: tecla END (fim da página), acha o botão e clica na
+   hora. Usado no Confirmar de "Os dados estão certos?" (cai na busca rolando se não achar) e nos recliques.
+   O Confirmar FINAL (depois da senha) continua com `_clicar_confirmar_gente` — **ainda não testado pelo robô.**
+Não mexido: Copia e Cola. O `fluxos.py.novo7` (foto depois do Confirmar, sem estas mudanças) foi descartado para
+`legado/descartados/` — instalá-lo traria o erro de volta.
+**Lição:** as minhas três tentativas da manhã (rolagem, um Continuar só, clique "de gente") mexeram no sintoma sem
+ver a tela; o dono tinha razão em "o problema é na execução do fluxo". Uma olhada passo a passo resolveu.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
