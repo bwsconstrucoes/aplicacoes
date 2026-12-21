@@ -72,6 +72,20 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     Ver 20/12 (22h) a (23h05).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 20/12/2026 (23h16) — "Sim" que não marcava e senha que não entrava; robô antigo vs. novo
+
+- 23h07: "Código de barras inválido" com o campo vazio — a colagem do código não entrou (parte não mexida; causa não achada).
+- 23h09: a conta trocou DE VERDADE (aparece "Definir como conta padrão"); o "Sim" clicado logo depois não marcou.
+- 23h11: passou conta, "Sim", "Hoje", descrição e Avançar; na tela de confirmação (vencimento 21/12, R$ 140,34,
+  descrição certa) o campo da SENHA ficou vazio e o robô clicou Confirmar mesmo assim → "verificar", mas NADA foi
+  enviado (a tela continuou na confirmação). A v3 DIGITAVA a senha tecla a tecla; o robô antigo COLAVA.
+- 23h16 (no robô, reiniciado 23:16:24; anterior em `legado/v3_antes_20261220_2316_senhacolada/`): senha colada como o
+  antigo (e a área de transferência é limpa depois); 3 s de espera após a conta e "Sim" clicado de novo se o "Hoje"
+  não aparecer.
+- O dono, 23h15: "eu tenho um código de fluxo que funciona e tu tá querendo criar um novo… a ideia era fazer pequenos
+  ajustes principalmente no login e ajustar as imagens". Há uma cópia FIEL do pagar_boleto() antigo pronta no
+  scratchpad do chat (`_boleto_como_antigo`), NÃO instalada — o dono pediu para testar primeiro a versão das 23h16.
+
 ## 20/12/2026 (23h05) — conferências da conta do boleto TIRADAS (ordem do dono: "não quero conferência, quero que agende")
 
 Às 23h00 a maiúscula funcionou: o print mostra "0624 | 0050302-9 | Conta-Corrente" escolhida na 1ª colagem
