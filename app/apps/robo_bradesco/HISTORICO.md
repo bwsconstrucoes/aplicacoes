@@ -59,6 +59,21 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     no grupo; não feito, aguardando o "pode".
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 20/12/2026 (21h50) — componente de segurança: aba nova, depois reabre o Chrome, depois chama alguém
+
+O dono: *"acho que deveria abrir nova aba e tentar novamente, mas avisar que houve isso. Se não der,
+fechar o browser e abrir novamente"*. Na mesma hora o banco parou nessa tela (print
+`prints/20261220_213223_humano.png`, "instale o componente de segurança … Baixar componente", depois do
+login), com a SP 1493373894 no meio — o robô chamou alguém na VM, como antes.
+
+**Mudança (`sessao.py` e `navegador.py`):** parado 60 s no componente → 1ª vez: aviso no grupo com print
+e aba nova (abre a nova, fecha a antiga, abre o banco); 2ª vez: aviso e fecha/reabre o Chrome (o login
+recomeça); 3ª vez: chama alguém na VM, como sempre. Cada tentativa dá mais 25 voltas ao laço do login.
+Simulado aqui com a tela fingida (sequência e tempos certos, ~3 min até chamar alguém); não visto na VM.
+**Ficou pronto na pasta como `.novo`** às 21h38 porque o robô estava no meio do pedido; a troca
+espera ele ficar livre. **Atenção:** se o serviço do Topaz parou na VM, aba nova e navegador novo não
+resolvem — é instalar/reiniciar o componente na VM (foi o que aconteceu na reinstalação de 20/12).
+
 ## 20/12/2026 (21h) — "desagendar" pelo grupo do WhatsApp
 
 O dono: *"poderia ter o comando desagendar pelo WhatsApp"*. **Decisão minha, dita a ele:** pelo grupo
