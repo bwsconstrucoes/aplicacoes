@@ -686,6 +686,21 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - Que nomes o banco usa para este credor? (aprendido das conciliações À MÃO;
   as automáticas não ensinam)
 
+**Pendências da sincronia (21/12/2026):**
+
+- O que a sincronia deixou pendente e ninguém resolveu? (`sincronia_pendencias`
+  com `resolvida_em` vazio, por tipo: não entrou / arquivo / aviso)
+- Quais arquivos do Pipefy não vieram, e por quê? (tipo ARQUIVO — o motivo vem
+  no texto: acima de 20 MB, link vencido, recusado)
+- Há quanto tempo esta pendência existe, e quantas rodadas a acusaram?
+  (`primeira_vez`, `vezes`)
+- Quem marcou como resolvido, e quando? (resolvida_como A_MAO, resolvida_por)
+- ⚠️ "resolvida" tem dois sentidos: SOZINHA (a causa sumiu) e A_MAO (alguém
+  olhou e dispensou — a causa pode continuar lá). Perguntando "quantas foram
+  resolvidas", separar as duas.
+- ⚠️ ainda NÃO: pendência anterior a 21/12/2026 — a lista começa vazia na
+  publicação; o passado só está no resumo de cada rodada.
+
 **Gestão em cima do extrato e Beevale (21/12/2026):**
 
 - Quais contas estão com buraco no extrato este ano? (mês sem nenhuma linha
