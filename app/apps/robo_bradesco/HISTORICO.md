@@ -58,7 +58,35 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 17. **"QR Code já foi pago" aparece como "Sistema indisponível"** (SP 1493369154, 20h12: o print mostrou
     "O Pagamento para este QRCode já foi realizado"). Proposto ao dono reconhecer esse aviso e dizer isso
     no grupo; não feito, aguardando o "pode".
+18. **"Campo do código de barras não encontrado" — corrigido, na VM desde ~22h00 (20/12), não visto ainda.**
+    A SP 1493373894 pode ser reenviada ("agendar 1493373894"); nada dela foi ao banco. Ver a seção de 20/12 (22h).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h) — "Campo do código de barras não encontrado" com o banco na Página Inicial
+
+**O que aconteceu:** SP 1493373894 (Prefeitura de Ilha Solteira, R$ 140,34), pedido das 21h50, terminou
+21h53 como `nao_iniciado`. O print mostra o banco na **Página Inicial** — a tela de Pagamentos nunca abriu.
+
+**A causa (medida, não suposta):** depois de clicar em "Pagamentos", o robô conferia se a tela tinha
+carregado procurando QUALQUER UMA de três imagens — e uma delas, `botao1pix.png`, é a palavra "Pix" do
+**menu de cima**, que existe em TODAS as páginas do banco. Comparando as imagens com o print, ela casa
+100% na Página Inicial. Ou seja: a conferência passava na hora, mesmo sem a página trocar, e o robô
+procurava o campo do código de barras por só 6 s antes de desistir. Funcionava enquanto o banco abria
+Pagamentos rápido; desta vez (logo depois de um login) não abriu a tempo, ou o clique se perdeu.
+
+Não tem relação com o Chrome em tela cheia: a imagem do código de barras é a mesma e o layout do banco
+não muda de tamanho.
+
+**O conserto (`fluxos.py`, trocado às ~22h00; original em `legado/v3_antes_20261220_codbarras/`):**
+- a prova de que a tela de Pagamentos abriu passa a ser o **próprio campo do código de barras**,
+  esperado por até 20 s;
+- se não vier, **clica em Pagamentos de novo** e espera mais 20 s; só então desiste (`nao_iniciado`,
+  nada enviado), com a frase "cliquei duas vezes em Pagamentos";
+- no **Pix** a mesma espera vale, mas sem desistir: a aba Pix fica no menu de cima e serve de qualquer
+  página;
+- a busca do campo ao clicar subiu de 6 s para 10 s.
+
+**Não verificado:** o robô novo ainda não rodou um boleto. O reenvio da SP 1493373894 é o teste.
 
 ## 20/12/2026 (21h50) — componente de segurança: aba nova, depois reabre o Chrome, depois chama alguém
 
