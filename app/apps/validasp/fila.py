@@ -60,6 +60,10 @@ PRAZO_DIAS       = 7
 # repetido — essas nunca vão chegar. Um dia cobre a SP que só atrasou.
 PRAZO_NAO_ENCONTRADA_H = 24
 ERRO_NAO_ENCONTRADA    = 'SP não encontrada na SPsBD'
+# E, para ela, tentativas espaçadas: a SP que vai chegar chega em minutos (o
+# processarnovasp ainda escrevendo); depois disso é rara. ~7 tentativas no dia
+# em vez de ~28 — cada uma é uma leitura da coluna A inteira.
+ESPERAS_NAO_ENCONTRADA_S = (300, 1800, 7200, 21600, 43200)
 POR_RODADA       = 40
 INTERVALO_VIGIA_S = 30
 
@@ -416,8 +420,9 @@ def _marcar(ws, linha: int, sp_id: str) -> Optional[str]:
     return f'gravou na linha {linha}, mas a leitura devolveu "{as_string(lido)}"'
 
 
-def _espera_depois(tentativas_feitas: int) -> int:
-    return ESPERAS_S[min(max(tentativas_feitas - 1, 0), len(ESPERAS_S) - 1)]
+def _espera_depois(tentativas_feitas: int, erro: str = '') -> int:
+    esperas = ESPERAS_NAO_ENCONTRADA_S if erro == ERRO_NAO_ENCONTRADA else ESPERAS_S
+    return esperas[min(max(tentativas_feitas - 1, 0), len(esperas) - 1)]
 
 
 def _anotar_falha_processar(ss, sp_id: str) -> None:
@@ -443,7 +448,7 @@ def _registrar_resultado(item: dict, linha: Optional[int], erro: Optional[str], 
     idade = time.time() - item['criado']
     desistir = (idade > PRAZO_DIAS * 86400
                 or (erro == ERRO_NAO_ENCONTRADA and idade > PRAZO_NAO_ENCONTRADA_H * 3600))
-    espera = _espera_depois(feitas)
+    espera = _espera_depois(feitas, erro)
     if item['origem'] == 'banco':
         _banco_falhou(item, erro, desistir, espera)
     else:

@@ -38,6 +38,17 @@ encontrada" desiste depois de **24 h** (`PRAZO_NAO_ENCONTRADA_H`), e anota na
 FalhaProcessar como antes. Erro do Google continua com 7 dias. As 3 que
 estavam esperando desistem na próxima volta do vigia.
 
+**E a frequência (pedido do dono: "precisa diminuir"):** para "não
+encontrada", as esperas passaram a 5 min, 30 min, 2 h, 6 h e 12 h
+(`ESPERAS_NAO_ENCONTRADA_S`). Tentativas em 1,5 min, 6,5 min, 37 min, 2,6 h,
+8,6 h, 20,6 h e 32,6 h, quando desiste: **7 tentativas**, contra ~29 com o
+teto de 1 dia e ~200 antes. Erro do Google segue com a escada antiga.
+
+**Ler só o fim da coluna A em vez dela inteira: avaliado e não feito.** A cota
+do Google conta PEDIDOS, não células — ler 60 mil ou 5 mil é o mesmo pedido.
+O ganho seria só de tempo e de tamanho da resposta, e a leitura parcial erra
+se a aba tiver linhas vazias no fim. Não compensa o risco.
+
 **Notado e não mexido:** o número de tentativas ficou ~20% acima do que as
 esperas explicam (~1,2 por hora). Pode ser o vigia rodando nos dois processos
 durante a renovação do serviço. Barato; ficou anotado.

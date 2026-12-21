@@ -214,3 +214,12 @@ def test_sp_fora_da_spsbd_com_menos_de_um_dia_continua_esperando(no_disco, monke
     dado['proxima'] = 0
     fila._disco_gravar(dado, nome)
     assert fila.rodada()['pendente'] == 1
+
+
+def test_sp_fora_da_spsbd_tenta_poucas_vezes_no_dia():
+    """Do registro até passar de 24 h: conta quantas leituras da coluna A uma SP perdida custa."""
+    t, feitas = fila.ESPERA_INICIAL_S, 1
+    while t <= fila.PRAZO_NAO_ENCONTRADA_H * 3600:
+        t += fila._espera_depois(feitas, fila.ERRO_NAO_ENCONTRADA)
+        feitas += 1
+    assert feitas <= 8
