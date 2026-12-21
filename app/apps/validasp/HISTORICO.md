@@ -6,7 +6,7 @@ lado explica **como** funciona; este explica **por quê** e **onde parou**.
 ## Pendente AGORA
 
 1. ✔ Publicado em 17/10/2026 e a migração 084 aplicada (o log de 21/12 mostra
-   "na fila (banco, …)"). A tela de 21/12 não tem migração nova.
+   "na fila (banco, …)"). A tela de 21/12 (Análise de SPs › Configurações) foi publicada em 21/12/2026, sem migração nova.
 2. **Conferir com o dono se algo dependia do campo "Validação da SP" no
    Pipefy** (uma automação que muda o card de fase, um relatório, outro cenário
    do Make). O validasp parou de marcar esse campo; se alguma coisa lia ele, vai
