@@ -59,6 +59,8 @@ O que entrou (tabela `sincronia_pendencias`, `core/titulos/pendencias_sincronia.
 - Custo: só banco, nenhuma ida à internet a mais. Ensaio não grava nada na lista.
 - Gravar na lista nunca derruba a rodada (cada gravação no seu ponto de retorno).
 
+Decidido por ele (21/12): a busca de anexos da sincronia (40 SPs/rodada, 1.071 na fila) CONTINUA lendo também as SPs que o complemento pelo Pipefy já leu — "se for pra baixar na completude, deixa rodar": ela traz os anexos que só existem na base do Análise. Não propor de novo.
+
 Pendente: ele aplicar a migração 157 ao publicar (sem ela a sincronia roda igual, a tela pede a
 atualização). A lista começa vazia — enche a partir da primeira rodada depois de publicar.
 
