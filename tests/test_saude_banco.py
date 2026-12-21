@@ -177,8 +177,40 @@ def test_o_periodo_recorta_de_verdade(sessao_real):
 def test_a_memoria_sai_lida_do_sistema(sessao_real):
     m = saude.memoria()
     assert m["rss_mb"] and m["rss_mb"] > 0
-    assert m["teto_mb"] == 2048
+    assert m["teto_mb"] == saude.TETO_DE_MEMORIA_MB
     assert 0 < m["pct"] < 100
+
+
+def test_o_teto_de_memoria_acompanha_o_plano_de_hoje():
+    """⚠️ ESTE TESTE ESTAVA AFIRMANDO O NÚMERO ERRADO, e por isso o defeito
+    durou dois meses.
+
+    Ele exigia `teto_mb == 2048` enquanto a instância do Render tinha 4 GB desde
+    15/10/2026. Resultado: a tela e o relatório mostravam **o dobro** do consumo
+    real — 33,5% onde era 17%, pico de 88% onde era 44% — e o aviso de memória
+    disparava na metade do caminho. Estava escrito no `CONTEXTO.md` §9 desde
+    outubro; o teste verde garantiu que ninguém tropeçasse nisso.
+
+    ⚑ Lição: teste que repete a constante do código não protege nada. O que ele
+    tem de travar é a RELAÇÃO com o mundo — aqui, que o teto é o plano de
+    verdade e que dá para corrigi-lo sem publicar.
+    """
+    assert saude.TETO_DE_MEMORIA_MB >= 4096, (
+        "a instância do Render tem 4 GB desde 15/10/2026 (CONTEXTO.md §9). "
+        "Se o plano MUDOU, mude aqui e no Render juntos.")
+
+
+def test_o_teto_de_memoria_se_ajusta_sem_publicar(monkeypatch):
+    """O plano pode mudar de novo. Mudou? Muda a variável no Render, e pronto."""
+    import importlib
+    monkeypatch.setenv("ERP_MEMORIA_TETO_MB", "8192")
+    recarregado = importlib.reload(saude)
+    try:
+        assert recarregado.TETO_DE_MEMORIA_MB == 8192
+        assert recarregado.memoria()["teto_mb"] == 8192
+    finally:
+        monkeypatch.delenv("ERP_MEMORIA_TETO_MB", raising=False)
+        importlib.reload(saude)
 
 
 def test_o_banco_diz_o_tamanho_e_o_que_mais_ocupa(sessao_real):

@@ -803,6 +803,28 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**21/12/2026 — a tela de saúde mostrava O DOBRO do consumo de memória, por dois
+meses** (`app/apps/erp/core/comum/saude.py`). O teto do plano estava escrito fixo
+como 2048 MB e **a instância do Render tem 4 GB desde 15/10/2026**: o relatório
+de 21/12 dizia "33,5% · pico de 88%" onde o real era **17% e 44%**, e o aviso de
+memória disparava na metade do caminho — num sistema cujo pior incidente foi um
+OOM (julho de 2026), mostrar memória inflada é o caminho para a decisão errada.
+Agora o teto vem de `ERP_MEMORIA_TETO_MB` (padrão 4096), então uma mudança de
+plano se acerta no Render sem publicar nada.
+
+⚠️ **Por que durou dois meses, e esta é a parte que vale guardar:** o defeito
+estava escrito neste próprio arquivo desde outubro, E HAVIA UM TESTE VERDE
+AFIRMANDO O NÚMERO ERRADO (`assert m["teto_mb"] == 2048`). ⚑ **Teste que repete
+a constante do código não protege nada — ele CONGELA o defeito.** O que um teste
+tem de travar é a relação com o mundo: hoje ele exige que o teto seja pelo menos
+o plano de verdade, e explica no texto o que fazer se o plano mudar. Mesma
+família do alarme de lentidão que achava que eram 4 linhas sendo 6.
+
+⚑ **E o relatório passou a dizer "pico deste processo"**: o pico é o máximo desde
+que o processo subiu (`VmHWM`) e zera a cada reinício — a cada 5.000 acessos e a
+cada publicação. Pico alto em processo de 20 minutos é mais grave que o mesmo
+pico em processo de um dia, e sem essa palavra os dois se parecem.
+
 **21/12/2026 — RE-TENTATIVA DENTRO DE RE-TENTATIVA NÃO SOMA, MULTIPLICA**
 (descoberto no ProcessarNovaSP; a lição vale para o repositório inteiro). O
 segundo aperto do dia: cinco chamadas de `/api/processarnovasp/executar` tomaram
@@ -2715,9 +2737,12 @@ um pico de **77%** no gráfico num horário SEM batida de ponto (só cadastros).
   batida também. Pode voltar para 2 GB depois que a causa for tratada na raiz.
 - **Ainda em aberto:** nos chats da Análise de SPs / pdf_processor, medir o pico de
   memória de cada tarefa pesada e não deixar duas rodarem juntas.
-- **Para o chat do ERP:** a tela de saúde (`erp/core/comum/saude.py › memoria()`)
-  calcula a porcentagem sobre um teto FIXO de 2048 MB — com 4 GB, mostra o dobro do
-  real e o aviso de 80% dispara cedo. Trocar o teto para 4096 (ou ler de variável).
+- ✔ **FEITO em 21/12/2026:** a tela de saúde (`erp/core/comum/saude.py`) calculava
+  a porcentagem sobre um teto FIXO de 2048 MB — com 4 GB, mostrava **o dobro** do
+  real e o aviso de 80% disparava na metade do caminho. Agora o teto vem de
+  `ERP_MEMORIA_TETO_MB` (padrão 4096). ⚠️ **Durou dois meses porque um teste
+  VERDE afirmava `teto_mb == 2048`** — teste que repete a constante do código não
+  protege nada; o de agora trava a relação com o plano de verdade.
 - ⚠️ No mesmo log, o `secret` do webhook do chatbot aparece na URL
   (`/api/chatbot/webhook?secret=…`): fica gravado no log do Render. Levar ao chat
   da Mensageria — trocar o segredo e passá-lo fora da URL.
