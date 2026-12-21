@@ -78,3 +78,75 @@ def test_falha_fica_pendente_com_o_motivo(limpa, monkeypatch):
     assert fila.rodada()['processados'] == 0          # esperando a próxima hora
     r = fila.resumo()
     assert r['pendentes'] == 1 and r['pendente_mais_antiga']['sp'] == '123'
+
+
+def test_limpar_sem_pendentes_nao_perde_validacao(limpa, monkeypatch):
+    monkeypatch.setattr(fila, '_abrir_planilha', lambda: PlanilhaFalsa(AbaFalsa(['1'])))
+    fila.registrar('1')
+    fila.registrar('2')
+    _vencer(limpa)
+    fila.rodada()                                   # 1 feita, 2 pendente (não está na planilha)
+    r = fila.limpar()
+    assert (r['feitas'], r['pendentes']) == (1, 0)
+    assert [l['sp_id'] for l in _linhas(limpa)] == ['2']
+
+
+def test_limpar_tudo_esvazia_e_a_numeracao_volta_a_um(limpa):
+    fila.registrar('1')
+    fila.registrar('2')
+    assert fila.limpar(incluir_pendentes=True)['pendentes'] == 2
+    assert _linhas(limpa) == []
+    assert fila.registrar('3')['id'] == 1
+
+
+def test_a_faxina_apaga_as_feitas_sozinha(limpa, monkeypatch):
+    monkeypatch.setattr(fila, '_abrir_planilha', lambda: PlanilhaFalsa(AbaFalsa(['1'])))
+    monkeypatch.setattr(fila, '_faxina_em', 0.0)
+    fila.registrar('1')
+    _vencer(limpa)
+    fila.rodada()
+    assert _linhas(limpa)[0]['situacao'] == fila.FEITO
+    monkeypatch.setattr(fila, '_faxina_em', 0.0)
+    fila.rodada()
+    assert _linhas(limpa) == []
+
+
+def test_a_tela_lista_o_que_espera_e_nao_o_que_ja_foi(limpa, monkeypatch):
+    monkeypatch.setattr(fila, '_abrir_planilha', lambda: PlanilhaFalsa(AbaFalsa(['1'])))
+    monkeypatch.setattr(fila, '_faxina_em', 9e18)          # sem faxina neste teste
+    fila.registrar('1')
+    fila.registrar('2')
+    _vencer(limpa)
+    fila.rodada()
+    r = fila.listar()
+    assert (r['pendentes'], r['feitas']) == (1, 1)
+    [item] = r['itens']
+    assert item['sp_id'] == '2' and item['ultimo_erro'] == 'SP não encontrada na SPsBD'
+    assert item['desde'] and item['proxima']
+
+
+def test_a_tela_abre_lista_e_limpa_pelo_erp(limpa, sessao_real, app_real):
+    from app.apps.erp.core.auth.service import gerar_hash
+    from app.apps.erp.db.models.cadastros import PerfilUsuario, Usuario
+    from tests.conftest import como
+
+    adm = Usuario(nome="Administrador da fila", email="adm.fila@teste.com",
+                  senha_hash=gerar_hash("x" * 12), perfil=PerfilUsuario.ADMIN, ativo=True)
+    sessao_real.add(adm)
+    sessao_real.flush()
+    fila.registrar('321')
+    c = como(app_real, adm.id)
+
+    pagina = c.get('/erp/validasp/fila')
+    assert pagina.status_code == 200
+    assert 'Fila de validação' in pagina.get_data(as_text=True)
+
+    d = c.get('/erp/api/validasp/fila').get_json()
+    assert d['ok'] and d['pendentes'] == 1 and d['itens'][0]['sp_id'] == '321'
+
+    # "Só as terminadas" não apaga o que espera; "tudo" apaga
+    assert c.post('/erp/api/validasp/fila/limpar', json={}).get_json()['pendentes'] == 0
+    assert len(_linhas(limpa)) == 1
+    assert c.post('/erp/api/validasp/fila/limpar',
+                  json={'incluir_pendentes': True}).get_json()['pendentes'] == 1
+    assert _linhas(limpa) == []

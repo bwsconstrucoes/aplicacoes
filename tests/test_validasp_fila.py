@@ -188,3 +188,11 @@ def test_executar_nao_mexe_mais_no_pipefy_e_guarda_antes_das_mensagens(monkeypat
     assert ordem == [('fila', '123'), ('zapi', '123')]
     assert 'pipefy' not in r['secoes'] and 'zapiErroPipefy' not in r['secoes']
     assert r['secoes']['spsbd'] == {'ok': True}
+
+
+def test_a_aba_fila_de_validacao_esta_em_administracao_e_so_para_admin():
+    from app.apps.erp.routes import MODULOS, _REGISTRO_PERMISSOES
+    admin = next(m for m in MODULOS if m['chave'] == 'admin')
+    assert ('validasp_fila', 'Fila de validação', 'erp.validasp_pagina_fila') in admin['abas']
+    for rota in ('erp.validasp_pagina_fila', 'erp.validasp_api_fila', 'erp.validasp_api_fila_limpar'):
+        assert set((_REGISTRO_PERMISSOES.get(rota) or {}).values()) == {'configurar'}, rota

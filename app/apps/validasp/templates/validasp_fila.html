@@ -1,0 +1,80 @@
+{% extends "erp_base.html" %}
+{% block titulo %}Fila de validação — ERP BWS{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{% block conteudo %}
+{# A FILA DE VALIDAÇÃO DE SP (21/12/2026) — app/apps/validasp/tela.py.
+   Cada SP validada entra aqui e espera o "Sim" ser gravado e conferido na
+   coluna AH da SPsBD. As que deram certo somem sozinhas (faxina de hora em
+   hora); a lista mostra só as que ainda esperam ou que o sistema desistiu. #}
+<h2>Fila de validação <small>SPs validadas esperando o “Sim” na planilha SPsBD</small></h2>
+<div id="mensagem"></div>
+<div id="conteudo"><div class="cartao">carregando…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const escF = t => String(t === null || t === undefined ? "" : t)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+async function carregarFila(){
+  let d;
+  try { d = await api("/erp/api/validasp/fila"); }
+  catch (e) { aviso("mensagem", e.message, "erro"); return; }
+  if (d.banco_atrasado) {
+    els("conteudo").innerHTML = `<div class="aviso alerta">${escF(d.erro)}</div>`;
+    return;
+  }
+  const linhas = d.itens.map(i => `<tr>
+      <td><b>${escF(i.sp_id)}</b></td>
+      <td>${i.situacao === "pendente" ? "Esperando" : "<span style='color:var(--vermelho)'>Desistiu</span>"}</td>
+      <td>${escF(i.desde)}</td>
+      <td>${escF(i.tentativas)}</td>
+      <td>${i.situacao === "pendente" ? escF(i.proxima) : "—"}</td>
+      <td>${escF(i.ultimo_erro) || "<small>ainda não tentou</small>"}</td></tr>`).join("");
+  els("conteudo").innerHTML = `
+    <div class="cartao">
+      <div class="cartao-cab"><h3>Agora</h3>
+        <span><button class="btn secundario" type="button" id="f-atualizar">Atualizar</button>
+        <button class="btn" type="button" id="f-limpar">Limpar…</button></span></div>
+      <p><b>${d.pendentes}</b> esperando · <b>${d.desistidas}</b> desistida(s) ·
+         ${d.feitas} já gravada(s) aguardando a faxina${d.disco ? ` · <b>${d.disco}</b> guardada(s) em disco` : ""}</p>
+      <div class="cartao-dica" style="margin-top:0">
+        A validação entra aqui no momento em que a pessoa valida. O sistema grava o “Sim” na SPsBD,
+        lê de volta para conferir e só então a tira da fila. Se a SP ainda não está na planilha ou o
+        Google falha, ele tenta de novo sozinho (1,5 min, 3, 5, 10, 30, 60 e depois de hora em hora).
+        Depois de 7 dias sem conseguir, desiste e anota na aba FalhaProcessar.
+      </div>
+    </div>
+    <div class="cartao">
+      ${d.itens.length ? `<div class="tabela-rolagem"><table>
+        <thead><tr><th>SP</th><th>Situação</th><th>Desde</th><th>Tentativas</th><th>Próxima tentativa</th><th>Último motivo</th></tr></thead>
+        <tbody>${linhas}</tbody></table></div>`
+        : `<p>Nenhuma SP esperando. Tudo o que foi validado já está na planilha.</p>`}
+    </div>`;
+  els("f-atualizar").onclick = carregarFila;
+  els("f-limpar").onclick = () => limparFila(d);
+}
+
+async function limparFila(d){
+  const r = await perguntar({
+    titulo: "Limpar a fila de validação",
+    campos: [{nome: "o_que", rotulo: "O que apagar", tipo: "select", valor: "terminadas",
+              opcoes: [{valor: "terminadas", rotulo: `Só as terminadas (${d.feitas} gravadas e ${d.desistidas} desistidas)`},
+                       {valor: "tudo", rotulo: `TUDO, inclusive as ${d.pendentes + d.disco} que ainda esperam`}]}],
+    aviso: "Apagar as que ainda esperam faz essas SPs ficarem SEM o “Sim” na planilha, a menos que alguém valide de novo. Não tem volta.",
+    textoOk: "Apagar"});
+  if (!r) return;
+  const tudo = r.o_que === "tudo";
+  try {
+    const x = await api("/erp/api/validasp/fila/limpar",
+                        {method: "POST", body: JSON.stringify({incluir_pendentes: tudo})});
+    aviso("mensagem", `Fila limpa: ${x.feitas} gravada(s), ${x.desistidas} desistida(s)` +
+          (tudo ? ` e ${x.pendentes + x.disco} que esperavam.` : "."), "ok");
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+  carregarFila();
+}
+
+carregarFila();
+</script>
+{% endblock %}

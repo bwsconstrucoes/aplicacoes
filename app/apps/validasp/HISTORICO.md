@@ -5,10 +5,8 @@ lado explica **como** funciona; este explica **por quê** e **onde parou**.
 
 ## Pendente AGORA
 
-1. **Juntar o ramo na `main`** (só com o "pode" do dono) e, **no mesmo
-   momento**, apertar **"Aplicar atualizações do banco"** no ERP › Configurações
-   — cria a tabela da fila (migração 084). Sem o botão a fila funciona em disco,
-   mas uma publicação apaga o que estiver nela.
+1. ✔ Publicado em 17/10/2026 e a migração 084 aplicada (o log de 21/12 mostra
+   "na fila (banco, …)"). A tela de 21/12 não tem migração nova.
 2. **Conferir com o dono se algo dependia do campo "Validação da SP" no
    Pipefy** (uma automação que muda o card de fase, um relatório, outro cenário
    do Make). O validasp parou de marcar esse campo; se alguma coisa lia ele, vai
@@ -18,6 +16,33 @@ lado explica **como** funciona; este explica **por quê** e **onde parou**.
    estão (com sorte) na aba `FalhaProcessar` como "Validar" — ou em lugar
    nenhum, se o serviço reiniciou no meio. Precisam de uma conferência na mão
    ou de uma reentrada pela fila (não existe rota para isso ainda).
+
+## 21/12/2026 — a fila ganhou tela e limpeza
+
+**Pedido do dono**, vendo no log do Render "SP 1493285992 na fila (banco,
+pendência 2463)": *"como eu limpo essa fila? (…) eu quero limpar, já disse (…)
+vou poder visualizar elas? numa tela, numa lista?"*
+
+O "2463" era o número de ordem (a 2.463ª validação desde outubro), não o
+tamanho da fila — mas as validações já gravadas ficavam guardadas para sempre
+como "feita", e não havia tela nenhuma para ver o que esperava.
+
+**O que mudou:**
+
+- **Tela Administração › Fila de validação** (`tela.py`, ação `configurar`, só
+  Administrador): contagem, a lista do que espera ou foi desistido (SP, desde
+  quando, tentativas, próxima tentativa, último motivo) e o botão **Limpar**.
+- **Limpar** pergunta o que apagar: "só as terminadas" (gravadas e
+  desistidas — não perde nada) ou "TUDO", que apaga também as que esperam;
+  essas ficam SEM o "Sim" para sempre, a menos que alguém valide de novo.
+  Fila vazia, a numeração volta a 1.
+- **Faxina automática**: uma vez por hora o vigia apaga as já gravadas. A
+  linha do log continua (é o registro de cada validação entrando).
+- Rota `/api/validasp/fila/limpar` (com o secret) faz o mesmo de fora.
+
+**Testado:** testes da fila com banco de verdade, a tela aberta pelo ERP nos
+testes e no navegador (lista, janela de confirmação, limpeza). **Não testado:**
+com a fila real de produção.
 
 ## 17/10/2026 — a validação não se perde mais; o Pipefy saiu
 

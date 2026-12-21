@@ -165,6 +165,79 @@ def _banco_falhou(item: dict, erro: str, desistir: bool, espera: float) -> None:
              'w': espera, 'i': item['id']})
 
 
+def limpar(incluir_pendentes: bool = False) -> dict:
+    """Esvazia a fila. Pedido do dono em 21/12/2026: "eu quero limpar".
+
+    Sem `incluir_pendentes`, apaga só o que já terminou (feitas e desistidas) —
+    não perde validação nenhuma. Com ele, apaga TUDO, inclusive o que ainda
+    esperava o "Sim" na planilha: essas SPs ficam sem a marcação, para sempre,
+    a menos que alguém as valide de novo. Quando a fila fica vazia, a numeração
+    das pendências volta a 1."""
+    saida = {'ok': True, 'feitas': 0, 'desistidas': 0, 'pendentes': 0, 'disco': 0}
+    if incluir_pendentes:
+        for nome in _disco_listar():
+            _disco_apagar(nome)
+            saida['disco'] += 1
+    if not banco_disponivel():
+        return saida
+    from sqlalchemy import text
+    situacoes = [FEITO, DESISTIU] + ([PENDENTE] if incluir_pendentes else [])
+    with _conexao() as conn:
+        apagadas = dict(conn.execute(text(
+            "WITH x AS (DELETE FROM validasp.pendencias WHERE situacao = ANY(:s) RETURNING situacao) "
+            "SELECT situacao, COUNT(*) FROM x GROUP BY situacao"), {'s': situacoes}).all())
+        if conn.execute(text("SELECT NOT EXISTS (SELECT 1 FROM validasp.pendencias)")).scalar():
+            conn.execute(text(
+                "SELECT setval(pg_get_serial_sequence('validasp.pendencias', 'id'), 1, false)"))
+    saida.update({'feitas': int(apagadas.get(FEITO, 0)),
+                  'desistidas': int(apagadas.get(DESISTIU, 0)),
+                  'pendentes': int(apagadas.get(PENDENTE, 0))})
+    logger.warning('ValidaSP: fila limpa — %(feitas)d feita(s), %(desistidas)d desistida(s), '
+                   '%(pendentes)d pendente(s), %(disco)d em disco', saida)
+    return saida
+
+
+_faxina_em = 0.0
+
+
+def _faxina() -> None:
+    """Apaga sozinha, uma vez por hora, o que já foi gravado e conferido na
+    planilha. A validação feita não serve para mais nada na fila — quem guarda
+    o "Sim" é a SPsBD."""
+    global _faxina_em
+    if time.time() - _faxina_em < 3600:
+        return
+    _faxina_em = time.time()
+    from sqlalchemy import text
+    with _conexao() as conn:
+        n = conn.execute(text("DELETE FROM validasp.pendencias WHERE situacao = :f"),
+                         {'f': FEITO}).rowcount
+    if n:
+        logger.info('ValidaSP: faxina — %d validação(ões) já gravada(s) saíram da fila', n)
+
+
+def listar(limite: int = 500) -> dict:
+    """O que a tela do ERP mostra: a contagem e cada SP que ainda não terminou
+    (esperando ou desistida), a mais antiga primeiro."""
+    from sqlalchemy import text
+    with _conexao() as conn:
+        contagem = dict(conn.execute(text(
+            "SELECT situacao, COUNT(*) FROM validasp.pendencias GROUP BY situacao")).all())
+        linhas = conn.execute(text(
+            "SELECT sp_id, situacao, tentativas, ultimo_erro, "
+            "to_char(criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS desde, "
+            "to_char(proxima_tentativa AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS proxima "
+            "FROM validasp.pendencias WHERE situacao <> :f "
+            "ORDER BY situacao DESC, criado_em LIMIT :n"), {'f': FEITO, 'n': limite}).mappings().all()
+    return {
+        'pendentes': int(contagem.get(PENDENTE, 0)),
+        'feitas': int(contagem.get(FEITO, 0)),
+        'desistidas': int(contagem.get(DESISTIU, 0)),
+        'disco': len(_disco_listar()),
+        'itens': [dict(l) for l in linhas],
+    }
+
+
 def resumo() -> dict:
     """Quanto está na fila, e desde quando — para conferir sem abrir o banco."""
     saida: dict = {'banco': banco_disponivel(), 'disco_pendentes': len(_disco_listar())}
@@ -397,6 +470,11 @@ def _rodada() -> dict:
     no_banco = banco_disponivel()
     if no_banco and _disco_listar():
         _disco_para_banco()
+    if no_banco:
+        try:
+            _faxina()
+        except Exception as e:  # noqa: BLE001 — faxina é arrumação, não trava a fila
+            logger.warning('ValidaSP: faxina da fila falhou: %s', str(e)[:150])
 
     itens: list[dict] = []
     if no_banco:
