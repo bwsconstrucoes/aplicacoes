@@ -62,8 +62,23 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     não vista chegando ao fim ainda.** A tentativa das 22h15 (digitar + Enter) NÃO trocou a conta e a trava parou
     antes de enviar. A SP 1493373894 não foi ao banco em nenhuma tentativa; reenviar com "agendar 1493373894".
     22h23: a conta TROCOU; parou no calendário que cobre a descrição. 22h33: "Hoje" antes da descrição (como o
-    dono fez à mão). Reenviar "agendar 1493373894". Ver as seções de 20/12 (22h) a (22h33).
+    dono fez à mão). 22h35: passou por tudo; o banco deixou vencimento/valor vazios (intermitente à noite).
+    Decisão do dono pendente: reenviar em horário comercial ou o robô preencher pelo código. Ver 20/12 (22h) a (22h35).
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
+
+## 20/12/2026 (22h35) — conta, "Sim", "Hoje" e descrição OK; o banco não preencheu vencimento e valor
+
+Reenvio da SP 1493373894 com o conserto das 22h33: `falha — Botão Confirmar final não encontrado`,
+`submetido: false`, nada enviado. Foto `prints/20261220_223551_1493373894_falha.png`: "Sim" marcado, "Hoje" marcado,
+descrição "1493373894" preenchida, Avançar clicado — e o banco recusou com **"Digite a data de vencimento"** e
+**"Digite o valor do pagamento"**: os dois campos vazios, com o aviso "Operações em lote indisponível no momento.
+Tente novamente mais tarde.". Às 22h29 (o dono, à mão) o banco tinha preenchido os dois sozinho; às 20h19 o robô
+chegou à senha. Ou seja: **o preenchimento automático do banco está intermitente nesta noite de domingo** — o dono
+também achou isso ("de repente o site se comportou diferente mesmo").
+
+O robô agora passa por todos os passos dele. O que falta é decisão do dono: (a) reenviar em horário comercial,
+sem mexer em nada; ou (b) quando o banco deixar vencimento/valor vazios, o robô preencher com o que está no
+próprio código de barras (vencimento pelo fator, valor pelos últimos dígitos) — o robô antigo não fazia isso.
 
 ## 20/12/2026 (22h33) — boleto: "Hoje" ANTES da descrição (o dono fez à mão e passou)
 
