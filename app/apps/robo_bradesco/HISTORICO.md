@@ -175,6 +175,9 @@ aquele chat direto no `fluxos.py` (backup dele: `legado/fluxos_antes_20261221_13
    O Confirmar FINAL (depois da senha) continua com `_clicar_confirmar_gente` — **ainda não testado pelo robô.**
 Não mexido: Copia e Cola. O `fluxos.py.novo7` (foto depois do Confirmar, sem estas mudanças) foi descartado para
 `legado/descartados/` — instalá-lo traria o erro de volta.
+**13h30 (mesmo chat da extensão):** `tela.mouse_neutro()` antes de esperar o `botaopixhoje.png` e dentro do
+`_clicar_confirmar_end` (antes do END) — com o mouse em cima, o botão Hoje muda de cor e a imagem não bate. Robô
+reiniciou às 13h32.
 **Lição:** as minhas três tentativas da manhã (rolagem, um Continuar só, clique "de gente") mexeram no sintoma sem
 ver a tela; o dono tinha razão em "o problema é na execução do fluxo". Uma olhada passo a passo resolveu.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
