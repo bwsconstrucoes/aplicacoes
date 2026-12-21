@@ -118,6 +118,13 @@ fluxo"*), e saiu. **Instalado às 11h01** (original em `legado/v3_antes_20261221
 A conta do Pix continua em minúscula: a planilha manda "Conta-Corrente" (o dono conferiu), mas o robô antigo
 trocava para "conta-corrente" antes de colar no Pix (`conta.replace(...)`), e nas tentativas das 10h35–10h55 a
 conta passou certo.
+
+**11h12 — com o valor em centavos, o valor e o ID ENTRARAM** (o dono viu na tela). Parou no passo seguinte: o
+Continuar estava na tela, os cliques do robô não levaram adiante, e o dono clicou à mão e passou para a tela de
+confirmar. O robô ainda procurou o Confirmar rolando, "reclicou" duas vezes e desistiu (nada enviado). Achado:
+as imagens novas `botaopixconfirmar.png` e `botaopixcontinuar.png` são 91% parecidas (mesmo botão vermelho) e o
+fluxo antigo procura com 75% — uma pode ser tomada pela outra. Causa do clique perdido NÃO confirmada; hipótese
+principal: a lista de sugestões do Chrome abaixo do campo Descrição (o ID colado) por cima do Continuar.
 ⚠️ O boleto e a transferência do v3 também recebem o valor com vírgula; o boleto não digita valor (vem do
 código de barras). A transferência ainda não foi testada.
 
