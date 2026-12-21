@@ -74,6 +74,32 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
 19. **"liberar" pelo WhatsApp (21/12) está no ramo, NÃO publicado** — espera o "pode". Ver 21/12.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 21/12/2026 (9h34 na VM) — login depois do componente: a tela sumia no meio e o robô desistia por 10 min
+
+O dono: *"o robô tentou logar, se deparou com a baixa de componente, mas não tentou novamente o login."*
+
+**O que o registro mostrou** (`logs/servico.log`): 9h20 o robô subiu e abriu o Chrome; 9h21 caiu na tela
+"instale o componente de segurança" (foto `prints/20261221_092235_componente.png`); esperou ~80 s e abriu
+a aba nova (como combinado em 20/12, 21h50); 9h22:57 a tela de login apareceu; **9h23:07 a tela de login
+sumiu no meio do preenchimento** ("login_usuario.png não apareceu") — e esse erro derrubava a tentativa
+INTEIRA. O robô só tentava de novo 10 min depois, e do zero: de novo aba nova, nunca o "reabrir o Chrome".
+
+**Conserto (sessao.py, trocado às 9h34; original em `legado/v3_antes_20261221_loginsumiu/`):** se a tela
+de login mudar no meio do preenchimento, o robô só olha a tela de novo e segue o mesmo roteiro (componente
+→ aba nova → reabrir o Chrome → chamar alguém). Nada mais mudou.
+
+**A tentativa das 9h33 (ainda com o código antigo carregado):** login → "Sessão encerrada" → login → às
+9h35 **o componente voltou DEPOIS de digitar usuário e senha**. Ou seja: não é só a aba que trava — o banco
+não está reconhecendo o Topaz nesta VM de forma intermitente. O robô consegue insistir (aba nova, reabrir o
+Chrome), mas se o banco não enxergar o componente, só uma pessoa na VM resolve (reiniciar o serviço do
+Topaz ou reinstalar). O registro parou de chegar ao Dropbox às 9h36 — não deu para ver o desfecho.
+
+**Achado de passagem, NÃO mexido:** desde 9h24 há uma SEGUNDA janela do INICIAR_SERVICO aberta na VM. Ela
+tenta subir, vê que já há um robô, sai e volta a cada ~6 s (mais de 40 linhas de erro no log em 6 min).
+Não atrapalha o robô que está rodando, mas enche o log. Basta fechar uma das duas janelas pretas "Robo
+Bradesco". Há um ajuste pronto (a segunda janela fica de reserva, quieta) na cópia de trabalho, não
+instalado — mexer no programa principal reinicia o robô e não era o pedido.
+
 ## 21/12/2026 — "liberar" pelo WhatsApp: desfazer SP Agendada ou "verificar" (sistema, no ramo)
 
 O dono mandou *desagendar 1493373894* com a SP em "verificar" e o grupo recusou ("foi ao banco, exclua
