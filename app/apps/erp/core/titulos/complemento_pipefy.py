@@ -22,7 +22,7 @@ sobrescrito:
     que a conciliação soma baixa + juros e casa com a linha do banco.
 
 O CUSTO, contado antes de escrever (regra do CLAUDE.md): os cards vêm em
-LOTES de 25 por chamada ao Pipefy — 100 títulos = 4 chamadas, não 100. Cada
+LOTES de 25 por chamada ao Pipefy — 500 títulos = 20 chamadas, não 500. Cada
 arquivo que ainda não veio é UMA ida ao lugar onde ele mora (Pipefy, Dropbox
 ou Drive); o que já veio fica anotado e não é baixado de novo. Nenhuma
 leitura de planilha.
@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-POR_RODADA = 100
+POR_RODADA = 500                 # 21/12/2026, dono: "pode subir pra 500" — 20 chamadas por rodada
 MAX_VEZES = 10
 # Juros maiores que isto, em relação às baixas, não são lançados sozinhos:
 # viram aviso. Um "valor total pago" digitado errado no card não pode virar
