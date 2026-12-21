@@ -21,8 +21,10 @@
     <p class="cartao-dica" style="margin:0">A validação entra aqui no momento em que a pessoa
       valida. O sistema grava o “Sim” na SPsBD, lê de volta para conferir e só então a tira da
       fila. Se a SP ainda não está na planilha ou o Google falha, ele tenta de novo sozinho
-      (1,5 min, 3, 5, 10, 30, 60 e depois de hora em hora). Depois de 7 dias sem conseguir,
-      desiste e anota na aba FalhaProcessar. As já gravadas saem sozinhas de hora em hora.</p>
+      (1,5 min, 3, 5, 10, 30, 60 e depois de hora em hora). SP que não aparece na SPsBD em
+      1 dia não vai aparecer — quase sempre é a que o OMIE recusou como lançamento repetido, e
+      essa não é gravada na planilha —, então o sistema desiste e anota na aba FalhaProcessar.
+      Erro do Google ele aguenta por até 7 dias. As já gravadas saem sozinhas de hora em hora.</p>
   </div>
 
   {% if pode_operar %}

@@ -53,6 +53,13 @@ COLUNA_VALIDACAO = 34          # AH — "Validação" (analisesps/colunas.py)
 ESPERA_INICIAL_S = 90
 ESPERAS_S        = (90, 180, 300, 600, 1800, 3600)   # depois da 1ª, 2ª, … falha
 PRAZO_DIAS       = 7
+# SP que NÃO ESTÁ na SPsBD não aparece sozinha depois de um dia: em 21/12/2026 a
+# tela mostrou 16 SPs com 150 a 230 tentativas cada, todas "não encontrada", e
+# cada tentativa relia a coluna A inteira da planilha (~60 mil células). O
+# processarnovasp não grava na SPsBD a SP que o OMIE recusou como lançamento
+# repetido — essas nunca vão chegar. Um dia cobre a SP que só atrasou.
+PRAZO_NAO_ENCONTRADA_H = 24
+ERRO_NAO_ENCONTRADA    = 'SP não encontrada na SPsBD'
 POR_RODADA       = 40
 INTERVALO_VIGIA_S = 30
 
@@ -433,7 +440,9 @@ def _registrar_resultado(item: dict, linha: Optional[int], erro: Optional[str], 
         return FEITO
 
     feitas = item['tentativas'] + 1
-    desistir = time.time() - item['criado'] > PRAZO_DIAS * 86400
+    idade = time.time() - item['criado']
+    desistir = (idade > PRAZO_DIAS * 86400
+                or (erro == ERRO_NAO_ENCONTRADA and idade > PRAZO_NAO_ENCONTRADA_H * 3600))
     espera = _espera_depois(feitas)
     if item['origem'] == 'banco':
         _banco_falhou(item, erro, desistir, espera)
@@ -443,8 +452,8 @@ def _registrar_resultado(item: dict, linha: Optional[int], erro: Optional[str], 
                     situacao=DESISTIU if desistir else PENDENTE)
         _disco_gravar(dado, item['arquivo'])
     if desistir:
-        logger.error('ValidaSP: DESISTI da SP %s depois de %d tentativas em %d dias: %s',
-                     sp_id, feitas, PRAZO_DIAS, erro)
+        logger.error('ValidaSP: DESISTI da SP %s depois de %d tentativas em %.1f dias: %s',
+                     sp_id, feitas, idade / 86400, erro)
         if ss is not None:
             _anotar_falha_processar(ss, sp_id)
         return DESISTIU
@@ -503,7 +512,7 @@ def _rodada() -> dict:
     for item in itens:
         linha = linhas.get(item['sp_id'])
         if not linha:
-            erro = 'SP não encontrada na SPsBD'
+            erro = ERRO_NAO_ENCONTRADA
         else:
             try:
                 erro = _marcar(ws, linha, item['sp_id'])

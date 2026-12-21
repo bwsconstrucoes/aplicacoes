@@ -17,6 +17,31 @@ lado explica **como** funciona; este explica **por quê** e **onde parou**.
    nenhum, se o serviço reiniciou no meio. Precisam de uma conferência na mão
    ou de uma reentrada pela fila (não existe rota para isso ainda).
 
+## 21/12/2026 (tarde) — SP que não está na SPsBD: desiste em 1 dia, não em 7
+
+A tela recém-publicada mostrou ao dono **16 SPs** com "SP não encontrada na
+SPsBD", entre 81 e 229 tentativas cada (3 ainda esperando, 13 já desistidas,
+de 20/10 a 18/12). Perto de 2.460 validações no período, então ~0,6%.
+
+**A causa provável, lida no código e NÃO confirmada na planilha** (esta
+máquina não tem a credencial do Google): o `processarnovasp` não grava na
+SPsBD a SP que o OMIE recusa como "Lançamento já cadastrado" (rota B, só roda
+quando não é duplicidade), e também pode ter falhado a gravação depois das
+retentativas. Essas SPs nunca vão chegar à planilha — tentar por 7 dias é
+inútil, e cada tentativa relia a coluna A inteira da SPsBD (~60 mil células).
+A busca da SP é a mesma do resto do sistema (coluna A, texto exato), então não
+é formato. Para confirmar: abrir a ficha de uma delas no Análise de SPs — se
+ela não existe lá, não está na SPsBD.
+
+**Decisão (feita sem perguntar, para o dono ajustar se quiser):** erro "não
+encontrada" desiste depois de **24 h** (`PRAZO_NAO_ENCONTRADA_H`), e anota na
+FalhaProcessar como antes. Erro do Google continua com 7 dias. As 3 que
+estavam esperando desistem na próxima volta do vigia.
+
+**Notado e não mexido:** o número de tentativas ficou ~20% acima do que as
+esperas explicam (~1,2 por hora). Pode ser o vigia rodando nos dois processos
+durante a renovação do serviço. Barato; ficou anotado.
+
 ## 21/12/2026 — a fila ganhou tela e limpeza
 
 **Pedido do dono**, vendo no log do Render "SP 1493285992 na fila (banco,

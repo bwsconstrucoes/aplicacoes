@@ -189,3 +189,28 @@ def test_executar_nao_mexe_mais_no_pipefy_e_guarda_antes_das_mensagens(monkeypat
     assert 'pipefy' not in r['secoes'] and 'zapiErroPipefy' not in r['secoes']
     assert r['secoes']['spsbd'] == {'ok': True}
 
+
+
+def test_sp_que_nao_esta_na_spsbd_desiste_em_um_dia_e_nao_em_sete(no_disco, monkeypatch):
+    """21/12/2026: 16 SPs fora da SPsBD chegaram a 230 tentativas, cada uma relendo a coluna A."""
+    aba = AbaFalsa(['999'])
+    _planilha(monkeypatch, aba)
+    fila.registrar('123')
+    nome = fila._disco_listar()[0]
+    dado = fila._disco_ler(nome)
+    dado['criado'] = time.time() - (fila.PRAZO_NAO_ENCONTRADA_H + 1) * 3600
+    dado['proxima'] = 0
+    fila._disco_gravar(dado, nome)
+    assert fila.rodada()['desistiu'] == 1
+    assert aba.anotadas and aba.anotadas[0][0] == '123'
+
+
+def test_sp_fora_da_spsbd_com_menos_de_um_dia_continua_esperando(no_disco, monkeypatch):
+    _planilha(monkeypatch, AbaFalsa(['999']))
+    fila.registrar('123')
+    nome = fila._disco_listar()[0]
+    dado = fila._disco_ler(nome)
+    dado['criado'] = time.time() - (fila.PRAZO_NAO_ENCONTRADA_H - 2) * 3600
+    dado['proxima'] = 0
+    fila._disco_gravar(dado, nome)
+    assert fila.rodada()['pendente'] == 1
