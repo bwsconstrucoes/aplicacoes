@@ -18694,12 +18694,3 @@ try:
     from app.apps.mensageria import gestao as _gestao_de_mensagens  # noqa: F401,E402
 except Exception:  # noqa: BLE001
     logger.exception("ERP: a tela de mensagens não carregou; o ERP segue sem ela")
-
-# VALIDASP (21/12/2026) — a aba "Fila de validação" em Administração: a lista
-# das SPs validadas que esperam o "Sim" na SPsBD, e o botão de limpar. Rotas em
-# `app/apps/validasp/tela.py`, penduradas neste blueprint, importação
-# protegida. Se falhar, o ERP sobe sem a aba.
-try:
-    from app.apps.validasp import tela as _tela_da_fila_de_validacao  # noqa: F401,E402
-except Exception:  # noqa: BLE001
-    logger.exception("ERP: a tela da fila de validação não carregou; o ERP segue sem ela")

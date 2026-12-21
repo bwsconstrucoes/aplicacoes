@@ -12,6 +12,23 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 21/12/2026 — (feito pelo chat do ValidaSP, a pedido do dono) a fila de validação ganhou tela aqui
+
+Configurações › **Ver a fila de validação** (`/configuracoes/fila-validacao`,
+só o mestre, como a de SPs repetidas — está na lista do mestre em `auth.py`): as SPs validadas pelo Make que esperam o
+"Sim" na coluna AH da SPsBD, com o motivo de cada uma, e o botão **Limpar** —
+"só as terminadas" ou "tudo" (este apaga também as que esperam, que ficam sem
+o "Sim"). Mesmo desenho da tela de SPs repetidas. A fila é do ValidaSP
+(`validasp/fila.py`, tabela `validasp.pendencias`); aqui só a tela. Decisão do
+dono: *"isso é de analisesps"* — primeiro tinha saído no ERP. Detalhe em
+`validasp/HISTORICO.md`.
+
+⚠️ Não confundir com o botão **Validar** desta tela (`/api/validar`, senha
+própria): aquele grava pelo caminho de sempre do módulo e **não** passa por
+esta fila. A fila é só das validações que chegam pelo Make.
+
+---
+
 ## 20/12/2026 (noite) — (feito pelo chat do Robô Bradesco V3) Agendar Banco: "Agendando" velho e desagendar pelo WhatsApp
 
 Mexido nesta área: `agendar_banco.py` (o lado do sistema do robô) e uma linha de `web.py`.

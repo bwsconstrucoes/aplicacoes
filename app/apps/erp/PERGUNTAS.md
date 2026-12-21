@@ -4396,28 +4396,3 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
 - **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
   não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
   ninguém faz hoje.
-
-## A fila de validação de SP (21/12/2026)
-
-Tela Administração › Fila de validação (só Administrador). Cada SP validada
-entra numa fila e sai quando o "Sim" está gravado e conferido na coluna AH da
-SPsBD. As que deram certo são apagadas sozinhas, de hora em hora.
-
-⚠️ **Palavra ambígua: "validada".** Há dois sentidos: a pessoa **apertou
-validar** (entrou na fila) e a SP **está marcada "Sim" na planilha** (saiu da
-fila). Uma SP pode estar no primeiro e ainda não no segundo — é exatamente o
-que a fila mostra.
-
-### Responde hoje
-
-- Quantas SPs validadas ainda não estão marcadas na planilha?
-- Desde quando a SP X está esperando, e por que ainda não entrou?
-- Quais SPs o sistema desistiu de marcar (7 dias sem achar na SPsBD)?
-
-### Ainda NÃO responde, e o que falta
-
-- **"Quem validou a SP X, e quando ela foi marcada?"** A fila não guarda quem
-  validou, e a linha some depois de gravada. Precisaria de um registro
-  permanente das validações.
-- **"Quais SPs ficaram sem validação antes de 17/10/2026?"** São de antes da
-  fila; só a conferência da planilha responde.

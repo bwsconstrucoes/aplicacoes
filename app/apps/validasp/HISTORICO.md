@@ -29,9 +29,12 @@ como "feita", e não havia tela nenhuma para ver o que esperava.
 
 **O que mudou:**
 
-- **Tela Administração › Fila de validação** (`tela.py`, ação `configurar`, só
-  Administrador): contagem, a lista do que espera ou foi desistido (SP, desde
-  quando, tentativas, próxima tentativa, último motivo) e o botão **Limpar**.
+- **Tela no Análise de SPs › Configurações › Ver a fila de validação**:
+  contagem, a lista do que espera ou foi desistido (SP com link para a ficha,
+  desde quando, tentativas, próxima tentativa, último motivo) e o **Limpar**.
+  ⚠️ Primeiro saiu no ERP (Administração) e o dono corrigiu na hora: *"isso
+  aqui não tem nada a ver com o ERP. isso é de analisesps."* A SP, a SPsBD e
+  a validação são assunto do Análise de SPs; o ERP voltou como estava.
 - **Limpar** pergunta o que apagar: "só as terminadas" (gravadas e
   desistidas — não perde nada) ou "TUDO", que apaga também as que esperam;
   essas ficam SEM o "Sim" para sempre, a menos que alguém valide de novo.
@@ -40,8 +43,8 @@ como "feita", e não havia tela nenhuma para ver o que esperava.
   linha do log continua (é o registro de cada validação entrando).
 - Rota `/api/validasp/fila/limpar` (com o secret) faz o mesmo de fora.
 
-**Testado:** testes da fila com banco de verdade, a tela aberta pelo ERP nos
-testes e no navegador (lista, janela de confirmação, limpeza). **Não testado:**
+**Testado:** testes da fila com banco de verdade, a tela aberta pelo Análise de
+SPs nos testes e no navegador (lista, janela de confirmação, limpeza). **Não testado:**
 com a fila real de produção.
 
 ## 17/10/2026 — a validação não se perde mais; o Pipefy saiu

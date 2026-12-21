@@ -125,28 +125,24 @@ def test_a_tela_lista_o_que_espera_e_nao_o_que_ja_foi(limpa, monkeypatch):
     assert item['desde'] and item['proxima']
 
 
-def test_a_tela_abre_lista_e_limpa_pelo_erp(limpa, sessao_real, app_real):
-    from app.apps.erp.core.auth.service import gerar_hash
-    from app.apps.erp.db.models.cadastros import PerfilUsuario, Usuario
-    from tests.conftest import como
 
-    adm = Usuario(nome="Administrador da fila", email="adm.fila@teste.com",
-                  senha_hash=gerar_hash("x" * 12), perfil=PerfilUsuario.ADMIN, ativo=True)
-    sessao_real.add(adm)
-    sessao_real.flush()
+from tests.test_analisesps_telas import app  # noqa: E402,F401 — o fixture da tela
+
+
+def test_a_tela_do_analise_de_sps_lista_e_limpa(limpa, app):  # noqa: F811
+    """A fila se vê e se limpa no Análise de SPs › Configurações (21/12/2026)."""
+    from tests.test_analisesps_telas import _como_mestre
     fila.registrar('321')
-    c = como(app_real, adm.id)
+    c = _como_mestre(app)
+    assert 'Ver a fila de validação' in c.get('/analisesps/configuracoes').get_data(as_text=True)
 
-    pagina = c.get('/erp/validasp/fila')
-    assert pagina.status_code == 200
-    assert 'Fila de validação' in pagina.get_data(as_text=True)
-
-    d = c.get('/erp/api/validasp/fila').get_json()
-    assert d['ok'] and d['pendentes'] == 1 and d['itens'][0]['sp_id'] == '321'
+    html = c.get('/analisesps/configuracoes/fila-validacao').get_data(as_text=True)
+    assert '<b>1</b> esperando' in html and '321' in html and 'Limpar' in html
 
     # "Só as terminadas" não apaga o que espera; "tudo" apaga
-    assert c.post('/erp/api/validasp/fila/limpar', json={}).get_json()['pendentes'] == 0
-    assert len(_linhas(limpa)) == 1
-    assert c.post('/erp/api/validasp/fila/limpar',
-                  json={'incluir_pendentes': True}).get_json()['pendentes'] == 1
+    r = c.post('/analisesps/configuracoes/fila-validacao/limpar', data={'o_que': 'terminadas'})
+    assert r.status_code == 302 and len(_linhas(limpa)) == 1
+    c.post('/analisesps/configuracoes/fila-validacao/limpar', data={'o_que': 'tudo'})
     assert _linhas(limpa) == []
+    html = c.get('/analisesps/configuracoes/fila-validacao').get_data(as_text=True)
+    assert 'Nenhuma SP esperando' in html

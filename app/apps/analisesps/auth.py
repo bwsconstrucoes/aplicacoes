@@ -433,6 +433,8 @@ SO_DO_MESTRE = frozenset({
     "analisesps.tela_repetidas",         # SPs repetidas na SPsBD (04/12/2026)
     "analisesps.limpar_repetidas",       # APAGA linhas da planilha
     "analisesps.folha_dc_limpar_repetidas",  # APAGA linhas da aba Data da DC
+    "analisesps.tela_fila_validacao",    # fila do ValidaSP (21/12/2026)
+    "analisesps.limpar_fila_validacao",  # APAGA da fila, inclusive o que espera
     "analisesps.aplicar_credor",
     "analisesps.consultar_cnpj_credor",
     "analisesps.sps_do_nome_credor",

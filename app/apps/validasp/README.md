@@ -39,11 +39,12 @@ que passa pela fila de 30 em 30 s:
   `FalhaProcessar` como "Validar" (o caminho antigo).
 - o que estava em disco passa para o banco assim que o banco responder.
 
-## Tela no ERP
+## Tela
 
-**Administração › Fila de validação** (só Administrador): a lista do que
-espera, com o motivo, e o botão **Limpar**. As já gravadas saem sozinhas de
-hora em hora.
+No **Análise de SPs › Configurações › Ver a fila de validação**: a lista do
+que espera, com o motivo, e o botão **Limpar** (só o mestre, como a tela de SPs repetidas).
+As já gravadas saem sozinhas de hora em hora. As rotas da tela moram no
+`analisesps/web.py`; a fila continua sendo deste módulo.
 
 ## Rotas
 
