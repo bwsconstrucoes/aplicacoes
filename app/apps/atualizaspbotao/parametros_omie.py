@@ -5,6 +5,7 @@ Grava dados na planilha intermediária e lê o resultado calculado pelas fórmul
 Mantém a lógica do Sheets como motor de cálculo (não replica as fórmulas no Python).
 """
 
+import os
 import time
 import threading
 import logging
@@ -38,9 +39,19 @@ HEADERS_RESULTADO = [
     'Somatório R$', 'Somatório %', 'Parcelado', 'Cliente Omie', 'Nº do Pedido',
 ]
 
-# Lock global para serializar acessos aos slots da planilha intermediária
+# Lock global para serializar acessos aos slots da planilha intermediária.
+# ⚠️ ELE TEM PRAZO, e o prazo é o conserto de 21/12/2026. Até aquele dia a
+# tranca era pedida SEM prazo nenhum: `LOCK_WAIT_S` estava escrito aqui e nunca
+# tinha sido ligado. Em 21/12 o Google respondeu 503 e uma SP ficou 19 min e 20 s
+# presa procurando vaga — com a tranca na mão. Todas as outras SPs empilharam
+# atrás dela, cada uma segurando uma LINHA DE ATENDIMENTO da web, até as seis
+# linhas acabarem e o sistema inteiro parar. Só reiniciando soltou.
+#
+# ⚑ O prazo NÃO conserta quem segura a tranca — essa SP continua podendo demorar.
+# O que ele faz é impedir que a demora de UMA vire a parada de TODAS: as outras
+# desistem em 30 s, devolvem a linha de atendimento e dizem o motivo.
 _SLOT_LOCK = threading.Lock()
-LOCK_WAIT_S = 30
+LOCK_WAIT_S = float(os.getenv("ATUALIZASP_ESPERA_FILA_S", "30"))
 
 
 def secao_parametros_omie(payload: dict, gc) -> dict:
@@ -61,7 +72,17 @@ def secao_parametros_omie(payload: dict, gc) -> dict:
     sh = ss.worksheet(sheet_name)
 
     espera_inicio = time.monotonic()
-    with _SLOT_LOCK:
+    if not _SLOT_LOCK.acquire(timeout=LOCK_WAIT_S):
+        espera = time.monotonic() - espera_inicio
+        logger.warning(
+            f"[atualizaspbotao] SP {as_string(payload.get('id'))}: desistiu da "
+            f"fila da planilha de cálculo depois de {espera:.1f} s")
+        raise RuntimeError(
+            f'A planilha de cálculo está ocupada há mais de '
+            f'{LOCK_WAIT_S:.0f} s — normalmente porque o Google está lento ou '
+            f'fora do ar. Esta SP NÃO foi processada; mande de novo daqui a '
+            f'pouco.')
+    try:
         espera = time.monotonic() - espera_inicio
         if espera >= 1:
             logger.info(f"[atualizaspbotao] SP {as_string(payload.get('id'))}: "
@@ -79,6 +100,8 @@ def secao_parametros_omie(payload: dict, gc) -> dict:
             saida = _ler_resultado(sh, linha_resultado)
         finally:
             _limpar_dados(sh, linha_dados)
+    finally:
+        _SLOT_LOCK.release()
 
     return {
         'ok': True,

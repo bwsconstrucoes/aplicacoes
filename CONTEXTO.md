@@ -803,6 +803,31 @@ Quando eu pedir nova feature ou adaptação:
 
 ## 9. Histórico de decisões arquiteturais
 
+**21/12/2026 — o alarme de lentidão achava que eram 4 linhas, e são 6 desde
+30/11/2026** (`app/lentidao.py`, arquivo compartilhado por todas as áreas). Ele
+disparava na QUARTA linha de atendimento, com duas ainda livres, e escrevia
+"AS 4 LINHAS OCUPADAS" listando SEIS pedidos. ⚠️ **Isso levou a conclusão errada
+na investigação do travamento do mesmo dia** — por alguns minutos se acreditou
+que o sistema tinha menos capacidade do que tem. Corrigido para 6, e agora há
+**teste que lê o `--threads` do Procfile e compara** (`tests/
+test_atualizaspbotao_fila_da_planilha.py`): número que mora em dois lugares
+separa-se sozinho, e quem avisa passa a ser o teste, não a próxima emergência.
+⚑ **Ao mudar `--threads` no Procfile e no Start Command do Render, mudar
+`LENTIDAO_LINHAS` também** — ou o teste reprova, de propósito.
+
+**21/12/2026 — a fila da planilha do botão do Pipefy ganhou prazo, e o
+travamento que motivou isso parou a empresa.** O Google respondeu 503; cada
+leitura insiste 6 vezes esperando até 65 s; achar vaga custa 5 leituras; e tudo
+isso rodava com a tranca global na mão, **pedida sem prazo nenhum**. Resultado:
+uma SP presa 19 min 20 s, as outras empilhadas atrás, **as seis linhas de
+atendimento tomadas e o sistema inteiro parado** — só reiniciar soltou.
+⚑ O prazo (`LOCK_WAIT_S`, 30 s, ajustável por `ATUALIZASP_ESPERA_FILA_S`) já
+estava escrito no arquivo e nunca tinha sido ligado. Ele não acelera quem segura
+a tranca: troca seis linhas mortas por uma. **A causa raiz continua de pé** — a
+SP segura uma linha de atendimento da web do começo ao fim, em vez de responder
+ao Make na hora e trabalhar por trás. Detalhes e números em
+`app/apps/atualizaspbotao/HISTORICO.md`.
+
 **20/12/2026 — `signxml` fixada em 5.3.1 (atravessa áreas: `requirements.txt`; a área é a Emissão de
 NFS-e).** A conferência do GitHub ficou VERMELHA a partir de 19/12/2026 ~19h, com 21 testes da emissão
 falhando, sem ninguém ter mexido na emissão. A causa: a `signxml` 5.5 saiu e passou a recusar assinatura

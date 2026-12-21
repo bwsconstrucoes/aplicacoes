@@ -3,6 +3,60 @@
 Memória desta área entre chats. Ler antes de mexer; atualizar antes de
 encerrar. O que o módulo faz está no `README.md`.
 
+## 21/12/2026 — O TRAVAMENTO QUE PAROU A EMPRESA, e a tranca sem prazo
+
+**O que o dono viu:** "sistema ficou lento", e mais cedo o serviço **precisou ser
+reiniciado**. Reiniciar era mesmo o único jeito rápido de soltar.
+
+**A corrente inteira, na ordem:**
+
+1. O Google respondeu **503 serviço indisponível** (quatro vezes no log de
+   10:27 a 10:40). Externo, sem conserto do nosso lado.
+2. Cada leitura de planilha **insiste 6 vezes**, esperando até 65 s entre elas
+   (`emissaonf/gspread_retry.py`). Com o Google fora, UMA leitura leva minutos.
+3. **Achar uma vaga livre custa 5 leituras** — `_reservar_slot` pergunta vaga por
+   vaga (`LINHAS_DADOS = [4, 10, 16, 22, 28]`). São 5 idas ao Google só para
+   descobrir onde escrever; com 503, são 5 × 6 tentativas.
+4. ⚠️ **E tudo isso com a tranca da fila na mão.** `_SLOT_LOCK` era pedido com
+   `with`, **sem prazo nenhum** — enquanto uma SP procurava vaga, nenhuma outra
+   podia tentar. Uma delas *"esperou 131,1 s na fila da planilha de cálculo"*.
+5. Cada SP esperando **segura uma LINHA DE ATENDIMENTO da web**. Seis esperando =
+   as seis linhas tomadas = conciliação, ERP, portal, tudo na fila.
+6. A pior chamada: **1.159,9 s (19 min 20 s)**, e ainda terminou em erro 500.
+   Nesse tempo aquela linha teria atendido umas 1.700 telas.
+
+### ⚑ O CONSERTO JÁ ESTAVA ESCRITO E DESLIGADO
+
+`LOCK_WAIT_S = 30` existia neste arquivo desde sempre e **nunca tinha sido
+ligado**. Alguém teve a ideia certa e não terminou. Agora a tranca é pedida com
+`acquire(timeout=LOCK_WAIT_S)`, ajustável por `ATUALIZASP_ESPERA_FILA_S`, e
+devolvida num `finally`.
+
+**O que o prazo faz e o que NÃO faz, dito sem rodeio:** ele **não** acelera quem
+segura a tranca — essa SP continua podendo demorar 19 minutos. Ele troca "as seis
+linhas mortas por 20 minutos" por "uma linha morta por 20 minutos", e as outras
+cinco voltam a atender, com recado claro para o Make em vez de silêncio.
+
+⚠️ **O prazo pode recusar SP legítima em lote grande.** Com o Google saudável,
+uma SP leva alguns segundos ali dentro; quatro ou cinco na fila já encostam nos
+30 s. Se começar a recusar demais, subir `ATUALIZASP_ESPERA_FILA_S` no Render —
+sem publicar nada. Foi escolhido 30 porque é o número que o autor original
+escreveu e o dono aprovou.
+
+### O que NÃO foi feito, e é a causa raiz
+
+**A SP continua segurando uma linha de atendimento da web do começo ao fim.** O
+certo é responder ao Make na hora e trabalhar por trás — aí planilha fora do ar
+nunca mais derruba o sistema. Não foi feito porque muda o combinado com o Make,
+e isso é decisão do dono.
+
+**Também não foi feito:** procurar a vaga com UMA leitura do bloco inteiro em vez
+de cinco. São 5× menos idas ao Google por SP — num lote de 30 SPs, 150 leituras
+viram 30. Relatado ao dono em 21/12; ele mandou fazer só os dois consertos de uma
+linha.
+
+---
+
 ## Pendente AGORA
 
 1. **Publicado em 13/11/2026** (desligamento do Log, botão e SP nova; medição por etapa; recusa de clique repetido).
