@@ -12630,6 +12630,9 @@ rótulo (sem caixa, com ou sem os dois-pontos). Y vazia ou com outro texto sem c
 continuam de fora — foi pedido o rótulo sozinho. Efeito: essas SPs ganham a etiqueta e
 ficam com o Agendar bloqueado (antes só apareciam no alerta laranja de cadastro
 incompleto). Textos da trava trocados de "chave 'Atualizar Chave'" para "sem chave Pix".
+A célula real é "Chave Pix: " (com espaço no fim, como o dono avisou) — coberta: a regra
+ignora espaços nas pontas. **Publicado em 22/12/2026** (sem migração); suíte só com as
+falhas de biblioteca desta máquina, iguais na `main`.
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
