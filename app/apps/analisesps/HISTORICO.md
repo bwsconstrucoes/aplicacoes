@@ -12795,7 +12795,9 @@ e aviso na ficha.
 Não tem sentido."*). Igual ao Pix: no servidor (`web._sps_presas_no_agendar`, vale para a
 barra, a ficha e o lote, recusa o pedido inteiro e diz quais), no botão da ficha (com o
 motivo) e no Agendar Banco (`agendar_banco.pagamento`, agora com o dígito verificador).
-Testes antigos que agendavam boleto SEM código ganharam um código válido. O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
+Testes antigos que agendavam boleto SEM código ganharam um código válido. **Publicado em 22/12/2026** (sem
+migração), depois da publicação do Mensageria, como o dono pediu; suíte só com as falhas de
+biblioteca desta máquina. O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
 o DV não cabe no SQL.
 
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
