@@ -145,7 +145,7 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
         motivos.append("sem validação (Validação precisa estar \"Sim\")")
     if atualizar_sp(sp.get("centro_custo"), sp.get("status_pgt")):
         motivos.append("sem obra (Atualizar SP)")
-    if chave_a_atualizar(sp.get("forma_pagamento"), info):
+    if chave_a_atualizar(sp.get("forma_pagamento"), info, sp.get("status_pgt")):
         motivos.append("sem chave Pix (Atualizar Pix)")
     # As do filtro da aba SPsAgendar (o que o robô antigo lê).
     if status != "pagar":
@@ -180,7 +180,7 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
             motivos.append("BeeVale sem \"Beevale\" na informação de pagamento")
         pix_tipo, chave = tipo_da_chave(info)
         if not pix_tipo:
-            if not chave_a_atualizar(sp.get("forma_pagamento"), info):
+            if not chave_a_atualizar(sp.get("forma_pagamento"), info, sp.get("status_pgt")):
                 motivos.append(chave)
         else:
             item.update({"tipo": "pix", "pix_tipo": pix_tipo, "chave": chave})

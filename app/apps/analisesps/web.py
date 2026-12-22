@@ -383,7 +383,8 @@ def _filtro_atualizar_pix(linha) -> bool:
     `pagamentos.chave_a_atualizar`."""
     from .pagamentos import chave_a_atualizar
     linha = linha or {}
-    return chave_a_atualizar(linha.get("forma_pagamento"), linha.get("info_pgt"))
+    return chave_a_atualizar(linha.get("forma_pagamento"), linha.get("info_pgt"),
+                             linha.get("status_pgt"))
 
 
 @bp.app_template_filter("falta_nf")
@@ -1423,7 +1424,7 @@ def _sps_presas_no_agendar(ids) -> tuple[list, list, list]:
     linhas = consultar(
         "SELECT id, forma_pagamento, info_pgt, centro_custo, status_pgt, validacao "
         f"  FROM analisesps.sps WHERE id IN ({marcadores})", tuple(ids))
-    pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2])]
+    pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2], l[4])]
     sem_obra = [str(l[0]) for l in linhas if atualizar_sp(l[3], l[4])]
     sem_validar = [str(l[0]) for l in linhas if precisa_validar(l[5], l[4])]
     return pix, sem_obra, sem_validar

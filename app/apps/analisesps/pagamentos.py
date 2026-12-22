@@ -217,7 +217,7 @@ def precisa_atualizar(forma: str, y: str, centro_custo: str) -> bool:
 _SO_O_ROTULO = re.compile(r"^\s*chave\s*pix\s*:?\s*$", re.IGNORECASE)
 
 
-def chave_a_atualizar(forma, info_pgt) -> bool:
+def chave_a_atualizar(forma, info_pgt, status_pgt="") -> bool:
     """A SP é BeeVale/Pix e a "chave" na coluna Y é o aviso "Atualizar Chave"?
 
     09/10/2026, o dono: *"as SPs que têm o tipo de pagamento BeeVale e a chave
@@ -234,6 +234,11 @@ def chave_a_atualizar(forma, info_pgt) -> bool:
     # tiver somente a informação 'Chave Pix:'"* — o rótulo sem chave nenhuma.
     # Só o rótulo: Y vazia, ou com outro texto sem chave, continua de fora.
     if not info["chave"]:
+        # 22/12/2026, o dono, logo depois: *"coluna Y vazia com coluna O
+        # diferente de Pago ou de Cancelado."* Paga ou cancelada não pede chave.
+        if not str(info_pgt or "").strip():
+            situacao = _normal(status_pgt)
+            return not (situacao == "pago" or situacao.startswith("cancel"))
         return bool(_SO_O_ROTULO.match(str(info_pgt or "")))
     cru = unicodedata.normalize("NFKD", str(info["chave"]))
     limpo = "".join(c for c in cru if not unicodedata.combining(c)).upper()

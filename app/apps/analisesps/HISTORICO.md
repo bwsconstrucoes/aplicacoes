@@ -12634,6 +12634,12 @@ A célula real é "Chave Pix: " (com espaço no fim, como o dono avisou) — cob
 ignora espaços nas pontas. **Publicado em 22/12/2026** (sem migração); suíte só com as
 falhas de biblioteca desta máquina, iguais na `main`.
 
+**E a coluna Y VAZIA** (mesmo dia, o dono: *"coluna Y vazia com coluna O diferente de
+Pago ou de Cancelado, e coluna J igual a 'Pix' ou 'BeeVale'"*): também é "Atualizar
+Pix". `chave_a_atualizar` ganhou o Status Pgt (coluna O); "Pago Parcial" ainda deve e
+fica com a etiqueta. A forma (J) é lida por CONTER "pix"/"beevale", como em toda a
+regra desde 09/10 — se ele quiser igualdade exata, troca-se em `classificar`.
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é
