@@ -1,0 +1,65 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}Fila de validação — Análise de SPs{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{# FILA DE VALIDAÇÃO (21/12/2026). Cada SP validada (pelo Make, via ValidaSP)
+   entra aqui e espera o "Sim" ser gravado e conferido na coluna AH da SPsBD.
+   As que deram certo saem sozinhas de hora em hora; a lista mostra só as que
+   ainda esperam ou que o sistema desistiu. A fila é do `validasp/fila.py`. #}
+{% block conteudo %}
+<h2>Fila de validação
+  <small><a href="{{ url_for('analisesps.configuracoes') }}">voltar às Configurações</a></small></h2>
+
+{% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
+{% if erro %}<div class="aviso atencao">Não consegui ler a fila: {{ erro }}</div>{% endif %}
+
+{% if dados %}
+  <div class="cartao">
+    <p style="margin:0 0 6px"><b>{{ dados.pendentes }}</b> esperando ·
+      <b>{{ dados.desistidas }}</b> desistida(s) · {{ dados.feitas }} já gravada(s) aguardando a faxina
+      {% if dados.disco %}· <b>{{ dados.disco }}</b> guardada(s) em disco{% endif %}</p>
+    <p class="cartao-dica" style="margin:0">A validação entra aqui no momento em que a pessoa
+      valida. O sistema grava o “Sim” na SPsBD, lê de volta para conferir e só então a tira da
+      fila. Se o Google falha, ele tenta de novo sozinho (1,5 min, 3, 5, 10, 30, 60 e depois de
+      hora em hora). Se a SP ainda não está na planilha, as tentativas são mais espaçadas
+      (1,5 min, 5, 30, 2 h, 6 h e 12 h). SP que não aparece na SPsBD em
+      1 dia não vai aparecer — quase sempre é a que o OMIE recusou como lançamento repetido, e
+      essa não é gravada na planilha —, então o sistema desiste e anota na aba FalhaProcessar.
+      Erro do Google ele aguenta por até 7 dias. As já gravadas saem sozinhas de hora em hora.</p>
+  </div>
+
+  {% if pode_operar %}
+  <form method="post" action="{{ url_for('analisesps.limpar_fila_validacao') }}" class="cartao"
+        onsubmit="return this.o_que.value !== 'tudo' || confirm('Apagar TAMBÉM as SPs que ainda esperam?\n\nElas ficam SEM o “Sim” na planilha, a menos que alguém valide de novo. Não tem volta.')">
+    <label class="cartao-dica" for="o-que">O que apagar</label>
+    <p style="margin:4px 0 0; display:flex; gap:8px; flex-wrap:wrap">
+      <select name="o_que" id="o-que" style="flex:1; min-width:260px">
+        <option value="terminadas">Só as terminadas ({{ dados.feitas }} gravadas e {{ dados.desistidas }} desistidas)</option>
+        <option value="tudo">TUDO, inclusive as {{ dados.pendentes + dados.disco }} que ainda esperam</option>
+      </select>
+      <button class="btn" type="submit">Limpar</button></p>
+  </form>
+  {% endif %}
+
+  {% if dados.itens %}
+    <div class="tabela-rolagem livre"><table class="sps">
+      <thead><tr><th>SP</th><th>Situação</th><th>Desde</th><th>Tentativas</th>
+        <th>Próxima tentativa</th><th>Último motivo</th></tr></thead>
+      <tbody>
+      {% for i in dados.itens %}
+        <tr class="{{ 'com-risco' if i.situacao == 'desistiu' }}">
+          <td><a href="{{ url_for('analisesps.detalhe', sp_id=i.sp_id) }}"><b>{{ i.sp_id }}</b></a></td>
+          <td>{% if i.situacao == 'pendente' %}<span class="selo">esperando</span>{% else %}<span class="selo falha">desistiu</span>{% endif %}</td>
+          <td>{{ i.desde }}</td>
+          <td>{{ i.tentativas }}</td>
+          <td>{{ i.proxima if i.situacao == 'pendente' else '—' }}</td>
+          <td>{{ i.ultimo_erro or 'ainda não tentou' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  {% else %}
+    <div class="aviso bom">Nenhuma SP esperando — tudo o que foi validado já está na planilha.</div>
+  {% endif %}
+{% endif %}
+{% endblock %}

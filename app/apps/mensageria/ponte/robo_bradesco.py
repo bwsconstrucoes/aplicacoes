@@ -78,8 +78,12 @@ AJUDA = (
     "• *pausar* — nenhum agendamento novo começa; o que está rodando para antes da próxima SP\n"
     "• *retomar* — volta a agendar\n"
     "• *reiniciar* — reinicia o programa do robô na VM\n"
+    "• Desafio de imagens do banco: o robô manda as fotos numeradas; responda com os "
+    "números das certas (*1 4 7*), *0* se nenhuma, *outra* para trocar o desafio\n"
     "Ligar o robô depois de desligado só na VM (INICIAR_SERVICO.bat). "
-    "Desagendar continua no Análise de SPs (exige excluir no banco antes).")
+    "• *desagendar 123 456* — tira da fila o que NÃO foi ao banco (Agendar, falha)\n"
+    "• *liberar 123 456* — para Agendado ou \"verificar\": desagenda e solta no robô "
+    "(no banco, é só não aprovar ou excluir)")
 
 # Palavra do grupo → tipo do pedido ao robô.
 PALAVRAS = {
@@ -91,12 +95,23 @@ PALAVRAS = {
     "retomar": "retomar", "continuar": "retomar", "despausar": "retomar",
     "reiniciar": "reiniciar",
     "agendar": "agendar", "agenda": "agendar", "agende": "agendar",
+    "desagendar": "desagendar", "desagenda": "desagendar", "desagende": "desagendar",
+    "liberar": "liberar", "libera": "liberar", "libere": "liberar",
     "ajuda": "ajuda", "comandos": "ajuda", "menu": "ajuda",
 }
 
 # O que o PRÓPRIO robô escreve no grupo pelo Z-API (ver bradesco_servico.py):
 # tudo começa com um emoji e "*Bradesco" ou "*Robô Bradesco", em negrito.
 _DO_ROBO = re.compile(r"^\W{0,6}\*(rob[oô] )?bradesco", re.IGNORECASE)
+
+# Resposta ao desafio de imagens ("Não sou um robô") que o robô manda numerado ao grupo:
+# só números pequenos ("1 4 7", "1,4,7", "147") ou as palavras de controle. Só vira
+# resposta enquanto o robô estiver esperando (estado/captcha/pendente.json); fora
+# disso é conversa do grupo e fica sem resposta.
+_RESPOSTA_DESAFIO = re.compile(
+    r"^\s*(?:\d{1,2}(?:\s*(?:,|;|e|\s)\s*\d{1,2})*|[1-9]{2,9}|0|nenhuma|nenhum|verificar"
+    r"|outra|outro|trocar)\s*[.!]?\s*$", re.IGNORECASE)
+DESAFIO_VALE_S = 15 * 60
 
 # Número que pode ser SP: 8 a 12 algarismos SOLTOS — não pedaço de CNPJ, CPF,
 # valor, data ou código de barras (vizinho de ponto, barra, vírgula ou hífen).
@@ -143,7 +158,7 @@ def entender(texto: str) -> tuple[str | None, list[str]]:
     # "agendar" na frente de uma mensagem-padrão não pode pegar pedaço de código
     # de barras ("23793.38128") nem de CNPJ.
     numeros = re.findall(r"(?<![\d.,/-])\d{5,12}(?![\d.,/-]?\d)", " ".join(palavras[1:]))
-    if comando != "agendar":
+    if comando not in ("agendar", "desagendar", "liberar"):
         # "status" sozinho, sim; "status da obra x" é conversa.
         return (comando, []) if len(palavras) <= 2 else (None, [])
     return comando, list(dict.fromkeys(numeros))
@@ -359,6 +374,12 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
     texto = msg.get("texto") or ""
     if eh_do_robo(texto):
         return
+    if _RESPOSTA_DESAFIO.match(texto):
+        try:
+            if responder_desafio(conexao, rota, msg, texto, anotar, relogio or time.time):
+                return
+        except Exception:  # noqa: BLE001
+            logger.exception("Robô Bradesco: resposta ao desafio de imagens falhou")
     comando, ids = entender(texto)
     if comando is None:
         ids = numeros_soltos(texto)
@@ -377,6 +398,29 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
             conexao.responder(ev, f"❌ Não consegui: {str(e)[:200]}", citar=False)
         except Exception:  # noqa: BLE001
             logger.warning("Robô Bradesco: nem a resposta de falha saiu", exc_info=True)
+
+
+def responder_desafio(conexao, rota, msg, texto, anotar, relogio) -> bool:
+    """Leva ao robô a resposta do desafio de imagens. False = o robô não está esperando
+    (aí a mensagem é conversa e segue o caminho normal)."""
+    pasta = f"{pasta_do_robo()}/estado/captcha"
+    bruto = _ler(f"{pasta}/pendente.json")
+    if not bruto:
+        return False
+    try:
+        desde = float(json.loads(bruto).get("desde") or 0)
+    except (ValueError, TypeError, AttributeError):
+        desde = 0
+    agora = relogio()
+    if agora - desde > DESAFIO_VALE_S:
+        return False                    # sobrou de um desafio antigo (o robô caiu no meio)
+    quem = (msg.get("remetente_nome") or msg.get("remetente") or "alguém do grupo")[:60]
+    corpo = {"texto": texto.strip()[:60], "quem": quem, "epoch": agora}
+    _subir(json.dumps(corpo, ensure_ascii=False).encode("utf-8"),
+           f"{pasta}/resposta_{int(agora * 1000)}_{secrets.token_hex(2)}.json")
+    conexao.responder(msg.get("_evento"), f"👆 Levei ao robô: *{texto.strip()[:30]}*", citar=False)
+    anotar(rota["id"], "desafio de imagens: resposta levada ao robô")
+    return True
 
 
 def _executar(conexao, rota, msg, ev, comando, ids, quem, anotar, dormir, relogio) -> None:
@@ -404,6 +448,10 @@ def _executar(conexao, rota, msg, ev, comando, ids, quem, anotar, dormir, relogi
         if existem:
             _entrar_no_lote(conexao, rota, ev, existem, quem, anotar)
             anotar(rota["id"], f"agendar: {len(existem)} SP(s) no lote")
+        return
+
+    if comando in ("desagendar", "liberar"):
+        _desagendar(conexao, rota, ev, ids, quem, anotar, citar, forcar=comando == "liberar")
         return
 
     nome = mandar_pedido(comando, quem)
@@ -439,6 +487,43 @@ def _agendar_de_verdade(conexao, rota, ev, ids, quem, anotar, citar, sobra=()) -
     conexao.responder(ev, "\n".join(linhas)[:4000] or "Nada foi enviado.", citar=citar)
     anotar(rota["id"], f"agendar: {feito.get('pedido') or 'nada enviado'}"
                        f" ({len(enviadas)} ao robô, {len(presas)} presa(s))")
+
+
+def _desagendar(conexao, rota, ev, ids, quem, anotar, citar, forcar=False) -> None:
+    """Na hora, sem lote. `forcar` é o *liberar*: desagenda também Agendado/"verificar"
+    (quem manda conferiu no banco). Nos dois casos o robô é avisado ("liberar") das que
+    passaram por ele, como no desagendar da tela."""
+    palavra = "liberar" if forcar else "desagendar"
+    if not ids:
+        conexao.responder(ev, f"Diga os números das SPs: *{palavra} 1482934787*", citar=citar)
+        return
+    from app.apps.analisesps import agendar_banco
+    try:
+        if forcar:
+            feito = agendar_banco.desagendar(ids, f"{quem} (WhatsApp)", forcar=True)
+        else:
+            feito = agendar_banco.desagendar(ids, f"{quem} (WhatsApp)")
+    except agendar_banco.ErroDoAgendamento as e:
+        conexao.responder(ev, f"❌ {e}", citar=citar)
+        anotar(rota["id"], f"{palavra}: recusado ({str(e)[:120]})")
+        return
+    feitas, presas = feito.get("desagendadas") or [], feito.get("presas") or []
+    conferir = feito.get("conferir") or []
+    robo = feito.get("robo") or {}
+    linhas = []
+    if feitas:
+        linhas.append(f"↩️ Desagendei {len(feitas)} SP(s): " + ", ".join(feitas))
+        if robo.get("liberadas"):
+            linhas.append("🔓 Soltei no robô (pode agendar de novo): " + ", ".join(robo["liberadas"]))
+        if robo.get("erro"):
+            linhas.append(f"⚠️ Não consegui soltar no robô — {robo['erro'][:150]}")
+    if presas:
+        linhas.append("🚫 Não desagendei:" if feitas else "🚫 Nenhuma desagendada:")
+        linhas += [f"• {p['id']} — {'; '.join(p['motivos'])[:200]}" for p in presas]
+    if conferir:
+        linhas.append("👉 Para desfazer, mande: *liberar " + " ".join(conferir) + "*")
+    conexao.responder(ev, "\n".join(linhas)[:4000], citar=citar)
+    anotar(rota["id"], f"{palavra}: {len(feitas)} feita(s), {len(presas)} presa(s)")
 
 
 def _acompanhar(conexao, rota, msg, ev, tipo, nome, anotar, dormir, espera_s) -> None:

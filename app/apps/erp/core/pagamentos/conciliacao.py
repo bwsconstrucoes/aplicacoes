@@ -30,7 +30,7 @@ from difflib import SequenceMatcher
 from itertools import permutations
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.apps.erp.core.comum.auditoria import ErroValidacao, registrar_evento
@@ -40,6 +40,33 @@ from app.apps.erp.db.models.financeiro import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _tabela_existe_conc(s: Session, nome: str) -> bool:
+    return s.execute(text("SELECT 1 FROM information_schema.tables WHERE table_schema = "
+                          "current_schema() AND table_name = :n"), {"n": nome}).first() is not None
+
+
+# A Beevale cobra 1,5% por cima do valor da SP — mesma regra do Análise de SPs
+# (analisesps/conciliacao.py, 08/10/2026), copiada para o ERP não depender dele.
+ACRESCIMO_BEEVALE = Decimal("1.015")
+
+
+def e_beevale(texto: Optional[str]) -> bool:
+    """"BEEVALE", "Bee Vale", "BEE-VALE PAGAMENTOS"… — sem acento e sem espaço."""
+    limpo = re.sub(r"[^A-Z]", "", _normalizar(texto or "").upper())
+    return "BEEVALE" in limpo
+
+
+def valores_sem_acrescimo_beevale(valor: Decimal) -> list[Decimal]:
+    """Os valores de SP que, com 1,5%, dão este débito (o arredondamento pode
+    deixar dois; quase sempre é um só)."""
+    c = Decimal("0.01")
+    base = (valor / ACRESCIMO_BEEVALE).quantize(c)
+    from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
+    return [v for v in (base - c, base, base + c)
+            if v > 0 and valor in {(v * ACRESCIMO_BEEVALE).quantize(c, r)
+                                   for r in (ROUND_HALF_UP, ROUND_DOWN, ROUND_UP)}]
 
 
 def _brl(v) -> str:
@@ -103,15 +130,38 @@ def _semelhanca_nome(a: Optional[str], b: Optional[str]) -> float:
 def _juros_das_baixas(s: Session, pagamentos: list) -> dict[int, Any]:
     from app.apps.erp.db.models.financeiro import Movimentacao
     anexos = {pg.comprovante_anexo_id: pg for pg in pagamentos if pg.comprovante_anexo_id}
-    if not anexos:
-        return {}
     saida = {}
-    for mov in s.scalars(select(Movimentacao).where(
-            Movimentacao.tipo == "JUROS_ATRASO",
-            Movimentacao.comprovante_anexo_id.in_(list(anexos)))):
-        pg = anexos[mov.comprovante_anexo_id]
-        saida[pg.id] = mov
-        pg._no_banco = Decimal(pg.valor_pago) + Decimal(mov.valor)
+    if anexos:
+        for mov in s.scalars(select(Movimentacao).where(
+                Movimentacao.tipo == "JUROS_ATRASO",
+                Movimentacao.comprovante_anexo_id.in_(list(anexos)))):
+            pg = anexos[mov.comprovante_anexo_id]
+            saida[pg.id] = mov
+            pg._no_banco = Decimal(pg.valor_pago) + Decimal(mov.valor)
+    # ⚑ 21/12/2026 — SEM COMPROVANTE, PELO OMIE. O dono, com a baixa da
+    # Beevale que o OMIE guardou como "3.538,29, juros 52,29": a sincronia
+    # separa os 52,29 numa movimentação (vínculo "JUR|<título>|<dia>|…" ou
+    # "TAR|…"), mas sem comprovante no título a conciliação não sabia que ela
+    # anda com a baixa — e a linha de 3.538,29 ficava "sem título". O vínculo
+    # do OMIE diz: mesmo título, mesmo dia da baixa.
+    faltam = [pg for pg in pagamentos if pg.id not in saida and getattr(pg, "id", None)]
+    if faltam and _tabela_existe_conc(s, "sincronia_omie_vinculos"):
+        por_id = {pg.id: pg for pg in faltam}
+        for pid, mid in s.execute(text("""
+                SELECT DISTINCT ON (pg.id) pg.id, m.id
+                  FROM pagamentos pg
+                  JOIN parcelas pa ON pa.id = pg.parcela_id
+                  JOIN sincronia_omie_vinculos vt ON vt.tipo = 'TITULO' AND vt.erp_id = pa.titulo_id
+                  JOIN sincronia_omie_vinculos vm ON vm.tipo = 'MOVIMENTO'
+                       AND (vm.chave_omie LIKE 'JUR|' || vt.chave_omie || '|' || pg.data_pagamento::text || '|%'
+                            OR vm.chave_omie LIKE 'TAR|' || vt.chave_omie || '|' || pg.data_pagamento::text || '|%')
+                  JOIN movimentacoes m ON m.id = vm.erp_id
+                 WHERE pg.id = ANY(:ids)
+                 ORDER BY pg.id, m.id"""), {"ids": list(por_id)}).all():
+            mov = s.get(Movimentacao, mid)
+            pg = por_id[pid]
+            saida[pid] = mov
+            pg._no_banco = Decimal(pg.valor_pago) + Decimal(mov.valor)
     return saida
 
 
@@ -519,6 +569,10 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
                 ambiguos.append({
                     "valor": float(pg.valor_pago), "conta_bancaria_id": conta,
                     "pagamentos": [_pg_json(pg)], "extratos": [_ex_json(ex)],
+                    # 21/12/2026: o par existe, mas o nome não confere — a
+                    # caixinha NÃO vem marcada (o "Conciliar os marcados" não
+                    # pode levar um par desses sem a pessoa olhar)
+                    "nome_diverge": True,
                     "motivo": f"confiança baixa ({conf}) — nome no extrato diverge do credor"})
                 em_duvida.add(ex.id)
                 pagamentos_usados.add(pg.id)
@@ -540,6 +594,9 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
         inicio = min(e.data_lancamento for e in restantes) - timedelta(days=JANELA_DIAS)
         fim = max(e.data_lancamento for e in restantes) + timedelta(days=JANELA_DIAS)
         movs = _movimentacoes_livres(s, {e.conta_bancaria_id for e in restantes}, inicio, fim)
+        # os juros/taxa que andam com uma baixa (pelo OMIE) não se casam sozinhos
+        _com_baixa = {m.id for m in juros.values()}
+        movs = [it for it in movs if it["mov"].id not in _com_baixa]
         usados_mov: set[int] = set()
         for ex in sorted(restantes, key=lambda e: (e.data_lancamento, e.id)):
             cands = [(abs((m["data"] - ex.data_lancamento).days), k) for k, m in enumerate(movs)
@@ -615,17 +672,27 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
     # par no banco": "eu estou vendo o comprovante, mas não conciliou por conta
     # de diferença nos juros". O banco debitou a parcela MAIS os juros, e a
     # baixa (do OMIE, quase sempre) ficou com o valor do título. Mesma conta,
-    # até 5 dias, mesmo credor (CNPJ, nome aprendido ou nome parecido) e a
-    # linha maior em até 10%: concilia e lança a diferença como JUROS_ATRASO —
-    # a regra que ele já deu para o comprovante ("diferença pequena o sistema
-    # já entende como juros"). Só quando o par é ÚNICO dos dois lados.
+    # até 5 dias, mesmo credor (CNPJ, nome aprendido ou nome parecido) e o
+    # COMPROVANTE lido dizendo que saiu o valor da linha: concilia e lança a
+    # diferença como JUROS_ATRASO. Só quando o par é ÚNICO dos dois lados.
     com_juros = 0
     usados_pg3 = {itens[k]["obj"].id for k in usados_itens if itens[k]["tipo"] == "pg"}
     livres4 = [p for p in livres_pg if p.id not in usados_pg3 and _assinado(p) < 0]
     linhas4 = [e for e in extratos if e.id not in extratos_usados and e.id not in em_duvida
                and Decimal(e.valor) < 0]
     if livres4 and linhas4:
-        from app.apps.erp.core.pagamentos.comprovante import JUROS_AUTOMATICO
+        # ⚑ 21/12/2026 — sem régua de 10%. O dono: "os comprovantes têm a
+        # informação de juros e acréscimos, portanto não precisa dessa régua".
+        # A prova é o COMPROVANTE: o total que ele diz que saiu tem de ser o da
+        # linha do banco. Os juros do OMIE e do Pipefy já chegam lançados e
+        # casam na 1ª passada; aqui fica só a baixa cujo comprovante foi lido.
+        total_lido = {}
+        if _tabela_existe_conc(s, "comprovantes_lidos"):
+            for pid, v in s.execute(text(
+                    "SELECT DISTINCT ON (pagamento_id) pagamento_id, valor FROM comprovantes_lidos "
+                    "WHERE pagamento_id = ANY(:i) AND valor IS NOT NULL "
+                    "ORDER BY pagamento_id, id DESC"), {"i": [p.id for p in livres4]}).all():
+                total_lido[pid] = Decimal(v)
         por_conta: dict[int, list] = {}
         for e in linhas4:
             por_conta.setdefault(e.conta_bancaria_id, []).append(e)
@@ -634,7 +701,9 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             base = _no_banco(p)
             for e in por_conta.get(p.conta_bancaria_id, []):
                 dif = abs(Decimal(e.valor)) - base
-                if not (Decimal("0.01") < dif <= (base * JUROS_AUTOMATICO).quantize(Decimal("0.01"))):
+                if dif <= Decimal("0.01"):
+                    continue
+                if p.id not in total_lido or abs(total_lido[p.id] - abs(Decimal(e.valor))) > Decimal("0.01"):
                     continue
                 if abs((e.data_lancamento - p.data_pagamento).days) > JANELA_DIAS:
                     continue
@@ -662,6 +731,48 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             com_juros += 1
         s.flush()
 
+    # 5. BEEVALE: o banco debita o valor da SP MAIS 1,5% (21/12/2026). O dono,
+    # com um Pix de R$ 3.538,29 à Beevale "sem título": "esse título tem SP,
+    # tem baixa no OMIE, mas aparece sem título no ERP". É a taxa: 3.538,29 ÷
+    # 1,015 = 3.486,00, o valor da SP. O Análise de SPs já tinha esta regra
+    # (08/10/2026); o ERP não. Linha da Beevale + baixa da mesma conta no
+    # valor ÷ 1,015, até 5 dias, par único dos dois lados → concilia e lança
+    # a diferença como TARIFA (taxa da Beevale), na obra do título.
+    com_taxa = 0
+    linhas5 = [e for e in extratos if e.id not in extratos_usados and e.id not in em_duvida
+               and Decimal(e.valor) < 0 and e_beevale(f"{e.historico or ''} {e.nome_contraparte or ''}")]
+    livres5 = [p for p in livres_pg if p.id not in pagamentos_usados and p.id not in usados_pg3
+               and _assinado(p) < 0]
+    if linhas5 and livres5:
+        pares5 = []
+        for e in linhas5:
+            alvos = valores_sem_acrescimo_beevale(abs(Decimal(e.valor)))
+            for p in livres5:
+                if p.conta_bancaria_id != e.conta_bancaria_id or _no_banco(p) not in alvos:
+                    continue
+                if abs((e.data_lancamento - p.data_pagamento).days) > JANELA_DIAS:
+                    continue
+                pares5.append((p, e))
+        n_pg5: dict[int, int] = {}
+        n_ex5: dict[int, int] = {}
+        for p, e in pares5:
+            n_pg5[p.id] = n_pg5.get(p.id, 0) + 1
+            n_ex5[e.id] = n_ex5.get(e.id, 0) + 1
+        for p, e in pares5:
+            if n_pg5[p.id] != 1 or n_ex5[e.id] != 1:
+                continue
+            taxa = (abs(Decimal(e.valor)) - _no_banco(p)).quantize(Decimal("0.01"))
+            try:
+                with s.begin_nested():
+                    conciliar_com_juros(s, p, e, taxa, usuario, metodo="AUTOMATICA_BEEVALE",
+                                        tipo="TARIFA")
+            except ErroValidacao:
+                continue          # sem obra para a taxa: fica para a pessoa
+            extratos_usados.add(e.id)
+            pagamentos_usados.add(p.id)
+            com_taxa += 1
+        s.flush()
+
     # sobras: o que passou pelo banco e não casou com nada do ERP
     sobras = []
     for ex in extratos:
@@ -676,13 +787,14 @@ def conciliar_automatico(s: Session, *, conta_bancaria_id: Optional[int] = None,
             "nome": ex.nome_contraparte, "classificacao": tipo,
             "sugestao": _sugestao(tipo)})
 
-    if conciliados or movimentos or agrupados or com_juros:
+    if conciliados or movimentos or agrupados or com_juros or com_taxa:
         registrar_evento(s, "conciliacao", 0, "AUTOMATICA", {
             "conciliados": conciliados, "movimentacoes": movimentos,
-            "agrupados": agrupados, "com_juros": com_juros, "ambiguos": len(ambiguos),
+            "agrupados": agrupados, "com_juros": com_juros, "beevale": com_taxa,
+            "ambiguos": len(ambiguos),
             "sobras": len(sobras)}, usuario.id if usuario else None)
     return {"conciliados": conciliados, "movimentacoes": movimentos,
-            "agrupados": agrupados, "com_juros": com_juros,
+            "agrupados": agrupados, "com_juros": com_juros, "beevale": com_taxa,
             "ambiguos": ambiguos, "sobras": sobras,
             "pagamentos_analisados": len(pagamentos), "extratos_analisados": len(extratos)}
 
@@ -704,26 +816,28 @@ def _sugestao(tipo: Optional[str]) -> str:
 
 def conciliar_com_juros(s: Session, pg: Pagamento, ex: Extrato, juros: Decimal,
                         usuario: Optional[Usuario], *, metodo: str = "MANUAL",
-                        observacao: str = "") -> dict[str, Any]:
+                        observacao: str = "", tipo: str = "JUROS_ATRASO") -> dict[str, Any]:
     """Liga a baixa à linha do banco e lança a diferença (a linha é MAIOR) como
-    juros por atraso, na obra do título e na mesma linha — a linha fecha."""
+    juros por atraso, na obra do título e na mesma linha — a linha fecha.
+    `tipo="TARIFA"`: a diferença é a taxa da Beevale (1,5% por cima)."""
     from app.apps.erp.core.titulos import receber
     t = pg.parcela.titulo
     rateios = sorted(t.rateios or [], key=lambda r: Decimal(r.valor), reverse=True)
     obra_id = rateios[0].obra_id if rateios else None
     if obra_id is None:
-        raise ErroValidacao(f"{t.numero_sp} não tem obra: os juros ({_brl(juros)}) ficariam sem "
+        raise ErroValidacao(f"{t.numero_sp} não tem obra: a diferença ({_brl(juros)}) ficaria sem "
                             "centro de custo. Acerte o rateio do título antes.")
     c = Conciliacao(pagamento_id=pg.id, extrato_id=ex.id, metodo=metodo,
                     confianca=Decimal("0.850") if metodo != "MANUAL" else None,
                     conciliado_por=(usuario.id if usuario else None))
     s.add(c)
     mov = receber.criar_movimentacao(s, {
-        "tipo": "JUROS_ATRASO", "valor": str(juros),
+        "tipo": tipo, "valor": str(juros),
         "data_movimento": ex.data_lancamento.isoformat(),
         "conta_origem_id": ex.conta_bancaria_id, "obra_id": obra_id,
         "contraparte": t.fornecedor.razao_social if t.fornecedor else None,
-        "descricao": f"Juros/multa por atraso — SP {t.numero_sp} (diferença na conciliação)",
+        "descricao": (f"Taxa da Beevale (1,5%) — SP {t.numero_sp}" if tipo == "TARIFA" else
+                      f"Juros/multa por atraso — SP {t.numero_sp} (diferença na conciliação)"),
         "extrato_saida_id": ex.id}, usuario)
     s.flush()
     registrar_evento(s, "conciliacao", c.id, "COM_JUROS", {
@@ -852,7 +966,8 @@ def painel(s: Session, conta_bancaria_id: Optional[int] = None) -> dict[str, Any
 
 
 def extrato_detalhado(s: Session, conta_bancaria_id: Optional[int] = None,
-                      situacao: str = "todos", limite: int = 800) -> list[dict[str, Any]]:
+                      situacao: str = "todos", limite: int = 800,
+                      filtros: Optional[dict] = None) -> list[dict[str, Any]]:
     """O extrato linha a linha com a situação de cada lançamento — é o que a
     tela de conciliação mostra: conciliado, movimentação, PARCIAL (parte da
     linha explicada, parte não) ou sem título.
@@ -865,6 +980,12 @@ def extrato_detalhado(s: Session, conta_bancaria_id: Optional[int] = None,
     q = select(Extrato).order_by(Extrato.data_lancamento.desc(), Extrato.id.desc())
     if conta_bancaria_id:
         q = q.where(Extrato.conta_bancaria_id == conta_bancaria_id)
+    if filtros:
+        # o recorte da tela (período, valor, sentido, busca) — 21/12/2026
+        from sqlalchemy import text as _t
+        from app.apps.erp.core.pagamentos.conciliacao_gestao import onde_do_recorte
+        onde, par = onde_do_recorte(filtros, prefixo="extratos.")
+        q = q.where(_t(onde).bindparams(**par))
     extratos = list(s.scalars(q.limit(limite)).all())
     if not extratos:
         return []
@@ -977,7 +1098,12 @@ def _pistas_sem_titulo(s: Session, linhas: list[dict]) -> None:
     alvo = [l for l in linhas if l["estado"] == "SEM_TITULO" and l["valor"] < 0]
     if not alvo:
         return
-    vals = sorted({Decimal(str(abs(l["valor"]))).quantize(Decimal("0.01")) for l in alvo})
+    # Linha da Beevale procura também o valor ÷ 1,015 (a taxa de 1,5% vem por cima)
+    def _valores(l):
+        v = Decimal(str(abs(l["valor"]))).quantize(Decimal("0.01"))
+        bee = e_beevale(f"{l['historico']} {l['nome'] or ''}")
+        return [(v, False)] + ([(x, True) for x in valores_sem_acrescimo_beevale(v)] if bee else [])
+    vals = sorted({v for l in alvo for v, _b in _valores(l)})
     abertas = s.execute(text("""
         SELECT pa.valor, t.id, t.numero_sp, coalesce(f.razao_social, ''), coalesce(f.cnpj_cpf, ''),
                pa.vencimento
@@ -1007,7 +1133,7 @@ def _pistas_sem_titulo(s: Session, linhas: list[dict]) -> None:
             {"tipo": "BAIXA_SOLTA", "titulo_id": tid, "numero_sp": sp, "credor": nome,
              "doc": doc, "data": quando, "conta_id": conta})
     for l in alvo:
-        cands = por_valor.get(Decimal(str(abs(l["valor"]))).quantize(Decimal("0.01")), [])
+        cands = [{**c, "beevale": bee} for v, bee in _valores(l) for c in por_valor.get(v, [])]
         if not cands:
             continue
         falsa = Extrato(historico=l["historico"], nome_contraparte=l["nome"])
@@ -1023,6 +1149,7 @@ def _pistas_sem_titulo(s: Session, linhas: list[dict]) -> None:
             "credor": c["credor"], "data": c["data"].isoformat() if c["data"] else None,
             "mesmo_documento": _mesmo_documento(falsa, c["doc"]),
             "outra_conta": c["tipo"] == "BAIXA_SOLTA" and c.get("conta_id") != l["conta_id"],
+            "beevale": c["beevale"],
         } for c in melhores]
 
 

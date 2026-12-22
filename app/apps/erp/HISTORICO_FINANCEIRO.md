@@ -37,7 +37,105 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
-### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — no ramo
+### 21/12/2026 — A LISTA FIXA DE PENDÊNCIAS DA SINCRONIA — no ramo, migração 157
+
+**Ele, depois de ler o relatório de uma rodada:** *"esses avisos tinham que ficar todos
+registrados em algum canto pra eu saber que precisam ser tratados, né? Inclusive dos anexos que
+não deram certo."* Antes, cada aviso morava só no resumo da rodada — e a rodada do relógio (6h40)
+jogava pendentes e avisos fora. Quem não abria a rodada certa perdia o aviso.
+
+O que entrou (tabela `sincronia_pendencias`, `core/titulos/pendencias_sincronia.py`, quadro
+"Pendências da sincronia" no alto da tela Sincronia OMIE):
+- **Não entraram no ERP** (tradução, conta não ligada, sem centro de custo, sem CNPJ) — sai
+  SOZINHA quando a rodada completa da conta não acusa mais. Não tem "Resolvido" à mão de
+  propósito: só some quando a causa some.
+- **Arquivos que não vieram** (acima de 20 MB, link vencido, recusado) — da busca de anexos, do
+  comprovante que chega depois e do complemento pelo Pipefy. Sai sozinho quando o MESMO arquivo
+  (mesmo título) vier depois; ou à mão.
+- **Avisos para conferir** — da rodada da conta: saem sozinhos quando somem; do complemento pelo
+  Pipefy (que lê cards diferentes a cada vez): só à mão.
+- O mesmo problema na rodada seguinte não duplica: soma "vezes". O que foi marcado à mão não volta.
+- "Ver as que já saíram" mostra como saiu (sozinha / à mão, por quem, quando).
+- Custo: só banco, nenhuma ida à internet a mais. Ensaio não grava nada na lista.
+- Gravar na lista nunca derruba a rodada (cada gravação no seu ponto de retorno).
+
+Pendente: ele aplicar a migração 157 ao publicar (sem ela a sincronia roda igual, a tela pede a
+atualização). A lista começa vazia — enche a partir da primeira rodada depois de publicar.
+
+### 21/12/2026 (madrugada) — GESTÃO EM CIMA DO EXTRATO, E A TAXA DA BEEVALE — no ramo, migração 156
+
+**Ele, cobrando pela segunda vez:** *"Olha a riqueza de informações que a tela de lá [Análise de
+SPs] traz. A qtd de possibilidade de filtros, kpis, dashboard. Aqui não temos nada daquilo. Não
+consigo fazer gestão em cima do extrato."* A lição: "trazer o que há de bom" era a TELA DE GESTÃO
+(indicadores, recortes, panorama), não só as regras de casamento — que é o que eu vinha trazendo.
+
+O que entrou (inventário da tela de lá feito antes, item por item):
+- **Indicadores clicáveis** contando o RECORTE INTEIRO no banco (não só as linhas na tela):
+  saldo da conta, saldo conciliado, falta conciliar, já conciliado %, sem título (saiu/entrou),
+  em parte, movimentações, com observação, o recorte (entrou/saiu/período).
+- **Recorte no banco**: período (com atalhos), valor de/até, sentido, procurar (vírgula = "e";
+  "1.608,18" acha pelo valor). Antes a tela trazia as 800 mais recentes e filtrava em cima delas.
+  Filtros guardados por pessoa (preferência `conciliacao.filtros`).
+- **Tabela**: Entrada/Saída separadas, **saldo corrido** (com conta escolhida), ordenar clicando
+  na coluna, filtro por coluna, **observação por linha** (migração 156, `extrato_observacoes`),
+  seleção com soma (entradas, saídas, total), **Exportar Excel** do recorte.
+- **"Não acha um lançamento?"** — procura por valor/texto em TODAS as contas.
+- **Panorama das contas** (aba nova): conta a conta com a faixa dos 12 meses (buraco no meio em
+  vermelho, mês que não veio em amarelo), o recado do que cada conta precisa (o pior primeiro —
+  lá no Análise a ordem saía alfabética e o pior ficava por último), idade do que falta
+  conciliar, os 10 maiores sem conferência, mês a mês com GRÁFICO, quem conciliou.
+- Custo: tudo SQL, zero ida à internet. Panorama = 7 consultas fixas (lá: ~15 + 4 por conta).
+
+**Beevale (Pix de 3.538,29 "sem título" com SP e baixa no OMIE):** a Beevale cobra 1,5% por cima
+(3.538,29 = 3.486,00 × 1,015). O OMIE guardou a baixa com "juros 52,29". Três consertos:
+1. a sincronia passa a lançar esse "juros" como **TARIFA** (6.2.01, "Taxa da Beevale") quando o
+   credor é a Beevale — ele: *"era pra ser tarifa"*. Chave do vínculo ganha "|BEE", então o que já
+   tinha entrado como juros é trocado na próxima rodada (se não estiver conciliado);
+2. a conciliação liga a baixa aos juros/taxa dela **pelo vínculo do OMIE** (mesmo título, mesmo
+   dia), não só pelo comprovante — sem comprovante, a linha ficava "sem título". Vale para
+   QUALQUER baixa com juros do OMIE sem comprovante, não só Beevale;
+3. passada nova: linha da Beevale + baixa no valor ÷ 1,015 (baixa feita sem os 1,5%) → concilia
+   e lança a diferença como taxa. E a pista do "sem título" procura o valor ÷ 1,015.
+
+Pendente: ele aplicar a migração 156 ao publicar (sem ela tudo funciona, menos a observação).
+
+### 21/12/2026 (noite) — 12 DÚVIDAS IGUAIS, E A BAIXA QUE CHEGA DEPOIS DO EXTRATO
+
+1. **"12 lançamentos iguais"** (print dele): ele soltou vários OFX da mesma conta; cada um roda
+   a conciliação na CONTA INTEIRA e devolve as mesmas dúvidas, e a tela juntava todas. Agora a
+   tela tira as repetidas (mesmas linhas + mesmas SPs).
+2. Naquele print o par era EDINALDO (banco) × SP de RENÉE, e a caixinha vinha MARCADA: par 1×1
+   de confiança baixa (nome diverge) era pré-marcado, e "Conciliar os marcados" o levaria sem
+   olhar. Agora vem desmarcado, com "nome diferente do credor — confira".
+3. **EDVALDO, 400,00 em 15/09** (ele: "não consigo entender"): banco e SP do mesmo CPF, mesmo
+   dia, mesma conta, soltos. A conciliação só rodava ao importar extrato ou no botão; a baixa
+   veio pela sincronia do OMIE DEPOIS do extrato. Agora a rodada da sincronia (6h40 e botão)
+   termina conciliando as contas ligadas ao OMIE, depois do Pipefy (só banco de dados).
+   Até publicar, o botão "Conciliar automaticamente" resolve esses.
+
+### 21/12/2026 — SEM RÉGUA DE 10%: VALE O COMPROVANTE; A SINCRONIA TRAZ OS JUROS DO OMIE — no ramo
+
+Ele, depois da publicação: *"os comprovantes têm a informação de juros e acréscimos, portanto
+não precisa dessa régua de 10%. Quanto à sincronia com o OMIE, você precisa resgatar esses
+valores de lá"* — e mandou confirmar no BaixaBradesco. Confirmado: os leitores do Bradesco e
+da Sicredi tiram juros + multa do comprovante, e a baixa no OMIE é lançada com o TOTAL pago e
+`juros` à parte; o título no OMIE fica com o valor do documento.
+
+1. **Sincronia do OMIE** (`_baixas`): `njuros + nmulta` da baixa consolidada saem da baixa e
+   viram movimentação "Juros e multa por atraso" (vínculo `JUR|…`, 6.1.02, obra do título). A
+   parcela fica com o valor do documento. Antes essa diferença virava "tarifa" (até R$ 50) ou
+   aviso "mais baixas do que o título comporta". Os juros pegam o comprovante da baixa quando
+   ele chega (`_ligar_comprovante`) — é por ele que a conciliação soma baixa + juros.
+   ⚠️ Títulos já sincronizados: a baixa antiga muda de valor; se não estava conciliada, é
+   refeita sozinha na próxima rodada; se estava, vira aviso para conferir.
+2. **Leitura do comprovante pelo número da SP**: juros só quando os acréscimos DO COMPROVANTE
+   explicam a diferença (qualquer tamanho). Sem acréscimo no comprovante (Pix, por exemplo), a
+   diferença pede confirmação — não se presume juros. `JUROS_AUTOMATICO` ficou fora de uso.
+3. **Conciliação, 4ª passada**: sem porcentagem; concilia baixa + juros quando o comprovante
+   lido daquela baixa diz que saiu exatamente o valor da linha do banco. O resto fica no
+   Resolver / "Por quê?" (um clique).
+
+### 21/12/2026 — O PIPEFY COMPLETA O QUE O OMIE NÃO TRAZ (MIGRAÇÃO 155) — ✔ PUBLICADO em 20/12 à noite (apertar "Aplicar atualizações do banco")
 
 Ele: *"essa sincronia [do OMIE] está pobre. Tem que complementar com a sincronia do Pipe (…)
 anexo que não tenha vindo, comprovante, descrição se não tiver completa, número de nota (…)
@@ -66,10 +164,15 @@ para ficar tudo 100% (…) em lote."* Módulo `core/titulos/complemento_pipefy.p
   "Total em acréscimos" é achado pelo RÓTULO (qualquer campo com "acresc" no nome): o
   identificador dele não está escrito em lugar nenhum do repositório. Primeiro teste real: o
   botão da ficha numa SP paga com juros.
+- **Na publicação, a suíte travou (aqui e no GitHub)** — não por este código: o teste da Saúde
+  (`test_a_gravacao_desce_as_horas_para_o_banco`) usava a hora 17 de HOJE; das 17h às 18h o
+  próprio sistema grava essa hora por outra conexão e as duas se esperavam para sempre. Bomba-
+  relógio de horário (a mesma família das datas fixas do CLAUDE.md). Desarmada: dia de dez
+  anos atrás e limpeza pela mesma via da gravação.
 - Tabela `pipefy_complemento` (migração 155), e não coluna em `titulos`, para o ERP não cair
   entre a publicação e o botão do banco. Sem a migração, o complemento só não roda.
 
-### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — no ramo
+### 21/12/2026 — QUADRO DE DÚVIDA EM TABELA ÚNICA, CNPJ CASA CREDOR, PISTA DO "SEM TÍTULO" — ✔ PUBLICADO junto (com juros e "Por quê?")
 
 Depois da publicação de 20/12 o dono viu o quadro novo ("visualmente terrível", uma caixa por
 valor, botão "abrir título" em cada uma, nada de marcar/desmarcar todos) e várias dúvidas 1×1

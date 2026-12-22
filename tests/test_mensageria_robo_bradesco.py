@@ -45,7 +45,7 @@ def dropbox(monkeypatch):
     def subir(conteudo, caminho):
         arquivos[caminho] = conteudo
         nome = caminho.rsplit("/", 1)[1][:-5]
-        tipo = json.loads(conteudo)["tipo"]
+        tipo = json.loads(conteudo).get("tipo")
         if tipo in respostas:
             arquivos[f"{PASTA}/resultados/{nome}.json"] = json.dumps(respostas[tipo]).encode()
 
@@ -92,6 +92,8 @@ def _rodar(cx, texto, anotado=None, **kw):
     ("Agendar SP 1482934787 boleto 23793.38128 60000.000003 CNPJ 12.345.678/0001-90 R$ 55.080,00",
      ("agendar", ["1482934787"])),
     ("status da obra de Russas está atrasado", (None, [])),     # conversa, não comando
+    ("desagendar 1493373894", ("desagendar", ["1493373894"])),
+    ("liberar 1493373894", ("liberar", ["1493373894"])),
     ("", (None, [])),
 ])
 def test_entender(texto, esperado):
@@ -317,3 +319,82 @@ def test_os_avisos_do_proprio_robo_no_grupo_nao_viram_comando(aviso_do_robo, dro
     _rodar(cx, aviso_do_robo)
     rb.soltar_lote(ROTA["grupo"])
     assert rb.eh_do_robo(aviso_do_robo) and cx.respostas == [] and chamado == []
+
+
+# ---------------------------------------------------------------------------
+# Desafio de imagens: o grupo responde, o sistema leva ao robô (20/12/2026)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("texto", ["1 4 7", "1,4,7", "147", "1 e 4", "12 16", "0", "outra", "Nenhuma", "verificar"])
+def test_resposta_do_desafio_reconhecida(texto):
+    assert rb._RESPOSTA_DESAFIO.match(texto)
+
+
+@pytest.mark.parametrize("texto", ["bom dia", "1493613471", "agendar 1 4", "status", "R$ 1,50 hoje"])
+def test_conversa_nao_vira_resposta_do_desafio(texto):
+    assert not rb._RESPOSTA_DESAFIO.match(texto)
+
+
+def test_resposta_vai_ao_robo_so_quando_ele_espera(dropbox, monkeypatch):
+    arquivos, _ = dropbox
+    monkeypatch.setattr(rb.time, "time", lambda: 1_000_000.0)
+    cx = _Grupo()
+    _rodar(cx, "1 4 7")                                     # o robô não está esperando: conversa
+    assert cx.respostas == [] and not [c for c in arquivos if "/captcha/resposta_" in c]
+
+    arquivos[f"{PASTA}/estado/captcha/pendente.json"] = json.dumps({"desde": 1_000_000.0 - 60}).encode()
+    _rodar(cx, "1 4 7")
+    enviadas = [c for c in arquivos if "/estado/captcha/resposta_" in c]
+    assert len(enviadas) == 1
+    corpo = json.loads(arquivos[enviadas[0]])
+    assert corpo["texto"] == "1 4 7" and corpo["quem"] == "Ana" and corpo["epoch"] == 1_000_000.0
+    assert cx.respostas == ["👆 Levei ao robô: *1 4 7*"]
+
+
+def test_pendente_velho_nao_leva_resposta(dropbox, monkeypatch):
+    arquivos, _ = dropbox
+    monkeypatch.setattr(rb.time, "time", lambda: 1_000_000.0)
+    arquivos[f"{PASTA}/estado/captcha/pendente.json"] = json.dumps({"desde": 1_000_000.0 - 3600}).encode()
+    cx = _Grupo()
+    _rodar(cx, "outra")
+    assert cx.respostas == [] and not [c for c in arquivos if "/captcha/resposta_" in c]
+
+
+def test_DESAGENDAR_pelo_grupo_responde_na_hora(dropbox, monkeypatch):
+    """20/12/2026, o dono: "poderia ter o comando desagendar pelo WhatsApp"."""
+    chamado = []
+
+    def desagendar(ids, quem, aba=None):
+        chamado.append((list(ids), quem))
+        return {"desagendadas": ["1111111111"],
+                "presas": [{"id": "222222", "motivos": ["está \"Agendado\" — foi ao banco"]}]}
+    monkeypatch.setattr(agendar_banco, "desagendar", desagendar)
+    cx = _Grupo()
+    _rodar(cx, "desagendar 1111111111 222222")
+    assert chamado == [(["1111111111", "222222"], "Ana (WhatsApp)")]
+    assert "Desagendei 1 SP(s): 1111111111" in cx.respostas[0]
+    assert "222222 — está \"Agendado\"" in cx.respostas[0]
+    assert not [k for k in dropbox if "/fila/" in k], "desagendar não vai ao robô"
+
+
+def test_DESAGENDAR_de_verificar_ensina_o_LIBERAR_e_o_LIBERAR_forca(dropbox, monkeypatch):
+    """20/12/2026, o dono: "nessa situação era pra conseguir reverter"."""
+    chamado = []
+
+    def desagendar(ids, quem, aba=None, forcar=False):
+        chamado.append((list(ids), forcar))
+        if forcar:
+            return {"desagendadas": list(ids), "presas": [],
+                    "robo": {"liberadas": list(ids), "erro": ""}}
+        return {"desagendadas": [], "conferir": list(ids),
+                "presas": [{"id": i, "motivos": ["foi agendada"]}
+                           for i in ids]}
+    monkeypatch.setattr(agendar_banco, "desagendar", desagendar)
+    cx = _Grupo()
+    _rodar(cx, "desagendar 1493373894")
+    assert "1493373894 — foi agendada" in cx.respostas[0]
+    assert "Para desfazer, mande: *liberar 1493373894*" in cx.respostas[0]
+    cx = _Grupo()
+    _rodar(cx, "liberar 1493373894")
+    assert chamado[-1] == (["1493373894"], True)
+    assert "Desagendei 1 SP(s): 1493373894" in cx.respostas[0]
+    assert "Soltei no robô" in cx.respostas[0]

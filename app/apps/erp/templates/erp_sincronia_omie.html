@@ -37,6 +37,7 @@ async function carregar(){
     }
     if (!ATUAL && D.configuradas.length) ATUAL = D.configuradas[0].id;
     desenhar();
+    carregarPendencias();
     if (ATUAL) { carregarDetalhe(); acompanhar(); }
   } catch(e){ aviso("mensagem", e.message, "erro"); }
 }
@@ -74,6 +75,7 @@ function desenhar(){
       <button class="btn" id="s-salvar">Salvar a conta</button>
       ${c.id ? `<span class="cartao-dica" style="margin-left:10px" id="s-ultima">Última rodada: ${c.ultima_rodada_em ? momentoBR(c.ultima_rodada_em) : "nenhuma"}</span>` : ""}
     </div>
+    <div class="cartao" id="s-pendencias"></div>
     ${c.id ? `<div class="cartao" id="s-obras"></div>
     <div class="cartao"><div class="cartao-cab"><h3>2 · Rodar</h3>
         <small>o ensaio mostra o que mudaria sem gravar nada</small></div>
@@ -177,7 +179,7 @@ async function acompanhar(){
       && t.resultado.pendentes) {
     els("s-resultado").innerHTML = resumoHtml(t.resultado, t.ensaio);
     MOSTRAR_RESULTADO_DE = null;
-    if (!t.ensaio) { carregarDetalhe(); if (els("s-ultima")) els("s-ultima").textContent = "Última rodada: agora mesmo"; }
+    if (!t.ensaio) { carregarDetalhe(); carregarPendencias(); if (els("s-ultima")) els("s-ultima").textContent = "Última rodada: agora mesmo"; }
   }
   if (andando) VIGIA = setTimeout(acompanhar, 2000);
 }
@@ -201,6 +203,8 @@ function resumoHtml(r, ensaio){
          ["juros","juros lançado(s)"]].map(([k,t]) => r.pipefy[k] ? `<li><b>${r.pipefy[k]}</b> ${t}</li>` : "").join("")}
       ${r.pipefy.juros ? `<li>somando ${moeda(+r.pipefy.juros_valor)} de juros</li>` : ""}
       </ul>${(r.pipefy.avisos||[]).length ? `<p style="margin-top:6px"><small>${r.pipefy.avisos.map(escapar).join("<br>")}</small></p>` : ""}` : ""}
+    ${r.conciliacao && (r.conciliacao.conciliados || r.conciliacao.com_juros) ? `<p style="margin-top:8px"><b>Conciliação depois da rodada:</b>
+      ${r.conciliacao.conciliados} lançamento(s) casados com o extrato${r.conciliacao.com_juros ? `, ${r.conciliacao.com_juros} com juros` : ""}.</p>` : ""}
     ${r.pipefy && r.pipefy.erro ? `<p style="margin-top:8px">O Pipefy não foi lido nesta rodada: ${escapar(r.pipefy.erro)}</p>` : ""}
     ${r.pendentes.length ? `<p style="margin-top:8px"><b>${r.pendentes.length} ficaram de fora</b> até a tradução abaixo:</p>
       <div style="max-height:220px;overflow:auto"><table><tbody>${r.pendentes.map(p =>
@@ -451,6 +455,69 @@ function desenharConferencia(c){
 // Cifrão seguido de duas chaves confunde o Jinja (ele lê como o começo de uma expressão dele): por isso a tabela fica fora do texto.
 const SITUACAO_DA_RODADA = {TERMINOU: "✅ terminou", DEU_ERRO: "❌ deu erro", RODANDO: "⏳ rodando",
   INTERROMPIDA: "⚠️ interrompida (o serviço reiniciou no meio)"};
+// ---------------------------------------------------------------------------
+// ⚑ AS PENDÊNCIAS (21/12/2026). O dono: "esses avisos tinham que ficar todos
+// registrados em algum canto pra eu saber que precisam ser tratados, né?
+// Inclusive dos anexos que não deram certo." Cada problema fica aqui até sair:
+// sozinho, quando a causa some, ou à mão, no "Resolvido".
+// ---------------------------------------------------------------------------
+const PEND_GRUPO = {
+  PENDENCIA: ["Não entraram no ERP", "falta tradução, conta ligada ou centro de custo — sai sozinho quando a causa for resolvida"],
+  ARQUIVO: ["Arquivos que não vieram", "anexo ou comprovante que o download recusou — sai sozinho quando vier numa rodada seguinte"],
+  AVISO: ["Avisos para conferir", "o que a rodada pediu para olhar — marque resolvido depois de conferir"]};
+let PEND_VER_RESOLVIDAS = false;
+
+async function carregarPendencias(){
+  try {
+    const d = await api("/erp/api/sincronia-omie/pendencias" + (PEND_VER_RESOLVIDAS ? "?resolvidas=1" : ""));
+    desenharPendencias(d);
+  } catch(e){ els("s-pendencias").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; }
+}
+
+function desenharPendencias(d){
+  const alvo = els("s-pendencias");
+  if (!d.disponivel) {
+    alvo.innerHTML = `<div class="cartao-cab"><h3>Pendências da sincronia</h3></div>
+      <div class="aviso alerta">A lista precisa da atualização do banco (157). Peça a um administrador para
+      apertar <b>Aplicar atualizações do banco</b> em Configurações.</div>`;
+    return;
+  }
+  const total = Object.values(d.contagem || {}).reduce((a, b) => a + b, 0);
+  const grupos = ["PENDENCIA", "ARQUIVO", "AVISO"].map(tipo => {
+    const itens = d.itens.filter(i => i.tipo === tipo);
+    if (!itens.length) return "";
+    const [titulo, dica] = PEND_GRUPO[tipo];
+    return `<details ${PEND_VER_RESOLVIDAS ? "" : "open"} style="margin-top:8px">
+      <summary><b>${titulo}</b> · ${PEND_VER_RESOLVIDAS ? itens.length : (d.contagem[tipo] || itens.length)}
+        <small style="color:var(--texto-suave)">— ${dica}</small></summary>
+      <table><thead><tr><th>SP / origem</th><th>O que é</th><th>Desde</th><th>Vezes</th>
+        <th>${PEND_VER_RESOLVIDAS ? "Saiu" : ""}</th></tr></thead><tbody>${itens.map(i => `<tr>
+        <td>${i.titulo_id ? `<a href="/erp/titulos?titulo=${i.titulo_id}" title="Abrir a ficha do título">${escapar(i.numero_sp || i.sp || "título")}</a>`
+              : escapar(i.sp || "—")}${i.conta ? `<br><small>${escapar(i.conta)}</small>` : ""}</td>
+        <td>${escapar(i.o_que)}</td>
+        <td><small>${momentoBR(i.primeira_vez)}${i.vezes > 1 ? `<br>última ${momentoBR(i.ultima_vez)}` : ""}</small></td>
+        <td>${i.vezes}</td>
+        <td>${PEND_VER_RESOLVIDAS
+          ? `<small>${i.resolvida_como === "A_MAO" ? "à mão" + (i.resolvida_por ? " · " + escapar(i.resolvida_por) : "") : "sozinha"}<br>${momentoBR(i.resolvida_em)}</small>`
+          : tipo === "PENDENCIA" ? "" : `<button class="btn secundario pequeno" data-resolver="${i.id}">Resolvido</button>`}</td>
+      </tr>`).join("")}</tbody></table></details>`;
+  }).join("");
+  alvo.innerHTML = `<div class="cartao-cab"><h3>Pendências da sincronia</h3>
+      <small>${PEND_VER_RESOLVIDAS ? "o que já saiu da lista (as 500 mais recentes)"
+        : total ? `${total} em aberto, de todas as contas e do Pipefy` : "nada em aberto"}</small></div>
+    <label style="font-size:.9em"><input type="checkbox" id="s-pend-resolvidas" ${PEND_VER_RESOLVIDAS ? "checked" : ""}>
+      ver as que já saíram</label>
+    ${grupos || `<div class="cartao-dica">${PEND_VER_RESOLVIDAS ? "Nenhuma ainda." : "Tudo o que as rodadas acusaram já foi resolvido."}</div>`}`;
+  els("s-pend-resolvidas").addEventListener("change", e => { PEND_VER_RESOLVIDAS = e.target.checked; carregarPendencias(); });
+  alvo.querySelectorAll("[data-resolver]").forEach(b => b.addEventListener("click", async () => {
+    try {
+      b.disabled = true;
+      await api(`/erp/api/sincronia-omie/pendencias/${b.dataset.resolver}/resolver`, {method: "POST"});
+      carregarPendencias();
+    } catch(e){ b.disabled = false; aviso("mensagem", e.message, "erro"); }
+  }));
+}
+
 function desenharRodadas(rs){
   els("s-rodadas").innerHTML = `<div class="cartao-cab"><h3>As últimas rodadas</h3></div>
     <table><tbody>${rs.map(r => `<tr><td>${momentoBR(r.inicio)}</td>

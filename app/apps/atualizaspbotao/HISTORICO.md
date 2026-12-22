@@ -3,6 +3,166 @@
 Memória desta área entre chats. Ler antes de mexer; atualizar antes de
 encerrar. O que o módulo faz está no `README.md`.
 
+## 21/12/2026 — O TRAVAMENTO QUE PAROU A EMPRESA, e a tranca sem prazo
+
+**O que o dono viu:** "sistema ficou lento", e mais cedo o serviço **precisou ser
+reiniciado**. Reiniciar era mesmo o único jeito rápido de soltar.
+
+**A corrente inteira, na ordem:**
+
+1. O Google respondeu **503 serviço indisponível** (quatro vezes no log de
+   10:27 a 10:40). Externo, sem conserto do nosso lado.
+2. Cada leitura de planilha **insiste 6 vezes**, esperando até 65 s entre elas
+   (`emissaonf/gspread_retry.py`). Com o Google fora, UMA leitura leva minutos.
+3. **Achar uma vaga livre custa 5 leituras** — `_reservar_slot` pergunta vaga por
+   vaga (`LINHAS_DADOS = [4, 10, 16, 22, 28]`). São 5 idas ao Google só para
+   descobrir onde escrever; com 503, são 5 × 6 tentativas.
+4. ⚠️ **E tudo isso com a tranca da fila na mão.** `_SLOT_LOCK` era pedido com
+   `with`, **sem prazo nenhum** — enquanto uma SP procurava vaga, nenhuma outra
+   podia tentar. Uma delas *"esperou 131,1 s na fila da planilha de cálculo"*.
+5. Cada SP esperando **segura uma LINHA DE ATENDIMENTO da web**. Seis esperando =
+   as seis linhas tomadas = conciliação, ERP, portal, tudo na fila.
+6. A pior chamada: **1.159,9 s (19 min 20 s)**, e ainda terminou em erro 500.
+   Nesse tempo aquela linha teria atendido umas 1.700 telas.
+
+### ⚑ O CONSERTO JÁ ESTAVA ESCRITO E DESLIGADO
+
+`LOCK_WAIT_S = 30` existia neste arquivo desde sempre e **nunca tinha sido
+ligado**. Alguém teve a ideia certa e não terminou. Agora a tranca é pedida com
+`acquire(timeout=LOCK_WAIT_S)`, ajustável por `ATUALIZASP_ESPERA_FILA_S`, e
+devolvida num `finally`.
+
+**O que o prazo faz e o que NÃO faz, dito sem rodeio:** ele **não** acelera quem
+segura a tranca — essa SP continua podendo demorar 19 minutos. Ele troca "as seis
+linhas mortas por 20 minutos" por "uma linha morta por 20 minutos", e as outras
+cinco voltam a atender, com recado claro para o Make em vez de silêncio.
+
+⚠️ **O prazo pode recusar SP legítima em lote grande.** Com o Google saudável,
+uma SP leva alguns segundos ali dentro; quatro ou cinco na fila já encostam nos
+30 s. Se começar a recusar demais, subir `ATUALIZASP_ESPERA_FILA_S` no Render —
+sem publicar nada. Foi escolhido 30 porque é o número que o autor original
+escreveu e o dono aprovou.
+
+### O que NÃO foi feito, e é a causa raiz
+
+**A SP continua segurando uma linha de atendimento da web do começo ao fim.** O
+certo é responder ao Make na hora e trabalhar por trás — aí planilha fora do ar
+nunca mais derruba o sistema. Não foi feito porque muda o combinado com o Make,
+e isso é decisão do dono.
+
+**Também não foi feito:** procurar a vaga com UMA leitura do bloco inteiro em vez
+de cinco. São 5× menos idas ao Google por SP — num lote de 30 SPs, 150 leituras
+viram 30. Relatado ao dono em 21/12; ele mandou fazer só os dois consertos de uma
+linha.
+
+⚑ **FEITO no mesmo dia, na rota 1 — ver a seção seguinte.** O dono viu a proposta
+e escolheu a rota do prazo.
+
+---
+
+## 21/12/2026 — ROTA 1: prazo no Google e UMA leitura no lugar de cinco
+
+**Continuação direta do travamento acima.** Foram apresentadas duas rotas ao
+dono; ele escolheu a **rota 1**, que não mexe em nada do combinado com o Make.
+A rota 2 (responder ao Make na hora e trabalhar por trás) **ficou de fora por
+escolha dele** — está descrita no fim desta seção, com o custo que a trava.
+
+### O que mudou, e por quê
+
+**1. Achar vaga custa 1 leitura, não 5.** `_reservar_slot` lia linha por linha
+(`row_values` × 5). Agora lê a faixa inteira (`A4:V28`) de uma vez e ignora as
+linhas de resultado que vêm no meio. **Efeito direto:** metade das idas ao
+Google desta etapa somem (eram 8 chamadas por SP: 5 de busca + gravar + ler +
+limpar; agora são 4). Num lote de 30 SPs, **150 leituras viram 30** — e a cota
+do Google é dividida com todas as outras áreas.
+
+⚠️ **Detalhe que quebraria em silêncio:** o Sheets **corta linhas e células
+vazias do fim** da faixa pedida. Faixa toda vazia volta como lista vazia. Ler
+"não voltou" como "ocupado" faria o botão recusar SP à toa — há teste para isso
+(`test_faixa_cortada_pelo_sheets_conta_como_vaga_livre`).
+
+**2. As re-tentativas do Google agora podem ter PRAZO.** Esta é a parte que
+ataca os 19 minutos. `emissaonf/gspread_retry.py` ganhou
+`with gspread_retry.prazo(60):` — dentro do contexto, quando a próxima espera
+não cabe no que sobra do prazo, a re-tentativa **não acontece** e o erro do
+Google sobe na hora. O botão embrulha nisso todo o trecho que fala com a
+planilha de cálculo (`ATUALIZASP_PRAZO_PLANILHA_S`, padrão 60 s).
+
+⚑ **O prazo é OPCIONAL e, por padrão, NÃO EXISTE.** Insistir seis vezes
+dormindo até 65 s é o comportamento CERTO para trabalho de fundo (emissão de
+nota, baixa de comprovante, ponto) — ali ninguém está esperando na tela.
+Errado é insistir assim **dentro de um pedido da web**. Nenhum outro app mudou
+de comportamento, e há teste guardando isso
+(`test_sem_prazo_o_comportamento_antigo_continua_igual`).
+
+⚠️ **Onde o prazo MORA, e por que não é numa variável do módulo:** o
+`gspread_retry.py` é alcançável por dois nomes no monorepo (`gspread_retry`,
+porque o emissaonf põe a pasta dele no `sys.path`, e
+`app.apps.emissaonf.gspread_retry`). Dois nomes = duas cópias do módulo = duas
+variáveis separadas, e quem pusesse o prazo numa cópia não seria ouvido pela
+outra — falha silenciosa. O prazo é guardado na **classe do gspread**, que é
+uma só. (Na subida de verdade só uma cópia é carregada; a proteção é para não
+depender disso.)
+
+**3. O BOTÃO INTEIRO ganhou teto, não só esta etapa.** Faltava metade do
+conserto: o prazo de 60 s cobre a planilha de cálculo, mas o boleto/DDA e a
+SPsBD também falam com o Google e também insistem seis vezes dormindo. Sem teto
+no botão inteiro, o travamento voltaria pelas outras etapas com os mesmos 19
+minutos. `executar()` agora roda debaixo de `ATUALIZASP_PRAZO_TOTAL_S`
+(180 s, generoso de propósito — só morde na catástrofe). Prazo dentro de prazo
+vale o mais apertado, então a etapa da planilha continua com os seus 60 s.
+
+⚠️ **O que esse teto custa:** se ele morder no meio da escrita da SPsBD, a SP
+fica pela metade. **Não é defeito novo** — a chamada de 1.159,9 s de 21/12
+terminou exatamente assim, em erro 500 com estado parcial. O que muda é que
+isso passa a acontecer em 3 minutos em vez de 19.
+
+**4. A vaga é sempre devolvida, e o motivo de verdade sempre aparece.** A
+limpeza da linha tem prazo próprio e menor (20 s), porque se o prazo principal
+estourou a linha ainda precisa ser liberada — senão some das vagas em silêncio.
+E a falha da limpeza é **engolida de propósito**, com registro em log de erro:
+ela não pode esconder o erro que realmente aconteceu.
+
+### O que isso custa, dito sem rodeio
+
+- **Uma SP que hoje, com muita paciência, acabaria dando certo em 3 ou 4
+  minutos passa a ser recusada em 1.** A pessoa aperta de novo. Com o Google
+  devolvendo erro, insistir raramente resolve — mas é uma troca, não ganho puro.
+- Se começar a recusar demais, os dois prazos sobem pelo Render sem publicar
+  nada: `ATUALIZASP_PRAZO_PLANILHA_S` e `ATUALIZASP_PRAZO_LIMPEZA_S`.
+- Pior caso medido no papel: a etapa da planilha cai de **~760 s para ~60 s** e
+  o botão inteiro de **1.159,9 s (o medido em 21/12) para ~180 s**. Esses
+  números **não foram medidos com o Google fora do ar de verdade** — só o
+  próximo 503 confirma. O que foi medido são os testes: cada conserto falha
+  quando é removido (prova feita um a um).
+
+### Achado de passagem, NÃO consertado
+
+**As cinco vagas da planilha não servem para nada hoje.** A tranca
+(`_SLOT_LOCK`) serializa o trecho inteiro, então só UMA SP usa a planilha por
+vez e ela sempre pega a linha 4. As cinco vagas são herança do Apps Script, que
+não tinha tranca. Não foi mexido: mexer ali é desenhar de novo a etapa, e com a
+leitura única o custo das cinco já virou zero.
+
+### A rota 2, que o dono NÃO escolheu, e o que a trava
+
+Responder ao Make na hora e trabalhar por trás — é a causa raiz de verdade. O
+impedimento descoberto lendo o código: **este módulo só CALCULA as etiquetas do
+Pipefy; quem as aplica é quem chamou a rota** (o Make, com a resposta). Se o
+botão responde "recebi" antes de terminar, não há o que o Make aplicar — então
+a rota 2 obriga **o sistema a passar a escrever no Pipefy sozinho**, um pedaço
+de trabalho que sai do Make e entra aqui. É um passo da aposentadoria do Make
+(`CLAUDE.md`), não um conserto de lentidão.
+
+### O mesmo defeito, maior, em outra área
+
+O **ProcessarNovaSP** tem a mesma forma e, no log de 21/12, segurou **quatro**
+das seis linhas (765 / 439 / 401 / 75 s) — o botão segurou uma. O prazo criado
+aqui serve lá sem mudança nenhuma: basta embrulhar o trecho. **Não foi feito** —
+é outra área, e o dono não pediu.
+
+---
+
 ## Pendente AGORA
 
 1. **Publicado em 13/11/2026** (desligamento do Log, botão e SP nova; medição por etapa; recusa de clique repetido).
@@ -10,7 +170,14 @@ encerrar. O que o módulo faz está no `README.md`.
    próximo botão lento: elas dizem a etapa que segura e se o clique se repetiu.
 3. **Saber o que o dono quer mudar no botão.** Já se sabe que o "do Render" é
    este mesmo módulo (ver "Como o botão é disparado"); falta o objetivo do
-   trabalho. Nada foi alterado no código.
+   trabalho.
+4. **Ver no Render, no próximo 503 do Google, se os prazos são bons.** As
+   linhas a procurar: `desistiu da planilha de cálculo depois de N s` (botão) e
+   `desistindo agora em vez de dormir` (camada do gspread). Recusa demais →
+   subir `ATUALIZASP_PRAZO_PLANILHA_S` ou `ATUALIZASP_PRAZO_TOTAL_S`; ainda
+   trava → baixar. Os três prazos mudam pelo Render, sem publicar nada.
+5. **Levar o prazo para o ProcessarNovaSP**, que segurou quatro linhas no mesmo
+   travamento. Outra área; depende do dono pedir.
 
 ## Como o botão é disparado (fonte: relato do dono, 24/09/2026)
 

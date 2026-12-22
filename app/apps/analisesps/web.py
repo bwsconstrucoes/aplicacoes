@@ -1165,7 +1165,8 @@ def exportar():
 # ---------------------------------------------------------------------------
 # Alteração — só o Operador
 # ---------------------------------------------------------------------------
-def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str):
+def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str,
+                      perfil: str | None = None, quem: str | None = None):
     """O caminho de TODA alteração — e é o que garante que nada se perca:
 
       1. grava no banco na hora — quem está na tela vê o efeito já;
@@ -1182,8 +1183,10 @@ def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str):
     from .db import conexao
 
     from .db import tem_coluna
-    perfil = auth.perfil_atual() or "?"
-    quem = auth.nome_atual()
+    # `perfil`/`quem` de fora: o "desagendar" pelo grupo do WhatsApp (20/12/2026), que
+    # não tem sessão de tela. Sem eles, quem está logado.
+    perfil = perfil or auth.perfil_atual() or "?"
+    quem = quem if quem is not None else auth.nome_atual()
     com_pessoa = tem_coluna("log_alteracoes", "pessoa")
     with conexao() as conn:
         marcadores = ",".join(["?"] * len(ids))
@@ -1959,6 +1962,49 @@ def limpar_repetidas():
         logger.exception("Análise de SPs: falhou limpar linhas repetidas")
         aviso = f"Nada foi apagado — erro: {e}"
     return redirect(url_for("analisesps.tela_repetidas", aviso=aviso))
+
+
+@bp.route("/configuracoes/fila-validacao")
+@exige_consulta
+def tela_fila_validacao():
+    """FILA DE VALIDAÇÃO (21/12/2026) — as SPs validadas pelo Make que esperam o
+    "Sim" na coluna AH da SPsBD. A fila é do ValidaSP (`validasp/fila.py`);
+    aqui só se mostra e se limpa. O dono: *"vou poder visualizar elas? numa
+    tela, numa lista?"*"""
+    from app.apps.validasp import fila
+    dados, erro = None, ""
+    try:
+        if fila.banco_disponivel():
+            dados = fila.listar()
+        else:
+            erro = ("a fila ainda não está no banco — falta aplicar a atualização 084 "
+                    "no ERP (Configurações › Aplicar atualizações do banco)")
+    except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+        logger.exception("Análise de SPs: falhou ler a fila de validação")
+        erro = str(e)[:300]
+    return render_template(
+        "analisesps_fila_validacao.html", aba="configuracoes", dados=dados, erro=erro,
+        aviso=request.args.get("aviso") or None,
+        pode_operar=auth.pode_operar(), nome=auth.nome_atual(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""))
+
+
+@bp.route("/configuracoes/fila-validacao/limpar", methods=["POST"])
+@exige_operador
+def limpar_fila_validacao():
+    """Apaga da fila as terminadas; com `tudo`, também as que ainda esperam."""
+    from app.apps.validasp import fila
+    tudo = request.form.get("o_que") == "tudo"
+    try:
+        r = fila.limpar(incluir_pendentes=tudo)
+        logger.warning("Análise de SPs: %s limpou a fila de validação (tudo=%s)",
+                       auth.nome_atual() or "sem nome", tudo)
+        aviso = (f"Fila limpa: {r['feitas']} gravada(s) e {r['desistidas']} desistida(s)"
+                 + (f", e {r['pendentes'] + r['disco']} que ainda esperavam." if tudo else "."))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Análise de SPs: falhou limpar a fila de validação")
+        aviso = f"Nada foi apagado — erro: {e}"
+    return redirect(url_for("analisesps.tela_fila_validacao", aviso=aviso))
 
 
 @bp.route("/configuracoes")

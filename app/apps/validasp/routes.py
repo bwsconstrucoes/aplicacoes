@@ -37,6 +37,20 @@ def rota_fila():
         return jsonify({'ok': False, 'erro': str(e)[:300]}), 500
 
 
+@bp.route('/fila/limpar', methods=['POST'])
+def rota_fila_limpar():
+    """Esvazia a fila. Só o que já terminou, a menos que venha
+    `incluir_pendentes: true` — aí apaga também o que ainda esperava o "Sim"."""
+    if not _secret_ok():
+        return jsonify({'ok': False, 'erro': 'Secret inválido.'}), 401
+    payload = request.get_json(silent=True) or {}
+    try:
+        return jsonify(fila.limpar(incluir_pendentes=payload.get('incluir_pendentes') is True)), 200
+    except Exception as e:
+        logger.exception('ValidaSP: erro ao limpar a fila')
+        return jsonify({'ok': False, 'erro': str(e)[:300]}), 500
+
+
 @bp.route('/fila/processar', methods=['POST'])
 def rota_fila_processar():
     """Anda com a fila agora, sem esperar o vigia (que roda de 30 em 30 s)."""
