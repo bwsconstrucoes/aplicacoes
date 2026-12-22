@@ -78,8 +78,10 @@ def registrar_rodada(s: Session, conta_id: int, r: dict[str, Any]) -> None:
     for p in r.get("pendentes") or []:
         chave = f"P|{conta_id}|{p.get('chave') or _hash(str(p.get('sp')) + str(p.get('falta')))}"
         vistas.append(chave)
-        anotar(s, tipo="PENDENCIA", chave=chave, conta_id=conta_id, sp=p.get("sp"),
-               o_que=str(p.get("falta") or ""))
+        o_que = str(p.get("falta") or "")
+        if p.get("detalhe"):
+            o_que += f" — no OMIE: {p['detalhe']}"
+        anotar(s, tipo="PENDENCIA", chave=chave, conta_id=conta_id, sp=p.get("sp"), o_que=o_que)
     de_arquivo = set(r.get("_avisos_arquivo") or [])
     for a in r.get("avisos") or []:
         if a in de_arquivo:
@@ -133,6 +135,33 @@ def com_seguranca(func, *args, **kwargs) -> None:
         logger.warning("Pendências da sincronia: não gravei (%s)", e)
 
 
+def acoes(chave: str, o_que: str) -> list[dict[str, Any]]:
+    """O que se pode fazer NA PRÓPRIA LISTA para a pendência sair (22/12/2026 —
+    o dono: "tem como preparar essa tela pra lançar a partir dela? (…)
+    complementar o que falta pra lançar o registro e lançar ele a partir daí").
+    Cada ação é a mesma que a tela já tinha em outro quadro ("Sem centro de
+    custo", "A tradução"): aqui só fica ao lado do problema."""
+    import re
+    partes = (chave or "").split("|", 2)
+    if partes[0] != "P" or len(partes) < 3:
+        return []
+    alvo = partes[2]
+    if re.fullmatch(r"T\d+", alvo):
+        alvo = alvo[1:]                       # o título: a chave é o código do OMIE
+    causa = (o_que or "").split(" — no OMIE:", 1)[0]
+    saida: list[dict[str, Any]] = []
+    if "sem centro de custo" in causa:
+        saida.append({"tipo": "CENTRO", "chave": alvo})
+    for cod in re.findall(r"categoria ([^\s;]+)", causa):
+        if cod != "(vazia)":
+            saida.append({"tipo": "CATEGORIA", "codigo": cod})
+    for grupo in re.findall(r"departamento ([^;]+)", causa):
+        for cod in grupo.split(","):
+            if cod.strip():
+                saida.append({"tipo": "DEPARTAMENTO", "codigo": cod.strip()})
+    return saida
+
+
 def listar(s: Session, *, abertas: bool = True, limite: int = 500) -> dict[str, Any]:
     if not disponivel(s):
         return {"disponivel": False, "itens": [], "contagem": {}}
@@ -150,9 +179,12 @@ def listar(s: Session, *, abertas: bool = True, limite: int = 500) -> dict[str, 
          LIMIT :n"""), {"n": limite}).mappings().all()
     contagem = {k: v for k, v in s.execute(text(
         "SELECT tipo, count(*) FROM sincronia_pendencias WHERE resolvida_em IS NULL GROUP BY tipo")).all()}
+    chaves = dict(s.execute(text("SELECT id, chave FROM sincronia_pendencias WHERE id = ANY(:i)"),
+                            {"i": [l["id"] for l in linhas]}).all()) if linhas else {}
     return {"disponivel": True, "contagem": contagem,
             "itens": [{**dict(l), **{k: l[k].isoformat() if l[k] else None
-                                     for k in ("primeira_vez", "ultima_vez", "resolvida_em")}}
+                                     for k in ("primeira_vez", "ultima_vez", "resolvida_em")},
+                       "acoes": acoes(chaves.get(l["id"], ""), l["o_que"]) if abertas else []}
                       for l in linhas]}
 
 

@@ -128,7 +128,9 @@ CAMPOS_ANEXO = {
     "comprovante_5_pagamento": "COMPROVANTE",
     "comprovante_6_pagamento": "COMPROVANTE",
 }
-MAX_ANEXO_BYTES = 20 * 1024 * 1024
+# 22/12/2026: 20 → 25 MB, o mesmo teto de quem guarda (`armazenamento.salvar`),
+# que comprime o PDF depois. Entre 20 e 25 MB o arquivo era recusado à toa.
+MAX_ANEXO_BYTES = 25 * 1024 * 1024
 
 
 def extrair_urls_anexo(valor: Any) -> list[str]:
@@ -252,11 +254,15 @@ def baixar_url(url: str) -> bytes:
             url += ("&" if "?" in url else "?") + "dl=1"
     resp = requests.get(url, timeout=60, stream=True)
     resp.raise_for_status()
-    conteudo = b""
+    # bytearray, não bytes: somar bytes copia o arquivo inteiro a cada pedaço
+    # de 64 KB — num PDF de 20 MB eram ~3 GB de cópia só para juntar os pedaços.
+    buf = bytearray()
     for pedaco in resp.iter_content(64 * 1024):
-        conteudo += pedaco
-        if len(conteudo) > MAX_ANEXO_BYTES:
+        buf += pedaco
+        if len(buf) > MAX_ANEXO_BYTES:
             raise ValueError(f"arquivo acima de {MAX_ANEXO_BYTES // (1024*1024)} MB")
+    conteudo = bytes(buf)
+    del buf
     # Link vencido ou privado do Dropbox/Drive devolve a PÁGINA de login, não o
     # arquivo. Guardar essa página como "nota fiscal" seria o pior desfecho.
     if conteudo[:512].lstrip()[:1] == b"<" and ("dropbox" in url or "google" in url):

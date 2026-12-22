@@ -37,6 +37,34 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 22/12/2026 — COMPLETAR PELA LISTA, E OS ARQUIVOS QUE "NÃO VINHAM" — no ramo, sem migração
+
+**Ele, olhando a lista publicada (24 "não entraram", 355 arquivos):** *"tem como preparar essa tela
+pra lançar a partir dela? (…) complementar o que falta pra lançar o registro e lançar ele a partir
+daí"*.
+
+- **Completar e lançar, na própria lista:** cada "não entrou" ganha, ao lado, o que falta — a obra
+  (sem centro de custo), a conta da categoria, a obra do departamento — e o botão "Completar e
+  lançar". Grava pelo MESMO caminho dos quadros "Sem centro de custo" e "A tradução" (nada novo por
+  baixo); entra na rodada seguinte (botão "Sincronizar agora" ali mesmo). Tradução de categoria ou
+  departamento vale para todos os títulos dela, como no quadro 3. Conta não ligada continua no quadro 3.
+- **O que o OMIE diz do movimento** passa a aparecer no texto: entrada/saída, categoria, cliente,
+  observação. Ele achava que vinha "do banco" — vem do OMIE, que não tem o departamento.
+- **Arquivos — causa achada:** o complemento lia os 500 cards de uma vez e baixava depois, um por
+  um; o link do Pipefy é assinado e VENCE — os últimos da fila chegavam vencidos ("401
+  Unauthorized", provavelmente também os "416"). Piorou quando subiu de 100 para 500 (21/12). Agora:
+  lê 25, baixa os arquivos desses 25, lê os próximos. Mesmo número de chamadas.
+- **E na busca da sincronia:** a base do Análise guarda o link do Pipefy assinado no dia em que a SP
+  passou por lá (vencido semanas depois). Quando o card traz o mesmo arquivo, vale o link novo do card.
+- **Teto do download 20 → 25 MB**, o mesmo de quem guarda (que comprime o PDF depois). E o download
+  juntava os pedaços copiando o arquivo inteiro a cada 64 KB (~3 GB de cópia num PDF de 20 MB):
+  agora não.
+- As pendências de arquivo antigas saem SOZINHAS quando a rodada seguinte baixar o arquivo (mesma
+  chave, sem a assinatura). O que continuar depois disso é defeito do arquivo na origem.
+
+Não feito, para ele decidir: arquivo acima de 25 MB (comprimir antes de guardar exige carregar o
+PDF inteiro na memória do serviço — risco de derrubar o monorepo com um arquivo de 80 MB).
+
 ### 21/12/2026 — A LISTA FIXA DE PENDÊNCIAS DA SINCRONIA — no ramo, migração 157
 
 **Ele, depois de ler o relatório de uma rodada:** *"esses avisos tinham que ficar todos
