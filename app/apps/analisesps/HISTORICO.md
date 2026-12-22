@@ -12593,6 +12593,16 @@ e multa, ou com desconto). Antes, todo pagamento atrasado caía em "valor difere
 - **Publicado em 20/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
   falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
 
+#### 22/12/2026 — "Atualizar Pix" também para a coluna Y com só "Chave Pix:"
+
+O dono: *"quero adicionar outra condição, quando a coluna Y tiver somente a informação
+'Chave Pix:'"*. `pagamentos.chave_a_atualizar` (a regra única da etiqueta, da ficha, da
+trava do Agendar e do Agendar Banco) passa a valer também para Pix/BeeVale cuja Y é SÓ o
+rótulo (sem caixa, com ou sem os dois-pontos). Y vazia ou com outro texto sem chave
+continuam de fora — foi pedido o rótulo sozinho. Efeito: essas SPs ganham a etiqueta e
+ficam com o Agendar bloqueado (antes só apareciam no alerta laranja de cadastro
+incompleto). Textos da trava trocados de "chave 'Atualizar Chave'" para "sem chave Pix".
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é

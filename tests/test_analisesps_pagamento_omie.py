@@ -92,6 +92,19 @@ def test_CHAVE_PIX_A_ATUALIZAR_e_reconhecida():
     assert not chave_a_atualizar("BeeVale", "")
 
 
+
+def test_SO_O_ROTULO_Chave_Pix_tambem_e_Atualizar_Pix():
+    """22/12/2026, o dono: *"quando a coluna Y tiver somente a informação
+    'Chave Pix:'"*. Só o rótulo, sem chave nenhuma depois."""
+    from app.apps.analisesps.pagamentos import chave_a_atualizar
+    assert chave_a_atualizar("Pix", "Chave Pix:")
+    assert chave_a_atualizar("BeeVale", "  chave pix:  ")
+    assert chave_a_atualizar("Pix", "CHAVE PIX")
+    assert not chave_a_atualizar("Boleto", "Chave Pix:"), "boleto não tem chave Pix"
+    assert not chave_a_atualizar("Pix", "Chave Pix: 11999998888")
+    assert not chave_a_atualizar("Pix", ""), "Y vazia não é o rótulo sozinho"
+
+
 def test_SEM_NF_destaca_menos_BeeVale_rescisao_ferias_e_salarios():
     """09/10/2026: *"tudo que não tiver número de nota (…) um destaque. Se for
     BeeVale, não precisa (…) rescisão, férias, salários e ordenados não."*"""

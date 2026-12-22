@@ -102,7 +102,7 @@
                    data-conta="{{ l.conta or '' }}">
             {% if not tem_coluna_id %}{{ marca_lote(l.no_lote, true) }}
               {% if l|precisa_validar %}<span class="selo validar" title="Não validada: o Agendar está bloqueado.">Validar</span>{% endif %}
-              {% if l|atualizar_pix %}<span class="selo pix-atualizar" title="Chave Pix 'Atualizar Chave': o Agendar está bloqueado.">Pix</span>{% endif %}{% endif %}
+              {% if l|atualizar_pix %}<span class="selo pix-atualizar" title="Sem chave Pix de verdade ('Atualizar Chave' ou só 'Chave Pix:'): o Agendar está bloqueado.">Pix</span>{% endif %}{% endif %}
           </td>
 
           {% for c in colunas %}
@@ -120,7 +120,7 @@
                      title="Esta SP não está validada (Validação ≠ Sim): valide antes de agendar. O Agendar está bloqueado.">Validar</span>{% endif %}
                 {# 09/10/2026: chave Pix "Atualizar Chave" — não agenda. #}
                 {% if l|atualizar_pix %}<span class="selo pix-atualizar"
-                     title="A chave Pix desta SP é 'Atualizar Chave': trate a chave antes de agendar. O Agendar está bloqueado.">Atualizar Pix</span>{% endif %}
+                     title="Sem chave Pix de verdade ('Atualizar Chave' ou só 'Chave Pix:'): trate a chave antes de agendar. O Agendar está bloqueado.">Atualizar Pix</span>{% endif %}
                 {# 09/10/2026: sem número de nota — fora BeeVale, rescisão,
                    férias e salários (`pagamentos.falta_nota`). #}
                 {# 09/10/2026: veio incompleta do sistema de compras (sem obra). #}

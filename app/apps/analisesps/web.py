@@ -1329,11 +1329,11 @@ def alterar():
                 return (f"{len(lista)} {rotulo} (" + ", ".join(lista[:10])
                         + ("…" if len(lista) > 10 else "") + ")")
             partes = ([trecho(sem_validar, "sem validação — \"Validar\"")] if sem_validar else []) \
-                + ([trecho(pix, "com a chave Pix \"Atualizar Chave\"")] if pix else []) \
+                + ([trecho(pix, "sem chave Pix — \"Atualizar Pix\"")] if pix else []) \
                 + ([trecho(sem_obra, "sem obra — \"Atualizar SP\"")] if sem_obra else [])
             motivos: dict = {}
             for lista, rotulo in ((sem_validar, "não validada"),
-                                  (pix, "chave Pix \"Atualizar Chave\""),
+                                  (pix, "sem chave Pix (Atualizar Pix)"),
                                   (sem_obra, "sem obra (Atualizar SP)")):
                 for sp_id in lista:
                     motivos.setdefault(sp_id, []).append(rotulo)

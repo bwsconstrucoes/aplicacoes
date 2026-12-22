@@ -213,6 +213,10 @@ def precisa_atualizar(forma: str, y: str, centro_custo: str) -> bool:
     return bool(falta_chave or sem_cc)
 
 
+# A coluna Y com SÓ o rótulo "Chave Pix:" (sem caixa, com ou sem os dois-pontos).
+_SO_O_ROTULO = re.compile(r"^\s*chave\s*pix\s*:?\s*$", re.IGNORECASE)
+
+
 def chave_a_atualizar(forma, info_pgt) -> bool:
     """A SP é BeeVale/Pix e a "chave" na coluna Y é o aviso "Atualizar Chave"?
 
@@ -224,8 +228,13 @@ def chave_a_atualizar(forma, info_pgt) -> bool:
     """
     import unicodedata
     info = classificar(forma, info_pgt)
-    if info["tipo"] != "pix" or not info["chave"]:
+    if info["tipo"] != "pix":
         return False
+    # 22/12/2026, o dono: *"quero adicionar outra condição, quando a coluna Y
+    # tiver somente a informação 'Chave Pix:'"* — o rótulo sem chave nenhuma.
+    # Só o rótulo: Y vazia, ou com outro texto sem chave, continua de fora.
+    if not info["chave"]:
+        return bool(_SO_O_ROTULO.match(str(info_pgt or "")))
     cru = unicodedata.normalize("NFKD", str(info["chave"]))
     limpo = "".join(c for c in cru if not unicodedata.combining(c)).upper()
     return "ATUALIZAR" in limpo

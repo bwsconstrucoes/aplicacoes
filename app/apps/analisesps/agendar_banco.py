@@ -146,7 +146,7 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
     if atualizar_sp(sp.get("centro_custo"), sp.get("status_pgt")):
         motivos.append("sem obra (Atualizar SP)")
     if chave_a_atualizar(sp.get("forma_pagamento"), info):
-        motivos.append("chave Pix \"Atualizar Chave\"")
+        motivos.append("sem chave Pix (Atualizar Pix)")
     # As do filtro da aba SPsAgendar (o que o robô antigo lê).
     if status != "pagar":
         motivos.append(f"Status Pgt é \"{sp.get('status_pgt') or 'vazio'}\", não \"Pagar\"")
