@@ -12639,6 +12639,8 @@ Pago ou de Cancelado, e coluna J igual a 'Pix' ou 'BeeVale'"*): também é "Atua
 Pix". `chave_a_atualizar` ganhou o Status Pgt (coluna O); "Pago Parcial" ainda deve e
 fica com a etiqueta. A forma (J) é lida por CONTER "pix"/"beevale", como em toda a
 regra desde 09/10 — se ele quiser igualdade exata, troca-se em `classificar`.
+**Publicado em 22/12/2026** (sem migração); suíte só com as falhas de biblioteca desta
+máquina, iguais na `main`.
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
