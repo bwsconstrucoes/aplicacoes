@@ -12760,6 +12760,9 @@ inventados, datas relativas):
 - decisões de gente sobrevivem;
 - as telas abrem.
 
+**Publicado em 22/12/2026, com a migração 060.** Suíte com banco em UTF-8 e idioma: só as
+falhas de biblioteca desta máquina, iguais na `main`.
+
 **Pendente AGORA:**
 1. Apertar "Aplicar atualizações do banco" no Análise de SPs (migração 060).
 2. Abrir Conciliação › Auditoria: as 8 contas são ligadas sozinhas pelo nome.
