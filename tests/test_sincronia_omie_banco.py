@@ -1108,6 +1108,25 @@ def test_anexo_e_comprovante_vem_da_base_do_analise_e_de_qualquer_campo_de_anexo
     assert len(pedidas) == n
 
 
+def test_link_vencido_da_base_do_analise_cede_ao_link_novo_do_card(cenario, monkeypatch):
+    """22/12/2026 — a base do Análise guarda o link do Pipefy assinado no dia em
+    que a SP passou por lá; semanas depois ele vence ("401"). O card, lido
+    agora, tem o MESMO arquivo com assinatura nova: baixa por esse, uma vez."""
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    velho = "https://app.pipefy.com/storage/v1/signed/uploads/abc/nota.pdf?expires=1&signature=velha"
+    novo = "https://app.pipefy.com/storage/v1/signed/uploads/abc/nota.pdf?expires=9&signature=nova"
+    _base_do_analise(s, [("12345", velho, "")])
+    card = {"id": "12345", "fields": [
+        {"field": {"id": "nota_fiscal", "label": "Nota fiscal", "type": "attachment"},
+         "value": f'["{novo}"]'}]}
+    pedidas = _dublar(monkeypatch, [card])
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
+    assert [u for u in pedidas if "nota.pdf" in u] == [novo], pedidas
+    assert r["anexos_falhas"] == 0
+
+
 def test_sem_pipefy_a_base_do_analise_ainda_traz_e_a_sp_fica_na_fila(cenario, monkeypatch):
     s = cenario["s"]
     so.sincronizar(s, cenario["id"], cenario["quem"])

@@ -4692,6 +4692,16 @@ def api_sincronia_omie_pendencias():
         return jsonify({"ok": True, **ps.listar(s, abertas=request.args.get("resolvidas") != "1")})
 
 
+@bp.route("/erp/api/sincronia-omie/pendencias/<int:pendencia_id>/omie")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_pendencia_omie(pendencia_id: int):
+    """Tudo o que a cópia do OMIE tem sobre o lançamento da pendência (só lê)."""
+    from app.apps.erp.core.titulos import pendencias_sincronia as ps
+    with get_session() as s:
+        return jsonify({"ok": True, **ps.do_omie(s, pendencia_id)})
+
+
 @bp.route("/erp/api/sincronia-omie/pendencias/<int:pendencia_id>/resolver", methods=["POST"])
 @login_obrigatorio
 @permissao("importar")

@@ -119,3 +119,29 @@ def test_sem_token_ou_com_o_pipefy_fora_nada_fica_marcado_como_lido(c, monkeypat
     assert r["avisos"] and r["lidos"] == 0
     assert not s.execute(text("SELECT 1 FROM pipefy_complemento WHERE titulo_id = :t"),
                          {"t": t.id}).first(), "o título continua na fila"
+
+
+def test_le_25_cards_baixa_os_arquivos_deles_e_so_entao_le_os_proximos(c, monkeypatch):
+    """22/12/2026 — o link do Pipefy vence: lendo os 500 cards de uma vez e
+    baixando depois, os últimos chegavam vencidos ("401", "416")."""
+    s = c["s"]
+    ids = []
+    for i in range(30):
+        t, _ = c["titulo"](f"PL{i:03d}", "10.00", ref=f"77{i:05d}")
+        ids.append(t.id)
+    s.commit()
+    linha_do_tempo = []
+
+    def buscar(lote):
+        linha_do_tempo.append(("ler", len(lote)))
+        return [_card(x) for x in lote]
+    monkeypatch.setenv("PIPEFY_API_TOKEN", "token-de-teste")
+    monkeypatch.setattr(pipefy_cards, "buscar_cards", buscar)
+    monkeypatch.setattr(pipefy_cards, "baixar_url",
+                        lambda u: linha_do_tempo.append(("baixar", 1)) or _pdf(u))
+    r = cp.completar(s, c["eu"], titulo_ids=ids)
+    assert r["lidos"] == 30, r
+    leituras = [i for i, x in enumerate(linha_do_tempo) if x[0] == "ler"]
+    assert [linha_do_tempo[i][1] for i in leituras] == [25, 5]
+    # entre a 1ª e a 2ª leitura, os arquivos do 1º lote já foram baixados
+    assert any(x[0] == "baixar" for x in linha_do_tempo[leituras[0]:leituras[1]])

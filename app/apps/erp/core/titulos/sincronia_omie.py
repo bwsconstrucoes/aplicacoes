@@ -1476,17 +1476,24 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
         vistos.add(chave)
         transf = str(m["transferencia"] or "").upper() == "S"
         cat_id = dp["CATEGORIA"].get(str(m["ccodcateg"] or ""))
+        # ⚑ 22/12/2026 — o que o OMIE diz deste movimento, para a lista de
+        # pendências mostrar e quem for completar saber do que se trata
+        detalhe = " · ".join(x for x in (
+            "entrada" if str(m["cnatureza"] or "").upper() == "R" else "saída",
+            f"{m['ccodcateg'] or ''} {m['categoria_omie'] or ''}".strip(),
+            str(m["razao_social"] or "").strip(),
+            str(bruto.get("cObs") or bruto.get("cObservacao") or "").strip()[:200]) if x)
         if not cat_id and not transf:
             r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
                                    "falta": f"categoria {m['ccodcateg'] or '(vazia)'}",
-                                   "chave": chave})
+                                   "chave": chave, "detalhe": detalhe})
             continue
         natureza = str(m["cnatureza"] or "P").upper()
         tipo = _tipo_do_movimento(s, cat_id, transf, natureza)
         obra_id, falta_obra = _obra_do_movimento(s, cfg, dp, chave, tipo, m.get("bruto"))
         if falta_obra:
             r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
-                                   "falta": falta_obra, "chave": chave})
+                                   "falta": falta_obra, "chave": chave, "detalhe": detalhe})
             continue
         desejo = {"dia": str(dia), "valor": str(valor), "cat": cat_id, "nat": natureza,
                   "transf": transf, "obs": bruto.get("cObs") or bruto.get("cObservacao") or "",
@@ -1660,14 +1667,23 @@ def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=Non
             andamento(k, len(por_card), f"Anexos: SP {k} de {len(por_card)}")
             try:
                 r["anexos_cards"] += 1
-                itens: list[tuple[str, str, str]] = []
+                # ⚑ 22/12/2026 — o MESMO arquivo, com o link que o card
+                # acabou de assinar. A base do Análise guarda o link do Pipefy
+                # assinado no dia em que a SP passou por lá; semanas depois a
+                # assinatura venceu (401) e o arquivo "não vinha" — embora o
+                # card, lido agora, tivesse o link novo. O arquivo é o mesmo
+                # (mesmo caminho, sem a assinatura): vale o link fresco.
+                from app.apps.erp.core.titulos.complemento_pipefy import chave_do_arquivo
+                do_card = pipefy_cards.anexos_do_card(achados.get(card) or {})
+                fresco = {chave_do_arquivo(u): u for _, _, u in do_card}
                 links = do_analise.get(card) or {}
-                itens += [("anexo do Análise", "OUTRO", u) for u in links.get("anexos", [])]
-                itens += [("comprovante do Análise", "COMPROVANTE", u)
+                itens: list[tuple[str, str, str]] = []
+                itens += [("anexo do Análise", "OUTRO", fresco.get(chave_do_arquivo(u), u))
+                          for u in links.get("anexos", [])]
+                itens += [("comprovante do Análise", "COMPROVANTE", fresco.get(chave_do_arquivo(u), u))
                           for u in links.get("comprovantes", [])]
-                vistos = {u for _, _, u in itens}
-                itens += [x for x in pipefy_cards.anexos_do_card(achados.get(card) or {})
-                          if x[2] not in vistos]
+                vistos = {chave_do_arquivo(u) for _, _, u in itens}
+                itens += [x for x in do_card if chave_do_arquivo(x[2]) not in vistos]
                 for chave, titulo_id in titulos:
                     with s.begin_nested():
                         trazidos = pipefy_cards.guardar_anexos(s, itens, titulo_id, usuario,
