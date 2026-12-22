@@ -33,6 +33,39 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — o que a tela de Saúde mostrou, e o que ela NÃO mostra
+
+Do relatório exportado de 21/12 às 16:48 (7 dias). **Nada disto foi
+consertado** — fica anotado porque o número já está levantado e some quando o
+chat acabar.
+
+**Dois itens são desta área:**
+
+1. **Baixar anexo: 1 s por clique × 435 cliques = 453 s em sete dias.** Barato
+   por vez, caro no total. É documento vindo do Drive. Não foi investigado se
+   a ida ao Drive se repete por documento ou se dá para guardar.
+
+2. ⚠️ **A medição de Saúde só enxerga o ERP, e isso não está escrito na
+   tela.** O registro acontece apenas nas rotas do ERP — ponto, chatbot,
+   encurtador, processarnovasp e os outros aplicativos só aparecem quando
+   passam pelo ERP. **Quem ler o relatório como "o sistema inteiro" vai tirar
+   conclusão errada**, e o travamento de 21/12 é a prova: a rota que segurou
+   as seis linhas da web (`processarnovasp`) **não aparece em lugar nenhum do
+   relatório**. Fazer a medição valer para o monorepo inteiro é obra pequena
+   (é onde o registro é chamado), mas não foi pedida.
+
+**O resto foi relatado ao dono por área** (Mensageria, Análise de SPs, Ponto,
+Pessoal e DP), com os números, e não foi mexido. Os maiores: as consultas do
+Análise de SPs somam mais de 1.200 s em sete dias, com uma devolvendo 71
+milhões de linhas; o reconhecimento de rosto do ponto tem média de 73 s e pior
+caso de 208 s.
+
+⚑ **E uma decisão que é dele, não de chat nenhum:** quatro aplicativos em
+produção **não têm linha na tabela de áreas do `CLAUDE.md`** e portanto não têm
+chat dono — `processarnovasp` (a causa do travamento de hoje), `encurtador`,
+`pdf_processor` e `email_financeiro`. Achado nesses quatro fica órfão.
+
+
 ### 16/12/2026 — corrigir a legenda da foto depois de o dia fechar
 
 Pedido dele: *"preciso poder editar as descrições das fotos inseridas no
@@ -728,6 +761,38 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 ---
 
 ## Decisões desta área
+
+### 21/12/2026 — A tela de saúde mostrava O DOBRO da memória, e um teste verde segurava o defeito
+
+**Como apareceu:** o dono mandou o relatório de saúde das 16h48. Ele dizia
+*"memória 686,7 MB de 2.048 MB do plano (33,5%) · pico 1.801,2 MB"* — ou seja,
+pico de 88% do plano, num sistema cujo pior incidente foi um estouro de memória.
+
+**Era mentira, e pela metade:** o teto estava escrito **fixo** como 2048 MB, e a
+instância do Render **tem 4 GB desde 15/10/2026**. Os números de verdade são
+**17% agora e pico de 44%**. O aviso automático de memória, que dispara em 80%,
+estava disparando aos 40% reais.
+
+**O conserto:** o teto virou `ERP_MEMORIA_TETO_MB` (padrão 4096). Mudança de
+plano agora se acerta no Render, sem publicar nada.
+
+⚠️ **E a parte que interessa mais que o conserto: por que durou dois meses.**
+O defeito estava escrito no `CONTEXTO.md` §9 desde outubro, com o que fazer —
+e **havia um teste VERDE afirmando o número errado**: `assert m["teto_mb"] ==
+2048`. Enquanto ele passava, o defeito tinha carimbo de aprovado.
+
+⚑ **Teste que repete a constante do código não protege nada — ele CONGELA o
+defeito.** O de agora trava a relação com o mundo: exige que o teto seja pelo
+menos o plano de verdade, e o texto dele diz o que fazer se o plano mudar. É a
+mesma família do alarme de lentidão que achava que eram 4 linhas sendo 6 (ver
+`CONTEXTO.md` §9, 21/12/2026) — **número que mora em dois lugares separa-se
+sozinho; o teste tem de ser a ponte entre os dois, não a cópia de um deles.**
+
+**Também mudou uma palavra no relatório:** onde dizia "pico", agora diz **"pico
+deste processo"**. O pico é o máximo desde que o processo subiu e zera a cada
+reinício — a cada 5.000 acessos e a cada publicação. Pico alto em processo de 20
+minutos é bem mais grave que o mesmo pico em processo de um dia, e sem essa
+palavra os dois se pareciam. Foi exatamente a leitura errada que eu quase fiz.
 
 ### 07/12/2026 (2) — Modelo escolhido na hora, aviso do fiscal, e o diário 41× mais barato
 

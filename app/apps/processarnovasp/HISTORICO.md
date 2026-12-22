@@ -1,0 +1,117 @@
+# HISTÓRICO — ProcessarNovaSP
+
+Memória desta área entre chats. Ler antes de mexer; atualizar antes de encerrar.
+O que o módulo faz está no `README.md` ao lado.
+
+⚠️ **Este arquivo nasceu em 21/12/2026, depois do segundo travamento do dia.**
+O módulo existia desde maio de 2026 **sem memória nenhuma** e sem linha na
+tabela de áreas do `CLAUDE.md` — ou seja, nenhum chat era mandado ler nada antes
+de mexer nele. Isso é parte da razão de o mesmo defeito do botão do Pipefy ter
+ficado aqui meses depois de consertado lá.
+
+---
+
+## 21/12/2026 — CINCO DAS SEIS LINHAS DE ATENDIMENTO, por 13 minutos
+
+**O que o dono mandou:** o log do Render das 13:34 às 13:42, depois de o sistema
+ficar lento. Não foi o botão do Pipefy (consertado às 12:15 do mesmo dia, e sem
+uma única linha nesse log). Foi esta rota.
+
+**O que o log mostrava**, com as idades crescendo a cada aviso:
+
+| 13:35 | 13:38 |
+|---|---|
+| 613 s | **778 s (13 min)** |
+| 438 s | 603 s |
+| 255 s | 419 s |
+| 245 s | 409 s |
+| 73 s | 238 s |
+
+Cinco chamadas de `POST /api/processarnovasp/executar` ocupando cinco das seis
+linhas. **O sistema não caiu** — o ponto e o diário de obras responderam normal
+pela sexta —, mas era uma linha fazendo o trabalho de seis. Efeito em cadeia
+visível no mesmo log: o ValidaSP remarcando *"SP não encontrada na SPsBD"* para
+90, 180 e 300 s, porque as SPs que ele procura eram justamente as presas aqui.
+
+### ⚑ A CAUSA PRINCIPAL SÓ APARECEU LENDO O CÓDIGO: insistência EMPILHADA
+
+O `com_retry` deste módulo tenta **5 vezes**, com espera de até 65 s. E cada
+chamada que ele faz ao Google **já insiste 6 vezes por dentro**, no patch do
+gspread (`emissaonf/gspread_retry.py`), que vale para o monorepo inteiro.
+
+**As duas camadas se multiplicam: até 5 × 6 = 30 tentativas para UMA leitura.**
+Somando as esperas das duas, uma única leitura de aba passa de 6 minutos — e são
+várias leituras por SP. Nenhuma das duas camadas sabia da outra.
+
+⚠️ **Lição que vale para o repositório todo:** re-tentativa dentro de
+re-tentativa não soma, multiplica. Ao embrulhar uma chamada que já tem
+insistência própria, ou se tira uma das duas, ou as duas compartilham um prazo.
+
+### Os três consertos
+
+**1. Teto de tempo na rota inteira** (`PROCESSARNOVASP_PRAZO_TOTAL_S`, 180 s).
+Usa o mesmo mecanismo criado de manhã para o botão
+(`gspread_retry.prazo`), e **o `com_retry` daqui passou a olhar o mesmo
+relógio** — sem isso, pôr teto só na camada de fora não adiantaria: a de dentro
+continuaria dormindo. Passado o prazo, a espera não acontece e o erro sobe.
+
+**2. Chamada repetida da mesma SP é recusada com 409.** Cópia do que o botão
+ganhou em 13/11/2026 e esta rota nunca teve. Cada SP aqui leva minutos; se o
+Make desistir de esperar e mandar de novo, a mesma SP roda duas vezes, **cada
+cópia segurando uma linha de atendimento** — e ainda arrisca gravar duas vezes
+no Omie. A SP sai da lista num `finally`, inclusive quando dá erro (senão uma
+falha a bloquearia para sempre).
+
+⚑ Vale só dentro de UM processo. Hoje o sistema roda com `--workers 1`, então
+cobre tudo; com mais de um worker, deixa de cobrir.
+
+**3. SPs que chegam juntas leem a mesma aba UMA vez.** O cache por tempo já
+existia, mas a leitura acontecia **fora** da tranca: cinco SPs simultâneas davam
+cinco leituras de aba inteira das MESMAS abas, na mesma conta do Google — o
+caminho mais curto para estourar a cota por minuto e cair justamente nas esperas
+de 30 e 65 s. Agora a primeira lê e as outras aproveitam.
+
+⚠️ **E essa espera tem prazo** (`PROCESSARNOVASP_ESPERA_CARGA_S`, 20 s), de
+propósito: tranca **sem** prazo em volta de uma leitura do Google é exatamente o
+defeito que travou o botão de manhã. Estourado o prazo, quem esperava lê por
+conta própria — volta ao comportamento antigo, nunca pior.
+
+### O que isso custa, dito sem rodeio
+
+- **SP que hoje terminaria em 5 minutos de teimosia passa a ser recusada em 3**,
+  e alguém manda de novo. Com o Google doente, insistir raramente resolve.
+- **Se o teto morder no meio da gravação, a SP fica pela metade.** Não é defeito
+  novo: hoje, ao esgotar as 30 tentativas, ela já termina assim. O que muda é
+  acontecer em 3 minutos em vez de 13.
+- **Com o Google doente, a espera pela leitura de outra SP acrescenta até 20 s**
+  antes de ler por conta própria. Com o Google saudável, corta 4 de 5 leituras.
+- Os três prazos se ajustam pelo Render, sem publicar nada:
+  `PROCESSARNOVASP_PRAZO_TOTAL_S`, `PROCESSARNOVASP_ESPERA_CARGA_S` e, do lado
+  do botão, `ATUALIZASP_PRAZO_TOTAL_S`.
+
+### O que NÃO foi feito, e continua de pé
+
+**A causa raiz é a mesma do botão: a SP segura uma linha de atendimento da web
+do começo ao fim.** O certo é responder ao Make na hora e trabalhar por trás.
+Aqui o impedimento é menor que no botão (esta rota é chamada por subcenário do
+Make e devolve só JSON, sem página para quem apertou), mas continua sendo mudança
+no combinado com o Make — decisão do dono.
+
+**Também não foi mexido:** as três leituras de aba inteira
+(`get_all_values` em `lookups.py`, `boleto.py` e `pedidos.py`). O `CLAUDE.md`
+desaconselha isso em aba grande. O conserto de hoje faz cinco SPs juntas
+custarem UMA leitura em vez de cinco, mas essa UMA continua trazendo a aba toda.
+
+---
+
+## Pendente AGORA
+
+1. **Publicado em 21/12/2026** (teto, recusa de repetida, leitura compartilhada).
+2. **Ver no Render, no próximo aperto, se 180 s é um bom teto.** Linhas a
+   procurar: `desistindo agora em vez de dormir` (as duas camadas),
+   `chamada repetida recusada` e `aproveitada da leitura de outra SP`.
+3. **Esta área não tem linha na tabela do `CLAUDE.md`.** Enquanto não tiver,
+   nenhum chat é mandado ler este arquivo antes de mexer aqui. Relatado ao dono
+   em 21/12/2026; é decisão dele, porque muda como ele organiza os chats.
+4. **Medir quantas idas ao Google custa UMA SP.** Não foi contado: sabe-se que
+   são várias (rateio, boleto, pedidos, Omie, Pipefy, SPsBD), não quantas.

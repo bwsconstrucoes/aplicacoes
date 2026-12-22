@@ -89,7 +89,8 @@ def test_o_CONSORCIO_vai_com_a_empresa_certa():
     ({"validacao": ""}, "sem validação"),
     ({"validacao": "Não"}, "sem validação"),
     ({"centro_custo": ""}, "sem obra"),
-    ({"info_pgt": "Chave Pix: Atualizar Chave"}, "Atualizar Chave"),
+    ({"info_pgt": "Chave Pix: Atualizar Chave"}, "Atualizar Pix"),
+    ({"info_pgt": "Chave Pix:"}, "Atualizar Pix"),
     ({"status_pgt": "Pago Parcial"}, "não \"Pagar\""),
     ({"agendado": "Agendado"}, "já está"),
     ({"agendado": "Agendando"}, "já está"),
@@ -287,7 +288,8 @@ def test_DESAGENDAR_pelo_WhatsApp_so_o_que_nao_foi_ao_banco(banco_analisesps, mo
 
     assert feito["desagendadas"] == ["1001", "1004"]
     motivos = {p["id"]: p["motivos"][0] for p in feito["presas"]}
-    assert "foi ao banco" in motivos["1002"] and "foi ao banco" in motivos["1003"]
+    assert motivos["1002"] == "foi agendada" and "verificar" in motivos["1003"]
+    assert feito["conferir"] == ["1002", "1003"]
     assert "ainda está com ela" in motivos["1005"]
     assert motivos["1006"] == "não está agendada" and motivos["9999"] == "não existe na base"
     assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1004'")[0] == "Desagendar"
@@ -295,3 +297,24 @@ def test_DESAGENDAR_pelo_WhatsApp_so_o_que_nao_foi_ao_banco(banco_analisesps, mo
         == [("1001", "Desagendar"), ("1004", "Desagendar")], "vai à planilha pela fila"
     assert consultar_um("SELECT pessoa, perfil FROM analisesps.log_alteracoes WHERE sp_id = '1001'") \
         == ("Ana (WhatsApp)", "WhatsApp")
+
+
+@pytest.mark.banco
+def test_LIBERAR_pelo_WhatsApp_desagenda_o_verificar_e_solta_no_robo(banco_analisesps, monkeypatch):
+    """20/12/2026, o dono: "nessa situação era pra conseguir reverter" — a SP ficou
+    "verificar" sem ter ido ao banco (a senha não entrou)."""
+    from app.apps.analisesps import tarefas
+    from app.apps.analisesps.db import consultar_um
+    from tests.test_analisesps_banco import semear, sp as sp_planilha
+
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(ab, "passaram_pelo_robo", lambda ids: [i for i in ids if i == "1003"])
+    semear([sp_planilha("1002", agendado="Agendado"), sp_planilha("1003", agendado="verificar")])
+    subidos = []
+    feito = ab.desagendar(["1002", "1003"], "Ana (WhatsApp)", aba=AbaFalsa(["1002", "1003"]),
+                          forcar=True, subir=lambda corpo, caminho: subidos.append(caminho))
+
+    assert feito["desagendadas"] == ["1002", "1003"] and feito["presas"] == []
+    assert consultar_um("SELECT agendado FROM analisesps.sps WHERE id = '1003'")[0] == "Desagendar"
+    assert feito["robo"]["liberadas"] == ["1003"]
+    assert len(subidos) == 1 and "/fila/liberar_" in subidos[0]

@@ -145,8 +145,8 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
         motivos.append("sem validação (Validação precisa estar \"Sim\")")
     if atualizar_sp(sp.get("centro_custo"), sp.get("status_pgt")):
         motivos.append("sem obra (Atualizar SP)")
-    if chave_a_atualizar(sp.get("forma_pagamento"), info):
-        motivos.append("chave Pix \"Atualizar Chave\"")
+    if chave_a_atualizar(sp.get("forma_pagamento"), info, sp.get("status_pgt")):
+        motivos.append("sem chave Pix (Atualizar Pix)")
     # As do filtro da aba SPsAgendar (o que o robô antigo lê).
     if status != "pagar":
         motivos.append(f"Status Pgt é \"{sp.get('status_pgt') or 'vazio'}\", não \"Pagar\"")
@@ -180,7 +180,7 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
             motivos.append("BeeVale sem \"Beevale\" na informação de pagamento")
         pix_tipo, chave = tipo_da_chave(info)
         if not pix_tipo:
-            if not chave_a_atualizar(sp.get("forma_pagamento"), info):
+            if not chave_a_atualizar(sp.get("forma_pagamento"), info, sp.get("status_pgt")):
                 motivos.append(chave)
         else:
             item.update({"tipo": "pix", "pix_tipo": pix_tipo, "chave": chave})
@@ -413,9 +413,15 @@ def agendar(ids: list, quem: str, perfil: str = "", agora: dt.datetime | None = 
 # desagendar libera o robô para mandar de novo — e isso só pode depois de excluir
 # no banco (senão sai em dobro). Pelo grupo, qualquer um do grupo manda.
 # ---------------------------------------------------------------------------
-def desagendar(ids: list, quem: str, aba=None) -> dict:
-    """`{"desagendadas": [...], "presas": [{id, motivos}]}`. Grava "Desagendar" pelo
-    mesmo caminho da tela (banco daqui, fila da planilha e log)."""
+def desagendar(ids: list, quem: str, aba=None, forcar: bool = False, subir=None) -> dict:
+    """`{"desagendadas": [...], "presas": [{id, motivos}], "conferir": [...]}`. Grava
+    "Desagendar" pelo mesmo caminho da tela (banco daqui, fila da planilha e log) e, como
+    a tela, avisa o robô ("liberar") das que passaram por ele.
+
+    "Agendado"/"verificar" PODEM ter ido ao banco: sem `forcar`, ficam presas e voltam em
+    `conferir`. `forcar` é o "liberar" do WhatsApp (20/12/2026, o dono: "nessa situação
+    era pra conseguir reverter") — quem manda já conferiu no banco que não está lá, ou
+    excluiu. É o mesmo que o desagendar da tela já permite."""
     ids = [str(i).strip() for i in ids if str(i).strip()]
     if not ids:
         raise ErroDoAgendamento("Nenhuma SP informada.")
@@ -428,16 +434,19 @@ def desagendar(ids: list, quem: str, aba=None) -> dict:
             from .sincronizacao import _aba_sps
             aba = _aba_sps()
         _conferir_agendando(aba, sps, no_agendando)
-    presas, prontas = [], []
+    presas, prontas, conferir = [], [], []
     for i in ids:
         if i not in sps:
             presas.append({"id": i, "motivos": ["não existe na base"]})
             continue
         agend = _normal(sps[i].get("agendado"))
-        if agend in ("agendado", "verificar"):
+        if agend in ("agendado", "verificar") and forcar:
+            prontas.append(i)
+        elif agend in ("agendado", "verificar"):
+            conferir.append(i)
             presas.append({"id": i, "motivos": [
-                f"está \"{sps[i].get('agendado')}\" — foi ao banco. Exclua lá e desagende "
-                "pelo Análise de SPs (é a trava contra pagar em dobro)"]})
+                "foi agendada" if agend == "agendado"
+                else "está \"verificar\" (o robô não confirmou o agendamento)"]})
         elif agend == "agendando":
             presas.append({"id": i, "motivos": ["o robô ainda está com ela — espere o resultado"]})
         elif agend in ("", "desagendar"):
@@ -451,8 +460,18 @@ def desagendar(ids: list, quem: str, aba=None) -> dict:
         if not (isinstance(resposta, dict) and resposta.get("ok")):
             erro = resposta[0].get("erro") if isinstance(resposta, tuple) else str(resposta)
             raise ErroDoAgendamento(f"Não consegui desagendar ({erro}).")
-        logger.info("Desagendar pelo WhatsApp: %s desagendou %s", quem, prontas)
-    return {"desagendadas": prontas, "presas": presas}
+        logger.info("Desagendar pelo WhatsApp: %s desagendou %s%s", quem, prontas,
+                    " (liberar)" if forcar else "")
+    robo = {"liberadas": [], "erro": ""}
+    if prontas:
+        # Como a tela: sem o "liberar", o robô recusaria a SP para sempre como "já
+        # processada". Não bloqueia — o desagendar já valeu.
+        try:
+            robo = liberar(prontas, quem, subir=subir)
+        except Exception as e:  # noqa: BLE001
+            logger.exception("Desagendar pelo WhatsApp: não consegui avisar o robô")
+            robo = {"liberadas": [], "erro": f"o aviso ao robô não foi ({e})"}
+    return {"desagendadas": prontas, "presas": presas, "conferir": conferir, "robo": robo}
 
 
 # ---------------------------------------------------------------------------

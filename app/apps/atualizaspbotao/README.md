@@ -52,6 +52,18 @@ só `aplicacoes`, `erp` e `app-bws`, e nenhum dos dois últimos tem este código
    espera 2 s as fórmulas recalcularem, lê o resultado (centros de custo,
    valores, categoria, vencimento, cliente Omie, pedido) e apaga a linha. As
    regras de cálculo vivem nas fórmulas da planilha, não no Python.
+
+   ⚑ **Esta etapa tem PRAZO (21/12/2026).** Achar a linha livre custa **uma**
+   leitura da faixa `A4:V28` (eram cinco, uma por linha), e o trecho inteiro
+   roda com prazo de 60 s: passado o prazo, as re-tentativas do Google param de
+   dormir e a SP é recusada com recado claro, em vez de segurar uma linha de
+   atendimento da web por 19 minutos — que é o que aconteceu no travamento de
+   21/12/2026. Ajustável sem publicar nada, pelo Render:
+   `ATUALIZASP_PRAZO_PLANILHA_S` (60) e `ATUALIZASP_PRAZO_LIMPEZA_S` (20). A
+   limpeza da linha tem prazo próprio porque a vaga precisa ser devolvida mesmo
+   quando o principal estoura. **E o botão inteiro tem teto**
+   (`ATUALIZASP_PRAZO_TOTAL_S`, 180 s), porque as outras etapas também falam
+   com o Google.
 4. **Log e SPsBD** (`sheets.py`) — planilha "Registros de SP"
    (`1lrP1HOvwqyXiVdP2kuTgG7sJjl2QXl0WT4lwkd392DA`).
    - `Log`: **desligado desde 13/11/2026** (`CONFIG['LOG_ATIVO']` em

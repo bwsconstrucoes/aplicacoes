@@ -224,13 +224,31 @@ def gravar(engine=None) -> int:
 # ---------------------------------------------------------------------------
 # As leituras
 # ---------------------------------------------------------------------------
+# Tamanho do plano do Render, em MB. ⚠️ ERA 2048 FIXO ATÉ 21/12/2026, e a
+# instância tem 4 GB desde 15/10/2026 — então a tela e o relatório mostravam
+# **o dobro** do consumo real (33,5% onde era 17%; pico de 88% onde era 44%) e o
+# aviso de memória disparava na metade do caminho. O defeito estava anotado no
+# `CONTEXTO.md` §9 desde outubro e sobreviveu porque número que mora em dois
+# lugares (o plano no Render e a conta aqui) se separa sozinho.
+#
+# ⚑ Agora vem de variável de ambiente: se o plano mudar de novo, muda no Render
+# e pronto, sem publicar nada. O padrão acompanha o plano de hoje.
+TETO_DE_MEMORIA_MB = int(os.getenv("ERP_MEMORIA_TETO_MB", "4096"))
+
+
 def memoria() -> dict[str, Any]:
     """Quanta memória o processo está usando, lida do próprio sistema.
 
     Sem biblioteca nova: `/proc/self/status` já tem o número, e acrescentar
     dependência para ler um arquivo de texto seria caro pelo que entrega.
+
+    ⚠️ `pico_mb` é o máximo DESTE processo desde que ele subiu (`VmHWM`), não o
+    máximo do dia: o serviço reinicia a cada 5.000 acessos, e a cada publicação,
+    e o pico zera junto. Processo novo com pico alto é mais grave que processo
+    velho com o mesmo pico — por isso o relatório diz há quanto tempo ele subiu.
     """
-    saida: dict[str, Any] = {"rss_mb": None, "pico_mb": None, "teto_mb": 2048}
+    saida: dict[str, Any] = {"rss_mb": None, "pico_mb": None,
+                             "teto_mb": TETO_DE_MEMORIA_MB}
     try:
         with open("/proc/self/status") as f:
             for linha in f:
@@ -707,7 +725,8 @@ def relatorio(dados: dict[str, Any]) -> str:
           f"  este processo subiu em {v.get('no_ar_desde') or '—'}"
           f" ({_n(v.get('minutos_no_ar'))} min atrás)",
           f"  memória {_n(m.get('rss_mb'))} MB de {_n(m.get('teto_mb'))} MB"
-          f" do plano ({_n(m.get('pct'))}%) · pico {_n(m.get('pico_mb'))} MB",
+          f" do plano ({_n(m.get('pct'))}%) · pico deste processo"
+          f" {_n(m.get('pico_mb'))} MB",
           ""]
 
     L += ["LINHAS COM O BANCO  (quem não acha linha livre ESPERA)",

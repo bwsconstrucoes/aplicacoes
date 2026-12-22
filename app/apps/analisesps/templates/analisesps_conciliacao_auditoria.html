@@ -1,0 +1,140 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}Auditoria de conciliação — Análise de SPs{% endblock %}
+
+{% block conteudo %}
+{# ---------------------------------------------------------------------------
+   AUDITORIA DE CONCILIAÇÃO (22/12/2026) — nível 1: todas as contas × meses.
+
+   A pergunta desta tela: EM QUE MÊS a diferença de saldo entre o banco e o OMIE
+   nasceu. Cada quadrado é um mês de uma conta; a cor diz se ele está limpo,
+   com pendências, com saldo que não fecha, sem extrato ou não processado.
+   Tudo o que aparece aqui foi LIDO E GUARDADO — reler é sempre um pedido.
+--------------------------------------------------------------------------- #}
+<h2>Auditoria de conciliação
+  <a class="btn secundario" style="float:right"
+     href="{{ url_for('analisesps.tela_conciliacao') }}">Voltar à conciliação</a>
+</h2>
+
+{% if not pronto %}
+  <div class="cartao"><p>A Auditoria ainda não foi ligada — falta apertar
+    "Aplicar atualizações do banco" em
+    <a href="{{ url_for('analisesps.configuracoes') }}">Configurações</a>.</p></div>
+{% else %}
+
+<div class="aviso info">
+  Tudo aqui é <b>só leitura</b>: nada mexe na conciliação do dia a dia nem no OMIE.
+  Os extratos (só OFX) vêm das pastas em <code>{{ pasta_raiz }}</code>; o OMIE é lido
+  em blocos de seis meses e <b>guardado com a data da leitura</b>. Reler é sempre um
+  pedido seu — período resolvido pode ficar quieto.
+</div>
+
+{% if pode_operar %}
+<div class="cartao" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+  <b style="margin-right:6px">Todas as contas:</b>
+  <button class="btn secundario" data-pedir="pasta" data-conta="todas">Reler as pastas</button>
+  <button class="btn secundario" data-pedir="omie" data-conta="todas">Reler o OMIE (tudo)</button>
+  <button class="btn secundario" data-pedir="analise" data-conta="todas">Reanalisar (sem chamar o OMIE)</button>
+  <a class="btn secundario" href="{{ url_for('analisesps.conciliacao_auditoria_exportar') }}">Exportar Excel</a>
+</div>
+{% endif %}
+
+{# A FILA: o trabalho longo roda fora da página, um de cada vez. #}
+<div class="cartao" id="aud-fila">
+  <div class="cartao-cab"><h3>O que está rodando</h3><small id="aud-fila-hora"></small></div>
+  {% if tarefas %}
+  <table class="sps"><tbody id="aud-fila-corpo">
+    {% for t in tarefas %}
+      <tr><td>{{ rotulos.get(t.tipo, t.tipo) }}</td><td>{{ t.conta }}</td>
+        <td><b>{{ t.situacao }}</b></td><td>{{ t.progresso }}{% if t.erro %} — <span style="color:var(--vermelho)">{{ t.erro }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p><small>Nada na fila.</small></p>{% endif %}
+</div>
+
+{% set cores = {'limpo': '#1B7F3B', 'pendencias': '#E8A317', 'nao_fecha': '#B3261E',
+                'sem_extrato': '#5B4B8A', 'parcial': '#8E7CC3', 'nao_processado': '#C9CED8',
+                'antes': '#FFFFFF', 'indisponivel': '#9AA3B2'} %}
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>Contas</h3></div>
+  <div class="rolagem-tabela">
+  <table class="sps">
+    <thead><tr><th>Conta</th><th class="direita">Diferença atual (OMIE − banco)</th>
+      <th class="direita">Meses limpos</th><th class="direita">Extratos faltando</th><th></th></tr></thead>
+    <tbody>
+    {% for c in visao.contas %}
+      <tr>
+        <td><a href="{{ url_for('analisesps.conciliacao_auditoria_conta', conta_id=c.id) }}"><b>{{ c.nome }}</b></a>
+          <br><small>{{ c.pasta }}</small></td>
+        <td class="direita">{% if c.diferenca_atual is not none %}<b style="color:{{ 'var(--verde)' if c.diferenca_atual == 0 else 'var(--vermelho)' }}">{{ c.diferenca_atual|moeda }}</b>{% else %}<small>—</small>{% endif %}</td>
+        <td class="direita">{{ c.limpos }} / {{ c.total }}</td>
+        <td class="direita">{{ c.faltando }}</td>
+        <td>{% if not c.analisada %}<small>ainda não analisada — "Reler pasta" e "Reler OMIE"</small>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>Conta × mês</h3>
+    <small>
+      {% for chave, rotulo in situacoes.items() %}
+        <span style="display:inline-block; width:11px; height:11px; border:1px solid #ccd; background:{{ cores[chave] }}; vertical-align:middle"></span> {{ rotulo }}&nbsp;&nbsp;
+      {% endfor %}
+    </small>
+  </div>
+  <div class="rolagem-tabela">
+  <table style="border-collapse:separate; border-spacing:2px; font-size:11px">
+    <thead>
+      <tr><th></th>
+        {% for m in visao.meses %}{% if m.month == 1 or loop.first %}<th colspan="{{ visao.meses|selectattr('year', 'equalto', m.year)|list|length }}" style="text-align:left">{{ m.year }}</th>{% endif %}{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+    {% for c in visao.contas %}
+      <tr><td style="white-space:nowrap; padding-right:8px"><b>{{ c.nome }}</b></td>
+        {% for m in visao.meses %}
+          {% set x = c.meses.get(m) %}
+          {% set sit = x.situacao if x else '' %}
+          <td title="{{ m.strftime('%m/%Y') }} — {{ situacoes.get(sit, 'não analisado') }}{% if x and x.diferenca is not none %} — diferença {{ x.diferenca|moeda }}{% endif %}"
+              style="width:12px; height:14px; padding:0; border:1px solid #DDE2EA; background:{{ cores.get(sit, '#F1F3F7') }}">
+            {% if x %}<a href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=c.id, mes=m.strftime('%Y-%m')) }}" style="display:block; width:100%; height:100%"></a>{% endif %}
+          </td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<details class="cartao">
+  <summary><b>Configurar as contas</b> — pasta, desde quando auditar e a base do saldo</summary>
+  <table class="sps" style="margin-top:10px">
+    <thead><tr><th>Conta</th><th>Pasta (dentro de {{ pasta_raiz }})</th><th>Auditar a partir de</th>
+      <th>Aplicação automática como movimento</th><th>Na auditoria</th><th></th></tr></thead>
+    <tbody>
+    {% for c in contas %}
+      <tr data-conta-cfg="{{ c.id }}">
+        <td><b>{{ c.nome }}</b>{% if not c.omie_conta_corrente %}<br><small style="color:var(--vermelho)">sem código do OMIE</small>{% endif %}</td>
+        <td><input name="pasta" value="{{ c.pasta or '' }}" style="width:260px" {% if not pode_operar %}disabled{% endif %}></td>
+        <td><input type="date" name="auditar_desde" value="{{ c.auditar_desde.isoformat() if c.auditar_desde else '' }}" {% if not pode_operar %}disabled{% endif %}></td>
+        <td><input type="checkbox" name="incluir_aplicacoes" {% if c.incluir_aplicacoes %}checked{% endif %} {% if not pode_operar %}disabled{% endif %}></td>
+        <td><input type="checkbox" name="ativa" {% if c.configurada and c.ativa %}checked{% endif %} {% if not pode_operar %}disabled{% endif %}></td>
+        <td>{% if pode_operar %}<button class="btn secundario" data-salvar-conta="{{ c.id }}">Salvar</button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="cartao-dica">"Auditar a partir de" vazio: o primeiro mês com extrato (ou 01/2021). Mês
+    anterior a ele não conta como faltante. "Aplicação automática como movimento":
+    o APLIC/RESGATE INVEST FÁCIL entra no saldo da conta corrente, como o banco mostra.</p>
+</details>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% include "_analisesps_conciliacao_auditoria_js.html" %}
+{% endblock %}

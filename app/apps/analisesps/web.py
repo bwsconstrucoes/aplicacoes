@@ -383,7 +383,8 @@ def _filtro_atualizar_pix(linha) -> bool:
     `pagamentos.chave_a_atualizar`."""
     from .pagamentos import chave_a_atualizar
     linha = linha or {}
-    return chave_a_atualizar(linha.get("forma_pagamento"), linha.get("info_pgt"))
+    return chave_a_atualizar(linha.get("forma_pagamento"), linha.get("info_pgt"),
+                             linha.get("status_pgt"))
 
 
 @bp.app_template_filter("falta_nf")
@@ -1332,11 +1333,11 @@ def alterar():
                 return (f"{len(lista)} {rotulo} (" + ", ".join(lista[:10])
                         + ("…" if len(lista) > 10 else "") + ")")
             partes = ([trecho(sem_validar, "sem validação — \"Validar\"")] if sem_validar else []) \
-                + ([trecho(pix, "com a chave Pix \"Atualizar Chave\"")] if pix else []) \
+                + ([trecho(pix, "sem chave Pix — \"Atualizar Pix\"")] if pix else []) \
                 + ([trecho(sem_obra, "sem obra — \"Atualizar SP\"")] if sem_obra else [])
             motivos: dict = {}
             for lista, rotulo in ((sem_validar, "não validada"),
-                                  (pix, "chave Pix \"Atualizar Chave\""),
+                                  (pix, "sem chave Pix (Atualizar Pix)"),
                                   (sem_obra, "sem obra (Atualizar SP)")):
                 for sp_id in lista:
                     motivos.setdefault(sp_id, []).append(rotulo)
@@ -1423,7 +1424,7 @@ def _sps_presas_no_agendar(ids) -> tuple[list, list, list]:
     linhas = consultar(
         "SELECT id, forma_pagamento, info_pgt, centro_custo, status_pgt, validacao "
         f"  FROM analisesps.sps WHERE id IN ({marcadores})", tuple(ids))
-    pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2])]
+    pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2], l[4])]
     sem_obra = [str(l[0]) for l in linhas if atualizar_sp(l[3], l[4])]
     sem_validar = [str(l[0]) for l in linhas if precisa_validar(l[5], l[4])]
     return pix, sem_obra, sem_validar
@@ -1962,6 +1963,49 @@ def limpar_repetidas():
         logger.exception("Análise de SPs: falhou limpar linhas repetidas")
         aviso = f"Nada foi apagado — erro: {e}"
     return redirect(url_for("analisesps.tela_repetidas", aviso=aviso))
+
+
+@bp.route("/configuracoes/fila-validacao")
+@exige_consulta
+def tela_fila_validacao():
+    """FILA DE VALIDAÇÃO (21/12/2026) — as SPs validadas pelo Make que esperam o
+    "Sim" na coluna AH da SPsBD. A fila é do ValidaSP (`validasp/fila.py`);
+    aqui só se mostra e se limpa. O dono: *"vou poder visualizar elas? numa
+    tela, numa lista?"*"""
+    from app.apps.validasp import fila
+    dados, erro = None, ""
+    try:
+        if fila.banco_disponivel():
+            dados = fila.listar()
+        else:
+            erro = ("a fila ainda não está no banco — falta aplicar a atualização 084 "
+                    "no ERP (Configurações › Aplicar atualizações do banco)")
+    except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+        logger.exception("Análise de SPs: falhou ler a fila de validação")
+        erro = str(e)[:300]
+    return render_template(
+        "analisesps_fila_validacao.html", aba="configuracoes", dados=dados, erro=erro,
+        aviso=request.args.get("aviso") or None,
+        pode_operar=auth.pode_operar(), nome=auth.nome_atual(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""))
+
+
+@bp.route("/configuracoes/fila-validacao/limpar", methods=["POST"])
+@exige_operador
+def limpar_fila_validacao():
+    """Apaga da fila as terminadas; com `tudo`, também as que ainda esperam."""
+    from app.apps.validasp import fila
+    tudo = request.form.get("o_que") == "tudo"
+    try:
+        r = fila.limpar(incluir_pendentes=tudo)
+        logger.warning("Análise de SPs: %s limpou a fila de validação (tudo=%s)",
+                       auth.nome_atual() or "sem nome", tudo)
+        aviso = (f"Fila limpa: {r['feitas']} gravada(s) e {r['desistidas']} desistida(s)"
+                 + (f", e {r['pendentes'] + r['disco']} que ainda esperavam." if tudo else "."))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Análise de SPs: falhou limpar a fila de validação")
+        aviso = f"Nada foi apagado — erro: {e}"
+    return redirect(url_for("analisesps.tela_fila_validacao", aviso=aviso))
 
 
 @bp.route("/configuracoes")
@@ -10658,3 +10702,7 @@ def erro_interno(e):
         mensagem="Algo quebrou aqui dentro. O detalhe foi para o log do "
                  "serviço. Se acabou de publicar uma alteração, confira em "
                  "/analisesps/saude qual versão está no ar."), 500
+
+# As telas da Auditoria de Conciliação (22/12/2026) moram em arquivo próprio,
+# registradas neste mesmo blueprint. O import fica no FIM, depois do `bp`.
+from . import web_auditoria_conciliacao  # noqa: E402,F401

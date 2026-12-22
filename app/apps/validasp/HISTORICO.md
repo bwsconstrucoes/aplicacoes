@@ -5,10 +5,8 @@ lado explica **como** funciona; este explica **por quê** e **onde parou**.
 
 ## Pendente AGORA
 
-1. **Juntar o ramo na `main`** (só com o "pode" do dono) e, **no mesmo
-   momento**, apertar **"Aplicar atualizações do banco"** no ERP › Configurações
-   — cria a tabela da fila (migração 084). Sem o botão a fila funciona em disco,
-   mas uma publicação apaga o que estiver nela.
+1. ✔ Publicado em 17/10/2026 e a migração 084 aplicada (o log de 21/12 mostra
+   "na fila (banco, …)"). A tela de 21/12 (Análise de SPs › Configurações) foi publicada em 21/12/2026, sem migração nova.
 2. **Conferir com o dono se algo dependia do campo "Validação da SP" no
    Pipefy** (uma automação que muda o card de fase, um relatório, outro cenário
    do Make). O validasp parou de marcar esse campo; se alguma coisa lia ele, vai
@@ -18,6 +16,72 @@ lado explica **como** funciona; este explica **por quê** e **onde parou**.
    estão (com sorte) na aba `FalhaProcessar` como "Validar" — ou em lugar
    nenhum, se o serviço reiniciou no meio. Precisam de uma conferência na mão
    ou de uma reentrada pela fila (não existe rota para isso ainda).
+
+## 21/12/2026 (tarde) — SP que não está na SPsBD: desiste em 1 dia, não em 7
+
+A tela recém-publicada mostrou ao dono **16 SPs** com "SP não encontrada na
+SPsBD", entre 81 e 229 tentativas cada (3 ainda esperando, 13 já desistidas,
+de 20/10 a 18/12). Perto de 2.460 validações no período, então ~0,6%.
+
+**A causa provável, lida no código e NÃO confirmada na planilha** (esta
+máquina não tem a credencial do Google): o `processarnovasp` não grava na
+SPsBD a SP que o OMIE recusa como "Lançamento já cadastrado" (rota B, só roda
+quando não é duplicidade), e também pode ter falhado a gravação depois das
+retentativas. Essas SPs nunca vão chegar à planilha — tentar por 7 dias é
+inútil, e cada tentativa relia a coluna A inteira da SPsBD (~60 mil células).
+A busca da SP é a mesma do resto do sistema (coluna A, texto exato), então não
+é formato. Para confirmar: abrir a ficha de uma delas no Análise de SPs — se
+ela não existe lá, não está na SPsBD.
+
+**Decisão (feita sem perguntar, para o dono ajustar se quiser):** erro "não
+encontrada" desiste depois de **24 h** (`PRAZO_NAO_ENCONTRADA_H`), e anota na
+FalhaProcessar como antes. Erro do Google continua com 7 dias. As 3 que
+estavam esperando desistem na próxima volta do vigia.
+
+**E a frequência (pedido do dono: "precisa diminuir"):** para "não
+encontrada", as esperas passaram a 5 min, 30 min, 2 h, 6 h e 12 h
+(`ESPERAS_NAO_ENCONTRADA_S`). Tentativas em 1,5 min, 6,5 min, 37 min, 2,6 h,
+8,6 h, 20,6 h e 32,6 h, quando desiste: **7 tentativas**, contra ~29 com o
+teto de 1 dia e ~200 antes. Erro do Google segue com a escada antiga.
+
+**Ler só o fim da coluna A em vez dela inteira: avaliado e não feito.** A cota
+do Google conta PEDIDOS, não células — ler 60 mil ou 5 mil é o mesmo pedido.
+O ganho seria só de tempo e de tamanho da resposta, e a leitura parcial erra
+se a aba tiver linhas vazias no fim. Não compensa o risco.
+
+**Notado e não mexido:** o número de tentativas ficou ~20% acima do que as
+esperas explicam (~1,2 por hora). Pode ser o vigia rodando nos dois processos
+durante a renovação do serviço. Barato; ficou anotado.
+
+## 21/12/2026 — a fila ganhou tela e limpeza
+
+**Pedido do dono**, vendo no log do Render "SP 1493285992 na fila (banco,
+pendência 2463)": *"como eu limpo essa fila? (…) eu quero limpar, já disse (…)
+vou poder visualizar elas? numa tela, numa lista?"*
+
+O "2463" era o número de ordem (a 2.463ª validação desde outubro), não o
+tamanho da fila — mas as validações já gravadas ficavam guardadas para sempre
+como "feita", e não havia tela nenhuma para ver o que esperava.
+
+**O que mudou:**
+
+- **Tela no Análise de SPs › Configurações › Ver a fila de validação**:
+  contagem, a lista do que espera ou foi desistido (SP com link para a ficha,
+  desde quando, tentativas, próxima tentativa, último motivo) e o **Limpar**.
+  ⚠️ Primeiro saiu no ERP (Administração) e o dono corrigiu na hora: *"isso
+  aqui não tem nada a ver com o ERP. isso é de analisesps."* A SP, a SPsBD e
+  a validação são assunto do Análise de SPs; o ERP voltou como estava.
+- **Limpar** pergunta o que apagar: "só as terminadas" (gravadas e
+  desistidas — não perde nada) ou "TUDO", que apaga também as que esperam;
+  essas ficam SEM o "Sim" para sempre, a menos que alguém valide de novo.
+  Fila vazia, a numeração volta a 1.
+- **Faxina automática**: uma vez por hora o vigia apaga as já gravadas. A
+  linha do log continua (é o registro de cada validação entrando).
+- Rota `/api/validasp/fila/limpar` (com o secret) faz o mesmo de fora.
+
+**Testado:** testes da fila com banco de verdade, a tela aberta pelo Análise de
+SPs nos testes e no navegador (lista, janela de confirmação, limpeza). **Não testado:**
+com a fila real de produção.
 
 ## 17/10/2026 — a validação não se perde mais; o Pipefy saiu
 
