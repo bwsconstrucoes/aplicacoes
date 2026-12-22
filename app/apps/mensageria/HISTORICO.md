@@ -63,8 +63,8 @@ ponte. É isso?"* É isso.
 - **A mesma conta do Dropbox** da Baixa e do Robô Bradesco. A pasta do robô tem de estar
   nela.
 
-**Não verificado contra o Dropbox de verdade nem com o Robô Ticket.** O primeiro pedido
-real é a prova. O Robô Ticket precisa ler o formato do contrato: se ele já segue o
+**Publicado em 22/12/2026.** **Não verificado contra o Dropbox de verdade nem com o Robô
+Ticket.** O primeiro pedido real é a prova. O Robô Ticket precisa ler o formato do contrato: se ele já segue o
 modelo fila/resultados do Bradesco, é um ajuste do lado dele.
 
 ## 20/12/2026, noite — Robô Bradesco: "desagendar" pelo grupo (feito pelo chat do Robô Bradesco V3)
