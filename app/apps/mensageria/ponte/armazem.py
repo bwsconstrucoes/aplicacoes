@@ -211,6 +211,9 @@ def _url_https(url) -> str:
     url = str(url or "").strip()
     if url in ("interno://baixabradesco", "interno://robobradesco"):   # carteiro.DESTINOS_INTERNOS
         return url
+    if url.startswith("dropbox:"):                                       # robo_pasta.PREFIXO
+        from .robo_pasta import destino
+        return destino(url)
     if not re.match(r"^https://[^\s/]+\.[^\s]+$", url):
         raise ValueError("o endereço precisa começar com https://")
     return url[:500]

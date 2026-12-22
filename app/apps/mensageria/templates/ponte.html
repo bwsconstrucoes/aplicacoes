@@ -300,6 +300,8 @@ async function novoToken(id){
 let C_NUMERO = null, C_DADOS = null;
 const DESTINO_BAIXA = "interno://baixabradesco";   // o mesmo de carteiro.DESTINO_BAIXA
 const DESTINO_ROBO = "interno://robobradesco";     // o mesmo de carteiro.DESTINO_ROBO
+const PREFIXO_PASTA = "dropbox:";                    // o mesmo de robo_pasta.PREFIXO (22/12/2026)
+const ehPasta = url => String(url || "").startsWith(PREFIXO_PASTA);
 
 async function verCarteiros(id, atualizar){
   C_NUMERO = id; pararQr();
@@ -314,7 +316,10 @@ async function verCarteiros(id, atualizar){
             ? `<b>Baixa Bradesco</b><div style="font-size:12px;color:#64748b">PDF do banco → baixa no Omie, planilha, Pipefy e Dropbox; o resultado volta no grupo</div>`
             : c.url === DESTINO_ROBO
             ? `<b>Robô Bradesco</b><div style="font-size:12px;color:#64748b">comandos de texto (status, print, login, extrato, agendar, pausar, retomar, reiniciar) → fila do robô; "ajuda" lista</div>`
-            : `Apps Script: <code>${escapar(c.url)}</code>
+            : ehPasta(c.url)
+            ? `<b>Robô por pasta do Dropbox</b>: <code>${escapar(c.url.slice(PREFIXO_PASTA.length))}</code>
+               <div style="font-size:12px;color:#64748b">cada mensagem vira um pedido em fila/; a resposta do robô (resultados/) volta no grupo</div>`
+            : `Endereço na internet: <code>${escapar(c.url)}</code>
                <div style="font-size:12px;margin-top:4px">Token: <code>${escapar(c.token)}</code></div>`}</td>
         <td>${c.ativo ? "ligado" : "<span style='color:#9a6700'>parado</span>"}${c.citar ? " · cita a original" : ""}</td>
         <td style="font-size:12px">${quando(c.ultimo_envio_em)}<div>${escapar(c.ultimo_resultado || "")}</div></td>
@@ -325,11 +330,14 @@ async function verCarteiros(id, atualizar){
       <div class="cartao-dica" style="margin-top:0">Um grupo ligado leva o que chega nele a um destino e responde no grupo.
         <b>Baixa Bradesco</b>: cada PDF de comprovante vira baixa (Omie, planilha, Pipefy, Dropbox) e o resultado volta
         no grupo; texto é ignorado. <b>Robô Bradesco</b>: texto vira comando ao robô do banco ("ajuda" no grupo lista
-        os comandos); agendar pede "SIM" antes de mandar. <b>Apps Script</b>: comprovante e texto vão ao endereço, que confere o token e diz o
-        que responder. Vale também para o que você mesmo mandar do celular no grupo.</div>
+        os comandos); agendar pede "SIM" antes de mandar. <b>Robô por pasta do Dropbox</b>: para qualquer robô que leia pedidos
+        de uma pasta (como o Robô Ticket) — cada mensagem vira um pedido na pasta dele e a resposta volta no grupo; o formato
+        está em <code>mensageria/ROBO_POR_PASTA.md</code>. <b>Endereço na internet</b> (Apps Script, webhook do Make, n8n…):
+        comprovante e texto vão ao endereço; se ele responder com mensagens, elas voltam no grupo. Vale também para o que
+        você mesmo mandar do celular no grupo.</div>
       ${d.erro ? `<div class="aviso alerta">${escapar(d.erro)}</div>` : ""}
       ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Destino</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
-        <tbody>${linhas}</tbody></table>` : `<p>Nenhum grupo ligado a um Apps Script ainda.</p>`}
+        <tbody>${linhas}</tbody></table>` : `<p>Nenhum grupo ligado ainda.</p>`}
       <div style="margin-top:8px"><button class="btn" onclick="novoCarteiro()" ${d.erro ? "disabled" : ""}>+ Ligar um grupo</button>
         <button class="link-btn" onclick="verCarteiros(${id}, true)" title="Busca os grupos no WhatsApp agora (um grupo novo aparece)">atualizar grupos</button>
         <button class="link-btn" onclick="els('p-qr').innerHTML=''">fechar</button></div></div>`;
@@ -346,13 +354,23 @@ async function novoCarteiro(){
     {rotulo: "Destino", nome: "destino", tipo: "select", valor: "baixa", opcoes: [
       {valor: "baixa", rotulo: "Baixa Bradesco — cada PDF de comprovante vira baixa"},
       {valor: "robo", rotulo: "Robô Bradesco — comandos ao robô do banco (status, print, agendar…)"},
-      {valor: "apps", rotulo: "Apps Script — informe o endereço abaixo"}]},
-    {rotulo: "Endereço do Apps Script (só se o destino for Apps Script)", nome: "url",
-     exemplo: "https://script.google.com/macros/s/…/exec"}]});
+      {valor: "pasta", rotulo: "Robô por pasta do Dropbox — qualquer robô que leia pedidos de uma pasta (ex.: Robô Ticket)"},
+      {valor: "apps", rotulo: "Endereço na internet — Apps Script, webhook do Make, n8n…"}]},
+    {rotulo: "Pasta do robô no Dropbox", nome: "pasta", exemplo: "/MARCELO/MARCELO/Python/Robo_Ticket",
+     mostrar_se: v => v.destino === "pasta", obrigatorio_se: v => v.destino === "pasta",
+     dica: "A pasta que tem fila/ dentro. Pode colar o caminho do Windows: vale o que vem depois de \\Dropbox."},
+    {rotulo: "Endereço na internet", nome: "url", exemplo: "https://script.google.com/macros/s/…/exec",
+     mostrar_se: v => v.destino === "apps", obrigatorio_se: v => v.destino === "apps"}]});
   if (!r) return;
   if (r.destino === "baixa") r.url = DESTINO_BAIXA;
   else if (r.destino === "robo") r.url = DESTINO_ROBO;
-  else if (!(r.url || "").trim()) { aviso("mensagem", "Informe o endereço do Apps Script.", "erro"); return; }
+  else if (r.destino === "pasta") {
+    if (!(r.pasta || "").trim()) { aviso("mensagem", "Informe a pasta do robô no Dropbox.", "erro"); return; }
+    r.url = PREFIXO_PASTA + r.pasta.trim();
+  }
+  else if (!(r.url || "").trim()) { aviso("mensagem", "Informe o endereço.", "erro"); return; }
+  if (r.destino === "pasta" && !confirm("Qualquer pessoa deste grupo vai poder mandar pedidos a esse robô. "
+      + "Deixe no grupo só quem pode. Ligar?")) return;
   if (r.destino === "robo" && !confirm("Qualquer pessoa deste grupo vai poder comandar o robô do banco: "
       + "pausar, reiniciar, pedir print e AGENDAR pagamentos (com confirmação \"SIM\"). Deixe no grupo só quem pode. Ligar?")) return;
   if (r.destino === "baixa" && !confirm("Cada PDF de comprovante mandado neste grupo vai virar BAIXA DE VERDADE no Omie. "
@@ -367,16 +385,20 @@ async function novoCarteiro(){
 
 async function editarCarteiro(cid){
   const c = C_DADOS.carteiros.find(x => x.id === cid);
-  const baixa = c.url === DESTINO_BAIXA || c.url === DESTINO_ROBO;   // interno: sem endereço nem token
+  const pasta = ehPasta(c.url);
+  const baixa = c.url === DESTINO_BAIXA || c.url === DESTINO_ROBO || pasta;   // sem endereço nem token
   const r = await perguntar({titulo: "Editar " + (c.grupo_nome || c.grupo), textoOk: "Gravar", campos: [
-    ...(baixa ? [] : [{rotulo: "Endereço do Apps Script", nome: "url", valor: c.url, obrigatorio: true}]),
+    ...(pasta ? [{rotulo: "Pasta do robô no Dropbox", nome: "pasta", valor: c.url.slice(PREFIXO_PASTA.length),
+                  obrigatorio: true}] : []),
+    ...(baixa ? [] : [{rotulo: "Endereço na internet", nome: "url", valor: c.url, obrigatorio: true}]),
     {rotulo: "Situação", nome: "ativo", tipo: "select", valor: c.ativo ? "1" : "0",
-     opcoes: [{valor: "1", rotulo: "Ligado"}, {valor: "0", rotulo: "Parado — não leva nada ao Apps Script"}]},
+     opcoes: [{valor: "1", rotulo: "Ligado"}, {valor: "0", rotulo: "Parado — não leva nada ao destino"}]},
     {rotulo: "Responder citando a mensagem original", nome: "citar", tipo: "select", valor: c.citar ? "1" : "0",
      opcoes: [{valor: "1", rotulo: "Sim"}, {valor: "0", rotulo: "Não"}]},
     ...(baixa ? [] : [{rotulo: "Gerar token novo", nome: "novo_token", tipo: "select", valor: "0",
-     opcoes: [{valor: "0", rotulo: "Não"}, {valor: "1", rotulo: "Sim — o atual deixa de valer; atualize no Apps Script"}]}])]});
+     opcoes: [{valor: "0", rotulo: "Não"}, {valor: "1", rotulo: "Sim — o atual deixa de valer; atualize no destino"}]}])]});
   if (!r) return;
+  if (pasta) r.url = PREFIXO_PASTA + (r.pasta || "").trim();
   try {
     await api("/erp/api/mensagens/ponte/carteiros/alterar", {method: "POST",
       body: JSON.stringify({...r, novo_token: r.novo_token === "1", carteiro_id: cid})});
