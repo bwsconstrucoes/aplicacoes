@@ -12769,6 +12769,35 @@ falhas de biblioteca desta máquina, iguais na `main`.
 3. Na BD 50024: conferir "Auditar a partir de", "Reler pasta", "Reler OMIE", e informar o
    saldo de abertura. Validar com o dono antes das outras contas (seção 13.5).
 
+#### 22/12/2026 — Etiqueta "Boleto inválido" na lista e aviso na ficha
+
+O dono: *"existe alguma regra que identifique que o código de barras de um boleto é
+inválido? Porque eu preciso colocar uma tag, da mesma forma que temos a tag Atualizar Pix."*
+
+**Havia meia regra.** O filtro "Boleto inválido" e a Auditoria (`consultas.SQL_BOLETO_INVALIDO`)
+só pegam código vazio, zerado ou com a palavra INVALIDO, que é o que o botão Atualiza SP
+escreve quando a conferência falha na entrada. Código digitado errado SEM essa palavra
+passava.
+
+**A regra nova:** `pagamentos.boleto_invalido`, que devolve o motivo. Ela confere:
+- a quantidade de dígitos (44, 47 ou 48; 48 só para conta de consumo ou tributo);
+- os DÍGITOS VERIFICADORES, com as contas do Atualiza SP (`atualizaspbotao/boleto.py`,
+  importadas e não copiadas). Para os 44 dígitos da leitora, o DV geral do bancário e o DV
+  da arrecadação.
+
+**O universo é o mesmo da "Atualizar Pix":** forma Boleto, Status Pgt diferente de Pago e de
+Cancelado ("Pago Parcial" ganha a etiqueta).
+
+**Onde aparece:** etiqueta "Boleto inválido" junto ao número na lista (o motivo vai no balão)
+e aviso na ficha.
+
+**NÃO trava o Agendar** (não foi pedido). O Agendar Banco já recusava pelo número de dígitos
+e pela palavra INVALIDO. O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
+o DV não cabe no SQL.
+
+Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
+de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é

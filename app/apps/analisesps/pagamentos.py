@@ -156,6 +156,61 @@ def codigo_boleto(ai: str):
     return d, "fora_padrao"
 
 
+# ---------------------------------------------------------------------------
+# BOLETO INVÁLIDO — a etiqueta da lista (22/12/2026)
+#
+# O dono: *"existe alguma regra que identifique que o código de barras de um
+# boleto é inválido? Porque eu preciso colocar uma tag, da mesma forma que temos
+# a tag Atualizar Pix."*
+#
+# Havia meia regra: o filtro "Boleto inválido" e a Auditoria só pegam o código
+# vazio, zerado ou com a palavra INVALIDO — que é o que o botão Atualiza SP
+# escreve quando o código não passa. Código digitado errado SEM essa palavra
+# passava. Aqui a conferência é a de verdade: a quantidade de dígitos e os
+# DÍGITOS VERIFICADORES, com as mesmas contas do Atualiza SP (módulo 10 e 11),
+# importadas de lá e não copiadas.
+#
+# O universo é o mesmo da etiqueta "Atualizar Pix": forma de pagamento Boleto e
+# Status Pgt diferente de Pago e de Cancelado.
+# ---------------------------------------------------------------------------
+def _barras_conferem(d: str) -> bool:
+    from app.apps.atualizaspbotao.boleto import (modulo10, modulo11_arrecadacao,
+                                                 modulo11_boleto,
+                                                 validar_codigo_barras_generico)
+    if len(d) in (47, 48):
+        return validar_codigo_barras_generico(d)["valido"]
+    if len(d) == 44 and d.startswith("8"):
+        # Conta de consumo / tributo lido pela leitora: o DV é o 4º dígito.
+        calculo = modulo10 if d[2] in "67" else modulo11_arrecadacao
+        return calculo(d[:3] + d[4:]) == int(d[3])
+    if len(d) == 44:
+        # Boleto bancário lido pela leitora: o DV geral é o 5º dígito.
+        return modulo11_boleto(d[:4] + d[5:]) == int(d[4])
+    return False
+
+
+def boleto_invalido(forma, codigo_barras, status_pgt="") -> str:
+    """O motivo de o boleto ser inválido, ou "" quando está certo (ou não se aplica)."""
+    if "boleto" not in _normal(forma):
+        return ""
+    situacao = _normal(status_pgt)
+    if situacao == "pago" or situacao.startswith("cancel"):
+        return ""
+    bruto = str(codigo_barras or "")
+    if "invalido" in _normal(bruto):
+        return "marcado INVALIDO na entrada da SP"
+    d = re.sub(r"\D", "", bruto)
+    if not d or not d.strip("0"):
+        return "sem código de barras"
+    if len(d) not in (44, 47, 48):
+        return f"{len(d)} dígitos (o certo é 44, 47 ou 48)"
+    if len(d) == 48 and not d.startswith("8"):
+        return "48 dígitos que não são de conta de consumo ou tributo"
+    if not _barras_conferem(d):
+        return "o dígito verificador não confere (código digitado ou lido errado)"
+    return ""
+
+
 def barcode_png_bytes(ai: str):
     """Retorna (png_bytes|None, status). Mantido por compatibilidade."""
     d, status = codigo_boleto(ai)

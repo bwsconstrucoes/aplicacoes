@@ -158,3 +158,71 @@ def test_o_LINK_DE_BAIXAR_do_anexo_e_do_comprovante():
     assert links_da_celula("https://a.com/1.pdf, https://b.com/2.pdf") == [
         "https://a.com/1.pdf", "https://b.com/2.pdf"]
     assert links_da_celula("sem link") == [] and links_da_celula(None) == []
+
+
+# ---------------------------------------------------------------------------
+# BOLETO INVÁLIDO (22/12/2026). Os códigos são MONTADOS aqui, com as contas da
+# FEBRABAN escritas de novo no teste — não com as do sistema, senão o teste
+# conferiria a regra com ela mesma.
+# ---------------------------------------------------------------------------
+def _m10(n):
+    soma, peso = 0, 2
+    for c in reversed(n):
+        v = int(c) * peso
+        soma += v - 9 if v > 9 else v
+        peso = 1 if peso == 2 else 2
+    return (10 - soma % 10) % 10
+
+
+def _m11(n):
+    soma, peso = 0, 2
+    for c in reversed(n):
+        soma += int(c) * peso
+        peso = 2 if peso == 9 else peso + 1
+    dv = 11 - soma % 11
+    return 1 if dv in (0, 10, 11) else dv
+
+
+def _boleto_valido():
+    """(código de barras de 44, linha digitável de 47) de um boleto inventado."""
+    sem_dv = "2379" + "9999" + "0000012345" + "1234567890123456789012345"
+    barras = sem_dv[:4] + str(_m11(sem_dv)) + sem_dv[4:]
+    livre = barras[19:]
+    c1 = barras[:4] + livre[:5]
+    c2, c3 = livre[5:15], livre[15:25]
+    linha = (c1 + str(_m10(c1)) + c2 + str(_m10(c2)) + c3 + str(_m10(c3))
+             + barras[4] + barras[5:19])
+    return barras, linha
+
+
+def test_BOLETO_INVALIDO_pelo_digito_verificador_e_pela_quantidade():
+    from app.apps.analisesps.pagamentos import boleto_invalido
+    barras, linha = _boleto_valido()
+    assert boleto_invalido("Boleto", barras, "Pagar") == ""
+    assert boleto_invalido("Boleto", linha, "Pagar") == ""
+    assert boleto_invalido("Boleto", linha[:10] + " " + linha[10:], "Pagar") == "", \
+        "espaço e ponto não contam"
+    errado = linha[:-1] + str((int(linha[-1]) + 1) % 10)
+    assert "dígito verificador" in boleto_invalido("Boleto", errado, "Pagar")
+    assert "dígitos" in boleto_invalido("Boleto", linha[:-2], "Pagar")
+    assert boleto_invalido("Boleto", "INVALIDO" + linha, "Pagar").startswith("marcado")
+    assert boleto_invalido("Boleto", "", "Pagar") == "sem código de barras"
+    assert boleto_invalido("Boleto", "0000", "Pagar") == "sem código de barras"
+
+
+def test_BOLETO_INVALIDO_so_vale_para_boleto_que_ainda_vai_ser_pago():
+    from app.apps.analisesps.pagamentos import boleto_invalido
+    assert boleto_invalido("Boleto", "", "Pago") == ""
+    assert boleto_invalido("Boleto", "", "Cancelado") == ""
+    assert boleto_invalido("Boleto", "", "Pago Parcial") != "", "parcial ainda deve"
+    assert boleto_invalido("Pix", "", "Pagar") == ""
+
+
+def test_conta_de_consumo_lida_pela_leitora_tambem_confere():
+    from app.apps.analisesps.pagamentos import boleto_invalido
+    sem_dv = "8" + "3" + "6" + "00000012345" + "6789" + "0" * 25   # 43 dígitos, moeda 6
+    assert len(sem_dv) == 43
+    barras = sem_dv[:3] + str(_m10(sem_dv)) + sem_dv[3:]
+    assert boleto_invalido("Boleto", barras, "Pagar") == ""
+    errado = barras[:3] + str((int(barras[3]) + 1) % 10) + barras[4:]
+    assert boleto_invalido("Boleto", errado, "Pagar") != ""

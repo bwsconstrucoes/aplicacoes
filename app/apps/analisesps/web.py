@@ -387,6 +387,16 @@ def _filtro_atualizar_pix(linha) -> bool:
                              linha.get("status_pgt"))
 
 
+@bp.app_template_filter("boleto_invalido")
+def _filtro_boleto_invalido(linha) -> str:
+    """A etiqueta "Boleto inválido" (22/12/2026) — o motivo, ou "". Ver
+    `pagamentos.boleto_invalido`."""
+    from .pagamentos import boleto_invalido
+    linha = linha or {}
+    return boleto_invalido(linha.get("forma_pagamento"), linha.get("codigo_barras"),
+                           linha.get("status_pgt"))
+
+
 @bp.app_template_filter("falta_nf")
 def _filtro_falta_nf(linha) -> bool:
     """A etiqueta "Sem NF" da lista (09/10/2026) — `pagamentos.falta_nota`."""
