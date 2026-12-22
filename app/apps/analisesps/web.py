@@ -1337,18 +1337,20 @@ def alterar():
                 f"{len(com_o_robo)} SP(s) estão \"Agendando\" — o robô do banco está "
                 "com elas (" + ", ".join(com_o_robo[:10]) + "). Espere o resultado.")}, 409
     if coluna == "agendado" and valor.lower() in ("agendar", "agendado"):
-        pix, sem_obra, sem_validar = _sps_presas_no_agendar(ids)
-        if pix or sem_obra or sem_validar:
+        pix, sem_obra, sem_validar, boleto = _sps_presas_no_agendar(ids)
+        if pix or sem_obra or sem_validar or boleto:
             def trecho(lista, rotulo):
                 return (f"{len(lista)} {rotulo} (" + ", ".join(lista[:10])
                         + ("…" if len(lista) > 10 else "") + ")")
             partes = ([trecho(sem_validar, "sem validação — \"Validar\"")] if sem_validar else []) \
                 + ([trecho(pix, "sem chave Pix — \"Atualizar Pix\"")] if pix else []) \
-                + ([trecho(sem_obra, "sem obra — \"Atualizar SP\"")] if sem_obra else [])
+                + ([trecho(sem_obra, "sem obra — \"Atualizar SP\"")] if sem_obra else []) \
+                + ([trecho(boleto, "com boleto inválido")] if boleto else [])
             motivos: dict = {}
             for lista, rotulo in ((sem_validar, "não validada"),
                                   (pix, "sem chave Pix (Atualizar Pix)"),
-                                  (sem_obra, "sem obra (Atualizar SP)")):
+                                  (sem_obra, "sem obra (Atualizar SP)"),
+                                  (boleto, "boleto inválido")):
                 for sp_id in lista:
                     motivos.setdefault(sp_id, []).append(rotulo)
             return {"ok": False, "erro": (
@@ -1425,19 +1427,24 @@ def agendar_banco():
     return feito
 
 
-def _sps_presas_no_agendar(ids) -> tuple[list, list, list]:
+def _sps_presas_no_agendar(ids) -> tuple[list, list, list, list]:
     """Das SPs pedidas, as que NÃO podem ser agendadas: (chave Pix "Atualizar
-    Chave", sem obra, sem validação). As regras moram em `pagamentos`."""
+    Chave", sem obra, sem validação, boleto inválido). As regras moram em
+    `pagamentos`. O boleto inválido trava desde 22/12/2026 — o dono: *"um boleto
+    inválido tem que travar o agendado. Não tem sentido."*"""
     from .db import consultar
-    from .pagamentos import atualizar_sp, chave_a_atualizar, precisa_validar
+    from .pagamentos import (atualizar_sp, boleto_invalido, chave_a_atualizar,
+                             precisa_validar)
     marcadores = ", ".join("?" for _ in ids)
     linhas = consultar(
-        "SELECT id, forma_pagamento, info_pgt, centro_custo, status_pgt, validacao "
+        "SELECT id, forma_pagamento, info_pgt, centro_custo, status_pgt, validacao, "
+        "       codigo_barras "
         f"  FROM analisesps.sps WHERE id IN ({marcadores})", tuple(ids))
     pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2], l[4])]
     sem_obra = [str(l[0]) for l in linhas if atualizar_sp(l[3], l[4])]
     sem_validar = [str(l[0]) for l in linhas if precisa_validar(l[5], l[4])]
-    return pix, sem_obra, sem_validar
+    boleto = [str(l[0]) for l in linhas if boleto_invalido(l[1], l[6], l[4])]
+    return pix, sem_obra, sem_validar, boleto
 
 
 def _gravar_valores(itens: list, acao: str) -> int:

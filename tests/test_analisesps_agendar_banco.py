@@ -72,12 +72,19 @@ def test_o_PIX_pronto_para_o_robo():
 
 
 def test_BOLETO_e_CONVENIO_pelo_primeiro_digito():
-    boleto = "3419109008" + "0" * 37
+    # Desde 22/12/2026 o código precisa passar no dígito verificador: os
+    # códigos são montados com as contas da FEBRABAN (ver o teste de lá).
+    from tests.test_analisesps_pagamento_omie import _boleto_valido, _m10
+    _barras, boleto = _boleto_valido()
     item, _ = ab.pagamento(sp(forma_pagamento="Boleto", codigo_barras=boleto))
     assert item["tipo"] == "boleto" and item["codigo_barras"] == boleto
-    convenio = "8" + "3" * 47
+    sem_dv = "836" + "00000012345" + "6789" + "0" * 25
+    convenio = sem_dv[:3] + str(_m10(sem_dv)) + sem_dv[3:]
     item, _ = ab.pagamento(sp(forma_pagamento="Boleto", codigo_barras=convenio))
     assert item["tipo"] == "convenio"
+    errado = boleto[:-1] + str((int(boleto[-1]) + 1) % 10)
+    _item, motivos = ab.pagamento(sp(forma_pagamento="Boleto", codigo_barras=errado))
+    assert any("dígito verificador" in m for m in motivos)
 
 
 def test_o_CONSORCIO_vai_com_a_empresa_certa():
@@ -97,7 +104,7 @@ def test_o_CONSORCIO_vai_com_a_empresa_certa():
     ({"agendado": "verificar"}, "já está"),
     ({"agendado": "Agendar"}, "robô antigo"),
     ({"forma_pagamento": "BeeVale", "info_pgt": "Chave Pix: x@exemplo.com"}, "Beevale"),
-    ({"forma_pagamento": "Boleto", "codigo_barras": "INVALIDO"}, "código de barras"),
+    ({"forma_pagamento": "Boleto", "codigo_barras": "INVALIDO"}, "boleto inválido"),
     ({"forma_pagamento": "Transferência Bancária"}, "transferência"),
     ({"forma_pagamento": "Dinheiro"}, "não é paga pelo robô"),
     # 20/12/2026: "se a conta for 92945-9" — e qualquer dígito da mesma conta.

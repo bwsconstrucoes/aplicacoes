@@ -133,7 +133,7 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
     """`(pagamento_para_o_robo, [])` ou `(None, [motivos])`. PURA.
 
     `sp`: a SP como está no banco daqui (as chaves de `colunas`, mais `valor_num`)."""
-    from .pagamentos import atualizar_sp, chave_a_atualizar
+    from .pagamentos import atualizar_sp, boleto_invalido, chave_a_atualizar
     motivos = []
     status = _normal(sp.get("status_pgt"))
     agend = _normal(sp.get("agendado"))
@@ -190,8 +190,12 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
                 motivos.append("sem valor")
     elif forma == "boleto":
         codigo = re.sub(r"\D", "", str(sp.get("codigo_barras") or ""))
-        if "INVALIDO" in str(sp.get("codigo_barras") or "").upper() or len(codigo) not in (44, 47, 48):
-            motivos.append("boleto sem código de barras válido")
+        # A mesma conferência da etiqueta "Boleto inválido" (22/12/2026): dígitos
+        # e dígito verificador, não só o tamanho.
+        motivo = boleto_invalido("Boleto", sp.get("codigo_barras"), sp.get("status_pgt"))
+        if motivo or "INVALIDO" in str(sp.get("codigo_barras") or "").upper() \
+                or len(codigo) not in (44, 47, 48):
+            motivos.append(f"boleto inválido ({motivo or 'sem código de barras válido'})")
         else:
             item.update({"tipo": "convenio" if codigo.startswith("8") else "boleto",
                          "codigo_barras": codigo})

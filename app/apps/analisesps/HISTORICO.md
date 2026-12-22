@@ -12791,8 +12791,11 @@ Cancelado ("Pago Parcial" ganha a etiqueta).
 **Onde aparece:** etiqueta "Boleto inválido" junto ao número na lista (o motivo vai no balão)
 e aviso na ficha.
 
-**NÃO trava o Agendar** (não foi pedido). O Agendar Banco já recusava pelo número de dígitos
-e pela palavra INVALIDO. O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
+**TRAVA O AGENDAR** (o dono, logo depois: *"um boleto inválido tem que travar o agendado.
+Não tem sentido."*). Igual ao Pix: no servidor (`web._sps_presas_no_agendar`, vale para a
+barra, a ficha e o lote, recusa o pedido inteiro e diz quais), no botão da ficha (com o
+motivo) e no Agendar Banco (`agendar_banco.pagamento`, agora com o dígito verificador).
+Testes antigos que agendavam boleto SEM código ganharam um código válido. O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
 o DV não cabe no SQL.
 
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas

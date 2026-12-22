@@ -162,8 +162,8 @@
     {% set motivo_boleto = sp|boleto_invalido %}
     {% if motivo_boleto %}
       <div class="aviso atencao" style="width:100%">
-        <b>Boleto inválido:</b> {{ motivo_boleto }}. Corrija o código de barras no card
-        antes de pagar.
+        <b>🔒 Boleto inválido:</b> {{ motivo_boleto }}. Corrija o código de barras no card
+        antes de agendar; até lá o Agendar fica bloqueado.
       </div>
     {% endif %}
     {% if pix_atualizar %}
@@ -186,12 +186,15 @@
       {% for v in ['Agendar', 'Agendado', 'Desagendar', 'Falha Agendar'] %}
         {% set trava_pix = pix_atualizar and v in ('Agendar', 'Agendado') %}
         {% set trava_obra = sem_obra and v in ('Agendar', 'Agendado') %}
-        <button class="btn secundario{% if not validado or trava_pix or trava_obra %} bloqueado{% endif %}"
+        {% set trava_boleto = motivo_boleto and v in ('Agendar', 'Agendado') %}
+        <button class="btn secundario{% if not validado or trava_pix or trava_obra or trava_boleto %} bloqueado{% endif %}"
                 data-coluna="agendado" data-valor="{{ v }}"
                 {% if not validado %}data-bloqueado="1"
                 title="Bloqueado: a Validação desta SP não está como 'Sim'."
                 {% elif trava_obra %}data-motivo="Não dá para &quot;{{ v }}&quot;: esta SP está sem obra (Atualizar SP). Trate a SP antes de agendar."
                 title="Bloqueado: SP sem obra."
+                {% elif trava_boleto %}data-motivo="Não dá para &quot;{{ v }}&quot;: o boleto desta SP é inválido ({{ motivo_boleto }}). Corrija o código de barras no card antes de agendar."
+                title="Bloqueado: boleto inválido."
                 {% elif trava_pix %}data-motivo="Não dá para &quot;{{ v }}&quot;: esta SP está sem chave Pix de verdade. Trate a chave no card antes de agendar."
                 title="Bloqueado: sem chave Pix de verdade."{% endif %}
         >{{ v }}</button>
