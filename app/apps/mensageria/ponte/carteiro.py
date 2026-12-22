@@ -48,6 +48,9 @@ DESTINO_BAIXA = "interno://baixabradesco"
 # pedido na fila do robô. Ver `robo_bradesco.py`.
 DESTINO_ROBO = "interno://robobradesco"
 DESTINOS_INTERNOS = (DESTINO_BAIXA, DESTINO_ROBO)
+# O QUARTO (22/12/2026): "Robô por pasta do Dropbox" — guardado como
+# `dropbox:<pasta>`. Genérico: o dono liga qualquer robô pela tela, sem código.
+# Ver `robo_pasta.py` e `mensageria/ROBO_POR_PASTA.md`.
 
 _filas: dict[str, threading.Lock] = {}
 _filas_trava = threading.Lock()
@@ -119,7 +122,13 @@ def entregar(url: str, corpo: dict, *, post: Callable = requests.post,
                 try:
                     dados = r.json()
                 except ValueError:
-                    return [], "o Apps Script respondeu sem JSON (confira se a implantação é a atual)"
+                    # ⚑ 22/12/2026: o destino pode ser qualquer endereço (webhook
+                    # do Make, n8n…), e muitos respondem "Accepted" sem JSON.
+                    # Recebeu = deu certo; só não há o que postar no grupo. (Num
+                    # Apps Script, isto também aparece quando a implantação é a
+                    # antiga — por isso o resumo diz.)
+                    return [], (f"ok, o endereço recebeu ({r.status_code}); respondeu sem JSON, "
+                                "então nada volta ao grupo")
                 msgs = dados.get("mensagens") if isinstance(dados, dict) else None
                 msgs = [str(m) for m in (msgs or []) if str(m or "").strip()][:MAX_RESPOSTAS]
                 return msgs, f"ok, {len(msgs)} resposta(s)"
@@ -151,6 +160,10 @@ def processar(conexao: Any, rota: dict, msg: dict, anotar: Callable[[int, str], 
             from . import robo_bradesco
             robo_bradesco.processar(conexao, rota, msg, anotar)
         return                                  # arquivo no grupo do robô: ignorado
+    from . import robo_pasta
+    if robo_pasta.eh_destino(rota.get("url")):
+        robo_pasta.processar(conexao, rota, msg, tipo, anotar)
+        return
     with _fila_do_grupo(f"{rota['numero_id']}:{rota['grupo']}"):
         ev = msg.get("_evento")
         try:
@@ -179,6 +192,9 @@ def testar(rota: dict, *, post: Callable = requests.post) -> tuple[list[str], st
         except Exception as e:  # noqa: BLE001
             return [], f"a aba Comprovantes ou a Baixa Bradesco não carregou neste servidor: {str(e)[:120]}"
         return [], "ok, a aba Comprovantes e a Baixa Bradesco estão carregadas (o teste não dá baixa em nada)"
+    from . import robo_pasta
+    if robo_pasta.eh_destino(rota.get("url")):
+        return robo_pasta.testar(rota)
     if rota.get("url") == DESTINO_ROBO:
         try:
             from . import robo_bradesco

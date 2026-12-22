@@ -153,3 +153,44 @@ def test_destino_baixa_bradesco_e_aceito_sem_https(conn):
     n, _ = armazem.criar_numero(conn, "Pessoal")
     c = armazem.criar_carteiro(conn, n["id"], "1203-group", "Comprovantes", "interno://baixabradesco")
     assert c["url"] == "interno://baixabradesco"
+
+
+# ---------------------------------------------------------------------------
+# 22/12/2026 — o prazo de 90 dias e o "zerar" das mensagens guardadas, e o corte
+# que impede o reenvio do WhatsApp de virar comando de novo
+# ---------------------------------------------------------------------------
+def _m(mid, dias_atras=0, **kw):
+    import datetime as _dt
+    return {"mensagem_id": mid, "conversa": "1203-group", "eh_grupo": True, "tipo": "texto", "texto": "oi",
+            "momento": _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=dias_atras), **kw}
+
+
+def test_mensagem_mais_velha_que_90_dias_nao_e_nova_nem_guardada(conn):
+    n, _ = armazem.criar_numero(conn, "Teste prazo", "")
+    assert armazem.guardar_mensagem(conn, n["id"], _m("A", dias_atras=1)) is True
+    assert armazem.guardar_mensagem(conn, n["id"], _m("B", dias_atras=91)) is False
+    assert armazem.contar_mensagens(conn).get(n["id"]) == 1
+
+
+def test_a_faxina_apaga_o_que_passou_de_90_dias(conn):
+    n, _ = armazem.criar_numero(conn, "Teste faxina", "")
+    armazem.guardar_mensagem(conn, n["id"], _m("A", dias_atras=1))
+    conn.execute(text("""INSERT INTO mensageria.ponte_mensagens (numero_id, mensagem_id, momento)
+                         VALUES (:n, 'VELHA', now() - interval '100 days')"""), {"n": n["id"]})
+    assert armazem.faxina(conn) >= 1
+    assert armazem.contar_mensagens(conn).get(n["id"]) == 1
+
+
+def test_zerar_apaga_tudo_e_o_reenvio_do_whatsapp_nao_vira_mensagem_nova(conn):
+    import datetime as _dt
+    n, _ = armazem.criar_numero(conn, "Teste zerar", "")
+    ontem = _m("CMD", dias_atras=1, texto="agendar 123")
+    assert armazem.guardar_mensagem(conn, n["id"], ontem) is True
+    assert armazem.zerar_mensagens(conn, n["id"], "Marcelo") == 1
+    assert armazem.contar_mensagens(conn).get(n["id"]) is None
+    # o WhatsApp reconecta e reenvia a de ontem: não pode ir ao robô de novo
+    assert armazem.guardar_mensagem(conn, n["id"], ontem) is False
+    # a que chega depois do zerar é nova e é guardada
+    assert armazem.guardar_mensagem(conn, n["id"], {**_m("NOVA"),
+                                                    "momento": _dt.datetime.now(_dt.timezone.utc)
+                                                    + _dt.timedelta(seconds=1)}) is True

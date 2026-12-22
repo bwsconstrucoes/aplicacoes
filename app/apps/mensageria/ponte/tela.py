@@ -321,6 +321,27 @@ def mensagens_api_ponte_mensagens():
     return jsonify({"ok": True, "mensagens": linhas})
 
 
+@bp.route("/erp/api/mensagens/ponte/mensagens/zerar", methods=["POST"])
+@login_obrigatorio
+@permissao("configurar_mensagens")
+@_api
+def mensagens_api_ponte_mensagens_zerar():
+    """Apaga TODAS as mensagens guardadas de um número (22/12/2026, pedido do
+    dono: "coloco um botão também para zerar"). O que já chegou fica sem volta;
+    o que o WhatsApp reenviar com hora anterior é ignorado (ver armazem)."""
+    d = request.get_json(silent=True) or {}
+    try:
+        nid = int(d.get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "erro": "não encontrado"}), 404
+    quem = _quem()
+    with db.conexao() as conn:
+        _numero_ou_erro(conn, nid)
+        n = armazem.zerar_mensagens(conn, nid, quem)
+    logger.info("Ponte: %d mensagem(ns) do número %s apagadas por %s", n, nid, quem)
+    return jsonify({"ok": True, "apagadas": n})
+
+
 # ---------------------------------------------------------------------------
 # CARTEIROS (16/12/2026): grupo → Apps Script. O contrato está em
 # app/apps/mensageria/CARTEIRO.md.

@@ -7,6 +7,66 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 22/12/2026 — as mensagens guardadas da ponte: 90 dias, e um botão para zerar
+
+Ele, com quase 5.000 guardadas: *"devia ter um botão para limpar, não? Ou tem um prazo
+(…) ou elas ficam eternamente aqui?"* Ficavam para sempre ("sem faxina ainda", decisão
+de 13/12). Decisão dele: **"90 dias é um bom prazo, e coloco um botão também para
+zerar."** E: *"eu consigo visualizar essas mensagens em algum canto?"* Sim: Mensagens ›
+**Números do WhatsApp** › "Ver o número" (conversas, mensagens e busca), que já existia.
+
+**O que foi feito (`ponte/armazem.py`):**
+- **Faxina diária**: apaga as mensagens com mais de 90 dias. Roda na primeira mensagem
+  que chega no dia, porque o serviço não tem relógio.
+- **"apagar todas as mensagens guardadas deste número"**, no painel "Ver o número", com
+  confirmação. Rota `/erp/api/mensagens/ponte/mensagens/zerar`, exige
+  `configurar_mensagens`.
+
+⚠️ **A armadilha, e por que não é só um DELETE:** a mensagem guardada é também a memória
+de "já vi esta". `guardar_mensagem` diz se é nova, e só a nova vai ao carteiro (robôs,
+Baixa, Apps Script) e ao repasse. O WhatsApp REENVIA mensagens ao reconectar: com a
+memória apagada, um "agendar 123" antigo iria ao robô de novo. Por isso há um **corte**:
+mensagem com hora anterior a 90 dias, ou anterior ao último "zerar" do número (guardado
+em `parametros`, `ponte.zerado_em.<id>`), não é guardada nem levada a lugar nenhum.
+
+**Ficou de fora:** número com "Guardar as mensagens = Não" não tem memória de "já vi" nem
+o corte (como antes). O prazo é fixo em 90 dias para todos; não é ajustável por número,
+porque ele não pediu.
+
+## 22/12/2026 — "Robô por pasta do Dropbox": o dono liga QUALQUER robô a um grupo pela tela
+
+Ele: *"eu quero criar outra, Robô Ticket (…) como faço pra criar essa conexão no
+mensageria, sem necessidade do claude code? (…) Eu quero poder criar essas conexões a
+partir do mensageria."* E, recapitulando: *"eu posso criar destino um appscript, um
+endereço, ou um webhook (…) uma pasta Dropbox (…) qualquer desses canais para usar como
+ponte. É isso?"* É isso.
+
+**O que mudou na tela de grupos (Mensagens › números › grupos):**
+- **Destino novo, "Robô por pasta do Dropbox"** (`ponte/robo_pasta.py`). Guardado como
+  `dropbox:<pasta>` no campo do endereço, sem migração. Não entende comando nenhum: cada
+  mensagem do grupo vira `fila/<id>.json` na pasta do robô (arquivo em `entrada/`), e o
+  que o robô deixar em `resultados/<id>.json` volta no grupo (textos e imagens). O
+  contrato está em `mensageria/ROBO_POR_PASTA.md`, para quem faz ou adapta o robô. O
+  "testar" confere a pasta, a `fila/` e o `estado/status.json` (se houver).
+- **"Apps Script" virou "Endereço na internet"** (Apps Script, webhook do Make, n8n…):
+  era genérico por baixo, só o nome não dizia. Endereço que responde sem JSON
+  ("Accepted") agora conta como entregue, sem nada a postar. Antes ficava anotado como
+  erro.
+
+**Decisões, com o motivo:**
+- **Espera de 15 min pela resposta**, lendo a cada 10 s nos 2 primeiros minutos e a cada
+  30 s depois (no máximo ~38 leituras do Dropbox por pedido). Passou disso, o grupo recebe
+  "⏳ ainda não respondeu" e o pedido segue na fila do robô.
+- **Mensagem que começa com 🤖 não vira pedido**: é como o robô posta os próprios avisos no
+  grupo sem que eles voltem para ele.
+- **Quem está no grupo comanda**: confirmação ao ligar, como no Robô Bradesco.
+- **A mesma conta do Dropbox** da Baixa e do Robô Bradesco. A pasta do robô tem de estar
+  nela.
+
+**Não verificado contra o Dropbox de verdade nem com o Robô Ticket.** O primeiro pedido
+real é a prova. O Robô Ticket precisa ler o formato do contrato: se ele já segue o
+modelo fila/resultados do Bradesco, é um ajuste do lado dele.
+
 ## 20/12/2026, noite — Robô Bradesco: "desagendar" pelo grupo (feito pelo chat do Robô Bradesco V3)
 
 `ponte/robo_bradesco.py`: o comando *desagendar 123 456* responde na hora, sem lote e sem ir ao robô.
