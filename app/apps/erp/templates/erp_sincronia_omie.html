@@ -462,7 +462,7 @@ const SITUACAO_DA_RODADA = {TERMINOU: "✅ terminou", DEU_ERRO: "❌ deu erro", 
 // sozinho, quando a causa some, ou à mão, no "Resolvido".
 // ---------------------------------------------------------------------------
 const PEND_GRUPO = {
-  PENDENCIA: ["Não entraram no ERP", "falta tradução, conta ligada ou centro de custo — sai sozinho quando a causa for resolvida"],
+  PENDENCIA: ["Não entraram no ERP", "falta tradução, conta ligada ou centro de custo — complete ao lado; entra na rodada seguinte e sai sozinho"],
   ARQUIVO: ["Arquivos que não vieram", "anexo ou comprovante que o download recusou — sai sozinho quando vier numa rodada seguinte"],
   AVISO: ["Avisos para conferir", "o que a rodada pediu para olhar — marque resolvido depois de conferir"]};
 let PEND_VER_RESOLVIDAS = false;
@@ -472,6 +472,23 @@ async function carregarPendencias(){
     const d = await api("/erp/api/sincronia-omie/pendencias" + (PEND_VER_RESOLVIDAS ? "?resolvidas=1" : ""));
     desenharPendencias(d);
   } catch(e){ els("s-pendencias").innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; }
+}
+
+// ⚑ 22/12/2026 — o dono: "tem como preparar essa tela pra lançar a partir
+// dela? (…) complementar o que falta pra lançar o registro e lançar ele a
+// partir daí". O que falta (a obra, a categoria, o departamento) se escolhe
+// aqui; vale para a próxima rodada, que lança. Uma categoria ou departamento
+// traduzido aqui vale para TODOS os títulos que o usam, como no quadro 3.
+function acoesDaPendencia(i){
+  if (!i.acoes || !i.acoes.length || !D) return "";
+  const obras = D.obras.map(o => `<option value="${o.id}" title="${escapar(rotuloObra(o))}">${escapar((o.codigo || o.nome || "").trim())}</option>`).join("");
+  const cats = (D.categorias || []).map(c => `<option value="${c.id}">${escapar(c.codigo + " · " + c.descricao)}</option>`).join("");
+  const campos = i.acoes.map(a => a.tipo === "CENTRO"
+      ? `<select data-acao="CENTRO" data-chave="${escapar(a.chave)}" title="A obra (centro de custo) deste lançamento"><option value="">— obra —</option>${obras}</select>`
+    : a.tipo === "DEPARTAMENTO"
+      ? `<select data-acao="DEPARTAMENTO" data-codigo="${escapar(a.codigo)}" title="O departamento ${escapar(a.codigo)} do OMIE é qual obra? Vale para todos os títulos dele"><option value="">— ${escapar(a.codigo)} é a obra… —</option>${obras}</select>`
+      : `<select data-acao="CATEGORIA" data-codigo="${escapar(a.codigo)}" style="max-width:220px" title="A categoria ${escapar(a.codigo)} do OMIE é qual conta? Vale para todos os títulos dela"><option value="">— ${escapar(a.codigo)} vira… —</option>${cats}</select>`).join("<br>");
+  return `<div style="min-width:200px">${campos}<br><button class="btn pequeno" data-completar style="margin-top:4px">Completar e lançar</button></div>`;
 }
 
 function desenharPendencias(d){
@@ -491,15 +508,17 @@ function desenharPendencias(d){
       <summary><b>${titulo}</b> · ${PEND_VER_RESOLVIDAS ? itens.length : (d.contagem[tipo] || itens.length)}
         <small style="color:var(--texto-suave)">— ${dica}</small></summary>
       <table><thead><tr><th>SP / origem</th><th>O que é</th><th>Desde</th><th>Vezes</th>
-        <th>${PEND_VER_RESOLVIDAS ? "Saiu" : ""}</th></tr></thead><tbody>${itens.map(i => `<tr>
+        <th>${PEND_VER_RESOLVIDAS ? "Saiu" : tipo === "PENDENCIA" ? "Completar aqui" : ""}</th></tr></thead><tbody>${itens.map(i => `<tr>
         <td>${i.titulo_id ? `<a href="/erp/titulos?titulo=${i.titulo_id}" title="Abrir a ficha do título">${escapar(i.numero_sp || i.sp || "título")}</a>`
               : escapar(i.sp || "—")}${i.conta ? `<br><small>${escapar(i.conta)}</small>` : ""}</td>
-        <td>${escapar(i.o_que)}</td>
+        <td>${escapar(i.o_que)}${tipo === "PENDENCIA" && !PEND_VER_RESOLVIDAS
+          ? ` <a href="#" data-omie="${i.id}" title="Tudo o que a cópia do OMIE tem deste lançamento">ver no OMIE</a>
+             <div data-omie-corpo="${i.id}"></div>` : ""}</td>
         <td><small>${momentoBR(i.primeira_vez)}${i.vezes > 1 ? `<br>última ${momentoBR(i.ultima_vez)}` : ""}</small></td>
         <td>${i.vezes}</td>
         <td>${PEND_VER_RESOLVIDAS
           ? `<small>${i.resolvida_como === "A_MAO" ? "à mão" + (i.resolvida_por ? " · " + escapar(i.resolvida_por) : "") : "sozinha"}<br>${momentoBR(i.resolvida_em)}</small>`
-          : tipo === "PENDENCIA" ? "" : `<button class="btn secundario pequeno" data-resolver="${i.id}">Resolvido</button>`}</td>
+          : tipo === "PENDENCIA" ? acoesDaPendencia(i) : `<button class="btn secundario pequeno" data-resolver="${i.id}">Resolvido</button>`}</td>
       </tr>`).join("")}</tbody></table></details>`;
   }).join("");
   alvo.innerHTML = `<div class="cartao-cab"><h3>Pendências da sincronia</h3>
@@ -509,6 +528,42 @@ function desenharPendencias(d){
       ver as que já saíram</label>
     ${grupos || `<div class="cartao-dica">${PEND_VER_RESOLVIDAS ? "Nenhuma ainda." : "Tudo o que as rodadas acusaram já foi resolvido."}</div>`}`;
   els("s-pend-resolvidas").addEventListener("change", e => { PEND_VER_RESOLVIDAS = e.target.checked; carregarPendencias(); });
+  // ⚑ 22/12/2026 — "acho que no OMIE tem mais coisa": tem; abre tudo o que veio
+  alvo.querySelectorAll("[data-omie]").forEach(a => a.addEventListener("click", async ev => {
+    ev.preventDefault();
+    const corpo = alvo.querySelector(`[data-omie-corpo="${a.dataset.omie}"]`);
+    if (corpo.innerHTML) { corpo.innerHTML = ""; return; }
+    corpo.innerHTML = "<small>lendo a cópia do OMIE…</small>";
+    try {
+      const d = await api(`/erp/api/sincronia-omie/pendencias/${a.dataset.omie}/omie`);
+      corpo.innerHTML = !d.achado ? "<small>A cópia do OMIE não tem mais nada deste lançamento.</small>"
+        : d.blocos.map(b => `<div style="margin-top:6px"><b style="font-size:.85em">${escapar(b.titulo)}</b>
+            <table style="font-size:.85em"><tbody>${b.itens.map(x => `<tr><td style="color:var(--texto-suave);white-space:nowrap"
+              ${x.chave_omie ? `title="${escapar(x.chave_omie)}"` : ""}>${escapar(x.campo)}</td><td>${escapar(x.valor)}</td></tr>`).join("")}
+            </tbody></table></div>`).join("");
+    } catch(e){ corpo.innerHTML = `<small style="color:var(--vermelho)">${escapar(e.message)}</small>`; }
+  }));
+  alvo.querySelectorAll("[data-completar]").forEach(b => b.addEventListener("click", async () => {
+    const caixa = b.closest("td");
+    const escolhas = [...caixa.querySelectorAll("select[data-acao]")];
+    if (escolhas.some(x => !x.value)) { aviso("mensagem", "Escolha o que falta em cada campo.", "erro"); return; }
+    b.disabled = true;
+    try {
+      for (const x of escolhas) {
+        if (x.dataset.acao === "CENTRO") {
+          await api("/erp/api/sincronia-omie/centro", {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({chaves: [x.dataset.chave], obra_id: +x.value})});
+        } else {
+          await api("/erp/api/sincronia-omie/depara", {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({tipo: x.dataset.acao, codigo_omie: x.dataset.codigo, erp_id: +x.value})});
+        }
+      }
+      caixa.innerHTML = `<small style="color:var(--verde)">Gravado — entra na próxima rodada.</small>
+        ${ATUAL ? `<br><button class="btn secundario pequeno" data-rodar-agora>Sincronizar agora</button>` : ""}`;
+      const r = caixa.querySelector("[data-rodar-agora]");
+      if (r) r.addEventListener("click", () => { r.disabled = true; rodar(false); });
+    } catch(e){ b.disabled = false; aviso("mensagem", e.message, "erro"); }
+  }));
   alvo.querySelectorAll("[data-resolver]").forEach(b => b.addEventListener("click", async () => {
     try {
       b.disabled = true;

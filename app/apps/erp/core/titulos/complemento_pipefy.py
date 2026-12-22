@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 POR_RODADA = 500                 # 21/12/2026, dono: "pode subir pra 500" — 20 chamadas por rodada
+LOTE_DE_CARDS = 25      # um pedido ao Pipefy; os arquivos destes são baixados antes do próximo
 MAX_VEZES = 10
 # Juros maiores que isto, em relação às baixas, não são lançados sozinhos:
 # viram aviso. Um "valor total pago" digitado errado no card não pode virar
@@ -340,22 +341,48 @@ def completar(s: Session, usuario=None, *, limite: int = POR_RODADA,
     except Exception as e:  # noqa: BLE001 — sem token, nada é marcado como lido
         r["avisos"].append(f"Pipefy não lido: {e}")
         return r
-    andamento(0, len(cand), f"Pipefy: lendo {len(por_card)} card(s) em lote")
-    cards = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(list(por_card))}
-    if not cards:
-        # nenhum card veio: o mais provável é o Pipefy fora do ar, não cem
-        # cards apagados. Nada é marcado; a próxima rodada tenta de novo.
-        r["avisos"].append("O Pipefy não devolveu nenhum card nesta rodada — fica para a próxima.")
-        return r
     ja = {tid: set(arq or []) for tid, arq in s.execute(text(
         "SELECT titulo_id, arquivos FROM pipefy_complemento WHERE titulo_id = ANY(:i)"),
         {"i": [t for t, _ in cand]}).all()}
     feitos = 0
+    # ⚑ 22/12/2026 — LER 25, BAIXAR 25, E SÓ ENTÃO LER OS PRÓXIMOS. O link de
+    # arquivo que o Pipefy devolve é assinado e VENCE em pouco tempo. Lendo os
+    # 500 cards de uma vez e baixando um por um depois, os últimos da fila já
+    # chegavam vencidos ("401 Unauthorized", "416") — e viravam pendência de
+    # "arquivo que não veio". Mesmo número de chamadas (uma a cada 25 cards).
+    ordem = list(por_card)
+    cards: dict[str, dict] = {}
+    for inicio in range(0, len(ordem), LOTE_DE_CARDS):
+        lote = ordem[inicio:inicio + LOTE_DE_CARDS]
+        andamento(feitos, len(cand), f"Pipefy: lendo os cards {inicio + 1} a {inicio + len(lote)} "
+                                     f"de {len(ordem)}")
+        cards = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(lote)}
+        if not cards:
+            # nenhum card veio: o mais provável é o Pipefy fora do ar, não 25
+            # cards apagados. Nada deste lote em diante é marcado; a próxima
+            # rodada tenta de novo.
+            r["avisos"].append("O Pipefy não devolveu nenhum card"
+                               + (" nesta rodada" if not inicio else f" a partir do {inicio + 1}º")
+                               + " — fica para a próxima.")
+            break
+        _completar_lote(s, {c: por_card[c] for c in lote}, cards, ja, usuario, r,
+                        andamento, feitos, len(cand))
+        feitos += sum(len(por_card[c]) for c in lote)
+    r["avisos"] = r["avisos"][:200]
+    logger.info("Complemento Pipefy: %d lido(s), %d mudado(s), %d arquivo(s), %d juros",
+                r["lidos"], r["titulos_mudados"], r["arquivos"], r["juros"])
+    return r
+
+
+def _completar_lote(s: Session, por_card: dict[str, list[int]], cards: dict[str, dict],
+                    ja: dict[int, set], usuario, r: dict[str, Any], andamento,
+                    feitos: int, total: int) -> None:
+    import json
     for card, titulos in por_card.items():
         bruto = cards.get(card)
         for tid in titulos:
             feitos += 1
-            andamento(feitos, len(cand), f"Pipefy: título {feitos} de {len(cand)}")
+            andamento(feitos, total, f"Pipefy: título {feitos} de {total}")
             if bruto is None:
                 r["sem_card"] += 1
                 # marca a leitura para não voltar todo dia atrás de card apagado
@@ -389,10 +416,6 @@ def completar(s: Session, usuario=None, *, limite: int = POR_RODADA,
                 logger.warning("Complemento Pipefy: título %s falhou (%s)", tid, e)
                 r["falhas"] += 1
                 r["avisos"].append(f"Título {tid} (card {card}): {str(e).splitlines()[0][:200]}")
-    r["avisos"] = r["avisos"][:200]
-    logger.info("Complemento Pipefy: %d lido(s), %d mudado(s), %d arquivo(s), %d juros",
-                r["lidos"], r["titulos_mudados"], r["arquivos"], r["juros"])
-    return r
 
 
 def descricao_guardada(s: Session, titulo_id: Optional[int]) -> Optional[str]:

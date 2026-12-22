@@ -698,6 +698,10 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 - ⚠️ "resolvida" tem dois sentidos: SOZINHA (a causa sumiu) e A_MAO (alguém
   olhou e dispensou — a causa pode continuar lá). Perguntando "quantas foram
   resolvidas", separar as duas.
+- O que o OMIE diz deste movimento que não entrou? (o texto da pendência, depois
+  de "no OMIE:": entrada/saída, categoria, cliente, observação)
+- Quem completou a obra de um lançamento pela lista? (evento
+  CENTRO_DE_CUSTO_DEFINIDO / a tradução, com quem e quando)
 - ⚠️ ainda NÃO: pendência anterior a 21/12/2026 — a lista começa vazia na
   publicação; o passado só está no resumo de cada rodada.
 

@@ -93,3 +93,56 @@ def test_rotas_da_lista(cenario, app_real):  # noqa: F811
     assert cli.get("/erp/api/sincronia-omie/pendencias").json["itens"] == []
     r = cli.get("/erp/api/sincronia-omie/pendencias?resolvidas=1").json
     assert r["itens"][0]["resolvida_como"] == "A_MAO"
+
+
+def test_o_que_falta_se_completa_na_propria_lista():
+    """22/12/2026 — o dono: "tem como preparar essa tela pra lançar a partir
+    dela?" A lista diz o que escolher ao lado de cada pendência."""
+    assert ps.acoes("P|1|MOV55", "sem centro de custo no OMIE — defina a obra "
+                    "— no OMIE: saída · 2.10.01 Tarifa") == [{"tipo": "CENTRO", "chave": "MOV55"}]
+    # o título: a chave do centro é o código do OMIE, sem o "T"
+    assert ps.acoes("P|1|T8123", "sem centro de custo no OMIE") == [{"tipo": "CENTRO", "chave": "8123"}]
+    assert ps.acoes("P|1|T8123", "categoria 2.02.02; departamento D9, D10") == [
+        {"tipo": "CATEGORIA", "codigo": "2.02.02"},
+        {"tipo": "DEPARTAMENTO", "codigo": "D9"}, {"tipo": "DEPARTAMENTO", "codigo": "D10"}]
+    assert ps.acoes("P|1|T8123", "categoria (vazia)") == []
+    assert ps.acoes("V|1|abc", "categoria 2.02.02") == []      # aviso não tem ação
+
+
+def test_movimento_sem_obra_mostra_o_que_o_omie_diz_e_completa_pela_lista(cenario):  # noqa: F811
+    s = cenario["s"]
+    # sem o centro de custo padrão da conta, a tarifa de 12,50 fica sem obra
+    s.execute(text("UPDATE sincronia_omie_contas SET obra_padrao_id = NULL WHERE id = :i"),
+              {"i": cenario["id"]})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    sem_obra = [i for i in _abertas(s, "PENDENCIA") if "sem centro de custo" in i["o_que"]]
+    assert len(sem_obra) == 1
+    p = sem_obra[0]
+    assert "no OMIE: saída · 2.10.01 Tarifa bancária" in p["o_que"], p["o_que"]
+    assert p["acoes"] == [{"tipo": "CENTRO", "chave": "MOV4444"}]
+    so.definir_centro(s, [p["acoes"][0]["chave"]], cenario["obra"].id, cenario["quem"])
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert not [i for i in _abertas(s) if i["id"] == p["id"]]
+
+
+def test_ver_no_omie_mostra_o_lancamento_inteiro(cenario, app_real):  # noqa: F811
+    """22/12/2026 — o dono: "acho que no OMIE tem mais coisa." A lista abre tudo
+    o que a cópia do OMIE guardou do lançamento, sem ir ao OMIE."""
+    s = cenario["s"]
+    s.execute(text("""INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ncodcliente,
+                      ddtpagamento, nvalpago, bruto) VALUES ('P', '2.10.01', 1, 55, '15/12/2026', 2064.28,
+                      :b)"""), {"b": '{"detalhes": {"nCodMovCC": 90001, "cNumDocFiscal": "NF 778", '
+                                    '"cObs": "Seguro da betoneira", "nValorTitulo": 2064.28}, '
+                                    '"resumo": {"nValPago": 2064.28, "nJuros": 0}}'})
+    s.execute(text("""INSERT INTO painel.movimentos_sem_titulo (cnatureza, ncodcc, nvalpago, bruto)
+                      VALUES ('P', 1, 1, '{"detalhes": {"nCodMovCC": 900012}}')"""))
+    ps.anotar(s, tipo="PENDENCIA", chave=f"P|{cenario['id']}|MOV90001", conta_id=cenario["id"],
+              o_que="sem centro de custo no OMIE")
+    pid = _abertas(s, "PENDENCIA")[0]["id"]
+    d = ps.do_omie(s, pid)
+    tudo = {x["campo"]: x["valor"] for b in d["blocos"] for x in b["itens"]}
+    assert tudo["Documento fiscal"] == "NF 778" and tudo["Observação"] == "Seguro da betoneira"
+    assert tudo["Favorecido"] == "Casa do Construtor Ltda"
+    assert "Juros" not in tudo, "campo zerado não aparece"
+    cli = como(app_real, cenario["quem"].id)
+    assert cli.get(f"/erp/api/sincronia-omie/pendencias/{pid}/omie").json["achado"]
