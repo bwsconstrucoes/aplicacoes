@@ -37,6 +37,26 @@ completo e em operação. Mexer aqui mexe em dinheiro que sai.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 22/12/2026 (tarde) — ARQUIVO GRANDE É REDUZIDO, NÃO RECUSADO — no ramo, sem migração
+
+**Ele:** *"esses arquivos estão ficando no Google Drive. Por que seria problema baixar anexos
+maiores?"* e *"você não vai otimizar e reduzir o tamanho? (…) é uma foto numa resolução absurdamente
+alta sem necessidade nenhuma."* O risco nunca foi o Drive: era o arquivo inteiro passar pela
+memória do serviço (2 GB divididos com ponto, mensageria, painel), várias vezes.
+
+- Acima de 25 MB (até 200 MB), o download termina em ARQUIVO TEMPORÁRIO no disco e é reduzido:
+  PDF rasterizado página a página a 150 dpi (JPEG 75), foto com o lado maior em 2400 px
+  (decodificada já pequena). O resultado, pequeno, segue o caminho de sempre (Drive).
+- Medido: PDF de 186 MB só de ruído (o pior caso, que não comprime) → +125 MB de memória no pico,
+  13 s. Sem esvaziar o depósito interno da biblioteca a cada página, o pico era 470 MB — por isso
+  o `store_shrink`, que NÃO pode sair.
+- Se nem reduzido couber em 25 MB, recusa dizendo os dois tamanhos (fica na lista de pendências).
+- Não é PDF nem foto (planilha, zip) acima de 25 MB: continua recusado.
+- Vale só para o que vem do Pipefy/Dropbox. Link do Google Drive continua com teto de 25 MB (a
+  biblioteca do Drive entrega o arquivo inteiro na memória).
+- Perda conhecida: PDF reduzido assim vira imagem — o texto deixa de ser selecionável. Para
+  nota/boleto/comprovante escaneado não muda nada; para PDF nativo de 25 MB+ (raro em SP), muda.
+
 ### 22/12/2026 — COMPLETAR PELA LISTA, E OS ARQUIVOS QUE "NÃO VINHAM" — no ramo, sem migração
 
 **Ele, olhando a lista publicada (24 "não entraram", 355 arquivos):** *"tem como preparar essa tela

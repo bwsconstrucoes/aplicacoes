@@ -131,6 +131,16 @@ CAMPOS_ANEXO = {
 # 22/12/2026: 20 → 25 MB, o mesmo teto de quem guarda (`armazenamento.salvar`),
 # que comprime o PDF depois. Entre 20 e 25 MB o arquivo era recusado à toa.
 MAX_ANEXO_BYTES = 25 * 1024 * 1024
+# ⚑ 22/12/2026 — ARQUIVO GRANDE É REDUZIDO, NÃO RECUSADO. O dono: "esses 25 MB
+# com certeza é uma foto numa resolução absurdamente alta sem necessidade
+# nenhuma." Acima do teto normal, o arquivo vai para o DISCO (não para a
+# memória do serviço, que é dividida com o ponto, a mensageria e o resto) e é
+# reduzido página por página. Só o resultado, já pequeno, segue o caminho de
+# sempre. Este é o teto do que se aceita baixar para reduzir.
+TETO_PARA_REDUZIR = 200 * 1024 * 1024
+DPI_GRANDE = 150          # escaneado legível na tela e na impressão
+QUALIDADE_GRANDE = 75
+LADO_MAX_GRANDE = 2400    # px no maior lado de foto
 
 
 def extrair_urls_anexo(valor: Any) -> list[str]:
@@ -257,10 +267,12 @@ def baixar_url(url: str) -> bytes:
     # bytearray, não bytes: somar bytes copia o arquivo inteiro a cada pedaço
     # de 64 KB — num PDF de 20 MB eram ~3 GB de cópia só para juntar os pedaços.
     buf = bytearray()
-    for pedaco in resp.iter_content(64 * 1024):
+    pedacos = resp.iter_content(64 * 1024)
+    for pedaco in pedacos:
         buf += pedaco
         if len(buf) > MAX_ANEXO_BYTES:
-            raise ValueError(f"arquivo acima de {MAX_ANEXO_BYTES // (1024*1024)} MB")
+            # grande: o resto vai direto para o disco e o arquivo é reduzido
+            return _reduzir_grande(buf, pedacos)
     conteudo = bytes(buf)
     del buf
     # Link vencido ou privado do Dropbox/Drive devolve a PÁGINA de login, não o
@@ -268,6 +280,79 @@ def baixar_url(url: str) -> bytes:
     if conteudo[:512].lstrip()[:1] == b"<" and ("dropbox" in url or "google" in url):
         raise ValueError("o link devolveu uma página, não o arquivo (link privado ou vencido)")
     return conteudo
+
+
+def _reduzir_grande(inicio: bytearray, resto) -> bytes:
+    """Termina de baixar em arquivo temporário (até `TETO_PARA_REDUZIR`) e
+    devolve o arquivo reduzido — PDF rasterizado página a página, foto com o
+    lado maior em `LADO_MAX_GRANDE`. A memória usada é a de UMA página por vez,
+    não a do arquivo inteiro. Se nem reduzido couber no teto normal, recusa
+    dizendo os dois tamanhos."""
+    import gc
+    import tempfile
+    mb = lambda n: f"{n / (1024 * 1024):.0f} MB"  # noqa: E731
+    tipo = ("pdf" if bytes(inicio[:5]) == b"%PDF-" else
+            "imagem" if bytes(inicio[:3]) == b"\xff\xd8\xff" or bytes(inicio[:8]) == b"\x89PNG\r\n\x1a\n"
+            else None)
+    if tipo is None:
+        raise ValueError(f"arquivo acima de {mb(MAX_ANEXO_BYTES)} e não é PDF nem foto — não dá para reduzir")
+    with tempfile.NamedTemporaryFile(suffix=".pdf" if tipo == "pdf" else ".img") as tmp:
+        tmp.write(inicio)
+        tamanho = len(inicio)
+        inicio.clear()
+        for pedaco in resto:
+            tmp.write(pedaco)
+            tamanho += len(pedaco)
+            if tamanho > TETO_PARA_REDUZIR:
+                raise ValueError(f"arquivo acima de {mb(TETO_PARA_REDUZIR)} — grande demais até para reduzir")
+        tmp.flush()
+        try:
+            final = reduzir_pdf(tmp.name) if tipo == "pdf" else reduzir_foto(tmp.name)
+        finally:
+            gc.collect()
+    if len(final) > MAX_ANEXO_BYTES:
+        raise ValueError(f"arquivo de {mb(tamanho)}, e mesmo reduzido ficou com {mb(len(final))} "
+                         f"(o teto é {mb(MAX_ANEXO_BYTES)})")
+    logger.info("Anexo grande reduzido: %s → %s", mb(tamanho), mb(len(final)))
+    return final
+
+
+def reduzir_pdf(caminho: str) -> bytes:
+    """Cada página vira uma imagem de `DPI_GRANDE` — o escaneado de 600 dpi
+    (ou a foto de celular colada no PDF) cai para o que se lê de fato. O PDF
+    de entrada é lido do disco; uma página na memória de cada vez."""
+    import fitz
+    escala = DPI_GRANDE / 72.0
+    origem, novo = fitz.open(caminho), fitz.open()
+    try:
+        for pagina in origem:
+            pix = pagina.get_pixmap(matrix=fitz.Matrix(escala, escala))
+            jpeg = pix.tobytes("jpeg", jpg_quality=QUALIDADE_GRANDE)
+            pix = None
+            p = novo.new_page(width=pagina.rect.width, height=pagina.rect.height)
+            p.insert_image(p.rect, stream=jpeg)
+            # a biblioteca guarda as imagens já lidas num depósito interno;
+            # sem esvaziar a cada página, o "uma página por vez" não vale
+            fitz.TOOLS.store_shrink(100)
+        return novo.tobytes(garbage=4, deflate=True)
+    finally:
+        novo.close()
+        origem.close()
+
+
+def reduzir_foto(caminho: str) -> bytes:
+    """Foto com o lado maior em `LADO_MAX_GRANDE`. O `draft` faz o JPEG ser
+    decodificado já pequeno — sem ele, uma foto de 50 megapixels ocupa 150 MB
+    na memória antes de encolher."""
+    import io as _io
+    from PIL import Image
+    with Image.open(caminho) as img:
+        img.draft("RGB", (LADO_MAX_GRANDE, LADO_MAX_GRANDE))
+        img = img.convert("RGB")
+        img.thumbnail((LADO_MAX_GRANDE, LADO_MAX_GRANDE))
+        buf = _io.BytesIO()
+        img.save(buf, format="JPEG", quality=QUALIDADE_GRANDE, optimize=True)
+        return buf.getvalue()
 
 
 def _nome_pela_url(url: str, padrao: str) -> str:
