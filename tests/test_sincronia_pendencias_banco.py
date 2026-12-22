@@ -123,3 +123,26 @@ def test_movimento_sem_obra_mostra_o_que_o_omie_diz_e_completa_pela_lista(cenari
     so.definir_centro(s, [p["acoes"][0]["chave"]], cenario["obra"].id, cenario["quem"])
     so.sincronizar(s, cenario["id"], cenario["quem"])
     assert not [i for i in _abertas(s) if i["id"] == p["id"]]
+
+
+def test_ver_no_omie_mostra_o_lancamento_inteiro(cenario, app_real):  # noqa: F811
+    """22/12/2026 — o dono: "acho que no OMIE tem mais coisa." A lista abre tudo
+    o que a cópia do OMIE guardou do lançamento, sem ir ao OMIE."""
+    s = cenario["s"]
+    s.execute(text("""INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ncodcliente,
+                      ddtpagamento, nvalpago, bruto) VALUES ('P', '2.10.01', 1, 55, '15/12/2026', 2064.28,
+                      :b)"""), {"b": '{"detalhes": {"nCodMovCC": 90001, "cNumDocFiscal": "NF 778", '
+                                    '"cObs": "Seguro da betoneira", "nValorTitulo": 2064.28}, '
+                                    '"resumo": {"nValPago": 2064.28, "nJuros": 0}}'})
+    s.execute(text("""INSERT INTO painel.movimentos_sem_titulo (cnatureza, ncodcc, nvalpago, bruto)
+                      VALUES ('P', 1, 1, '{"detalhes": {"nCodMovCC": 900012}}')"""))
+    ps.anotar(s, tipo="PENDENCIA", chave=f"P|{cenario['id']}|MOV90001", conta_id=cenario["id"],
+              o_que="sem centro de custo no OMIE")
+    pid = _abertas(s, "PENDENCIA")[0]["id"]
+    d = ps.do_omie(s, pid)
+    tudo = {x["campo"]: x["valor"] for b in d["blocos"] for x in b["itens"]}
+    assert tudo["Documento fiscal"] == "NF 778" and tudo["Observação"] == "Seguro da betoneira"
+    assert tudo["Favorecido"] == "Casa do Construtor Ltda"
+    assert "Juros" not in tudo, "campo zerado não aparece"
+    cli = como(app_real, cenario["quem"].id)
+    assert cli.get(f"/erp/api/sincronia-omie/pendencias/{pid}/omie").json["achado"]

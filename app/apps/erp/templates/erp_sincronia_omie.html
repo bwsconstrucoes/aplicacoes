@@ -511,7 +511,9 @@ function desenharPendencias(d){
         <th>${PEND_VER_RESOLVIDAS ? "Saiu" : tipo === "PENDENCIA" ? "Completar aqui" : ""}</th></tr></thead><tbody>${itens.map(i => `<tr>
         <td>${i.titulo_id ? `<a href="/erp/titulos?titulo=${i.titulo_id}" title="Abrir a ficha do título">${escapar(i.numero_sp || i.sp || "título")}</a>`
               : escapar(i.sp || "—")}${i.conta ? `<br><small>${escapar(i.conta)}</small>` : ""}</td>
-        <td>${escapar(i.o_que)}</td>
+        <td>${escapar(i.o_que)}${tipo === "PENDENCIA" && !PEND_VER_RESOLVIDAS
+          ? ` <a href="#" data-omie="${i.id}" title="Tudo o que a cópia do OMIE tem deste lançamento">ver no OMIE</a>
+             <div data-omie-corpo="${i.id}"></div>` : ""}</td>
         <td><small>${momentoBR(i.primeira_vez)}${i.vezes > 1 ? `<br>última ${momentoBR(i.ultima_vez)}` : ""}</small></td>
         <td>${i.vezes}</td>
         <td>${PEND_VER_RESOLVIDAS
@@ -526,6 +528,21 @@ function desenharPendencias(d){
       ver as que já saíram</label>
     ${grupos || `<div class="cartao-dica">${PEND_VER_RESOLVIDAS ? "Nenhuma ainda." : "Tudo o que as rodadas acusaram já foi resolvido."}</div>`}`;
   els("s-pend-resolvidas").addEventListener("change", e => { PEND_VER_RESOLVIDAS = e.target.checked; carregarPendencias(); });
+  // ⚑ 22/12/2026 — "acho que no OMIE tem mais coisa": tem; abre tudo o que veio
+  alvo.querySelectorAll("[data-omie]").forEach(a => a.addEventListener("click", async ev => {
+    ev.preventDefault();
+    const corpo = alvo.querySelector(`[data-omie-corpo="${a.dataset.omie}"]`);
+    if (corpo.innerHTML) { corpo.innerHTML = ""; return; }
+    corpo.innerHTML = "<small>lendo a cópia do OMIE…</small>";
+    try {
+      const d = await api(`/erp/api/sincronia-omie/pendencias/${a.dataset.omie}/omie`);
+      corpo.innerHTML = !d.achado ? "<small>A cópia do OMIE não tem mais nada deste lançamento.</small>"
+        : d.blocos.map(b => `<div style="margin-top:6px"><b style="font-size:.85em">${escapar(b.titulo)}</b>
+            <table style="font-size:.85em"><tbody>${b.itens.map(x => `<tr><td style="color:var(--texto-suave);white-space:nowrap"
+              ${x.chave_omie ? `title="${escapar(x.chave_omie)}"` : ""}>${escapar(x.campo)}</td><td>${escapar(x.valor)}</td></tr>`).join("")}
+            </tbody></table></div>`).join("");
+    } catch(e){ corpo.innerHTML = `<small style="color:var(--vermelho)">${escapar(e.message)}</small>`; }
+  }));
   alvo.querySelectorAll("[data-completar]").forEach(b => b.addEventListener("click", async () => {
     const caixa = b.closest("td");
     const escolhas = [...caixa.querySelectorAll("select[data-acao]")];

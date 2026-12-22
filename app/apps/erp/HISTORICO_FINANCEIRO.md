@@ -62,6 +62,11 @@ daí"*.
 - As pendências de arquivo antigas saem SOZINHAS quando a rodada seguinte baixar o arquivo (mesma
   chave, sem a assinatura). O que continuar depois disso é defeito do arquivo na origem.
 
+- **"Ver no OMIE"** em cada "não entrou" (ele: *"acho que no OMIE tem mais coisa"*): abre TUDO o que a
+  cópia guardou do lançamento — favorecido, CPF/CNPJ, documento fiscal, número, observação, valores,
+  departamentos, categorias —, com nome em português nos campos conhecidos e o nome do OMIE nos outros.
+  Só lê a cópia (o movimento inteiro já é guardado desde a migração 021 do Painel); nenhuma ida ao OMIE.
+
 Não feito, para ele decidir: arquivo acima de 25 MB (comprimir antes de guardar exige carregar o
 PDF inteiro na memória do serviço — risco de derrubar o monorepo com um arquivo de 80 MB).
 
