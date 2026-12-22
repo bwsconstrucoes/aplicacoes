@@ -12642,6 +12642,130 @@ regra desde 09/10 — se ele quiser igualdade exata, troca-se em `classificar`.
 **Publicado em 22/12/2026** (sem migração); suíte só com as falhas de biblioteca desta
 máquina, iguais na `main`.
 
+#### 22/12/2026 — AUDITORIA DE CONCILIAÇÃO (Conciliação › Auditoria) — migração 060
+
+O dono colou uma especificação feita noutro chat ("Auditoria de Conciliação") e
+acrescentou, com as palavras dele: *"o Comparar OMIE, do jeito que funciona hoje, é
+uma tela que você tem que estar sempre clicando (…) nessa nova tela eu quero que a
+informação fique gravada e que a gente saiba que dia aquela informação foi importada
+(…) à medida que eu for sanando as pendências eu esqueça aquele período"* e *"é muito
+importante trabalhar com os saldos. Saldo do dia, saldo do período, saldo do mês (…)
+comparar saldo a saldo."* Durante a construção: *"vamos focar no OFX, se for o caso peço
+ao banco o histórico de extratos"* e *"saldo de abertura será necessário, porque não
+teremos os dados desde o nascimento."* Pediu para publicar ao terminar.
+
+**O que é:** três telas — a grade contas × meses (cor por situação), a conta mês a mês
+(saldos, diferença, VARIAÇÃO, casados, só no banco, só no OMIE, resíduo, gráfico da
+diferença, "onde a diferença nasceu", saldo de um período, saldo de abertura e âncoras,
+extratos a baixar, arquivos lidos, leituras do OMIE guardadas) e o mês dia a dia (o
+SALDO A SALDO primeiro — o dia em que a diferença muda —, depois sugestões, sobras com
+causa provável e evidência, decisões de gente e o que casou sozinho). Excel por conta ou
+geral.
+
+**Arquivos:** `auditoria_conciliacao.py` (regras), `auditoria_conciliacao_fila.py` (a
+fila em segundo plano), `auditoria_conciliacao_excel.py`, `web_auditoria_conciliacao.py`
+(rotas, importado no fim do `web.py`), templates `analisesps_conciliacao_auditoria*.html`
+e `_analisesps_conciliacao_auditoria_js.html`; migração `060_auditoria_conciliacao.sql`.
+⚠️ Já existia um `auditoria.py` nesta área (a Auditoria das sete checagens da base) —
+não confundir; o novo é `auditoria_conciliacao.py`.
+
+**Decisões, com o motivo:**
+- **Tabelas próprias** (`auditoria_*`). Não lê nem grava lançamento, marcação ou saldo da
+  conciliação do dia a dia; do cadastro só lê quem a conta é. Há teste conferindo que
+  `conciliacao_extrato` e `conciliacao_arquivo` não mudam.
+- **Reuso, não cópia:** o leitor de OFX (`conciliacao_ofx.ler`), a leitura do extrato do
+  OMIE e a soma de juros (`conciliacao_comparar`) e o casamento (`conciliacao_comparar.casar`,
+  rodado mês a mês com 7 dias de folga, sobre a conta inteira, para o pagamento do dia 31
+  baixado no dia 1º não virar dois erros). Nenhuma função compartilhada foi alterada.
+- **Só OFX** (decisão do dono). XLS/PDF/CSV aparecem como "ignorado"; mês sem OFX vai para
+  "extratos a baixar", com pasta e nome sugerido, ou pode ser marcado "indisponível" com motivo.
+- **O que os OFX reais mostraram (22/12/2026):**
+  - **Bradesco:** DTSTART = DTEND = o dia do DOWNLOAD, e o saldo vem com DTASOF zerado (é o do
+    dia do download — em 12/2021 o OFX diz 3.502.658,20 e a conta corrente estava em −691,50).
+    O arquivo traz junto os "Últimos lançamentos", com buraco invisível entre eles (no de
+    12/2021 faltava um débito entre 30/12 e 10/01). E o banco CORTA: o OFX "01.10 a 31.10" da
+    50024 tem 1.074 linhas e só 13 do dia 29/10. O XLS do mesmo download confirma: o saldo
+    do fim é 418.546,38, mas o "saldo anterior" do dia 30 é 107.610,72.
+  - **Sicredi:** traz o período de verdade e o saldo do fim com data. Cada OFX vira âncora sozinho.
+- **Consolidação por CONTAGEM:** para cada identidade (data + valor + documento; sem
+  documento, o histórico), vale a maior quantidade num único arquivo (12 DARFs iguais
+  em dois arquivos = 12). O FITID não entra (no Bradesco é contador do arquivo).
+- **Cobertura:** com período declarado, é o período; sem ele, as datas das linhas, partidas
+  onde há mais de 5 dias úteis sem nada. Fim de semana nas pontas conta como coberto.
+- **Prova do saldo do banco:** a corrente parte das ÂNCORAS (saldo de fim de dia informado
+  por gente, ou o saldo de um OFX com data certa) e vai para a frente e para trás. Não
+  atravessa buraco. Âncora que não bate é anotada como "não fecha" e a corrente recomeça
+  dela. "Provado" pede duas âncoras que batem no mesmo trecho. Arquivo com 1.000 linhas ou
+  mais ganha o aviso "pode estar cortado".
+- **Saldo de abertura:** é a âncora do dia ANTERIOR ao início da auditoria. A tela da conta
+  avisa "Falta o saldo de abertura" e já sugere a data. Do lado do OMIE, a abertura é o
+  saldo anterior que o OMIE informa.
+- **OMIE:** `ListarExtrato` em blocos de até 6 meses, alinhados a janeiro e julho, com a
+  RESPOSTA CRUA GUARDADA e a data e a pessoa da leitura. Toda reanálise usa a cópia; só vai
+  ao OMIE quando alguém pede "Reler OMIE" (da conta inteira, de um período ou do mês).
+  - Bloco que não fecha o saldo não entra; se for de vários meses, é relido mês a mês, uma vez.
+  - As leituras antigas ficam: o mês avisa "mudou depois da auditoria" (quantos lançamentos
+    entraram e saíram).
+  - **O saldo do OMIE é ENCADEADO mês a mês:** relido só um mês, o seguinte vem de leitura
+    antiga, cuja abertura não emenda. A conta usa o fecho do mês anterior e avisa "releia
+    este mês".
+  - Juros, multa e desconto: da cópia do painel (`painel.movimentos`), como no Comparar.
+    O valor do OMIE fica guardado como veio; o encargo vai à parte e só entra para casar.
+- **Fila única, em segundo plano** (`auditoria_tarefa`): uma tarefa por vez no processo.
+  Progresso salvo a cada bloco, e a tela retoma o que estava "rodando" sem sinal há 3 min
+  (reinício do serviço). Se o OMIE manda esperar além do teto do cliente (10 min), a tarefa
+  volta à fila com hora marcada. Nunca repete a mesma consulta em seguida.
+  ⚠️ Não é compartilhada com as outras rotinas que usam a API do OMIE (a carga do painel, o
+  Comparar): elas seguem com as próprias esperas.
+- **A conta do mês (seção 9):** D = saldo OMIE − saldo banco no fim do mês; VARIAÇÃO =
+  D(m) − D(m−1); RESÍDUO = VARIAÇÃO − (movimento do OMIE − movimento do banco). Resíduo ≠ 0
+  dá "saldo não fecha" (âncora que não emenda, extrato cortado). "Limpo" só com variação
+  zero, resíduo zero e nenhuma pendência. O "saldo a saldo" dia a dia fica em `auditoria_dia`.
+- **Casamento:** automáticos (mesmo dia e valor; fim de semana → dia útil; até 3 dias;
+  com encargos; soma de 2 a 4 no mesmo dia útil). Sugestões, que só contam depois de
+  confirmadas: valor quase igual no mesmo dia; mesmo valor até 60 dias, com candidato único.
+  Reanalisar refaz automáticos e sugestões e PRESERVA as decisões de gente (confirmado,
+  rejeitado, casado à mão, situação da pendência). Decisão cuja linha sumiu fica marcada
+  "uma das linhas sumiu", não é apagada.
+- **Diagnóstico das sobras** (hipótese com evidência):
+  - só no banco: aplicação automática; baixado em outra conta (OMIE de outra conta, ±5 dias);
+    tarefa/IOF/rendimento; transferência sem o outro lado.
+  - só no OMIE: possível duplicidade; conta errada (banco de outra conta, dizendo se ela tem
+    extrato completo); transferência; saldo inicial/ajuste.
+  - "Conciliado" no OMIE sem nada no extrato tem gravidade máxima.
+  - OMIE em dia SEM extrato não vira pendência (regra 4).
+- **Permissão:** as rotas começam com `conciliacao_` e herdam a da Conciliação.
+  Consultar: quem entra na Conciliação. Mudar algo: Operador.
+
+**Não verificado / fora:**
+- Nada rodou contra o OMIE nem contra o Dropbox de verdade daqui (a máquina do chat não
+  alcança). O OFX real de 10/2026 da 50024 foi passado pela leitura sem gravar (1.074 linhas,
+  aviso de corte, 215 iguais legítimos mantidos).
+- O critério "582 casados em 01–21/12/2026 da 50024" só se confere no primeiro uso.
+- Âncoras ainda são digitadas (o OFX do Bradesco não traz saldo de fim de dia).
+- "Título em aberto no OMIE" como causa de lacuna ficou de fora (pede ler títulos).
+- Lançar, baixar ou excluir no OMIE ficaram de fora (especificação, seção 13.6).
+
+**Aceites cobertos por teste** (`test_analisesps_auditoria_conciliacao*.py`, dados
+inventados, datas relativas):
+- reler a pasta duas vezes não muda nada nem baixa de novo;
+- arquivos sobrepostos não duplicam, e os 12 iguais do dia ficam;
+- arquivo de outra conta é recusado;
+- mês sem extrato não gera erro do OMIE e vai para "a baixar";
+- OMIE bloqueado: a tarefa volta à fila e retoma sem reler o bloco feito;
+- resíduo zero;
+- abertura + variações = diferença atual;
+- a conciliação normal não é tocada;
+- corrigido no OMIE some depois de reler e o mês fica limpo;
+- decisões de gente sobrevivem;
+- as telas abrem.
+
+**Pendente AGORA:**
+1. Apertar "Aplicar atualizações do banco" no Análise de SPs (migração 060).
+2. Abrir Conciliação › Auditoria: as 8 contas são ligadas sozinhas pelo nome.
+3. Na BD 50024: conferir "Auditar a partir de", "Reler pasta", "Reler OMIE", e informar o
+   saldo de abertura. Validar com o dono antes das outras contas (seção 13.5).
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é

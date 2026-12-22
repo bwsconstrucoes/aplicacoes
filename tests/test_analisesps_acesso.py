@@ -139,6 +139,19 @@ TODAS_AS_TELAS = [
     ("GET",  "/analisesps/conciliacao/exportar"),
     ("GET",  "/analisesps/conciliacao/comparar"),
     ("POST", "/analisesps/conciliacao/comparar"),
+    # A Auditoria de Conciliação (22/12/2026).
+    ("GET",  "/analisesps/conciliacao/auditoria"),
+    ("GET",  "/analisesps/conciliacao/auditoria/conta"),
+    ("GET",  "/analisesps/conciliacao/auditoria/mes"),
+    ("GET",  "/analisesps/conciliacao/auditoria/tarefas"),
+    ("POST", "/analisesps/conciliacao/auditoria/pedir"),
+    ("POST", "/analisesps/conciliacao/auditoria/configurar"),
+    ("POST", "/analisesps/conciliacao/auditoria/ancora"),
+    ("POST", "/analisesps/conciliacao/auditoria/indisponivel"),
+    ("POST", "/analisesps/conciliacao/auditoria/arquivo"),
+    ("POST", "/analisesps/conciliacao/auditoria/decidir"),
+    ("GET",  "/analisesps/conciliacao/auditoria/exportar"),
+    ("GET",  "/analisesps/conciliacao/auditoria/leitura"),
     ("GET",  "/analisesps/folha/rateio"),
     # O CADASTRO mostra nome, CPF e o valor dos auxílios de ~3.500 pessoas. É
     # dado pessoal em volume: esta linha é o que garante que a tela não fique

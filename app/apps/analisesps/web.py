@@ -10702,3 +10702,7 @@ def erro_interno(e):
         mensagem="Algo quebrou aqui dentro. O detalhe foi para o log do "
                  "serviço. Se acabou de publicar uma alteração, confira em "
                  "/analisesps/saude qual versão está no ar."), 500
+
+# As telas da Auditoria de Conciliação (22/12/2026) moram em arquivo próprio,
+# registradas neste mesmo blueprint. O import fica no FIM, depois do `bp`.
+from . import web_auditoria_conciliacao  # noqa: E402,F401

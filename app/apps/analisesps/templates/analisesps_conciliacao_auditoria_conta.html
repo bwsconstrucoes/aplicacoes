@@ -1,0 +1,322 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}Auditoria · {{ conta.nome }} — Análise de SPs{% endblock %}
+
+{% block conteudo %}
+{# ---------------------------------------------------------------------------
+   AUDITORIA DE CONCILIAÇÃO — nível 2: UMA conta, mês a mês.
+
+   A conta que tem de fechar (seção 9 da especificação):
+     D(m) = saldo do OMIE no fim do mês − saldo do banco no fim do mês
+     VARIAÇÃO = D(m) − D(m−1)        ← onde a diferença NASCE
+     RESÍDUO = VARIAÇÃO − (movimento do OMIE − movimento do banco)
+   Resíduo diferente de zero é defeito de leitura: o mês não fica auditado.
+--------------------------------------------------------------------------- #}
+<h2>Auditoria · {{ conta.nome }}
+  <a class="btn secundario" style="float:right"
+     href="{{ url_for('analisesps.conciliacao_auditoria') }}">Todas as contas</a>
+</h2>
+
+{% set limpos = analisados|selectattr('situacao', 'equalto', 'limpo')|list|length %}
+{% set ultimo = (meses|selectattr('diferenca', 'ne', none)|list)[-1] if meses|selectattr('diferenca', 'ne', none)|list else none %}
+<div class="kpis">
+  <div class="kpi estatico {{ 'verde' if ultimo and ultimo.diferenca == 0 else 'vermelho' }}">
+    <div class="kpi-rotulo">Diferença atual (OMIE − banco)</div>
+    <div class="kpi-valor">{{ ultimo.diferenca|moeda if ultimo else '—' }}</div>
+    <div class="kpi-sub">{{ ultimo.mes.strftime('%m/%Y') if ultimo else 'nenhum mês com os dois saldos' }}</div>
+  </div>
+  <div class="kpi estatico azul">
+    <div class="kpi-rotulo">Diferença de abertura</div>
+    <div class="kpi-valor">{{ abertura.valor|moeda if abertura else '—' }}</div>
+    <div class="kpi-sub">{{ ('antes de ' ~ abertura.mes.strftime('%m/%Y')) if abertura else 'falta o saldo de abertura dos dois lados' }}</div>
+  </div>
+  <div class="kpi estatico verde">
+    <div class="kpi-rotulo">Meses limpos</div>
+    <div class="kpi-valor">{{ limpos }} / {{ analisados|length }}</div>
+    <div class="kpi-sub">variação zero, resíduo zero, sem pendência</div>
+  </div>
+  <div class="kpi estatico ambar">
+    <div class="kpi-rotulo">Extratos a baixar</div>
+    <div class="kpi-valor">{{ baixar|length }}</div>
+    <div class="kpi-sub">meses sem OFX ou com dias descobertos</div>
+  </div>
+</div>
+
+{% if pode_operar %}
+<div class="cartao" style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end">
+  <button class="btn" data-pedir="pasta" data-conta="{{ conta.id }}">Reler pasta</button>
+  <span style="display:inline-flex; gap:6px; align-items:flex-end; border-left:1px solid var(--borda); padding-left:10px">
+    <span><label class="rotulo-campo">OMIE de</label><input type="date" id="aud-omie-de"></span>
+    <span><label class="rotulo-campo">até</label><input type="date" id="aud-omie-ate"></span>
+    <button class="btn" data-pedir="omie" data-conta="{{ conta.id }}">Reler OMIE</button>
+  </span>
+  <button class="btn secundario" data-pedir="analise" data-conta="{{ conta.id }}">Reanalisar</button>
+  <a class="btn secundario" href="{{ url_for('analisesps.conciliacao_auditoria_exportar', conta_id=conta.id) }}">Exportar Excel</a>
+  <label class="btn secundario" style="cursor:pointer">Soltar um OFX aqui
+    <input type="file" id="aud-ofx" accept=".ofx,.OFX" style="display:none"></label>
+  <span class="cartao-dica" style="margin:0; flex-basis:100%">
+    "Reler OMIE" sem datas relê o período inteiro da auditoria; com datas, só aquele
+    trecho. A leitura anterior fica guardada — se um mês mudou no OMIE depois de
+    auditado, a tabela avisa.
+    {% if not conta.omie_conta_corrente %}<b style="color:var(--vermelho)">Esta conta não tem o código do OMIE — ponha em Conciliação › Contas.</b>{% endif %}
+  </span>
+</div>
+{% endif %}
+
+<div class="cartao" id="aud-fila" data-conta="{{ conta.id }}">
+  <div class="cartao-cab"><h3>Fila desta conta</h3><small id="aud-fila-hora"></small></div>
+  <table class="sps"><tbody id="aud-fila-corpo">
+    {% for t in tarefas %}
+      <tr><td>{{ rotulos.get(t.tipo, t.tipo) }}</td><td>{{ t.conta }}</td>
+        <td><b>{{ t.situacao }}</b></td><td>{{ t.progresso }}{% if t.erro %} — <span style="color:var(--vermelho)">{{ t.erro }}</span>{% endif %}</td></tr>
+    {% else %}<tr><td><small>Nada pedido ainda.</small></td></tr>{% endfor %}
+  </tbody></table>
+</div>
+
+{# O GRÁFICO DA DIFERENÇA ao longo do tempo — onde ela pula é onde nasceu. #}
+{% set pontos = meses|selectattr('diferenca', 'ne', none)|list %}
+{% if pontos|length >= 2 %}
+  {% set valores = pontos|map(attribute='diferenca')|list %}
+  {% set maior = [valores|max, 0]|max %}
+  {% set menor = [valores|min, 0]|min %}
+  {% set faixa = (maior - menor) or 1 %}
+  {% set largura = 900 %}{% set altura = 180 %}
+  <div class="cartao">
+    <div class="cartao-cab"><h3>A diferença ao longo do tempo</h3>
+      <small>de {{ menor|moeda }} a {{ maior|moeda }}</small></div>
+    <svg viewBox="0 0 {{ largura }} {{ altura }}" style="width:100%; height:auto" role="img"
+         aria-label="Diferença entre OMIE e banco por mês">
+      {% set zero_y = (altura - 10) - ((0 - menor) / faixa) * (altura - 20) %}
+      <line x1="0" x2="{{ largura }}" y1="{{ zero_y }}" y2="{{ zero_y }}" stroke="#C9CED8" stroke-dasharray="4 3"/>
+      {% set passo = largura / (pontos|length - 1) %}
+      <polyline fill="none" stroke="#B3261E" stroke-width="2" points="{% for p in pontos %}{{ loop.index0 * passo }},{{ (altura - 10) - ((p.diferenca - menor) / faixa) * (altura - 20) }} {% endfor %}"/>
+      {% for p in pontos %}
+        <circle cx="{{ loop.index0 * passo }}" cy="{{ (altura - 10) - ((p.diferenca - menor) / faixa) * (altura - 20) }}" r="3" fill="#B3261E">
+          <title>{{ p.mes.strftime('%m/%Y') }}: {{ p.diferenca|moeda }}{% if p.variacao %} (variação {{ p.variacao|moeda }}){% endif %}</title></circle>
+      {% endfor %}
+    </svg>
+  </div>
+{% endif %}
+
+{% if nasceu %}
+<div class="cartao">
+  <div class="cartao-cab"><h3>Onde a diferença nasceu</h3><small>os meses de maior variação</small></div>
+  <table class="sps">
+    <thead><tr><th>Mês</th><th class="direita">Variação</th><th class="direita">Só no banco</th>
+      <th class="direita">Só no OMIE</th><th class="direita">Resíduo</th><th>Situação</th></tr></thead>
+    <tbody>
+    {% for m in nasceu %}
+      <tr><td><a href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=conta.id, mes=m.mes.strftime('%Y-%m')) }}">{{ m.mes.strftime('%m/%Y') }}</a></td>
+        <td class="direita"><b>{{ m.variacao|moeda }}</b></td>
+        <td class="direita">{{ m.so_banco_qtd }} · {{ m.so_banco_valor|moeda }}</td>
+        <td class="direita">{{ m.so_omie_qtd }} · {{ m.so_omie_valor|moeda }}</td>
+        <td class="direita">{{ m.residuo|moeda }}</td>
+        <td>{{ situacoes.get(m.situacao, m.situacao) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{# O SALDO DO PERÍODO — o dono: "saldo do dia, saldo do período, saldo do mês". #}
+<form class="cartao" method="get" action="{{ url_for('analisesps.conciliacao_auditoria_conta') }}"
+      style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end">
+  <input type="hidden" name="conta_id" value="{{ conta.id }}">
+  <b style="flex-basis:100%">Saldo de um período</b>
+  <div><label class="rotulo-campo">De</label><input type="date" name="de" value="{{ periodo.de.isoformat() if periodo else '' }}" required></div>
+  <div><label class="rotulo-campo">Até</label><input type="date" name="ate" value="{{ periodo.ate.isoformat() if periodo else '' }}" required></div>
+  <button class="btn secundario" type="submit">Comparar os saldos</button>
+  {% if periodo %}
+  <table class="sps" style="flex-basis:100%">
+    <thead><tr><th></th><th class="direita">Banco</th><th class="direita">OMIE</th><th class="direita">Diferença (OMIE − banco)</th></tr></thead>
+    <tbody>
+      <tr><td>Saldo de abertura (dia anterior a {{ periodo.de|data_br }})</td><td class="direita">{{ periodo.abertura_banco|moeda }}</td>
+        <td class="direita">{{ periodo.abertura_omie|moeda }}</td><td class="direita">{{ periodo.dif_abertura|moeda }}</td></tr>
+      <tr><td>Movimento do período</td><td class="direita">{{ periodo.mov_banco|moeda }}</td>
+        <td class="direita">{{ periodo.mov_omie|moeda }}</td><td class="direita">{{ (periodo.mov_omie - periodo.mov_banco)|moeda }}</td></tr>
+      <tr><td><b>Saldo de fechamento ({{ periodo.ate|data_br }})</b></td><td class="direita"><b>{{ periodo.fecho_banco|moeda }}</b></td>
+        <td class="direita"><b>{{ periodo.fecho_omie|moeda }}</b></td><td class="direita"><b>{{ periodo.dif_fecho|moeda }}</b></td></tr>
+      <tr><td colspan="4"><small>{{ periodo.pendencias }} pendência(s) no período — só no banco {{ periodo.pend_banco|moeda }}, só no OMIE {{ periodo.pend_omie|moeda }}.</small></td></tr>
+    </tbody>
+  </table>
+  {% endif %}
+</form>
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>Mês a mês</h3>
+    <small>clique no mês para ver dia a dia e lançamento a lançamento</small></div>
+  {% if not meses %}
+    <p>Esta conta ainda não foi analisada. Peça "Reler pasta" e "Reler OMIE" — a análise
+      roda sozinha depois de cada um.</p>
+  {% else %}
+  <div class="rolagem-tabela">
+  <table class="sps">
+    <thead><tr><th>Mês</th><th>Situação</th><th>Extrato</th><th class="direita">Saldo banco</th>
+      <th class="direita">Saldo OMIE</th><th class="direita">Diferença</th><th class="direita">Variação</th>
+      <th class="direita">Casados</th><th class="direita">Só banco</th><th class="direita">Só OMIE</th>
+      <th class="direita">Valor dif.</th><th class="direita">Resíduo</th></tr></thead>
+    <tbody>
+    {% for m in meses|reverse %}{% if m.situacao != 'antes' %}
+      <tr>
+        <td><a href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=conta.id, mes=m.mes.strftime('%Y-%m')) }}"><b>{{ m.mes.strftime('%m/%Y') }}</b></a></td>
+        <td>{{ situacoes.get(m.situacao, m.situacao) }}{% if m.mudou_omie %}<br><small style="color:var(--vermelho)" title="{{ m.mudou_omie }}">mudou depois da auditoria</small>{% endif %}</td>
+        <td>{{ m.extrato }}{% if m.dias_descobertos %}<br><small>sem: {{ m.dias_descobertos }}</small>{% endif %}</td>
+        <td class="direita">{{ m.saldo_banco|moeda }}<br><small title="{{ m.prova_detalhe }}">{{ m.prova_banco }}</small></td>
+        <td class="direita">{{ m.saldo_omie|moeda }}<br><small>{{ m.omie_lido_em|momento_br if m.omie_lido_em else m.omie }}</small></td>
+        <td class="direita">{{ m.diferenca|moeda }}</td>
+        <td class="direita">{% if m.variacao %}<b style="color:var(--vermelho)">{{ m.variacao|moeda }}</b>{% else %}{{ m.variacao|moeda }}{% endif %}</td>
+        <td class="direita">{{ m.casados }}</td>
+        <td class="direita">{{ m.so_banco_qtd }}{% if m.so_banco_qtd %}<br><small>{{ m.so_banco_valor|moeda }}</small>{% endif %}</td>
+        <td class="direita">{{ m.so_omie_qtd }}{% if m.so_omie_qtd %}<br><small>{{ m.so_omie_valor|moeda }}</small>{% endif %}</td>
+        <td class="direita">{{ m.valor_dif_qtd }}{% if m.sugestoes %}<br><small>{{ m.sugestoes }} sugestão(ões)</small>{% endif %}</td>
+        <td class="direita">{% if m.residuo %}<b style="color:var(--vermelho)">{{ m.residuo|moeda }}</b>{% else %}{{ m.residuo|moeda }}{% endif %}</td>
+      </tr>
+    {% endif %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>Saldo de abertura e saldos-âncora do banco</h3>
+    <small>o saldo no FIM de um dia — é dele que a corrente de saldos parte</small></div>
+  {% if abertura_sugerida and not ancoras|selectattr('data', 'equalto', abertura_sugerida)|list %}
+    <div class="aviso atencao"><b>Falta o saldo de abertura:</b> o saldo do banco no fim de
+      {{ abertura_sugerida|data_br }}, o dia anterior ao início da auditoria. Sem ele o primeiro
+      mês não tem de onde partir — os extratos não vêm desde a abertura da conta. O do
+      OMIE vem sozinho (é o saldo anterior que o OMIE informa).</div>
+  {% endif %}
+  <p class="cartao-dica">O OFX do Bradesco não traz saldo por dia (o que vem nele é o do dia do
+    download). Informe o saldo de fim de dia que você sabe (do extrato do banco); com
+    duas âncoras que batem, o trecho fica "provado". O OFX do Sicredi já traz o saldo do
+    fim do período e entra sozinho.</p>
+  <table class="sps">
+    <thead><tr><th>Data (fim do dia)</th><th class="direita">Saldo</th><th>Origem</th><th>Quem</th><th></th></tr></thead>
+    <tbody>
+    {% for a in ancoras %}
+      <tr><td>{{ a.data|data_br }}</td><td class="direita">{{ a.saldo|moeda }}</td><td>{{ a.origem }}</td><td>{{ a.quem }}</td>
+        <td>{% if pode_operar %}<button class="btn secundario" data-apagar-ancora="{{ a.id }}">Apagar</button>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5"><small>Nenhuma âncora informada.</small></td></tr>{% endfor %}
+    {% if pode_operar %}
+      <tr><td><input type="date" id="ancora-data" value="{{ abertura_sugerida.isoformat() if abertura_sugerida and not ancoras else '' }}"></td><td><input id="ancora-saldo" placeholder="0,00" style="width:130px; text-align:right"></td>
+        <td colspan="2"><input id="ancora-origem" placeholder="de onde veio (ex.: extrato PDF de 31/12/2024)" value="{{ 'saldo de abertura' if abertura_sugerida and not ancoras else '' }}" style="width:100%"></td>
+        <td><button class="btn" id="ancora-gravar">Gravar âncora</button></td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>Extratos a baixar no banco</h3>
+    {% if baixar %}<button class="btn secundario" id="copiar-baixar">Copiar a lista</button>{% endif %}</div>
+  {% if baixar %}
+  <table class="sps" id="tabela-baixar">
+    <thead><tr><th>Mês</th><th>Período</th><th>Pasta</th><th>Nome sugerido</th><th></th></tr></thead>
+    <tbody>
+    {% for b in baixar %}
+      <tr><td>{{ b.mes.strftime('%m/%Y') }}</td><td>{{ b.periodo }}</td><td><small>{{ b.pasta }}</small></td><td><code>{{ b.nome }}</code></td>
+        <td>{% if pode_operar %}<button class="btn secundario" data-indisponivel="{{ b.mes.strftime('%Y-%m') }}">Extrato indisponível…</button>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="cartao-dica">Baixe o OFX no banco, salve na pasta e peça "Reler pasta" — o mês entra
+    sozinho. Ou solte o arquivo aqui, no botão "Soltar um OFX".</p>
+  {% else %}<p><small>Nenhum mês sem extrato.</small></p>{% endif %}
+  {% if indisponiveis %}
+    <p><b>Marcados como indisponíveis:</b>
+    {% for mes, motivo in indisponiveis.items() %}
+      {{ mes.strftime('%m/%Y') }} ({{ motivo }}){% if pode_operar %} <a href="#" data-desmarcar="{{ mes.strftime('%Y-%m') }}">desfazer</a>{% endif %}{{ ',' if not loop.last }}
+    {% endfor %}</p>
+  {% endif %}
+</div>
+
+<details class="cartao">
+  <summary><b>Arquivos lidos</b> — {{ arquivos|length }}</summary>
+  <div class="rolagem-tabela">
+  <table class="sps" style="margin-top:8px">
+    <thead><tr><th>Arquivo</th><th>Situação</th><th>Período</th><th class="direita">Linhas</th>
+      <th class="direita">Saldo do arquivo</th><th>Avisos</th><th>Lido em</th></tr></thead>
+    <tbody>
+    {% for a in arquivos %}
+      <tr><td><small>{{ a.caminho.split('/')[-1] }}</small></td>
+        <td>{% if a.situacao == 'lido' %}lido{% else %}<b style="color:{{ 'var(--vermelho)' if a.situacao in ('recusado', 'erro') else 'var(--cinza)' }}">{{ a.situacao }}</b>{% endif %}</td>
+        <td><small>{{ a.periodo_ini|data_br }} a {{ a.periodo_fim|data_br }}{% if not a.declarado and a.periodo_ini %} (deduzido){% endif %}</small></td>
+        <td class="direita">{{ a.linhas }}</td>
+        <td class="direita">{% if a.saldo is not none %}{{ a.saldo|moeda }}<br><small>em {{ a.saldo_em|data_br }}</small>{% endif %}</td>
+        <td><small>{{ a.avisos }}</small></td>
+        <td><small>{{ a.lido_em|momento_br }}</small></td></tr>
+    {% else %}<tr><td colspan="7"><small>Nenhum arquivo lido — peça "Reler pasta".</small></td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+
+<details class="cartao">
+  <summary><b>Leituras do OMIE guardadas</b> — {{ leituras|length }}</summary>
+  <table class="sps" style="margin-top:8px">
+    <thead><tr><th>Período</th><th>Lido em</th><th>Por</th><th>Situação</th><th class="direita">Linhas</th>
+      <th class="direita">Saldo anterior</th><th class="direita">Saldo final</th><th></th></tr></thead>
+    <tbody>
+    {% for l in leituras %}
+      <tr><td>{{ l.de|data_br }} a {{ l.ate|data_br }}</td><td>{{ l.lido_em|momento_br }}</td><td>{{ l.lido_por }}</td>
+        <td>{% if l.situacao == 'ok' %}conferido pelo saldo{% else %}<b style="color:var(--vermelho)">{{ l.situacao }}</b><br><small>{{ l.avisos }}</small>{% endif %}</td>
+        <td class="direita">{{ l.linhas }}</td><td class="direita">{{ l.saldo_anterior|moeda }}</td>
+        <td class="direita">{{ l.saldo_final|moeda }}</td>
+        <td><a href="{{ url_for('analisesps.conciliacao_auditoria_leitura', leitura_id=l.id) }}">resposta crua</a></td></tr>
+    {% else %}<tr><td colspan="8"><small>O OMIE ainda não foi lido — peça "Reler OMIE".</small></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endblock %}
+
+{% block scripts %}
+{% include "_analisesps_conciliacao_auditoria_js.html" %}
+<script>
+(function () {
+  const conta = {{ conta.id }};
+  const ofx = document.querySelector("#aud-ofx");
+  if (ofx) ofx.addEventListener("change", async () => {
+    if (!ofx.files.length) return;
+    const dados = new FormData();
+    dados.append("arquivo", ofx.files[0]);
+    const r = await fetch("{{ url_for('analisesps.conciliacao_auditoria_arquivo') }}?conta_id=" + conta,
+                          {method: "POST", body: dados});
+    const d = await r.json();
+    alert(d.ok ? "Arquivo lido. A análise foi pedida." + (d.avisos.length ? "\n\n" + d.avisos.join("\n") : "")
+               : (d.erro || "Não deu certo."));
+    location.reload();
+  });
+  const gravar = document.querySelector("#ancora-gravar");
+  if (gravar) gravar.addEventListener("click", async () => {
+    const d = await audPost("ancora", {conta_id: conta,
+      data: document.querySelector("#ancora-data").value,
+      saldo: document.querySelector("#ancora-saldo").value,
+      origem: document.querySelector("#ancora-origem").value});
+    if (d.ok) { alert("Âncora gravada. Peça \"Reanalisar\" para a corrente de saldos usar."); location.reload(); }
+  });
+  document.querySelectorAll("[data-apagar-ancora]").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Apagar esta âncora?")) return;
+    const d = await audPost("ancora", {conta_id: conta, apagar: b.dataset.apagarAncora});
+    if (d.ok) location.reload();
+  }));
+  document.querySelectorAll("[data-indisponivel]").forEach(b => b.addEventListener("click", async () => {
+    const motivo = prompt("Por que o extrato deste mês não pode ser obtido? (fica escrito)");
+    if (!motivo) return;
+    const d = await audPost("indisponivel", {conta_id: conta, mes: b.dataset.indisponivel, motivo: motivo});
+    if (d.ok) { alert("Marcado. Peça \"Reanalisar\" para o mês sair da análise."); location.reload(); }
+  }));
+  document.querySelectorAll("[data-desmarcar]").forEach(a => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const d = await audPost("indisponivel", {conta_id: conta, mes: a.dataset.desmarcar, motivo: ""});
+    if (d.ok) location.reload();
+  }));
+  const copiar = document.querySelector("#copiar-baixar");
+  if (copiar) copiar.addEventListener("click", async () => {
+    const linhas = [...document.querySelectorAll("#tabela-baixar tbody tr")].map(tr =>
+      [...tr.querySelectorAll("td")].slice(0, 4).map(td => td.innerText.trim()).join("\t"));
+    await navigator.clipboard.writeText("Mês\tPeríodo\tPasta\tNome\n" + linhas.join("\n"));
+    copiar.textContent = "Copiado ✓";
+  });
+})();
+</script>
+{% endblock %}
