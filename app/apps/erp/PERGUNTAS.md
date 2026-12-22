@@ -2544,6 +2544,14 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
   não bate com nenhuma obra do ERP não gera cópia, e o sistema ainda NÃO lista
   quais SPs ficaram sem cópia por isso. Falta: anotar a SP sem obra reconhecida.
 
+### Ponte do WhatsApp: mensagens guardadas e grupos ligados (22/12/2026)
+- Quantas mensagens estão guardadas do número X? Desde quando? (Números do WhatsApp; guarda 90 dias)
+- O que fulano escreveu no grupo Y na semana passada? (Ver o número › conversa; só os últimos 90
+  dias, e nada de antes de um "zerar")
+- A que destino está ligado o grupo Y (Baixa, Robô Bradesco, robô por pasta, endereço)? Qual foi o
+  último envio e o resultado? (Números do WhatsApp › grupos)
+- ⚠️ NÃO dá para responder: o que foi conversado há mais de 90 dias, ou antes do último "zerar".
+
 ### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
 - "Quem já pegou o contracheque do 13º?" — os robôs não registram as
   entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a

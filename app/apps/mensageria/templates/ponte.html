@@ -42,6 +42,11 @@
 <div id="p-qr"></div>
 <div id="v-painel" style="display:none">
   <h2 id="v-titulo">—</h2>
+  {# O PRAZO E O ZERAR (22/12/2026, decisão do dono): 90 dias guardadas, e um botão para apagar tudo. #}
+  <div class="cartao-dica" style="margin-top:0">As mensagens ficam guardadas por <b>90 dias</b> e depois se apagam
+    sozinhas. É delas que o conector do Claude lê as conversas.
+    {% if pode.configurar_mensagens %}<button class="link-btn" id="v-zerar" type="button" style="color:var(--vermelho, #b42318)">
+      apagar todas as mensagens guardadas deste número</button>{% endif %}</div>
   <div style="display:grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap:16px; align-items:start">
     <div class="tabela-wrap"><div class="tabela-barra"><span class="resumo" id="v-conv-resumo"></span></div>
       <div class="tabela-rolagem" style="max-height:560px; overflow:auto"><div id="v-conversas"></div></div></div>
@@ -186,6 +191,22 @@ async function carregarMensagens(){
       : `<p style="padding:10px">Nada por aqui.</p>`;
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }
+
+async function zerarMensagens(){
+  const id = els("v-numero").value;
+  const n = (P_DADOS.numeros || []).find(x => String(x.id) === id);
+  if (!id || !n) return;
+  if (!confirm(`Apagar TODAS as ${n.mensagens || ""} mensagens guardadas de ${n.apelido}? Não tem volta: some daqui e do `
+      + "conector do Claude. As mensagens novas continuam sendo guardadas.")) return;
+  try {
+    const r = await api("/erp/api/mensagens/ponte/mensagens/zerar", {method: "POST", body: JSON.stringify({id: +id})});
+    aviso("mensagem", `${r.apagadas} mensagem(ns) apagada(s).`, "ok");
+    await carregarPonte();
+    verNumero();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+const vZerar = els("v-zerar");
+if (vZerar) vZerar.addEventListener("click", zerarMensagens);
 
 function mostrarSenha(titulo, r){
   els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>${escapar(titulo)}</h3></div>

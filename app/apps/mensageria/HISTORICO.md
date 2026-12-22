@@ -7,6 +7,32 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 22/12/2026 — as mensagens guardadas da ponte: 90 dias, e um botão para zerar
+
+Ele, com quase 5.000 guardadas: *"devia ter um botão para limpar, não? Ou tem um prazo
+(…) ou elas ficam eternamente aqui?"* Ficavam para sempre ("sem faxina ainda", decisão
+de 13/12). Decisão dele: **"90 dias é um bom prazo, e coloco um botão também para
+zerar."** E: *"eu consigo visualizar essas mensagens em algum canto?"* Sim: Mensagens ›
+**Números do WhatsApp** › "Ver o número" (conversas, mensagens e busca), que já existia.
+
+**O que foi feito (`ponte/armazem.py`):**
+- **Faxina diária**: apaga as mensagens com mais de 90 dias. Roda na primeira mensagem
+  que chega no dia, porque o serviço não tem relógio.
+- **"apagar todas as mensagens guardadas deste número"**, no painel "Ver o número", com
+  confirmação. Rota `/erp/api/mensagens/ponte/mensagens/zerar`, exige
+  `configurar_mensagens`.
+
+⚠️ **A armadilha, e por que não é só um DELETE:** a mensagem guardada é também a memória
+de "já vi esta". `guardar_mensagem` diz se é nova, e só a nova vai ao carteiro (robôs,
+Baixa, Apps Script) e ao repasse. O WhatsApp REENVIA mensagens ao reconectar: com a
+memória apagada, um "agendar 123" antigo iria ao robô de novo. Por isso há um **corte**:
+mensagem com hora anterior a 90 dias, ou anterior ao último "zerar" do número (guardado
+em `parametros`, `ponte.zerado_em.<id>`), não é guardada nem levada a lugar nenhum.
+
+**Ficou de fora:** número com "Guardar as mensagens = Não" não tem memória de "já vi" nem
+o corte (como antes). O prazo é fixo em 90 dias para todos; não é ajustável por número,
+porque ele não pediu.
+
 ## 22/12/2026 — "Robô por pasta do Dropbox": o dono liga QUALQUER robô a um grupo pela tela
 
 Ele: *"eu quero criar outra, Robô Ticket (…) como faço pra criar essa conexão no
