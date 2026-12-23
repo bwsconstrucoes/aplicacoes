@@ -140,7 +140,12 @@
   {{ bloco('Tipo de despesa', 'tipo_despesa', opcoes.tipo_despesa, filtros.tipo_despesa) }}
   {{ bloco('Obra (centro de custo)', 'centro_custo', opcoes.centro_custo, filtros.centro_custo) }}
   {{ bloco('Projeto', 'projeto', opcoes.projeto, filtros.projeto) }}
+  {% if portal %}
+    {# Quem entrou pelo portal não troca o responsável: o recorte é do servidor. #}
+    <div class="filtro"><b>Responsável</b><br><small>{{ portal.nome }} (fixo)</small></div>
+  {% else %}
   {{ bloco('Responsável', 'responsavel', opcoes.responsavel, filtros.responsavel) }}
+  {% endif %}
 
   {# ⚠️ NO CALENDÁRIO A DATA NÃO MANDA — quem escolhe é o mês aberto. Os dois
      blocos abaixo continuam aparecendo, e de propósito: eles guardam o que a

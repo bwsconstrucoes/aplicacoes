@@ -70,6 +70,27 @@ CHAVE_NOME = "analisesps_nome"
 # quando ele fechar o navegador.
 CHAVE_USUARIO = "analisesps_usuario_id"
 
+# ⚑ QUEM ENTROU PELO PORTAL DO ERP (23/12/2026). O dono: *"dentro do Portal, um
+# botão Solicitações de Pagamento Pipefy (…) clica e redireciona para nova aba
+# abrindo Solicitações (…) cruzar esse nome com o login do ERP Portal, e entrar
+# em Solicitações já filtrado com esse nome e bloquear o manuseio do filtro."*
+#
+# Guarda {"erp_usuario_id", "nomes", "nome"}. Não há senha daqui: quem decide é o
+# LOGIN DO ERP, conferido A CADA PEDIDO (`portal_da_sessao`). Saiu do ERP, saiu
+# daqui. A pessoa vê SÓ a tela de Solicitações, SÓ consulta, e SÓ as SPs cujo
+# "Responsável pelo Registro" (coluna K) é ela — o recorte mora em
+# `consultas._condicoes`, como o recorte de conta, e não na tela.
+CHAVE_PORTAL = "analisesps_portal"
+
+# O que quem entrou pelo portal alcança. Fora disto, "não encontrado".
+PORTAL_LIBERADOS = frozenset({
+    "analisesps.solicitacoes",      # a tela
+    "analisesps.inicio",            # só redireciona para ela
+    "analisesps.sair",
+    "analisesps.frescor",           # "a base mudou?" — não devolve dado
+    "analisesps.andamento",         # "a sincronização está rodando?"
+})
+
 # Teto do nome. Não é regra de negócio: é para o campo não virar porta de
 # entrada de texto gigante, já que ele vai para o banco e para a tela.
 MAX_NOME = 40
@@ -176,6 +197,49 @@ def perfil_atual() -> str | None:
     return perfil if perfil in (CONSULTA, OPERADOR) else None
 
 
+def normalizar_nome(texto) -> str:
+    """O nome para comparar: sem acento, em maiúscula, sem espaço sobrando.
+    "  João  da Silva " e "JOAO DA SILVA" viram o mesmo."""
+    import unicodedata
+    cru = unicodedata.normalize("NFKD", str(texto or ""))
+    sem = "".join(c for c in cru if not unicodedata.combining(c))
+    return " ".join(sem.upper().split())
+
+
+def portal_da_sessao() -> dict | None:
+    """Quem entrou pelo portal do ERP — e SÓ enquanto o login do ERP continua o
+    mesmo. Saiu do ERP (ou entrou outra pessoa nele), a entrada daqui morre."""
+    dados = session.get(CHAVE_PORTAL)
+    if not isinstance(dados, dict):
+        return None
+    if not dados.get("erp_usuario_id") or session.get("erp_usuario_id") != dados["erp_usuario_id"]:
+        return None
+    return dados
+
+
+def entrar_pelo_portal(erp_usuario_id: int, nomes: list, nome: str) -> None:
+    """Abre a sessão de CONSULTA presa ao responsável. Troca qualquer outra."""
+    sair_da_sessao()
+    session[CHAVE_SESSAO] = CONSULTA
+    session[CHAVE_NOME] = limpar_nome(nome)
+    session[CHAVE_PORTAL] = {
+        "erp_usuario_id": int(erp_usuario_id),
+        "nomes": sorted({normalizar_nome(n) for n in nomes if normalizar_nome(n)}),
+        "nome": limpar_nome(nome)}
+    session.permanent = False
+
+
+def responsaveis_do_recorte() -> list | None:
+    """Os nomes (normalizados) a que a sessão está presa, ou None (sem recorte).
+
+    Sessão do portal que perdeu o login do ERP fica presa a NENHUM nome: banco
+    ou cookie em estado estranho não vira acesso a todas as SPs."""
+    if CHAVE_PORTAL not in session:
+        return None
+    dados = portal_da_sessao()
+    return list(dados["nomes"]) if dados and dados.get("nomes") else ["— ninguém —"]
+
+
 def esta_logado() -> bool:
     return perfil_atual() is not None
 
@@ -185,6 +249,8 @@ def pode_operar() -> bool:
     cadastro, a marcação dele — lida do banco a cada pedido."""
     if not esta_logado():
         return False
+    if CHAVE_PORTAL in session:
+        return False                        # entrou pelo portal: só consulta
     if e_porta_de_emergencia():
         return perfil_atual() == OPERADOR
     pessoa = usuario_da_sessao()
@@ -192,6 +258,7 @@ def pode_operar() -> bool:
 
 
 def entrar_na_sessao(perfil: str, nome: str = "", usuario_id=None) -> None:
+    session.pop(CHAVE_PORTAL, None)          # entrar com senha daqui encerra o "pelo portal"
     session[CHAVE_SESSAO] = perfil
     session[CHAVE_NOME] = limpar_nome(nome)
     if usuario_id is None:
@@ -205,6 +272,7 @@ def sair_da_sessao() -> None:
     session.pop(CHAVE_SESSAO, None)
     session.pop(CHAVE_NOME, None)
     session.pop(CHAVE_USUARIO, None)
+    session.pop(CHAVE_PORTAL, None)
 
 
 def e_mestre() -> bool:
@@ -220,6 +288,8 @@ def e_mestre() -> bool:
     """
     if not esta_logado():
         return False
+    if CHAVE_PORTAL in session:
+        return False                     # entrou pelo portal do ERP
     if not session.get(CHAVE_USUARIO):
         return True                      # porta de emergência
     pessoa = usuario_da_sessao()
@@ -262,6 +332,8 @@ def telas_permitidas() -> set[str] | None:
 
     Distinguir `None` de conjunto vazio é o ponto: vazio quer dizer NENHUMA, e
     é o que acontece com um cadastro sem tela marcada."""
+    if CHAVE_PORTAL in session:
+        return {"solicitacoes"} if portal_da_sessao() else set()
     if not esta_logado() or e_mestre():
         return None
     pessoa = usuario_da_sessao()
@@ -312,6 +384,8 @@ def contas_permitidas() -> set[str] | None:
 
     ⚠️ CONJUNTO VAZIO NUNCA SAI DAQUI: ou a pessoa está presa a alguma conta,
     ou vê todas. Quem consulta trata `None` como "sem recorte"."""
+    if CHAVE_PORTAL in session:
+        return None          # o recorte de quem vem do portal é o responsável
     if not esta_logado() or e_mestre():
         return None
     pessoa = usuario_da_sessao()
@@ -329,7 +403,7 @@ def e_porta_de_emergencia() -> bool:
 
     A tela avisa, porque essa porta não é o caminho do dia a dia — e quem
     entra por ela não tem lote nem filtros próprios, já que não tem nome."""
-    return esta_logado() and not session.get(CHAVE_USUARIO)
+    return esta_logado() and not session.get(CHAVE_USUARIO) and CHAVE_PORTAL not in session
 
 
 # ---------------------------------------------------------------------------
@@ -747,6 +821,18 @@ def exigir_login():
         return _recusar()
 
     if isinstance(exigencia, tuple):        # @publica("motivo")
+        return None
+
+    # QUEM ENTROU PELO PORTAL: só a tela de Solicitações, só consulta, e só
+    # enquanto o login do ERP for o mesmo (23/12/2026).
+    if CHAVE_PORTAL in session:
+        if portal_da_sessao() is None:
+            sair_da_sessao()
+            return redirect(url_for("analisesps.portal"))
+        if endpoint not in PORTAL_LIBERADOS:
+            return _recusar()
+        if exigencia == OPERADOR:
+            return _sem_permissao()
         return None
 
     if not esta_logado():

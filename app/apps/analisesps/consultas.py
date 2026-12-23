@@ -646,7 +646,32 @@ def _condicoes(f: dict) -> tuple[list[str], list]:
         onde.append(f"trim(coalesce(conta,'')) IN ({','.join(['?'] * len(contas))})")
         params.extend(sorted(contas))
 
+    # ⚠️ O RECORTE DE QUEM ENTROU PELO PORTAL DO ERP (23/12/2026): só as SPs em
+    # que ele é o "Responsável pelo Registro" (coluna K). Comparado sem acento,
+    # sem maiúscula e sem espaço sobrando, dos dois lados — o nome vem digitado.
+    nomes = _responsaveis_do_recorte()
+    if nomes is not None:
+        onde.append(f"{SQL_RESPONSAVEL_NORMAL} IN ({','.join(['?'] * len(nomes))})")
+        params.extend(nomes)
+
     return onde, params
+
+
+# O "Responsável" como `auth.normalizar_nome` o deixa: sem acento, maiúsculo e com
+# um espaço só entre as palavras. As letras são as do português.
+_COM_ACENTO = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ"
+_SEM_ACENTO = "aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN"
+SQL_RESPONSAVEL_NORMAL = (
+    "regexp_replace(upper(translate(trim(coalesce(responsavel,'')), "
+    f"'{_COM_ACENTO}', '{_SEM_ACENTO}')), '\\s+', ' ', 'g')")
+
+
+def _responsaveis_do_recorte() -> list | None:
+    from flask import has_request_context
+    if not has_request_context():
+        return None
+    from . import auth
+    return auth.responsaveis_do_recorte()
 
 
 def _contas_do_recorte() -> set[str] | None:
@@ -670,6 +695,14 @@ def fora_do_recorte(ids) -> list[str]:
     ser montado à mão com o número de uma SP de outra conta."""
     contas = _contas_do_recorte()
     ids = [str(i).strip() for i in (ids or []) if str(i).strip()]
+    nomes = _responsaveis_do_recorte()
+    if nomes is not None and ids:
+        from .db import consultar
+        dentro = {str(i) for (i,) in consultar(
+            f"SELECT id FROM analisesps.sps WHERE id IN ({','.join(['?'] * len(ids))})"
+            f"   AND {SQL_RESPONSAVEL_NORMAL} IN ({','.join(['?'] * len(nomes))})",
+            tuple(ids) + tuple(nomes))}
+        return [i for i in ids if i not in dentro]
     if contas is None or not ids:
         return []
     from .db import consultar

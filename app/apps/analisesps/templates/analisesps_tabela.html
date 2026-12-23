@@ -164,6 +164,11 @@
                 {% else %}{{ l[c.chave] or '' }}{% endif %}
               </td>
 
+            {% elif c.tipo == 'links' %}
+              <td data-col="{{ c.chave }}" class="cortar">
+                {% for u in l[c.chave]|links_celula %}<a href="{{ u }}" target="_blank" rel="noopener">anexo {{ loop.index }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+              </td>
+
             {% elif c.tipo == 'longo' %}
               {# A descrição é o texto mais comprido da linha. Letra menor e
                  corte na largura para ela não empurrar o resto da tabela para

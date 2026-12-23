@@ -504,6 +504,41 @@ def _filtro_com_links(texto):
 # ---------------------------------------------------------------------------
 # Entrada e saída
 # ---------------------------------------------------------------------------
+@bp.route("/portal")
+@publica("entrada pelo Portal do ERP: quem decide é o login do ERP, conferido aqui")
+def portal():
+    """A porta do botão "Solicitações de Pagamento Pipefy" do Portal (23/12/2026).
+
+    Não pede senha daqui: lê o LOGIN DO ERP da mesma sessão, acha o nome da
+    pessoa (o do usuário e o do colaborador ligado a ele) e abre as Solicitações
+    só para consulta, presas às SPs em que ela é o "Responsável pelo Registro".
+    Sem login no ERP, manda entrar no portal."""
+    from .db import consultar, consultar_um
+    uid = session.get("erp_usuario_id")
+    if not uid:
+        return redirect("/erp/entrar?proximo=/erp/portal")
+    try:
+        usuario = consultar_um("SELECT id, nome, ativo FROM public.usuarios WHERE id = ?",
+                               (int(uid),))
+    except Exception:  # noqa: BLE001 — sem o cadastro do ERP, não há como saber quem é
+        logger.exception("Análise de SPs: não consegui ler o usuário do ERP %s", uid)
+        usuario = None
+    if not usuario or not usuario[2]:
+        return render_template(
+            "analisesps_erro.html", titulo="Sem acesso",
+            mensagem="Não encontrei o seu acesso ativo no ERP. Entre de novo pelo portal."), 403
+    nomes = [usuario[1]]
+    try:
+        nomes += [r[0] for r in consultar(
+            "SELECT nome FROM public.colaboradores WHERE usuario_id = ?", (int(uid),))]
+    except Exception:  # noqa: BLE001 — sem o vínculo com o colaborador, vale o nome do usuário
+        logger.exception("Análise de SPs: não consegui ler o colaborador do usuário %s", uid)
+    nome = nomes[-1] if len(nomes) > 1 else nomes[0]
+    auth.entrar_pelo_portal(int(uid), nomes, nome)
+    logger.info("Análise de SPs: %s entrou pelo portal do ERP (usuário %s)", nome, uid)
+    return redirect(url_for("analisesps.solicitacoes"))
+
+
 @bp.route("/entrar", methods=["GET", "POST"])
 @publica("é a própria tela de login; sem ela ninguém consegue entrar")
 def entrar():
@@ -691,6 +726,9 @@ def _colunas_da_pessoa() -> list:
     """As colunas que ESTA pessoa vê na tabela. Nunca derruba a tela: se a
     preferência não puder ser lida, mostra o padrão."""
     from . import tabela
+    if auth.portal_da_sessao():
+        por_chave = {c.chave: c for c in tabela.DEFINICOES}
+        return [por_chave[k] for k in tabela.COLUNAS_DO_PORTAL if k in por_chave]
     guardado = preferencias.ler(auth.pessoa_atual(), tabela.PREFERENCIA)
     return tabela.escolhidas(guardado)
 
@@ -915,8 +953,14 @@ def solicitacoes():
     if contas is not None:
         base = dict(base, quantidade=consultas.resumo({})["quantidade"],
                     recorte=", ".join(sorted(contas)))
+    # ENTROU PELO PORTAL (23/12/2026): o total é o das SPs registradas por ele.
+    portal = auth.portal_da_sessao()
+    if portal:
+        base = dict(base, quantidade=consultas.resumo({})["quantidade"])
 
     filtros = _filtros_do_pedido()
+    if portal:
+        filtros["responsavel"] = []     # o recorte já prende; o filtro não abre nada
     ordem = request.args.get("ordem", "vencimento")
     try:
         pagina = max(1, int(request.args.get("pagina", 1)))
@@ -958,6 +1002,7 @@ def solicitacoes():
         args=request.args, opcoes=_opcoes_dos_filtros(base.get("ultima")),
         recado_dos_filtros=_recado_dos_filtros(base),
         pode_operar=auth.pode_operar(), preso_a_conta=contas is not None,
+        portal=portal,
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
         nome=auth.nome_atual())
 

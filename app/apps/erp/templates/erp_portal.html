@@ -863,6 +863,9 @@ function pintarAreas(){
       // escolher "o tipo do pedido" para chegar ao diário seria um degrau
       // inventado.
       const a = (DADOS.areas || []).find(x => x.chave === b.dataset.area);
+      // ⚑ `nova_aba` (23/12/2026): as Solicitações de Pagamento Pipefy abrem
+      // numa aba nova — o portal continua aberto atrás.
+      if (a && a.so_tela && a.tela && a.nova_aba) { window.open(a.tela, "_blank", "noopener"); return; }
       if (a && a.so_tela && a.tela) { window.location.href = a.tela; return; }
       escolherArea(b.dataset.area);
     }));

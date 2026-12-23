@@ -32,6 +32,15 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 
 
+> **23/12/2026 — Portal: área "Solicitações de Pagamento Pipefy" (feito pelo chat do Análise
+> de SPs, a pedido do dono — moldura do portal):** nova entrada em `core/portal.py::AREAS`
+> (`sps_pipefy`), só tela, com `nova_aba: True` (tratado em `erp_portal.html`: abre numa aba
+> nova, o portal fica atrás) e `acao: "ver_erp"`. Leva a `/analisesps/portal`, que reconhece o
+> login do ERP pela sessão e mostra as Solicitações do Análise de SPs SÓ PARA CONSULTA, presas
+> às SPs em que a pessoa é o "Responsável pelo Registro" (nome normalizado, do usuário ou do
+> colaborador ligado). O manual do portal ganhou a parte da área (o PDF não foi regerado).
+> Detalhes e decisões: `app/apps/analisesps/HISTORICO.md`, 23/12/2026.
+
 > **20/12/2026 (madrugada) — Financeiro (atravessa áreas):** `erp_base.html` ganhou
 > `abrirTituloNaJanela(id)` e o atalho `data-abrir-titulo="N"`: qualquer tela abre a ficha do
 > título POR CIMA de si, sem ir para Solicitações (mesmo desenho da ficha da obra, de 08/12).

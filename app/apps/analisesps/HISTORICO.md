@@ -12797,7 +12797,55 @@ barra, a ficha e o lote, recusa o pedido inteiro e diz quais), no botão da fich
 motivo) e no Agendar Banco (`agendar_banco.pagamento`, agora com o dígito verificador).
 Testes antigos que agendavam boleto SEM código ganharam um código válido. **Publicado em 22/12/2026** (sem
 migração), depois da publicação do Mensageria, como o dono pediu; suíte só com as falhas de
-biblioteca desta máquina. O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
+biblioteca desta máquina.
+
+#### 23/12/2026 — Solicitações pelo Portal do ERP (botão "Solicitações de Pagamento Pipefy")
+
+O dono, descartando a proposta de uma tela nova: *"Não vamos criar tela nova. Vamos dar
+acesso à tela de Solicitações, sem mais nenhuma tela. Dentro do Portal, um botão
+Solicitações de Pagamento Pipefy (…) apenas para acompanhamento, pois o lançamento
+continua via Pipefy. Clica e redireciona para nova aba (…) cruzar esse nome com o login
+do ERP Portal, e entrar em Solicitações já filtrado com esse nome e bloquear o manuseio do
+filtro (…) cuidado com acentuação, um espaço a mais."*
+
+**Como ficou:**
+- **A porta é `/analisesps/portal`** (`web.portal`, `@publica`). Não pede senha daqui: lê o
+  LOGIN DO ERP da mesma sessão (`session["erp_usuario_id"]` — os dois blueprints dividem o
+  cookie), confere o usuário ativo em `public.usuarios`, junta o nome dele e o do colaborador
+  ligado (`colaboradores.usuario_id`) e abre a sessão de CONSULTA presa a esses nomes
+  (`auth.entrar_pelo_portal`, chave `analisesps_portal`). Sem login no ERP: manda entrar no portal.
+- **O recorte mora em `consultas._condicoes`**, como o de conta. Só as SPs cujo
+  "Responsável" (coluna K) bate com o nome normalizado: sem acento, maiúsculo, um espaço só,
+  dos dois lados (`auth.normalizar_nome` e `SQL_RESPONSAVEL_NORMAL`). Vale para a lista, os
+  totais, as opções dos filtros e `fora_do_recorte`.
+- **O guarda (`auth.exigir_login`):**
+  - quem entrou pelo portal só alcança `PORTAL_LIBERADOS` (a tela de Solicitações, o
+    início, sair, frescor e andamento); o resto é 404;
+  - não altera nada (`pode_operar` é falso);
+  - a cada pedido confere que o login do ERP é o mesmo: saiu do ERP, saiu daqui.
+  - `e_mestre` e `e_porta_de_emergencia` não confundem essa sessão com a porta de emergência
+    (não há usuário daqui por trás).
+- **A tela:** aviso "só acompanhamento" no alto, total "registradas por você", filtro de
+  Responsável trocado por "NOME (fixo)", sem barra de ações, sem escolher colunas e sem ficha.
+  As colunas são fixas (`tabela.COLUNAS_DO_PORTAL`): sem a conta da BWS, sem CPF/CNPJ, sem a
+  informação de pagamento (chave Pix) e sem os alertas. Sem SP com o nome dele, a tela diz
+  para avisar o financeiro.
+- **Coluna nova "Anexos"** (`anexo_link`, um link por anexo), opcional para todos e fixa para
+  o portal.
+- **No ERP** (outra área, a pedido do dono, registrado também no `erp/HISTORICO.md`): área
+  `sps_pipefy` em `erp/core/portal.py::AREAS`, que é só tela, abre em aba nova (`nova_aba`,
+  tratado em `erp_portal.html`) e exige `ver_erp`. Ganhou também uma parte no manual do portal.
+
+**O que fica com o dono decidir / conferir no primeiro uso:**
+- O cruzamento é pelo NOME EXATO (normalizado). Se o nome no Pipefy for diferente do
+  cadastro (abreviado, sem um sobrenome), a pessoa não vê nada e a tela diz isso. Não foi
+  conferido contra os nomes reais.
+- O PDF do manual do portal não foi regerado. A página tem a parte nova; o PDF é de antes.
+
+Testes: `test_analisesps_portal_banco.py` (entra pelo login do ERP; acento, maiúscula e
+espaço não atrapalham; o filtro na URL não abre outro nome; nenhuma outra tela; não altera;
+saiu do ERP, saiu daqui; inativo não entra; o botão existe e abre em aba nova).
+ O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
 o DV não cabe no SQL.
 
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
