@@ -121,3 +121,14 @@ def test_PAGA_ou_AGENDADA_nao_cancela(banco_cancelar):
     cancelar_sp.pedir(todas, criar=lambda pipe, cards: (pedidos.extend(c["chave"] for c in cards),
                                                        {c["chave"]: {"id": "1"} for c in cards})[1])
     assert pedidos == ["1400000001", "1400000002"]
+
+
+def test_DESAGENDADA_pode_cancelar():
+    """23/12/2026, o dono: *"o status desagendado está sendo impeditivo para cancelar
+    SP. Não precisa ser."* "Desagendar" na coluna é a SP que JÁ saiu da fila."""
+    from app.apps.analisesps.cancelar_sp import bloqueio
+    assert bloqueio("Pagar", "Desagendar") == ""
+    assert bloqueio("Pagar", " desagendado ") == ""
+    assert "desagende" in bloqueio("Pagar", "Agendado")
+    assert "desagende" in bloqueio("Pagar", "Agendando")
+    assert "Pagar antes" in bloqueio("Pago", "Desagendar"), "paga continua sem cancelar"

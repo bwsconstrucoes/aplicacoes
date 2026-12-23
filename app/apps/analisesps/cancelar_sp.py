@@ -67,9 +67,17 @@ def bloqueio(status: str, agendado: str) -> str:
         return "já cancelada"
     if st.lower() != "pagar":
         return f"está {st or 'sem status'} — mude para Pagar antes"
-    if ag:
+    # ⚑ DESAGENDADA NÃO É AGENDAMENTO (23/12/2026). O dono: *"o status desagendado
+    # está sendo impeditivo para cancelar SP. Não precisa ser."* O "Desagendar" fica
+    # escrito na coluna depois que a SP sai da fila — e é justamente o "desagende
+    # antes" que esta frase pede.
+    if ag and ag.lower() not in AGENDADO_QUE_PODE_CANCELAR:
         return f"tem agendamento ({ag}) — desagende antes"
     return ""
+
+
+# O que pode estar na coluna Agendado e mesmo assim deixa cancelar.
+AGENDADO_QUE_PODE_CANCELAR = {"desagendar", "desagendado"}
 
 
 def previa(ids: list) -> dict:
