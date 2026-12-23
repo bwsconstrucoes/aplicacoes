@@ -297,7 +297,43 @@ def chave_a_atualizar(forma, info_pgt, status_pgt="") -> bool:
         return bool(_SO_O_ROTULO.match(str(info_pgt or "")))
     cru = unicodedata.normalize("NFKD", str(info["chave"]))
     limpo = "".join(c for c in cru if not unicodedata.combining(c)).upper()
-    return "ATUALIZAR" in limpo
+    if "ATUALIZAR" in limpo:
+        return True
+    # 23/12/2026: Pix para a chave da conta do SomaPay também é "Atualizar Pix".
+    return bool(pix_para_chave_bloqueada(info_pgt, status_pgt))
+
+
+# ⚑ CHAVES PIX PARA AS QUAIS NÃO SE PAGA MAIS (23/12/2026). O dono, depois de ver
+# uma SP do BeeVale ir ao robô com o copia e cola que carrega o saldo da BWS na
+# plataforma: *"bloqueia se o pagamento for pra essa chave Pix. Ela é da conta do
+# Soma, mas não pagamos mais assim. Será sempre com Pix copia e cola. Nessa
+# condição também adicionar Atualizar Pix."*
+#
+# ⚠️ SÓ A CHAVE DIGITADA SOZINHA. O copia e cola que carrega essa mesma chave
+# dentro ("…0136a7398865-d869-…PAYMENT_FILE_…CashInPlatform…") é o jeito NOVO e
+# passa — o dono, logo depois: *"antes transferíamos pro Soma e concluíamos o
+# pagamento por lá, mas acho que finalizamos com a copia e cola."* Bloquear o
+# copia e cola barraria justamente o caminho de agora. Comparada sem hífen e sem
+# maiúscula. SP paga ou cancelada não ganha a etiqueta — é histórico.
+CHAVES_PIX_BLOQUEADAS = {
+    "a7398865-d869-4437-b7a9-fc6fe904c4d7": "a chave da conta do SomaPay",
+}
+
+
+def pix_para_chave_bloqueada(info_pgt, status_pgt="") -> str:
+    """A informação de pagamento leva a uma chave da lista acima? Devolve o
+    nome da chave (para dizer o motivo) ou ""."""
+    situacao = _normal(status_pgt)
+    if situacao == "pago" or situacao.startswith("cancel"):
+        return ""
+    chave = extrair_chave(info_pgt)
+    if not chave or eh_copia_cola(chave):
+        return ""                 # o copia e cola é o caminho de agora: passa
+    texto = re.sub(r"[\s\-]", "", chave).lower()
+    for chave, nome in CHAVES_PIX_BLOQUEADAS.items():
+        if chave.replace("-", "").lower() in texto:
+            return nome
+    return ""
 
 
 def _normal(texto) -> str:

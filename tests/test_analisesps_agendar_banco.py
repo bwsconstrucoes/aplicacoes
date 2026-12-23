@@ -98,6 +98,7 @@ def test_o_CONSORCIO_vai_com_a_empresa_certa():
     ({"centro_custo": ""}, "sem obra"),
     ({"info_pgt": "Chave Pix: Atualizar Chave"}, "Atualizar Pix"),
     ({"info_pgt": "Chave Pix:"}, "Atualizar Pix"),
+    ({"info_pgt": "Chave Pix: a7398865-d869-4437-b7a9-fc6fe904c4d7"}, "conta do SomaPay"),
     ({"status_pgt": "Pago Parcial"}, "não \"Pagar\""),
     ({"agendado": "Agendado"}, "já está"),
     ({"agendado": "Agendando"}, "já está"),

@@ -226,3 +226,21 @@ def test_conta_de_consumo_lida_pela_leitora_tambem_confere():
     assert boleto_invalido("Boleto", barras, "Pagar") == ""
     errado = barras[:3] + str((int(barras[3]) + 1) % 10) + barras[4:]
     assert boleto_invalido("Boleto", errado, "Pagar") != ""
+
+
+def test_PIX_PARA_A_CHAVE_DA_CONTA_DO_SOMAPAY_e_Atualizar_Pix():
+    """23/12/2026, o dono: *"bloqueia se o pagamento for pra essa chave Pix. Ela é
+    da conta do Soma, mas não pagamos mais assim (…) nessa condição também
+    adicionar Atualizar Pix."* SÓ A CHAVE SOZINHA: o copia e cola que a carrega
+    dentro é o jeito de agora (*"finalizamos com a copia e cola"*) e passa."""
+    from app.apps.analisesps.pagamentos import chave_a_atualizar, pix_para_chave_bloqueada
+    copia_e_cola = ("00020126810014br.gov.bcb.pix0136a7398865-d869-4437-b7a9-fc6fe904c4d7"
+                    "0219PAYMENT_FILE_0000000052040000530398654071000.005802BR5920"
+                    "EMPRESA TESTE LTDA6008CIDADE  62240520CashInPlatform000000006304ABCD")
+    sozinha = "Chave Pix: a7398865-d869-4437-b7a9-fc6fe904c4d7"
+    assert chave_a_atualizar("Pix", sozinha, "Pagar")
+    assert chave_a_atualizar("BeeVale", "Chave Pix: A7398865D869 4437B7A9FC6FE904C4D7", "Pagar")
+    assert pix_para_chave_bloqueada(sozinha, "Pagar") == "a chave da conta do SomaPay"
+    assert not chave_a_atualizar("BeeVale", copia_e_cola, "Pagar"), "copia e cola passa"
+    assert not chave_a_atualizar("Pix", sozinha, "Pago"), "o que já foi pago é histórico"
+    assert not chave_a_atualizar("Pix", "Chave Pix: 123e4567-e89b-12d3-a456-426614174000", "Pagar")

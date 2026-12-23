@@ -12845,6 +12845,30 @@ filtro (…) cuidado com acentuação, um espaço a mais."*
 Testes: `test_analisesps_portal_banco.py` (entra pelo login do ERP; acento, maiúscula e
 espaço não atrapalham; o filtro na URL não abre outro nome; nenhuma outra tela; não altera;
 saiu do ERP, saiu daqui; inativo não entra; o botão existe e abre em aba nova).
+
+#### 23/12/2026 — "Atualizar Pix" também para a chave da conta do SomaPay
+
+Investigando uma SP com a etiqueta que "passou" no Agendar Banco (1494799883): o pedido
+guardado na pasta do robô mostrou que, no clique, a informação de pagamento era um copia e
+cola válido do BeeVale/SomaPay (a chave aleatória da BWS dentro, "PAYMENT_FILE…CashInPlatform"),
+e não "Atualizar Chave". A trava funcionou. O texto com "Atualizar Chave Pix" que o dono tinha
+era um QR MONTADO PELO PRÓPRIO SISTEMA (cidade FORTALEZA, `pix_brcode.montar_payload`) a partir
+da chave antiga.
+
+O dono: *"bloqueia se o pagamento for pra essa chave Pix. Ela é da conta do Soma, mas não
+pagamos mais assim. Será sempre com Pix copia e cola. Nessa condição também adicionar
+Atualizar Pix."* E: *"antes transferíamos pro Soma e concluíamos o pagamento por lá, mas acho
+que finalizamos com a copia e cola."*
+
+- `pagamentos.CHAVES_PIX_BLOQUEADAS` (hoje só `a7398865-d869-4437-b7a9-fc6fe904c4d7`) e
+  `pix_para_chave_bloqueada`. Entram em `chave_a_atualizar`, que é a regra única da etiqueta,
+  da ficha, do Agendar e do Agendar Banco.
+- ⚠️ **Só a chave DIGITADA SOZINHA** (sem hífen, sem maiúscula). O copia e cola que carrega a
+  chave dentro é o caminho de agora e passa. SP paga ou cancelada não ganha a etiqueta.
+- O Agendar Banco diz o motivo: "Pix para a chave da conta do SomaPay — não se paga mais assim
+  (Atualizar Pix)".
+- **Pendente, proposto e não feito:** a tela de códigos de pagamento ainda monta QR com
+  "Atualizar Chave Pix" dentro. Ela devia recusar.
  O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
 o DV não cabe no SQL.
 

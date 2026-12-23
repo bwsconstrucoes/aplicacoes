@@ -133,7 +133,8 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
     """`(pagamento_para_o_robo, [])` ou `(None, [motivos])`. PURA.
 
     `sp`: a SP como está no banco daqui (as chaves de `colunas`, mais `valor_num`)."""
-    from .pagamentos import atualizar_sp, boleto_invalido, chave_a_atualizar
+    from .pagamentos import (atualizar_sp, boleto_invalido, chave_a_atualizar,
+                             pix_para_chave_bloqueada)
     motivos = []
     status = _normal(sp.get("status_pgt"))
     agend = _normal(sp.get("agendado"))
@@ -146,7 +147,9 @@ def pagamento(sp: dict, linha: int | None = None) -> tuple:
     if atualizar_sp(sp.get("centro_custo"), sp.get("status_pgt")):
         motivos.append("sem obra (Atualizar SP)")
     if chave_a_atualizar(sp.get("forma_pagamento"), info, sp.get("status_pgt")):
-        motivos.append("sem chave Pix (Atualizar Pix)")
+        bloqueada = pix_para_chave_bloqueada(info, sp.get("status_pgt"))
+        motivos.append(f"Pix para {bloqueada} — não se paga mais assim (Atualizar Pix)"
+                       if bloqueada else "sem chave Pix (Atualizar Pix)")
     # As do filtro da aba SPsAgendar (o que o robô antigo lê).
     if status != "pagar":
         motivos.append(f"Status Pgt é \"{sp.get('status_pgt') or 'vazio'}\", não \"Pagar\"")
