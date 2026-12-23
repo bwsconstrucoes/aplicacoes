@@ -12842,6 +12842,9 @@ filtro (…) cuidado com acentuação, um espaço a mais."*
   conferido contra os nomes reais.
 - O PDF do manual do portal não foi regerado. A página tem a parte nova; o PDF é de antes.
 
+**Publicado em 23/12/2026, às 07:16** (sem migração), na hora que o dono marcou, junto com
+a trava da chave do SomaPay. Suíte só com as falhas de biblioteca desta máquina.
+
 Testes: `test_analisesps_portal_banco.py` (entra pelo login do ERP; acento, maiúscula e
 espaço não atrapalham; o filtro na URL não abre outro nome; nenhuma outra tela; não altera;
 saiu do ERP, saiu daqui; inativo não entra; o botão existe e abre em aba nova).
@@ -12867,6 +12870,7 @@ que finalizamos com a copia e cola."*
   chave dentro é o caminho de agora e passa. SP paga ou cancelada não ganha a etiqueta.
 - O Agendar Banco diz o motivo: "Pix para a chave da conta do SomaPay — não se paga mais assim
   (Atualizar Pix)".
+- **Publicado em 23/12/2026, às 07:16**, junto com o botão do portal.
 - **Pendente, proposto e não feito:** a tela de códigos de pagamento ainda monta QR com
   "Atualizar Chave Pix" dentro. Ela devia recusar.
  O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
