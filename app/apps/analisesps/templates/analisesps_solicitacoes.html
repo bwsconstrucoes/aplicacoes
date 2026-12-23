@@ -6,6 +6,8 @@
 {% block conteudo %}
 {# ENTROU PELO PORTAL DO ERP (23/12/2026): só acompanhamento, só as SPs dele. #}
 {% if portal %}
+  {# Sem ações, a caixinha de marcar não serve para nada: some. #}
+  <style>input.marca, input.marcar-todas { display: none; }</style>
   <div class="aviso info"><b>Solicitações de Pagamento Pipefy — só acompanhamento.</b>
     Aqui aparecem as SPs registradas por <b>{{ portal.nome }}</b> (o "Responsável pelo
     Registro" no Pipefy). O lançamento continua sendo feito no Pipefy.
