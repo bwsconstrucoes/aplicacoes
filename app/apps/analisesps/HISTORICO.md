@@ -12900,8 +12900,11 @@ conciliadas da Conciliação), menor, sem mudar a altura da linha, **só o ✓**
 - **"Pagar" com ✓** = o banco pagou e a planilha não baixou; é aviso, não defeito.
 - **Custo:** 4 consultas ao nosso banco por página (qualquer tamanho); nada de Google/OMIE;
   nada gravado. No Lote, uma chamada para os grupos e o painel juntos.
-- Testes com banco em `test_analisesps_conciliacao_banco.py` (os três `…CONCILIADO…`).
-  **Publicado em 24/12/2026**, sem migração.
+- **Também na tela de Comprovantes** (pedido no mesmo dia: *"coloca o ticado na tela de
+  comprovantes também"*), ao lado do status da SP. Lá só se tem o número da SP, então
+  `conciliadas_por_ids` lê valor e datas da base: uma consulta a mais (5 pela lista inteira).
+- Testes com banco em `test_analisesps_conciliacao_banco.py` (os `…CONCILIADO…`).
+  **Publicado em 24/12/2026** (as duas partes), sem migração.
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 

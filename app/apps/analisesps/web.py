@@ -9389,6 +9389,13 @@ def tela_comprovantes():
             perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
             nome=auth.nome_atual())
 
+    # O ✓ Conciliado (24/12/2026), o mesmo das Solicitações: a SP do
+    # comprovante tem a saída no extrato. Cinco consultas pela lista inteira.
+    from . import conciliacao as _conc
+    _achadas = _conc.conciliadas_por_ids(i["sp_id"] for i in lista.get("itens", []))
+    for i in lista.get("itens", []):
+        i["conciliada"] = _achadas.get(str(i["sp_id"] or ""))
+
     return render_template(
         "analisesps_comprovantes.html", aba="comprovantes", base=base,
         historico=historico, andamento=tarefas.estado("comprovantes"),

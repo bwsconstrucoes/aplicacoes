@@ -55,7 +55,7 @@
    importado na Conciliação — `conciliacao.conciliadas_das_sps`. Fica ao lado
    do status; sem a coluna de status, vai junto do número. #}
 {% macro selo_conciliado(c) %}{% if c %}<span class="selo conciliado"
-  title="Encontrada no extrato da conta {{ c.conta }} em {{ c.data|data_br }} ({{ c.como }}){{ '' if c.marcada else ' — a linha ainda não foi marcada como conciliada na tela da Conciliação' }}." aria-label="Conciliado">✓</span>{% endif %}{% endmacro %}
+  title="Conciliado: encontrada no extrato da conta {{ c.conta }} em {{ c.data|data_br }} ({{ c.como }}){{ '' if c.marcada else ' — a linha ainda não foi marcada como conciliada na tela da Conciliação' }}." aria-label="Conciliado">✓</span>{% endif %}{% endmacro %}
 
 <div class="tabela-rolagem">
   <table class="sps">

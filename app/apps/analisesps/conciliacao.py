@@ -2744,6 +2744,26 @@ def marcar_conciliadas_nas_linhas(linhas: list) -> None:
         l["conciliada"] = achadas.get(str(l.get("id") or ""))
 
 
+def conciliadas_por_ids(ids) -> dict:
+    """O mesmo que `conciliadas_das_sps`, partindo só dos NÚMEROS das SPs —
+    para telas que não trazem valor e datas (a de Comprovantes). Uma consulta a
+    mais. Nunca levanta."""
+    from .db import consultar
+    ids = sorted({str(i) for i in ids or [] if i})
+    if not ids:
+        return {}
+    try:
+        linhas = [dict(zip(("id", "valor_num", "data_pagamento_d", "vencimento_d",
+                            "status_pgt"), r)) for r in consultar(
+            "SELECT id, valor_num, data_pagamento_d, vencimento_d, status_pgt "
+            "  FROM analisesps.sps "
+            f" WHERE id IN ({','.join(['?'] * len(ids))})", tuple(ids))]
+    except Exception:  # noqa: BLE001 — a tela abre sem a etiqueta
+        logger.exception("Análise de SPs: não li as SPs para a etiqueta Conciliado")
+        return {}
+    return conciliadas_das_sps(linhas)
+
+
 # ---------------------------------------------------------------------------
 # COMPARAR COM O EXTRATO DO OMIE (18/12/2026) — as linhas do banco de um
 # período, para `conciliacao_comparar.casar`. Uma consulta só.

@@ -2249,3 +2249,20 @@ def test_etiqueta_CONCILIADO_sem_extrato_nao_quebra(banco_conc):
     conciliacao.marcar_conciliadas_nas_linhas(linhas)
     assert linhas[0]["conciliada"] is None
     assert conciliacao.conciliadas_das_sps([]) == {}
+
+
+def test_etiqueta_CONCILIADO_pelos_numeros_das_SPs_tela_de_comprovantes(banco_conc):
+    """24/12/2026: *"coloca o ticado na tela de comprovantes também"* — lá só
+    há o número da SP; o resto é lido da base."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "S1", "PIX FORNECEDOR")])), "x.ofx", "T")
+    semear([sp("900131", conta="BD 7011", valor="500,00", status_pgt="Pago",
+               data_pagamento="10/09/2026", credor="FORNECEDOR A"),
+            sp("900132", conta="BD 7011", valor="77,00", status_pgt="Pago",
+               data_pagamento="10/09/2026")])
+    achadas = conciliacao.conciliadas_por_ids(["900131", "900132", "", None])
+    assert list(achadas) == ["900131"]
+    assert conciliacao.conciliadas_por_ids([]) == {}
