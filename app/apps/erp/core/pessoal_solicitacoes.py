@@ -1885,6 +1885,42 @@ def readmissoes_esquecidas(s: Session) -> list[dict[str, Any]]:
             for l in linhas]
 
 
+# ---------------------------------------------------------------------------
+# ⚑ OS ASSUNTOS DO QUADRO (24/12/2026)
+#
+# Ele: *"A pessoa que está operando lá, ela era acostumada a utilizar o Pipefy
+# e ela não se familiarizou (…) pensei de repente em criar fases, cada fase um
+# assunto diferente, semelhante ao que era no Pipe."* E, decidindo: *"tem que
+# manter as duas telas (…) É igual a parte de cadastro dos colaboradores (…)
+# Férias é pouco usado (…) pode colocar em diversas também."*
+#
+# Cada assunto é uma ABA do quadro; dentro dela, as colunas são o ANDAMENTO
+# (`dp_alertas.COLUNAS_DO_QUADRO`). Tipo novo que não entrar aqui cai em
+# "Diversas" — e há teste cobrando que todo tipo tenha lugar.
+# ---------------------------------------------------------------------------
+ASSUNTOS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("ADMISSAO", "Admissão", ("CADASTRO", "ADMISSAO_PRESTADOR", "READMISSAO")),
+    ("DESLIGAMENTO", "Desligamento", ("DESLIGAMENTO", "DESLIGAMENTO_PRESTADOR",
+                                      "CANCELAR_DESLIGAMENTO")),
+    ("AFASTAMENTO", "Afastamento", ("AFASTAMENTO", "RETORNO_AFASTAMENTO")),
+    ("MUDANCAS", "Mudanças no contrato e no cadastro",
+     ("ALTERACAO_CARGO", "TRANSFERENCIA_OBRA", "ATUALIZACAO_DADOS", "DEPENDENTE")),
+    ("BENEFICIOS", "Benefícios e descontos",
+     ("AJUDA_DE_CUSTO", "VALE_TRANSPORTE", "DESCONTO_EM_FOLHA")),
+    ("DIVERSAS", "Diversas e férias",
+     ("DIVERSOS", "FERIAS", "ALTERACAO_FERIAS", "CANCELAMENTO_FERIAS")),
+)
+_ASSUNTO_DO_TIPO = {t: a for a, _, tipos in ASSUNTOS for t in tipos}
+
+
+def assunto_do_tipo(tipo: str) -> str:
+    return _ASSUNTO_DO_TIPO.get(tipo or "", "DIVERSAS")
+
+
+def assuntos_para_tela() -> list[dict[str, Any]]:
+    return [{"valor": a, "rotulo": r, "tipos": list(tipos)} for a, r, tipos in ASSUNTOS]
+
+
 def tipos_para_tela(s: Optional[Session] = None) -> list[dict[str, Any]]:
     """Os tipos, com os campos que cada um pede.
 
@@ -4306,6 +4342,9 @@ def listar(s: Session, *, situacao: str = "", tipo: str = "",
         "criado_em": l["criado_em"].isoformat(),
         "aberta": l["situacao"] in ABERTAS,
         "feitos": int(l["feitos"]), "total_itens": int(l["total_itens"]),
+        # 24/12/2026 — o quadro: a aba (assunto) e o dia em que fechou.
+        "assunto": assunto_do_tipo(l["tipo"]),
+        "atendido_em": l["atendido_em"].isoformat() if l.get("atendido_em") else None,
     } for l in linhas]
     # ⚑ A MARCA "🤖 agente" (26/11/2026). Ele: *"tudo que for feito pelo agente
     # (…) na própria listagem tem alguma tag que indique isso, porque serve de
@@ -4334,6 +4373,9 @@ def listar(s: Session, *, situacao: str = "", tipo: str = "",
                                 if x["aberta"] and 0 < x["feitos"] < x["total_itens"]),
         },
         "tipos": tipos_para_tela(s),
+        "assuntos": assuntos_para_tela(),
+        "colunas_do_quadro": [{"valor": c, "rotulo": r, "dica": d}
+                              for c, r, d in dp_alertas.COLUNAS_DO_QUADRO],
         # ⚑ AS EMPRESAS DO GRUPO, direto do cadastro de Empresas — TODAS as
         # ativas, inclusive a que está sem CNPJ (ela aparece dizendo que
         # está). Ver `empresas_para_escolher`: o erro antigo era o CAMPO pedir

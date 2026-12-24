@@ -246,6 +246,42 @@ def _prazo_da_rescisao(sol: dict[str, Any], est: dict[str, Any],
     return []
 
 
+# ---------------------------------------------------------------------------
+# ⚑ AS COLUNAS DO QUADRO (24/12/2026) — com quem está a bola. É a "fase" do
+# Pipefy, mas LIDA, não arrastada: o pedido muda de coluna sozinho quando o
+# sistema enxerga o que aconteceu (o e-mail saiu, a contabilidade devolveu, a
+# obra assinou). Ver `pessoal_solicitacoes.ASSUNTOS` para as abas.
+# ---------------------------------------------------------------------------
+COLUNAS_DO_QUADRO = (
+    ("A_ATENDER", "A atender", "chegou e ninguém mexeu"),
+    ("DP", "Com o DP", "o próximo passo é do DP"),
+    ("OBRA", "Esperando a obra", "assinatura ou documento com a obra"),
+    ("CONTABILIDADE", "Esperando a contabilidade", "e-mail enviado, esperando a volta"),
+    ("CONCLUIDA", "Concluídas", "fechadas nos últimos 15 dias"),
+)
+
+
+def coluna_do_quadro(situacao: str, est: Optional[dict[str, Any]]) -> str:
+    """Em que coluna o pedido cai, pelo próximo passo que falta."""
+    if situacao in ("ABERTA", "EM_ANALISE"):
+        return "A_ATENDER"
+    if situacao != "EM_ANDAMENTO":
+        return "CONCLUIDA"
+    if not est or est.get("pode_encerrar"):
+        return "DP"
+    proximo = next((p for p in est.get("passos") or []
+                    if p.get("estado") not in _FEITO and not p.get("opcional")), None)
+    if proximo is None or proximo.get("estado") != "AGUARDANDO":
+        return "DP"
+    quem = str(proximo.get("quem") or "").lower()
+    pedido = proximo.get("pedido") or {}
+    if "contabilidade" in quem or pedido.get("situacao") in ("ENVIADO", "COBRADO"):
+        return "CONTABILIDADE"
+    if "obra" in quem:
+        return "OBRA"
+    return "DP"
+
+
 def da_fila(s: Session, fila: list[dict[str, Any]],
             linhas: dict[int, dict[str, Any]]) -> None:
     """Acrescenta a cada pedido da fila: `andamento` e `alertas` e `gravidade`.
@@ -309,6 +345,8 @@ def da_fila(s: Session, fila: list[dict[str, Any]],
                 alertas.append(_alerta(CRITICO, f"esperando o DP há {dias} dias", True))
             elif dias > PARADA_ATENCAO:
                 alertas.append(_alerta(ATENCAO, f"esperando o DP há {dias} dias", True))
+        x["coluna"] = coluna_do_quadro(
+            x["situacao"], estados[x["id"]][1] if x["id"] in estados else None)
         alertas.sort(key=lambda a: -_PESO[a["nivel"]])
         x["alertas"] = alertas
         x["gravidade"] = max((_PESO[a["nivel"]] for a in alertas

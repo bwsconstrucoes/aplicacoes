@@ -4140,6 +4140,20 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O quadro das solicitações (24/12/2026)
+
+- Quantos pedidos de desligamento estão parados esperando a contabilidade?
+  (aba Desligamento, coluna "Esperando a contabilidade")
+- O que está com a obra agora — assinatura de aviso, termo, documento?
+- Quantos pedidos de admissão ninguém atendeu ainda? ⚠️ "atendeu" = saiu de
+  ABERTA/EM_ANALISE; o que está em andamento já foi atendido.
+- Em qual assunto o DP tem mais coisa acumulada? (o número de cada aba)
+- O que fechou nos últimos 15 dias? ⚠️ o Quadro só mostra 15 dias de
+  concluídas; para mais, a Lista com "Atendidas".
+- Pergunta que o sistema **ainda não responde**: "quanto tempo o pedido ficou
+  em cada coluna". A coluna é calculada na hora, não gravada — falta guardar o
+  dia em que cada passo virou AGUARDANDO.
+
 ## O abandono de emprego (17/12/2026)
 
 - "Quem está em processo de abandono?" — SDPs de desligamento com forma
