@@ -628,6 +628,9 @@ a.kpi { display: block; }
 .selo.agendar   { background: #F5E8FF; color: var(--sl-roxo); }
 .selo.agendado  { background: #E7F3E1; color: var(--sl-verde); }
 .selo.falha     { background: #FFF0DB; color: #A35F00; }
+/* Conciliado (24/12/2026): a SP tem a saída no extrato do banco. Verde
+   cheio, para não se confundir com o verde claro do Agendado. */
+.selo.conciliado { background: var(--sl-verde); color: #fff; margin-left: 4px; }
 .selo.verificar { background: #EDEFF3; color: var(--cinza); }
 .selo.risco     { background: #FFE7E7; color: var(--sl-risco); }
 .selo.incompleto{ background: #FFF0DB; color: #A35F00; }

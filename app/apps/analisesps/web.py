@@ -974,6 +974,11 @@ def solicitacoes():
     # vezes o mesmo pagamento.
     lote.marcar_nas_linhas(linhas, auth.pessoa_atual())
 
+    # A etiqueta "Conciliado" (24/12/2026): a SP tem a saída no extrato
+    # importado. Quatro consultas por página — `conciliacao.conciliadas_das_sps`.
+    from . import conciliacao as _conc
+    _conc.marcar_conciliadas_nas_linhas(linhas)
+
     # Os números que o Streamlit mostrava embaixo da tabela. São SQL, não
     # contas sobre as 200 linhas da página: quem soma é o banco, sobre o
     # filtro inteiro — que é justamente a pergunta ("quanto tem para pagar
@@ -7730,6 +7735,13 @@ def tela_lote():
     except Exception:  # noqa: BLE001 — o painel é um extra; o lote é o principal
         logger.exception("Análise de SPs: falhou montar o painel por status")
         painel = []
+
+    # A etiqueta "Conciliado" (24/12/2026), para o lote e o painel numa
+    # chamada só. A mesma SP em dois grupos é o mesmo dicionário — marca uma vez.
+    from . import conciliacao as _conc
+    _conc.marcar_conciliadas_nas_linhas(
+        [l for g in montado.get("grupos", []) for l in g.get("linhas", [])]
+        + [l for p in painel for l in p.get("linhas", [])])
 
     # O lote de quando ele era de todo mundo. Só aparece para quem ainda não
     # tem lote próprio — depois de começar o seu, ninguém quer ser lembrado.
