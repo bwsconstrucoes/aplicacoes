@@ -12879,6 +12879,30 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 24/12/2026 — Etiqueta "Conciliado" (✓) nas Solicitações e no Lote
+
+O dono: *"na parte de conciliação nós temos a tag de pago (…) queria que lá na tela de
+solicitação, no lote, aparecesse se está conciliado (…) a gente cruza aí o extrato com a
+informação da SP"*. Depois de ver a primeira versão: verde mais claro (o das linhas
+conciliadas da Conciliação), menor, sem mudar a altura da linha, **só o ✓**.
+
+- **O que é:** um ✓ verde claro ao lado do status quando a SP tem a saída no extrato
+  importado na Conciliação. O mouse diz a conta, o dia e se a linha já foi marcada como
+  conciliada na tela da Conciliação.
+- **Decisão (dita a ele, sem objeção):** basta o extrato mostrar o pagamento — não exige a
+  marcação "conciliado" da linha. Se ele quiser só com a marcação, é trocar o filtro em
+  `conciliacao.conciliadas_das_sps` (a linha traz `conciliado`).
+- **A regra é uma só:** `sps_das_linhas` foi partido em `_procurados_das_saidas`,
+  `_sps_candidatas` e `_casar_saidas_com_sps`; a etiqueta usa o mesmo casamento ao
+  contrário (valor, BeeVale ×1,015, conta, janela de 3 dias, nome desempata).
+- **Empate:** uma saída que aponta duas SPs (mesmo valor/conta/dia, nome não desempata)
+  não dá o ✓ a nenhuma — salvo se houver tantas saídas quanto SPs naquele empate.
+- **"Pagar" com ✓** = o banco pagou e a planilha não baixou; é aviso, não defeito.
+- **Custo:** 4 consultas ao nosso banco por página (qualquer tamanho); nada de Google/OMIE;
+  nada gravado. No Lote, uma chamada para os grupos e o painel juntos.
+- Testes com banco em `test_analisesps_conciliacao_banco.py` (os três `…CONCILIADO…`).
+  **Publicado em 24/12/2026**, sem migração.
+
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 
 O dono: *"vai sair desse saldo tudo aquilo que não está conciliado ainda. Isso é
