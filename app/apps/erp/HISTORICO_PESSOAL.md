@@ -597,10 +597,10 @@ No Quadro:
 devolveu" sem ela ter devolvido. O filtro de Situação fica apagado no Quadro (as
 colunas já são a situação); os demais filtros valem nos dois modos.
 
-**Custo.** No Quadro a tela traz também os pedidos fechados (até 300, o mesmo
-teto da lista "Todas"), para a coluna Concluídas. Os passos do processo só são
-calculados para os que estão em andamento, como já era — o acréscimo é uma
-consulta só, sem ida à internet.
+**Custo.** O Quadro abre com a MESMA consulta da lista de abertas — nada a
+mais. As concluídas só vêm quando alguém aperta "Mostrar as concluídas" na
+coluna (pedido dele: *"podem não serem carregados de imediato, só se precisar
+exibir"*); trocar de modo volta a esconder.
 
 **Arquivos compartilhados:** nenhum. Mexeu em `pessoal_solicitacoes.py`,
 `dp_alertas.py`, `erp_dp_solicitacoes.html` e no teste novo

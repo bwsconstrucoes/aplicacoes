@@ -99,8 +99,9 @@
    pedido anda sozinho quando o sistema enxerga o passo cumprido — arrastar
    permitiria dizer "a contabilidade devolveu" sem ela ter devolvido.
 
-   O quadro mostra sempre o que está aberto e o que fechou nos últimos 15
-   dias; o filtro de Situação ao lado vale só para a Lista. Os outros filtros
+   O quadro abre só com o que está aberto; as concluídas (15 dias) vêm
+   quando alguém aperta o botão da coluna. O filtro de Situação vale só
+   para a Lista. Os outros filtros
    (busca, tipo, obra, quem pediu) valem para os dois. #}
 <div class="tabela-wrap">
   <div class="tabela-barra">
@@ -145,6 +146,11 @@ let SO_AGENTE = false;   // o cartão "🤖 Feito pelo agente" filtra a lista
 const _guardado = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
 let MODO = _guardado("erp-modo-solicitacoes") === "lista" ? "lista" : "quadro";
 let ASSUNTO = _guardado("erp-assunto-solicitacoes") || "";
+// ⚑ AS CONCLUÍDAS SÓ VÊM QUANDO PEDIDAS (24/12/2026). Ele: *"eles podem não
+// serem carregados de imediato, só se precisar exibir."* O quadro abre só com
+// o que está aberto (a mesma consulta da lista); o botão da coluna Concluídas
+// é que traz as fechadas.
+let VER_CONCLUIDAS = false;
 // 10/12/2026: os cartões "Críticos" e "Precisam de alguém" filtram a lista.
 let SO_ALERTA = "";      // "" · "critico" · "humano"
 
@@ -270,9 +276,9 @@ async function carregar(){
   const sit = situacaoEscolhida();
   // "Atendidas", "Recusadas" e "Canceladas" vêm da lista inteira e são
   // recortadas aqui — a API só conhece "abertas" e "todas".
-  // O quadro precisa também das que fecharam há pouco (a coluna Concluídas):
-  // vem tudo, e o recorte é feito aqui.
-  if (MODO !== "quadro" && ["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit))
+  // No quadro, as fechadas só vêm quando alguém pede a coluna Concluídas.
+  if (MODO === "quadro" ? !VER_CONCLUIDAS
+      : ["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit))
     q.set("situacao", "ABERTAS");
   try { DADOS = await api(`/erp/api/dp/solicitacoes?${q}`); }
   catch(e){ aviso("mensagem", e.message, "erro"); return; }
@@ -469,7 +475,8 @@ function desenhar(){
 function trocarModo(novo){
   MODO = novo;
   try { localStorage.setItem("erp-modo-solicitacoes", novo); } catch(e){}
-  carregar();       // o quadro carrega também as fechadas há pouco
+  VER_CONCLUIDAS = false;
+  carregar();
 }
 
 function trocarAssunto(a){
@@ -527,14 +534,20 @@ function desenharQuadro(lista){
       style="width:260px; flex:0 0 260px; background:var(--fundo-2);
              border:1px solid var(--borda); border-radius:10px; padding:8px">
       <div style="font-weight:600; margin-bottom:2px">${escapar(c.rotulo)}
-        <span class="desc">· ${dela.length}</span></div>
+        ${c.valor === "CONCLUIDA" && !VER_CONCLUIDAS ? ""
+          : `<span class="desc">· ${dela.length}</span>`}</div>
       <div class="desc" style="font-size:11px; margin-bottom:8px">${escapar(c.dica || "")}</div>
-      <div style="min-height:40px">${dela.map(cartaoDoPedido).join("")
+      <div style="min-height:40px">${c.valor === "CONCLUIDA" && !VER_CONCLUIDAS
+        ? `<button class="btn secundario" id="ver-concluidas" style="width:100%">
+             Mostrar as concluídas</button>`
+        : dela.map(cartaoDoPedido).join("")
         || `<div class="desc" style="font-size:12px; padding:6px 2px">nada aqui</div>`}</div>
     </div>`;
   }).join("") + `</div>`;
   els("quadro").querySelectorAll("[data-s]").forEach(c =>
     c.addEventListener("click", () => abrirPedido(+c.dataset.s)));
+  if (els("ver-concluidas")) els("ver-concluidas").addEventListener("click", () => {
+    VER_CONCLUIDAS = true; carregar(); });
 }
 
 // A coluna "Andamento e alertas" (10/12/2026): passos cumpridos, o próximo, e
