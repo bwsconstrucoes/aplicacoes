@@ -26,12 +26,91 @@ def _authorized(payload: dict) -> bool:
     )
 
 
+def _registrar_na_tela(payload: dict) -> dict:
+    """Põe o que chegou pela porta do Make na tela de Comprovantes, como se
+    tivesse sido solto nela — e deixa a baixa para o processo da tela.
+
+    ⚠️ POR QUE ISTO EXISTE — 21/12/2026, pedido do dono:
+
+    > *"O cenário do Make simplesmente encaminha pro baixabradesco executar. (…)
+    > Esse parâmetro `origem` é o que lhe diz de onde é que veio esse
+    > comprovante. Se ele vier do Make, você popula a tela de comprovantes da
+    > mesma forma e não vai executar nada a menos que seja respondido."*
+
+    Ele tinha notado sozinho que alguns comprovantes não apareciam na tela:
+    *"eu tenho uma ligeira impressão que eles não rodam aqui na tela de
+    comprovantes"*. Estava certo. O comprovante encaminhado por e-mail entrava
+    por esta rota, era baixado dentro da própria requisição e **não deixava
+    linha nenhuma** — não dava para ver, nem reenviar, nem responder nada sobre
+    ele. Com a baixa parcial isso virou um buraco de verdade: a pergunta
+    "parcial ou redução?" é feita NA TELA, então um comprovante que entrasse por
+    e-mail e pagasse menos ficaria esperando resposta **sem ninguém ver**.
+
+    A partir daqui os três caminhos de entrada (a tela, o grupo de WhatsApp e o
+    e-mail pelo Make) terminam no mesmo lugar: uma linha na tela. A baixa
+    continua automática no caso de sempre — quem a executa é o processo da tela,
+    que já sabe esperar a cota do Google, guardar as páginas no Drive e repetir
+    o que falhou. O que NÃO acontece mais sozinho é o que depende de uma pessoa.
+
+    Devolve `{'ok': True, 'na_tela': [...]}` ou `{'ok': False, ...}`; nunca
+    levanta — se a tela não puder receber, quem chamou cai no caminho antigo e
+    a baixa acontece assim mesmo. Perder uma baixa seria pior que não ter linha.
+    """
+    from .core import load_attachment_bytes, normalize_attachments
+
+    attachments = normalize_attachments(payload)
+    if not attachments:
+        return {'ok': False, 'motivo': 'sem comprovante no pedido'}
+
+    from app.apps.analisesps import comprovantes as tela
+    from app.apps.analisesps import tarefas
+
+    origem = str(payload.get('origem') or 'make').strip()[:40]
+    lotes, recusados = [], []
+    for att in attachments:
+        try:
+            dados = load_attachment_bytes(att)
+            lotes.append(tela.guardar(dados, att.filename or 'comprovante.pdf',
+                                      pessoa='', quem=f'Make ({origem})'))
+        except Exception as e:  # noqa: BLE001 — um arquivo ruim não barra os outros
+            recusados.append(f'{att.filename}: {str(e)[:200]}')
+
+    if not lotes:
+        return {'ok': False, 'motivo': '; '.join(recusados) or 'nada pôde ser guardado'}
+
+    # Se já houver trabalho rodando, o disparo é recusado e o lote fica
+    # ESPERANDO — ele entra na próxima rodada sozinho. Não é erro.
+    disparo = tarefas.disparar('comprovantes', disparo=f'make-{origem}')
+    return {'ok': True, 'na_tela': lotes, 'recusados': recusados,
+            'processando': bool(disparo.get('ok'))}
+
+
 @bp.route('/executar', methods=['POST'])
 def executar():
     try:
         payload = request.get_json(force=True, silent=True) or {}
         if not _authorized(payload):
             return jsonify({'ok': False, 'app': 'baixabradesco', 'error': 'Não autorizado.'}), 401
+
+        # ── A PORTA DO MAKE PASSA PELA TELA (21/12/2026) ──────────────────────
+        #
+        # Quem chega aqui chega de fora: a tela de Comprovantes chama o robô por
+        # dentro, sem HTTP. Então tudo o que entra por esta rota vira linha na
+        # tela, e é o processo dela que dá a baixa.
+        #
+        # `opcoes.registrar_na_tela: false` volta ao caminho antigo (baixa dentro
+        # da própria requisição, sem linha) — serve para diagnóstico e para
+        # reprocessar sem criar linha nova.
+        opcoes = payload.get('opcoes') or {}
+        if opcoes.get('registrar_na_tela', True):
+            registro = _registrar_na_tela(payload)
+            if registro.get('ok'):
+                return jsonify({'ok': True, 'app': 'baixabradesco',
+                                'recebido': 'na tela de Comprovantes',
+                                **registro})
+            # A tela não pôde receber (banco fora, PDF ilegível). A baixa não
+            # pode se perder por causa disso: segue pelo caminho antigo.
+            payload.setdefault('_aviso_tela', registro.get('motivo', ''))
 
         # `em_segundo_plano=True`: esta rota é a porta do Make, e ele não espera
         # mais a resposta — decisão do dono em 17/11/2026. A baixa continua no

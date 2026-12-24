@@ -8,6 +8,67 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 21/12/2026 (fim do dia) — a porta do Make passou a terminar na tela
+
+Logo depois da baixa parcial, o dono leu o relatório e resolveu o buraco que
+sobrou, sem precisar mexer no Make:
+
+> *"O que é que o cenário do Make faz? Ele simplesmente encaminha pro
+> baixabradesco executar. (…) Esse parâmetro `origem` é o que lhe diz de onde é
+> que veio esse comprovante. Se ele vier do Make, você popula a tela de
+> comprovantes da mesma forma e não vai executar nada a menos que seja
+> respondido."*
+
+**Ele já tinha desconfiado disto antes de qualquer leitura de código:** *"eu
+tenho uma ligeira impressão que eles não rodam aqui na tela de comprovantes"*.
+Estava certo. O comprovante encaminhado por e-mail entrava pela rota, era baixado
+**dentro da própria requisição** e não deixava linha nenhuma — não dava para ver,
+nem reenviar, nem responder nada sobre ele.
+
+Com a baixa parcial, isso deixou de ser conforto e virou buraco: a pergunta
+"parcial ou redução?" é feita NA TELA. Um comprovante que entrasse por e-mail e
+pagasse menos ficaria esperando resposta **que ninguém veria**.
+
+**O conserto é de uma linha de desenho, não de código novo:** tudo que chega pela
+rota `POST /api/baixabradesco/executar` vira linha na aba Comprovantes, como se
+tivesse sido solto nela, e quem dá a baixa é o processo da tela. Não foi preciso
+mexer no Make — ele continua mandando o mesmo POST.
+
+**Por que a rota pode decidir isso sozinha:** quem chega por ela chega de fora. A
+tela chama o robô **por dentro**, sem HTTP, e a fila tardia também
+(`processar_baixabradesco(item…)`). Então não há risco de linha duplicada.
+
+### O que muda na prática, e o que NÃO muda
+
+| | Antes | Agora |
+|---|---|---|
+| comprovante por e-mail que casa certinho | baixava, sem linha | baixa igual, **com linha na tela** |
+| comprovante por e-mail que não casa | sumia do radar | aparece na tela, com o motivo e os botões |
+| comprovante por e-mail que paga menos | rebaixava o título (até hoje de manhã) | aparece como **"Pagou menos que a SP — decida"** |
+| quem executa | a própria requisição do Make | o processo da tela — que já sabe esperar a cota do Google, guardar as páginas no Drive e repetir o que falhou |
+| a resposta que o Make recebe | o resultado da baixa | `{"recebido": "na tela de Comprovantes", "na_tela": [nº]}` — e ele não usa a resposta para nada desde 17/11/2026 |
+
+**A baixa continua automática no caso de sempre.** O que deixou de acontecer
+sozinho é só o que depende de uma pessoa decidir.
+
+### As duas saídas de emergência
+
+1. **A tela não pôde receber** (banco fora, PDF ilegível): a rota cai sozinha no
+   caminho antigo e a baixa acontece assim mesmo. **Perder uma baixa seria pior
+   que não ter linha.**
+2. **`opcoes.registrar_na_tela: false`** volta ao caminho antigo de propósito —
+   para diagnóstico e para reprocessar sem criar linha nova.
+
+### De passagem, uma conta que vale dizer
+
+Com a baixa saindo pela tela, o Make **não precisa mais mandar a chave e o
+segredo do Omie no corpo do POST** — o robô já busca os dois do ambiente do
+servidor quando o pedido não os traz. Hoje essas credenciais viajam a cada
+comprovante encaminhado por e-mail e ficam escritas no cenário. Tirar de lá é
+mexer no Make, que é decisão dele; o código já aceita as duas formas.
+
+---
+
 ## 21/12/2026 — BAIXA PARCIAL: o título deixou de ser rebaixado em silêncio
 
 **O defeito que isto corrige é o mais caro já achado nesta área**, e quem o
@@ -111,12 +172,8 @@ condição do pagamento.
   baixas (valor pago × valor da SP), **sem uma chamada ao Omie e sem leitura nova
   de planilha**. Não foi feito: é relatório sobre dado que já existe, mas o
   conserto de cada caso é no Omie, à mão.
-- **Comprovante que chega por e-mail não aparece na tela.** O cenário
-  *"@Integração Inter, Bradesco e Cora - Card Concluído"* (módulo 2279) manda o PDF
-  direto para `/api/baixabradesco/executar`, com `origem: "mailhook"` — **sem criar
-  linha na tela de Comprovantes**. A suspeita do dono estava certa. Como a pergunta
-  parcial/redução é feita NA TELA, comprovante que entra por e-mail e pague menos
-  volta "aguardando decisão" **sem ninguém ver**. Mexer no Make é decisão dele.
+- ~~Comprovante que chega por e-mail não aparece na tela.~~ **Resolvido no mesmo
+  dia, logo abaixo** — e sem tocar no Make.
 - **O campo "Pagamento Parcial" do card** (1x a 6x Parcelas): quando a equipe já o
   preenche à mão, a pergunta na tela seria dispensável para esse caso. Perguntado,
   sem resposta ainda.

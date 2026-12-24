@@ -627,3 +627,136 @@ def test_os_botoes_estao_na_tela():
     assert "modo='parcial'" in tela
     assert "modo='reduzir_titulo'" in tela
     assert 'i.pode_decidir' in tela
+
+
+# =====================================================================
+# 11. A PORTA DO MAKE PASSA PELA TELA (21/12/2026)
+#
+# Pedido do dono, depois de ele mesmo desconfiar: *"eu tenho uma ligeira
+# impressão que eles não rodam aqui na tela de comprovantes"*. Estava certo — o
+# comprovante encaminhado por e-mail era baixado dentro da requisição e não
+# deixava linha nenhuma. Com a pergunta da baixa parcial sendo feita NA TELA,
+# isso viraria comprovante esperando resposta sem ninguém ver.
+# =====================================================================
+
+@pytest.fixture
+def porta(monkeypatch):
+    """A rota `/executar` com a tela e o robô dublados."""
+    from app.apps.baixabradesco import routes
+
+    chamadas = {'guardados': [], 'disparos': [], 'robo': 0}
+
+    def _guardar(conteudo, nome, pessoa='', quem='', **kw):
+        if b'%PDF' not in conteudo:
+            raise RuntimeError('não consegui ler este PDF')
+        chamadas['guardados'].append((nome, quem, len(conteudo)))
+        return 900 + len(chamadas['guardados'])
+
+    monkeypatch.setattr('app.apps.analisesps.comprovantes.guardar', _guardar)
+    monkeypatch.setattr('app.apps.analisesps.tarefas.disparar',
+                        lambda modo, disparo='': chamadas['disparos'].append((modo, disparo))
+                        or {'ok': True})
+
+    def _robo(payload, em_segundo_plano=False):
+        chamadas['robo'] += 1
+        return {'ok': True, 'pelo_caminho_antigo': True}
+
+    monkeypatch.setattr(routes, 'processar_baixabradesco', _robo)
+    return routes, chamadas
+
+
+def _chamar(routes, payload):
+    from app.main import app
+    with app.test_request_context('/api/baixabradesco/executar', json=payload):
+        resposta = routes.executar()
+    corpo = resposta[0] if isinstance(resposta, tuple) else resposta
+    return corpo.get_json()
+
+
+def _pdf_base64():
+    import base64
+    return base64.b64encode(_pdf_de_uma_pagina()).decode('ascii')
+
+
+def test_comprovante_do_make_vira_linha_na_tela(porta):
+    routes, chamadas = porta
+
+    corpo = _chamar(routes, {
+        'origem': 'mailhook',
+        'attachments': [{'filename': 'bradesco.pdf', 'base64': _pdf_base64()}],
+        'opcoes': {'executar_omie': True, 'atualizar_spsbd': True},
+    })
+
+    assert corpo['ok'] is True
+    assert corpo['na_tela'] == [901]
+    assert chamadas['guardados'][0][0] == 'bradesco.pdf'
+    assert 'mailhook' in chamadas['guardados'][0][1], 'a tela mostra de onde veio'
+    assert chamadas['disparos'] == [('comprovantes', 'make-mailhook')]
+    # ⚠️ E NÃO baixa dentro da requisição: quem baixa é o processo da tela.
+    assert chamadas['robo'] == 0
+
+
+def test_cada_anexo_vira_uma_linha_e_o_ruim_nao_barra_os_outros(porta):
+    routes, chamadas = porta
+
+    corpo = _chamar(routes, {
+        'origem': 'mailhook',
+        'attachments': [
+            {'filename': 'bom.pdf', 'base64': _pdf_base64()},
+            {'filename': 'ruim.pdf', 'base64': 'bm90LWEtcGRm'},
+        ],
+    })
+
+    assert corpo['na_tela'] == [901]
+    assert 'ruim.pdf' in ' '.join(corpo['recusados'])
+
+
+def test_se_a_tela_nao_puder_receber_a_baixa_NAO_se_perde(porta, monkeypatch):
+    """Banco da tela fora do ar não pode custar uma baixa. Cai no caminho
+    antigo, que é o de antes de 21/12/2026."""
+    routes, chamadas = porta
+    monkeypatch.setattr('app.apps.analisesps.comprovantes.guardar',
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError('banco fora')))
+
+    corpo = _chamar(routes, {
+        'origem': 'mailhook',
+        'attachments': [{'filename': 'bradesco.pdf', 'base64': _pdf_base64()}],
+    })
+
+    assert chamadas['robo'] == 1
+    assert corpo.get('pelo_caminho_antigo') is True
+
+
+def test_da_para_voltar_ao_caminho_antigo_de_proposito(porta):
+    """`registrar_na_tela: false` — para diagnóstico e para reprocessar sem
+    criar linha nova."""
+    routes, chamadas = porta
+
+    _chamar(routes, {
+        'origem': 'mailhook',
+        'attachments': [{'filename': 'bradesco.pdf', 'base64': _pdf_base64()}],
+        'opcoes': {'registrar_na_tela': False},
+    })
+
+    assert chamadas['robo'] == 1
+    assert chamadas['guardados'] == []
+
+
+def test_pedido_sem_comprovante_segue_para_o_robo(porta):
+    """A rota também recebe pedido sem anexo; esse não tem o que virar linha."""
+    routes, chamadas = porta
+
+    _chamar(routes, {'origem': 'mailhook', 'attachments': []})
+
+    assert chamadas['robo'] == 1
+    assert chamadas['guardados'] == []
+
+
+def test_a_fila_tardia_nao_passa_pela_rota():
+    """O reprocessamento do que ficou para depois chama o robô por dentro, sem
+    HTTP — então não cria linha duplicada na tela."""
+    import inspect
+    from app.apps.baixabradesco import fila_tardia
+    fonte = inspect.getsource(fila_tardia)
+    assert 'processar_baixabradesco(item' in fonte
+    assert 'baixabradesco/executar' not in fonte
