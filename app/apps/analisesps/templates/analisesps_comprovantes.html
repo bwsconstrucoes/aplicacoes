@@ -183,7 +183,16 @@
               title="Manda esta mesma página de novo para a baixa completa (Omie, planilha e card), num envio novo">{{ 'Baixa completa' if i.omie_sem_planilha else 'Baixar de novo' }}</button>{% endif %}
           {% if pode_operar and i.pode_so_planilha %}<br><button type="submit" class="btn secundario btn-pequeno"
               name="so" value="{{ i.lote_id }}:{{ i.pagina }}" formaction="{{ url_for('analisesps.reenviar_comprovantes', modo='planilha') }}"
-              title="Marca Pago na planilha (data, comprovante e conta), sem chamar o Omie nem mexer no card">Baixa só na planilha</button>{% endif %}</td>
+              title="Marca Pago na planilha (data, comprovante e conta), sem chamar o Omie nem mexer no card">Baixa só na planilha</button>{% endif %}
+          {# PAGOU MENOS QUE A SP (21/12/2026): as duas leituras possíveis do mesmo
+             papel. O robô não escolhe — quem olha é que sabe se o resto ainda vai
+             ser pago (parcial) ou se o valor do título caiu (redução). #}
+          {% if pode_operar and i.pode_decidir %}<br><button type="submit" class="btn secundario btn-pequeno"
+              name="so" value="{{ i.lote_id }}:{{ i.pagina }}" formaction="{{ url_for('analisesps.reenviar_comprovantes', modo='parcial') }}"
+              title="O título continua valendo o que a SP pede: baixa só o valor pago no Omie e o resto fica em aberto, esperando o complemento">É baixa parcial</button>
+            <br><button type="submit" class="btn secundario btn-pequeno"
+              name="so" value="{{ i.lote_id }}:{{ i.pagina }}" formaction="{{ url_for('analisesps.reenviar_comprovantes', modo='reduzir_titulo') }}"
+              title="O valor do título mudou mesmo: altera o título no Omie, reduz o Valor Total na planilha e no card, e baixa integral">Reduzir o valor do título</button>{% endif %}</td>
         <td>{% if i.omie_sem_planilha and not i.tem_pagina %}<div class="aviso atencao" style="margin:0 0 6px; padding:6px 8px">
               A página deste envio não ficou guardada (só os envios a partir de 02/12/2026 guardam).
               Para concluir: solte o PDF original de novo em <b>Mandar para a baixa</b> — o Omie já

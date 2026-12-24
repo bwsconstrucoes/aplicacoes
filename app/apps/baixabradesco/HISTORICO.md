@@ -8,6 +8,124 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 21/12/2026 — BAIXA PARCIAL: o título deixou de ser rebaixado em silêncio
+
+**O defeito que isto corrige é o mais caro já achado nesta área**, e quem o
+descreveu foi o dono, de memória, antes de qualquer leitura de código:
+
+> *"Digamos, eu tenho um título de R$ 5.000. Aí eu paguei só R$ 2.500. Como é que
+> vai ser feita essa baixa no Omie? Eu acho que hoje ele faz o quê? Ele altera o
+> valor do título para R$ 2.500 e baixa. E aí o título fica pago na sua
+> integralidade."*
+
+Era exatamente isso. `build_alterar_conta_pagar` mandava
+`valor_documento = valor pago − acréscimos`, e o `LancarPagamento` logo depois
+fechava o título. **O saldo não virava pendência: sumia.** Não havia alerta, não
+havia linha na tela, não havia nada — o Omie passava a dizer que a dívida era
+menor do que é.
+
+**Por onde passava.** O comprovante que traz o número da SP casa pelo número, e
+esse caminho **não conferia valor nenhum** (é o que o torna útil e o que o
+tornava perigoso). Sem o número, o comprovante terminava em "não localizado" —
+ruim, mas visível. Com o número, descia inteiro.
+
+### A decisão é de quem olha, não do robô
+
+São DUAS coisas diferentes, e **nenhum papel as distingue** — o comprovante diz
+quanto saiu do banco e mais nada:
+
+| O que aconteceu de verdade | O que o sistema faz agora |
+|---|---|
+| **baixa parcial** — era 4.000, pagamos 3.000, falta 1.000 | baixa de 3.000 no Omie **sem mexer no valor do título**; o saldo fica em aberto e fecha quando o resto for pago |
+| **redução do título** — o valor virou 3.000 mesmo | altera o título para 3.000 no Omie, reduz o Valor Total na planilha (coluna G) e no card, e baixa integral |
+
+Palavras dele: *"eu acho que a pergunta tem que variar entre se é para baixar
+parcial ou se é para alterar o valor do título."*
+
+Então o robô **para**. O comprovante de valor menor volta como **"Pagou menos que
+a SP — decida"** na tela de Comprovantes, com os quatro números na frase (valor da
+SP, valor pago, já pago antes, saldo que fica), e dois botões: **"É baixa
+parcial"** e **"Reduzir o valor do título"**. Nada é executado antes do clique —
+nem Omie, nem planilha, nem card.
+
+### Como se faz a baixa parcial no Omie — conferido, não suposto
+
+A prova veio do **próprio Make da empresa**, no cenário *"FIN - Solicitações
+Financeiro - SPs - Card Concluído"*, ramo do pagamento parcelado, que roda em
+produção há mais de um ano:
+
+- `AlterarContaPagar` leva `valor_documento` = **o valor TOTAL da despesa**, não o
+  da parcela;
+- `LancarPagamento` leva `valor` = **o valor da parcela**.
+
+E o cenário trata como erro a resposta do Omie *"O valor do recebimento deve ser
+menor ou igual ao total a receber da conta"* — ou seja, o Omie confere o valor
+contra o que ainda falta pagar. **O Make nunca rebaixou título nenhum. O robô era
+o único que fazia isso.**
+
+### O comprovante que se perdia, e o compilado
+
+Pedido dele no mesmo dia: *"quando houver uma baixa parcial e tiver um complemento
+da baixa, a gente tem que fazer um agrupamento, um compilado dos PDFs"*. Ele
+descreveu o sintoma antes de a linha ser achada: *"quando eu for fazer a segunda
+baixa, ele se perde."*
+
+A linha era esta, no `core.py`: *"se a SPsBD já possui comprovante, reutiliza o
+link e não salva novo arquivo"*. Na segunda parcela a SP já tinha o link da
+primeira, então o robô **reaproveitava o link antigo e nem subia o arquivo novo**.
+Agora, em baixa parcial, o arquivo novo é sempre arquivado; e **na parcela que
+fecha o título**, os PDFs das parcelas viram **um arquivo só**
+(`SP<nº>-comprovantes-completo.pdf`), e é esse link que fica na SP e no card.
+
+⚠️ Falhar no compilado **não derruba a baixa**: o comprovante da parcela já está
+arquivado e o link dele continua valendo. O compilado é melhoria do anexo, não
+condição do pagamento.
+
+### O que mudou, área por área
+
+| Onde | O que mudou |
+|---|---|
+| `parcial.py` (**novo**) | a aritmética e as regras: saldo, se fecha, se passa do saldo, qual valor vai ao título em cada modo |
+| `omie.py` | **na parcial, `valor_documento` é o valor da SP** — é esta linha que deixa o saldo em aberto |
+| `sheets.py` | coluna O vira "Pago Parcial" enquanto falta saldo; na redução, a coluna **G** recebe o valor novo (e é conferida de volta, como a O) |
+| `sheets.py` | o índice operacional passa a aceitar **"Pago Parcial"** — sem isso o complemento não acharia SP nenhuma |
+| `sheets.py` | `load_baixas_registradas`: o registro agora vem com **valor e arquivo**, no MESMO `batch_get` — zero chamada a mais |
+| `pipefy.py` | escreve no conjunto de campos **da parcela certa** (2ª a 6ª), com os ids lidos do próprio card pelo rótulo; acrescenta em "Registro de Pagamentos"; move para a fase **Pago Parcial** (332876373) enquanto faltar saldo |
+| `core.py` | a conta do valor, a parada para decisão, a fresta da trava de 07/12 e o compilado |
+| tela de Comprovantes | a situação nova e os dois botões, ao lado de "Baixa só na planilha" |
+
+### As travas que continuam de pé
+
+1. **Pagamento que passa do saldo não baixa.** Dois comprovantes do valor cheio na
+   mesma SP viram pendência com a frase *"pagaria mais do que se deve"*.
+2. **A trava de 07/12** (SP que já tem comprovante não recebe outro) ganhou UMA
+   fresta: a SP em **"Pago Parcial"**. Em qualquer outro status ela segue inteira.
+3. **O reenvio do mesmo comprovante não conta duas vezes** na soma do que já foi
+   pago — ele já está no registro, e somá-lo faria o saldo mentir.
+4. **Modo desconhecido vira integral**, nunca permissão para mexer no título.
+5. **Card de conta corrente ligado não vai para "pago"** com a parcial em aberto.
+
+### O que ficou de fora, e precisa de decisão dele
+
+- **Os títulos já rebaixados.** Dá para listar os casos antigos pelo registro de
+  baixas (valor pago × valor da SP), **sem uma chamada ao Omie e sem leitura nova
+  de planilha**. Não foi feito: é relatório sobre dado que já existe, mas o
+  conserto de cada caso é no Omie, à mão.
+- **Comprovante que chega por e-mail não aparece na tela.** O cenário
+  *"@Integração Inter, Bradesco e Cora - Card Concluído"* (módulo 2279) manda o PDF
+  direto para `/api/baixabradesco/executar`, com `origem: "mailhook"` — **sem criar
+  linha na tela de Comprovantes**. A suspeita do dono estava certa. Como a pergunta
+  parcial/redução é feita NA TELA, comprovante que entra por e-mail e pague menos
+  volta "aguardando decisão" **sem ninguém ver**. Mexer no Make é decisão dele.
+- **O campo "Pagamento Parcial" do card** (1x a 6x Parcelas): quando a equipe já o
+  preenche à mão, a pergunta na tela seria dispensável para esse caso. Perguntado,
+  sem resposta ainda.
+- **A coluna "Agendado"** da SP paga em parte não foi afrouxada: o complemento
+  depende de ela continuar em "agendado"/"agendar". Se aparecer complemento parado
+  por isso, é aqui que se olha.
+
+---
+
 ## 19/12/2026 (tarde) — Pix lido como "transferência": a palavra "doc" dentro de "Documento"
 
 O dono mandou dois comprovantes do Bradesco: *"isso aqui tá sendo identificado

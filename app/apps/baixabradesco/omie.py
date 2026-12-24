@@ -91,13 +91,33 @@ def build_consultar_conta_pagar(codigo_integracao: str, payload: dict) -> dict:
 
 
 def build_alterar_conta_pagar(plan, payload: dict) -> dict:
+    """O passo que ajusta o título antes da baixa.
+
+    ⚠️ **NA BAIXA PARCIAL ELE NÃO MEXE NO VALOR** — 21/12/2026. É esta linha que
+    deixa o saldo em aberto no Omie: o título continua valendo o que a SP pede, e
+    a baixa lança só o que foi pago. É exatamente o que o Make da empresa faz no
+    pagamento parcelado (`AlterarContaPagar` com o valor TOTAL da despesa), e é
+    por isso que o resto do título não some.
+
+    Antes, qualquer pagamento menor rebaixava o título ao valor pago e fechava
+    como integral: a dívida encolhia em silêncio. Ver `parcial.py`.
+    """
     rec = plan.receipt
     codigo = codigo_integracao(plan)
     valor_pago = money_to_decimal(rec.valor_pago)
     acresc = money_to_decimal(rec.acrescimos) or money_to_decimal('0')
 
-    # BeeVale: usa valor pago diretamente. Demais: valor pago - acréscimos
-    if rec.tipo_comprovante == 'beevale' or valor_pago is None:
+    from .parcial import MODO_PARCIAL, normalizar_modo, valor_para_o_titulo
+
+    modo = normalizar_modo(getattr(plan, 'modo_baixa', ''))
+    conta_valor = getattr(plan, 'conta_do_valor', None) or {}
+
+    if modo and conta_valor.get('legivel'):
+        # Parcial: o valor da SP. Redução: o valor pago. Os dois vêm de um lugar
+        # só, para a planilha e o Omie não divergirem.
+        valor_doc = valor_para_o_titulo(modo, conta_valor, rec.acrescimos)
+    elif rec.tipo_comprovante == 'beevale' or valor_pago is None:
+        # BeeVale: usa valor pago diretamente.
         valor_doc = valor_pago
     else:
         valor_doc = valor_pago - (acresc or money_to_decimal('0'))

@@ -169,7 +169,15 @@ def _plano_do_lote(monkeypatch, fingerprints, agendar, indice, fingerprint_novo)
     monkeypatch.setattr(core, 'get_gc', lambda: object())
     monkeypatch.setattr(core, 'load_spsagendar', lambda gc=None: agendar)
     monkeypatch.setattr(core, 'load_base_bancos', lambda gc=None: [])
+    # Desde 21/12/2026 o core lê o registro por `load_baixas_registradas`, que
+    # devolve lista com valor junto. O dublê entrega os mesmos pares.
     monkeypatch.setattr(core, 'load_fingerprints_processados', lambda gc=None: fingerprints)
+    monkeypatch.setattr(
+        core, 'load_baixas_registradas',
+        lambda gc=None: [{'fingerprint': fp, 'sp': sp, 'valor': '', 'arquivo': ''}
+                         for fp, sp in (fingerprints or {}).items()])
+    monkeypatch.setattr(core, 'mapa_de_impressoes',
+                        lambda baixas: {l['fingerprint']: l['sp'] for l in (baixas or [])})
     monkeypatch.setattr(core, 'load_baixabradesco_values', lambda gc=None: [['ID']])
     monkeypatch.setattr(core, 'load_spsbd_operacional',
                         lambda gc=None, values=None, linha_vem_da_coluna_ac=False: indice)

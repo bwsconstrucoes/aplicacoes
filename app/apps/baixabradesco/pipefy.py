@@ -11,6 +11,41 @@ from .utils import as_string
 PIPEFY_URL = 'https://api.pipefy.com/graphql'
 PHASE_PAGO_ALIMENTAR_OMIE = '309521694'
 
+# ⚠️ A FASE DA BAIXA PARCIAL — 21/12/2026.
+#
+# Não é fase nova: o cenário do Make *"FIN - Solicitações Financeiro - SPs - Card
+# Concluído"* já move o card para cá há mais de um ano, quando o pagamento é
+# parcelado e ainda falta parcela (módulo 1021, pipe SOLICITAÇÃO DE PAGAMENTO).
+# O robô é que não conhecia o caminho e mandava tudo para "Pago / Alimentar
+# Omie", inclusive o que estava pago pela metade.
+PHASE_PAGO_PARCIAL = '332876373'
+
+# O card já tem a estrutura de até SEIS pagamentos na fase Realizar Pagamento, e
+# é a mesma que a equipe preenche à mão. O robô passa a escrever na parcela
+# certa em vez de sempre na primeira.
+#
+# ⚠️ Os IDs destes campos NÃO são adivinhados: são lidos do próprio card, pelo
+# rótulo (`_id_do_campo`). Campo cujo ID o Pipefy não devolver é PULADO e
+# relatado — escrever em ID chutado seria gravar no campo errado de um card de
+# pagamento.
+ROTULOS_DA_PARCELA = {
+    2: ('Valor Total 2º Pagamento', 'Data 2º Pagamento', 'Banco 2º Pagamento',
+        'Acréscimos 2º Pagamento', 'Comprovante 2º Pagamento'),
+    3: ('Valor Total 3º Pagamento', 'Data 3º Pagamento', 'Banco 3º Pagamento',
+        'Acréscimos 3º Pagamento', 'Comprovante 3º Pagamento'),
+    4: ('Valor Total 4º Pagamento', 'Data 4º Pagamento', 'Banco 4º Pagamento',
+        'Acréscimos 4º Pagamento', 'Comprovante 4º Pagamento'),
+    5: ('Valor Total 5º Pagamento', 'Data 5º Pagamento', 'Banco 5º Pagamento',
+        'Acréscimos 5º Pagamento', 'Comprovante 5º Pagamento'),
+    6: ('Valor Total 6º Pagamento', 'Data 6º Pagamento', 'Banco 6º Pagamento',
+        'Acréscimos 6º Pagamento', 'Comprovante 6º Pagamento'),
+}
+
+ROTULOS_DOS_COMPROVANTES = (
+    'Comprovante 1º Pagamento', 'Comprovante 2º Pagamento', 'Comprovante 3º Pagamento',
+    'Comprovante 4º Pagamento', 'Comprovante 5º Pagamento', 'Comprovante 6º Pagamento',
+)
+
 # Campos buscados no get em lote — usados para montar a mensagem WhatsApp e verificar fase
 FIELDS_TO_FETCH = [
     'Código Lançamento Integração Omie',
@@ -36,6 +71,16 @@ FIELDS_TO_FETCH = [
     'Conexão DC ID6',
     'Conexão DC ID7',
     'Conexão DC ID8',
+    # Para saber em qual parcela escrever e quantas já foram pagas.
+    'Pagamento Parcial',
+    'Registro de Pagamentos',
+    'Valor Total da Despesa',
+    'Comprovante 1º Pagamento',
+    'Comprovante 2º Pagamento',
+    'Comprovante 3º Pagamento',
+    'Comprovante 4º Pagamento',
+    'Comprovante 5º Pagamento',
+    'Comprovante 6º Pagamento',
 ]
 
 
@@ -65,6 +110,37 @@ def get_field_value(card_info: Optional[Dict[str, Any]], field_name: str) -> str
         if label.lower() == field_name.lower():
             return as_string(f.get('value'))
     return ''
+
+
+def _id_do_campo(card_info: Optional[Dict[str, Any]], rotulo: str) -> str:
+    """O ID do campo, lido do próprio card pelo rótulo.
+
+    O `getCard` em lote já pede `field { id label }` de cada campo, então o ID
+    vem de graça — não há chamada a mais. Campo que o Pipefy não devolveu
+    (porque está vazio e fora da fase atual) responde vazio, e quem chama pula.
+    """
+    if not card_info:
+        return ''
+    alvo = as_string(rotulo).strip().lower()
+    for f in (card_info.get('fields') or []):
+        meta = f.get('field') or {}
+        label = as_string(meta.get('label') or f.get('name')).strip().lower()
+        if label == alvo:
+            return as_string(meta.get('id'))
+    return ''
+
+
+def parcelas_ja_pagas(card_info: Optional[Dict[str, Any]]) -> int:
+    """Quantas parcelas deste card já têm comprovante pendurado.
+
+    Mesma conta que o Make faz: vale a parcela que tem LINK (https) no campo do
+    comprovante. É ela que diz em qual conjunto de campos escrever agora.
+    """
+    pagas = 0
+    for rotulo in ROTULOS_DOS_COMPROVANTES:
+        if 'https' in get_field_value(card_info, rotulo).lower():
+            pagas += 1
+    return pagas
 
 
 def get_current_phase(card_info: Optional[Dict[str, Any]]) -> str:
@@ -142,19 +218,74 @@ def _aliases_do_card(plan, card_info: Optional[Dict[str, Any]] = None,
     add('n7', 'banco',                    banco_pipefy)
     add('n8', 'comprovante_html_email',   link.replace('dl=0', 'dl=1') if link else '')
 
-    # Move para fase "Pago / Alimentar Omie" somente se ainda não estiver lá
-    if fase_atual != 'Pago / Alimentar Omie':
+    # ── BAIXA PARCIAL: a parcela certa, o histórico e a fase ──────────────────
+    #
+    # ⚠️ Os oito campos acima continuam valendo: eles são a visão do ÚLTIMO
+    # pagamento, e é deles que o Make lê o interruptor ("Comprovante HTML/Email
+    # (Integração)" preenchido = o robô já fez, não refaça). O que entra aqui é o
+    # registro POR PARCELA, que o card já tem desde sempre e o robô ignorava.
+    from .parcial import MODO_PARCIAL, normalizar_modo
+
+    modo = normalizar_modo(getattr(plan, 'modo_baixa', ''))
+    conta_valor = getattr(plan, 'conta_do_valor', None) or {}
+    e_parcial = modo == MODO_PARCIAL
+    falta_saldo = bool(conta_valor.get('falta'))
+
+    if e_parcial:
+        parcela = parcelas_ja_pagas(card_info) + 1
+        campos_nao_escritos = []
+
+        # Da 2ª em diante, escreve no conjunto próprio da parcela. A 1ª já está
+        # escrita acima, nos campos sem número, que é como o Make também lê.
+        for i, (rotulo, valor) in enumerate(zip(
+                ROTULOS_DA_PARCELA.get(parcela, ()),
+                (rec.valor_pago, rec.data_pagamento, banco_pipefy,
+                 rec.acrescimos or '', link.replace('dl=0', 'dl=1') if link else ''))):
+            if not as_string(valor):
+                continue
+            fid = _id_do_campo(card_info, rotulo)
+            if fid:
+                add(f'p{parcela}_{i}', fid, valor)
+            else:
+                campos_nao_escritos.append(rotulo)
+
+        if campos_nao_escritos:
+            plan.responses.setdefault('pipefy_avisos', []).append(
+                'Campos da parcela que o Pipefy não devolveu (ficaram sem escrever): '
+                + ', '.join(campos_nao_escritos))
+
+        # O histórico em texto, que é o que sobrevive a qualquer sobrescrita.
+        fid_registro = _id_do_campo(card_info, 'Registro de Pagamentos') or 'registro_de_pagamentos'
+        anterior = get_field_value(card_info, 'Registro de Pagamentos')
+        from datetime import datetime
+        marca = (f'Pgt {parcela}: {datetime.now().strftime("%d/%m/%Y - %H:%M")} '
+                 f'R$ {as_string(rec.valor_pago)} (robô)')
+        add('pr', fid_registro, f'{anterior} /{marca}' if anterior else marca)
+
+        # Enquanto faltar saldo, o card fica em "Pago Parcial" — a mesma fase que
+        # o Make usa. Fechou, segue o caminho de sempre.
+        fid_parcial = _id_do_campo(card_info, 'Pagamento Parcial')
+        if falta_saldo and fid_parcial and not get_field_value(card_info, 'Pagamento Parcial'):
+            # Card sem a declaração de parcelas ficaria incoerente: dois
+            # comprovantes e "1x Parcela". Dois é o mínimo verdadeiro.
+            add('pp', fid_parcial, '2x Parcelas')
+
+    destino = PHASE_PAGO_PARCIAL if (e_parcial and falta_saldo) else PHASE_PAGO_ALIMENTAR_OMIE
+    nome_do_destino = 'Pago Parcial' if destino == PHASE_PAGO_PARCIAL else 'Pago / Alimentar Omie'
+    if fase_atual != nome_do_destino:
         aliases.append(
-            f'{prefixo}n9: moveCardToPhase(input: {{card_id: "{cid}" destination_phase_id: {PHASE_PAGO_ALIMENTAR_OMIE}}}) {{ clientMutationId }}'
+            f'{prefixo}n9: moveCardToPhase(input: {{card_id: "{cid}" destination_phase_id: {destino}}}) {{ clientMutationId }}'
         )
 
     # Se for Transferência de Recursos, atualiza banco_destino
     if procedimento == 'Transferência de Recursos' and banco_destino_pipefy:
         add('n10', 'banco_destino', banco_destino_pipefy)
 
-    # Move card Conexão DC ID1 para fase 340593562 (se preenchido)
+    # Move card Conexão DC ID1 para fase 340593562 (se preenchido).
+    # Numa parcial que ainda não fechou, NÃO move: o card ligado seguiria para a
+    # fase de pago enquanto metade do dinheiro ainda não saiu.
     dc_id = as_string(get_field_value(card_info, 'Conexão DC ID1')).strip()
-    if dc_id:
+    if dc_id and not (e_parcial and falta_saldo):
         aliases.append(
             f'{prefixo}n_dc: moveCardToPhase(input: {{card_id: "{escape_gql(dc_id)}" destination_phase_id: 340593562}}) {{ clientMutationId }}'
         )
