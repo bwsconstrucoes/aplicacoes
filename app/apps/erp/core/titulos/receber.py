@@ -284,8 +284,11 @@ TIPOS_MOVIMENTO = {
     "JUROS_ATRASO": ("Juros e multa por atraso a fornecedor", "6.1.02", True, False),
     "RENDIMENTO": ("Rendimento de aplicação", "1.3.01", False, True),
     # ---- neutras: passam pelo extrato, mas não são receita nem despesa
-    "RECEBIMENTO_INDEVIDO": ("Recebimento indevido (a devolver)", "9.1.02", False, True),
-    "DEVOLUCAO_INDEVIDO": ("Devolução de valor recebido por engano", "9.1.02", True, False),
+    # 20/12/2026 (dono): "essa receita indevida é na verdade a Entrada Não
+    # Contabilizada". Mudou só o NOME que a tela mostra; a chave ficou, porque
+    # já está gravada nas movimentações. Sem obra: entra e sai depois.
+    "RECEBIMENTO_INDEVIDO": ("Entrada não contabilizada", "9.1.02", False, True),
+    "DEVOLUCAO_INDEVIDO": ("Saída não contabilizada", "9.1.02", True, False),
     "PAGAMENTO_INDEVIDO": ("Pagamento feito pela conta errada", "9.1.03", True, False),
     "RESSARCIMENTO": ("Ressarcimento recebido de outra conta/empresa", "9.1.03", False, True),
     # 13/12/2026 (dono): o aporte da BWS numa conta de obra tem as duas pontas
@@ -344,6 +347,10 @@ def criar_movimentacao(s: Session, dados: dict[str, Any], usuario: Usuario) -> M
     if tipo in TIPOS_COM_CENTRO_DE_CUSTO and not obra_id:
         raise ErroValidacao(f"{rotulo}: informe o centro de custo (a obra, ou a sede) — "
                             "nada fica sem centro de custo.")
+    if obra_id:
+        # só as obras que o financeiro do ERP opera (20/12/2026)
+        from app.apps.erp.core.cadastros import obras_financeiro
+        obras_financeiro.exigir(s, [obra_id])
     if obra_id and s.get(Obra, int(obra_id)) is None:
         raise ErroValidacao("Centro de custo (obra) inexistente.")
 

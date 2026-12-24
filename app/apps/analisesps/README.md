@@ -322,6 +322,7 @@ cobrável de quem preencheu.
 | Relatório | quanto, por obra, projeto, tipo, conta e credor |
 | Conciliação › Panorama | o que falta em cada conta: buraco de extrato, atraso, o que falta conciliar. Responde "no que eu não posso confiar" |
 | Conciliação | o extrato bancário conta a conta: solta o OFX (ele descobre a conta sozinho), confere ANTES de gravar, marca o conciliado e anota pendência. Dá para **desfazer uma importação** inteira e para **apagar uma linha solta** (com confirmação e motivo; a que já foi lançada no OMIE não sai). Controle paralelo ao OMIE, a pedido do dono |
+| Conciliação › Auditoria | o histórico inteiro (2021 em diante), banco × OMIE, **conta a conta e mês a mês**: em que mês a diferença de saldo nasceu e que lançamentos a explicam. Tabelas próprias (`auditoria_*`), só leitura no OMIE, tudo guardado com a data da leitura. Ver `auditoria_conciliacao.py` |
 | Calendário | o MESMO filtro do Relatório e das Solicitações (**menos as datas** — quem manda aqui é o mês aberto), espalhado nos dias do mês, com uma linha colorida por situação (vermelho vencido, laranja a vencer, azul pago); o dia clicado abre a lista daquele dia |
 | Auditoria | sete checagens do que está errado na base |
 | Ratear | o JSON que atualiza o título no Omie |

@@ -7,6 +7,106 @@ do Telegram e o notificador funcionam. Este aqui explica
 
 ---
 
+## 22/12/2026 — as mensagens guardadas da ponte: 90 dias, e um botão para zerar
+
+Ele, com quase 5.000 guardadas: *"devia ter um botão para limpar, não? Ou tem um prazo
+(…) ou elas ficam eternamente aqui?"* Ficavam para sempre ("sem faxina ainda", decisão
+de 13/12). Decisão dele: **"90 dias é um bom prazo, e coloco um botão também para
+zerar."** E: *"eu consigo visualizar essas mensagens em algum canto?"* Sim: Mensagens ›
+**Números do WhatsApp** › "Ver o número" (conversas, mensagens e busca), que já existia.
+
+**O que foi feito (`ponte/armazem.py`):**
+- **Faxina diária**: apaga as mensagens com mais de 90 dias. Roda na primeira mensagem
+  que chega no dia, porque o serviço não tem relógio.
+- **"apagar todas as mensagens guardadas deste número"**, no painel "Ver o número", com
+  confirmação. Rota `/erp/api/mensagens/ponte/mensagens/zerar`, exige
+  `configurar_mensagens`.
+
+⚠️ **A armadilha, e por que não é só um DELETE:** a mensagem guardada é também a memória
+de "já vi esta". `guardar_mensagem` diz se é nova, e só a nova vai ao carteiro (robôs,
+Baixa, Apps Script) e ao repasse. O WhatsApp REENVIA mensagens ao reconectar: com a
+memória apagada, um "agendar 123" antigo iria ao robô de novo. Por isso há um **corte**:
+mensagem com hora anterior a 90 dias, ou anterior ao último "zerar" do número (guardado
+em `parametros`, `ponte.zerado_em.<id>`), não é guardada nem levada a lugar nenhum.
+
+**Ficou de fora:** número com "Guardar as mensagens = Não" não tem memória de "já vi" nem
+o corte (como antes). O prazo é fixo em 90 dias para todos; não é ajustável por número,
+porque ele não pediu.
+
+## 22/12/2026 — "Robô por pasta do Dropbox": o dono liga QUALQUER robô a um grupo pela tela
+
+Ele: *"eu quero criar outra, Robô Ticket (…) como faço pra criar essa conexão no
+mensageria, sem necessidade do claude code? (…) Eu quero poder criar essas conexões a
+partir do mensageria."* E, recapitulando: *"eu posso criar destino um appscript, um
+endereço, ou um webhook (…) uma pasta Dropbox (…) qualquer desses canais para usar como
+ponte. É isso?"* É isso.
+
+**O que mudou na tela de grupos (Mensagens › números › grupos):**
+- **Destino novo, "Robô por pasta do Dropbox"** (`ponte/robo_pasta.py`). Guardado como
+  `dropbox:<pasta>` no campo do endereço, sem migração. Não entende comando nenhum: cada
+  mensagem do grupo vira `fila/<id>.json` na pasta do robô (arquivo em `entrada/`), e o
+  que o robô deixar em `resultados/<id>.json` volta no grupo (textos e imagens). O
+  contrato está em `mensageria/ROBO_POR_PASTA.md`, para quem faz ou adapta o robô. O
+  "testar" confere a pasta, a `fila/` e o `estado/status.json` (se houver).
+- **"Apps Script" virou "Endereço na internet"** (Apps Script, webhook do Make, n8n…):
+  era genérico por baixo, só o nome não dizia. Endereço que responde sem JSON
+  ("Accepted") agora conta como entregue, sem nada a postar. Antes ficava anotado como
+  erro.
+
+**Decisões, com o motivo:**
+- **Espera de 15 min pela resposta**, lendo a cada 10 s nos 2 primeiros minutos e a cada
+  30 s depois (no máximo ~38 leituras do Dropbox por pedido). Passou disso, o grupo recebe
+  "⏳ ainda não respondeu" e o pedido segue na fila do robô.
+- **Mensagem que começa com 🤖 não vira pedido**: é como o robô posta os próprios avisos no
+  grupo sem que eles voltem para ele.
+- **Quem está no grupo comanda**: confirmação ao ligar, como no Robô Bradesco.
+- **A mesma conta do Dropbox** da Baixa e do Robô Bradesco. A pasta do robô tem de estar
+  nela.
+
+**Não verificado contra o Dropbox de verdade nem com o Robô Ticket.** O primeiro pedido
+real é a prova. O Robô Ticket precisa ler o formato do contrato: se ele já segue o
+modelo fila/resultados do Bradesco, é um ajuste do lado dele.
+
+## 20/12/2026, noite — Robô Bradesco: "desagendar" pelo grupo (feito pelo chat do Robô Bradesco V3)
+
+`ponte/robo_bradesco.py`: o comando *desagendar 123 456* responde na hora, sem lote e sem ir ao robô.
+Só desagenda o que NÃO foi ao banco (Agendar, falhaagendar, "Agendando" que a planilha já devolveu);
+Agendado e "verificar" são recusados com o motivo (exclua no banco e desagende pelo Análise de SPs).
+A regra mora em `analisesps/agendar_banco.desagendar`. Pedido do dono.
+
+## 20/12/2026, 19h — Robô Bradesco: resposta ao desafio de imagens pelo grupo (feito pelo chat do Robô Bradesco V3)
+
+`ponte/robo_bradesco.py`: quando o robô está esperando o desafio de imagens do banco, uma
+mensagem só de números ("1 4 7") ou "0/outra" vai ao robô pelo Dropbox. Fora disso, é
+conversa e fica sem resposta. Detalhes em `app/apps/robo_bradesco/HISTORICO.md` (20/12, 19h).
+
+## 20/12/2026, noite — Robô Bradesco: agendar sem "SIM", por número solto ou mensagem encaminhada, em lote (feito pelo chat do Robô Bradesco V3)
+
+`ponte/robo_bradesco.py`: o agendar vai direto (pedido do dono: "mandou, atendeu os
+critérios, agenda"). Número de SP solto ou mensagem padrão encaminhada também agenda — só
+os números que existem na base. Mensagens de 40 s viram um lote só (até 100 SPs). Mensagem
+do próprio robô é ignorada. Detalhes e riscos em `app/apps/robo_bradesco/HISTORICO.md`
+(20/12, noite).
+
+## 20/12/2026, fim de tarde — Robô Bradesco: o "SIM" do agendar não fica mais esperando o resultado (feito pelo chat do Robô Bradesco V3)
+
+O grupo do robô ("agendador bradesco") tem também o número do Z-API do próprio robô, que
+já avisa início e resumo do agendamento. Por isso `robo_bradesco._agendar_de_verdade`
+deixou de consultar `resultados/` por até 90 min e de postar o resumo (saía repetido).
+Os avisos do robô no grupo não viram comando (teste novo). Detalhes em
+`app/apps/robo_bradesco/HISTORICO.md` (20/12, 16h55).
+
+## 20/12/2026 — o carteiro ganha um TERCEIRO destino: "Robô Bradesco" (feito pelo chat do Robô Bradesco V3)
+
+Grupo ligado com destino `interno://robobradesco` (guardado no campo do endereço, como a
+Baixa — sem migração): texto do grupo vira comando ao robô do banco (status, print, login,
+extrato, agendar com "SIM", pausar, retomar, reiniciar, ajuda). Código em
+`ponte/robo_bradesco.py`; o carteiro só desvia (`carteiro.DESTINO_ROBO`); a tela
+(`templates/ponte.html`) ganhou a opção e um aviso ao ligar; `armazem._url_https` aceita o
+destino. Testes em `tests/test_mensageria_robo_bradesco.py`. O porquê e as decisões estão
+em `app/apps/robo_bradesco/HISTORICO.md` (20/12, 16h). Qualquer pessoa do grupo comanda
+(decisão do dono) — por isso a tela pede confirmação ao ligar.
+
 ## 18/12/2026, tarde — o PDF do grupo passa pela ABA COMPROVANTES do Análise de SPs
 
 O dono, logo depois do grupo estrear ("deu certo"): *"seria interessante que o que

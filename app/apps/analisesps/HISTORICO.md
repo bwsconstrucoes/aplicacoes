@@ -12,6 +12,34 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 21/12/2026 — (feito pelo chat do ValidaSP, a pedido do dono) a fila de validação ganhou tela aqui
+
+Configurações › **Ver a fila de validação** (`/configuracoes/fila-validacao`,
+só o mestre, como a de SPs repetidas — está na lista do mestre em `auth.py`): as SPs validadas pelo Make que esperam o
+"Sim" na coluna AH da SPsBD, com o motivo de cada uma, e o botão **Limpar** —
+"só as terminadas" ou "tudo" (este apaga também as que esperam, que ficam sem
+o "Sim"). Mesmo desenho da tela de SPs repetidas. A fila é do ValidaSP
+(`validasp/fila.py`, tabela `validasp.pendencias`); aqui só a tela. Decisão do
+dono: *"isso é de analisesps"* — primeiro tinha saído no ERP. Detalhe em
+`validasp/HISTORICO.md`.
+
+⚠️ Não confundir com o botão **Validar** desta tela (`/api/validar`, senha
+própria): aquele grava pelo caminho de sempre do módulo e **não** passa por
+esta fila. A fila é só das validações que chegam pelo Make.
+
+---
+
+## 20/12/2026 (noite) — (feito pelo chat do Robô Bradesco V3) Agendar Banco: "Agendando" velho e desagendar pelo WhatsApp
+
+Mexido nesta área: `agendar_banco.py` (o lado do sistema do robô) e uma linha de `web.py`.
+- `_gravar_alteracao` aceita `perfil` e `quem` de fora (sem eles, continua o de quem está logado):
+  o "desagendar" pelo grupo do WhatsApp grava pelo MESMO caminho da tela (banco, fila, log).
+- "Agendando" no banco daqui é conferido na PLANILHA antes de recusar: o robô devolve o status
+  anterior lá quando falha antes de enviar, e a sincronização delta não traz essa escrita (não muda
+  o carimbo; a coluna AB não é conferida). **A tela segue mostrando "Agendando"** nesses casos até
+  alguém reenviar — pôr a AB entre as conferidas resolveria, ao custo de ler mais uma coluna inteira
+  a cada rodada; não feito (decisão do dono). Detalhes em `robo_bradesco/HISTORICO.md`.
+
 ## 18/12/2026 — (feito pelo chat da Mensageria, a pedido do dono) PDF do grupo de comprovantes do WhatsApp entra nesta aba
 
 O grupo de WhatsApp ligado à "Baixa Bradesco" (ponte da Mensageria) agora põe o
@@ -12360,6 +12388,77 @@ somente Solicitações de uma conta especifica"*.
   clique e sem o texto da IA. Suíte com banco em UTF-8 e idioma: só as falhas da
   biblioteca de criptografia desta máquina, que falham igual na `main`.
 
+#### 20/12/2026 — "Agendar Banco": o pedido direto ao Robô Bradesco v3
+
+⚑ **Desde 20/12/2026 o Agendar Banco é da área "Robô Bradesco V3"** (`app/apps/robo_bradesco/`,
+pedido do dono). `agendar_banco.py` e a integração com o robô se tratam lá; o resto do
+Análise de SPs continua aqui.
+
+O dono: *"eu tenho um robô python que faz a leitura da planilha e agenda no banco (…)
+ele utiliza o Agendar como parâmetro. Eu criei uma nova versão do robô. Vou manter as
+duas versões. Só que a V3 o robô recebe as informações e já executa de imediato (…)
+quero criar um novo botão chamado Agendar Banco."* Mandou o FLUXOGRAMA.html do robô
+(pasta `Dropbox\MARCELO\MARCELO\Python\BWS\Bradesco_Pgt_VM`, lida pelo conector) e o
+filtro da aba SPsAgendar, de onde o robô ANTIGO lê:
+`J in (Pix | BeeVale com "Beevale" em Y | Boleto sem "INVALIDO" em AI | Transferência
+Bancária) and O = 'Pagar' and AB in (agendar, Agendar, falhaagendar) and AH = 'Sim'`.
+
+- **Botão "Agendar Banco"** na barra (Solicitações/Lote) e na ficha, ao lado do
+  "Agendar" (que continua: é o do robô antigo). Rota `/api/agendar-banco`, só operador.
+  Regra em `agendar_banco.py`.
+- **As travas**: as do Agendar (validação "Sim", chave "Atualizar Chave", sem obra) +
+  as do filtro da SPsAgendar: Status Pgt = "Pagar"; não está Agendado/Agendando/
+  verificar; **não está "Agendar"** (está na fila do robô antigo — mandar ao novo
+  pagaria em dobro); forma que o robô paga; BeeVale exige "Beevale" em Y; boleto com
+  código de 44/47/48 dígitos (convênio = começa com 8); Pix com chave RECONHECIDA
+  (e-mail, CPF, CNPJ, telefone, aleatória, copia e cola — mesmas regras do QR; texto
+  que não for claramente uma chave não vai). Cada SP presa volta com o motivo.
+- **A ordem**: (1) coluna AB = **"Agendando"** na planilha, NA HORA (não pela fila de
+  escrita — atrasada, ela apagaria o resultado do robô), e no banco daqui; isso tira a
+  SP do filtro do robô antigo. Pendente da fila para a AB dessas SPs sai. Se a planilha
+  recusar, nada vai. (2) o pedido JSON na pasta `fila/` do robô no Dropbox (o mesmo
+  cliente do Dropbox da baixa de comprovantes — é a mesma conta, conferido), com
+  `"origem": "planilha"`, a `linha_planilha` de cada SP (achada pela coluna A, como a
+  fila faz), conta de débito (coluna U), empresa "consorcio" para IFPESANTACRUZ e
+  **`solicitante` = quem apertou** (pedido dele). Se o Dropbox recusar, a AB volta.
+  O robô grava Agendado / verificar / falhaagendar na AB; a sincronização traz.
+- **"Agendando"** aparece nas telas (status e filtro). SP "Agendando" não aceita o
+  "Agendar" antigo nem o "Agendado" à mão (409); "Desagendar"/"Falha Agendar" passam
+  (saída manual se o robô não responder).
+- **Desagendar avisa o robô** (pedido `liberar`) para as SPs que passaram pelo Agendar
+  Banco — senão o robô as devolveria "ignorado" para sempre. O aviso do Desagendar
+  agora manda excluir o pagamento no banco antes.
+- **Transferência bancária ficou de fora**: o formato de agência/conta na coluna Y não
+  é conhecido daqui. Vai pelo "Agendar" antigo. ⚠️ Perguntar o formato ao dono.
+- Custo por clique: 2 idas ao Google (coluna A + gravação da AB) e 1 ao Dropbox.
+- **Trava da conta 92945** (o dono, mesmo dia: *"se a conta for 92945-9"*): não vai ao robô.
+  Vale pelo número, com qualquer dígito (no OMIE ela aparece como 92945-8).
+- **`ab_anterior` em cada pagamento**: o que a AB tinha antes do "Agendando". O dono: *"Se
+  há uma falha antes de começar, acho que bastaria avisar. Não haverá mudança de status,
+  continuará como Pagar. Não tem sentido pôr em falha."* O robô devolve esse valor.
+- **O ROBÔ V3 FOI ALTERADO (20/12/2026, com o "pode atualizar tudo" dele)**, direto na pasta
+  do Dropbox. Os originais estão em `Bradesco_Pgt_VM/legado/v3_antes_20261220/`:
+  - `pedidos.py`: lê o `ab_anterior`; `ja_registrado_por(sp, pedido)`.
+  - `planilha.py`: `gravar_texto()` (escreve qualquer texto na AB, inclusive vazio).
+  - `retorno.py`: `nao_iniciado` → AB volta ao `ab_anterior` (antes: falhaagendar);
+    `ignorado` → regrava Agendado/verificar (antes: não gravava, ficava "Agendando");
+    `devolver_pedido()` e `marcar_verificar()`.
+  - `bradesco_servico.py`: pedido que não começa (login não gravado, JSON inválido) → só
+    avisa no WhatsApp e devolve as AB; `ignorado` passa pelo retorno; interrompido e erro
+    no meio → "verificar" nas SPs sem resultado daquele pedido; cabeçalho corrigido.
+  - `LEIAME.md`: tabela "O que vai para a coluna AB" e o Agendar Banco.
+  - `FLUXOGRAMA.html` NÃO foi trocado (40 KB — a versão atualizada foi entregue ao dono
+    para ele substituir).
+  - Conferido aqui: compila, e a lógica nova rodou com planilha dublada. **Não rodou na VM.**
+- **Ficou como o original de propósito**: `falha`, `pix_fora` e `invalido` continuam
+  `falhaagendar` (houve tentativa ou o dado está errado).
+- **Publicado em 20/12/2026** (sem migração), junto com a área nova Robô Bradesco V3. Suíte com
+  banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e `neonize`).
+- Testes: `tests/test_analisesps_agendar_banco.py` (chave, cada trava, a ordem com banco
+  de verdade, Dropbox e planilha recusando, Agendando × Agendar, Desagendar → liberar).
+- **Não verificado**: o envio real ao Dropbox de produção (credencial no Render) e o
+  robô pegando o pedido. O primeiro clique de verdade confirma.
+
 #### 19/12/2026 — "Limpar Pgto" tira o link do comprovante e a data de pagamento
 
 ⚑ **Atualização do mesmo dia:** depois de ler a resposta abaixo, ele decidiu:
@@ -12487,6 +12586,325 @@ semana e no banco cai na segunda (Bradesco).
 - **Publicado em 18/12/2026** (sem migração), junto com o botão do Excel. Suíte com
   banco em UTF-8 e idioma: só as falhas de biblioteca desta máquina (criptografia e
   `neonize`), que falham igual na `main`.
+
+#### 20/12/2026 — Banco × OMIE: juros, multa e desconto da baixa entram na soma
+
+O dono: *"você precisa somar, senão nunca vai bater."* O extrato do OMIE traz o
+título pelo valor ORIGINAL; o banco debita o que foi pago (boleto atrasado com juros
+e multa, ou com desconto). Antes, todo pagamento atrasado caía em "valor diferente"
+(até 2%) ou em "só de um lado".
+
+- **De onde vêm os juros:** da cópia do OMIE que o painel guarda (`painel.movimentos`:
+  `njuros`, `nmulta`, `ndesconto`, `nvalortitulo`, `nvalpago`). ZERO chamada a mais ao
+  OMIE: uma consulta ao banco por comparação, filtrada pela conta e pelos dias.
+  `conciliacao_comparar.acrescimos_das_baixas` + `somar_acrescimos`, chamados na rota
+  para os dois caminhos (direto do OMIE e PDF), uma vez por extrato.
+- **A regra, que não soma duas vezes:** só mexe na linha do OMIE cujo valor é IGUAL ao
+  valor do título baixado naquele dia, naquela conta, com acréscimo ou desconto. Se o
+  OMIE já trouxer o valor pago na linha, ela não bate com o título e fica como veio.
+  Baixa com o total digitado e sem juros preenchido: a diferença pago − título vale
+  como acréscimo ("diferença paga").
+- **Na tela:** aviso com quantas linhas e o total somado; embaixo do valor de cada
+  linha somada, "título X + juros Y + multa Z". No Excel, coluna "Juros e multa somados".
+- ⚠️ **O preço:** a cópia do painel é atualizada de madrugada — baixa feita HOJE ainda
+  não está nela e aparece como antes ("valor diferente").
+- ⚠️ **Não conferido com dado real.** Se a BWS baixa no OMIE pelo valor da parcela, sem
+  registrar juros nem valor pago maior, a cópia não tem o que somar e nada muda. O chat
+  do ERP · Financeiro anotou em 20/12 que "juros de boleto atrasado não vêm" na
+  sincronia do OMIE de lá (ele resolveu pelo campo de acréscimos do Pipefy). Primeiro
+  uso real responde: se aparecer "Nenhuma baixa com juros", é isso.
+- **Não confundir com a conciliação do ERP** (`app/apps/erp`, chat ERP · Financeiro),
+  que cuida de juros do lado dela (`JUROS_ATRASO`, 4ª passada). São telas diferentes.
+- Testes: `test_analisesps_conciliacao_comparar.py` (soma, desconto, recebimento, não
+  soma duas vezes, mesmo dia, leitura da cópia) e, com banco de verdade e as migrações
+  do painel, `test_JUROS_DA_BAIXA_vem_da_copia_do_painel_e_o_atrasado_casa`.
+- **Publicado em 20/12/2026** (sem migração). Suíte com banco em UTF-8 e idioma: só as
+  falhas de biblioteca desta máquina (criptografia e `neonize`), iguais na `main`.
+
+#### 22/12/2026 — "Atualizar Pix" também para a coluna Y com só "Chave Pix:"
+
+O dono: *"quero adicionar outra condição, quando a coluna Y tiver somente a informação
+'Chave Pix:'"*. `pagamentos.chave_a_atualizar` (a regra única da etiqueta, da ficha, da
+trava do Agendar e do Agendar Banco) passa a valer também para Pix/BeeVale cuja Y é SÓ o
+rótulo (sem caixa, com ou sem os dois-pontos). Y vazia ou com outro texto sem chave
+continuam de fora — foi pedido o rótulo sozinho. Efeito: essas SPs ganham a etiqueta e
+ficam com o Agendar bloqueado (antes só apareciam no alerta laranja de cadastro
+incompleto). Textos da trava trocados de "chave 'Atualizar Chave'" para "sem chave Pix".
+A célula real é "Chave Pix: " (com espaço no fim, como o dono avisou) — coberta: a regra
+ignora espaços nas pontas. **Publicado em 22/12/2026** (sem migração); suíte só com as
+falhas de biblioteca desta máquina, iguais na `main`.
+
+**E a coluna Y VAZIA** (mesmo dia, o dono: *"coluna Y vazia com coluna O diferente de
+Pago ou de Cancelado, e coluna J igual a 'Pix' ou 'BeeVale'"*): também é "Atualizar
+Pix". `chave_a_atualizar` ganhou o Status Pgt (coluna O); "Pago Parcial" ainda deve e
+fica com a etiqueta. A forma (J) é lida por CONTER "pix"/"beevale", como em toda a
+regra desde 09/10 — se ele quiser igualdade exata, troca-se em `classificar`.
+**Publicado em 22/12/2026** (sem migração); suíte só com as falhas de biblioteca desta
+máquina, iguais na `main`.
+
+#### 22/12/2026 — AUDITORIA DE CONCILIAÇÃO (Conciliação › Auditoria) — migração 060
+
+O dono colou uma especificação feita noutro chat ("Auditoria de Conciliação") e
+acrescentou, com as palavras dele: *"o Comparar OMIE, do jeito que funciona hoje, é
+uma tela que você tem que estar sempre clicando (…) nessa nova tela eu quero que a
+informação fique gravada e que a gente saiba que dia aquela informação foi importada
+(…) à medida que eu for sanando as pendências eu esqueça aquele período"* e *"é muito
+importante trabalhar com os saldos. Saldo do dia, saldo do período, saldo do mês (…)
+comparar saldo a saldo."* Durante a construção: *"vamos focar no OFX, se for o caso peço
+ao banco o histórico de extratos"* e *"saldo de abertura será necessário, porque não
+teremos os dados desde o nascimento."* Pediu para publicar ao terminar.
+
+**O que é:** três telas — a grade contas × meses (cor por situação), a conta mês a mês
+(saldos, diferença, VARIAÇÃO, casados, só no banco, só no OMIE, resíduo, gráfico da
+diferença, "onde a diferença nasceu", saldo de um período, saldo de abertura e âncoras,
+extratos a baixar, arquivos lidos, leituras do OMIE guardadas) e o mês dia a dia (o
+SALDO A SALDO primeiro — o dia em que a diferença muda —, depois sugestões, sobras com
+causa provável e evidência, decisões de gente e o que casou sozinho). Excel por conta ou
+geral.
+
+**Arquivos:** `auditoria_conciliacao.py` (regras), `auditoria_conciliacao_fila.py` (a
+fila em segundo plano), `auditoria_conciliacao_excel.py`, `web_auditoria_conciliacao.py`
+(rotas, importado no fim do `web.py`), templates `analisesps_conciliacao_auditoria*.html`
+e `_analisesps_conciliacao_auditoria_js.html`; migração `060_auditoria_conciliacao.sql`.
+⚠️ Já existia um `auditoria.py` nesta área (a Auditoria das sete checagens da base) —
+não confundir; o novo é `auditoria_conciliacao.py`.
+
+**Decisões, com o motivo:**
+- **Tabelas próprias** (`auditoria_*`). Não lê nem grava lançamento, marcação ou saldo da
+  conciliação do dia a dia; do cadastro só lê quem a conta é. Há teste conferindo que
+  `conciliacao_extrato` e `conciliacao_arquivo` não mudam.
+- **Reuso, não cópia:** o leitor de OFX (`conciliacao_ofx.ler`), a leitura do extrato do
+  OMIE e a soma de juros (`conciliacao_comparar`) e o casamento (`conciliacao_comparar.casar`,
+  rodado mês a mês com 7 dias de folga, sobre a conta inteira, para o pagamento do dia 31
+  baixado no dia 1º não virar dois erros). Nenhuma função compartilhada foi alterada.
+- **Só OFX** (decisão do dono). XLS/PDF/CSV aparecem como "ignorado"; mês sem OFX vai para
+  "extratos a baixar", com pasta e nome sugerido, ou pode ser marcado "indisponível" com motivo.
+- **O que os OFX reais mostraram (22/12/2026):**
+  - **Bradesco:** DTSTART = DTEND = o dia do DOWNLOAD, e o saldo vem com DTASOF zerado (é o do
+    dia do download — em 12/2021 o OFX diz 3.502.658,20 e a conta corrente estava em −691,50).
+    O arquivo traz junto os "Últimos lançamentos", com buraco invisível entre eles (no de
+    12/2021 faltava um débito entre 30/12 e 10/01). E o banco CORTA: o OFX "01.10 a 31.10" da
+    50024 tem 1.074 linhas e só 13 do dia 29/10. O XLS do mesmo download confirma: o saldo
+    do fim é 418.546,38, mas o "saldo anterior" do dia 30 é 107.610,72.
+  - **Sicredi:** traz o período de verdade e o saldo do fim com data. Cada OFX vira âncora sozinho.
+- **Consolidação por CONTAGEM:** para cada identidade (data + valor + documento; sem
+  documento, o histórico), vale a maior quantidade num único arquivo (12 DARFs iguais
+  em dois arquivos = 12). O FITID não entra (no Bradesco é contador do arquivo).
+- **Cobertura:** com período declarado, é o período; sem ele, as datas das linhas, partidas
+  onde há mais de 5 dias úteis sem nada. Fim de semana nas pontas conta como coberto.
+- **Prova do saldo do banco:** a corrente parte das ÂNCORAS (saldo de fim de dia informado
+  por gente, ou o saldo de um OFX com data certa) e vai para a frente e para trás. Não
+  atravessa buraco. Âncora que não bate é anotada como "não fecha" e a corrente recomeça
+  dela. "Provado" pede duas âncoras que batem no mesmo trecho. Arquivo com 1.000 linhas ou
+  mais ganha o aviso "pode estar cortado".
+- **Saldo de abertura:** é a âncora do dia ANTERIOR ao início da auditoria. A tela da conta
+  avisa "Falta o saldo de abertura" e já sugere a data. Do lado do OMIE, a abertura é o
+  saldo anterior que o OMIE informa.
+- **OMIE:** `ListarExtrato` em blocos de até 6 meses, alinhados a janeiro e julho, com a
+  RESPOSTA CRUA GUARDADA e a data e a pessoa da leitura. Toda reanálise usa a cópia; só vai
+  ao OMIE quando alguém pede "Reler OMIE" (da conta inteira, de um período ou do mês).
+  - Bloco que não fecha o saldo não entra; se for de vários meses, é relido mês a mês, uma vez.
+  - As leituras antigas ficam: o mês avisa "mudou depois da auditoria" (quantos lançamentos
+    entraram e saíram).
+  - **O saldo do OMIE é ENCADEADO mês a mês:** relido só um mês, o seguinte vem de leitura
+    antiga, cuja abertura não emenda. A conta usa o fecho do mês anterior e avisa "releia
+    este mês".
+  - Juros, multa e desconto: da cópia do painel (`painel.movimentos`), como no Comparar.
+    O valor do OMIE fica guardado como veio; o encargo vai à parte e só entra para casar.
+- **Fila única, em segundo plano** (`auditoria_tarefa`): uma tarefa por vez no processo.
+  Progresso salvo a cada bloco, e a tela retoma o que estava "rodando" sem sinal há 3 min
+  (reinício do serviço). Se o OMIE manda esperar além do teto do cliente (10 min), a tarefa
+  volta à fila com hora marcada. Nunca repete a mesma consulta em seguida.
+  ⚠️ Não é compartilhada com as outras rotinas que usam a API do OMIE (a carga do painel, o
+  Comparar): elas seguem com as próprias esperas.
+- **A conta do mês (seção 9):** D = saldo OMIE − saldo banco no fim do mês; VARIAÇÃO =
+  D(m) − D(m−1); RESÍDUO = VARIAÇÃO − (movimento do OMIE − movimento do banco). Resíduo ≠ 0
+  dá "saldo não fecha" (âncora que não emenda, extrato cortado). "Limpo" só com variação
+  zero, resíduo zero e nenhuma pendência. O "saldo a saldo" dia a dia fica em `auditoria_dia`.
+- **Casamento:** automáticos (mesmo dia e valor; fim de semana → dia útil; até 3 dias;
+  com encargos; soma de 2 a 4 no mesmo dia útil). Sugestões, que só contam depois de
+  confirmadas: valor quase igual no mesmo dia; mesmo valor até 60 dias, com candidato único.
+  Reanalisar refaz automáticos e sugestões e PRESERVA as decisões de gente (confirmado,
+  rejeitado, casado à mão, situação da pendência). Decisão cuja linha sumiu fica marcada
+  "uma das linhas sumiu", não é apagada.
+- **Diagnóstico das sobras** (hipótese com evidência):
+  - só no banco: aplicação automática; baixado em outra conta (OMIE de outra conta, ±5 dias);
+    tarefa/IOF/rendimento; transferência sem o outro lado.
+  - só no OMIE: possível duplicidade; conta errada (banco de outra conta, dizendo se ela tem
+    extrato completo); transferência; saldo inicial/ajuste.
+  - "Conciliado" no OMIE sem nada no extrato tem gravidade máxima.
+  - OMIE em dia SEM extrato não vira pendência (regra 4).
+- **Permissão:** as rotas começam com `conciliacao_` e herdam a da Conciliação.
+  Consultar: quem entra na Conciliação. Mudar algo: Operador.
+
+**Não verificado / fora:**
+- Nada rodou contra o OMIE nem contra o Dropbox de verdade daqui (a máquina do chat não
+  alcança). O OFX real de 10/2026 da 50024 foi passado pela leitura sem gravar (1.074 linhas,
+  aviso de corte, 215 iguais legítimos mantidos).
+- O critério "582 casados em 01–21/12/2026 da 50024" só se confere no primeiro uso.
+- Âncoras ainda são digitadas (o OFX do Bradesco não traz saldo de fim de dia).
+- "Título em aberto no OMIE" como causa de lacuna ficou de fora (pede ler títulos).
+- Lançar, baixar ou excluir no OMIE ficaram de fora (especificação, seção 13.6).
+
+**Aceites cobertos por teste** (`test_analisesps_auditoria_conciliacao*.py`, dados
+inventados, datas relativas):
+- reler a pasta duas vezes não muda nada nem baixa de novo;
+- arquivos sobrepostos não duplicam, e os 12 iguais do dia ficam;
+- arquivo de outra conta é recusado;
+- mês sem extrato não gera erro do OMIE e vai para "a baixar";
+- OMIE bloqueado: a tarefa volta à fila e retoma sem reler o bloco feito;
+- resíduo zero;
+- abertura + variações = diferença atual;
+- a conciliação normal não é tocada;
+- corrigido no OMIE some depois de reler e o mês fica limpo;
+- decisões de gente sobrevivem;
+- as telas abrem.
+
+**Publicado em 22/12/2026, com a migração 060.** Suíte com banco em UTF-8 e idioma: só as
+falhas de biblioteca desta máquina, iguais na `main`.
+
+**Pendente AGORA:**
+1. Apertar "Aplicar atualizações do banco" no Análise de SPs (migração 060).
+2. Abrir Conciliação › Auditoria: as 8 contas são ligadas sozinhas pelo nome.
+3. Na BD 50024: conferir "Auditar a partir de", "Reler pasta", "Reler OMIE", e informar o
+   saldo de abertura. Validar com o dono antes das outras contas (seção 13.5).
+
+#### 22/12/2026 — Etiqueta "Boleto inválido" na lista e aviso na ficha
+
+O dono: *"existe alguma regra que identifique que o código de barras de um boleto é
+inválido? Porque eu preciso colocar uma tag, da mesma forma que temos a tag Atualizar Pix."*
+
+**Havia meia regra.** O filtro "Boleto inválido" e a Auditoria (`consultas.SQL_BOLETO_INVALIDO`)
+só pegam código vazio, zerado ou com a palavra INVALIDO, que é o que o botão Atualiza SP
+escreve quando a conferência falha na entrada. Código digitado errado SEM essa palavra
+passava.
+
+**A regra nova:** `pagamentos.boleto_invalido`, que devolve o motivo. Ela confere:
+- a quantidade de dígitos (44, 47 ou 48; 48 só para conta de consumo ou tributo);
+- os DÍGITOS VERIFICADORES, com as contas do Atualiza SP (`atualizaspbotao/boleto.py`,
+  importadas e não copiadas). Para os 44 dígitos da leitora, o DV geral do bancário e o DV
+  da arrecadação.
+
+**O universo é o mesmo da "Atualizar Pix":** forma Boleto, Status Pgt diferente de Pago e de
+Cancelado ("Pago Parcial" ganha a etiqueta).
+
+**Onde aparece:** etiqueta "Boleto inválido" junto ao número na lista (o motivo vai no balão)
+e aviso na ficha.
+
+**TRAVA O AGENDAR** (o dono, logo depois: *"um boleto inválido tem que travar o agendado.
+Não tem sentido."*). Igual ao Pix: no servidor (`web._sps_presas_no_agendar`, vale para a
+barra, a ficha e o lote, recusa o pedido inteiro e diz quais), no botão da ficha (com o
+motivo) e no Agendar Banco (`agendar_banco.pagamento`, agora com o dígito verificador).
+Testes antigos que agendavam boleto SEM código ganharam um código válido. **Publicado em 22/12/2026** (sem
+migração), depois da publicação do Mensageria, como o dono pediu; suíte só com as falhas de
+biblioteca desta máquina.
+
+#### 23/12/2026 — Solicitações pelo Portal do ERP (botão "Solicitações de Pagamento Pipefy")
+
+O dono, descartando a proposta de uma tela nova: *"Não vamos criar tela nova. Vamos dar
+acesso à tela de Solicitações, sem mais nenhuma tela. Dentro do Portal, um botão
+Solicitações de Pagamento Pipefy (…) apenas para acompanhamento, pois o lançamento
+continua via Pipefy. Clica e redireciona para nova aba (…) cruzar esse nome com o login
+do ERP Portal, e entrar em Solicitações já filtrado com esse nome e bloquear o manuseio do
+filtro (…) cuidado com acentuação, um espaço a mais."*
+
+**Como ficou:**
+- **A porta é `/analisesps/portal`** (`web.portal`, `@publica`). Não pede senha daqui: lê o
+  LOGIN DO ERP da mesma sessão (`session["erp_usuario_id"]` — os dois blueprints dividem o
+  cookie), confere o usuário ativo em `public.usuarios`, junta o nome dele e o do colaborador
+  ligado (`colaboradores.usuario_id`) e abre a sessão de CONSULTA presa a esses nomes
+  (`auth.entrar_pelo_portal`, chave `analisesps_portal`). Sem login no ERP: manda entrar no portal.
+- **O recorte mora em `consultas._condicoes`**, como o de conta. Só as SPs cujo
+  "Responsável" (coluna K) bate com o nome normalizado: sem acento, maiúsculo, um espaço só,
+  dos dois lados (`auth.normalizar_nome` e `SQL_RESPONSAVEL_NORMAL`). Vale para a lista, os
+  totais, as opções dos filtros e `fora_do_recorte`.
+- **O guarda (`auth.exigir_login`):**
+  - quem entrou pelo portal só alcança `PORTAL_LIBERADOS` (a tela de Solicitações, o
+    início, sair, frescor e andamento); o resto é 404;
+  - não altera nada (`pode_operar` é falso);
+  - a cada pedido confere que o login do ERP é o mesmo: saiu do ERP, saiu daqui.
+  - `e_mestre` e `e_porta_de_emergencia` não confundem essa sessão com a porta de emergência
+    (não há usuário daqui por trás).
+- **A tela:** aviso "só acompanhamento" no alto, total "registradas por você", filtro de
+  Responsável trocado por "NOME (fixo)", sem barra de ações, sem escolher colunas e sem ficha.
+  As colunas são fixas (`tabela.COLUNAS_DO_PORTAL`): sem a conta da BWS, sem CPF/CNPJ, sem a
+  informação de pagamento (chave Pix) e sem os alertas. Sem SP com o nome dele, a tela diz
+  para avisar o financeiro.
+- **Coluna nova "Anexos"** (`anexo_link`, um link por anexo), opcional para todos e fixa para
+  o portal.
+- **No ERP** (outra área, a pedido do dono, registrado também no `erp/HISTORICO.md`): área
+  `sps_pipefy` em `erp/core/portal.py::AREAS`, que é só tela, abre em aba nova (`nova_aba`,
+  tratado em `erp_portal.html`) e exige `ver_erp`. Ganhou também uma parte no manual do portal.
+
+**O que fica com o dono decidir / conferir no primeiro uso:**
+- O cruzamento é pelo NOME EXATO (normalizado). Se o nome no Pipefy for diferente do
+  cadastro (abreviado, sem um sobrenome), a pessoa não vê nada e a tela diz isso. Não foi
+  conferido contra os nomes reais.
+- O PDF do manual do portal não foi regerado. A página tem a parte nova; o PDF é de antes.
+
+**Publicado em 23/12/2026, às 07:16** (sem migração), na hora que o dono marcou, junto com
+a trava da chave do SomaPay. Suíte só com as falhas de biblioteca desta máquina.
+
+Testes: `test_analisesps_portal_banco.py` (entra pelo login do ERP; acento, maiúscula e
+espaço não atrapalham; o filtro na URL não abre outro nome; nenhuma outra tela; não altera;
+saiu do ERP, saiu daqui; inativo não entra; o botão existe e abre em aba nova).
+
+#### 23/12/2026 — "Atualizar Pix" também para a chave da conta do SomaPay
+
+Investigando uma SP com a etiqueta que "passou" no Agendar Banco (1494799883): o pedido
+guardado na pasta do robô mostrou que, no clique, a informação de pagamento era um copia e
+cola válido do BeeVale/SomaPay (a chave aleatória da BWS dentro, "PAYMENT_FILE…CashInPlatform"),
+e não "Atualizar Chave". A trava funcionou. O texto com "Atualizar Chave Pix" que o dono tinha
+era um QR MONTADO PELO PRÓPRIO SISTEMA (cidade FORTALEZA, `pix_brcode.montar_payload`) a partir
+da chave antiga.
+
+O dono: *"bloqueia se o pagamento for pra essa chave Pix. Ela é da conta do Soma, mas não
+pagamos mais assim. Será sempre com Pix copia e cola. Nessa condição também adicionar
+Atualizar Pix."* E: *"antes transferíamos pro Soma e concluíamos o pagamento por lá, mas acho
+que finalizamos com a copia e cola."*
+
+- `pagamentos.CHAVES_PIX_BLOQUEADAS` (hoje só `a7398865-d869-4437-b7a9-fc6fe904c4d7`) e
+  `pix_para_chave_bloqueada`. Entram em `chave_a_atualizar`, que é a regra única da etiqueta,
+  da ficha, do Agendar e do Agendar Banco.
+- ⚠️ **Só a chave DIGITADA SOZINHA** (sem hífen, sem maiúscula). O copia e cola que carrega a
+  chave dentro é o caminho de agora e passa. SP paga ou cancelada não ganha a etiqueta.
+- O Agendar Banco diz o motivo: "Pix para a chave da conta do SomaPay — não se paga mais assim
+  (Atualizar Pix)".
+- **Publicado em 23/12/2026, às 07:16**, junto com o botão do portal.
+- **Pendente, proposto e não feito:** a tela de códigos de pagamento ainda monta QR com
+  "Atualizar Chave Pix" dentro. Ela devia recusar.
+ O filtro "Boleto inválido" e a Auditoria seguem com a regra antiga:
+o DV não cabe no SQL.
+
+Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
+de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
+
+#### 24/12/2026 — Etiqueta "Conciliado" (✓) nas Solicitações e no Lote
+
+O dono: *"na parte de conciliação nós temos a tag de pago (…) queria que lá na tela de
+solicitação, no lote, aparecesse se está conciliado (…) a gente cruza aí o extrato com a
+informação da SP"*. Depois de ver a primeira versão: verde mais claro (o das linhas
+conciliadas da Conciliação), menor, sem mudar a altura da linha, **só o ✓**.
+
+- **O que é:** um ✓ verde claro ao lado do status quando a SP tem a saída no extrato
+  importado na Conciliação. O mouse diz a conta, o dia e se a linha já foi marcada como
+  conciliada na tela da Conciliação.
+- **Decisão (dita a ele, sem objeção):** basta o extrato mostrar o pagamento — não exige a
+  marcação "conciliado" da linha. Se ele quiser só com a marcação, é trocar o filtro em
+  `conciliacao.conciliadas_das_sps` (a linha traz `conciliado`).
+- **A regra é uma só:** `sps_das_linhas` foi partido em `_procurados_das_saidas`,
+  `_sps_candidatas` e `_casar_saidas_com_sps`; a etiqueta usa o mesmo casamento ao
+  contrário (valor, BeeVale ×1,015, conta, janela de 3 dias, nome desempata).
+- **Empate:** uma saída que aponta duas SPs (mesmo valor/conta/dia, nome não desempata)
+  não dá o ✓ a nenhuma — salvo se houver tantas saídas quanto SPs naquele empate.
+- **"Pagar" com ✓** = o banco pagou e a planilha não baixou; é aviso, não defeito.
+- **Custo:** 4 consultas ao nosso banco por página (qualquer tamanho); nada de Google/OMIE;
+  nada gravado. No Lote, uma chamada para os grupos e o painel juntos.
+- **Também na tela de Comprovantes** (pedido no mesmo dia: *"coloca o ticado na tela de
+  comprovantes também"*), ao lado do status da SP. Lá só se tem o número da SP, então
+  `conciliadas_por_ids` lê valor e datas da base: uma consulta a mais (5 pela lista inteira).
+- Testes com banco em `test_analisesps_conciliacao_banco.py` (os `…CONCILIADO…`).
+  **Publicado em 24/12/2026** (as duas partes), sem migração.
 
 #### 18/12/2026 — Conciliação: o "Saldo conciliado" ao lado do saldo da conta
 

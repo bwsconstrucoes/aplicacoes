@@ -160,8 +160,8 @@ MODULOS = [
             ("titulos", "Solicitações", "erp.pagina_titulos"),
             # 16/12/2026: a tela de Lote com o jeito do Análise de SPs.
             ("lote", "Lote", "erp.pagina_lote"),
-            # 16/12/2026: comprovantes e extrato numa tela só.
-            ("baixas", "Comprovantes e extrato", "erp.pagina_baixas"),
+            # "Comprovantes e extrato" SAIU DAQUI em 20/12/2026: virou parte da
+            # Conciliação (o dono: "não precisa separar dessa forma").
             ("calendario", "Calendário", "erp.pagina_calendario"),
             ("confirmar", "Confirmar", "erp.pagina_confirmar"),
             ("pagamentos", "Pagamentos", "erp.pagina_pagamentos"),
@@ -993,7 +993,10 @@ def sair():
 @login_obrigatorio
 @permissao("ver_titulos")
 def pagina_titulos():
-    return render_template("erp_titulos.html", **_contexto("titulos"))
+    # 20/12/2026: `?embutido=1&titulo=N` — só a ficha do título, para abrir POR
+    # CIMA de outra tela (a conciliação), sem mandar a pessoa para Solicitações.
+    return render_template("erp_titulos.html", **_contexto("titulos"),
+                           embutido=request.args.get("embutido") == "1")
 
 
 @bp.route("/erp/inicio")
@@ -1149,9 +1152,10 @@ def api_calendario():
 @login_obrigatorio
 @permissao("pagar")
 def pagina_baixas():
-    """Comprovantes e extrato numa tela só (16/12/2026): solta o arquivo, o
-    sistema lê, baixa, concilia e lança as tarifas."""
-    return render_template("erp_baixas.html", **_contexto("baixas"))
+    """Comprovantes e extrato viraram parte da Conciliação (20/12/2026). O
+    endereço antigo continua levando para lá — favorito e link velho não
+    quebram."""
+    return redirect(url_for("erp.pagina_conciliacao"))
 
 
 def _avisar_baixas_depois(s, resultados: list) -> None:
@@ -1233,6 +1237,46 @@ def api_baixas_confirmar():
         return jsonify({"ok": False, "erro": "Pedido incompleto."}), 400
     except ErroValidacao as e:
         return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+# ⚑ 20/12/2026 — o comprovante solto DENTRO do título: lê, critica e só baixa
+# depois que a pessoa confere (core/pagamentos/comprovante_titulo.py).
+@bp.route("/erp/api/titulos/<int:titulo_id>/comprovante", methods=["POST"])
+@login_obrigatorio
+@permissao("pagar")
+def api_titulo_comprovante(titulo_id: int):
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.pagamentos import comprovante_titulo as ct
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            if request.is_json:
+                d = request.get_json(silent=True) or {}
+                r = ct.baixar(s, titulo_id, leitura_id=int(d["leitura_id"]),
+                              parcela_id=int(d["parcela_id"]),
+                              conta_id=d.get("conta_id") or None,
+                              diferenca=d.get("diferenca") or "",
+                              conferido=bool(d.get("conferido")), usuario=usuario)
+                s.commit()
+                _avisar_baixas_depois(s, [{"situacao": "BAIXADO",
+                                           "baixa": {"parcela_id": int(d["parcela_id"])}}])
+                return jsonify({"ok": True, "baixa": r})
+            f = request.files.get("arquivo")
+            if not f:
+                return jsonify({"ok": False, "erro": "Solte o comprovante."}), 400
+            r = ct.conferir(s, titulo_id, f.read(), f.filename or "comprovante.pdf", usuario)
+            s.commit()
+            return jsonify({"ok": True, **r})
+    except (KeyError, ValueError, TypeError):
+        return jsonify({"ok": False, "erro": "Pedido incompleto."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except ErroNaoEncontrado:
+        raise        # recusa de escopo vira 404, nunca 500
+    except Exception as e:
+        logger.exception("ERP: falha no comprovante do título")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
 
 
 @bp.route("/erp/api/baixas/extrato", methods=["POST"])
@@ -4580,6 +4624,31 @@ def api_sincronia_omie_revisar(titulo_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 400
 
 
+@bp.route("/erp/api/titulos/<int:titulo_id>/completar-pipefy", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_titulo_completar_pipefy(titulo_id: int):
+    """Lê o card deste título no Pipefy e completa o que falta (descrição, nota,
+    anexos, comprovante, juros) — `complemento_pipefy`. Um card: uma chamada."""
+    from app.apps.erp.core.auth.permissoes import exigir_titulo_no_escopo
+    from app.apps.erp.core.titulos import complemento_pipefy as cp
+    try:
+        with get_session() as s:
+            usuario = _usuario_logado(s)
+            exigir_titulo_no_escopo(s, usuario, titulo_id)
+            r = cp.completar(s, usuario, titulo_ids=[titulo_id])
+            s.commit()
+            if not r["lidos"] and not r["avisos"]:
+                r["avisos"].append("O card deste título não veio do Pipefy.")
+            return jsonify({"ok": True, **r})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+    except Exception as e:  # noqa: BLE001 — o Pipefy fora do ar vira mensagem
+        if e.__class__.__name__ == "ErroNaoEncontrado":
+            raise
+        return jsonify({"ok": False, "erro": f"Não consegui ler o Pipefy: {e}"}), 502
+
+
 @bp.route("/erp/api/sincronia-omie/<int:conta_id>/rodar", methods=["POST"])
 @login_obrigatorio
 @permissao("importar")
@@ -4609,6 +4678,42 @@ def api_sincronia_omie_andamento():
     with get_session() as s:
         return jsonify({"ok": True, "trabalho": so.trabalho_atual(s),
                         "copia": so.situacao_da_copia(s)})
+
+
+@bp.route("/erp/api/sincronia-omie/pendencias")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_pendencias():
+    """A lista fixa de pendências da sincronia (21/12/2026): o que alguma
+    rodada acusou e ainda não foi resolvido — ou, com ?resolvidas=1, o que já
+    saiu da lista (sozinho ou à mão)."""
+    from app.apps.erp.core.titulos import pendencias_sincronia as ps
+    with get_session() as s:
+        return jsonify({"ok": True, **ps.listar(s, abertas=request.args.get("resolvidas") != "1")})
+
+
+@bp.route("/erp/api/sincronia-omie/pendencias/<int:pendencia_id>/omie")
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_pendencia_omie(pendencia_id: int):
+    """Tudo o que a cópia do OMIE tem sobre o lançamento da pendência (só lê)."""
+    from app.apps.erp.core.titulos import pendencias_sincronia as ps
+    with get_session() as s:
+        return jsonify({"ok": True, **ps.do_omie(s, pendencia_id)})
+
+
+@bp.route("/erp/api/sincronia-omie/pendencias/<int:pendencia_id>/resolver", methods=["POST"])
+@login_obrigatorio
+@permissao("importar")
+def api_sincronia_omie_pendencia_resolver(pendencia_id: int):
+    from app.apps.erp.core.titulos import pendencias_sincronia as ps
+    try:
+        with get_session() as s:
+            ps.resolver(s, pendencia_id, getattr(_usuario_logado(s), "id", None))
+            s.commit()
+            return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
 
 
 @bp.route("/erp/api/sincronia-omie/<int:conta_id>/encerrar", methods=["POST"])
@@ -5038,6 +5143,7 @@ def api_titulo_detalhe(titulo_id: int):
                 # chega todo mês é uma despesa órfã: quem confere não sabe de
                 # qual contrato é, nem se o valor bate com o que está em obra.
                 "origem": _origem_do_titulo(s, t),
+                "ref_pipefy": t.ref_pipefy,
                 "pode_editar": ver_pg,
                 "avais": historico_avais(s, t.id),
                 "solicitante": solicitante.nome if solicitante else "—",
@@ -6426,6 +6532,11 @@ def api_dados_lancamento():
                               .order_by(Fornecedor.razao_social)).all()
             obras = s.scalars(select(Obra).where(Obra.status == "ATIVA")
                               .order_by(Obra.codigo)).all()
+            # só as obras que o financeiro do ERP opera (20/12/2026)
+            from app.apps.erp.core.cadastros import obras_financeiro
+            _lib = obras_financeiro.liberadas(s)
+            if _lib is not None:
+                obras = [o for o in obras if o.id in _lib]
             from app.apps.erp.core.cadastros.sugestao import categorias_do_usuario
             permitidas = categorias_do_usuario(s, _usuario_logado(s))
             stmt_cat = select(Categoria).where(Categoria.ativo.is_(True))
@@ -6568,6 +6679,37 @@ def api_criar_titulo():
 
 
 
+def _obras_do_financeiro(s, obras: list[dict]) -> list[dict]:
+    """Só as obras que o financeiro do ERP opera (20/12/2026); sem lista, todas."""
+    from app.apps.erp.core.cadastros import obras_financeiro
+    lib = obras_financeiro.liberadas(s)
+    return obras if lib is None else [o for o in obras if o["id"] in lib]
+
+
+@bp.route("/erp/api/financeiro/obras", methods=["GET", "POST"])
+@login_obrigatorio
+@permissao(GET="pagar", POST="configurar")
+def api_obras_no_financeiro():
+    """As obras que o financeiro do ERP opera. GET: a lista com a marcação;
+    POST {obra_ids: [...]}: troca a lista (vazia = sem restrição)."""
+    from sqlalchemy import text as _t
+    from app.apps.erp.core.cadastros import obras_financeiro
+    try:
+        with get_session() as s:
+            if request.method == "POST":
+                ids = (request.get_json(silent=True) or {}).get("obra_ids") or []
+                obras_financeiro.definir(s, ids, _usuario_logado(s))
+                s.commit()
+            lib = obras_financeiro.liberadas(s) or set()
+            obras = [dict(l) for l in s.execute(_t(
+                "SELECT id, codigo, nome, status FROM obras ORDER BY codigo")).mappings().all()]
+            for o in obras:
+                o["liberada"] = o["id"] in lib
+            return jsonify({"ok": True, "obras": obras, "restrito": bool(lib)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
 def _gravar_lancamento(s, d: dict, usuario, *, porta: str, apos_criar=None,
                        documentos: list | None = None):
     """Grava o título — o MESMO caminho para a tela Lançar do ERP e para o
@@ -6599,6 +6741,10 @@ def _gravar_lancamento(s, d: dict, usuario, *, porta: str, apos_criar=None,
     # ⚑ QUEM É DA OBRA SÓ LANÇA NAS OBRAS DELE. O rateio não era conferido
     # contra o alcance: o administrativo de obra lançaria na obra de outro.
     from app.apps.erp.core.auth.permissoes import exigir_obra_no_escopo, so_portal
+    # ⚑ 20/12/2026 — só as obras que o financeiro do ERP já opera (as outras
+    # continuam no sistema antigo). Lista vazia = sem restrição.
+    from app.apps.erp.core.cadastros import obras_financeiro
+    obras_financeiro.exigir(s, [r.get("obra_id") for r in (d.get("rateios") or [])])
     if so_portal(usuario.perfil):
         for r in (d.get("rateios") or []):
             if r.get("obra_id"):
@@ -7213,16 +7359,163 @@ def api_relatorios_csv():
 def api_extrato():
     from app.apps.erp.core.pagamentos.conciliacao import extrato_detalhado
     try:
+        # 20/12/2026: a lista cortava em 800 linhas SEM avisar — o mais antigo
+        # sumia e parecia não existir. Agora a tela sabe o total e pede mais.
+        from sqlalchemy import func as _f, select as _sel
+        from app.apps.erp.db.models.financeiro import Extrato as _Ex
+        conta_id = request.args.get("conta_id", type=int)
+        limite = min(max(request.args.get("limite", 800, type=int), 100), 20000)
+        # 21/12/2026: o RECORTE (período, valor, sentido, busca) vai para o
+        # banco — antes a tela trazia as 800 mais recentes e filtrava em
+        # cima delas, e o que era mais antigo não aparecia no filtro.
+        from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+        filtros = _g.ler_filtros(request.args)
         with get_session() as s:
             linhas = extrato_detalhado(
-                s, conta_bancaria_id=request.args.get("conta_id", type=int),
-                situacao=request.args.get("situacao", "todos"))
-        return jsonify({"ok": True, "linhas": linhas})
+                s, conta_bancaria_id=conta_id,
+                situacao=request.args.get("situacao", "todos"), limite=limite,
+                filtros=filtros)
+            ids = [l["extrato_id"] for l in linhas]
+            obs = _g.observacoes(s, ids)
+            saldo = _g.saldo_corrido(s, conta_id, ids) if conta_id else {}
+            for l in linhas:
+                o = obs.get(l["extrato_id"])
+                l["observacao"] = o["texto"] if o else ""
+                l["observacao_por"] = o["por"] if o else None
+                l["saldo"] = saldo.get(l["extrato_id"])
+            onde, par = _g.onde_do_recorte(filtros)
+            from sqlalchemy import text as _t
+            total = s.execute(_t(f"SELECT count(*) FROM extratos e WHERE {onde}"), par).scalar() or 0
+            resumo = _g.resumo(s, filtros)
+        return jsonify({"ok": True, "linhas": linhas, "total": total, "limite": limite,
+                        "resumo": resumo})
     except ErroNaoEncontrado:
         raise        # recusa de escopo vira 404, nunca 500
     except Exception as e:
         logger.exception("ERP: falha ao listar extrato")
         return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/conciliacao/panorama")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_panorama():
+    """O panorama das contas (21/12/2026): em que não dá para confiar —
+    buraco no extrato, conta atrasada, o que falta conciliar e há quanto
+    tempo. Tudo em SQL, sem ida à internet."""
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, **_g.panorama(s, request.args.get("ano", type=int))})
+    except Exception as e:
+        logger.exception("ERP: falha no panorama da conciliação")
+        return jsonify({"ok": False, "erro": recado_de_falha(e)}), 500
+
+
+@bp.route("/erp/api/conciliacao/procurar")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_procurar():
+    """"Não acha um lançamento?" — procura em TODAS as contas, sem filtro."""
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    with get_session() as s:
+        return jsonify({"ok": True, "achados": _g.procurar_em_todas(
+            s, request.args.get("valor"), request.args.get("texto", ""))})
+
+
+@bp.route("/erp/api/conciliacao/<int:extrato_id>/observacao", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_observacao(extrato_id: int):
+    """Anotação na linha do extrato (migração 156) — "pendência anotada"."""
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            u = _usuario_logado(s)
+            _g.anotar(s, extrato_id, d.get("texto", ""), u.id if u else None)
+            s.commit()
+        return jsonify({"ok": True})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/conciliacao/exportar")
+@login_obrigatorio
+@permissao("conciliar")
+def conciliacao_exportar():
+    """O recorte da tela em Excel — mesmos filtros, todas as páginas."""
+    from flask import Response as _R
+    from app.apps.erp.core.pagamentos import conciliacao_gestao as _g
+    f = _g.ler_filtros(request.args)
+    with get_session() as s:
+        dados = _g.exportar_xlsx(s, f, (request.args.get("situacao") or "todos").upper()
+                                 if request.args.get("situacao") not in (None, "", "todos") else "todos")
+    nome = f"extrato_{date.today().isoformat()}.xlsx"
+    return _R(dados, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+@bp.route("/erp/api/conciliacao/<int:conciliacao_id>/desfazer", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_desfazer_conciliacao(conciliacao_id: int):
+    """Solta um pagamento da linha do extrato (20/12/2026). O pagamento
+    continua registrado; só deixa de estar casado com esta linha."""
+    from app.apps.erp.core.pagamentos.service import desfazer_conciliacao
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            desfazer_conciliacao(s, conciliacao_id, d.get("motivo", ""), _usuario_logado(s))
+            s.commit()
+        return jsonify({"ok": True})
+    except (ErroValidacao, ErroPermissao) as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/com-juros", methods=["POST"])
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliar_com_juros():
+    """A linha do banco é a baixa MAIS juros: concilia e lança a diferença (21/12/2026)."""
+    from app.apps.erp.core.pagamentos.conciliacao import conciliar_manual_com_juros
+    d = request.get_json(silent=True) or {}
+    try:
+        with get_session() as s:
+            rel = conciliar_manual_com_juros(s, int(d["pagamento_id"]), int(d["extrato_id"]),
+                                             _usuario_logado(s), d.get("observacao", ""))
+            s.commit()
+        return jsonify({"ok": True, "resultado": rel})
+    except (KeyError, ValueError):
+        return jsonify({"ok": False, "erro": "Informe a baixa e a linha do extrato."}), 400
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 400
+
+
+@bp.route("/erp/api/conciliacao/pagamento/<int:pagamento_id>/por-que")
+@login_obrigatorio
+@permissao("conciliar")
+def api_conciliacao_por_que(pagamento_id: int):
+    """A baixa que o banco não mostra: o que se achou no extrato (21/12/2026)."""
+    from app.apps.erp.core.pagamentos.conciliacao_comparativo import por_que_sem_par
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, **por_que_sem_par(s, pagamento_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
+
+
+@bp.route("/erp/api/conciliacao/<int:extrato_id>/origem-devolucao")
+@login_obrigatorio
+@permissao("conciliar")
+def api_origem_devolucao(extrato_id: int):
+    """A entrada que parece devolução: de qual saída ela é a volta (20/12/2026)."""
+    from app.apps.erp.core.pagamentos.conciliacao import origem_da_devolucao
+    try:
+        with get_session() as s:
+            return jsonify({"ok": True, "origens": origem_da_devolucao(s, extrato_id)})
+    except ErroValidacao as e:
+        return jsonify({"ok": False, "erro": str(e)}), 404
 
 
 @bp.route("/erp/api/conciliacao/candidatos/<int:extrato_id>")
@@ -7376,9 +7669,9 @@ def api_movimentacoes():
                                            "exige_origem": v[2], "exige_destino": v[3],
                                            "exige_obra": k in TIPOS_COM_CENTRO_DE_CUSTO}
                                           for k, v in TIPOS_MOVIMENTO.items()],
-                                "obras": [dict(l) for l in s.execute(_t(
+                                "obras": _obras_do_financeiro(s, [dict(l) for l in s.execute(_t(
                                     "SELECT id, codigo, nome FROM obras ORDER BY codigo"
-                                )).mappings().all()]})
+                                )).mappings().all()])})
         except ErroNaoEncontrado:
             raise        # recusa de escopo vira 404, nunca 500
         except Exception as e:
@@ -7506,7 +7799,8 @@ def api_pagamento_devolvido(titulo_id: int):
             exigir_titulo_no_escopo(s, usuario, titulo_id)
             rel = pagamento_devolvido(s, titulo_id, valor=d.get("valor"), data=d.get("data"),
                                       conta_bancaria_id=d.get("conta_bancaria_id"),
-                                      motivo=d.get("motivo", ""), usuario=usuario)
+                                      motivo=d.get("motivo", ""), usuario=usuario,
+                                      extrato_id=d.get("extrato_id"))
             s.commit()
         return jsonify({"ok": True, "relatorio": rel})
     except ErroValidacao as e:

@@ -31,6 +31,36 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 ---
 
 
+
+> **23/12/2026 — Portal: área "Solicitações de Pagamento Pipefy" (feito pelo chat do Análise
+> de SPs, a pedido do dono — moldura do portal):** nova entrada em `core/portal.py::AREAS`
+> (`sps_pipefy`), só tela, com `nova_aba: True` (tratado em `erp_portal.html`: abre numa aba
+> nova, o portal fica atrás) e `acao: "ver_erp"`. Leva a `/analisesps/portal`, que reconhece o
+> login do ERP pela sessão e mostra as Solicitações do Análise de SPs SÓ PARA CONSULTA, presas
+> às SPs em que a pessoa é o "Responsável pelo Registro" (nome normalizado, do usuário ou do
+> colaborador ligado). O manual do portal ganhou a parte da área (o PDF não foi regerado).
+> Detalhes e decisões: `app/apps/analisesps/HISTORICO.md`, 23/12/2026.
+
+> **20/12/2026 (madrugada) — Financeiro (atravessa áreas):** `erp_base.html` ganhou
+> `abrirTituloNaJanela(id)` e o atalho `data-abrir-titulo="N"`: qualquer tela abre a ficha do
+> título POR CIMA de si, sem ir para Solicitações (mesmo desenho da ficha da obra, de 08/12).
+> `/erp/titulos?titulo=N&embutido=1` serve só a ficha, sem carregar a lista. Ctrl+clique segue
+> abrindo em outra aba. Hoje usado na conciliação; calendário, lote, locações e pagamentos ainda
+> usam o link antigo (vão para Solicitações) — é trocar o atributo, se o dono quiser.
+
+> **20/12/2026 — Financeiro (atravessa áreas):** migração **154** (`obras_no_financeiro`) e o bloco
+> "Obras no financeiro do ERP" em Administração › Configurações › Obras. Marcadas as obras, o Lançar,
+> o **portal da obra** e as movimentações só aceitam essas; lista vazia = sem restrição. Detalhes em
+> `HISTORICO_FINANCEIRO.md`.
+
+## 21/12/2026 — Migração 155 e o Pipefy completando os títulos (chat ERP · Financeiro)
+
+Tabela nova `pipefy_complemento` (migração **155** — o próximo número livre é 156). Arquivos
+compartilhados tocados: `routes.py` (rota `/erp/api/titulos/<id>/completar-pipefy` e
+`ref_pipefy` no detalhe do título), `core/comum/trabalhos.py` (tarefa `complemento_pipefy`).
+A sincronia do OMIE passa a chamar o complemento no fim de cada rodada. Detalhes em
+`HISTORICO_FINANCEIRO.md`.
+
 ## 18/12/2026 (tarde) — Migração 153: a linha do extrato deixa de ser "um pagamento só" (chat ERP · Financeiro)
 
 A 153 tira o índice ÚNICO `uq_conciliacao_extrato_vigente` (da 031) e põe um índice comum: uma linha

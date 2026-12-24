@@ -156,6 +156,61 @@ def codigo_boleto(ai: str):
     return d, "fora_padrao"
 
 
+# ---------------------------------------------------------------------------
+# BOLETO INVÁLIDO — a etiqueta da lista (22/12/2026)
+#
+# O dono: *"existe alguma regra que identifique que o código de barras de um
+# boleto é inválido? Porque eu preciso colocar uma tag, da mesma forma que temos
+# a tag Atualizar Pix."*
+#
+# Havia meia regra: o filtro "Boleto inválido" e a Auditoria só pegam o código
+# vazio, zerado ou com a palavra INVALIDO — que é o que o botão Atualiza SP
+# escreve quando o código não passa. Código digitado errado SEM essa palavra
+# passava. Aqui a conferência é a de verdade: a quantidade de dígitos e os
+# DÍGITOS VERIFICADORES, com as mesmas contas do Atualiza SP (módulo 10 e 11),
+# importadas de lá e não copiadas.
+#
+# O universo é o mesmo da etiqueta "Atualizar Pix": forma de pagamento Boleto e
+# Status Pgt diferente de Pago e de Cancelado.
+# ---------------------------------------------------------------------------
+def _barras_conferem(d: str) -> bool:
+    from app.apps.atualizaspbotao.boleto import (modulo10, modulo11_arrecadacao,
+                                                 modulo11_boleto,
+                                                 validar_codigo_barras_generico)
+    if len(d) in (47, 48):
+        return validar_codigo_barras_generico(d)["valido"]
+    if len(d) == 44 and d.startswith("8"):
+        # Conta de consumo / tributo lido pela leitora: o DV é o 4º dígito.
+        calculo = modulo10 if d[2] in "67" else modulo11_arrecadacao
+        return calculo(d[:3] + d[4:]) == int(d[3])
+    if len(d) == 44:
+        # Boleto bancário lido pela leitora: o DV geral é o 5º dígito.
+        return modulo11_boleto(d[:4] + d[5:]) == int(d[4])
+    return False
+
+
+def boleto_invalido(forma, codigo_barras, status_pgt="") -> str:
+    """O motivo de o boleto ser inválido, ou "" quando está certo (ou não se aplica)."""
+    if "boleto" not in _normal(forma):
+        return ""
+    situacao = _normal(status_pgt)
+    if situacao == "pago" or situacao.startswith("cancel"):
+        return ""
+    bruto = str(codigo_barras or "")
+    if "invalido" in _normal(bruto):
+        return "marcado INVALIDO na entrada da SP"
+    d = re.sub(r"\D", "", bruto)
+    if not d or not d.strip("0"):
+        return "sem código de barras"
+    if len(d) not in (44, 47, 48):
+        return f"{len(d)} dígitos (o certo é 44, 47 ou 48)"
+    if len(d) == 48 and not d.startswith("8"):
+        return "48 dígitos que não são de conta de consumo ou tributo"
+    if not _barras_conferem(d):
+        return "o dígito verificador não confere (código digitado ou lido errado)"
+    return ""
+
+
 def barcode_png_bytes(ai: str):
     """Retorna (png_bytes|None, status). Mantido por compatibilidade."""
     d, status = codigo_boleto(ai)
@@ -213,7 +268,11 @@ def precisa_atualizar(forma: str, y: str, centro_custo: str) -> bool:
     return bool(falta_chave or sem_cc)
 
 
-def chave_a_atualizar(forma, info_pgt) -> bool:
+# A coluna Y com SÓ o rótulo "Chave Pix:" (sem caixa, com ou sem os dois-pontos).
+_SO_O_ROTULO = re.compile(r"^\s*chave\s*pix\s*:?\s*$", re.IGNORECASE)
+
+
+def chave_a_atualizar(forma, info_pgt, status_pgt="") -> bool:
     """A SP é BeeVale/Pix e a "chave" na coluna Y é o aviso "Atualizar Chave"?
 
     09/10/2026, o dono: *"as SPs que têm o tipo de pagamento BeeVale e a chave
@@ -224,11 +283,57 @@ def chave_a_atualizar(forma, info_pgt) -> bool:
     """
     import unicodedata
     info = classificar(forma, info_pgt)
-    if info["tipo"] != "pix" or not info["chave"]:
+    if info["tipo"] != "pix":
         return False
+    # 22/12/2026, o dono: *"quero adicionar outra condição, quando a coluna Y
+    # tiver somente a informação 'Chave Pix:'"* — o rótulo sem chave nenhuma.
+    # Só o rótulo: Y vazia, ou com outro texto sem chave, continua de fora.
+    if not info["chave"]:
+        # 22/12/2026, o dono, logo depois: *"coluna Y vazia com coluna O
+        # diferente de Pago ou de Cancelado."* Paga ou cancelada não pede chave.
+        if not str(info_pgt or "").strip():
+            situacao = _normal(status_pgt)
+            return not (situacao == "pago" or situacao.startswith("cancel"))
+        return bool(_SO_O_ROTULO.match(str(info_pgt or "")))
     cru = unicodedata.normalize("NFKD", str(info["chave"]))
     limpo = "".join(c for c in cru if not unicodedata.combining(c)).upper()
-    return "ATUALIZAR" in limpo
+    if "ATUALIZAR" in limpo:
+        return True
+    # 23/12/2026: Pix para a chave da conta do SomaPay também é "Atualizar Pix".
+    return bool(pix_para_chave_bloqueada(info_pgt, status_pgt))
+
+
+# ⚑ CHAVES PIX PARA AS QUAIS NÃO SE PAGA MAIS (23/12/2026). O dono, depois de ver
+# uma SP do BeeVale ir ao robô com o copia e cola que carrega o saldo da BWS na
+# plataforma: *"bloqueia se o pagamento for pra essa chave Pix. Ela é da conta do
+# Soma, mas não pagamos mais assim. Será sempre com Pix copia e cola. Nessa
+# condição também adicionar Atualizar Pix."*
+#
+# ⚠️ SÓ A CHAVE DIGITADA SOZINHA. O copia e cola que carrega essa mesma chave
+# dentro ("…0136a7398865-d869-…PAYMENT_FILE_…CashInPlatform…") é o jeito NOVO e
+# passa — o dono, logo depois: *"antes transferíamos pro Soma e concluíamos o
+# pagamento por lá, mas acho que finalizamos com a copia e cola."* Bloquear o
+# copia e cola barraria justamente o caminho de agora. Comparada sem hífen e sem
+# maiúscula. SP paga ou cancelada não ganha a etiqueta — é histórico.
+CHAVES_PIX_BLOQUEADAS = {
+    "a7398865-d869-4437-b7a9-fc6fe904c4d7": "a chave da conta do SomaPay",
+}
+
+
+def pix_para_chave_bloqueada(info_pgt, status_pgt="") -> str:
+    """A informação de pagamento leva a uma chave da lista acima? Devolve o
+    nome da chave (para dizer o motivo) ou ""."""
+    situacao = _normal(status_pgt)
+    if situacao == "pago" or situacao.startswith("cancel"):
+        return ""
+    chave = extrair_chave(info_pgt)
+    if not chave or eh_copia_cola(chave):
+        return ""                 # o copia e cola é o caminho de agora: passa
+    texto = re.sub(r"[\s\-]", "", chave).lower()
+    for chave, nome in CHAVES_PIX_BLOQUEADAS.items():
+        if chave.replace("-", "").lower() in texto:
+            return nome
+    return ""
 
 
 def _normal(texto) -> str:

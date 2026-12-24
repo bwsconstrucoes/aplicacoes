@@ -218,6 +218,51 @@ def analitico(s: Session, filtros: dict[str, Any], usuario: Usuario,
             for r in s.execute(sql, params)]
 
 
+def _filtros_movimentacao(f: dict[str, Any], s: Session,
+                          usuario: Usuario) -> Optional[tuple[str, dict[str, Any]]]:
+    """O WHERE das MOVIMENTAÇÕES de resultado (tarifa, rendimento, juros
+    por atraso) com os mesmos filtros da tela. None =
+    o filtro escolhido não alcança movimentação (credor, título pago)."""
+    if f.get("credor_id") or f.get("apenas_pagos"):
+        return None
+    onde, params = condicao_escopo_sql(s, usuario)
+    if onde == "TRUE":
+        cond = ["TRUE"]
+    elif params.get("escopo_obras"):
+        # quem vê por obra vê a movimentação das obras dele — só isso
+        cond = ["m.obra_id = ANY(:escopo_obras)"]
+    else:
+        return None
+    p: dict[str, Any] = {k: v for k, v in params.items() if k == "escopo_obras"}
+    cond.append("c.natureza = 'RESULTADO'")
+    if f.get("competencia_de"):
+        cond.append("m.data_movimento >= :comp_de")
+        p["comp_de"] = date.fromisoformat(f["competencia_de"] + "-01")
+    if f.get("competencia_ate"):
+        cond.append("m.data_movimento < (CAST(:comp_ate AS date) + INTERVAL '1 month')")
+        p["comp_ate"] = date.fromisoformat(f["competencia_ate"] + "-01")
+    if f.get("obra_id"):
+        cond.append("m.obra_id = :obra_id")
+        p["obra_id"] = int(f["obra_id"])
+    if f.get("grupo"):
+        cond.append("c.grupo_codigo = :grupo")
+        p["grupo"] = str(f["grupo"])
+    if f.get("natureza") and str(f["natureza"]) != "RESULTADO":
+        return None
+    if f.get("empresa_id"):
+        cond.append("o.empresa_id = :empresa_id")
+        p["empresa_id"] = int(f["empresa_id"])
+    if f.get("projeto_id"):
+        cond.append("o.projeto_id = :projeto_id")
+        p["projeto_id"] = int(f["projeto_id"])
+    especie = str(f.get("especie") or "pagar").lower()
+    if especie == "pagar":
+        cond.append("m.conta_origem_id IS NOT NULL AND m.conta_destino_id IS NULL")
+    elif especie == "receber":
+        cond.append("m.conta_destino_id IS NOT NULL AND m.conta_origem_id IS NULL")
+    return " AND ".join(cond), p
+
+
 def dre_gerencial(s: Session, filtros: dict[str, Any],
                   usuario: Usuario) -> dict[str, Any]:
     """Resultado do período: só contas de natureza RESULTADO, na ordem do
@@ -240,13 +285,37 @@ def dre_gerencial(s: Session, filtros: dict[str, Any],
          GROUP BY c.natureza, c.grupo_codigo, grupo_nome, sub_cod, sub_nome
          ORDER BY c.grupo_codigo, sub_cod
     """)
+    linhas = list(s.execute(sql, params))
+    # MOVIMENTAÇÕES DE RESULTADO (20/12/2026). Tarifa, rendimento e juros por
+    # atraso são lançados como movimentação, não como título — e a DRE só
+    # somava título: ficavam de fora, calados. Só as contas de natureza
+    # RESULTADO; transferência, aporte, empréstimo e a entrada/saída não
+    # contabilizada (FLUXO) continuam fora.
+    fm = _filtros_movimentacao(filtros, s, usuario)
+    if fm:
+        linhas += list(s.execute(text(f"""
+            SELECT c.natureza, c.grupo_codigo,
+                   COALESCE(c.grupo_nome,'Sem grupo') AS grupo_nome,
+                   COALESCE(c.subgrupo_codigo,'') AS sub_cod,
+                   COALESCE(c.subgrupo_nome,'') AS sub_nome,
+                   SUM(CASE WHEN c.redutora THEN -m.valor ELSE m.valor END) AS total
+              FROM movimentacoes m
+              JOIN categorias c ON c.id = m.categoria_id
+              LEFT JOIN obras o ON o.id = m.obra_id
+             WHERE {fm[0]}
+             GROUP BY c.natureza, c.grupo_codigo, grupo_nome, sub_cod, sub_nome"""), fm[1]))
     resultado: dict[str, Any] = {}
     fluxo: dict[str, Any] = {}
-    for nat, gcod, gnome, scod, snome, total in s.execute(sql, params):
+    for nat, gcod, gnome, scod, snome, total in linhas:
         destino = resultado if nat == "RESULTADO" else fluxo
         g = destino.setdefault(gcod or "0", {"codigo": gcod, "nome": gnome,
                                              "total": 0.0, "subgrupos": []})
-        g["subgrupos"].append({"codigo": scod, "nome": snome, "total": float(total or 0)})
+        sub = next((x for x in g["subgrupos"] if x["codigo"] == scod), None)
+        if sub is None:
+            g["subgrupos"].append({"codigo": scod, "nome": snome, "total": float(total or 0)})
+            g["subgrupos"].sort(key=lambda x: x["codigo"] or "")
+        else:            # o mesmo subgrupo veio de título E de movimentação
+            sub["total"] += float(total or 0)
         g["total"] += float(total or 0)
 
     def _ordenar(d):

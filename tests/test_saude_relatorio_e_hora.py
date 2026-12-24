@@ -21,7 +21,7 @@ Daí as duas coisas que estes testes protegem:
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -133,7 +133,7 @@ def test_as_consultas_pesadas_vem_ordenadas_pelo_tempo_total(monkeypatch):
 # ---------------------------------------------------------------------------
 def _panorama_de_mentira() -> dict:
     return {
-        "memoria": {"rss_mb": 569.9, "pico_mb": 840.9, "teto_mb": 2048,
+        "memoria": {"rss_mb": 569.9, "pico_mb": 840.9, "teto_mb": 4096,
                     "pct": 27.8},
         "conexoes": {"ocupadas": 4, "reservadas": 20, "em_uso_no_banco": 21,
                      "teto_do_banco": 103, "sobrando": 16},
@@ -174,7 +174,10 @@ def test_o_relatorio_leva_os_numeros_que_decidem():
     r = saude.relatorio(_panorama_de_mentira())
 
     assert "e870b29" in r and "main" in r             # qual versão está no ar
-    assert "569,9 MB" in r and "2.048 MB" in r        # memória
+    assert "569,9 MB" in r and "4.096 MB" in r        # memória (plano de 4 GB)
+    assert "pico deste processo" in r, (
+        "o pico é só deste processo (VmHWM) e zera a cada reinício — dizer isso "
+        "evita ler um pico alto de processo novo como se fosse do dia inteiro")
     assert "4 de 20" in r or ("4" in r and "20" in r)  # linhas nossas
     assert "103" in r                                 # teto do plano
     assert "61.385" in r and "655 ms" in r            # movimento e média
@@ -307,10 +310,21 @@ def test_a_gravacao_desce_as_horas_para_o_banco(sessao_real):
 
     from app.apps.erp.core.comum import saude
 
-    hoje = date.today()
-    sessao_real.execute(text("DELETE FROM saude_horas WHERE dia = :d"),
-                        {"d": hoje})
-    sessao_real.commit()
+    # ⚠️ NÃO "hoje" (bomba-relógio desarmada em 21/12/2026): das 17h às 18h o
+    # próprio sistema grava a hora 17 de hoje, por OUTRA conexão, a cada
+    # requisição de teste; o DELETE abaixo trava essa linha na transação do
+    # teste e a gravação fica esperando para sempre — a suíte inteira parou
+    # assim, aqui e no GitHub. Um dia de dez anos atrás ninguém mais escreve.
+    hoje = date.today() - timedelta(days=3650)
+    # e a limpeza pela MESMA via da gravação (conexão própria, confirmada):
+    # apagar pela sessão do teste trava a linha que `gravar` vai somar.
+    proprio = sessao_real.get_bind()
+    proprio = getattr(proprio, "engine", proprio)
+
+    def _limpar():
+        with proprio.begin() as c:
+            c.execute(text("DELETE FROM saude_horas WHERE dia = :d"), {"d": hoje})
+    _limpar()
 
     saude._acumulado.clear()
     saude._acumulado_hora.clear()
@@ -341,9 +355,7 @@ def test_a_gravacao_desce_as_horas_para_o_banco(sessao_real):
         "  FROM saude_horas WHERE dia = :d AND hora = 17"), {"d": hoje}).first()
     assert tuple(linha) == (5, 7000, 4000, 11), (
         "soma as chamadas e guarda o MAIOR pico, não o último")
-    sessao_real.execute(text("DELETE FROM saude_horas WHERE dia = :d"),
-                        {"d": hoje})
-    sessao_real.commit()
+    _limpar()
 
 
 @pytest.mark.banco

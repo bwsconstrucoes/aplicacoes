@@ -661,6 +661,92 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 
 ### Conciliação e banco
 
+**Comprovante solto no título e baixa parcial (20/12/2026):**
+
+- Quais títulos foram pagos em parte, e quanto ainda falta de cada um?
+  (título "pago em parte" com parcela em aberto nascida de baixa parcial — a
+  trilha guarda BAIXA_PARCIAL com o pago e o que restou)
+- Quais baixas foram feitas apesar de um aviso (favorecido ou CNPJ diferente
+  do credor)? ⚠️ ainda NÃO: o "conferi os avisos" não fica guardado por aviso;
+  falta registrar quais avisos a pessoa aceitou.
+- Quanto pagamos de juros por atraso este mês, e em quais títulos?
+  ("este mês" = data do pagamento; juros são movimentações JUROS_ATRASO)
+
+**Juros, "Por quê?" e o nome que o banco usa (21/12/2026):**
+
+- Quantas baixas conciliaram com juros, e quanto de juros a conciliação
+  lançou sozinha? (conciliações com método AUTOMATICA_JUROS; os juros são
+  JUROS_ATRASO ligados à mesma linha do banco — ⚠️ juros também nascem pelo
+  comprovante do título; para "quanto pagamos de juros" some os dois)
+- Por que esta SP está baixada e não aparece no banco? (o "Por quê?" da
+  baixa: linha em outra conta, fora da janela, valor com juros, extrato com
+  buraco, baixa em dobro)
+- Quais baixas vieram do OMIE sem os juros que o banco debitou? ⚠️ ainda
+  NÃO como lista: só baixa a baixa, pelo "Por quê?".
+- Que nomes o banco usa para este credor? (aprendido das conciliações À MÃO;
+  as automáticas não ensinam)
+
+**Pendências da sincronia (21/12/2026):**
+
+- O que a sincronia deixou pendente e ninguém resolveu? (`sincronia_pendencias`
+  com `resolvida_em` vazio, por tipo: não entrou / arquivo / aviso)
+- Quais arquivos do Pipefy não vieram, e por quê? (tipo ARQUIVO — o motivo vem
+  no texto: acima de 20 MB, link vencido, recusado)
+- Há quanto tempo esta pendência existe, e quantas rodadas a acusaram?
+  (`primeira_vez`, `vezes`)
+- Quem marcou como resolvido, e quando? (resolvida_como A_MAO, resolvida_por)
+- ⚠️ "resolvida" tem dois sentidos: SOZINHA (a causa sumiu) e A_MAO (alguém
+  olhou e dispensou — a causa pode continuar lá). Perguntando "quantas foram
+  resolvidas", separar as duas.
+- O que o OMIE diz deste movimento que não entrou? (o texto da pendência, depois
+  de "no OMIE:": entrada/saída, categoria, cliente, observação)
+- Quem completou a obra de um lançamento pela lista? (evento
+  CENTRO_DE_CUSTO_DEFINIDO / a tradução, com quem e quando)
+- ⚠️ ainda NÃO: pendência anterior a 21/12/2026 — a lista começa vazia na
+  publicação; o passado só está no resumo de cada rodada.
+
+**Gestão em cima do extrato e Beevale (21/12/2026):**
+
+- Quais contas estão com buraco no extrato este ano? (mês sem nenhuma linha
+  ENTRE dois meses com linhas — panorama › faixa dos meses)
+- Há quanto tempo não chega extrato da conta X? (último lançamento × hoje)
+- Quanto falta conciliar, e há quanto tempo? (⚠️ "falta conciliar" = linhas
+  SEM TÍTULO + EM PARTE; o valor é o que falta explicar, com sinal; idade
+  pela data do BANCO, não da importação)
+- Quais são os maiores lançamentos sem conferência? (top 10 por valor que
+  falta explicar, todas as contas e anos)
+- O que está anotado como pendência? (observação na linha — migração 156)
+- Qual é o saldo da conta X e quanto dele está conciliado? (⚠️ depende do
+  saldo inicial: sem ele, o "saldo" é só a soma do extrato)
+- Quem conciliou mais este ano? (⚠️ conta LINHAS ligadas por pessoa; o
+  automático aparece como "o sistema")
+- Quanto pagamos de taxa à Beevale? (TARIFA com descrição "Taxa da Beevale")
+- ⚠️ ainda NÃO: "quanto entrou/saiu por categoria no extrato" — a linha do
+  banco não tem categoria própria; vem do título ou da movimentação ligada.
+
+**Complemento pelo Pipefy (21/12/2026):**
+
+- O que o Pipefy completou neste título, e quando? (trilha do título:
+  COMPLETADO_PELO_PIPEFY; tabela `pipefy_complemento`)
+- Quantos títulos ainda não foram lidos no Pipefy? (ref_pipefy preenchido e
+  sem linha em `pipefy_complemento`)
+- Quais baixas continuam sem comprovante mesmo depois do Pipefy? (pagamento
+  sem comprovante e título já lido 10 vezes)
+- Quanto de juros veio do Pipefy? ⚠️ "juros" aqui = JUROS_ATRASO lançados
+  pelo complemento (evento com "juros"); some com os da conciliação e do
+  comprovante para o total.
+
+**Devoluções e o extrato de cada arquivo (20/12/2026):**
+
+- Quais devoluções de Pix entraram e ainda não foram ligadas a pagamento
+  nenhum? (linhas de entrada "Sem título" classificadas como devolução)
+- Esta devolução é de qual pagamento? (mesmo CPF/CNPJ no histórico da saída e
+  da volta, mesmo valor, até 120 dias antes — é SUGESTÃO, não certeza)
+- Quanto voltou de pagamentos este ano, e de quais títulos? (conta 9.1.04 —
+  fora da DRE)
+- Do extrato de dezembro, quantas linhas ainda falta olhar? ⚠️ "do extrato
+  de dezembro" = linhas DAQUELE arquivo, não da conta inteira.
+
 - Quantos títulos ainda não estão conciliados? Quanto somam?
 - Quais lançamentos do extrato não têm título correspondente?
 - Qual o saldo de cada conta bancária?
@@ -701,6 +787,12 @@ Conciliação › "Banco × ERP, lado a lado"):
 - Esse Pix pagou quais títulos? Quanto foi de juros em cada um?
   📌 Juros de pagamento agrupado são rateados pelo valor de cada título e
   lançados como JUROS_ATRASO ligados à linha do extrato.
+- Quanto entrou "não contabilizado" e ainda não saiu?
+  📌 É o saldo da conta 9.1.02 "Entradas e saídas não contabilizadas" (até
+  20/12/2026 o tipo se chamava "Recebimento indevido"). Fica fora da DRE e não
+  tem obra.
+- A DRE inclui tarifa, rendimento e juros? Sim, desde 20/12/2026 (antes só
+  somava título e esses ficavam de fora).
 - ❌ **Ainda não responde:** "quanto pagamos de juros por atraso, por credor"
   só soma direito o que entrou pelo ERP; o que veio do OMIE não traz juros
   separados.
@@ -2452,6 +2544,14 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
   não bate com nenhuma obra do ERP não gera cópia, e o sistema ainda NÃO lista
   quais SPs ficaram sem cópia por isso. Falta: anotar a SP sem obra reconhecida.
 
+### Ponte do WhatsApp: mensagens guardadas e grupos ligados (22/12/2026)
+- Quantas mensagens estão guardadas do número X? Desde quando? (Números do WhatsApp; guarda 90 dias)
+- O que fulano escreveu no grupo Y na semana passada? (Ver o número › conversa; só os últimos 90
+  dias, e nada de antes de um "zerar")
+- A que destino está ligado o grupo Y (Baixa, Robô Bradesco, robô por pasta, endereço)? Qual foi o
+  último envio e o resultado? (Números do WhatsApp › grupos)
+- ⚠️ NÃO dá para responder: o que foi conversado há mais de 90 dias, ou antes do último "zerar".
+
 ### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
 - "Quem já pegou o contracheque do 13º?" — os robôs não registram as
   entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a
@@ -4039,6 +4139,20 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   (endereço errado, caixa cheia) não é lido. Falta ler as devoluções na caixa.
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
+
+## O quadro das solicitações (24/12/2026)
+
+- Quantos pedidos de desligamento estão parados esperando a contabilidade?
+  (aba Desligamento, coluna "Esperando a contabilidade")
+- O que está com a obra agora — assinatura de aviso, termo, documento?
+- Quantos pedidos de admissão ninguém atendeu ainda? ⚠️ "atendeu" = saiu de
+  ABERTA/EM_ANALISE; o que está em andamento já foi atendido.
+- Em qual assunto o DP tem mais coisa acumulada? (o número de cada aba)
+- O que fechou nos últimos 15 dias? ⚠️ o Quadro só mostra 15 dias de
+  concluídas; para mais, a Lista com "Atendidas".
+- Pergunta que o sistema **ainda não responde**: "quanto tempo o pedido ficou
+  em cada coluna". A coluna é calculada na hora, não gravada — falta guardar o
+  dia em que cada passo virou AGUARDANDO.
 
 ## O abandono de emprego (17/12/2026)
 

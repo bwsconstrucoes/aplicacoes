@@ -6,6 +6,12 @@ Substitui o cenário **`FIN - Solicitações Financeiro - SPs - Processar SP`**
 > ⚠️ **Escopo**: Este módulo processa **apenas SPs de 1× parcela**.
 > SPs parceladas continuam sendo processadas pelo cenário "Processar SPs Parceladas".
 
+> ⚑ **Teto de tempo (21/12/2026).** A rota inteira roda debaixo de
+> `PROCESSARNOVASP_PRAZO_TOTAL_S` (180 s), a mesma SP não é aceita duas vezes ao
+> mesmo tempo (409), e SPs que chegam juntas leem cada aba auxiliar **uma** vez
+> em vez de uma por SP (`PROCESSARNOVASP_ESPERA_CARGA_S`, 20 s). Motivo, números
+> e o que ficou de fora: `HISTORICO.md`.
+
 ---
 
 ## 📂 Estrutura

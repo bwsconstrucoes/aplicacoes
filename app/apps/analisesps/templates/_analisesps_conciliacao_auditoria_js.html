@@ -1,0 +1,81 @@
+<script>
+// ---------------------------------------------------------------------------
+// AUDITORIA DE CONCILIAÇÃO (22/12/2026) — os gestos das três telas. Tudo o que
+// demora vai para a fila do servidor; aqui só se pede e se acompanha.
+// ---------------------------------------------------------------------------
+(function () {
+  const URLS = {
+    pedir: "{{ url_for('analisesps.conciliacao_auditoria_pedir') }}",
+    tarefas: "{{ url_for('analisesps.conciliacao_auditoria_tarefas') }}",
+    configurar: "{{ url_for('analisesps.conciliacao_auditoria_configurar') }}",
+    ancora: "{{ url_for('analisesps.conciliacao_auditoria_ancora') }}",
+    indisponivel: "{{ url_for('analisesps.conciliacao_auditoria_indisponivel') }}",
+    arquivo: "{{ url_for('analisesps.conciliacao_auditoria_arquivo') }}",
+    decidir: "{{ url_for('analisesps.conciliacao_auditoria_decidir') }}",
+  };
+  window.audPost = async function (url, corpo) {
+    const r = await fetch(URLS[url] || url, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(corpo)});
+    let d = {};
+    try { d = await r.json(); } catch (e) { d = {ok: false, erro: "Resposta inesperada do servidor."}; }
+    if (!d.ok) alert(d.erro || "Não deu certo.");
+    return d;
+  };
+
+  const NOMES = {pasta: "Reler a pasta (OFX novos)", omie: "Reler o OMIE",
+                 analise: "Reanalisar (sem chamar o OMIE)"};
+  document.querySelectorAll("[data-pedir]").forEach(b => b.addEventListener("click", async () => {
+    const tipo = b.dataset.pedir, conta = b.dataset.conta;
+    const corpo = {tipo: tipo, conta_id: conta};
+    if (tipo === "omie") {
+      const de = b.dataset.de || (document.querySelector("#aud-omie-de") || {}).value || "";
+      const ate = b.dataset.ate || (document.querySelector("#aud-omie-ate") || {}).value || "";
+      if (de) corpo.de = de;
+      if (ate) corpo.ate = ate;
+      const quanto = de || ate ? `de ${de || "o início"} a ${ate || "hoje"}` : "o período inteiro da auditoria";
+      if (!confirm(`Reler o OMIE (${quanto})?\n\nUma chamada por bloco de até seis meses, `
+                   + `uma de cada vez. A leitura anterior fica guardada para comparar.`)) return;
+    } else if (!confirm(NOMES[tipo] + (conta === "todas" ? " — todas as contas?" : "?"))) {
+      return;
+    }
+    b.disabled = true;
+    const d = await audPost("pedir", corpo);
+    b.disabled = false;
+    if (d.ok) { acompanhar(); }
+  }));
+
+  document.querySelectorAll("[data-salvar-conta]").forEach(b => b.addEventListener("click", async () => {
+    const linha = document.querySelector(`[data-conta-cfg="${b.dataset.salvarConta}"]`);
+    const v = n => linha.querySelector(`[name="${n}"]`);
+    const d = await audPost("configurar", {conta_id: b.dataset.salvarConta,
+      pasta: v("pasta").value, auditar_desde: v("auditar_desde").value,
+      incluir_aplicacoes: v("incluir_aplicacoes").checked ? "1" : "0",
+      ativa: v("ativa").checked ? "1" : "0"});
+    if (d.ok) { b.textContent = "Salvo ✓"; setTimeout(() => location.reload(), 600); }
+  }));
+
+  // A fila: enquanto houver algo rodando, a tela pergunta de 5 em 5 segundos.
+  const corpoFila = document.querySelector("#aud-fila-corpo");
+  async function acompanhar() {
+    const conta = (document.querySelector("#aud-fila") || {dataset: {}}).dataset.conta || "";
+    try {
+      const r = await fetch(URLS.tarefas + (conta ? `?conta_id=${conta}` : ""));
+      const d = await r.json();
+      const alvo = document.querySelector("#aud-fila-corpo") || corpoFila;
+      if (alvo && d.tarefas) {
+        alvo.innerHTML = d.tarefas.map(t => `<tr><td>${t.tipo}</td><td>${t.conta}</td>`
+          + `<td><b>${t.situacao}</b></td><td>${(t.progresso || "")}`
+          + (t.erro ? ` — <span style="color:var(--vermelho)">${t.erro}</span>` : "")
+          + `</td></tr>`).join("");
+      }
+      const hora = document.querySelector("#aud-fila-hora");
+      if (hora) hora.textContent = "atualizado às " + new Date().toLocaleTimeString("pt-BR");
+      const ativo = (d.tarefas || []).some(t => t.situacao === "rodando" || t.situacao === "na_fila");
+      if (ativo) setTimeout(acompanhar, 5000);
+      else if (window.__audEstavaAtivo) location.reload();
+      window.__audEstavaAtivo = ativo;
+    } catch (e) { setTimeout(acompanhar, 15000); }
+  }
+  if (document.querySelector("#aud-fila")) acompanhar();
+})();
+</script>

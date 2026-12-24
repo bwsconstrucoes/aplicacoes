@@ -12,7 +12,8 @@ from base64 import b64decode
 import gspread
 from google.oauth2.service_account import Credentials
 
-from .utils import as_string, formatar_moeda_br, to_number_br, number_to_br, round2, value_or_empty
+from .utils import (as_string, formatar_moeda_br, to_number_br, number_to_br,
+                    round2, value_or_empty, prazo_do_google)
 from .boleto import secao_validacao_boleto_dda
 from .pipefy import secao_pipefy
 from .parametros_omie import secao_parametros_omie
@@ -30,6 +31,13 @@ CONFIG = {
     'SPREADSHEET_ID': '1lrP1HOvwqyXiVdP2kuTgG7sJjl2QXl0WT4lwkd392DA',
     'SECRET':         os.getenv('ATUALIZASPBOTAO_SECRET', ''),
 }
+
+# Teto do botão INTEIRO (21/12/2026). O prazo de 60 s da planilha de cálculo
+# protege SÓ aquela etapa; o boleto/DDA e a SPsBD também falam com o Google e
+# também insistem seis vezes dormindo. Esta é a rede embaixo de tudo: nenhum
+# clique pode segurar uma LINHA DE ATENDIMENTO da web por 19 minutos, que foi o
+# que aconteceu naquele dia. Generoso de propósito — só morde na catástrofe.
+PRAZO_TOTAL_S = float(os.getenv("ATUALIZASP_PRAZO_TOTAL_S", "180"))
 
 
 def _get_gc():
@@ -65,7 +73,8 @@ def executar(payload: dict) -> dict:
 
     logger.info(f"[atualizaspbotao] SP {sp_id}: começou")
     try:
-        return _executar(payload, _medir)
+        with prazo_do_google(PRAZO_TOTAL_S):
+            return _executar(payload, _medir)
     finally:
         partes = ', '.join(f'{k} {v:.1f}s'.replace('.', ',') for k, v in tempos.items())
         total = f'{time.monotonic() - inicio:.1f}'.replace('.', ',')

@@ -180,10 +180,25 @@ def test_extrato_descobre_a_conta_concilia_e_lanca_tarifas(c):
     assert [x["valor"] for x in r["entradas"]] == [5000.0]
     movs = s.query(Movimentacao).all()
     assert len(movs) == 2 and all(m.obra_id == c["o1"].id for m in movs)
+    # 20/12/2026: os números da tabela são DO ARQUIVO e fecham a conta
+    assert r["do_arquivo"] == {"linhas": 5, "conciliados": 1, "tarifas": 2, "para_olhar": 2}
+    assert r["de_outros_meses"] == 0
 
     de_novo = baixa_automatica.processar_extrato(s, ofx, c["eu"])
     assert de_novo["novas"] == 0 and de_novo["tarifas"]["lancados"] == []
     assert s.query(Movimentacao).count() == 2
+    assert de_novo["do_arquivo"]["linhas"] == 5 and de_novo["de_outros_meses"] == 0
+
+    # A SP do FULANO só é baixada depois: o extrato SEGUINTE concilia a linha
+    # antiga, e isso aparece à parte — não infla os números do arquivo novo.
+    t2, p2 = c["titulo"]("B142", "999")
+    svc_pag.registrar_pagamento(s, parcela_id=p2.id, conta_bancaria_id=c["brad"].id,
+                                data_pagamento=hoje(), usuario=c["eu"])
+    outro = baixa_automatica.processar_extrato(
+        s, _ofx(("-7.00", "TARIFA BANCARIA TRANSF PGTO PIX", "")).replace(
+            b"<FITID>0<", b"<FITID>99<"), c["eu"])
+    assert outro["do_arquivo"] == {"linhas": 1, "conciliados": 0, "tarifas": 1, "para_olhar": 0}
+    assert outro["de_outros_meses"] == 1
 
 
 def test_conta_com_varias_obras_pede_o_centro_de_custo(c):
@@ -211,7 +226,9 @@ def test_rotas(c, app_real):
     s = c["s"]
     t, p = c["titulo"]("B151", "100", ref="8880001")
     cli = como(app_real, c["eu"].id)
-    assert cli.get("/erp/baixas").status_code == 200
+    # a tela antiga virou parte da Conciliação (20/12/2026); o endereço leva para lá
+    assert cli.get("/erp/baixas").headers["Location"].endswith("/erp/conciliacao")
+    assert "comprovantes" in cli.get("/erp/conciliacao").get_data(as_text=True)
     assert cli.get("/erp/api/baixas/comprovantes").get_json()["pendentes"] == []
     r = cli.post("/erp/api/baixas/comprovantes", data={
         "arquivos": (io.BytesIO(_pdf(_texto("100,00", "8880001"))), "c.pdf")},
@@ -269,3 +286,112 @@ def test_confirmar_na_tela_lanca_a_diferenca_como_juros_e_recusa_diferenca_absur
                                       usuario=c["eu"])
     assert b["valor"] == 500.0 and b["juros"] == 12.0 and "Juros" in b["aviso_juros"]
     assert s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one().valor == Decimal("12.00")
+
+
+def test_conciliacao_a_mao_ensina_o_nome_do_banco(c):
+    """21/12/2026 (o banco lançou 3 dias depois da baixa: nome estranho e data
+    longe somam dúvida). Conciliado à mão 'OUTRO NOME DO BANCO' com a SP da CASA DO
+    CONSTRUTOR, a próxima linha com esse nome concilia sozinha."""
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("A900", "321.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    e1 = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=3), valor=Decimal("-321.00"),
+                 historico="PIX_DEB LOJAO DO BAIRRO", nome_contraparte="DEB LOJAO DO BAIRRO",
+                 hash_linha="apr-1")
+    s.add(e1)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["conciliados"] == 0, "nome desconhecido: vai para a pessoa"
+    C.conciliar_manual(s, pg.id, e1.id, c["eu"])
+    assert C.apelidos_aprendidos(s, [_t.fornecedor_id]) == {_t.fornecedor_id: {"LOJAO DO BAIRRO"}}
+
+    _t2, p2 = c["titulo"]("A901", "654.00")
+    svc_pag.registrar_pagamento(s, parcela_id=p2.id, conta_bancaria_id=c["brad"].id,
+                                data_pagamento=hoje(), usuario=c["eu"])
+    s.add(Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=3), valor=Decimal("-654.00"),
+                  historico="PIX_DEB LOJAO DO BAIRRO", nome_contraparte="DEB 123 LOJAO DO BAIRRO",
+                  hash_linha="apr-2"))
+    s.flush()
+    r2 = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r2["conciliados"] == 1 and not r2["ambiguos"]
+
+
+def test_linha_maior_que_a_baixa_concilia_com_juros_e_por_que_explica(c):
+    """21/12/2026 (dono): 'não conciliou por conta de diferença nos juros'. O
+    banco tirou a parcela + juros; a baixa ficou com o valor do título."""
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.core.pagamentos.conciliacao_comparativo import por_que_sem_par
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("J100", "1000.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    ex = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje() + timedelta(days=1),
+                 valor=Decimal("-1023.40"), historico="PIX_DEB 11222333000181 CASA DO CONSTRUTOR",
+                 nome_contraparte="DEB 11222333000181 CASA DO CONSTRUTOR", hash_linha="jur-1")
+    s.add(ex)
+    s.flush()
+
+    pq = por_que_sem_par(s, pg.id)
+    assert any("juros" in a for a in pq["achados"]), pq["achados"]
+    assert pq["linhas"][0]["extrato_id"] == ex.id and pq["linhas"][0]["motivo"] == "VALOR_PERTO"
+
+    # sem comprovante lido, a diferença não se presume juros (21/12/2026: sem
+    # régua de porcentagem — "os comprovantes têm a informação de juros")
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 0
+    from sqlalchemy import text
+    s.execute(text("""INSERT INTO comprovantes_lidos (hash_conteudo, situacao, pagamento_id, valor,
+                      data_pagamento) VALUES ('h-jur-1', 'BAIXADO', :p, 1023.40, :d)"""),
+              {"p": pg.id, "d": hoje()})
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 1
+    mov = s.query(Movimentacao).filter_by(tipo="JUROS_ATRASO").one()
+    assert mov.valor == Decimal("23.40") and mov.extrato_saida_id == ex.id
+    assert mov.obra_id == c["o1"].id
+    assert C.falta_na_linha(s, ex) == 0, "a linha fecha: baixa + juros"
+
+
+def test_juros_sem_comprovante_fica_para_a_pessoa_e_a_tela_lanca(c):
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("J200", "1000.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    ex = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje(), valor=Decimal("-1150.00"),
+                 historico="PIX_DEB CASA DO CONSTRUTOR", nome_contraparte="CASA DO CONSTRUTOR",
+                 hash_linha="jur-2")
+    s.add(ex)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 0, "sem comprovante dizendo o total, não se presume juros"
+    rel = C.conciliar_manual_com_juros(s, pg.id, ex.id, c["eu"])
+    assert rel["juros"] == 150.0 and C.falta_na_linha(s, ex) == 0
+    with pytest.raises(Exception):
+        C.conciliar_manual_com_juros(s, pg.id, ex.id, c["eu"])
+
+
+def test_comprovante_lido_vale_mais_que_porcentagem_juros_de_30_por_cento_conciliam(c):
+    """21/12/2026 — o dono: 'os comprovantes têm a informação de juros e
+    acréscimos, portanto não precisa dessa régua de 10%'."""
+    from sqlalchemy import text
+    from app.apps.erp.core.pagamentos import conciliacao as C
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = c["s"]
+    _t, p = c["titulo"]("J300", "1000.00")
+    pg = svc_pag.registrar_pagamento(s, parcela_id=p.id, conta_bancaria_id=c["brad"].id,
+                                     data_pagamento=hoje(), usuario=c["eu"])
+    s.execute(text("""INSERT INTO comprovantes_lidos (hash_conteudo, situacao, pagamento_id, valor,
+                      data_pagamento) VALUES ('h-jur-3', 'BAIXADO', :p, 1300.00, :d)"""),
+              {"p": pg.id, "d": hoje()})
+    ex = Extrato(conta_bancaria_id=c["brad"].id, data_lancamento=hoje(), valor=Decimal("-1300.00"),
+                 historico="PIX_DEB 11222333000181 CASA DO CONSTRUTOR",
+                 nome_contraparte="CASA DO CONSTRUTOR", hash_linha="jur-3")
+    s.add(ex)
+    s.flush()
+    r = C.conciliar_automatico(s, conta_bancaria_id=c["brad"].id, usuario=c["eu"])
+    assert r["com_juros"] == 1 and C.falta_na_linha(s, ex) == 0

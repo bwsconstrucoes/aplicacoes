@@ -244,6 +244,9 @@
   {# BANCO × OMIE (18/12/2026): o extrato do OMIE ao lado deste, casado sozinho. #}
   <a class="btn secundario" style="float:right; margin-right:8px"
      href="{{ url_for('analisesps.conciliacao_comparar', conta_id=conta.id if conta else None) }}">Comparar com o OMIE</a>
+  {# AUDITORIA (22/12/2026): o histórico inteiro, banco × OMIE, mês a mês. #}
+  <a class="btn secundario" style="float:right; margin-right:8px"
+     href="{{ url_for('analisesps.conciliacao_auditoria') }}">Auditoria</a>
 </h2>
 
 {# O gesto de soltar o arquivo mora na barra lateral; a RESPOSTA aparece aqui,

@@ -628,6 +628,12 @@ a.kpi { display: block; }
 .selo.agendar   { background: #F5E8FF; color: var(--sl-roxo); }
 .selo.agendado  { background: #E7F3E1; color: var(--sl-verde); }
 .selo.falha     { background: #FFF0DB; color: #A35F00; }
+/* Conciliado (24/12/2026): a SP tem a saída no extrato do banco. Só o
+   tique, no verde claro das linhas conciliadas da tela da Conciliação, e
+   pequeno o bastante para não mudar a altura da linha — pedido do dono. */
+.selo.conciliado { background: #E4F2E8; color: var(--verde); margin-left: 4px;
+                   font-size: 10px; line-height: 14px; padding: 0 5px;
+                   vertical-align: middle; cursor: help; }
 .selo.verificar { background: #EDEFF3; color: var(--cinza); }
 .selo.risco     { background: #FFE7E7; color: var(--sl-risco); }
 .selo.incompleto{ background: #FFF0DB; color: #A35F00; }

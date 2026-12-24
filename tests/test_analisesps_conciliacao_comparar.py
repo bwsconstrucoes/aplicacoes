@@ -351,3 +351,87 @@ def test_buscar_no_OMIE_pede_o_periodo_certo_e_recusa_o_que_nao_da():
         cc.buscar_no_omie(None, DE, ATE, cliente=Falso())
     with pytest.raises(cc.ErroDoExtrato, match="seis meses"):
         cc.buscar_no_omie("555", DE, DE + dt.timedelta(days=400), cliente=Falso())
+
+
+# ---------------------------------------------------------------------------
+# Juros, multa e desconto da baixa (20/12/2026). O dono: *"você precisa somar,
+# senão nunca vai bater."* O OMIE traz o título pelo valor original; o banco
+# debita o pago.
+# ---------------------------------------------------------------------------
+def baixa(data, titulo, juros="0", multa="0", desconto="0", pago=None):
+    total = D(titulo) + D(juros) + D(multa) - D(desconto)
+    return {"codigo": 1, "data": data, "titulo": D(titulo),
+            "pago": D(pago) if pago else total, "juros": D(juros),
+            "multa": D(multa), "desconto": D(desconto)}
+
+
+def test_JUROS_E_MULTA_sao_somados_e_o_boleto_atrasado_casa_igual():
+    seg = _segunda()
+    omie = [o(seg, "-1000.00", "FORNECEDOR ATRASADO")]
+    resumo = cc.somar_acrescimos(omie, [baixa(seg, "1000.00", juros="10.40",
+                                              multa="20.00")])
+    assert resumo == {"linhas": 1, "total": D("30.40")}
+    assert omie[0]["valor"] == D("-1030.40")
+    assert omie[0]["valor_titulo"] == D("-1000.00")
+    assert omie[0]["detalhe_acrescimo"] == "título 1000,00 + juros 10,40 + multa 20,00"
+    r = cc.casar([b(1, seg, "-1030.40")], omie)
+    assert [g["tipo"] for g in r["grupos"]] == ["igual"]
+
+
+def test_DESCONTO_e_tirado():
+    seg = _segunda()
+    omie = [o(seg, "-500.00")]
+    cc.somar_acrescimos(omie, [baixa(seg, "500.00", desconto="25.00")])
+    assert omie[0]["valor"] == D("-475.00")
+    assert "− desconto 25,00" in omie[0]["detalhe_acrescimo"]
+
+
+def test_RECEBIMENTO_com_juros_tambem_soma_e_fica_positivo():
+    seg = _segunda()
+    omie = [o(seg, "800.00")]
+    cc.somar_acrescimos(omie, [baixa(seg, "800.00", juros="8.00")])
+    assert omie[0]["valor"] == D("808.00")
+
+
+def test_NAO_SOMA_DUAS_VEZES_quando_o_OMIE_ja_trouxe_o_valor_pago():
+    """Se a linha já vem com o valor pago, ela não bate com o valor do título —
+    e fica como veio."""
+    seg = _segunda()
+    omie = [o(seg, "-1030.40")]
+    resumo = cc.somar_acrescimos(omie, [baixa(seg, "1000.00", juros="30.40")])
+    assert resumo["linhas"] == 0 and omie[0]["valor"] == D("-1030.40")
+
+
+def test_so_mexe_na_linha_do_MESMO_DIA_e_uma_baixa_numa_linha_so():
+    seg = _segunda()
+    ter = seg + dt.timedelta(days=1)
+    omie = [o(ter, "-200.00"), o(seg, "-200.00"), o(seg, "-200.00")]
+    resumo = cc.somar_acrescimos(omie, [baixa(seg, "200.00", juros="2.00")])
+    assert resumo["linhas"] == 1
+    assert [l["valor"] for l in omie] == [D("-200.00"), D("-202.00"), D("-200.00")]
+
+
+def test_as_baixas_sao_lidas_da_copia_do_painel_pelo_dia_e_pela_conta():
+    pedidos = []
+
+    def falso(sql, params):
+        pedidos.append((sql, params))
+        return [(77, "03/03/2026", 1000.0, 1030.4, 10.4, 20.0, 0.0)]
+    lidas = cc.acrescimos_das_baixas("4242", dt.date(2026, 3, 2),
+                                     dt.date(2026, 3, 4), consultar=falso)
+    sql, params = pedidos[0]
+    assert "painel.movimentos" in sql and "cliquidado = 'S'" in sql
+    assert params == (4242, "02/03/2026", "03/03/2026", "04/03/2026")
+    assert lidas[0]["data"] == dt.date(2026, 3, 3)
+    assert lidas[0]["titulo"] == D("1000.00") and lidas[0]["juros"] == D("10.40")
+    assert cc.acrescimos_das_baixas(None, DE, ATE, consultar=falso) == []
+
+
+def test_baixa_com_o_TOTAL_digitado_e_sem_juros_preenchido_tambem_soma():
+    """Quem baixou no OMIE pode ter digitado o total pago sem separar os juros:
+    a diferença entre o pago e o título é o acréscimo."""
+    seg = _segunda()
+    omie = [o(seg, "-300.00")]
+    cc.somar_acrescimos(omie, [baixa(seg, "300.00", pago="309.90")])
+    assert omie[0]["valor"] == D("-309.90")
+    assert omie[0]["detalhe_acrescimo"] == "título 300,00 + diferença paga 9,90"

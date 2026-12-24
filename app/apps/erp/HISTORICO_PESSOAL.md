@@ -568,6 +568,44 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 24/12/2026 — O QUADRO DAS SOLICITAÇÕES: abas por assunto, colunas pelo andamento
+
+**O pedido.** A pessoa que opera o DP vinha do Pipefy e não se achou na lista.
+Ele propôs "fases por assunto, como no Pipe" e decidiu: *"tem que manter as duas
+telas (…) É igual a parte de cadastro dos colaboradores (…) Férias é pouco
+usado (…) pode colocar em diversas também."*
+
+**O que entrou.** Em Pessoal › Solicitações, os botões **Lista | Quadro** (como
+em Colaboradores; a escolha fica guardada no navegador, e o Quadro é o padrão).
+No Quadro:
+
+- **Abas por assunto** (Tudo, Admissão, Desligamento, Afastamento, Mudanças no
+  contrato e no cadastro, Benefícios e descontos, Diversas e férias), cada uma
+  com o número de pedidos em aberto. A divisão mora num lugar só:
+  `pessoal_solicitacoes.ASSUNTOS`. Tipo novo que não entrar lá cai em Diversas,
+  e um teste cobra que todo tipo tenha aba.
+- **Colunas pelo andamento** (`dp_alertas.COLUNAS_DO_QUADRO`): A atender · Com o
+  DP · Esperando a obra · Esperando a contabilidade · Concluídas (15 dias).
+  A coluna é **lida do próximo passo do processo**, e não arrastada: o passo
+  AGUARDANDO de quem é "contabilidade" (ou com e-mail ENVIADO/COBRADO) põe o
+  pedido em Contabilidade; o de quem é "obra", em Obra; o resto fica com o DP.
+  Passo opcional (o ASO) não segura a coluna.
+- O cartão mostra pessoa, número, tipo, obra, há quantos dias está aberto, o
+  próximo passo e até dois alertas. Clicar abre o mesmo pedido da lista.
+
+**Decisões.** Sem arrastar, porque arrastar deixaria dizer "a contabilidade
+devolveu" sem ela ter devolvido. O filtro de Situação fica apagado no Quadro (as
+colunas já são a situação); os demais filtros valem nos dois modos.
+
+**Custo.** O Quadro abre com a MESMA consulta da lista de abertas — nada a
+mais. As concluídas só vêm quando alguém aperta "Mostrar as concluídas" na
+coluna (pedido dele: *"podem não serem carregados de imediato, só se precisar
+exibir"*); trocar de modo volta a esconder.
+
+**Arquivos compartilhados:** nenhum. Mexeu em `pessoal_solicitacoes.py`,
+`dp_alertas.py`, `erp_dp_solicitacoes.html` e no teste novo
+`tests/test_quadro_das_solicitacoes.py`.
+
 ### 17/12/2026 (6) — O abandono de emprego dentro da SDP de desligamento
 
 **O pedido.** Ele: *"nós fizemos aqui um procedimento atual de desligamento de

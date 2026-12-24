@@ -103,6 +103,10 @@
 
 {% block conteudo %}
 <style>
+  .soltar-ct { border: 2px dashed var(--borda); border-radius: 10px; padding: 14px 10px;
+               text-align: center; cursor: pointer; background: #FAFBFD; line-height: 1.5; }
+  .soltar-ct small { display: block; color: var(--texto-2, #667); }
+  .soltar-ct.sobre { border-color: var(--azul); background: #EEF3FB; }
   /* A barra de ações fica no alto, parada, como no Análise: o total da seleção
      grande no meio, e quanto sai de cada conta logo abaixo. */
   .barra-sol { position: sticky; top: 0; z-index: 5; background: var(--branco);
@@ -602,6 +606,8 @@ function montarFicha(t){
         ${t.pedido ? `<span class="kpi-rotulo">compra ${elo("pedido", t.pedido.id, t.pedido.numero)}</span>` : ""}
         <span style="flex:1"></span>
         ${botaoDeLink(c.numero_sp, c.fornecedor)}
+        ${t.ref_pipefy && t.pode_editar ? `<button class="link-btn" id="btn-pipefy"
+          title="Lê o card ${escapar(t.ref_pipefy)} no Pipefy e completa o que falta aqui: descrição, número da nota, anexos, comprovante e juros. Não apaga nada.">↻ Completar pelo Pipefy</button>` : ""}
         <button class="link-btn" id="btn-fechar-ficha">Fechar ✕</button></div>
       ${t.porque_status ? `<div class="aviso info"><b>${ROTULOS[c.status]||c.status}.</b>
         ${t.porque_status}</div>` : ""}
@@ -685,6 +691,21 @@ function montarFicha(t){
               ? `<a class="btn secundario" href="/erp/anexo/${p.comprovante_id}" data-ver-anexo="${p.comprovante_id}" data-nome="Comprovante de pagamento">ver</a>`
               : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
 
+      {% if pode.pagar %}
+      {# 20/12/2026 — o dono: "tenho um título que não foi detectado via
+         comprovante, daí eu poder abrir esse título, jogar o comprovante nele,
+         o sistema critica (…) e se houver diferença de valor (…)". #}
+      ${t.parcelas.some(p => p.status === "ABERTA" || p.status === "AGENDADA") ? `
+        <h4>Dar baixa com o comprovante</h4>
+        <div class="cartao" style="box-shadow:none; border:1px solid var(--borda)">
+          <div class="soltar-ct" id="ct-zona" tabindex="0"><b>Solte aqui o comprovante deste título</b>
+            <small>PDF ou foto — ou clique para escolher. O sistema lê, confere com o título e só
+            baixa depois que você olhar.</small>
+            <input type="file" id="ct-arq" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden></div>
+          <div id="ct-res"></div>
+        </div>` : ""}
+      {% endif %}
+
       <h4>Rateio por obra</h4><div class="cartao" style="padding:0"><table><thead><tr><th>Obra</th>
         <th class="direita">Valor</th><th class="direita">%</th></tr></thead><tbody>
         ${t.rateios.map(r=>`<tr><td>${elo("obra", r.obra_id, r.obra)}</td><td class="direita dados">${numero(r.valor)}</td>
@@ -738,6 +759,19 @@ function montarFicha(t){
 // Liga os botões da ficha. `raiz` é onde ela foi desenhada: a linha que
 // expandiu, ou a janela no caminho do endereço direto.
 function ligarFicha(id, t, raiz){
+    const bPf = raiz.querySelector("#btn-pipefy");
+    if (bPf) bPf.addEventListener("click", async () => {
+      bPf.disabled = true; bPf.textContent = "lendo o Pipefy…";
+      try {
+        const r = await api(`/erp/api/titulos/${id}/completar-pipefy`, {method: "POST"});
+        const partes = [r.descricoes && "descrição completada", r.notas && "número da nota",
+          r.arquivos && `${r.arquivos} arquivo(s)`, r.comprovantes && "comprovante",
+          r.juros && `juros de ${moeda(+r.juros_valor)}`].filter(Boolean);
+        aviso("mensagem", (partes.length ? `Do Pipefy: ${partes.join(", ")}.` : "O Pipefy não tinha nada que faltasse aqui.")
+          + (r.avisos.length ? " " + r.avisos.join(" ") : ""), r.avisos.length ? "alerta" : "ok");
+        fichaNaJanela(id);
+      } catch(e){ aviso("mensagem", e.message, "erro"); bPf.disabled = false; bPf.textContent = "↻ Completar pelo Pipefy"; }
+    });
     const bFec = raiz.querySelector("#btn-fechar-ficha");
     if (bFec) bFec.addEventListener("click", () => {
       els("dlg").close();
@@ -754,6 +788,9 @@ function ligarFicha(id, t, raiz){
         aviso("mensagem","Anexo guardado.","ok"); recarregarFicha(id);
       } catch(e){ aviso("mensagem", e.message, "erro"); }
     });
+
+    const zCt = raiz.querySelector("#ct-zona");
+    if (zCt) ligarComprovanteDoTitulo(id, raiz);
 
     const bEnc = raiz.querySelector("#btn-encaminhar-detalhe");
     if (bEnc) bEnc.addEventListener("click", () => abrirEncaminhar("titulo", id));
@@ -908,6 +945,81 @@ async function executar(acao){
     limparSelecao(); els("motivo").value = "";
     carregar();
   } catch(e) { aviso("mensagem", e.message, "erro"); }
+}
+
+// ------------------------------------------------ comprovante dentro do título
+function ligarComprovanteDoTitulo(id, raiz){
+  const z = raiz.querySelector("#ct-zona"), inp = raiz.querySelector("#ct-arq"), res = raiz.querySelector("#ct-res");
+  const enviar = async arq => {
+    const f = new FormData(); f.append("arquivo", arq, arq.name || "comprovante.png");
+    res.innerHTML = `<div class="cartao-dica">Lendo o comprovante…</div>`;
+    try { desenharConferencia(id, raiz, await api(`/erp/api/titulos/${id}/comprovante`, {method: "POST", body: f})); }
+    catch(e){ res.innerHTML = `<div class="aviso erro">${escapar(e.message)}</div>`; }
+  };
+  z.addEventListener("click", () => inp.click());
+  inp.addEventListener("change", () => { if (inp.files.length) enviar(inp.files[0]); inp.value = ""; });
+  z.addEventListener("dragover", ev => { ev.preventDefault(); ev.stopPropagation(); z.classList.add("sobre"); });
+  z.addEventListener("dragleave", () => z.classList.remove("sobre"));
+  z.addEventListener("drop", ev => { ev.preventDefault(); ev.stopPropagation(); z.classList.remove("sobre");
+    if (ev.dataTransfer.files.length) enviar(ev.dataTransfer.files[0]); });
+}
+
+function desenharConferencia(id, raiz, d){
+  const res = raiz.querySelector("#ct-res");
+  const cor = {bloqueia: "erro", alerta: "alerta", info: "info", ok: "ok"};
+  const alertas = d.criticas.filter(c => c.nivel === "alerta").length;
+  const l = d.lido;
+  res.innerHTML = `
+    <div class="cartao-dica" style="margin-top:10px"><b>${moeda(l.valor)}</b> · ${l.data ? dataBR(l.data) : "sem data"}
+      · favorecido <b>${escapar(l.favorecido || "—")}</b>${l.documento ? ` (${documento(l.documento)})` : ""}</div>
+    ${d.criticas.map(c => `<div class="aviso ${cor[c.nivel] || "info"}" style="margin:4px 0">${
+      c.nivel === "ok" ? "✔ " : c.nivel === "bloqueia" ? "⛔ " : c.nivel === "alerta" ? "⚠️ " : ""}${escapar(c.msg)}</div>`).join("")}
+    ${d.bloqueado ? "" : `
+    <div class="form-grade" style="margin-top:8px">
+      <div class="campo"><label>Parcela</label><select id="ct-parc">${d.parcelas.map(p =>
+        `<option value="${p.parcela_id}" data-dif="${p.diferenca}" data-valor="${p.valor}">${p.numero} · ${moeda(p.valor)} · vence ${dataBR(p.vencimento)}</option>`).join("")}</select></div>
+      <div class="campo"><label>Conta que pagou</label><select id="ct-conta">${d.contas.map(c =>
+        `<option value="${c.id}" ${c.id === d.conta_id ? "selected" : ""}>${escapar(c.descricao)}</option>`).join("")}</select></div>
+    </div>
+    <div id="ct-dif"></div>
+    ${alertas ? `<label style="display:block; margin:8px 0"><input type="checkbox" id="ct-conferi">
+      Conferi ${alertas > 1 ? `os ${alertas} avisos` : "o aviso"} acima e quero baixar mesmo assim</label>` : ""}
+    <button class="btn" id="ct-baixar" style="margin-top:6px">Dar baixa</button>`}`;
+  if (d.bloqueado) return;
+  const mostrarDif = () => {
+    const dif = +raiz.querySelector("#ct-parc").selectedOptions[0].dataset.dif;
+    const box = raiz.querySelector("#ct-dif");
+    if (Math.abs(dif) <= 0.01) { box.innerHTML = `<div class="aviso ok" style="margin:6px 0">✔ O valor pago é o da parcela.</div>`; return; }
+    const ajustar = `<label style="display:block; margin-top:4px"><input type="radio" name="ct-trat" value="AJUSTAR">
+         Ajustar o valor do título para ${moeda(+raiz.querySelector("#ct-parc").selectedOptions[0].dataset.valor + dif)}
+         <small>(o valor estava errado: o título passa a valer o que foi pago, o rateio por obra acompanha e a mudança fica no histórico)</small></label>`;
+    box.innerHTML = dif > 0
+      ? `<div class="aviso alerta" style="margin:6px 0">Pagou <b>${moeda(dif)}</b> a mais que a parcela.</div>
+         <label style="display:block"><input type="radio" name="ct-trat" value="JUROS" checked> Lançar a diferença como juros/multa por atraso
+         <small>(a parcela é baixada pelo valor dela; os juros entram à parte, na obra do título)</small></label>${ajustar}`
+      : `<div class="aviso alerta" style="margin:6px 0">Pagou <b>${moeda(-dif)}</b> a menos que a parcela.</div>
+         <label style="display:block"><input type="radio" name="ct-trat" value="PARCIAL" checked> Baixa parcial
+         <small>(baixa o que foi pago; os ${moeda(-dif)} continuam em aberto, numa parcela nova com o mesmo vencimento)</small></label>${ajustar}`;
+  };
+  raiz.querySelector("#ct-parc").addEventListener("change", mostrarDif); mostrarDif();
+  raiz.querySelector("#ct-baixar").addEventListener("click", async () => {
+    const cf = raiz.querySelector("#ct-conferi");
+    if (cf && !cf.checked) { aviso("mensagem", "Marque que conferiu os avisos antes de baixar.", "erro"); return; }
+    const trat = raiz.querySelector('[name="ct-trat"]:checked');
+    try {
+      const r = await api(`/erp/api/titulos/${id}/comprovante`, {method: "POST",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+          leitura_id: d.leitura_id, parcela_id: +raiz.querySelector("#ct-parc").value,
+          conta_id: +raiz.querySelector("#ct-conta").value, diferenca: trat ? trat.value : "",
+          conferido: true})});
+      const b = r.baixa;
+      aviso("mensagem", `${escapar(b.numero_sp)} baixado: ${moeda(b.valor)} em ${escapar(b.conta)}, comprovante anexado.` +
+        (b.aviso_juros ? " " + escapar(b.aviso_juros) : "") +
+        (b.resta ? ` Continuam em aberto ${moeda(b.resta)}.` : "") +
+        (b.ajuste ? ` Valor do título ajustado em ${moeda(b.ajuste)}.` : ""), "ok");
+      recarregarFicha(id);
+    } catch(e){ aviso("mensagem", e.message, "erro"); }
+  });
 }
 
 function editarParcelas(id, parcelas){
@@ -1453,10 +1565,25 @@ if (btnLote) btnLote.addEventListener("click", async () => {
 
 // Vindo de outra tela ("ver o título"), o endereço traz ?titulo=N e a ficha
 // abre na janela por cima da lista.
+{% if embutido %}
+{# 20/12/2026 (dono, na conciliação): "clico e ele abre a tela de solicitações
+   (…) eu preciso abrir o modal com o detalhamento do título". Embutida em outra
+   tela, só a ficha abre — a lista de 200 SPs nem é carregada — e fechar a ficha
+   fecha a janela de fora. Mesmo contrato da obra e da solicitação do DP. #}
+{
+  const pedido = new URLSearchParams(location.search).get("titulo");
+  if (pedido) fichaNaJanela(+pedido);
+  els("dlg").addEventListener("close", () => {
+    if (window.parent !== window)
+      window.parent.postMessage({tipo: "bws-titulo", acao: "fechar"}, location.origin);
+  });
+}
+{% else %}
 aplicarPreferencias().then(() => carregar()).then(() => {
   const pedido = new URLSearchParams(location.search).get("titulo");
   if (pedido) fichaNaJanela(+pedido);
 });
+{% endif %}
 
 // Excel e PDF do que está na tela (a página), com os filtros no cabeçalho.
 botoesDeExportar("exportar");

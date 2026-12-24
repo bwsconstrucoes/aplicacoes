@@ -159,7 +159,8 @@
         <td class="id">{% if i.sp_id %}<a href="{{ url_for('analisesps.detalhe', sp_id=i.sp_id) }}"
               data-ficha="{{ url_for('analisesps.detalhe', sp_id=i.sp_id) }}" data-id="{{ i.sp_id }}"
               title="Abre a SP aqui">{{ i.sp_id }}</a>
-            {% if i.status_sp %}<span class="selo {{ i.classe_sp }}" title="Status da SP na planilha">{{ i.status_sp }}</span>{% endif %}
+            {% if i.status_sp %}<span class="selo {{ i.classe_sp }}" title="Status da SP na planilha">{{ i.status_sp }}</span>{% endif %}{% if i.conciliada %}{% set c = i.conciliada %}<span class="selo conciliado" aria-label="Conciliado"
+              title="Conciliado: encontrada no extrato da conta {{ c.conta }} em {{ c.data|data_br }} ({{ c.como }}){{ '' if c.marcada else ' — a linha ainda não foi marcada como conciliada na tela da Conciliação' }}.">✓</span>{% endif %}
             {% if i.omie_sem_planilha %}<br><span class="cartao-dica" style="color:var(--vermelho)">Omie baixado, planilha não</span>{% endif %}
           {% else %}—{% endif %}</td>
         <td>{{ i.valor or '—' }}</td>

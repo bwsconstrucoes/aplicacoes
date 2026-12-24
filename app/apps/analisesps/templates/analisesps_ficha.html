@@ -141,6 +141,7 @@
 {% if pode_operar %}
   <div class="ficha-acoes" data-sp="{{ sp.id }}"
        data-url-alterar="{{ url_for('analisesps.alterar') }}"
+       data-url-agendar-banco="{{ url_for('analisesps.agendar_banco') }}"
        data-url-validar="{{ url_for('analisesps.validar') }}"
        data-url-sem-risco="{{ url_for('analisesps.sem_risco') }}">
     {% if not validado %}
@@ -158,11 +159,19 @@
         SP (obra e conta) antes de agendar; até lá o Agendar fica bloqueado.
       </div>
     {% endif %}
+    {% set motivo_boleto = sp|boleto_invalido %}
+    {% if motivo_boleto %}
+      <div class="aviso atencao" style="width:100%">
+        <b>🔒 Boleto inválido:</b> {{ motivo_boleto }}. Corrija o código de barras no card
+        antes de agendar; até lá o Agendar fica bloqueado.
+      </div>
+    {% endif %}
     {% if pix_atualizar %}
       <div class="aviso atencao" style="width:100%">
-        <b>🔒 Chave Pix a atualizar:</b> a chave desta SP é "Atualizar Chave" —
-        não é uma chave de verdade. Trate a chave no card antes de agendar; até lá
-        o Agendar fica bloqueado.
+        <b>🔒 Chave Pix a atualizar:</b> a informação de pagamento desta SP não
+        tem chave de verdade ("Atualizar Chave", só "Chave Pix:" sem nada depois,
+        ou vazia) ou leva à chave da conta do SomaPay, para a qual não se paga mais.
+        Trate a chave no card antes de agendar; até lá o Agendar fica bloqueado.
       </div>
     {% endif %}
     {# ATENÇÃO ao `data-bloqueado` em vez de `disabled`: botão desabilitado não
@@ -170,17 +179,24 @@
        simplesmente não fazia nada. Assim a trava continua valendo — nada é
        gravado —, mas o clique diz por que não foi, e oferece validar ali. #}
     <div class="ba-grupo">
+      {# AGENDAR BANCO (20/12/2026): direto ao Robô Bradesco v3. As travas são
+         conferidas no servidor, que diz o motivo de cada SP que não pôde ir. #}
+      <button class="btn" type="button" id="ficha-agendar-banco"
+              title="Manda a SP ao robô do banco (v3), que agenda na hora">Agendar Banco</button>
       {% for v in ['Agendar', 'Agendado', 'Desagendar', 'Falha Agendar'] %}
         {% set trava_pix = pix_atualizar and v in ('Agendar', 'Agendado') %}
         {% set trava_obra = sem_obra and v in ('Agendar', 'Agendado') %}
-        <button class="btn secundario{% if not validado or trava_pix or trava_obra %} bloqueado{% endif %}"
+        {% set trava_boleto = motivo_boleto and v in ('Agendar', 'Agendado') %}
+        <button class="btn secundario{% if not validado or trava_pix or trava_obra or trava_boleto %} bloqueado{% endif %}"
                 data-coluna="agendado" data-valor="{{ v }}"
                 {% if not validado %}data-bloqueado="1"
                 title="Bloqueado: a Validação desta SP não está como 'Sim'."
                 {% elif trava_obra %}data-motivo="Não dá para &quot;{{ v }}&quot;: esta SP está sem obra (Atualizar SP). Trate a SP antes de agendar."
                 title="Bloqueado: SP sem obra."
-                {% elif trava_pix %}data-motivo="Não dá para &quot;{{ v }}&quot;: a chave Pix desta SP é &quot;Atualizar Chave&quot;. Trate a chave no card antes de agendar."
-                title="Bloqueado: chave Pix 'Atualizar Chave'."{% endif %}
+                {% elif trava_boleto %}data-motivo="Não dá para &quot;{{ v }}&quot;: o boleto desta SP é inválido ({{ motivo_boleto }}). Corrija o código de barras no card antes de agendar."
+                title="Bloqueado: boleto inválido."
+                {% elif trava_pix %}data-motivo="Não dá para &quot;{{ v }}&quot;: esta SP está sem chave Pix de verdade. Trate a chave no card antes de agendar."
+                title="Bloqueado: sem chave Pix de verdade."{% endif %}
         >{{ v }}</button>
       {% endfor %}
     </div>

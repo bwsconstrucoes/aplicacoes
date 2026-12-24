@@ -16,7 +16,7 @@
     <input id="f-busca" type="search" placeholder="número, pessoa, obra…">
   </div>
 
-  <div class="filtro aberto">
+  <div class="filtro aberto" id="filtro-situacao">
     <button class="filtro-cab" type="button"><span>Situação</span>
       <span class="seta">▾</span></button>
     <div class="filtro-cont">
@@ -89,13 +89,36 @@
 
 <div class="kpis" id="kpis" style="margin-bottom:12px"></div>
 
+{# ⚑ O QUADRO POR ASSUNTO (24/12/2026). Ele: *"A pessoa que está operando lá,
+   ela era acostumada a utilizar o Pipefy e ela não se familiarizou (…) pensei
+   de repente em criar fases, cada fase um assunto diferente."* E: *"tem que
+   manter as duas telas (…) É igual a parte de cadastro dos colaboradores."*
+
+   Abas = o ASSUNTO (`pessoal_solicitacoes.ASSUNTOS`); colunas = com quem está
+   a bola (`dp_alertas.COLUNAS_DO_QUADRO`). A coluna é LIDA, não arrastada: o
+   pedido anda sozinho quando o sistema enxerga o passo cumprido — arrastar
+   permitiria dizer "a contabilidade devolveu" sem ela ter devolvido.
+
+   O quadro abre só com o que está aberto; as concluídas (15 dias) vêm
+   quando alguém aperta o botão da coluna. O filtro de Situação vale só
+   para a Lista. Os outros filtros
+   (busca, tipo, obra, quem pediu) valem para os dois. #}
 <div class="tabela-wrap">
   <div class="tabela-barra">
     <span id="resumo-lista" class="desc"></span>
     <span class="espaco"></span>
+    <div style="display:flex; gap:4px">
+      <button class="btn secundario" id="ver-lista">Lista</button>
+      <button class="btn" id="ver-quadro">Quadro</button>
+    </div>
+    <span class="espaco"></span>
     <span id="exportar" style="display:flex; gap:6px"></span>
   </div>
-  <div class="tabela-rolagem">
+  <div id="area-quadro" class="oculto">
+    <div id="abas-assunto" style="display:flex; gap:6px; flex-wrap:wrap; padding:10px 10px 0"></div>
+    <div id="quadro" style="overflow-x:auto; padding:10px"></div>
+  </div>
+  <div class="tabela-rolagem" id="area-lista">
   <table><thead><tr><th>Nº</th><th>Tipo</th><th>Pessoa</th><th>CPF</th><th>Obra</th>
     <th>Quem pediu</th><th>Quando</th><th>Parada</th><th>Andamento e alertas</th>
     <th>Situação</th></tr></thead>
@@ -118,6 +141,16 @@ const PODE_REVISAR_AGENTE = {{ 'true' if pode.pedir_contabilidade else 'false' }
 let DADOS = {solicitacoes: [], tipos: [], indicadores: {}};
 let ABERTA = null;
 let SO_AGENTE = false;   // o cartão "🤖 Feito pelo agente" filtra a lista
+// 24/12/2026: Lista ou Quadro, e a aba do quadro — preferência de quem olha,
+// guardada no navegador (como no cadastro de colaboradores).
+const _guardado = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
+let MODO = _guardado("erp-modo-solicitacoes") === "lista" ? "lista" : "quadro";
+let ASSUNTO = _guardado("erp-assunto-solicitacoes") || "";
+// ⚑ AS CONCLUÍDAS SÓ VÊM QUANDO PEDIDAS (24/12/2026). Ele: *"eles podem não
+// serem carregados de imediato, só se precisar exibir."* O quadro abre só com
+// o que está aberto (a mesma consulta da lista); o botão da coluna Concluídas
+// é que traz as fechadas.
+let VER_CONCLUIDAS = false;
 // 10/12/2026: os cartões "Críticos" e "Precisam de alguém" filtram a lista.
 let SO_ALERTA = "";      // "" · "critico" · "humano"
 
@@ -243,7 +276,10 @@ async function carregar(){
   const sit = situacaoEscolhida();
   // "Atendidas", "Recusadas" e "Canceladas" vêm da lista inteira e são
   // recortadas aqui — a API só conhece "abertas" e "todas".
-  if (["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit)) q.set("situacao", "ABERTAS");
+  // No quadro, as fechadas só vêm quando alguém pede a coluna Concluídas.
+  if (MODO === "quadro" ? !VER_CONCLUIDAS
+      : ["ABERTAS", "SO_ABERTAS", "EM_ANDAMENTO"].includes(sit))
+    q.set("situacao", "ABERTAS");
   try { DADOS = await api(`/erp/api/dp/solicitacoes?${q}`); }
   catch(e){ aviso("mensagem", e.message, "erro"); return; }
   montarFiltrosLaterais();
@@ -293,9 +329,17 @@ function visiveis(){
   return (DADOS.solicitacoes || []).filter(x => {
     if (b && !`${x.numero} ${x.pessoa||""} ${x.obra||""} ${x.tipo_rotulo}`
               .toLowerCase().includes(b)) return false;
+    if (MODO === "quadro") {
+      // aberto, ou fechado nos últimos 15 dias
+      if (!ABERTAS.includes(x.situacao)) {
+        const fechou = (x.atendido_em || x.criado_em || "").slice(0, 10);
+        if (!fechou || (Date.now() - new Date(fechou).getTime()) / 86400000 > 15) return false;
+      }
+    } else {
     if (sit === "ABERTAS" && !ABERTAS.includes(x.situacao)) return false;
     if (sit === "SO_ABERTAS" && !["ABERTA", "EM_ANALISE"].includes(x.situacao)) return false;
     if (sit && !["ABERTAS", "SO_ABERTAS"].includes(sit) && x.situacao !== sit) return false;
+    }
     if (tipos.size && !tipos.has(x.tipo)) return false;
     if (obra && x.obra !== obra) return false;
     if (quem && x.solicitante !== quem) return false;
@@ -388,6 +432,15 @@ function desenhar(){
     l.length === (DADOS.solicitacoes || []).length
       ? `${l.length} pedido(s)`
       : `${l.length} de ${(DADOS.solicitacoes || []).length} pedido(s)`;
+  els("area-quadro").classList.toggle("oculto", MODO !== "quadro");
+  els("area-lista").classList.toggle("oculto", MODO === "quadro");
+  // No quadro a situação são as próprias colunas: o filtro fica apagado.
+  els("filtro-situacao").style.opacity = MODO === "quadro" ? ".45" : "";
+  els("filtro-situacao").title = MODO === "quadro"
+    ? "No Quadro a situação são as colunas. Este filtro vale para a Lista." : "";
+  els("ver-quadro").className = MODO === "quadro" ? "btn" : "btn secundario";
+  els("ver-lista").className = MODO === "quadro" ? "btn secundario" : "btn";
+  if (MODO === "quadro") { els("vazio").classList.add("oculto"); desenharQuadro(l); return; }
   els("vazio").classList.toggle("oculto", l.length > 0);
   if (!l.length) els("vazio").innerHTML =
     "<b>Nada neste recorte</b>Troque o filtro ao lado, ou use Limpar.";
@@ -414,6 +467,87 @@ function desenhar(){
   </tr>`).join("");
   els("corpo").querySelectorAll("[data-s]").forEach(tr =>
     tr.addEventListener("click", () => abrirPedido(+tr.dataset.s)));
+}
+
+// ===========================================================================
+// O QUADRO (24/12/2026) — abas por assunto, colunas pelo andamento.
+// ===========================================================================
+function trocarModo(novo){
+  MODO = novo;
+  try { localStorage.setItem("erp-modo-solicitacoes", novo); } catch(e){}
+  VER_CONCLUIDAS = false;
+  carregar();
+}
+
+function trocarAssunto(a){
+  ASSUNTO = a;
+  try { localStorage.setItem("erp-assunto-solicitacoes", a); } catch(e){}
+  desenhar();
+}
+
+function cartaoDoPedido(x){
+  const dias = diasAberta(x);
+  const tags = (x.alertas || []).filter(t => t.nivel !== "OK").slice(0, 2).map(t =>
+    `<span class="etiqueta ${t.nivel === "CRITICO" ? "vermelho" : "ambar"}"
+       title="${escapar(t.dica || "")}" style="margin:2px 2px 0 0">${t.humano ? "✋ " : ""}${escapar(t.texto)}</span>`);
+  const a = x.andamento;
+  return `<div class="cartao-kanban" data-s="${x.id}" title="Abrir ${escapar(x.numero)}"
+      style="background:var(--papel); border:1px solid var(--borda); border-radius:8px;
+             padding:8px 10px; margin-bottom:8px; cursor:pointer;
+             ${x.gravidade >= 3 ? "border-left:4px solid var(--vermelho);"
+               : x.gravidade === 2 ? "border-left:4px solid var(--ambar);" : ""}">
+      <div style="display:flex; gap:6px; align-items:baseline">
+        <b style="flex:1">${escapar(x.pessoa || "—")}</b>
+        <small class="dados desc">${escapar(x.numero)}</small></div>
+      <div class="desc" style="font-size:12px; line-height:1.45">
+        ${escapar(x.tipo_rotulo)}${x.resumo ? ` · ${escapar(x.resumo)}` : ""}<br>
+        ${x.obra ? "obra " + escapar(x.obra) + " · " : ""}${
+          x.aberta ? (dias ? `aberto há ${dias} dia(s)` : "aberto hoje")
+                   : escapar(x.situacao_rotulo).toLowerCase()}
+        ${a && !a.pode_encerrar && a.proximo
+          ? `<br>próximo: <b>${escapar(a.proximo)}</b> (${a.cumpridos}/${a.total})` : ""}
+        ${a && a.pode_encerrar ? `<br><b>pronto para encerrar</b>` : ""}</div>
+      ${x.agente_a_revisar ? `<span class="etiqueta azul" style="margin-top:3px">🤖 agente</span>` : ""}
+      ${tags.length ? `<div style="margin-top:3px">${tags.join("")}</div>` : ""}
+    </div>`;
+}
+
+function desenharQuadro(lista){
+  const assuntos = DADOS.assuntos || [];
+  const colunas = DADOS.colunas_do_quadro || [];
+  const pendentes = a => lista.filter(x => x.aberta && (!a || x.assunto === a)).length;
+  if (ASSUNTO && !assuntos.some(a => a.valor === ASSUNTO)) ASSUNTO = "";
+  els("abas-assunto").innerHTML = [{valor: "", rotulo: "Tudo"}].concat(assuntos).map(a => {
+    const n = pendentes(a.valor);
+    return `<button class="${ASSUNTO === a.valor ? "btn" : "btn secundario"}"
+      data-assunto="${a.valor}" title="${a.tipos ? "" : "todos os assuntos"}">${escapar(a.rotulo)}${
+      n ? ` <span class="etiqueta ${ASSUNTO === a.valor ? "" : "ambar"}" style="margin-left:4px">${n}</span>` : ""}</button>`;
+  }).join("");
+  els("abas-assunto").querySelectorAll("[data-assunto]").forEach(b =>
+    b.addEventListener("click", () => trocarAssunto(b.dataset.assunto)));
+  const doAssunto = lista.filter(x => !ASSUNTO || x.assunto === ASSUNTO);
+  els("resumo-lista").textContent = `${doAssunto.filter(x => x.aberta).length} pedido(s) em aberto`;
+  els("quadro").innerHTML = `<div style="display:flex; gap:10px; align-items:flex-start;
+      min-width:max-content">` + colunas.map(c => {
+    const dela = doAssunto.filter(x => (x.coluna || (x.aberta ? "DP" : "CONCLUIDA")) === c.valor);
+    return `<div class="coluna-kanban" data-coluna="${c.valor}"
+      style="width:260px; flex:0 0 260px; background:var(--fundo-2);
+             border:1px solid var(--borda); border-radius:10px; padding:8px">
+      <div style="font-weight:600; margin-bottom:2px">${escapar(c.rotulo)}
+        ${c.valor === "CONCLUIDA" && !VER_CONCLUIDAS ? ""
+          : `<span class="desc">· ${dela.length}</span>`}</div>
+      <div class="desc" style="font-size:11px; margin-bottom:8px">${escapar(c.dica || "")}</div>
+      <div style="min-height:40px">${c.valor === "CONCLUIDA" && !VER_CONCLUIDAS
+        ? `<button class="btn secundario" id="ver-concluidas" style="width:100%">
+             Mostrar as concluídas</button>`
+        : dela.map(cartaoDoPedido).join("")
+        || `<div class="desc" style="font-size:12px; padding:6px 2px">nada aqui</div>`}</div>
+    </div>`;
+  }).join("") + `</div>`;
+  els("quadro").querySelectorAll("[data-s]").forEach(c =>
+    c.addEventListener("click", () => abrirPedido(+c.dataset.s)));
+  if (els("ver-concluidas")) els("ver-concluidas").addEventListener("click", () => {
+    VER_CONCLUIDAS = true; carregar(); });
 }
 
 // A coluna "Andamento e alertas" (10/12/2026): passos cumpridos, o próximo, e
@@ -2234,6 +2368,8 @@ function camposDoTipo(regra, o, semPessoa){
 
 // ("+ Solicitação" virou o link para o portal — 26/11/2026)
 els("btn-checklists").addEventListener("click", abrirChecklists);
+els("ver-lista").addEventListener("click", () => trocarModo("lista"));
+els("ver-quadro").addEventListener("click", () => trocarModo("quadro"));
 els("f-busca").addEventListener("input", desenhar);
 document.querySelectorAll("input[name=sit]").forEach(i =>
   i.addEventListener("change", carregar));

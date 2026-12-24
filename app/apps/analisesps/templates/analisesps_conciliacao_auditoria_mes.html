@@ -1,0 +1,227 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}Auditoria · {{ conta.nome }} · {{ mes.strftime('%m/%Y') }} — Análise de SPs{% endblock %}
+
+{% block conteudo %}
+{# ---------------------------------------------------------------------------
+   AUDITORIA DE CONCILIAÇÃO — nível 3: UM mês de UMA conta.
+
+   PRIMEIRO O SALDO A SALDO, depois os lançamentos. O dono: *"certamente vai
+   acontecer dias que o lançamento do extrato não vai bater com o do OMIE (…) na
+   quantidade de lançamentos (…) uma informação do extrato equivale a duas, três
+   no OMIE. Então é muito importante trabalhar com os saldos."* O saldo do dia
+   independe de como os lançamentos foram quebrados: o dia em que a diferença
+   MUDA é o dia a olhar.
+--------------------------------------------------------------------------- #}
+<h2>{{ conta.nome }} · {{ mes.strftime('%m/%Y') }}
+  <span style="float:right; display:flex; gap:6px">
+    <a class="btn secundario" href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=conta.id, mes=anterior.strftime('%Y-%m')) }}">← {{ anterior.strftime('%m/%Y') }}</a>
+    <a class="btn secundario" href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=conta.id, mes=seguinte.strftime('%Y-%m')) }}">{{ seguinte.strftime('%m/%Y') }} →</a>
+    <a class="btn secundario" href="{{ url_for('analisesps.conciliacao_auditoria_conta', conta_id=conta.id) }}">A conta</a>
+  </span>
+</h2>
+
+{% if not linha %}
+  <div class="cartao"><p>Este mês ainda não foi analisado.</p></div>
+{% else %}
+<div class="kpis">
+  <div class="kpi estatico {{ 'verde' if linha.situacao == 'limpo' else 'vermelho' if linha.situacao == 'nao_fecha' else 'ambar' }}">
+    <div class="kpi-rotulo">Situação</div>
+    <div class="kpi-valor" style="font-size:18px">{{ situacoes.get(linha.situacao, linha.situacao) }}</div>
+    <div class="kpi-sub">extrato {{ linha.extrato }}{% if linha.dias_descobertos %} — sem: {{ linha.dias_descobertos }}{% endif %}</div>
+  </div>
+  <div class="kpi estatico azul">
+    <div class="kpi-rotulo">Saldo do banco no fim</div>
+    <div class="kpi-valor">{{ linha.saldo_banco|moeda or '—' }}</div>
+    <div class="kpi-sub" title="{{ linha.prova_detalhe }}">{{ linha.prova_banco }} — {{ linha.prova_detalhe }}</div>
+  </div>
+  <div class="kpi estatico roxo">
+    <div class="kpi-rotulo">Saldo do OMIE no fim</div>
+    <div class="kpi-valor">{{ linha.saldo_omie|moeda or '—' }}</div>
+    <div class="kpi-sub">{% if linha.omie_lido_em %}lido em {{ linha.omie_lido_em|momento_br }}{% else %}{{ linha.omie }}{% endif %}</div>
+  </div>
+  <div class="kpi estatico {{ 'verde' if not linha.variacao else 'vermelho' }}">
+    <div class="kpi-rotulo">Diferença · variação do mês</div>
+    <div class="kpi-valor">{{ linha.diferenca|moeda or '—' }}</div>
+    <div class="kpi-sub">variação {{ linha.variacao|moeda or '—' }} · resíduo {{ linha.residuo|moeda or '—' }}</div>
+  </div>
+</div>
+{% if linha.mudou_omie %}<div class="aviso atencao"><b>Mudou no OMIE depois da auditoria:</b> {{ linha.mudou_omie }}</div>{% endif %}
+{% if linha.residuo %}<div class="aviso erro"><b>Resíduo de {{ linha.residuo|moeda }}:</b> a variação da diferença não é explicada pelos lançamentos do mês. Isso é um saldo que não emenda com as linhas (extrato cortado, âncora errada ou leitura do OMIE incompleta) — o mês não fica auditado.</div>{% endif %}
+
+{% if pode_operar %}
+<div class="cartao" style="display:flex; gap:8px; flex-wrap:wrap">
+  <button class="btn" data-pedir="omie" data-conta="{{ conta.id }}" data-de="{{ mes.isoformat() }}" id="reler-mes">Reler o OMIE deste mês</button>
+  <button class="btn secundario" data-pedir="analise" data-conta="{{ conta.id }}">Reanalisar</button>
+</div>
+<div id="aud-fila" data-conta="{{ conta.id }}" style="display:none"><table><tbody id="aud-fila-corpo"></tbody></table><small id="aud-fila-hora"></small></div>
+{% endif %}
+{% endif %}
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>Saldo a saldo, dia a dia</h3>
+    <small>{% if todos_os_dias %}<a href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=conta.id, mes=mes.strftime('%Y-%m')) }}">só os dias em que a diferença muda</a>
+      {% else %}<a href="{{ url_for('analisesps.conciliacao_auditoria_mes', conta_id=conta.id, mes=mes.strftime('%Y-%m'), dias='todos') }}">ver todos os dias</a>{% endif %}</small></div>
+  <div class="rolagem-tabela">
+  <table class="sps">
+    <thead><tr><th>Dia</th><th class="direita">Movimento banco</th><th class="direita">Movimento OMIE</th>
+      <th class="direita">Saldo banco</th><th class="direita">Saldo OMIE</th>
+      <th class="direita">Diferença</th><th class="direita">Variação no dia</th></tr></thead>
+    <tbody>
+    {% set mostrados = namespace(n=0) %}
+    {% for d in dias %}
+      {% if todos_os_dias or d.variacao or (d.mov_banco != d.mov_omie) %}
+      {% set mostrados.n = mostrados.n + 1 %}
+      <tr {% if d.variacao %}style="background:#FDF0D5"{% endif %}>
+        <td>{{ d.data|data_br }}</td>
+        <td class="direita">{{ d.mov_banco|moeda }} <small>({{ d.qtd_banco }})</small></td>
+        <td class="direita">{{ d.mov_omie|moeda }} <small>({{ d.qtd_omie }})</small></td>
+        <td class="direita">{{ d.saldo_banco|moeda or '—' }}</td>
+        <td class="direita">{{ d.saldo_omie|moeda or '—' }}</td>
+        <td class="direita">{{ d.diferenca|moeda or '—' }}</td>
+        <td class="direita">{% if d.variacao %}<b style="color:var(--vermelho)">{{ d.variacao|moeda }}</b>{% endif %}</td>
+      </tr>
+      {% endif %}
+    {% endfor %}
+    {% if not mostrados.n %}<tr><td colspan="7"><small>{{ 'Nenhum dia.' if todos_os_dias else 'Em nenhum dia a diferença mudou nem os movimentos divergiram.' }}</small></td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+{% set sugestoes = casamentos|selectattr('situacao', 'equalto', 'sugestao')|list %}
+{% if sugestoes %}
+<div class="cartao">
+  <div class="cartao-cab"><h3>Sugestões para confirmar</h3><small>nada conta como casado até alguém confirmar</small></div>
+  <table class="sps">
+    <thead><tr><th>Regra</th><th>Banco</th><th>OMIE</th><th class="direita">Diferença</th><th></th></tr></thead>
+    <tbody>
+    {% for c in sugestoes %}
+      <tr><td>{{ c.rotulo }}{% if c.dias %}<br><small>{{ c.dias }} dia(s)</small>{% endif %}</td>
+        <td>{% for x in c.banco %}{{ x.data|data_br }} · {{ x.valor|moeda }}<br>{% endfor %}</td>
+        <td>{% for x in c.omie %}{{ x.data|data_br }} · {{ x.valor|moeda }}<br>{% endfor %}</td>
+        <td class="direita">{{ c.diferenca|moeda }}</td>
+        <td>{% if pode_operar %}<button class="btn" data-decidir="confirmar" data-casamento="{{ c.id }}">Confirmar</button>
+          <button class="btn secundario" data-decidir="rejeitar" data-casamento="{{ c.id }}">Não é</button>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="cartao">
+  <div class="cartao-cab"><h3>O que sobrou sem par ({{ pendencias|length }})</h3>
+    <form method="get" style="display:flex; gap:6px; align-items:center">
+      <input type="hidden" name="conta_id" value="{{ conta.id }}"><input type="hidden" name="mes" value="{{ mes.strftime('%Y-%m') }}">
+      <select name="causa" onchange="this.form.submit()"><option value="">todas as causas</option>
+        {% for c in causas %}<option value="{{ c }}" {% if c == filtro %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    </form>
+  </div>
+  <p class="cartao-dica"><b>Lacuna</b>: está no banco e falta no OMIE. <b>Possível erro</b>: está no
+    OMIE e não no banco. A causa é <b>hipótese</b>, com a evidência encontrada. "Justificado"
+    tira a linha da fila, mas não muda a conta: a diferença segue até o OMIE ser corrigido.
+    {% if pode_operar %}Para casar à mão, marque as linhas dos dois lados e clique em
+    "Casar as marcadas".{% endif %}</p>
+  {% if pode_operar %}<p><button class="btn secundario" id="casar-marcadas">Casar as marcadas</button></p>{% endif %}
+  <div class="rolagem-tabela">
+  <table class="sps">
+    <thead><tr><th></th><th>Lado</th><th>Data</th><th class="direita">Valor</th><th>Histórico</th>
+      <th>Causa provável</th><th>Situação</th><th>Observação · responsável</th><th></th></tr></thead>
+    <tbody>
+    {% for p in pendencias %}
+      <tr {% if p.gravidade >= 3 %}style="background:#FBE6E4"{% elif p.situacao != 'aberta' %}style="opacity:.75"{% endif %}>
+        <td>{% if pode_operar %}<input type="checkbox" data-marcar="{{ p.lado }}" value="{{ p.chave }}">{% endif %}</td>
+        <td>{{ 'lacuna (banco)' if p.lado == 'banco' else 'possível erro (OMIE)' }}</td>
+        <td>{{ p.data|data_br }}</td>
+        <td class="direita">{{ p.valor|moeda }}</td>
+        <td><small>{{ p.historico }}</small></td>
+        <td>{{ p.causa }}<br><small>{{ p.evidencia }}</small></td>
+        <td>{% if pode_operar %}<select data-pend-situacao="{{ p.id }}">
+            {% for k, v in situacoes_pend.items() %}<option value="{{ k }}" {% if k == p.situacao %}selected{% endif %}>{{ v }}</option>{% endfor %}
+          </select>{% else %}{{ situacoes_pend.get(p.situacao) }}{% endif %}
+          {% if p.quem %}<br><small>{{ p.quem }}</small>{% endif %}</td>
+        <td>{% if pode_operar %}<input data-pend-obs="{{ p.id }}" value="{{ p.observacao }}" placeholder="observação / motivo" style="width:180px">
+          <input data-pend-resp="{{ p.id }}" value="{{ p.responsavel }}" placeholder="responsável" style="width:110px">
+          {% else %}{{ p.observacao }} {{ p.responsavel }}{% endif %}</td>
+        <td>{% if pode_operar %}<button class="btn secundario" data-pend-salvar="{{ p.id }}">Salvar</button>{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="9"><small>Nada sobrou neste mês.</small></td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+{% set humanos = casamentos|selectattr('situacao', 'in', ['manual', 'confirmado', 'rejeitado'])|list %}
+{% if humanos %}
+<div class="cartao">
+  <div class="cartao-cab"><h3>Decisões de gente neste mês</h3><small>sobrevivem a qualquer reanálise</small></div>
+  <table class="sps">
+    <thead><tr><th>Decisão</th><th>Banco</th><th>OMIE</th><th class="direita">Diferença</th><th>Quem</th><th></th></tr></thead>
+    <tbody>
+    {% for c in humanos %}
+      <tr><td>{{ c.situacao }}{% if c.orfao %}<br><b style="color:var(--vermelho)">uma das linhas sumiu numa releitura</b>{% endif %}</td>
+        <td>{% for x in c.banco %}{{ x.data|data_br }} · {{ x.valor|moeda }}<br>{% endfor %}</td>
+        <td>{% for x in c.omie %}{{ x.data|data_br }} · {{ x.valor|moeda }}<br>{% endfor %}</td>
+        <td class="direita">{{ c.diferenca|moeda }}</td>
+        <td><small>{{ c.quem }} · {{ c.em|momento_br }}</small></td>
+        <td>{% if pode_operar %}<button class="btn secundario" data-decidir="desfazer" data-casamento="{{ c.id }}">Desfazer</button>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% set autos = casamentos|selectattr('situacao', 'equalto', 'auto')|list %}
+<details class="cartao">
+  <summary><b>Casou sozinho: {{ autos|length }}</b></summary>
+  <table class="sps" style="margin-top:8px">
+    <thead><tr><th>Regra</th><th>Banco</th><th>OMIE</th><th class="direita">Diferença</th></tr></thead>
+    <tbody>
+    {% for c in autos %}
+      <tr><td><small>{{ c.rotulo }}</small></td>
+        <td><small>{% for x in c.banco %}{{ x.data|data_br }} · {{ x.valor|moeda }}<br>{% endfor %}</small></td>
+        <td><small>{% for x in c.omie %}{{ x.data|data_br }} · {{ x.valor|moeda }}<br>{% endfor %}</small></td>
+        <td class="direita"><small>{{ c.diferenca|moeda if c.diferenca else '' }}</small></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endblock %}
+
+{% block scripts %}
+{% include "_analisesps_conciliacao_auditoria_js.html" %}
+<script>
+(function () {
+  const conta = {{ conta.id }};
+  const fim = "{{ (seguinte.replace(day=1)).isoformat() }}";
+  const reler = document.querySelector("#reler-mes");
+  if (reler) {
+    // Até o último dia do mês (o dia anterior ao primeiro do seguinte).
+    const d = new Date(fim + "T12:00:00"); d.setDate(d.getDate() - 1);
+    reler.dataset.ate = d.toISOString().slice(0, 10);
+  }
+  document.querySelectorAll("[data-decidir]").forEach(b => b.addEventListener("click", async () => {
+    const acao = b.dataset.decidir;
+    if (acao === "desfazer" && !confirm("Desfazer esta decisão?")) return;
+    const d = await audPost("decidir", {conta_id: conta, acao: acao, casamento_id: b.dataset.casamento});
+    if (d.ok) { alert("Feito. Peça \"Reanalisar\" para a conta do mês refletir."); location.reload(); }
+  }));
+  const casar = document.querySelector("#casar-marcadas");
+  if (casar) casar.addEventListener("click", async () => {
+    const marcadas = lado => [...document.querySelectorAll(`[data-marcar="${lado}"]:checked`)].map(c => c.value);
+    const banco = marcadas("banco"), omie = marcadas("omie");
+    if (!banco.length || !omie.length) { alert("Marque pelo menos uma linha de cada lado."); return; }
+    if (!confirm(`Casar ${banco.length} do banco com ${omie.length} do OMIE?`)) return;
+    const d = await audPost("decidir", {conta_id: conta, acao: "casar", banco: banco, omie: omie});
+    if (d.ok) { alert("Casado (diferença " + d.diferenca + "). Peça \"Reanalisar\" para a conta do mês refletir."); location.reload(); }
+  });
+  document.querySelectorAll("[data-pend-salvar]").forEach(b => b.addEventListener("click", async () => {
+    const id = b.dataset.pendSalvar;
+    const d = await audPost("decidir", {conta_id: conta, acao: "pendencia", pendencia_id: id,
+      situacao: document.querySelector(`[data-pend-situacao="${id}"]`).value,
+      observacao: document.querySelector(`[data-pend-obs="${id}"]`).value,
+      responsavel: document.querySelector(`[data-pend-resp="${id}"]`).value});
+    if (d.ok) { b.textContent = "Salvo ✓"; }
+  }));
+})();
+</script>
+{% endblock %}

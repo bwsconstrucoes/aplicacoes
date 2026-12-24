@@ -2533,41 +2533,40 @@ def valores_sem_acrescimo_beevale(valor: Decimal) -> list:
                                    for r in (ROUND_HALF_UP, ROUND_DOWN)}]
 
 
-def sps_das_linhas(conta: dict | None, linhas: list) -> dict:
-    """`{id da linha: [{id, link, como, status, sem_baixa, credor, conta_ok}]}` —
-    as SPs que casam com cada SAÍDA da página. Nunca levanta."""
-    import datetime as dt
-    from .consultas import SQL_STATUS_AGEND
-    from .db import consultar
-    if not conta or not linhas:
-        return {}
-    saidas = [l for l in linhas if l.get("valor") is not None and l["valor"] < 0
-              and l.get("data")]
-    if not saidas:
-        return {}
-    numeros = numeros_da_conta(conta)
+def _procurados_das_saidas(saidas: list) -> dict:
+    """`{id da linha: [(valor da SP, com acréscimo BeeVale?)]}`."""
     procurados = {}
     for l in saidas:
         valor = abs(Decimal(str(l["valor"]))).quantize(_CENTAVO)
         procurados[l["id"]] = [(valor, False)] + (
             [(v, True) for v in valores_sem_acrescimo_beevale(valor)]
             if e_beevale(l.get("descricao")) else [])
-    valores = sorted({v for lista in procurados.values() for v, _ in lista})
-    ini = min(l["data"] for l in saidas) - dt.timedelta(days=JANELA_DA_SP)
-    fim = max(l["data"] for l in saidas) + dt.timedelta(days=JANELA_DA_SP)
-    try:
-        candidatas = consultar(
-            "SELECT id, coalesce(conta,''), valor_num, data_pagamento_d, vencimento_d, "
-            "       trim(coalesce(status_pgt,'')), coalesce(credor,''), "
-            f"      ({SQL_STATUS_AGEND}), coalesce(anexo_link,''), coalesce(comprovante,'') "
-            "  FROM analisesps.sps "
-            f" WHERE valor_num IN ({','.join(['?'] * len(valores))}) "
-            "   AND ((data_pagamento_d BETWEEN ? AND ?) OR (vencimento_d BETWEEN ? AND ?)) "
-            "   AND lower(trim(coalesce(status_pgt,''))) NOT LIKE 'cancel%' "
-            " LIMIT 5000", tuple(valores) + (ini, fim, ini, fim))
-    except Exception:  # noqa: BLE001 — a conciliação abre sem o cruzamento
-        logger.exception("Conciliação: não consegui cruzar com as SPs")
-        return {}
+    return procurados
+
+
+def _sps_candidatas(valores, ini, fim) -> list:
+    """As SPs não canceladas com um destes valores e a data de pagamento ou o
+    vencimento entre `ini` e `fim`. Uma consulta só — levanta se falhar."""
+    from .consultas import SQL_STATUS_AGEND
+    from .db import consultar
+    if not valores:
+        return []
+    return consultar(
+        "SELECT id, coalesce(conta,''), valor_num, data_pagamento_d, vencimento_d, "
+        "       trim(coalesce(status_pgt,'')), coalesce(credor,''), "
+        f"      ({SQL_STATUS_AGEND}), coalesce(anexo_link,''), coalesce(comprovante,'') "
+        "  FROM analisesps.sps "
+        f" WHERE valor_num IN ({','.join(['?'] * len(valores))}) "
+        "   AND ((data_pagamento_d BETWEEN ? AND ?) OR (vencimento_d BETWEEN ? AND ?)) "
+        "   AND lower(trim(coalesce(status_pgt,''))) NOT LIKE 'cancel%' "
+        " LIMIT 5000", tuple(valores) + (ini, fim, ini, fim))
+
+
+def _casar_saidas_com_sps(conta: dict, numeros: set, saidas: list,
+                          procurados: dict, candidatas: list) -> dict:
+    """A regra do casamento, sem ir ao banco — a MESMA para a tela da
+    Conciliação (`sps_das_linhas`) e para a etiqueta "Conciliado" das
+    Solicitações (`conciliadas_das_sps`), para as duas nunca divergirem."""
     por_valor: dict = {}
     for sp_id, conta_sp, valor, pago_em, venc, status, credor, agend, anexo, comp in candidatas:
         confere = conta_da_sp_confere(conta_sp, numeros, conta.get("nome", ""))
@@ -2607,6 +2606,162 @@ def sps_das_linhas(conta: dict | None, linhas: list) -> dict:
                 sem_baixa=c["status"].lower() not in ("pago", "pago parcial"))
                 for c in achadas[:4]]
     return saida
+
+
+def sps_das_linhas(conta: dict | None, linhas: list) -> dict:
+    """`{id da linha: [{id, link, como, status, sem_baixa, credor, conta_ok}]}` —
+    as SPs que casam com cada SAÍDA da página. Nunca levanta."""
+    import datetime as dt
+    if not conta or not linhas:
+        return {}
+    saidas = [l for l in linhas if l.get("valor") is not None and l["valor"] < 0
+              and l.get("data")]
+    if not saidas:
+        return {}
+    numeros = numeros_da_conta(conta)
+    procurados = _procurados_das_saidas(saidas)
+    valores = sorted({v for lista in procurados.values() for v, _ in lista})
+    ini = min(l["data"] for l in saidas) - dt.timedelta(days=JANELA_DA_SP)
+    fim = max(l["data"] for l in saidas) + dt.timedelta(days=JANELA_DA_SP)
+    try:
+        candidatas = _sps_candidatas(valores, ini, fim)
+    except Exception:  # noqa: BLE001 — a conciliação abre sem o cruzamento
+        logger.exception("Conciliação: não consegui cruzar com as SPs")
+        return {}
+    return _casar_saidas_com_sps(conta, numeros, saidas, procurados, candidatas)
+
+
+# ---------------------------------------------------------------------------
+# A ETIQUETA "CONCILIADO" NAS SOLICITAÇÕES E NO LOTE (24/12/2026)
+#
+# O dono: *"na parte de conciliação nós temos a tag de pago (…) eu queria que
+# lá na tela de solicitação, no lote, aparecesse se está conciliado (…) a gente
+# cruza aí o extrato com a informação da SP, né? E já fica sabendo que está
+# conciliado."*
+#
+# É o MESMO cruzamento da tela da Conciliação, ao contrário: lá se parte da
+# linha do extrato e se acha a SP; aqui se parte das SPs da página e se acham
+# as linhas do extrato que as apontam. A regra é a mesma função
+# (`_casar_saidas_com_sps`), então a etiqueta e a tela nunca discordam.
+#
+# Nada é gravado. Custo: QUATRO consultas por página, seja de 20 ou de 200 SPs
+# (as linhas do extrato, as contas, os outros números das contas e as SPs
+# candidatas) — nenhuma ida ao Google nem ao OMIE.
+#
+# ⚠️ AMBIGUIDADE: uma linha do extrato que casa com duas SPs (mesmo valor,
+# mesma conta, mesmo dia, e o nome não desempata) NÃO dá a etiqueta a nenhuma
+# das duas — a não ser que haja tantas linhas quanto SPs naquele empate (duas
+# saídas de R$ 100 para duas SPs de R$ 100: as duas foram pagas). Etiqueta
+# errada com cara de certa é pior que etiqueta nenhuma.
+# ---------------------------------------------------------------------------
+def conciliadas_das_sps(linhas: list) -> dict:
+    """`{id da SP: {data, conta, como, marcada}}` — as SPs da página que têm
+    uma saída no extrato importado. `marcada`: a linha já foi marcada como
+    conciliada na tela da Conciliação. Nunca levanta."""
+    import datetime as dt
+    from .db import consultar
+    sps = []
+    for l in linhas or []:
+        status = str(l.get("status_pgt") or "").strip().lower()
+        if status.startswith("cancel") or not l.get("valor_num"):
+            continue
+        datas = [d for d in (l.get("data_pagamento_d"), l.get("vencimento_d")) if d]
+        if datas:
+            sps.append((str(l.get("id") or ""), Decimal(str(l["valor_num"])), datas))
+    if not sps or not _pronto():
+        return {}
+    from decimal import ROUND_DOWN, ROUND_HALF_UP
+    valores = set()
+    for _id, v, _d in sps:
+        v = v.quantize(_CENTAVO)
+        valores |= {v, (v * ACRESCIMO_BEEVALE).quantize(_CENTAVO, ROUND_HALF_UP),
+                    (v * ACRESCIMO_BEEVALE).quantize(_CENTAVO, ROUND_DOWN)}
+    todas = [d for _id, _v, datas in sps for d in datas]
+    folga = dt.timedelta(days=JANELA_DA_SP)
+    ini, fim = min(todas) - folga, max(todas) + folga
+    try:
+        cruas = consultar(
+            "SELECT e.id, e.conta_id, e.data, e.descricao, e.valor, e.conciliado "
+            "  FROM analisesps.conciliacao_extrato e "
+            f" WHERE e.valor IN ({','.join(['?'] * len(valores))}) "
+            "   AND e.data BETWEEN ? AND ? "
+            " LIMIT 5000",
+            tuple(-v for v in sorted(valores)) + (ini, fim))
+        if not cruas:
+            return {}
+        contas = {r[0]: {"id": r[0], "nome": r[1], "numero": r[2], "ofx_acctid": r[3]}
+                  for r in consultar(
+                      "SELECT id, coalesce(nome,''), coalesce(numero,''), "
+                      "       coalesce(ofx_acctid,'') FROM analisesps.conciliacao_conta")}
+        saidas = [{"id": r[0], "conta_id": r[1], "data": r[2], "descricao": r[3],
+                   "valor": Decimal(str(r[4])), "conciliado": bool(r[5])}
+                  for r in cruas if r[1] in contas]
+        if not saidas:
+            return {}
+        procurados = _procurados_das_saidas(saidas)
+        valores_sp = sorted({v for lista in procurados.values() for v, _ in lista})
+        candidatas = _sps_candidatas(
+            valores_sp, min(l["data"] for l in saidas) - folga,
+            max(l["data"] for l in saidas) + folga)
+    except Exception:  # noqa: BLE001 — a lista abre sem a etiqueta
+        logger.exception("Análise de SPs: não consegui cruzar as SPs com o extrato")
+        return {}
+    por_conta: dict = {}
+    for l in saidas:
+        por_conta.setdefault(l["conta_id"], []).append(l)
+    # Cada linha do extrato e as SPs que ela aponta.
+    apontadas = []
+    for conta_id, linhas_conta in por_conta.items():
+        conta = contas[conta_id]
+        achadas = _casar_saidas_com_sps(conta, numeros_da_conta(conta), linhas_conta,
+                                        procurados, candidatas)
+        for l in linhas_conta:
+            if l["id"] in achadas:
+                apontadas.append((l, conta, achadas[l["id"]]))
+    # O empate: as linhas que apontam o MESMO conjunto de SPs. Só vale se há
+    # linhas para todas.
+    empates: dict = {}
+    for l, _conta, achadas in apontadas:
+        empates.setdefault(frozenset(c["id"] for c in achadas), []).append(l["id"])
+    da_pagina = {i for i, _v, _d in sps}
+    saida = {}
+    for l, conta, achadas in sorted(apontadas, key=lambda t: t[0]["data"]):
+        ids = frozenset(c["id"] for c in achadas)
+        if len(empates[ids]) < len(ids):
+            continue
+        for c in achadas:
+            if c["id"] in da_pagina and c["id"] not in saida:
+                saida[c["id"]] = {"data": l["data"], "conta": conta["nome"],
+                                  "como": c["como"], "marcada": l["conciliado"]}
+    return saida
+
+
+def marcar_conciliadas_nas_linhas(linhas: list) -> None:
+    """Põe `conciliada` (o dicionário de `conciliadas_das_sps`, ou None) em
+    cada linha, no lugar. Uma chamada para todas as listas da tela."""
+    achadas = conciliadas_das_sps(linhas)
+    for l in linhas or []:
+        l["conciliada"] = achadas.get(str(l.get("id") or ""))
+
+
+def conciliadas_por_ids(ids) -> dict:
+    """O mesmo que `conciliadas_das_sps`, partindo só dos NÚMEROS das SPs —
+    para telas que não trazem valor e datas (a de Comprovantes). Uma consulta a
+    mais. Nunca levanta."""
+    from .db import consultar
+    ids = sorted({str(i) for i in ids or [] if i})
+    if not ids:
+        return {}
+    try:
+        linhas = [dict(zip(("id", "valor_num", "data_pagamento_d", "vencimento_d",
+                            "status_pgt"), r)) for r in consultar(
+            "SELECT id, valor_num, data_pagamento_d, vencimento_d, status_pgt "
+            "  FROM analisesps.sps "
+            f" WHERE id IN ({','.join(['?'] * len(ids))})", tuple(ids))]
+    except Exception:  # noqa: BLE001 — a tela abre sem a etiqueta
+        logger.exception("Análise de SPs: não li as SPs para a etiqueta Conciliado")
+        return {}
+    return conciliadas_das_sps(linhas)
 
 
 # ---------------------------------------------------------------------------

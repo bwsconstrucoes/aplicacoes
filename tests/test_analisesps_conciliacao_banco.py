@@ -2166,3 +2166,103 @@ def test_o_SALDO_CONCILIADO_tira_do_saldo_o_que_falta_conciliar(banco_conc):
     assert s["conciliado"] == Decimal("1200.00")
     assert s["fora"] == Decimal("-50.00")
     assert conciliacao.saldo_da_conta(conta_id) == s["total"]
+
+
+def _sps_para_etiqueta(*ids):
+    """As SPs como a lista de Solicitações as entrega — lidas da base."""
+    from app.apps.analisesps import consultas
+    return [l for l in consultas.listar({}, pagina=1) if l["id"] in ids]
+
+
+def test_a_etiqueta_CONCILIADO_das_Solicitacoes_e_o_mesmo_cruzamento_ao_contrario(banco_conc):
+    """24/12/2026: *"na tela de solicitação, no lote, aparecesse se está
+    conciliado (…) a gente cruza aí o extrato com a informação da SP"*."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "S1", "PIX FORNECEDOR"),
+        ("20260911", "-320.00", "S2", "BOLETO"),
+        ("20260915", "-1015.00", "S3", "BEEVALE PAGAMENTOS")])), "x.ofx", "T")
+    semear([
+        sp("900101", conta="BD 7011", valor="500,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", vencimento="10/09/2026", credor="FORNECEDOR A"),
+        sp("900102", conta="7011-4", valor="320,00", status_pgt="Pagar",
+           vencimento="12/09/2026", credor="FORNECEDOR B"),
+        sp("900103", conta="ITAU 9999-1", valor="500,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", credor="OUTRO"),
+        sp("900104", conta="BD 7011", valor="1.000,00", status_pgt="Pago",
+           data_pagamento="15/09/2026", credor="FULANO"),
+        sp("900105", conta="BD 7011", valor="777,00", status_pgt="Pago",
+           data_pagamento="15/09/2026", credor="SEM EXTRATO"),
+    ])
+    linhas = _sps_para_etiqueta("900101", "900102", "900103", "900104", "900105")
+    conciliacao.marcar_conciliadas_nas_linhas(linhas)
+    por_id = {l["id"]: l["conciliada"] for l in linhas}
+    assert por_id["900101"]["como"] == "pago no dia"
+    assert por_id["900101"]["conta"] == "BD 7011"
+    assert por_id["900102"]["como"] == "data próxima", "a planilha não baixou"
+    assert por_id["900103"] is None, "mesmo valor, outra conta"
+    assert por_id["900104"] is not None, "o BeeVale cobra 1,5% por cima"
+    assert por_id["900105"] is None
+    assert por_id["900101"]["marcada"] is False
+
+    # Marcada como conciliada na tela da Conciliação: a etiqueta diz isso.
+    ids = [l["id"] for l in conciliacao.listar({"conta_id": conta_id})
+           if l["descricao"] == "PIX FORNECEDOR"]
+    conciliacao.marcar(ids, True, "T")
+    assert conciliacao.conciliadas_das_sps(linhas)["900101"]["marcada"] is True
+
+
+def test_etiqueta_CONCILIADO_no_empate_so_quando_ha_linha_para_todas(banco_conc):
+    """Uma saída de R$ 250 e duas SPs de R$ 250 no mesmo dia, sem nome que
+    desempate: nenhuma ganha a etiqueta. Duas saídas: as duas ganham."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-250.00", "S1", "PIX ENVIADO NINGUEM"),
+        ("20260920", "-80.00", "S2", "PIX ENVIADO NINGUEM"),
+        ("20260920", "-80.00", "S3", "PIX ENVIADO OUTRO NINGUEM")])), "x.ofx", "T")
+    semear([
+        sp("900111", conta="BD 7011", valor="250,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", credor="ALFA"),
+        sp("900112", conta="BD 7011", valor="250,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", credor="BETA"),
+        sp("900113", conta="BD 7011", valor="80,00", status_pgt="Pago",
+           data_pagamento="20/09/2026", credor="GAMA"),
+        sp("900114", conta="BD 7011", valor="80,00", status_pgt="Pago",
+           data_pagamento="20/09/2026", credor="DELTA"),
+    ])
+    linhas = _sps_para_etiqueta("900111", "900112", "900113", "900114")
+    achadas = conciliacao.conciliadas_das_sps(linhas)
+    assert "900111" not in achadas and "900112" not in achadas
+    assert "900113" in achadas and "900114" in achadas
+
+
+def test_etiqueta_CONCILIADO_sem_extrato_nao_quebra(banco_conc):
+    from app.apps.analisesps import conciliacao
+    from tests.test_analisesps_banco import semear, sp
+    semear([sp("900121", conta="BD 7011", valor="10,00", status_pgt="Pago",
+               data_pagamento="10/09/2026")])
+    linhas = _sps_para_etiqueta("900121")
+    conciliacao.marcar_conciliadas_nas_linhas(linhas)
+    assert linhas[0]["conciliada"] is None
+    assert conciliacao.conciliadas_das_sps([]) == {}
+
+
+def test_etiqueta_CONCILIADO_pelos_numeros_das_SPs_tela_de_comprovantes(banco_conc):
+    """24/12/2026: *"coloca o ticado na tela de comprovantes também"* — lá só
+    há o número da SP; o resto é lido da base."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "S1", "PIX FORNECEDOR")])), "x.ofx", "T")
+    semear([sp("900131", conta="BD 7011", valor="500,00", status_pgt="Pago",
+               data_pagamento="10/09/2026", credor="FORNECEDOR A"),
+            sp("900132", conta="BD 7011", valor="77,00", status_pgt="Pago",
+               data_pagamento="10/09/2026")])
+    achadas = conciliacao.conciliadas_por_ids(["900131", "900132", "", None])
+    assert list(achadas) == ["900131"]
+    assert conciliacao.conciliadas_por_ids([]) == {}
