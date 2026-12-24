@@ -24,6 +24,7 @@ from .utils import (
     primeiro_token_dash, mes_ano_br, decodificar_b64_inline,
 )
 from .retry import com_retry
+from .gravacao_spsbd import acrescentar_sp_uma_vez, vez_da_sp
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +66,11 @@ def inserir_spsbd(gc, payload: dict, rota: str,
     else:
         raise ValueError(f'rota inválida: {rota}')
 
-    com_retry(
-        lambda: sh.append_row(row, value_input_option='USER_ENTERED',
-                              insert_data_option='INSERT_ROWS'),
-        descricao=f'append SPsBD (SP={payload.get("id")}, rota={rota})'
-    )
-    return {'ok': True, 'rota': rota, 'colunas_preenchidas': sum(1 for c in row if c != '')}
+    sp_id = as_string(payload.get('id'))
+    with vez_da_sp(sp_id):
+        gravou = acrescentar_sp_uma_vez(sh, row, sp_id)
+    return {'ok': True, 'rota': rota, 'ja_existia': not gravou,
+            'colunas_preenchidas': sum(1 for c in row if c != '')}
 
 
 # -----------------------------------------------------------------------------

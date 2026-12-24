@@ -29,6 +29,7 @@ app/apps/processarnovasp/
 ├── pipefy.py              # 5 mutations GraphQL
 ├── pedidos.py             # vinculação a pedido de compra
 ├── sheets.py              # 4 variantes de SPsBD + Log (desligado em 13/11/2026, LOG_ATIVO) + FalhaProcessar
+├── gravacao_spsbd.py      # SP entra na SPsBD uma vez só (usado também pelo botão)
 ├── notify.py              # alertas Z-API
 └── utils.py               # helpers genéricos
 ```

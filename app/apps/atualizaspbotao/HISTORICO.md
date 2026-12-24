@@ -3,6 +3,56 @@
 Memória desta área entre chats. Ler antes de mexer; atualizar antes de
 encerrar. O que o módulo faz está no `README.md`.
 
+## 24/12/2026 — SP REPETIDA E LINHA DE OUTRA SP SOBRESCRITA
+
+**1. O botão também criava SP repetida**, pela mesma insistência cega do
+ProcessarNovaSP. Agora usa `processarnovasp/gravacao_spsbd.py` (ver o HISTORICO de
+lá). Procurar e gravar é um passo só por SP, e o botão é **recusado (409) enquanto a
+SP ainda está sendo criada**. O Make repete a chamada recusada sozinho, 9 vezes, de
+minuto em minuto (módulo 578 do cenário "Botão").
+
+**2. Duas linhas com os dados da SP de baixo** (1433431095 e 1447261105, corrigidas à
+mão). O que se apurou:
+
+- **O defeito existe no código, provado em teste:** o número da linha era descoberto
+  antes e usado depois, inclusive durante minutos de insistência com o Google fora.
+- **O estrago combina com o botão:** o corpo que o Make manda vem com pagamento,
+  agendamento e comprovante vazios, e o botão pula os vazios. Só ele e o Apps Script
+  antigo (módulo 495, "Transferência de Recursos") gravam a linha quase inteira por
+  número.
+- **NÃO está provado que foi isso naquelas duas.** O Make guarda 30 dias, o carimbo
+  foi regravado na limpeza e a planilha não tem histórico acessível. Atingir a linha
+  de CIMA exige que uma linha tenha ENTRADO no meio da planilha entre achar e gravar;
+  apagar linha produz o contrário. Quem inseriu não se sabe.
+
+**Conserto (`_gravar_na_linha_da_sp`):** confere a linha logo antes, manda uma vez por
+tentativa, procura a SP de novo antes de repetir, confere depois e **nunca regrava a
+coluna A**. Custo por aperto: 4 leituras de poucas células a mais, 1 leitura da coluna
+A inteira a menos.
+
+**O que NÃO cobre:** a fração de segundo entre conferir e gravar. Se acontecer, a SP
+atingida fica com o número dela e a página do botão diz qual é (apertar o botão nela
+conserta). Não cobre quem grava por fora: Make, Apps Script e pessoas.
+
+**Quem mais grava na SPsBD por número de linha:**
+
+| Quem | Colunas | Confere antes? |
+|---|---|---|
+| BaixaBradesco | O, V, X, AG, AK | sim, a linha; insiste com o mesmo número se o Google falhar |
+| ValidaSP | AH | não; relê só a AH, não de quem é a linha |
+| Análise de SPs (fila, Agendar Banco) | poucas, por célula | não; lê a coluna A e grava em seguida |
+| Análise de SPs (limpar repetidas) | APAGA linhas | sim, mas a insistência pode apagar DE NOVO (abaixo) |
+| Make: Botão, Card Concluído, Baixa, Agendamento | O, X, AB, AG, AK… | não |
+
+Nenhum desses grava a linha inteira, então nenhum explica as duas SPs.
+
+⚠️ **Achado grave, NÃO consertado (área do Análise de SPs):** `repetidas_planilha.limpar`
+apaga por número de linha dentro de `com_retry`. Se o Google apagar e responder erro, a
+repetição apaga as linhas que subiram para o lugar: SPs boas. Não usar o botão "limpar"
+até consertar.
+
+---
+
 ## 21/12/2026 — O TRAVAMENTO QUE PAROU A EMPRESA, e a tranca sem prazo
 
 **O que o dono viu:** "sistema ficou lento", e mais cedo o serviço **precisou ser
