@@ -66,7 +66,8 @@ class ErroDeComprovante(RuntimeError):
 # (No banco ele não vai: o banco tem 1 GB — ver PASTA.)
 # ---------------------------------------------------------------------------
 DIAS_GUARDANDO_O_PDF = 7
-PEDEM_NOVA_TENTATIVA = {"NAO_LOCALIZADO", "PENDENTE_VALIDACAO", "RECUSADO", "ERRO"}
+PEDEM_NOVA_TENTATIVA = {"NAO_LOCALIZADO", "PENDENTE_VALIDACAO", "RECUSADO", "ERRO",
+                        "AGUARDANDO_DECISAO"}
 
 # A cota do Google: 60 leituras por minuto. Quando estoura, espera-se o minuto
 # virar e tenta-se de novo, sozinho — é o que o dono faria apertando o botão.
@@ -206,6 +207,11 @@ AGUARDANDO = "AGUARDANDO"
 # A página mandada de novo pela tela (19/11/2026): o resultado está no envio novo.
 # Sai das contas do que "pede ação" — senão o mesmo comprovante contaria duas vezes.
 REENVIADO = "REENVIADO"
+# ⚠️ O PAGAMENTO MENOR QUE A SP (21/12/2026): o robô achou a SP, leu o valor e
+# PAROU. Não é erro nem falta de liberação — é uma pergunta que só uma pessoa
+# responde: foi baixa parcial (o resto fica em aberto) ou o valor do título
+# caiu? A linha mostra os quatro números e dois botões.
+AGUARDANDO_DECISAO = "AGUARDANDO_DECISAO"
 
 ROTULOS = {
     AGUARDANDO: "Aguardando a baixa",
@@ -217,13 +223,14 @@ ROTULOS = {
     ERRO: "Deu erro",
     REENVIADO: "Mandado de novo",
     SEM_PAGAMENTO: "Não é comprovante",
+    AGUARDANDO_DECISAO: "Pagou menos que a SP — decida",
 }
 
 # A ordem em que a tela mostra: primeiro o que pede ação, por último o que
 # deu certo. Quem abre a tela quer saber o que ficou de fora — o que baixou é
 # o esperado.
-ORDEM = [AGUARDANDO, ERRO, NAO_LOCALIZADO, PENDENTE_VALIDACAO, RECUSADO, DUPLICADO, BAIXADO,
-         REENVIADO, SEM_PAGAMENTO]
+ORDEM = [AGUARDANDO, AGUARDANDO_DECISAO, ERRO, NAO_LOCALIZADO, PENDENTE_VALIDACAO, RECUSADO,
+         DUPLICADO, BAIXADO, REENVIADO, SEM_PAGAMENTO]
 
 
 def _texto(v) -> str:
@@ -376,6 +383,10 @@ def _situacao_do_plano(plano: dict, ensaio: bool = False,
 
     if status == "nao_localizado" and acao not in ACOES_SEM_SP:
         return NAO_LOCALIZADO, motivo or "Não encontrei a SP deste comprovante."
+    if status == "aguardando_decisao" or acao == "aguardando_decisao":
+        return AGUARDANDO_DECISAO, (motivo or
+                                    "O pagamento é menor que o valor da SP. Diga se é baixa "
+                                    "parcial ou se o valor do título foi reduzido.")
     if status == "pendente_validacao":
         return PENDENTE_VALIDACAO, motivo or "A SP ainda não está liberada para baixa."
     if not plano.get("pode_executar"):
@@ -568,6 +579,26 @@ def ler_resposta(resposta: dict, primeira_pagina: int = 1,
 # separado lê a marca e manda o robô NÃO chamar o Omie nem o Pipefy.
 META_SO_PLANILHA = "comprovantes.so_planilha.{}"
 
+# ⚠️ A DECISÃO DA BAIXA PARCIAL (21/12/2026) viaja do mesmo jeito: marca no
+# `meta`, sem coluna nova e sem migração. O comprovante de valor menor que a SP
+# volta da baixa como "aguardando decisão"; a pessoa clica "Baixa parcial" ou
+# "Reduzir o título" e a página é remandada com a marca, que vira
+# `opcoes.decisao` no pedido ao robô. Ver `baixabradesco/parcial.py`.
+META_DECISAO = "comprovantes.decisao.{}"
+
+DECISOES_VALIDAS = ("parcial", "reduzir_titulo")
+
+
+def decisao_do_lote(lote_id: int) -> str:
+    from .db import consultar_um
+    try:
+        linha = consultar_um("SELECT valor FROM analisesps.meta WHERE chave = ?",
+                             (META_DECISAO.format(int(lote_id)),))
+    except Exception:  # noqa: BLE001 — sem a marca, a baixa é a de sempre
+        return ""
+    valor = (linha[0] if linha else "") or ""
+    return valor if valor in DECISOES_VALIDAS else ""
+
 
 def e_so_planilha(lote_id: int) -> bool:
     from .db import consultar_um
@@ -580,7 +611,7 @@ def e_so_planilha(lote_id: int) -> bool:
 
 
 def guardar(conteudo: bytes, nome: str, pessoa: str, quem: str,
-            so_planilha: bool = False) -> int:
+            so_planilha: bool = False, decisao: str = "") -> int:
     """Põe o arquivo em disco e abre o lote. Devolve o número do lote.
 
     O lote nasce ESPERANDO: quem faz o trabalho é o processo separado, porque
@@ -624,6 +655,11 @@ def guardar(conteudo: bytes, nome: str, pessoa: str, quem: str,
                 "INSERT INTO analisesps.meta (chave, valor) VALUES (?, '1') "
                 "ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor",
                 (META_SO_PLANILHA.format(lote_id),))
+        if decisao in DECISOES_VALIDAS:
+            conn.execute(
+                "INSERT INTO analisesps.meta (chave, valor) VALUES (?, ?) "
+                "ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor",
+                (META_DECISAO.format(lote_id), decisao))
         conn.commit()
 
     logger.info("Análise de SPs: comprovante %r recebido — lote %d, %d página(s), "
@@ -648,7 +684,7 @@ def _apagar_arquivo(caminho: str) -> None:
 # O trabalho
 # ---------------------------------------------------------------------------
 def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str,
-                          so_planilha: bool = False) -> dict:
+                          so_planilha: bool = False, decisao: str = "") -> dict:
     """`_mandar_ao_robo`, esperando o minuto virar quando o Google limita.
 
     O erro 429 do Google ("Quota exceeded … Read requests per minute") não diz
@@ -658,7 +694,9 @@ def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str,
     import time
     for tentativa in range(1, TENTATIVAS_NA_COTA + 1):
         try:
-            return _mandar_ao_robo(pedaco, nome, **({"so_planilha": True} if so_planilha else {}))
+            return _mandar_ao_robo(pedaco, nome,
+                                   **({"so_planilha": True} if so_planilha else {}),
+                                   **({"decisao": decisao} if decisao else {}))
         except Exception as e:  # noqa: BLE001
             if not e_limite_de_cota(e) or tentativa == TENTATIVAS_NA_COTA:
                 raise
@@ -672,7 +710,8 @@ def _mandar_com_paciencia(pedaco: bytes, nome: str, anotar, onde: str,
     raise RuntimeError("inalcançável")
 
 
-def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False) -> dict:
+def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False,
+                    decisao: str = "") -> dict:
     """Entrega uma leva ao `baixabradesco` e devolve a resposta dele.
 
     CHAMADA DIRETA, e não por HTTP. O processo separado poderia falar com a
@@ -730,6 +769,10 @@ def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False) -> dict
             "atualizar_pipefy": not so_planilha,
             "salvar_comprovante": True,
             "enviar_whatsapp": True,
+            # BAIXA PARCIAL / REDUÇÃO DO TÍTULO (21/12/2026): vazio é o de
+            # sempre. Com valor, o robô executa o que a pessoa decidiu ao ver os
+            # números na tela.
+            "decisao": decisao if decisao in DECISOES_VALIDAS else "",
         },
     }
     return processar_baixabradesco(pedido) or {}
@@ -860,15 +903,18 @@ def processar_um(lote_id: int, anotar=None) -> dict:
 
     feitas, contagem = 0, {}
     so_planilha = e_so_planilha(lote_id)
+    decisao = decisao_do_lote(lote_id)
     try:
         for primeira, pedaco in separar_em_levas(conteudo):
             anotar("dando baixa nos comprovantes",
                    f"{nome}: leva {feitas + 1} de {levas}")
-            # A opção só vai quando é "só na planilha": a baixa completa segue
-            # exatamente o caminho de sempre.
+            # A opção só vai quando é "só na planilha" ou quando alguém decidiu
+            # a baixa parcial/redução: a baixa completa segue exatamente o
+            # caminho de sempre.
             resposta = _mandar_com_paciencia(pedaco, nome, anotar,
                                              f"{nome}: leva {feitas + 1} de {levas}",
-                                             **({"so_planilha": True} if so_planilha else {}))
+                                             **({"so_planilha": True} if so_planilha else {}),
+                                             **({"decisao": decisao} if decisao else {}))
             itens = ler_resposta(resposta, primeira, so_planilha=so_planilha)
             ultima = min(primeira + POR_LEVA - 1, int(paginas or 0) or primeira)
             with conexao() as conn:
@@ -1600,6 +1646,9 @@ def listar(f: dict) -> dict:
             "status_sp": status_sp, "classe_sp": classe_sp,
             "omie_sem_planilha": sem_planilha,
             "pode_so_planilha": sem_planilha and tem_pagina,
+            # Os dois botões da decisão (21/12/2026): só na linha que está
+            # esperando alguém dizer o que o pagamento foi.
+            "pode_decidir": l[2] == AGUARDANDO_DECISAO and tem_pagina,
             # O comprovante, na ordem do que vale mais: o arquivado na SP pelo robô;
             # a cópia no Drive; a página ainda no servidor.
             "link_arquivado": arquivado if l[2] in (BAIXADO, DUPLICADO) else "",
@@ -1653,7 +1702,8 @@ def _bytes_da_pagina(lote_id: int, pagina: int, no_drive: dict, inteiro: str = "
     return recortar_pagina(guardados[lote_id], int(pagina))
 
 
-def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False) -> dict:
+def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False,
+             decisao: str = "") -> dict:
     """Manda de novo para a baixa as páginas `[(lote, página)]`, num envio novo.
 
     `so_planilha` (01/12/2026): a baixa SÓ NA PLANILHA — só para a página que o
@@ -1706,13 +1756,16 @@ def reenviar(paginas, pessoa: str, quem: str, so_planilha: bool = False) -> dict
                                 + "; ".join(faltaram))
     saida = io.BytesIO()
     escritor.write(saida)
-    prefixo = "Só planilha" if so_planilha else "Reenvio"
+    prefixo = ("Baixa parcial" if decisao == "parcial" else
+               "Reduzir título" if decisao == "reduzir_titulo" else
+               "Só planilha" if so_planilha else "Reenvio")
     if len(entraram) == 1:
         l, p = entraram[0]
         nome = f"{prefixo} - {os.path.splitext(nomes[l])[0]} - pág {p}.pdf"
     else:
         nome = f"{prefixo} - {len(entraram)} comprovantes.pdf"
-    novo = guardar(saida.getvalue(), nome[:200], pessoa, quem, so_planilha=so_planilha)
+    novo = guardar(saida.getvalue(), nome[:200], pessoa, quem,
+                   so_planilha=so_planilha, decisao=decisao)
     with conexao() as conn:
         for l, p in entraram:
             conn.execute(

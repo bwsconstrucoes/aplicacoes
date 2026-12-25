@@ -110,3 +110,55 @@ def normalize_dropbox_link(url: str) -> str:
         return url
     url = url.replace('?dl=0', '?dl=1').replace('&dl=0', '&dl=1')
     return url
+
+
+def baixar_link_dropbox(url: str) -> bytes:
+    """Baixa o arquivo de um link compartilhado do Dropbox.
+
+    Serve ao compilado da baixa parcial: para juntar os comprovantes de uma SP
+    paga em parcelas, é preciso buscar de volta os que já estão arquivados — o
+    robô só tem o link deles.
+
+    Usa a API de link compartilhado, e não um GET no link, porque o link do
+    Dropbox devolve página HTML quando não se sabe o parâmetro certo; `dl=1`
+    resolve na maioria dos casos, mas não em link de pasta nem em link antigo.
+    """
+    if not url:
+        return b''
+    dbx = get_dropbox_client()
+    _meta, resp = dbx.sharing_get_shared_link_file(url=url)
+    return resp.content
+
+
+def juntar_pdfs(arquivos: list) -> bytes:
+    """Junta vários PDFs num só, na ordem recebida.
+
+    Pedido do dono em 21/12/2026, sobre a baixa parcial: *"quando houver uma
+    baixa parcial e tiver um complemento da baixa, a gente tem que fazer um
+    agrupamento, um compilado dos PDFs"*. Sem isso o segundo comprovante se
+    perde: a SP só tem uma coluna de comprovante, e o robô reaproveitava o link
+    antigo em vez de guardar o novo.
+
+    Arquivo ilegível é PULADO, não derruba o compilado: perder uma página do
+    anexo é ruim, perder a baixa inteira é pior.
+    """
+    from pypdf import PdfReader, PdfWriter
+
+    escritor = PdfWriter()
+    juntados = 0
+    for dados in arquivos or []:
+        if not dados:
+            continue
+        try:
+            leitor = PdfReader(BytesIO(dados))
+            for pagina in leitor.pages:
+                escritor.add_page(pagina)
+            juntados += 1
+        except Exception:
+            continue
+
+    if not juntados:
+        return b''
+    saida = BytesIO()
+    escritor.write(saida)
+    return saida.getvalue()

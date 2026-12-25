@@ -115,10 +115,15 @@ def test_sp_que_nao_existe_na_planilha_e_reportada(google):
 
 
 def test_so_confere_coluna_de_texto(google):
-    """Data e número são reescritos pelo Google conforme o formato da célula;
-    conferir esses daria divergência onde não há."""
+    """Data e link são reescritos pelo Google conforme o formato da célula;
+    conferir esses daria divergência onde não há.
+
+    A coluna G (Valor Total) entrou em 21/12/2026: ela é a única gravação do robô
+    que muda um dado da SOLICITAÇÃO, e não do pagamento — só acontece na redução
+    do valor do título, e errar ali deixaria planilha e Omie divergentes."""
     from app.apps.baixabradesco.sheets import COLUNAS_CONFERIDAS
-    assert COLUNAS_CONFERIDAS == ('O',)
+    assert COLUNAS_CONFERIDAS == ('O', 'G')
+    assert 'X' not in COLUNAS_CONFERIDAS and 'AG' not in COLUNAS_CONFERIDAS
 
 
 # ── A gravação acontece ANTES da resposta sair ────────────────────────────────

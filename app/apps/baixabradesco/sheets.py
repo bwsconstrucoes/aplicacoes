@@ -121,7 +121,12 @@ def load_spsbd_operacional(gc=None, values: list | None = None,
     IDX_O  = 14  # Status Pgt
     IDX_AB = 27  # Agendado
 
-    STATUS_PGT_OK   = {'pagar'}
+    # ⚠️ "PAGO PARCIAL" ENTROU EM 21/12/2026, e sem isso a baixa parcial não
+    # fecharia: a SP paga pela metade sai de "Pagar" e, fora deste índice, o
+    # comprovante do complemento não acha SP nenhuma. Ela está aberta — tem saldo
+    # a pagar —, e a conta do valor (ver `parcial.py`) recusa comprovante que
+    # passe desse saldo.
+    STATUS_PGT_OK   = {'pagar', 'pago parcial'}
     STATUS_AGEND_OK = {'agendar', 'agendado', 'falhaagendar'}
 
     result = {}
@@ -377,8 +382,10 @@ def find_bank_account(accounts: List[BankAccount], agencia: str, conta: str) -> 
 
 def build_spsbd_updates(plan) -> List[dict]:
     """Monta updates para a SPsBD com colunas validadas pelo usuário:
-      O  = Status Pgt       → 'Pago'
+      O  = Status Pgt       → 'Pago' ou 'Pago Parcial' (ver o modo, abaixo)
+      V  = carimbo da gravação
       X  = Data do Pagamento
+      G  = Valor Total      → SÓ no modo 'reduzir_titulo'
       AG = Comprovante (link Dropbox)
       AK = Conta Pagamento  → gravar só o número ex: '50024-0'
     """
@@ -388,7 +395,7 @@ def build_spsbd_updates(plan) -> List[dict]:
     banco = plan.banco
 
     # AK: grava só o número da conta, ex: '50024-0' (não 'Bradesco - 50024-0')
-    conta = banco.conta if banco else rec.conta_origem
+    conta_pgto = banco.conta if banco else rec.conta_origem
 
     from datetime import datetime
     carimbo = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -402,18 +409,35 @@ def build_spsbd_updates(plan) -> List[dict]:
         except Exception:
             linha = 0
 
+    # ⚠️ O QUE MUDA POR MODO DE BAIXA — 21/12/2026.
+    #
+    # - **parcial**: a coluna O vai para "Pago Parcial" enquanto sobrar saldo, e
+    #   só vira "Pago" na parcela que fecha. O status já existe na planilha, no
+    #   Pipefy e na tela do Análise de SPs desde 05/10/2026.
+    # - **reduzir_titulo**: além de "Pago", a coluna G (Valor Total) recebe o
+    #   valor novo. É o pedido do dono: *"na planilha você vai localizar a SP e
+    #   vai reduzir o valor para o novo valor"*.
+    from .parcial import MODO_PARCIAL, MODO_REDUZIR, normalizar_modo, status_da_planilha
+
+    modo = normalizar_modo(getattr(plan, 'modo_baixa', ''))
+    conta = getattr(plan, 'conta_do_valor', None) or {}
+
+    updates = {
+        'O':  status_da_planilha(modo, conta),
+        'V':  carimbo,
+        'X':  rec.data_pagamento,
+        'AG': normalize_dropbox_link(rec.drive_link),
+        'AK': conta_pgto,
+    }
+    if modo == MODO_REDUZIR and rec.valor_pago:
+        updates['G'] = rec.valor_pago
+
     return [{
         'sheet_id': SPS_SHEET_ID,
         'aba':      'SPsBD',
         'linha':    linha,
         'filtros':  {'A': '=' + plan.match.id},
-        'updates':  {
-            'O':  'Pago',
-            'V':  carimbo,
-            'X':  rec.data_pagamento,
-            'AG': normalize_dropbox_link(rec.drive_link),
-            'AK': conta,
-        },
+        'updates':  updates,
     }]
 
 
@@ -429,7 +453,11 @@ def _letra_to_idx(letra: str) -> int:
 # Colunas cuja gravação é conferida lendo de volta. Só as de texto simples: o
 # Google reescreve data e número conforme o formato da célula (USER_ENTERED), e
 # comparar esses daria divergência onde não há.
-COLUNAS_CONFERIDAS = ('O',)
+# ⚠️ A coluna G entrou em 21/12/2026, com a redução do valor do título: ela é a
+# ÚNICA gravação do robô que muda um dado da solicitação, e não um dado do
+# pagamento. Gravação que não pegou, ali, deixaria o título com um valor no Omie
+# e outro na planilha — por isso ela é conferida de volta como a coluna O.
+COLUNAS_CONFERIDAS = ('O', 'G')
 
 
 def _conferir_gravacao(sheet, target_row: int, updates_cols: dict) -> list:
@@ -695,6 +723,47 @@ def load_fingerprints_processados(gc) -> dict:
     sps += [''] * (len(fingerprints) - len(sps))
 
     return {fp: sp for fp, sp in zip(fingerprints, sps) if fp}
+
+
+def load_baixas_registradas(gc) -> list:
+    """O registro de baixas inteiro, numa leitura só: impressão, SP, valor e arquivo.
+
+    ⚠️ Por que existe, se já havia `load_fingerprints_processados`: a soma do
+    que já foi pago numa SP é o que permite a SEGUNDA parcela fechar o título,
+    e para somar é preciso a coluna C (valor), que aquela função não trazia.
+
+    **Não custa nenhuma chamada a mais.** O `batch_get` leva quatro intervalos
+    no lugar de dois — é a mesma ida ao Google. Quem precisa dos dois usa esta
+    e tira o mapa de impressões de `mapa_de_impressoes`, em vez de ler a aba
+    duas vezes.
+    """
+    try:
+        ws = _get_log_sheet(gc)
+        valores = ws.batch_get(['A2:A', 'B2:B', 'C2:C', 'E2:E'])
+    except Exception:
+        return []
+
+    def coluna(i):
+        try:
+            return [as_string(l[0]) if l else '' for l in (valores[i] or [])]
+        except (IndexError, TypeError):
+            return []
+
+    fingerprints = coluna(0)
+    sps, valores_pagos, arquivos = coluna(1), coluna(2), coluna(3)
+    for lista in (sps, valores_pagos, arquivos):
+        lista += [''] * (len(fingerprints) - len(lista))
+
+    return [{'fingerprint': fp, 'sp': sp, 'valor': valor, 'arquivo': arquivo}
+            for fp, sp, valor, arquivo in zip(fingerprints, sps, valores_pagos, arquivos)
+            if fp]
+
+
+def mapa_de_impressoes(baixas: list) -> dict:
+    """impressão digital → nº da SP, a partir do que `load_baixas_registradas`
+    já trouxe. Mesma forma que `load_fingerprints_processados` devolve."""
+    return {as_string(l.get('fingerprint')): as_string(l.get('sp'))
+            for l in (baixas or []) if as_string(l.get('fingerprint'))}
 
 
 def check_fingerprint_processado(gc, fingerprint: str) -> bool:

@@ -18,13 +18,17 @@ from .utils import (as_string, b64decode_bytes, decimal_to_br,
 from .parser_pdf import extract_pdf_pages, extract_single_page_pdf
 from .parser_bradesco import parse_bradesco_text
 from .parser_sicredi import is_sicredi, parse_sicredi_text
-from .sheets import get_gc, load_spsbd_index, load_spsbd_values, load_spsbd_operacional, load_spsbd_omie_pendente, load_spsagendar, load_base_bancos, load_baixabradesco_values, find_bank_account, build_spsbd_updates, execute_spsbd_updates, load_fingerprints_processados, registrar_fingerprints
+from .sheets import get_gc, load_spsbd_index, load_spsbd_values, load_spsbd_operacional, load_spsbd_omie_pendente, load_spsagendar, load_base_bancos, load_baixabradesco_values, find_bank_account, build_spsbd_updates, execute_spsbd_updates, load_fingerprints_processados, registrar_fingerprints, load_baixas_registradas, mapa_de_impressoes
 from .matcher import match_receipt
 from .omie import build_omie_plan, execute_omie, codigo_integracao
 from .pipefy import (build_get_cards_query, build_update_card_mutation,
                      build_update_cards_mutation, cards_recusados, execute_graphql)
 from .zapi import build_whatsapp_messages, send_messages_batch, resolve_zapi_auth, validate_zapi_auth
-from .storage import upload_dropbox_bytes, build_receipt_page_filename, normalize_dropbox_link
+from .parcial import (MODO_PARCIAL, MODO_REDUZIR, analisar_valor,
+                      comprovantes_da_sp, frase_da_decisao, normalizar_modo,
+                      pagamentos_da_sp, precisa_de_decisao)
+from .storage import (upload_dropbox_bytes, build_receipt_page_filename,
+                      normalize_dropbox_link, baixar_link_dropbox, juntar_pdfs)
 from .fila import enqueue_failure
 from .fila_tardia import (adiar_payload, guardar_recebido,
                           impressao_do_pedido, soltar_recebido)
@@ -229,6 +233,12 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
     atualizar_pipefy  = bool(opcoes.get('atualizar_pipefy', True))
     enviar_whatsapp   = bool(opcoes.get('enviar_whatsapp', False))
     salvar_comprovante = bool(opcoes.get('salvar_comprovante', True))
+    # ⚠️ A DECISÃO DE QUEM OLHOU — 21/12/2026. Comprovante de valor menor que a
+    # SP para e espera: pode ser baixa parcial ou redução do valor do título, e
+    # o papel não distingue as duas. A tela de Comprovantes reenvia a mesma
+    # página com `opcoes.decisao` preenchida, e aí o robô executa. Ver
+    # `parcial.py`.
+    decisao = normalizar_modo(opcoes.get('decisao') or payload.get('decisao'))
     pasta_dropbox = as_string(payload.get('pasta_dropbox') or '/BWS FINANCEIRO/COMPROVANTESTEMP/COMPROVANTESSP')
 
     # ── Carrega bases Google uma vez por lote ──────────────────────────────────
@@ -238,6 +248,7 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
     base_bancos = []
     sps_omie_pendente = {}
     fingerprints_processados: Dict[str, str] = {}   # impressão digital → nº da SP
+    baixas_registradas: List[Dict[str, str]] = []  # impressão, SP, valor, arquivo
     google_error = ''
 
     try:
@@ -246,7 +257,11 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
         base_bancos = load_base_bancos(gc)  # ~15 registros, leve
         # Uma leitura só da coluna de comprovantes já baixados. É o que impede
         # a mesma página virar baixa duas vezes.
-        fingerprints_processados = load_fingerprints_processados(gc)
+        # Vem com o VALOR de cada baixa (coluna C) e o arquivo (E), no mesmo
+        # `batch_get` — é o que permite somar o que já foi pago numa SP e fechar
+        # o título na segunda parcela. Não custa chamada nenhuma a mais.
+        baixas_registradas = load_baixas_registradas(gc)
+        fingerprints_processados = mapa_de_impressoes(baixas_registradas)
         # ⚠️ A aba ENXUTA primeiro. Ela espelha a SPsAgendar com as mesmas
         # colunas da SPsBD, e o dono garante que a SP procurada está nela em
         # quase 100% dos casos. São dezenas de linhas no lugar de 52 mil — e as
@@ -505,7 +520,14 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
             # pagamento dobrado, não parcelado. E o reenvio do MESMO
             # comprovante passa, porque a impressão digital é a mesma (é o
             # caminho da "baixa pela metade", que continua funcionando).
-            if match.status == 'localizado' and match.id:
+            # ⚠️ A FRESTA DA PARCELA SEGUINTE — 21/12/2026. A SP marcada
+            # "Pago Parcial" PODE receber um segundo comprovante: é o
+            # complemento. A trava continua inteira para todo o resto — e mesmo
+            # aqui ela não some, porque a conta logo abaixo recusa pagamento que
+            # passe do saldo.
+            sp_em_parcial = (as_string(match.sp.status_pgt).strip().lower() == 'pago parcial'
+                             if match.sp is not None else False)
+            if match.status == 'localizado' and match.id and not sp_em_parcial:
                 ja_registrado = sps_com_comprovante.get(as_string(match.id))
                 if ja_registrado and ja_registrado != rec.fingerprint:
                     # ⚠️ `candidatos=[]` É PROPOSITAL, e sem isso a trava não
@@ -523,7 +545,40 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
                                 'credor e do mesmo valor esperando este pagamento.'),
                     )
 
-            analisadas.append({'page_num': page_num, 'rec': rec, 'match': match})
+            # ⚠️ PAGAMENTO MENOR QUE A SP: PARA E PERGUNTA — 21/12/2026.
+            #
+            # Este é o ponto que faltava. O caminho do número da SP não confere
+            # valor nenhum (é o que o torna útil e o que o torna perigoso), então
+            # comprovante de R$ 3.000 numa SP de R$ 4.000 chegava aqui como
+            # "localizado" e seguia direto para a baixa — que rebaixava o título
+            # no Omie e fechava como integral.
+            #
+            # Agora a conta é feita, e sobrando saldo o robô NÃO escolhe entre as
+            # duas leituras possíveis (parcial ou título reduzido): ele mostra os
+            # números e espera. Com a decisão no pedido, executa na hora.
+            conta_valor: Dict[str, Any] = {}
+            if match.status == 'localizado' and match.sp is not None:
+                ja_pago = pagamentos_da_sp(match.id, baixas_registradas,
+                                           ignorar_fingerprint=rec.fingerprint)
+                conta_valor = analisar_valor(rec.valor_pago, match.sp.valor_total, ja_pago)
+                if conta_valor.get('excede'):
+                    match = MatchResult(
+                        status='pendente_validacao', metodo=match.metodo,
+                        id=match.id, sp=match.sp, candidatos=[],
+                        motivo=(
+                            f'O comprovante é de R$ {decimal_to_br(conta_valor["pago"])}, '
+                            f'mas na SP {match.id} só faltam '
+                            f'R$ {decimal_to_br(conta_valor["saldo_antes"])}. Baixar isto '
+                            'pagaria mais do que se deve — confira se o comprovante é '
+                            'mesmo desta SP.'))
+                elif precisa_de_decisao(conta_valor, decisao):
+                    match = MatchResult(
+                        status='aguardando_decisao', metodo=match.metodo,
+                        id=match.id, sp=match.sp, candidatos=[],
+                        motivo=frase_da_decisao(match.id, conta_valor))
+
+            analisadas.append({'page_num': page_num, 'rec': rec, 'match': match,
+                               'conta_valor': conta_valor})
 
         # Desempate por lote: comprovantes iguais para SPs iguais.
         resolver_empates_do_lote(analisadas)
@@ -533,6 +588,9 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
             page_num = item['page_num']
             rec      = item['rec']
             match    = item['match']
+            conta_valor = item.get('conta_valor') or {}
+            # O modo só vale onde ele faz sentido: SP achada e saldo a conferir.
+            modo_do_plano = decisao if (match.status == 'localizado' and conta_valor) else ''
             page_filename = build_receipt_page_filename(att.filename, page_num, rec.id_pipefy)
 
             banco = find_bank_account(base_bancos, rec.agencia_origem, rec.conta_origem) if base_bancos else None
@@ -545,8 +603,14 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
             }
 
             # Se a SPsBD já possui comprovante, reutiliza o link e não salva novo arquivo.
+            #
+            # ⚠️ MENOS NA PARCELA SEGUINTE — 21/12/2026. Era exatamente aqui que o
+            # segundo comprovante de uma SP paga em partes se perdia: a SP já
+            # tinha o link do primeiro, o robô reaproveitava e NÃO subia o novo
+            # arquivo. O dono descreveu o sintoma antes de eu achar a linha:
+            # *"quando eu for fazer a segunda baixa, ele se perde"*.
             link_existente = ''
-            if match.status == 'localizado' and match.sp:
+            if match.status == 'localizado' and match.sp and modo_do_plano != MODO_PARCIAL:
                 link_existente = as_string((match.sp.raw or {}).get('Comprovante'))
 
             if link_existente:
@@ -572,7 +636,43 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
 
             rec.drive_link = normalize_dropbox_link(rec.drive_link)
 
-            plan = ExecutionPlan(receipt=rec, match=match, banco=banco)
+            # ⚠️ O COMPILADO DA PARCELA QUE FECHA — 21/12/2026, pedido do dono.
+            #
+            # A SP tem UMA coluna de comprovante. Numa SP paga em duas vezes, o
+            # segundo arquivo substituiria o primeiro — e o primeiro é a prova de
+            # metade do pagamento. Então, na parcela que fecha o título, os PDFs
+            # de todas as parcelas viram um arquivo só, e é esse link que fica na
+            # SP e no card.
+            #
+            # Falhar aqui NÃO derruba a baixa: o comprovante desta parcela já
+            # está arquivado e o link dele continua valendo. O compilado é
+            # melhoria do anexo, não condição do pagamento.
+            if (modo_do_plano == MODO_PARCIAL and conta_valor.get('fecha')
+                    and salvar_comprovante and not modo_teste and rec.drive_link):
+                anteriores = [c for c in comprovantes_da_sp(match.id, baixas_registradas)
+                              if as_string(c.get('fingerprint')) != rec.fingerprint]
+                if anteriores:
+                    try:
+                        pecas = []
+                        for antigo in anteriores:
+                            link = as_string((match.sp.raw or {}).get('Comprovante')) if match.sp else ''
+                            if not link:
+                                continue
+                            pecas.append(baixar_link_dropbox(link))
+                            break   # a coluna guarda um link só: o da parcela anterior
+                        pecas.append(extract_single_page_pdf(pdf_bytes, page_num))
+                        compilado = juntar_pdfs(pecas)
+                        if compilado:
+                            nome = f'SP{match.id}-comprovantes-completo.pdf'
+                            subida = upload_dropbox_bytes(compilado, f'{pasta_dropbox}/{nome}')
+                            rec.drive_link = normalize_dropbox_link(subida.get('url', ''))
+                            storage_info['compilado'] = rec.drive_link
+                            storage_info['compilado_partes'] = len(pecas)
+                    except Exception as e:
+                        storage_info['compilado_erro'] = str(e)[:200]
+
+            plan = ExecutionPlan(receipt=rec, match=match, banco=banco,
+                                 modo_baixa=modo_do_plano, conta_do_valor=conta_valor)
             plan.responses['storage'] = storage_info
 
             if match.metodo == 'omie_pendente':
@@ -855,6 +955,18 @@ def _decidir_execucao(plan: ExecutionPlan, executar_omie: bool, atualizar_pipefy
             'reconhecida: confira o número ou a referência do pagamento.')
         return
 
+    # ⚠️ ESPERANDO A DECISÃO — 21/12/2026. Pagamento menor que a SP, sem
+    # ninguém ter dito se é baixa parcial ou redução do valor do título. O robô
+    # achou a SP e sabe os números; o que ele não tem é como saber qual das duas
+    # coisas aconteceu. Nada é executado — nem Omie, nem planilha, nem card.
+    if plan.match.status == 'aguardando_decisao':
+        plan.acao = 'aguardando_decisao'
+        plan.pode_executar = False
+        plan.motivos_bloqueio.append(plan.match.motivo or
+                                     'Pagamento menor que a SP: falta dizer se é baixa '
+                                     'parcial ou redução do valor do título.')
+        return
+
     if plan.match.status != 'localizado' or not plan.match.id:
         plan.acao = 'pendente_validacao'
         plan.motivos_bloqueio.append(plan.match.motivo or 'SP não localizada.')
@@ -874,7 +986,15 @@ def _decidir_execucao(plan: ExecutionPlan, executar_omie: bool, atualizar_pipefy
         plan.motivos_bloqueio.append('Campos mínimos ausentes: ' + ', '.join(faltas))
         return
 
-    plan.acao = 'baixar_omie_atualizar_pipefy_sheets'
+    from .parcial import MODO_PARCIAL, MODO_REDUZIR, normalizar_modo
+
+    modo = normalizar_modo(plan.modo_baixa)
+    if modo == MODO_PARCIAL:
+        plan.acao = 'baixa_parcial'
+    elif modo == MODO_REDUZIR:
+        plan.acao = 'reduzir_titulo_e_baixar'
+    else:
+        plan.acao = 'baixar_omie_atualizar_pipefy_sheets'
     plan.pode_executar = True
 
 
