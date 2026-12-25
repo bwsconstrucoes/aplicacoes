@@ -93,7 +93,7 @@ def build_consultar_conta_pagar(codigo_integracao: str, payload: dict) -> dict:
 def build_alterar_conta_pagar(plan, payload: dict) -> dict:
     """O passo que ajusta o título antes da baixa.
 
-    ⚠️ **NA BAIXA PARCIAL ELE NÃO MEXE NO VALOR** — 21/12/2026. É esta linha que
+    ⚠️ **NA BAIXA PARCIAL ELE NÃO MEXE NO VALOR** — 24/12/2026. É esta linha que
     deixa o saldo em aberto no Omie: o título continua valendo o que a SP pede, e
     a baixa lança só o que foi pago. É exatamente o que o Make da empresa faz no
     pagamento parcelado (`AlterarContaPagar` com o valor TOTAL da despesa), e é

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Pagamento MENOR que a SP: baixa parcial ou redução do valor do título.
 
-⚠️ O DEFEITO QUE ESTE MÓDULO CORRIGE — 21/12/2026.
+⚠️ O DEFEITO QUE ESTE MÓDULO CORRIGE — 24/12/2026.
 
 Até aqui, comprovante de valor menor que a SP (quando a SP era achada pelo
 número, que é o caminho que não confere valor) terminava assim: o robô

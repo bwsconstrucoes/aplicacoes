@@ -8,7 +8,7 @@ from flask import request, jsonify
 
 from . import bp
 from .core import processar_baixabradesco
-from .conferencia import conferir
+from .conferencia import conferir, titulos_rebaixados
 from .diagnostico import executar_diagnostico
 from .fila import (reprocessar_fila, resumo_fila, situacao_por_sp,
                    zerar_fila_antiga)
@@ -30,7 +30,7 @@ def _registrar_na_tela(payload: dict) -> dict:
     """Põe o que chegou pela porta do Make na tela de Comprovantes, como se
     tivesse sido solto nela — e deixa a baixa para o processo da tela.
 
-    ⚠️ POR QUE ISTO EXISTE — 21/12/2026, pedido do dono:
+    ⚠️ POR QUE ISTO EXISTE — 24/12/2026, pedido do dono:
 
     > *"O cenário do Make simplesmente encaminha pro baixabradesco executar. (…)
     > Esse parâmetro `origem` é o que lhe diz de onde é que veio esse
@@ -92,7 +92,7 @@ def executar():
         if not _authorized(payload):
             return jsonify({'ok': False, 'app': 'baixabradesco', 'error': 'Não autorizado.'}), 401
 
-        # ── A PORTA DO MAKE PASSA PELA TELA (21/12/2026) ──────────────────────
+        # ── A PORTA DO MAKE PASSA PELA TELA (24/12/2026) ──────────────────────
         #
         # Quem chega aqui chega de fora: a tela de Comprovantes chama o robô por
         # dentro, sem HTTP. Então tudo o que entra por esta rota vira linha na
@@ -288,6 +288,43 @@ def conferir_omie_route():
                 payload['apenas_contar'] = True
 
         return jsonify(conferir(payload))
+    except Exception as e:
+        return jsonify({
+            'ok': False,
+            'app': 'baixabradesco',
+            'error': str(e),
+            'traceback': traceback.format_exc(),
+        }), 500
+
+
+@bp.route('/titulos-rebaixados', methods=['GET', 'POST'])
+def titulos_rebaixados_route():
+    """As SPs pagas por valor MENOR que o pedido. Não grava nada.
+
+    ⚠️ Porta NOVA de propósito, e não um modo do `/conferir-omie`: aquele
+    compara a planilha com o OMIE, uma consulta por SP; este não encosta no
+    Omie — compara a planilha com o registro de comprovantes, em duas leituras.
+    Pendurar nele um parâmetro faria o nome da rota mentir sobre o que ela faz e
+    sobre o que ela custa.
+
+    Serve para medir o estrago ANTERIOR à baixa parcial (25/12/2026): até então
+    o robô rebaixava o valor do título no Omie e fechava, e o saldo sumia.
+    """
+    try:
+        payload = request.get_json(force=True, silent=True) or {}
+        segredo = os.getenv('BAIXABRADESCO_SECRET', '')
+        if request.method == 'POST':
+            if not _authorized(payload):
+                return jsonify({'ok': False, 'app': 'baixabradesco', 'error': 'Não autorizado.'}), 401
+        elif segredo and request.args.get('secret') != segredo \
+                and request.headers.get('X-BaixaBradesco-Secret') != segredo:
+            return jsonify({'ok': False, 'app': 'baixabradesco', 'error': 'Não autorizado.'}), 401
+
+        if request.method == 'GET' and request.args.get('dias'):
+            # Pela barra do navegador: ?dias=90 limita a janela; sem ele, tudo.
+            payload['dias'] = request.args.get('dias')
+
+        return jsonify(titulos_rebaixados(payload))
     except Exception as e:
         return jsonify({
             'ok': False,

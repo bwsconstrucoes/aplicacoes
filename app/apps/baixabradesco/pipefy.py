@@ -11,7 +11,7 @@ from .utils import as_string
 PIPEFY_URL = 'https://api.pipefy.com/graphql'
 PHASE_PAGO_ALIMENTAR_OMIE = '309521694'
 
-# ⚠️ A FASE DA BAIXA PARCIAL — 21/12/2026.
+# ⚠️ A FASE DA BAIXA PARCIAL — 24/12/2026.
 #
 # Não é fase nova: o cenário do Make *"FIN - Solicitações Financeiro - SPs - Card
 # Concluído"* já move o card para cá há mais de um ano, quando o pagamento é

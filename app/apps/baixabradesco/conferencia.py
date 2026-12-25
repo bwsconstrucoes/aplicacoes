@@ -32,11 +32,12 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any, Dict, List
 
 from .omie import build_consultar_conta_pagar, execute_omie, credentials_from_payload
 from .sheets import get_gc, SPS_SHEET_ID
-from .utils import as_string
+from .utils import as_string, decimal_to_br, money_to_decimal
 
 # Colunas da SPsBD que a conferência precisa. Ler A:AK inteiro custa 150-250 MB
 # (ver load_spsbd_values) e aqui não há motivo: sete colunas resolvem.
@@ -378,3 +379,164 @@ def conferir(payload: dict) -> Dict[str, Any]:
             len(divergentes), len(nao_encontradas), len(erros), confirmadas,
             restam, dias, len(planilha_atrasada), confirmadas_abertas, proximo),
     }
+
+
+# ---------------------------------------------------------------------------
+# OS TÍTULOS QUE JÁ FORAM REBAIXADOS (25/12/2026)
+# ---------------------------------------------------------------------------
+# Pedido do dono, logo depois de a baixa parcial ficar pronta: *"montar a
+# lista"*. A baixa parcial impede o estrago daqui para a frente; esta lista diz
+# o que já aconteceu antes.
+#
+# ⚠️ POR QUE DÁ PARA ACHAR SEM PERGUNTAR NADA AO OMIE, que é o que torna isto
+# barato: o robô antigo rebaixava o título **no Omie** e NÃO mexia no valor da
+# planilha. Então o valor original continua escrito na coluna G da SPsBD, e o
+# valor que saiu do banco está no registro de baixas. Os dois juntos acusam o
+# caso sozinhos — duas leituras de planilha, zero chamada ao Omie, zero risco.
+#
+# **Este módulo não corrige nada**, e aqui isso é ainda mais importante que no
+# conferidor acima: consertar significa mexer no valor de um título já pago no
+# Omie, à mão, com o papel do pagamento na frente. É decisão de quem lê.
+
+# Sete colunas, não as 52 mil × 37 da A:AK (que já derrubou o serviço por
+# memória em julho de 2026).
+FAIXAS_REBAIXADOS = ['A2:A', 'D2:D', 'G2:G', 'O2:O', 'R2:R', 'X2:X', 'AG2:AG']
+# A=ID, D=Nome do Credor, G=Valor Total, O=Status Pgt, R=Card Link,
+# X=Data do Pagamento, AG=Comprovante.
+
+# Diferença que não é estrago: centavo de arredondamento entre banco e planilha.
+TOLERANCIA_REBAIXADOS = Decimal('0.01')
+
+
+def _soma_por_sp(baixas: List[Dict[str, str]]) -> Dict[str, Decimal]:
+    """Quanto o registro de baixas diz que saiu, por SP.
+
+    Soma por impressão digital DISTINTA: a mesma página registrada duas vezes
+    (reprocessamento antigo) contaria o pagamento em dobro e esconderia o caso.
+    """
+    vistos: set = set()
+    soma: Dict[str, Decimal] = {}
+    for linha in baixas or []:
+        fp = as_string(linha.get('fingerprint'))
+        sp = as_string(linha.get('sp')).strip()
+        if not sp or (fp and fp in vistos):
+            continue
+        if fp:
+            vistos.add(fp)
+        valor = money_to_decimal(linha.get('valor'))
+        if valor is not None:
+            soma[sp] = soma.get(sp, Decimal('0')) + valor
+    return soma
+
+
+def titulos_rebaixados(payload: dict, gc=None) -> Dict[str, Any]:
+    """As SPs em que o valor pago foi MENOR que o valor pedido.
+
+    Devolve a lista ordenada pelo tamanho do buraco (o maior primeiro), o total
+    em dinheiro e uma frase em português — é ela que o dono lê pelo celular.
+    """
+    gc = gc or get_gc()
+
+    from .sheets import load_baixas_registradas
+    pago_por_sp = _soma_por_sp(load_baixas_registradas(gc))
+
+    ws = gc.open_by_key(SPS_SHEET_ID).worksheet('SPsBD')
+    faixas = ws.batch_get(FAIXAS_REBAIXADOS) or []
+    ids          = _coluna(faixas, 0)
+    credores     = _coluna(faixas, 1)
+    valores      = _coluna(faixas, 2)
+    status       = _coluna(faixas, 3)
+    cards        = _coluna(faixas, 4)
+    datas        = _coluna(faixas, 5)
+    comprovantes = _coluna(faixas, 6)
+
+    dias = _inteiro(payload, 'dias', 0, minimo=0)   # 0 = desde sempre
+    corte = datetime.now() - timedelta(days=dias) if dias else None
+
+    def em(lista, i):
+        return as_string(lista[i]).strip() if i < len(lista) else ''
+
+    achados: List[Dict[str, Any]] = []
+    conferidas = 0
+    sem_registro = 0
+
+    for i in range(max(len(ids), len(status))):
+        sp = em(ids, i)
+        if not sp:
+            continue
+        # Só o que a planilha dá por pago E tem comprovante pendurado: é a marca
+        # de que a baixa passou pelo robô.
+        if em(status, i).lower() not in ('pago', 'pago parcial'):
+            continue
+        if not em(comprovantes, i):
+            continue
+
+        if corte:
+            quando = _data_br(em(datas, i))
+            if quando and quando < corte:
+                continue
+
+        pedido = money_to_decimal(em(valores, i))
+        pago = pago_por_sp.get(sp)
+        if pedido is None:
+            continue
+        if pago is None:
+            # Baixa anterior ao registro de baixas: não dá para saber o valor.
+            sem_registro += 1
+            continue
+
+        conferidas += 1
+        falta = pedido - pago
+        if falta <= TOLERANCIA_REBAIXADOS:
+            continue
+
+        achados.append({
+            'sp_id': sp,
+            'linha': i + 2,
+            'credor': em(credores, i),
+            'valor_da_sp': em(valores, i),
+            'valor_pago': decimal_to_br(pago),
+            'falta': decimal_to_br(falta),
+            'falta_num': float(falta),
+            'status_na_planilha': em(status, i),
+            'data_pagamento': em(datas, i),
+            'comprovante': em(comprovantes, i),
+            'card': em(cards, i),
+        })
+
+    achados.sort(key=lambda a: a['falta_num'], reverse=True)
+    total = sum(Decimal(str(a['falta_num'])) for a in achados) if achados else Decimal('0')
+
+    return {
+        'ok': True,
+        'app': 'baixabradesco',
+        'conferidas': conferidas,
+        'sem_registro_de_baixa': sem_registro,
+        'encontrados': len(achados),
+        'total_em_aberto': decimal_to_br(total),
+        'frase': _frase_dos_rebaixados(len(achados), total, conferidas,
+                                       sem_registro, dias),
+        'titulos': achados,
+    }
+
+
+def _frase_dos_rebaixados(quantos: int, total: Decimal, conferidas: int,
+                          sem_registro: int, dias: int) -> str:
+    """Uma frase em português, para quem lê isto pelo celular."""
+    janela = f' nos últimos {dias} dias' if dias else ''
+    if not quantos:
+        base = (f'Nenhuma SP paga por valor menor que o pedido{janela}: '
+                f'{conferidas} conferida(s), todas batendo.')
+    else:
+        base = (f'Achei {quantos} SP(s) pagas por MENOS do que pediam{janela}, '
+                f'somando R$ {decimal_to_br(total)} que o Omie provavelmente não '
+                'mostra mais como em aberto — o robô antigo rebaixava o valor do '
+                'título e fechava. A planilha guardou o valor original, e é por '
+                'isso que dá para achar. Confira cada uma no Omie com o '
+                'comprovante na frente: o conserto é à mão, e o sistema não mexe '
+                'nisso sozinho.')
+    if sem_registro:
+        base += (f' Outras {sem_registro} não dá para conferir: a baixa delas é '
+                 'anterior ao registro de comprovantes, então não há valor pago '
+                 'guardado.')
+    return base
