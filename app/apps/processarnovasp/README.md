@@ -142,6 +142,20 @@ app.register_blueprint(processarnovasp_bp, url_prefix='/api/processarnovasp')
 
 ---
 
+## 📄 Gravar uma parcela — `POST /api/processarnovasp/gravar-parcela`
+
+Usada pelo cenário "Processar SP Parcelado" do Make. Grava UMA linha na SPsBD, sem
+repetir: chamar de novo com a mesma SP é seguro.
+
+- **Corpo:** formulário (`x-www-form-urlencoded`): `secret` (o `PROCESSARNOVASP_SECRET`)
+  e um campo por coluna, com a LETRA dela (`A` = número da SP, …, `AJ` = contrato).
+  `A, C, D, G, O, P, Z` têm de vir sempre, mesmo vazios.
+- **200:** `{"ok": true, "gravou": …, "ja_existia": …, "sem_numero": …}`
+- **401** senha errada · **400** coluna faltando · **500** não gravou: o Make repete.
+- **Prazo:** `PROCESSARNOVASP_PRAZO_PARCELA_S` (60 s). No Make, usar tempo limite de 120 s.
+
+---
+
 ## 🔀 Decisão de rota
 
 | Procedimento | Pagamento Futuro / Antecipação | Rota |

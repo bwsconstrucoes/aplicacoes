@@ -23,8 +23,8 @@ from .utils import (
     to_number_br, number_to_br, parse_data_pipefy, formatar_data_br,
     primeiro_token_dash, mes_ano_br, decodificar_b64_inline,
 )
-from .retry import com_retry
-from .gravacao_spsbd import acrescentar_sp_uma_vez, vez_da_sp
+from .retry import com_retry, prazo_do_google
+from .gravacao_spsbd import acrescentar_sp_uma_vez, sp_ja_esta_na_aba, vez_da_sp
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,46 @@ def inserir_spsbd(gc, payload: dict, rota: str,
         gravou = acrescentar_sp_uma_vez(sh, row, sp_id)
     return {'ok': True, 'rota': rota, 'ja_existia': not gravou,
             'colunas_preenchidas': sum(1 for c in row if c != '')}
+
+
+def _indice_da_coluna(letra: str) -> int:
+    """'A' → 0, 'Z' → 25, 'AA' → 26."""
+    n = 0
+    for c in letra:
+        n = n * 26 + ord(c) - ord('A') + 1
+    return n - 1
+
+
+def inserir_parcela_spsbd(gc, celulas: dict) -> dict:
+    """Grava UMA parcela na SPsBD. As células vêm prontas do Make, pela letra da
+    coluna ({'A': número da SP, 'D': credor, …}) — aqui não se calcula nada.
+
+    ⚠️ Quem repete a chamada é o Make (até 9 vezes). A tentativa anterior PODE ter
+    gravado, então, sem conseguir conferir, esta não grava: sobe o erro e o Make volta.
+    """
+    row = _row_base({})
+    for letra, valor in celulas.items():
+        _set(row, _indice_da_coluna(letra), valor)
+    sp_id = as_string(row[0])
+    row[0] = sp_id
+    sh = gc.open_by_key(PLANILHA_PRINCIPAL).worksheet(ABA_SPSBD)
+
+    if not sp_id:
+        # O Pipefy às vezes não devolve o número do card da parcela. A linha entra
+        # assim mesmo (é um pagamento a fazer), mas sem número não há como conferir
+        # repetição: fica como sempre foi.
+        logger.error('[parcela] parcela SEM número de SP: credor %s, parcela %s',
+                     row[3], row[25])
+        with prazo_do_google(0):
+            sh.append_row(row, value_input_option='USER_ENTERED',
+                          insert_data_option='INSERT_ROWS')
+        return {'gravou': True, 'ja_existia': False, 'sem_numero': True}
+
+    with vez_da_sp(sp_id):
+        ja_existia = sp_ja_esta_na_aba(sh, sp_id)
+        gravou = not ja_existia and acrescentar_sp_uma_vez(sh, row, sp_id,
+                                                           conferir_antes=False)
+    return {'gravou': gravou, 'ja_existia': ja_existia, 'sem_numero': False}
 
 
 # -----------------------------------------------------------------------------

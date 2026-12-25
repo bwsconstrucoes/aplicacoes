@@ -10,10 +10,12 @@ ESTA ROTA É CHAMADA POR SUBCENÁRIO DO MAKE (não diretamente pelo webhook do P
 Portanto retorna apenas JSON (sem HTML formatado para Webhook Respond).
 """
 
+import hmac
 import logging
+import re
 import threading
 from flask import Blueprint, request, jsonify
-from .core import validar_payload, executar
+from .core import CONFIG, validar_payload, executar, gravar_parcela
 from .payload_adapter import adaptar
 from .utils import as_string
 
@@ -82,3 +84,35 @@ def rota_executar():
     finally:
         with _trava_sps:
             _sps_em_andamento.discard(sp_id)
+
+
+# As colunas que o Make manda sempre, mesmo vazias. Faltar uma é sinal de passo mal
+# montado no Make: recusar é melhor que gravar a parcela pela metade.
+_COLUNAS_DA_PARCELA = ('A', 'C', 'D', 'G', 'O', 'P', 'Z')
+
+
+@bp.route('/gravar-parcela', methods=['POST'])
+def rota_gravar_parcela():
+    """Grava UMA parcela na SPsBD sem repetir (cenário "Processar SP Parcelado").
+
+    Chega como FORMULÁRIO, um campo por coluna (A, B, …, AJ), e não como JSON: a
+    descrição tem aspas e quebra de linha, e no Make o JSON é montado como texto.
+
+    409 e 5xx são para o Make tentar de novo; repetir é seguro.
+    """
+    enviado = request.form.get('secret', '')
+    esperado = CONFIG['SECRET']
+    if not esperado or not hmac.compare_digest(enviado.encode(), esperado.encode()):
+        return jsonify({'ok': False, 'erro': 'Secret inválido.'}), 401
+
+    celulas = {k: v for k, v in request.form.items() if re.fullmatch(r'[A-Z]|A[A-L]', k)}
+    faltam = [c for c in _COLUNAS_DA_PARCELA if c not in celulas]
+    if faltam:
+        return jsonify({'ok': False, 'erro': f'Faltam colunas: {", ".join(faltam)}.'}), 400
+
+    try:
+        resultado = gravar_parcela(celulas)
+    except Exception as e:  # noqa: BLE001 — qualquer falha volta para o Make repetir
+        logger.exception('[processarnovasp] parcela %s não gravada', celulas['A'])
+        return jsonify({'ok': False, 'erro': str(e)}), 500
+    return jsonify({'ok': True, **resultado}), 200
