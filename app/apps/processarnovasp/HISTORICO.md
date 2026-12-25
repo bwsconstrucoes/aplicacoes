@@ -13,6 +13,11 @@ ficado aqui meses depois de consertado lá.
 
 ## 24/12/2026 — SP REPETIDA NA SPsBD: o Google gravava, respondia erro, e insistíamos
 
+**Publicado em 25/12/2026.** Suíte completa com uma única falha, que não é daqui:
+`test_ferias_vencendo_aparecem_e_o_controle_informado_vale` (DP) quebra só em 25/12,
+porque a conta cai em 29/02/2024; com o relógio em 26/12 passa. O dono autorizou.
+**Ainda não conferido com SP de verdade** na planilha do Google.
+
 **O que o dono viu:** 47 SPs com duas ou três linhas na SPsBD (limpas no mesmo dia).
 As sete de 20 e 21/12 rastreadas no Make tiveram UMA execução cada, todas com a
 chamada desta rota estourando os 5 minutos: a repetição nascia aqui.

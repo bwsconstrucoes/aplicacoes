@@ -5,6 +5,11 @@ encerrar. O que o módulo faz está no `README.md`.
 
 ## 24/12/2026 — SP REPETIDA E LINHA DE OUTRA SP SOBRESCRITA
 
+**Publicado em 25/12/2026.** Suíte completa com uma única falha, que não é daqui:
+`test_ferias_vencendo_aparecem_e_o_controle_informado_vale` (DP) quebra só em 25/12,
+porque a conta cai em 29/02/2024; com o relógio em 26/12 passa. O dono autorizou.
+**Ainda não conferido com SP de verdade** na planilha do Google.
+
 **1. O botão também criava SP repetida**, pela mesma insistência cega do
 ProcessarNovaSP. Agora usa `processarnovasp/gravacao_spsbd.py` (ver o HISTORICO de
 lá). Procurar e gravar é um passo só por SP, e o botão é **recusado (409) enquanto a
