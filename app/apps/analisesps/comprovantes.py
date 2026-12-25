@@ -207,7 +207,7 @@ AGUARDANDO = "AGUARDANDO"
 # A página mandada de novo pela tela (19/11/2026): o resultado está no envio novo.
 # Sai das contas do que "pede ação" — senão o mesmo comprovante contaria duas vezes.
 REENVIADO = "REENVIADO"
-# ⚠️ O PAGAMENTO MENOR QUE A SP (21/12/2026): o robô achou a SP, leu o valor e
+# ⚠️ O PAGAMENTO MENOR QUE A SP (24/12/2026): o robô achou a SP, leu o valor e
 # PAROU. Não é erro nem falta de liberação — é uma pergunta que só uma pessoa
 # responde: foi baixa parcial (o resto fica em aberto) ou o valor do título
 # caiu? A linha mostra os quatro números e dois botões.
@@ -579,7 +579,7 @@ def ler_resposta(resposta: dict, primeira_pagina: int = 1,
 # separado lê a marca e manda o robô NÃO chamar o Omie nem o Pipefy.
 META_SO_PLANILHA = "comprovantes.so_planilha.{}"
 
-# ⚠️ A DECISÃO DA BAIXA PARCIAL (21/12/2026) viaja do mesmo jeito: marca no
+# ⚠️ A DECISÃO DA BAIXA PARCIAL (24/12/2026) viaja do mesmo jeito: marca no
 # `meta`, sem coluna nova e sem migração. O comprovante de valor menor que a SP
 # volta da baixa como "aguardando decisão"; a pessoa clica "Baixa parcial" ou
 # "Reduzir o título" e a página é remandada com a marca, que vira
@@ -769,7 +769,7 @@ def _mandar_ao_robo(pedaco: bytes, nome: str, so_planilha: bool = False,
             "atualizar_pipefy": not so_planilha,
             "salvar_comprovante": True,
             "enviar_whatsapp": True,
-            # BAIXA PARCIAL / REDUÇÃO DO TÍTULO (21/12/2026): vazio é o de
+            # BAIXA PARCIAL / REDUÇÃO DO TÍTULO (24/12/2026): vazio é o de
             # sempre. Com valor, o robô executa o que a pessoa decidiu ao ver os
             # números na tela.
             "decisao": decisao if decisao in DECISOES_VALIDAS else "",
@@ -1646,7 +1646,7 @@ def listar(f: dict) -> dict:
             "status_sp": status_sp, "classe_sp": classe_sp,
             "omie_sem_planilha": sem_planilha,
             "pode_so_planilha": sem_planilha and tem_pagina,
-            # Os dois botões da decisão (21/12/2026): só na linha que está
+            # Os dois botões da decisão (24/12/2026): só na linha que está
             # esperando alguém dizer o que o pagamento foi.
             "pode_decidir": l[2] == AGUARDANDO_DECISAO and tem_pagina,
             # O comprovante, na ordem do que vale mais: o arquivado na SP pelo robô;

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pagamento MENOR que a SP: baixa parcial ou redução do título (21/12/2026).
+"""Pagamento MENOR que a SP: baixa parcial ou redução do título (24/12/2026).
 
 O DEFEITO QUE ESTES TESTES TRANCAM, nas palavras do dono:
 
@@ -52,7 +52,7 @@ def _sp(valor=TOTAL, status='Pagar', linha=''):
 def _rec(valor=PARTE, acrescimos='', fingerprint='fp1:1'):
     return ExtractedReceipt(
         filename='bradesco.pdf', page=1, tipo_comprovante='pix', id_pipefy=SP,
-        valor_pago=valor, acrescimos=acrescimos, data_pagamento='21/12/2026',
+        valor_pago=valor, acrescimos=acrescimos, data_pagamento='24/12/2026',
         forma_pagamento='Pix', agencia_origem='0199', conta_origem=CONTA,
         nome_recebedor=CREDOR, fingerprint=fingerprint, drive_link='',
         text=f'Pix {valor} {CREDOR}')
@@ -630,7 +630,7 @@ def test_os_botoes_estao_na_tela():
 
 
 # =====================================================================
-# 11. A PORTA DO MAKE PASSA PELA TELA (21/12/2026)
+# 11. A PORTA DO MAKE PASSA PELA TELA (24/12/2026)
 #
 # Pedido do dono, depois de ele mesmo desconfiar: *"eu tenho uma ligeira
 # impressão que eles não rodam aqui na tela de comprovantes"*. Estava certo — o
@@ -713,7 +713,7 @@ def test_cada_anexo_vira_uma_linha_e_o_ruim_nao_barra_os_outros(porta):
 
 def test_se_a_tela_nao_puder_receber_a_baixa_NAO_se_perde(porta, monkeypatch):
     """Banco da tela fora do ar não pode custar uma baixa. Cai no caminho
-    antigo, que é o de antes de 21/12/2026."""
+    antigo, que é o de antes de 24/12/2026."""
     routes, chamadas = porta
     monkeypatch.setattr('app.apps.analisesps.comprovantes.guardar',
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError('banco fora')))

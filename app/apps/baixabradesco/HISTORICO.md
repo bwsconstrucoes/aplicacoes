@@ -8,7 +8,11 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
-## 21/12/2026 (fim do dia) — a porta do Make passou a terminar na tela
+## 24/12/2026 (fim do dia) — a porta do Make passou a terminar na tela
+
+> **Publicado na `main` em 25/12/2026, 14h03 UTC** (commits `849f8a56`,
+> `b377c53e` e a junção `0a517712`), junto com a baixa parcial logo abaixo. A
+> suíte inteira rodou verde com banco de verdade antes, no mesmo commit.
 
 Logo depois da baixa parcial, o dono leu o relatório e resolveu o buraco que
 sobrou, sem precisar mexer no Make:
@@ -69,7 +73,7 @@ mexer no Make, que é decisão dele; o código já aceita as duas formas.
 
 ---
 
-## 21/12/2026 — BAIXA PARCIAL: o título deixou de ser rebaixado em silêncio
+## 24/12/2026 — BAIXA PARCIAL: o título deixou de ser rebaixado em silêncio
 
 **O defeito que isto corrige é o mais caro já achado nesta área**, e quem o
 descreveu foi o dono, de memória, antes de qualquer leitura de código:

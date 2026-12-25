@@ -233,7 +233,7 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
     atualizar_pipefy  = bool(opcoes.get('atualizar_pipefy', True))
     enviar_whatsapp   = bool(opcoes.get('enviar_whatsapp', False))
     salvar_comprovante = bool(opcoes.get('salvar_comprovante', True))
-    # ⚠️ A DECISÃO DE QUEM OLHOU — 21/12/2026. Comprovante de valor menor que a
+    # ⚠️ A DECISÃO DE QUEM OLHOU — 24/12/2026. Comprovante de valor menor que a
     # SP para e espera: pode ser baixa parcial ou redução do valor do título, e
     # o papel não distingue as duas. A tela de Comprovantes reenvia a mesma
     # página com `opcoes.decisao` preenchida, e aí o robô executa. Ver
@@ -520,7 +520,7 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
             # pagamento dobrado, não parcelado. E o reenvio do MESMO
             # comprovante passa, porque a impressão digital é a mesma (é o
             # caminho da "baixa pela metade", que continua funcionando).
-            # ⚠️ A FRESTA DA PARCELA SEGUINTE — 21/12/2026. A SP marcada
+            # ⚠️ A FRESTA DA PARCELA SEGUINTE — 24/12/2026. A SP marcada
             # "Pago Parcial" PODE receber um segundo comprovante: é o
             # complemento. A trava continua inteira para todo o resto — e mesmo
             # aqui ela não some, porque a conta logo abaixo recusa pagamento que
@@ -545,7 +545,7 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
                                 'credor e do mesmo valor esperando este pagamento.'),
                     )
 
-            # ⚠️ PAGAMENTO MENOR QUE A SP: PARA E PERGUNTA — 21/12/2026.
+            # ⚠️ PAGAMENTO MENOR QUE A SP: PARA E PERGUNTA — 24/12/2026.
             #
             # Este é o ponto que faltava. O caminho do número da SP não confere
             # valor nenhum (é o que o torna útil e o que o torna perigoso), então
@@ -604,7 +604,7 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
 
             # Se a SPsBD já possui comprovante, reutiliza o link e não salva novo arquivo.
             #
-            # ⚠️ MENOS NA PARCELA SEGUINTE — 21/12/2026. Era exatamente aqui que o
+            # ⚠️ MENOS NA PARCELA SEGUINTE — 24/12/2026. Era exatamente aqui que o
             # segundo comprovante de uma SP paga em partes se perdia: a SP já
             # tinha o link do primeiro, o robô reaproveitava e NÃO subia o novo
             # arquivo. O dono descreveu o sintoma antes de eu achar a linha:
@@ -636,7 +636,7 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
 
             rec.drive_link = normalize_dropbox_link(rec.drive_link)
 
-            # ⚠️ O COMPILADO DA PARCELA QUE FECHA — 21/12/2026, pedido do dono.
+            # ⚠️ O COMPILADO DA PARCELA QUE FECHA — 24/12/2026, pedido do dono.
             #
             # A SP tem UMA coluna de comprovante. Numa SP paga em duas vezes, o
             # segundo arquivo substituiria o primeiro — e o primeiro é a prova de
@@ -955,7 +955,7 @@ def _decidir_execucao(plan: ExecutionPlan, executar_omie: bool, atualizar_pipefy
             'reconhecida: confira o número ou a referência do pagamento.')
         return
 
-    # ⚠️ ESPERANDO A DECISÃO — 21/12/2026. Pagamento menor que a SP, sem
+    # ⚠️ ESPERANDO A DECISÃO — 24/12/2026. Pagamento menor que a SP, sem
     # ninguém ter dito se é baixa parcial ou redução do valor do título. O robô
     # achou a SP e sabe os números; o que ele não tem é como saber qual das duas
     # coisas aconteceu. Nada é executado — nem Omie, nem planilha, nem card.

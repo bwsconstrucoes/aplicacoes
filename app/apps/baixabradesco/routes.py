@@ -30,7 +30,7 @@ def _registrar_na_tela(payload: dict) -> dict:
     """Põe o que chegou pela porta do Make na tela de Comprovantes, como se
     tivesse sido solto nela — e deixa a baixa para o processo da tela.
 
-    ⚠️ POR QUE ISTO EXISTE — 21/12/2026, pedido do dono:
+    ⚠️ POR QUE ISTO EXISTE — 24/12/2026, pedido do dono:
 
     > *"O cenário do Make simplesmente encaminha pro baixabradesco executar. (…)
     > Esse parâmetro `origem` é o que lhe diz de onde é que veio esse
@@ -92,7 +92,7 @@ def executar():
         if not _authorized(payload):
             return jsonify({'ok': False, 'app': 'baixabradesco', 'error': 'Não autorizado.'}), 401
 
-        # ── A PORTA DO MAKE PASSA PELA TELA (21/12/2026) ──────────────────────
+        # ── A PORTA DO MAKE PASSA PELA TELA (24/12/2026) ──────────────────────
         #
         # Quem chega aqui chega de fora: a tela de Comprovantes chama o robô por
         # dentro, sem HTTP. Então tudo o que entra por esta rota vira linha na

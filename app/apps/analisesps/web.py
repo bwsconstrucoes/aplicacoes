@@ -2035,7 +2035,7 @@ def limpar_repetidas():
 @bp.route("/configuracoes/fila-validacao")
 @exige_consulta
 def tela_fila_validacao():
-    """FILA DE VALIDAÇÃO (21/12/2026) — as SPs validadas pelo Make que esperam o
+    """FILA DE VALIDAÇÃO (24/12/2026) — as SPs validadas pelo Make que esperam o
     "Sim" na coluna AH da SPsBD. A fila é do ValidaSP (`validasp/fila.py`);
     aqui só se mostra e se limpa. O dono: *"vou poder visualizar elas? numa
     tela, numa lista?"*"""
@@ -9564,7 +9564,7 @@ def reenviar_comprovantes():
     # PLANILHA, para o que o Omie já baixou e a planilha não.
     modo_pedido = (request.form.get("modo") or request.args.get("modo") or "")
     so_planilha = modo_pedido == "planilha"
-    # BAIXA PARCIAL / REDUÇÃO DO TÍTULO (21/12/2026): comprovante de valor menor
+    # BAIXA PARCIAL / REDUÇÃO DO TÍTULO (24/12/2026): comprovante de valor menor
     # que a SP volta esperando decisão, e são estes dois botões que a dão.
     decisao = modo_pedido if modo_pedido in comprovantes.DECISOES_VALIDAS else ""
     try:

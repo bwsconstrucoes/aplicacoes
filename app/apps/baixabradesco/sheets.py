@@ -121,7 +121,7 @@ def load_spsbd_operacional(gc=None, values: list | None = None,
     IDX_O  = 14  # Status Pgt
     IDX_AB = 27  # Agendado
 
-    # ⚠️ "PAGO PARCIAL" ENTROU EM 21/12/2026, e sem isso a baixa parcial não
+    # ⚠️ "PAGO PARCIAL" ENTROU EM 24/12/2026, e sem isso a baixa parcial não
     # fecharia: a SP paga pela metade sai de "Pagar" e, fora deste índice, o
     # comprovante do complemento não acha SP nenhuma. Ela está aberta — tem saldo
     # a pagar —, e a conta do valor (ver `parcial.py`) recusa comprovante que
@@ -409,7 +409,7 @@ def build_spsbd_updates(plan) -> List[dict]:
         except Exception:
             linha = 0
 
-    # ⚠️ O QUE MUDA POR MODO DE BAIXA — 21/12/2026.
+    # ⚠️ O QUE MUDA POR MODO DE BAIXA — 24/12/2026.
     #
     # - **parcial**: a coluna O vai para "Pago Parcial" enquanto sobrar saldo, e
     #   só vira "Pago" na parcela que fecha. O status já existe na planilha, no
@@ -453,7 +453,7 @@ def _letra_to_idx(letra: str) -> int:
 # Colunas cuja gravação é conferida lendo de volta. Só as de texto simples: o
 # Google reescreve data e número conforme o formato da célula (USER_ENTERED), e
 # comparar esses daria divergência onde não há.
-# ⚠️ A coluna G entrou em 21/12/2026, com a redução do valor do título: ela é a
+# ⚠️ A coluna G entrou em 24/12/2026, com a redução do valor do título: ela é a
 # ÚNICA gravação do robô que muda um dado da solicitação, e não um dado do
 # pagamento. Gravação que não pegou, ali, deixaria o título com um valor no Omie
 # e outro na planilha — por isso ela é conferida de volta como a coluna O.

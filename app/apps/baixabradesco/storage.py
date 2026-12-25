@@ -133,7 +133,7 @@ def baixar_link_dropbox(url: str) -> bytes:
 def juntar_pdfs(arquivos: list) -> bytes:
     """Junta vários PDFs num só, na ordem recebida.
 
-    Pedido do dono em 21/12/2026, sobre a baixa parcial: *"quando houver uma
+    Pedido do dono em 24/12/2026, sobre a baixa parcial: *"quando houver uma
     baixa parcial e tiver um complemento da baixa, a gente tem que fazer um
     agrupamento, um compilado dos PDFs"*. Sem isso o segundo comprovante se
     perde: a SP só tem uma coluna de comprovante, e o robô reaproveitava o link

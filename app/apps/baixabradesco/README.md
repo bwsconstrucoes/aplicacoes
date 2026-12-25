@@ -20,7 +20,7 @@ substituiu esse cenário.
 
 | Quem | O que chama | Quando |
 |---|---|---|
-| Cenário do **Make.com** (comprovante que chega por e-mail) | `POST /api/baixabradesco/executar` → **vira linha na aba Comprovantes** e quem baixa é o processo dela (desde 21/12/2026) | a cada lote de comprovantes que chega |
+| Cenário do **Make.com** (comprovante que chega por e-mail) | `POST /api/baixabradesco/executar` → **vira linha na aba Comprovantes** e quem baixa é o processo dela (desde 24/12/2026) | a cada lote de comprovantes que chega |
 | **Grupo de WhatsApp** (ponte da Mensageria, desde 18/12/2026) | pela fila da aba Comprovantes do Análise de SPs (mesmo caminho do arraste) | a cada PDF mandado no grupo; aparece na aba e o resultado volta no grupo |
 | **cron-job.org** | `POST /api/baixabradesco/processar-fila-tardia` | de 5 em 5 minutos, para retomar o que ficou parado |
 | Quem estiver investigando | `POST /api/baixabradesco/diagnostico` | quando um comprovante não casou e ninguém sabe por quê |
@@ -29,7 +29,7 @@ substituiu esse cenário.
 | Quem estiver investigando | `GET /api/baixabradesco/conferir-omie` | para comparar a SPsBD com o Omie e achar baixa pela metade |
 | Monitor | `GET /api/baixabradesco/health` | sinal de vida |
 
-### ⚑ OS TRÊS CAMINHOS DE ENTRADA TERMINAM NO MESMO LUGAR (21/12/2026)
+### ⚑ OS TRÊS CAMINHOS DE ENTRADA TERMINAM NO MESMO LUGAR (24/12/2026)
 
 A tela, o grupo de WhatsApp e o e-mail pelo Make hoje **todos** criam linha na
 aba Comprovantes do Análise de SPs, e é o processo dela que dá a baixa. Antes, o

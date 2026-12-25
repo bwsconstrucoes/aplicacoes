@@ -185,7 +185,7 @@
           {% if pode_operar and i.pode_so_planilha %}<br><button type="submit" class="btn secundario btn-pequeno"
               name="so" value="{{ i.lote_id }}:{{ i.pagina }}" formaction="{{ url_for('analisesps.reenviar_comprovantes', modo='planilha') }}"
               title="Marca Pago na planilha (data, comprovante e conta), sem chamar o Omie nem mexer no card">Baixa só na planilha</button>{% endif %}
-          {# PAGOU MENOS QUE A SP (21/12/2026): as duas leituras possíveis do mesmo
+          {# PAGOU MENOS QUE A SP (24/12/2026): as duas leituras possíveis do mesmo
              papel. O robô não escolhe — quem olha é que sabe se o resto ainda vai
              ser pago (parcial) ou se o valor do título caiu (redução). #}
           {% if pode_operar and i.pode_decidir %}<br><button type="submit" class="btn secundario btn-pequeno"
