@@ -2026,7 +2026,9 @@ def limpar_repetidas():
                  if feito["apagadas"] else "Não havia linha a apagar nas SPs marcadas.")
     except (ValueError, RuntimeError) as e:
         aviso = f"Nada foi apagado: {e}"
-    except Exception as e:  # noqa: BLE001
+    except rp.LimpezaIncerta as e:
+        aviso = str(e)
+    except Exception as e:  # noqa: BLE001 — só leitura falha por aqui: nada saiu
         logger.exception("Análise de SPs: falhou limpar linhas repetidas")
         aviso = f"Nada foi apagado — erro: {e}"
     return redirect(url_for("analisesps.tela_repetidas", aviso=aviso))
