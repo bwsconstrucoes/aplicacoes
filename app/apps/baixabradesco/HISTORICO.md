@@ -8,6 +8,49 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 25/12/2026 (tarde) — a lista virou BOTÃO, porque endereço com senha não serve
+
+O dono, depois de a explicação técnica não pegar: *"Eu não entendi bem o
+problema, não. Mas verifica aí pra gente equalizar, se for o caso."*
+
+**A lição, e ela vale para toda consulta nova desta área:** a rota publicada de
+manhã respondia só por `GET` com `?secret=`. Isso serve para quem investiga com
+o endereço na mão — e o dono **não tem essa senha à mão, nem deve ter**. Uma
+consulta que só responde por endereço com senha, na prática, **não existe para
+ele**. Na tela ele já está logado; então vira um clique.
+
+**Onde ficou:** aba Comprovantes do Análise de SPs, bloco "Pagamentos a menor" na
+lateral, abaixo do campo de soltar os PDFs — que é onde o comprovante de valor a
+menor já aparece. Botão "Conferir agora"; a resposta é a frase em português mais
+a tabela (SP, credor, pedia, pagou, **falta**, links do comprovante e do card).
+
+**Não é tela nova**, e isso foi escolha: pela regra do `CLAUDE.md`, o que faltava
+era um MODO de uma tela que já existe, não uma vitrine a mais.
+
+### O que o teste cobrou, e foi bom que cobrou
+
+A tela de Análise de SPs tem **cadastro de rotas** (`auth.py` e a lista de telas
+do teste de acesso): rota nova fica **FECHADA** para quem tem cadastro próprio
+até ser cadastrada, e dois testes falharam acusando exatamente isso. Não foi
+preciso descobrir pelo usuário reclamando.
+
+### Arquivos de OUTRA área mexidos, dito aqui de propósito
+
+`app/apps/analisesps/web.py` (rota), `app/apps/analisesps/auth.py` (a rota entra
+na seção *comprovantes*), `templates/analisesps_comprovantes.html` (o bloco e o
+script) e `tests/test_analisesps_acesso.py`. Quem for mexer em Análise de SPs
+precisa saber que estes quatro andaram em 25/12.
+
+**Publicado na `main` em 25/12/2026** (`d61a76ac`), com a suíte inteira rodada
+com banco de verdade antes: 15.144 passaram, 1 falhou — e essa 1 é bomba de data
+do DP (29/02 numa conta relativa), alheia a esta área, que passa sozinha a partir
+de 26/12.
+
+**NÃO verificado:** o botão não foi clicado com a planilha de verdade — esta
+máquina não tem credencial do Google. O primeiro clique real é no sistema.
+
+---
+
 ## 25/12/2026 — a lista dos títulos que JÁ foram rebaixados
 
 A baixa parcial impede o estrago daqui para a frente. O dono pediu o resto no
