@@ -33,6 +33,12 @@ _sps_em_andamento: set = set()
 _trava_sps = threading.Lock()
 
 
+def sp_em_andamento(sp_id: str) -> bool:
+    """A SP está sendo criada agora? O botão do Pipefy pergunta antes de mexer nela."""
+    with _trava_sps:
+        return sp_id in _sps_em_andamento
+
+
 @bp.route('/executar', methods=['POST'])
 def rota_executar():
     raw_payload = request.get_json(silent=True) or {}

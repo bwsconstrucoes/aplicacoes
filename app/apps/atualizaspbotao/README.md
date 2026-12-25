@@ -73,7 +73,8 @@ só `aplicacoes`, `erp` e `app-bws`, e nenhum dos dois últimos tem este código
      novas.
    - `SPsBD`: se a SP existe, atualiza só as colunas que vieram preenchidas
      (A…AI); se não existe, cria a linha. A coluna V recebe sempre o carimbo de
-     data/hora de Fortaleza.
+     data/hora de Fortaleza. A linha é conferida antes e depois de gravar, e a
+     SP nunca é inserida duas vezes (`processarnovasp/gravacao_spsbd.py`).
 5. **Omie** (`omie.py`) — só se o corpo trouxer `omieAppKey` e
    `omieAppSecret`. Cadastra o fornecedor se a planilha-calculadora disser que
    ele não existe, e então inclui (`IncluirContaPagar`, código `Int<id>`) ou
@@ -114,4 +115,4 @@ Mexer em `utils.py` ou `boleto.py` afeta esses módulos.
 | `utils.py` | Números em formato brasileiro, letras de coluna |
 | `main_atualizado.py` | **Sobra da migração**: o `main.py` que acompanhou a tradução em abril/2026. Não é importado por ninguém |
 
-Não há teste automatizado para este módulo.
+Testes: `tests/test_atualizaspbotao_*.py`.

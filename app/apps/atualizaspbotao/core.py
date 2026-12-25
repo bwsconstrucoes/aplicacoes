@@ -129,7 +129,8 @@ def _executar(payload: dict, _medir) -> dict:
         )
         if codigo_integracao:
             result['secoes']['atualizaSpsbdOmie'] = atualizar_spsbd_codigo_integracao_omie(
-                ss, p, codigo_integracao
+                ss, p, codigo_integracao,
+                linha=result['secoes']['atualizaLogeSPsBD']['spsbd']['row'],
             )
             _medir('código Omie na SPsBD')
         else:

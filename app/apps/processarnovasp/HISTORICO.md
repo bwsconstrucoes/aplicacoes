@@ -11,6 +11,43 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
+## 24/12/2026 — SP REPETIDA NA SPsBD: o Google gravava, respondia erro, e insistíamos
+
+**Publicado em 25/12/2026.** Suíte completa com uma única falha, que não é daqui:
+`test_ferias_vencendo_aparecem_e_o_controle_informado_vale` (DP) quebra só em 25/12,
+porque a conta cai em 29/02/2024; com o relógio em 26/12 passa. O dono autorizou.
+**Ainda não conferido com SP de verdade** na planilha do Google.
+
+**O que o dono viu:** 47 SPs com duas ou três linhas na SPsBD (limpas no mesmo dia).
+As sete de 20 e 21/12 rastreadas no Make tiveram UMA execução cada, todas com a
+chamada desta rota estourando os 5 minutos: a repetição nascia aqui.
+
+**Causa:** o `append_row` da SP era repetido às cegas pelas duas camadas de
+insistência. Repetir leitura é inofensivo; repetir ACRÉSCIMO de linha, não: num 5xx
+a linha pode ter entrado.
+
+**Conserto (`gravacao_spsbd.py`, usado também pelo botão):**
+
+- cada tentativa manda uma vez só e, antes de mandar de novo, confere se a SP já
+  entrou. Sem conseguir conferir, não manda;
+- espera pelo menos 5 s antes de conferir (a linha pode estar entrando);
+- 429 é exceção: o Google recusa ANTES de executar, então repete sem conferir;
+- `vez_da_sp`: uma gravação por vez na mesma SP (prazo `SPSBD_ESPERA_VEZ_S`, 60 s).
+
+Custo: uma leitura curta a mais por SP (as últimas 3.000 linhas da coluna A).
+
+**O que continua podendo repetir SP, fora deste código:** o cenário do Make
+"Processar SP Parcelado" acrescenta a linha ele mesmo (módulos 125 e 209) e tenta
+até 9 vezes, de minuto em minuto, sem conferir; o "Novo Card" faz o mesmo por um
+Apps Script para "Movimentacao" (907 e 924). E sobra uma fresta teórica aqui: o
+Google confirmar a linha mais de 5 s depois de ter dado erro.
+
+**Ficou de fora:** os acréscimos em SPsDDA e FalhaProcessar têm a mesma fraqueza
+(linha repetida lá não vira pagamento). Se a SP já estava na SPsBD (reprocessada),
+a linha NÃO é atualizada: quem atualiza é o botão.
+
+---
+
 ## 21/12/2026 — CINCO DAS SEIS LINHAS DE ATENDIMENTO, por 13 minutos
 
 **O que o dono mandou:** o log do Render das 13:34 às 13:42, depois de o sistema
