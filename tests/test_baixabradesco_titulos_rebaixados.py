@@ -232,3 +232,56 @@ def test_a_rota_existe_e_nao_grava_nada():
     fonte = inspect.getsource(conferencia.titulos_rebaixados)
     for escrita in ('update', 'append_row', 'batch_update', 'execute_omie'):
         assert escrita not in fonte, f'a lista não pode {escrita}'
+
+
+# ---------------------------------------------------------------------------
+# O BOTÃO NA TELA (25/12/2026)
+# ---------------------------------------------------------------------------
+# O dono: *"verifica aí pra gente equalizar, se for o caso."* A consulta existe,
+# mas respondia só por endereço com senha — e senha em endereço é o que ele não
+# tem à mão. Na tela ele já está logado, então vira um clique.
+
+def test_a_tela_de_comprovantes_tem_o_botao_e_ele_aponta_para_a_rota():
+    from pathlib import Path
+    tela = Path('app/apps/analisesps/templates/analisesps_comprovantes.html').read_text(encoding='utf-8')
+    assert 'btn-a-menor' in tela
+    assert 'comprovantes_pagos_a_menor' in tela
+    assert 'Pagamentos a menor' in tela
+
+
+def test_a_rota_da_tela_existe_e_so_le():
+    import inspect
+    from app.apps.analisesps import web
+
+    fonte = inspect.getsource(web.comprovantes_pagos_a_menor)
+    assert 'titulos_rebaixados' in fonte
+    for escrita in ('update', 'append_row', 'guardar(', 'disparar('):
+        assert escrita not in fonte, f'o botão não pode {escrita}'
+
+
+def test_o_botao_devolve_a_lista_em_json(monkeypatch):
+    """A tela pede, a consulta responde, e o erro de planilha não vira página de
+    erro de programador."""
+    from app.apps.analisesps import web
+
+    chamou = {}
+
+    def falsa(payload):
+        chamou['payload'] = payload
+        return {'ok': True, 'encontrados': 1, 'frase': 'Achei 1 SP(s)',
+                'titulos': [{'sp_id': SP_RUIM, 'falta': '1.000,00'}]}
+
+    import app.apps.baixabradesco.conferencia as conf
+    monkeypatch.setattr(conf, 'titulos_rebaixados', falsa)
+
+    from app.main import app as flask_app
+    with flask_app.test_request_context('/analisesps/comprovantes/pagos-a-menor'):
+        monkeypatch.setattr(web.auth, 'pode_consultar', lambda: True, raising=False)
+        resposta = web.comprovantes_pagos_a_menor.__wrapped__() \
+            if hasattr(web.comprovantes_pagos_a_menor, '__wrapped__') \
+            else web.comprovantes_pagos_a_menor()
+        corpo = resposta.get_json() if hasattr(resposta, 'get_json') else resposta[0].get_json()
+
+    assert corpo['ok'] is True
+    assert corpo['encontrados'] == 1
+    assert 'dias' in chamou['payload']

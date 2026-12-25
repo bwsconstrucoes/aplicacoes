@@ -586,6 +586,7 @@ TELA_DA_ROTA = {
     "analisesps.lote_relatorio_completo_destinos": ("lote",),
     "analisesps.lote_relatorio_completo_enviar": ("lote",),
     "analisesps.tela_comprovantes": ("comprovantes",),
+    "analisesps.comprovantes_pagos_a_menor": ("comprovantes",),
     "analisesps.tela_dda": ("dda",),
     "analisesps.dda_colar": ("dda",),
     "analisesps.dda_vincular": ("dda",),

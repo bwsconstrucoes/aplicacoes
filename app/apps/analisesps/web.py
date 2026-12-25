@@ -15,8 +15,8 @@ import io
 import logging
 import os
 
-from flask import (Blueprint, Response, redirect, render_template, request,
-                   session, url_for)
+from flask import (Blueprint, Response, jsonify, redirect, render_template,
+                   request, session, url_for)
 from markupsafe import escape
 
 from . import auth
@@ -9357,6 +9357,29 @@ def aplicar_credor():
 # automação, sem nem precisar passar pelo Make"* — e a memória do que
 # aconteceu, que hoje volta para o Make.com e morre lá.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# PAGAMENTOS A MENOR (25/12/2026) — o estrago anterior à baixa parcial
+# ---------------------------------------------------------------------------
+# O dono, ao ver a lista explicada: *"verifica aí pra gente equalizar, se for o
+# caso."* A consulta existe no BaixaBradesco e responde por endereço com senha —
+# só que senha em endereço é coisa que ele não tem à mão e não deve ter. Aqui a
+# tela já está logada, então vira um botão.
+#
+# Não é tela nova: é um bloco na lateral da aba Comprovantes, que é justamente
+# onde o comprovante com valor a menor aparece hoje.
+@bp.route("/comprovantes/pagos-a-menor")
+@exige_consulta
+def comprovantes_pagos_a_menor():
+    """As SPs pagas por valor MENOR que o pedido. Só lê; não corrige nada."""
+    from app.apps.baixabradesco.conferencia import titulos_rebaixados
+    try:
+        dados = titulos_rebaixados({"dias": request.args.get("dias", "")})
+        return jsonify(dados)
+    except Exception as e:  # noqa: BLE001 — a planilha pode não responder
+        logger.exception("Análise de SPs: falhou conferir pagamentos a menor")
+        return jsonify({"ok": False, "erro": str(e)}), 500
+
+
 @bp.route("/comprovantes")
 @exige_consulta
 def tela_comprovantes():
