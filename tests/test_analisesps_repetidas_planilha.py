@@ -94,6 +94,100 @@ def test_se_a_planilha_MUDOU_no_meio_nada_e_apagado(monkeypatch):
     assert len(aba.linhas) == 5, "nada apagado"
 
 
+class RespostaFalsa:
+    def __init__(self, status):
+        self.status_code = status
+
+
+class ErroDoGoogle(Exception):
+    def __init__(self, status):
+        super().__init__(f"[{status}]: erro inventado")
+        self.response = RespostaFalsa(status)
+
+
+def _planilha(monkeypatch, linhas):
+    from app.apps.analisesps import repetidas_planilha as rp, sincronizacao
+    aba = AbaComApagar(linhas)
+    monkeypatch.setattr(sincronizacao, "_aba_sps", lambda: aba)
+    monkeypatch.setattr(rp, "ESPERA_ANTES_DE_CONFERIR_S", 0)
+    aba.pedidos = 0
+    return rp, aba
+
+
+def _falhar(aba, erro, apagando):
+    original = aba.batch_update
+
+    def pedido(corpo):
+        aba.pedidos += 1
+        if apagando:
+            original(corpo)
+        raise erro
+    aba.batch_update = pedido
+
+
+BOAS = [_linha(f"14000000{n}") for n in range(10, 16)]
+
+
+@pytest.mark.parametrize("erro", [ErroDoGoogle(503), ConnectionError("Connection aborted")])
+def test_o_Google_APAGOU_e_respondeu_erro__nao_apaga_de_novo(monkeypatch, erro):
+    """O defeito de 25/12/2026: a repetição apagava a SP boa que tinha subido."""
+    rp, aba = _planilha(monkeypatch, [_linha("1400000001"), _linha("1400000001"), *BOAS])
+    _falhar(aba, erro, apagando=True)
+    assert rp.limpar(["1400000001"]) == {"apagadas": 1, "sps": 1}
+    assert aba.pedidos == 1
+    assert [l[0] for l in aba.linhas[1:]] == ["1400000001"] + [b[0] for b in BOAS]
+
+
+@pytest.mark.parametrize("status", [503, 429])
+def test_o_Google_NAO_apagou__diz_que_nada_saiu_e_o_proximo_clique_resolve(monkeypatch, status):
+    rp, aba = _planilha(monkeypatch, [_linha("1400000001"), _linha("1400000001"), *BOAS])
+    certo = aba.batch_update
+    _falhar(aba, ErroDoGoogle(status), apagando=False)
+    with pytest.raises(RuntimeError):
+        rp.limpar(["1400000001"])
+    assert aba.pedidos == 1 and len(aba.linhas) == 9
+    aba.batch_update = certo
+    assert rp.limpar(["1400000001"])["apagadas"] == 1
+
+
+def test_linha_inserida_no_ULTIMO_instante__avisa_qual_SP_sumiu(monkeypatch):
+    rp, aba = _planilha(monkeypatch, [_linha("1400000010"), _linha("1400000001"),
+                                      _linha("1400000020"), _linha("1400000001")])
+    original = aba.batch_update
+
+    def pedido(corpo):
+        aba.linhas.insert(1, _linha("1499999999"))
+        original(corpo)
+    aba.batch_update = pedido
+    with pytest.raises(rp.LimpezaIncerta, match="1400000020"):
+        rp.limpar(["1400000001"])
+
+
+def test_sem_conseguir_RELER_nao_diz_que_nada_foi_apagado(monkeypatch):
+    rp, aba = _planilha(monkeypatch, [_linha("1400000001"), _linha("1400000001")])
+    original = aba.batch_update
+
+    def pedido(corpo):
+        original(corpo)
+        aba.col_values = lambda n: (_ for _ in ()).throw(ValueError("fora do ar"))
+    aba.batch_update = pedido
+    with pytest.raises(rp.LimpezaIncerta):
+        rp.limpar(["1400000001"])
+
+
+def test_SEGUNDO_clique_durante_a_limpeza_e_recusado(monkeypatch):
+    rp, aba = _planilha(monkeypatch, [_linha("1400000001"), _linha("1400000001"), *BOAS])
+    original = aba.batch_update
+
+    def pedido(corpo):
+        with pytest.raises(RuntimeError, match="em andamento"):
+            rp.limpar(["1400000001"])
+        original(corpo)
+    aba.batch_update = pedido
+    assert rp.limpar(["1400000001"])["apagadas"] == 1
+    assert rp.procurar()["grupos"] == [], "a tranca foi solta"
+
+
 from tests.test_analisesps_telas import app  # noqa: E402,F401 — o fixture da tela
 
 
@@ -109,3 +203,16 @@ def test_a_TELA_mostra_as_repetidas_e_o_botao_de_apagar(app, monkeypatch):  # no
     r = cliente.post("/analisesps/configuracoes/repetidas/limpar", data={"sp": "1400000001"})
     assert r.status_code == 302 and len(aba.linhas) == 2
     assert rp.procurar()["grupos"] == []
+
+
+def test_a_TELA_nao_diz_que_nada_saiu_quando_pode_ter_saido(app, monkeypatch):  # noqa: F811
+    from urllib.parse import unquote_plus
+    from app.apps.analisesps import repetidas_planilha as rp
+    from tests.test_analisesps_telas import _como_mestre
+
+    def incerta(*a, **k):
+        raise rp.LimpezaIncerta("O pedido de apagar foi enviado")
+    monkeypatch.setattr(rp, "limpar", incerta)
+    r = _como_mestre(app).post("/analisesps/configuracoes/repetidas/limpar", data={"sp": "1"})
+    destino = unquote_plus(r.headers["Location"])
+    assert "pedido de apagar foi enviado" in destino and "Nada foi apagado" not in destino

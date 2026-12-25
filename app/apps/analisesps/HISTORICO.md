@@ -12,6 +12,33 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 25/12/2026 — (feito pelo chat do ProcessarNovaSP, a pedido do dono) limpar SPs repetidas podia apagar SP BOA
+
+**Publicado em 25/12/2026.** Testado só com planilha simulada: a primeira limpeza de
+verdade deve ser de UMA SP, conferida na planilha. ⚠️ `dc.limpar_repetidas` (aba "Data"
+das Diárias) tem o MESMO defeito e NÃO foi consertado; relatado ao dono.
+
+**O defeito:** o pedido de apagar vai pelo NÚMERO da linha e estava dentro do
+`com_retry`. Se o Google apagasse e mesmo assim respondesse erro, a repetição apagava
+outras linhas, porque as de baixo já tinham subido. Reproduzido em teste no código
+antigo. **Não se sabe se aconteceu** nas limpezas já feitas.
+
+**Conserto (`repetidas_planilha.py`):**
+- o pedido vai UMA vez. Sem resposta clara, espera 5 s e relê a coluna A para saber se
+  apagou. Se não apagou, a pessoa clica de novo — não se repete sozinho, de propósito;
+- no fim, sempre relê a coluna A e prova que só saiu o que devia. Se faltar linha de
+  outra SP, a tela diz QUAL e manda recuperar no histórico de versões do Google;
+- segundo clique durante a limpeza é recusado (apagaria duas vezes);
+- a tela só diz "nada foi apagado" quando isso é certo.
+
+Custo: uma leitura a mais da coluna A por limpeza.
+
+**O que sobra:** linha inserida no meio da planilha no segundo entre conferir e apagar
+ainda faz apagar a errada. Não há como impedir pelo Google; agora é avisado com o
+número da SP.
+
+---
+
 ## 21/12/2026 — (feito pelo chat do ValidaSP, a pedido do dono) a fila de validação ganhou tela aqui
 
 Configurações › **Ver a fila de validação** (`/configuracoes/fila-validacao`,

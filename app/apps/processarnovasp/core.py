@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 # acelera nada: impede que uma SP lenta vire o sistema parado.
 PRAZO_TOTAL_S = float(os.getenv("PROCESSARNOVASP_PRAZO_TOTAL_S", "180"))
 
+# Gravar uma parcela é uma leitura curta e um envio: não precisa do teto inteiro.
+PRAZO_PARCELA_S = float(os.getenv("PROCESSARNOVASP_PRAZO_PARCELA_S", "60"))
+
 SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/drive',
@@ -113,6 +116,11 @@ def _determinar_rota(payload: dict) -> str:
 # -----------------------------------------------------------------------------
 # Entrada principal
 # -----------------------------------------------------------------------------
+
+def gravar_parcela(celulas: dict) -> dict:
+    with prazo_do_google(PRAZO_PARCELA_S):
+        return sheets_mod.inserir_parcela_spsbd(_get_gc(), celulas)
+
 
 def executar(payload: dict) -> dict:
     with prazo_do_google(PRAZO_TOTAL_S):

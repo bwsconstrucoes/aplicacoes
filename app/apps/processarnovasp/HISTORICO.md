@@ -11,6 +11,36 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
+## 25/12/2026 — PARCELADAS: a linha passa a ser gravada por aqui (Make ainda NÃO trocado)
+
+**Rota publicada em 25/12/2026. A troca no Make está PENDENTE**, com horário a combinar
+com o dono. Até lá, parcelada continua podendo repetir.
+
+**Decisão do dono:** o Make deixa de acrescentar a linha da parcela e pede a este
+sistema, que confere antes. Nova rota `POST /gravar-parcela` (ver README).
+
+**Escolhas:**
+- o Make manda as células JÁ prontas, um campo por coluna. As contas (vencimento,
+  autorização, chave Pix) continuam lá: refazê-las aqui seria outro projeto;
+- formulário, não JSON: a descrição tem aspas e quebra de linha;
+- sem conseguir conferir, NÃO grava e devolve erro. Quem repete é o Make, e a
+  tentativa anterior pode ter entrado;
+- parcela sem número de SP (o Pipefy não devolveu o card) entra como sempre entrou,
+  sem proteção, com aviso no log. Provável origem das linhas "Parcela 2/2" sem número
+  achadas em 24/12 — não confirmado.
+
+**A troca no Make (cenário 3964665), só com o dono combinado:** os módulos 125 e 209
+(Google Sheets, acrescentar linha) viram HTTP para esta rota, com os MESMOS valores,
+letra por letra. São ponta de caminho: nada depende da saída deles. Manter os Breaks
+126 e 210 (9 vezes, de minuto em minuto), que passam a ser inofensivos. Diferença
+entre os dois: P vem do módulo 49 num e do 196 no outro, e o link (R) tem formato
+diferente. Guardar a configuração antiga antes, para poder voltar.
+
+**Ordem obrigatória:** publicar, conferir a rota no ar, trocar no Make, testar com
+UMA parcelada de verdade.
+
+---
+
 ## 24/12/2026 — SP REPETIDA NA SPsBD: o Google gravava, respondia erro, e insistíamos
 
 **Publicado em 25/12/2026.** Suíte completa com uma única falha, que não é daqui:
