@@ -27,6 +27,7 @@ substituiu esse cenário.
 | Quem estiver investigando | `POST /api/baixabradesco/reprocessar-fila` | para tentar de novo o que falhou depois do casamento |
 | Quem estiver investigando | `GET /api/baixabradesco/fila-resumo` | para contar a fila de falhas por situação |
 | Quem estiver investigando | `GET /api/baixabradesco/conferir-omie` | para comparar a SPsBD com o Omie e achar baixa pela metade |
+| Quem estiver investigando | `GET /api/baixabradesco/titulos-rebaixados` | para listar as SPs pagas por valor MENOR que o pedido — o estrago anterior à baixa parcial (duas leituras de planilha, **nenhuma** chamada ao Omie) |
 | Monitor | `GET /api/baixabradesco/health` | sinal de vida |
 
 ### ⚑ OS TRÊS CAMINHOS DE ENTRADA TERMINAM NO MESMO LUGAR (24/12/2026)

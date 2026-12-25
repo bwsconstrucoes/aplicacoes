@@ -8,6 +8,53 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 25/12/2026 — a lista dos títulos que JÁ foram rebaixados
+
+A baixa parcial impede o estrago daqui para a frente. O dono pediu o resto no
+mesmo fôlego, depois de publicar: **"Montar a lista"** — quais títulos já foram
+rebaixados por engano, antes do conserto.
+
+**O que torna isto barato, e é o ponto todo:** o robô antigo rebaixava o valor do
+título **no Omie** e NÃO mexia no valor da planilha. Então a coluna G da SPsBD
+guardou o valor ORIGINAL da SP, e o registro de comprovantes guardou o valor que
+SAIU do banco. Os dois juntos acusam o caso sozinhos.
+
+**Duas leituras de planilha, ZERO chamada ao Omie** — e a leitura da SPsBD é de
+sete colunas, não da A:AK inteira (52 mil linhas × 37 colunas, que foi como o
+serviço caiu por memória em julho de 2026). Compare com o conferidor Omie ao
+lado, que gasta uma consulta ao Omie POR SP e precisa de janela e paginação por
+causa disso.
+
+**Onde fica:** `GET /api/baixabradesco/titulos-rebaixados` (aceita `?dias=90`
+para limitar a janela pela data do pagamento; sem isso, varre tudo). Devolve a
+lista ordenada **do maior buraco para o menor**, o total em dinheiro e uma frase
+em português — é ela que o dono lê pelo celular.
+
+### Por que é porta NOVA, e não um parâmetro do `/conferir-omie`
+
+Os dois respondem perguntas diferentes e custam coisas diferentes. O conferidor
+compara a planilha com o **Omie**; este compara a planilha com o **registro de
+comprovantes** e não encosta no Omie. Pendurar um parâmetro no outro faria o nome
+da rota mentir sobre o que ela faz e sobre o que ela gasta.
+
+### O que a lista NÃO faz, de propósito
+
+- **Não corrige nada.** Consertar significa mexer no valor de um título já pago
+  no Omie, à mão, com o comprovante na frente. A frase da resposta diz isso.
+- **Não chuta.** SP cuja baixa é anterior ao registro de comprovantes não tem
+  valor pago guardado: ela é CONTADA à parte ("não dá para conferir"), nunca
+  listada como rebaixada.
+- **Não confunde juros com rebaixamento** (pagou mais que a SP), nem SP paga em
+  duas parcelas que fecham o valor (soma por SP, não um comprovante por vez).
+- **Não conta a mesma página duas vezes**: soma por impressão digital distinta,
+  senão uma página reprocessada no registro antigo esconderia o caso.
+
+**Treze testes** em `tests/test_baixabradesco_titulos_rebaixados.py`, inclusive um
+que trava a conta das leituras — se alguém puser uma chamada ao Omie ou uma
+leitura a mais ali dentro, o teste acusa.
+
+---
+
 ## 24/12/2026 (fim do dia) — a porta do Make passou a terminar na tela
 
 > **Publicado na `main` em 25/12/2026, 14h03 UTC** (commits `849f8a56`,
