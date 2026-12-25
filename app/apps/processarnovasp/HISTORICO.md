@@ -13,6 +13,9 @@ ficado aqui meses depois de consertado lá.
 
 ## 25/12/2026 — PARCELADAS: a linha passa a ser gravada por aqui (Make ainda NÃO trocado)
 
+**Rota publicada em 25/12/2026. A troca no Make está PENDENTE**, com horário a combinar
+com o dono. Até lá, parcelada continua podendo repetir.
+
 **Decisão do dono:** o Make deixa de acrescentar a linha da parcela e pede a este
 sistema, que confere antes. Nova rota `POST /gravar-parcela` (ver README).
 

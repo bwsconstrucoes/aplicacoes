@@ -14,6 +14,10 @@ mexer; atualize este ao encerrar a sessão.
 
 ## 25/12/2026 — (feito pelo chat do ProcessarNovaSP, a pedido do dono) limpar SPs repetidas podia apagar SP BOA
 
+**Publicado em 25/12/2026.** Testado só com planilha simulada: a primeira limpeza de
+verdade deve ser de UMA SP, conferida na planilha. ⚠️ `dc.limpar_repetidas` (aba "Data"
+das Diárias) tem o MESMO defeito e NÃO foi consertado; relatado ao dono.
+
 **O defeito:** o pedido de apagar vai pelo NÚMERO da linha e estava dentro do
 `com_retry`. Se o Google apagasse e mesmo assim respondesse erro, a repetição apagava
 outras linhas, porque as de baixo já tinham subido. Reproduzido em teste no código
