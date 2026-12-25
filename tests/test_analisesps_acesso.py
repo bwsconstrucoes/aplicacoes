@@ -309,6 +309,7 @@ TODAS_AS_TELAS = [
     ("GET", "/analisesps/comprovantes"),
     ("GET", "/analisesps/comprovantes/1/pagina/1"),
     ("GET", "/analisesps/comprovantes/pendentes"),
+    ("GET", "/analisesps/comprovantes/pagos-a-menor"),
     ("POST", "/analisesps/api/pix/gerar"),
     ("GET", "/analisesps/lote/relatorio-completo/destinos"),
     ("POST", "/analisesps/lote/relatorio-completo/" + CHAVE_DE_EXEMPLO + "/enviar"),

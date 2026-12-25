@@ -38,6 +38,20 @@
   {% else %}
     <p class="cartao-dica">O perfil Consulta vê o resultado, mas não envia.</p>
   {% endif %}
+
+  {# ⚠️ PAGAMENTOS A MENOR (25/12/2026). Até 24/12 o robô, diante de um
+     comprovante de valor menor que a SP, rebaixava o valor do título no Omie e
+     fechava — e o saldo sumia de lá, sem aviso. O conserto vale para a frente;
+     isto mostra o que ficou para trás. Fica AQUI, e não em tela própria, porque
+     é nesta aba que o comprovante a menor aparece. Só lê: não corrige nada. #}
+  <div class="filtros-cab" style="margin-top:22px"><h2>Pagamentos a menor</h2></div>
+  <p class="cartao-dica">SPs que foram pagas por <b>menos</b> do que pediam antes
+    de 25/12/2026. Nessas, o valor que faltava sumiu do Omie — e o conserto é à
+    mão, com o comprovante na frente.</p>
+  <button class="btn secundario" type="button" id="btn-a-menor"
+          data-url="{{ url_for('analisesps.comprovantes_pagos_a_menor') }}">
+    Conferir agora</button>
+  <div id="saida-a-menor" class="cartao-dica" hidden style="margin-top:10px"></div>
 </div>
 {% if lista %}{% include "analisesps_comprovantes_filtros.html" %}{% endif %}
 {% endblock %}
@@ -421,3 +435,53 @@
 })();
 </script>
 {% endblock %}
+
+{# A conferência dos pagamentos a menor: duas leituras de planilha, nenhuma
+   chamada ao Omie — por isso pode ser um botão, e não um trabalho em fila. #}
+<script>
+(function () {
+  var b = document.getElementById('btn-a-menor');
+  if (!b) return;
+  var saida = document.getElementById('saida-a-menor');
+  b.addEventListener('click', function () {
+    b.disabled = true;
+    var antes = b.textContent;
+    b.textContent = 'Conferindo…';
+    saida.hidden = false;
+    saida.textContent = 'Lendo a planilha e o registro de comprovantes…';
+    fetch(b.dataset.url, {headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        b.disabled = false;
+        b.textContent = antes;
+        if (!d.ok) {
+          saida.textContent = 'Não deu para conferir agora: ' + (d.erro || '');
+          return;
+        }
+        var html = '<p>' + d.frase + '</p>';
+        if (d.titulos && d.titulos.length) {
+          html += '<table class="tabela" style="margin-top:8px"><thead><tr>' +
+                  '<th>SP</th><th>Credor</th><th>Pedia</th><th>Pagou</th>' +
+                  '<th>Falta</th><th></th></tr></thead><tbody>';
+          d.titulos.forEach(function (t) {
+            html += '<tr><td>' + t.sp_id + '</td><td>' + t.credor + '</td>' +
+                    '<td>' + t.valor_da_sp + '</td><td>' + t.valor_pago + '</td>' +
+                    '<td><b>' + t.falta + '</b></td><td>' +
+                    (t.comprovante ? '<a href="' + t.comprovante +
+                      '" target="_blank" rel="noopener">comprovante</a> ' : '') +
+                    (t.card ? '<a href="' + t.card +
+                      '" target="_blank" rel="noopener">card</a>' : '') +
+                    '</td></tr>';
+          });
+          html += '</tbody></table>';
+        }
+        saida.innerHTML = html;
+      })
+      .catch(function (e) {
+        b.disabled = false;
+        b.textContent = antes;
+        saida.textContent = 'Não deu para conferir agora: ' + e;
+      });
+  });
+})();
+</script>
