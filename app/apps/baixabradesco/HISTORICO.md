@@ -76,9 +76,11 @@ se algum tiver conteúdo depois do último bloco — a armadilha inteira.
 banco de verdade antes: **15.166 passaram, ZERO falhas** — a bomba de data do DP
 (29/02 numa conta relativa) passou sozinha com a virada do dia, como previsto.
 
-**NÃO verificado:** o botão ainda não foi clicado com a planilha de verdade. O
-conserto faz o clique acontecer; se a leitura da planilha der problema, isso só
-aparece no primeiro clique real.
+✔ **VERIFICADO EM PRODUÇÃO (26/12/2026):** o dono clicou e o botão respondeu —
+*"deu certo"*. A leitura da planilha funciona no sistema de verdade, que era a
+única parte que nenhum teste daqui alcançava (esta máquina não tem credencial do
+Google). **O número que apareceu ele não disse**, então quanto dinheiro está em
+aberto, se é que está, continua sem resposta.
 
 ---
 
@@ -120,7 +122,8 @@ com banco de verdade antes: 15.144 passaram, 1 falhou — e essa 1 é bomba de d
 do DP (29/02 numa conta relativa), alheia a esta área, que passa sozinha a partir
 de 26/12.
 
-**NÃO verificado:** o botão não foi clicado com a planilha de verdade — esta
+**Verificado em produção em 26/12/2026** (ver a entrada de 26/12 mais acima).
+Quando isto foi escrito, não tinha sido: esta
 máquina não tem credencial do Google. O primeiro clique real é no sistema.
 
 ---
