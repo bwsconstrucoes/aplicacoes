@@ -8,6 +8,51 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 26/12/2026 — ⚠️ O BOTÃO FOI AO AR MUDO: código fora de bloco não vai para a página
+
+O dono clicou e nada: *"eu clico e nada acontece na tela. É como se o botão não
+tivesse sendo ativado."* Estava certo, e o defeito era meu.
+
+**A causa, que vale guardar porque não dá nenhum sinal:** o `<script>` do botão
+foi escrito **depois do último `{% endblock %}`** do template. Um template que faz
+`extends` **só desenha o que está DENTRO de um bloco** — o resto é texto morto.
+Não há erro na tela, nem no log do servidor, nem no console do navegador. O botão
+aparece, e nada o escuta.
+
+**Como foi confirmado, em vez de suposto:** mandando o sistema desenhar as duas
+páginas e CONTANDO. Na versão publicada, `btn-a-menor` aparece **1x** (só o
+botão) e `Conferindo` **0x**; com o conserto, **2x** e **1x**, e a página tem
+1.885 bytes a mais. O script foi para dentro do bloco `scripts`.
+
+### A parte que importa mais que o defeito: o teste errou DUAS vezes
+
+1. **A 1ª versão procurava o texto no ARQUIVO.** Arquivo não é página — o texto
+   estava lá e o teste passou com a tela quebrada.
+2. **A 2ª renderizava a página, mas media a coisa errada:** procurou
+   `addEventListener` (a página tem **14**, de outros scripts) e `btn-a-menor`
+   (o botão está lá de qualquer jeito). **Passou nas DUAS versões.**
+
+O que separa as versões é a **contagem**, e é o que o teste mede agora. Provado
+nos dois sentidos: **RC=1** com o template publicado, **RC=0** com o conserto.
+
+⚑ **A lição geral, e ela não é sobre este botão:** teste de tela que lê o arquivo
+não testa nada. E teste que renderiza a página precisa medir algo que **só
+exista** no pedaço sob teste — senão ele passa pelo motivo errado, que é pior que
+não existir.
+
+Entrou também um teste que varre **todos** os templates do Análise de SPs e falha
+se algum tiver conteúdo depois do último bloco — a armadilha inteira.
+
+**Publicado na `main` em 26/12/2026** (`e3769326`), com a suíte inteira rodada com
+banco de verdade antes: **15.166 passaram, ZERO falhas** — a bomba de data do DP
+(29/02 numa conta relativa) passou sozinha com a virada do dia, como previsto.
+
+**NÃO verificado:** o botão ainda não foi clicado com a planilha de verdade. O
+conserto faz o clique acontecer; se a leitura da planilha der problema, isso só
+aparece no primeiro clique real.
+
+---
+
 ## 25/12/2026 (tarde) — a lista virou BOTÃO, porque endereço com senha não serve
 
 O dono, depois de a explicação técnica não pegar: *"Eu não entendi bem o
