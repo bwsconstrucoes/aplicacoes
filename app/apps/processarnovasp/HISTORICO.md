@@ -11,10 +11,20 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
-## 25/12/2026 — PARCELADAS: a linha passa a ser gravada por aqui (Make ainda NÃO trocado)
+## 25/12/2026 — PARCELADAS: a linha passa a ser gravada por aqui (Make trocado em 26/12/2026)
 
-**Rota publicada em 25/12/2026. A troca no Make está PENDENTE**, com horário a combinar
-com o dono. Até lá, parcelada continua podendo repetir.
+**Rota publicada em 25/12/2026. TROCADO NO MAKE em 26/12/2026**, com o "pode botar para
+frente" do dono. Os passos 125 e 209 (Google Sheets) saíram; entraram 377 e 378 (HTTP),
+nos mesmos lugares, com a mesma nova tentativa (9 vezes, 1 min: 379 e 380). Os 25 campos
+foram comparados por programa com os antigos.
+
+⚠️ **O Make NÃO ENVIA campo de formulário cujo valor é nulo** (descoberto num cenário de
+teste separado, já apagado). A rota recusaria com "Faltam colunas". Por isso A, C, D, G e P
+estão dentro de `ifempty(…; emptystring)`: não tirar.
+
+**PENDENTE:** conferir na planilha a PRIMEIRA parcelada de verdade depois da troca (nenhuma
+rodou desde 21/12). Olhar a coluna Z ("1/2" como texto, não data), o código de barras e o P.
+Para voltar atrás: histórico de versões do cenário no Make, versão de 21/12/2026.
 
 **Decisão do dono:** o Make deixa de acrescentar a linha da parcela e pede a este
 sistema, que confere antes. Nova rota `POST /gravar-parcela` (ver README).
