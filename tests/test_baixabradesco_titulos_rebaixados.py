@@ -284,6 +284,33 @@ def test_o_script_do_botao_chega_na_PAGINA_desenhada():
     assert 'Conferindo' in pagina, 'falta o texto que só existe dentro do script'
 
 
+def test_o_resultado_nasce_na_AREA_PRINCIPAL_e_nao_na_lateral():
+    """⚠️ Segundo acerto pedido pelo dono, 26/12/2026, no primeiro uso de
+    verdade: *"você deu o resultado no sidebar. Acho que tem que ir para a tela
+    principal, né?"* — e ele tem razão: a tabela tem seis colunas e a lateral é
+    uma coluna estreita.
+
+    A medida usa a MOLDURA, que é quem separa as duas áreas: na página desenhada,
+    a lateral vem dentro de `<aside`, e a área principal dentro de `<main`. O
+    botão tem de ficar antes do `<main`; a caixa do resultado, depois.
+    """
+    from app.main import app as flask_app
+
+    with flask_app.test_request_context('/analisesps/comprovantes'):
+        pagina = flask_app.jinja_env.get_template(
+            'analisesps_comprovantes.html').render(
+                aba='comprovantes', base={'pronta': True}, historico=[],
+                andamento={'rodando': False}, lista={'itens': []},
+                por_leva=10, maximo_mb=10, maximo_arquivos=30, aviso='',
+                pode_operar=True, perfil='Operador', nome='Teste', filtros={})
+
+    principal = pagina.index('<main')
+    assert pagina.index('btn-a-menor') < principal, \
+        'o botão saiu da lateral'
+    assert pagina.index('id="saida-a-menor"') > principal, \
+        'a caixa do resultado voltou para a lateral, onde a tabela não cabe'
+
+
 def test_nenhum_template_da_tela_tem_texto_MORTO_depois_do_ultimo_bloco():
     """A armadilha inteira, não só este botão: num template que faz `extends`,
     o que vem depois do último `{% endblock %}` não vai para a página — e não

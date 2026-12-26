@@ -51,12 +51,19 @@
   <button class="btn secundario" type="button" id="btn-a-menor"
           data-url="{{ url_for('analisesps.comprovantes_pagos_a_menor') }}">
     Conferir agora</button>
-  <div id="saida-a-menor" class="cartao-dica" hidden style="margin-top:10px"></div>
+  <div id="aviso-a-menor" class="cartao-dica" hidden style="margin-top:10px">
+    Conferindo… o resultado aparece ao lado.</div>
 </div>
 {% if lista %}{% include "analisesps_comprovantes_filtros.html" %}{% endif %}
 {% endblock %}
 
 {% block conteudo %}
+
+{# O RESULTADO DOS PAGAMENTOS A MENOR, na área principal e não na lateral: o
+   botão fica lá (junto do campo de soltar comprovantes, que é o assunto), mas a
+   tabela tem seis colunas e só cabe aqui. Nasce vazio e escondido; quem o
+   preenche é o script do botão, no fim deste arquivo. #}
+<section id="saida-a-menor" class="cartao" hidden style="margin-bottom:16px"></section>
 
 {# O endereço e o "tem coisa andando" vêm do SERVIDOR, não são adivinhados
    pelo texto da página: adivinhar pelo texto já deu errado antes, e uma tela
@@ -441,22 +448,28 @@
   var b = document.getElementById('btn-a-menor');
   if (!b) return;
   var saida = document.getElementById('saida-a-menor');
+  var aviso = document.getElementById('aviso-a-menor');
   b.addEventListener('click', function () {
     b.disabled = true;
     var antes = b.textContent;
     b.textContent = 'Conferindo…';
+    if (aviso) { aviso.hidden = false; }
     saida.hidden = false;
-    saida.textContent = 'Lendo a planilha e o registro de comprovantes…';
+    saida.innerHTML = '<h2>Pagamentos a menor</h2>' +
+      '<p>Lendo a planilha e o registro de comprovantes…</p>';
+    saida.scrollIntoView({behavior: 'smooth', block: 'start'});
     fetch(b.dataset.url, {headers: {'Accept': 'application/json'}})
       .then(function (r) { return r.json(); })
       .then(function (d) {
         b.disabled = false;
         b.textContent = antes;
+        if (aviso) { aviso.hidden = true; }
         if (!d.ok) {
-          saida.textContent = 'Não deu para conferir agora: ' + (d.erro || '');
+          saida.innerHTML = '<h2>Pagamentos a menor</h2><p>Não deu para' +
+            ' conferir agora: ' + (d.erro || '') + '</p>';
           return;
         }
-        var html = '<p>' + d.frase + '</p>';
+        var html = '<h2>Pagamentos a menor</h2><p>' + d.frase + '</p>';
         if (d.titulos && d.titulos.length) {
           html += '<table class="tabela" style="margin-top:8px"><thead><tr>' +
                   '<th>SP</th><th>Credor</th><th>Pedia</th><th>Pagou</th>' +
@@ -478,7 +491,9 @@
       .catch(function (e) {
         b.disabled = false;
         b.textContent = antes;
-        saida.textContent = 'Não deu para conferir agora: ' + e;
+        if (aviso) { aviso.hidden = true; }
+        saida.innerHTML = '<h2>Pagamentos a menor</h2><p>Não deu para conferir' +
+          ' agora: ' + e + '</p>';
       });
   });
 })();
