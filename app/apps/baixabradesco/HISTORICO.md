@@ -8,6 +8,45 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 26/12/2026 (fim) — ⚠️ A LISTA ACHOU VÁRIAS, E NEM TODA LINHA É DEFEITO
+
+Primeiro uso de verdade: *"apareceram vários SPs com pagamentos a menos."* O dono
+assumiu a condução daí em diante (*"pode deixar comigo agora"*), então a análise
+caso a caso não foi feita aqui — **e os números (quantas linhas, quanto em reais)
+não foram informados.**
+
+⚠️ **O LIMITE DA LISTA, e quem for usá-la precisa saber disto antes de alterar
+qualquer título no Omie:** ela responde **uma** pergunta — *"o comprovante pagou
+menos do que a SP pedia?"*. Ela **não sabe por quê**. Há pelo menos três motivos
+LEGÍTIMOS que caem na mesma lista:
+
+| Motivo | Por que pagou menos | É defeito? |
+|---|---|---|
+| **Retenção de imposto** (IR, INSS, ISS na nota) | a SP é pelo bruto, o pagamento sai líquido — rotina na construção | **não** |
+| **Desconto negociado** na hora de pagar | o fornecedor abateu | **não** |
+| **SP parcelada desde o início** (coluna Z) | faltar saldo é o esperado; a pergunta vira "as outras partes foram pagas?" | **não** |
+| Robô antigo rebaixou o título e fechou | o saldo sumiu do Omie sem aviso | **sim** |
+
+**Conferido no código em 26/12/2026: a SPsBD NÃO tem coluna de retenção nem de
+desconto.** Não existe, na planilha, dado que separe um caso do outro — por isso a
+lista não tem como fazer essa separação, e dizer que ela "acha títulos rebaixados"
+seria mentira. Ela acha **candidatos**.
+
+**Como se separa, caso a caso:** abrir o card ou o comprovante e comparar com a
+nota. Valor pago = nota − retenção → está certo, não se mexe. Não bate com nada →
+aí sim o saldo sumiu.
+
+### O refinamento que foi PROPOSTO e NÃO foi feito
+
+Oferecido ao dono e não respondido (ele encerrou o assunto antes): mostrar na
+tabela a **coluna de parcela** e **quantos comprovantes cada SP já tem**, e
+separar em dois grupos — SP com mais de um comprovante (quase certamente
+parcelada, pagamento normal) e SP com um só (suspeita de verdade). Isso cortaria
+a maior parte do trabalho manual, e **não mexe em nada**. Fica aqui como a
+primeira coisa a oferecer se o assunto voltar.
+
+---
+
 ## 26/12/2026 (depois) — o resultado saiu da lateral e foi para a área principal
 
 Dono, no primeiro uso de verdade: *"você deu o resultado no sidebar. Acho que tem
