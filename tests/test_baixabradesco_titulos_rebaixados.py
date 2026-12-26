@@ -249,6 +249,64 @@ def test_a_tela_de_comprovantes_tem_o_botao_e_ele_aponta_para_a_rota():
     assert 'Pagamentos a menor' in tela
 
 
+# ⚠️ ESTE TESTE EXISTE POR UM DEFEITO QUE FOI PARA PRODUÇÃO — 25/12/2026.
+#
+# O dono clicou no botão e NADA aconteceu: *"é como se o botão não tivesse sendo
+# ativado"*. O botão estava na tela; o script que escuta o clique, não. Motivo:
+# o script foi escrito **depois do último `{% endblock %}`** do arquivo, e um
+# template que faz `extends` **só desenha o que está DENTRO de um bloco** — o
+# resto é texto morto, sem erro nenhum, nem no log.
+#
+# O teste acima passou assim mesmo, e é essa a lição: ele procurava o texto no
+# ARQUIVO. Arquivo não é página. Daqui em diante, tela nova se confere na página
+# DESENHADA.
+def test_o_script_do_botao_chega_na_PAGINA_desenhada():
+    """Desenha a tela de verdade e exige o botão E o script juntos."""
+    from app.main import app as flask_app
+
+    with flask_app.test_request_context('/analisesps/comprovantes'):
+        pagina = flask_app.jinja_env.get_template(
+            'analisesps_comprovantes.html').render(
+                aba='comprovantes', base={'pronta': True}, historico=[],
+                andamento={'rodando': False}, lista={'itens': []},
+                por_leva=10, maximo_mb=10, maximo_arquivos=30, aviso='',
+                pode_operar=True, perfil='Operador', nome='Teste', filtros={})
+
+    # ⚠️ A MEDIDA PRECISA, e a primeira versão deste teste ERROU aqui: procurar
+    # 'addEventListener' não serve (a página tem 14 deles, de outros scripts), e
+    # 'btn-a-menor' sozinho também não (o BOTÃO está lá; o script é que não).
+    # O que separa as duas versões é a CONTAGEM: o nome aparece no botão E no
+    # script, logo duas vezes. Medido nas duas páginas desenhadas em 25/12/2026:
+    # sem o conserto 1x e 'Conferindo' 0x; com o conserto 2x e 1x.
+    assert pagina.count('btn-a-menor') >= 2, (
+        'o script do botão não chegou na página desenhada — provavelmente está '
+        'fora de um {% block %}, e aí o Jinja não o desenha')
+    assert 'Conferindo' in pagina, 'falta o texto que só existe dentro do script'
+
+
+def test_nenhum_template_da_tela_tem_texto_MORTO_depois_do_ultimo_bloco():
+    """A armadilha inteira, não só este botão: num template que faz `extends`,
+    o que vem depois do último `{% endblock %}` não vai para a página — e não
+    acusa erro nenhum."""
+    from pathlib import Path
+
+    mortos = []
+    for arq in Path('app/apps/analisesps/templates').glob('*.html'):
+        texto = arq.read_text(encoding='utf-8')
+        if '{% extends' not in texto:
+            continue
+        if '{% endblock %}' not in texto:
+            continue
+        resto = texto[texto.rindex('{% endblock %}') + len('{% endblock %}'):]
+        # Comentário de template não vai para a página de qualquer forma.
+        resto = resto.replace('{#', '').strip()
+        if resto:
+            mortos.append(f'{arq.name}: {resto[:60]}')
+
+    assert not mortos, ('Estes templates têm conteúdo depois do último bloco, '
+                        'e ele NÃO chega na página: ' + '; '.join(mortos))
+
+
 def test_a_rota_da_tela_existe_e_so_le():
     import inspect
     from app.apps.analisesps import web
