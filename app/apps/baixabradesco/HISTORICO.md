@@ -8,6 +8,35 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 26/12/2026 (depois) — o resultado saiu da lateral e foi para a área principal
+
+Dono, no primeiro uso de verdade: *"você deu o resultado no sidebar. Acho que tem
+que ir para a tela principal, né?"* Tem: a tabela tem **seis colunas** e a lateral
+é uma coluna estreita.
+
+**O que ficou onde:** o botão **continua na lateral**, junto do campo de soltar
+comprovantes — é ali que o assunto vive, e botão ocupa pouco. O resultado nasce
+numa seção da **área principal**, e a tela rola até ela quando a conferência
+começa. A lateral mostra só *"Conferindo… o resultado aparece ao lado"*, que some
+quando a resposta chega.
+
+**O teste mede pela MOLDURA**, que é quem de fato separa as duas áreas: na página
+desenhada, a lateral vem dentro de `<aside` e a principal dentro de `<main`. O
+botão tem de aparecer antes do `<main`; a caixa do resultado, depois. Provado nos
+dois sentidos: **RC=1** com o template que estava no ar (a asserção acusa "a caixa
+do resultado voltou para a lateral"), **RC=0** com este.
+
+⚑ **O padrão dos dois acertos seguidos (o botão mudo e agora o lugar da
+resposta):** os dois só apareceram **quando o dono usou**, e nenhum dos dois dava
+erro. Tela que nasce certa no teste pode nascer errada na mão de quem usa — e a
+distância entre as duas coisas é um clique dele. Vale entregar tela pedindo o
+primeiro clique logo, em vez de só anunciar que está pronta.
+
+**Publicado na `main` em 26/12/2026** (`52c5ffca`), com a suíte inteira rodada com
+banco de verdade antes: **15.167 passaram, ZERO falhas**.
+
+---
+
 ## 26/12/2026 — ⚠️ O BOTÃO FOI AO AR MUDO: código fora de bloco não vai para a página
 
 O dono clicou e nada: *"eu clico e nada acontece na tela. É como se o botão não
