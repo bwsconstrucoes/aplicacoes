@@ -12906,6 +12906,29 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 28/12/2026 — A busca livre não achava o credor que estava na tela — migração 061
+
+O dono: *"na tela com mais informações eu vejo ele, na hora que eu coloco o nome dele
+específico, ele desaparece da filtragem"*.
+
+- **Causa:** a busca comparava o texto CRU da planilha. Nome com **dois espaços
+  seguidos**, **espaço duro** (o que vem colado do Pipefy/banco) ou **acento** diferente
+  do digitado não casava — e a tela não mostra isso (o navegador desenha dois espaços
+  como um). Reproduzido em teste: "FERRAGENS  CENTRAL" não aparecia buscando
+  "ferragens central". Não confirmei com o nome real dele (não tenho acesso à base de
+  produção); é a única causa que o código explica.
+- **Correção:** os dois lados passam pela mesma limpeza — sem acento, minúsculo,
+  qualquer sequência de espaços (o duro incluído) vira um. `consultas.normalizar_busca`
+  limpa o termo; a coluna **`busca_norm`** (migração 061, GERADA pelo banco) guarda o
+  texto limpo dos mesmos campos de `CAMPOS_BUSCA`.
+- **Por que coluna guardada, e não limpar na hora:** medido com 60 mil SPs, limpar na
+  hora levou a busca de 0,14 s para **2,5 s por clique** (o `translate` linha a linha).
+  Com a coluna: **~25 ms** — mais rápida que antes. A migração reescreve a tabela uma
+  vez (~3 s com 60 mil SPs aqui; a de produção tem textos maiores).
+- **Antes do botão**, a busca segue exatamente como era (`tem_coluna`), sem estourar.
+- ⚠️ A limpeza do Python e a da migração TÊM DE SER IGUAIS. Mudou `CAMPOS_BUSCA` ou a
+  tabela de acentos: migração nova recriando a coluna.
+
 #### 24/12/2026 — Etiqueta "Conciliado" (✓) nas Solicitações e no Lote
 
 O dono: *"na parte de conciliação nós temos a tag de pago (…) queria que lá na tela de
