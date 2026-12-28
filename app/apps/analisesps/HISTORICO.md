@@ -12906,6 +12906,16 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 28/12/2026 — Botão "Copiar números" na barra das marcadas
+
+O dono: *"copiar a lista de SPs que estejam selecionadas numa lista simples separada por
+vírgula para a área de transferência"*. Ao lado de "Abrir cards" (Solicitações e Lote):
+copia `123, 456, 789` na ordem da tela, sem repetir (no Lote a mesma SP pode estar em dois
+grupos); o botão diz "Copiado (N)". Sem permissão para a área de transferência, abre a
+caixa com o texto para copiar à mão. Só copia — nada muda. Separador: vírgula e espaço
+(escolha minha; se o outro lugar pedir sem espaço, é uma troca de um caractere).
+Publicado junto com a busca (061).
+
 #### 28/12/2026 — A busca livre não achava o credor que estava na tela — migração 061
 
 O dono: *"na tela com mais informações eu vejo ele, na hora que eu coloco o nome dele
@@ -12928,6 +12938,8 @@ específico, ele desaparece da filtragem"*.
 - **Antes do botão**, a busca segue exatamente como era (`tem_coluna`), sem estourar.
 - ⚠️ A limpeza do Python e a da migração TÊM DE SER IGUAIS. Mudou `CAMPOS_BUSCA` ou a
   tabela de acentos: migração nova recriando a coluna.
+- **Publicado em 28/12/2026**, com a migração 061 — o dono aperta "Aplicar atualizações do
+  banco" na tela de Configurações do Análise de SPs.
 
 #### 24/12/2026 — Etiqueta "Conciliado" (✓) nas Solicitações e no Lote
 
