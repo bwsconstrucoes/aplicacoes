@@ -953,8 +953,13 @@
               <small>o fornecedor do OMIE — o banco que cobra a tarifa</small>
             {% endif %}
           </td>
-          <td><button class="btn secundario editar-conta"
-                      data-conta="{{ c|tojson|forceescape }}">Editar</button></td>
+          <td style="white-space:nowrap"><button class="btn secundario editar-conta"
+                      data-conta="{{ c|tojson|forceescape }}">Editar</button>
+            {# 29/12/2026: excluir a conta e tudo dela — mostra antes o que some e
+               pede o nome digitado. Sem volta. #}
+            <button class="btn secundario excluir-conta" data-conta-id="{{ c.id }}"
+                    data-conta-nome="{{ c.nome }}"
+                    title="Apaga a conta e tudo dela (extrato, conciliações, Auditoria). Mostra antes o que vai sumir.">Excluir…</button></td>
         </tr>
       {% endfor %}
     </tbody>
@@ -1967,6 +1972,47 @@ if (formConta) {
       }
       mostrarFornecedor(c.omie_fornecedor, c.omie_fornecedor_nome);
       formConta.scrollIntoView({behavior: "smooth", block: "center"});
+    });
+  });
+  // EXCLUIR A CONTA (29/12/2026): conta o que some, mostra, pede o nome.
+  document.querySelectorAll(".excluir-conta").forEach(b => {
+    b.addEventListener("click", async () => {
+      const id = b.dataset.contaId;
+      let previa;
+      try {
+        const r = await fetch("{{ url_for('analisesps.conciliacao_exclusao_previa') }}?conta_id=" + id);
+        previa = await r.json();
+      } catch (e) { alert("Não consegui falar com o servidor."); return; }
+      if (!previa.ok) { alert(previa.erro || "Não consegui contar o que seria apagado."); return; }
+      const nome = previa.conta.nome;
+      let texto = `EXCLUIR A CONTA "${nome}" — NÃO TEM VOLTA.\n\n`
+        + `Vai sumir:\n`
+        + `• ${previa.linhas} linha(s) do extrato (${previa.conciliadas} conciliada(s))\n`
+        + `• ${previa.arquivos} extrato(s) trazido(s)\n`
+        + `• ${previa.auditoria} linha(s) guardada(s) na Auditoria\n`;
+      if (previa.lancadas_omie)
+        texto += `\n⚠ ${previa.lancadas_omie} linha(s) já foram LANÇADAS NO OMIE. O lançamento `
+               + `continua no OMIE — aqui só some o registro de que foi lançado.\n`;
+      if (previa.apontadas_por_outras)
+        texto += `\n${previa.apontadas_por_outras} linha(s) de outras contas apontam esta como `
+               + `destino de transferência; elas ficam, sem o destino.\n`;
+      if (previa.auditoria_rodando)
+        texto += `\n⚠ A Auditoria está trabalhando nesta conta agora — espere terminar.\n`;
+      texto += `\nPara confirmar, digite o nome da conta: ${nome}`;
+      const digitado = prompt(texto, "");
+      if (digitado === null) return;
+      b.disabled = true; b.textContent = "Excluindo…";
+      try {
+        const r = await fetch("{{ url_for('analisesps.conciliacao_excluir_conta') }}", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({conta_id: Number(id), nome: digitado})});
+        const d = await r.json();
+        if (!d.ok) { alert(d.erro || "Não consegui excluir."); b.disabled = false; b.textContent = "Excluir…"; return; }
+        alert(`Conta "${nome}" excluída.`);
+        location.href = "{{ url_for('analisesps.tela_conciliacao', f='1') }}";
+      } catch (e) {
+        alert("Não consegui falar com o servidor."); b.disabled = false; b.textContent = "Excluir…";
+      }
     });
   });
   const limpar = document.getElementById("btn-limpar-conta");

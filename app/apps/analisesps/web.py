@@ -3768,6 +3768,38 @@ def conciliacao_gravar_conta():
     return {"ok": True, "id": conta_id}
 
 
+@bp.route("/api/conciliacao/conta/exclusao", methods=["GET"])
+@exige_operador
+def conciliacao_exclusao_previa():
+    """Quanto some se a conta for excluída — a tela mostra antes de pedir o nome."""
+    from . import conciliacao as conc
+    try:
+        return {"ok": True, **conc.o_que_a_exclusao_apaga(int(request.args.get("conta_id") or 0))}
+    except conc.ErroDaConciliacao as e:
+        return {"ok": False, "erro": str(e)}, 404
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Conciliação: falhou contar o que a exclusão apaga")
+        return {"ok": False, "erro": f"Não consegui contar: {e}"}, 500
+
+
+@bp.route("/api/conciliacao/conta/excluir", methods=["POST"])
+@exige_operador
+def conciliacao_excluir_conta():
+    """Exclui a conta e tudo dela (29/12/2026). Pede o nome digitado — sem volta."""
+    from . import conciliacao as conc
+    dados = request.get_json(silent=True) or {}
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        feito = conc.excluir_conta(int(dados.get("conta_id") or 0),
+                                   dados.get("nome") or "", quem)
+    except conc.ErroDaConciliacao as e:
+        return {"ok": False, "erro": str(e)}
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Conciliação: falhou excluir conta")
+        return {"ok": False, "erro": f"Não consegui excluir: {e}"}, 500
+    return {"ok": True, **feito}
+
+
 # ---------------------------------------------------------------------------
 # TRAZER A PLANILHA ANTIGA — uma aba por vez, com amostra antes de gravar
 #

@@ -2266,3 +2266,65 @@ def test_etiqueta_CONCILIADO_pelos_numeros_das_SPs_tela_de_comprovantes(banco_co
     achadas = conciliacao.conciliadas_por_ids(["900131", "900132", "", None])
     assert list(achadas) == ["900131"]
     assert conciliacao.conciliadas_por_ids([]) == {}
+
+
+def test_EXCLUIR_A_CONTA_apaga_tudo_dela_e_so_dela(banco_conc):
+    """29/12/2026: *"tem uma conta que eu coloquei, mas depois eu desisti (…)
+    tem como excluir a conta e as informações dela?"* Sem volta: pede o nome,
+    apaga numa transação e não encosta nas outras contas."""
+    import pytest
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from app.apps.analisesps.db import consultar, consultar_um
+    fica = conta_de_teste()
+    sai = conta_de_teste(nome="CONTA DESISTIDA", numero="99991",
+                         ofx_bankid="341", ofx_acctid="9999-1")
+    conciliacao.importar(fica, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "F1", "PIX QUE FICA")])), "fica.ofx", "T")
+    conciliacao.importar(sai, conciliacao_ofx.ler(ofx([
+        ("20260910", "-10.00", "S1", "TARIFA"),
+        ("20260911", "-20.00", "S2", "PIX"),
+        ("20260912", "30.00", "S3", "TED")])), "sai.ofx", "T")
+    ids = [l["id"] for l in conciliacao.listar({"conta_id": sai})]
+    conciliacao.marcar(ids[:1], True, "T")
+    # Uma linha da conta que FICA aponta a que sai como destino de transferência.
+    linha_fica = conciliacao.listar({"conta_id": fica})[0]["id"]
+    from app.apps.analisesps.db import conexao
+    with conexao() as con:
+        con.execute("UPDATE analisesps.conciliacao_extrato SET conta_par_id = ? "
+                    " WHERE id = ?", (sai, linha_fica))
+        con.execute("INSERT INTO analisesps.auditoria_ancora (conta_id, data, saldo) "
+                    "VALUES (?, '2026-09-01', 0)", (sai,))
+        con.commit()
+
+    previa = conciliacao.o_que_a_exclusao_apaga(sai)
+    assert (previa["linhas"], previa["conciliadas"], previa["arquivos"]) == (3, 1, 1)
+    assert previa["apontadas_por_outras"] == 1
+
+    with pytest.raises(conciliacao.ErroDaConciliacao):
+        conciliacao.excluir_conta(sai, "outro nome", "T")
+    assert consultar_um("SELECT count(*) FROM analisesps.conciliacao_extrato "
+                        " WHERE conta_id = ?", (sai,))[0] == 3, "nome errado não apaga nada"
+
+    conciliacao.excluir_conta(sai, "  conta   desistida ", "T")   # espaço e maiúscula não importam
+    for tabela in ("conciliacao_extrato", "conciliacao_arquivo", "auditoria_ancora"):
+        assert consultar_um(f"SELECT count(*) FROM analisesps.{tabela} WHERE conta_id = ?",
+                            (sai,))[0] == 0, tabela
+    assert not consultar("SELECT 1 FROM analisesps.conciliacao_conta WHERE id = ?", (sai,))
+    # A outra conta fica inteira — só perde o destino que apontava a excluída.
+    restantes = conciliacao.listar({"conta_id": fica})
+    assert [l["descricao"] for l in restantes] == ["PIX QUE FICA"]
+    assert consultar_um("SELECT conta_par_id FROM analisesps.conciliacao_extrato "
+                        " WHERE id = ?", (linha_fica,))[0] is None
+
+
+def test_EXCLUIR_A_CONTA_recusa_com_a_Auditoria_trabalhando(banco_conc):
+    import pytest
+    from app.apps.analisesps import conciliacao
+    from app.apps.analisesps.db import conexao
+    sai = conta_de_teste(nome="CONTA X")
+    with conexao() as con:
+        con.execute("INSERT INTO analisesps.auditoria_tarefa (tipo, conta_id, situacao) "
+                    "VALUES ('pasta', ?, 'rodando')", (sai,))
+        con.commit()
+    with pytest.raises(conciliacao.ErroDaConciliacao, match="Auditoria"):
+        conciliacao.excluir_conta(sai, "CONTA X", "T")

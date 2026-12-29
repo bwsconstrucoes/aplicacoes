@@ -127,6 +127,8 @@ TODAS_AS_TELAS = [
     ("POST", "/analisesps/api/conciliacao/marcar"),
     ("POST", "/analisesps/api/conciliacao/anotar"),
     ("POST", "/analisesps/api/conciliacao/conta"),
+    ("GET", "/analisesps/api/conciliacao/conta/exclusao"),
+    ("POST", "/analisesps/api/conciliacao/conta/excluir"),
     ("GET", "/analisesps/api/conciliacao/fornecedores"),
     ("POST", "/analisesps/api/conciliacao/linha"),
     ("POST", "/analisesps/api/conciliacao/omie/ensaiar"),

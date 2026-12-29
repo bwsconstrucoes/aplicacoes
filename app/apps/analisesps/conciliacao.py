@@ -212,6 +212,104 @@ def _so_digitos(valor) -> str:
     return re.sub(r"\D", "", str(valor or ""))
 
 
+# ---------------------------------------------------------------------------
+# EXCLUIR UMA CONTA E TUDO DELA (29/12/2026)
+#
+# O dono: *"tem uma conta que eu coloquei, mas depois eu desisti de manter ela
+# aqui dentro (…) tem como excluir a conta e as informações dela?"*
+#
+# ⚠️ NÃO TEM VOLTA. Por isso: a tela mostra ANTES quanto vai sumir (linhas,
+# conciliadas, lançadas no OMIE, extratos, Auditoria), pede o NOME da conta
+# digitado, e tudo sai numa transação só — ou sai tudo, ou nada.
+#
+# O que NÃO é desfeito: o que já foi lançado no OMIE a partir desta conta fica
+# no OMIE (aqui só some o registro de que foi lançado). As linhas de OUTRAS
+# contas que apontavam esta como destino de transferência ficam, sem o destino.
+# ---------------------------------------------------------------------------
+# A ordem respeita as amarras entre as tabelas: filho antes do pai.
+TABELAS_DA_AUDITORIA = [
+    "auditoria_casamento",       # os itens saem junto (ON DELETE CASCADE)
+    "auditoria_pendencia", "auditoria_mes", "auditoria_dia",
+    "auditoria_indisponivel", "auditoria_tarefa",
+    "auditoria_omie", "auditoria_omie_leitura",
+    "auditoria_banco", "auditoria_banco_bruto", "auditoria_arquivo",
+    "auditoria_ancora", "auditoria_conta",
+]
+
+
+def _tabela_existe(nome: str) -> bool:
+    from .db import consultar_um
+    try:
+        return bool(consultar_um("SELECT to_regclass(?)", (f"analisesps.{nome}",))[0])
+    except Exception:  # noqa: BLE001 — na dúvida, como se não existisse
+        return False
+
+
+def o_que_a_exclusao_apaga(conta_id: int) -> dict:
+    """Quanto some se esta conta for excluída — para a tela mostrar antes."""
+    from .db import consultar_um, tem_coluna
+    conta = next((c for c in contas(so_ativas=False) if c["id"] == int(conta_id)), None)
+    if not conta:
+        raise ErroDaConciliacao("Conta não encontrada.")
+    linhas, conciliadas, no_omie = consultar_um(
+        "SELECT count(*), count(*) FILTER (WHERE conciliado), "
+        "       count(*) FILTER (WHERE coalesce(omie_situacao,'') IN ('gravado','sem_baixa')) "
+        "  FROM analisesps.conciliacao_extrato WHERE conta_id = ?", (int(conta_id),))
+    arquivos = consultar_um("SELECT count(*) FROM analisesps.conciliacao_arquivo "
+                            " WHERE conta_id = ?", (int(conta_id),))[0]
+    apontadas = consultar_um(
+        "SELECT count(*) FROM analisesps.conciliacao_extrato "
+        " WHERE conta_par_id = ? AND conta_id <> ?", (int(conta_id), int(conta_id)))[0] \
+        if tem_coluna("conciliacao_extrato", "conta_par_id") else 0
+    auditoria = 0
+    for tabela in ("auditoria_banco", "auditoria_omie"):
+        if _tabela_existe(tabela):
+            auditoria += consultar_um(f"SELECT count(*) FROM analisesps.{tabela} "
+                                      " WHERE conta_id = ?", (int(conta_id),))[0]
+    rodando = (consultar_um(
+        "SELECT count(*) FROM analisesps.auditoria_tarefa "
+        " WHERE conta_id = ? AND situacao = 'rodando'", (int(conta_id),))[0]
+        if _tabela_existe("auditoria_tarefa") else 0)
+    return {"conta": {"id": conta["id"], "nome": conta["nome"], "banco": conta.get("banco", "")},
+            "linhas": linhas, "conciliadas": conciliadas, "lancadas_omie": no_omie,
+            "arquivos": arquivos, "auditoria": auditoria,
+            "apontadas_por_outras": apontadas, "auditoria_rodando": rodando}
+
+
+def _mesmo_nome(a, b) -> bool:
+    return " ".join(str(a or "").split()).upper() == " ".join(str(b or "").split()).upper()
+
+
+def excluir_conta(conta_id: int, nome_digitado: str, quem: str = "") -> dict:
+    """Apaga a conta e tudo dela, numa transação. Devolve o que foi apagado."""
+    from .db import conexao, tem_coluna
+    resumo = o_que_a_exclusao_apaga(conta_id)
+    if not _mesmo_nome(nome_digitado, resumo["conta"]["nome"]):
+        raise ErroDaConciliacao(
+            f'Para excluir, digite o nome da conta exatamente: "{resumo["conta"]["nome"]}".')
+    if resumo["auditoria_rodando"]:
+        raise ErroDaConciliacao(
+            "A Auditoria está trabalhando nesta conta agora. Espere terminar "
+            "(ou pare a tarefa na tela da Auditoria) e tente de novo.")
+    cid = int(conta_id)
+    with conexao() as con:
+        if tem_coluna("conciliacao_extrato", "conta_par_id"):
+            con.execute("UPDATE analisesps.conciliacao_extrato SET conta_par_id = NULL "
+                        " WHERE conta_par_id = ? AND conta_id <> ?", (cid, cid))
+        for tabela in TABELAS_DA_AUDITORIA:
+            if _tabela_existe(tabela):
+                con.execute(f"DELETE FROM analisesps.{tabela} WHERE conta_id = ?", (cid,))
+        con.execute("DELETE FROM analisesps.conciliacao_extrato WHERE conta_id = ?", (cid,))
+        con.execute("DELETE FROM analisesps.conciliacao_arquivo WHERE conta_id = ?", (cid,))
+        con.execute("DELETE FROM analisesps.conciliacao_conta WHERE id = ?", (cid,))
+        con.commit()
+    logger.warning("Conciliação: conta %s (%s) EXCLUÍDA por %s — %s linha(s), %s "
+                   "extrato(s), %s da Auditoria, %s lançada(s) no OMIE (ficam lá)",
+                   cid, resumo["conta"]["nome"], quem or "?", resumo["linhas"],
+                   resumo["arquivos"], resumo["auditoria"], resumo["lancadas_omie"])
+    return resumo
+
+
 def conta_do_extrato(bankid: str, acctid: str) -> dict | None:
     """De qual conta é este arquivo? — respondido pelo próprio arquivo.
 

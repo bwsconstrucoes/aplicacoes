@@ -12906,6 +12906,33 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 29/12/2026 — Conciliação: topo fixo e compacto + excluir conta (NO RAMO, aguardando o dono)
+
+**1. Topo fixo.** O dono: *"esse cabeçalho, onde ele mostra os KPIs, os botões (…) o
+cabeçalho da planilha (…) deveria ser sempre exibido (…) mas precisa compactar mais"* —
+e pediu para ver antes. Eram ~440 px antes da 1ª linha do extrato; agora ~190 px:
+- linha 1: título + os 6 números em cartões baixos (o texto miúdo foi para a dica do
+  mouse; "sem data de início" virou ⚠ no rótulo do saldo);
+- linha 2: ações das marcadas (Conciliar, Desmarcar, Lançar no OMIE…, Excluir…) à
+  esquerda; à direita quantas linhas, Excel, PDF, Auditoria, Comparar com o OMIE, Panorama;
+- as duas linhas grudam no alto (`.conc-topo`); a tabela tem JANELA PRÓPRIA (rola nos
+  dois sentidos, altura = o que sobra da tela) e o cabeçalho com os filtros gruda nela.
+- ⚠️ Por que janela própria: as colunas de largura fixa somam ~850 px e a tabela é
+  SEMPRE mais larga que a tela abaixo de ~1.900 px — ela já rolava para o lado. Caixa que
+  rola para o lado não deixa cabeçalho grudar na página; tentar `overflow: clip` cortou
+  as últimas colunas numa tela de 1.280. Testado em 1.440 e 1.280.
+- ⚠️ Cabeçalho grudado + `border-collapse`: a borda das células grudadas não é pintada
+  pelo navegador e o texto de baixo aparece pela fresta — trocado por sombra.
+
+**2. Excluir conta.** O dono: *"tem uma conta que eu coloquei, mas depois eu desisti (…)
+tem como excluir a conta e as informações dela?"* Botão "Excluir…" na janela Contas:
+mostra antes quanto some (linhas, conciliadas, extratos, Auditoria, lançadas no OMIE),
+pede o NOME digitado e apaga tudo numa transação (`conciliacao.excluir_conta`). Recusa se
+a Auditoria estiver rodando na conta. O que já foi lançado no OMIE FICA no OMIE; linhas de
+outras contas que apontavam a excluída como destino de transferência ficam sem o destino.
+Fica no log (aviso) quem excluiu e quanto. Não existe "desativar" na tela (o campo `ativa`
+existe no banco) — se ele preferir esconder em vez de apagar, é pouco trabalho.
+
 #### 28/12/2026 — Botão "Copiar números" na barra das marcadas
 
 O dono: *"copiar a lista de SPs que estejam selecionadas numa lista simples separada por
