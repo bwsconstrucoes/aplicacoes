@@ -12906,7 +12906,7 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
-#### 29/12/2026 — Conciliação: topo fixo e compacto + excluir conta (NO RAMO, aguardando o dono)
+#### 29/12/2026 — Conciliação: topo fixo e compacto + excluir conta — publicado em 29/12/2026, sem migração
 
 **1. Topo fixo.** O dono: *"esse cabeçalho, onde ele mostra os KPIs, os botões (…) o
 cabeçalho da planilha (…) deveria ser sempre exibido (…) mas precisa compactar mais"* —
