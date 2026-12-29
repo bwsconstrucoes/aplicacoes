@@ -22,8 +22,14 @@ foram comparados por programa com os antigos.
 teste separado, já apagado). A rota recusaria com "Faltam colunas". Por isso A, C, D, G e P
 estão dentro de `ifempty(…; emptystring)`: não tirar.
 
-**PENDENTE:** conferir na planilha a PRIMEIRA parcelada de verdade depois da troca (nenhuma
-rodou desde 21/12). Olhar a coluna Z ("1/2" como texto, não data), o código de barras e o P.
+**CONFERIDO com dado real em 29/12/2026:** duas compras, cinco parcelas, todas com 200.
+Quatro gravadas certo (coluna Z como "1/3", P preenchido). A quinta (1497760946) JÁ ESTAVA
+na planilha antes de o cenário chegar nela, provavelmente posta pelo botão do Pipefy (o link
+do card tem o formato do botão; não confirmado): a rota respondeu `ja_existia` e não duplicou.
+
+⚠️ **Limite visto nesse caso:** quando a linha já existe, a rota não completa o que falta
+nela. Ficaram vazios o link do anexo (Q) e o contrato (AJ). Completar só células vazias
+seria a evolução; relatado ao dono, não feito.
 Para voltar atrás: histórico de versões do cenário no Make, versão de 21/12/2026.
 
 **Decisão do dono:** o Make deixa de acrescentar a linha da parcela e pede a este
