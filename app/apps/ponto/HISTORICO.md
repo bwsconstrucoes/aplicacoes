@@ -39,6 +39,10 @@ Só quem tem CTPS, como os .ps. As ausências são lidas só na hora de baixar (
 NÃO entra no relatório DRE — *"os atrasos eu vejo no relatório que já tem e decido depois se entra ou não"*. O banco
 de horas (pagamento, desconto, saldo na rescisão) no relatório DRE: **em aberto**, "depois vemos".
 
+**Correção do dono, 30/12/2026 (depois de ver o relatório):** na aba Faltas, as faltas INTEIRAS do mês corrente NÃO
+entram — vão no .ps. Ficam: do mês anterior, inteiras e meias; do corrente, só as meias. Ausências: tudo, anterior e
+corrente (como estava). HE do mês anterior: sem a coluna "Total (centesimal)" — *"isso aí só confunde"*.
+
 **O abatimento (pergunta do dono):** o .ps centesimal sai DEPOIS do abatimento, então segue o que está marcado na
 tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
 ligado, sai das horas extras do mesmo pedaço do mês.
