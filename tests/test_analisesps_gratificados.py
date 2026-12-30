@@ -326,3 +326,21 @@ def test_as_DUAS_TELAS_abrem_e_ajustam(banco_gm, app):  # noqa: F811
     pdf = cliente.get(f"/analisesps/folha/gratificados/relatorio.pdf?via=sp&ano={ANO}"
                       f"&mes={MES}&periodo=fim_de_mes")
     assert pdf.data.startswith(b"%PDF")
+
+
+@pytest.mark.banco
+def test_a_DIVISAO_GRAVADA_volta_para_a_janela_de_editar(banco_gm, app):  # noqa: F811
+    """30/12/2026, o dono: *"se eu quiser editar, eu tenho que recriar ele todo
+    (…) ele não aparece na tela, no modal, da forma que tá"*. O botão leva a
+    divisão de hoje, e a janela abre com ela."""
+    from app.apps.analisesps import gratificados as gm
+    cliente = _como_mestre(app)
+    sem = cliente.get(f"/analisesps/folha/via-sp?ano={ANO}&mes={MES}&periodo=fim_de_mes"
+                      ).get_data(as_text=True)
+    assert "trocar ou dividir…" in sem and 'data-rateio=""' in sem
+    gm.escolher_obra(PJ2, "RATEIO:CREPEOLINDA=60;IFSPSAOJOSE=40")
+    html = cliente.get(f"/analisesps/folha/via-sp?ano={ANO}&mes={MES}&periodo=fim_de_mes"
+                       ).get_data(as_text=True)
+    assert 'data-rateio="CREPEOLINDA=60.0000;IFSPSAOJOSE=40.0000"' in html
+    assert "editar divisão…" in html
+    assert "function preencherDivisao" in html

@@ -406,17 +406,17 @@
                 <br><span class="cartao-dica" title="Regra de rateio das obras">rateio: {{ p.regra }}
                   {% for x in p.rateio %}<br>{{ x.obra }} {{ '%.0f'|format(x.percentual) }}% · {{ x.valor|moeda }}{% endfor %}</span>
                 {% if pode_operar %}<br><button type="button" class="link-btn escolher-obra"
-                    data-sugerida="{{ p.obra }}">trocar…</button>
+                    data-sugerida="{{ p.obra }}" data-rateio="{% if p.rateio and p.rateio|length > 1 %}{% for x in p.rateio %}{{ x.obra }}={{ '%.4f'|format(x.percentual|float) }}{% if not loop.last %};{% endif %}{% endfor %}{% endif %}">trocar…</button>
                   {% if p.rateio_a_mao %}<button type="button" class="link-btn usar-obra" data-obra=""
                     title="O colaborador volta a seguir o ponto e a regra de rateio">remover ajuste</button>{% endif %}{% endif %}
               {% elif p.obra_de_onde == 'ponto' %}
                 <br><span class="cartao-dica">{{ p.dias_na_obra }} dia(s) no ponto{% if resultado.janela_da_obra %} de {{ resultado.janela_da_obra[0].strftime('%d/%m') }} a {{ resultado.janela_da_obra[1].strftime('%d/%m') }}{% endif %}</span>
                 {% if pode_operar %}<br><button type="button" class="link-btn escolher-obra"
-                    data-sugerida="{{ p.obra }}">trocar…</button>{% endif %}
+                    data-sugerida="{{ p.obra }}" data-rateio="{% if p.rateio and p.rateio|length > 1 %}{% for x in p.rateio %}{{ x.obra }}={{ '%.4f'|format(x.percentual|float) }}{% if not loop.last %};{% endif %}{% endfor %}{% endif %}">trocar…</button>{% endif %}
               {% elif p.obra_de_onde == 'mao' %}
                 <br><span class="cartao-dica">escolhida por você — sem ponto</span>
                 {% if pode_operar %}<br><button type="button" class="link-btn escolher-obra"
-                    data-sugerida="{{ p.obra }}">trocar…</button>
+                    data-sugerida="{{ p.obra }}" data-rateio="{% if p.rateio and p.rateio|length > 1 %}{% for x in p.rateio %}{{ x.obra }}={{ '%.4f'|format(x.percentual|float) }}{% if not loop.last %};{% endif %}{% endfor %}{% endif %}">trocar…</button>
                   <button type="button" class="link-btn usar-obra" data-obra=""
                     title="O colaborador volta a seguir o ponto e a regra de rateio">remover ajuste</button>{% endif %}
               {% endif %}
@@ -436,7 +436,7 @@
                 {% if p.obra_do_cadastro %}<button type="button" class="link-btn usar-obra"
                     data-obra="{{ p.obra_do_cadastro }}">usar esta obra</button>{% endif %}
                 <button type="button" class="link-btn escolher-obra"
-                    data-sugerida="{{ p.obra_do_cadastro }}">{{ 'outra obra…' if p.obra_do_cadastro else 'selecionar obra…' }}</button>
+                    data-sugerida="{{ p.obra_do_cadastro }}" data-rateio="{% if p.rateio and p.rateio|length > 1 %}{% for x in p.rateio %}{{ x.obra }}={{ '%.4f'|format(x.percentual|float) }}{% if not loop.last %};{% endif %}{% endfor %}{% endif %}">{{ 'outra obra…' if p.obra_do_cadastro else 'selecionar obra…' }}</button>
               {% endif %}
             {% else %}—{% endif %}
           </td>
@@ -960,7 +960,7 @@ document.querySelectorAll(".usar-obra").forEach(b => b.addEventListener("click",
     const tr = document.createElement("tr");
     tr.innerHTML = '<td><input type="text" list="obras-para-dividir" class="div-obra" ' +
       'aria-label="Obra" style="width:16em"></td>' +
-      '<td class="num"><input type="number" min="0" max="100" step="0.01" class="div-pct" ' +
+      '<td class="num"><input type="number" min="0" max="100" step="any" class="div-pct" ' +
       'aria-label="Percentual" style="width:6em"></td>';
     tr.querySelector(".div-obra").value = obra || "";
     tr.querySelector(".div-pct").value = pct || "";
@@ -978,9 +978,24 @@ document.querySelectorAll(".usar-obra").forEach(b => b.addEventListener("click",
     somaDiv.textContent = "Soma: " + soma.toFixed(2).replace(".", ",") + "%" +
       (Math.abs(soma - 100) > 0.001 ? " — precisa fechar 100%" : "");
   }
+  // ⚠️ A DIVISÃO GRAVADA VOLTA PARA A JANELA (30/12/2026) — como em Gratificados e
+  // Pagamento via SP: havendo divisão, a janela abre com as obras e os percentuais
+  // de hoje, e a parte "dividir" já aberta, para editar sem recriar tudo.
   document.querySelectorAll(".escolher-obra").forEach(b => b.addEventListener("click", () => {
     linhasDiv.innerHTML = "";
-    linhaDiv(b.dataset.sugerida || "", ""); linhaDiv("", "");
+    const partes = (b.dataset.rateio || "").split(";").map(x => {
+      const i = x.lastIndexOf("=");
+      return i > 0 ? [x.slice(0, i).trim(), parseFloat(x.slice(i + 1))] : null;
+    }).filter(x => x && x[0] && x[1] > 0);
+    const caixa = document.getElementById("dialogo-obra-dividir");
+    if (partes.length > 1) {
+      partes.forEach(([obra, pct]) => linhaDiv(obra, String(+pct.toFixed(4))));
+      linhaDiv("", "");
+      if (caixa) caixa.open = true;
+    } else {
+      linhaDiv(b.dataset.sugerida || "", ""); linhaDiv("", "");
+      if (caixa) caixa.open = false;
+    }
     somar();
   }));
   document.getElementById("dividir-mais").addEventListener("click", () => linhaDiv("", ""));
