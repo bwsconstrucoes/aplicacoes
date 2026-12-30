@@ -6540,7 +6540,59 @@ if (els("rs-copiar")) els("rs-copiar").addEventListener("click", async () => {
   catch (e) { els("rs-texto").select(); aviso("rs-msg", "Não deu para copiar sozinho: o texto ficou selecionado, copie com Ctrl+C.", "erro"); }
 });
 
+// ⚑ O CÓDIGO DO FORTES ANTES DO .ps (30/12/2026, o dono: "na hora que a gente tentar gerar e alguém não tiver, aí já
+// abre uma telinha modal para a gente inserir (…) permitir, claro, gerar mesmo sem"). Quem fica sem código sai do .ps
+// (senão a importação dá erro); o que for digitado aqui grava no cadastro da pessoa.
+const FECH_COM_PS = new Set(["dre", "zip", "ps_faltas", "ps_extras", "ps_extras_mes"]);
 async function fechBaixar(arquivo) {
+  const faltam = (RL && RL.sem_id_fortes) || [];
+  if (!FECH_COM_PS.has(arquivo) || !faltam.length) return fechBaixarDireto(arquivo);
+  const antigo = els("dlg-id-fortes"); if (antigo) antigo.remove();
+  const dlg = document.createElement("dialog");
+  dlg.id = "dlg-id-fortes"; dlg.style.width = "min(760px, 96vw)";
+  document.body.appendChild(dlg);
+  dlg.innerHTML = `<div class="dlg-topo"><h3>Sem código do Fortes — ${contar(faltam.length, "pessoa", "pessoas")}</h3>
+      <button class="topo-btn" style="margin-left:auto" type="button" data-idf-fechar>Cancelar</button></div>
+    <div class="dlg-corpo">
+      <div class="aviso alerta">Estas pessoas têm falta ou hora extra para ir ao arquivo .ps, mas estão <b>sem o código do
+        Fortes</b> no cadastro. Sem ele, ficam <b>fora do .ps</b> (senão a importação dá erro). Digite o código e ele
+        fica gravado no cadastro da pessoa.</div>
+      <div style="max-height:52vh; overflow:auto"><table class="tabela"><thead><tr><th>Pessoa</th><th>O que iria ao .ps</th><th>Código do Fortes</th></tr></thead>
+      <tbody>${faltam.map((x, i) => `<tr><td><b>${escapar(x.nome)}</b><br><small class="suave">${escapar(x.funcao || "")}${x.obra ? " · " + escapar(x.obra) : ""}</small></td>
+        <td><small>${[x.faltas ? contar(x.faltas, "falta inteira", "faltas inteiras") : "", x.extras_minutos ? "hora extra " + hm(x.extras_minutos) : ""].filter(Boolean).join(" · ")}</small>
+          ${x.codigo_atual ? `<br><small style="color:#8A1C1C">gravado hoje: “${escapar(x.codigo_atual)}” (${escapar(x.motivo)})</small>` : ""}</td>
+        <td><input data-idf="${i}" inputmode="numeric" maxlength="6" placeholder="ex.: 000387" style="width:110px"></td></tr>`).join("")}</tbody></table></div>
+      <div id="idf-msg"></div>
+      <div class="barra-acoes" style="margin-top:10px">
+        <button class="btn" type="button" id="idf-gravar">Gravar os códigos e gerar</button>
+        <button class="btn secundario" type="button" id="idf-sem">Gerar sem eles (ficam fora do .ps)</button></div>
+    </div>`;
+  dlg.querySelector("[data-idf-fechar]").addEventListener("click", () => dlg.close());
+  els("idf-sem").addEventListener("click", () => { dlg.close(); fechBaixarDireto(arquivo); });
+  els("idf-gravar").addEventListener("click", async () => {
+    const itens = faltam.map((x, i) => ({colaborador_id: x.colaborador_id,
+      codigo: dlg.querySelector(`[data-idf="${i}"]`).value.trim()})).filter(x => x.codigo);
+    if (!itens.length) return aviso("idf-msg", "Digite ao menos um código — ou use “Gerar sem eles”.", "erro");
+    const b = els("idf-gravar"); b.disabled = true; b.textContent = "Gravando…";
+    let r;
+    try { r = await postar("/erp/api/ponto/fechamento/id-fortes", {itens}); }
+    catch (e) { b.disabled = false; b.textContent = "Gravar os códigos e gerar"; return aviso("idf-msg", escapar(e.message), "erro"); }
+    const gravados = new Set(r.resultados.filter(x => x.ok).map(x => x.colaborador_id));
+    RL.sem_id_fortes = faltam.filter(x => !gravados.has(x.colaborador_id));
+    const recusados = r.resultados.filter(x => !x.ok);
+    if (recusados.length) {
+      b.disabled = false; b.textContent = "Gravar os códigos e gerar";
+      return aviso("idf-msg", `${contar(gravados.size, "código gravado", "códigos gravados")}; não entraram:<ul style="margin:6px 0 0 18px">${
+        recusados.map(x => `<li>${escapar(x.erro || "")}</li>`).join("")}</ul>Corrija, ou use “Gerar sem eles”.`, "erro");
+    }
+    dlg.close();
+    aviso("mensagem", `${contar(gravados.size, "código do Fortes gravado", "códigos do Fortes gravados")} no cadastro — gerando o arquivo com eles…`, "ok");
+    RL_REFAZER = true;
+    fechBaixarDireto(arquivo);
+  });
+  dlg.showModal();
+}
+async function fechBaixarDireto(arquivo) {
   try {
     const resp = await fetch("/erp/api/ponto/fechamento/arquivo", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({competencia: RL.competencia, por_dia: RL.por_dia, arquivo, filtros: RL._filtros, he_minima: RL.he_minima,
@@ -6685,6 +6737,7 @@ function rlDesenhar() {
       <div class="barra-acoes" style="margin:8px 0">
         <button class="btn" type="button" data-fech-baixar="dre"
           title="Um zip com a planilha (faltas e ausências justificadas da competência, horas extras do mês anterior) e os dois .ps do mês corrente: faltas e horas extras em hora centesimal">📦 Relatório DRE (zip)</button>
+        ${(RL.sem_id_fortes || []).length ? `<span class="ff-esq" style="align-self:center" title="Ao baixar um arquivo .ps, abre o quadro para gravar o código">⚠️ ${contar(RL.sem_id_fortes.length, "pessoa sem código do Fortes", "pessoas sem código do Fortes")}</span>` : ""}
         <button class="btn secundario" type="button" data-fech-baixar="zip">⬇️ Os 3 arquivos (zip)</button>
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>

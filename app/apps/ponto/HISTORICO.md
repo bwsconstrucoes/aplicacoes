@@ -4,6 +4,20 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 30/12/2026 (4) — (chat do DP, a pedido do dono) O código do Fortes gravado na hora de gerar o .ps — SEM MIGRAÇÃO, NÃO PUBLICADO
+
+O dono: *"eu quero um bloqueio, um alerta para a inserção do código fortes. Na hora que a gente tentar gerar e alguém
+não tiver, aí já abre uma telinha modal (…) permitir, claro, gerar mesmo sem (…) essas pessoas têm que ser excluídas
+do arquivo .ps (…) mas eu queria já poder lançar, gravar e atualizar o cadastro da pessoa na tela."*
+- O fechamento devolve `sem_id_fortes`: quem tem CTPS, falta inteira ou hora extra no mês corrente e está sem código
+  (ou com código inválido). A tela mostra "⚠️ N pessoas sem código do Fortes" ao lado dos botões.
+- Ao baixar qualquer arquivo com .ps (Relatório DRE, os 3 arquivos, os .ps avulsos), abre o quadro: digita o código e
+  **"Gravar os códigos e gerar"**, ou **"Gerar sem eles"** — sem código a pessoa continua fora do .ps, como sempre.
+- `fechamento.gravar_ids_fortes` grava no cadastro do ERP (`public.colaboradores.id_fortes`, a fonte) e na cópia da
+  Análise de SPs (`analisesps.colaborador`, que o ponto lê), cada pessoa no seu ponto de salvamento. **Um código, uma
+  pessoa:** o código que já é de outra pessoa é recusado com o nome dela. O fechamento guardado é esquecido.
+- Rota nova `/erp/api/ponto/fechamento/id-fortes`, mesma permissão do fechamento.
+
 ## 30/12/2026 (3) — (chat do DP, a pedido do dono) O RELATÓRIO DA DRE, num zip — SEM MIGRAÇÃO, NÃO PUBLICADO
 
 O dono: *"esses relatórios tá meio bagunçado (…) um monte de botão (…) a gente pode gerar um novo relatório mais

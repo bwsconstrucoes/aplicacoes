@@ -267,6 +267,21 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     ws = _lw(io.BytesIO(sup_xlsx.data))["Horas extras por obra"]
     assert ws.page_setup.orientation == "landscape"
     assert any(str(c.value or "").startswith("Obra PG-A") for c in ws["A"])
+    # 30/12/2026 — quem iria ao .ps sem código vem numa lista; o código gravado na tela vai ao cadastro e à cópia
+    for x in f["sem_id_fortes"]:
+        assert x["colaborador_id"] and x["motivo"]
+    with banco.connect() as conn:
+        mid = conn.execute(text("SELECT id FROM public.colaboradores WHERE nome = 'Maria Obra B'")).scalar()
+    assert mid, "a Maria do mundo de teste"
+    maria = {"colaborador_id": mid}
+    if mid:
+        ruim = dp.post("/erp/api/ponto/fechamento/id-fortes",
+                       json={"itens": [{"colaborador_id": maria["colaborador_id"], "codigo": "123"}]}).get_json()
+        assert ruim["gravados"] == 0 and "já é de João Obra A" in ruim["resultados"][0]["erro"]
+        ok = dp.post("/erp/api/ponto/fechamento/id-fortes",
+                     json={"itens": [{"colaborador_id": maria["colaborador_id"], "codigo": "777"}]}).get_json()
+        assert ok["gravados"] == 1 and ok["resultados"][0]["codigo"] == "000777"
+    assert como(app, mundo["sup"]).post("/erp/api/ponto/fechamento/id-fortes", json={"itens": []}).status_code == 403
     # a Maria não tem ID Fortes: fica fora do .ps e aparece na conferência (se tiver falta)
     if any(x["nome"] == "Maria Obra B" for x in f["cor_faltas_integrais"]):
         assert any("ID Fortes ausente" in x["aviso"] for x in f["conferencia"] if x["nome"] == "Maria Obra B")

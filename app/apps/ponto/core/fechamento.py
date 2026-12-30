@@ -388,7 +388,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
 
     r = {k: [] for k in ("ant_faltas", "ant_extras", "ant_extras_dias", "cor_faltas_integrais",
                          "cor_faltas_parciais", "cor_extras_integrais", "cor_extras_quebradas", "conferencia",
-                         "he_dias", "neg_dias", "abatimentos", "fora_ciclo")}
+                         "he_dias", "neg_dias", "abatimentos", "fora_ciclo", "sem_id_fortes")}
     trab_dias: list[dict] = []
     # O FERIADO NO CABEÇALHO (25/11/2026, o dono: "deveria ter alguma cor também no dia que for feriado"): o
     # feriado de cada dia, na obra daquele dia — o mesmo que o espelho de cada pessoa usou (estadual e municipal
@@ -627,6 +627,13 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                                          "ficaram fora (vão para o banco); a falta integral, a hora "
                                                          "extra de domingo e feriado e os pagamentos e descontos "
                                                          "lançados no banco entram"})
+        # ⚑ 30/12/2026 — quem iria a um .ps e não tem código fica numa lista própria: a tela abre o quadro para
+        # gravar o código ali mesmo, antes de baixar (o dono: "um bloqueio, um alerta para a inserção do código fortes")
+        if sem_id and vai_ao_ps and (any(x["cpf"] == cpf for x in r["cor_faltas_integrais"])
+                                     or any(m > 0 for m in he_cor.values())):
+            r["sem_id_fortes"].append({**base, "motivo": sem_id, "codigo_atual": str(fortes.get(cpf) or ""),
+                                       "faltas": sum(1 for x in r["cor_faltas_integrais"] if x["cpf"] == cpf),
+                                       "extras_minutos": sum(he_cor.values())})
         if sem_id and vai_ao_ps and (any(x["cpf"] == cpf for x in r["cor_faltas_integrais"])
                        or any(x["cpf"] == cpf for x in r["cor_extras_integrais"])):
             r["conferencia"].append({**base, "aviso": f"IGNORADA no arquivo .ps — {sem_id}; lance à mão ou "
@@ -698,6 +705,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             "cor_extras_quebradas_minutos": sum(x["minutos"] for x in r["cor_extras_quebradas"]),
             "ps_faltas": len(linhas_faltas), "ps_extras": len(linhas_extras),
             "ps_extras_mes": sum(1 for m in ps_extras_mes.values() if m > 0),
+            "sem_id_fortes": len(r["sem_id_fortes"]),
             "conferencia": len(r["conferencia"]),
             "esquecidas": sum(1 for x in r["conferencia"] if x.get("tipo") == "BATIDA_ESQUECIDA"),
             "he_desconsideradas_dias": len(pequenas), "he_desconsideradas_minutos": sum(pequenas),
@@ -1291,6 +1299,66 @@ def zip_dre(f: dict, ausencias: list[dict]) -> bytes:
         z.writestr(nome_do_arquivo(f, "ps_faltas"), arquivo_ps(f["ps_faltas"]))
         z.writestr(nome_do_arquivo(f, "ps_extras_mes"), arquivo_ps_mes(f.get("ps_extras_mes") or []))
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O CÓDIGO DO FORTES GRAVADO DA TELA DO FECHAMENTO (30/12/2026). O dono: *"na hora que a gente tentar gerar e
+# alguém não tiver, aí já abre uma telinha modal para a gente inserir (…) gravar e atualizar o cadastro da pessoa na
+# tela"*. Grava no cadastro do ERP (`colaboradores.id_fortes`, a fonte — é dele que a cópia da Análise de SPs é
+# enchida) E na cópia (`analisesps.colaborador`, que o ponto lê), para o arquivo seguinte já sair com o código.
+# UM CÓDIGO, UMA PESSOA: o código que já é de outra pessoa é recusado, com o nome dela — o salário de uma iria
+# para a outra.
+# ---------------------------------------------------------------------------
+def gravar_ids_fortes(conn: Connection, quem: Quem, itens: list[dict]) -> list[dict]:
+    """`itens`: [{colaborador_id, codigo}]. Cada um no seu ponto de salvamento: um recusado não desfaz os outros."""
+    from . import ocorrencias
+    saida = []
+    tem_erp = db.tem_coluna_em(conn, "public", "colaboradores", "id_fortes")
+    tem_copia = db.tem_coluna_em(conn, "analisesps", "colaborador", "id_fortes")
+    for it in itens or []:
+        r = {"colaborador_id": it.get("colaborador_id")}
+        try:
+            with conn.begin_nested():
+                r.update(_gravar_um_id(conn, quem, it, tem_erp, tem_copia))
+        except (ErroDeValidacao, ocorrencias.NaoEncontrado) as e:
+            r.update(ok=False, erro=str(e))
+        except (KeyError, TypeError, ValueError):
+            r.update(ok=False, erro="linha ilegível")
+        saida.append(r)
+    return saida
+
+
+def _gravar_um_id(conn: Connection, quem: Quem, it: dict, tem_erp: bool, tem_copia: bool) -> dict:
+    from . import ocorrencias
+    cid = int(it["colaborador_id"])
+    pessoa = ocorrencias.exigir_pessoa_no_alcance(conn, quem, cid)
+    codigo, erro = id_fortes_ok(it.get("codigo"))
+    if erro:
+        raise ErroDeValidacao(f"{pessoa['nome']}: código inválido "
+                              f"({'vazio' if erro == 'ID Fortes ausente' else erro})")
+    cpf = _so_digitos(pessoa.get("cpf"))
+    outro = None
+    if tem_erp:
+        outro = db.um(conn, """SELECT nome FROM public.colaboradores
+                                WHERE id <> :i AND ltrim(coalesce(id_fortes, ''), '0') = ltrim(:c, '0')
+                                LIMIT 1""", i=cid, c=codigo)
+    if not outro and tem_copia:
+        outro = db.um(conn, """SELECT nome FROM analisesps.colaborador
+                                WHERE cpf <> :p AND ltrim(coalesce(id_fortes, ''), '0') = ltrim(:c, '0')
+                                LIMIT 1""", p=cpf, c=codigo)
+    if outro:
+        raise ErroDeValidacao(f"{pessoa['nome']}: o código {codigo} já é de {outro['nome']} — confira no Fortes")
+    if tem_erp:
+        conn.execute(_texto("UPDATE public.colaboradores SET id_fortes = :c WHERE id = :i"), {"c": codigo, "i": cid})
+    if tem_copia and cpf:
+        conn.execute(_texto("UPDATE analisesps.colaborador SET id_fortes = :c WHERE cpf = :p"), {"c": codigo, "p": cpf})
+    logger.info("Ponto: código do Fortes de %s gravado por %s no fechamento: %s", pessoa["nome"], quem.nome, codigo)
+    return {"ok": True, "nome": pessoa["nome"], "codigo": codigo}
+
+
+def _texto(sql: str):
+    from sqlalchemy import text
+    return text(sql)
 
 
 def nome_do_arquivo(f: dict, qual: str) -> str:

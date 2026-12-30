@@ -2020,6 +2020,21 @@ def ponto_api_fechamento_arquivo():
                                                        "Cache-Control": "no-store"})
 
 
+@bp.route("/erp/api/ponto/fechamento/id-fortes", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_fechamento_id_fortes():
+    """Grava o código do Fortes de quem ficaria fora do .ps (30/12/2026): no cadastro do ERP e na cópia que o ponto
+    lê. O fechamento guardado é esquecido, para o próximo arquivo já sair com o código."""
+    from .core import fechamento
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        r = fechamento.gravar_ids_fortes(conn, quem, d.get("itens") or [])
+    _FECHAMENTO_GUARDADO.clear()
+    return _ok(resultados=r, gravados=sum(1 for x in r if x.get("ok")))
+
+
 @bp.route("/erp/ponto/leaflet/<arquivo>")
 @login_obrigatorio
 @permissao("ver_ponto")
