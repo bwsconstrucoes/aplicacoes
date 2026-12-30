@@ -48,6 +48,11 @@ nesse relatório"*).** O dia "parcial" do espelho inclui o de batida faltando em
 trabalhado. Na aba Faltas da DRE só entra a falta parcial de UM período (manhã, tarde ou noite) com mais horas a menos
 que a tolerância da tela (`e_meia_falta`). Os outros continuam no relatório de faltas parciais de sempre, para o DP ver.
 
+**Cinco abas, sem linha em branco (30/12/2026, o dono: "separar (…) faltas mês anterior, meias faltas mês corrente
+(…) ausências mês anterior, ausências mês corrente (…) não precisa deixar linha livre").** A planilha da DRE: Faltas
+mês anterior · Meias faltas mês corrente · Ausências mês anterior · Ausências mês corrente · HE mês anterior. A
+ausência que atravessa os dois meses aparece nos dois, com os dias de cada um.
+
 **O abatimento (pergunta do dono):** o .ps centesimal sai DEPOIS do abatimento, então segue o que está marcado na
 tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
 ligado, sai das horas extras do mesmo pedaço do mês.

@@ -61,8 +61,9 @@ def test_a_dre_so_quer_falta_inteira_meia_falta_e_he_do_mes_anterior_com_os_dias
                              {**base, "data": d2, "evento": "006", "minutos": 60}],
          "abatimentos": []}
     # a inteira do corrente vai no .ps, não na planilha (30/12/2026)
-    assert [(x["tipo"], x["parte"][:9]) for x in fe.faltas_da_dre(f)] == \
-        [("Falta integral", "Mês anter"), ("Falta parcial (tarde)", "Mês corre")]
+    fal = fe.faltas_da_dre(f)
+    assert [x["tipo"] for x in fal["anterior"]] == ["Falta integral"]
+    assert [x["tipo"] for x in fal["corrente"]] == ["Falta parcial (tarde)"]
     he = fe.extras_anteriores_da_dre(f)
     assert len(he) == 1 and he[0]["evento"] == "060" and he[0]["minutos"] == 150
     assert he[0]["observacao"] == f"{d1[8:10]}/{d1[5:7]}: 1:30; {d2[8:10]}/{d2[5:7]}: 1:00"
@@ -261,11 +262,16 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     assert any(n.startswith("faltas_") for n in nomes) and any("centesimal" in n for n in nomes)
     from openpyxl import load_workbook as _lw_dre
     wb = _lw_dre(io.BytesIO(z.read(next(n for n in nomes if n.endswith(".xlsx")))))
-    assert wb.sheetnames == ["Faltas", "Ausências justificadas", "HE mês anterior"]
-    faltas_dre = [[c.value for c in l] for l in wb["Faltas"].iter_rows(min_row=3) if l[0].value == "João Obra A"]
+    assert wb.sheetnames == ["Faltas mês anterior", "Meias faltas mês corrente", "Ausências mês anterior",
+                             "Ausências mês corrente", "HE mês anterior"]
+    faltas_dre = [[c.value for c in l] for l in wb["Meias faltas mês corrente"].iter_rows(min_row=3)
+                  if l[0].value == "João Obra A"]
     # a meia falta do João (a tarde do dia seguinte) entra como "Meia falta"; atraso não entra
-    assert any(str(l[8]).startswith("Meia falta") for l in faltas_dre), faltas_dre
-    assert not any("Atraso" in str(l[8]) for l in faltas_dre)
+    assert any(str(l[7]).startswith("Meia falta") for l in faltas_dre), faltas_dre
+    assert not any("Atraso" in str(l[7]) for l in faltas_dre)
+    # sem linha em branco entre as pessoas
+    for ws in wb.worksheets:
+        assert all(any(c.value not in (None, "") for c in l) for l in ws.iter_rows(min_row=1))
     # para a supervisão: a hora extra do dia, na obra em que foi feita
     assert [(x["obra_do_dia"], x["data"], x["minutos"]) for x in f["he_dias"] if x["cpf"] == CPF_JOAO] == \
         [("PG-A", dia.isoformat(), 150)]

@@ -1181,14 +1181,18 @@ def excel_supervisao(f: dict) -> bytes:
 TIPOS_DA_DRE = ("ATESTADO", "LICENCA")      # a declaração de comparecimento é um ATESTADO com subtipo
 
 
-def ausencias_da_dre(conn: Connection, quem: Quem, f: dict, filtros: Optional[dict] = None) -> list[dict]:
-    """As ausências justificadas da competência inteira (do 26 ao 25) que a DRE usa: atestado (com a declaração de
-    comparecimento) e licença."""
-    de = dt.date.fromisoformat(f["anterior"]["de"])
-    ate = dt.date.fromisoformat(f["corrente"]["ate"])
-    pessoas = [p for p in relatorios.recorte(conn, quem, "fechamento", de, ate, filtros or {})
+def ausencias_da_dre(conn: Connection, quem: Quem, f: dict, filtros: Optional[dict] = None) -> dict:
+    """As ausências justificadas que a DRE usa — atestado (com a declaração de comparecimento) e licença —, separadas
+    em {"anterior": [...], "corrente": [...]}: a que atravessa os dois aparece nos dois, com os dias de cada um."""
+    saida = {}
+    de_tudo = dt.date.fromisoformat(f["anterior"]["de"])
+    ate_tudo = dt.date.fromisoformat(f["corrente"]["ate"])
+    pessoas = [p for p in relatorios.recorte(conn, quem, "fechamento", de_tudo, ate_tudo, filtros or {})
                if relatorios.conta_horas(p)]
-    return relatorios.justificadas(conn, quem, pessoas, de, ate, tipos=list(TIPOS_DA_DRE))["linhas"]
+    for parte in ("anterior", "corrente"):
+        de, ate = dt.date.fromisoformat(f[parte]["de"]), dt.date.fromisoformat(f[parte]["ate"])
+        saida[parte] = relatorios.justificadas(conn, quem, pessoas, de, ate, tipos=list(TIPOS_DA_DRE))["linhas"]
+    return saida
 
 
 # ⚑ 30/12/2026 — MEIA FALTA É MEIO PERÍODO QUE NÃO FOI TRABALHADO. O dono, diante de "Meia falta (dia todo) 0:01":
@@ -1203,19 +1207,16 @@ def e_meia_falta(x: dict, tolerancia: int = 0) -> bool:
     return x.get("tipo") in PERIODOS_DE_MEIA_FALTA and int(x.get("minutos") or 0) > int(tolerancia or 0)
 
 
-def faltas_da_dre(f: dict) -> list[dict]:
-    """PURA. Faltas inteiras e meias faltas da competência inteira — sem atraso/saída e sem o desconto do banco."""
-    ant = f["anterior"]
-    pa = f"Mês anterior ({_br(ant['de'])[:5]} a {_br(ant['ate'])[:5]})"
-    cor = f["corrente"]
-    pc = f"Mês corrente ({_br(cor['de'])[:5]} a {_br(cor['ate'])[:5]})"
-    # ⚑ 30/12/2026, o dono: "as faltas inteiras do mês corrente não entram, porque vão no arquivo .ps" — do corrente,
-    # só as meias faltas; do anterior, as inteiras e as meias.
-    linhas = [{**x, "parte": pa} for x in f.get("ant_faltas") or []] + \
-             [{**x, "parte": pc} for x in f.get("cor_faltas_parciais") or []]
-    fica = [x for x in linhas if x.get("vinculo", "CTPS") == "CTPS"
-            and (x["tipo"] == "Falta integral" or e_meia_falta(x, f.get("he_minima") or 0))]
-    return sorted(fica, key=lambda x: (x["nome"], x.get("data") or ""))
+def faltas_da_dre(f: dict) -> dict:
+    """PURA. {"anterior": inteiras e meias do mês anterior, "corrente": só as meias do corrente} — as inteiras do
+    corrente vão no .ps. Sem atraso/saída e sem o desconto do banco."""
+    tol = f.get("he_minima") or 0
+
+    def fica(x):
+        return x.get("vinculo", "CTPS") == "CTPS" and (x["tipo"] == "Falta integral" or e_meia_falta(x, tol))
+    ordem = lambda x: (x["nome"], x.get("data") or "")      # noqa: E731
+    return {"anterior": sorted((x for x in f.get("ant_faltas") or [] if fica(x)), key=ordem),
+            "corrente": sorted((x for x in f.get("cor_faltas_parciais") or [] if fica(x)), key=ordem)}
 
 
 def extras_anteriores_da_dre(f: dict) -> list[dict]:
@@ -1246,66 +1247,73 @@ def extras_anteriores_da_dre(f: dict) -> list[dict]:
     return sorted(saida, key=lambda x: (x["nome"], x["percentual"]))
 
 
-def excel_dre(f: dict, ausencias: list[dict]) -> bytes:
+def excel_dre(f: dict, ausencias) -> bytes:
+    """Cinco abas (30/12/2026, o dono: "separar (…) faltas mês anterior, meias faltas mês corrente (…) ausências mês
+    anterior, ausências mês corrente (…) não precisa deixar linha livre")."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
     negrito = Font(bold=True)
     wb = Workbook()
     ant, cor = f["anterior"], f["corrente"]
-    comp = f"{_br(ant['de'])} a {_br(cor['ate'])}"
+    pa = f"{_br(ant['de'])} a {_br(ant['ate'])}"
+    pc = f"{_br(cor['de'])} a {_br(cor['ate'])}"
+    if isinstance(ausencias, list):            # o formato antigo: tudo junto
+        ausencias = {"anterior": ausencias, "corrente": []}
     pessoa = ["Nome", "CPF", "ID Fortes", "Função", "Obra"]
-
-    def aba(ws, titulo, cabecalho, linhas, larguras):
-        ws.append([titulo]); ws["A1"].font = Font(bold=True, size=12)
-        ws.append(cabecalho)
-        for c in ws[2]:
-            c.font = negrito
-        anterior = None
-        for chave, valores in linhas:
-            if anterior is not None and chave != anterior:
-                ws.append([])                 # uma linha em branco entre as pessoas
-            ws.append(valores)
-            anterior = chave
-        if not linhas:
-            ws.append(["Nada neste período."])
-        for i, w in enumerate(larguras):
-            ws.column_dimensions[chr(65 + i)].width = w
-        ws.freeze_panes = "A3"
 
     def p(x):
         return [x.get("nome") or "", x.get("cpf") or "", x.get("id_fortes") or "", x.get("funcao") or "",
                 x.get("obra") or ""]
 
-    ws = wb.active; ws.title = "Faltas"
-    aba(ws, f"Faltas — mês anterior ({_br(ant['de'])[:5]} a {_br(ant['ate'])[:5]}): inteiras e meias; mês corrente "
-            f"({_br(cor['de'])[:5]} a {_br(cor['ate'])[:5]}): só as meias — as inteiras vão no arquivo .ps. Sem atrasos e saídas",
-        [*pessoa, "Período", "Data", "Dia", "Tipo", "Horas", "Horas (centesimal)"],
-        [(x["colaborador_id"], [*p(x), x["parte"], _br(x["data"]), x.get("dia_semana") or "",
-                                "Falta inteira" if x["tipo"] == "Falta integral" else
-                                x["tipo"].replace("Falta parcial", "Meia falta"),
-                                hhmm(x["minutos"]), _horas(x["minutos"])]) for x in faltas_da_dre(f)],
-        [32, 15, 10, 22, 10, 26, 12, 10, 22, 8, 10])
-    ws = wb.create_sheet("Ausências justificadas")
-    aba(ws, f"Ausências justificadas — competência {comp} (atestados, licenças e declarações de comparecimento)",
-        [*pessoa, "Tipo", "De", "Até", "Dias abonados", "Horas abonadas", "CID", "Documento"],
-        [(x["colaborador_id"], [*p(x), x["rotulo"], _br(x["de"]), _br(x["ate"]), x["dias"] or "",
-                                hhmm(x["horas"]) if x.get("horas") else "",
-                                "" if x.get("sigiloso") else (x.get("cid") or ""),
-                                "anexado" if x.get("tem_documento") else "sem documento"])
-         for x in sorted(ausencias, key=lambda x: (x["nome"], x["de"]))],
-        [32, 15, 10, 22, 10, 44, 12, 12, 8, 9, 8, 14])
-    ws = wb.create_sheet("HE mês anterior")
-    aba(ws, f"Horas extras do mês anterior ({_br(ant['de'])} a {_br(ant['ate'])}) — o total por pessoa e percentual",
+    def aba(nome, titulo, cabecalho, linhas, larguras):
+        ws = wb.active if wb.active.title == "Sheet" else wb.create_sheet()
+        ws.title = nome
+        ws.append([titulo]); ws["A1"].font = Font(bold=True, size=12)
+        ws.append(cabecalho)
+        for c in ws[2]:
+            c.font = negrito
+        for valores in linhas:
+            ws.append(valores)
+        if not linhas:
+            ws.append(["Nada neste período."])
+        for i, w in enumerate(larguras):
+            ws.column_dimensions[get_column_letter(i + 1)].width = w
+        ws.freeze_panes = "A3"
+
+    def falta(x):
+        return [*p(x), _br(x["data"]), x.get("dia_semana") or "",
+                "Falta inteira" if x["tipo"] == "Falta integral" else x["tipo"].replace("Falta parcial", "Meia falta"),
+                hhmm(x["minutos"])]
+
+    def ausencia(x):
+        return [*p(x), x["rotulo"], _br(x["de"]), _br(x["ate"]), x["dias"] or "",
+                hhmm(x["horas"]) if x.get("horas") else "", "" if x.get("sigiloso") else (x.get("cid") or ""),
+                "anexado" if x.get("tem_documento") else "sem documento"]
+    fal = faltas_da_dre(f)
+    cab_falta = [*pessoa, "Data", "Dia", "Tipo", "Horas"]
+    larg_falta = [32, 15, 10, 22, 14, 12, 10, 22, 8]
+    cab_aus = [*pessoa, "Tipo", "De", "Até", "Dias abonados", "Horas abonadas", "CID", "Documento"]
+    larg_aus = [32, 15, 10, 22, 14, 44, 12, 12, 8, 9, 8, 14]
+    ordem_aus = lambda x: (x["nome"], x["de"])      # noqa: E731
+    aba("Faltas mês anterior", f"Faltas do mês anterior ({pa}) — inteiras e meias faltas; sem atrasos e saídas",
+        cab_falta, [falta(x) for x in fal["anterior"]], larg_falta)
+    aba("Meias faltas mês corrente", f"Meias faltas do mês corrente ({pc}) — as faltas inteiras vão no arquivo .ps",
+        cab_falta, [falta(x) for x in fal["corrente"]], larg_falta)
+    aba("Ausências mês anterior", f"Ausências justificadas do mês anterior ({pa}) — atestados, licenças e declarações",
+        cab_aus, [ausencia(x) for x in sorted(ausencias.get("anterior") or [], key=ordem_aus)], larg_aus)
+    aba("Ausências mês corrente", f"Ausências justificadas do mês corrente ({pc}) — atestados, licenças e declarações",
+        cab_aus, [ausencia(x) for x in sorted(ausencias.get("corrente") or [], key=ordem_aus)], larg_aus)
+    aba("HE mês anterior", f"Horas extras do mês anterior ({pa}) — o total por pessoa e percentual",
         [*pessoa, "Percentual", "Evento", "Total", "Observação (dia a dia)"],
-        [(x["colaborador_id"], [*p(x), f"{x['percentual']}%", x["evento"], hhmm(x["minutos"]), x["observacao"]])
-         for x in extras_anteriores_da_dre(f)],
-        [32, 15, 10, 22, 10, 10, 8, 8, 70])
+        [[*p(x), f"{x['percentual']}%", x["evento"], hhmm(x["minutos"]), x["observacao"]]
+         for x in extras_anteriores_da_dre(f)], [32, 15, 10, 22, 14, 10, 8, 8, 70])
     saida = io.BytesIO()
     wb.save(saida)
     return saida.getvalue()
 
 
-def zip_dre(f: dict, ausencias: list[dict]) -> bytes:
+def zip_dre(f: dict, ausencias) -> bytes:
     import zipfile
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -1395,7 +1403,7 @@ def arquivo(f: dict, qual: str) -> tuple[bytes, str, str]:
     if qual in ("ps_faltas", "ps_extras"):
         return arquivo_ps(f[qual]), nome_do_arquivo(f, qual), "text/plain"
     if qual == "dre":
-        return zip_dre(f, f.get("ausencias_dre") or []), nome_do_arquivo(f, qual), "application/zip"
+        return zip_dre(f, f.get("ausencias_dre") or {}), nome_do_arquivo(f, qual), "application/zip"
     if qual == "ps_extras_mes":
         return arquivo_ps_mes(f.get(qual) or []), nome_do_arquivo(f, qual), "text/plain"
     if qual == "zip":
