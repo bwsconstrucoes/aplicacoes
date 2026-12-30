@@ -4,7 +4,9 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
-## 30/12/2026 (4) — (chat do DP, a pedido do dono) O código do Fortes gravado na hora de gerar o .ps — SEM MIGRAÇÃO, NÃO PUBLICADO
+## 30/12/2026, 13h41 (Fortaleza) — PUBLICADO (pelo chat do DP, com o "pode" do dono): relatório DRE, código do Fortes no quadro, quem é a pessoa no incluir batidas — `main` em `0967382`, SEM MIGRAÇÃO
+
+## 30/12/2026 (4) — (chat do DP, a pedido do dono) O código do Fortes gravado na hora de gerar o .ps — SEM MIGRAÇÃO
 
 O dono: *"eu quero um bloqueio, um alerta para a inserção do código fortes. Na hora que a gente tentar gerar e alguém
 não tiver, aí já abre uma telinha modal (…) permitir, claro, gerar mesmo sem (…) essas pessoas têm que ser excluídas
@@ -18,7 +20,7 @@ do arquivo .ps (…) mas eu queria já poder lançar, gravar e atualizar o cadas
   pessoa:** o código que já é de outra pessoa é recusado com o nome dela. O fechamento guardado é esquecido.
 - Rota nova `/erp/api/ponto/fechamento/id-fortes`, mesma permissão do fechamento.
 
-## 30/12/2026 (3) — (chat do DP, a pedido do dono) O RELATÓRIO DA DRE, num zip — SEM MIGRAÇÃO, NÃO PUBLICADO
+## 30/12/2026 (3) — (chat do DP, a pedido do dono) O RELATÓRIO DA DRE, num zip — SEM MIGRAÇÃO
 
 O dono: *"esses relatórios tá meio bagunçado (…) um monte de botão (…) a gente pode gerar um novo relatório mais
 completo"*. No Fechamento da folha, o botão **"📦 Relatório DRE (zip)"** (`fechamento.zip_dre`), com:
@@ -37,7 +39,7 @@ Só quem tem CTPS, como os .ps. As ausências são lidas só na hora de baixar (
 tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
 ligado, sai das horas extras do mesmo pedaço do mês.
 
-## 30/12/2026 (2) — (chat do DP, a pedido do dono) Quem é a pessoa, no quadro de incluir batidas — SEM MIGRAÇÃO, NÃO PUBLICADO
+## 30/12/2026 (2) — (chat do DP, a pedido do dono) Quem é a pessoa, no quadro de incluir batidas — SEM MIGRAÇÃO
 
 O dono: *"qual é a função da pessoa, a data de início, se ela está em processo de desligamento ou não, data de saída
 (…) último dia trabalhado (…) a obra em que aquela pessoa trabalha (…) tudo isso aqui facilita a aplicação de uma
