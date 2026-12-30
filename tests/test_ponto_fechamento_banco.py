@@ -48,14 +48,17 @@ def test_a_dre_so_quer_falta_inteira_meia_falta_e_he_do_mes_anterior_com_os_dias
          "ant_faltas": [{**base, "data": d1, "tipo": "Falta integral", "minutos": 480},
                         {**base, "data": d2, "tipo": "Atraso ou saída antecipada", "minutos": 30},
                         {**base, "data": d2, "tipo": "Desconto do banco de horas", "minutos": 60}],
-         "cor_faltas_integrais": [], "cor_faltas_parciais": [
+         "cor_faltas_integrais": [{**base, "data": d2, "tipo": "Falta integral", "minutos": 480}],
+         "cor_faltas_parciais": [
              {**base, "data": d2, "tipo": "Falta parcial (tarde)", "minutos": 240},
              {**base, "vinculo": "Prestador", "nome": "Beto", "data": d2, "tipo": "Falta integral", "minutos": 480}],
          "ant_extras": [{**base, "he50": 150, "he100": 0, "he60": 0, "he70": 0, "minutos": 150}],
          "ant_extras_dias": [{**base, "data": d1, "evento": "006", "minutos": 90},
                              {**base, "data": d2, "evento": "006", "minutos": 60}],
          "abatimentos": []}
-    assert [x["tipo"] for x in fe.faltas_da_dre(f)] == ["Falta integral", "Falta parcial (tarde)"]
+    # a inteira do corrente vai no .ps, não na planilha (30/12/2026)
+    assert [(x["tipo"], x["parte"][:9]) for x in fe.faltas_da_dre(f)] == \
+        [("Falta integral", "Mês anter"), ("Falta parcial (tarde)", "Mês corre")]
     he = fe.extras_anteriores_da_dre(f)
     assert len(he) == 1 and he[0]["evento"] == "060" and he[0]["minutos"] == 150
     assert he[0]["observacao"] == f"{d1[8:10]}/{d1[5:7]}: 1:30; {d2[8:10]}/{d2[5:7]}: 1:00"

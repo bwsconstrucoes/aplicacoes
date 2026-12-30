@@ -1167,8 +1167,8 @@ def excel_supervisao(f: dict) -> bytes:
 # de tipo de relatório diferente (…) a gente pode gerar um novo relatório mais completo"*. Um zip com o que a
 # contabilidade precisa, e nada mais:
 #   · o Excel com TRÊS abas —
-#       1. Faltas — da competência inteira (26 a 25): faltas inteiras e meias faltas, por pessoa, com as datas. Sem
-#          atraso e sem saída antecipada (essas abatem hora extra ou ficam de fora, conforme a tela);
+#       1. Faltas — do mês anterior, inteiras e meias; do corrente, SÓ as meias (as inteiras vão no .ps). Por
+#          pessoa, com as datas. Sem atraso e sem saída antecipada;
 #       2. Ausências justificadas — da competência inteira: SÓ atestado, licença e declaração de comparecimento
 #          ("para efeito de social, descontos, férias (…) o resto não importa" — dispensa, troca de plantão, folga
 #          do banco ficam de fora);
@@ -1197,8 +1197,10 @@ def faltas_da_dre(f: dict) -> list[dict]:
     pa = f"Mês anterior ({_br(ant['de'])[:5]} a {_br(ant['ate'])[:5]})"
     cor = f["corrente"]
     pc = f"Mês corrente ({_br(cor['de'])[:5]} a {_br(cor['ate'])[:5]})"
+    # ⚑ 30/12/2026, o dono: "as faltas inteiras do mês corrente não entram, porque vão no arquivo .ps" — do corrente,
+    # só as meias faltas; do anterior, as inteiras e as meias.
     linhas = [{**x, "parte": pa} for x in f.get("ant_faltas") or []] + \
-             [{**x, "parte": pc} for x in (f.get("cor_faltas_integrais") or []) + (f.get("cor_faltas_parciais") or [])]
+             [{**x, "parte": pc} for x in f.get("cor_faltas_parciais") or []]
     fica = [x for x in linhas if x.get("vinculo", "CTPS") == "CTPS"
             and (x["tipo"] == "Falta integral" or str(x["tipo"]).startswith("Falta parcial"))]
     return sorted(fica, key=lambda x: (x["nome"], x.get("data") or ""))
@@ -1263,7 +1265,8 @@ def excel_dre(f: dict, ausencias: list[dict]) -> bytes:
                 x.get("obra") or ""]
 
     ws = wb.active; ws.title = "Faltas"
-    aba(ws, f"Faltas — competência {comp} (faltas inteiras e meias faltas; sem atrasos e saídas)",
+    aba(ws, f"Faltas — mês anterior ({_br(ant['de'])[:5]} a {_br(ant['ate'])[:5]}): inteiras e meias; mês corrente "
+            f"({_br(cor['de'])[:5]} a {_br(cor['ate'])[:5]}): só as meias — as inteiras vão no arquivo .ps. Sem atrasos e saídas",
         [*pessoa, "Período", "Data", "Dia", "Tipo", "Horas", "Horas (centesimal)"],
         [(x["colaborador_id"], [*p(x), x["parte"], _br(x["data"]), x.get("dia_semana") or "",
                                 "Falta inteira" if x["tipo"] == "Falta integral" else
@@ -1281,11 +1284,10 @@ def excel_dre(f: dict, ausencias: list[dict]) -> bytes:
         [32, 15, 10, 22, 10, 44, 12, 12, 8, 9, 8, 14])
     ws = wb.create_sheet("HE mês anterior")
     aba(ws, f"Horas extras do mês anterior ({_br(ant['de'])} a {_br(ant['ate'])}) — o total por pessoa e percentual",
-        [*pessoa, "Percentual", "Evento", "Total", "Total (centesimal)", "Observação (dia a dia)"],
-        [(x["colaborador_id"], [*p(x), f"{x['percentual']}%", x["evento"], hhmm(x["minutos"]),
-                                horas_centesimais(x["minutos"]), x["observacao"]])
+        [*pessoa, "Percentual", "Evento", "Total", "Observação (dia a dia)"],
+        [(x["colaborador_id"], [*p(x), f"{x['percentual']}%", x["evento"], hhmm(x["minutos"]), x["observacao"]])
          for x in extras_anteriores_da_dre(f)],
-        [32, 15, 10, 22, 10, 10, 8, 8, 12, 70])
+        [32, 15, 10, 22, 10, 10, 8, 8, 70])
     saida = io.BytesIO()
     wb.save(saida)
     return saida.getvalue()
