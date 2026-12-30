@@ -4,6 +4,35 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 30/12/2026 — (feito pelo chat do DP, a pedido do dono) As horas extras do mês em hora centesimal — SEM MIGRAÇÃO
+
+**O pedido.** A contabilidade (DRE) orientou trocar o .ps de horas inteiras por dia
++ a planilha das quebradas por UM arquivo com a hora em centesimal (3h50 = 3,83),
+nos eventos dela para horas quebradas: **060 = 50%, 061 = 100%, 062 = 60%,
+064 = 70%** (a tabela que o dono mandou; os da esquerda, 003/004/005/006, eram os
+das horas inteiras). O dono: *"Vamos colocar aí horas extras do mês. E gerar esse
+arquivo aí. Então adicione esse botão."* Os arquivos antigos ficam — eliminar é
+decisão dele, "depois".
+
+**O que entrou.** No Fechamento da folha, o botão **"📄 .ps de horas extras do mês
+— centesimal"**. Um registro por pessoa e evento, o mês corrente somado (a mesma
+hora extra que vai ao .ps de inteiras, agora com os minutos todos):
+`1` + ID Fortes (6) + evento (3) + horas com 2 casas (10) + valor (15, zero — o
+Fortes calcula). Rodapé `Z` + quantidade + soma das horas + soma dos valores + um
+terceiro total. Fica fora quem não tem ID Fortes (como no .ps de hoje).
+
+**Em aberto, para a contabilidade responder:**
+- o terceiro total do rodapé (o exemplo dela traz 14000.00, que não é soma de nada
+  visível) — vai zero;
+- o código da empresa no cabeçalho: o exemplo traz 0001; mantido o 0013 de hoje;
+- o mês ANTERIOR (os últimos dias) continua fora: a contabilidade lança à mão.
+- Um exemplo à mão, com a Luelia (000387) e horas de teste, foi mandado ao dono
+  para a Rose testar a importação.
+
+**Arquivos:** `core/fechamento.py`, `templates/ponto/gestao.html`, teste em
+`tests/test_ponto_fechamento_banco.py`. Não é arquivo compartilhado entre áreas,
+mas é do chat do Ponto — avisar se ele estiver mexendo no fechamento ao mesmo tempo.
+
 ## 16/12/2026 — (feito pelo chat do DP, a pedido do dono) Os vigias em lote: escala, batidas e ronda juntos — SEM MIGRAÇÃO
 
 **O pedido:** depois de o vigia novo passar a entrar configurado ao ser admitido (ver

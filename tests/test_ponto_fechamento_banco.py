@@ -24,6 +24,21 @@ def test_os_periodos_da_folha():
     assert fe.periodos("2027-01")["anterior"] == (dt.date(2026, 12, 26), dt.date(2026, 12, 31))
 
 
+def test_as_horas_extras_do_mes_em_hora_centesimal():
+    """30/12/2026 — o formato que a contabilidade pediu: o total do mês por pessoa e evento, 3h50 = 3,83."""
+    from app.apps.ponto.core import fechamento as fe
+    assert fe.horas_centesimais(230) == 3.83 and fe.horas_centesimais(90) == 1.5
+    assert fe.horas_centesimais(1) == 0.02 and fe.horas_centesimais(20) == 0.33
+    linhas = [fe.linha_ps_centesimal("000387", "006", 230), fe.linha_ps_centesimal("000387", "003", 90)]
+    assert linhas == ["10003870600000003.83000000000000.00", "10003870610000001.50000000000000.00"]
+    assert fe.linha_ps_centesimal("000001", "005", 60)[7:10] == "062"
+    assert fe.linha_ps_centesimal("000001", "004", 60)[7:10] == "064"
+    texto = fe.arquivo_ps_mes(linhas).decode("ascii").split("\r\n")
+    assert texto[0] == fe.CABECALHO_PS
+    assert texto[3] == "Z00002000000000005.33000000000000.00000000000000.00"
+    assert fe.arquivo_ps_mes([]).decode("ascii").split("\r\n")[1].startswith("Z00000")
+
+
 def test_o_arquivo_ps_do_fortes():
     """O exemplo do documento do dono (`prompt_geracao_ps.md`), linha por linha."""
     linhas = [fe.linha_ps("001234", "001", dt.date(2025, 5, 15), 1),
@@ -201,6 +216,11 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     assert len([l for l in f["ps_faltas"] if l[1:7] == "000123"]) == len(integrais)
     # o .ps leva o dia em que a hora foi feita (01/12/2026; antes, o total do período com a data do dia 25)
     assert f"3000123004{dia:%d%m%Y}0002" in f["ps_extras"]
+    # 30/12/2026 — as horas extras do mês em hora centesimal: 2h30 a 70% → evento 064, 2,50 h, o mês somado
+    assert "1000123064" + "0000002.50" + "000000000000.00" in f["ps_extras_mes"]
+    cent = dp.post("/erp/api/ponto/fechamento/arquivo", json={**corpo, "arquivo": "ps_extras_mes"})
+    assert cent.status_code == 200 and b"1000123064" in cent.data
+    assert "centesimal" in cent.headers["Content-Disposition"]
     # para a supervisão: a hora extra do dia, na obra em que foi feita
     assert [(x["obra_do_dia"], x["data"], x["minutos"]) for x in f["he_dias"] if x["cpf"] == CPF_JOAO] == \
         [("PG-A", dia.isoformat(), 150)]

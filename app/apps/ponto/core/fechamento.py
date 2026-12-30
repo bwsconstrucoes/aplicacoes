@@ -299,6 +299,45 @@ def linha_ps(id_fortes6: str, evento: str, data: dt.date, quantidade: int) -> st
     return f"3{id_fortes6}{evento}{data:%d%m%Y}{int(quantidade):04d}"
 
 
+# ---------------------------------------------------------------------------
+# ⚑ AS HORAS EXTRAS DO MÊS EM HORA CENTESIMAL (30/12/2026). A contabilidade
+# (DRE) orientou: em vez de um .ps de horas inteiras por dia e uma planilha das
+# quebradas, um arquivo só, com o TOTAL DO MÊS por pessoa e evento, em hora
+# centesimal (3h50 = 3,83), nos eventos próprios dela (a tabela "horas
+# quebradas" que o dono mandou): 060 = 50%, 061 = 100%, 062 = 60%, 064 = 70%.
+# O dono: *"Vamos colocar aí horas extras do mês. E gerar esse arquivo aí."*
+# Os arquivos antigos ficam até a contabilidade confirmar (decisão dele de
+# eliminar "depois").
+#
+# O registro, do exemplo da contabilidade: `1IIIIIIEEEHHHHHHH.HHVVVVVVVVVVVV.VV`
+# (tipo 1, ID Fortes, evento, horas com 2 casas em 10, valor em 15 — vai zero,
+# o Fortes calcula). O rodapé: Z, quantidade, soma das horas, soma dos valores
+# e um terceiro total que o exemplo traz (14000.00) e ninguém explicou — vai
+# zero até a contabilidade dizer o que é.
+# ---------------------------------------------------------------------------
+EVENTO_CENTESIMAL = {"006": "060", "003": "061", "005": "062", "004": "064"}
+CABECALHO_PS_MES = CABECALHO_PS
+
+
+def horas_centesimais(minutos: int) -> float:
+    """PURA. 230 min → 3.83 (arredondado em 2 casas)."""
+    return round(int(minutos) / 60 + 1e-9, 2)
+
+
+def linha_ps_centesimal(id_fortes6: str, evento: str, minutos: int) -> str:
+    """PURA. O total do mês de uma pessoa num evento, em hora centesimal."""
+    ev = EVENTO_CENTESIMAL.get(evento, evento)
+    return f"1{id_fortes6}{ev}{horas_centesimais(minutos):010.2f}{0:015.2f}"
+
+
+def arquivo_ps_mes(linhas: list[str]) -> bytes:
+    """PURA. Cabeçalho, as linhas e o rodapé com a soma das horas."""
+    soma = round(sum(float(l[10:20]) for l in linhas), 2)
+    rodape = f"Z{len(linhas):05d}{soma:015.2f}{0:015.2f}{0:015.2f}"
+    corpo = [CABECALHO_PS_MES, *linhas, rodape]
+    return (FIM_DE_LINHA_PS.join(corpo) + FIM_DE_LINHA_PS).encode("ascii")
+
+
 def arquivo_ps(linhas: list[str]) -> bytes:
     """PURA. Cabeçalho, as linhas e o rodapé com o total."""
     corpo = [CABECALHO_PS, *linhas, f"Z{len(linhas):05d}{RODAPE_PS_RESTO}"]
@@ -356,6 +395,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
     # dependem da obra). {obra: {iso: nome}}
     feriados_por_obra: dict[str, dict[str, str]] = defaultdict(dict)
     ps_faltas, ps_extras = defaultdict(int), defaultdict(int)
+    ps_extras_mes: dict[tuple, int] = defaultdict(int)   # (id Fortes, evento) → minutos do mês corrente
     pequenas: list[int] = []
     pequenas_neg: list[int] = []
     # os lançamentos do banco que vão para a folha (30/11/2026): o PAGAMENTO (inclusive o do crédito vencido) é hora
@@ -572,6 +612,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                                hora_extra.EVENTO_DO_PERCENTUAL.items()},
                                     "minutos": sum(he_ant.values())})
         for (ev, data), minutos in sorted(he_cor.items()):
+            if idf and vai_ao_ps:
+                ps_extras_mes[(idf, ev)] += minutos
             inteiras, resto = divmod(minutos, 60)
             comum = {**base, "evento": ev, "rotulo": ROTULO_EVENTO[ev], "data": data.isoformat(), "minutos_total": minutos}
             if inteiras:
@@ -641,6 +683,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             i=ai, f=cf)},
         "empresas_nomes": nomes_empresas, "empresa": empresa,
         **r, "ps_faltas": linhas_faltas, "ps_extras": linhas_extras,
+        "ps_extras_mes": [linha_ps_centesimal(i, e, m) for (i, e), m in
+                          sorted(ps_extras_mes.items()) if m > 0],
         # as somas por pessoa, também na tela (01/12/2026, o dono: "somar todos os minutos de 70% de uma pessoa")
         "cor_extras_quebradas_total": quebradas_por_pessoa(r["cor_extras_quebradas"]),
         "ant_faltas_por_pessoa": faltas_por_pessoa(r["ant_faltas"]),
@@ -653,6 +697,7 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             "cor_extras_horas": sum(x["horas"] for x in r["cor_extras_integrais"]),
             "cor_extras_quebradas_minutos": sum(x["minutos"] for x in r["cor_extras_quebradas"]),
             "ps_faltas": len(linhas_faltas), "ps_extras": len(linhas_extras),
+            "ps_extras_mes": sum(1 for m in ps_extras_mes.values() if m > 0),
             "conferencia": len(r["conferencia"]),
             "esquecidas": sum(1 for x in r["conferencia"] if x.get("tipo") == "BATIDA_ESQUECIDA"),
             "he_desconsideradas_dias": len(pequenas), "he_desconsideradas_minutos": sum(pequenas),
@@ -1113,6 +1158,7 @@ def nome_do_arquivo(f: dict, qual: str) -> str:
     comp = f["competencia"].replace("-", "")
     return {"geral": f"fechamento_folha_{comp}.xlsx", "ps_faltas": f"faltas_{comp}.ps",
             "ps_extras": f"horas_extras_{comp}.ps", "zip": f"fechamento_folha_{comp}.zip",
+            "ps_extras_mes": f"horas_extras_do_mes_centesimal_{comp}.ps",
             "supervisao": f"horas_extras_para_supervisao_{comp}.xlsx"}.get(
         qual, f"fechamento_{comp}_{qual}.xlsx")
 
@@ -1126,6 +1172,8 @@ def arquivo(f: dict, qual: str) -> tuple[bytes, str, str]:
         return excel_supervisao(f), nome_do_arquivo(f, qual), xlsx
     if qual in ("ps_faltas", "ps_extras"):
         return arquivo_ps(f[qual]), nome_do_arquivo(f, qual), "text/plain"
+    if qual == "ps_extras_mes":
+        return arquivo_ps_mes(f.get(qual) or []), nome_do_arquivo(f, qual), "text/plain"
     if qual == "zip":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
