@@ -39,11 +39,15 @@ Pipefy). O número que o Make manda virou reserva.
   entre as obras não é adivinhado: fica a do Make, com aviso (hoje não existe nenhum);
 - "Bradesco Aplicação" tem o mesmo número da conta corrente e é ignorada.
 
-⚠️ **PARCELADA** (Make 3964665): os módulos 48 e 195 têm a 7011 fixa. O dono autorizou em
-30/12/2026: rota nova `POST /conta-da-obra` (ver README), chamada UMA vez por compra, entre
-os módulos 1 e 116; 48 e 195 passam a usar a resposta, com a 7011 de reserva. **O Make só
-muda depois da rota no ar.** Tabela de contas dentro do Make foi descartada: seria uma
-segunda lista, e obra nova cairia na 7011 em silêncio.
+✅ **PARCELADA** (Make 3964665), trocada em 30/12/2026 com o "pode" do dono: rota nova
+`POST /conta-da-obra` (ver README), publicada e conferida no ar com 6 obras antes de mexer
+no Make. No cenário: módulo **381** (chama a rota UMA vez por compra, entre 1 e 116), com
+**382** (Resume) para a compra seguir se ele falhar; **48** e **195** usam a resposta, com a
+7011 de reserva. Comparado campo a campo: só `id_conta_corrente` mudou.
+Voltar atrás: histórico de versões do cenário no Make. Tabela de contas dentro do Make foi
+descartada: seria uma segunda lista, e obra nova cairia na 7011 em silêncio.
+**Pendente:** conferir no Omie a primeira parcelada real de obra fora da 7011 (até a troca,
+nenhuma tinha rodado).
 
 ---
 
