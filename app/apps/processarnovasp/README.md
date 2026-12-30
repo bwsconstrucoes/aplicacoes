@@ -156,6 +156,18 @@ repetir: chamar de novo com a mesma SP é seguro.
 
 ---
 
+## 🏦 Conta da obra — `POST /api/processarnovasp/conta-da-obra`
+
+Usada pelo cenário "Processar SP Parcelado" do Make, uma vez por compra. Só leitura.
+
+- **Corpo:** formulário: `secret` e `obra1`…`obra5` (centros de custo como vêm do card).
+- **200:** `{"ok": true, "conta": "1282167581"}` (código da conta corrente no Omie). Sem
+  conseguir descobrir, devolve a 7011 (`583772104`) e avisa no log.
+- **401** senha errada.
+- **Prazo:** `PROCESSARNOVASP_PRAZO_CONTA_S` (20 s).
+
+---
+
 ## 🔀 Decisão de rota
 
 | Procedimento | Pagamento Futuro / Antecipação | Rota |

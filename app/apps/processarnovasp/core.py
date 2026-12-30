@@ -56,6 +56,12 @@ SCOPES = [
     'https://www.googleapis.com/auth/drive',
 ]
 
+# Só para escolher a conta corrente da parcela. Curto: passou disso, fica a reserva.
+PRAZO_CONTA_S = float(os.getenv("PROCESSARNOVASP_PRAZO_CONTA_S", "20"))
+
+# Bradesco 7011-4: a reserva de quando a conta da obra não pode ser descoberta.
+CONTA_RESERVA = '583772104'
+
 CONFIG = {
     'SECRET': os.getenv('PROCESSARNOVASP_SECRET', ''),
 }
@@ -121,6 +127,16 @@ def _determinar_rota(payload: dict) -> str:
 def gravar_parcela(celulas: dict) -> dict:
     with prazo_do_google(PRAZO_PARCELA_S):
         return sheets_mod.inserir_parcela_spsbd(_get_gc(), celulas)
+
+
+def conta_das_obras(obras: list) -> str:
+    """Conta corrente do Omie para estas obras. Nunca falha: na dúvida, a reserva."""
+    try:
+        with prazo_do_google(PRAZO_CONTA_S):
+            return conta_omie(_get_gc(), obras, '', CONTA_RESERVA)
+    except Exception:  # noqa: BLE001 — a conta não pode impedir a parcela
+        logger.exception('[conta_da_obra] consulta falhou — fica a conta padrão')
+        return CONTA_RESERVA
 
 
 def executar(payload: dict) -> dict:

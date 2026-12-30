@@ -133,3 +133,42 @@ def cache_limpo():
 def test_obra_agrupada_e_achada_pelo_codigo_primario(cache_limpo, obra, linhas, esperado):
     gc = _com_primario(*[list(l) for l in linhas])
     assert conta_da_obra.conta_omie(gc, [obra], '', '583772104') == esperado
+
+
+# --- a consulta que o Make faz para a SP parcelada ---
+
+@pytest.fixture
+def consultar(gc, monkeypatch):
+    from flask import Flask
+    from app.apps.processarnovasp import bp
+    monkeypatch.setattr(nova, '_get_gc', lambda: gc)
+    monkeypatch.setitem(nova.CONFIG, 'SECRET', 'segredo-inventado')
+    app = Flask(__name__)
+    app.register_blueprint(bp, url_prefix='/api/processarnovasp')
+    return lambda **campos: app.test_client().post(
+        '/api/processarnovasp/conta-da-obra', data={'secret': 'segredo-inventado', **campos})
+
+
+def test_parcelada_recebe_a_conta_da_obra(consultar):
+    r = consultar(obra1='["MERCADOBARBALHA"]', obra2='[]')
+    assert r.status_code == 200 and r.get_json() == {'ok': True, 'conta': '583782056'}
+
+
+def test_parcelada_sem_obra_ou_sem_google_fica_na_reserva(consultar, monkeypatch):
+    assert consultar().get_json()['conta'] == '583772104'
+
+    def _caiu():
+        raise RuntimeError('sem credencial')
+    monkeypatch.setattr(nova, '_get_gc', _caiu)
+    r = consultar(obra1='CREPEEXU')
+    assert r.status_code == 200 and r.get_json()['conta'] == '583772104'
+
+
+@pytest.mark.parametrize('senha', ['', 'errada', 'ação'])
+def test_consulta_exige_a_senha(consultar, senha):
+    assert consultar(secret=senha, obra1='CREPEEXU').status_code == 401
+
+
+def test_sem_senha_configurada_ninguem_consulta(consultar, monkeypatch):
+    monkeypatch.setitem(nova.CONFIG, 'SECRET', '')
+    assert consultar(secret='').status_code == 401
