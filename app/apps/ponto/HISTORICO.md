@@ -35,6 +35,10 @@ Só quem tem CTPS, como os .ps. As ausências são lidas só na hora de baixar (
 
 **Os botões antigos continuam** — tirar é decisão do dono, depois que a DRE confirmar.
 
+**Decidido pelo dono em 30/12/2026, depois de publicado:** o atraso acima da tolerância que não abateu hora extra
+NÃO entra no relatório DRE — *"os atrasos eu vejo no relatório que já tem e decido depois se entra ou não"*. O banco
+de horas (pagamento, desconto, saldo na rescisão) no relatório DRE: **em aberto**, "depois vemos".
+
 **O abatimento (pergunta do dono):** o .ps centesimal sai DEPOIS do abatimento, então segue o que está marcado na
 tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
 ligado, sai das horas extras do mesmo pedaço do mês.
