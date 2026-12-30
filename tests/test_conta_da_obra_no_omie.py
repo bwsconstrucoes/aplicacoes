@@ -104,3 +104,32 @@ def test_botao_nao_devolve_o_titulo_para_a_7011(gc, monkeypatch):
                      'OmieCentro1': 'MERCADOBARBALHA',
                      'omieIdContaCorrente': '583772104'}, lambda _: None)
     assert visto['conta'] == '583782056'
+
+
+def _com_primario(*linhas):
+    return _Planilha({'BaseBancos': BANCOS, 'C. Diários': [
+        ['Centro de Custo', 'Código Primário', 'Conta de Pagamento'], *linhas]})
+
+
+_50024, _22069 = '0624 | 0050024-0 | Conta-Corrente', '0624 | 0022069-8 | Conta-Corrente'
+
+
+@pytest.fixture
+def cache_limpo():
+    lookups.invalidar_cache()
+    yield
+    lookups.invalidar_cache()
+
+
+@pytest.mark.parametrize('obra, linhas, esperado', [
+    # O card manda o nome agrupado; a primeira coluna tem as obras separadas.
+    ('QUADRASBJD', [('QUADRABJDHILDA', 'QUADRASBJD', _50024),
+                    ('QUADRABJDAMORIM', 'QUADRASBJD', _50024)], '1282167581'),
+    # Contas diferentes no mesmo grupo: não se chuta.
+    ('GRUPO', [('OBRA1', 'GRUPO', _50024), ('OBRA2', 'GRUPO', _22069)], '583772104'),
+    # O nome da própria obra vale mais que o do grupo.
+    ('OBRA1', [('OBRA2', 'OBRA1', _22069), ('OBRA1', 'OBRA1', _50024)], '1282167581'),
+])
+def test_obra_agrupada_e_achada_pelo_codigo_primario(cache_limpo, obra, linhas, esperado):
+    gc = _com_primario(*[list(l) for l in linhas])
+    assert conta_da_obra.conta_omie(gc, [obra], '', '583772104') == esperado

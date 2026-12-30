@@ -29,6 +29,11 @@ Pipefy). O número que o Make manda virou reserva.
   centro no card, a maior fatia do rateio múltiplo;
 - obra sem conta, obra desconhecida ou planilha fora do ar NÃO impedem o lançamento:
   fica a conta que o Make mandou, com aviso `[conta_da_obra]` no log;
+- obra que não está em "Centro de Custo" é procurada em "Código Primário", na mesma
+  leitura. O card manda o nome AGRUPADO (`QUADRASBJD`, `CEIPETRO`) e a primeira coluna
+  tem as obras separadas (`QUADRABJDHILDA`…): sem isso, elas ficavam na 7011 em vez da
+  50024. Achado em 30/12/2026 conferindo com SPs reais. Grupo com contas DIFERENTES
+  entre as obras não é adivinhado: fica a do Make, com aviso (hoje não existe nenhum);
 - "Bradesco Aplicação" tem o mesmo número da conta corrente e é ignorada.
 
 ⚠️ **Falta a PARCELADA** (Make 3964665, módulos 48 e 195): não passa por aqui na hora
