@@ -43,6 +43,11 @@ de horas (pagamento, desconto, saldo na rescisão) no relatório DRE: **em abert
 entram — vão no .ps. Ficam: do mês anterior, inteiras e meias; do corrente, só as meias. Ausências: tudo, anterior e
 corrente (como estava). HE do mês anterior: sem a coluna "Total (centesimal)" — *"isso aí só confunde"*.
 
+**Meia falta é meio período (30/12/2026, o dono diante de "Meia falta (dia todo) 0:01": *"não era para aparecer
+nesse relatório"*).** O dia "parcial" do espelho inclui o de batida faltando em cada par (almoço sem bater) com o dia
+trabalhado. Na aba Faltas da DRE só entra a falta parcial de UM período (manhã, tarde ou noite) com mais horas a menos
+que a tolerância da tela (`e_meia_falta`). Os outros continuam no relatório de faltas parciais de sempre, para o DP ver.
+
 **O abatimento (pergunta do dono):** o .ps centesimal sai DEPOIS do abatimento, então segue o que está marcado na
 tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
 ligado, sai das horas extras do mesmo pedaço do mês.

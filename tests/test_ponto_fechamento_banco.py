@@ -51,7 +51,11 @@ def test_a_dre_so_quer_falta_inteira_meia_falta_e_he_do_mes_anterior_com_os_dias
          "cor_faltas_integrais": [{**base, "data": d2, "tipo": "Falta integral", "minutos": 480}],
          "cor_faltas_parciais": [
              {**base, "data": d2, "tipo": "Falta parcial (tarde)", "minutos": 240},
-             {**base, "vinculo": "Prestador", "nome": "Beto", "data": d2, "tipo": "Falta integral", "minutos": 480}],
+             {**base, "vinculo": "Prestador", "nome": "Beto", "data": d2, "tipo": "Falta integral", "minutos": 480},
+             # 30/12/2026: o almoço sem bater ("dia todo", 1 minuto) e a meia falta pequena não são meia falta
+             {**base, "data": d2, "tipo": "Falta parcial (dia todo)", "minutos": 1},
+             {**base, "data": d2, "tipo": "Falta parcial (manhã)", "minutos": 10}],
+         "he_minima": 15,
          "ant_extras": [{**base, "he50": 150, "he100": 0, "he60": 0, "he70": 0, "minutos": 150}],
          "ant_extras_dias": [{**base, "data": d1, "evento": "006", "minutos": 90},
                              {**base, "data": d2, "evento": "006", "minutos": 60}],

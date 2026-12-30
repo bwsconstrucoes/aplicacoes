@@ -1191,6 +1191,18 @@ def ausencias_da_dre(conn: Connection, quem: Quem, f: dict, filtros: Optional[di
     return relatorios.justificadas(conn, quem, pessoas, de, ate, tipos=list(TIPOS_DA_DRE))["linhas"]
 
 
+# ⚑ 30/12/2026 — MEIA FALTA É MEIO PERÍODO QUE NÃO FOI TRABALHADO. O dono, diante de "Meia falta (dia todo) 0:01":
+# *"está errado, não era para aparecer nesse relatório"*. O dia "parcial" do espelho também é o de batida faltando
+# em cada par (o almoço sem bater) com a pessoa tendo trabalhado o dia: isso não é meia falta. Fica só o período
+# inteiro sem prova (manhã, tarde ou noite) e com mais horas a menos que a tolerância da tela.
+PERIODOS_DE_MEIA_FALTA = ("Falta parcial (manhã)", "Falta parcial (tarde)", "Falta parcial (noite)")
+
+
+def e_meia_falta(x: dict, tolerancia: int = 0) -> bool:
+    """PURA. A falta parcial que a DRE lança como meia falta."""
+    return x.get("tipo") in PERIODOS_DE_MEIA_FALTA and int(x.get("minutos") or 0) > int(tolerancia or 0)
+
+
 def faltas_da_dre(f: dict) -> list[dict]:
     """PURA. Faltas inteiras e meias faltas da competência inteira — sem atraso/saída e sem o desconto do banco."""
     ant = f["anterior"]
@@ -1202,7 +1214,7 @@ def faltas_da_dre(f: dict) -> list[dict]:
     linhas = [{**x, "parte": pa} for x in f.get("ant_faltas") or []] + \
              [{**x, "parte": pc} for x in f.get("cor_faltas_parciais") or []]
     fica = [x for x in linhas if x.get("vinculo", "CTPS") == "CTPS"
-            and (x["tipo"] == "Falta integral" or str(x["tipo"]).startswith("Falta parcial"))]
+            and (x["tipo"] == "Falta integral" or e_meia_falta(x, f.get("he_minima") or 0))]
     return sorted(fica, key=lambda x: (x["nome"], x.get("data") or ""))
 
 
