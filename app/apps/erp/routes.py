@@ -15251,7 +15251,8 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
                         "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
-                        "lembrar_termo", "responder_email", "convocacao") \
+                        "lembrar_termo", "responder_email", "convocacao",
+                        "so_o_aviso") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
@@ -15402,6 +15403,13 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # ⚑ 19/11/2026: o DP corrige o pedido (e o pré-cadastro) na
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
+            elif acao == "so_o_aviso":
+                # ⚑ 30/12/2026 — o que voltou da contabilidade é só o aviso.
+                from app.apps.erp.core import desligamento_processo as svc_proc
+                feito = svc_proc.so_o_aviso_voltou(s, svc.ler(s, solicitacao_id), usuario)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = feito["aviso_texto"]
             elif acao == "convocacao":
                 # ⚑ 17/12/2026 — a convocação do abandono de emprego, com o
                 # comprovante (foto do AR, print do WhatsApp). Vem em

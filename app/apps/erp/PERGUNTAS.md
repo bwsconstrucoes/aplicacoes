@@ -4140,6 +4140,16 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O aviso que voltou no lugar da rescisão (30/12/2026)
+
+- A contabilidade já mandou a documentação rescisória de fulano? ⚠️ "mandou"
+  = voltou a RESCISÃO; aviso prévio de volta não conta (evento AVISO_DEVOLVIDO).
+- Quais desligamentos estão com o retorno marcado mas podem ser só o aviso?
+  (pedido RESPONDIDO com o arquivo de nome "aviso" — o sistema ainda não lista
+  isso sozinho; falta uma consulta pronta.)
+- Já pedimos as faltas e a documentação de fulano? (passo das faltas; pedido
+  antigo, sem marca, também entra na regra das duas etapas)
+
 ## O quadro das solicitações (24/12/2026)
 
 - Quantos pedidos de desligamento estão parados esperando a contabilidade?

@@ -704,8 +704,11 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
     from app.apps.erp.core.arquivo import service as svc_arq
 
     quantos, primeiro_id, primeiro = 0, None, None
+    aviso_id, aviso = None, None
+    desligamento = False
     if achado.get("pedido_id"):
         p = svc_ct.ler(s, achado["pedido_id"])
+        desligamento = p["template"] == "DESLIGAMENTO"
         tipo = p.get("documento_esperado") or "DOC-PESSOA-OUTRO"
         dono = {"colaborador_id": p["colaborador_id"]}
         referencia = f"{p['numero']} — retorno da contabilidade"
@@ -730,20 +733,30 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
             # como anexo. Arquivar isso enche o Drive de lixo com cara de
             # documento.
             continue
+        # ⚑ 30/12/2026 — no desligamento, o AVISO PRÉVIO que volta junto (ou
+        # sozinho) é arquivado como aviso, e não como a rescisão esperada.
+        e_aviso = desligamento and svc_ct.e_so_o_aviso(a["nome"])
         try:
             original = (a["nome"] or "").rsplit(".", 1)[0][:60]
             d = svc_arq.arquivar(
-                s, a["conteudo"], a["nome"], tipo_codigo=tipo, **dono,
+                s, a["conteudo"], a["nome"],
+                tipo_codigo="AVISO-PREVIO" if e_aviso else tipo, **dono,
                 referencia=f"{referencia} — {original}" if original else referencia,
                 origem="EMAIL",
                 observacao=f"recebido de {de} — assunto: {assunto}",
                 usuario=usuario)
             quantos += 1
-            if primeiro_id is None:
+            if e_aviso:
+                if aviso_id is None:
+                    aviso_id, aviso = d.id, a
+            elif primeiro_id is None:
                 primeiro_id, primeiro = d.id, a
         except ErroValidacao as e:
             logger.warning("ERP/caixa: não arquivei %s — %s", a["nome"], e)
 
+    if achado.get("pedido_id") and primeiro_id is None and aviso_id:
+        # Só o aviso voltou: o pedido continua esperando a rescisão.
+        primeiro_id, primeiro = aviso_id, aviso
     if achado.get("pedido_id") and primeiro_id:
         # O RETORNO CHEGOU. A conferência roda com o que o documento trouxer —
         # e, por enquanto, isso é vazio: a leitura do CONTEÚDO é a rotina de

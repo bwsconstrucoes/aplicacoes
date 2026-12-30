@@ -568,6 +568,45 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 30/12/2026 — O AVISO PRÉVIO DE VOLTA NÃO É A DOCUMENTAÇÃO RESCISÓRIA
+
+**O relato (DP, via dono).** *"a DRE endoidou o sistema, quando informamos o
+aviso, elas respondem com o aviso e o sistema está entendendo que é a
+documentação rescisória (…) chegou o dia de pedir os documentos e o sistema não
+pede."* A contabilidade disse que não recebeu pedido de documentação de DEZ
+desligamentos (SDP-000096 e outros).
+
+**As duas causas.**
+1. Qualquer anexo na resposta ao pedido de desligamento fechava a espera da
+   RESCISÃO: o pedido virava "respondido", a cobrança parava e o passo "a
+   contabilidade devolveu" ficava marcado. O arquivo era arquivado com o tipo
+   esperado (termo de rescisão), mesmo sendo o aviso.
+2. Os desligamentos enviados antes de 10/12 (a regra das duas etapas) não
+   tinham a marca `duas_etapas`; o passo das faltas dizia "foram junto" de quem
+   saiu com 28 dias de aviso pela frente — a segunda etapa (faltas + pedido da
+   documentação) nunca abriria.
+
+**O conserto.**
+- `contabilidade.e_so_o_aviso`: pelo NOME do arquivo (fala de aviso e de nada
+  da rescisão) ou pelo que a leitura diz que o documento é. Na caixa de
+  entrada, o anexo-aviso é arquivado como AVISO-PREVIO; se só o aviso voltou,
+  `aviso_no_lugar_da_rescisao` deixa o pedido esperando (ENVIADO/COBRADO),
+  com o evento AVISO_DEVOLVIDO — e o nome já basta, sem gastar a leitura por
+  IA. Na dúvida (nome sem pista, leitura vazia) vale como rescisão, como antes.
+- Botão do DP no passo "a contabilidade devolveu": **"não é a rescisão, é só o
+  aviso…"** — desfaz o retorno, reclassifica o arquivo e o pedido volta a
+  esperar. É ASSIM que os dez já marcados se corrigem (um clique cada; não fiz
+  correção em lote no banco).
+- `desligamento_processo.em_duas_etapas`: sem a marca, vale a conta — enviado
+  mais longe do último dia que a janela (7 dias) e documentação ainda não
+  voltou. Usada no passo das faltas, na confirmação das faltas e na cobrança do
+  agente (que espera o e-mail das faltas sair, como nos novos).
+
+**Arquivos compartilhados:** `routes.py` (a ação `so_o_aviso`, entre as do DP).
+Mexeu também em `comum/email_entrada.py`, `conferencia_retorno.py`,
+`contabilidade.py`, `agente_dp.py`. Teste novo:
+`tests/test_aviso_no_lugar_da_rescisao_banco.py`.
+
 ### 24/12/2026 — O QUADRO DAS SOLICITAÇÕES: abas por assunto, colunas pelo andamento
 
 **O pedido.** A pessoa que opera o DP vinha do Pipefy e não se achou na lista.

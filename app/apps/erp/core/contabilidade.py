@@ -1638,6 +1638,64 @@ def _comparar(s: Session, p: dict[str, Any], c: Colaborador,
     return fora
 
 
+# ---------------------------------------------------------------------------
+# ⚑ O AVISO PRÉVIO DE VOLTA NÃO É A DOCUMENTAÇÃO RESCISÓRIA (30/12/2026).
+#
+# O DP: *"a DRE endoidou o sistema, quando informamos o aviso, elas respondem
+# com o aviso e o sistema está entendendo que é a documentação rescisória (…)
+# chegou o dia de pedir os documentos e o sistema não pede, pois já entende que
+# a contabilidade mandou."* Dez desligamentos ficaram assim.
+#
+# O pedido de desligamento espera a RESCISÃO, e qualquer anexo na resposta
+# fechava a espera: a cobrança parava e o passo "a contabilidade devolveu"
+# ficava marcado. Agora, quando o que voltou é só o aviso prévio — pelo nome do
+# arquivo ou pelo que a leitura diz que ele é —, o arquivo vai para o Arquivo
+# da pessoa como AVISO PRÉVIO e o pedido continua esperando a rescisão.
+# Na dúvida (nome sem pista, leitura vazia), vale como rescisão, como antes, e o
+# DP tem o botão "isto é só o aviso" para corrigir.
+# ---------------------------------------------------------------------------
+_PISTAS_DA_RESCISAO = ("RESCIS", "TRCT", "TERMO", "QUITA", "HOMOLOG", "GRRF",
+                       "FGTS", "SEGURO", "CHAVE", "EXTRATO", "GUIA", "DARF",
+                       "CALCULO", "RECIBO")
+
+
+def e_so_o_aviso(*textos: Any) -> bool:
+    """O texto (nome do arquivo, "que documento é este") fala de aviso prévio e
+    de nada que seja da rescisão."""
+    t = " ".join(svc_pessoas._sem_acento(str(x or "")).upper() for x in textos)
+    return "AVISO" in t and not any(p in t for p in _PISTAS_DA_RESCISAO)
+
+
+def aviso_no_lugar_da_rescisao(s: Session, pedido_id: int,
+                               documento_id: Optional[int],
+                               usuario: Optional[Usuario], *, motivo: str = "",
+                               pelo_agente: bool = False) -> dict[str, Any]:
+    """O que voltou é o aviso: arquiva como aviso e o pedido volta a esperar."""
+    p = ler(s, pedido_id)
+    if p["template"] != "DESLIGAMENTO":
+        raise ErroValidacao("Só o pedido de desligamento espera a rescisão.")
+    if p["situacao"] in ("CONCLUIDO", "CANCELADO"):
+        raise ErroValidacao(f"O pedido {p['numero']} já está {p['situacao'].lower()}.")
+    doc = documento_id or p.get("documento_id")
+    if doc:
+        s.execute(text("""UPDATE documentos SET tipo_codigo = 'AVISO-PREVIO'
+                           WHERE id = :d AND tipo_codigo = :esp"""),
+                  {"d": doc, "esp": p.get("documento_esperado") or "RESCISAO"})
+    volta = "COBRADO" if p.get("cobrado_em") else "ENVIADO"
+    s.execute(text("""
+        UPDATE dp_pedidos SET situacao = :v, documento_id = NULL,
+               respondido_em = NULL, divergencias = '[]'::jsonb,
+               atualizado_em = now()
+         WHERE id = :id"""), {"v": volta, "id": pedido_id})
+    _evento(s, pedido_id, "AVISO_DEVOLVIDO",
+            "a contabilidade devolveu o aviso prévio — não é a documentação "
+            "rescisória; o pedido continua esperando por ela"
+            + (f" ({motivo})" if motivo else ""),
+            {"documento_id": doc}, usuario, pelo_agente)
+    s.flush()
+    return {"situacao": volta, "aviso": True}
+
+
 def receber(s: Session, pedido_id: int, usuario: Optional[Usuario], *,
             documento_id: Optional[int] = None,
             lido: Optional[dict[str, Any]] = None,

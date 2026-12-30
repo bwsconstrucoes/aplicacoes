@@ -141,7 +141,10 @@ def conferir_e_talvez_concluir(s: Session, pedido_id: int, documento_id: int,
 
     ligada = agente_dp.modo(s, "conferencia") != "DESLIGADA"
     lido: dict[str, Any] = {}
-    if ligada:
+    # O nome já diz que é o aviso: nem gasta a leitura por IA.
+    so_aviso_pelo_nome = (svc_ct.ler(s, pedido_id)["template"] == "DESLIGAMENTO"
+                          and svc_ct.e_so_o_aviso(nome_arquivo))
+    if ligada and not so_aviso_pelo_nome:
         try:
             lido = ler_retorno(conteudo, nome_arquivo)
         except Exception:                                # noqa: BLE001
@@ -149,6 +152,20 @@ def conferir_e_talvez_concluir(s: Session, pedido_id: int, documento_id: int,
                            pedido_id, exc_info=True)
             lido = {}
     para_comparar = {k: v for k, v in lido.items() if not k.startswith("_")}
+    # ⚑ 30/12/2026 — o desligamento espera a RESCISÃO; o aviso prévio de
+    # volta não fecha a espera (ver `contabilidade.e_so_o_aviso`).
+    if so_aviso_pelo_nome or (
+            svc_ct.ler(s, pedido_id)["template"] == "DESLIGAMENTO"
+            and lido.get("_o_que_e") and svc_ct.e_so_o_aviso(lido["_o_que_e"])):
+        r = svc_ct.aviso_no_lugar_da_rescisao(
+            s, pedido_id, documento_id, usuario, pelo_agente=True,
+            motivo=lido.get("_o_que_e") or nome_arquivo)
+        from app.apps.erp.core import agente_diario
+        agente_diario.registrar(
+            s, "CONFERIU", f"{svc_ct.ler(s, pedido_id)['numero']}: voltou só o aviso "
+            "prévio — arquivei como aviso e continuo esperando a documentação "
+            "rescisória.", pedido_id=pedido_id, detalhe={"lido": lido})
+        return {**r, "divergencias": [], "conferido": bool(lido), "concluiu": False}
     r = svc_ct.receber(s, pedido_id, usuario, documento_id=documento_id,
                        lido=para_comparar, pelo_agente=True)
     # O ID FORTES (01/12/2026): a ficha do Fortes se lê sem IA, então vale
