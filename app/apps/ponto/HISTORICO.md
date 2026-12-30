@@ -4,6 +4,20 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 30/12/2026 (2) — (chat do DP, a pedido do dono) Quem é a pessoa, no quadro de incluir batidas — SEM MIGRAÇÃO, NÃO PUBLICADO
+
+O dono: *"qual é a função da pessoa, a data de início, se ela está em processo de desligamento ou não, data de saída
+(…) último dia trabalhado (…) a obra em que aquela pessoa trabalha (…) tudo isso aqui facilita a aplicação de uma
+possível batida"*. No quadro "Incluir as batidas que faltam" (fechamento › calendário), embaixo do nome: função,
+admissão, obra do cadastro e, em destaque, o desligamento em curso (número do pedido, último dia trabalhado, saída) ou
+a saída do cadastro. Embaixo do dia: obra em que bateu, escala e horário previsto. Aviso em vermelho quando o dia cai
+antes da admissão ou depois da saída. `quadro.faltando_dos_itens` (`_quem_e`, uma consulta por pessoa, não por dia).
+
+**O vigia já usava a escala dele** — a sugestão sempre veio da escala vigente no dia (`espelho`), inclusive a saída
+na madrugada seguinte; agora a escala aparece escrita no quadro, para conferir.
+
+## 30/12/2026, 13h15 (Fortaleza) — PUBLICADO (pelo chat do DP): o .ps de horas extras do mês, centesimal — `main` em `3e10a79`
+
 ## 30/12/2026 — (feito pelo chat do DP, a pedido do dono) As horas extras do mês em hora centesimal — SEM MIGRAÇÃO
 
 **O pedido.** A contabilidade (DRE) orientou trocar o .ps de horas inteiras por dia

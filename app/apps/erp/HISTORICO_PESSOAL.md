@@ -171,6 +171,8 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ---
 
+## 30/12/2026, 13h15 (Fortaleza) — PUBLICADO: o aviso no lugar da rescisão, a leitura pela IA e o .ps centesimal (com o "pode" do dono; `main` em `3e10a79`) — SEM MIGRAÇÃO
+
 ## Decisões desta área
 
 ### 01/12/2026 — (feito pelo chat de Obras, a pedido do dono) Bomba de calendário na triagem de desligamento
