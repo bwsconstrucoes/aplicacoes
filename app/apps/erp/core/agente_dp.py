@@ -593,6 +593,13 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
         svc_ct.reconferir_divergentes(s)
     except Exception:                                    # noqa: BLE001
         logger.warning("Agente: não consegui reconferir os divergentes", exc_info=True)
+    # ⚑ 30/12/2026 — o desligamento marcado como "respondido" antes da leitura
+    # inteira é lido de novo, uma vez (o aviso tomado por rescisão).
+    try:
+        from app.apps.erp.core import conferencia_retorno
+        conferencia_retorno.reconferir_retornos_de_rescisao(s)
+    except Exception:                                    # noqa: BLE001
+        logger.warning("Agente: não consegui reconferir os retornos da rescisão", exc_info=True)
     m = modo(s, "cobranca")
     if m == "DESLIGADA":
         return {"modo": m, "olhou": 0, "cobrou": 0, "sugeriu": 0}

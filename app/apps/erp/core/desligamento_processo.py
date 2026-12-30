@@ -687,14 +687,31 @@ def so_o_aviso_voltou(s: Session, sol: dict[str, Any],
     from app.apps.erp.core.pessoal_solicitacoes import _evento
     _exigir_em_andamento(sol)
     ped = _pedido_a_contabilidade(s, sol)
-    if ped is None or ped["situacao"] != "RESPONDIDO":
+    a_conferir = ped is not None and (ped.get("dados") or {}).get("retorno_a_conferir")
+    if ped is None or (ped["situacao"] != "RESPONDIDO" and not a_conferir):
         raise ErroValidacao("Não há retorno da contabilidade para desfazer neste pedido.")
+    if a_conferir:
+        svc_ct.retipar_como_aviso(s, int(ped["id"]), int(a_conferir))
     r = svc_ct.aviso_no_lugar_da_rescisao(s, int(ped["id"]), None, usuario,
                                           motivo="o DP conferiu")
     _evento(s, sol["id"], "AVISO_NAO_E_RESCISAO", {"pedido": ped["marca"]}, usuario)
     return {**r, "aviso_texto": f"{ped['marca']} voltou a esperar a documentação "
                                 "rescisória. O arquivo ficou no Arquivo da pessoa, "
                                 "como aviso prévio."}
+
+
+def a_rescisao_voltou(s: Session, sol: dict[str, Any],
+                      usuario: Optional[Usuario]) -> dict[str, Any]:
+    """O DP conferiu o arquivo "a conferir": é a documentação rescisória."""
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.pessoal_solicitacoes import _evento
+    _exigir_em_andamento(sol)
+    ped = _pedido_a_contabilidade(s, sol)
+    if ped is None:
+        raise ErroValidacao("Este desligamento não tem pedido à contabilidade.")
+    r = svc_ct.e_a_rescisao(s, int(ped["id"]), usuario)
+    _evento(s, sol["id"], "RESCISAO_CONFIRMADA_PELO_DP", {"pedido": ped["marca"]}, usuario)
+    return r
 
 
 def _enviado_em(s: Session, pedido_id: int) -> Optional[date]:
@@ -1097,6 +1114,12 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
                 prazo = pedido.get("prazo")
                 item["detalhe"] = ("esperando a contabilidade"
                                    + (f", prazo {prazo:%d/%m/%Y}" if prazo else ""))
+                if (pedido.get("dados") or {}).get("retorno_a_conferir"):
+                    item["detalhe"] = ("a contabilidade mandou um arquivo que o sistema "
+                                       "não reconheceu como a documentação rescisória — "
+                                       "abra o e-mail e confira")
+                    item["pode_confirmar_rescisao"] = True
+                    item["pode_dizer_aviso"] = True
                 so_aviso = _aviso_devolvido_em(s, int(pedido["id"]))
                 if so_aviso:
                     item["detalhe"] += (f" — em {so_aviso:%d/%m/%Y} ela devolveu só o "

@@ -602,7 +602,25 @@ desligamentos (SDP-000096 e outros).
   voltou. Usada no passo das faltas, na confirmação das faltas e na cobrança do
   agente (que espera o e-mail das faltas sair, como nos novos).
 
-**Arquivos compartilhados:** `routes.py` (a ação `so_o_aviso`, entre as do DP).
+**Segunda parte, no mesmo dia — A RESPOSTA LIDA INTEIRA PELA IA.** Ele: *"Será
+que a gente não poderia usar a IA para a leitura desses e-mails?"* e *"pode
+fazer, e se tiver como sanar a pane lá das SDP também"*.
+- `conferencia_retorno.conferir_resposta_da_rescisao`: na resposta a pedido de
+  DESLIGAMENTO, TODOS os anexos são lidos (antes, só o primeiro), com o texto
+  do e-mail junto. Cada um vira RESCISAO, AVISO ou OUTRO. Algum é rescisão →
+  é o retorno; todos aviso → continua esperando; o resto → **não assume mais
+  que é rescisão**: fica "a conferir" no passo, com o botão **"É a documentação
+  rescisória"** (e o "só o aviso"). Custo: uma leitura por anexo; o nome que já
+  diz "aviso" poupa a leitura. Com a conferência desligada, só o nome decide.
+- **O conserto dos dez:** `reconferir_retornos_de_rescisao`, chamado na rodada
+  diária do agente (junto do reconferir dos divergentes). Lê de novo, UMA vez
+  (marca `retorno_reconferido` no pedido), todo desligamento "respondido" cuja
+  documentação ainda não foi para a obra. Aviso → volta a esperar; dúvida → "a
+  conferir"; rescisão → fica como está. Os da DRE têm "AVISO PREVIO" no nome do
+  arquivo, então nem gastam IA.
+
+**Arquivos compartilhados:** `routes.py` (as ações `so_o_aviso` e
+`e_a_rescisao`, entre as do DP).
 Mexeu também em `comum/email_entrada.py`, `conferencia_retorno.py`,
 `contabilidade.py`, `agente_dp.py`. Teste novo:
 `tests/test_aviso_no_lugar_da_rescisao_banco.py`.

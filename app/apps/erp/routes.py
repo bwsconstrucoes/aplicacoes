@@ -15252,7 +15252,7 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "cancelar_andamento", "despachar", "termo_papel",
                         "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
                         "lembrar_termo", "responder_email", "convocacao",
-                        "so_o_aviso") \
+                        "so_o_aviso", "e_a_rescisao") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
@@ -15410,6 +15410,13 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 s.flush()
                 p = svc.ler(s, solicitacao_id)
                 p["aviso"] = feito["aviso_texto"]
+            elif acao == "e_a_rescisao":
+                # ⚑ 30/12/2026 — o DP conferiu: o arquivo é a rescisão.
+                from app.apps.erp.core import desligamento_processo as svc_proc
+                svc_proc.a_rescisao_voltou(s, svc.ler(s, solicitacao_id), usuario)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = "Documentação rescisória registrada como recebida."
             elif acao == "convocacao":
                 # ⚑ 17/12/2026 — a convocação do abandono de emprego, com o
                 # comprovante (foto do AR, print do WhatsApp). Vem em

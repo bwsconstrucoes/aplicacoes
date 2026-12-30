@@ -4144,9 +4144,10 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 
 - A contabilidade já mandou a documentação rescisória de fulano? ⚠️ "mandou"
   = voltou a RESCISÃO; aviso prévio de volta não conta (evento AVISO_DEVOLVIDO).
-- Quais desligamentos estão com o retorno marcado mas podem ser só o aviso?
-  (pedido RESPONDIDO com o arquivo de nome "aviso" — o sistema ainda não lista
-  isso sozinho; falta uma consulta pronta.)
+- Quais desligamentos têm arquivo da contabilidade esperando o DP conferir?
+  (pedido com `retorno_a_conferir`; o passo diz "abra o e-mail e confira")
+- Quantos retornos a IA leu como aviso, e não como rescisão? (eventos
+  AVISO_DEVOLVIDO no pedido; diário do agente)
 - Já pedimos as faltas e a documentação de fulano? (passo das faltas; pedido
   antigo, sem marca, também entra na regra das duas etapas)
 

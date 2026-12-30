@@ -155,3 +155,111 @@ def test_a_marca_continua_valendo(sessao_real):
     s = sessao_real
     pid = _pedido(s, situacao="RESPONDIDO", dados={"duas_etapas": "1"})
     assert proc.em_duas_etapas(s, _ler(s, pid)) is True
+
+
+# ---------------------------------------------------------------------------
+# A resposta lida INTEIRA pela IA (30/12/2026, segunda parte)
+# ---------------------------------------------------------------------------
+def _doc(s, colaborador_id, nome, tipo="RESCISAO"):
+    import uuid
+    from app.apps.erp.core.arquivo import catalogo
+    catalogo.obter(s, tipo)
+    catalogo.obter(s, "AVISO-PREVIO")
+    a = s.execute(text("""
+        INSERT INTO anexos (entidade_tipo, entidade_id, nome_arquivo,
+                            hash_sha256, tamanho_bytes, mime_type, conteudo)
+        VALUES ('colaborador', 1, :n, :h, 10, 'application/pdf', '\\x00'::bytea)
+        RETURNING id"""), {"n": nome, "h": uuid.uuid4().hex}).scalar_one()
+    return s.execute(text("""
+        INSERT INTO documentos (tipo_codigo, anexo_id, nome_padronizado, nome_original,
+                                colaborador_id, emissao, origem)
+        VALUES (:t, :a, :n, :n, :c, CURRENT_DATE, 'TESTE') RETURNING id"""),
+        {"t": tipo, "a": a, "n": nome, "c": colaborador_id}).scalar_one()
+
+
+def _colab(s, pid):
+    return s.execute(text("SELECT colaborador_id FROM dp_pedidos WHERE id = :i"),
+                     {"i": pid}).scalar()
+
+
+def _tipo(s, doc):
+    return s.execute(text("SELECT tipo_codigo FROM documentos WHERE id = :i"),
+                     {"i": doc}).scalar()
+
+
+@pytest.fixture
+def ia_por_nome(monkeypatch, sessao_real):
+    """A leitura falsa: decide pela palavra no nome, e conta quantas vezes leu."""
+    from app.apps.erp.core import agente_dp, conferencia_retorno
+    agente_dp.definir(sessao_real, "conferencia", modo_novo="SUGERE")
+    lidas = []
+    def ler(conteudo, nome, corpo=""):
+        lidas.append((nome, corpo))
+        n = nome.upper()
+        cat = "RESCISAO" if "TRCT" in n or "XYZ" in n else "AVISO" if "AVS" in n else "OUTRO"
+        return {"nome": "JOAO DO AVISO", "_categoria": cat, "_o_que_e": f"documento {cat}"}
+    monkeypatch.setattr(conferencia_retorno, "ler_retorno_da_rescisao", ler)
+    return lidas
+
+
+def test_aviso_e_rescisao_no_mesmo_email_vale_a_rescisao(sessao_real, ia_por_nome):
+    from app.apps.erp.core import conferencia_retorno
+    s = sessao_real
+    pid = _pedido(s, limite=hoje(), enviado_ha=3)
+    c = _colab(s, pid)
+    aviso = _doc(s, c, "AVISO PREVIO.pdf", tipo="AVISO-PREVIO")
+    trct = _doc(s, c, "TRCT.pdf")
+    conferencia_retorno.conferir_resposta_da_rescisao(
+        s, pid, [(aviso, b"%PDF", "AVISO PREVIO.pdf"), (trct, b"%PDF", "TRCT.pdf")],
+        "segue a rescisão")
+    assert _situacao(s, pid) == "RESPONDIDO"
+    assert [x[0] for x in ia_por_nome] == ["TRCT.pdf"], "o aviso pelo nome não gasta IA"
+    assert ia_por_nome[0][1] == "segue a rescisão", "o texto do e-mail vai junto"
+
+
+def test_a_ia_reconhece_o_aviso_sem_pista_no_nome(sessao_real, ia_por_nome):
+    from app.apps.erp.core import conferencia_retorno
+    s = sessao_real
+    pid = _pedido(s, limite=hoje() + dt.timedelta(days=10), enviado_ha=20)
+    doc = _doc(s, _colab(s, pid), "doc1-avs.pdf")
+    conferencia_retorno.conferir_resposta_da_rescisao(s, pid, [(doc, b"%PDF", "doc1-avs.pdf")])
+    assert _situacao(s, pid) == "ENVIADO"
+    assert _tipo(s, doc) == "AVISO-PREVIO"
+
+
+def test_arquivo_que_nao_e_nem_um_nem_outro_vai_para_o_dp(sessao_real, ia_por_nome):
+    from app.apps.erp.core import conferencia_retorno
+    s = sessao_real
+    pid = _pedido(s, limite=hoje(), enviado_ha=3)
+    doc = _doc(s, _colab(s, pid), "planilha.pdf")
+    conferencia_retorno.conferir_resposta_da_rescisao(s, pid, [(doc, b"%PDF", "planilha.pdf")])
+    assert _situacao(s, pid) == "ENVIADO", "na dúvida não fecha mais a espera"
+    dados = s.execute(text("SELECT dados FROM dp_pedidos WHERE id = :i"), {"i": pid}).scalar()
+    assert dados["retorno_a_conferir"] == str(doc)
+    # o DP confere e diz que é a rescisão
+    svc_ct.e_a_rescisao(s, pid, None)
+    assert _situacao(s, pid) == "RESPONDIDO"
+    assert _tipo(s, doc) == "RESCISAO"
+
+
+def test_os_que_ja_passaram_sao_lidos_de_novo_uma_vez(sessao_real, ia_por_nome):
+    from app.apps.erp.core import conferencia_retorno
+    from app.apps.erp.core.documentos import armazenamento
+    s = sessao_real
+    pid = _pedido(s, situacao="RESPONDIDO", limite=hoje() + dt.timedelta(days=1),
+                  enviado_ha=27)
+    c = _colab(s, pid)
+    doc = _doc(s, c, "AVISO PREVIO JOAO.pdf")
+    sid = s.execute(text("""
+        INSERT INTO dp_solicitacoes (numero, tipo, situacao, colaborador_id, dados)
+        VALUES ('SDP-099001', 'DESLIGAMENTO', 'EM_ANDAMENTO', :c, '{}'::jsonb)
+        RETURNING id"""), {"c": c}).scalar_one()
+    s.execute(text("UPDATE dp_pedidos SET solicitacao_id = :s, documento_id = :d, "
+                   "criado_em = now() WHERE id = :i"), {"s": sid, "d": doc, "i": pid})
+
+    r = conferencia_retorno.reconferir_retornos_de_rescisao(s)
+    assert r["aviso"] == 1
+    assert _situacao(s, pid) == "ENVIADO" and _tipo(s, doc) == "AVISO-PREVIO"
+    assert ia_por_nome == [], "o nome bastou"
+    # uma vez só
+    assert conferencia_retorno.reconferir_retornos_de_rescisao(s)["olhou"] == 0
