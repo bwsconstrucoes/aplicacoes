@@ -39,8 +39,11 @@ Pipefy). O número que o Make manda virou reserva.
   entre as obras não é adivinhado: fica a do Make, com aviso (hoje não existe nenhum);
 - "Bradesco Aplicação" tem o mesmo número da conta corrente e é ignorada.
 
-⚠️ **Falta a PARCELADA** (Make 3964665, módulos 48 e 195): não passa por aqui na hora
-de criar o título e continua na 7011 até o Make ser alterado.
+⚠️ **PARCELADA** (Make 3964665): os módulos 48 e 195 têm a 7011 fixa. O dono autorizou em
+30/12/2026: rota nova `POST /conta-da-obra` (ver README), chamada UMA vez por compra, entre
+os módulos 1 e 116; 48 e 195 passam a usar a resposta, com a 7011 de reserva. **O Make só
+muda depois da rota no ar.** Tabela de contas dentro do Make foi descartada: seria uma
+segunda lista, e obra nova cairia na 7011 em silêncio.
 
 ---
 

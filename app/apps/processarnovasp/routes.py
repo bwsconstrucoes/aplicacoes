@@ -15,7 +15,7 @@ import logging
 import re
 import threading
 from flask import Blueprint, request, jsonify
-from .core import CONFIG, validar_payload, executar, gravar_parcela
+from .core import CONFIG, validar_payload, executar, gravar_parcela, conta_das_obras
 from .payload_adapter import adaptar
 from .utils import as_string
 
@@ -91,6 +91,24 @@ def rota_executar():
 _COLUNAS_DA_PARCELA = ('A', 'C', 'D', 'G', 'O', 'P', 'Z')
 
 
+def _senha_do_formulario_confere() -> bool:
+    enviado = request.form.get('secret', '')
+    esperado = CONFIG['SECRET']
+    return bool(esperado) and hmac.compare_digest(enviado.encode(), esperado.encode())
+
+
+@bp.route('/conta-da-obra', methods=['POST'])
+def rota_conta_da_obra():
+    """Em qual conta corrente do Omie fica a SP (cenário "Processar SP Parcelado").
+
+    Só leitura. Formulário: `secret` e `obra1`…`obra5`, como vêm do card. O Make não
+    envia campo nulo, então obra que falta é normal."""
+    if not _senha_do_formulario_confere():
+        return jsonify({'ok': False, 'erro': 'Secret inválido.'}), 401
+    obras = [request.form.get(f'obra{i}', '') for i in range(1, 6)]
+    return jsonify({'ok': True, 'conta': conta_das_obras(obras)}), 200
+
+
 @bp.route('/gravar-parcela', methods=['POST'])
 def rota_gravar_parcela():
     """Grava UMA parcela na SPsBD sem repetir (cenário "Processar SP Parcelado").
@@ -100,9 +118,7 @@ def rota_gravar_parcela():
 
     409 e 5xx são para o Make tentar de novo; repetir é seguro.
     """
-    enviado = request.form.get('secret', '')
-    esperado = CONFIG['SECRET']
-    if not esperado or not hmac.compare_digest(enviado.encode(), esperado.encode()):
+    if not _senha_do_formulario_confere():
         return jsonify({'ok': False, 'erro': 'Secret inválido.'}), 401
 
     celulas = {k: v for k, v in request.form.items() if re.fullmatch(r'[A-Z]|A[A-L]', k)}
