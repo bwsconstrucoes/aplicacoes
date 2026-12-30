@@ -78,6 +78,23 @@ Escrito para quem nunca viu a conversa. O mais recente no topo.
     novo, sem teste.
 5. O robô **v3 ainda imprime 3.0.0** como versão; as mudanças de 20/12 não subiram o número.
 
+## 30/12/2026 — troca para o CONSÓRCIO (IFPESANTACRUZ) falha; o resto agenda
+
+**O que aconteceu** (grupo e fotos de tela; o registro de texto não foi lido):
+- 29/12 e 30/12 de manhã: 26 + 7 pagamentos da BWS agendados sem erro (Pix, boleto, contas 50024-0, 22069-8, 50302-9).
+- **09h28:** pedido da Karla com 7 SPs; 3 da BWS agendadas e as 4 do Consórcio (1497183777, 1497186619,
+  1497193086, 1497195113) voltaram ao status anterior: *"link 'Acessar outras empresas' não encontrado"*. A foto
+  mostra o link NA TELA (painel da esquerda, abaixo do CNPJ da BWS). Causa: imagens antigas tiradas no Firefox.
+- **~10h4x:** outro chat refez o `empresa.py` ("olhar, agir, conferir", link e nome da BWS tirados da própria VM;
+  o nome do Consórcio continua a imagem antiga, procurada em vários tamanhos). Não fui eu.
+- **10h51:** reenvio da 1497195113. O banco tinha caído (foto 10h49: página pública do Bradesco), o robô entrou de
+  novo e, com isso, o link passou a ser ACHADO. Mas a foto "lista" (10h51:06) é a **página inicial sem lista
+  nenhuma**: o robô achou que a lista abriu porque a tela mudou — e a tela mudou porque a página inicial ainda
+  estava carregando depois do login. Resultado: *"não reconheci CONSÓRCIO na lista (nota 0,60)"*.
+**O que falta:** ninguém viu ainda como é a lista de empresas no Chrome. Sem uma foto dela não dá para fazer a
+imagem do nome do Consórcio nem saber se é janela, lista ou página. Pedido ao dono: foto da tela depois de clicar
+em "Acessar outras empresas". Nada alterado no robô por este chat.
+
 ## 21/12/2026 (10h29 na VM) — PIX volta ao fluxo do robô antigo (mesmo caminho do boleto)
 
 **O que aconteceu às 9h58.** SP 1493334826 (Madeireira Severo, R$ 2.350,00, chave CNPJ, mandada pelo Rafael)
