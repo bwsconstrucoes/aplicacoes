@@ -70,7 +70,7 @@ app.register_blueprint(processarnovasp_bp, url_prefix='/api/processarnovasp')
   "secret":              "<PROCESSARNOVASP_SECRET>",
   "omieAppKey":          "...",
   "omieAppSecret":       "...",
-  "omieIdContaCorrente": "583772104",
+  "omieIdContaCorrente": "583772104",   // reserva: vale a conta da obra (conta_da_obra.py)
   "id":  "1351647768",
   "url": "https://app.pipefy.com/open-cards/1351647768",
   "ia": {

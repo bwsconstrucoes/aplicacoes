@@ -3,6 +3,12 @@
 Memória desta área entre chats. Ler antes de mexer; atualizar antes de
 encerrar. O que o módulo faz está no `README.md`.
 
+## 29/12/2026 — O botão usa a conta de pagamento da obra
+
+O Make manda a conta do Omie FIXA (7011); cada clique devolvia o título para ela. Agora
+vale a conta da obra, pela mesma regra do lançamento: `processarnovasp/conta_da_obra.py`
+(motivo e escolhas no HISTORICO de lá). Mudar a regra é mudar nos dois ao mesmo tempo.
+
 ## 24/12/2026 — SP REPETIDA E LINHA DE OUTRA SP SOBRESCRITA
 
 **Publicado em 25/12/2026.** Suíte completa com uma única falha, que não é daqui:

@@ -36,6 +36,7 @@ from . import sheets as sheets_mod
 from . import pedidos as pedidos_mod
 from . import notify as notify_mod
 from . import payload_adapter
+from .conta_da_obra import conta_omie
 
 logger = logging.getLogger(__name__)
 
@@ -293,6 +294,10 @@ def _executar_padrao(gc, payload: dict, result: dict) -> dict:
     omie_ok = False
     if as_string(payload.get('omieAppKey')) and as_string(payload.get('omieAppSecret')):
         try:
+            # A previsão nasce na conta de pagamento da OBRA, não na 7011 fixa.
+            payload['omieIdContaCorrente'] = conta_omie(
+                gc, [payload.get(f'CentroCusto{i}') for i in range(1, 6)],
+                payload.get('RateioMultiplo'), payload.get('omieIdContaCorrente'))
             omie_secao = omie_mod.secao_omie(payload, rat['saida'], rat['descritivo'])
             result['secoes']['omie'] = omie_secao
             omie_ok = omie_secao.get('ok')

@@ -11,6 +11,31 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
+## 29/12/2026 — A previsão nasce na conta da OBRA, não na 7011
+
+**Pedido do dono:** *"todas as previsões de conta corrente estão indo para Bradesco
+7011… Para cada obra existe uma conta de pagamento."*
+
+**Causa:** o número da conta (`583772104`) vinha FIXO do Make nos três caminhos: SP
+nova (3962373 → esta rota), botão Atualiza Título (643699 → `atualizaspbotao`) e SP
+parcelada (3964665, módulos 48 e 195, que falam direto com o Omie).
+
+**Conserto:** `conta_da_obra.py`, usado aqui e no botão. Obra → "Conta de Pagamento"
+da aba C. Diários → "Código Conta Omie" da aba BaseBancos (planilha Bases de Dados
+Pipefy). O número que o Make manda virou reserva.
+
+**Escolhas:**
+- SP rateada segue a PRIMEIRA obra do card (o título do Omie tem uma conta só); sem
+  centro no card, a maior fatia do rateio múltiplo;
+- obra sem conta, obra desconhecida ou planilha fora do ar NÃO impedem o lançamento:
+  fica a conta que o Make mandou, com aviso `[conta_da_obra]` no log;
+- "Bradesco Aplicação" tem o mesmo número da conta corrente e é ignorada.
+
+⚠️ **Falta a PARCELADA** (Make 3964665, módulos 48 e 195): não passa por aqui na hora
+de criar o título e continua na 7011 até o Make ser alterado.
+
+---
+
 ## 25/12/2026 — PARCELADAS: a linha passa a ser gravada por aqui (Make ainda NÃO trocado)
 
 **Rota publicada em 25/12/2026. A troca no Make está PENDENTE**, com horário a combinar
