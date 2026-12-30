@@ -340,6 +340,10 @@ def test_incluir_as_batidas_escolhidas_no_quadro_do_calendario(app, mundo):
     assert [b["hora"] for b in lido[seg.isoformat()]["batidas"]] == ["07:00", "11:00", "17:00"]
     assert [f["rotulo"] for f in lido[seg.isoformat()]["faltando"]] == ["Volta do intervalo"]
     assert [f["rotulo"] for f in lido[ter.isoformat()]["faltando"]] == ["Saída para o intervalo", "Volta do intervalo"]
+    # 30/12/2026 — quem é a pessoa e o que a escala diz do dia, no próprio quadro
+    s0 = lido[seg.isoformat()]
+    assert {"funcao", "admissao", "demissao", "obra_cadastro", "desligamento", "obra_do_dia", "escala"} <= set(s0)
+    assert s0["desligamento"] is None and s0["escala"] and s0["previstas"]
     volta = lido[seg.isoformat()]["faltando"][0]["hora"]
     motivo = "esqueceu de bater — conferido no fechamento"
     # sem motivo, ou com a hora ilegível: não

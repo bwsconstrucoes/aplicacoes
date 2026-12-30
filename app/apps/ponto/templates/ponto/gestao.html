@@ -509,6 +509,9 @@
   #dlg-faltas .ff-f { display:flex; align-items:center; gap:6px; margin:0 0 4px; white-space:nowrap; }
   #dlg-faltas .ff-f input[type=time] { width:110px; padding:2px 6px; }
   #dlg-faltas .ff-pessoa { display:flex; align-items:center; gap:6px; }
+  #dlg-faltas .ff-quem { font-size:11.5px; color:#5b6472; margin-top:2px; line-height:1.35; }
+  #dlg-faltas .ff-alerta { font-size:11.5px; color:#8A5A00; margin-top:2px; }
+  #dlg-faltas .ff-alerta.forte { color:#8A1C1C; font-weight:600; }
   #dlg-faltas .ff-esq { color:#9A5B00; font-weight:700; }
   #dlg-faltas tr.ff-fora { opacity:.7; }
   #dlg-faltas .ff-outra { margin-top:6px; }
@@ -6201,6 +6204,34 @@ function fechFaltaContar() {
   const q = els("fech-falta-qtd");
   if (q) q.textContent = contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida");
 }
+// QUEM É A PESSOA E O QUE A ESCALA DIZ DO DIA (30/12/2026, o dono: "tudo isso aqui facilita a aplicação de uma
+// possível batida"): função, admissão, saída, desligamento em curso, obra do cadastro; no dia, a obra em que bateu,
+// a escala e o horário previsto — o vigia aparece com a escala dele.
+function ffQuemE(x) {
+  const p = [];
+  if (x.funcao) p.push(escapar(x.funcao));
+  if (x.admissao) p.push(`admissão ${dataBR(x.admissao)}`);
+  if (x.obra_cadastro) p.push(`obra ${escapar(x.obra_cadastro)}${x.obra_cadastro_nome ? " — " + escapar(x.obra_cadastro_nome) : ""}`);
+  const dsl = x.desligamento;
+  let alerta = "";
+  if (dsl) alerta = `<div class="ff-alerta">⚠️ em desligamento (${escapar(dsl.numero || "")})` +
+    (dsl.ultimo_dia ? ` · último dia trabalhado ${dataBR(dsl.ultimo_dia)}` : "") +
+    (dsl.data_saida ? ` · saída ${dataBR(dsl.data_saida)}` : "") + `</div>`;
+  else if (x.demissao) alerta = `<div class="ff-alerta">⚠️ saída em ${dataBR(x.demissao)}</div>`;
+  const depois = (dsl && dsl.ultimo_dia && x.data > dsl.ultimo_dia) || (!dsl && x.demissao && x.data > x.demissao);
+  const antes = x.admissao && x.data < x.admissao;
+  if (depois) alerta += `<div class="ff-alerta forte">este dia é DEPOIS da saída</div>`;
+  if (antes) alerta += `<div class="ff-alerta forte">este dia é ANTES da admissão</div>`;
+  return (p.length ? `<div class="ff-quem">${p.join(" · ")}</div>` : "") + alerta;
+}
+function ffDoDia(x) {
+  const p = [];
+  if (x.obra_do_dia) p.push(`obra do dia ${escapar(x.obra_do_dia)}`);
+  if (x.escala) p.push(`escala ${escapar(x.escala)}`);
+  const prev = (x.previstas || []).map(b => b.hora).join(" ");
+  if (prev) p.push(`previsto ${escapar(prev)}`);
+  return p.length ? `<div class="ff-quem">${p.join("<br>")}</div>` : "";
+}
 async function fechFaltaIncluir() {
   const chaves = [...FECH_FALTA];
   if (!chaves.length) return aviso("mensagem", "Marque no calendário, com um clique, os dias (no de hora extra, Shift + clique) — ou use “marcar todos os laranja”.", "erro");
@@ -6230,8 +6261,8 @@ async function fechFaltaIncluir() {
       || `<span class="suave">pela escala, nada falta${(x.pendentes || []).length ? " (há pedido esperando)" : ""}</span>`;
     const outra = `<label class="ff-f ff-outra"><span class="suave">outra batida</span><input type="time" data-ff-outra="${i}" step="60"></label>`;
     return `<tr data-ff-linha="${i}"><td><label class="ff-pessoa"><input type="checkbox" data-ff-l="${i}" ${(x.faltando || []).length ? "checked" : ""}>
-        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label></td>
-      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small></td>
+        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label>${ffQuemE(x)}</td>
+      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small>${ffDoDia(x)}</td>
       <td>${bat}${(x.batidas || []).filter(b => !b.desconsiderada).length % 2 ? ` <small class="ff-esq">⏱️ ímpar</small>` : ""}</td>
       <td>${falt}${outra}</td></tr>`;
   };
