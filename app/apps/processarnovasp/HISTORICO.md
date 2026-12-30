@@ -13,6 +13,9 @@ ficado aqui meses depois de consertado lá.
 
 ## 29/12/2026 — A previsão nasce na conta da OBRA, não na 7011
 
+**Publicado em 30/12/2026**, com o "pode" do dono. **Falta conferir no Omie de verdade:**
+uma SP nova e um clique no Atualiza Título, em obra que não use a 7011.
+
 **Pedido do dono:** *"todas as previsões de conta corrente estão indo para Bradesco
 7011… Para cada obra existe uma conta de pagamento."*
 
