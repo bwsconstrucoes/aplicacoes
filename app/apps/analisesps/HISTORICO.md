@@ -12906,6 +12906,17 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 30/12/2026 — Folha: a divisão entre obras volta para a janela de editar
+
+O dono: *"eu tenho um determinado rateio. Aí, se eu quiser editar, eu tenho que recriar ele
+todo. Quando eu boto criar ou dividir, ele não aparece na tela, no modal"*. A janela "Obra
+que paga" abria sempre com a obra sugerida e uma linha vazia. Agora, havendo divisão, o
+botão diz **"editar divisão…"** e a janela abre com as obras e os percentuais gravados e a
+parte "dividir entre obras" já aberta. Vale nas DUAS telas que têm a divisão: Gratificados
+/ Pagamento via SP (`analisesps_folha_gratificados.html`) e Auxílio (alimentação e
+transporte, `analisesps_folha_auxilio.html`). O botão leva a divisão em `data-rateio`
+("OBRA=60.0000;OBRA2=40.0000", 4 casas para 33,33% x 3 fechar 100%). Publicado em 30/12/2026.
+
 #### 29/12/2026 — Conciliação: topo fixo e compacto + excluir conta — publicado em 29/12/2026, sem migração
 
 **1. Topo fixo.** O dono: *"esse cabeçalho, onde ele mostra os KPIs, os botões (…) o
