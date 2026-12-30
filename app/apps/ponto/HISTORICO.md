@@ -4,6 +4,25 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 30/12/2026 (3) — (chat do DP, a pedido do dono) O RELATÓRIO DA DRE, num zip — SEM MIGRAÇÃO, NÃO PUBLICADO
+
+O dono: *"esses relatórios tá meio bagunçado (…) um monte de botão (…) a gente pode gerar um novo relatório mais
+completo"*. No Fechamento da folha, o botão **"📦 Relatório DRE (zip)"** (`fechamento.zip_dre`), com:
+- **planilha de três abas**: *Faltas* (competência inteira, 26 a 25: falta inteira e meia falta, por pessoa, com as
+  datas — sem atraso/saída antecipada e sem o desconto do banco); *Ausências justificadas* (competência inteira: só
+  atestado — a declaração de comparecimento é um atestado com subtipo — e licença; dispensa, troca de plantão, folga
+  do banco ficam fora); *HE mês anterior* (uma linha por pessoa e percentual, total em h:mm e centesimal, evento
+  060/061/062/064, e na observação cada dia — "02/12: 2:00; 05/12: 3:30"; quando houve abatimento de atraso, diz quanto);
+- **o .ps das faltas inteiras** do mês corrente (o de sempre);
+- **o .ps das horas extras do mês corrente em hora centesimal** (inteiras e quebradas juntas).
+Só quem tem CTPS, como os .ps. As ausências são lidas só na hora de baixar (`ausencias_da_dre`).
+
+**Os botões antigos continuam** — tirar é decisão do dono, depois que a DRE confirmar.
+
+**O abatimento (pergunta do dono):** o .ps centesimal sai DEPOIS do abatimento, então segue o que está marcado na
+tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
+ligado, sai das horas extras do mesmo pedaço do mês.
+
 ## 30/12/2026 (2) — (chat do DP, a pedido do dono) Quem é a pessoa, no quadro de incluir batidas — SEM MIGRAÇÃO, NÃO PUBLICADO
 
 O dono: *"qual é a função da pessoa, a data de início, se ela está em processo de desligamento ou não, data de saída

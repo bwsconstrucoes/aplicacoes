@@ -2008,6 +2008,8 @@ def ponto_api_fechamento_arquivo():
     try:
         with db.conexao() as conn:
             f = _fechamento(conn, quem, d)
+            if str(d.get("arquivo") or "") == "dre":        # 30/12/2026: as ausências da DRE, só na hora de baixar
+                f = {**f, "ausencias_dre": fechamento.ausencias_da_dre(conn, quem, f, d.get("filtros") or {})}
         conteudo, nome, tipo = fechamento.arquivo(f, str(d.get("arquivo") or ""))
     except relatorios.Ocupado as e:
         return jsonify({"ok": False, "erro": str(e), "ocupado": True}), 503

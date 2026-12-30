@@ -6683,7 +6683,9 @@ function rlDesenhar() {
         ${RL.he_minima && t.atrasos_desconsiderados_dias ? k(`Atrasos de até ${RL.he_minima} min desconsiderados`, `${t.atrasos_desconsiderados_dias} dia(s) · ${hm(t.atrasos_desconsiderados_minutos)}`) : ""}
         ${RL.abater ? k("Atrasos abatidos das horas extras", hm(t.abatido_minutos || 0), "azul") : ""}</div>
       <div class="barra-acoes" style="margin:8px 0">
-        <button class="btn" type="button" data-fech-baixar="zip">⬇️ Os 3 arquivos (zip)</button>
+        <button class="btn" type="button" data-fech-baixar="dre"
+          title="Um zip com a planilha (faltas e ausências justificadas da competência, horas extras do mês anterior) e os dois .ps do mês corrente: faltas e horas extras em hora centesimal">📦 Relatório DRE (zip)</button>
+        <button class="btn secundario" type="button" data-fech-baixar="zip">⬇️ Os 3 arquivos (zip)</button>
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_extras">📄 .ps de horas extras (${t.ps_extras})</button>
