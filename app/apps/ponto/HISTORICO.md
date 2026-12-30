@@ -4,6 +4,8 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 30/12/2026, 15h13 (Fortaleza) — PUBLICADO (chat do DP, com o "pode" do dono): DRE em cinco abas, meia falta só meio período, faltas inteiras do corrente fora da planilha — SEM MIGRAÇÃO
+
 ## 30/12/2026, 13h41 (Fortaleza) — PUBLICADO (pelo chat do DP, com o "pode" do dono): relatório DRE, código do Fortes no quadro, quem é a pessoa no incluir batidas — `main` em `0967382`, SEM MIGRAÇÃO
 
 ## 30/12/2026 (4) — (chat do DP, a pedido do dono) O código do Fortes gravado na hora de gerar o .ps — SEM MIGRAÇÃO
