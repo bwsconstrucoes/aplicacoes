@@ -944,6 +944,22 @@
   <div class="vazio"><b>Nada montado ainda</b>Escolha o relatório e o período e aperte “Montar o relatório”.</div></div></div></div>
 {# O RESUMO DOS PROBLEMAS PARA O WHATSAPP (31/10/2026, o dono: "um resumo dos problemas que a gente tem de ponto e que eu
    queria compartilhar (…) agrupar por obra (…) de repente eu quero ver só falta, de repente falta e falta de batida") #}
+<dialog id="dlg-conf-folha" class="dlg-pessoa"><div class="dlg-topo"><h3>Conferir a folha da contabilidade</h3>
+  <button class="topo-btn" style="margin-left:auto" type="button" onclick="els('dlg-conf-folha').close()">Fechar</button></div>
+  <div class="dlg-corpo">
+    <p style="margin:0 0 8px">Jogue aqui a <b>folha analítica</b> que a contabilidade devolveu (a "Folha de Pagamento" do Fortes, .xls) —
+      ela é obrigatória. Se quiser, junte a <b>sintética</b> e os arquivos que você <b>mandou</b> (o .ps das faltas, o .ps das horas extras
+      do mês e o relatório da DRE, ou o .zip). O que não vier, o sistema gera do próprio fechamento daquele mês.</p>
+    <p style="margin:0 0 8px"><small>Confere: as faltas do mês (inteiras + meias, no evento 321), as faltas do mês anterior (977), as horas
+      extras do mês (060/061/062/064) e do mês anterior (157/144/162/143) — e se cada pessoa está, na folha, na obra em que bateu ponto
+      (pelo "centro de custo da contabilidade" do cadastro da obra).</small></p>
+    <div class="barra-acoes" style="margin:0 0 10px">
+      <input type="file" id="cf-arquivos" multiple accept=".xls,.xlsx,.ps,.zip,.txt">
+      <button class="btn" type="button" id="cf-conferir">🔎 Conferir</button>
+      <button class="btn secundario" type="button" id="cf-baixar" hidden>📊 Baixar a conferência (Excel)</button></div>
+    <div id="cf-msg"></div>
+    <div id="cf-resultado"></div>
+  </div></dialog>
 <dialog id="dlg-resumo" class="dlg-pessoa"><div class="dlg-topo"><h3>Resumo dos problemas do ponto — WhatsApp</h3>
   <button class="topo-btn" style="margin-left:auto" type="button" onclick="els('dlg-resumo').close()">Fechar</button></div>
   <div class="dlg-corpo">
@@ -6592,6 +6608,60 @@ async function fechBaixar(arquivo) {
   });
   dlg.showModal();
 }
+// A CONFERÊNCIA DA FOLHA DA CONTABILIDADE (31/12/2026): a folha que ela devolveu × o que mandamos, e a obra de cada um.
+function cfFormulario(formato) {
+  const fd = new FormData();
+  for (const f of els("cf-arquivos").files) fd.append("arquivos", f);
+  if (formato) fd.append("formato", formato);
+  return fd;
+}
+async function cfConferir() {
+  const b = els("cf-conferir");
+  if (!els("cf-arquivos").files.length) { aviso("cf-msg", "Escolha pelo menos a folha analítica.", "erro"); return; }
+  b.disabled = true; b.textContent = "conferindo…"; els("cf-resultado").innerHTML = ""; els("cf-baixar").hidden = true;
+  try {
+    const resp = await fetch("/erp/api/ponto/fechamento/conferir-folha", {method: "POST", body: cfFormulario()});
+    const r = await resp.json().catch(() => ({ok: false, erro: "resposta ilegível do servidor"}));
+    if (!r.ok) throw new Error(r.erro || "não deu para conferir");
+    els("cf-msg").innerHTML = ""; els("cf-resultado").innerHTML = cfDesenhar(r); els("cf-baixar").hidden = false;
+  } catch (e) { aviso("cf-msg", e.message, "erro"); }
+  finally { b.disabled = false; b.textContent = "🔎 Conferir"; }
+}
+function cfDesenhar(r) {
+  const e = escapar;
+  const tab = (cab, linhas) => `<div class="tabela-rolagem"><table class="tabela"><thead><tr>${cab.map(c => `<th>${e(c)}</th>`).join("")}</tr></thead>`
+    + `<tbody>${linhas.length ? linhas.map(l => `<tr>${l.map(c => `<td>${e(c)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${cab.length}">Nada.</td></tr>`}</tbody></table></div>`;
+  const obrasDiv = (r.obras || []).length;
+  return `<p><b>Folha ${e(r.competencia)}</b> · ${r.pessoas_na_folha} pessoas · <b>${(r.divergencias || []).length}</b> lançamento(s) diferente(s) · `
+    + `<b>${obrasDiv}</b> pessoa(s) com obra a conferir</p>`
+    + (r.avisos || []).map(a => `<p class="ff-esq">⚠️ ${e(a)}</p>`).join("")
+    + (r.ignorados || []).map(a => `<p><small>Ignorado: ${e(a)}</small></p>`).join("")
+    + `<p><small>${Object.entries(r.origem || {}).map(([k, v]) => `${e(k)}: ${e(v)}`).join(" · ")}</small></p>`
+    + `<h4>Resumo</h4>` + tab(["Parte", "Mandamos", "Na folha", "Batem", "Divergem", "Mês inteiro (DESATIVAR)", "Fora da folha"],
+        (r.resumo || []).map(x => [x.rotulo, x.enviados, x.na_folha, x.batem, x.divergem, x.mes_inteiro, x.fora_da_folha]))
+    + `<h4>Lançamentos diferentes do que mandamos</h4>` + tab(["Parte", "ID", "Nome", "Mandamos", "Na folha", "Situação", "Obs."],
+        (r.divergencias || []).map(x => [x.rotulo_parte, x.id_fortes, x.nome, x.enviado, x.na_folha, x.situacao, x.obs]))
+    + `<h4>Obras a conferir</h4><p><small>${Object.entries(r.obras_resumo || {}).map(([k, v]) => `${e(k)}: ${v}`).join(" · ")}</small></p>`
+    + tab(["ID", "Nome", "Setor na folha", "Obra no ponto", "Dias", "Obra no cadastro", "Situação", "Obs."],
+        (r.obras || []).map(o => [o.id_fortes, o.nome, o.setor_folha, o.obra_ponto, o.dias_ponto || "", o.obra_cadastro, o.situacao, o.obs]))
+    + `<h4>Mandamos, mas não estão nesta folha</h4>` + tab(["ID", "Nome", "O que mandamos"],
+        (r.fora_da_folha || []).map(x => [x.id_fortes, x.nome, (x.partes || []).join("; ")]));
+}
+async function cfBaixar() {
+  try {
+    const resp = await fetch("/erp/api/ponto/fechamento/conferir-folha", {method: "POST", body: cfFormulario("xlsx")});
+    if (!resp.ok) { let m = "não deu para gerar a planilha"; try { m = (await resp.json()).erro || m; } catch (e) { /* */ } throw new Error(m); }
+    const nome = ((resp.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "conferencia_folha.xlsx";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await resp.blob()); a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { aviso("cf-msg", e.message, "erro"); }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  els("cf-conferir")?.addEventListener("click", cfConferir);
+  els("cf-baixar")?.addEventListener("click", cfBaixar);
+});
+
 async function fechBaixarDireto(arquivo) {
   try {
     const resp = await fetch("/erp/api/ponto/fechamento/arquivo", {method: "POST", headers: {"Content-Type": "application/json"},
@@ -6738,6 +6808,8 @@ function rlDesenhar() {
         <button class="btn" type="button" data-fech-baixar="dre"
           title="Um zip com a planilha (faltas e ausências justificadas da competência, horas extras do mês anterior) e os dois .ps do mês corrente: faltas e horas extras em hora centesimal">📦 Relatório DRE (zip)</button>
         ${(RL.sem_id_fortes || []).length ? `<span class="ff-esq" style="align-self:center" title="Ao baixar um arquivo .ps, abre o quadro para gravar o código">⚠️ ${contar(RL.sem_id_fortes.length, "pessoa sem código do Fortes", "pessoas sem código do Fortes")}</span>` : ""}
+        <button class="btn secundario" type="button" id="fech-conf-folha"
+          title="Compara a folha que a contabilidade devolveu com o que mandamos: faltas, horas extras e a obra de cada pessoa">🔎 Conferir a folha da contabilidade</button>
         <button class="btn secundario" type="button" data-fech-baixar="zip">⬇️ Os 3 arquivos (zip)</button>
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>
@@ -6752,6 +6824,7 @@ function rlDesenhar() {
         <button class="btn secundario" type="button" id="fech-resumo">📲 Resumo dos problemas (WhatsApp)</button></div>`;
     els("fech-sup-imprimir").addEventListener("click", fechImprimirSupervisao);
     els("fech-resumo").addEventListener("click", () => { els("dlg-resumo").showModal(); fechResumo(); });
+    els("fech-conf-folha").addEventListener("click", () => { els("dlg-conf-folha").showModal(); });
     els("rl-kpis").querySelectorAll("[data-fech-baixar]").forEach(b => b.addEventListener("click", () =>
       fechBaixar(b.dataset.fechBaixar === "parte" ? (FECH_PARTE_DO_EXCEL[RL_VISAO] || RL_VISAO) : b.dataset.fechBaixar)));
     els("rl-visoes").innerHTML = FECH_PARTES.map(([c, r]) => `<button type="button" class="${c === RL_VISAO ? "ativa" : ""}" data-rl-visao="${c}">${r} <small style="display:inline">${(RL[c === "supervisao" ? "he_dias" : c] || []).length}</small></button>`).join("");

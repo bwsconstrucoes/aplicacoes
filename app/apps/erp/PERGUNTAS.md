@@ -4433,3 +4433,20 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
 - **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
   não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
   ninguém faz hoje.
+
+
+## Conferência da folha da contabilidade (Ponto › Fechamento, 31/12/2026)
+
+- "A contabilidade lançou todas as faltas que mandamos?" — sim/não por pessoa, na conferência (exige a folha analítica
+  enviada; sem ela, **não sei**).
+- "Quem ela lançou falta a mais / a menos?" — a aba Divergências. ⚠️ "falta do mês" inclui as meias faltas (meio dia
+  cada, no evento 321); quem está no DESATIVAR leva 30 dias e não é erro.
+- "As horas extras do mês passado entraram?" — eventos 157/144/162/143. ⚠️ "mês passado" = do dia 26 ao fim do mês
+  anterior, não o mês do calendário.
+- "Quem está na obra errada na folha?" — aba Obras. ⚠️ A resposta muda conforme a obra tenha ou não o "centro de custo
+  da contabilidade" no cadastro; sem ele, **não sei**, falta preencher. Para perfil preso a obra, o ponto só conta as
+  batidas das obras dele.
+- "Quem mandamos e não está na folha?" — aba Fora da folha (desligado, outra folha ou código do Fortes errado — o
+  sistema não sabe dizer qual dos três).
+- **Ainda não responde:** se o valor em reais do desconto está certo (confere quantidade, não dinheiro); atestados e
+  licenças (não viram evento conferível); o DSR descontado.

@@ -2020,6 +2020,69 @@ def ponto_api_fechamento_arquivo():
                                                        "Cache-Control": "no-store"})
 
 
+@bp.route("/erp/api/ponto/fechamento/conferir-folha", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_fechamento_conferir_folha():
+    """A folha que a contabilidade devolveu × o que mandamos (31/12/2026, o dono: "confirme que todas as faltas,
+    todas as horas foram aplicadas e que os funcionários estão apropriados na obra correta"). Recebe os arquivos
+    (campo `arquivos`, vários): a analítica é obrigatória; o que mandamos é opcional — o que não vier é gerado pelo
+    fechamento. `formato=xlsx` devolve a planilha; sem ele, o resumo em JSON para a tela."""
+    from .core import conferencia_folha as cf
+    quem = _quem()
+    arquivos = []
+    for a in request.files.getlist("arquivos"):
+        dados = a.read(LIMITE_ARQUIVO_CONFERENCIA + 1)
+        if len(dados) > LIMITE_ARQUIVO_CONFERENCIA:
+            raise ErroDeValidacao(f"{a.filename}: arquivo grande demais para a conferência (limite de 20 MB).")
+        arquivos.append((a.filename or "arquivo", dados))
+    if not arquivos:
+        raise ErroDeValidacao("Mande pelo menos a folha analítica da contabilidade.")
+    sep = cf.separar(arquivos)
+    comp = cf.competencia_iso(sep["analitica"]) if sep["analitica"] else None
+    if comp is None:
+        raise ErroDeValidacao("Não achei a folha ANALÍTICA entre os arquivos (a 'Folha de Pagamento' do Fortes, "
+                              ".xls) — ela é obrigatória.")
+    from .core import relatorios
+    try:
+        enviados, origem, cadastro, ponto = _conferencia_do_sistema(quem, sep, comp)
+    except relatorios.Ocupado as e:
+        return jsonify({"ok": False, "erro": str(e), "ocupado": True}), 503
+    r = cf.conferir(sep["analitica"], enviados, cadastro, ponto, sintetica=sep["sintetica"])
+    r["origem"] = origem
+    r["ignorados"] = sep["ignorados"]
+    logger.info("Ponto: folha %s conferida por %s (%d divergências, %d obras divergentes)", r["competencia"],
+                quem.nome, len(r["divergencias"]), sum(1 for o in r["obras"] if o["situacao"] != "bate"))
+    if (request.form.get("formato") or "") == "xlsx":
+        nome = f"conferencia_folha_{comp.replace('-', '')}.xlsx"
+        return Response(cf.excel(r), headers={"Content-Disposition": f'attachment; filename="{nome}"',
+                                              "Cache-Control": "no-store"},
+                        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return _ok(competencia=r["competencia"], pessoas_na_folha=r["pessoas_na_folha"], resumo=r["resumo"],
+               divergencias=r["divergencias"], fora_da_folha=r["fora_da_folha"],
+               obras=[o for o in r["obras"] if o["situacao"] != "bate"], obras_resumo=r["obras_resumo"],
+               avisos=r["avisos"], origem=origem, ignorados=sep["ignorados"])
+
+
+def _conferencia_do_sistema(quem, sep: dict, comp: str):
+    """O lado do sistema da conferência da folha: o que faltou em arquivo, gerado pelo fechamento, e a obra de
+    cada pessoa (cadastro e ponto)."""
+    from .core import conferencia_folha as cf, fechamento
+    with db.conexao() as conn:
+        def gerar():
+            f = _fechamento(conn, quem, {"competencia": comp})
+            return {"ps_faltas": fechamento.arquivo_ps(f["ps_faltas"]),
+                    "ps_he": fechamento.arquivo_ps_mes(f.get("ps_extras_mes") or []),
+                    "dre": fechamento.excel_dre(f, {"anterior": [], "corrente": []})}
+        enviados, origem = cf.enviados_de(sep, gerar)
+        cadastro, ponto = cf.do_sistema(conn, quem, comp)
+    return enviados, origem, cadastro, ponto
+
+
+LIMITE_ARQUIVO_CONFERENCIA = 20 * 1024 * 1024
+
+
 @bp.route("/erp/api/ponto/fechamento/id-fortes", methods=["POST"])
 @login_obrigatorio
 @permissao("aprovar_afastamento")
