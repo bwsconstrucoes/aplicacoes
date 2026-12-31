@@ -246,6 +246,10 @@ TODAS_AS_TELAS = [
     ("POST", "/analisesps/api/folha/dc/extra"),
     ("GET", "/analisesps/folha/123/complementar"),
     ("GET", "/analisesps/folha/123/complementar/relatorio.pdf"),
+    # A conferência das faltas e horas com o ponto (31/12/2026)
+    ("GET", "/analisesps/folha/123/conferencia-ponto"),
+    ("POST", "/analisesps/api/folha/123/conferencia-ponto"),
+    ("GET", "/analisesps/folha/123/conferencia-ponto.xlsx"),
     ("GET", "/analisesps/folha/123/centros-de-custo"),
     ("GET", "/analisesps/folha/123/centros-de-custo.xlsx"),
     ("POST", "/analisesps/api/folha/complementar/selecao"),

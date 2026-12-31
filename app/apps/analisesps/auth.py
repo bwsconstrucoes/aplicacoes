@@ -737,6 +737,10 @@ TELA_DA_ROTA = {
     # 11/11/2026: os centros de custo da contabilidade × o ponto.
     "analisesps.tela_folha_centros_de_custo": ("folha",),
     "analisesps.folha_centros_de_custo_planilha": ("folha",),
+    # A conferência das faltas e horas com o ponto (31/12/2026): é da folha, como os centros de custo.
+    "analisesps.tela_folha_conferencia_ponto": ("folha",),
+    "analisesps.folha_conferencia_ponto_conferir": ("folha",),
+    "analisesps.folha_conferencia_ponto_planilha": ("folha",),
     # 11/11/2026: a complementar das diárias (a diferença de uma quinzena já paga).
     # 09/12/2026: a complementar do auxílio (alimentação e transporte).
     "analisesps.tela_folha_auxilio_complementar": ("folha",),
