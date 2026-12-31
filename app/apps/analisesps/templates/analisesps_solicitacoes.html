@@ -4,12 +4,22 @@
 {% block filtros %}{% include "analisesps_filtros.html" %}{% endblock %}
 
 {% block conteudo %}
+{# ENTROU PELO PORTAL DO ERP (23/12/2026): só acompanhamento, só as SPs dele. #}
+{% if portal %}
+  {# Sem ações, a caixinha de marcar não serve para nada: some. #}
+  <style>input.marca, input.marcar-todas { display: none; }</style>
+  <div class="aviso info"><b>Solicitações de Pagamento Pipefy — só acompanhamento.</b>
+    Aqui aparecem as SPs registradas por <b>{{ portal.nome }}</b> (o "Responsável pelo
+    Registro" no Pipefy). O lançamento continua sendo feito no Pipefy.
+    {% if not resumo.quantidade %}<br><small>Nenhuma SP com o seu nome como responsável. Se
+      você registra SPs no Pipefy com outro nome, avise o financeiro.</small>{% endif %}</div>
+{% endif %}
 <div class="kpis">
   <div class="kpi estatico">
     <div class="kpi-rotulo">SPs no filtro</div>
     <div class="kpi-valor">{{ '{:,}'.format(resumo.quantidade)|replace(',', '.') }}</div>
     <div class="kpi-sub">de {{ '{:,}'.format(base.quantidade)|replace(',', '.') }}
-      {%- if base.recorte %} na conta {{ base.recorte }}{% else %} na base{% endif %}</div>
+      {%- if portal %} registradas por você{% elif base.recorte %} na conta {{ base.recorte }}{% else %} na base{% endif %}</div>
   </div>
   <div class="kpi estatico">
     <div class="kpi-rotulo">Valor total</div>
@@ -30,6 +40,7 @@
   {% endif %}
 </div>
 
+{% if not portal %}
 {% with origem='solicitacoes', com_pgt=true %}
   {% include "analisesps_barra_acoes.html" %}
 {% endwith %}
@@ -37,6 +48,7 @@
 {% with colunas=colunas, todas=todas_colunas %}
   {% include "analisesps_colunas.html" %}
 {% endwith %}
+{% endif %}
 
 <div class="tabela-wrap">
   {# Sem `grupo`: aqui a lista é uma só. No Lote cada tabela tem o seu, e é
@@ -66,5 +78,5 @@
 {% endblock %}
 
 {% block scripts %}
-{% include "analisesps_ficha_modal.html" %}
+{% if not portal %}{% include "analisesps_ficha_modal.html" %}{% endif %}
 {% endblock %}

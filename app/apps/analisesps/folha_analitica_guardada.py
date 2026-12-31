@@ -182,6 +182,36 @@ def contracheques_da_folha(ano: int, mes: int, tipo: str) -> dict:
     return saida
 
 
+def lida(ano: int, mes: int, tipo: str) -> fan.FolhaAnalitica | None:
+    """A analítica guardada, de volta no formato da leitura do arquivo (pessoas com setor e eventos) — para a
+    conferência com o ponto (31/12/2026) usar a MESMA regra sobre o arquivo ou sobre o banco. None sem analítica."""
+    from .db import consultar
+    if not _pronto():
+        return None
+    linhas = consultar(
+        "SELECT p.id_fortes, p.nome, p.cargo, p.filial, p.setor, p.eventos "
+        "  FROM analisesps.folha_analitica a "
+        "  JOIN analisesps.folha_analitica_pessoa p ON p.analitica_id = a.id "
+        " WHERE a.ano = ? AND a.mes = ? AND a.tipo = ? ORDER BY p.nome",
+        (int(ano), int(mes), str(tipo)))
+    if not linhas:
+        return None
+    pessoas = []
+    for l in linhas:
+        try:
+            eventos = json.loads(l[5] or "[]")
+        except ValueError:
+            eventos = []
+        pessoas.append(fan.PessoaAnalitica(
+            id_fortes=str(l[0] or "").zfill(6), nome=l[1] or "", cargo=l[2] or "", filial=l[3] or "",
+            setor=l[4] or "",
+            eventos=[fan.Evento(codigo=str(e.get("codigo") or ""), descricao=e.get("descricao") or "",
+                                referencia=e.get("referencia") or "",
+                                provento=Decimal(str(e.get("provento") or "0")),
+                                desconto=Decimal(str(e.get("desconto") or "0"))) for e in eventos]))
+    return fan.FolhaAnalitica(mes=int(mes), ano=int(ano), pessoas=pessoas)
+
+
 def da_folha(ano: int, mes: int, tipo: str) -> dict | None:
     """Se a folha tem analítica importada, e quando. Para a lateral."""
     from .db import consultar_um

@@ -175,14 +175,47 @@ def opcoes() -> list[dict[str, Any]]:
 def _data(valor: Any, campo: str) -> dt.date:
     if isinstance(valor, dt.date):
         return valor
-    bruto = str(valor or "").strip()[:10]
-    if not bruto:
+    d = ler_data(valor)
+    if d is None and not str(valor or "").strip():
         raise ErroValidacao(f"Informe a {campo}.")
-    try:
-        return dt.date.fromisoformat(bruto)
-    except ValueError:
+    if d is None:
         raise ErroValidacao(f"A {campo} está em formato inválido — use "
                             f"dia/mês/ano.")
+    return d
+
+
+def ler_data(valor: Any) -> Optional[dt.date]:
+    """⚑ A DATA COMO GENTE ESCREVE (17/12/2026). O DP, atendendo um retorno:
+    *"tá lá 19/11/2026 e aparece uma mensagem dizendo que a data que a pessoa
+    voltou está em formato inválido, use dia/mês/ano."* A volta só aceitava
+    2026-11-19 — o formato do campo de data do navegador —, e a própria
+    mensagem pedia o formato que ela recusava. Vale: 2026-11-19, 19/11/2026,
+    19/11/26, 19-11-2026, 19.11.2026 e 19112026. None se não der para ler."""
+    if isinstance(valor, dt.datetime):
+        return valor.date()
+    if isinstance(valor, dt.date):
+        return valor
+    bruto = str(valor or "").strip()
+    if not bruto:
+        return None
+    import re
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", bruto):
+        try:
+            return dt.date.fromisoformat(bruto[:10])
+        except ValueError:
+            return None
+    so = re.sub(r"\D", "", bruto)
+    partes = re.split(r"[/\-.\s]+", bruto)
+    try:
+        if len(partes) == 3 and all(x.isdigit() for x in partes):
+            dia, mes, ano = (int(x) for x in partes)
+            ano += 2000 if ano < 100 else 0
+            return dt.date(ano, mes, dia)
+        if len(so) == 8 and so == bruto:
+            return dt.date(int(so[4:]), int(so[2:4]), int(so[:2]))
+    except ValueError:
+        return None
+    return None
 
 
 def _mais_meses(base: dt.date, meses: int) -> dt.date:
@@ -469,6 +502,75 @@ def o_que_falta_para_voltar(s: Session, colaborador_id: int,
 # ---------------------------------------------------------------------------
 # Voltar
 # ---------------------------------------------------------------------------
+def tem_pedido_aberto(s: Session, colaborador_id: int) -> bool:
+    """Há pedido à contabilidade em aberto para esta pessoa?"""
+    return s.execute(text("""
+        SELECT 1 FROM dp_pedidos
+         WHERE colaborador_id = :c
+           AND situacao IN ('RASCUNHO', 'ENVIADO', 'COBRADO', 'RESPONDIDO',
+                            'DIVERGENTE')
+         LIMIT 1"""), {"c": colaborador_id}).first() is not None
+
+
+def destino_da_volta(s: Session, colaborador_id: int) -> str:
+    """A etapa de quem volta: SEMPRE "Concluído".
+
+    ⚑ DECISÃO DELE EM 17/12/2026, e ela troca a de 12/12 (que deixava em "Na
+    contabilidade" quem tinha pedido aberto): *"o DP informar a data de
+    retorno para gravar no histórico. O card automaticamente vai para
+    concluído, mas fica a SDP aguardando o retorno da contabilidade. Só para a
+    contabilidade confirmar que fez a leitura da informação e qualquer ação no
+    eSocial."* O cartão diz se a pessoa TRABALHA; a SDP é que diz se a
+    contabilidade já respondeu. Misturar os dois prendia gente na fila do DP.
+    """
+    return "CONCLUIDO"
+
+
+def voltar_sem_registro(s: Session, colaborador_id: int, volta: dt.date,
+                        motivo: str, usuario: Optional[Usuario]
+                        ) -> Optional[str]:
+    """⚑ A VOLTA DE QUEM ESTÁ "AFASTADO" SEM AFASTAMENTO NA FICHA (17/12/2026).
+
+    Ele: *"o retorno de afastamento tá exigindo retorno da contabilidade, mas
+    isso trava a liberação do ponto do colaborador. Precisamos informar e ter
+    retorno, mas não podemos travar a pessoa pra voltar ao trabalho."*
+
+    Quem veio do sistema antigo (e o lote de 10/12) está na etapa "Afastado"
+    SEM afastamento registrado — sem tipo, sem data. Para essa pessoa o pedido
+    de retorno não fazia nada ("já registrado na ficha"), e o único caminho
+    era arrastar o cartão para "Concluído" — onde a trava de concluir pedia o
+    registro da carteira e a resposta da contabilidade. Resultado: a pessoa na
+    obra, o ponto recusando, à espera de um papel que não tem a ver com a volta.
+
+    Aqui a volta acontece: a etapa vai para `destino_da_volta` (Concluído) e
+    o pedido segue na fila para comunicar a contabilidade. Não há
+    exame a conferir porque não há tipo nem data — é o mesmo que o arrasto do
+    quadro já permitia. Devolve a etapa nova, ou None se a pessoa não está
+    afastada."""
+    from app.apps.erp.core.cadastros import pessoas as svc_pessoas
+    c = s.get(Colaborador, colaborador_id)
+    if c is None or (c.etapa or "").upper() != "AFASTADO" \
+            or aberto(s, colaborador_id) is not None:
+        return None
+    destino = destino_da_volta(s, colaborador_id)
+    svc_pessoas.mover_etapa(
+        s, c.id, destino, usuario, automatico=True,
+        motivo=(f"voltou ao trabalho em {volta:%d/%m/%Y} ({motivo}) — o "
+                "afastamento não estava registrado na ficha"))
+    # A data da volta fica na trilha da ficha, como a de quem tinha registro.
+    registrar_evento(s, "colaborador", c.id, "AFASTAMENTO_ENCERRADO",
+                     {"tipo": "sem registro", "retorno": volta.isoformat()},
+                     usuario.id if usuario else None)
+    s.execute(text("""
+        UPDATE dp_solicitacoes SET dados = dados - 'retorno_travado'
+         WHERE colaborador_id = :c AND tipo = 'RETORNO_AFASTAMENTO'
+           AND dados ->> 'retorno_travado' IS NOT NULL"""), {"c": c.id})
+    s.flush()
+    logger.info("ERP: %s voltou ao trabalho em %s (afastamento sem registro)",
+                c.nome, volta)
+    return destino
+
+
 def retornar(s: Session, colaborador_id: int, dados: dict[str, Any],
              usuario: Optional[Usuario]) -> dict[str, Any]:
     """Encerra o afastamento, guarda a estabilidade e devolve a pessoa à ativa.
@@ -583,19 +685,11 @@ def retornar(s: Session, colaborador_id: int, dados: dict[str, Any],
     # etapa com `automatico=True`, de propósito: a conferência do retorno é
     # outra, e exigir o registro da CTPS de quem JÁ trabalhava seria cobrar
     # duas vezes o mesmo papel).
-    tem_pedido = s.execute(text("""
-        SELECT 1 FROM dp_pedidos
-         WHERE colaborador_id = :c
-           AND situacao IN ('RASCUNHO', 'ENVIADO', 'COBRADO', 'RESPONDIDO',
-                            'DIVERGENTE')
-         LIMIT 1"""), {"c": c.id}).first()
-    destino = "NA_CONTABILIDADE" if tem_pedido else "CONCLUIDO"
+    destino = destino_da_volta(s, c.id)
     svc_pessoas.mover_etapa(
         s, c.id, destino, usuario, automatico=True,
         motivo=(f"voltou do afastamento ({t.get('nome', af['tipo'])}) em "
-                f"{volta:%d/%m/%Y}, {situacao['dias']} dias afastada"
-                + (" — segue em Contabilidade, há pedido à contabilidade em "
-                   "aberto" if tem_pedido else "")))
+                f"{volta:%d/%m/%Y}, {situacao['dias']} dias afastada"))
     # A volta aconteceu (por qualquer porta): o alerta de "voltou, mas o ponto
     # está travado" dos pedidos de retorno desta pessoa deixa de ser verdade.
     s.execute(text("""

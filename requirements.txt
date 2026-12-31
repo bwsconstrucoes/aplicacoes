@@ -12,7 +12,10 @@ pdfplumber==0.11.4
 gspread==6.1.4
 pypdf==5.1.0
 openai
-signxml
+# Fixada em 20/12/2026: a 5.5 recusa assinar em SHA1 ("SHA1-based algorithms are
+# not supported for signing"), que é o que o padrão da NFS-e exige. Sem versão,
+# cada publicação instalava a mais nova e a emissão de nota parava. Ver CONTEXTO.md §9.
+signxml==5.3.1
 cryptography
 lxml
 fpdf2

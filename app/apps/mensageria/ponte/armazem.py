@@ -136,10 +136,100 @@ def apagar_numero(conn: Connection, numero_id: int) -> None:
 # ---------------------------------------------------------------------------
 # Mensagens
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# O PRAZO DAS MENSAGENS GUARDADAS (22/12/2026)
+#
+# O dono, com quase 5.000 guardadas: *"devia ter um botão para limpar, não? Ou
+# tem um prazo (…) ou elas ficam eternamente aqui?"* Ficavam. Decisão dele:
+# *"90 dias é um bom prazo, e coloco um botão também para zerar."*
+#
+# ⚠️ A ARMADILHA, e é por ela que o prazo não é só um DELETE: a mensagem guardada
+# é também a MEMÓRIA de "já vi esta" — `guardar_mensagem` devolve se era nova,
+# e só a nova vai ao carteiro (robôs, Baixa, Apps Script) e ao repasse. O
+# WhatsApp reenvia mensagens ao reconectar. Apagada a memória, a reenviada
+# pareceria nova e um comando antigo ("agendar 123") iria ao robô de novo.
+# Por isso há um CORTE: mensagem mais velha que o prazo, ou que o "zerar" do
+# número, não é guardada nem levada a lugar nenhum.
+# ---------------------------------------------------------------------------
+RETENCAO_DIAS = 90
+_zerado_em: dict[int, Optional[dt.datetime]] = {}
+_ultima_faxina = 0.0
+
+
+def _aware(momento) -> dt.datetime:
+    if not isinstance(momento, dt.datetime):
+        return dt.datetime.now(dt.timezone.utc)
+    return momento if momento.tzinfo else momento.replace(tzinfo=dt.timezone.utc)
+
+
+def _chave_zerado(numero_id: int) -> str:
+    return f"ponte.zerado_em.{int(numero_id)}"
+
+
+def zerado_em(conn: Connection, numero_id: int) -> Optional[dt.datetime]:
+    if numero_id not in _zerado_em:
+        from .. import core
+        bruto = core.ler_parametro(conn, _chave_zerado(numero_id), "")
+        try:
+            _zerado_em[numero_id] = _aware(dt.datetime.fromisoformat(bruto)) if bruto else None
+        except ValueError:
+            _zerado_em[numero_id] = None
+    return _zerado_em[numero_id]
+
+
+def corte(conn: Connection, numero_id: int, agora: Optional[dt.datetime] = None) -> dt.datetime:
+    """Mensagem com hora ANTES disto é velha: não se guarda nem se leva."""
+    agora = _aware(agora or dt.datetime.now(dt.timezone.utc))
+    limite = agora - dt.timedelta(days=RETENCAO_DIAS)
+    z = zerado_em(conn, numero_id)
+    return max(limite, z) if z else limite
+
+
+def faxina(conn: Connection) -> int:
+    """Apaga as mensagens com mais de 90 dias, de todos os números."""
+    return db.executar(conn, "DELETE FROM mensageria.ponte_mensagens WHERE momento < now() - make_interval(days => :d)",
+                       d=RETENCAO_DIAS)
+
+
+def _faxina_se_preciso(conn: Connection) -> None:
+    """Uma faxina por dia, feita pela primeira mensagem que passar (o serviço
+    não tem relógio)."""
+    global _ultima_faxina
+    import time as _t
+    if _t.time() - _ultima_faxina < 24 * 3600:
+        return
+    _ultima_faxina = _t.time()
+    try:
+        n = faxina(conn)
+        if n:
+            import logging as _l
+            _l.getLogger("mensageria.ponte").info("Ponte: faxina apagou %d mensagem(ns) com mais de %d dias",
+                                                  n, RETENCAO_DIAS)
+    except Exception:  # noqa: BLE001 — faxina que falha não pode derrubar a mensagem que chegou
+        import logging as _l
+        _l.getLogger("mensageria.ponte").warning("Ponte: a faxina das mensagens falhou", exc_info=True)
+
+
+def zerar_mensagens(conn: Connection, numero_id: int, quem: str = "") -> int:
+    """O botão "apagar as mensagens guardadas" de um número. Marca a hora do
+    zerar — o que chegar depois com hora anterior a ela é reenvio, e é ignorado."""
+    from .. import core
+    agora = dt.datetime.now(dt.timezone.utc)
+    n = db.executar(conn, "DELETE FROM mensageria.ponte_mensagens WHERE numero_id = :n", n=int(numero_id))
+    core.gravar_parametro(conn, _chave_zerado(numero_id), agora.isoformat(), quem or "")
+    _zerado_em[int(numero_id)] = agora
+    return n
+
+
 def guardar_mensagem(conn: Connection, numero_id: int, m: dict) -> bool:
     """Guarda uma mensagem (recebida ou enviada). A mesma mensagem duas vezes
-    (o WhatsApp reenvia ao reconectar) é ignorada. Devolve se era nova."""
-    momento = m.get("momento") or dt.datetime.now(dt.timezone.utc)
+    (o WhatsApp reenvia ao reconectar) é ignorada. Devolve se era nova.
+    Mensagem mais velha que o corte (prazo ou "zerar") também volta como NÃO
+    nova — ver o comentário do prazo, acima."""
+    momento = _aware(m.get("momento") or dt.datetime.now(dt.timezone.utc))
+    if momento < corte(conn, numero_id):
+        return False
+    _faxina_se_preciso(conn)
     tipo = m.get("tipo") if m.get("tipo") in TIPOS_MSG else "outro"
     novas = db.executar(conn, """
         INSERT INTO mensageria.ponte_mensagens
@@ -198,3 +288,66 @@ def mensagens(conn: Connection, numero_id: int, conversa: str = "", busca: str =
           FROM mensageria.ponte_mensagens
          WHERE {" AND ".join(filtros)}
          ORDER BY momento DESC, id DESC LIMIT :lim""", **params)
+
+
+# ---------------------------------------------------------------------------
+# Carteiros (migração 152): grupo → endereço do Apps Script
+# ---------------------------------------------------------------------------
+_CAMPOS_CARTEIRO = """id, numero_id, grupo, grupo_nome, url, token, citar, ativo, criado_em, criado_por,
+                      ultimo_envio_em, ultimo_resultado"""
+
+
+def _url_https(url) -> str:
+    url = str(url or "").strip()
+    if url in ("interno://baixabradesco", "interno://robobradesco"):   # carteiro.DESTINOS_INTERNOS
+        return url
+    if url.startswith("dropbox:"):                                       # robo_pasta.PREFIXO
+        from .robo_pasta import destino
+        return destino(url)
+    if not re.match(r"^https://[^\s/]+\.[^\s]+$", url):
+        raise ValueError("o endereço precisa começar com https://")
+    return url[:500]
+
+
+def carteiros(conn: Connection, numero_id: int | None = None) -> list[dict]:
+    filtro = "WHERE numero_id = :n" if numero_id is not None else ""
+    return db.todos(conn, f"SELECT {_CAMPOS_CARTEIRO} FROM mensageria.ponte_carteiros {filtro} ORDER BY id",
+                    n=numero_id)
+
+
+def criar_carteiro(conn: Connection, numero_id: int, grupo: str, grupo_nome: str, url: str,
+                   quem: str = "") -> dict:
+    grupo = str(grupo or "").strip()
+    if not grupo.endswith("-group"):
+        raise ValueError("escolha um grupo")
+    if db.um(conn, "SELECT 1 AS x FROM mensageria.ponte_carteiros WHERE numero_id = :n AND grupo = :g",
+             n=numero_id, g=grupo):
+        raise ValueError("este grupo já tem carteiro neste número")
+    return db.um(conn, f"""
+        INSERT INTO mensageria.ponte_carteiros (numero_id, grupo, grupo_nome, url, token, criado_por)
+        VALUES (:n, :g, :gn, :u, :t, :q) RETURNING {_CAMPOS_CARTEIRO}""",
+        n=numero_id, g=grupo[:80], gn=str(grupo_nome or "")[:200], u=_url_https(url),
+        t=secrets.token_urlsafe(24), q=str(quem or "")[:120])
+
+
+def alterar_carteiro(conn: Connection, carteiro_id: int, **campos) -> None:
+    sets, params = [], {"id": carteiro_id}
+    if campos.get("url") is not None:
+        sets.append("url = :u"); params["u"] = _url_https(campos["url"])
+    for chave in ("citar", "ativo"):
+        if campos.get(chave) is not None:
+            sets.append(f"{chave} = :{chave}"); params[chave] = bool(campos[chave])
+    if campos.get("novo_token"):
+        sets.append("token = :t"); params["t"] = secrets.token_urlsafe(24)
+    if sets:
+        db.executar(conn, f"UPDATE mensageria.ponte_carteiros SET {', '.join(sets)} WHERE id = :id", **params)
+
+
+def apagar_carteiro(conn: Connection, carteiro_id: int) -> None:
+    db.executar(conn, "DELETE FROM mensageria.ponte_carteiros WHERE id = :id", id=carteiro_id)
+
+
+def anotar_carteiro(conn: Connection, carteiro_id: int, resultado: str) -> None:
+    db.executar(conn, """UPDATE mensageria.ponte_carteiros
+                            SET ultimo_envio_em = now(), ultimo_resultado = :r WHERE id = :id""",
+                r=str(resultado or "")[:300], id=carteiro_id)

@@ -536,14 +536,20 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
 def _faltas_ainda_nao_foram(s: Session, p: dict[str, Any]) -> bool:
     if p.get("template") != "DESLIGAMENTO":
         return False
-    return bool(s.execute(text("""
-        SELECT 1 FROM dp_pedidos p
-         WHERE p.id = :i AND p.dados ->> 'duas_etapas' = '1'
-           AND NOT EXISTS (SELECT 1 FROM dp_pedidos f
-                            WHERE f.solicitacao_id = p.solicitacao_id
-                              AND f.template = 'DESLIGAMENTO_FALTAS'
-                              AND f.situacao NOT IN ('RASCUNHO', 'CANCELADO'))"""),
-        {"i": p["id"]}).first())
+    # ⚑ 30/12/2026 — a regra das duas etapas vale também para o pedido antigo
+    # sem a marca (`desligamento_processo.em_duas_etapas`).
+    from app.apps.erp.core import desligamento_processo as proc
+    l = s.execute(text("""
+        SELECT p.id, p.situacao, p.dados, sol.dados AS ds,
+               EXISTS (SELECT 1 FROM dp_pedidos f
+                        WHERE f.solicitacao_id = p.solicitacao_id
+                          AND f.template = 'DESLIGAMENTO_FALTAS'
+                          AND f.situacao NOT IN ('RASCUNHO', 'CANCELADO')) AS foram
+          FROM dp_pedidos p LEFT JOIN dp_solicitacoes sol ON sol.id = p.solicitacao_id
+         WHERE p.id = :i"""), {"i": p["id"]}).mappings().first()
+    if not l or l["foram"]:
+        return False
+    return proc.em_duas_etapas(s, dict(l), l["ds"])
 
 
 def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
@@ -566,6 +572,12 @@ def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
         return False
 
 
+def _hora_de_cobrar(s: Session, p: dict[str, Any], dia: date) -> bool:
+    """A rescisão pela régua dela; o resto, pelo prazo vencido."""
+    r = svc_ct.rescisao_a_cobrar(s, p, dia)
+    return bool(p.get("atrasado")) if r is None else r
+
+
 def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                    *, hoje: Optional[date] = None) -> dict[str, Any]:
     """Varre os pedidos vencidos e cobra (ou sugere a cobrança).
@@ -573,6 +585,21 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
     NÃO COBRA NO FIM DE SEMANA quando o parâmetro manda — cobrar no sábado é
     ruído para quem só lê na segunda, e queima a cobrança da segunda.
     """
+    # ⚑ 17/12/2026 — antes de cobrar, o que ficou "diferente do cadastro" é
+    # conferido de novo: a ficha pode ter sido corrigida, e a régua mudou
+    # (abreviação de cargo não é divergência). Erro nosso, conserto nosso —
+    # vale com a cobrança desligada.
+    try:
+        svc_ct.reconferir_divergentes(s)
+    except Exception:                                    # noqa: BLE001
+        logger.warning("Agente: não consegui reconferir os divergentes", exc_info=True)
+    # ⚑ 30/12/2026 — o desligamento marcado como "respondido" antes da leitura
+    # inteira é lido de novo, uma vez (o aviso tomado por rescisão).
+    try:
+        from app.apps.erp.core import conferencia_retorno
+        conferencia_retorno.reconferir_retornos_de_rescisao(s)
+    except Exception:                                    # noqa: BLE001
+        logger.warning("Agente: não consegui reconferir os retornos da rescisão", exc_info=True)
     m = modo(s, "cobranca")
     if m == "DESLIGADA":
         return {"modo": m, "olhou": 0, "cobrou": 0, "sugeriu": 0}
@@ -583,6 +610,17 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
                 "pulou": "fim de semana"}
 
     vencidos = svc_ct.listar(s, atrasados=True)
+    # ⚑ 17/12/2026 — A RESCISÃO TEM RÉGUA PRÓPRIA: a data do último dia
+    # trabalhado, não o prazo gravado (ver `contabilidade.rescisao_a_cobrar`).
+    # Sai a que venceu antes da hora; entra a que chegou ao último dia hoje
+    # (o prazo dela é hoje, então ainda não aparece como "atrasada").
+    for p in svc_ct.listar(s, situacao="ABERTOS"):
+        if p["template"] in svc_ct.TEMPLATES_DA_RESCISAO:
+            svc_ct.alinhar_prazo_da_rescisao(s, int(p["id"]), dia)
+    ja = {p["id"] for p in vencidos}
+    vencidos += [p for p in svc_ct.listar(s, situacao="ABERTOS")
+                 if p["template"] in svc_ct.TEMPLATES_DA_RESCISAO
+                 and p["id"] not in ja]
     cobrou = sugeriu = 0
     # ⚑ 01/12/2026 — NÃO COBRA O QUE JÁ VOLTOU POR FORA: rescisão cujo processo
     # já mandou a documentação para a obra (pelo sistema ou marcado à mão) é
@@ -599,6 +637,9 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
     # e-mail. Enquanto o DP não manda as faltas, a vez é nossa — quem é
     # avisado é o DP (o alerta na fila), não a contabilidade.
     vencidos = [p for p in vencidos if not _faltas_ainda_nao_foram(s, p)]
+    # A régua da rescisão (17/12) por último: os filtros de cima valem para
+    # ela também — a que já foi para a obra é dada como devolvida já.
+    vencidos = [p for p in vencidos if _hora_de_cobrar(s, p, dia)]
     for p in vencidos:
         regra = svc_ct.TEMPLATES.get(p["template"], {})
         texto = (f"o pedido {p['numero']} ({p['template_nome']}) de "

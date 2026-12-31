@@ -468,8 +468,10 @@ def test_a_frase_do_vigia_na_tela_nao_promete_o_que_o_codigo_nao_faz():
             "código não olha")
 
 
-def test_quem_volta_com_pedido_aberto_vai_para_SOLICITACOES(sessao_real, pessoa):
-    """⚑ A volta não é sempre "Concluído".
+def test_quem_volta_com_pedido_aberto_vai_para_CONCLUIDO(sessao_real, pessoa):
+    """⚑ 17/12/2026 — a volta é SEMPRE "Concluído" (decisão dele, que troca a
+    de 12/12): o cartão diz se a pessoa trabalha; quem espera a contabilidade
+    é a SDP. Abaixo, o motivo antigo, que deixou de valer:
 
     O retorno move a etapa com `automatico=True` (a conferência do retorno é
     outra, e exigir o registro da CTPS de quem JÁ trabalhava seria cobrar duas
@@ -492,8 +494,8 @@ def test_quem_volta_com_pedido_aberto_vai_para_SOLICITACOES(sessao_real, pessoa)
     r = svc.retornar(sessao_real, pessoa.id,
                      {"data_retorno": HOJE.isoformat()}, None)
 
-    assert r["etapa"] == "NA_CONTABILIDADE"
-    assert sessao_real.get(Colaborador, pessoa.id).etapa == "NA_CONTABILIDADE"
+    assert r["etapa"] == "CONCLUIDO"
+    assert sessao_real.get(Colaborador, pessoa.id).etapa == "CONCLUIDO"
     # … e a situação volta para ATIVO de todo jeito: ela está trabalhando.
     assert sessao_real.get(Colaborador, pessoa.id).situacao == "ATIVO"
 

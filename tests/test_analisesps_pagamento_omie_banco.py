@@ -314,12 +314,16 @@ def test_AGENDAR_SP_NAO_VALIDADA_e_recusado_com_a_lista_para_a_janela(app, monke
     from tests.test_analisesps_banco import semear, sp
     from app.apps.analisesps import tarefas
     monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: {"ok": True})
+    # Código de barras válido: desde 22/12/2026 boleto inválido também trava, e
+    # este teste é sobre a validação.
+    from tests.test_analisesps_pagamento_omie import _boleto_valido
+    _b, cb = _boleto_valido()
     semear([sp("1000000401", forma_pagamento="Boleto", status_pgt="Pagar", valor="10,00",
-               vencimento="10/10/2026", validacao="", centro_custo="CREPEEXU"),
+               vencimento="10/10/2026", validacao="", centro_custo="CREPEEXU", codigo_barras=cb),
             sp("1000000402", forma_pagamento="Boleto", status_pgt="Pagar", valor="10,00",
-               vencimento="10/10/2026", validacao="Não", centro_custo="CREPEEXU"),
+               vencimento="10/10/2026", validacao="Não", centro_custo="CREPEEXU", codigo_barras=cb),
             sp("1000000403", forma_pagamento="Boleto", status_pgt="Pagar", valor="10,00",
-               vencimento="10/10/2026", validacao="Sim", centro_custo="CREPEEXU")])
+               vencimento="10/10/2026", validacao="Sim", centro_custo="CREPEEXU", codigo_barras=cb)])
     ids = ["1000000401", "1000000402", "1000000403"]
     with app.test_client() as cliente:
         cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_OPERADOR})
@@ -382,3 +386,39 @@ def test_BAIXAR_ANEXOS_a_lista_leva_os_links_de_baixar_de_cada_SP(app, monkeypat
     assert json.loads(_html.unescape(achado.group(1))) == [
         "https://www.dropbox.com/s/abc/nota.pdf?dl=1",
         "https://drive.google.com/uc?export=download&id=XYZ123"]
+
+
+def test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO(app, monkeypatch):
+    """22/12/2026: *"preciso colocar uma tag, da mesma forma que temos a tag
+    Atualizar Pix (…) boleto inválido"*. Código com o dígito verificador errado e
+    SEM a palavra INVALIDO — o que o filtro antigo deixava passar."""
+    from tests.test_analisesps_banco import semear, sp
+    from tests.test_analisesps_pagamento_omie import _boleto_valido
+    from app.apps.analisesps import tarefas
+    monkeypatch.setattr(tarefas, "disparar", lambda *a, **k: {"ok": True})
+    _barras, linha = _boleto_valido()
+    errado = linha[:-1] + str((int(linha[-1]) + 1) % 10)
+    semear([sp("1000000301", forma_pagamento="Boleto", codigo_barras=errado,
+               status_pgt="Pagar", valor="10,00", vencimento="10/10/2026", validacao="Sim",
+               centro_custo="CREPEEXU"),
+            sp("1000000302", forma_pagamento="Boleto", codigo_barras=linha,
+               status_pgt="Pagar", valor="10,00", vencimento="10/10/2026", validacao="Sim",
+               centro_custo="CREPEEXU")])
+    with app.test_client() as cliente:
+        cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_OPERADOR})
+        # 22/12/2026: *"um boleto inválido tem que travar o agendado."*
+        r = cliente.post("/analisesps/api/alterar", json={
+            "ids": ["1000000301", "1000000302"], "coluna": "agendado", "valor": "Agendar"})
+        assert r.status_code == 409 and "boleto inválido" in r.get_json()["erro"]
+        assert [p["id"] for p in r.get_json()["presas"]] == ["1000000301"]
+        assert r.get_json()["liberadas"] == ["1000000302"]
+        assert cliente.post("/analisesps/api/alterar", json={
+            "ids": ["1000000302"], "coluna": "agendado", "valor": "Agendar"}).get_json()["ok"]
+        lista = cliente.get("/analisesps/solicitacoes?f=1&busca=10000003",
+                            follow_redirects=True).get_data(as_text=True)
+        ficha_errada = cliente.get("/analisesps/sp/1000000301").get_data(as_text=True)
+        ficha_certa = cliente.get("/analisesps/sp/1000000302").get_data(as_text=True)
+    assert lista.count("title=\"Boleto inválido: o dígito verificador") == 1, "só a errada"
+    assert "dígito verificador não confere" in ficha_errada
+    assert "Bloqueado: boleto inválido." in ficha_errada
+    assert "Boleto inválido:" not in ficha_certa

@@ -98,7 +98,7 @@ def _pedidos_a_contabilidade(s: Session, sol_ids: list[int],
         return {}
     linhas = s.execute(text("""
         SELECT p.id, p.numero, p.solicitacao_id, p.situacao, p.prazo,
-               p.cobrancas, p.escalado_em,
+               p.cobrancas, p.escalado_em, p.divergencias,
                COALESCE(substring(p.assunto from '\\[((SDP|CT)-[0-9]{4,6}(/[0-9]{1,2})?)\\]'),
                         p.numero) AS marca,
                (SELECT e.situacao FROM envios_email e
@@ -111,6 +111,28 @@ def _pedidos_a_contabilidade(s: Session, sol_ids: list[int],
     return {int(l["id"]): dict(l) for l in linhas}
 
 
+ROTULO_DO_CAMPO = {"nome": "nome", "cpf": "CPF", "admissao": "admissão",
+                   "data_saida": "data de saída", "cargo": "cargo",
+                   "salario": "salário"}
+
+
+def _br(v: Any) -> str:
+    t = str(v or "")
+    return " ou ".join(f"{x[8:10]}/{x[5:7]}/{x[0:4]}"
+                       if len(x) == 10 and x[4] == "-" and x[7] == "-" else x
+                       for x in t.split(" ou "))
+
+
+def o_que_divergiu(divergencias: Any) -> str:
+    """'data de saída — no cadastro 06/01/2027, no documento 25/12/2026'."""
+    partes = []
+    for d in divergencias or []:
+        partes.append(f"{ROTULO_DO_CAMPO.get(d.get('campo'), d.get('campo'))} — "
+                      f"no cadastro {_br(d.get('no_erp'))}, "
+                      f"no documento {_br(d.get('no_documento'))}")
+    return "; ".join(partes)
+
+
 def _do_pedido(p: dict[str, Any], hoje: date) -> list[dict]:
     """O que um e-mail à contabilidade em aberto pede de nós."""
     marca = p["marca"] or p["numero"]
@@ -119,8 +141,14 @@ def _do_pedido(p: dict[str, Any], hoje: date) -> list[dict]:
         sai.append(_alerta(CRITICO, f"e-mail {marca} não saiu", True,
                            "abra o pedido e reenvie — a contabilidade não recebeu"))
     if p["situacao"] == "DIVERGENTE":
-        sai.append(_alerta(CRITICO, f"{marca} voltou diferente do cadastro", True,
-                           "resolva a divergência no pedido"))
+        # ⚑ 17/12/2026 — DIZER O QUÊ. Ele: *"SDP número tal voltou diferente
+        # do cadastro. Aí não dá para entender."* O de/para já estava guardado
+        # no pedido; só não aparecia.
+        sai.append(_alerta(CRITICO, f"{marca} voltou diferente do cadastro"
+                           + (": " + o_que_divergiu(p.get("divergencias"))
+                              if p.get("divergencias") else ""), True,
+                           "abra o e-mail na SDP: corrija o cadastro e anexe de "
+                           "novo, ou aceite a diferença com o motivo"))
     elif p["situacao"] == "RESPONDIDO":
         sai.append(_alerta(ATENCAO, f"contabilidade respondeu ({marca}) — conferir",
                            True, "abra, confira o documento e conclua"))
@@ -218,6 +246,42 @@ def _prazo_da_rescisao(sol: dict[str, Any], est: dict[str, Any],
     return []
 
 
+# ---------------------------------------------------------------------------
+# ⚑ AS COLUNAS DO QUADRO (24/12/2026) — com quem está a bola. É a "fase" do
+# Pipefy, mas LIDA, não arrastada: o pedido muda de coluna sozinho quando o
+# sistema enxerga o que aconteceu (o e-mail saiu, a contabilidade devolveu, a
+# obra assinou). Ver `pessoal_solicitacoes.ASSUNTOS` para as abas.
+# ---------------------------------------------------------------------------
+COLUNAS_DO_QUADRO = (
+    ("A_ATENDER", "A atender", "chegou e ninguém mexeu"),
+    ("DP", "Com o DP", "o próximo passo é do DP"),
+    ("OBRA", "Esperando a obra", "assinatura ou documento com a obra"),
+    ("CONTABILIDADE", "Esperando a contabilidade", "e-mail enviado, esperando a volta"),
+    ("CONCLUIDA", "Concluídas", "fechadas nos últimos 15 dias"),
+)
+
+
+def coluna_do_quadro(situacao: str, est: Optional[dict[str, Any]]) -> str:
+    """Em que coluna o pedido cai, pelo próximo passo que falta."""
+    if situacao in ("ABERTA", "EM_ANALISE"):
+        return "A_ATENDER"
+    if situacao != "EM_ANDAMENTO":
+        return "CONCLUIDA"
+    if not est or est.get("pode_encerrar"):
+        return "DP"
+    proximo = next((p for p in est.get("passos") or []
+                    if p.get("estado") not in _FEITO and not p.get("opcional")), None)
+    if proximo is None or proximo.get("estado") != "AGUARDANDO":
+        return "DP"
+    quem = str(proximo.get("quem") or "").lower()
+    pedido = proximo.get("pedido") or {}
+    if "contabilidade" in quem or pedido.get("situacao") in ("ENVIADO", "COBRADO"):
+        return "CONTABILIDADE"
+    if "obra" in quem:
+        return "OBRA"
+    return "DP"
+
+
 def da_fila(s: Session, fila: list[dict[str, Any]],
             linhas: dict[int, dict[str, Any]]) -> None:
     """Acrescenta a cada pedido da fila: `andamento` e `alertas` e `gravidade`.
@@ -281,6 +345,8 @@ def da_fila(s: Session, fila: list[dict[str, Any]],
                 alertas.append(_alerta(CRITICO, f"esperando o DP há {dias} dias", True))
             elif dias > PARADA_ATENCAO:
                 alertas.append(_alerta(ATENCAO, f"esperando o DP há {dias} dias", True))
+        x["coluna"] = coluna_do_quadro(
+            x["situacao"], estados[x["id"]][1] if x["id"] in estados else None)
         alertas.sort(key=lambda a: -_PESO[a["nivel"]])
         x["alertas"] = alertas
         x["gravidade"] = max((_PESO[a["nivel"]] for a in alertas

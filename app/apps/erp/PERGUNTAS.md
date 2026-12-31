@@ -189,6 +189,47 @@ pago; um ESTORNADO foi pago e desfeito. São coisas diferentes no dinheiro e no
 imposto, e qualquer resposta sobre "cancelados" tem de dizer qual das duas está
 contando.
 
+#### Lote, comprovantes, calendário e atraso (16/12/2026)
+
+- "O que tem no meu lote hoje, e quanto?" / "O que está no lote da Ana?" — Lote, grupo a grupo.
+- "Quais SPs liberadas ninguém pegou para pagar?" — "Liberadas fora de qualquer lote".
+- "Esta SP está no lote de quem?" / "Tem SP no meu lote que também está no da Ana?" — selo "também:"
+  no Lote e "lote+N" em Solicitações. ⚠️ **muda conforme quem pergunta:** "meu lote" é o de quem
+  olha; a mesma SP pode estar em vários lotes ao mesmo tempo (de propósito, como no Análise).
+- "Quanto vence nesta semana / no dia 20?" — Calendário (total do dia e da semana).
+  ⚠️ **"vence" × "foi pago":** o recorte "pago" usa a data em que SAIU DO BANCO, não o vencimento.
+- "Quanto está vencido, e há quanto tempo?" — Relatórios › Contas a pagar (faixas 1-7 … >90).
+  ⚠️ **"a pagar" aqui inclui o que ainda não foi aprovado** (está em aberto); o calendário separa
+  como "não aprovado".
+- "Com quem a gente mais deve?" / "Quem mais recebeu no mês?" — 30 maiores credores, somados por
+  CNPJ/CPF (o mesmo credor cadastrado duas vezes vira uma linha).
+- "Quais comprovantes ficaram sem baixar?" — Comprovantes e extrato › Para confirmar.
+- "Quanto pagamos de juros por atraso neste mês / nesta obra?" — movimentações `JUROS_ATRASO`
+  (conta 6.1.02), lançadas pela baixa do comprovante desde 16/12/2026. ⚠️ **antes disso** os juros
+  pagos no ERP não foram lançados (a baixa registrava só a parcela); os do OMIE estão no OMIE.
+- "Quanto o banco cobrou de tarifa neste mês?" — as tarifas lançadas pelo extrato são movimentações
+  tipo TARIFA, por obra. ⚠️ Só as que passaram pela tela nova (ou foram lançadas à mão).
+- 🔒 Tudo isso exige a ação "pagar" (o extrato, "conciliar"); o relatório segue o recorte por obra.
+- ~~❌ "quanto pagamos de juros por atraso?"~~ — respondido: a diferença vira juros desde 16/12/2026
+  (ver a pergunta dos juros acima).
+
+#### Solicitações no jeito do Análise (16/12/2026, tarde)
+
+- "Quanto falta pagar?" / "Quanto está atrasado?" — quadros do alto das Solicitações, sobre o filtro
+  INTEIRO (não só a página). ⚠️ **"a pagar"** aqui é Status Pgt Pagar + Pago Parcial (LIBERADAS);
+  o que ainda está em aprovação fica fora, ao contrário do relatório de atraso.
+- "Quantas SPs faltam agendar?" / "Quanto está agendado?" — quadro Agendamento, embaixo.
+- "Quanto sai de cada conta?" — Σ por conta corrente (filtro inteiro) e, para o que está marcado, a
+  quebra embaixo do total na barra do alto. ⚠️ A conta é a que pagou → a do lote → a da obra.
+- "Quanto vai em Pix, quanto em boleto?" — Σ por forma.
+- "Quais SPs estão com cadastro incompleto / boleto inválido / boleto duplicado?" — filtro Situação.
+  ⚠️ "Boleto duplicado" = a mesma linha digitável em outra SP não cancelada.
+- "Qual a linha digitável / o Pix desta SP?" — QR / Código. 🔒 exige "pagar" e ver dados de pagamento.
+- "Me dá a lista completa deste filtro" — Relatório Excel/PDF (todas as SPs, não só as 200 da página).
+- 🔒 **Muda conforme quem pergunta:** tudo segue o escopo de quem olha (obra / autoria), e "no meu
+  lote" é o lote de quem olha.
+
+
 ### Obras, contratos e medições
 
 - Quais obras estão em andamento? ⚠️
@@ -620,6 +661,92 @@ dizer "tem batida"; presença, horas e faltas são regra da fase 3.
 
 ### Conciliação e banco
 
+**Comprovante solto no título e baixa parcial (20/12/2026):**
+
+- Quais títulos foram pagos em parte, e quanto ainda falta de cada um?
+  (título "pago em parte" com parcela em aberto nascida de baixa parcial — a
+  trilha guarda BAIXA_PARCIAL com o pago e o que restou)
+- Quais baixas foram feitas apesar de um aviso (favorecido ou CNPJ diferente
+  do credor)? ⚠️ ainda NÃO: o "conferi os avisos" não fica guardado por aviso;
+  falta registrar quais avisos a pessoa aceitou.
+- Quanto pagamos de juros por atraso este mês, e em quais títulos?
+  ("este mês" = data do pagamento; juros são movimentações JUROS_ATRASO)
+
+**Juros, "Por quê?" e o nome que o banco usa (21/12/2026):**
+
+- Quantas baixas conciliaram com juros, e quanto de juros a conciliação
+  lançou sozinha? (conciliações com método AUTOMATICA_JUROS; os juros são
+  JUROS_ATRASO ligados à mesma linha do banco — ⚠️ juros também nascem pelo
+  comprovante do título; para "quanto pagamos de juros" some os dois)
+- Por que esta SP está baixada e não aparece no banco? (o "Por quê?" da
+  baixa: linha em outra conta, fora da janela, valor com juros, extrato com
+  buraco, baixa em dobro)
+- Quais baixas vieram do OMIE sem os juros que o banco debitou? ⚠️ ainda
+  NÃO como lista: só baixa a baixa, pelo "Por quê?".
+- Que nomes o banco usa para este credor? (aprendido das conciliações À MÃO;
+  as automáticas não ensinam)
+
+**Pendências da sincronia (21/12/2026):**
+
+- O que a sincronia deixou pendente e ninguém resolveu? (`sincronia_pendencias`
+  com `resolvida_em` vazio, por tipo: não entrou / arquivo / aviso)
+- Quais arquivos do Pipefy não vieram, e por quê? (tipo ARQUIVO — o motivo vem
+  no texto: acima de 20 MB, link vencido, recusado)
+- Há quanto tempo esta pendência existe, e quantas rodadas a acusaram?
+  (`primeira_vez`, `vezes`)
+- Quem marcou como resolvido, e quando? (resolvida_como A_MAO, resolvida_por)
+- ⚠️ "resolvida" tem dois sentidos: SOZINHA (a causa sumiu) e A_MAO (alguém
+  olhou e dispensou — a causa pode continuar lá). Perguntando "quantas foram
+  resolvidas", separar as duas.
+- O que o OMIE diz deste movimento que não entrou? (o texto da pendência, depois
+  de "no OMIE:": entrada/saída, categoria, cliente, observação)
+- Quem completou a obra de um lançamento pela lista? (evento
+  CENTRO_DE_CUSTO_DEFINIDO / a tradução, com quem e quando)
+- ⚠️ ainda NÃO: pendência anterior a 21/12/2026 — a lista começa vazia na
+  publicação; o passado só está no resumo de cada rodada.
+
+**Gestão em cima do extrato e Beevale (21/12/2026):**
+
+- Quais contas estão com buraco no extrato este ano? (mês sem nenhuma linha
+  ENTRE dois meses com linhas — panorama › faixa dos meses)
+- Há quanto tempo não chega extrato da conta X? (último lançamento × hoje)
+- Quanto falta conciliar, e há quanto tempo? (⚠️ "falta conciliar" = linhas
+  SEM TÍTULO + EM PARTE; o valor é o que falta explicar, com sinal; idade
+  pela data do BANCO, não da importação)
+- Quais são os maiores lançamentos sem conferência? (top 10 por valor que
+  falta explicar, todas as contas e anos)
+- O que está anotado como pendência? (observação na linha — migração 156)
+- Qual é o saldo da conta X e quanto dele está conciliado? (⚠️ depende do
+  saldo inicial: sem ele, o "saldo" é só a soma do extrato)
+- Quem conciliou mais este ano? (⚠️ conta LINHAS ligadas por pessoa; o
+  automático aparece como "o sistema")
+- Quanto pagamos de taxa à Beevale? (TARIFA com descrição "Taxa da Beevale")
+- ⚠️ ainda NÃO: "quanto entrou/saiu por categoria no extrato" — a linha do
+  banco não tem categoria própria; vem do título ou da movimentação ligada.
+
+**Complemento pelo Pipefy (21/12/2026):**
+
+- O que o Pipefy completou neste título, e quando? (trilha do título:
+  COMPLETADO_PELO_PIPEFY; tabela `pipefy_complemento`)
+- Quantos títulos ainda não foram lidos no Pipefy? (ref_pipefy preenchido e
+  sem linha em `pipefy_complemento`)
+- Quais baixas continuam sem comprovante mesmo depois do Pipefy? (pagamento
+  sem comprovante e título já lido 10 vezes)
+- Quanto de juros veio do Pipefy? ⚠️ "juros" aqui = JUROS_ATRASO lançados
+  pelo complemento (evento com "juros"); some com os da conciliação e do
+  comprovante para o total.
+
+**Devoluções e o extrato de cada arquivo (20/12/2026):**
+
+- Quais devoluções de Pix entraram e ainda não foram ligadas a pagamento
+  nenhum? (linhas de entrada "Sem título" classificadas como devolução)
+- Esta devolução é de qual pagamento? (mesmo CPF/CNPJ no histórico da saída e
+  da volta, mesmo valor, até 120 dias antes — é SUGESTÃO, não certeza)
+- Quanto voltou de pagamentos este ano, e de quais títulos? (conta 9.1.04 —
+  fora da DRE)
+- Do extrato de dezembro, quantas linhas ainda falta olhar? ⚠️ "do extrato
+  de dezembro" = linhas DAQUELE arquivo, não da conta inteira.
+
 - Quantos títulos ainda não estão conciliados? Quanto somam?
 - Quais lançamentos do extrato não têm título correspondente?
 - Qual o saldo de cada conta bancária?
@@ -641,6 +768,34 @@ conferência do próprio sistema:**
   📌 Desde 11/09/2026 "pago" é a soma dos pagamentos de verdade, rateada pela
   obra; antes o relatório olhava a situação do título e mostrava título pago
   pela metade como inteiramente em aberto.
+
+**Perguntas que o banco × ERP de 18/12/2026 tornou possíveis** (tela
+Conciliação › "Banco × ERP, lado a lado"):
+
+- O saldo da conta X no ERP bate com o do banco? Quanto é a diferença?
+  ⚠️ **Depende do SALDO INICIAL** — a comparação parte do saldo "no fim de um
+  dia" definido na tela (ou, sem ele, do que a sincronia com o OMIE gravou).
+  Sem saldo inicial, os dois partem de zero e só a DIFERENÇA vale.
+- Em que mês (ou dia) o banco e o ERP começaram a divergir?
+- O que o ERP baixou e o banco não mostrou? (só dentro do período que os
+  extratos cobrem — fora dele, quem falta é o extrato)
+- O que passou pelo banco e não tem nada no ERP?
+- Faltou importar extrato de algum período? (o "buraco de extrato")
+- O saldo que o banco declarou no arquivo bate com o que o extrato soma?
+  (não batendo, faltou linha na importação)
+- Quais linhas do extrato estão explicadas só EM PARTE, e quanto falta?
+- Esse Pix pagou quais títulos? Quanto foi de juros em cada um?
+  📌 Juros de pagamento agrupado são rateados pelo valor de cada título e
+  lançados como JUROS_ATRASO ligados à linha do extrato.
+- Quanto entrou "não contabilizado" e ainda não saiu?
+  📌 É o saldo da conta 9.1.02 "Entradas e saídas não contabilizadas" (até
+  20/12/2026 o tipo se chamava "Recebimento indevido"). Fica fora da DRE e não
+  tem obra.
+- A DRE inclui tarifa, rendimento e juros? Sim, desde 20/12/2026 (antes só
+  somava título e esses ficavam de fora).
+- ❌ **Ainda não responde:** "quanto pagamos de juros por atraso, por credor"
+  só soma direito o que entrou pelo ERP; o que veio do OMIE não traz juros
+  separados.
 
 ### Quem vê o quê (perguntas que o recorte por obra tornou possíveis)
 
@@ -2389,6 +2544,14 @@ do mensageria."* A resposta mora em **ERP › Mensagens › Cadastro do Telegram
   não bate com nenhuma obra do ERP não gera cópia, e o sistema ainda NÃO lista
   quais SPs ficaram sem cópia por isso. Falta: anotar a SP sem obra reconhecida.
 
+### Ponte do WhatsApp: mensagens guardadas e grupos ligados (22/12/2026)
+- Quantas mensagens estão guardadas do número X? Desde quando? (Números do WhatsApp; guarda 90 dias)
+- O que fulano escreveu no grupo Y na semana passada? (Ver o número › conversa; só os últimos 90
+  dias, e nada de antes de um "zerar")
+- A que destino está ligado o grupo Y (Baixa, Robô Bradesco, robô por pasta, endereço)? Qual foi o
+  último envio e o resultado? (Números do WhatsApp › grupos)
+- ⚠️ NÃO dá para responder: o que foi conversado há mais de 90 dias, ou antes do último "zerar".
+
 ### Contracheque do 13º pelos robôs (01/12/2026), o que NÃO dá para responder
 - "Quem já pegou o contracheque do 13º?" — os robôs não registram as
   entregas de contracheque em lugar nenhum (nem as do mês). Falta: anotar a
@@ -2688,6 +2851,30 @@ simples retorno?"*
   voltado com treinamento vencido, e ninguém olhava.
 - **"Quem foi afastado sem o tipo registrado?"** — são os afastamentos que já
   existiam quando o tipo passou a ser pedido (migração 111).
+- **"O fulano voltou e o ponto está liberado, mas a contabilidade já
+  respondeu?"** — são duas perguntas, e desde 17/12/2026 têm respostas
+  separadas: o ponto libera com a volta registrada; a resposta da
+  contabilidade é a SDP de retorno (Em andamento até ela responder). O
+  cartão vai a "Concluído" na volta (decisão de 17/12). ⚠️ "Concluído" nunca
+  quer dizer "a contabilidade já sabe".
+- **"Quem voltou e ainda espera a contabilidade?"** — as SDPs de retorno Em
+  andamento. Concluído o pedido à contabilidade, a SDP vira Atendida.
+- **"Em que dia foi cada passo do desligamento do fulano?"** — cada passo
+  cumprido traz o dia (atendimento, envio à contabilidade, volta da
+  documentação, ida à obra, assinatura, pagamento). ⚠️ Passo cumprido sem
+  registro do dia aparece sem data — diga isso, não invente.
+- **"Quais retornos da contabilidade estão parados como diferentes?"** — os
+  pedidos DIVERGENTE. ⚠️ Abreviação (AUX. ↔ AUXILIAR) não conta mais como
+  diferença; nível (I, II) conta.
+- **"Por que a SDP tal voltou diferente do cadastro?"** — o de/para campo a
+  campo do pedido. ⚠️ Data de saída: o último dia trabalhado também vale.
+- **"Quando a contabilidade vai ser cobrada pela rescisão do fulano?"** — no
+  último dia trabalhado (a 1ª), e de 5 em 5 dias depois, até 3; antes do
+  último dia, nunca. ⚠️ "Último dia" é o último TRABALHADO, não a data de
+  saída do aviso.
+- **"Quem está em Afastado sem afastamento registrado?"** — os que vieram do
+  sistema antigo (e do lote de 10/12): etapa Afastado, sem tipo nem data. A
+  volta deles não confere ASO, porque não há tipo que diga se ele é devido.
 
 ### Perguntas que o sistema AINDA NÃO responde, e o que falta
 
@@ -3953,6 +4140,48 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O aviso que voltou no lugar da rescisão (30/12/2026)
+
+- A contabilidade já mandou a documentação rescisória de fulano? ⚠️ "mandou"
+  = voltou a RESCISÃO; aviso prévio de volta não conta (evento AVISO_DEVOLVIDO).
+- Quais desligamentos têm arquivo da contabilidade esperando o DP conferir?
+  (pedido com `retorno_a_conferir`; o passo diz "abra o e-mail e confira")
+- Quantos retornos a IA leu como aviso, e não como rescisão? (eventos
+  AVISO_DEVOLVIDO no pedido; diário do agente)
+- Já pedimos as faltas e a documentação de fulano? (passo das faltas; pedido
+  antigo, sem marca, também entra na regra das duas etapas)
+
+## O quadro das solicitações (24/12/2026)
+
+- Quantos pedidos de desligamento estão parados esperando a contabilidade?
+  (aba Desligamento, coluna "Esperando a contabilidade")
+- O que está com a obra agora — assinatura de aviso, termo, documento?
+- Quantos pedidos de admissão ninguém atendeu ainda? ⚠️ "atendeu" = saiu de
+  ABERTA/EM_ANALISE; o que está em andamento já foi atendido.
+- Em qual assunto o DP tem mais coisa acumulada? (o número de cada aba)
+- O que fechou nos últimos 15 dias? ⚠️ o Quadro só mostra 15 dias de
+  concluídas; para mais, a Lista com "Atendidas".
+- Pergunta que o sistema **ainda não responde**: "quanto tempo o pedido ficou
+  em cada coluna". A coluna é calculada na hora, não gravada — falta guardar o
+  dia em que cada passo virou AGUARDANDO.
+
+## O abandono de emprego (17/12/2026)
+
+- "Quem está em processo de abandono?" — SDPs de desligamento com forma
+  `ABANDONO` ainda abertas ou em andamento.
+- "Já mandamos o segundo telegrama de Fulano?" — passo "2ª convocação pelos
+  Correios": data, meio, rastreio e resultado ficam no passo.
+- "Qual o código de rastreio do telegrama de Fulano?" — o `rastreio` da
+  convocação. ⚠ Pode ser o número ou o e-mail usado, na digital.
+- "Há quantos dias Fulano não aparece?" — hoje menos o "último dia em que
+  trabalhou" do pedido. ⚠ "não aparece" é o que a OBRA informou, não o ponto.
+- "Por que não consigo atender o abandono de Fulano?" — faltam as duas
+  convocações pelos Correios (a digital pode ser dispensada com motivo).
+- "Fulano respondeu à convocação?" — o resultado "A pessoa respondeu".
+- Ainda NÃO responde: "o AR do telegrama já voltou?" (o sistema só sabe se o DP
+  registrou); "qual convocação está com o prazo vencido?" (o prazo fica
+  guardado, mas ninguém cruza ainda).
+
 ## O desligamento em duas etapas (10/12/2026)
 
 - "A contabilidade já sabe do aviso de Fulano?" — o 1º e-mail (registro do
@@ -4055,6 +4284,12 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   Nem se uma mensagem enviada foi LIDA (a ponte não guarda recibo de leitura).
 
 
+- "Manda para o João da PRF que o processo saiu" — pelo conector do Claude (16/12/2026): busca o
+  contato pelo nome, mostra a mensagem e envia depois do OK.
+- "O que o João me respondeu?" — `ler_conversa`; ⚠️ só o que passou pela ponte desde que o número foi
+  conectado. Conversa mais antiga: **não sei, falta histórico** (a ponte não importa o passado).
+- "Quem falou comigo hoje?" — `conversas_recentes`.
+
 ## A conta de acerto com o parceiro (14/12/2026)
 
 - "Quanto a BWS ainda deve ao Leonardo?" → a conta de acerto dele, "Falta devolver".
@@ -4097,3 +4332,121 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
   aparece com a marca "TROCA PROGRAMADA nº N").
 - **Ainda não sabe:** se a escala nova respeita o limite da lei — o sistema mostra as horas por semana de cada escala,
   mas não compara com as 42 h (40 h a partir de 16/12/2027) nem avisa.
+
+## A saúde do sistema hora a hora (15/12/2026)
+
+O ERP passou a medir o movimento **por hora** (tabela `saude_horas`, migração
+150), a ler as **consultas mais pesadas do banco** (`pg_stat_statements`) e a
+gerar um **relatório em texto** da tela de Saúde.
+
+⚠️ **Palavra ambígua que decide a resposta: "lento".** Pode ser (a) tela que
+demora a abrir, (b) hora do dia em que tudo demora, (c) consulta que gasta
+tempo do banco espalhado em muitas chamadas, ou (d) pedido ESPERANDO por linha
+livre com o banco, que é lentidão sem esforço nenhum da máquina. São quatro
+medidas diferentes, e a resposta tem de dizer qual delas está respondendo.
+
+⚠️ **"Hoje" aqui é o dia de Fortaleza**, não o do servidor — que roda em UTC,
+três horas à frente. Pergunta sobre "a última hora" perto da meia-noite muda
+de dia conforme o fuso que se usa.
+
+### Responde hoje
+
+- Que horas o sistema fica mais lento?
+- Qual é a hora de mais movimento? É a mesma que a mais lenta?
+- No pico, quantas conexões com o banco chegaram a ficar ocupadas ao mesmo tempo?
+- O sistema está apertado de conexão, ou sobra linha?
+- Quais telas gastaram mais tempo no total nos últimos 7 dias? E nos últimos 30?
+- Qual é a tela mais lenta por abertura? (é outra pergunta: a mais lenta por
+  abertura pode ser aberta uma vez por mês e não ser gargalo nenhum)
+- Quantas aberturas de tela passaram de 1,5 segundo, e que fatia do total é isso?
+- Quais consultas mais gastam tempo do banco?
+- Tem alguma consulta rápida sendo chamada centenas de milhares de vezes?
+- Quanto o banco está ocupando, e quais tabelas pesam mais?
+- Quanta memória o serviço está usando, e qual foi o pico?
+- Há quanto tempo esta versão está no ar, e qual é ela?
+- O movimento está piorando com o tempo? (dia a dia, últimos 14 dias)
+- Quais integrações estão ligadas e quais faltam?
+
+### Muda conforme quem pergunta
+
+- Nada aqui: a tela inteira exige `configurar` (ADMIN). Não há recorte por obra
+  nem por autoria — é diagnóstico do sistema, não dado de negócio.
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quanto tempo o sistema gasta ESPERANDO a IA, o Drive e a caixa de
+  e-mail?"** A tela diz se essas integrações estão ligadas, não quanto cada
+  chamada custa. Foi exatamente a causa da lentidão de 30/11/2026 (IA lendo
+  documento 4,9 s; caixa de e-mail 39,7 s) e continua invisível na tela. Falta
+  cronometrar cada chamada externa.
+- **"Quanto tempo os pedidos passaram na FILA esperando linha de banco?"** Hoje
+  se vê o pico de linhas ocupadas, que é indício, não a espera em si.
+- **"Quais foram os 50 erros, e em que tela?"** A contagem por tela existe; a
+  mensagem do erro não é guardada.
+- **"Quantas vezes o serviço reiniciou hoje?"** Cada reinício custa 15 a 20
+  segundos fora do ar, e não há contagem.
+- **"Quem chamou esta consulta pesada?"** O banco mostra a consulta, não o
+  trecho de código que a dispara.
+
+## A legenda da foto corrigida depois de fechar (16/12/2026)
+
+Corrigir a legenda de uma foto passou a ser possível **com o diário já
+fechado** — e toda correção nessa situação fica registrada na trilha.
+
+⚠️ **Palavra ambígua: "mudou o diário".** Pode ser (a) o relato, (b) uma foto
+acrescentada, (c) uma legenda corrigida, ou (d) a observação da fiscalização.
+São quatro coisas diferentes, e só a (c) e a (d) mexem em documento fechado.
+
+### Responde hoje
+
+- Quem corrigiu a legenda desta foto depois que o diário fechou?
+- O que estava escrito antes da correção?
+- Quantas legendas foram corrigidas depois do fechamento nesta obra?
+- Algum diário fechado foi alterado neste mês? Quais e por quem?
+
+### Ainda NÃO responde, e o que falta
+
+- **"A legenda foi corrigida antes ou depois de a fiscalização assinar?"** A
+  trilha guarda a hora da correção, mas a comparação com a assinatura ainda não
+  é feita por ninguém.
+- **"Esta folha impressa saiu com a legenda velha ou com a nova?"** Não há
+  registro de quando cada folha foi impressa.
+
+## O vigia configurado no ponto ao ser admitido (16/12/2026)
+
+Ao atender a admissão de um vigia, o DP confirma escala, padrão de batidas e
+ronda (vêm pré-marcados: 12x36 da noite, 2 batidas noturno, ronda sim), e isso
+é gravado no ponto. Fica na trilha da ficha como "Ponto configurado (vigia)".
+
+⚠️ **Palavra ambígua: "vigia".** O sistema reconhece pelo NOME do cargo (tem
+"VIGIA" no nome). Porteiro, guarda ou "segurança" não entram — se a empresa
+tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
+
+### Responde hoje
+
+- Este vigia entrou em qual escala no ponto, desde quando, e quem configurou?
+- Ele faz ronda?
+- Quais vigias admitidos este mês já entraram configurados?
+
+### Ainda NÃO responde, e o que falta
+
+- **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
+  não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
+  ninguém faz hoje.
+
+
+## Conferência da folha da contabilidade (Análise de SPs › folha › Faltas e horas, 31/12/2026)
+
+- "A contabilidade lançou todas as faltas que mandamos?" — sim/não por pessoa, na conferência (exige a folha analítica
+  importada; sem ela, **não sei**).
+- "Quem ela lançou falta a mais / a menos?" — a aba Divergências. ⚠️ "falta do mês" inclui as meias faltas (meio dia
+  cada, no evento 321); quem está no DESATIVAR leva 30 dias e não é erro.
+- "As horas extras do mês passado entraram?" — eventos 157/144/162/143. ⚠️ "mês passado" = do dia 26 ao fim do mês
+  anterior, não o mês do calendário.
+- "Quem está na obra errada na folha?" — não é esta conferência: é a aba "Centros de custo" da mesma folha
+  (11/11/2026).
+- "Quando foi conferida, e por quem?" — fica guardado com a folha; conferir de novo substitui.
+- "Quem mandamos e não está na folha?" — aba Fora da folha (desligado, outra folha ou código do Fortes errado — o
+  sistema não sabe dizer qual dos três).
+- **Ainda não responde:** se o valor em reais do desconto está certo (confere quantidade, não dinheiro); atestados e
+  licenças (não viram evento conferível); o DSR descontado.

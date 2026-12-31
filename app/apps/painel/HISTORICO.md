@@ -651,9 +651,57 @@ nunca rodou contra a base real**. Ele passou pelo parser do Postgres, pelo teste
 de portabilidade e pelos testes com dublê — nenhum dos três olha o número que
 sai.
 
-## "Atualizar só as receitas" — o botão rápido — 14/12/2026
+## A gravação no fato: de uma linha por comando para mil — 15/12/2026
 
 **NÃO PUBLICADO** — no ramo, à espera do "pode" do dono. Sem migração.
+
+Veio do chat de Obras, olhando as Top Queries do Render: duas formas do mesmo
+`INSERT INTO painel.fato` entre as cinco consultas mais chamadas da base
+inteira — 785.313 + 718.752 chamadas, uma linha cada, ~1 ms cada, **33 minutos
+de banco**. (As duas "formas" são o mesmo comando: com os valores escritos no
+texto, um `NULL` numa coluna muda o desenho da consulta para o Render.)
+1,5 milhão de linhas ≈ 8 recálculos inteiros de ~185 mil.
+
+**A causa:** `db._em_lote` usava `execute_batch`, que junta 500 comandos numa
+ida ao banco — mas cada um ainda é um INSERT de UMA linha, que o banco lê,
+planeja e executa sozinho. **O conserto:** o INSERT simples (só marcadores `?`,
+nada depois do VALUES) vira UM comando de até 1.000 linhas (`execute_values`).
+Vale para tudo que grava assim: fato, recebimentos, movimentos.
+
+**O que ficou como estava, de propósito:** DELETE, UPDATE e o INSERT com
+`ON CONFLICT`. Num comando de muitas linhas, a mesma chave duas vezes faz o
+`ON CONFLICT DO UPDATE` dar erro — e uma página do OMIE pode repetir título.
+Há teste para os dois lados.
+
+**Medido aqui** (42 mil linhas, banco na mesma máquina): só a gravação, 6,1 s →
+4,1 s. O recálculo inteiro quase não mudou aqui (11,9 → 11,7 s), porque o tempo
+dele está em MONTAR as linhas, não em gravá-las. **No Render não foi medido**: lá
+cada comando ainda paga a ida à rede; o número a olhar é a mesma Top Queries,
+que deve trocar ~185 mil chamadas por recálculo por ~185.
+
+**O que sobra, e não foi mexido (fica como relatório):**
+
+- **O fato tem 18 índices** — cada linha gravada atualiza os 18. É o grosso dos
+  4 s que sobraram na gravação. Alguns parecem se sobrepor (`ix_fato_pago`,
+  `ix_fato_pago_ano`, `ix_fato_pago_data`); tirar índice exige ver quais telas
+  usam cada um. Não estudado.
+- **Sobre o ponto esperar na fila:** a atualização roda em PROCESSO SEPARADO,
+  com conexões próprias — ela não ocupa as 10 conexões do serviço web. Mas
+  divide o MESMO banco (processador e disco): enquanto ela grava, o resto fica
+  mais lento. A madrugada é a hora dela; recálculo de dia ("Só refazer os
+  números", "Atualizar agora") é o que pode ser sentido.
+
+## "Atualizar só as receitas" — o botão rápido — 14/12/2026
+
+**PUBLICADO em 14/12/2026, 23:05 UTC** (`5095c01f`), com o "pode" do dono. Sem
+migração. Suíte local inteira, com a `main` dentro: 14.255 passaram, nenhuma
+falha.
+
+⚠️ **Lição deste dia, para quem começar num computador novo:** a cópia do
+repositório pode vir com o histórico CORTADO (`git rev-parse
+--is-shallow-repository` = true). Com ele cortado, a junção com a `main` deu
+conflito em dezenas de arquivos de outras áreas e pareceu que a `main` tinha
+sido reescrita — não tinha. `git fetch --unshallow origin` antes de juntar.
 
 O dono: *"queria um botão que eu pudesse atualizar somente receitas, que é
 rápido."* A atualização do dia lê os títulos a pagar (a maior parte da base),

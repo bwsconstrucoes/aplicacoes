@@ -95,8 +95,8 @@ def _first_money(patterns, text: str, skip_zero: bool = True) -> str:
 
 def extract_id_pipefy(text: str) -> str:
     patterns = [
-        r'Descri[cç][aã]o\s+do\s+Pagamento\s*:?\s*(\d{7,12})(?!\d)',
-        r'Descri[cç][aã]o\s*:?\s*(\d{7,12})(?!\d)',
+        r'Descri[cç][aã]o\s+do\s+Pagamento\s*:?\s*(\d{7,12})(?![0-9A-Za-z])',
+        r'Descri[cç][aã]o\s*:?\s*(\d{7,12})(?![0-9A-Za-z])',
     ]
     for p in patterns:
         m = re.search(p, text or '', flags=re.I)

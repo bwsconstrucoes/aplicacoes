@@ -238,7 +238,7 @@ CONTA_DEVOLVIDOS = "9.1.04"
 
 def pagamento_devolvido(s: Session, titulo_id: int, *, valor: Any, data: Any,
                         conta_bancaria_id: Optional[int], motivo: str,
-                        usuario: Usuario) -> dict[str, Any]:
+                        usuario: Usuario, extrato_id: Optional[int] = None) -> dict[str, Any]:
     from datetime import date as _date
     from app.apps.erp.core.titulos.receber import criar_movimentacao
 
@@ -329,7 +329,10 @@ def pagamento_devolvido(s: Session, titulo_id: int, *, valor: Any, data: Any,
         "tipo": "PAGAMENTO_DEVOLVIDO", "valor": str(devolvido),
         "data_movimento": quando.isoformat(), "conta_destino_id": int(conta_bancaria_id),
         "categoria_id": conta.id, "obra_id": next(iter(obras)) if len(obras) == 1 else None,
-        "descricao": f"Devolução do pagamento {t.numero_sp} — {motivo}"[:300]}, usuario)
+        "descricao": f"Devolução do pagamento {t.numero_sp} — {motivo}"[:300],
+        # 20/12/2026: vinda da conciliação, a devolução já nasce ligada à
+        # linha do banco em que o dinheiro voltou.
+        **({"extrato_entrada_id": int(extrato_id)} if extrato_id else {})}, usuario)
     total = devolvido + ja
     registrar_evento(s, "titulo", t.id, "PAGAMENTO_DEVOLVIDO", {
         "numero_sp": t.numero_sp, "valor_devolvido": str(devolvido),

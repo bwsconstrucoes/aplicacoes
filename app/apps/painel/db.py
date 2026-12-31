@@ -148,13 +148,45 @@ def traduzir_placeholders(sql: str) -> str:
     return "".join(saida)
 
 
+# Um INSERT simples: "INSERT INTO t (a, b) VALUES (?, ?)" e nada depois.
+_INSERT_SIMPLES = re.compile(
+    r"^\s*(INSERT\s+INTO\s+[\w.]+\s*\([^)]*\)\s*VALUES\s*)\(\s*\?(\s*,\s*\?)*\s*\)\s*;?\s*$",
+    re.IGNORECASE | re.DOTALL)
+
+# Linhas por comando no INSERT de muitas linhas. Mil linhas do fato dão poucas
+# centenas de KB por comando — cabe folgado, e a conta já não melhora muito acima.
+LINHAS_POR_INSERT = 1000
+
+
 def _em_lote(cursor, sql, seq_params):
-    """INSERT/DELETE em lote num round-trip so.
+    """INSERT/DELETE em lote, com poucas idas ao banco.
 
     Sem isto, gravar 120 mil titulos seria 120 mil idas e voltas ate o banco —
-    a diferenca entre minutos e horas."""
+    a diferenca entre minutos e horas.
+
+    ⚠️ O "EM LOTE" DE ANTES AINDA ERA UMA LINHA POR COMANDO (15/12/2026). O
+    `execute_batch` junta 500 comandos numa ida só, mas o banco continua
+    recebendo 500 INSERTs de UMA linha cada — e lê, planeja e executa cada um.
+    As Top Queries do Render mostraram o tamanho disso: 1,5 milhão de INSERTs
+    no fato, ~1 ms cada, 33 minutos de banco (visto pelo chat de Obras).
+
+    Agora o INSERT SIMPLES — só marcadores `?` e nada depois do VALUES — vira UM
+    comando com até `LINHAS_POR_INSERT` linhas (`execute_values`): o banco lê e
+    planeja uma vez por mil linhas. O resto (DELETE, UPDATE, e o INSERT com
+    `ON CONFLICT`) continua como era, de propósito: num INSERT de muitas linhas,
+    a mesma chave aparecendo duas vezes no lote faz o `ON CONFLICT DO UPDATE`
+    dar erro ("cannot affect row a second time"), e uma página do OMIE pode
+    trazer o mesmo título repetido."""
     seq = [tuple(p) for p in seq_params]
     if not seq:
+        return
+    simples = _INSERT_SIMPLES.match(sql)
+    if simples:
+        from psycopg2.extras import execute_values
+        colunas = len(seq[0])
+        execute_values(cursor, traduzir_placeholders(simples.group(1)) + "%s", seq,
+                       template="(" + ",".join(["%s"] * colunas) + ")",
+                       page_size=LINHAS_POR_INSERT)
         return
     from psycopg2.extras import execute_batch
     execute_batch(cursor, traduzir_placeholders(sql), seq, page_size=500)

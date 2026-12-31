@@ -23,6 +23,39 @@ from typing import Callable, Any
 
 logger = logging.getLogger(__name__)
 
+
+def prazo_do_google(segundos: float):
+    """Contexto que põe PRAZO em TODA a insistência desta thread.
+
+    ⚠️ Criado em 21/12/2026, depois de o ProcessarNovaSP segurar CINCO das seis
+    linhas de atendimento da web por até 13 minutos. Vale para as duas camadas
+    de insistência (esta e a do gspread), porque as duas leem o mesmo prazo.
+
+    O patch de re-tentativas do gspread vive no emissaonf; a importação é tardia
+    e tolerante porque aquele módulo é alcançável por dois nomes, e o prazo fica
+    guardado na classe do gspread (ver o comentário lá).
+    """
+    try:
+        import gspread_retry
+    except ImportError:  # pragma: no cover - só se o emissaonf não tiver subido
+        from app.apps.emissaonf import gspread_retry
+    return gspread_retry.prazo(segundos)
+
+
+def _sobra_do_prazo() -> float | None:
+    """Segundos que sobram do prazo desta thread; None quando não há prazo."""
+    try:
+        import gspread_retry
+    except ImportError:  # pragma: no cover
+        try:
+            from app.apps.emissaonf import gspread_retry
+        except Exception:
+            return None
+    try:
+        return gspread_retry._sobra()
+    except Exception:  # pragma: no cover - nunca pode derrubar uma SP
+        return None
+
 # Códigos HTTP considerados transitórios (vale a pena tentar de novo)
 RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
 
@@ -142,6 +175,19 @@ def com_retry(operacao: Callable[[], Any], *, descricao: str = 'operação Sheet
                 raise
             espera = _calcular_backoff(tentativa, exc=e,
                                         retry_after=_extrair_retry_after(e))
+            # ⚠️ 21/12/2026 — ESTA INSISTÊNCIA NÃO É A ÚNICA. Por dentro, cada
+            # chamada ao Google já insiste 6 vezes sozinha (o patch do gspread),
+            # e as duas camadas se MULTIPLICAM: até 5 × 6 = 30 tentativas para
+            # UMA leitura, somando minutos. Foi assim que cinco SPs tomaram
+            # cinco das seis linhas de atendimento por 13 minutos. Com prazo na
+            # mão, a espera que não cabe nele simplesmente não acontece.
+            sobra = _sobra_do_prazo()
+            if sobra is not None and sobra <= espera:
+                logger.warning(
+                    f'[retry] {descricao}: a próxima espera é de {espera:.0f} s '
+                    f'e só sobram {max(sobra, 0):.0f} s do prazo — desistindo '
+                    f'agora em vez de dormir.')
+                raise
             logger.warning(
                 f'[retry] {descricao}: tentativa {tentativa + 1}/{MAX_TENTATIVAS} '
                 f'falhou ({type(e).__name__}: {str(e)[:80]}). '

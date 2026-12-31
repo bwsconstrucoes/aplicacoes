@@ -53,6 +53,17 @@ COLUNA_VALIDACAO = 34          # AH — "Validação" (analisesps/colunas.py)
 ESPERA_INICIAL_S = 90
 ESPERAS_S        = (90, 180, 300, 600, 1800, 3600)   # depois da 1ª, 2ª, … falha
 PRAZO_DIAS       = 7
+# SP que NÃO ESTÁ na SPsBD não aparece sozinha depois de um dia: em 21/12/2026 a
+# tela mostrou 16 SPs com 150 a 230 tentativas cada, todas "não encontrada", e
+# cada tentativa relia a coluna A inteira da planilha (~60 mil células). O
+# processarnovasp não grava na SPsBD a SP que o OMIE recusou como lançamento
+# repetido — essas nunca vão chegar. Um dia cobre a SP que só atrasou.
+PRAZO_NAO_ENCONTRADA_H = 24
+ERRO_NAO_ENCONTRADA    = 'SP não encontrada na SPsBD'
+# E, para ela, tentativas espaçadas: a SP que vai chegar chega em minutos (o
+# processarnovasp ainda escrevendo); depois disso é rara. ~7 tentativas no dia
+# em vez de ~28 — cada uma é uma leitura da coluna A inteira.
+ESPERAS_NAO_ENCONTRADA_S = (300, 1800, 7200, 21600, 43200)
 POR_RODADA       = 40
 INTERVALO_VIGIA_S = 30
 
@@ -163,6 +174,79 @@ def _banco_falhou(item: dict, erro: str, desistir: bool, espera: float) -> None:
             "WHERE id = :i"),
             {'e': erro[:1000], 'sit': DESISTIU if desistir else PENDENTE,
              'w': espera, 'i': item['id']})
+
+
+def limpar(incluir_pendentes: bool = False) -> dict:
+    """Esvazia a fila. Pedido do dono em 21/12/2026: "eu quero limpar".
+
+    Sem `incluir_pendentes`, apaga só o que já terminou (feitas e desistidas) —
+    não perde validação nenhuma. Com ele, apaga TUDO, inclusive o que ainda
+    esperava o "Sim" na planilha: essas SPs ficam sem a marcação, para sempre,
+    a menos que alguém as valide de novo. Quando a fila fica vazia, a numeração
+    das pendências volta a 1."""
+    saida = {'ok': True, 'feitas': 0, 'desistidas': 0, 'pendentes': 0, 'disco': 0}
+    if incluir_pendentes:
+        for nome in _disco_listar():
+            _disco_apagar(nome)
+            saida['disco'] += 1
+    if not banco_disponivel():
+        return saida
+    from sqlalchemy import text
+    situacoes = [FEITO, DESISTIU] + ([PENDENTE] if incluir_pendentes else [])
+    with _conexao() as conn:
+        apagadas = dict(conn.execute(text(
+            "WITH x AS (DELETE FROM validasp.pendencias WHERE situacao = ANY(:s) RETURNING situacao) "
+            "SELECT situacao, COUNT(*) FROM x GROUP BY situacao"), {'s': situacoes}).all())
+        if conn.execute(text("SELECT NOT EXISTS (SELECT 1 FROM validasp.pendencias)")).scalar():
+            conn.execute(text(
+                "SELECT setval(pg_get_serial_sequence('validasp.pendencias', 'id'), 1, false)"))
+    saida.update({'feitas': int(apagadas.get(FEITO, 0)),
+                  'desistidas': int(apagadas.get(DESISTIU, 0)),
+                  'pendentes': int(apagadas.get(PENDENTE, 0))})
+    logger.warning('ValidaSP: fila limpa — %(feitas)d feita(s), %(desistidas)d desistida(s), '
+                   '%(pendentes)d pendente(s), %(disco)d em disco', saida)
+    return saida
+
+
+_faxina_em = 0.0
+
+
+def _faxina() -> None:
+    """Apaga sozinha, uma vez por hora, o que já foi gravado e conferido na
+    planilha. A validação feita não serve para mais nada na fila — quem guarda
+    o "Sim" é a SPsBD."""
+    global _faxina_em
+    if time.time() - _faxina_em < 3600:
+        return
+    _faxina_em = time.time()
+    from sqlalchemy import text
+    with _conexao() as conn:
+        n = conn.execute(text("DELETE FROM validasp.pendencias WHERE situacao = :f"),
+                         {'f': FEITO}).rowcount
+    if n:
+        logger.info('ValidaSP: faxina — %d validação(ões) já gravada(s) saíram da fila', n)
+
+
+def listar(limite: int = 500) -> dict:
+    """O que a tela do ERP mostra: a contagem e cada SP que ainda não terminou
+    (esperando ou desistida), a mais antiga primeiro."""
+    from sqlalchemy import text
+    with _conexao() as conn:
+        contagem = dict(conn.execute(text(
+            "SELECT situacao, COUNT(*) FROM validasp.pendencias GROUP BY situacao")).all())
+        linhas = conn.execute(text(
+            "SELECT sp_id, situacao, tentativas, ultimo_erro, "
+            "to_char(criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS desde, "
+            "to_char(proxima_tentativa AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS proxima "
+            "FROM validasp.pendencias WHERE situacao <> :f "
+            "ORDER BY situacao DESC, criado_em LIMIT :n"), {'f': FEITO, 'n': limite}).mappings().all()
+    return {
+        'pendentes': int(contagem.get(PENDENTE, 0)),
+        'feitas': int(contagem.get(FEITO, 0)),
+        'desistidas': int(contagem.get(DESISTIU, 0)),
+        'disco': len(_disco_listar()),
+        'itens': [dict(l) for l in linhas],
+    }
 
 
 def resumo() -> dict:
@@ -336,8 +420,9 @@ def _marcar(ws, linha: int, sp_id: str) -> Optional[str]:
     return f'gravou na linha {linha}, mas a leitura devolveu "{as_string(lido)}"'
 
 
-def _espera_depois(tentativas_feitas: int) -> int:
-    return ESPERAS_S[min(max(tentativas_feitas - 1, 0), len(ESPERAS_S) - 1)]
+def _espera_depois(tentativas_feitas: int, erro: str = '') -> int:
+    esperas = ESPERAS_NAO_ENCONTRADA_S if erro == ERRO_NAO_ENCONTRADA else ESPERAS_S
+    return esperas[min(max(tentativas_feitas - 1, 0), len(esperas) - 1)]
 
 
 def _anotar_falha_processar(ss, sp_id: str) -> None:
@@ -360,8 +445,10 @@ def _registrar_resultado(item: dict, linha: Optional[int], erro: Optional[str], 
         return FEITO
 
     feitas = item['tentativas'] + 1
-    desistir = time.time() - item['criado'] > PRAZO_DIAS * 86400
-    espera = _espera_depois(feitas)
+    idade = time.time() - item['criado']
+    desistir = (idade > PRAZO_DIAS * 86400
+                or (erro == ERRO_NAO_ENCONTRADA and idade > PRAZO_NAO_ENCONTRADA_H * 3600))
+    espera = _espera_depois(feitas, erro)
     if item['origem'] == 'banco':
         _banco_falhou(item, erro, desistir, espera)
     else:
@@ -370,8 +457,8 @@ def _registrar_resultado(item: dict, linha: Optional[int], erro: Optional[str], 
                     situacao=DESISTIU if desistir else PENDENTE)
         _disco_gravar(dado, item['arquivo'])
     if desistir:
-        logger.error('ValidaSP: DESISTI da SP %s depois de %d tentativas em %d dias: %s',
-                     sp_id, feitas, PRAZO_DIAS, erro)
+        logger.error('ValidaSP: DESISTI da SP %s depois de %d tentativas em %.1f dias: %s',
+                     sp_id, feitas, idade / 86400, erro)
         if ss is not None:
             _anotar_falha_processar(ss, sp_id)
         return DESISTIU
@@ -397,6 +484,11 @@ def _rodada() -> dict:
     no_banco = banco_disponivel()
     if no_banco and _disco_listar():
         _disco_para_banco()
+    if no_banco:
+        try:
+            _faxina()
+        except Exception as e:  # noqa: BLE001 — faxina é arrumação, não trava a fila
+            logger.warning('ValidaSP: faxina da fila falhou: %s', str(e)[:150])
 
     itens: list[dict] = []
     if no_banco:
@@ -425,7 +517,7 @@ def _rodada() -> dict:
     for item in itens:
         linha = linhas.get(item['sp_id'])
         if not linha:
-            erro = 'SP não encontrada na SPsBD'
+            erro = ERRO_NAO_ENCONTRADA
         else:
             try:
                 erro = _marcar(ws, linha, item['sp_id'])

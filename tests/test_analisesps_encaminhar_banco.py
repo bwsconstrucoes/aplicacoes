@@ -18,6 +18,14 @@ from tests.test_analisesps_usuarios_banco import (  # noqa: F401 — fixtures
 pytestmark = pytest.mark.banco
 
 
+
+@pytest.fixture(autouse=True)
+def _hora_fixa_no_titulo(monkeypatch):
+    """Desde 15/12/2026 o grupo que o sistema cria leva a data e a hora no título
+    ("Novo Lote 1 (01/01 às 08:00)"). Aqui, uma hora conhecida."""
+    from app.apps.analisesps import lote as _lote
+    monkeypatch.setattr(_lote, "carimbo", lambda: "01/01 às 08:00")
+
 def semear_duas():
     from tests.test_analisesps_banco import semear, sp
     semear([sp("1000000501", solicitacao="01/10/2026", vencimento="10/10/2026",
@@ -101,9 +109,9 @@ def test_ARQUIVOS_GERADOS_mandam_cada_geracao_ao_lote_com_titulo(app):
     import json
     from app.apps.analisesps import lote
     texto, titulo = lote.acrescentar_grupo("", ["1000000501"], "Folha 09/2026 · quinzena")
-    assert titulo == "Folha 09/2026 · quinzena"
+    assert titulo == "Folha 09/2026 · quinzena (01/01 às 08:00)"
     _t, numero = lote.acrescentar_grupo(texto, ["1"], "1000000501")
-    assert numero == "Novo Lote 1", "título que parece SP não vira título"
+    assert numero == "Novo Lote 1 (01/01 às 08:00)", "título que parece SP não vira título"
     semear_duas()
     grupos = [{"titulo": "Folha 09/2026 · quinzena · BeeVale", "ids": ["1000000501"]},
               {"titulo": "Folha 09/2026 · fim de mês", "ids": ["1000000502"]}]

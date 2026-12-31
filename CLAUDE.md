@@ -189,6 +189,8 @@ depender do Claude Code no PC. Cada chat nasce de uma cópia limpa da `main` e
 | Ponto eletrônico (REP-P) | `app/apps/ponto/` | `README.md`, `HISTORICO.md`, `PLANO.md`, `CONTEXTO.md` §5.13 e §9 | `HISTORICO.md` |
 | ValidaSP (validação de SP, chamada pelo Make) | `app/apps/validasp/` | `README.md`, `HISTORICO.md`, `CONTEXTO.md` §5.7 | `HISTORICO.md` |
 | AtualizaSPBotão (botão do Pipefy → Make → planilhas + Omie) | `app/apps/atualizaspbotao/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
+| Conector (balcão de consulta para a IA, só leitura) | `app/apps/conector/` | `README.md`, `HISTORICO.md` | `HISTORICO.md` |
+| Robô Bradesco V3 (agenda pagamentos no Bradesco pela VM; o botão Agendar Banco) | código do robô no **Dropbox** (`MARCELO/MARCELO/Python/BWS/Bradesco_Pgt_VM`); memória em `app/apps/robo_bradesco/`; o lado do sistema em `app/apps/analisesps/agendar_banco.py` | `README.md`, `HISTORICO.md` (na pasta `robo_bradesco/`) | `robo_bradesco/HISTORICO.md` |
 | Mensageria (tela ERP › Mensagens, `notificador.py`, bot Telegram, chatbot WhatsApp) | `app/apps/mensageria/` (código e memória); mais `notificador.py`, `telegram/`, `chatbot/` | `README.md`, `HISTORICO.md` (na pasta `mensageria/`), `CONTEXTO.md` §4.4, §5.8 e §9 | `mensageria/HISTORICO.md` |
 
 **Ao começar** uma sessão numa área: ler os arquivos da linha, conferir a
@@ -376,7 +378,7 @@ histórico **perdeu** o que aprendeu — o chat não é memória, o repositório
 > Trabalhe na área **[ERP · Pessoal e DP / ERP · Suprimentos / ERP ·
 > Financeiro / ERP · Obras e Arquivo / Painel OMIE / Análise de SPs /
 > BaixaBradesco / Emissão de NFS-e / Ponto eletrônico / Mensageria /
-> ValidaSP / AtualizaSPBotão]** deste repositório.
+> ValidaSP / AtualizaSPBotão / Robô Bradesco V3]** deste repositório.
 > Leia o `CLAUDE.md` e os arquivos da área indicados nele, me diga em que pé o
 > trabalho está e o que consta como pendente, e confirme comigo antes de
 > começar. Não mexa nas outras áreas. Trabalhe no seu ramo e me pergunte antes
@@ -604,6 +606,27 @@ erros de preparo** — telas de `E` no lugar dos pontos — que não têm nada a
 com o código. Apagar só o `erp_teste` não resolve: os `_gw*` continuam lá.
 Descoberto em 07/12/2026, depois de duas rodadas inteiras perdidas por isso.
 
+⚠️ **O BANCO DE TESTES CAI SOZINHO NO MEIO DA RODADA, e quando cai TODOS os
+testes seguintes falham com "Connection refused".** Em 08/12/2026 uma rodada
+terminou com **14.070 erros** desse tipo e ZERO falhas de verdade — o
+`pg_ctl status` depois dizia "no server running", e o log do Postgres
+terminava num checkpoint normal, sem erro. **Não é o código.** Como
+reconhecer em dois segundos, antes de sair caçando defeito:
+
+```bash
+grep -c "Connection refused" suite.log   # muitos = o banco caiu
+grep -c "_____ test" suite.log           # as falhas DE VERDADE
+```
+
+Caindo, é reiniciar o cluster, apagar os `_gw*` e rodar de novo. Não aconteceu
+só com um número de trabalhadores: caiu com 2 e com 4.
+
+⚑ **A MÁQUINA DO CHAT TEM 4 NÚCLEOS** (`nproc`), e `-n auto` os usa. Rodar com
+`-n 2` por cautela **dobra a espera** — uma rodada inteira passa de ~13 para
+~25 minutos, e em 08 e 09/12/2026 foram OITO rodadas, cerca de três horas do
+dono esperando "publico quando fechar". Decisão dele em 13/12/2026, depois de
+ver a conta: **usar os quatro.**
+
 Dois detalhes que custaram tempo quando isto foi descoberto:
 
 1. **Com `-rs`, falha NÃO aparece como linha "FAILED"**. O `-rs` manda reportar
@@ -619,11 +642,13 @@ Dois detalhes que custaram tempo quando isto foi descoberto:
    ele despeja o log inteiro do Postgres — mais de cinco mil linhas, que é o
    limite do que a ferramenta devolve. O resultado dos testes fica enterrado
    debaixo disso e **não dá para alcançar**. Rodar aqui é o caminho.
-3. **Três bibliotecas faltam nesta máquina** e não faltam no GitHub:
-   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`) e
-   `erpbrasil.transmissao`. Dão 7 falhas que **não são de código**. Instale com
-   `python -m pip install --ignore-installed pydantic s3transfer` ou desconte
-   essas na leitura — mas desconte com o nome na mão, não por suposição.
+3. **Quatro bibliotecas faltam nesta máquina** e não faltam no GitHub:
+   `pydantic` (puxada pelo `openai`), `s3transfer` (pelo `boto3`),
+   `erpbrasil.transmissao` e `neonize` (a ponte do WhatsApp, acrescentada em
+   17/12/2026 — está no `requirements.txt`, só não vem instalada aqui). Dão 11
+   falhas que **não são de código**. Instale com
+   `python -m pip install --ignore-installed pydantic s3transfer neonize` ou
+   desconte essas na leitura — mas desconte com o nome na mão, não por suposição.
 
 ### ⚠️ DATA FIXA EM TESTE É BOMBA-RELÓGIO — seis estouraram em 01 e 02/12/2026
 

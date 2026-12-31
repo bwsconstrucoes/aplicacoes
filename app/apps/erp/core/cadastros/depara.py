@@ -170,7 +170,8 @@ MAPA_PADRAO: dict[str, str] = {
     # ser despesa — 9.1.04, fluxo. Abatimento de despesa que existiu é 3.5.02.
     "Estorno de Pagamento": "9.1.04",
     "Pagamento Estornado": "9.1.04",
-    # Recurso de terceiro que passa pela conta a pedido (entra e sai igual).
+    # Entra e sai em outro lançamento, sem obra, fora da DRE (confirmado pelo
+    # dono em 20/12/2026 — a conta 9.1.02 passou a ter este nome).
     "Entrada não Contabilizada": "9.1.02",
     "Saída não Contabilizada": "9.1.02",
 

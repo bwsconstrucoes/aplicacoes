@@ -1,0 +1,129 @@
+{% extends "erp_base.html" %}
+{% block titulo %}Calendário — ERP BWS{% endblock %}
+
+{# O CALENDÁRIO DO MÊS com o jeito do Análise de SPs (16/12/2026). O dono: "a
+   tela de calendário dá uma visão interessante ao que tá acontecendo". A
+   regra de cada recorte está em core/titulos/calendario.py. #}
+
+{% block filtros %}
+  <div class="filtros-cab"><h2>Calendário</h2></div>
+  <div class="campo"><label>Mês</label>
+    <div style="display:flex; gap:6px">
+      <button class="btn secundario" id="ant" title="Mês anterior">‹</button>
+      <input type="month" id="mes" style="flex:1">
+      <button class="btn secundario" id="prox" title="Próximo mês">›</button>
+    </div></div>
+  <div class="campo"><label>Mostrar</label>
+    <select id="recorte">
+      <option value="geral">Tudo que vence no mês</option>
+      <option value="pagar">Só o que falta pagar</option>
+      <option value="pagas">O que foi pago (pela data do banco)</option>
+    </select></div>
+  <button class="btn secundario" id="hoje">Voltar para hoje</button>
+  <div class="dica" style="margin-top:10px">Clique num dia para ver as SPs dele.</div>
+{% endblock %}
+
+{% block conteudo %}
+<div id="mensagem"></div>
+<div class="kpis" id="faixa"></div>
+<div class="cartao" style="padding:0; overflow-x:auto">
+  <table class="cal"><thead><tr>
+    <th>Seg</th><th>Ter</th><th>Qua</th><th>Qui</th><th>Sex</th><th>Sáb</th><th>Dom</th><th class="semana">Semana</th>
+  </tr></thead><tbody id="grade"></tbody></table>
+</div>
+<div class="cartao" id="cartao-dia" hidden>
+  <div class="cartao-cab"><h3 id="dia-titulo">—</h3><small id="dia-sub"></small></div>
+  <div id="dia-lista"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<style>
+  .cal { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 760px; }
+  .cal th { font-size: 11.5px; text-transform: uppercase; color: var(--tinta-suave); padding: 8px; text-align: left; border-bottom: 1px solid var(--borda); }
+  .cal td { vertical-align: top; height: 104px; padding: 6px; border: 1px solid var(--borda); cursor: pointer; }
+  .cal td:hover { background: #F6F8FC; }
+  .cal td.fora { background: #FAFBFC; color: #B6BCC8; }
+  .cal td.fds, .cal td.feriado { background: #F3F4F7; }
+  .cal td.hoje { box-shadow: inset 0 0 0 2px var(--azul); }
+  .cal td.escolhido { background: #EEF3FB; }
+  .cal .num-dia { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; }
+  .cal .tot { font-family: var(--fonte-dados); font-size: 13px; font-weight: 700; margin: 4px 0; }
+  .cal .faixa { font-size: 11px; border-radius: 4px; padding: 1px 5px; margin-top: 2px; display: flex; justify-content: space-between; gap: 4px; }
+  .cal .semana, .cal td.semana { background: #F6F8FC; cursor: default; width: 110px; }
+  .f-vencido { background: #FBE6E4; color: var(--vermelho); }
+  .f-a_vencer { background: #FDF1DC; color: var(--ambar); }
+  .f-agendado { background: #E3F3E8; color: var(--verde); }
+  .f-pago { background: #E7EDF7; color: var(--azul); }
+  .f-outros { background: #EDEFF3; color: var(--cinza); }
+</style>
+<script>
+let D = null, DIA = null;
+const curto = v => paraNumero(v).toLocaleString("pt-BR", {maximumFractionDigits: 0});
+
+function mesAtual(){ const [a, m] = els("mes").value.split("-").map(Number); return {a, m}; }
+function irPara(a, m){
+  if (m < 1) { a--; m = 12; } if (m > 12) { a++; m = 1; }
+  els("mes").value = `${a}-${String(m).padStart(2, "0")}`;
+  carregar();
+}
+
+async function carregar(){
+  const {a, m} = mesAtual();
+  try {
+    D = await api(`/erp/api/calendario?ano=${a}&mes=${m}&recorte=${els("recorte").value}`);
+    desenhar();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+function desenhar(){
+  const k = D.kpis, R = D.rotulos;
+  const cartao = (sit, cor) => `<div class="kpi ${cor} estatico"><div class="kpi-rotulo">${R[sit]}</div>
+    <div class="kpi-valor">${moeda(k[sit])}</div><div class="kpi-sub">${k["qtd_" + sit]} SP(s)</div></div>`;
+  els("faixa").innerHTML = `<div class="kpi estatico"><div class="kpi-rotulo">Total no mês</div>
+      <div class="kpi-valor">${moeda(k.total)}</div><div class="kpi-sub">${k.quantidade} SP(s)</div></div>`
+    + (D.recorte === "pagas" ? "" : cartao("vencido", "vermelho") + cartao("a_vencer", "ambar") + cartao("agendado", "verde") + cartao("outros", ""))
+    + (D.recorte === "pagar" ? "" : cartao("pago", "ciano"));
+  const ordem = ["vencido", "a_vencer", "agendado", "pago", "outros"];
+  els("grade").innerHTML = D.semanas.map(sem => `<tr>${sem.dias.map(d => {
+    const cls = [d.do_mes ? "" : "fora", d.fim_de_semana ? "fds" : "", d.feriado ? "feriado" : "",
+                 d.hoje ? "hoje" : "", d.data === DIA ? "escolhido" : ""].join(" ");
+    return `<td class="${cls}" data-dia="${d.data}" title="${escapar(d.feriado || "")}">
+      <div class="num-dia"><span>${+d.data.slice(8)}</span>${d.feriado ? `<small>feriado</small>` : ""}</div>
+      ${d.qtd ? `<div class="tot">${curto(d.total)}</div>` + ordem.filter(s => d.faixas[s]).map(s =>
+        `<div class="faixa f-${s}"><span>${d.faixas[s].qtd}</span><span>${curto(d.faixas[s].valor)}</span></div>`).join("") : ""}
+    </td>`;
+  }).join("")}<td class="semana"><div class="dica">total</div><div class="tot">${curto(sem.total)}</div></td></tr>`).join("");
+  els("grade").querySelectorAll("[data-dia]").forEach(td => td.addEventListener("click", () => abrirDia(td.dataset.dia)));
+  if (DIA) abrirDia(DIA, true);
+}
+
+function abrirDia(dia, quieto){
+  DIA = dia;
+  const itens = D.itens.filter(i => i.data === dia);
+  els("cartao-dia").hidden = false;
+  els("dia-titulo").textContent = dataBR(dia);
+  els("dia-sub").textContent = `${itens.length} SP(s) · ${moeda(itens.reduce((t, i) => t + i.valor, 0))}`;
+  els("dia-lista").innerHTML = itens.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr>
+      <th>SP</th><th>Credor</th><th>Descrição</th><th>Obra</th><th>Vencimento</th><th class="num">Valor</th><th>Situação</th>
+    </tr></thead><tbody>${itens.map(i => `<tr>
+      <td><a href="/erp/titulos?titulo=${i.titulo_id}">${escapar(i.numero_sp)}</a></td>
+      <td>${escapar(i.credor)}</td><td>${escapar(i.descricao || "")}</td><td>${escapar(i.obra)}</td>
+      <td>${dataBR(i.vencimento)}</td><td class="num">${moeda(i.valor)}</td>
+      <td><span class="faixa f-${i.situacao}" style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:11.5px; font-weight:700">${D.rotulos[i.situacao]}</span></td>
+    </tr>`).join("")}</tbody></table></div>` : `<p class="dica">Nada neste dia.</p>`;
+  document.querySelectorAll(".cal td.escolhido").forEach(td => td.classList.remove("escolhido"));
+  document.querySelector(`.cal td[data-dia="${dia}"]`)?.classList.add("escolhido");
+  if (!quieto) els("cartao-dia").scrollIntoView({behavior: "smooth", block: "start"});
+}
+
+const AGORA = new Date();
+els("mes").value = `${AGORA.getFullYear()}-${String(AGORA.getMonth() + 1).padStart(2, "0")}`;
+els("mes").addEventListener("change", carregar);
+els("recorte").addEventListener("change", carregar);
+els("ant").addEventListener("click", () => { const {a, m} = mesAtual(); irPara(a, m - 1); });
+els("prox").addEventListener("click", () => { const {a, m} = mesAtual(); irPara(a, m + 1); });
+els("hoje").addEventListener("click", () => irPara(AGORA.getFullYear(), AGORA.getMonth() + 1));
+carregar();
+</script>
+{% endblock %}

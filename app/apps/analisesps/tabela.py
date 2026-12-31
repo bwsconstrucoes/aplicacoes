@@ -69,6 +69,9 @@ DEFINICOES = [
     Coluna("nf",               "Nº NF",               "texto",   False),
     Coluna("data_pagamento_d", "Data Pgt",            "data",    False),
     Coluna("comprovante",      "Comprovante",         "link",    False),
+    # Os anexos do card (coluna Q), um link por anexo — 23/12/2026, para quem
+    # entra pelo portal ver o anexo sem abrir a ficha. Fora do padrão.
+    Coluna("anexo_link",       "Anexos",              "links",   False),
     Coluna("responsavel",      "Responsável",         "texto",   False),
     Coluna("projeto",          "Projeto",             "texto",   False),
     Coluna("alertas",          "Alertas",             "alertas", True),
@@ -77,6 +80,14 @@ DEFINICOES = [
 POR_CHAVE = {c.chave: c for c in DEFINICOES}
 CHAVES = [c.chave for c in DEFINICOES]
 PADRAO = [c.chave for c in DEFINICOES if c.padrao]
+
+# As colunas de quem entra pelo PORTAL do ERP (23/12/2026): o que serve para
+# ACOMPANHAR. Ficam de fora a conta da BWS, o CPF/CNPJ, a informação de
+# pagamento (chave Pix) e os alertas de quem trabalha o pagamento.
+COLUNAS_DO_PORTAL = ["id", "solicitacao_d", "vencimento_d", "credor", "descricao",
+                     "tipo_despesa", "valor_num", "centro_custo", "status_pgt",
+                     "status_agend", "forma_pagamento", "data_pagamento_d", "nf",
+                     "comprovante", "anexo_link"]
 
 # A chave da preferência. Fica aqui, e não solta numa tela, para o dia em que
 # houver uma segunda tabela configurável.

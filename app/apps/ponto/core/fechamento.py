@@ -299,6 +299,45 @@ def linha_ps(id_fortes6: str, evento: str, data: dt.date, quantidade: int) -> st
     return f"3{id_fortes6}{evento}{data:%d%m%Y}{int(quantidade):04d}"
 
 
+# ---------------------------------------------------------------------------
+# ⚑ AS HORAS EXTRAS DO MÊS EM HORA CENTESIMAL (30/12/2026). A contabilidade
+# (DRE) orientou: em vez de um .ps de horas inteiras por dia e uma planilha das
+# quebradas, um arquivo só, com o TOTAL DO MÊS por pessoa e evento, em hora
+# centesimal (3h50 = 3,83), nos eventos próprios dela (a tabela "horas
+# quebradas" que o dono mandou): 060 = 50%, 061 = 100%, 062 = 60%, 064 = 70%.
+# O dono: *"Vamos colocar aí horas extras do mês. E gerar esse arquivo aí."*
+# Os arquivos antigos ficam até a contabilidade confirmar (decisão dele de
+# eliminar "depois").
+#
+# O registro, do exemplo da contabilidade: `1IIIIIIEEEHHHHHHH.HHVVVVVVVVVVVV.VV`
+# (tipo 1, ID Fortes, evento, horas com 2 casas em 10, valor em 15 — vai zero,
+# o Fortes calcula). O rodapé: Z, quantidade, soma das horas, soma dos valores
+# e um terceiro total que o exemplo traz (14000.00) e ninguém explicou — vai
+# zero até a contabilidade dizer o que é.
+# ---------------------------------------------------------------------------
+EVENTO_CENTESIMAL = {"006": "060", "003": "061", "005": "062", "004": "064"}
+CABECALHO_PS_MES = CABECALHO_PS
+
+
+def horas_centesimais(minutos: int) -> float:
+    """PURA. 230 min → 3.83 (arredondado em 2 casas)."""
+    return round(int(minutos) / 60 + 1e-9, 2)
+
+
+def linha_ps_centesimal(id_fortes6: str, evento: str, minutos: int) -> str:
+    """PURA. O total do mês de uma pessoa num evento, em hora centesimal."""
+    ev = EVENTO_CENTESIMAL.get(evento, evento)
+    return f"1{id_fortes6}{ev}{horas_centesimais(minutos):010.2f}{0:015.2f}"
+
+
+def arquivo_ps_mes(linhas: list[str]) -> bytes:
+    """PURA. Cabeçalho, as linhas e o rodapé com a soma das horas."""
+    soma = round(sum(float(l[10:20]) for l in linhas), 2)
+    rodape = f"Z{len(linhas):05d}{soma:015.2f}{0:015.2f}{0:015.2f}"
+    corpo = [CABECALHO_PS_MES, *linhas, rodape]
+    return (FIM_DE_LINHA_PS.join(corpo) + FIM_DE_LINHA_PS).encode("ascii")
+
+
 def arquivo_ps(linhas: list[str]) -> bytes:
     """PURA. Cabeçalho, as linhas e o rodapé com o total."""
     corpo = [CABECALHO_PS, *linhas, f"Z{len(linhas):05d}{RODAPE_PS_RESTO}"]
@@ -349,13 +388,14 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
 
     r = {k: [] for k in ("ant_faltas", "ant_extras", "ant_extras_dias", "cor_faltas_integrais",
                          "cor_faltas_parciais", "cor_extras_integrais", "cor_extras_quebradas", "conferencia",
-                         "he_dias", "neg_dias", "abatimentos", "fora_ciclo")}
+                         "he_dias", "neg_dias", "abatimentos", "fora_ciclo", "sem_id_fortes")}
     trab_dias: list[dict] = []
     # O FERIADO NO CABEÇALHO (25/11/2026, o dono: "deveria ter alguma cor também no dia que for feriado"): o
     # feriado de cada dia, na obra daquele dia — o mesmo que o espelho de cada pessoa usou (estadual e municipal
     # dependem da obra). {obra: {iso: nome}}
     feriados_por_obra: dict[str, dict[str, str]] = defaultdict(dict)
     ps_faltas, ps_extras = defaultdict(int), defaultdict(int)
+    ps_extras_mes: dict[tuple, int] = defaultdict(int)   # (id Fortes, evento) → minutos do mês corrente
     pequenas: list[int] = []
     pequenas_neg: list[int] = []
     # os lançamentos do banco que vão para a folha (30/11/2026): o PAGAMENTO (inclusive o do crédito vencido) é hora
@@ -572,6 +612,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                                hora_extra.EVENTO_DO_PERCENTUAL.items()},
                                     "minutos": sum(he_ant.values())})
         for (ev, data), minutos in sorted(he_cor.items()):
+            if idf and vai_ao_ps:
+                ps_extras_mes[(idf, ev)] += minutos
             inteiras, resto = divmod(minutos, 60)
             comum = {**base, "evento": ev, "rotulo": ROTULO_EVENTO[ev], "data": data.isoformat(), "minutos_total": minutos}
             if inteiras:
@@ -585,6 +627,13 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
                                                          "ficaram fora (vão para o banco); a falta integral, a hora "
                                                          "extra de domingo e feriado e os pagamentos e descontos "
                                                          "lançados no banco entram"})
+        # ⚑ 30/12/2026 — quem iria a um .ps e não tem código fica numa lista própria: a tela abre o quadro para
+        # gravar o código ali mesmo, antes de baixar (o dono: "um bloqueio, um alerta para a inserção do código fortes")
+        if sem_id and vai_ao_ps and (any(x["cpf"] == cpf for x in r["cor_faltas_integrais"])
+                                     or any(m > 0 for m in he_cor.values())):
+            r["sem_id_fortes"].append({**base, "motivo": sem_id, "codigo_atual": str(fortes.get(cpf) or ""),
+                                       "faltas": sum(1 for x in r["cor_faltas_integrais"] if x["cpf"] == cpf),
+                                       "extras_minutos": sum(he_cor.values())})
         if sem_id and vai_ao_ps and (any(x["cpf"] == cpf for x in r["cor_faltas_integrais"])
                        or any(x["cpf"] == cpf for x in r["cor_extras_integrais"])):
             r["conferencia"].append({**base, "aviso": f"IGNORADA no arquivo .ps — {sem_id}; lance à mão ou "
@@ -641,6 +690,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             i=ai, f=cf)},
         "empresas_nomes": nomes_empresas, "empresa": empresa,
         **r, "ps_faltas": linhas_faltas, "ps_extras": linhas_extras,
+        "ps_extras_mes": [linha_ps_centesimal(i, e, m) for (i, e), m in
+                          sorted(ps_extras_mes.items()) if m > 0],
         # as somas por pessoa, também na tela (01/12/2026, o dono: "somar todos os minutos de 70% de uma pessoa")
         "cor_extras_quebradas_total": quebradas_por_pessoa(r["cor_extras_quebradas"]),
         "ant_faltas_por_pessoa": faltas_por_pessoa(r["ant_faltas"]),
@@ -653,6 +704,8 @@ def montar(conn: Connection, quem: Quem, competencia, filtros: Optional[dict] = 
             "cor_extras_horas": sum(x["horas"] for x in r["cor_extras_integrais"]),
             "cor_extras_quebradas_minutos": sum(x["minutos"] for x in r["cor_extras_quebradas"]),
             "ps_faltas": len(linhas_faltas), "ps_extras": len(linhas_extras),
+            "ps_extras_mes": sum(1 for m in ps_extras_mes.values() if m > 0),
+            "sem_id_fortes": len(r["sem_id_fortes"]),
             "conferencia": len(r["conferencia"]),
             "esquecidas": sum(1 for x in r["conferencia"] if x.get("tipo") == "BATIDA_ESQUECIDA"),
             "he_desconsideradas_dias": len(pequenas), "he_desconsideradas_minutos": sum(pequenas),
@@ -1109,10 +1162,233 @@ def excel_supervisao(f: dict) -> bytes:
     return saida.getvalue()
 
 
+# ===========================================================================
+# ⚑ O RELATÓRIO DA DRE (30/12/2026). O dono: *"esses relatórios tá meio bagunçado (…) um monte de botão de um monte
+# de tipo de relatório diferente (…) a gente pode gerar um novo relatório mais completo"*. Um zip com o que a
+# contabilidade precisa, e nada mais:
+#   · o Excel com TRÊS abas —
+#       1. Faltas — do mês anterior, inteiras e meias; do corrente, SÓ as meias (as inteiras vão no .ps). Por
+#          pessoa, com as datas. Sem atraso e sem saída antecipada;
+#       2. Ausências justificadas — da competência inteira: SÓ atestado, licença e declaração de comparecimento
+#          ("para efeito de social, descontos, férias (…) o resto não importa" — dispensa, troca de plantão, folga
+#          do banco ficam de fora);
+#       3. Horas extras do mês anterior — uma linha por pessoa e percentual, o total, e na observação cada dia;
+#   · o .ps das faltas inteiras do mês corrente (o de sempre);
+#   · o .ps das horas extras do mês corrente em hora centesimal (inteiras e quebradas juntas, eventos 060/061/
+#     062/064) — o que substitui o .ps de horas inteiras + a planilha das quebradas.
+# Só quem tem carteira (CTPS), como os .ps: é para a folha.
+# ===========================================================================
+TIPOS_DA_DRE = ("ATESTADO", "LICENCA")      # a declaração de comparecimento é um ATESTADO com subtipo
+
+
+def ausencias_da_dre(conn: Connection, quem: Quem, f: dict, filtros: Optional[dict] = None) -> dict:
+    """As ausências justificadas que a DRE usa — atestado (com a declaração de comparecimento) e licença —, separadas
+    em {"anterior": [...], "corrente": [...]}: a que atravessa os dois aparece nos dois, com os dias de cada um."""
+    saida = {}
+    de_tudo = dt.date.fromisoformat(f["anterior"]["de"])
+    ate_tudo = dt.date.fromisoformat(f["corrente"]["ate"])
+    pessoas = [p for p in relatorios.recorte(conn, quem, "fechamento", de_tudo, ate_tudo, filtros or {})
+               if relatorios.conta_horas(p)]
+    for parte in ("anterior", "corrente"):
+        de, ate = dt.date.fromisoformat(f[parte]["de"]), dt.date.fromisoformat(f[parte]["ate"])
+        saida[parte] = relatorios.justificadas(conn, quem, pessoas, de, ate, tipos=list(TIPOS_DA_DRE))["linhas"]
+    return saida
+
+
+# ⚑ 30/12/2026 — MEIA FALTA É MEIO PERÍODO QUE NÃO FOI TRABALHADO. O dono, diante de "Meia falta (dia todo) 0:01":
+# *"está errado, não era para aparecer nesse relatório"*. O dia "parcial" do espelho também é o de batida faltando
+# em cada par (o almoço sem bater) com a pessoa tendo trabalhado o dia: isso não é meia falta. Fica só o período
+# inteiro sem prova (manhã, tarde ou noite) e com mais horas a menos que a tolerância da tela.
+PERIODOS_DE_MEIA_FALTA = ("Falta parcial (manhã)", "Falta parcial (tarde)", "Falta parcial (noite)")
+
+
+def e_meia_falta(x: dict, tolerancia: int = 0) -> bool:
+    """PURA. A falta parcial que a DRE lança como meia falta."""
+    return x.get("tipo") in PERIODOS_DE_MEIA_FALTA and int(x.get("minutos") or 0) > int(tolerancia or 0)
+
+
+def faltas_da_dre(f: dict) -> dict:
+    """PURA. {"anterior": inteiras e meias do mês anterior, "corrente": só as meias do corrente} — as inteiras do
+    corrente vão no .ps. Sem atraso/saída e sem o desconto do banco."""
+    tol = f.get("he_minima") or 0
+
+    def fica(x):
+        return x.get("vinculo", "CTPS") == "CTPS" and (x["tipo"] == "Falta integral" or e_meia_falta(x, tol))
+    ordem = lambda x: (x["nome"], x.get("data") or "")      # noqa: E731
+    return {"anterior": sorted((x for x in f.get("ant_faltas") or [] if fica(x)), key=ordem),
+            "corrente": sorted((x for x in f.get("cor_faltas_parciais") or [] if fica(x)), key=ordem)}
+
+
+def extras_anteriores_da_dre(f: dict) -> list[dict]:
+    """PURA. Uma linha por pessoa e percentual: o total do mês anterior e cada dia na observação."""
+    dias: dict = defaultdict(list)
+    for x in f.get("ant_extras_dias") or []:
+        dias[(x["colaborador_id"], x["evento"])].append(x)
+    abatido = defaultdict(int)
+    for x in f.get("abatimentos") or []:
+        if x.get("periodo") == "anterior":
+            abatido[x["colaborador_id"]] += int(x.get("minutos") or 0)
+    saida = []
+    for p in f.get("ant_extras") or []:
+        if p.get("vinculo", "CTPS") != "CTPS":
+            continue
+        primeira = True
+        for pct, cod in hora_extra.EVENTO_DO_PERCENTUAL.items():
+            m = int(p.get(f"he{pct}") or 0)
+            if m <= 0:
+                continue
+            obs = "; ".join(f"{_br(d['data'])[:5]}: {hhmm(d['minutos'])}"
+                            for d in sorted(dias[(p["colaborador_id"], cod)], key=lambda d: d["data"]))
+            if primeira and abatido[p["colaborador_id"]]:
+                obs += f" (já abatidos {hhmm(abatido[p['colaborador_id']])} de atrasos)"
+            primeira = False
+            saida.append({**p, "percentual": pct, "evento": EVENTO_CENTESIMAL.get(cod, cod), "minutos": m,
+                          "observacao": obs})
+    return sorted(saida, key=lambda x: (x["nome"], x["percentual"]))
+
+
+def excel_dre(f: dict, ausencias) -> bytes:
+    """Cinco abas (30/12/2026, o dono: "separar (…) faltas mês anterior, meias faltas mês corrente (…) ausências mês
+    anterior, ausências mês corrente (…) não precisa deixar linha livre")."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+    negrito = Font(bold=True)
+    wb = Workbook()
+    ant, cor = f["anterior"], f["corrente"]
+    pa = f"{_br(ant['de'])} a {_br(ant['ate'])}"
+    pc = f"{_br(cor['de'])} a {_br(cor['ate'])}"
+    if isinstance(ausencias, list):            # o formato antigo: tudo junto
+        ausencias = {"anterior": ausencias, "corrente": []}
+    pessoa = ["Nome", "CPF", "ID Fortes", "Função", "Obra"]
+
+    def p(x):
+        return [x.get("nome") or "", x.get("cpf") or "", x.get("id_fortes") or "", x.get("funcao") or "",
+                x.get("obra") or ""]
+
+    def aba(nome, titulo, cabecalho, linhas, larguras):
+        ws = wb.active if wb.active.title == "Sheet" else wb.create_sheet()
+        ws.title = nome
+        ws.append([titulo]); ws["A1"].font = Font(bold=True, size=12)
+        ws.append(cabecalho)
+        for c in ws[2]:
+            c.font = negrito
+        for valores in linhas:
+            ws.append(valores)
+        if not linhas:
+            ws.append(["Nada neste período."])
+        for i, w in enumerate(larguras):
+            ws.column_dimensions[get_column_letter(i + 1)].width = w
+        ws.freeze_panes = "A3"
+
+    def falta(x):
+        return [*p(x), _br(x["data"]), x.get("dia_semana") or "",
+                "Falta inteira" if x["tipo"] == "Falta integral" else x["tipo"].replace("Falta parcial", "Meia falta"),
+                hhmm(x["minutos"])]
+
+    def ausencia(x):
+        return [*p(x), x["rotulo"], _br(x["de"]), _br(x["ate"]), x["dias"] or "",
+                hhmm(x["horas"]) if x.get("horas") else "", "" if x.get("sigiloso") else (x.get("cid") or ""),
+                "anexado" if x.get("tem_documento") else "sem documento"]
+    fal = faltas_da_dre(f)
+    cab_falta = [*pessoa, "Data", "Dia", "Tipo", "Horas"]
+    larg_falta = [32, 15, 10, 22, 14, 12, 10, 22, 8]
+    cab_aus = [*pessoa, "Tipo", "De", "Até", "Dias abonados", "Horas abonadas", "CID", "Documento"]
+    larg_aus = [32, 15, 10, 22, 14, 44, 12, 12, 8, 9, 8, 14]
+    ordem_aus = lambda x: (x["nome"], x["de"])      # noqa: E731
+    aba("Faltas mês anterior", f"Faltas do mês anterior ({pa}) — inteiras e meias faltas; sem atrasos e saídas",
+        cab_falta, [falta(x) for x in fal["anterior"]], larg_falta)
+    aba("Meias faltas mês corrente", f"Meias faltas do mês corrente ({pc}) — as faltas inteiras vão no arquivo .ps",
+        cab_falta, [falta(x) for x in fal["corrente"]], larg_falta)
+    aba("Ausências mês anterior", f"Ausências justificadas do mês anterior ({pa}) — atestados, licenças e declarações",
+        cab_aus, [ausencia(x) for x in sorted(ausencias.get("anterior") or [], key=ordem_aus)], larg_aus)
+    aba("Ausências mês corrente", f"Ausências justificadas do mês corrente ({pc}) — atestados, licenças e declarações",
+        cab_aus, [ausencia(x) for x in sorted(ausencias.get("corrente") or [], key=ordem_aus)], larg_aus)
+    aba("HE mês anterior", f"Horas extras do mês anterior ({pa}) — o total por pessoa e percentual",
+        [*pessoa, "Percentual", "Evento", "Total", "Observação (dia a dia)"],
+        [[*p(x), f"{x['percentual']}%", x["evento"], hhmm(x["minutos"]), x["observacao"]]
+         for x in extras_anteriores_da_dre(f)], [32, 15, 10, 22, 14, 10, 8, 8, 70])
+    saida = io.BytesIO()
+    wb.save(saida)
+    return saida.getvalue()
+
+
+def zip_dre(f: dict, ausencias) -> bytes:
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(nome_do_arquivo(f, "dre_xlsx"), excel_dre(f, ausencias))
+        z.writestr(nome_do_arquivo(f, "ps_faltas"), arquivo_ps(f["ps_faltas"]))
+        z.writestr(nome_do_arquivo(f, "ps_extras_mes"), arquivo_ps_mes(f.get("ps_extras_mes") or []))
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# ⚑ O CÓDIGO DO FORTES GRAVADO DA TELA DO FECHAMENTO (30/12/2026). O dono: *"na hora que a gente tentar gerar e
+# alguém não tiver, aí já abre uma telinha modal para a gente inserir (…) gravar e atualizar o cadastro da pessoa na
+# tela"*. Grava no cadastro do ERP (`colaboradores.id_fortes`, a fonte — é dele que a cópia da Análise de SPs é
+# enchida) E na cópia (`analisesps.colaborador`, que o ponto lê), para o arquivo seguinte já sair com o código.
+# UM CÓDIGO, UMA PESSOA: o código que já é de outra pessoa é recusado, com o nome dela — o salário de uma iria
+# para a outra.
+# ---------------------------------------------------------------------------
+def gravar_ids_fortes(conn: Connection, quem: Quem, itens: list[dict]) -> list[dict]:
+    """`itens`: [{colaborador_id, codigo}]. Cada um no seu ponto de salvamento: um recusado não desfaz os outros."""
+    from . import ocorrencias
+    saida = []
+    tem_erp = db.tem_coluna_em(conn, "public", "colaboradores", "id_fortes")
+    tem_copia = db.tem_coluna_em(conn, "analisesps", "colaborador", "id_fortes")
+    for it in itens or []:
+        r = {"colaborador_id": it.get("colaborador_id")}
+        try:
+            with conn.begin_nested():
+                r.update(_gravar_um_id(conn, quem, it, tem_erp, tem_copia))
+        except (ErroDeValidacao, ocorrencias.NaoEncontrado) as e:
+            r.update(ok=False, erro=str(e))
+        except (KeyError, TypeError, ValueError):
+            r.update(ok=False, erro="linha ilegível")
+        saida.append(r)
+    return saida
+
+
+def _gravar_um_id(conn: Connection, quem: Quem, it: dict, tem_erp: bool, tem_copia: bool) -> dict:
+    from . import ocorrencias
+    cid = int(it["colaborador_id"])
+    pessoa = ocorrencias.exigir_pessoa_no_alcance(conn, quem, cid)
+    codigo, erro = id_fortes_ok(it.get("codigo"))
+    if erro:
+        raise ErroDeValidacao(f"{pessoa['nome']}: código inválido "
+                              f"({'vazio' if erro == 'ID Fortes ausente' else erro})")
+    cpf = _so_digitos(pessoa.get("cpf"))
+    outro = None
+    if tem_erp:
+        outro = db.um(conn, """SELECT nome FROM public.colaboradores
+                                WHERE id <> :i AND ltrim(coalesce(id_fortes, ''), '0') = ltrim(:c, '0')
+                                LIMIT 1""", i=cid, c=codigo)
+    if not outro and tem_copia:
+        outro = db.um(conn, """SELECT nome FROM analisesps.colaborador
+                                WHERE cpf <> :p AND ltrim(coalesce(id_fortes, ''), '0') = ltrim(:c, '0')
+                                LIMIT 1""", p=cpf, c=codigo)
+    if outro:
+        raise ErroDeValidacao(f"{pessoa['nome']}: o código {codigo} já é de {outro['nome']} — confira no Fortes")
+    if tem_erp:
+        conn.execute(_texto("UPDATE public.colaboradores SET id_fortes = :c WHERE id = :i"), {"c": codigo, "i": cid})
+    if tem_copia and cpf:
+        conn.execute(_texto("UPDATE analisesps.colaborador SET id_fortes = :c WHERE cpf = :p"), {"c": codigo, "p": cpf})
+    logger.info("Ponto: código do Fortes de %s gravado por %s no fechamento: %s", pessoa["nome"], quem.nome, codigo)
+    return {"ok": True, "nome": pessoa["nome"], "codigo": codigo}
+
+
+def _texto(sql: str):
+    from sqlalchemy import text
+    return text(sql)
+
+
 def nome_do_arquivo(f: dict, qual: str) -> str:
     comp = f["competencia"].replace("-", "")
     return {"geral": f"fechamento_folha_{comp}.xlsx", "ps_faltas": f"faltas_{comp}.ps",
             "ps_extras": f"horas_extras_{comp}.ps", "zip": f"fechamento_folha_{comp}.zip",
+            "ps_extras_mes": f"horas_extras_do_mes_centesimal_{comp}.ps",
+            "dre": f"relatorio_dre_{comp}.zip", "dre_xlsx": f"relatorio_dre_{comp}.xlsx",
             "supervisao": f"horas_extras_para_supervisao_{comp}.xlsx"}.get(
         qual, f"fechamento_{comp}_{qual}.xlsx")
 
@@ -1126,6 +1402,10 @@ def arquivo(f: dict, qual: str) -> tuple[bytes, str, str]:
         return excel_supervisao(f), nome_do_arquivo(f, qual), xlsx
     if qual in ("ps_faltas", "ps_extras"):
         return arquivo_ps(f[qual]), nome_do_arquivo(f, qual), "text/plain"
+    if qual == "dre":
+        return zip_dre(f, f.get("ausencias_dre") or {}), nome_do_arquivo(f, qual), "application/zip"
+    if qual == "ps_extras_mes":
+        return arquivo_ps_mes(f.get(qual) or []), nome_do_arquivo(f, qual), "text/plain"
     if qual == "zip":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

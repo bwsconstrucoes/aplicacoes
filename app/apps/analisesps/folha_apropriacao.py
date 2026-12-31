@@ -102,7 +102,7 @@ def competencia_sugerida(hoje=None) -> tuple:
 
 def periodo_do_pagamento(ano: int, mes: int, tipo: str) -> tuple:
     """Os dias que este pagamento enxerga. `tipo` é "quinzena", "fim_de_mes" ou o
-    13º ("decimo_1"/"decimo_2", o ano até novembro).
+    13º ("decimo_1"/"decimo_2", o ano até o fim do mês da parcela).
 
     ⚠️ "FIM DE MÊS" É 16 ATÉ O ÚLTIMO DIA, e não "16 a 31": fevereiro tem 28 ou
     29. Escrever 31 faria a leitura do ponto procurar dias que não existem e, pior,
@@ -115,12 +115,16 @@ def periodo_do_pagamento(ano: int, mes: int, tipo: str) -> tuple:
     if tipo in ("decimo_1", "decimo_2"):
         # O 13º SE RATEIA PELO PONTO DO ANO (dono, 25/11/2026: *"dividir cada
         # funcionário de acordo com o ponto do ano"*): de 1º de janeiro ao fim do
-        # mês da parcela, até 30 de novembro. As DUAS parcelas leem o mesmo
-        # período — a 2ª é paga antes de dezembro fechar, e assim as duas caem nas
-        # obras na mesma proporção. Escolha minha, a confirmar com o dono.
-        fim = min(dt.date(ano, mes, calendar.monthrange(ano, mes)[1]),
-                  dt.date(ano, 11, 30))
-        return dt.date(ano, 1, 1), fim
+        # mês da parcela — a 2ª, paga em dezembro, lê DEZEMBRO TAMBÉM (o que já
+        # houve: o ponto nunca é lido depois de hoje).
+        #
+        # ⚠️ ATÉ 18/12/2026 PARAVA EM 30/11 nas duas parcelas (escolha minha, de
+        # 25/11, para as duas caírem nas obras na mesma proporção). O dono achou o
+        # furo: *"uma pessoa admitida no dia 3 de dezembro (…) tem ponto em
+        # dezembro, mas não está entrando no rateio"* — quem entrou em dezembro
+        # ficava "sem obra". Agora a 2ª parcela vê dezembro; a 1ª (novembro) segue
+        # até o fim do mês dela, como sempre.
+        return dt.date(ano, 1, 1), dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
     raise ValueError(f"tipo de pagamento desconhecido: {tipo!r}")
 
 

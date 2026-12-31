@@ -1,4 +1,26 @@
 // ---------------------------------------------------------------------------
+// AGENDAR BANCO (20/12/2026) — o pedido ao Robô Bradesco v3. O servidor confere
+// as travas, marca "Agendando" na planilha e põe o pedido na pasta do robô.
+// Esta função só pergunta, manda e conta o que aconteceu com cada SP.
+// ---------------------------------------------------------------------------
+async function agendarNoBanco(url, ids) {
+  if (!confirm(`Agendar no banco ${ids.length} SP(s)?\n\nO pedido vai direto ao robô `
+               + `do Bradesco, que agenda na hora. A coluna Agendado fica "Agendando" `
+               + `até o robô responder (Agendado, verificar ou falhaagendar).`)) return false;
+  const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"},
+                              body: JSON.stringify({ids: ids})});
+  const d = await r.json();
+  const presas = (d.presas || []).map(p => `• SP ${p.id}: ${(p.motivos || []).join("; ")}`);
+  if (!d.ok && !(d.enviadas || []).length) {
+    alert((d.erro || "Não deu certo.") + (presas.length ? "\n\n" + presas.join("\n") : ""));
+    return false;
+  }
+  alert(`${d.enviadas.length} SP(s) enviada(s) ao robô (pedido ${d.pedido}).`
+        + (presas.length ? `\n\nNão foram (${presas.length}):\n` + presas.join("\n") : ""));
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // A BARRA DE AÇÕES — uma só por tela, para o que estiver marcado.
 //
 // Antes cada tabela do Lote tinha a sua barra: com seis grupos, seis barras de
@@ -343,7 +365,9 @@ const LEMBRAR = {
       const valor = botao.dataset.valor || "";
       const efeito = valor === ""
           ? `APAGAR o agendamento de ${ids.length} SP(s)`
-          : `${rotulo}: ${ids.length} SP(s)`;
+          : `${rotulo}: ${ids.length} SP(s)` + (valor === "Desagendar"
+            ? `\n\nSe alguma já foi agendada no banco, EXCLUA o pagamento lá: o robô `
+              + `do banco é avisado de que ela pode ser agendada de novo.` : "");
       if (!confirm(`${efeito}.\n\nA alteração vai para a planilha. Confirma?`)) return;
 
       botao.disabled = true;
@@ -377,6 +401,21 @@ const LEMBRAR = {
         botao.disabled = false;
       }
     });
+  });
+
+  // --- Agendar Banco (20/12/2026) ------------------------------------------
+  const btnAgBanco = document.getElementById("ba-agendar-banco");
+  if (btnAgBanco) btnAgBanco.addEventListener("click", async () => {
+    const ids = idsMarcados();
+    if (!ids) return;
+    btnAgBanco.disabled = true;
+    try {
+      if (await agendarNoBanco(barra.dataset.urlAgendarBanco, ids)) {
+        selecaoConsumida();
+        recarregar();
+      }
+    } catch (e) { alert("Falhou a comunicação com o servidor: " + e); }
+    finally { btnAgBanco.disabled = false; }
   });
 
   // --- Consultar no Omie (08/10/2026) --------------------------------------
@@ -924,6 +963,27 @@ const LEMBRAR = {
     }
   });
 
+  // --- Copiar os números das marcadas (28/12/2026) --------------------------
+  //
+  // O dono: *"copiar a lista de SPs que estejam selecionadas numa lista simples
+  // separada por vírgula para a área de transferência"*. Na ordem da tela e sem
+  // repetir (no Lote a mesma SP pode estar em dois grupos).
+  const btnCopiarNumeros = document.getElementById("ba-copiar-numeros");
+  if (btnCopiarNumeros) btnCopiarNumeros.addEventListener("click", async () => {
+    const numeros = [...new Set(marcadas().map(c => c.value).filter(Boolean))];
+    if (!numeros.length) return;
+    const texto = numeros.join(", ");
+    const rotulo = btnCopiarNumeros.textContent;
+    try {
+      await navigator.clipboard.writeText(texto);
+      btnCopiarNumeros.textContent = `Copiado (${numeros.length})`;
+      setTimeout(() => { btnCopiarNumeros.textContent = rotulo; }, 1800);
+    } catch (e) {
+      // Sem permissão para a área de transferência: mostra para copiar à mão.
+      prompt("Copie os números (Ctrl+C):", texto);
+    }
+  });
+
   // A ORDEM importa: repor primeiro, e `reporMarcacao` chama `atualizar` só
   // quando repôs alguma coisa. Sem marcação guardada, a tela abre limpa.
   reporMarcacao();
@@ -996,11 +1056,11 @@ window.ligarFicha = function (raiz) {
   const url = caixa.dataset.urlAlterar;
 
   async function mandar(mudancas, rotulo) {
-    for (const [coluna, valor] of mudancas) {
+    for (const [coluna, valor, extra] of mudancas) {
       const r = await fetch(url, {
         method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ids: [sp], coluna: coluna, valor: valor,
-                              acao: rotulo})
+        body: JSON.stringify(Object.assign({ids: [sp], coluna: coluna, valor: valor,
+                                            acao: rotulo}, extra || {}))
       });
       const d = await r.json();
       if (!d.ok) { alert("Não deu certo: " + (d.erro || "erro desconhecido")); return false; }
@@ -1028,7 +1088,8 @@ window.ligarFicha = function (raiz) {
         return;
       }
       const efeito = botao.dataset.coluna === "agendado" && valor === "Desagendar"
-          ? `Apagar o agendamento da SP ${sp}`
+          ? `Apagar o agendamento da SP ${sp}. Se ela já foi agendada no banco, EXCLUA `
+            + `o pagamento lá: o robô do banco é avisado de que ela pode ser agendada de novo`
           : `${rotulo} na SP ${sp}`;
       if (!confirm(efeito + ".\n\nIsto escreve na planilha SPsBD. O Pipefy NÃO "
                    + "é alterado. Confirma?")) return;
@@ -1079,16 +1140,27 @@ window.ligarFicha = function (raiz) {
     finally { semRisco.disabled = false; }
   });
 
-  // "Limpar Pgto": as duas colunas de uma vez, como no Streamlit — Status Pgt
-  // volta para "Pagar" e o Agendado fica vazio.
+  const agBanco = caixa.querySelector("#ficha-agendar-banco");
+  if (agBanco) agBanco.addEventListener("click", async () => {
+    agBanco.disabled = true;
+    try {
+      if (await agendarNoBanco(caixa.dataset.urlAgendarBanco, [sp])) location.reload();
+    } catch (e) { alert("Falhou a comunicação com o servidor: " + e); }
+    finally { agBanco.disabled = false; }
+  });
+
+  // "Limpar Pgto": Status Pgt volta para "Pagar", o Agendado fica vazio e — desde
+  // 19/12/2026, pedido do dono — o LINK DO COMPROVANTE e a DATA DE PAGAMENTO
+  // saem. A conta do pagamento NÃO é tocada (ele não pediu).
   const limpar = caixa.querySelector("#ficha-limpar");
   if (limpar) limpar.addEventListener("click", async () => {
-    if (!confirm(`Limpar o pagamento da SP ${sp}: Status Pgt volta para "Pagar" `
-                 + `e o Agendado fica vazio.\n\nIsto escreve na planilha SPsBD. `
-                 + `Confirma?`)) return;
+    if (!confirm(`Limpar o pagamento da SP ${sp}: Status Pgt volta para "Pagar", `
+                 + `o Agendado fica vazio e saem o link do comprovante e a data de pagamento.`
+                 + `\n\nIsto escreve na planilha SPsBD. Confirma?`)) return;
     limpar.disabled = true;
     try {
-      const ok = await mandar([["status_pgt", "Pagar"], ["agendado", "Desagendar"]],
+      const ok = await mandar([["status_pgt", "Pagar", {limpar_comprovante: true}],
+                               ["agendado", "Desagendar"]],
                               "Ficha: Limpar Pgto");
       if (ok) location.reload();
     } catch (e) { alert("Falhou a comunicação com o servidor: " + e); }

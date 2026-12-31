@@ -197,6 +197,49 @@ def test_arquivo_grande_demais_e_recusado_com_motivo(cenario, monkeypatch):
     assert s.query(Anexo).count() == 0
 
 
+def _escaneado_pesado(px=(2600, 3400)) -> bytes:
+    """Um 'escaneado' de 1 página com foto em resolução exagerada — ruído, que
+    não comprime: o pior caso de verdade."""
+    import io
+    import os as _os
+
+    import fitz
+    from PIL import Image
+    img = Image.frombytes("RGB", px, _os.urandom(px[0] * px[1] * 3))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=95)
+    doc = fitz.open()
+    pagina = doc.new_page(width=595, height=842)
+    pagina.insert_image(pagina.rect, stream=buf.getvalue())
+    return doc.tobytes()
+
+
+def test_arquivo_grande_e_reduzido_e_guardado_em_vez_de_recusado(cenario, monkeypatch):
+    """22/12/2026 — o dono: "esses 25 MB com certeza é uma foto numa resolução
+    absurdamente alta sem necessidade nenhuma." Acima do teto, o arquivo vai
+    para o disco, é reduzido página a página e entra."""
+    s = cenario["s"]
+    pesado = _escaneado_pesado()
+    monkeypatch.setattr(imp, "MAX_ANEXO_BYTES", len(pesado) // 3)
+    _dublar_download(monkeypatch, resposta=_RespostaFalsa(conteudo=pesado))
+    trazidos = imp.baixar_anexos_do_card(
+        s, {"anexos": '["https://x/escaneado.pdf"]'}, cenario["titulo"].id, cenario["usuario"])
+    s.flush()
+    assert not trazidos[0].get("erro"), trazidos
+    a = s.query(Anexo).one()
+    assert a.tamanho_bytes < len(pesado) // 3
+
+
+def test_foto_enorme_e_reduzida_sem_decodificar_inteira(tmp_path):
+    from PIL import Image
+    caminho = tmp_path / "foto.jpg"
+    Image.new("RGB", (8000, 6000), (200, 120, 40)).save(caminho, format="JPEG", quality=95)
+    final = imp.reduzir_foto(str(caminho))
+    import io
+    with Image.open(io.BytesIO(final)) as img:
+        assert max(img.size) <= imp.LADO_MAX_GRANDE
+
+
 # ---------------------------------------------------------------------------
 # 5. O RISCO DE VERDADE: O CAMPO QUE O IMPORTADOR NÃO CONHECE
 # ---------------------------------------------------------------------------

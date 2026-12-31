@@ -207,3 +207,7 @@ def chats(instancia, token):
         logger.warning("Ponte: não consegui ler as conversas guardadas", exc_info=True)
     inicio = (pagina - 1) * tamanho
     return jsonify(itens[inicio:inicio + tamanho]), 200
+
+
+# O conector do Claude mora no mesmo endereço /ponte (ver conector.py).
+from . import conector  # noqa: E402,F401

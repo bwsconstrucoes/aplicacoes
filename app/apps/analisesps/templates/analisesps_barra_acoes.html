@@ -19,6 +19,7 @@
 --------------------------------------------------------------------------- #}
 <div class="barra-acoes" id="barra-acoes"
      data-url-alterar="{{ url_for('analisesps.alterar') }}"
+     data-url-agendar-banco="{{ url_for('analisesps.agendar_banco') }}"
      data-url-codigos="{{ url_for('analisesps.codigos') }}"
      data-url-validar="{{ url_for('analisesps.validar') }}"
      data-url-enviar-lote="{{ url_for('analisesps.enviar_ao_lote') }}"
@@ -51,6 +52,10 @@
       <div class="ba-grupo">
         <button class="btn secundario" data-coluna="agendado" data-valor="Agendar"
                 data-precisa-selecao>Agendar</button>
+        {# AGENDAR BANCO (20/12/2026): o pedido vai direto ao Robô Bradesco v3,
+           que agenda na hora. O "Agendar" ao lado é o do robô antigo. #}
+        <button class="btn" type="button" id="ba-agendar-banco" data-precisa-selecao
+                title="Manda as SPs ao robô do banco (v3), que agenda na hora">Agendar Banco</button>
         <button class="btn secundario" data-coluna="agendado" data-valor="Agendado"
                 data-precisa-selecao>Agendado</button>
         <button class="btn secundario" data-coluna="agendado" data-valor="Falha Agendar"
@@ -88,12 +93,15 @@
            com os outros, porque é a mesma seleção e o mesmo gesto — e porque
            antes só dava para editar o texto do lote na mão, achando o número
            no meio dos outros. NÃO altera a SP: mexe só na lista. #}
-        {# MOVER PARA NOVO LOTE (24/10/2026): as marcadas saem dos grupos onde
-           estão e vão para um grupo novo no topo. Só reorganiza a lista. #}
+        {# UNIFICAR SPs (era "Mover para novo lote", 24/10/2026): as marcadas saem dos
+           grupos onde estão — de quantos forem — e vão juntas para um grupo novo no
+           topo. Só reorganiza a lista. O nome mudou em 15/12/2026: o dono pediu um
+           botão "Unificar SPs" que fazia exatamente isto, sem saber que já existia —
+           o nome antigo não dizia o que o botão faz. #}
         <button class="btn secundario" id="ba-mover-lote"
                 data-precisa-selecao
-                title="Tira as SPs marcadas dos grupos onde estão e as põe num grupo novo, no topo do lote">
-          Mover para novo lote</button>
+                title="Junta as SPs marcadas — de qualquer grupo do lote — num grupo novo, no topo. Elas saem dos grupos onde estavam.">
+          Unificar SPs</button>
         <button class="btn secundario" id="ba-remover-lote"
                 data-precisa-selecao
                 title="Tira as SPs marcadas do lote. Não altera nada na planilha.">
@@ -138,6 +146,10 @@
               data-url-confirmar="{{ url_for('analisesps.cancelar_sp_confirmar') }}"
               title="Pede no Pipefy o cancelamento das SPs marcadas (mostra antes o que vai)">Cancelar SP</button>
     {% endif %}
+    {# 28/12/2026: os números das marcadas, separados por vírgula, para colar
+       em outro lugar. Só copia — não muda nada. #}
+    <button class="btn secundario" id="ba-copiar-numeros" data-precisa-selecao
+            title="Copia os números das SPs marcadas, separados por vírgula, para colar onde quiser">Copiar números</button>
     <button class="btn secundario" id="ba-cards" data-precisa-selecao
             title="Abre no Pipefy o card de cada SP marcada">Abrir cards</button>
     <button class="btn secundario" id="ba-anexos" data-precisa-selecao

@@ -32,6 +32,8 @@
     </p>
   </div>
 
+  {# Quem entra pelo portal não vê as contas bancárias da BWS (23/12/2026). #}
+  {% if not portal %}
   <div class="cartao">
     <div class="cartao-cab"><h3>Σ por conta corrente</h3></div>
     <table class="sps compacta">
@@ -47,6 +49,7 @@
       </tbody>
     </table>
   </div>
+  {% endif %}
 
   <div class="cartao">
     <div class="cartao-cab"><h3>Σ por forma de pagamento</h3></div>

@@ -30,6 +30,69 @@ Leia os três antes de mexer. Atualize este ao encerrar a sessão.
 
 ---
 
+
+
+> **23/12/2026 — Portal: área "Solicitações de Pagamento Pipefy" (feito pelo chat do Análise
+> de SPs, a pedido do dono — moldura do portal):** nova entrada em `core/portal.py::AREAS`
+> (`sps_pipefy`), só tela, com `nova_aba: True` (tratado em `erp_portal.html`: abre numa aba
+> nova, o portal fica atrás) e `acao: "ver_erp"`. Leva a `/analisesps/portal`, que reconhece o
+> login do ERP pela sessão e mostra as Solicitações do Análise de SPs SÓ PARA CONSULTA, presas
+> às SPs em que a pessoa é o "Responsável pelo Registro" (nome normalizado, do usuário ou do
+> colaborador ligado). O manual do portal ganhou a parte da área (o PDF não foi regerado).
+> Detalhes e decisões: `app/apps/analisesps/HISTORICO.md`, 23/12/2026.
+
+> **20/12/2026 (madrugada) — Financeiro (atravessa áreas):** `erp_base.html` ganhou
+> `abrirTituloNaJanela(id)` e o atalho `data-abrir-titulo="N"`: qualquer tela abre a ficha do
+> título POR CIMA de si, sem ir para Solicitações (mesmo desenho da ficha da obra, de 08/12).
+> `/erp/titulos?titulo=N&embutido=1` serve só a ficha, sem carregar a lista. Ctrl+clique segue
+> abrindo em outra aba. Hoje usado na conciliação; calendário, lote, locações e pagamentos ainda
+> usam o link antigo (vão para Solicitações) — é trocar o atributo, se o dono quiser.
+
+> **20/12/2026 — Financeiro (atravessa áreas):** migração **154** (`obras_no_financeiro`) e o bloco
+> "Obras no financeiro do ERP" em Administração › Configurações › Obras. Marcadas as obras, o Lançar,
+> o **portal da obra** e as movimentações só aceitam essas; lista vazia = sem restrição. Detalhes em
+> `HISTORICO_FINANCEIRO.md`.
+
+## 21/12/2026 — Migração 155 e o Pipefy completando os títulos (chat ERP · Financeiro)
+
+Tabela nova `pipefy_complemento` (migração **155** — o próximo número livre é 156). Arquivos
+compartilhados tocados: `routes.py` (rota `/erp/api/titulos/<id>/completar-pipefy` e
+`ref_pipefy` no detalhe do título), `core/comum/trabalhos.py` (tarefa `complemento_pipefy`).
+A sincronia do OMIE passa a chamar o complemento no fim de cada rodada. Detalhes em
+`HISTORICO_FINANCEIRO.md`.
+
+## 18/12/2026 (tarde) — Migração 153: a linha do extrato deixa de ser "um pagamento só" (chat ERP · Financeiro)
+
+A 153 tira o índice ÚNICO `uq_conciliacao_extrato_vigente` (da 031) e põe um índice comum: uma linha
+do extrato pode comprovar vários pagamentos (Pix único de cinco títulos) e se dividir entre
+recebimento e movimentação. A corrida entre duas pessoas passou a ser segurada pela trava da conta
+bancária (`SELECT … FOR UPDATE` em `contas_bancarias`). Cria também `extrato_arquivos` e
+`conciliacao_saldo_inicial`. Cinco rotas novas de conciliação no `routes.py`; o teste da 031 em
+`tests/test_concorrencia.py` foi ajustado. Motivo e o resto em `HISTORICO_FINANCEIRO.md`, 18/12/2026
+(tarde). **Outra área que concilie à mão** (nenhuma hoje) deve usar `conciliar_manual`, que trava a
+conta — inserir em `conciliacoes` direto perdeu a proteção do índice.
+
+## 18/12/2026 — "Abrir" de documento abre na janela, em toda ficha (chat ERP · Financeiro)
+
+`acoesDoDocumento` (no `erp_base.html`) passou a abrir o arquivo na janela (`data-ver-anexo`), com o
+botão Baixar dentro dela — a mesma regra de 30/11 ("o arquivo abre no modal"). Vale para a ficha da
+SP e para a da obra. Motivo e o resto da entrega (anexos e comprovante da sincronia OMIE) em
+`HISTORICO_FINANCEIRO.md`, 18/12/2026.
+
+## 16/12/2026 (tarde) — Solicitações e Lote no jeito do Análise: 3 rotas novas no `routes.py` (chat ERP · Financeiro)
+
+`/erp/api/solicitacoes` (lista filtrada e somada no servidor), `/erp/api/solicitacoes/acao` (Agendado,
+Desagendar, Marcar Pago) e `/erp/api/solicitacoes/codigos` (QR/Código). Detalhes e motivos em
+`HISTORICO_FINANCEIRO.md`, 16/12/2026 (tarde). O ERP passou a importar `analisesps/pix_brcode.py`.
+
+## 16/12/2026 — Telas do Análise de SPs no ERP, migração 151 (chat ERP · Financeiro)
+
+Atravessa áreas por três pontos: a **migração 151** cria `usuario_preferencias` (filtro e colunas
+que cada pessoa deixa numa tela — chave por tela, hoje só "titulos"; serve a qualquer área, via
+`core/comum/preferencias.py` e `GET/POST /erp/api/preferencias?chave=`); o **menu do Financeiro**
+ganhou Lote, Comprovantes e extrato e Calendário (`MODULOS` no `routes.py`); e a fila de trabalhos
+ganhou `avisar_baixas` (`core/comum/trabalhos.py`). Detalhe em `HISTORICO_FINANCEIRO.md`.
+
 ## 14/12/2026 — Conta de acerto com o parceiro, migração 149 (chat ERP · Financeiro)
 
 A tabela `contas_bancarias` ganhou `tipo` ('BANCARIA' | 'ACERTO_PARCEIRO') e

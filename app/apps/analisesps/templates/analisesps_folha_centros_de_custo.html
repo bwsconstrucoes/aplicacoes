@@ -14,6 +14,7 @@
 <nav class="faixa-folha">
   <a href="{{ url_for('analisesps.tela_folha_aberta', folha_id=folha.id) }}">Folha</a>
   <a href="{{ url_for('analisesps.tela_folha_centros_de_custo', folha_id=folha.id) }}" class="ativa">Centros de custo</a>
+  <a href="{{ url_for('analisesps.tela_folha_conferencia_ponto', folha_id=folha.id) }}">Faltas e horas (ponto)</a>
 </nav>
 
 <p class="cartao-dica" style="margin:0 0 12px">

@@ -99,7 +99,13 @@ FONTE = inspect.getsource(core._processar_lote) + inspect.getsource(core._execut
 
 
 def test_a_lista_e_carregada_uma_vez_no_lote():
-    assert 'load_fingerprints_processados(gc)' in FONTE
+    # Desde 21/12/2026 quem lê é `load_baixas_registradas`, que traz impressão,
+    # SP, valor e arquivo no MESMO batch_get — o valor entrou para a soma do que
+    # já foi pago na SP (baixa parcial). Continua sendo UMA leitura por lote, que
+    # é o que este teste protege.
+    assert 'load_baixas_registradas(gc)' in FONTE
+    assert FONTE.count('load_baixas_registradas(gc)') == 1
+    assert 'mapa_de_impressoes(baixas_registradas)' in FONTE
 
 
 def test_a_conferencia_acontece_antes_de_procurar_a_sp():

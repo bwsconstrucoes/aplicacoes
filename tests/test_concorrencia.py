@@ -104,19 +104,24 @@ def test_conciliacao_simultanea_responde_409(monkeypatch):
 # ---------------------------------------------------------------------------
 @pytest.mark.banco
 def test_migracao_031_criou_as_tres_restricoes(sessao_real):
+    """A 031 criou três restrições; a da conciliação (uma linha = um pagamento)
+    foi trocada pela 153 (18/12/2026) por um índice comum — uma linha do
+    extrato pode comprovar vários títulos, e quem segura a corrida passou a
+    ser a trava da conta (`_travar_contas`)."""
     linhas = sessao_real.execute(text(
         "SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN "
         "('uq_despesa_colaborador_titulo','uq_medicao_titulo',"
-        " 'uq_conciliacao_extrato_vigente')")).all()
+        " 'uq_conciliacao_extrato_vigente', 'idx_conciliacao_extrato_vigente')")).all()
     defs = {nome: definicao for nome, definicao in linhas}
 
     assert set(defs) == {"uq_despesa_colaborador_titulo", "uq_medicao_titulo",
-                         "uq_conciliacao_extrato_vigente"}
-    for definicao in defs.values():
-        assert "UNIQUE" in definicao
+                         "idx_conciliacao_extrato_vigente"}
+    for nome in ("uq_despesa_colaborador_titulo", "uq_medicao_titulo"):
+        assert "UNIQUE" in defs[nome]
     assert "titulo_id IS NOT NULL" in defs["uq_despesa_colaborador_titulo"]
     assert "titulo_id IS NOT NULL" in defs["uq_medicao_titulo"]
-    assert "desfeita_em IS NULL" in defs["uq_conciliacao_extrato_vigente"]
+    assert "UNIQUE" not in defs["idx_conciliacao_extrato_vigente"]
+    assert "desfeita_em IS NULL" in defs["idx_conciliacao_extrato_vigente"]
 
 
 @pytest.mark.banco

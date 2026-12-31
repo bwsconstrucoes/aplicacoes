@@ -14,6 +14,7 @@ from app.apps.processarnovasp  import bp as processarnovasp_bp
 from app.apps.emissaonf        import bp as emissao_bp            # ← emissão NFS-e
 from app.apps.telegram         import bp as telegram_bp           # ← NOVO (bot Telegram / autocadastro)
 from app.apps.erp              import bp as erp_bp               # ← ERP financeiro (Postgres)
+from app.apps.conector        import conector_bp                 # ← Balcão de consulta para a IA (só leitura)
 
 # O painel entra por importação PROTEGIDA, diferente dos demais. Ele é o módulo
 # mais novo e o único que depende de biblioteca de dados (pandas/pyarrow) na hora
@@ -83,6 +84,10 @@ def create_app():
     # SEM url_prefix: as rotas do ERP já trazem /erp embutido no módulo
     # (/erp, /erp/entrar, /erp/api/... e /erp/health).
     app.register_blueprint(erp_bp)
+    # ⚑ O BALCÃO DE CONSULTA PARA A IA (17/12/2026). As rotas já trazem
+    # /conector embutido. Registrar o endereço NÃO abre acesso nenhum: sem a
+    # variável CONECTOR_SECRET no ambiente, toda chamada é recusada com 401.
+    app.register_blueprint(conector_bp)
     # SEM url_prefix: as rotas do painel já trazem /painel embutido no módulo.
     if painel_bp is not None:
         app.register_blueprint(painel_bp)
@@ -110,7 +115,7 @@ def create_app():
                 "pdf_processor", "encurtador", "email_financeiro",
                 "sheets_sync", "atualizaspbotao", "validasp",
                 "chatbot", "baixabradesco", "sync_logs", "processarnovasp",
-                "emissao", "telegram", "erp",
+                "emissao", "telegram", "erp", "conector",
             ] + (["painel"] if painel_bp is not None else [])
               + (["analisesps"] if analisesps_bp is not None else [])
               + (["ponto"] if ponto_bp is not None else [])

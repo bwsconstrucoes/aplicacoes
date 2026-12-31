@@ -128,7 +128,19 @@ CAMPOS_ANEXO = {
     "comprovante_5_pagamento": "COMPROVANTE",
     "comprovante_6_pagamento": "COMPROVANTE",
 }
-MAX_ANEXO_BYTES = 20 * 1024 * 1024
+# 22/12/2026: 20 → 25 MB, o mesmo teto de quem guarda (`armazenamento.salvar`),
+# que comprime o PDF depois. Entre 20 e 25 MB o arquivo era recusado à toa.
+MAX_ANEXO_BYTES = 25 * 1024 * 1024
+# ⚑ 22/12/2026 — ARQUIVO GRANDE É REDUZIDO, NÃO RECUSADO. O dono: "esses 25 MB
+# com certeza é uma foto numa resolução absurdamente alta sem necessidade
+# nenhuma." Acima do teto normal, o arquivo vai para o DISCO (não para a
+# memória do serviço, que é dividida com o ponto, a mensageria e o resto) e é
+# reduzido página por página. Só o resultado, já pequeno, segue o caminho de
+# sempre. Este é o teto do que se aceita baixar para reduzir.
+TETO_PARA_REDUZIR = 200 * 1024 * 1024
+DPI_GRANDE = 150          # escaneado legível na tela e na impressão
+QUALIDADE_GRANDE = 75
+LADO_MAX_GRANDE = 2400    # px no maior lado de foto
 
 
 def extrair_urls_anexo(valor: Any) -> list[str]:
@@ -180,6 +192,198 @@ def campos_de_anexo_desconhecidos(card: dict[str, Any]) -> list[dict[str, str]]:
     return achados
 
 
+def _categoria_pelo_rotulo(rotulo: str) -> str:
+    """A categoria do anexo pelo NOME do campo, quando o identificador não está
+    em `CAMPOS_ANEXO`. Comprovante antes de nota: "comprovante da nota" é
+    comprovante."""
+    import unicodedata
+    r = "".join(c for c in unicodedata.normalize("NFKD", str(rotulo or ""))
+                if not unicodedata.combining(c)).lower()
+    if "comprovante" in r:
+        return "COMPROVANTE"
+    if "prestac" in r:
+        return "PRESTACAO_CONTAS"
+    if "boleto" in r:
+        return "BOLETO"
+    if any(p in r for p in ("danfe", "nota", "xml", "nf-e", "nfs")):
+        return "NOTA"
+    if "guia" in r:
+        return "GUIA"
+    if "contrato" in r:
+        return "CONTRATO"
+    return "OUTRO"
+
+
+def anexos_do_card(card: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """[(campo, categoria, url)] de TODOS os campos de anexo do card.
+
+    ⚑ 18/12/2026 — o dono: *"a sincronização não está trazendo os anexos do
+    Pipefy"*. A lista fixa `CAMPOS_ANEXO` foi escrita sem o pipe na frente
+    ("anexos", "danfe", "comprovante"…); campo com outro identificador era
+    ignorado EM SILÊNCIO. Aqui vale o TIPO do campo (attachment): o que está
+    na lista usa a categoria dela; o resto, a categoria pelo rótulo."""
+    saida: list[tuple[str, str, str]] = []
+    vistos: set[str] = set()
+    for f in card.get("fields") or []:
+        campo = f.get("field") or {}
+        fid = campo.get("id") or ""
+        tipo = (campo.get("type") or "").lower()
+        if tipo != "attachment" and fid not in CAMPOS_ANEXO:
+            continue
+        categoria = CAMPOS_ANEXO.get(fid) or _categoria_pelo_rotulo(campo.get("label") or fid)
+        for url in extrair_urls_anexo(f.get("value") or f.get("report_value")):
+            if url not in vistos:
+                vistos.add(url)
+                saida.append((fid, categoria, url))
+    return saida
+
+
+_DRIVE_ID = re.compile(r"drive\.google\.com/(?:file/d/([\w-]+)|open\?id=([\w-]+)|"
+                       r"uc\?[^ ]*?id=([\w-]+))")
+
+
+def baixar_url(url: str) -> bytes:
+    """O conteúdo de um link de anexo, com teto de tamanho. Levanta exceção com
+    o motivo em português.
+
+    Serve aos três lugares onde os anexos das SPs moram hoje: o depósito do
+    Pipefy (link assinado), o Dropbox (onde o Make copia o anexo e a baixa
+    grava o comprovante) e o Google Drive (pela conta de serviço, que lê também
+    o arquivo restrito — é o mesmo caminho do Análise de SPs)."""
+    url = str(url or "").strip()
+    achado = _DRIVE_ID.search(url)
+    if achado:
+        from app.apps.analisesps import drive
+        conteudo = drive.baixar_arquivo(next(g for g in achado.groups() if g))
+        if len(conteudo) > MAX_ANEXO_BYTES:
+            raise ValueError(f"arquivo acima de {MAX_ANEXO_BYTES // (1024*1024)} MB")
+        return conteudo
+    if "dropbox.com" in url:
+        url = re.sub(r"([?&])dl=0", r"\1dl=1", url)
+        if "dl=1" not in url and "raw=1" not in url:
+            url += ("&" if "?" in url else "?") + "dl=1"
+    resp = requests.get(url, timeout=60, stream=True)
+    resp.raise_for_status()
+    # bytearray, não bytes: somar bytes copia o arquivo inteiro a cada pedaço
+    # de 64 KB — num PDF de 20 MB eram ~3 GB de cópia só para juntar os pedaços.
+    buf = bytearray()
+    pedacos = resp.iter_content(64 * 1024)
+    for pedaco in pedacos:
+        buf += pedaco
+        if len(buf) > MAX_ANEXO_BYTES:
+            # grande: o resto vai direto para o disco e o arquivo é reduzido
+            return _reduzir_grande(buf, pedacos)
+    conteudo = bytes(buf)
+    del buf
+    # Link vencido ou privado do Dropbox/Drive devolve a PÁGINA de login, não o
+    # arquivo. Guardar essa página como "nota fiscal" seria o pior desfecho.
+    if conteudo[:512].lstrip()[:1] == b"<" and ("dropbox" in url or "google" in url):
+        raise ValueError("o link devolveu uma página, não o arquivo (link privado ou vencido)")
+    return conteudo
+
+
+def _reduzir_grande(inicio: bytearray, resto) -> bytes:
+    """Termina de baixar em arquivo temporário (até `TETO_PARA_REDUZIR`) e
+    devolve o arquivo reduzido — PDF rasterizado página a página, foto com o
+    lado maior em `LADO_MAX_GRANDE`. A memória usada é a de UMA página por vez,
+    não a do arquivo inteiro. Se nem reduzido couber no teto normal, recusa
+    dizendo os dois tamanhos."""
+    import gc
+    import tempfile
+    mb = lambda n: f"{n / (1024 * 1024):.0f} MB"  # noqa: E731
+    tipo = ("pdf" if bytes(inicio[:5]) == b"%PDF-" else
+            "imagem" if bytes(inicio[:3]) == b"\xff\xd8\xff" or bytes(inicio[:8]) == b"\x89PNG\r\n\x1a\n"
+            else None)
+    if tipo is None:
+        raise ValueError(f"arquivo acima de {mb(MAX_ANEXO_BYTES)} e não é PDF nem foto — não dá para reduzir")
+    with tempfile.NamedTemporaryFile(suffix=".pdf" if tipo == "pdf" else ".img") as tmp:
+        tmp.write(inicio)
+        tamanho = len(inicio)
+        inicio.clear()
+        for pedaco in resto:
+            tmp.write(pedaco)
+            tamanho += len(pedaco)
+            if tamanho > TETO_PARA_REDUZIR:
+                raise ValueError(f"arquivo acima de {mb(TETO_PARA_REDUZIR)} — grande demais até para reduzir")
+        tmp.flush()
+        try:
+            final = reduzir_pdf(tmp.name) if tipo == "pdf" else reduzir_foto(tmp.name)
+        finally:
+            gc.collect()
+    if len(final) > MAX_ANEXO_BYTES:
+        raise ValueError(f"arquivo de {mb(tamanho)}, e mesmo reduzido ficou com {mb(len(final))} "
+                         f"(o teto é {mb(MAX_ANEXO_BYTES)})")
+    logger.info("Anexo grande reduzido: %s → %s", mb(tamanho), mb(len(final)))
+    return final
+
+
+def reduzir_pdf(caminho: str) -> bytes:
+    """Cada página vira uma imagem de `DPI_GRANDE` — o escaneado de 600 dpi
+    (ou a foto de celular colada no PDF) cai para o que se lê de fato. O PDF
+    de entrada é lido do disco; uma página na memória de cada vez."""
+    import fitz
+    escala = DPI_GRANDE / 72.0
+    origem, novo = fitz.open(caminho), fitz.open()
+    try:
+        for pagina in origem:
+            pix = pagina.get_pixmap(matrix=fitz.Matrix(escala, escala))
+            jpeg = pix.tobytes("jpeg", jpg_quality=QUALIDADE_GRANDE)
+            pix = None
+            p = novo.new_page(width=pagina.rect.width, height=pagina.rect.height)
+            p.insert_image(p.rect, stream=jpeg)
+            # a biblioteca guarda as imagens já lidas num depósito interno;
+            # sem esvaziar a cada página, o "uma página por vez" não vale
+            fitz.TOOLS.store_shrink(100)
+        return novo.tobytes(garbage=4, deflate=True)
+    finally:
+        novo.close()
+        origem.close()
+
+
+def reduzir_foto(caminho: str) -> bytes:
+    """Foto com o lado maior em `LADO_MAX_GRANDE`. O `draft` faz o JPEG ser
+    decodificado já pequeno — sem ele, uma foto de 50 megapixels ocupa 150 MB
+    na memória antes de encolher."""
+    import io as _io
+    from PIL import Image
+    with Image.open(caminho) as img:
+        img.draft("RGB", (LADO_MAX_GRANDE, LADO_MAX_GRANDE))
+        img = img.convert("RGB")
+        img.thumbnail((LADO_MAX_GRANDE, LADO_MAX_GRANDE))
+        buf = _io.BytesIO()
+        img.save(buf, format="JPEG", quality=QUALIDADE_GRANDE, optimize=True)
+        return buf.getvalue()
+
+
+def _nome_pela_url(url: str, padrao: str) -> str:
+    from urllib.parse import unquote, urlparse
+    return unquote(os.path.basename(urlparse(url).path)) or padrao
+
+
+def guardar_anexos(s, itens: list[tuple[str, str, str]], titulo_id: int, usuario,
+                   origem: str = "Pipefy") -> list[dict[str, Any]]:
+    """Baixa cada (campo, categoria, url) e guarda preso ao título. Falha de um
+    arquivo não interrompe os outros: fica relatada. O mesmo arquivo vindo de
+    dois lugares vira UM anexo (o armazenamento guarda por hash)."""
+    from app.apps.erp.core.documentos.armazenamento import salvar
+
+    trazidos = []
+    for campo, categoria, url in itens:
+        nome = _nome_pela_url(url, f"{campo}.bin")
+        try:
+            conteudo = baixar_url(url)
+            anexo = salvar(s, conteudo, nome, entidade_tipo="titulo",
+                           entidade_id=titulo_id, categoria=categoria,
+                           descricao=f"Importado do {origem} ({campo})", usuario=usuario)
+            trazidos.append({"campo": campo, "arquivo": anexo.nome_arquivo, "id": anexo.id,
+                             "categoria": anexo.categoria_anexo,
+                             "kb": round((anexo.tamanho_bytes or 0) / 1024, 1)})
+        except Exception as e:
+            logger.warning("%s: anexo %s não veio (%s)", origem, nome, e)
+            trazidos.append({"campo": campo, "arquivo": nome, "erro": str(e)[:120]})
+    return trazidos
+
+
 def baixar_anexos_do_card(s, card_campos: dict[str, Any], titulo_id: int,
                           usuario) -> list[dict[str, Any]]:
     """Traz os arquivos do card para o banco do ERP.
@@ -188,32 +392,9 @@ def baixar_anexos_do_card(s, card_campos: dict[str, Any], titulo_id: int,
     justamente o que se precisa consultar depois. Falha de download não
     interrompe a importação: fica relatada.
     """
-    from urllib.parse import unquote, urlparse
-
-    from app.apps.erp.core.documentos.armazenamento import salvar
-
-    trazidos = []
-    for campo, categoria in CAMPOS_ANEXO.items():
-        for url in extrair_urls_anexo(card_campos.get(campo)):
-            nome = unquote(os.path.basename(urlparse(url).path)) or f"{campo}.bin"
-            try:
-                resp = requests.get(url, timeout=60, stream=True)
-                resp.raise_for_status()
-                conteudo = b""
-                for pedaco in resp.iter_content(64 * 1024):
-                    conteudo += pedaco
-                    if len(conteudo) > MAX_ANEXO_BYTES:
-                        raise ValueError(f"arquivo acima de "
-                                         f"{MAX_ANEXO_BYTES // (1024*1024)} MB")
-                anexo = salvar(s, conteudo, nome, entidade_tipo="titulo",
-                               entidade_id=titulo_id, categoria=categoria,
-                               descricao=f"Importado do Pipefy ({campo})", usuario=usuario)
-                trazidos.append({"campo": campo, "arquivo": anexo.nome_arquivo,
-                                 "kb": round((anexo.tamanho_bytes or 0) / 1024, 1)})
-            except Exception as e:
-                logger.warning("Pipefy: anexo %s não veio (%s)", nome, e)
-                trazidos.append({"campo": campo, "arquivo": nome, "erro": str(e)[:120]})
-    return trazidos
+    itens = [(campo, categoria, url) for campo, categoria in CAMPOS_ANEXO.items()
+             for url in extrair_urls_anexo(card_campos.get(campo))]
+    return guardar_anexos(s, itens, titulo_id, usuario)
 
 
 def _conta_do_card(s, fornecedor, dados: dict[str, Any], usuario):

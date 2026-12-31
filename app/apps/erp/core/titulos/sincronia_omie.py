@@ -789,6 +789,12 @@ def sincronizar(s: Session, conta_id: int, usuario, *, ensaio: bool = False,
                        "WHERE id = :i"), {"e": str(e)[:500], "r": json.dumps(r, default=str), "i": rodada_id})
         s.commit()
         raise
+    if not ensaio:
+        # ⚑ 21/12/2026: a lista fixa de pendências — o que esta rodada acusou
+        # fica até ser resolvido; o que não acusou mais, sai sozinho.
+        from app.apps.erp.core.titulos import pendencias_sincronia
+        pendencias_sincronia.com_seguranca(pendencias_sincronia.registrar_rodada, s, conta_id, r)
+    r.pop("_avisos_arquivo", None)
     r["pendentes"] = r["pendentes"][:300]
     s.execute(text("UPDATE sincronia_omie_rodadas SET fim = now(), resumo = CAST(:r AS jsonb) WHERE id = :i"),
               {"r": json.dumps(r, default=str), "i": rodada_id})
@@ -897,12 +903,13 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
                      + " do OMIE, que não está ligada a nenhuma conta do ERP")
     if falta:
         vistos.add(chave)              # não remove o que já existe por causa disso
-        r["pendentes"].append({"sp": rot, "falta": "; ".join(falta)})
+        r["pendentes"].append({"sp": rot, "falta": "; ".join(falta), "chave": f"T{chave}"})
         return
     forn = _fornecedor(s, t.get("codigo_cliente_fornecedor"))
     if not forn:
         vistos.add(chave)
-        r["pendentes"].append({"sp": rot, "falta": "fornecedor sem CNPJ/CPF na cópia do OMIE"})
+        r["pendentes"].append({"sp": rot, "falta": "fornecedor sem CNPJ/CPF na cópia do OMIE",
+                               "chave": f"T{chave}"})
         return
     vistos.add(chave)
     # Categoria do OMIE que vira mais de uma conta: o sistema escolhe (regra,
@@ -935,6 +942,19 @@ def _um_titulo(s: Session, cfg, t: dict[str, Any], rateio: list[dict[str, Any]],
               "status": t.get("status_titulo"),
               "movs": [(m.get("ddtpagamento"), str(m.get("nvalpago")), m.get("ncodcc"),
                         m.get("cliquidado")) for m in movs]}
+    # ⚑ 21/12/2026 — os juros do OMIE (njuros + nmulta) e a regra da Beevale
+    # entram na "assinatura" do título SÓ quando há juros: sem isso, título
+    # que já tinha passado pela sincronia era pulado como "igual" e nunca
+    # ganhava os juros (nem a troca por taxa da Beevale). Título sem juros
+    # continua com a mesma assinatura — não é refeito à toa.
+    acr = _juros_do_omie(movs) if t["natureza"] != "R" else Decimal("0")
+    if acr >= _CENT:
+        desejo["juros"] = str(acr)
+        if forn:
+            from app.apps.erp.core.pagamentos.conciliacao import e_beevale
+            desejo["beevale"] = e_beevale(s.execute(text(
+                "SELECT coalesce(razao_social, '') || ' ' || coalesce(nome_fantasia, '') "
+                "FROM fornecedores WHERE id = :f"), {"f": forn}).scalar())
     ass = _assinatura(desejo)
     if v and v["assinatura"] == ass:
         r["titulos_iguais"] += 1
@@ -1007,6 +1027,12 @@ def _gravar_titulo(s: Session, cfg, titulo_id, t, desejo, liquido, total_ret, re
     tit.fornecedor_id = desejo["fornecedor"]
     if desejo["natureza"] == "R":
         tit.cliente_id = desejo["fornecedor"]
+    # ⚑ 21/12/2026: a descrição que o Pipefy completou não é desfeita a cada
+    # mudança no OMIE (`complemento_pipefy`) — a do OMIE é a mais pobre.
+    from app.apps.erp.core.titulos.complemento_pipefy import descricao_guardada
+    do_pipefy = descricao_guardada(s, titulo_id)
+    if do_pipefy and len(do_pipefy) > len(descricao.strip()):
+        descricao = do_pipefy
     tit.descricao = descricao[:2000]
     tit.valor_bruto = Decimal(desejo["bruto"])
     tit.valor_retencoes = total_ret
@@ -1156,7 +1182,26 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
     # na obra do título — o extrato continua batendo. Acima do limite, é erro e
     # vira aviso ("mais baixas do que o título comporta").
     tarifa = None
+    juros = None
     excesso = sum((d["pago"] for d in desejadas.values()), Decimal("0")) - Decimal(liquido_omie)
+    # JUROS E MULTA QUE O OMIE JÁ GUARDA NA BAIXA (21/12/2026 — o dono: "quanto à
+    # sincronia com o OMIE, você precisa resgatar esses valores de lá"). O
+    # BaixaBradesco lê juros e multa no comprovante e lança no OMIE a baixa com
+    # o TOTAL pago e os juros à parte (`njuros`); o título fica com o valor do
+    # documento. Antes, essa diferença virava "tarifa" (até R$ 50) ou "mais
+    # baixas do que o título comporta". Agora sai da baixa e vira juros por
+    # atraso, na mesma conta e dia — e a conciliação casa baixa + juros com a
+    # linha única do banco, sem régua nenhuma.
+    acrescimo = _juros_do_omie(movs)
+    if natureza != "R" and desejadas and acrescimo >= _CENT and excesso >= acrescimo - _CENT:
+        acrescimo = min(acrescimo, excesso)
+        ult_chave, ult = max(desejadas.items(), key=lambda kv: (kv[1]["dia"], kv[1]["pago"]))
+        if ult["pago"] - acrescimo > 0:
+            del desejadas[ult_chave]
+            resto = ult["pago"] - acrescimo
+            desejadas[f"{codigo}|{ult['dia']}|{resto}|{ult['cc'] or ''}"] = {**ult, "pago": resto}
+            juros = {"dia": ult["dia"], "valor": acrescimo, "cc": ult["cc"]}
+            excesso -= acrescimo
     if natureza != "R" and desejadas and _CENT <= excesso <= LIMITE_TARIFA:
         ult_chave, ult = max(desejadas.items(), key=lambda kv: (kv[1]["dia"], kv[1]["pago"]))
         del desejadas[ult_chave]
@@ -1249,23 +1294,58 @@ def _baixas(s: Session, cfg, titulo_id: int, codigo: int, movs: list[dict[str, A
         r["baixas_novas"] += 1
     _acertar_parcelas(s, titulo_id, liquido, None, quitado=quitado)
     _tarifa_da_baixa(s, cfg, titulo_id, codigo, tarifa, r, sp=rot)
+    # ⚑ 21/12/2026 — A BEEVALE NÃO COBRA JUROS, COBRA TAXA. O dono, mostrando
+    # no OMIE uma baixa de 3.538,29 com "juros 52,29": "foi interpretada como
+    # juros, o que é até errado, era pra ser tarifa." É o 1,5% que a Beevale
+    # cobra por cima do valor da SP. Mesmo corte da baixa, outra natureza:
+    # TARIFA (6.2.01) e não juros por atraso.
+    beevale = False
+    if juros:
+        from app.apps.erp.core.pagamentos.conciliacao import e_beevale
+        beevale = e_beevale(s.execute(text(
+            "SELECT coalesce(f.razao_social, '') || ' ' || coalesce(f.nome_fantasia, '') "
+            "FROM titulos t LEFT JOIN fornecedores f ON f.id = t.fornecedor_id WHERE t.id = :t"),
+            {"t": titulo_id}).scalar())
+    _tarifa_da_baixa(s, cfg, titulo_id, codigo, juros, r, sp=rot, tipo="JUROS_ATRASO",
+                     taxa_beevale=beevale)
+
+
+def _juros_do_omie(movs: list[dict[str, Any]]) -> Decimal:
+    """Juros + multa − nada: o que o OMIE registrou de acréscimo nas baixas do
+    título. Vale a linha CONSOLIDADA (cLiquidado = S), que é onde o OMIE põe
+    os juros; sem ela, as outras linhas com data de pagamento."""
+    def soma(linhas):
+        return sum((_dec(m.get("njuros")) + _dec(m.get("nmulta")) for m in linhas), Decimal("0"))
+    liquidadas = [m for m in movs if str(m.get("cliquidado") or "").strip() == "S"]
+    valor = soma(liquidadas) if liquidadas else soma([m for m in movs if m.get("ddtpagamento")])
+    return valor if valor > 0 else Decimal("0")
 
 
 def _tarifa_da_baixa(s: Session, cfg, titulo_id: int, codigo: int, tarifa: Optional[dict[str, Any]],
-                     r: dict[str, Any], *, sp: str) -> None:
+                     r: dict[str, Any], *, sp: str, tipo: str = "TARIFA",
+                     taxa_beevale: bool = False) -> None:
     """A tarifa que o OMIE pôs DENTRO da baixa vira movimentação própria. O
-    vínculo é "TAR|…" — fica fora da limpeza dos movimentos sem título."""
+    vínculo é "TAR|…" — fica fora da limpeza dos movimentos sem título.
+
+    Com `tipo="JUROS_ATRASO"` (21/12/2026), os juros e a multa que o OMIE
+    registrou na baixa: vínculo "JUR|…", categoria 6.1.02. A movimentação leva
+    o comprovante da baixa quando ele chegar (`_ligar_comprovante`)."""
+    pre = "JUR" if tipo == "JUROS_ATRASO" else "TAR"
     from app.apps.erp.db.models.financeiro import Movimentacao
-    chave = f"TAR|{codigo}|{tarifa['dia']}|{tarifa['valor']}|{tarifa['cc'] or ''}" if tarifa else None
+    chave = f"{pre}|{codigo}|{tarifa['dia']}|{tarifa['valor']}|{tarifa['cc'] or ''}" if tarifa else None
+    if chave and taxa_beevale:
+        # o "juros" da baixa é a taxa da Beevale: mesma chave + marca, para a
+        # versão antiga (lançada como juros) ser trocada na próxima rodada
+        chave += "|BEE"
     for c, mov_id in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
                                     "WHERE tipo = 'MOVIMENTO' AND chave_omie LIKE :p"),
-                               {"p": f"TAR|{codigo}|%"}).all():
+                               {"p": f"{pre}|{codigo}|%"}).all():
         if c == chave:
             return                               # já está como deve
         conc = s.execute(text("SELECT extrato_saida_id FROM movimentacoes WHERE id = :i"),
                          {"i": mov_id}).scalar()
         if conc:
-            r["avisos"].append(f"{sp}: a tarifa da baixa mudou no OMIE, mas a antiga já está "
+            r["avisos"].append(f"{sp}: {'os juros' if pre == 'JUR' else 'a tarifa'} da baixa mudou no OMIE, mas a antiga já está "
                                "conciliada no ERP — confira.")
             continue
         s.execute(text("DELETE FROM movimentacoes WHERE id = :i"), {"i": mov_id})
@@ -1279,14 +1359,25 @@ def _tarifa_da_baixa(s: Session, cfg, titulo_id: int, codigo: int, tarifa: Optio
         return
     obra = s.execute(text("SELECT obra_id FROM rateios WHERE titulo_id = :t ORDER BY valor DESC LIMIT 1"),
                      {"t": titulo_id}).scalar()
-    cat = s.execute(text("SELECT id FROM categorias WHERE codigo = '6.2.01' AND ativo")).scalar()
-    mov = Movimentacao(tipo="TARIFA", conta_origem_id=conta, sentido="SAIDA", valor=tarifa["valor"],
+    cat = s.execute(text("SELECT id FROM categorias WHERE codigo = :c AND ativo"),
+                    {"c": "6.1.02" if pre == "JUR" and not taxa_beevale else "6.2.01"}).scalar()
+    comp = s.execute(text(
+        "SELECT p.comprovante_anexo_id FROM pagamentos p JOIN parcelas pa ON pa.id = p.parcela_id "
+        "WHERE pa.titulo_id = :t AND p.comprovante_anexo_id IS NOT NULL "
+        "ORDER BY p.data_pagamento DESC, p.id DESC LIMIT 1"), {"t": titulo_id}).scalar() \
+        if pre == "JUR" else None
+    mov = Movimentacao(tipo="TARIFA" if taxa_beevale else tipo, comprovante_anexo_id=comp, conta_origem_id=conta, sentido="SAIDA", valor=tarifa["valor"],
                        data_movimento=tarifa["dia"], categoria_id=cat, obra_id=obra,
-                       descricao=f"Tarifa paga junto com {sp} (diferença a mais na baixa do OMIE)"[:500])
+                       descricao=(f"Taxa da Beevale (1,5%) — SP {sp} (o OMIE registrou como juros na baixa)"
+                                  if taxa_beevale else
+                                  f"Juros/multa por atraso — SP {sp} (registrados na baixa do OMIE)"
+                                  if pre == "JUR" else
+                                  f"Tarifa paga junto com {sp} (diferença a mais na baixa do OMIE)")[:500])
     s.add(mov)
     s.flush()
     _gravar_vinculo(s, "MOVIMENTO", chave, mov.id, cfg["id"], chave)
-    r["tarifas_na_baixa"] = r.get("tarifas_na_baixa", 0) + 1
+    k = "juros_na_baixa" if pre == "JUR" and not taxa_beevale else "tarifas_na_baixa"
+    r[k] = r.get(k, 0) + 1
 
 
 def _ajustar_situacao(s: Session, titulo_id: int, quitado: bool, cancelado: bool) -> None:
@@ -1385,16 +1476,24 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
         vistos.add(chave)
         transf = str(m["transferencia"] or "").upper() == "S"
         cat_id = dp["CATEGORIA"].get(str(m["ccodcateg"] or ""))
+        # ⚑ 22/12/2026 — o que o OMIE diz deste movimento, para a lista de
+        # pendências mostrar e quem for completar saber do que se trata
+        detalhe = " · ".join(x for x in (
+            "entrada" if str(m["cnatureza"] or "").upper() == "R" else "saída",
+            f"{m['ccodcateg'] or ''} {m['categoria_omie'] or ''}".strip(),
+            str(m["razao_social"] or "").strip(),
+            str(bruto.get("cObs") or bruto.get("cObservacao") or "").strip()[:200]) if x)
         if not cat_id and not transf:
             r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
-                                   "falta": f"categoria {m['ccodcateg'] or '(vazia)'}"})
+                                   "falta": f"categoria {m['ccodcateg'] or '(vazia)'}",
+                                   "chave": chave, "detalhe": detalhe})
             continue
         natureza = str(m["cnatureza"] or "P").upper()
         tipo = _tipo_do_movimento(s, cat_id, transf, natureza)
         obra_id, falta_obra = _obra_do_movimento(s, cfg, dp, chave, tipo, m.get("bruto"))
         if falta_obra:
             r["pendentes"].append({"sp": f"movimento sem título de {valor} em {dia:%d/%m/%Y}",
-                                   "falta": falta_obra})
+                                   "falta": falta_obra, "chave": chave, "detalhe": detalhe})
             continue
         desejo = {"dia": str(dia), "valor": str(valor), "cat": cat_id, "nat": natureza,
                   "transf": transf, "obs": bruto.get("cObs") or bruto.get("cObservacao") or "",
@@ -1424,7 +1523,7 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
         r["movimentos_atualizados" if v else "movimentos_novos"] += 1
     for l in s.execute(text("SELECT chave_omie, erp_id FROM sincronia_omie_vinculos "
                             "WHERE tipo = 'MOVIMENTO' AND conta_id = :c"), {"c": cfg["id"]}).all():
-        if l[0] in vistos or l[0].startswith("TAR|"):     # tarifa da baixa: é do título
+        if l[0] in vistos or l[0].startswith(("TAR|", "JUR|")):   # tarifa/juros da baixa: é do título
             continue
         conc = s.execute(text("SELECT extrato_saida_id, extrato_entrada_id FROM movimentacoes "
                               "WHERE id = :i"), {"i": l[1]}).first()
@@ -1440,52 +1539,225 @@ def _movimentos_sem_titulo(s: Session, cfg, dp, solicitante: int, r: dict[str, A
 # ---------------------------------------------------------------------------
 # Os anexos do Pipefy — uma vez por título, com teto por rodada
 # ---------------------------------------------------------------------------
+# ⚑ 18/12/2026 — o dono: *"a sincronização não está trazendo os anexos do
+# Pipefy (…) precisa importar também o comprovante de pagamento"*. O que estava
+# errado, e o que mudou:
+#   · os campos de anexo eram procurados por uma LISTA FIXA de identificadores
+#     escrita sem o pipe na frente; campo com outro nome ficava para trás em
+#     silêncio. Agora vale o TIPO do campo (`pipefy_cards.anexos_do_card`);
+#   · a SP achada sem nada era marcada "buscada" e nunca mais tentada;
+#   · o comprovante não vinha: ele quase nunca está no card — está na coluna
+#     "Comprovante" da base do Análise de SPs (o link que a baixa grava).
+# A PRIMEIRA FONTE AGORA É A BASE DO ANÁLISE (`analisesps.sps`, no mesmo
+# banco): o anexo e o comprovante de cada SP já estão lá, em link. Custo:
+# UMA consulta ao banco para a rodada inteira, zero idas ao Pipefy. O card do
+# Pipefy continua sendo lido (em lotes de 25) para o que só ele tem.
+CHAVE_REVISAO_ANEXOS = "sincronia_anexos_revistos_em"
+
+
+def _tem_base_do_analise(s: Session) -> bool:
+    return s.execute(text(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema = 'analisesps' "
+        "AND table_name = 'sps'")).first() is not None
+
+
+def _links_do_analise(s: Session, cards: list[str]) -> dict[str, dict[str, list[str]]]:
+    """{card: {"anexos": [...], "comprovantes": [...]}} pela base do Análise."""
+    if not cards or not _tem_base_do_analise(s):
+        return {}
+    from app.apps.analisesps.formatos import links_da_celula
+    saida: dict[str, dict[str, list[str]]] = {}
+    for sp_id, anexo, comp in s.execute(text(
+            "SELECT id, coalesce(anexo_link, ''), coalesce(comprovante, '') "
+            "FROM analisesps.sps WHERE id = ANY(:ids)"), {"ids": list(cards)}):
+        saida[str(sp_id)] = {"anexos": links_da_celula(anexo),
+                             "comprovantes": links_da_celula(comp)}
+    return saida
+
+
+def _revisar_buscas_antigas(s: Session) -> None:
+    """UMA VEZ: a SP que a busca antiga marcou como "buscada" e ficou sem
+    nenhum anexo volta para a fila — a busca nova acha o que a antiga perdia."""
+    from app.apps.erp.db.models.cadastros import Parametro
+    if s.get(Parametro, CHAVE_REVISAO_ANEXOS) is not None:
+        return
+    s.execute(text("""
+        UPDATE sincronia_omie_vinculos v SET anexos_buscados_em = NULL
+         WHERE v.tipo = 'TITULO' AND v.anexos_buscados_em IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM anexos a WHERE a.entidade_tipo = 'titulo'
+                                                   AND a.entidade_id = v.erp_id)"""))
+    s.add(Parametro(chave=CHAVE_REVISAO_ANEXOS, valor=date.today().isoformat()))
+    s.flush()
+
+
+def _ligar_comprovante(s: Session, titulo_id: int) -> bool:
+    """O comprovante guardado no título vai para o pagamento que não tem
+    (o mais recente primeiro): é ele que aparece em "Como foi pago" e no
+    ícone de recibo da lista. Devolve se ligou algum."""
+    comps = [l[0] for l in s.execute(text(
+        "SELECT id FROM anexos WHERE entidade_tipo = 'titulo' AND entidade_id = :t "
+        "AND categoria_anexo = 'COMPROVANTE' AND id NOT IN (SELECT comprovante_anexo_id "
+        "FROM pagamentos WHERE comprovante_anexo_id IS NOT NULL) ORDER BY id"),
+        {"t": titulo_id})]
+    if not comps:
+        return False
+    pags = [l[0] for l in s.execute(text(
+        "SELECT p.id FROM pagamentos p JOIN parcelas pa ON pa.id = p.parcela_id "
+        "WHERE pa.titulo_id = :t AND p.estorna_pagamento_id IS NULL "
+        "AND p.comprovante_anexo_id IS NULL ORDER BY p.data_pagamento, p.id"),
+        {"t": titulo_id})]
+    ligou = False
+    for pag, comp in zip(pags, comps):
+        s.execute(text("UPDATE pagamentos SET comprovante_anexo_id = :a WHERE id = :p"),
+                  {"a": comp, "p": pag})
+        ligou = True
+    if ligou:
+        # os juros que a sincronia trouxe do OMIE levam o MESMO comprovante da
+        # baixa: é por ele que a conciliação soma baixa + juros
+        s.execute(text("""UPDATE movimentacoes SET comprovante_anexo_id = (
+                SELECT p.comprovante_anexo_id FROM pagamentos p JOIN parcelas pa ON pa.id = p.parcela_id
+                 WHERE pa.titulo_id = :t AND p.comprovante_anexo_id IS NOT NULL
+                 ORDER BY p.data_pagamento DESC, p.id DESC LIMIT 1)
+             WHERE comprovante_anexo_id IS NULL AND tipo = 'JUROS_ATRASO'
+               AND id IN (SELECT erp_id FROM sincronia_omie_vinculos v
+                           WHERE v.tipo = 'MOVIMENTO' AND v.chave_omie LIKE 'JUR|%'
+                             AND v.chave_omie LIKE ('JUR|' || (SELECT codigo_omie::text FROM titulos
+                                                                WHERE id = :t) || '|%'))"""),
+                  {"t": titulo_id})
+    return ligou
+
+
 def _anexos_do_pipefy(s: Session, cfg, usuario, r: dict[str, Any], andamento=None) -> None:
     andamento = andamento or _sem_andamento
     from app.apps.erp.core.importadores import pipefy_cards
+    from app.apps.erp.core.titulos import pendencias_sincronia
+    _revisar_buscas_antigas(s)
+    s.commit()
+    r.setdefault("comprovantes_trazidos", 0)
     pendentes = s.execute(text("""
         SELECT v.chave_omie, v.erp_id, t.ref_pipefy
           FROM sincronia_omie_vinculos v JOIN titulos t ON t.id = v.erp_id
          WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NULL
            AND t.ref_pipefy IS NOT NULL
          ORDER BY v.criado_em LIMIT :n"""), {"c": cfg["id"], "n": ANEXOS_POR_RODADA}).all()
-    if not pendentes:
-        return
-    try:
-        pipefy_cards._token()
-    except Exception as e:
-        r["avisos"].append(f"Anexos do Pipefy não buscados: {e}")
-        return
-    por_card: dict[str, list[tuple[str, int]]] = {}
-    for chave, titulo_id, card in pendentes:
-        por_card.setdefault(card, []).append((chave, titulo_id))
-    # Os cards vêm do Pipefy em LOTES (25 por chamada), não um por um: 40 cards
-    # = 2 chamadas. O que custa uma ida por arquivo é só o download do anexo,
-    # que cada um tem o seu endereço (dono, 13/12/2026).
-    andamento(0, len(por_card), f"Anexos do Pipefy: buscando {len(por_card)} card(s) em lote")
-    try:
-        achados = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(list(por_card))}
-    except Exception as e:
-        r["avisos"].append(f"Anexos do Pipefy não buscados: {e}")
-        return
-    for k, (card, titulos) in enumerate(por_card.items(), start=1):
-        andamento(k, len(por_card), f"Anexos do Pipefy: card {k} de {len(por_card)}")
+    r["anexos_faltam"] = max(0, (s.execute(text("""
+        SELECT count(*) FROM sincronia_omie_vinculos v JOIN titulos t ON t.id = v.erp_id
+         WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NULL
+           AND t.ref_pipefy IS NOT NULL"""), {"c": cfg["id"]}).scalar() or 0) - len(pendentes))
+    if pendentes:
+        por_card: dict[str, list[tuple[str, int]]] = {}
+        for chave, titulo_id, card in pendentes:
+            por_card.setdefault(pipefy_cards.somente_digitos(str(card)), []).append((chave, titulo_id))
+        do_analise = _links_do_analise(s, list(por_card))
+        # Os cards vêm do Pipefy em LOTES (25 por chamada), não um por um: 40
+        # cards = 2 chamadas. Sem token, ou com o Pipefy fora, a base do
+        # Análise ainda traz o que tem — e a SP NÃO é marcada como buscada,
+        # para o card ser lido na rodada seguinte.
+        achados: dict[str, dict] = {}
+        pipefy_ok = True
         try:
-            r["anexos_cards"] += 1
-            achado = achados.get(pipefy_cards.somente_digitos(str(card)))
-            campos = pipefy_cards._mapa_campos(achado) if achado else {}
-            for chave, titulo_id in titulos:
-                with s.begin_nested():
-                    trazidos = pipefy_cards.baixar_anexos_do_card(s, campos, titulo_id, usuario) \
-                        if campos else []
-                r["anexos_arquivos"] += len([x for x in trazidos if not x.get("erro")])
-                r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
-                s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() "
-                               "WHERE tipo = 'TITULO' AND chave_omie = :c"), {"c": chave})
+            pipefy_cards._token()
+            andamento(0, len(por_card), f"Anexos: lendo {len(por_card)} card(s) do Pipefy em lote")
+            achados = {str(c.get("id")): c for c in pipefy_cards.buscar_cards(list(por_card))}
+        except Exception as e:  # noqa: BLE001 — sem Pipefy, segue com a base do Análise
+            pipefy_ok = False
+            r["avisos"].append(f"Pipefy não lido nesta rodada ({e}) — os anexos vieram só da "
+                               "base do Análise de SPs; o card será lido na próxima.")
+        for k, (card, titulos) in enumerate(por_card.items(), start=1):
+            andamento(k, len(por_card), f"Anexos: SP {k} de {len(por_card)}")
+            try:
+                r["anexos_cards"] += 1
+                # ⚑ 22/12/2026 — o MESMO arquivo, com o link que o card
+                # acabou de assinar. A base do Análise guarda o link do Pipefy
+                # assinado no dia em que a SP passou por lá; semanas depois a
+                # assinatura venceu (401) e o arquivo "não vinha" — embora o
+                # card, lido agora, tivesse o link novo. O arquivo é o mesmo
+                # (mesmo caminho, sem a assinatura): vale o link fresco.
+                from app.apps.erp.core.titulos.complemento_pipefy import chave_do_arquivo
+                do_card = pipefy_cards.anexos_do_card(achados.get(card) or {})
+                fresco = {chave_do_arquivo(u): u for _, _, u in do_card}
+                links = do_analise.get(card) or {}
+                itens: list[tuple[str, str, str]] = []
+                itens += [("anexo do Análise", "OUTRO", fresco.get(chave_do_arquivo(u), u))
+                          for u in links.get("anexos", [])]
+                itens += [("comprovante do Análise", "COMPROVANTE", fresco.get(chave_do_arquivo(u), u))
+                          for u in links.get("comprovantes", [])]
+                vistos = {chave_do_arquivo(u) for _, _, u in itens}
+                itens += [x for x in do_card if chave_do_arquivo(x[2]) not in vistos]
+                for chave, titulo_id in titulos:
+                    with s.begin_nested():
+                        trazidos = pipefy_cards.guardar_anexos(s, itens, titulo_id, usuario,
+                                                               origem="Pipefy/Análise")
+                        _ligar_comprovante(s, titulo_id)
+                    r["anexos_arquivos"] += len([x for x in trazidos if not x.get("erro")])
+                    r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
+                    r["comprovantes_trazidos"] += len([x for x in trazidos if not x.get("erro")
+                                                       and x.get("categoria") == "COMPROVANTE"])
+                    falhou = any(x.get("erro") for x in trazidos)
+                    if pipefy_ok and not falhou:
+                        s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() "
+                                       "WHERE tipo = 'TITULO' AND chave_omie = :c"), {"c": chave})
+                    elif falhou:
+                        aviso = (f"SP {card}: " + "; ".join(f"{x['arquivo']} — {x['erro']}"
+                                                            for x in trazidos if x.get("erro"))[:300])
+                        r["avisos"].append(aviso)
+                        r.setdefault("_avisos_arquivo", []).append(aviso)
+                    pendencias_sincronia.com_seguranca(
+                        pendencias_sincronia.registrar_arquivos, s, titulo_id=titulo_id, sp=card,
+                        itens=itens, trazidos=trazidos, conta_id=cfg["id"])
+                s.commit()
+            except Exception as e:  # noqa: BLE001 — um card não derruba os outros
+                s.rollback()
+                logger.warning("Sincronia OMIE: anexos da SP %s falharam (%s)", card, e)
+                r["anexos_falhas"] += 1
+    _comprovantes_que_chegaram_depois(s, cfg, usuario, r)
+
+
+def _comprovantes_que_chegaram_depois(s: Session, cfg, usuario, r: dict[str, Any]) -> None:
+    """A SP que foi PAGA depois da primeira busca: o comprovante aparece na
+    base do Análise mais tarde. Toda rodada confere, pelo banco (sem Pipefy),
+    os pagamentos desta conta que ainda não têm comprovante."""
+    from app.apps.erp.core.importadores import pipefy_cards
+    from app.apps.erp.core.titulos import pendencias_sincronia
+    if not _tem_base_do_analise(s):
+        return
+    linhas = s.execute(text("""
+        SELECT DISTINCT t.id, t.ref_pipefy
+          FROM sincronia_omie_vinculos v
+          JOIN titulos t ON t.id = v.erp_id
+          JOIN parcelas pa ON pa.titulo_id = t.id
+          JOIN pagamentos p ON p.parcela_id = pa.id
+         WHERE v.tipo = 'TITULO' AND v.conta_id = :c AND v.anexos_buscados_em IS NOT NULL
+           AND t.ref_pipefy IS NOT NULL
+           AND p.comprovante_anexo_id IS NULL AND p.estorna_pagamento_id IS NULL
+         LIMIT :n"""), {"c": cfg["id"], "n": ANEXOS_POR_RODADA * 5}).all()
+    if not linhas:
+        return
+    links = _links_do_analise(s, [pipefy_cards.somente_digitos(str(c)) for _, c in linhas])
+    feitos = 0
+    for titulo_id, card in linhas:
+        if feitos >= ANEXOS_POR_RODADA:
+            break
+        comps = (links.get(pipefy_cards.somente_digitos(str(card))) or {}).get("comprovantes") or []
+        try:
+            with s.begin_nested():
+                if _ligar_comprovante(s, titulo_id) or not comps:
+                    continue
+                feitos += 1
+                itens = [("comprovante do Análise", "COMPROVANTE", u) for u in comps]
+                trazidos = pipefy_cards.guardar_anexos(s, itens, titulo_id, usuario,
+                                                       origem="Pipefy/Análise")
+                _ligar_comprovante(s, titulo_id)
+            pendencias_sincronia.com_seguranca(
+                pendencias_sincronia.registrar_arquivos, s, titulo_id=titulo_id, sp=card,
+                itens=itens, trazidos=trazidos, conta_id=cfg["id"])
+            r["comprovantes_trazidos"] += len([x for x in trazidos if not x.get("erro")])
+            r["anexos_falhas"] += len([x for x in trazidos if x.get("erro")])
             s.commit()
-        except Exception as e:
-            logger.warning("Sincronia OMIE: card %s do Pipefy falhou (%s)", card, e)
-            r["anexos_falhas"] += 1
+        except Exception as e:  # noqa: BLE001
+            s.rollback()
+            logger.warning("Sincronia OMIE: comprovante da SP %s falhou (%s)", card, e)
+    s.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -1954,7 +2226,11 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
             s.commit()
             raise
         s.commit()
-        return {k: v for k, v in r.items()}
+        saida = {k: v for k, v in r.items()}
+        if not parametros.get("ensaio"):
+            saida["pipefy"] = _completar_pelo_pipefy(s, usuario, andamento)
+            saida["conciliacao"] = _conciliar_depois(s, usuario, andamento)
+        return saida
     saida = {}
     for (conta_id,) in s.execute(text("SELECT id FROM sincronia_omie_contas WHERE ativa "
                                       "ORDER BY id")).all():
@@ -1966,7 +2242,61 @@ def tarefa(s: Session, parametros: dict[str, Any], andamento) -> dict[str, Any]:
             s.rollback()
             logger.exception("Sincronia OMIE: a rodada da conta %s falhou", conta_id)
             saida[str(conta_id)] = {"erro": str(e)[:300]}
+    saida["pipefy"] = _completar_pelo_pipefy(s, None, andamento)
+    saida["conciliacao"] = _conciliar_depois(s, None, andamento)
     return saida
+
+
+def _conciliar_depois(s: Session, usuario, andamento) -> dict[str, Any]:
+    """Concilia as contas ligadas ao OMIE depois da rodada.
+
+    ⚑ 21/12/2026 — o dono: "não consigo entender essa situação" — linha do
+    banco de 400,00 em 15/09, a SP do mesmo credor (mesmo CPF) baixada no
+    mesmo dia e na mesma conta, e as duas soltas. A conciliação só rodava ao
+    importar o extrato ou no botão; a baixa que a sincronia trouxe DEPOIS do
+    extrato ficava esperando alguém. Agora a rodada termina conciliando — e
+    depois do Pipefy, para os juros que ele lançou já entrarem na soma. Só
+    banco de dados: nenhuma ida à internet."""
+    from app.apps.erp.core.pagamentos.conciliacao import conciliar_automatico
+    feito: dict[str, Any] = {"conciliados": 0, "com_juros": 0, "duvidas": 0}
+    contas = [l[0] for l in s.execute(text(
+        "SELECT DISTINCT conta_bancaria_id FROM sincronia_omie_contas WHERE ativa "
+        "UNION SELECT id FROM contas_bancarias WHERE codigo_omie IS NOT NULL")).all() if l[0]]
+    for conta in contas:
+        andamento(1, 1, "Conciliando com o extrato")
+        try:
+            with s.begin_nested():
+                rel = conciliar_automatico(s, conta_bancaria_id=conta, usuario=usuario)
+            s.commit()
+            feito["conciliados"] += rel.get("conciliados", 0) + rel.get("agrupados", 0)
+            feito["com_juros"] += rel.get("com_juros", 0)
+            feito["duvidas"] += len(rel.get("ambiguos") or [])
+        except Exception as e:  # noqa: BLE001 — uma conta não derruba a outra
+            s.rollback()
+            logger.warning("Sincronia OMIE: conciliação da conta %s falhou (%s)", conta, e)
+    return feito
+
+
+def _completar_pelo_pipefy(s: Session, usuario, andamento) -> dict[str, Any]:
+    """Depois do OMIE, o Pipefy completa o que o OMIE não tem (descrição, nota,
+    anexos que faltaram, comprovante, juros) — `complemento_pipefy`. Sem token
+    ou com o Pipefy fora, a rodada do OMIE não é afetada: vira aviso."""
+    from app.apps.erp.core.titulos import complemento_pipefy
+    try:
+        r = complemento_pipefy.completar(s, usuario, andamento=andamento)
+        s.commit()
+        # os avisos que não são de arquivo (esses o complemento já anotou)
+        from app.apps.erp.core.titulos import pendencias_sincronia
+        pendencias_sincronia.com_seguranca(
+            pendencias_sincronia.registrar_avisos_soltos, s,
+            [a for a in r["avisos"] if a not in set(r.get("_avisos_arquivo") or [])])
+        s.commit()
+        r.pop("_avisos_arquivo", None)
+        return {**r, "avisos": r["avisos"][:50]}
+    except Exception as e:  # noqa: BLE001
+        s.rollback()
+        logger.warning("Sincronia OMIE: o complemento pelo Pipefy falhou (%s)", e)
+        return {"erro": str(e)[:300]}
 
 
 # ---------------------------------------------------------------------------

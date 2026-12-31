@@ -15,8 +15,8 @@ import io
 import logging
 import os
 
-from flask import (Blueprint, Response, redirect, render_template, request,
-                   session, url_for)
+from flask import (Blueprint, Response, jsonify, redirect, render_template,
+                   request, session, url_for)
 from markupsafe import escape
 
 from . import auth
@@ -383,7 +383,18 @@ def _filtro_atualizar_pix(linha) -> bool:
     `pagamentos.chave_a_atualizar`."""
     from .pagamentos import chave_a_atualizar
     linha = linha or {}
-    return chave_a_atualizar(linha.get("forma_pagamento"), linha.get("info_pgt"))
+    return chave_a_atualizar(linha.get("forma_pagamento"), linha.get("info_pgt"),
+                             linha.get("status_pgt"))
+
+
+@bp.app_template_filter("boleto_invalido")
+def _filtro_boleto_invalido(linha) -> str:
+    """A etiqueta "Boleto inválido" (22/12/2026) — o motivo, ou "". Ver
+    `pagamentos.boleto_invalido`."""
+    from .pagamentos import boleto_invalido
+    linha = linha or {}
+    return boleto_invalido(linha.get("forma_pagamento"), linha.get("codigo_barras"),
+                           linha.get("status_pgt"))
 
 
 @bp.app_template_filter("falta_nf")
@@ -493,6 +504,41 @@ def _filtro_com_links(texto):
 # ---------------------------------------------------------------------------
 # Entrada e saída
 # ---------------------------------------------------------------------------
+@bp.route("/portal")
+@publica("entrada pelo Portal do ERP: quem decide é o login do ERP, conferido aqui")
+def portal():
+    """A porta do botão "Solicitações de Pagamento Pipefy" do Portal (23/12/2026).
+
+    Não pede senha daqui: lê o LOGIN DO ERP da mesma sessão, acha o nome da
+    pessoa (o do usuário e o do colaborador ligado a ele) e abre as Solicitações
+    só para consulta, presas às SPs em que ela é o "Responsável pelo Registro".
+    Sem login no ERP, manda entrar no portal."""
+    from .db import consultar, consultar_um
+    uid = session.get("erp_usuario_id")
+    if not uid:
+        return redirect("/erp/entrar?proximo=/erp/portal")
+    try:
+        usuario = consultar_um("SELECT id, nome, ativo FROM public.usuarios WHERE id = ?",
+                               (int(uid),))
+    except Exception:  # noqa: BLE001 — sem o cadastro do ERP, não há como saber quem é
+        logger.exception("Análise de SPs: não consegui ler o usuário do ERP %s", uid)
+        usuario = None
+    if not usuario or not usuario[2]:
+        return render_template(
+            "analisesps_erro.html", titulo="Sem acesso",
+            mensagem="Não encontrei o seu acesso ativo no ERP. Entre de novo pelo portal."), 403
+    nomes = [usuario[1]]
+    try:
+        nomes += [r[0] for r in consultar(
+            "SELECT nome FROM public.colaboradores WHERE usuario_id = ?", (int(uid),))]
+    except Exception:  # noqa: BLE001 — sem o vínculo com o colaborador, vale o nome do usuário
+        logger.exception("Análise de SPs: não consegui ler o colaborador do usuário %s", uid)
+    nome = nomes[-1] if len(nomes) > 1 else nomes[0]
+    auth.entrar_pelo_portal(int(uid), nomes, nome)
+    logger.info("Análise de SPs: %s entrou pelo portal do ERP (usuário %s)", nome, uid)
+    return redirect(url_for("analisesps.solicitacoes"))
+
+
 @bp.route("/entrar", methods=["GET", "POST"])
 @publica("é a própria tela de login; sem ela ninguém consegue entrar")
 def entrar():
@@ -680,6 +726,9 @@ def _colunas_da_pessoa() -> list:
     """As colunas que ESTA pessoa vê na tabela. Nunca derruba a tela: se a
     preferência não puder ser lida, mostra o padrão."""
     from . import tabela
+    if auth.portal_da_sessao():
+        por_chave = {c.chave: c for c in tabela.DEFINICOES}
+        return [por_chave[k] for k in tabela.COLUNAS_DO_PORTAL if k in por_chave]
     guardado = preferencias.ler(auth.pessoa_atual(), tabela.PREFERENCIA)
     return tabela.escolhidas(guardado)
 
@@ -904,8 +953,14 @@ def solicitacoes():
     if contas is not None:
         base = dict(base, quantidade=consultas.resumo({})["quantidade"],
                     recorte=", ".join(sorted(contas)))
+    # ENTROU PELO PORTAL (23/12/2026): o total é o das SPs registradas por ele.
+    portal = auth.portal_da_sessao()
+    if portal:
+        base = dict(base, quantidade=consultas.resumo({})["quantidade"])
 
     filtros = _filtros_do_pedido()
+    if portal:
+        filtros["responsavel"] = []     # o recorte já prende; o filtro não abre nada
     ordem = request.args.get("ordem", "vencimento")
     try:
         pagina = max(1, int(request.args.get("pagina", 1)))
@@ -918,6 +973,11 @@ def solicitacoes():
     # uma consulta a uma tabela de meia dúzia de linhas, e evita separar duas
     # vezes o mesmo pagamento.
     lote.marcar_nas_linhas(linhas, auth.pessoa_atual())
+
+    # A etiqueta "Conciliado" (24/12/2026): a SP tem a saída no extrato
+    # importado. Quatro consultas por página — `conciliacao.conciliadas_das_sps`.
+    from . import conciliacao as _conc
+    _conc.marcar_conciliadas_nas_linhas(linhas)
 
     # Os números que o Streamlit mostrava embaixo da tabela. São SQL, não
     # contas sobre as 200 linhas da página: quem soma é o banco, sobre o
@@ -947,6 +1007,7 @@ def solicitacoes():
         args=request.args, opcoes=_opcoes_dos_filtros(base.get("ultima")),
         recado_dos_filtros=_recado_dos_filtros(base),
         pode_operar=auth.pode_operar(), preso_a_conta=contas is not None,
+        portal=portal,
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
         nome=auth.nome_atual())
 
@@ -1165,7 +1226,8 @@ def exportar():
 # ---------------------------------------------------------------------------
 # Alteração — só o Operador
 # ---------------------------------------------------------------------------
-def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str):
+def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str,
+                      perfil: str | None = None, quem: str | None = None):
     """O caminho de TODA alteração — e é o que garante que nada se perca:
 
       1. grava no banco na hora — quem está na tela vê o efeito já;
@@ -1182,8 +1244,10 @@ def _gravar_alteracao(ids: list, coluna: str, valor: str, acao: str):
     from .db import conexao
 
     from .db import tem_coluna
-    perfil = auth.perfil_atual() or "?"
-    quem = auth.nome_atual()
+    # `perfil`/`quem` de fora: o "desagendar" pelo grupo do WhatsApp (20/12/2026), que
+    # não tem sessão de tela. Sem eles, quem está logado.
+    perfil = perfil or auth.perfil_atual() or "?"
+    quem = quem if quem is not None else auth.nome_atual()
     com_pessoa = tem_coluna("log_alteracoes", "pessoa")
     with conexao() as conn:
         marcadores = ",".join(["?"] * len(ids))
@@ -1313,19 +1377,30 @@ def alterar():
     # E A SP NÃO VALIDADA (17/10/2026): *"a gente não pode agendar (…) alguma
     # coisa que não esteja validado (…) era para ter algum modal de alerta"*.
     # A ficha já travava no botão; a barra (agendar em lote) não travava nada.
+    # ⚠️ SP "AGENDANDO" ESTÁ COM O ROBÔ V3 (Agendar Banco, 20/12/2026): marcá-la
+    # "Agendar" a poria TAMBÉM na fila do robô antigo — pagamento em dobro. Só
+    # "Desagendar"/"Falha Agendar" passam (a saída manual, se o robô não responder).
     if coluna == "agendado" and valor.lower() in ("agendar", "agendado"):
-        pix, sem_obra, sem_validar = _sps_presas_no_agendar(ids)
-        if pix or sem_obra or sem_validar:
+        com_o_robo = _sps_agendando(ids)
+        if com_o_robo:
+            return {"ok": False, "erro": (
+                f"{len(com_o_robo)} SP(s) estão \"Agendando\" — o robô do banco está "
+                "com elas (" + ", ".join(com_o_robo[:10]) + "). Espere o resultado.")}, 409
+    if coluna == "agendado" and valor.lower() in ("agendar", "agendado"):
+        pix, sem_obra, sem_validar, boleto = _sps_presas_no_agendar(ids)
+        if pix or sem_obra or sem_validar or boleto:
             def trecho(lista, rotulo):
                 return (f"{len(lista)} {rotulo} (" + ", ".join(lista[:10])
                         + ("…" if len(lista) > 10 else "") + ")")
             partes = ([trecho(sem_validar, "sem validação — \"Validar\"")] if sem_validar else []) \
-                + ([trecho(pix, "com a chave Pix \"Atualizar Chave\"")] if pix else []) \
-                + ([trecho(sem_obra, "sem obra — \"Atualizar SP\"")] if sem_obra else [])
+                + ([trecho(pix, "sem chave Pix — \"Atualizar Pix\"")] if pix else []) \
+                + ([trecho(sem_obra, "sem obra — \"Atualizar SP\"")] if sem_obra else []) \
+                + ([trecho(boleto, "com boleto inválido")] if boleto else [])
             motivos: dict = {}
             for lista, rotulo in ((sem_validar, "não validada"),
-                                  (pix, "chave Pix \"Atualizar Chave\""),
-                                  (sem_obra, "sem obra (Atualizar SP)")):
+                                  (pix, "sem chave Pix (Atualizar Pix)"),
+                                  (sem_obra, "sem obra (Atualizar SP)"),
+                                  (boleto, "boleto inválido")):
                 for sp_id in lista:
                     motivos.setdefault(sp_id, []).append(rotulo)
             return {"ok": False, "erro": (
@@ -1335,6 +1410,29 @@ def alterar():
                 "liberadas": [i for i in ids if i not in motivos]}, 409
 
     resposta = _gravar_alteracao(ids, coluna, valor, acao)
+    # DESAGENDAR AVISA O ROBÔ V3 ("liberar"), para as SPs que passaram por ele —
+    # senão ele as recusaria para sempre como "já processadas". Ver
+    # `agendar_banco.liberar`. Não bloqueia: o desagendar aqui já valeu.
+    if (coluna == "agendado" and valor.lower() == "desagendar"
+            and isinstance(resposta, dict) and resposta.get("ok")):
+        try:
+            from . import agendar_banco
+            avisado = agendar_banco.liberar(ids, auth.nome_atual())
+            if avisado["liberadas"] or avisado["erro"]:
+                resposta["robo"] = avisado
+        except Exception:  # noqa: BLE001
+            logger.exception("Desagendar: não consegui avisar o robô")
+    # LIMPAR PGTO TIRA O LINK DO COMPROVANTE E A DATA DE PAGAMENTO (19/12/2026).
+    # O dono perguntou se tirava — não tirava: o pagamento era desfeito e o
+    # comprovante e a data ficavam na SP como se ela estivesse paga. *"Quero que
+    # apague o link e a data de pagamento."* A CONTA (AK) fica — ele não pediu.
+    # Mesmo caminho de toda gravação (banco, fila da planilha, log com o valor
+    # anterior — dá para recuperar pelo log). O card do Pipefy não é tocado.
+    if (coluna == "status_pgt" and valor.lower() == "pagar"
+            and dados.get("limpar_comprovante")
+            and isinstance(resposta, dict) and resposta.get("ok")):
+        _gravar_valores([(sp_id, c, "") for sp_id in ids
+                         for c in ("comprovante", "data_pagamento")], acao)
     # MARCAR PAGO GRAVA TAMBÉM A DATA, O COMPROVANTE E A CONTA (08/10/2026),
     # lidos do card. O dono: *"a função Marcar Pago precisa também gravar a
     # data e o comprovante"*. Se o Pipefy falhar, o "Pago" já está gravado —
@@ -1345,19 +1443,58 @@ def alterar():
     return resposta
 
 
-def _sps_presas_no_agendar(ids) -> tuple[list, list, list]:
-    """Das SPs pedidas, as que NÃO podem ser agendadas: (chave Pix "Atualizar
-    Chave", sem obra, sem validação). As regras moram em `pagamentos`."""
+def _sps_agendando(ids) -> list:
+    """As SPs pedidas que estão "Agendando" (com o robô v3)."""
     from .db import consultar
-    from .pagamentos import atualizar_sp, chave_a_atualizar, precisa_validar
+    marcadores = ", ".join("?" for _ in ids)
+    return [str(l[0]) for l in consultar(
+        f"SELECT id FROM analisesps.sps WHERE id IN ({marcadores}) "
+        "   AND lower(trim(coalesce(agendado,''))) = 'agendando'", tuple(ids))]
+
+
+# ---------------------------------------------------------------------------
+# AGENDAR BANCO (20/12/2026) — o pedido ao Robô Bradesco v3, pela pasta do
+# Dropbox. A regra e a ordem (planilha antes, Dropbox depois) estão em
+# `agendar_banco`. O "Agendar" de sempre continua: é o do robô antigo.
+# ---------------------------------------------------------------------------
+@bp.route("/api/agendar-banco", methods=["POST"])
+@exige_operador
+def agendar_banco():
+    from . import agendar_banco as ab
+    dados = request.get_json(silent=True) or {}
+    ids, erro = _ids_do_pedido(dados)
+    if erro:
+        return erro
+    try:
+        feito = ab.agendar(ids, auth.nome_atual(), auth.perfil_atual() or "?")
+    except ab.ErroDoAgendamento as e:
+        return {"ok": False, "erro": str(e)}, 409
+    except Exception as e:  # noqa: BLE001 — a frase vai para a tela
+        logger.exception("Agendar Banco: falhou")
+        return {"ok": False, "erro": f"Não consegui mandar ao robô: {e}"}, 500
+    if not feito["enviadas"]:
+        return {"ok": False, "erro": "Nenhuma SP pôde ir ao robô.", **feito}, 409
+    return feito
+
+
+def _sps_presas_no_agendar(ids) -> tuple[list, list, list, list]:
+    """Das SPs pedidas, as que NÃO podem ser agendadas: (chave Pix "Atualizar
+    Chave", sem obra, sem validação, boleto inválido). As regras moram em
+    `pagamentos`. O boleto inválido trava desde 22/12/2026 — o dono: *"um boleto
+    inválido tem que travar o agendado. Não tem sentido."*"""
+    from .db import consultar
+    from .pagamentos import (atualizar_sp, boleto_invalido, chave_a_atualizar,
+                             precisa_validar)
     marcadores = ", ".join("?" for _ in ids)
     linhas = consultar(
-        "SELECT id, forma_pagamento, info_pgt, centro_custo, status_pgt, validacao "
+        "SELECT id, forma_pagamento, info_pgt, centro_custo, status_pgt, validacao, "
+        "       codigo_barras "
         f"  FROM analisesps.sps WHERE id IN ({marcadores})", tuple(ids))
-    pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2])]
+    pix = [str(l[0]) for l in linhas if chave_a_atualizar(l[1], l[2], l[4])]
     sem_obra = [str(l[0]) for l in linhas if atualizar_sp(l[3], l[4])]
     sem_validar = [str(l[0]) for l in linhas if precisa_validar(l[5], l[4])]
-    return pix, sem_obra, sem_validar
+    boleto = [str(l[0]) for l in linhas if boleto_invalido(l[1], l[6], l[4])]
+    return pix, sem_obra, sem_validar, boleto
 
 
 def _gravar_valores(itens: list, acao: str) -> int:
@@ -1889,10 +2026,55 @@ def limpar_repetidas():
                  if feito["apagadas"] else "Não havia linha a apagar nas SPs marcadas.")
     except (ValueError, RuntimeError) as e:
         aviso = f"Nada foi apagado: {e}"
-    except Exception as e:  # noqa: BLE001
+    except rp.LimpezaIncerta as e:
+        aviso = str(e)
+    except Exception as e:  # noqa: BLE001 — só leitura falha por aqui: nada saiu
         logger.exception("Análise de SPs: falhou limpar linhas repetidas")
         aviso = f"Nada foi apagado — erro: {e}"
     return redirect(url_for("analisesps.tela_repetidas", aviso=aviso))
+
+
+@bp.route("/configuracoes/fila-validacao")
+@exige_consulta
+def tela_fila_validacao():
+    """FILA DE VALIDAÇÃO (24/12/2026) — as SPs validadas pelo Make que esperam o
+    "Sim" na coluna AH da SPsBD. A fila é do ValidaSP (`validasp/fila.py`);
+    aqui só se mostra e se limpa. O dono: *"vou poder visualizar elas? numa
+    tela, numa lista?"*"""
+    from app.apps.validasp import fila
+    dados, erro = None, ""
+    try:
+        if fila.banco_disponivel():
+            dados = fila.listar()
+        else:
+            erro = ("a fila ainda não está no banco — falta aplicar a atualização 084 "
+                    "no ERP (Configurações › Aplicar atualizações do banco)")
+    except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+        logger.exception("Análise de SPs: falhou ler a fila de validação")
+        erro = str(e)[:300]
+    return render_template(
+        "analisesps_fila_validacao.html", aba="configuracoes", dados=dados, erro=erro,
+        aviso=request.args.get("aviso") or None,
+        pode_operar=auth.pode_operar(), nome=auth.nome_atual(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""))
+
+
+@bp.route("/configuracoes/fila-validacao/limpar", methods=["POST"])
+@exige_operador
+def limpar_fila_validacao():
+    """Apaga da fila as terminadas; com `tudo`, também as que ainda esperam."""
+    from app.apps.validasp import fila
+    tudo = request.form.get("o_que") == "tudo"
+    try:
+        r = fila.limpar(incluir_pendentes=tudo)
+        logger.warning("Análise de SPs: %s limpou a fila de validação (tudo=%s)",
+                       auth.nome_atual() or "sem nome", tudo)
+        aviso = (f"Fila limpa: {r['feitas']} gravada(s) e {r['desistidas']} desistida(s)"
+                 + (f", e {r['pendentes'] + r['disco']} que ainda esperavam." if tudo else "."))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Análise de SPs: falhou limpar a fila de validação")
+        aviso = f"Nada foi apagado — erro: {e}"
+    return redirect(url_for("analisesps.tela_fila_validacao", aviso=aviso))
 
 
 @bp.route("/configuracoes")
@@ -3156,6 +3338,9 @@ def tela_conciliacao():
     # A SP de cada saída (07/10/2026): valor + conta + data de pagamento ou
     # vencimento próximo. Só leitura; a linha mostra o link do card.
     anteriores = conc.anteriores_ao_inicio(filtros["conta_id"]) if filtros["conta_id"] else 0
+    # O saldo da conta e o SALDO CONCILIADO (18/12/2026), numa consulta só.
+    saldos = (conc.saldos_da_conta(filtros["conta_id"]) if filtros["conta_id"]
+              else {"total": 0, "conciliado": 0, "fora": 0})
     sps_das_linhas = conc.sps_das_linhas(conta, linhas)
     for l in linhas:
         l["sps"] = sps_das_linhas.get(l["id"], [])
@@ -3180,8 +3365,8 @@ def tela_conciliacao():
         anteriores_ao_inicio=anteriores,
         por_pagina=conc.POR_PAGINA,
         tem_proxima=len(linhas) == conc.POR_PAGINA,
-        saldo_total=conc.saldo_da_conta(filtros["conta_id"])
-        if filtros["conta_id"] else 0,
+        saldos=saldos,
+        saldo_total=saldos["total"],
         ultimos_arquivos=conc.ultimos_arquivos(filtros["conta_id"])
         if filtros["conta_id"] else [],
         planilha_guardada=_planilha_da_conciliacao(),
@@ -3228,6 +3413,146 @@ def conciliacao_exportar():
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     return Response(conteudo, mimetype=tipo,
                     headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+# ---------------------------------------------------------------------------
+# BANCO × OMIE (18/12/2026) — o extrato que o OMIE gera, lado a lado com o do
+# banco importado aqui, casado sozinho. Só leitura: nada é gravado, nem aqui
+# nem no OMIE. O porquê de cada regra está em `conciliacao_comparar`.
+# ---------------------------------------------------------------------------
+@bp.route("/conciliacao/comparar", methods=["GET", "POST"])
+@exige_consulta
+def conciliacao_comparar():
+    import datetime as dt
+    from . import agenda
+    from . import conciliacao as conc
+    from . import conciliacao_comparar as cc
+
+    estado = conc.estado()
+    contas = conc.contas() if estado["pronto"] else []
+    from .horario import agora
+    hoje = agora().date()
+    base = dict(aba="conciliacao", estado=estado, contas=contas,
+                de_padrao=request.form.get("de") or hoje.replace(day=1).isoformat(),
+                ate_padrao=request.form.get("ate") or hoje.isoformat(),
+                pode_operar=auth.pode_operar(),
+                perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
+                nome=auth.nome_atual())
+    try:
+        conta_id = int(request.values.get("conta_id") or 0)
+    except ValueError:
+        conta_id = 0
+
+    extrato = erro = chave = None
+    if request.method == "POST" and request.form.get("origem") == "omie":
+        # O CAMINHO PRINCIPAL (18/12/2026): o extrato direto do OMIE, sem PDF.
+        from .formatos import para_data
+        conta = next((c for c in contas if c["id"] == conta_id), None)
+        de = para_data(request.form.get("de") or "")
+        ate = para_data(request.form.get("ate") or "")
+        if not conta:
+            erro = "Escolha a conta."
+        elif not de or not ate:
+            erro = "Informe o período."
+        else:
+            try:
+                cru = cc.buscar_no_omie(conta.get("omie_conta_corrente"), de, ate)
+                extrato = cc.ler_resposta_do_omie(
+                    cru["resposta"], de, ate, banco=conta.get("nome") or "",
+                    agencia=conta.get("agencia") or "",
+                    conta=conta.get("numero") or "")
+                extrato["cru"] = cru["resposta"]
+            except cc.ErroDoExtrato as e:
+                erro = str(e)
+            except Exception as e:  # noqa: BLE001 — a frase vai para a tela
+                logger.exception("Conciliação: falhou buscar o extrato no OMIE")
+                erro = f"Não consegui buscar no OMIE: {e}"
+    elif request.method == "POST":
+        arquivo = request.files.get("extrato")
+        if not arquivo or not arquivo.filename:
+            erro = "Escolha o PDF do extrato que o OMIE gerou."
+        else:
+            try:
+                extrato = cc.ler_pdf(arquivo.read(8 * 1024 * 1024 + 1))
+            except cc.ErroDoExtrato as e:
+                erro = str(e)
+            except Exception as e:  # noqa: BLE001 — a frase vai para a tela
+                logger.exception("Conciliação: falhou ler o extrato do OMIE")
+                erro = f"Não consegui ler o arquivo: {e}"
+    elif request.args.get("chave"):
+        guardada = cc.recuperar(request.args["chave"])
+        if not guardada:
+            erro = ("A comparação expirou (fica guardada por duas horas). "
+                    "Solte o PDF de novo.")
+        else:
+            conta_id, extrato = guardada
+            chave = request.args["chave"]
+
+    if not extrato:
+        return render_template("analisesps_conciliacao_comparar.html",
+                               conta_id=conta_id, erro=erro, **base)
+
+    # A resposta crua do OMIE, para conferir a leitura com o dado de verdade.
+    if request.args.get("formato") == "json" and extrato.get("cru") is not None:
+        import json
+        return Response(json.dumps(extrato["cru"], ensure_ascii=False, indent=1,
+                                   default=str), mimetype="application/json",
+                        headers={"Content-Disposition":
+                                 'attachment; filename="extrato_do_omie.json"'})
+
+    # Qual conta: a do PDF, se ela bater com uma só cadastrada; senão a escolhida.
+    # Vindo direto do OMIE, é a escolhida — foi ela que foi pedida.
+    da_conta = None if extrato.get("origem") == "omie" else cc.conta_que_casa(
+        extrato["conta"], [(c["id"], conc.numeros_da_conta(c)) for c in contas])
+    aviso_conta = ""
+    if da_conta and conta_id and da_conta != conta_id:
+        aviso_conta = ("O PDF é da conta " + extrato["conta"] + ", e não da conta "
+                       "escolhida. Comparei com a conta do PDF.")
+    conta_id = da_conta or conta_id
+    conta = next((c for c in contas if c["id"] == conta_id), None)
+    if not conta:
+        return render_template(
+            "analisesps_conciliacao_comparar.html", conta_id=0, **base,
+            erro=(f"Não achei a conta {extrato['conta']} (agência "
+                  f"{extrato['agencia']}) entre as cadastradas. Escolha a conta "
+                  "na lista e solte o PDF de novo."))
+
+    # Juros, multa e desconto da baixa (20/12/2026): o OMIE traz o título pelo
+    # valor original, o banco debita o pago. Uma vez por extrato — o guardado
+    # para o Excel já volta somado.
+    if "acrescimos" not in extrato:
+        try:
+            extrato["acrescimos"] = cc.somar_acrescimos(
+                extrato["linhas"], cc.acrescimos_das_baixas(
+                    conta.get("omie_conta_corrente"), extrato["de"], extrato["ate"]))
+        except Exception:  # noqa: BLE001 — sem a soma, a comparação segue
+            logger.exception("Conciliação: não consegui ler juros e multa das baixas")
+            extrato["acrescimos"] = {"falhou": True}
+
+    folga = dt.timedelta(days=cc.FOLGA_DE_DIAS + 4)
+    banco = conc.linhas_para_comparar(conta_id, extrato["de"] - folga,
+                                      extrato["ate"] + folga)
+    anos = {extrato["de"].year, extrato["ate"].year, extrato["ate"].year + 1}
+    resultado = cc.casar(banco["linhas"], extrato["linhas"],
+                         feriados=agenda._todos_feriados(anos),
+                         de=extrato["de"], ate=extrato["ate"])
+    saldos = {"banco_final": conc.saldo_da_conta(conta_id, extrato["ate"]),
+              "banco_anterior": conc.saldo_da_conta(
+                  conta_id, extrato["de"] - dt.timedelta(days=1))}
+
+    if request.args.get("formato") == "xlsx":
+        conteudo = cc.xlsx(conta, extrato, resultado, saldos)
+        nome = f"banco_x_omie_{extrato['de']:%Y-%m-%d}_{extrato['ate']:%Y-%m-%d}.xlsx"
+        return Response(conteudo, mimetype=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+    chave = chave or cc.guardar(conta_id, extrato)
+    return render_template(
+        "analisesps_conciliacao_comparar.html", conta_id=conta_id, conta=conta,
+        extrato=extrato, resultado=resultado, saldos=saldos, chave=chave,
+        aviso_conta=aviso_conta, ultima_data=banco["ultima_data"],
+        tipos=cc.TIPOS, **base)
 
 
 @bp.route("/conciliacao/panorama")
@@ -3441,6 +3766,38 @@ def conciliacao_gravar_conta():
         logger.exception("Conciliação: falhou gravar conta")
         return {"ok": False, "erro": f"Não consegui gravar: {e}"}, 500
     return {"ok": True, "id": conta_id}
+
+
+@bp.route("/api/conciliacao/conta/exclusao", methods=["GET"])
+@exige_operador
+def conciliacao_exclusao_previa():
+    """Quanto some se a conta for excluída — a tela mostra antes de pedir o nome."""
+    from . import conciliacao as conc
+    try:
+        return {"ok": True, **conc.o_que_a_exclusao_apaga(int(request.args.get("conta_id") or 0))}
+    except conc.ErroDaConciliacao as e:
+        return {"ok": False, "erro": str(e)}, 404
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Conciliação: falhou contar o que a exclusão apaga")
+        return {"ok": False, "erro": f"Não consegui contar: {e}"}, 500
+
+
+@bp.route("/api/conciliacao/conta/excluir", methods=["POST"])
+@exige_operador
+def conciliacao_excluir_conta():
+    """Exclui a conta e tudo dela (29/12/2026). Pede o nome digitado — sem volta."""
+    from . import conciliacao as conc
+    dados = request.get_json(silent=True) or {}
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        feito = conc.excluir_conta(int(dados.get("conta_id") or 0),
+                                   dados.get("nome") or "", quem)
+    except conc.ErroDaConciliacao as e:
+        return {"ok": False, "erro": str(e)}
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Conciliação: falhou excluir conta")
+        return {"ok": False, "erro": f"Não consegui excluir: {e}"}, 500
+    return {"ok": True, **feito}
 
 
 # ---------------------------------------------------------------------------
@@ -3900,6 +4257,76 @@ def folha_centros_de_custo_planilha(folha_id: int):
                                mensagem=f"Não foi possível gerar a planilha: {e}"), 500
     nome = f"Centros de custo {montado['mes']:02d}-{montado['ano']}.xlsx"
     return Response(cc.planilha(montado), mimetype=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+# ---------------------------------------------------------------------------
+# A CONFERÊNCIA DA FOLHA COM O PONTO — faltas e horas (31/12/2026). Ver `folha_conferencia_ponto`.
+# ---------------------------------------------------------------------------
+@bp.route("/folha/<int:folha_id>/conferencia-ponto")
+@exige_consulta
+def tela_folha_conferencia_ponto(folha_id: int):
+    """A folha analítica × o que mandamos à contabilidade (faltas e horas). Mostra a última conferência guardada;
+    sem nenhuma e com a analítica importada, a tela confere sozinha ao abrir (é para onde a importação da
+    analítica de fim de mês leva)."""
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    if folha is None:
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Esta folha não existe."), 404
+    erro, resultado = None, None
+    try:
+        resultado = fcp.guardada(folha)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui ler a conferência com o ponto")
+        erro = f"Não foi possível ler a conferência guardada: {e}"
+    return render_template(
+        "analisesps_folha_conferencia_ponto.html", aba="folha", subaba="importar",
+        grupos=subtelas_agrupadas(), folha=folha, r=resultado, erro=erro, pronto=fcp.pronto(),
+        analitica=_analitica_da_folha(folha), pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/api/folha/<int:folha_id>/conferencia-ponto", methods=["POST"])
+@exige_operador
+def folha_conferencia_ponto_conferir(folha_id: int):
+    """Confere agora e guarda. Os arquivos que mandamos (campo `arquivos`) são opcionais."""
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    if folha is None:
+        return {"ok": False, "erro": "Esta folha não existe."}, 404
+    arquivos = []
+    for a in request.files.getlist("arquivos"):
+        dados = a.read(LIMITE_DA_CONFERENCIA + 1)
+        if len(dados) > LIMITE_DA_CONFERENCIA:
+            return {"ok": False, "erro": f"{a.filename}: arquivo grande demais (limite de 20 MB)."}, 400
+        arquivos.append((a.filename or "arquivo", dados))
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        r = fcp.conferir(folha, arquivos, quem)
+    except fcp.ErroDaConferencia as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou a conferência com o ponto")
+        return {"ok": False, "erro": f"Não foi possível conferir: {e}"}, 500
+    return {"ok": True, "divergencias": len(r["divergencias"])}
+
+
+LIMITE_DA_CONFERENCIA = 20 * 1024 * 1024
+
+
+@bp.route("/folha/<int:folha_id>/conferencia-ponto.xlsx")
+@exige_consulta
+def folha_conferencia_ponto_planilha(folha_id: int):
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    r = fcp.guardada(folha) if folha else None
+    if r is None:
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Esta folha ainda não foi conferida com o ponto."), 404
+    nome = f"Conferencia com o ponto {int(folha['mes']):02d}-{folha['ano']}.xlsx"
+    return Response(fcp.planilha(r), mimetype=(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
@@ -5054,8 +5481,12 @@ def folha_importar():
         except Exception as e:  # noqa: BLE001
             logger.exception("Folha: falhou importar a folha analítica")
             return {"ok": False, "erro": f"Não foi possível importar a folha analítica: {e}"}, 500
-        return {"ok": True, "analitica": True,
-                "ir": url_for("analisesps.tela_folha_aberta", folha_id=feito["folha_id"]),
+        # 31/12/2026: a analítica de FIM DE MÊS leva direto à conferência com o ponto (faltas e horas), que
+        # confere sozinha ao abrir — o dono: "quando eu importo abre uma nova tela com o resultado?"
+        ir = url_for("analisesps.tela_folha_aberta", folha_id=feito["folha_id"])
+        if feito.get("tipo") == "fim_de_mes":
+            ir = url_for("analisesps.tela_folha_conferencia_ponto", folha_id=feito["folha_id"])
+        return {"ok": True, "analitica": True, "ir": ir,
                 "mensagem": (f"Folha analítica de {feito['competencia']} gravada: "
                              f"{feito['pessoas']} pessoa(s), {feito['batem']} com o "
                              "líquido igual ao da sintética.")}
@@ -7308,7 +7739,7 @@ def tela_lote():
                        (request.form.get("ids") or "").split(",") if i.strip()]
             conteudo = lote.ler(pessoa)["conteudo"]
             conteudo, titulo, quantos = lote.mover_para_novo_lote(conteudo, pedidos)
-            aviso = (f"{quantos} SP(s) foram para \"{titulo}\", no topo do lote."
+            aviso = (f"{quantos} SP(s) unificada(s) em \"{titulo}\", no topo do lote."
                      if quantos else "Nenhuma das SPs marcadas estava no lote.")
         elif acao == "enviar_a_usuario":
             # As marcadas vão para o topo do lote de OUTRA pessoa (03/12/2026) —
@@ -7412,6 +7843,13 @@ def tela_lote():
     except Exception:  # noqa: BLE001 — o painel é um extra; o lote é o principal
         logger.exception("Análise de SPs: falhou montar o painel por status")
         painel = []
+
+    # A etiqueta "Conciliado" (24/12/2026), para o lote e o painel numa
+    # chamada só. A mesma SP em dois grupos é o mesmo dicionário — marca uma vez.
+    from . import conciliacao as _conc
+    _conc.marcar_conciliadas_nas_linhas(
+        [l for g in montado.get("grupos", []) for l in g.get("linhas", [])]
+        + [l for p in painel for l in p.get("linhas", [])])
 
     # O lote de quando ele era de todo mundo. Só aparece para quem ainda não
     # tem lote próprio — depois de começar o seu, ninguém quer ser lembrado.
@@ -9027,6 +9465,29 @@ def aplicar_credor():
 # automação, sem nem precisar passar pelo Make"* — e a memória do que
 # aconteceu, que hoje volta para o Make.com e morre lá.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# PAGAMENTOS A MENOR (25/12/2026) — o estrago anterior à baixa parcial
+# ---------------------------------------------------------------------------
+# O dono, ao ver a lista explicada: *"verifica aí pra gente equalizar, se for o
+# caso."* A consulta existe no BaixaBradesco e responde por endereço com senha —
+# só que senha em endereço é coisa que ele não tem à mão e não deve ter. Aqui a
+# tela já está logada, então vira um botão.
+#
+# Não é tela nova: é um bloco na lateral da aba Comprovantes, que é justamente
+# onde o comprovante com valor a menor aparece hoje.
+@bp.route("/comprovantes/pagos-a-menor")
+@exige_consulta
+def comprovantes_pagos_a_menor():
+    """As SPs pagas por valor MENOR que o pedido. Só lê; não corrige nada."""
+    from app.apps.baixabradesco.conferencia import titulos_rebaixados
+    try:
+        dados = titulos_rebaixados({"dias": request.args.get("dias", "")})
+        return jsonify(dados)
+    except Exception as e:  # noqa: BLE001 — a planilha pode não responder
+        logger.exception("Análise de SPs: falhou conferir pagamentos a menor")
+        return jsonify({"ok": False, "erro": str(e)}), 500
+
+
 @bp.route("/comprovantes")
 @exige_consulta
 def tela_comprovantes():
@@ -9058,6 +9519,13 @@ def tela_comprovantes():
             pode_operar=auth.pode_operar(),
             perfil=auth.ROTULOS.get(auth.perfil_atual(), ""),
             nome=auth.nome_atual())
+
+    # O ✓ Conciliado (24/12/2026), o mesmo das Solicitações: a SP do
+    # comprovante tem a saída no extrato. Cinco consultas pela lista inteira.
+    from . import conciliacao as _conc
+    _achadas = _conc.conciliadas_por_ids(i["sp_id"] for i in lista.get("itens", []))
+    for i in lista.get("itens", []):
+        i["conciliada"] = _achadas.get(str(i["sp_id"] or ""))
 
     return render_template(
         "analisesps_comprovantes.html", aba="comprovantes", base=base,
@@ -9225,10 +9693,14 @@ def reenviar_comprovantes():
     quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
     # As duas baixas (01/12/2026): a completa (Omie, planilha e card) e a SÓ NA
     # PLANILHA, para o que o Omie já baixou e a planilha não.
-    so_planilha = (request.form.get("modo") or request.args.get("modo")) == "planilha"
+    modo_pedido = (request.form.get("modo") or request.args.get("modo") or "")
+    so_planilha = modo_pedido == "planilha"
+    # BAIXA PARCIAL / REDUÇÃO DO TÍTULO (24/12/2026): comprovante de valor menor
+    # que a SP volta esperando decisão, e são estes dois botões que a dão.
+    decisao = modo_pedido if modo_pedido in comprovantes.DECISOES_VALIDAS else ""
     try:
         feito = comprovantes.reenviar(pares, auth.pessoa_atual(), quem,
-                                      so_planilha=so_planilha)
+                                      so_planilha=so_planilha, decisao=decisao)
     except comprovantes.ErroDeComprovante as e:
         return redirect(url_for("analisesps.tela_comprovantes", aviso=str(e)))
     except Exception as e:  # noqa: BLE001
@@ -9237,7 +9709,10 @@ def reenviar_comprovantes():
                                 aviso=f"Não consegui mandar de novo: {e}"))
     tarefas.disparar("comprovantes", disparo=quem or "reenviar")
     aviso = (f"{feito['paginas']} comprovante(s) mandado(s) "
-             + ("para a baixa SÓ NA PLANILHA" if so_planilha else "de novo para a baixa")
+             + ("para a BAIXA PARCIAL (o resto fica em aberto no Omie)" if decisao == "parcial"
+                else "para REDUZIR o valor do título (Omie, planilha e card)"
+                if decisao == "reduzir_titulo"
+                else "para a baixa SÓ NA PLANILHA" if so_planilha else "de novo para a baixa")
              + f", no envio {feito['lote']}. O resultado aparece aqui; pode fechar a tela.")
     if feito["faltaram"]:
         aviso += " Ficaram de fora: " + "; ".join(feito["faltaram"]) + "."
@@ -10446,3 +10921,7 @@ def erro_interno(e):
         mensagem="Algo quebrou aqui dentro. O detalhe foi para o log do "
                  "serviço. Se acabou de publicar uma alteração, confira em "
                  "/analisesps/saude qual versão está no ar."), 500
+
+# As telas da Auditoria de Conciliação (22/12/2026) moram em arquivo próprio,
+# registradas neste mesmo blueprint. O import fica no FIM, depois do `bp`.
+from . import web_auditoria_conciliacao  # noqa: E402,F401

@@ -11,6 +11,7 @@ import threading
 from flask import Blueprint, request, jsonify
 from .core import validar_payload, executar
 from .utils import as_string
+from ..processarnovasp.routes import sp_em_andamento as sp_sendo_criada
 
 logger = logging.getLogger(__name__)
 bp = Blueprint('atualizaspbotao', __name__)
@@ -37,6 +38,15 @@ def rota_executar():
         }), 400
 
     sp_id = as_string(payload.get('id'))
+    # 24/12/2026: a SP nova leva minutos até chegar à SPsBD e ao Omie. Mexer nela
+    # nesse meio-tempo faria os dois criarem a mesma linha e o mesmo título.
+    if sp_sendo_criada(sp_id):
+        logger.warning(f"[atualizaspbotao] SP {sp_id}: recusada — ainda está sendo criada")
+        msg = (f"A SP {sp_id} ainda está sendo criada no sistema. Aguarde alguns "
+               f"minutos e clique de novo.")
+        return jsonify({'ok': False, 'erro': msg, 'em_andamento': True,
+                        'response': _html_erro(msg)}), 409
+
     with _trava_sps:
         repetido = sp_id in _sps_em_andamento
         if not repetido:
@@ -116,6 +126,13 @@ def _html_resultado(payload: dict, resultado: dict) -> str:
             linha_bd = f"✅ Banco de dados {acao_spsbd} e log {acao_log} com sucesso."
     else:
         linha_bd   = "⚠️ Houve um problema ao atualizar o banco de dados interno."
+
+    for atingida in (spsbd_sec.get('spsbd', {}).get('atingiu_outra'),
+                     secoes.get('atualizaSpsbdOmie', {}).get('atingiu_outra')):
+        if atingida:
+            linha_bd += (f"<br><strong>⚠️ A planilha mudou durante a gravação e a SP "
+                         f"{atingida['sp']} (linha {atingida['linha']}) recebeu dados desta. "
+                         f"Clique em atualizar também na SP {atingida['sp']}.</strong>")
 
     # --- Boleto ---
     boleto_sec  = secoes.get('validacaoBoletoDDA', {})

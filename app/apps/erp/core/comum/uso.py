@@ -168,6 +168,10 @@ POR_ACAO: dict[tuple[str, str], str] = {
     ("titulo", "BAIXA_POR_COMPROVANTE"): "pagamento",
     ("titulo", "BAIXA_CONFIRMADA_COM_COMPROVANTE"): "pagamento",
     ("titulo", "BAIXA_DESFEITA"): "pagamento",
+    # 16/12/2026: tela de Lote (agendado no banco) e comprovante descartado.
+    ("parcela", "AGENDADA"): "pagamento",
+    ("parcela", "DESAGENDADA"): "pagamento",
+    ("comprovante_lido", "DESCARTADO"): "pagamento",
     ("titulo", "ESTORNADO"): "pagamento",
     ("titulo", "CATEGORIA_REVISADA"): "analise",
     ("titulo", "CATEGORIA_ESCOLHIDA"): "analise",

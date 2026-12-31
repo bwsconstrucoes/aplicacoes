@@ -159,6 +159,22 @@ def obra_principal(por_obra) -> str:
 # ---------------------------------------------------------------------------
 # A SITUAÇÃO DE UMA LINHA
 # ---------------------------------------------------------------------------
+def data_da_situacao(periodo, hoje=None):
+    """O dia em que se pergunta "esta pessoa já saiu?": o fim do período — ou HOJE,
+    se o período ainda não acabou.
+
+    ⚠️ 18/12/2026: quando a 2ª parcela do 13º passou a ler o ponto até 31/12, quem
+    sai em 31/12 virou "desligado" já no dia 18. O dono: *"ele não está desligado
+    ainda, que hoje são 18."* Pagamento feito DEPOIS do período (a quinzena de 1 a
+    15 paga no dia 20) continua olhando o fim do período, como sempre: quem saiu
+    no dia 18 trabalhou a quinzena inteira."""
+    if not periodo:
+        return None
+    from .horario import agora
+    hoje = hoje or agora().date()
+    return min(periodo[1], hoje)
+
+
 def _situacao_cadastral(ficha) -> str:
     """SAIU, SAINDO ou "" — o que o cadastro diz, sem a prioridade da linha."""
     from . import colaboradores
@@ -602,7 +618,7 @@ def montar(folha_id: int, filtros=None) -> dict:
 
     # --- o cadastro de quem está nesta folha ------------------------------
     cpfs = [p["cpf"] for p in apropriado["pessoas"] if p.get("cpf")]
-    fichas = colaboradores.muitos_por_cpf(cpfs, ate=periodo[1] if periodo else None)
+    fichas = colaboradores.muitos_por_cpf(cpfs, ate=data_da_situacao(periodo))
     obras_por_nome = colaboradores.codigos_das_obras()
 
     # --- de qual conta sai o dinheiro de cada obra -------------------------

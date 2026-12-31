@@ -35,6 +35,7 @@
   <div class="tabela-barra" style="padding:0">
     <div class="campo" style="margin:0"><label>Relatório</label>
       <select id="tipo" style="min-width:200px">
+        <option value="pagar">Contas a pagar: atraso e maiores credores</option>
         <option value="resumo">Totais por dimensão</option>
         <option value="fluxo">Fluxo de caixa projetado</option>
         <option value="abc">Curva ABC (onde o dinheiro está)</option>
@@ -55,6 +56,14 @@
         <option value="projeto">Projeto (soma das obras dele)</option>
         <option value="especie">Espécie (a pagar × a receber)</option>
       </select></div>
+    {# 16/12/2026: o relatório do Análise de SPs — o que falta pagar, ou o
+       que foi pago num período (core/relatorios.py, contas_a_pagar). #}
+    <div class="campo" id="campo-recorte" style="margin:0"><label>Olhar</label>
+      <select id="recorte" style="min-width:170px">
+        <option value="pagar">O que falta pagar</option>
+        <option value="pagas">O que foi pago</option></select></div>
+    <div class="campo" id="campo-pago" style="margin:0; display:none"><label>Pago entre</label>
+      <div style="display:flex; gap:4px"><input type="date" id="f-pago-de"><input type="date" id="f-pago-ate"></div></div>
     <div class="campo" id="campo-fluxo" style="margin:0; display:none">
       <label>Horizonte</label>
       <select id="passo" style="min-width:150px">
@@ -107,7 +116,8 @@ function filtros(){
     empresa_id: els("f-empresa").value || null,
     projeto_id: els("f-projeto").value || null,
     especie: els("f-especie").value || "pagar",
-    apenas_pagos: els("f-pagos").checked};
+    apenas_pagos: els("f-pagos").checked,
+    pago_de: els("f-pago-de").value || null, pago_ate: els("f-pago-ate").value || null};
 }
 
 // O que cada relatório usa. O DRE é o único que precisa dos DOIS lados por
@@ -116,6 +126,9 @@ function filtros(){
 els("tipo").addEventListener("change", () => {
   const tipo = els("tipo").value;
   els("campo-dim").style.display = ["resumo","abc"].includes(tipo) ? "" : "none";
+  els("campo-recorte").style.display = tipo === "pagar" ? "" : "none";
+  els("campo-pago").style.display = tipo === "pagar" && els("recorte").value === "pagas" ? "" : "none";
+  els("btn-csv").style.display = tipo === "pagar" ? "none" : "";
   els("campo-fluxo").style.display = tipo === "fluxo" ? "" : "none";
   els("campo-saldo").style.display = tipo === "fluxo" ? "" : "none";
   if (tipo === "dre") els("f-especie").value = "tudo";
@@ -132,9 +145,10 @@ async function gerar(){
     const d = await api("/erp/api/relatorios", {method:"POST",
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({tipo, dimensao: els("dimensao").value, filtros: filtros(),
-                            passo: els("passo").value,
+                            passo: els("passo").value, recorte: els("recorte").value,
                             periodos: els("passo").value === "mes" ? 12 : 13,
                             saldo_inicial: paraNumero(els("saldo-inicial").value) || 0})});
+    if (tipo === "pagar") return desenharPagar(d.pagar);
     if (tipo === "dre") return desenharDre(d.dre);
     if (tipo === "analitico") return desenharAnalitico(d.linhas);
     if (tipo === "fluxo") return desenharFluxo(d.fluxo);
@@ -185,6 +199,45 @@ function desenharFluxo(f){
 }
 
 // CURVA ABC — onde o dinheiro realmente está.
+function desenharPagar(r){
+  const k = r.kpis, pagas = r.recorte === "pagas";
+  const cartao = (rot, val, sub, cor) => `<div class="kpi estatico ${cor || ""}"><div class="kpi-rotulo">${rot}</div>
+    <div class="kpi-valor" style="font-size:20px">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  els("kpis").innerHTML =
+    cartao(pagas ? "Pago no período" : "Falta pagar", moeda(k.total), `${k.quantidade} lançamento(s)`)
+    + cartao("Ticket médio", moeda(k.ticket_medio), "por lançamento")
+    + cartao(pagas ? "Pago com atraso" : "Vencido", moeda(k.total_atrasado), `${k.atrasados} lançamento(s)`, "vermelho")
+    + (pagas ? "" : cartao("Vence em 7 dias", moeda(k.total_proximos_7), `${k.proximos_7} lançamento(s)`, "ambar"));
+  const maxF = Math.max(1, ...r.faixas.map(f => f.total));
+  els("saida").innerHTML = `
+    <div class="cartao-dica">${pagas
+      ? `Pago entre ${dataBR(r.periodo.de)} e ${dataBR(r.periodo.ate)}, pela data em que saiu do banco. A faixa é com quantos dias de atraso foi pago.`
+      : `Parcelas em aberto ou agendadas hoje. A faixa é quantos dias já passou do vencimento.`}</div>
+    <div class="tabela-wrap" style="margin-bottom:14px"><div class="tabela-rolagem"><table>
+      <thead><tr><th>${pagas ? "Pago com atraso de" : "Atraso"}</th><th class="direita">Lançamentos</th>
+        <th class="direita">Total</th><th style="width:40%"></th></tr></thead>
+      <tbody>${r.faixas.map(f => `<tr><td>${f.rotulo}</td><td class="direita dados">${f.quantidade}</td>
+        <td class="direita dados"><b>${numero(f.total)}</b></td>
+        <td><div style="height:10px; border-radius:5px; width:${Math.round(f.total / maxF * 100)}%;
+          background:${f.faixa === "em_dia" ? "var(--verde)" : "var(--vermelho)"}; opacity:.75"></div></td></tr>`).join("")}
+      </tbody></table></div></div>
+    <h3 style="margin:6px 0">Os 30 maiores credores <small class="dica">somados por CNPJ/CPF</small></h3>
+    <div class="tabela-wrap"><div class="tabela-rolagem"><table>
+      <thead><tr><th style="width:40px">#</th><th>Credor</th><th>CNPJ/CPF</th><th class="direita">Lançamentos</th>
+        <th class="direita">Total</th><th class="direita">${pagas ? "Pago com atraso" : "Vencido"}</th></tr></thead>
+      <tbody>${r.credores.map((c, i) => `<tr><td class="dados">${i + 1}</td><td>${escapar(c.credor)}</td>
+        <td class="dados">${documento(c.documento)}</td><td class="direita dados">${c.quantidade}</td>
+        <td class="direita dados"><b>${numero(c.total)}</b></td>
+        <td class="direita dados">${c.atrasado ? numero(c.atrasado) : ""}</td></tr>`).join("")
+        || `<tr><td colspan="6" class="dica">Nada no filtro.</td></tr>`}</tbody></table></div></div>`;
+  ULTIMO = {titulo: pagas ? "Contas pagas — maiores credores" : "Contas a pagar — maiores credores",
+    colunas: [{chave:"credor",rotulo:"Credor"}, {chave:"documento",rotulo:"CNPJ/CPF"},
+              {chave:"quantidade",rotulo:"Lançamentos",tipo:"numero"},
+              {chave:"total",rotulo:"Total",tipo:"dinheiro"},
+              {chave:"atrasado",rotulo:pagas ? "Pago com atraso" : "Vencido",tipo:"dinheiro"}],
+    linhas: r.credores};
+}
+
 function desenharAbc(r){
   const cor = {A:"vermelho", B:"ambar", C:"verde"};
   els("kpis").innerHTML = r.classes.map(c=>`
@@ -347,6 +400,7 @@ function filtrosLegiveis(){
   if (els("f-credor").value)  f["Credor"] = texto("f-credor");
   if (els("f-natureza").value) f["Natureza"] = texto("f-natureza");
   if (els("f-pagos").checked)  f["Somente pagos"] = "sim";
+  if (els("tipo").value === "pagar") f["Olhar"] = texto("recorte");
   return f;
 }
 
@@ -375,6 +429,11 @@ els("btn-limpar").addEventListener("click", () => {
   ["f-de","f-ate","f-obra","f-grupo","f-credor","f-natureza"].forEach(i=>els(i).value="");
   els("f-pagos").checked = false; gerar();
 });
+els("recorte").addEventListener("change", () => {
+  els("campo-pago").style.display = els("recorte").value === "pagas" ? "" : "none";
+  gerar();
+});
+els("tipo").dispatchEvent(new Event("change"));
 cadastros().then(gerar);
 </script>
 {% endblock %}

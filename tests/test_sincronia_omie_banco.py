@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS painel.movimentos (id BIGSERIAL PRIMARY KEY, ncodtitu
   cnatureza TEXT, ncodcc BIGINT, ddtpagamento TEXT, cliquidado TEXT, nvalpago REAL);
 ALTER TABLE painel.movimentos ADD COLUMN IF NOT EXISTS nvalliquido REAL;
 ALTER TABLE painel.movimentos ADD COLUMN IF NOT EXISTS ndesconto REAL;
+ALTER TABLE painel.movimentos ADD COLUMN IF NOT EXISTS njuros REAL;
+ALTER TABLE painel.movimentos ADD COLUMN IF NOT EXISTS nmulta REAL;
 CREATE TABLE IF NOT EXISTS painel.movimentos_sem_titulo (id BIGSERIAL PRIMARY KEY,
   cnatureza TEXT, ccodcateg TEXT, ncodcc BIGINT, ncodcliente BIGINT, ddtpagamento TEXT,
   ddtregistro TEXT, nvalortitulo NUMERIC(16,2), nvalpago NUMERIC(16,2),
@@ -91,7 +93,10 @@ def cenario(sessao_real):
                    "painel.contas_correntes, painel.sync_state"))
     quem = Usuario(nome="Financeiro", email="sinc@teste.local", ativo=True,
                    senha_hash=gerar_hash("senha-de-teste-1234"), perfil=P.ADMIN)
-    emp = Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161")
+    # Outro arquivo do mesmo trabalhador pode ter deixado gravada uma empresa
+    # com este CNPJ (é o CNPJ válido de teste mais usado): reaproveita.
+    emp = (s.query(Empresa).filter_by(cnpj="11444777000161").first()
+           or Empresa(razao_social="BWS Sinc Ltda", cnpj="11444777000161"))
     s.add_all([quem, emp])
     s.flush()
     obra = Obra(codigo="SINC01", nome="Obra piloto", empresa_id=emp.id)
@@ -1027,3 +1032,272 @@ def test_diagnostico_destaca_o_pago_para_obra_que_nao_e_da_conta(cenario):
     assert [i["sp"] for i in fora["ESCABREU"]["itens"]] == ["SP81001"]
     obras = {o["obra"]: o for o in d["por_obra"]}
     assert obras["ESCABREU"]["fora_da_conta"] and not obras["Obra piloto"]["fora_da_conta"]
+
+
+# ---------------------------------------------------------------------------
+# OS ANEXOS E O COMPROVANTE (18/12/2026) — o dono: "a sincronização não está
+# trazendo os anexos do Pipefy (…) precisa importar também o comprovante".
+# A internet é dublada; o que se prova é de onde vêm e onde ficam.
+# ---------------------------------------------------------------------------
+class _Resp:
+    def __init__(self, c):
+        self._c = c
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, n):
+        yield self._c
+
+
+def _dublar(monkeypatch, cards=()):
+    from app.apps.erp.core.importadores import pipefy_cards as pc
+    pedidas = []
+
+    def get(url, **kw):
+        pedidas.append(url)
+        return _Resp(b"%PDF-1.4 " + url.encode())
+
+    monkeypatch.setattr(pc.requests, "get", get)
+    monkeypatch.setattr(pc, "_token", lambda: "x")
+    monkeypatch.setattr(pc, "buscar_cards", lambda ids: [c for c in cards if c["id"] in ids])
+    return pedidas
+
+
+def _base_do_analise(s, linhas):
+    s.execute(text("CREATE SCHEMA IF NOT EXISTS analisesps; CREATE TABLE IF NOT EXISTS "
+                   "analisesps.sps (id TEXT PRIMARY KEY, anexo_link TEXT, comprovante TEXT)"))
+    for i, a, c in linhas:
+        s.execute(text("INSERT INTO analisesps.sps (id, anexo_link, comprovante) "
+                       "VALUES (:i, :a, :c)"), {"i": i, "a": a, "c": c})
+
+
+def _anexos(s, sp):
+    t = _titulo(s, sp)
+    return s.execute(text("SELECT nome_arquivo, categoria_anexo FROM anexos WHERE "
+                          "entidade_tipo = 'titulo' AND entidade_id = :i ORDER BY id"),
+                     {"i": t["id"]}).all()
+
+
+def test_anexo_e_comprovante_vem_da_base_do_analise_e_de_qualquer_campo_de_anexo(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    _base_do_analise(s, [("12345", "https://www.dropbox.com/s/a/nota.pdf?dl=0",
+                          "https://www.dropbox.com/s/b/comprovante.pdf?dl=0")])
+    # campo com identificador que a lista fixa não conhecia — o defeito de antes
+    card = {"id": "12345", "fields": [
+        {"field": {"id": "boleto_do_fornecedor", "label": "Boleto do fornecedor",
+                   "type": "attachment"}, "value": '["https://pipefy.s3.amazonaws.com/x/boleto.pdf"]'},
+        {"field": {"id": "valor", "label": "Valor", "type": "currency"}, "value": "985"}]}
+    pedidas = _dublar(monkeypatch, [card])
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    cfg = so._conta(s, cenario["id"])
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    cats = {c for _, c in _anexos(s, "SP12345")}
+    assert cats == {"OUTRO", "COMPROVANTE", "BOLETO"}, _anexos(s, "SP12345")
+    assert all("dl=1" in u for u in pedidas if "dropbox" in u), "Dropbox baixa o arquivo, não a página"
+    assert r["comprovantes_trazidos"] == 1
+    # o comprovante fica ligado ao pagamento: é o que aparece em "Como foi pago"
+    t = _titulo(s, "SP12345")
+    comp = s.execute(text("SELECT p.comprovante_anexo_id FROM pagamentos p JOIN parcelas pa "
+                          "ON pa.id = p.parcela_id WHERE pa.titulo_id = :i"), {"i": t["id"]}).scalar()
+    assert comp is not None
+    # rodar de novo não baixa nada (a SP já foi buscada)
+    n = len(pedidas)
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    assert len(pedidas) == n
+
+
+def test_link_vencido_da_base_do_analise_cede_ao_link_novo_do_card(cenario, monkeypatch):
+    """22/12/2026 — a base do Análise guarda o link do Pipefy assinado no dia em
+    que a SP passou por lá; semanas depois ele vence ("401"). O card, lido
+    agora, tem o MESMO arquivo com assinatura nova: baixa por esse, uma vez."""
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    velho = "https://app.pipefy.com/storage/v1/signed/uploads/abc/nota.pdf?expires=1&signature=velha"
+    novo = "https://app.pipefy.com/storage/v1/signed/uploads/abc/nota.pdf?expires=9&signature=nova"
+    _base_do_analise(s, [("12345", velho, "")])
+    card = {"id": "12345", "fields": [
+        {"field": {"id": "nota_fiscal", "label": "Nota fiscal", "type": "attachment"},
+         "value": f'["{novo}"]'}]}
+    pedidas = _dublar(monkeypatch, [card])
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
+    assert [u for u in pedidas if "nota.pdf" in u] == [novo], pedidas
+    assert r["anexos_falhas"] == 0
+
+
+def test_sem_pipefy_a_base_do_analise_ainda_traz_e_a_sp_fica_na_fila(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    _base_do_analise(s, [("12345", "https://www.dropbox.com/s/a/nota.pdf?dl=0", "")])
+    _dublar(monkeypatch)
+    from app.apps.erp.core.importadores import pipefy_cards as pc
+
+    def sem_token():
+        raise pc.ErroPipefy("PIPEFY_API_TOKEN não configurado no serviço.")
+    monkeypatch.setattr(pc, "_token", sem_token)
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
+    assert len(_anexos(s, "SP12345")) == 1
+    assert any("Pipefy não lido" in a for a in r["avisos"])
+    t = _titulo(s, "SP12345")
+    assert s.execute(text("SELECT anexos_buscados_em FROM sincronia_omie_vinculos WHERE "
+                          "tipo = 'TITULO' AND erp_id = :i"), {"i": t["id"]}).scalar() is None
+
+
+def test_comprovante_que_chega_depois_do_pagamento_e_trazido_na_rodada_seguinte(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    _base_do_analise(s, [("12345", "", "")])
+    _dublar(monkeypatch, [{"id": "12345", "fields": []}])
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    cfg = so._conta(s, cenario["id"])
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    assert _anexos(s, "SP12345") == []
+    s.execute(text("UPDATE analisesps.sps SET comprovante = 'https://www.dropbox.com/s/c/comp.pdf' "
+                   "WHERE id = '12345'"))
+    so._anexos_do_pipefy(s, cfg, cenario["quem"], r)
+    assert [c for _, c in _anexos(s, "SP12345")] == ["COMPROVANTE"]
+
+
+def test_busca_antiga_que_nao_achou_nada_volta_para_a_fila_uma_vez(cenario, monkeypatch):
+    s = cenario["s"]
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    s.execute(text("UPDATE sincronia_omie_vinculos SET anexos_buscados_em = now() - interval '2 days' "
+                   "WHERE tipo = 'TITULO'"))
+    s.execute(text("DELETE FROM parametros WHERE chave = :c"), {"c": so.CHAVE_REVISAO_ANEXOS})
+    _base_do_analise(s, [("12345", "https://www.dropbox.com/s/a/nota.pdf", "")])
+    _dublar(monkeypatch)
+    r = {"avisos": [], "anexos_cards": 0, "anexos_arquivos": 0, "anexos_falhas": 0}
+    so._anexos_do_pipefy(s, so._conta(s, cenario["id"]), cenario["quem"], r)
+    assert len(_anexos(s, "SP12345")) == 1
+
+
+# ---------------------------------------------------------------------------
+# 20/12/2026 — "essa receita indevida é na verdade a Entrada Não Contabilizada".
+# Entra e sai depois em outro lançamento, sem obra, fora da DRE (9.1.02).
+# ---------------------------------------------------------------------------
+def test_entrada_nao_contabilizada_entra_sem_obra_com_o_nome_dela(cenario):
+    from app.apps.erp.core.titulos.receber import TIPOS_MOVIMENTO
+    s = cenario["s"]
+    nc = Categoria(codigo="9.1.02", descricao="Entradas e saídas não contabilizadas",
+                   natureza="FLUXO")
+    s.add(nc)
+    s.flush()
+    s.execute(text("""
+      INSERT INTO painel.cat (codigo, descricao, transferencia) VALUES ('1.09.01', 'Entrada não Contabilizada', 'N');
+      INSERT INTO painel.movimentos_sem_titulo (cnatureza, ccodcateg, ncodcc, ddtpagamento, nvalpago, bruto)
+      VALUES ('R', '1.09.01', :cc, :pg, 250000, '{"detalhes": {"nCodMovCC": 4446}}')"""),
+        {"cc": CC, "pg": br(_pago_em())})
+    so.definir_depara(s, "CATEGORIA", "1.09.01", nc.id, cenario["quem"])
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    tipo = s.execute(text("SELECT tipo FROM movimentacoes WHERE valor = 250000")).scalar()
+    assert TIPOS_MOVIMENTO[tipo][0] == "Entrada não contabilizada"
+
+
+def test_titulo_ja_sincronizado_sem_juros_ganha_os_juros_na_rodada_seguinte(cenario):
+    """O título passou pela sincronia ANTES de ela ler os juros: a assinatura
+    antiga não tinha juros, e ele era pulado como "igual" para sempre."""
+    s = cenario["s"]
+    s.execute(text("INSERT INTO categorias (codigo, descricao, natureza, ativo) "
+                   "VALUES ('6.1.02', 'Juros pagos', 'RESULTADO', true) ON CONFLICT DO NOTHING"))
+    _titulo_com_baixas(s, 8006, "SP80006", 1000, [], status="PAGO")
+    s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
+                   "cliquidado, nvalpago, nvalliquido, njuros, nmulta) "
+                   "VALUES (8006, 'P', :cc, :d, 'S', 1050, 1050, 50, 0)"),
+              {"cc": CC, "d": br(_pago_em())})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    # simula a versão antiga: sem juros e com a assinatura sem eles
+    s.execute(text("DELETE FROM movimentacoes WHERE descricao LIKE '%SP80006%'"))
+    s.execute(text("DELETE FROM sincronia_omie_vinculos WHERE chave_omie LIKE 'JUR|8006|%'"))
+    desejo_antigo = "antiga-sem-juros"
+    s.execute(text("UPDATE sincronia_omie_vinculos SET assinatura = :a WHERE tipo = 'TITULO' "
+                   "AND chave_omie = '8006'"), {"a": desejo_antigo})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert s.execute(text("SELECT tipo FROM movimentacoes WHERE descricao LIKE '%SP80006%'")).scalar() \
+        == "JUROS_ATRASO"
+
+
+def test_juros_que_o_omie_guarda_na_baixa_viram_juros_no_erp(cenario):
+    """21/12/2026 — o dono: "quanto à sincronia com o OMIE, você precisa resgatar
+    esses valores de lá". O BaixaBradesco lança no OMIE o total pago com os
+    juros à parte (njuros); o título fica com o valor do documento. Antes isso
+    virava "mais baixas do que o título comporta" — sem régua: vale o OMIE."""
+    s = cenario["s"]
+    s.execute(text("INSERT INTO categorias (codigo, descricao, natureza, ativo) "
+                   "VALUES ('6.1.02', 'Juros pagos', 'RESULTADO', true) ON CONFLICT DO NOTHING"))
+    _titulo_com_baixas(s, 8003, "SP80003", 1000, [], status="PAGO")
+    s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
+                   "cliquidado, nvalpago, nvalliquido, njuros, nmulta) "
+                   "VALUES (8003, 'P', :cc, :d, 'S', 1320, 1320, 300, 20)"),
+              {"cc": CC, "d": br(_pago_em())})
+    r = so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert not [a for a in r["avisos"] if "SP80003" in a], r["avisos"]
+    assert [Decimal(p[2]) for p in _parcelas_de(s, "SP80003")] == [Decimal("1000.00")]
+    jur = s.execute(text("SELECT valor, obra_id FROM movimentacoes WHERE tipo = 'JUROS_ATRASO' "
+                         "AND descricao LIKE '%SP80003%'")).all()
+    assert [(Decimal(v), o) for v, o in jur] == [(Decimal("320.00"), cenario["obra"].id)]
+    assert not s.execute(text("SELECT 1 FROM movimentacoes WHERE tipo = 'TARIFA' "
+                              "AND descricao LIKE '%SP80003%'")).first()
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    assert s.execute(text("SELECT count(*) FROM movimentacoes WHERE descricao LIKE '%SP80003%'")).scalar() == 1
+
+
+def test_baixa_que_chega_depois_do_extrato_e_conciliada_no_fim_da_rodada(cenario):
+    """21/12/2026 — o dono: "não consigo entender essa situação". Linha de 400,00
+    no banco, a SP do mesmo credor baixada no mesmo dia e na mesma conta, e as
+    duas soltas: o extrato entrou ANTES de a sincronia trazer a baixa, e a
+    conciliação só rodava ao importar o extrato."""
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = cenario["s"]
+    _titulo_com_baixas(s, 8004, "SP80004", 400, [(_pago_em(), 400)], status="PAGO")
+    s.add(Extrato(conta_bancaria_id=cenario["conta"].id, data_lancamento=_pago_em(),
+                  valor=Decimal("-400.00"), historico="PIX_DEB 11222333000181 CASA DO CONSTRUTOR",
+                  nome_contraparte="DEB 11222333000181 CASA DO CONSTRUTOR", hash_linha="sinc-conc-1"))
+    s.commit()
+    r = so.tarefa(s, {"conta_id": cenario["id"], "usuario_id": cenario["quem"].id}, lambda *a, **k: None)
+    assert r["conciliacao"]["conciliados"] >= 1, r.get("conciliacao")
+    assert s.execute(text("""SELECT 1 FROM conciliacoes c JOIN pagamentos p ON p.id = c.pagamento_id
+        JOIN parcelas pa ON pa.id = p.parcela_id JOIN titulos t ON t.id = pa.titulo_id
+        WHERE t.numero_sp = 'SP80004' AND c.desfeita_em IS NULL""")).first()
+
+
+def test_juros_da_beevale_viram_taxa_e_a_linha_concilia_sem_comprovante(cenario):
+    """21/12/2026 — o dono, com a baixa da Beevale no OMIE (3.538,29 pagos,
+    "juros" 52,29): "foi interpretada como juros, o que é até errado, era pra
+    ser tarifa". E a linha do banco ficava "sem título": sem comprovante no
+    título, a conciliação não sabia que os 52,29 andavam com a baixa."""
+    from app.apps.erp.core.pagamentos.conciliacao import conciliar_automatico
+    from app.apps.erp.db.models.financeiro import Extrato
+    s = cenario["s"]
+    for cod, desc in (("6.1.02", "Juros pagos"), ("6.2.01", "Tarifas")):
+        s.execute(text("INSERT INTO categorias (codigo, descricao, natureza, ativo) "
+                       "VALUES (:c, :d, 'RESULTADO', true) ON CONFLICT DO NOTHING"), {"c": cod, "d": desc})
+    _titulo_com_baixas(s, 8005, "SP80005", 3486, [], status="PAGO")
+    s.execute(text("INSERT INTO painel.movimentos (ncodtitulo, cnatureza, ncodcc, ddtpagamento, "
+                   "cliquidado, nvalpago, nvalliquido, njuros, nmulta) "
+                   "VALUES (8005, 'P', :cc, :d, 'S', 3538.29, 3538.29, 52.29, 0)"),
+              {"cc": CC, "d": br(_pago_em())})
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    # 1ª rodada com o credor de sempre: é juros
+    assert s.execute(text("SELECT tipo FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).scalar() \
+        == "JUROS_ATRASO"
+    # o credor é a Beevale: a rodada seguinte troca os juros por TAXA
+    s.execute(text("UPDATE fornecedores SET razao_social = 'BEE VALE PAGAMENTOS E BENEFICIOS LTDA' "
+                   "WHERE id = (SELECT fornecedor_id FROM titulos WHERE numero_sp = 'SP80005')"))
+    # (sem forçar nada: o credor virar Beevale muda a assinatura do título)
+    so.sincronizar(s, cenario["id"], cenario["quem"])
+    movs = s.execute(text("SELECT tipo, valor FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).all()
+    assert [(t, Decimal(v)) for t, v in movs] == [("TARIFA", Decimal("52.29"))]
+
+    ex = Extrato(conta_bancaria_id=cenario["conta"].id, data_lancamento=_pago_em(),
+                 valor=Decimal("-3538.29"),
+                 historico="PAGAMENTO PIX-PIX_DEB 31749082000103 Beevale Pagamentos e Beneficios Ltda",
+                 hash_linha="bee-1")
+    s.add(ex)
+    s.flush()
+    r = conciliar_automatico(s, conta_bancaria_id=cenario["conta"].id, usuario=cenario["quem"])
+    assert r["conciliados"] == 1, r
+    assert s.execute(text("SELECT extrato_saida_id FROM movimentacoes WHERE descricao LIKE '%SP80005%'")).scalar() \
+        == ex.id

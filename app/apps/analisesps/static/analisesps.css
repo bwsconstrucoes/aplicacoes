@@ -628,6 +628,12 @@ a.kpi { display: block; }
 .selo.agendar   { background: #F5E8FF; color: var(--sl-roxo); }
 .selo.agendado  { background: #E7F3E1; color: var(--sl-verde); }
 .selo.falha     { background: #FFF0DB; color: #A35F00; }
+/* Conciliado (24/12/2026): a SP tem a saída no extrato do banco. Só o
+   tique, no verde claro das linhas conciliadas da tela da Conciliação, e
+   pequeno o bastante para não mudar a altura da linha — pedido do dono. */
+.selo.conciliado { background: #E4F2E8; color: var(--verde); margin-left: 4px;
+                   font-size: 10px; line-height: 14px; padding: 0 5px;
+                   vertical-align: middle; cursor: help; }
 .selo.verificar { background: #EDEFF3; color: var(--cinza); }
 .selo.risco     { background: #FFE7E7; color: var(--sl-risco); }
 .selo.incompleto{ background: #FFF0DB; color: #A35F00; }
@@ -3068,3 +3074,56 @@ table.conciliacao tr.com-sp { cursor: pointer; }
 .solta-no-kpi .solta { flex: 1 1 auto; justify-content: center; }
 .faixa-codigos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
 .faixa-codigos h2 { margin: 0 auto 0 0; }
+
+/* ==========================================================================
+   CONCILIAÇÃO — O TOPO FIXO E COMPACTO (29/12/2026)
+   Pedido do dono: KPIs, botões e o cabeçalho da planilha sempre à vista, e
+   bem mais compactos. Duas linhas grudadas no alto (`.conc-topo`); o cabeçalho
+   da tabela gruda logo abaixo, na altura que o script mede (`--topo-conc`).
+   ========================================================================== */
+.conc-topo {
+  position: sticky; top: var(--altura-topo); z-index: 26;
+  background: var(--papel);
+  margin: -6px -2px 10px; padding: 6px 2px 8px;
+  border-bottom: 1px solid var(--borda);
+}
+.conc-linha1 { display: flex; align-items: stretch; gap: 10px; }
+.conc-titulo {
+  margin: 0; font-size: 16px; line-height: 1.15; white-space: nowrap;
+  display: flex; flex-direction: column; justify-content: center; min-width: 96px;
+}
+.conc-titulo small { font-size: 12px; margin: 2px 0 0; }
+.kpis.kpis-compactos {
+  flex: 1; margin: 0; gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+}
+.kpis-compactos .kpi { padding: 4px 10px 5px; border-radius: var(--raio-p); }
+.kpis-compactos .kpi-rotulo { font-size: 10px; letter-spacing: .05em; white-space: nowrap; }
+.kpis-compactos .kpi-valor { font-size: 16px; margin-top: 1px; white-space: nowrap; }
+.kpis-compactos .kpi-valor small { font-size: 11px; font-weight: 600; color: var(--tinta-suave); }
+.kpis-compactos .kpi-alerta { color: var(--vermelho); text-transform: none; letter-spacing: 0; }
+.conc-linha2 {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px;
+}
+.conc-linha2 .opcao { margin: 0 4px 0 2px; font-size: 13px; }
+.conc-linha2 .btn-pequeno,
+.conc-topo .btn-pequeno { padding: 3px 9px; font-size: 12.5px; min-height: 0; line-height: 1.35; }
+.conc-direita { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.conc-direita .cartao-dica { margin: 0 4px 0 0; }
+.conc-separador { width: 1px; align-self: stretch; background: var(--borda); margin: 0 4px; }
+
+/* A PLANILHA COM JANELA PRÓPRIA. A tabela é sempre um pouco mais larga que a
+   tela (as colunas de largura fixa somam ~850 px), então ela rola para o lado —
+   e uma caixa que rola para o lado não deixa o cabeçalho grudar na página. Por
+   isso a caixa rola nos DOIS sentidos, com a altura do que sobra da tela abaixo
+   do topo fixo, e o cabeçalho gruda no alto DELA — como numa planilha. */
+.cartao .rolagem-tabela:has(> table.conciliacao) {
+  overflow: auto;
+  max-height: calc(100vh - var(--topo-conc, 200px) - 24px);
+}
+table.conciliacao thead { position: sticky; top: 0; z-index: 5; }
+table.conciliacao thead th { position: static; background: #F7F9FC;
+  border-top: 0; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--borda); }
+table.conciliacao thead tr.filtros-coluna th { background: var(--papel); border-top: 0; }
+table.conciliacao thead { background: #F7F9FC; box-shadow: 0 1px 0 var(--borda); }
+table.conciliacao thead tr:first-child th { padding-top: 6px; padding-bottom: 6px; }

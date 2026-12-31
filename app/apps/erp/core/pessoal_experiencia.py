@@ -172,7 +172,10 @@ def exige_aviso_previo(forma: Optional[str]) -> bool:
     dar aviso. Então essa data de aviso já se torna desnecessária."*
     """
     chave = _chave(forma)
-    return chave not in (_chave(FORMA_EXPERIENCIA), _chave(CODIGO_EXPERIENCIA))
+    # 17/12/2026: o abandono de emprego também não tem aviso — a pessoa sumiu.
+    return chave not in (_chave(FORMA_EXPERIENCIA), _chave(CODIGO_EXPERIENCIA),
+                         _chave("ABANDONO"),
+                         _chave("Justa Causa por Abandono de Emprego"))
 
 
 def _chave(texto: Optional[str]) -> str:

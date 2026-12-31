@@ -8,6 +8,384 @@ ela é assim**, e o que aconteceu no caminho. Leia os dois antes de mexer.
 
 ---
 
+## 26/12/2026 — ⚠️ O BOTÃO FOI AO AR MUDO: código fora de bloco não vai para a página
+
+O dono clicou e nada: *"eu clico e nada acontece na tela. É como se o botão não
+tivesse sendo ativado."* Estava certo, e o defeito era meu.
+
+**A causa, que vale guardar porque não dá nenhum sinal:** o `<script>` do botão
+foi escrito **depois do último `{% endblock %}`** do template. Um template que faz
+`extends` **só desenha o que está DENTRO de um bloco** — o resto é texto morto.
+Não há erro na tela, nem no log do servidor, nem no console do navegador. O botão
+aparece, e nada o escuta.
+
+**Como foi confirmado, em vez de suposto:** mandando o sistema desenhar as duas
+páginas e CONTANDO. Na versão publicada, `btn-a-menor` aparece **1x** (só o
+botão) e `Conferindo` **0x**; com o conserto, **2x** e **1x**, e a página tem
+1.885 bytes a mais. O script foi para dentro do bloco `scripts`.
+
+### A parte que importa mais que o defeito: o teste errou DUAS vezes
+
+1. **A 1ª versão procurava o texto no ARQUIVO.** Arquivo não é página — o texto
+   estava lá e o teste passou com a tela quebrada.
+2. **A 2ª renderizava a página, mas media a coisa errada:** procurou
+   `addEventListener` (a página tem **14**, de outros scripts) e `btn-a-menor`
+   (o botão está lá de qualquer jeito). **Passou nas DUAS versões.**
+
+O que separa as versões é a **contagem**, e é o que o teste mede agora. Provado
+nos dois sentidos: **RC=1** com o template publicado, **RC=0** com o conserto.
+
+⚑ **A lição geral, e ela não é sobre este botão:** teste de tela que lê o arquivo
+não testa nada. E teste que renderiza a página precisa medir algo que **só
+exista** no pedaço sob teste — senão ele passa pelo motivo errado, que é pior que
+não existir.
+
+Entrou também um teste que varre **todos** os templates do Análise de SPs e falha
+se algum tiver conteúdo depois do último bloco — a armadilha inteira.
+
+**Publicado na `main` em 26/12/2026** (`e3769326`), com a suíte inteira rodada com
+banco de verdade antes: **15.166 passaram, ZERO falhas** — a bomba de data do DP
+(29/02 numa conta relativa) passou sozinha com a virada do dia, como previsto.
+
+**NÃO verificado:** o botão ainda não foi clicado com a planilha de verdade. O
+conserto faz o clique acontecer; se a leitura da planilha der problema, isso só
+aparece no primeiro clique real.
+
+---
+
+## 25/12/2026 (tarde) — a lista virou BOTÃO, porque endereço com senha não serve
+
+O dono, depois de a explicação técnica não pegar: *"Eu não entendi bem o
+problema, não. Mas verifica aí pra gente equalizar, se for o caso."*
+
+**A lição, e ela vale para toda consulta nova desta área:** a rota publicada de
+manhã respondia só por `GET` com `?secret=`. Isso serve para quem investiga com
+o endereço na mão — e o dono **não tem essa senha à mão, nem deve ter**. Uma
+consulta que só responde por endereço com senha, na prática, **não existe para
+ele**. Na tela ele já está logado; então vira um clique.
+
+**Onde ficou:** aba Comprovantes do Análise de SPs, bloco "Pagamentos a menor" na
+lateral, abaixo do campo de soltar os PDFs — que é onde o comprovante de valor a
+menor já aparece. Botão "Conferir agora"; a resposta é a frase em português mais
+a tabela (SP, credor, pedia, pagou, **falta**, links do comprovante e do card).
+
+**Não é tela nova**, e isso foi escolha: pela regra do `CLAUDE.md`, o que faltava
+era um MODO de uma tela que já existe, não uma vitrine a mais.
+
+### O que o teste cobrou, e foi bom que cobrou
+
+A tela de Análise de SPs tem **cadastro de rotas** (`auth.py` e a lista de telas
+do teste de acesso): rota nova fica **FECHADA** para quem tem cadastro próprio
+até ser cadastrada, e dois testes falharam acusando exatamente isso. Não foi
+preciso descobrir pelo usuário reclamando.
+
+### Arquivos de OUTRA área mexidos, dito aqui de propósito
+
+`app/apps/analisesps/web.py` (rota), `app/apps/analisesps/auth.py` (a rota entra
+na seção *comprovantes*), `templates/analisesps_comprovantes.html` (o bloco e o
+script) e `tests/test_analisesps_acesso.py`. Quem for mexer em Análise de SPs
+precisa saber que estes quatro andaram em 25/12.
+
+**Publicado na `main` em 25/12/2026** (`d61a76ac`), com a suíte inteira rodada
+com banco de verdade antes: 15.144 passaram, 1 falhou — e essa 1 é bomba de data
+do DP (29/02 numa conta relativa), alheia a esta área, que passa sozinha a partir
+de 26/12.
+
+**NÃO verificado:** o botão não foi clicado com a planilha de verdade — esta
+máquina não tem credencial do Google. O primeiro clique real é no sistema.
+
+---
+
+## 25/12/2026 — a lista dos títulos que JÁ foram rebaixados
+
+A baixa parcial impede o estrago daqui para a frente. O dono pediu o resto no
+mesmo fôlego, depois de publicar: **"Montar a lista"** — quais títulos já foram
+rebaixados por engano, antes do conserto.
+
+**O que torna isto barato, e é o ponto todo:** o robô antigo rebaixava o valor do
+título **no Omie** e NÃO mexia no valor da planilha. Então a coluna G da SPsBD
+guardou o valor ORIGINAL da SP, e o registro de comprovantes guardou o valor que
+SAIU do banco. Os dois juntos acusam o caso sozinhos.
+
+**Duas leituras de planilha, ZERO chamada ao Omie** — e a leitura da SPsBD é de
+sete colunas, não da A:AK inteira (52 mil linhas × 37 colunas, que foi como o
+serviço caiu por memória em julho de 2026). Compare com o conferidor Omie ao
+lado, que gasta uma consulta ao Omie POR SP e precisa de janela e paginação por
+causa disso.
+
+**Onde fica:** `GET /api/baixabradesco/titulos-rebaixados` (aceita `?dias=90`
+para limitar a janela pela data do pagamento; sem isso, varre tudo). Devolve a
+lista ordenada **do maior buraco para o menor**, o total em dinheiro e uma frase
+em português — é ela que o dono lê pelo celular.
+
+### Por que é porta NOVA, e não um parâmetro do `/conferir-omie`
+
+Os dois respondem perguntas diferentes e custam coisas diferentes. O conferidor
+compara a planilha com o **Omie**; este compara a planilha com o **registro de
+comprovantes** e não encosta no Omie. Pendurar um parâmetro no outro faria o nome
+da rota mentir sobre o que ela faz e sobre o que ela gasta.
+
+### O que a lista NÃO faz, de propósito
+
+- **Não corrige nada.** Consertar significa mexer no valor de um título já pago
+  no Omie, à mão, com o comprovante na frente. A frase da resposta diz isso.
+- **Não chuta.** SP cuja baixa é anterior ao registro de comprovantes não tem
+  valor pago guardado: ela é CONTADA à parte ("não dá para conferir"), nunca
+  listada como rebaixada.
+- **Não confunde juros com rebaixamento** (pagou mais que a SP), nem SP paga em
+  duas parcelas que fecham o valor (soma por SP, não um comprovante por vez).
+- **Não conta a mesma página duas vezes**: soma por impressão digital distinta,
+  senão uma página reprocessada no registro antigo esconderia o caso.
+
+**Treze testes** em `tests/test_baixabradesco_titulos_rebaixados.py`, inclusive um
+que trava a conta das leituras — se alguém puser uma chamada ao Omie ou uma
+leitura a mais ali dentro, o teste acusa.
+
+---
+
+## 24/12/2026 (fim do dia) — a porta do Make passou a terminar na tela
+
+> **Publicado na `main` em 25/12/2026, 14h03 UTC** (commits `849f8a56`,
+> `b377c53e` e a junção `0a517712`), junto com a baixa parcial logo abaixo. A
+> suíte inteira rodou verde com banco de verdade antes, no mesmo commit.
+
+Logo depois da baixa parcial, o dono leu o relatório e resolveu o buraco que
+sobrou, sem precisar mexer no Make:
+
+> *"O que é que o cenário do Make faz? Ele simplesmente encaminha pro
+> baixabradesco executar. (…) Esse parâmetro `origem` é o que lhe diz de onde é
+> que veio esse comprovante. Se ele vier do Make, você popula a tela de
+> comprovantes da mesma forma e não vai executar nada a menos que seja
+> respondido."*
+
+**Ele já tinha desconfiado disto antes de qualquer leitura de código:** *"eu
+tenho uma ligeira impressão que eles não rodam aqui na tela de comprovantes"*.
+Estava certo. O comprovante encaminhado por e-mail entrava pela rota, era baixado
+**dentro da própria requisição** e não deixava linha nenhuma — não dava para ver,
+nem reenviar, nem responder nada sobre ele.
+
+Com a baixa parcial, isso deixou de ser conforto e virou buraco: a pergunta
+"parcial ou redução?" é feita NA TELA. Um comprovante que entrasse por e-mail e
+pagasse menos ficaria esperando resposta **que ninguém veria**.
+
+**O conserto é de uma linha de desenho, não de código novo:** tudo que chega pela
+rota `POST /api/baixabradesco/executar` vira linha na aba Comprovantes, como se
+tivesse sido solto nela, e quem dá a baixa é o processo da tela. Não foi preciso
+mexer no Make — ele continua mandando o mesmo POST.
+
+**Por que a rota pode decidir isso sozinha:** quem chega por ela chega de fora. A
+tela chama o robô **por dentro**, sem HTTP, e a fila tardia também
+(`processar_baixabradesco(item…)`). Então não há risco de linha duplicada.
+
+### O que muda na prática, e o que NÃO muda
+
+| | Antes | Agora |
+|---|---|---|
+| comprovante por e-mail que casa certinho | baixava, sem linha | baixa igual, **com linha na tela** |
+| comprovante por e-mail que não casa | sumia do radar | aparece na tela, com o motivo e os botões |
+| comprovante por e-mail que paga menos | rebaixava o título (até hoje de manhã) | aparece como **"Pagou menos que a SP — decida"** |
+| quem executa | a própria requisição do Make | o processo da tela — que já sabe esperar a cota do Google, guardar as páginas no Drive e repetir o que falhou |
+| a resposta que o Make recebe | o resultado da baixa | `{"recebido": "na tela de Comprovantes", "na_tela": [nº]}` — e ele não usa a resposta para nada desde 17/11/2026 |
+
+**A baixa continua automática no caso de sempre.** O que deixou de acontecer
+sozinho é só o que depende de uma pessoa decidir.
+
+### As duas saídas de emergência
+
+1. **A tela não pôde receber** (banco fora, PDF ilegível): a rota cai sozinha no
+   caminho antigo e a baixa acontece assim mesmo. **Perder uma baixa seria pior
+   que não ter linha.**
+2. **`opcoes.registrar_na_tela: false`** volta ao caminho antigo de propósito —
+   para diagnóstico e para reprocessar sem criar linha nova.
+
+### De passagem, uma conta que vale dizer
+
+Com a baixa saindo pela tela, o Make **não precisa mais mandar a chave e o
+segredo do Omie no corpo do POST** — o robô já busca os dois do ambiente do
+servidor quando o pedido não os traz. Hoje essas credenciais viajam a cada
+comprovante encaminhado por e-mail e ficam escritas no cenário. Tirar de lá é
+mexer no Make, que é decisão dele; o código já aceita as duas formas.
+
+---
+
+## 24/12/2026 — BAIXA PARCIAL: o título deixou de ser rebaixado em silêncio
+
+**O defeito que isto corrige é o mais caro já achado nesta área**, e quem o
+descreveu foi o dono, de memória, antes de qualquer leitura de código:
+
+> *"Digamos, eu tenho um título de R$ 5.000. Aí eu paguei só R$ 2.500. Como é que
+> vai ser feita essa baixa no Omie? Eu acho que hoje ele faz o quê? Ele altera o
+> valor do título para R$ 2.500 e baixa. E aí o título fica pago na sua
+> integralidade."*
+
+Era exatamente isso. `build_alterar_conta_pagar` mandava
+`valor_documento = valor pago − acréscimos`, e o `LancarPagamento` logo depois
+fechava o título. **O saldo não virava pendência: sumia.** Não havia alerta, não
+havia linha na tela, não havia nada — o Omie passava a dizer que a dívida era
+menor do que é.
+
+**Por onde passava.** O comprovante que traz o número da SP casa pelo número, e
+esse caminho **não conferia valor nenhum** (é o que o torna útil e o que o
+tornava perigoso). Sem o número, o comprovante terminava em "não localizado" —
+ruim, mas visível. Com o número, descia inteiro.
+
+### A decisão é de quem olha, não do robô
+
+São DUAS coisas diferentes, e **nenhum papel as distingue** — o comprovante diz
+quanto saiu do banco e mais nada:
+
+| O que aconteceu de verdade | O que o sistema faz agora |
+|---|---|
+| **baixa parcial** — era 4.000, pagamos 3.000, falta 1.000 | baixa de 3.000 no Omie **sem mexer no valor do título**; o saldo fica em aberto e fecha quando o resto for pago |
+| **redução do título** — o valor virou 3.000 mesmo | altera o título para 3.000 no Omie, reduz o Valor Total na planilha (coluna G) e no card, e baixa integral |
+
+Palavras dele: *"eu acho que a pergunta tem que variar entre se é para baixar
+parcial ou se é para alterar o valor do título."*
+
+Então o robô **para**. O comprovante de valor menor volta como **"Pagou menos que
+a SP — decida"** na tela de Comprovantes, com os quatro números na frase (valor da
+SP, valor pago, já pago antes, saldo que fica), e dois botões: **"É baixa
+parcial"** e **"Reduzir o valor do título"**. Nada é executado antes do clique —
+nem Omie, nem planilha, nem card.
+
+### Como se faz a baixa parcial no Omie — conferido, não suposto
+
+A prova veio do **próprio Make da empresa**, no cenário *"FIN - Solicitações
+Financeiro - SPs - Card Concluído"*, ramo do pagamento parcelado, que roda em
+produção há mais de um ano:
+
+- `AlterarContaPagar` leva `valor_documento` = **o valor TOTAL da despesa**, não o
+  da parcela;
+- `LancarPagamento` leva `valor` = **o valor da parcela**.
+
+E o cenário trata como erro a resposta do Omie *"O valor do recebimento deve ser
+menor ou igual ao total a receber da conta"* — ou seja, o Omie confere o valor
+contra o que ainda falta pagar. **O Make nunca rebaixou título nenhum. O robô era
+o único que fazia isso.**
+
+### O comprovante que se perdia, e o compilado
+
+Pedido dele no mesmo dia: *"quando houver uma baixa parcial e tiver um complemento
+da baixa, a gente tem que fazer um agrupamento, um compilado dos PDFs"*. Ele
+descreveu o sintoma antes de a linha ser achada: *"quando eu for fazer a segunda
+baixa, ele se perde."*
+
+A linha era esta, no `core.py`: *"se a SPsBD já possui comprovante, reutiliza o
+link e não salva novo arquivo"*. Na segunda parcela a SP já tinha o link da
+primeira, então o robô **reaproveitava o link antigo e nem subia o arquivo novo**.
+Agora, em baixa parcial, o arquivo novo é sempre arquivado; e **na parcela que
+fecha o título**, os PDFs das parcelas viram **um arquivo só**
+(`SP<nº>-comprovantes-completo.pdf`), e é esse link que fica na SP e no card.
+
+⚠️ Falhar no compilado **não derruba a baixa**: o comprovante da parcela já está
+arquivado e o link dele continua valendo. O compilado é melhoria do anexo, não
+condição do pagamento.
+
+### O que mudou, área por área
+
+| Onde | O que mudou |
+|---|---|
+| `parcial.py` (**novo**) | a aritmética e as regras: saldo, se fecha, se passa do saldo, qual valor vai ao título em cada modo |
+| `omie.py` | **na parcial, `valor_documento` é o valor da SP** — é esta linha que deixa o saldo em aberto |
+| `sheets.py` | coluna O vira "Pago Parcial" enquanto falta saldo; na redução, a coluna **G** recebe o valor novo (e é conferida de volta, como a O) |
+| `sheets.py` | o índice operacional passa a aceitar **"Pago Parcial"** — sem isso o complemento não acharia SP nenhuma |
+| `sheets.py` | `load_baixas_registradas`: o registro agora vem com **valor e arquivo**, no MESMO `batch_get` — zero chamada a mais |
+| `pipefy.py` | escreve no conjunto de campos **da parcela certa** (2ª a 6ª), com os ids lidos do próprio card pelo rótulo; acrescenta em "Registro de Pagamentos"; move para a fase **Pago Parcial** (332876373) enquanto faltar saldo |
+| `core.py` | a conta do valor, a parada para decisão, a fresta da trava de 07/12 e o compilado |
+| tela de Comprovantes | a situação nova e os dois botões, ao lado de "Baixa só na planilha" |
+
+### As travas que continuam de pé
+
+1. **Pagamento que passa do saldo não baixa.** Dois comprovantes do valor cheio na
+   mesma SP viram pendência com a frase *"pagaria mais do que se deve"*.
+2. **A trava de 07/12** (SP que já tem comprovante não recebe outro) ganhou UMA
+   fresta: a SP em **"Pago Parcial"**. Em qualquer outro status ela segue inteira.
+3. **O reenvio do mesmo comprovante não conta duas vezes** na soma do que já foi
+   pago — ele já está no registro, e somá-lo faria o saldo mentir.
+4. **Modo desconhecido vira integral**, nunca permissão para mexer no título.
+5. **Card de conta corrente ligado não vai para "pago"** com a parcial em aberto.
+
+### O que ficou de fora, e precisa de decisão dele
+
+- **Os títulos já rebaixados.** Dá para listar os casos antigos pelo registro de
+  baixas (valor pago × valor da SP), **sem uma chamada ao Omie e sem leitura nova
+  de planilha**. Não foi feito: é relatório sobre dado que já existe, mas o
+  conserto de cada caso é no Omie, à mão.
+- ~~Comprovante que chega por e-mail não aparece na tela.~~ **Resolvido no mesmo
+  dia, logo abaixo** — e sem tocar no Make.
+- **O campo "Pagamento Parcial" do card** (1x a 6x Parcelas): quando a equipe já o
+  preenche à mão, a pergunta na tela seria dispensável para esse caso. Perguntado,
+  sem resposta ainda.
+- **A coluna "Agendado"** da SP paga em parte não foi afrouxada: o complemento
+  depende de ela continuar em "agendado"/"agendar". Se aparecer complemento parado
+  por isso, é aqui que se olha.
+
+---
+
+## 19/12/2026 (tarde) — Pix lido como "transferência": a palavra "doc" dentro de "Documento"
+
+O dono mandou dois comprovantes do Bradesco: *"isso aqui tá sendo identificado
+como transferência, mas não é. É um pix só que saíram sem o número da SP"*.
+
+**A causa.** O layout **"Confirmação de Operação / Pagar"** do Bradesco **não
+escreve a palavra "Pix" em lugar nenhum**. A classificação procurava, nesta
+ordem: `pix` → `boleto` → `'transferencia' in texto or 'ted' in texto or 'doc'
+in texto`. E `'doc'` é **pedaço de "Documento"** — linha que todo comprovante do
+Bradesco traz (`Documento: 0`). Logo, `'doc' in texto` era verdadeiro **sempre**,
+e todo comprovante desse layout caía em "transferência".
+
+**O estrago não era o nome errado.** O casador por valor + conta
+(`match_valor_conta_tipo`) compara o tipo do comprovante com o tipo da SP:
+"Transferência Bancária" contra SP "Pix" **não bate**, então a SP certa era
+descartada antes de qualquer conferência. O comprovante terminava em
+`transferencia_sem_sp` — a mensagem criada de manhã, dizendo que o robô não
+lança transferência no Omie — e a SP ficava em aberto. Ou seja: o conserto da
+manhã estava certo e **mostrou** um defeito mais antigo, que até então aparecia
+como "não localizado".
+
+**O conserto, em cinco pontos, todos no `parser_bradesco.py`:**
+
+1. `doc` e `ted` passam a valer só como **palavra inteira** (`MARCA_TRANSFERENCIA`).
+2. **Marca positiva de Pix** quando a palavra não existe (`_tem_marca_de_pix`): o
+   **EndToEnd** no campo Identificação (`E` + 8 dígitos do banco + 12 de data +
+   11 livres), o campo **TXID** ou o campo **Chave** — nenhum deles existe em
+   TED/DOC. Não valem num papel com cara de boleto, para não mexer em quem já
+   era lido certo.
+3. As duas classificações (`tipo_comprovante` e `classify_payment_type`) passaram
+   a usar os **mesmos** três ajudantes, para não divergirem de novo.
+4. **Nome de quem recebeu** era lido vazio: neste layout o rótulo é só `Nome:`,
+   dentro do bloco "Dados de quem recebeu".
+5. **Documento de quem recebeu** vinha errado quando o CPF chegava mascarado
+   (`***.444.344-**`): a varredura solta tirava 14 dígitos **de dentro do
+   EndToEnd** e devolvia um CNPJ inexistente. Agora exige borda, e com o CPF
+   mascarado devolve vazio — que é a verdade.
+6. **Identificador** passou a ser o EndToEnd, que é **por pagamento**. Antes só
+   sobrava o `N° de controle`, que é **do lote**: os dois comprovantes do dono
+   têm o mesmo número, e identificador repetido trava o desempate por lote
+   (`resolver_empates_do_lote` exige identificadores distintos).
+
+**Testes:** `tests/test_baixabradesco_pix_sem_a_palavra_pix.py`, 14 casos — o
+papel sem a palavra "Pix", a armadilha do "Documento", a SP voltando a ser
+achada por valor + conta, e TED/DOC/boleto continuando como eram.
+
+⚠️ **O que este layout NÃO dá, e é limite do papel, não do robô:** com o CPF
+mascarado, não há como casar por documento do credor — sobram valor + conta de
+saída + nome. E a `Descrição`, onde entraria o número da SP, chega como `***`.
+
+---
+
+## 18/12/2026 — nova porta de entrada: o grupo de WhatsApp (feito pelo chat da Mensageria)
+
+Um grupo de WhatsApp ligado pela ponte da Mensageria (tela Números do WhatsApp › grupos › destino
+"Baixa Bradesco") chama `processar_baixabradesco(payload, em_segundo_plano=False)` por dentro do
+serviço, com o PDF que chegou no grupo, e posta `montar_relatorio` de volta no grupo. **Nada desta pasta
+mudou.** Foto é recusada antes de chegar aqui (não há OCR). Sem cota do Google, usa `adiar_payload`.
+Detalhes em `app/apps/mensageria/HISTORICO.md`, 18/12/2026.
+
+**Atualizado na tarde do mesmo dia:** o grupo passou a ir pela fila da aba Comprovantes do
+Análise de SPs, o mesmo caminho do arraste (`_mandar_ao_robo`). A chamada direta e o `adiar_payload`
+saíram, e o PDF do grupo agora aparece na aba com histórico.
+
 ## 10/12/2026 — (chat da Mensageria) a cópia para a obra sai na hora
 
 A fase 6 chamava a cópia em segundo plano, e a thread morria quando o processo
@@ -78,6 +456,139 @@ ele passa hoje e quebra num dia qualquer, dando a impressão de que alguém
 estragou alguma coisa.
 
 ### O que está pendente AGORA
+
+**19/12/2026 — DOIS defeitos num envio só: SP lida de dentro de um identificador,
+e "transferência lançada" que nunca foi lançada.** Em ramo, aguardando o "pode".
+Sem migração.
+
+**1) O número da SP saía de dentro do identificador da transação.**
+O Pix do FGTS (R$ 71.036,39, SP 1493345992) traz na Descrição o txid da CAIXA:
+`9990874ec4414be8892affdcdb8db3e6`. O leitor pegava os sete primeiros dígitos
+como se fossem o número da SP, porque o limite do padrão era só "não vir outro
+dígito" (`(?!\d)`) — e depois do `9990874` vem a letra `e`.
+
+Consequência: o robô deu como **localizada** a SP 9990874, que não existe, e
+mandou o Omie baixar `Int9990874`. O Omie recusou (*"Lançamento não cadastrado
+para o Código de Integração"*), então **não houve pagamento errado** — mas a SP
+de verdade ficou sem baixar, e a mensagem mandava "resolver no Omie", que não
+era o problema.
+
+**Duas travas:** o limite virou `(?![0-9A-Za-z])` nos dois leitores (Bradesco e
+Sicredi) — dígito grudado em letra não é número de SP. E, por dentro, o caminho
+que aceita um número **não confirmado na planilha** passou a exigir pelo menos
+9 dígitos: ele é o mais perigoso que existe, porque manda pagar `Int<numero>`
+apoiado só na leitura do PDF. Quando o índice confirma, qualquer tamanho vale —
+a confirmação é que dá segurança, não o tamanho. Com isso o comprovante segue
+para o casamento por valor, que é o certo para o FGTS, e acha a 1493345992.
+
+**2) A folha da SomaPay tem DOIS rótulos, e eu só tinha coberto um.**
+O comprovante de 16/12 trazia `PAYMENT_FILE_798104` na Descrição. O de 18/12
+(leiaute **"Confirmação de Operação"**, não "Comprovante de Transação Bancária")
+traz `CashInPlatform759039`. A chave Pix da SP traz **os dois**, em campos
+diferentes do código EMV — procurar só um deixava metade dos comprovantes de
+fora. Agora os dois valem, e a referência é procurada na Descrição **e** no
+texto inteiro do papel (às vezes ela só aparece no TXID). Os rótulos não se
+misturam: o arquivo 900104 não é a referência 900104.
+
+Com isso o comprovante de R$ 1.423,14 acha a SP 1493382572 (R$ 1.422,14 + R$ 1,00
+de um colaborador).
+
+**3) ⚠️ E O QUE ELE CHAMOU DE "ERRO GRAVE" — a transferência — é regressão
+minha, e nada foi lançado.**
+Sem reconhecer a SP, o comprovante caía em `transferencia_sem_sp`, com
+`pode_executar = True` e a ação `lancar_movimentacao_omie_sem_sp` — que a tela
+do Análise de SPs traduz como **"lançado no Omie como transferência"**.
+
+Só que o plano do Omie **só nasce quando há número de SP** (`plan.match.id`), e
+ali não havia: nada foi enviado ao Omie. O lançamento direto (`IncluirLancCC`)
+existia e **eu mesmo o tirei em 12/11/2026, junto com a regra da Somapay** — o
+pedido dele era tirar a regra especial de baixa, e o lançamento da transferência
+saiu de carona, sem eu avisar. Ficou o pior dos dois mundos: **nada acontecia e
+a tela dizia que tinha acontecido.**
+
+Agora `movimentacao` e `transferencia_sem_sp` são marcadas **não executáveis**,
+com o motivo escrito ("o robô NÃO lança isso no Omie — foi desligado em
+12/11/2026; lance à mão ou peça para religar").
+
+⚠️ **Dois avisos que ficam:**
+- **A tela do Análise de SPs vai mostrar o nome cru da ação**, porque o de-para
+  dela (`comprovantes.py`, "lançado no Omie como transferência") não conhece os
+  nomes novos. É feio, mas é melhor que mentir. Aquela área precisa atualizar o
+  rótulo.
+- **Religar o lançamento direto da transferência é decisão do dono**: é escrever
+  no Omie sem SP nenhuma para conferir. Não foi religado.
+
+**Conferido com os dois comprovantes reais**: o do FGTS acha a 1493345992 (por
+valor) e o da folha acha a 1493382572 (pela referência `CashInPlatform759039`).
+Os 464 testes da área passam, RC=0.
+
+
+**16/12/2026 — a folha paga pela SomaPay passa a baixar, casando pelo ARQUIVO DE
+PAGAMENTO.** Em ramo, aguardando o "pode". Sem migração.
+
+O dono mandou o comprovante e a lista de pendentes de baixa: *"A diferença são
+taxas do SOMAPAY (…) Colaboradores: 36, Total: R$ 28.380,12. É pra ser 1 real
+por colaborador."*
+
+O comprovante é de **R$ 28.416,12** e a SP é de **R$ 28.380,12**. Como todo
+casamento de Pix sem número de SP é por VALOR, nenhuma busca achava isso — e por
+isso **toda folha paga pela SomaPay ficava "não localizada"**, todo mês, nas duas
+contas. A diferença de R$ 36,00 é a taxa: um real por colaborador.
+
+**A chave do conserto não é a conta da taxa — é um identificador que já estava
+lá e ninguém tinha olhado.** Dentro da chave Pix da SP vem
+`PAYMENT_FILE_798104`, e o comprovante traz exatamente isso na **Descrição**. É
+o número do arquivo de pagamento que a SomaPay gerou. Exato, único, e distingue
+sem margem duas folhas da mesma quinzena (798104 e 798108) que, por valor,
+seriam duas candidatas parecidas.
+
+**Por isso esta busca roda ANTES das que dependem de valor:** quando existe
+identificador, procurar por semelhança é trocar certeza por chute. Há teste
+provando que uma SP de valor IGUAL ao comprovante não rouba a folha.
+
+**A conta da taxa virou CONFERÊNCIA, não busca:** diferença = R$ 1,00 ×
+colaboradores, e os colaboradores estão escritos na descrição da SP (quem
+escreve é o Análise de SPs). Não fechando, **não baixa**: fica pendente com os
+números na mensagem (pago, SP, diferença, quantas pessoas). Uma folha é o
+pagamento de dezenas de gente; diferença que ninguém explicou não entra no Omie
+em silêncio.
+
+⚠️ **A pegadinha que custou a primeira tentativa, e tem teste próprio:** na SP o
+número NÃO termina. A chave Pix é um código EMV, com os campos colados —
+`...0219PAYMENT_FILE_798104` + `5204` + `0000` + … Ler "os dígitos depois do
+rótulo" devolve `7981045204000053039865408284…`, que não casa com nada. O
+tamanho vem declarado nos DOIS dígitos antes do rótulo (`19` = o tanto de
+`PAYMENT_FILE_798104`), e é por ele que se sabe onde o número acaba.
+
+**A TARIFA NÃO ENTRA COMO JUROS — ele corrigiu isso no mesmo dia.** A primeira
+entrega punha a diferença em `acrescimos`, que vira `juros` no `LancarPagamento`
+(é por onde o acréscimo do BeeVale passa). Ele cortou: *"essa tarifa não deve
+entrar como juros, na hora de baixar não dá só pra atualizar o valor do
+título?"*
+
+Dá — e é o que o caminho já fazia sozinho. **Sem acréscimo**, o passo
+`AlterarContaPagar` leva o título ao valor do comprovante e o `LancarPagamento`
+fecha exato, com juros zerado. O título passa a valer **folha + tarifa numa
+linha só**, que é o que ele escolheu. Há teste provando os três números
+(`valor_documento`, `valor` e `juros`).
+
+⚠️ O que isso implica, e é escolha dele: a tarifa não fica separada no Omie —
+some dentro do valor do título da folha. Se um dia a contabilidade quiser a
+tarifa numa conta própria, é mudança no desenho do lançamento (um segundo
+lançamento, ou um campo de tarifa que a integração hoje não usa).
+
+**Onde a lista de pendentes é gerada** (ele perguntou): não é desta área. É
+`app/apps/analisesps/pendentes_da_baixa.py`, feita em 02/12/2026 a pedido dele —
+a tela de Comprovantes mostra o que a planilha tem pendente de baixa, lendo **a
+mesma aba enxuta que o robô lê**, pela própria função daqui
+(`load_baixabradesco_values`). O botão "Copiar para o chat" é o que montou o
+texto que ele colou.
+
+**Conferido com o comprovante real** (reenvio de 16/12, Pix de R$ 28.416,12 da
+conta 22069-8): o robô acha a SP 1491598681 — não a irmã de R$ 204.948,16 — pelo
+arquivo 798104, e a taxa fecha em R$ 36,00. Os exemplos de teste têm CNPJ,
+conta, nome, chave e números de arquivo fictícios.
+
 
 **07/12/2026 — INCIDENTE: pagamento gravado na SP ERRADA, e um pagamento real
 ficou sem registro.** Conserto em ramo, aguardando o "pode". Sem migração.

@@ -6,6 +6,12 @@ Substitui o cenário **`FIN - Solicitações Financeiro - SPs - Processar SP`**
 > ⚠️ **Escopo**: Este módulo processa **apenas SPs de 1× parcela**.
 > SPs parceladas continuam sendo processadas pelo cenário "Processar SPs Parceladas".
 
+> ⚑ **Teto de tempo (21/12/2026).** A rota inteira roda debaixo de
+> `PROCESSARNOVASP_PRAZO_TOTAL_S` (180 s), a mesma SP não é aceita duas vezes ao
+> mesmo tempo (409), e SPs que chegam juntas leem cada aba auxiliar **uma** vez
+> em vez de uma por SP (`PROCESSARNOVASP_ESPERA_CARGA_S`, 20 s). Motivo, números
+> e o que ficou de fora: `HISTORICO.md`.
+
 ---
 
 ## 📂 Estrutura
@@ -23,6 +29,7 @@ app/apps/processarnovasp/
 ├── pipefy.py              # 5 mutations GraphQL
 ├── pedidos.py             # vinculação a pedido de compra
 ├── sheets.py              # 4 variantes de SPsBD + Log (desligado em 13/11/2026, LOG_ATIVO) + FalhaProcessar
+├── gravacao_spsbd.py      # SP entra na SPsBD uma vez só (usado também pelo botão)
 ├── notify.py              # alertas Z-API
 └── utils.py               # helpers genéricos
 ```
@@ -63,7 +70,7 @@ app.register_blueprint(processarnovasp_bp, url_prefix='/api/processarnovasp')
   "secret":              "<PROCESSARNOVASP_SECRET>",
   "omieAppKey":          "...",
   "omieAppSecret":       "...",
-  "omieIdContaCorrente": "583772104",
+  "omieIdContaCorrente": "583772104",   // reserva: vale a conta da obra (conta_da_obra.py)
   "id":  "1351647768",
   "url": "https://app.pipefy.com/open-cards/1351647768",
   "ia": {
@@ -132,6 +139,32 @@ app.register_blueprint(processarnovasp_bp, url_prefix='/api/processarnovasp')
   "response": "<HTML de erro>"
 }
 ```
+
+---
+
+## 📄 Gravar uma parcela — `POST /api/processarnovasp/gravar-parcela`
+
+Usada pelo cenário "Processar SP Parcelado" do Make. Grava UMA linha na SPsBD, sem
+repetir: chamar de novo com a mesma SP é seguro.
+
+- **Corpo:** formulário (`x-www-form-urlencoded`): `secret` (o `PROCESSARNOVASP_SECRET`)
+  e um campo por coluna, com a LETRA dela (`A` = número da SP, …, `AJ` = contrato).
+  `A, C, D, G, O, P, Z` têm de vir sempre, mesmo vazios.
+- **200:** `{"ok": true, "gravou": …, "ja_existia": …, "sem_numero": …}`
+- **401** senha errada · **400** coluna faltando · **500** não gravou: o Make repete.
+- **Prazo:** `PROCESSARNOVASP_PRAZO_PARCELA_S` (60 s). No Make, usar tempo limite de 120 s.
+
+---
+
+## 🏦 Conta da obra — `POST /api/processarnovasp/conta-da-obra`
+
+Usada pelo cenário "Processar SP Parcelado" do Make, uma vez por compra. Só leitura.
+
+- **Corpo:** formulário: `secret` e `obra1`…`obra5` (centros de custo como vêm do card).
+- **200:** `{"ok": true, "conta": "1282167581"}` (código da conta corrente no Omie). Sem
+  conseguir descobrir, devolve a 7011 (`583772104`) e avisa no log.
+- **401** senha errada.
+- **Prazo:** `PROCESSARNOVASP_PRAZO_CONTA_S` (20 s).
 
 ---
 

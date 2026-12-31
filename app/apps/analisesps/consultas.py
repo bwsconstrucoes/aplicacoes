@@ -38,9 +38,14 @@ MULTIPLAS_NA_CELULA = {"centro_custo"}
 # custa nada e evita descobrir o terceiro em produção.
 SEPARADOR_DE_OBRAS = "[,;/]"
 
-# Os campos varridos pela busca livre. Iguais aos do Streamlit.
+# Os campos varridos pela busca livre. Eram os do Streamlit, com o texto da análise
+# da IA (`analise_ia`, coluna AL) — que SAIU em 15/12/2026, decisão do dono, depois da
+# lentidão em produção (busca por CNPJ presa até 84 s): é o texto mais longo da linha
+# (~1.300 caracteres) e ~80% do custo da busca. Medido com 60 mil SPs: a busca por CNPJ
+# de 0,29 s para ~0,07 s. O que se perde: achar palavra que SÓ está na análise da IA. O
+# filtro "Risco de duplicidade" não usa a busca e continua igual (`SQL_RISCO`).
 CAMPOS_BUSCA = ["id", "credor", "documento", "descricao", "tipo_despesa",
-                "centro_custo", "responsavel", "nf", "pedido", "analise_ia"]
+                "centro_custo", "responsavel", "nf", "pedido"]
 
 # ---------------------------------------------------------------------------
 # Pedaços de SQL que repetem a regra de negócio original
@@ -54,6 +59,7 @@ CASE WHEN lower(trim(coalesce(status_pgt,''))) = 'pagar' THEN
     WHEN lower(trim(coalesce(agendado,''))) LIKE '%falha%'  THEN 'Falha Agendar'
     WHEN lower(trim(coalesce(agendado,''))) = 'verificar'   THEN 'Verificar'
     WHEN lower(trim(coalesce(agendado,''))) = 'agendado'    THEN 'Agendado'
+    WHEN lower(trim(coalesce(agendado,''))) = 'agendando'   THEN 'Agendando'
     WHEN lower(trim(coalesce(agendado,''))) = 'agendar'     THEN 'Agendar'
     ELSE '' END
 ELSE '' END
@@ -446,6 +452,87 @@ def condicoes_do_escopo_fiscal(mostrar_canceladas: bool = False):
 # ---------------------------------------------------------------------------
 # Montagem do filtro
 # ---------------------------------------------------------------------------
+# ⚠️ A BUSCA IGNORA ACENTO, MAIÚSCULA E ESPAÇO SOBRANDO (28/12/2026). O dono:
+# *"na tela eu vejo ele, na hora que eu coloco o nome dele específico, ele
+# desaparece da filtragem"*. A busca comparava o texto COMO ESTÁ NA PLANILHA, e a
+# planilha traz nome com dois espaços seguidos, espaço "duro" (o que vem colado do
+# Pipefy ou do banco) e acento — e a TELA ESCONDE isso: o navegador mostra dois
+# espaços como um só. Quem lê "FERRAGENS CENTRAL" e digita isso não achava
+# "FERRAGENS  CENTRAL". Agora os dois lados passam pela mesma limpeza: sem
+# acento, minúsculo, e qualquer sequência de espaços vira um espaço só.
+#
+# ⚠️ LIMPAR NA HORA DA BUSCA CUSTOU 2,5 s POR CLIQUE (60 mil SPs, eram 0,14 s) — o
+# `translate` linha a linha é caro. Por isso o texto limpo fica GUARDADO na coluna
+# `busca_norm` (migração 061, gerada pelo próprio banco), e a busca é um LIKE
+# simples nela. A limpeza daqui e a da migração TÊM DE SER A MESMA: mesma tabela de
+# acentos, minúsculo, espaços (o duro incluído) viram um só. Mudou uma, muda a outra.
+# Antes do botão "Aplicar atualizações do banco", a busca segue como era.
+def normalizar_busca(texto) -> str:
+    """O termo digitado como a busca compara: sem acento, minúsculo, um espaço
+    só entre as palavras (o espaço duro conta como espaço)."""
+    sem = str(texto or "").translate(_TIRA_ACENTO)
+    return " ".join(sem.lower().split())
+
+
+def _likes_da_busca(termos, params: list) -> list[str]:
+    """Os pedaços da busca livre: TODOS os termos têm de aparecer em alguma das
+    colunas de `CAMPOS_BUSCA`. Põe os parâmetros em `params`."""
+    from .db import tem_coluna
+    limpa = tem_coluna("sps", "busca_norm")
+    alvo = ("busca_norm" if limpa else
+            "(" + " || ' ' || ".join(f"lower(coalesce({c},''))" for c in CAMPOS_BUSCA) + ")")
+    onde = []
+    for termo in termos:
+        termo = normalizar_busca(termo) if limpa else str(termo or "").strip().lower()
+        if not termo:
+            continue
+        onde.append(f"{alvo} LIKE ?")
+        params.append(f"%{_como_texto_literal(termo)}%")
+    return onde
+
+
+# ⚑ A BUSCA LIVRE VARRE A TABELA INTEIRA, e a tela das Solicitações fazia isso QUATRO
+# vezes por clique (a lista, o resumo e as duas somas, todos com o mesmo filtro).
+# Log de produção de 15/12/2026, visto pelo chat de Obras: quatro pedidos da tela
+# presos de 10 a 84 s com uma busca por CNPJ, ocupando 4 das 6 linhas de atendimento
+# — e o ponto eletrônico, no mesmo processo, ficou na fila (batida em 7 a 9 s).
+# Medido aqui com 60 mil SPs: a busca custava 1,35 s por clique (0,14 s sem ela).
+#
+# Agora a varredura roda UMA vez por pedido e guarda os números das SPs achadas; as
+# quatro consultas usam `id = ANY(...)`. O resultado é o MESMO (os outros filtros e o
+# recorte de conta continuam aplicados por cima). Busca que acha muita coisa
+# (mais de `TETO_DA_BUSCA_GUARDADA`) volta ao jeito antigo — lista enorme de números
+# não compensa. Fora de um pedido (sincronização, testes de SQL), o jeito antigo.
+TETO_DA_BUSCA_GUARDADA = 5000
+
+
+def _ids_da_busca(termos) -> list | None:
+    """Os números das SPs que casam com a busca, guardados durante o pedido; None
+    quando não vale guardar (fora de um pedido, muitos achados, erro)."""
+    from flask import g, has_request_context
+    if not termos or not has_request_context():
+        return None
+    guardadas = getattr(g, "_analisesps_buscas", None)
+    if guardadas is None:
+        guardadas = g._analisesps_buscas = {}
+    if termos in guardadas:
+        return guardadas[termos]
+    from .db import consultar
+    params: list = []
+    onde = _likes_da_busca(termos, params)
+    try:
+        ids = [l[0] for l in consultar(
+            "SELECT id FROM analisesps.sps WHERE " + " AND ".join(onde)
+            + f" LIMIT {TETO_DA_BUSCA_GUARDADA + 1}", tuple(params))]
+    except Exception:  # noqa: BLE001 — sem guardar, a busca segue do jeito antigo
+        logger.exception("Análise de SPs: não guardei a busca; sigo varrendo por consulta")
+        ids = None
+    if ids is not None and len(ids) > TETO_DA_BUSCA_GUARDADA:
+        ids = None
+    guardadas[termos] = ids
+    return ids
+
+
 def _como_texto_literal(termo: str) -> str:
     """Prepara um termo digitado para entrar num LIKE, sem virar curinga.
 
@@ -475,10 +562,16 @@ def _condicoes(f: dict) -> tuple[list[str], list]:
     # Busca livre: termos separados por vírgula, TODOS têm de aparecer.
     busca = str(f.get("busca") or "").strip()
     if busca:
-        alvo = " || ' ' || ".join(f"lower(coalesce({c},''))" for c in CAMPOS_BUSCA)
-        for termo in [t.strip().lower() for t in busca.split(",") if t.strip()]:
-            onde.append(f"({alvo}) LIKE ?")
-            params.append(f"%{_como_texto_literal(termo)}%")
+        termos = tuple(t.strip().lower() for t in busca.split(",") if t.strip())
+        achados = _ids_da_busca(termos) if termos else None
+        if not termos:
+            pass
+        elif achados is not None:
+            # ⚑ A VARREDURA UMA VEZ SÓ POR CLIQUE (15/12/2026) — ver `_ids_da_busca`.
+            onde.append("id = ANY(?)")
+            params.append(list(achados))
+        else:
+            onde.extend(_likes_da_busca(termos, params))
 
     # Listas de seleção simples.
     for campo, coluna in (("status_pgt", "status_pgt"),
@@ -583,7 +676,33 @@ def _condicoes(f: dict) -> tuple[list[str], list]:
         onde.append(f"trim(coalesce(conta,'')) IN ({','.join(['?'] * len(contas))})")
         params.extend(sorted(contas))
 
+    # ⚠️ O RECORTE DE QUEM ENTROU PELO PORTAL DO ERP (23/12/2026): só as SPs em
+    # que ele é o "Responsável pelo Registro" (coluna K). Comparado sem acento,
+    # sem maiúscula e sem espaço sobrando, dos dois lados — o nome vem digitado.
+    nomes = _responsaveis_do_recorte()
+    if nomes is not None:
+        onde.append(f"{SQL_RESPONSAVEL_NORMAL} IN ({','.join(['?'] * len(nomes))})")
+        params.extend(nomes)
+
     return onde, params
+
+
+# O "Responsável" como `auth.normalizar_nome` o deixa: sem acento, maiúsculo e com
+# um espaço só entre as palavras. As letras são as do português.
+_COM_ACENTO = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ"
+_SEM_ACENTO = "aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN"
+_TIRA_ACENTO = str.maketrans(_COM_ACENTO, _SEM_ACENTO)
+SQL_RESPONSAVEL_NORMAL = (
+    "regexp_replace(upper(translate(trim(coalesce(responsavel,'')), "
+    f"'{_COM_ACENTO}', '{_SEM_ACENTO}')), '\\s+', ' ', 'g')")
+
+
+def _responsaveis_do_recorte() -> list | None:
+    from flask import has_request_context
+    if not has_request_context():
+        return None
+    from . import auth
+    return auth.responsaveis_do_recorte()
 
 
 def _contas_do_recorte() -> set[str] | None:
@@ -607,6 +726,14 @@ def fora_do_recorte(ids) -> list[str]:
     ser montado à mão com o número de uma SP de outra conta."""
     contas = _contas_do_recorte()
     ids = [str(i).strip() for i in (ids or []) if str(i).strip()]
+    nomes = _responsaveis_do_recorte()
+    if nomes is not None and ids:
+        from .db import consultar
+        dentro = {str(i) for (i,) in consultar(
+            f"SELECT id FROM analisesps.sps WHERE id IN ({','.join(['?'] * len(ids))})"
+            f"   AND {SQL_RESPONSAVEL_NORMAL} IN ({','.join(['?'] * len(nomes))})",
+            tuple(ids) + tuple(nomes))}
+        return [i for i in ids if i not in dentro]
     if contas is None or not ids:
         return []
     from .db import consultar
@@ -1147,7 +1274,8 @@ def esquecer_opcoes_de_filtro() -> None:
 def opcoes_agendamento() -> list[str]:
     """Os valores possíveis do status de agendamento — lista fixa, curta, e na
     ordem em que o operador pensa neles."""
-    return ["Agendar", "Agendado", "Verificar", "Falha Agendar", "Sem Agendamento"]
+    return ["Agendar", "Agendando", "Agendado", "Verificar", "Falha Agendar",
+            "Sem Agendamento"]
 
 
 def base_carregada() -> dict:

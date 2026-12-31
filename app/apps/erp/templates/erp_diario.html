@@ -1309,10 +1309,23 @@ function galeriaDeFotos(fotos, podeMexer, fechado){
             <img src="${enderecoDaFoto(f.id)}" alt="${escapar(f.legenda || f.nome)}"
                  loading="lazy"></a>
           <figcaption>
-            ${podeMexer && !fechado
+            {# ⚑ A LEGENDA CONTINUA EDITÁVEL COM O DIA FECHADO (16/12/2026).
+               Ele: *"preciso poder editar as descrições das fotos inseridas
+               no diário."* O campo existia desde 14/11 e sumia no fechamento
+               — e o dia fecha JUSTAMENTE antes de imprimir, que é quando se
+               descobre a legenda trocada.
+
+               ⚠️ Tirar foto continua travado no fechamento (botão abaixo):
+               sumir com prova de documento fechado é outra conversa. Mudar a
+               frase que descreve a prova, com a prova ali, não é. Correção
+               depois de fechado fica REGISTRADA — ver `diario_fotos.legendar`. #}
+            ${podeMexer
               ? `<input class="foto-legenda" data-legenda="${f.id}"
                    value="${escapar(f.legenda)}" placeholder="Legenda — o que a foto mostra"
-                   maxlength="300">`
+                   maxlength="300"${fechado
+                     ? ` title="O dia está fechado: a correção fica registrada
+                         com o seu nome, com o texto de antes e o de depois."`
+                     : ""}>`
               : `<span>${escapar(f.legenda || "sem legenda")}</span>`}
             {# ⚑ O LOCAL DA FOTO, EM PORTUGUÊS (24/11/2026). Ele: *"que na
                legenda dessa foto apareça essa geolocalização."*
@@ -1466,6 +1479,36 @@ async function mexerNaFoto(corpo){
               {method: "POST", body: JSON.stringify(corpo)});
     await carregar();
   } catch(e){ aviso("mensagem", e.message, "erro"); }
+}
+
+{# ⚑ LEGENDA NÃO RECARREGA O DIA (16/12/2026). `mexerNaFoto` chama
+   `carregar()` no fim, o que é certo para anexar e tirar — muda a contagem,
+   o teto, o quadro. Para a legenda não muda nada disso: recarregar o dia
+   inteiro a cada campo custaria SEIS idas ao servidor para corrigir as seis
+   legendas de uma folha, e ainda tiraria o cursor do lugar de quem está
+   corrigindo uma atrás da outra.
+
+   Em troca, a tela tem de DIZER que gravou — sem o recarregamento não há
+   sinal nenhum, e campo que grava calado parece campo que não grava. Foi
+   assim que o botão de apagar do aditivo passou por quebrado em 08/12. #}
+async function legendarFoto(campo){
+  const antes = campo.value;
+  campo.classList.remove("ok", "erro");
+  try {
+    await api(`/erp/api/diario/${els("f-obra").value}/fotos`
+              + `?data=${els("f-data").value}`,
+              {method: "POST", body: JSON.stringify(
+                {legendar: +campo.dataset.legenda, legenda: antes})});
+    campo.classList.add("ok");
+    setTimeout(() => campo.classList.remove("ok"), 1800);
+    // A cópia que a tela guarda em memória tem de acompanhar, senão um
+    // redesenho qualquer traria a legenda velha de volta.
+    const f = (DIA.fotos || []).find(x => x.id === +campo.dataset.legenda);
+    if (f) f.legenda = antes;
+  } catch(e){
+    campo.classList.add("erro");
+    aviso("mensagem", e.message, "erro");
+  }
 }
 
 function listaDeTempo(id, valor, travado){
@@ -1712,8 +1755,7 @@ function pintar(){
   // A legenda grava ao SAIR do campo, não a cada tecla: quem digita no
   // celular não quer uma ida ao servidor por letra.
   document.querySelectorAll("[data-legenda]").forEach(c =>
-    c.addEventListener("change", () => mexerNaFoto(
-      {legendar: +c.dataset.legenda, legenda: c.value})));
+    c.addEventListener("change", () => legendarFoto(c)));
   liga("btn-ontem", "click", () => {
     els("d-relato").value = (DIA.relato_anterior || {}).relato || "";
     els("d-relato").focus();

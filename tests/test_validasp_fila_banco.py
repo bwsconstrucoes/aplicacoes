@@ -78,3 +78,71 @@ def test_falha_fica_pendente_com_o_motivo(limpa, monkeypatch):
     assert fila.rodada()['processados'] == 0          # esperando a próxima hora
     r = fila.resumo()
     assert r['pendentes'] == 1 and r['pendente_mais_antiga']['sp'] == '123'
+
+
+def test_limpar_sem_pendentes_nao_perde_validacao(limpa, monkeypatch):
+    monkeypatch.setattr(fila, '_abrir_planilha', lambda: PlanilhaFalsa(AbaFalsa(['1'])))
+    fila.registrar('1')
+    fila.registrar('2')
+    _vencer(limpa)
+    fila.rodada()                                   # 1 feita, 2 pendente (não está na planilha)
+    r = fila.limpar()
+    assert (r['feitas'], r['pendentes']) == (1, 0)
+    assert [l['sp_id'] for l in _linhas(limpa)] == ['2']
+
+
+def test_limpar_tudo_esvazia_e_a_numeracao_volta_a_um(limpa):
+    fila.registrar('1')
+    fila.registrar('2')
+    assert fila.limpar(incluir_pendentes=True)['pendentes'] == 2
+    assert _linhas(limpa) == []
+    assert fila.registrar('3')['id'] == 1
+
+
+def test_a_faxina_apaga_as_feitas_sozinha(limpa, monkeypatch):
+    monkeypatch.setattr(fila, '_abrir_planilha', lambda: PlanilhaFalsa(AbaFalsa(['1'])))
+    monkeypatch.setattr(fila, '_faxina_em', 0.0)
+    fila.registrar('1')
+    _vencer(limpa)
+    fila.rodada()
+    assert _linhas(limpa)[0]['situacao'] == fila.FEITO
+    monkeypatch.setattr(fila, '_faxina_em', 0.0)
+    fila.rodada()
+    assert _linhas(limpa) == []
+
+
+def test_a_tela_lista_o_que_espera_e_nao_o_que_ja_foi(limpa, monkeypatch):
+    monkeypatch.setattr(fila, '_abrir_planilha', lambda: PlanilhaFalsa(AbaFalsa(['1'])))
+    monkeypatch.setattr(fila, '_faxina_em', 9e18)          # sem faxina neste teste
+    fila.registrar('1')
+    fila.registrar('2')
+    _vencer(limpa)
+    fila.rodada()
+    r = fila.listar()
+    assert (r['pendentes'], r['feitas']) == (1, 1)
+    [item] = r['itens']
+    assert item['sp_id'] == '2' and item['ultimo_erro'] == 'SP não encontrada na SPsBD'
+    assert item['desde'] and item['proxima']
+
+
+
+from tests.test_analisesps_telas import app  # noqa: E402,F401 — o fixture da tela
+
+
+def test_a_tela_do_analise_de_sps_lista_e_limpa(limpa, app):  # noqa: F811
+    """A fila se vê e se limpa no Análise de SPs › Configurações (21/12/2026)."""
+    from tests.test_analisesps_telas import _como_mestre
+    fila.registrar('321')
+    c = _como_mestre(app)
+    assert 'Ver a fila de validação' in c.get('/analisesps/configuracoes').get_data(as_text=True)
+
+    html = c.get('/analisesps/configuracoes/fila-validacao').get_data(as_text=True)
+    assert '<b>1</b> esperando' in html and '321' in html and 'Limpar' in html
+
+    # "Só as terminadas" não apaga o que espera; "tudo" apaga
+    r = c.post('/analisesps/configuracoes/fila-validacao/limpar', data={'o_que': 'terminadas'})
+    assert r.status_code == 302 and len(_linhas(limpa)) == 1
+    c.post('/analisesps/configuracoes/fila-validacao/limpar', data={'o_que': 'tudo'})
+    assert _linhas(limpa) == []
+    html = c.get('/analisesps/configuracoes/fila-validacao').get_data(as_text=True)
+    assert 'Nenhuma SP esperando' in html

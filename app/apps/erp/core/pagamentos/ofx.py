@@ -110,6 +110,34 @@ def contar_transacoes(conteudo: bytes) -> int:
     return len(_RE_TRN.findall(texto))
 
 
+def resumo_do_arquivo(conteudo: bytes) -> dict:
+    """O período do extrato (DTSTART/DTEND) e o saldo que o BANCO declara
+    (LEDGERBAL: BALAMT em DTASOF). Campo que o banco não manda vem None —
+    nada aqui derruba a importação."""
+    try:
+        texto = _decodificar(conteudo)
+    except Exception:  # noqa: BLE001
+        return {}
+    saida: dict = {}
+    for chave, tag in (("inicio", "DTSTART"), ("fim", "DTEND")):
+        v = _campo(texto, tag)
+        try:
+            saida[chave] = _data_ofx(v) if v else None
+        except ErroOFX:
+            saida[chave] = None
+    m = re.search(r"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|<AVAILBAL>|\Z)", texto, re.DOTALL | re.IGNORECASE)
+    saida["saldo"], saida["saldo_em"] = None, None
+    if m:
+        try:
+            v = _campo(m.group(1), "BALAMT")
+            saida["saldo"] = _valor_ofx(v) if v else None
+            d = _campo(m.group(1), "DTASOF")
+            saida["saldo_em"] = _data_ofx(d) if d else None
+        except ErroOFX:
+            pass
+    return saida
+
+
 def parsear_ofx(conteudo: bytes, conta_bancaria_id: int) -> list[LancamentoOFX]:
     """Extrai as transações de um arquivo OFX. Levanta ErroOFX se nada for
     reconhecido — arquivo errado nunca passa em silêncio."""

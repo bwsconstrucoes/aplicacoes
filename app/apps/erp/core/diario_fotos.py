@@ -59,8 +59,34 @@ TIPOS_DE_IMAGEM = ("image/jpeg", "image/png", "image/webp", "image/heic",
 
 # O maior lado da foto DENTRO DO PAPEL. O armazenamento já guarda a 1800px; no
 # relatório de 90 dias, 540 imagens nesse tamanho fazem um PDF que não passa
-# em e-mail nenhum. 900px é mais do que uma folha A4 imprime a 150 dpi.
-LADO_NO_PAPEL = 900
+# em e-mail nenhum.
+#
+# ⚑ DE 900 PARA 720 EM 15/12/2026, a pedido dele ("pode reduzir o tamanho da
+# foto da impressão"). MEDIDO aqui, com foto de celular de 4,4 MB (4032×3024)
+# e a qualidade real do papel:
+#
+# | lado | KB por foto | ms por foto | folha de 60 fotos |
+# |---|---|---|---|
+# | 900 (antes) | 215 | 129 | 16,7 MB |
+# | 800 | 175 | 119 | 13,6 MB |
+# | **720 (agora)** | **144** | **76** | **11,2 MB** |
+# | 640 | 118 | 66 | 9,2 MB |
+#
+# O QUE ISSO DÁ EM PAPEL, pelas medidas reais de `folhas_do_anexo`:
+#
+# | fotos na folha | largura impressa | dpi a 720 |
+# |---|---|---|
+# | 5 ou 6 (três fileiras) | 9,3 cm | 197 |
+# | 3 ou 4 (duas colunas) | 9,4 cm | 195 |
+# | 1 ou 2, foto deitada | 14,7 cm | 124 |
+#
+# Ou seja: na folha cheia — que é o caso que pesa no relatório de três meses —
+# a foto sai com quase 200 dpi, acima do que gráfica pede para documento.
+# Quem perde é a folha de UMA foto deitada, que ocupa a largura inteira e cai
+# para 124 dpi: dá para ver o serviço, mas de perto fica mais macia que antes.
+# Se algum dia uma foto grande sair ruim no papel, o número a subir é este —
+# e cada 80px de volta custa ~1,5 MB a cada 60 fotos.
+LADO_NO_PAPEL = 720
 QUALIDADE_NO_PAPEL = 72
 
 
@@ -354,16 +380,50 @@ def anexar(s: Session, obra_id: int, dia: date, conteudo: bytes,
 
 def legendar(s: Session, obra_id: int, dia: date, anexo_id: int,
              legenda: str, usuario: Optional[Any] = None) -> None:
-    """A legenda é o que sai embaixo da foto no papel."""
+    """A legenda é o que sai embaixo da foto no papel.
+
+    ⚑ CORRIGIR LEGENDA DEPOIS DE FECHADO PODE — e tirar foto, não (16/12/2026).
+
+    Pedido dele: *"preciso poder editar as descrições das fotos inseridas no
+    diário."* O que faltava não era a função: era a TELA, que escondia o campo
+    assim que o dia fechava. E o dia fecha justamente antes de imprimir, que é
+    quando se descobre a legenda trocada.
+
+    ⚠️ POR QUE AS DUAS COISAS TÊM REGRAS DIFERENTES, e isto não é incoerência:
+
+      · **tirar foto** some com PROVA de um documento fechado — o papel saiu
+        com ela, e quem assinou viu;
+      · **corrigir legenda** muda a DESCRIÇÃO da mesma prova, que continua
+        ali. Errar "bloco B" onde era "bloco C" não se conserta mudando a
+        obra; se conserta mudando a frase.
+
+    O que isto cobra em troca: **toda correção em dia fechado fica registrada**
+    — quem mudou, quando, o que estava escrito antes e o que ficou. Documento
+    assinado que muda sem rastro é pior que documento com erro de digitação.
+
+    Enquanto o dia está ABERTO não se registra nada: ali legendar é digitar, e
+    gravar um evento por tecla encheria a trilha de auditoria de poeira.
+    """
     d = _diario(s, obra_id, dia)
+    nova = (legenda or "").strip()[:300] or None
+    antes = s.execute(text("""
+        SELECT descricao FROM anexos
+         WHERE id = :a AND entidade_tipo = :t AND entidade_id = :i"""),
+        {"a": anexo_id, "t": TIPO, "i": d["id"]}).scalar_one_or_none()
     achou = s.execute(text("""
         UPDATE anexos SET descricao = :l
          WHERE id = :a AND entidade_tipo = :t AND entidade_id = :i
         RETURNING id"""),
-        {"l": (legenda or "").strip()[:300] or None, "a": anexo_id,
-         "t": TIPO, "i": d["id"]}).scalar()
+        {"l": nova, "a": anexo_id, "t": TIPO, "i": d["id"]}).scalar()
     if achou is None:
         raise ErroNaoEncontrado("Foto não encontrada neste dia.")
+    if d["situacao"] == "FECHADO" and (antes or None) != nova:
+        from app.apps.erp.core.comum.auditoria import registrar_evento
+        registrar_evento(
+            s, "diario_obra", d["id"], "legenda_corrigida_apos_fechar",
+            {"anexo_id": anexo_id, "antes": antes, "depois": nova,
+             "dia": dia.isoformat(), "obra_id": obra_id},
+            getattr(usuario, "id", None))
     s.flush()
 
 
@@ -512,6 +572,28 @@ def _menor(conteudo: bytes, mime: str) -> tuple[bytes, str, Optional[bool]]:
 
         from PIL import Image
         im = Image.open(_io.BytesIO(conteudo))
+        # ⚑ PEDIR AO DECODIFICADOR QUE JÁ ENTREGUE MENOR (15/12/2026).
+        #
+        # `draft` avisa ao leitor de JPEG o tamanho que vamos querer, e ele
+        # decodifica direto em 1/2, 1/4 ou 1/8 — sem nunca montar a imagem
+        # inteira na memória. Numa foto de celular (4032×3024) que vai virar
+        # 900px, isso é a maior parte do trabalho.
+        #
+        # MEDIDO aqui, com foto de 4,4 MB e os ajustes reais do papel:
+        # **188 ms → 84 ms por foto**, com o arquivo final do MESMO tamanho
+        # (215 KB contra 214 KB). Numa folha de 60 fotos, 11,7 s viram 4,9 s.
+        #
+        # ⚑ NÃO PIORA A IMAGEM porque o `resize` com LANCZOS continua logo
+        # abaixo, chegando ao tamanho exato: o `draft` só evita decodificar
+        # pixel que seria jogado fora. E em formato que não aceita (PNG), ele
+        # não faz nada — não é preciso perguntar antes.
+        #
+        # ⚠️ TEM DE VIR ANTES DO `load()`: depois de carregada, a imagem já
+        # foi decodificada inteira e não há mais o que economizar.
+        try:
+            im.draft("RGB", (LADO_NO_PAPEL, LADO_NO_PAPEL))
+        except Exception:                               # noqa: BLE001
+            pass                                        # formato sem draft
         im.load()
         # ⚑ O FORMATO SAI DAQUI DE GRAÇA (02/12/2026): a imagem já está
         # aberta para ser encolhida. Pedi-lo depois custaria abrir tudo de

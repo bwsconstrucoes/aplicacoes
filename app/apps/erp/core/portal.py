@@ -175,6 +175,25 @@ AREAS: tuple[dict[str, Any], ...] = (
         # diário junto. Ver `areas()`.
         "acao": "ver_diario",
     },
+    {
+        "chave": "sps_pipefy",
+        # ⚑ SÓ ACOMPANHAMENTO, NUMA ABA NOVA (23/12/2026). Ele: *"dentro do
+        # Portal, um botão Solicitações de Pagamento Pipefy (…) apenas para
+        # acompanhamento, pois o lançamento continua via Pipefy. Clica e
+        # redireciona para nova aba abrindo Solicitações."* Não é tela nova:
+        # é a tela de Solicitações do Análise de SPs, que reconhece o login do
+        # ERP e mostra só as SPs em que a pessoa é o "Responsável pelo
+        # Registro" (`analisesps/web.py::portal`). Quem decide o que aparece é
+        # o Análise de SPs, não esta lista.
+        "nome": "Solicitações de Pagamento Pipefy",
+        "explicacao": "acompanhar as SPs que você registrou no Pipefy, com "
+                      "anexos e comprovante — só consulta",
+        "pronta": True,
+        "so_tela": True,
+        "tela": "/analisesps/portal",
+        "nova_aba": True,
+        "acao": "ver_erp",
+    },
 )
 
 # OS TIPOS QUE A TELA ENXUTA OFERECE, POR ÁREA. É um subconjunto de propósito:

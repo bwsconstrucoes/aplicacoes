@@ -35,6 +35,46 @@ FRASES_RECUSA = (
 )
 
 
+# O "EndToEnd" do Pix: E + 8 dígitos do banco + 12 da data/hora + 11 livres.
+# No layout "Confirmação de Operação" do Bradesco ele vem no campo Identificação,
+# e é a prova mais forte de que o pagamento foi Pix — esse layout NÃO escreve a
+# palavra "Pix" em lugar nenhum.
+END_TO_END = re.compile(r'\bE\d{20}[A-Za-z0-9]{11}\b')
+
+# ⚠️ "doc" e "ted" como PEDAÇO de palavra deram comprovante classificado errado.
+# Todo comprovante do Bradesco traz a linha "Documento: 0", e "documento" contém
+# "doc" — então `'doc' in texto` era verdadeiro SEMPRE. Pix sem a palavra "Pix"
+# caía em "transferência" por causa disso, e o casamento por valor + conta era
+# recusado porque o tipo do comprovante não batia com o tipo da SP.
+MARCA_TRANSFERENCIA = re.compile(r'\b(transferencia|ted|doc)\b')
+
+
+def _tem_marca_de_boleto(norm: str) -> bool:
+    n = norm or ''
+    return 'boleto' in n or 'codigo de barras' in n or 'linha digitavel' in n
+
+
+def _tem_marca_de_pix(texto: str, norm: str) -> bool:
+    """Diz se o comprovante é de Pix.
+
+    A palavra "Pix" resolve quando ela existe. Quando não existe — o caso do
+    layout "Confirmação de Operação / Pagar" —, valem o EndToEnd no campo
+    Identificação, o campo TXID e o campo Chave, que só aparecem em Pix. Esses
+    três não valem num papel que já tem cara de boleto, para não trocar a
+    classificação de quem hoje é lido certo.
+    """
+    n = norm or ''
+    if 'pix' in n:
+        return True
+    if _tem_marca_de_boleto(n):
+        return False
+    return bool(END_TO_END.search(texto or '')) or 'txid' in n or 'chave' in n
+
+
+def _tem_marca_de_transferencia(norm: str) -> bool:
+    return bool(MARCA_TRANSFERENCIA.search(norm or ''))
+
+
 def receipt_recusado(norm: str) -> bool:
     """Diz se o texto (já normalizado) é de um pagamento que o banco não fez."""
     return any(frase in (norm or '') for frase in FRASES_RECUSA)
@@ -79,11 +119,11 @@ def parse_bradesco_text(filename: str, page: int, text: str, drive_link: str = '
         r.tipo_comprovante = 'fgts_rescisorio'
     elif BEEVALE_TEXT in norm:
         r.tipo_comprovante = 'beevale'
-    elif 'pix' in norm:
+    elif _tem_marca_de_pix(text, norm):
         r.tipo_comprovante = 'pix'
-    elif 'boleto' in norm or 'codigo de barras' in norm or 'linha digitavel' in norm:
+    elif _tem_marca_de_boleto(norm):
         r.tipo_comprovante = 'boleto'
-    elif 'transferencia' in norm or 'ted' in norm or 'doc' in norm:
+    elif _tem_marca_de_transferencia(norm):
         r.tipo_comprovante = 'transferencia'
     else:
         r.tipo_comprovante = 'bradesco'
@@ -98,11 +138,27 @@ def parse_bradesco_text(filename: str, page: int, text: str, drive_link: str = '
 
 
 def extract_id_pipefy(text: str) -> str:
+    r"""O número da SP escrito no comprovante.
+
+    ⚠️ O LIMITE `(?![0-9A-Za-z])` É O CONSERTO DE 19/12/2026, e ele vale dinheiro.
+
+    O Pix do FGTS traz, na Descrição, o identificador da transação da CAIXA:
+    `9990874ec4414be8892affdcdb8db3e6` — trinta e dois caracteres de hexadecimal.
+    Com o limite antigo (`(?!\d)`), os sete primeiros dígitos eram lidos como se
+    fossem o número da SP: o robô "localizou" a SP 9990874, que não existe, e
+    pediu ao Omie para baixar `Int9990874`. O Omie recusou ("Lançamento não
+    cadastrado") — então não houve pagamento errado —, mas a SP de verdade
+    (R$ 71.036,39 de FGTS) ficou sem baixar, e a mensagem de erro mandava
+    "resolver no Omie", que não era o problema.
+
+    Com o limite novo, dígitos grudados em letra não são número de SP. O
+    comprovante segue para o casamento por valor, que é o certo para o FGTS.
+    """
     patterns = [
-        r'Descri[cç][aã]o\s*:?\s*(\d{7,12})(?!\d)',
-        r'DESCRI[CÇ][AÃ]O\s*:?\s*(\d{7,12})(?!\d)',
-        r'\bSP\s*:?\s*(\d{7,12})(?!\d)\b',
-        r'\bID\s*:?\s*(\d{7,12})(?!\d)\b',
+        r'Descri[cç][aã]o\s*:?\s*(\d{7,12})(?![0-9A-Za-z])',
+        r'DESCRI[CÇ][AÃ]O\s*:?\s*(\d{7,12})(?![0-9A-Za-z])',
+        r'\bSP\s*:?\s*(\d{7,12})(?![0-9A-Za-z])\b',
+        r'\bID\s*:?\s*(\d{7,12})(?![0-9A-Za-z])\b',
     ]
     for p in patterns:
         m = re.search(p, text or '', flags=re.I)
@@ -190,11 +246,11 @@ def classify_payment_type(text: str) -> str:
     n = normalize_text(text)
     if 'beevale' in n:
         return 'BeeVale'
-    if 'pix' in n:
+    if _tem_marca_de_pix(text, n):
         return 'Pix'
-    if 'boleto' in n or 'codigo de barras' in n or 'linha digitavel' in n:
+    if _tem_marca_de_boleto(n):
         return 'Boleto'
-    if 'transferencia' in n or 'ted' in n or 'doc' in n:
+    if _tem_marca_de_transferencia(n):
         return 'Transferência Bancária'
     return ''
 
@@ -203,6 +259,10 @@ def extract_nome_recebedor(text: str) -> str:
     patterns = [
         r'(?:Favorecido|Recebedor|Benefici[aá]rio|Destino)\s*:?\s*([^\n\r]+)',
         r'Nome\s*do\s*recebedor\s*:?\s*([^\n\r]+)',
+        # Layout "Confirmação de Operação": o rótulo é só "Nome:", e quem diz que
+        # é do recebedor é o bloco acima ("Dados de quem recebeu"). Sem a âncora,
+        # "Nome:" pegaria o pagador em outros papéis.
+        r'quem\s*\n?\s*recebeu[\s\S]{0,40}?Nome\s*:?\s*([^\n\r]+)',
     ]
     for p in patterns:
         m = re.search(p, text or '', flags=re.I)
@@ -231,6 +291,10 @@ def extract_identificador(text: str) -> str:
         r'Autentica[cç][aã]o\s+Eletr[oô]nica\s*:?\s*([A-Za-z0-9.]{8,})',
         r'N[úu]mero\s+de\s+Autentica[cç][aã]o\s*:?\s*([A-Za-z0-9]{6,})',
         r'Comprovante\s+de\s+Dep[óo]sito\s+n[ºo°]\s*:?\s*(\d{6,})',
+        # Layout "Confirmação de Operação": o EndToEnd do Pix, que é único por
+        # pagamento. Sem ele, só sobrava o N° de controle, que se repete em todos
+        # os pagamentos do mesmo lote e trava o desempate.
+        r'Identifica[cç][aã]o\s*:?\s*(E\d{20}[A-Za-z0-9]{11})',
         r'Documento\s*:?\s*(\d{4,})',
         # Os dois formatos de "controle" ficam por último: no Bradesco ele é do
         # lote inteiro. No Sicredi muda a cada pagamento, mas ali a autenticação
@@ -286,6 +350,8 @@ def extract_documento_recebedor(text: str) -> str:
         r'\n?\s*CPF(?:/CNPJ)?\s*:?\s*([\d./\-]{11,20})',
         r'CPF\s+do\s+Benefici[aá]rio\s*:?\s*([\d./\-]{11,20})',
         r'CPF/CNPJ\s+do\s+Benefici[aá]rio\s*:?\s*([\d./\-]{11,20})',
+        # Layout "Confirmação de Operação": "Dados de quem recebeu ... CPF/CNPJ:".
+        r'quem\s*\n?\s*recebeu[\s\S]{0,80}?CPF(?:/CNPJ)?\s*:?\s*([\d./\-]{11,20})',
     ]
     for p in rotulados:
         m = re.search(p, text or '', flags=re.I)
@@ -294,7 +360,13 @@ def extract_documento_recebedor(text: str) -> str:
             if len(doc) in (11, 14):
                 return doc
 
-    m = re.search(r'((?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2})|(?:\d{3}\.?\d{3}\.?\d{3}-?\d{2}))', text or '')
+    # ⚠️ A varredura solta só vale fora de uma sequência maior. Sem as bordas,
+    # ela tirava 14 dígitos de dentro do EndToEnd do Pix
+    # ("E60746948202612191809C0624…") e devolvia um CNPJ que não existe —
+    # acontecia justamente quando o CPF do recebedor vinha mascarado.
+    m = re.search(
+        r'(?<![0-9A-Za-z])((?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2})'
+        r'|(?:\d{3}\.?\d{3}\.?\d{3}-?\d{2}))(?![0-9A-Za-z])', text or '')
     return only_digits(m.group(1)) if m else ''
 
 

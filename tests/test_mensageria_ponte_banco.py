@@ -126,3 +126,71 @@ def test_area_do_numero_e_ver_as_mensagens_de_um_numero_so(conn):
     assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="beltrano")] == ["M2", "M1"]
     assert [m["mensagem_id"] for m in armazem.mensagens(conn, fin["id"], busca="100%")] == ["M2"]  # % é letra
     assert len(armazem.mensagens(conn, fin["id"], limite=1)) == 1
+
+
+def test_carteiros_migracao_152(conn):
+    n, _ = armazem.criar_numero(conn, "Pessoal")
+    c = armazem.criar_carteiro(conn, n["id"], "1203-group", "Comprovantes", "https://script.google.com/macros/s/X/exec",
+                               "Marcelo")
+    assert c["ativo"] and c["citar"] and len(c["token"]) >= 30 and c["ultimo_resultado"] == ""
+    with pytest.raises(ValueError, match="já tem carteiro"):
+        armazem.criar_carteiro(conn, n["id"], "1203-group", "", "https://x.com/exec")
+    with pytest.raises(ValueError, match="https"):
+        armazem.criar_carteiro(conn, n["id"], "999-group", "", "http://x.com/exec")
+    with pytest.raises(ValueError, match="grupo"):
+        armazem.criar_carteiro(conn, n["id"], "5585999990000", "", "https://x.com/exec")
+    antigo = c["token"]
+    armazem.alterar_carteiro(conn, c["id"], ativo=False, citar=False, novo_token=True)
+    armazem.anotar_carteiro(conn, c["id"], "texto: ok, 1 resposta(s)")
+    [r] = armazem.carteiros(conn, n["id"])
+    assert not r["ativo"] and not r["citar"] and r["token"] != antigo
+    assert r["ultimo_resultado"].startswith("texto: ok") and r["ultimo_envio_em"] is not None
+    armazem.apagar_numero(conn, n["id"])                         # apagar o número leva os carteiros junto
+    assert armazem.carteiros(conn) == []
+
+
+def test_destino_baixa_bradesco_e_aceito_sem_https(conn):
+    n, _ = armazem.criar_numero(conn, "Pessoal")
+    c = armazem.criar_carteiro(conn, n["id"], "1203-group", "Comprovantes", "interno://baixabradesco")
+    assert c["url"] == "interno://baixabradesco"
+
+
+# ---------------------------------------------------------------------------
+# 22/12/2026 — o prazo de 90 dias e o "zerar" das mensagens guardadas, e o corte
+# que impede o reenvio do WhatsApp de virar comando de novo
+# ---------------------------------------------------------------------------
+def _m(mid, dias_atras=0, **kw):
+    import datetime as _dt
+    return {"mensagem_id": mid, "conversa": "1203-group", "eh_grupo": True, "tipo": "texto", "texto": "oi",
+            "momento": _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=dias_atras), **kw}
+
+
+def test_mensagem_mais_velha_que_90_dias_nao_e_nova_nem_guardada(conn):
+    n, _ = armazem.criar_numero(conn, "Teste prazo", "")
+    assert armazem.guardar_mensagem(conn, n["id"], _m("A", dias_atras=1)) is True
+    assert armazem.guardar_mensagem(conn, n["id"], _m("B", dias_atras=91)) is False
+    assert armazem.contar_mensagens(conn).get(n["id"]) == 1
+
+
+def test_a_faxina_apaga_o_que_passou_de_90_dias(conn):
+    n, _ = armazem.criar_numero(conn, "Teste faxina", "")
+    armazem.guardar_mensagem(conn, n["id"], _m("A", dias_atras=1))
+    conn.execute(text("""INSERT INTO mensageria.ponte_mensagens (numero_id, mensagem_id, momento)
+                         VALUES (:n, 'VELHA', now() - interval '100 days')"""), {"n": n["id"]})
+    assert armazem.faxina(conn) >= 1
+    assert armazem.contar_mensagens(conn).get(n["id"]) == 1
+
+
+def test_zerar_apaga_tudo_e_o_reenvio_do_whatsapp_nao_vira_mensagem_nova(conn):
+    import datetime as _dt
+    n, _ = armazem.criar_numero(conn, "Teste zerar", "")
+    ontem = _m("CMD", dias_atras=1, texto="agendar 123")
+    assert armazem.guardar_mensagem(conn, n["id"], ontem) is True
+    assert armazem.zerar_mensagens(conn, n["id"], "Marcelo") == 1
+    assert armazem.contar_mensagens(conn).get(n["id"]) is None
+    # o WhatsApp reconecta e reenvia a de ontem: não pode ir ao robô de novo
+    assert armazem.guardar_mensagem(conn, n["id"], ontem) is False
+    # a que chega depois do zerar é nova e é guardada
+    assert armazem.guardar_mensagem(conn, n["id"], {**_m("NOVA"),
+                                                    "momento": _dt.datetime.now(_dt.timezone.utc)
+                                                    + _dt.timedelta(seconds=1)}) is True

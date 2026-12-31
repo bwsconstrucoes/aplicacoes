@@ -457,11 +457,40 @@ def incluir_em_lote(quem: Quem, itens: list[dict], *, rotulo: str = "", hora: Op
 # alterar (…) e aplico tudo de uma vez"). Primeiro `faltando_dos_itens` diz, por pessoa e dia, o que foi batido e o
 # que falta (com o horário da escala); depois `incluir_escolhidas` inclui exatamente as batidas que ficaram marcadas,
 # na hora que ficou no quadro — o mesmo ajuste da gestão, aprovado na hora, com as travas de sempre.
+def _quem_e(conn, pessoa: dict) -> dict:
+    """QUEM É A PESSOA, para decidir a batida sem abrir outra tela (30/12/2026, o dono: "qual é a função da pessoa,
+    a data de início, se ela está em processo de desligamento ou não, data de saída (…) último dia trabalhado (…) a
+    obra em que aquela pessoa trabalha"). Tudo já estava no cadastro; o desligamento vem do pedido do DP no ERP."""
+    def iso(v):
+        return v.isoformat() if isinstance(v, dt.date) else (str(v)[:10] if v else None)
+    info = {"funcao": pessoa.get("funcao"), "admissao": iso(pessoa.get("admissao")),
+            "demissao": iso(pessoa.get("demissao")), "obra_cadastro": pessoa.get("obra_codigo"),
+            "obra_cadastro_nome": pessoa.get("obra_nome"), "desligamento": None}
+    if db.tem_tabela_em(conn, "public", "dp_solicitacoes"):
+        l = db.um(conn, """
+            SELECT numero, situacao, dados->>'forma_desligamento' AS forma,
+                   dados->>'ultimo_dia' AS ultimo_dia, dados->>'data_saida' AS data_saida
+              FROM public.dp_solicitacoes
+             WHERE colaborador_id = :c AND tipo = 'DESLIGAMENTO'
+               AND situacao IN ('ABERTA', 'EM_ANALISE', 'EM_ANDAMENTO')
+             ORDER BY id DESC LIMIT 1""", c=int(pessoa["id"]))
+        if l:
+            info["desligamento"] = {"numero": l["numero"], "forma": l["forma"],
+                                    "ultimo_dia": iso(l["ultimo_dia"]), "data_saida": iso(l["data_saida"])}
+    return info
+
+
 def faltando_dos_itens(quem: Quem, itens: list[dict]) -> list[dict]:
     _conferir_itens(itens)
+    conhecidas: dict[int, dict] = {}
 
     def ler(conn, pessoa, d, dia):
-        return {"dia_semana": d.get("dia_semana"), "situacao": d.get("situacao"), "debito": d.get("debito") or 0,
+        cid = int(pessoa["id"])
+        if cid not in conhecidas:                 # a mesma pessoa em vários dias: uma consulta só
+            conhecidas[cid] = _quem_e(conn, pessoa)
+        return {**conhecidas[cid], "obra_do_dia": d.get("obra_do_dia"), "escala": d.get("escala"),
+                "previstas": d.get("previstas") or [],
+                "dia_semana": d.get("dia_semana"), "situacao": d.get("situacao"), "debito": d.get("debito") or 0,
                 "batidas": [{"hora": b["hora"], "desconsiderada": bool(b.get("desconsiderada")),
                              "status": b.get("status")} for b in d.get("batidas") or []],
                 "faltando": [{"rotulo": f["rotulo"], "hora": f["sugestao"], "minuto": f["minuto"]}

@@ -33,6 +33,223 @@ acompanhamento de processos.
 
 ## ⚑ PENDENTE AGORA — leia isto antes de qualquer coisa
 
+### 21/12/2026 — o que a tela de Saúde mostrou, e o que ela NÃO mostra
+
+Do relatório exportado de 21/12 às 16:48 (7 dias). **Nada disto foi
+consertado** — fica anotado porque o número já está levantado e some quando o
+chat acabar.
+
+**Dois itens são desta área:**
+
+1. **Baixar anexo: 1 s por clique × 435 cliques = 453 s em sete dias.** Barato
+   por vez, caro no total. É documento vindo do Drive. Não foi investigado se
+   a ida ao Drive se repete por documento ou se dá para guardar.
+
+2. ⚠️ **A medição de Saúde só enxerga o ERP, e isso não está escrito na
+   tela.** O registro acontece apenas nas rotas do ERP — ponto, chatbot,
+   encurtador, processarnovasp e os outros aplicativos só aparecem quando
+   passam pelo ERP. **Quem ler o relatório como "o sistema inteiro" vai tirar
+   conclusão errada**, e o travamento de 21/12 é a prova: a rota que segurou
+   as seis linhas da web (`processarnovasp`) **não aparece em lugar nenhum do
+   relatório**. Fazer a medição valer para o monorepo inteiro é obra pequena
+   (é onde o registro é chamado), mas não foi pedida.
+
+**O resto foi relatado ao dono por área** (Mensageria, Análise de SPs, Ponto,
+Pessoal e DP), com os números, e não foi mexido. Os maiores: as consultas do
+Análise de SPs somam mais de 1.200 s em sete dias, com uma devolvendo 71
+milhões de linhas; o reconhecimento de rosto do ponto tem média de 73 s e pior
+caso de 208 s.
+
+⚑ **E uma decisão que é dele, não de chat nenhum:** quatro aplicativos em
+produção **não têm linha na tabela de áreas do `CLAUDE.md`** e portanto não têm
+chat dono — `processarnovasp` (a causa do travamento de hoje), `encurtador`,
+`pdf_processor` e `email_financeiro`. Achado nesses quatro fica órfão.
+
+
+### 16/12/2026 — corrigir a legenda da foto depois de o dia fechar
+
+Pedido dele: *"preciso poder editar as descrições das fotos inseridas no
+diário."*
+
+⚑ **O QUE REALMENTE FALTAVA, e quase virou obra nova:** a função de legendar
+existe desde 14/11/2026, o campo na tela também, e a rota aceitava a mudança
+inclusive com o dia fechado. Quem escondia o campo era **a tela**, no momento
+em que o dia fechava — e o dia fecha justamente antes de imprimir, que é
+quando se descobre a legenda trocada. Não era funcionalidade faltando: era uma
+condição a mais do que devia (`podeMexer && !fechado` onde bastava
+`podeMexer`).
+
+⚠️ **AS DUAS COISAS TÊM REGRAS DIFERENTES DE PROPÓSITO**, e isto é para não se
+confundir no futuro (tem teste vigiando as duas):
+
+| depois de fechado | pode? | por quê |
+|---|---|---|
+| acrescentar foto | **sim** | só soma prova |
+| **corrigir legenda** | **sim, desde hoje** | muda a DESCRIÇÃO da prova, que segue ali para conferência |
+| tirar foto | **não** | some com a prova de um documento que alguém assinou |
+
+**O preço disso, e é ele que torna a permissão aceitável:** correção em dia
+fechado fica **registrada** na trilha de auditoria — quem mudou, quando, o
+texto de antes e o de depois (`legenda_corrigida_apos_fechar`). Com o dia
+ABERTO não se registra nada: ali legendar é digitar, e um evento por correção
+encheria a trilha de poeira.
+
+**De quebra, duas coisas que estavam ruins na mesma tela:**
+
+1. **A legenda gravava recarregando o dia inteiro.** Corrigir as seis legendas
+   de uma folha custava **seis recarregamentos** e ainda tirava o cursor do
+   lugar de quem corrige uma atrás da outra. Agora grava sozinha.
+2. **Não havia sinal nenhum de que gravou.** Sem o recarregamento isso ficaria
+   pior ainda — e campo que grava calado parece campo quebrado (foi assim que
+   o botão de apagar do aditivo passou por quebrado em 08/12). A borda fica
+   verde por um segundo e meio, vermelha quando falha.
+
+**A fiscalização continua sem poder editar:** a mesma galeria serve a tela do
+link, e lá ela é chamada com permissão falsa. Tem teste.
+
+**Verificado:** 24 testes (os 7 novos de banco, os da tela e os antigos das
+fotos), RC=0. **Não exercitei a tela clicando** — a conferência foi por teste
+e por leitura do código.
+
+**Arquivos compartilhados mexidos:** `erp.css`. (A rota e o `routes.py` não
+precisaram de mudança nenhuma.)
+
+### 15/12/2026 — a tela de Saúde ganhou HORA A HORA, as consultas do banco e um relatório para colar
+
+⚠️ **ATRAVESSA ÁREAS:** mexe em `routes.py`, `erp_config.html` e
+`core/comum/saude.py`, e traz a **migração 150**. Registro também em
+`CONTEXTO.md`.
+
+**De onde veio.** Ele abriu a tela às 13h47 de uma segunda, viu *"4 das 20
+linhas com o banco ocupadas"* e perguntou se dava para aumentar o pool. A
+resposta honesta foi que aquilo era **uma foto de um instante** — o pico das
+batidas é cedo e no fim da tarde. Daí a pergunta dele: *"tem algo a mais a ser
+colocado nela? (…) seria legal se a gente pudesse gerar um relatório dessa
+tela (…) e colava aqui para você fazer análise de tudo (…) o objetivo é
+entender onde é que estão os gargalos."*
+
+**O que entrou, e por quê:**
+
+1. **HORA A HORA (migração 150, tabela `saude_horas`).** A média do dia
+   esconde a hora que dói: dia que vai bem de manhã e trava às 17h tem média
+   boa e equipe irritada. Guarda 24 linhas por dia (~500 KB/ano) com
+   aberturas, média, pior, lentas, erros e o **pico de linhas com o banco**
+   daquela hora — número que o painel do Render não dá, porque lá só se vê o
+   agora. Não guarda a rota de propósito: com rota seriam 9.600 linhas/dia.
+
+2. **AS CONSULTAS MAIS PESADAS DO BANCO**, lidas de `pg_stat_statements` —
+   as mesmas "Top Queries" do painel do Render, agora dentro do sistema. Foi
+   essa lista que achou as três maiores ineficiências em 15/12 (uma gravação
+   repetida 979 mil vezes para 582 linhas úteis). **Nenhuma delas aparecia
+   como tela lenta** — o tempo estava espalhado em milhares de chamadas
+   rápidas. Sem a extensão, a tabela explica o que falta em vez de ficar
+   vazia. Mostra o sistema INTEIRO, não só o ERP.
+
+3. **O RELATÓRIO EM TEXTO** (botão "Copiar relatório completo"). Texto puro
+   porque o destino é uma conversa: PDF teria de ser aberto e convertido de
+   volta. Leva tudo que a tela mostra, com período e unidade em cada número, e
+   termina dizendo **em que ordem olhar** para achar gargalo.
+
+4. **Avisos novos:** a hora que mais dói quando ela passa de 1,5 s; o pico de
+   linhas com o banco acima de 80% em alguma hora; e a consulta rápida
+   chamada mais de 100 mil vezes — a ineficiência que não aparece como
+   lentidão.
+
+⚠️ **O DEFEITO QUE QUASE FOI PUBLICADO, e o jeito como apareceu importa mais
+que ele:** o servidor do Render roda em **UTC**, três horas à frente de
+Fortaleza. A medição por hora ia sair inteira deslocada — o pico das 17h
+apareceria às 20h, e a leitura "a equipe sofre no fim da tarde" viraria
+"sofre à noite", quando não tem ninguém trabalhando. **Nenhum teste pegaria
+isso**: o número estava certo, o rótulo é que mentia. Apareceu porque eu
+mandei o relatório imprimir e LI — ele dizia "gerado em 16:58" quando aqui
+eram 13:58. Ficou teste cobrando o fuso, e as janelas de dias também passaram
+a contar pelo dia de Fortaleza.
+
+**Verificado:** 26 testes novos e antigos da Saúde, RC=0; o sistema sobe e a
+rota `/erp/api/saude/relatorio` responde.
+
+**O que ficou de FORA, de propósito:** medir quanto tempo cada integração
+(IA, Drive, caixa de e-mail) gasta esperando — hoje a tela diz se estão
+ligadas, não quanto custam. Era a origem da lentidão de 30/11 e continua
+invisível. Pede instrumentar as chamadas externas uma a uma, e não foi
+pedido.
+
+### 15/12/2026 — o diário impresso: a foto encolhe sem decodificar o que será jogado fora
+
+A tela de Saúde mostrou `pagina_diario_papel` com **44,6 s de média** (pior
+73,3 s) em 8 impressões numa semana. O peso está nas FOTOS: a folha lê cada
+original em tamanho cheio e encolhe uma a uma, em série, num servidor de um
+processo.
+
+**O que entrou agora (sem migração, uma linha):** `draft` avisa ao leitor de
+JPEG o tamanho que queremos, e ele decodifica direto em 1/2, 1/4 ou 1/8, sem
+montar a imagem inteira na memória. **Medido aqui**, com foto de celular de
+4,4 MB e os ajustes reais do papel (900 px, qualidade 72):
+
+| | por foto | folha de 60 fotos |
+|---|---|---|
+| antes | 188 ms | 11,7 s |
+| agora | **84 ms** | **4,9 s** |
+
+O arquivo final tem o MESMO tamanho (215 KB contra 214 KB) — o `resize` com
+LANCZOS continua chegando ao tamanho exato; o `draft` só evita decodificar
+pixel que seria descartado.
+
+**E a foto encolheu de verdade, a pedido dele** (*"pode reduzir o tamanho da
+foto da impressão"*): o maior lado saiu de **900 px para 720 px**, mesma
+qualidade. Medido com a mesma foto:
+
+| lado | KB por foto | ms por foto | folha de 60 fotos |
+|---|---|---|---|
+| 900 (antes) | 215 | 129 | 16,7 MB |
+| **720 (agora)** | **144** | **76** | **11,2 MB** |
+
+**Por que 720 e não menos:** o que decide se a foto sai boa no papel não é o
+arquivo, é a largura impressa. Na folha cheia — 4 ou 6 fotos, que é o caso que
+pesa no relatório de três meses — a foto ocupa 9,3 cm, e 720 px ali dão
+**quase 200 dpi**, acima do que gráfica pede para documento.
+
+⚠️ **O que PIOROU, e é justo dizer:** a folha de UMA foto deitada, que ocupa a
+largura inteira (14,7 cm), caiu de 155 para **124 dpi** — dá para ver o
+serviço, mas de perto fica mais macia que antes. Se isso incomodar no papel, o
+número a subir é um só (`LADO_NO_PAPEL`), e cada 80 px de volta custa ~1,5 MB
+a cada 60 fotos.
+
+⚠️ **O QUE AINDA FALTA, e é o maior pedaço.** A folha continua **lendo o
+original inteiro do banco a cada impressão** — 60 fotos de 4 MB são ~250 MB
+puxados para a memória de um serviço que já teve OOM em julho/2026. O
+conserto de verdade é **guardar a miniatura uma vez** (encolhe na primeira
+impressão, ou na hora do envio, e nunca mais): a partir da segunda, a folha
+pula a leitura pesada E o encolhimento. Isso pede **migração** e ficou de
+fora de propósito — o dono priorizou as outras áreas (*"a impressão do diário
+não é algo feito com tanta frequência"*), e são 8 impressões por semana.
+
+⚑ **E o lugar mais certo ainda é ANTES:** encolher na HORA DO ENVIO resolveria
+a impressão, o tamanho do banco e o backup de uma vez. As fotos já gravadas
+continuariam grandes, então os dois caminhos se somam.
+
+### 15/12/2026 — a lentidão geral: o pool de conexões (atravessa áreas)
+
+Relato completo em `CONTEXTO.md` › Histórico de decisões. Em uma linha: o
+banco aceita 100 conexões, o uso real é 12 a 18, e o sistema se amarrava em
+**10** — quem não achava linha livre **esperava**, e o sintoma era "tudo
+lento com a máquina tranquila". Passou a **20**, ajustável por
+`ERP_POOL_CONEXOES`. A tela de Saúde ganhou o medidor.
+
+⚠️ **O que ficou PENDENTE e é de outras áreas** — os três textos foram
+entregues ao dono para despachar: a busca das Solicitações (Análise de SPs,
+até 8 varreduras por busca), o `/app/api/eu` e dois índices faltando (Ponto),
+e 1,5 milhão de inserções uma a uma (Painel OMIE).
+
+⚑ **E o que é NOSSO e ficou de fora por decisão dele:** `pagina_diario_papel`
+leva **44,6 s em média** (pior 73,3 s), e as quatro rotas do diário somam 16
+minutos de servidor em 7 dias. Ele: *"a impressão do diário não é algo feito
+com tanta frequência, então a gente pode focar logo nos outros"* — são 8
+impressões em 7 dias. **Fica anotado para quando as outras áreas estiverem
+resolvidas.** O peso está na impressão COM FOTOS: o relatório em si já foi
+otimizado em 07/12 (de 783 idas ao banco para 19), e estes números são de
+depois disso.
+
 ### 14/12/2026 (2ª volta) — a nota da planilha antiga saiu do papel, e o rodapé não vai mais sozinho
 
 Ele gerou de novo depois da primeira correção: *"melhorou, mas ainda saindo
@@ -544,6 +761,38 @@ mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 ---
 
 ## Decisões desta área
+
+### 21/12/2026 — A tela de saúde mostrava O DOBRO da memória, e um teste verde segurava o defeito
+
+**Como apareceu:** o dono mandou o relatório de saúde das 16h48. Ele dizia
+*"memória 686,7 MB de 2.048 MB do plano (33,5%) · pico 1.801,2 MB"* — ou seja,
+pico de 88% do plano, num sistema cujo pior incidente foi um estouro de memória.
+
+**Era mentira, e pela metade:** o teto estava escrito **fixo** como 2048 MB, e a
+instância do Render **tem 4 GB desde 15/10/2026**. Os números de verdade são
+**17% agora e pico de 44%**. O aviso automático de memória, que dispara em 80%,
+estava disparando aos 40% reais.
+
+**O conserto:** o teto virou `ERP_MEMORIA_TETO_MB` (padrão 4096). Mudança de
+plano agora se acerta no Render, sem publicar nada.
+
+⚠️ **E a parte que interessa mais que o conserto: por que durou dois meses.**
+O defeito estava escrito no `CONTEXTO.md` §9 desde outubro, com o que fazer —
+e **havia um teste VERDE afirmando o número errado**: `assert m["teto_mb"] ==
+2048`. Enquanto ele passava, o defeito tinha carimbo de aprovado.
+
+⚑ **Teste que repete a constante do código não protege nada — ele CONGELA o
+defeito.** O de agora trava a relação com o mundo: exige que o teto seja pelo
+menos o plano de verdade, e o texto dele diz o que fazer se o plano mudar. É a
+mesma família do alarme de lentidão que achava que eram 4 linhas sendo 6 (ver
+`CONTEXTO.md` §9, 21/12/2026) — **número que mora em dois lugares separa-se
+sozinho; o teste tem de ser a ponte entre os dois, não a cópia de um deles.**
+
+**Também mudou uma palavra no relatório:** onde dizia "pico", agora diz **"pico
+deste processo"**. O pico é o máximo desde que o processo subiu e zera a cada
+reinício — a cada 5.000 acessos e a cada publicação. Pico alto em processo de 20
+minutos é bem mais grave que o mesmo pico em processo de um dia, e sem essa
+palavra os dois se pareciam. Foi exatamente a leitura errada que eu quase fiz.
 
 ### 07/12/2026 (2) — Modelo escolhido na hora, aviso do fiscal, e o diário 41× mais barato
 

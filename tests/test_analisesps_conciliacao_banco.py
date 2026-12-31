@@ -2141,3 +2141,190 @@ def test_o_valor_da_SP_sem_o_acrescimo_e_o_do_CENTAVO_exato():
     assert valores_sem_acrescimo_beevale(Decimal("10.15")) == [Decimal("10.00")]
     assert e_beevale("Beevale Pagamentos e Benefícios Ltda")
     assert e_beevale("PIX BEE-VALE") and not e_beevale("VALE TRANSPORTE")
+
+
+def test_o_SALDO_CONCILIADO_tira_do_saldo_o_que_falta_conciliar(banco_conc):
+    """18/12/2026: "vai sair desse saldo tudo aquilo que não está conciliado
+    ainda" — para bater com o saldo conciliado do sistema."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from app.apps.analisesps.db import consultar
+    conta_id = conta_de_teste(saldo_inicial="1.000,00", saldo_inicial_em="2026-08-31")
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260901", "500.00", "S1"), ("20260902", "-300.00", "S2"),
+        ("20260903", "-50.00", "S3")])), "x.ofx", "T")
+    ids = {r[1]: r[0] for r in consultar(
+        "SELECT id, valor FROM analisesps.conciliacao_extrato WHERE conta_id = ?",
+        (conta_id,))}
+
+    s = conciliacao.saldos_da_conta(conta_id)
+    assert s["total"] == Decimal("1150.00")
+    assert s["conciliado"] == Decimal("1000.00"), "nada marcado: só o saldo inicial"
+
+    conciliacao.marcar([ids[Decimal("500.00")], ids[Decimal("-300.00")]], True, "T")
+    s = conciliacao.saldos_da_conta(conta_id)
+    assert s["total"] == Decimal("1150.00"), "o saldo da conta não muda"
+    assert s["conciliado"] == Decimal("1200.00")
+    assert s["fora"] == Decimal("-50.00")
+    assert conciliacao.saldo_da_conta(conta_id) == s["total"]
+
+
+def _sps_para_etiqueta(*ids):
+    """As SPs como a lista de Solicitações as entrega — lidas da base."""
+    from app.apps.analisesps import consultas
+    return [l for l in consultas.listar({}, pagina=1) if l["id"] in ids]
+
+
+def test_a_etiqueta_CONCILIADO_das_Solicitacoes_e_o_mesmo_cruzamento_ao_contrario(banco_conc):
+    """24/12/2026: *"na tela de solicitação, no lote, aparecesse se está
+    conciliado (…) a gente cruza aí o extrato com a informação da SP"*."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "S1", "PIX FORNECEDOR"),
+        ("20260911", "-320.00", "S2", "BOLETO"),
+        ("20260915", "-1015.00", "S3", "BEEVALE PAGAMENTOS")])), "x.ofx", "T")
+    semear([
+        sp("900101", conta="BD 7011", valor="500,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", vencimento="10/09/2026", credor="FORNECEDOR A"),
+        sp("900102", conta="7011-4", valor="320,00", status_pgt="Pagar",
+           vencimento="12/09/2026", credor="FORNECEDOR B"),
+        sp("900103", conta="ITAU 9999-1", valor="500,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", credor="OUTRO"),
+        sp("900104", conta="BD 7011", valor="1.000,00", status_pgt="Pago",
+           data_pagamento="15/09/2026", credor="FULANO"),
+        sp("900105", conta="BD 7011", valor="777,00", status_pgt="Pago",
+           data_pagamento="15/09/2026", credor="SEM EXTRATO"),
+    ])
+    linhas = _sps_para_etiqueta("900101", "900102", "900103", "900104", "900105")
+    conciliacao.marcar_conciliadas_nas_linhas(linhas)
+    por_id = {l["id"]: l["conciliada"] for l in linhas}
+    assert por_id["900101"]["como"] == "pago no dia"
+    assert por_id["900101"]["conta"] == "BD 7011"
+    assert por_id["900102"]["como"] == "data próxima", "a planilha não baixou"
+    assert por_id["900103"] is None, "mesmo valor, outra conta"
+    assert por_id["900104"] is not None, "o BeeVale cobra 1,5% por cima"
+    assert por_id["900105"] is None
+    assert por_id["900101"]["marcada"] is False
+
+    # Marcada como conciliada na tela da Conciliação: a etiqueta diz isso.
+    ids = [l["id"] for l in conciliacao.listar({"conta_id": conta_id})
+           if l["descricao"] == "PIX FORNECEDOR"]
+    conciliacao.marcar(ids, True, "T")
+    assert conciliacao.conciliadas_das_sps(linhas)["900101"]["marcada"] is True
+
+
+def test_etiqueta_CONCILIADO_no_empate_so_quando_ha_linha_para_todas(banco_conc):
+    """Uma saída de R$ 250 e duas SPs de R$ 250 no mesmo dia, sem nome que
+    desempate: nenhuma ganha a etiqueta. Duas saídas: as duas ganham."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-250.00", "S1", "PIX ENVIADO NINGUEM"),
+        ("20260920", "-80.00", "S2", "PIX ENVIADO NINGUEM"),
+        ("20260920", "-80.00", "S3", "PIX ENVIADO OUTRO NINGUEM")])), "x.ofx", "T")
+    semear([
+        sp("900111", conta="BD 7011", valor="250,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", credor="ALFA"),
+        sp("900112", conta="BD 7011", valor="250,00", status_pgt="Pago",
+           data_pagamento="10/09/2026", credor="BETA"),
+        sp("900113", conta="BD 7011", valor="80,00", status_pgt="Pago",
+           data_pagamento="20/09/2026", credor="GAMA"),
+        sp("900114", conta="BD 7011", valor="80,00", status_pgt="Pago",
+           data_pagamento="20/09/2026", credor="DELTA"),
+    ])
+    linhas = _sps_para_etiqueta("900111", "900112", "900113", "900114")
+    achadas = conciliacao.conciliadas_das_sps(linhas)
+    assert "900111" not in achadas and "900112" not in achadas
+    assert "900113" in achadas and "900114" in achadas
+
+
+def test_etiqueta_CONCILIADO_sem_extrato_nao_quebra(banco_conc):
+    from app.apps.analisesps import conciliacao
+    from tests.test_analisesps_banco import semear, sp
+    semear([sp("900121", conta="BD 7011", valor="10,00", status_pgt="Pago",
+               data_pagamento="10/09/2026")])
+    linhas = _sps_para_etiqueta("900121")
+    conciliacao.marcar_conciliadas_nas_linhas(linhas)
+    assert linhas[0]["conciliada"] is None
+    assert conciliacao.conciliadas_das_sps([]) == {}
+
+
+def test_etiqueta_CONCILIADO_pelos_numeros_das_SPs_tela_de_comprovantes(banco_conc):
+    """24/12/2026: *"coloca o ticado na tela de comprovantes também"* — lá só
+    há o número da SP; o resto é lido da base."""
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from tests.test_analisesps_banco import semear, sp
+    conta_id = conta_de_teste()
+    conciliacao.importar(conta_id, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "S1", "PIX FORNECEDOR")])), "x.ofx", "T")
+    semear([sp("900131", conta="BD 7011", valor="500,00", status_pgt="Pago",
+               data_pagamento="10/09/2026", credor="FORNECEDOR A"),
+            sp("900132", conta="BD 7011", valor="77,00", status_pgt="Pago",
+               data_pagamento="10/09/2026")])
+    achadas = conciliacao.conciliadas_por_ids(["900131", "900132", "", None])
+    assert list(achadas) == ["900131"]
+    assert conciliacao.conciliadas_por_ids([]) == {}
+
+
+def test_EXCLUIR_A_CONTA_apaga_tudo_dela_e_so_dela(banco_conc):
+    """29/12/2026: *"tem uma conta que eu coloquei, mas depois eu desisti (…)
+    tem como excluir a conta e as informações dela?"* Sem volta: pede o nome,
+    apaga numa transação e não encosta nas outras contas."""
+    import pytest
+    from app.apps.analisesps import conciliacao, conciliacao_ofx
+    from app.apps.analisesps.db import consultar, consultar_um
+    fica = conta_de_teste()
+    sai = conta_de_teste(nome="CONTA DESISTIDA", numero="99991",
+                         ofx_bankid="341", ofx_acctid="9999-1")
+    conciliacao.importar(fica, conciliacao_ofx.ler(ofx([
+        ("20260910", "-500.00", "F1", "PIX QUE FICA")])), "fica.ofx", "T")
+    conciliacao.importar(sai, conciliacao_ofx.ler(ofx([
+        ("20260910", "-10.00", "S1", "TARIFA"),
+        ("20260911", "-20.00", "S2", "PIX"),
+        ("20260912", "30.00", "S3", "TED")])), "sai.ofx", "T")
+    ids = [l["id"] for l in conciliacao.listar({"conta_id": sai})]
+    conciliacao.marcar(ids[:1], True, "T")
+    # Uma linha da conta que FICA aponta a que sai como destino de transferência.
+    linha_fica = conciliacao.listar({"conta_id": fica})[0]["id"]
+    from app.apps.analisesps.db import conexao
+    with conexao() as con:
+        con.execute("UPDATE analisesps.conciliacao_extrato SET conta_par_id = ? "
+                    " WHERE id = ?", (sai, linha_fica))
+        con.execute("INSERT INTO analisesps.auditoria_ancora (conta_id, data, saldo) "
+                    "VALUES (?, '2026-09-01', 0)", (sai,))
+        con.commit()
+
+    previa = conciliacao.o_que_a_exclusao_apaga(sai)
+    assert (previa["linhas"], previa["conciliadas"], previa["arquivos"]) == (3, 1, 1)
+    assert previa["apontadas_por_outras"] == 1
+
+    with pytest.raises(conciliacao.ErroDaConciliacao):
+        conciliacao.excluir_conta(sai, "outro nome", "T")
+    assert consultar_um("SELECT count(*) FROM analisesps.conciliacao_extrato "
+                        " WHERE conta_id = ?", (sai,))[0] == 3, "nome errado não apaga nada"
+
+    conciliacao.excluir_conta(sai, "  conta   desistida ", "T")   # espaço e maiúscula não importam
+    for tabela in ("conciliacao_extrato", "conciliacao_arquivo", "auditoria_ancora"):
+        assert consultar_um(f"SELECT count(*) FROM analisesps.{tabela} WHERE conta_id = ?",
+                            (sai,))[0] == 0, tabela
+    assert not consultar("SELECT 1 FROM analisesps.conciliacao_conta WHERE id = ?", (sai,))
+    # A outra conta fica inteira — só perde o destino que apontava a excluída.
+    restantes = conciliacao.listar({"conta_id": fica})
+    assert [l["descricao"] for l in restantes] == ["PIX QUE FICA"]
+    assert consultar_um("SELECT conta_par_id FROM analisesps.conciliacao_extrato "
+                        " WHERE id = ?", (linha_fica,))[0] is None
+
+
+def test_EXCLUIR_A_CONTA_recusa_com_a_Auditoria_trabalhando(banco_conc):
+    import pytest
+    from app.apps.analisesps import conciliacao
+    from app.apps.analisesps.db import conexao
+    sai = conta_de_teste(nome="CONTA X")
+    with conexao() as con:
+        con.execute("INSERT INTO analisesps.auditoria_tarefa (tipo, conta_id, situacao) "
+                    "VALUES ('pasta', ?, 'rodando')", (sai,))
+        con.commit()
+    with pytest.raises(conciliacao.ErroDaConciliacao, match="Auditoria"):
+        conciliacao.excluir_conta(sai, "CONTA X", "T")

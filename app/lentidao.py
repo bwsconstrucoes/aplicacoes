@@ -3,14 +3,19 @@ O QUE ESTÁ SEGURANDO O SERVIÇO (31/10/2026, o dono: "estamos numa situação d
 que a princípio não vejo motivo. Memória tá ok, CPU no Render tá ok, mas tá super lento. Às vezes até fica meio
 parado.").
 
-A produção roda com UM processo e QUATRO linhas de atendimento (Procfile: --workers 1 --threads 4). Memória e CPU
+A produção roda com UM processo e SEIS linhas de atendimento (Procfile: --workers 1 --threads 6). Memória e CPU
 baixas com tudo lento é o retrato de linhas ESPERANDO — o banco, o Google, o OMIE, o WhatsApp — e não trabalhando:
-quatro pedidos demorados ao mesmo tempo e o quinto, de qualquer área, fica na fila. Sem medir, não dá para dizer
+seis pedidos demorados ao mesmo tempo e o sétimo, de qualquer área, fica na fila. Sem medir, não dá para dizer
 quais são.
+
+⚠️ ESTE NÚMERO TEM DE ACOMPANHAR O `--threads` DO PROCFILE, e em 21/12/2026 ele não acompanhava: as linhas subiram
+de 4 para 6 em 30/11/2026 e aqui continuava 4. O alarme então disparava na QUARTA linha (quando ainda havia duas
+livres) e escrevia "AS 4 LINHAS OCUPADAS" listando SEIS pedidos. Na investigação do travamento de 21/12 isso levou
+a conclusão errada por alguns minutos. Mudou o Procfile, muda aqui.
 
 Este módulo só MEDE, no log do Render (nada muda no que as telas fazem):
   · "LENTA: GET /erp/... — 8,3 s" para todo pedido que passa de LIMITE_S;
-  · "AS 4 LINHAS OCUPADAS: ..." quando o pedido que entra toma a última linha livre — com o caminho e o tempo de
+  · "AS 6 LINHAS OCUPADAS: ..." quando o pedido que entra toma a última linha livre — com o caminho e o tempo de
     cada uma (no máximo uma vez a cada AVISO_A_CADA_S). O próximo pedido, de qualquer área, espera na fila. É a
     linha que diz quem travou o resto.
 Para achar no Render: Logs › buscar "LENTA" ou "LINHAS OCUPADAS".
@@ -27,7 +32,7 @@ from flask import g, request
 logger = logging.getLogger("lentidao")
 
 LIMITE_S = float(os.getenv("LENTIDAO_LIMITE_S", "3"))
-LINHAS = int(os.getenv("LENTIDAO_LINHAS", "4"))          # as --threads do Procfile
+LINHAS = int(os.getenv("LENTIDAO_LINHAS", "6"))          # as --threads do Procfile — mudou lá, muda aqui
 # o que é demorado de propósito e não interessa medir a cada vez (o envio de arquivo grande segue medido)
 IGNORAR = ("/static/",)
 

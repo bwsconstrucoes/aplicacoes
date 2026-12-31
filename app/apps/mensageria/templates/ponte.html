@@ -42,6 +42,11 @@
 <div id="p-qr"></div>
 <div id="v-painel" style="display:none">
   <h2 id="v-titulo">—</h2>
+  {# O PRAZO E O ZERAR (22/12/2026, decisão do dono): 90 dias guardadas, e um botão para apagar tudo. #}
+  <div class="cartao-dica" style="margin-top:0">As mensagens ficam guardadas por <b>90 dias</b> e depois se apagam
+    sozinhas. É delas que o conector do Claude lê as conversas.
+    {% if pode.configurar_mensagens %}<button class="link-btn" id="v-zerar" type="button" style="color:var(--vermelho, #b42318)">
+      apagar todas as mensagens guardadas deste número</button>{% endif %}</div>
   <div style="display:grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap:16px; align-items:start">
     <div class="tabela-wrap"><div class="tabela-barra"><span class="resumo" id="v-conv-resumo"></span></div>
       <div class="tabela-rolagem" style="max-height:560px; overflow:auto"><div id="v-conversas"></div></div></div>
@@ -111,6 +116,7 @@ function desenharPonte(numeros){
     if (!n.conectado_agora) acoes.push(`<button class="link-btn" onclick="conectarNumero(${n.id})">${n.pareado ? "religar" : "conectar (QR Code)"}</button>`);
     if (n.conectado_agora) acoes.push(`<button class="link-btn" onclick="testarNumero(${n.id})">testar</button>`);
     acoes.push(`<button class="link-btn" onclick="editarNumero(${n.id})">editar</button>`);
+    acoes.push(`<button class="link-btn" onclick="verCarteiros(${n.id})">grupos</button>`);
     if (n.conexao_viva) acoes.push(`<button class="link-btn" onclick="desligarNumero(${n.id})">desligar</button>`);
     if (n.pareado) acoes.push(`<button class="link-btn" onclick="sairNumero(${n.id})">desconectar do WhatsApp</button>`);
     acoes.push(`<button class="link-btn" onclick="novoToken(${n.id})">nova senha</button>`);
@@ -186,6 +192,22 @@ async function carregarMensagens(){
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }
 
+async function zerarMensagens(){
+  const id = els("v-numero").value;
+  const n = (P_DADOS.numeros || []).find(x => String(x.id) === id);
+  if (!id || !n) return;
+  if (!confirm(`Apagar TODAS as ${n.mensagens || ""} mensagens guardadas de ${n.apelido}? Não tem volta: some daqui e do `
+      + "conector do Claude. As mensagens novas continuam sendo guardadas.")) return;
+  try {
+    const r = await api("/erp/api/mensagens/ponte/mensagens/zerar", {method: "POST", body: JSON.stringify({id: +id})});
+    aviso("mensagem", `${r.apagadas} mensagem(ns) apagada(s).`, "ok");
+    await carregarPonte();
+    verNumero();
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+const vZerar = els("v-zerar");
+if (vZerar) vZerar.addEventListener("click", zerarMensagens);
+
 function mostrarSenha(titulo, r){
   els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>${escapar(titulo)}</h3></div>
     <div class="aviso alerta" style="margin-top:0">Anote a senha agora: ela <b>não aparece de novo</b>. Se perder, gere outra
@@ -194,6 +216,9 @@ function mostrarSenha(titulo, r){
       <tr><td>Endereço (<code>ZAPI_BASE_URL</code>)</td><td><code>${escapar(r.endereco)}</code></td></tr>
       <tr><td>Instância (<code>ZAPI_INSTANCE_ID</code>)</td><td><code>${escapar(r.instancia)}</code></td></tr>
       <tr><td>Senha (<code>ZAPI_API_TOKEN</code>)</td><td><code>${escapar(r.token)}</code></td></tr>
+      <tr><td><b>Conector do Claude</b></td><td><code>${escapar(r.endereco + "/mcp/" + r.instancia + "/" + r.token)}</code>
+        <div style="color:#64748b;font-size:12px;margin-top:4px">Cole este endereço em Claude › Configurações ›
+          Conectores › Adicionar conector personalizado. Ele já leva a senha: guarde como senha.</div></td></tr>
     </tbody></table></div>`;
 }
 
@@ -282,10 +307,140 @@ const apagarNumero = id => acaoSimples("/erp/api/mensagens/ponte/apagar", id,
   "Apagar este número da ponte? Ele é desconectado do WhatsApp e as mensagens guardadas dele são apagadas. Não tem volta.");
 
 async function novoToken(id){
-  if (!confirm("Gerar uma senha nova? A atual deixa de valer na hora — quem usa este número (o Render) precisa da nova.")) return;
+  if (!confirm("Gerar uma senha nova? A atual deixa de valer na hora — quem usa este número (o Render, o conector do Claude, o Make) precisa da nova.")) return;
   try {
     const d = await api("/erp/api/mensagens/ponte/token", {method: "POST", body: JSON.stringify({id})});
     mostrarSenha("Senha nova", d);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+// ---------------------------------------------------------------------------
+// CARTEIROS (16/12/2026): o que chega num grupo vai a um Apps Script, e o que
+// ele responde volta ao grupo. O contrato está em mensageria/CARTEIRO.md.
+// ---------------------------------------------------------------------------
+let C_NUMERO = null, C_DADOS = null;
+const DESTINO_BAIXA = "interno://baixabradesco";   // o mesmo de carteiro.DESTINO_BAIXA
+const DESTINO_ROBO = "interno://robobradesco";     // o mesmo de carteiro.DESTINO_ROBO
+const PREFIXO_PASTA = "dropbox:";                    // o mesmo de robo_pasta.PREFIXO (22/12/2026)
+const ehPasta = url => String(url || "").startsWith(PREFIXO_PASTA);
+
+async function verCarteiros(id, atualizar){
+  C_NUMERO = id; pararQr();
+  const n = P_DADOS.numeros.find(x => x.id === id);
+  try {
+    const d = await api(`/erp/api/mensagens/ponte/carteiros?id=${id}${atualizar ? "&atualizar=1" : ""}`);
+    if (atualizar) aviso("mensagem", `Lista de grupos atualizada: ${d.grupos.length} grupo(s).`, "ok");
+    C_DADOS = d;
+    const linhas = d.carteiros.map(c => `<tr>
+        <td><b>${escapar(c.grupo_nome || c.grupo)}</b><div style="color:#64748b;font-size:12px">${escapar(c.grupo)}</div></td>
+        <td style="word-break:break-all">${c.url === DESTINO_BAIXA
+            ? `<b>Baixa Bradesco</b><div style="font-size:12px;color:#64748b">PDF do banco → baixa no Omie, planilha, Pipefy e Dropbox; o resultado volta no grupo</div>`
+            : c.url === DESTINO_ROBO
+            ? `<b>Robô Bradesco</b><div style="font-size:12px;color:#64748b">comandos de texto (status, print, login, extrato, agendar, pausar, retomar, reiniciar) → fila do robô; "ajuda" lista</div>`
+            : ehPasta(c.url)
+            ? `<b>Robô por pasta do Dropbox</b>: <code>${escapar(c.url.slice(PREFIXO_PASTA.length))}</code>
+               <div style="font-size:12px;color:#64748b">cada mensagem vira um pedido em fila/; a resposta do robô (resultados/) volta no grupo</div>`
+            : `Endereço na internet: <code>${escapar(c.url)}</code>
+               <div style="font-size:12px;margin-top:4px">Token: <code>${escapar(c.token)}</code></div>`}</td>
+        <td>${c.ativo ? "ligado" : "<span style='color:#9a6700'>parado</span>"}${c.citar ? " · cita a original" : ""}</td>
+        <td style="font-size:12px">${quando(c.ultimo_envio_em)}<div>${escapar(c.ultimo_resultado || "")}</div></td>
+        <td><button class="link-btn" onclick="testarCarteiro(${c.id})">testar</button>
+            <button class="link-btn" onclick="editarCarteiro(${c.id})">editar</button>
+            <button class="link-btn" onclick="apagarCarteiro(${c.id})">apagar</button></td></tr>`).join("");
+    els("p-qr").innerHTML = `<div class="cartao"><div class="cartao-cab"><h3>Grupos ligados — ${escapar(n.apelido)}</h3></div>
+      <div class="cartao-dica" style="margin-top:0">Um grupo ligado leva o que chega nele a um destino e responde no grupo.
+        <b>Baixa Bradesco</b>: cada PDF de comprovante vira baixa (Omie, planilha, Pipefy, Dropbox) e o resultado volta
+        no grupo; texto é ignorado. <b>Robô Bradesco</b>: texto vira comando ao robô do banco ("ajuda" no grupo lista
+        os comandos); agendar pede "SIM" antes de mandar. <b>Robô por pasta do Dropbox</b>: para qualquer robô que leia pedidos
+        de uma pasta (como o Robô Ticket) — cada mensagem vira um pedido na pasta dele e a resposta volta no grupo; o formato
+        está em <code>mensageria/ROBO_POR_PASTA.md</code>. <b>Endereço na internet</b> (Apps Script, webhook do Make, n8n…):
+        comprovante e texto vão ao endereço; se ele responder com mensagens, elas voltam no grupo. Vale também para o que
+        você mesmo mandar do celular no grupo.</div>
+      ${d.erro ? `<div class="aviso alerta">${escapar(d.erro)}</div>` : ""}
+      ${linhas ? `<table class="tabela"><thead><tr><th>Grupo</th><th>Destino</th><th>Situação</th><th>Último envio</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody></table>` : `<p>Nenhum grupo ligado ainda.</p>`}
+      <div style="margin-top:8px"><button class="btn" onclick="novoCarteiro()" ${d.erro ? "disabled" : ""}>+ Ligar um grupo</button>
+        <button class="link-btn" onclick="verCarteiros(${id}, true)" title="Busca os grupos no WhatsApp agora (um grupo novo aparece)">atualizar grupos</button>
+        <button class="link-btn" onclick="els('p-qr').innerHTML=''">fechar</button></div></div>`;
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function novoCarteiro(){
+  if (!C_DADOS.grupos.length) {
+    aviso("mensagem", "Não achei grupos: o número precisa estar conectado e participar do grupo.", "erro"); return;
+  }
+  const r = await perguntar({titulo: "Ligar um grupo", textoOk: "Ligar", campos: [
+    {rotulo: "Grupo", nome: "grupo", tipo: "select", obrigatorio: true,
+     opcoes: C_DADOS.grupos.map(g => ({valor: g.id, rotulo: g.nome}))},
+    {rotulo: "Destino", nome: "destino", tipo: "select", valor: "baixa", opcoes: [
+      {valor: "baixa", rotulo: "Baixa Bradesco — cada PDF de comprovante vira baixa"},
+      {valor: "robo", rotulo: "Robô Bradesco — comandos ao robô do banco (status, print, agendar…)"},
+      {valor: "pasta", rotulo: "Robô por pasta do Dropbox — qualquer robô que leia pedidos de uma pasta (ex.: Robô Ticket)"},
+      {valor: "apps", rotulo: "Endereço na internet — Apps Script, webhook do Make, n8n…"}]},
+    {rotulo: "Pasta do robô no Dropbox", nome: "pasta", exemplo: "/MARCELO/MARCELO/Python/Robo_Ticket",
+     mostrar_se: v => v.destino === "pasta", obrigatorio_se: v => v.destino === "pasta",
+     dica: "A pasta que tem fila/ dentro. Pode colar o caminho do Windows: vale o que vem depois de \\Dropbox."},
+    {rotulo: "Endereço na internet", nome: "url", exemplo: "https://script.google.com/macros/s/…/exec",
+     mostrar_se: v => v.destino === "apps", obrigatorio_se: v => v.destino === "apps"}]});
+  if (!r) return;
+  if (r.destino === "baixa") r.url = DESTINO_BAIXA;
+  else if (r.destino === "robo") r.url = DESTINO_ROBO;
+  else if (r.destino === "pasta") {
+    if (!(r.pasta || "").trim()) { aviso("mensagem", "Informe a pasta do robô no Dropbox.", "erro"); return; }
+    r.url = PREFIXO_PASTA + r.pasta.trim();
+  }
+  else if (!(r.url || "").trim()) { aviso("mensagem", "Informe o endereço.", "erro"); return; }
+  if (r.destino === "pasta" && !confirm("Qualquer pessoa deste grupo vai poder mandar pedidos a esse robô. "
+      + "Deixe no grupo só quem pode. Ligar?")) return;
+  if (r.destino === "robo" && !confirm("Qualquer pessoa deste grupo vai poder comandar o robô do banco: "
+      + "pausar, reiniciar, pedir print e AGENDAR pagamentos (com confirmação \"SIM\"). Deixe no grupo só quem pode. Ligar?")) return;
+  if (r.destino === "baixa" && !confirm("Cada PDF de comprovante mandado neste grupo vai virar BAIXA DE VERDADE no Omie. "
+      + "Deixe no grupo só quem pode fazer isso. Ligar?")) return;
+  const g = C_DADOS.grupos.find(x => x.id === r.grupo);
+  try {
+    await api("/erp/api/mensagens/ponte/carteiros/novo", {method: "POST",
+      body: JSON.stringify({...r, id: C_NUMERO, grupo_nome: g ? g.nome : ""})});
+    verCarteiros(C_NUMERO);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function editarCarteiro(cid){
+  const c = C_DADOS.carteiros.find(x => x.id === cid);
+  const pasta = ehPasta(c.url);
+  const baixa = c.url === DESTINO_BAIXA || c.url === DESTINO_ROBO || pasta;   // sem endereço nem token
+  const r = await perguntar({titulo: "Editar " + (c.grupo_nome || c.grupo), textoOk: "Gravar", campos: [
+    ...(pasta ? [{rotulo: "Pasta do robô no Dropbox", nome: "pasta", valor: c.url.slice(PREFIXO_PASTA.length),
+                  obrigatorio: true}] : []),
+    ...(baixa ? [] : [{rotulo: "Endereço na internet", nome: "url", valor: c.url, obrigatorio: true}]),
+    {rotulo: "Situação", nome: "ativo", tipo: "select", valor: c.ativo ? "1" : "0",
+     opcoes: [{valor: "1", rotulo: "Ligado"}, {valor: "0", rotulo: "Parado — não leva nada ao destino"}]},
+    {rotulo: "Responder citando a mensagem original", nome: "citar", tipo: "select", valor: c.citar ? "1" : "0",
+     opcoes: [{valor: "1", rotulo: "Sim"}, {valor: "0", rotulo: "Não"}]},
+    ...(baixa ? [] : [{rotulo: "Gerar token novo", nome: "novo_token", tipo: "select", valor: "0",
+     opcoes: [{valor: "0", rotulo: "Não"}, {valor: "1", rotulo: "Sim — o atual deixa de valer; atualize no destino"}]}])]});
+  if (!r) return;
+  if (pasta) r.url = PREFIXO_PASTA + (r.pasta || "").trim();
+  try {
+    await api("/erp/api/mensagens/ponte/carteiros/alterar", {method: "POST",
+      body: JSON.stringify({...r, novo_token: r.novo_token === "1", carteiro_id: cid})});
+    verCarteiros(C_NUMERO);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function apagarCarteiro(cid){
+  if (!confirm("Desligar este grupo? As mensagens do grupo deixam de ser levadas ao destino.")) return;
+  try {
+    await api("/erp/api/mensagens/ponte/carteiros/apagar", {method: "POST", body: JSON.stringify({carteiro_id: cid})});
+    verCarteiros(C_NUMERO);
+  } catch (e) { aviso("mensagem", e.message, "erro"); }
+}
+
+async function testarCarteiro(cid){
+  try {
+    aviso("mensagem", "Testando… pode levar alguns segundos.", "ok");
+    const d = await api("/erp/api/mensagens/ponte/carteiros/testar", {method: "POST", body: JSON.stringify({carteiro_id: cid})});
+    const msgs = d.mensagens.length ? " Respondeu: " + d.mensagens.join(" | ") : "";
+    aviso("mensagem", `Resultado: ${d.resumo}.${msgs} (nada foi postado no grupo)`, d.resumo.startsWith("ok") ? "ok" : "erro");
   } catch (e) { aviso("mensagem", e.message, "erro"); }
 }
 

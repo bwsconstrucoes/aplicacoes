@@ -13,12 +13,13 @@
 - **Domínios customizados configurados:**
   - `link.bwsconstrucoes.com.br` → módulo `encurtador`
   - `pdf.bwsconstrucoes.com.br` → rotas de PDF (`/compilar`, `/pdf2texto`)
-  - `aplicacoes.bwsconstrucoes.com.br` → app geral (visto nos logs 2026-07)
+  - `aplicacoes.bwsconstrucoes.com.br` → app geral. **É por aqui que o ERP é
+    acessado** — confirmado pelo dono e testado de fora em 18/12/2026
 - **URL pública padrão Render:** ⚠️ preencher (ex.: `https://aplicacoes-xxx.onrender.com`)
 - **Plano Render:** Pago (serviço não hiberna — confirmado 2026-07). Instância com **4 GB de RAM e 2 CPUs desde 15/10/2026** (antes, 2 GB e 1 CPU — o limite que causava OOM, ver §9).
 - **Service ID Render:** `srv-d167o5qli9vc73cvq83g`
 - **Repositório Git:** `https://github.com/bwsconstrucoes/aplicacoes.git` (branch principal `main`)
-- **Branch deploy automático:** ⚠️ preencher
+- **Branch deploy automático:** `main` (juntar na `main` publica na hora)
 - **Região Render:** ⚠️ preencher
 
 ---
@@ -801,6 +802,217 @@ Quando eu pedir nova feature ou adaptação:
 ---
 
 ## 9. Histórico de decisões arquiteturais
+
+**21/12/2026 — a tela de saúde mostrava O DOBRO do consumo de memória, por dois
+meses** (`app/apps/erp/core/comum/saude.py`). O teto do plano estava escrito fixo
+como 2048 MB e **a instância do Render tem 4 GB desde 15/10/2026**: o relatório
+de 21/12 dizia "33,5% · pico de 88%" onde o real era **17% e 44%**, e o aviso de
+memória disparava na metade do caminho — num sistema cujo pior incidente foi um
+OOM (julho de 2026), mostrar memória inflada é o caminho para a decisão errada.
+Agora o teto vem de `ERP_MEMORIA_TETO_MB` (padrão 4096), então uma mudança de
+plano se acerta no Render sem publicar nada.
+
+⚠️ **Por que durou dois meses, e esta é a parte que vale guardar:** o defeito
+estava escrito neste próprio arquivo desde outubro, E HAVIA UM TESTE VERDE
+AFIRMANDO O NÚMERO ERRADO (`assert m["teto_mb"] == 2048`). ⚑ **Teste que repete
+a constante do código não protege nada — ele CONGELA o defeito.** O que um teste
+tem de travar é a relação com o mundo: hoje ele exige que o teto seja pelo menos
+o plano de verdade, e explica no texto o que fazer se o plano mudar. Mesma
+família do alarme de lentidão que achava que eram 4 linhas sendo 6.
+
+⚑ **E o relatório passou a dizer "pico deste processo"**: o pico é o máximo desde
+que o processo subiu (`VmHWM`) e zera a cada reinício — a cada 5.000 acessos e a
+cada publicação. Pico alto em processo de 20 minutos é mais grave que o mesmo
+pico em processo de um dia, e sem essa palavra os dois se parecem.
+
+**21/12/2026 — RE-TENTATIVA DENTRO DE RE-TENTATIVA NÃO SOMA, MULTIPLICA**
+(descoberto no ProcessarNovaSP; a lição vale para o repositório inteiro). O
+segundo aperto do dia: cinco chamadas de `/api/processarnovasp/executar` tomaram
+**cinco das seis linhas de atendimento** da web, a mais velha por 13 minutos
+(778 s), deixando uma linha para a empresa toda (nada caiu — o ponto e o diário
+responderam por ela). A causa principal não estava no log, e sim no código:
+o `com_retry` daquele módulo tenta **5 vezes**, e cada chamada que ele faz ao
+Google **já insiste 6 vezes por dentro**, no patch global do gspread. ⚑ **As
+duas camadas se multiplicam: até 30 tentativas para UMA leitura**, com esperas
+de até 65 s nas duas — minutos por leitura, e são várias por SP. Nenhuma sabia
+da outra. **Ao embrulhar uma chamada que já tem insistência própria: ou se tira
+uma das duas, ou as duas compartilham um prazo.** Consertado com o mecanismo
+criado no mesmo dia (`gspread_retry.prazo`), que agora as DUAS camadas leem;
+mais a recusa de chamada repetida da mesma SP (409, que o botão tinha desde
+13/11 e esta rota nunca teve) e o compartilhamento das leituras de aba inteira
+entre SPs simultâneas. Números, custo e o que ficou de fora em
+`app/apps/processarnovasp/HISTORICO.md`.
+
+⚠️ **E o buraco de processo que isto expôs:** o ProcessarNovaSP existia desde
+maio de 2026 **sem `HISTORICO.md` e sem linha na tabela de áreas do
+`CLAUDE.md`** — nenhum chat era mandado ler coisa alguma antes de mexer nele.
+É parte da razão de o mesmo defeito do botão do Pipefy ter sobrevivido meses aqui
+depois de consertado lá. O histórico foi criado em 21/12/2026; a linha na tabela
+é decisão do dono, porque muda como ele organiza os chats.
+
+**21/12/2026 — as re-tentativas do Google podem ter PRAZO, e por padrão não
+têm** (`app/apps/emissaonf/gspread_retry.py`, arquivo que TODOS os apps que
+falam com planilha usam, porque o patch é instalado na classe do gspread
+quando o monorepo sobe). Continuação do travamento do mesmo dia: a camada de
+re-tentativas insiste 6 vezes dormindo até 65 s entre elas, o que é o
+comportamento **certo** para trabalho de fundo (emissão de nota, baixa de
+comprovante, ponto) e **errado** dentro de um pedido da web, onde segura uma
+linha de atendimento. Agora existe `with gspread_retry.prazo(60):` — dentro do
+contexto, a espera que não cabe no prazo simplesmente não acontece e o erro do
+Google sobe na hora. ⚑ **É opcional: fora do `with`, nada mudou para ninguém**,
+e há teste guardando isso. ⚠️ **O prazo é guardado na classe do gspread, não
+numa variável do módulo**, porque este arquivo é alcançável por dois nomes no
+monorepo (`gspread_retry` e `app.apps.emissaonf.gspread_retry`) — duas cópias
+com variáveis separadas dariam falha silenciosa. Quem usa até agora: o botão do
+Pipefy — a etapa da planilha de cálculo com 60 s e o botão inteiro com teto de
+180 s, porque as outras etapas dele também falam com o Google. O
+ProcessarNovaSP tem o mesmo problema e **não** foi mexido (outra área). Detalhes e números em `app/apps/atualizaspbotao/HISTORICO.md`.
+
+**21/12/2026 — o alarme de lentidão achava que eram 4 linhas, e são 6 desde
+30/11/2026** (`app/lentidao.py`, arquivo compartilhado por todas as áreas). Ele
+disparava na QUARTA linha de atendimento, com duas ainda livres, e escrevia
+"AS 4 LINHAS OCUPADAS" listando SEIS pedidos. ⚠️ **Isso levou a conclusão errada
+na investigação do travamento do mesmo dia** — por alguns minutos se acreditou
+que o sistema tinha menos capacidade do que tem. Corrigido para 6, e agora há
+**teste que lê o `--threads` do Procfile e compara** (`tests/
+test_atualizaspbotao_fila_da_planilha.py`): número que mora em dois lugares
+separa-se sozinho, e quem avisa passa a ser o teste, não a próxima emergência.
+⚑ **Ao mudar `--threads` no Procfile e no Start Command do Render, mudar
+`LENTIDAO_LINHAS` também** — ou o teste reprova, de propósito.
+
+**21/12/2026 — a fila da planilha do botão do Pipefy ganhou prazo, e o
+travamento que motivou isso parou a empresa.** O Google respondeu 503; cada
+leitura insiste 6 vezes esperando até 65 s; achar vaga custa 5 leituras; e tudo
+isso rodava com a tranca global na mão, **pedida sem prazo nenhum**. Resultado:
+uma SP presa 19 min 20 s, as outras empilhadas atrás, **as seis linhas de
+atendimento tomadas e o sistema inteiro parado** — só reiniciar soltou.
+⚑ O prazo (`LOCK_WAIT_S`, 30 s, ajustável por `ATUALIZASP_ESPERA_FILA_S`) já
+estava escrito no arquivo e nunca tinha sido ligado. Ele não acelera quem segura
+a tranca: troca seis linhas mortas por uma. **A causa raiz continua de pé** — a
+SP segura uma linha de atendimento da web do começo ao fim, em vez de responder
+ao Make na hora e trabalhar por trás. Detalhes e números em
+`app/apps/atualizaspbotao/HISTORICO.md`.
+
+**20/12/2026 — `signxml` fixada em 5.3.1 (atravessa áreas: `requirements.txt`; a área é a Emissão de
+NFS-e).** A conferência do GitHub ficou VERMELHA a partir de 19/12/2026 ~19h, com 21 testes da emissão
+falhando, sem ninguém ter mexido na emissão. A causa: a `signxml` 5.5 saiu e passou a recusar assinatura
+SHA1 (*"SHA1-based algorithms are not supported for signing"*) — e o padrão da NFS-e (nacional e ABRASF)
+EXIGE RSA-SHA1. O `requirements.txt` não fixava versão, então o GitHub e **cada publicação no Render**
+instalam a mais nova. ⚠️ **Provável que a emissão de nota em produção tenha parado** desde a primeira
+publicação depois disso (BaixaBradesco, 19/12 ~19h) — não dava para conferir daqui. Testado à parte:
+5.3.1 assina; 5.5.1 recusa, com qualquer versão da `cryptography`. Descoberto pelo chat ERP · Financeiro
+ao ir publicar. **Lição:** biblioteca que assina ou transmite documento fiscal não fica sem versão.
+
+**20/12/2026 — área nova: Robô Bradesco V3.** Pedido do dono, para tratar num chat só o
+robô que agenda pagamentos no Bradesco pela VM e o botão **Agendar Banco** do Análise de
+SPs. O código do robô mora no **Dropbox** (é de lá que a VM roda), não neste repositório;
+a memória fica em `app/apps/robo_bradesco/` (`README.md`, `HISTORICO.md`). O lado do
+sistema é `app/apps/analisesps/agendar_banco.py`, que passa a ser desta área. Linha nova
+na tabela de áreas do `CLAUDE.md` e na mensagem de abertura. Chats na nuvem não alcançam o
+Chrome da VM (a extensão só está no chat do Claude desktop do dono).
+
+**18/12/2026 — o conector entrou no ar e foi LIGADO.** A chave
+(`CONECTOR_SECRET`) foi criada no Render pelo dono e o conector personalizado foi
+adicionado no Claude dele, apontando para
+`https://aplicacoes.bwsconstrucoes.com.br/conector/mcp`. ⚠️ **O endereço NÃO leva
+`/erp`** — o balcão é blueprint irmão do ERP, não rota de dentro dele; com `/erp`
+responde 404. Na tela do Claude: método de login **"API key"**, com a chave crua e
+**"Authorization: Bearer"** em *Send as* (o próprio Claude acrescenta a palavra
+`Bearer`; não se digita cabeçalho à mão).
+
+**18/12/2026 — este repositório pode CONFERIR A PRODUÇÃO de dentro do chat.**
+O host `aplicacoes.bwsconstrucoes.com.br` foi liberado na rede do ambiente
+padrão da nuvem (aprovado pelo dono), então **qualquer chat de qualquer área**
+consegue bater numa rota do sistema no ar e ver o que ela responde. Antes só
+dava para ler código e supor. ⚑ Isso NÃO dá acesso a dado: o ERP continua
+exigindo login e o chat não tem usuário nem chave — serve para diagnóstico
+("esta rota existe?", "está recusando certo?", "a versão no ar é a de hoje?").
+Foi assim que se provou, em 18/12, que o balcão tinha subido e que o endereço
+com `/erp` estava errado.
+
+**17/12/2026 — nasceu o CONECTOR: um balcão de consulta do ERP para a IA
+(`app/apps/conector/`, blueprint novo em `app/main.py`).** Pedido dele: ele
+precisava "disponibilizar informações de cadastro" para perguntar ao Claude, e
+o jeito antigo era o Pipefy espelhado numa planilha ("consulte a planilha
+tal"). ⚑ **A decisão de arquitetura foi NÃO espelhar**: espelho é o que o ERP
+está substituindo, gasta cota do Google e cria uma segunda verdade. O balcão
+consulta o banco na hora. Fala o protocolo de conector do Claude (MCP sobre
+HTTP) em `/conector/mcp`, com três ferramentas de LEITURA — obra (por código,
+nome, **CNO** ou CNPJ), colaborador (nome ou CPF, com a obra do cadastro **e**
+as obras onde bateu ponto, com dias em cada) e quem está na obra pelos dois
+lados. ⚠️ **A porta é uma chave só**: `CONECTOR_SECRET`, no padrão
+`<MODULO>_SECRET`; sem ela o balcão responde 401 a tudo, e não há modo sem
+senha. Salário e dados bancários só saem quando a pergunta pede o cadastro
+completo. As 20 perguntas do catálogo (`core/perguntas/`) ficaram de fora
+porque calculam resposta conforme QUEM pergunta, e o balcão não tem operador
+logado — ligar isso exige decidir como qual operador ele responde.
+
+**15/12/2026 — a tela de Saúde passou a medir HORA A HORA, a ler as consultas
+mais pesadas do banco e a gerar relatório em texto (migração 150).** Pedido
+dele depois de ver a tela num instante de pouco movimento: a média do DIA
+esconde a hora que dói. A tabela `saude_horas` guarda 24 linhas por dia
+(~500 KB/ano) com o movimento e o **pico de conexões** de cada hora; as
+consultas pesadas vêm de `pg_stat_statements` e mostram o sistema inteiro, não
+só o ERP. O relatório sai em texto puro (`/erp/api/saude/relatorio`) porque o
+destino é uma conversa. ⚠️ Achado no caminho: **o servidor roda em UTC**, três
+horas à frente de Fortaleza — a medição por hora sairia deslocada e nenhum
+teste pegaria, porque o número estava certo e o rótulo é que mentia. A saúde
+agora conta as horas e os dias pelo fuso `America/Fortaleza`.
+
+### 15/12/2026 — as linhas com o banco eram 10, e a trava era NOSSA (atravessa áreas)
+
+O dono mandou o log do Render num pico de almoço. O que ele mostrou:
+
+> `AS 4 LINHAS OCUPADAS: GET /analisesps/solicitacoes há 84 s; há 79 s; há 39 s; há 10 s`
+
+e, meia hora depois, **37 pedidos acima de 3 s em 39 segundos**, todos do
+ponto. Batida de tablet levando **7,3 s** e **8,8 s** sem defeito nenhum no
+ponto: ele estava na FILA.
+
+⚠️ **O NÚMERO QUE FECHOU O DIAGNÓSTICO** veio do painel do banco no Render:
+**limite de 100 conexões, uso real parado em 12 a 18 o dia inteiro** — e o
+sistema se amarrando em **10** (`pool_size=5` mais 5 de folga). Uma central
+de 100 ramais com 10 habilitados, dividida por ERP, ponto, Análise de SPs,
+Painel, chatbot, trabalhos de fundo e relógio. E há rota que toma DUAS de uma
+vez (`ponto/app_documentos.py` abre a conexão do ponto e, com ela aberta,
+pede a do ERP).
+
+**Quando as 10 acabam, o pedido seguinte NÃO dá erro: ele ESPERA**, segurando
+uma das 6 linhas de atendimento do gunicorn. O sintoma é exatamente o que ele
+vinha descrevendo desde 31/10: tudo lento ao mesmo tempo, CPU e memória
+tranquilas.
+
+**O que mudou:** o pool passou a **20** (10 fixas + 10 de folga) e virou
+**ajustável pelo ambiente** — `ERP_POOL_CONEXOES`, padrão 10, com piso 2 e
+teto 50. O teto existe porque número absurdo ali derruba o BANCO, não o ERP.
+Ajustável porque o número confortável depende do PLANO do banco, que muda sem
+passar por código.
+
+⚑ **O QUE ISTO RESOLVE E O QUE NÃO, e a distinção é a parte importante:**
+acaba com a fila POR CONEXÃO. **Consulta lenta continua lenta** — com 20
+linhas cabem 20 consultas lentas ao mesmo tempo. O alívio é de quem só queria
+uma coisa rápida e estava na fila atrás delas. As causas de verdade ficaram
+registradas e foram despachadas para os chats das áreas:
+
+| O quê | Quanto | Área |
+|---|---|---|
+| `INSERT analisesps.sp_fiscal` | **979.271 chamadas** para gravar **582 linhas** | Análise de SPs |
+| busca livre das Solicitações | até **8 varreduras completas** por busca (concatena 10 colunas, inclusive `analise_ia TEXT`) | Análise de SPs |
+| `SELECT ... information_schema.columns` | **574.251 chamadas**, 23m48s (é o `tem_coluna` do ponto) | Ponto |
+| `SELECT DISTINCT obra_id FROM ponto.marcacoes` | **0,4 s por chamada**, 41m49s | Ponto |
+| `/app/api/eu` | uma consulta **por obra**, e lista as obras duas vezes | Ponto |
+| `INSERT INTO painel.fato` | **1,5 milhão** de inserções uma a uma, 33 min | Painel OMIE |
+
+**E a tela de Saúde ganhou o medidor** (`core/comum/saude.py`, função
+`conexoes`): quantas o banco aceita, quantas estão abertas nele, quantas o
+nosso pool reserva e quantas estão ocupadas agora — com aviso aos 80%. Antes
+disso não dava para ver nada disso sem entrar no painel do Render, e o
+diagnóstico de 31/10 ficou um mês e meio sendo suposição.
+
+⚠️ **Decisão de plano, do dono, no mesmo dia:** o banco era `Basic-256mb`.
+Com 256 MB, 20 linhas era o teto confortável — cada conexão consome memória
+do lado do banco. Ele optou por subir o plano (1 GB), o que torna 20
+tranquilo e dá cache de verdade para as tabelas quentes.
 
 ### 13/12/2026 — a ponte própria do WhatsApp entra no serviço (atravessa áreas; em ramo)
 
@@ -2525,9 +2737,12 @@ um pico de **77%** no gráfico num horário SEM batida de ponto (só cadastros).
   batida também. Pode voltar para 2 GB depois que a causa for tratada na raiz.
 - **Ainda em aberto:** nos chats da Análise de SPs / pdf_processor, medir o pico de
   memória de cada tarefa pesada e não deixar duas rodarem juntas.
-- **Para o chat do ERP:** a tela de saúde (`erp/core/comum/saude.py › memoria()`)
-  calcula a porcentagem sobre um teto FIXO de 2048 MB — com 4 GB, mostra o dobro do
-  real e o aviso de 80% dispara cedo. Trocar o teto para 4096 (ou ler de variável).
+- ✔ **FEITO em 21/12/2026:** a tela de saúde (`erp/core/comum/saude.py`) calculava
+  a porcentagem sobre um teto FIXO de 2048 MB — com 4 GB, mostrava **o dobro** do
+  real e o aviso de 80% disparava na metade do caminho. Agora o teto vem de
+  `ERP_MEMORIA_TETO_MB` (padrão 4096). ⚠️ **Durou dois meses porque um teste
+  VERDE afirmava `teto_mb == 2048`** — teste que repete a constante do código não
+  protege nada; o de agora trava a relação com o plano de verdade.
 - ⚠️ No mesmo log, o `secret` do webhook do chatbot aparece na URL
   (`/api/chatbot/webhook?secret=…`): fica gravado no log do Render. Levar ao chat
   da Mensageria — trocar o segredo e passá-lo fora da URL.

@@ -5,6 +5,8 @@ from dataclasses import dataclass, field, asdict
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from .utils import decimal_to_br
+
 
 @dataclass
 class AttachmentInput:
@@ -81,7 +83,7 @@ class BankAccount:
 
 @dataclass
 class MatchResult:
-    status: str = 'nao_localizado'  # localizado, pendente_validacao, nao_localizado, transferencia_sem_sp
+    status: str = 'nao_localizado'  # localizado, pendente_validacao, nao_localizado, transferencia_sem_sp, aguardando_decisao
     metodo: str = ''
     id: str = ''
     sp: Optional[SpRecord] = None
@@ -96,6 +98,14 @@ class ExecutionPlan:
     banco: Optional[BankAccount] = None
     acao: str = 'pendente_validacao'
     pode_executar: bool = False
+    # Como este pagamento fecha com a SP: '' (integral), 'parcial' ou
+    # 'reduzir_titulo'. Quem declara é a pessoa, na tela de Comprovantes — o
+    # papel não distingue as duas coisas. Ver `parcial.py`.
+    modo_baixa: str = ''
+    # A aritmética do valor (pago, total da SP, já pago antes, saldo), como
+    # `parcial.analisar_valor` devolve. Fica aqui para a tela e as mensagens
+    # mostrarem os mesmos números que a decisão usou.
+    conta_do_valor: Dict[str, Any] = field(default_factory=dict)
     motivos_bloqueio: List[str] = field(default_factory=list)
     pipefy_get_query: str = ''
     pipefy_update_mutation: str = ''
@@ -106,6 +116,15 @@ class ExecutionPlan:
 
     def to_dict(self) -> dict:
         data = asdict(self)
+        # ⚠️ `conta_do_valor` guarda Decimal, e Decimal não vira JSON. A resposta
+        # do robô é lida pela tela de Comprovantes e pelo Make, então os números
+        # saem daqui já no formato brasileiro, prontos para mostrar.
+        conta = data.get('conta_do_valor')
+        if isinstance(conta, dict):
+            data['conta_do_valor'] = {
+                k: (decimal_to_br(v) if isinstance(v, Decimal) else v)
+                for k, v in conta.items()
+            }
         # Nunca expor credenciais Omie no output/Make.
         for item in data.get('omie_requests') or []:
             req = item.get('request') if isinstance(item, dict) else None

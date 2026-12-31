@@ -295,7 +295,7 @@
             {% if p.obra_ponto and p.obra_ponto != p.obra %}<br><span class="cartao-dica">ponto: {{ p.obra_ponto }}{% if p.dias_na_obra %} ({{ p.dias_na_obra }} dia(s)){% endif %}</span>{% endif %}
             {% if p.obra_cadastro and p.obra_cadastro != p.obra %}<br><span class="cartao-dica">cadastro: {{ p.obra_cadastro }}</span>{% endif %}
             {% if pode_operar and not p.gerada %}<br>
-              <button type="button" class="link-btn escolher-obra" data-sugerida="{{ p.obra }}">trocar ou dividir…</button>
+              <button type="button" class="link-btn escolher-obra" data-sugerida="{{ p.obra }}" data-rateio="{% if p.rateio and p.rateio|length > 1 %}{% for x in p.rateio %}{{ x.obra }}={{ '%.4f'|format(x.percentual|float) }}{% if not loop.last %};{% endif %}{% endfor %}{% endif %}">{{ 'editar divisão…' if p.rateio and p.rateio|length > 1 else 'trocar ou dividir…' }}</button>
               {% if p.obra_escolhida %}<button type="button" class="link-btn usar-obra" data-obra="">voltar à automática</button>{% endif %}
             {% endif %}
           </td>
@@ -564,7 +564,7 @@ document.querySelectorAll(".usar-obra").forEach(b => b.addEventListener("click",
     const tr = document.createElement("tr");
     tr.innerHTML = '<td><input type="text" list="obras-para-dividir" class="div-obra" ' +
       'aria-label="Obra" style="width:16em"></td>' +
-      '<td class="num"><input type="number" min="0" max="100" step="0.01" class="div-pct" ' +
+      '<td class="num"><input type="number" min="0" max="100" step="any" class="div-pct" ' +
       'aria-label="Percentual" style="width:6em"></td>';
     tr.querySelector(".div-obra").value = obra || "";
     tr.querySelector(".div-pct").value = pct || "";
@@ -582,6 +582,28 @@ document.querySelectorAll(".usar-obra").forEach(b => b.addEventListener("click",
     somaDiv.textContent = "Soma: " + soma.toFixed(2).replace(".", ",") + "%" +
       (Math.abs(soma - 100) > 0.001 ? " — precisa fechar 100%" : "");
   }
+  // ⚠️ A DIVISÃO GRAVADA VOLTA PARA A JANELA (30/12/2026). O dono: *"se eu quiser
+  // editar, eu tenho que recriar ele todo (…) ele não aparece na tela, no modal, da
+  // forma que tá"*. A janela abria sempre com a obra sugerida e uma linha vazia.
+  // Agora, havendo divisão, ela abre com as obras e os percentuais de hoje — e a
+  // parte "dividir" já aberta — para mexer só no que muda.
+  function preencherDivisao(b) {
+    linhasDiv.innerHTML = "";
+    const partes = (b.dataset.rateio || "").split(";").map(x => {
+      const i = x.lastIndexOf("=");
+      return i > 0 ? [x.slice(0, i).trim(), parseFloat(x.slice(i + 1))] : null;
+    }).filter(x => x && x[0] && x[1] > 0);
+    const caixa = document.getElementById("dialogo-obra-dividir");
+    if (partes.length > 1) {
+      partes.forEach(([obra, pct]) => linhaDiv(obra, String(+pct.toFixed(4))));
+      linhaDiv("", "");
+      if (caixa) caixa.open = true;
+    } else {
+      linhaDiv(b.dataset.sugerida || "", ""); linhaDiv("", "");
+      if (caixa) caixa.open = false;
+    }
+    somar();
+  }
   document.querySelectorAll(".escolher-obra").forEach(b => b.addEventListener("click", () => {
     if (haSelecaoPorSalvar()) return;
     const linha = b.closest("tr");
@@ -594,9 +616,7 @@ document.querySelectorAll(".usar-obra").forEach(b => b.addEventListener("click",
       lista.value = b.dataset.sugerida || "";
     }
     if (texto) texto.value = b.dataset.sugerida || "";
-    linhasDiv.innerHTML = "";
-    linhaDiv(b.dataset.sugerida || "", ""); linhaDiv("", "");
-    somar();
+    preencherDivisao(b);
     usar.disabled = false;
     dialogo.showModal();
     (procura || texto).focus();

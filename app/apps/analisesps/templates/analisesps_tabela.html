@@ -50,6 +50,12 @@
    ela na primeira célula, ao lado da caixa de marcar — o alerta de pagamento
    em duplicidade não pode sumir por causa de uma escolha de coluna. #}
 {% set tem_coluna_id = colunas|selectattr('chave', 'equalto', 'id')|list|length > 0 %}
+{% set tem_coluna_status = colunas|selectattr('tipo', 'equalto', 'status')|list|length > 0 %}
+{# A ETIQUETA "CONCILIADO" (24/12/2026): a SP tem a saída no extrato do banco
+   importado na Conciliação — `conciliacao.conciliadas_das_sps`. Fica ao lado
+   do status; sem a coluna de status, vai junto do número. #}
+{% macro selo_conciliado(c) %}{% if c %}<span class="selo conciliado"
+  title="Conciliado: encontrada no extrato da conta {{ c.conta }} em {{ c.data|data_br }} ({{ c.como }}){{ '' if c.marcada else ' — a linha ainda não foi marcada como conciliada na tela da Conciliação' }}." aria-label="Conciliado">✓</span>{% endif %}{% endmacro %}
 
 <div class="tabela-rolagem">
   <table class="sps">
@@ -102,7 +108,8 @@
                    data-conta="{{ l.conta or '' }}">
             {% if not tem_coluna_id %}{{ marca_lote(l.no_lote, true) }}
               {% if l|precisa_validar %}<span class="selo validar" title="Não validada: o Agendar está bloqueado.">Validar</span>{% endif %}
-              {% if l|atualizar_pix %}<span class="selo pix-atualizar" title="Chave Pix 'Atualizar Chave': o Agendar está bloqueado.">Pix</span>{% endif %}{% endif %}
+              {% if l|atualizar_pix %}<span class="selo pix-atualizar" title="Sem chave Pix de verdade ('Atualizar Chave', só 'Chave Pix:', vazia ou a chave da conta do SomaPay): o Agendar está bloqueado.">Pix</span>{% endif %}
+              {% set bi = l|boleto_invalido %}{% if bi %}<span class="selo pix-atualizar" title="Boleto inválido: {{ bi }}. O Agendar está bloqueado.">Boleto</span>{% endif %}{% endif %}
           </td>
 
           {% for c in colunas %}
@@ -120,7 +127,10 @@
                      title="Esta SP não está validada (Validação ≠ Sim): valide antes de agendar. O Agendar está bloqueado.">Validar</span>{% endif %}
                 {# 09/10/2026: chave Pix "Atualizar Chave" — não agenda. #}
                 {% if l|atualizar_pix %}<span class="selo pix-atualizar"
-                     title="A chave Pix desta SP é 'Atualizar Chave': trate a chave antes de agendar. O Agendar está bloqueado.">Atualizar Pix</span>{% endif %}
+                     title="Sem chave Pix de verdade ('Atualizar Chave', só 'Chave Pix:', vazia ou a chave da conta do SomaPay): trate a chave antes de agendar. O Agendar está bloqueado.">Atualizar Pix</span>{% endif %}
+                {# 22/12/2026: código de barras que não passa na conferência. #}
+                {% set bi = l|boleto_invalido %}{% if bi %}<span class="selo pix-atualizar"
+                     title="Boleto inválido: {{ bi }}. Corrija o código de barras no card — o Agendar está bloqueado.">Boleto inválido</span>{% endif %}
                 {# 09/10/2026: sem número de nota — fora BeeVale, rescisão,
                    férias e salários (`pagamentos.falta_nota`). #}
                 {# 09/10/2026: veio incompleta do sistema de compras (sem obra). #}
@@ -128,6 +138,7 @@
                      title="SP sem obra (centro de custo): veio incompleta — os dados estão na descrição. Trate a SP (obra e conta) antes de pagar — o Agendar está bloqueado.">Atualizar SP</span>{% endif %}
                 {% if l|falta_nf %}<span class="selo sem-nf"
                      title="Esta SP está sem número de nota fiscal. Confira antes de pagar.">Sem NF</span>{% endif %}
+                {% if not tem_coluna_status %}{{ selo_conciliado(l.conciliada) }}{% endif %}
                 {{ icones_sp(l.anexo_link, l.comprovante) }}
               </td>
 
@@ -141,8 +152,8 @@
 
             {% elif c.tipo == 'status' %}
               {% set st = (l.status_pgt or '')|trim|lower %}
-              <td data-col="{{ c.chave }}"><span class="selo {{ 'pagar' if st == 'pagar' else ('pago' if st == 'pago' else ('parcial' if st == 'pago parcial' else 'cancelado')) }}">
-                {{ l.status_pgt or '—' }}</span></td>
+              <td data-col="{{ c.chave }}" style="white-space:nowrap"><span class="selo {{ 'pagar' if st == 'pagar' else ('pago' if st == 'pago' else ('parcial' if st == 'pago parcial' else 'cancelado')) }}">
+                {{ l.status_pgt or '—' }}</span>{{ selo_conciliado(l.conciliada) }}</td>
 
             {% elif c.tipo == 'agend' %}
               <td data-col="{{ c.chave }}">
@@ -158,6 +169,11 @@
                 {% if l[c.chave] and l[c.chave].startswith('http') %}
                   <a href="{{ l[c.chave] }}" target="_blank" rel="noopener">abrir</a>
                 {% else %}{{ l[c.chave] or '' }}{% endif %}
+              </td>
+
+            {% elif c.tipo == 'links' %}
+              <td data-col="{{ c.chave }}" class="cortar">
+                {% for u in l[c.chave]|links_celula %}<a href="{{ u }}" target="_blank" rel="noopener">anexo {{ loop.index }}</a>{{ ' · ' if not loop.last }}{% endfor %}
               </td>
 
             {% elif c.tipo == 'longo' %}

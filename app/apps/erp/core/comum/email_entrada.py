@@ -666,7 +666,7 @@ def _uma_mensagem(s: Session, caixa, num: bytes, rel: dict[str, Any],
         rel["casadas"] += 1
         if gravar:
             arquivados = _entregar_anexos(s, achado, anexos, de, assunto,
-                                          usuario, svc_ct)
+                                          usuario, svc_ct, corpo=corpo)
             rel["arquivados"] += arquivados
 
     casou = bool(achado.get("pedido_id") or achado.get("devolucao_id"))
@@ -695,7 +695,7 @@ def _uma_mensagem(s: Session, caixa, num: bytes, rel: dict[str, Any],
 
 def _entregar_anexos(s: Session, achado: dict[str, Any],
                      anexos: list[dict[str, Any]], de: str, assunto: str,
-                     usuario: Optional[Usuario], svc_ct) -> int:
+                     usuario: Optional[Usuario], svc_ct, *, corpo: str = "") -> int:
     """Arquiva no Drive, com o TIPO que o pedido espera, e confere o retorno.
 
     O tipo vem do pedido, não do nome do arquivo: "doc1.pdf" não diz nada, e o
@@ -704,8 +704,12 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
     from app.apps.erp.core.arquivo import service as svc_arq
 
     quantos, primeiro_id, primeiro = 0, None, None
+    aviso_id, aviso = None, None
+    desligamento = False
+    todos: list[tuple[int, bytes, str]] = []
     if achado.get("pedido_id"):
         p = svc_ct.ler(s, achado["pedido_id"])
+        desligamento = p["template"] == "DESLIGAMENTO"
         tipo = p.get("documento_esperado") or "DOC-PESSOA-OUTRO"
         dono = {"colaborador_id": p["colaborador_id"]}
         referencia = f"{p['numero']} — retorno da contabilidade"
@@ -730,20 +734,38 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
             # como anexo. Arquivar isso enche o Drive de lixo com cara de
             # documento.
             continue
+        # ⚑ 30/12/2026 — no desligamento, o AVISO PRÉVIO que volta junto (ou
+        # sozinho) é arquivado como aviso, e não como a rescisão esperada.
+        e_aviso = desligamento and svc_ct.e_so_o_aviso(a["nome"])
         try:
             original = (a["nome"] or "").rsplit(".", 1)[0][:60]
             d = svc_arq.arquivar(
-                s, a["conteudo"], a["nome"], tipo_codigo=tipo, **dono,
+                s, a["conteudo"], a["nome"],
+                tipo_codigo="AVISO-PREVIO" if e_aviso else tipo, **dono,
                 referencia=f"{referencia} — {original}" if original else referencia,
                 origem="EMAIL",
                 observacao=f"recebido de {de} — assunto: {assunto}",
                 usuario=usuario)
             quantos += 1
-            if primeiro_id is None:
+            todos.append((d.id, a["conteudo"], a["nome"] or ""))
+            if e_aviso:
+                if aviso_id is None:
+                    aviso_id, aviso = d.id, a
+            elif primeiro_id is None:
                 primeiro_id, primeiro = d.id, a
         except ErroValidacao as e:
             logger.warning("ERP/caixa: não arquivei %s — %s", a["nome"], e)
 
+    if achado.get("pedido_id") and desligamento and todos:
+        # ⚑ 30/12/2026 — a resposta da rescisão é lida INTEIRA: todos os
+        # anexos, com o texto do e-mail (`conferencia_retorno`).
+        from app.apps.erp.core import conferencia_retorno
+        conferencia_retorno.conferir_resposta_da_rescisao(
+            s, achado["pedido_id"], todos, corpo, usuario)
+        return quantos
+    if achado.get("pedido_id") and primeiro_id is None and aviso_id:
+        # Só o aviso voltou: o pedido continua esperando a rescisão.
+        primeiro_id, primeiro = aviso_id, aviso
     if achado.get("pedido_id") and primeiro_id:
         # O RETORNO CHEGOU. A conferência roda com o que o documento trouxer —
         # e, por enquanto, isso é vazio: a leitura do CONTEÚDO é a rotina de

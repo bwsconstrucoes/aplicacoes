@@ -238,14 +238,22 @@
   </div>
 {% else %}
 
-<h2>Conciliação <small>{{ conta.nome if conta else '' }}</small>
-  <a class="btn secundario" style="float:right"
-     href="{{ url_for('analisesps.conciliacao_panorama') }}">Panorama de todas as contas</a>
-</h2>
+{# ---------------------------------------------------------------------------
+   O TOPO FIXO (29/12/2026). O dono: *"esse cabeçalho, onde ele mostra os KPIs,
+   os botões, (…) o cabeçalho da planilha (…) deveria ser sempre exibido (…)
+   mas precisa compactar mais"*. Eram ~440 px antes da primeira linha do extrato:
+   título com três botões, seis cartões altos, a linha "Extrato", duas linhas de
+   botões e o cabeçalho da tabela. Agora são DUAS linhas (título + números; ações
+   + exportar + telas irmãs) que ficam grudadas no alto, e o cabeçalho da
+   planilha gruda logo abaixo delas (a altura é medida no script do fim).
+   O texto miúdo de cada número foi para a dica do mouse.
+--------------------------------------------------------------------------- #}
+<div class="conc-topo" id="conc-topo">
+<div class="conc-linha1">
+<h2 class="conc-titulo">Conciliação <small>{{ conta.nome if conta else '' }}</small></h2>
 
 {# O gesto de soltar o arquivo mora na barra lateral; a RESPOSTA aparece aqui,
    onde há largura para a tabela do que vai entrar ser lida. #}
-<div id="saida-extrato"></div>
 
 {# ---------------------------------------------------------------------------
    OS NÚMEROS DO TOPO SÃO FILTROS — pedido dele em 24/09/2026: *"se eu clicar
@@ -264,60 +272,91 @@
   {{ url_for('analisesps.tela_conciliacao', situacao=situacao, **base) }}
 {%- endmacro %}
 
-<div class="kpis">
+<div class="kpis kpis-compactos">
+  {% set sem_inicio = not (conta and conta.saldo_inicial_em) %}
   <a class="kpi {{ 'ativo' if filtros.situacao == 'todos' }}"
-     href="{{ endereco('todos') }}" title="ver tudo desta conta">
-    <div class="kpi-rotulo">Saldo da conta</div>
+     href="{{ endereco('todos') }}"
+     title="ver tudo desta conta — {% if sem_inicio %}⚠ sem data de início — é por isso que ele pode não bater{% else %}vale depois de {{ conta.saldo_inicial_em|data_br }}, que fechou em {{ conta.saldo_inicial|moeda }}{% endif %}">
+    <div class="kpi-rotulo">Saldo da conta{% if sem_inicio %} <span class="kpi-alerta">⚠</span>{% endif %}</div>
     <div class="kpi-valor">{{ saldo_total|moeda }}</div>
-    <div class="kpi-sub">
-      {% if conta and conta.saldo_inicial_em %}
-        vale depois de {{ conta.saldo_inicial_em|data_br }}, que fechou em {{ conta.saldo_inicial|moeda }}
-      {% else %}
-        <b>sem data de início</b> — é por isso que ele pode não bater
-      {% endif %}
-    </div>
   </a>
+  {# SALDO CONCILIADO (18/12/2026): o saldo da conta sem o que ainda falta
+     conciliar — a conta inteira, sem filtro, como o saldo ao lado. É o número
+     que se compara com o saldo conciliado do Omie. #}
+  {% if saldos is defined %}
+  <div class="kpi estatico" title="o saldo da conta sem o que ainda falta conciliar — compare com o saldo conciliado do Omie. {% if saldos.fora %}Fora: {{ saldos.fora|moeda }} ainda sem conciliar (a conta inteira){% else %}Tudo conciliado — igual ao saldo da conta{% endif %}">
+    <div class="kpi-rotulo">Saldo conciliado</div>
+    <div class="kpi-valor">{{ saldos.conciliado|moeda }}</div>
+  </div>
+  {% endif %}
   <a class="kpi vermelho {{ 'ativo' if filtros.situacao == 'pendentes' }}"
-     href="{{ endereco('pendentes') }}" title="listar só o que falta conciliar">
+     href="{{ endereco('pendentes') }}" title="listar só o que falta conciliar — {{ (resumo.pendentes_valor or 0)|moeda }} no recorte">
     <div class="kpi-rotulo">Falta conciliar</div>
-    <div class="kpi-valor">{{ resumo.pendentes or 0 }}</div>
-    <div class="kpi-sub">{{ (resumo.pendentes_valor or 0)|moeda }} no recorte</div>
+    <div class="kpi-valor">{{ resumo.pendentes or 0 }} <small>{{ (resumo.pendentes_valor or 0)|moeda }}</small></div>
   </a>
   <a class="kpi laranja {{ 'ativo' if filtros.situacao == 'com_observacao' }}"
-     href="{{ endereco('com_observacao') }}" title="listar só o que tem anotação">
+     href="{{ endereco('com_observacao') }}" title="listar só o que tem anotação (pendências anotadas)">
     <div class="kpi-rotulo">Com observação</div>
     <div class="kpi-valor">{{ resumo.com_observacao or 0 }}</div>
-    <div class="kpi-sub">pendências anotadas</div>
   </a>
   <a class="kpi verde {{ 'ativo' if filtros.situacao == 'conciliados' }}"
      href="{{ endereco('conciliados') }}" title="listar só o que já foi conciliado">
     <div class="kpi-rotulo">Já conciliado</div>
-    <div class="kpi-valor">{{ (resumo.quantidade or 0) - (resumo.pendentes or 0) }}</div>
-    <div class="kpi-sub">de {{ resumo.quantidade or 0 }} no recorte</div>
+    <div class="kpi-valor">{{ (resumo.quantidade or 0) - (resumo.pendentes or 0) }} <small>de {{ resumo.quantidade or 0 }}</small></div>
   </a>
-  <div class="kpi estatico">
+  <div class="kpi estatico" title="{{ (resumo.entradas or 0)|moeda }} entrou · {{ (resumo.saidas or 0)|moeda }} saiu">
     <div class="kpi-rotulo">No recorte</div>
     <div class="kpi-valor">{{ (resumo.saldo or 0)|moeda }}</div>
-    <div class="kpi-sub">{{ (resumo.entradas or 0)|moeda }} entrou ·
-      {{ (resumo.saidas or 0)|moeda }} saiu</div>
   </div>
 </div>
+</div>{# fim da linha 1 #}
+
+{# LINHA 2: as ações das marcadas à esquerda; à direita, quantas linhas, exportar
+   e as telas irmãs (que antes ocupavam a linha do título). #}
+<div class="conc-linha2">
+  {% if pode_operar and linhas %}
+    <label class="opcao"><input type="checkbox" id="marcar-todos">
+      <span class="rotulo">todos da página</span></label>
+    <button class="btn secundario btn-pequeno" id="btn-conciliar">Conciliar</button>
+    <button class="btn secundario btn-pequeno" id="btn-desmarcar">Desmarcar</button>
+    {# ⚠️ ESTE BOTÃO ESCREVE NO OMIE. Ele não lança direto: abre o ensaio,
+       que mostra linha a linha o que vai acontecer. #}
+    <button class="btn secundario btn-pequeno" id="btn-omie"
+            {% if not omie_pronto %}disabled
+            title="falta aplicar a atualização do banco que liga a parte do OMIE"
+            {% else %}title="Lançar no OMIE as marcadas (mostra antes o que vai)"{% endif %}>Lançar no OMIE…</button>
+    {# APAGAR AS MARCADAS — 14/10/2026, "ao lado do Lançar no OMIE". As
+       travas do × da linha: pergunta antes, motivo obrigatório, e a já
+       lançada no OMIE é recusada pela rota. #}
+    <button class="btn secundario btn-pequeno" id="btn-excluir-sel"
+            title="apagar do extrato as linhas marcadas">Excluir…</button>
+    <span id="recado-acao" class="cartao-dica" style="margin:0"></span>
+  {% endif %}
+  <span class="conc-direita">
+    <span class="cartao-dica" title="linhas neste recorte, de quantas a conta tem">
+      {{ resumo.quantidade or 0 }}{% if total_da_conta %} de {{ total_da_conta }}{% endif %} linha(s)</span>
+    {# EXPORTAR (14/10/2026; botão desde 18/12/2026): o que a tela mostra, todas as páginas. #}
+    {% if resumo.quantidade %}
+      <a class="btn secundario btn-pequeno" title="Exportar Excel — o que a tela mostra, todas as páginas"
+         href="{{ url_for('analisesps.conciliacao_exportar', formato='xlsx', **request.args) }}">Excel</a>
+      <a class="btn secundario btn-pequeno" title="Exportar PDF — o que a tela mostra, todas as páginas"
+         href="{{ url_for('analisesps.conciliacao_exportar', formato='pdf', **request.args) }}">PDF</a>
+    {% endif %}
+    <span class="conc-separador"></span>
+    {# AUDITORIA (22/12/2026), BANCO × OMIE (18/12/2026) e o PANORAMA. #}
+    <a class="btn secundario btn-pequeno" href="{{ url_for('analisesps.conciliacao_auditoria') }}">Auditoria</a>
+    <a class="btn secundario btn-pequeno"
+       href="{{ url_for('analisesps.conciliacao_comparar', conta_id=conta.id if conta else None) }}">Comparar com o OMIE</a>
+    <a class="btn secundario btn-pequeno" href="{{ url_for('analisesps.conciliacao_panorama') }}">Panorama</a>
+  </span>
+</div>
+</div>{# fim do topo fixo #}
+
+{# O gesto de soltar o arquivo mora na barra lateral; a RESPOSTA aparece aqui,
+   fora do topo fixo — ela pode ser grande. #}
+<div id="saida-extrato"></div>
 
 <div class="cartao">
-  <div class="cartao-cab">
-    <h3>Extrato</h3>
-    <small>
-      {{ resumo.quantidade or 0 }} linha(s) neste recorte
-      {% if total_da_conta %}de {{ total_da_conta }} na conta{% endif %}
-      {# EXPORTAR (14/10/2026): o que a tela mostra, todas as páginas. #}
-      {% if resumo.quantidade %}
-        · exportar:
-        <a href="{{ url_for('analisesps.conciliacao_exportar', formato='pdf', **request.args) }}">PDF</a>
-        ·
-        <a href="{{ url_for('analisesps.conciliacao_exportar', formato='xlsx', **request.args) }}">planilha</a>
-      {% endif %}
-    </small>
-  </div>
 
   {# ------------------------------------------------------------------------
      ⚠️ O RECORTE TEM DE ANUNCIAR O QUE ESCONDE. Conserto de 29/09/2026: o dono
@@ -396,33 +435,6 @@
      Um filtro que não pode ser desfeito de onde foi feito não é filtro, é
      armadilha. O cabeçalho fica SEMPRE; o "nada aqui" vira uma linha dentro
      da tabela. #}
-  {% if pode_operar and linhas %}
-    {# ⚠️ TUDO DENTRO DE `.ba-esquerda`. A barra é uma grade de três colunas
-       (esquerda / total / direita), feita para a tela do lote. Botão solto
-       direto na grade cai numa coluna que ESTICA — foi o que ele viu em
-       29/09/2026: *"os botões lançar no omie e desmarcar estão muito grandes e
-       desalinhados"*. Dentro do grupo, cada botão tem o tamanho do texto. #}
-    <div class="barra-acoes">
-      <div class="ba-esquerda">
-        <label class="opcao"><input type="checkbox" id="marcar-todos">
-          <span class="rotulo">marcar todos da página</span></label>
-        <button class="btn secundario" id="btn-conciliar">Conciliar selecionados</button>
-        <button class="btn secundario" id="btn-desmarcar">Desmarcar selecionados</button>
-        {# ⚠️ ESTE BOTÃO ESCREVE NO OMIE. Ele não lança direto: abre o ensaio,
-           que mostra linha a linha o que vai acontecer. #}
-        <button class="btn secundario" id="btn-omie"
-                {% if not omie_pronto %}disabled
-                title="falta aplicar a atualização do banco que liga a parte do OMIE"
-                {% endif %}>Lançar no OMIE…</button>
-        {# APAGAR AS MARCADAS — 14/10/2026, "ao lado do Lançar no OMIE". As
-           travas do × da linha: pergunta antes, motivo obrigatório, e a já
-           lançada no OMIE é recusada pela rota. #}
-        <button class="btn secundario" id="btn-excluir-sel"
-                title="apagar do extrato as linhas marcadas">Excluir selecionados…</button>
-      </div>
-      <span id="recado-acao" class="cartao-dica" style="margin:0"></span>
-    </div>
-  {% endif %}
 
   {# ⚠️ O FORMULÁRIO FICA FORA DA TABELA, e os campos do cabeçalho apontam
      para ele pelo atributo `form`. Um `<form>` no meio de `<tr>` não é HTML
@@ -941,8 +953,13 @@
               <small>o fornecedor do OMIE — o banco que cobra a tarifa</small>
             {% endif %}
           </td>
-          <td><button class="btn secundario editar-conta"
-                      data-conta="{{ c|tojson|forceescape }}">Editar</button></td>
+          <td style="white-space:nowrap"><button class="btn secundario editar-conta"
+                      data-conta="{{ c|tojson|forceescape }}">Editar</button>
+            {# 29/12/2026: excluir a conta e tudo dela — mostra antes o que some e
+               pede o nome digitado. Sem volta. #}
+            <button class="btn secundario excluir-conta" data-conta-id="{{ c.id }}"
+                    data-conta-nome="{{ c.nome }}"
+                    title="Apaga a conta e tudo dela (extrato, conciliações, Auditoria). Mostra antes o que vai sumir.">Excluir…</button></td>
         </tr>
       {% endfor %}
     </tbody>
@@ -1078,6 +1095,25 @@
   const ultima = document.querySelector("table.conciliacao tbody tr:last-child");
   if (ultima) window.addEventListener("load", () =>
     ultima.scrollIntoView({block: "center"}));
+})();
+
+// A JANELA DA PLANILHA OCUPA O QUE SOBRA ABAIXO DO TOPO FIXO (29/12/2026). A
+// altura do topo muda com a largura da tela (os botões quebram linha), então é
+// medida — e medida de novo quando a janela muda.
+(function () {
+  const topo = document.getElementById("conc-topo");
+  if (!topo) return;
+  const medir = () => {
+    const alto = topo.getBoundingClientRect().height;
+    const barra = parseFloat(getComputedStyle(document.documentElement)
+                             .getPropertyValue("--altura-topo")) || 60;
+    document.documentElement.style.setProperty("--topo-conc", (barra + alto) + "px");
+    // O pulo para uma linha não pode deixá-la escondida atrás do topo.
+    document.documentElement.style.scrollPaddingTop = (barra + alto + 70) + "px";
+  };
+  medir();
+  if (window.ResizeObserver) new ResizeObserver(medir).observe(topo);
+  window.addEventListener("resize", medir);
 })();
 </script>
 {% if estado.pronto and pode_operar %}
@@ -1936,6 +1972,47 @@ if (formConta) {
       }
       mostrarFornecedor(c.omie_fornecedor, c.omie_fornecedor_nome);
       formConta.scrollIntoView({behavior: "smooth", block: "center"});
+    });
+  });
+  // EXCLUIR A CONTA (29/12/2026): conta o que some, mostra, pede o nome.
+  document.querySelectorAll(".excluir-conta").forEach(b => {
+    b.addEventListener("click", async () => {
+      const id = b.dataset.contaId;
+      let previa;
+      try {
+        const r = await fetch("{{ url_for('analisesps.conciliacao_exclusao_previa') }}?conta_id=" + id);
+        previa = await r.json();
+      } catch (e) { alert("Não consegui falar com o servidor."); return; }
+      if (!previa.ok) { alert(previa.erro || "Não consegui contar o que seria apagado."); return; }
+      const nome = previa.conta.nome;
+      let texto = `EXCLUIR A CONTA "${nome}" — NÃO TEM VOLTA.\n\n`
+        + `Vai sumir:\n`
+        + `• ${previa.linhas} linha(s) do extrato (${previa.conciliadas} conciliada(s))\n`
+        + `• ${previa.arquivos} extrato(s) trazido(s)\n`
+        + `• ${previa.auditoria} linha(s) guardada(s) na Auditoria\n`;
+      if (previa.lancadas_omie)
+        texto += `\n⚠ ${previa.lancadas_omie} linha(s) já foram LANÇADAS NO OMIE. O lançamento `
+               + `continua no OMIE — aqui só some o registro de que foi lançado.\n`;
+      if (previa.apontadas_por_outras)
+        texto += `\n${previa.apontadas_por_outras} linha(s) de outras contas apontam esta como `
+               + `destino de transferência; elas ficam, sem o destino.\n`;
+      if (previa.auditoria_rodando)
+        texto += `\n⚠ A Auditoria está trabalhando nesta conta agora — espere terminar.\n`;
+      texto += `\nPara confirmar, digite o nome da conta: ${nome}`;
+      const digitado = prompt(texto, "");
+      if (digitado === null) return;
+      b.disabled = true; b.textContent = "Excluindo…";
+      try {
+        const r = await fetch("{{ url_for('analisesps.conciliacao_excluir_conta') }}", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({conta_id: Number(id), nome: digitado})});
+        const d = await r.json();
+        if (!d.ok) { alert(d.erro || "Não consegui excluir."); b.disabled = false; b.textContent = "Excluir…"; return; }
+        alert(`Conta "${nome}" excluída.`);
+        location.href = "{{ url_for('analisesps.tela_conciliacao', f='1') }}";
+      } catch (e) {
+        alert("Não consegui falar com o servidor."); b.disabled = false; b.textContent = "Excluir…";
+      }
     });
   });
   const limpar = document.getElementById("btn-limpar-conta");
