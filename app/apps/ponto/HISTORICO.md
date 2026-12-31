@@ -4,19 +4,17 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
-## 31/12/2026 — (chat do DP, a pedido do dono) A CONFERÊNCIA DA FOLHA DA CONTABILIDADE — EM RAMO, SEM MIGRAÇÃO
+## 31/12/2026 — (chat do DP, a pedido do dono) A CONFERÊNCIA DA FOLHA DA CONTABILIDADE — A TELA FICOU NA ANÁLISE DE SPs (migração 062 de lá)
 
 **O pedido:** *"um comparador que confirme que todas as faltas, todas as horas foram aplicadas e que os funcionários
 estão apropriados na obra correta"*, com a folha analítica e a sintética que a contabilidade devolve e os três
 arquivos que mandamos (o .ps das faltas, o .ps das horas do mês e o relatório da DRE).
 
-**Onde ficou:** Ponto › Relatórios › Fechamento, botão "🔎 Conferir a folha da contabilidade" (ao lado do Relatório
-DRE). Abre um quadro: joga-se a analítica (obrigatória) e, se quiser, a sintética e os arquivos mandados (ou o .zip
-da DRE). O que não vier é GERADO pelo próprio fechamento do mês, e a resposta diz de onde veio cada parte (o arquivo
-enviado vale mais: pode ter sido editado à mão, como em 30/12, quando tiramos quem o Fortes recusou). Mostra na tela
-e baixa em Excel (Resumo, Divergências, Obras, Fora da folha, Tudo). Código: `core/conferencia_folha.py` (puro) e a
-rota `/erp/api/ponto/fechamento/conferir-folha`. A leitura da analítica e da sintética é a da Análise de SPs
-(`analisesps/folha_analitica.py`), reaproveitada — não há segundo leitor.
+**Onde ficou:** começou num botão do Fechamento do ponto e, no mesmo dia, o dono mudou: *"acho melhor em análise
+sps"*. A tela é a aba "Faltas e horas (ponto)" da folha na Análise de SPs, que já tem a analítica importada; o
+**ponto ficou sem botão** (ver `analisesps/HISTORICO.md`, 31/12/2026). O que mora aqui é a REGRA
+(`core/conferencia_folha.py`) e a geração do que o fechamento mandaria (`gerar_do_fechamento`, todas as obras, com
+os parâmetros guardados da tela do fechamento) — porque só o ponto sabe o que foi mandado.
 
 **Como a contabilidade lança — descoberto na folha de 12/2026, e é a base das regras:**
 
@@ -34,15 +32,12 @@ as que estão na folha (falta só 1: 003708, 0:24 a 70%); faltas do mês 138 bat
 a folha a mais (003714 18→22, 003843 10→11, 004058 12,5→14,5, 005001 14→16); faltas do mês anterior: 3 não lançadas,
 todas de gente no DESATIVAR. 37 pessoas que mandamos não estão nesta folha.
 
-**A obra:** a ponte já existia — o "centro de custo da contabilidade" no cadastro da obra (migração 104 do ERP,
-editável na tela de Obras). Regra: a obra onde a pessoa MAIS bateu no período da folha (26 do mês anterior ao 25);
-quem mudou de obra no meio bate se a folha estiver na obra do último dia; sem batida, vale a obra do cadastro.
-DESATIVAR/AFASTADO só acusa se a pessoa bateu ponto. Obra sem o centro de custo preenchido aparece como "obra sem
-nome da contabilidade" (em 31/12 havia obras ativas sem ele, ex. BIBLIITAQUAQUECETUBA e BIBLIPIRACICABA, que estão
-na folha). **Não verificado com o banco de produção** — a parte das obras só roda dentro do sistema.
+**A obra NÃO é conferida aqui:** já existe a tela "Centros de custo" da folha na Análise de SPs (11/11/2026), que
+compara o setor da folha com a obra do ponto. Uma versão escrita aqui (pelo cadastro de obras do ERP) saiu antes de
+publicar, para não ter duas conferências que um dia discordam.
 
-**Testes:** `tests/test_ponto_conferencia_folha.py` (regras puras) e um trecho no teste de banco do fechamento que
-passa pela rota (permissão, geração do que falta, obra divergente, Excel).
+**Testes:** `tests/test_ponto_conferencia_folha.py` (regras), `tests/test_analisesps_folha_conferencia_ponto.py`
+(guardar, reabrir, rotas) e um trecho no teste de banco do fechamento que confere `gerar_do_fechamento` de verdade.
 
 ## 30/12/2026, 15h13 (Fortaleza) — PUBLICADO (chat do DP, com o "pode" do dono): DRE em cinco abas, meia falta só meio período, faltas inteiras do corrente fora da planilha — SEM MIGRAÇÃO
 

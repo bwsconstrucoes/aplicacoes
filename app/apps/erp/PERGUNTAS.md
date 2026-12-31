@@ -4435,17 +4435,17 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
   ninguém faz hoje.
 
 
-## Conferência da folha da contabilidade (Ponto › Fechamento, 31/12/2026)
+## Conferência da folha da contabilidade (Análise de SPs › folha › Faltas e horas, 31/12/2026)
 
 - "A contabilidade lançou todas as faltas que mandamos?" — sim/não por pessoa, na conferência (exige a folha analítica
-  enviada; sem ela, **não sei**).
+  importada; sem ela, **não sei**).
 - "Quem ela lançou falta a mais / a menos?" — a aba Divergências. ⚠️ "falta do mês" inclui as meias faltas (meio dia
   cada, no evento 321); quem está no DESATIVAR leva 30 dias e não é erro.
 - "As horas extras do mês passado entraram?" — eventos 157/144/162/143. ⚠️ "mês passado" = do dia 26 ao fim do mês
   anterior, não o mês do calendário.
-- "Quem está na obra errada na folha?" — aba Obras. ⚠️ A resposta muda conforme a obra tenha ou não o "centro de custo
-  da contabilidade" no cadastro; sem ele, **não sei**, falta preencher. Para perfil preso a obra, o ponto só conta as
-  batidas das obras dele.
+- "Quem está na obra errada na folha?" — não é esta conferência: é a aba "Centros de custo" da mesma folha
+  (11/11/2026).
+- "Quando foi conferida, e por quem?" — fica guardado com a folha; conferir de novo substitui.
 - "Quem mandamos e não está na folha?" — aba Fora da folha (desligado, outra folha ou código do Fortes errado — o
   sistema não sabe dizer qual dos três).
 - **Ainda não responde:** se o valor em reais do desconto está certo (confere quantidade, não dinheiro); atestados e

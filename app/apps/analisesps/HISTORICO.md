@@ -12,6 +12,31 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 31/12/2026 — (feito pelo chat do DP, a pedido do dono) A folha conferida com o ponto: faltas e horas — MIGRAÇÃO 062
+
+**O pedido:** *"um comparador que confirme que todas as faltas, todas as horas foram aplicadas e que os funcionários
+estão apropriados na obra correta"*. Começou no Fechamento do ponto; no mesmo dia o dono decidiu: *"acho melhor em
+análise sps"*, e perguntou se a tela abre sozinha ao importar e se fica salva. **Ficou aqui, e o ponto não tem botão
+nenhum** (uma porta só).
+
+**Como ficou:** terceira aba da folha — "Folha · Centros de custo · **Faltas e horas (ponto)**"
+(`/folha/<id>/conferencia-ponto`). Importar a analítica de **fim de mês** leva direto a ela; sem conferência
+guardada, a tela confere sozinha ao abrir. O resultado **fica guardado** com a folha (migração 062,
+`folha_conferencia_ponto`, uma por competência e tipo; conferir de novo substitui) e sai em planilha. Do lado do que
+mandamos: os arquivos que forem juntados (vale o .ps editado à mão — em 30/12 tiramos quem o Fortes recusou) e, o que
+não vier, gerado agora pelo fechamento do ponto da competência, com todas as obras. Código:
+`folha_conferencia_ponto.py` (guardar/ler), `folha_analitica_guardada.lida` (a analítica de volta do banco) e a regra
+em `ponto/core/conferencia_folha.py`.
+
+**A obra NÃO foi refeita:** a tela "Centros de custo" (11/11/2026) já compara o setor da folha com a obra do ponto.
+Uma segunda conferência de obra, com outra fonte (o cadastro de obras do ERP), um dia discordaria da primeira — e
+tinha sido escrita antes de eu achar a existente; saiu antes de publicar.
+
+**Como a contabilidade lança e o resultado de 12/2026** estão em `ponto/HISTORICO.md`, 31/12/2026.
+
+**Ao publicar:** apertar "Aplicar atualizações do banco" da Análise de SPs (062). Sem ela a tela diz o que falta e o
+resto do módulo segue normal.
+
 ## 25/12/2026 — (feito pelo chat do ProcessarNovaSP, a pedido do dono) limpar SPs repetidas podia apagar SP BOA
 
 **Publicado em 25/12/2026.** Testado só com planilha simulada: a primeira limpeza de

@@ -2,16 +2,21 @@
 """
 A CONFERÊNCIA DA FOLHA DA CONTABILIDADE — o que mandamos × o que ela lançou (31/12/2026).
 
+A TELA É DA ANÁLISE DE SPs (decisão do dono no mesmo dia: *"acho melhor em análise sps"*), ao lado da folha
+analítica que já é importada lá: `analisesps/folha_conferencia_ponto.py`. Este módulo é a REGRA, e fica no ponto
+porque é o ponto que sabe o que foi mandado (o fechamento).
+
 O dono: *"eu preciso de um comparador que confirme que todas as faltas, todas as horas foram aplicadas e que os
 funcionários estão apropriados na obra correta"*. Entram:
 
-- a FOLHA ANALÍTICA que a contabilidade devolve ("Folha de Pagamento" do Fortes, .xls) — obrigatória: é nela que
-  estão os eventos por pessoa e o setor (a obra, no nome da contabilidade);
-- a SINTÉTICA, se vier — só para conferir que a analítica está inteira (o líquido de cada pessoa bate);
+- a FOLHA ANALÍTICA que a contabilidade devolve ("Folha de Pagamento" do Fortes) — a já importada na Análise de
+  SPs: é nela que estão os eventos por pessoa;
 - o que mandamos: o .ps das faltas, o .ps das horas extras do mês (centesimal) e o relatório da DRE (o .xlsx, ou o
   .zip inteiro). O que não vier é GERADO pelo próprio fechamento daquela competência — e a resposta diz, parte por
   parte, de onde veio cada uma (`origem`), porque o arquivo enviado pode ter sido editado à mão (gente recusada
   pelo Fortes tirada, por exemplo) e aí só ele é a verdade.
+
+A obra de cada pessoa NÃO é conferida aqui — ver `conferir`.
 
 COMO A CONTABILIDADE LANÇA, lido na folha de 12/2026 (e é isso que as regras abaixo seguem):
 
@@ -52,8 +57,6 @@ DIAS_DO_MES_INTEIRO = Decimal("30")
 TOLERANCIA_MINUTOS = 1          # o centesimal arredonda: 17,93 h = 17h55,8 → ela escreve 17h56min
 
 SETOR_DESATIVAR = "001.09"
-SETOR_AFASTADO = "001.08"
-SETORES_SEM_OBRA = {SETOR_DESATIVAR: "DESATIVAR", SETOR_AFASTADO: "AFASTADO INSS"}
 
 ABA_FALTAS_ANT = "Faltas mês anterior"
 ABA_MEIAS = "Meias faltas mês corrente"
@@ -243,16 +246,16 @@ def _fmt_min(m) -> str:
     return f"{'-' if m < 0 else ''}{abs(m) // 60}:{abs(m) % 60:02d}"
 
 
-def conferir(analitica, enviados: dict, cadastro: dict | None = None, ponto: dict | None = None,
-             sintetica=None) -> dict:
+def conferir(analitica, enviados: dict, sintetica=None) -> dict:
     """`enviados`: {'faltas': {id: dias}, 'meias': {id: n}, 'faltas_anterior': {id: dias},
     'he_mes': {(id, ev): min}, 'he_anterior': {(id, ev): min}, 'nomes': {id: nome}}.
-    `cadastro`: {id: {nome, obra, cc, situacao}} — a obra do cadastro no ERP.
-    `ponto`: {id: {obra, cc, dias, ultima, cc_ultima}} — a obra onde a pessoa mais bateu no período."""
+
+    ⚠️ A OBRA NÃO É CONFERIDA AQUI: já existe a tela "Centros de custo" da folha na Análise de SPs (11/11/2026,
+    `analisesps/centros_de_custo.py`), que compara o setor da folha com a obra do ponto. Duas conferências da
+    mesma coisa, com fontes diferentes, um dia discordariam."""
     if analitica is None or not getattr(analitica, "pessoas", None):
         raise ErroDeValidacao("Falta a folha ANALÍTICA da contabilidade (a 'Folha de Pagamento' do Fortes) — "
                               "é nela que estão os eventos e a obra de cada pessoa.")
-    cadastro, ponto = cadastro or {}, ponto or {}
     pessoas, q = _da_folha(analitica)
     nomes = dict(enviados.get("nomes") or {})
     itens: list[dict] = []
@@ -260,7 +263,7 @@ def conferir(analitica, enviados: dict, cadastro: dict | None = None, ponto: dic
     fora_da_folha: dict[str, dict] = {}
 
     def nome_de(i):
-        return (pessoas[i].nome if i in pessoas else None) or nomes.get(i) or (cadastro.get(i) or {}).get("nome") or ""
+        return (pessoas[i].nome if i in pessoas else None) or nomes.get(i) or ""
 
     def setor_de(i):
         return pessoas[i].setor if i in pessoas else ""
@@ -334,7 +337,6 @@ def conferir(analitica, enviados: dict, cadastro: dict | None = None, ponto: dic
         comparar(f"he_anterior:{ev}", {i: m for (i, e), m in ha.items() if e == ev},
                  {i: int(v) for (i, e), v in q.items() if e == ev_folha}, _fmt_min, TOLERANCIA_MINUTOS)
 
-    obras = conferir_obras(pessoas, cadastro, ponto)
     avisos = []
     if sintetica is not None:
         try:
@@ -353,120 +355,13 @@ def conferir(analitica, enviados: dict, cadastro: dict | None = None, ponto: dic
         "divergencias": [x for x in itens if x["situacao"] not in ("bate",)],
         "itens": itens,
         "fora_da_folha": sorted(fora_da_folha.values(), key=lambda x: x["nome"] or x["id_fortes"]),
-        "obras": obras,
-        "obras_resumo": dict(Counter(o["situacao"] for o in obras)),
         "avisos": avisos,
     }
 
 
-def conferir_obras(pessoas: dict, cadastro: dict, ponto: dict) -> list[dict]:
-    """A obra da folha (o setor) × a obra do ponto no período (onde mais bateu) — e, sem batida, a do cadastro.
-    A ponte é o "centro de custo da contabilidade" do cadastro da obra (migração 104 do ERP)."""
-    saida = []
-    for i, p in sorted(pessoas.items(), key=lambda kv: kv[1].nome):
-        setor = codigo_setor(p.setor)
-        cad, pt = cadastro.get(i) or {}, ponto.get(i) or {}
-        linha = {"id_fortes": i, "nome": p.nome, "setor_folha": p.setor, "obra_ponto": pt.get("obra") or "",
-                 "dias_ponto": pt.get("dias") or 0, "cc_ponto": codigo_setor(pt.get("cc") or ""),
-                 "obra_ultima": pt.get("ultima") or "", "obra_cadastro": cad.get("obra") or "",
-                 "cc_cadastro": codigo_setor(cad.get("cc") or ""), "situacao": "", "obs": ""}
-        if not cad and not pt:
-            linha["situacao"] = "não achei no cadastro"
-            linha["obs"] = "nenhum colaborador com este código do Fortes no ERP"
-        elif setor in SETORES_SEM_OBRA:
-            if pt:
-                linha["situacao"] = "divergente"
-                linha["obs"] = (f"na folha como {SETORES_SEM_OBRA[setor]}, mas bateu ponto {pt.get('dias')} dia(s) "
-                                f"em {pt.get('obra')}")
-            else:
-                linha["situacao"] = "bate"
-                linha["obs"] = f"{SETORES_SEM_OBRA[setor]} e sem batida no período"
-        else:
-            obra, cc, fonte = (pt.get("obra"), linha["cc_ponto"], "ponto") if pt else \
-                (cad.get("obra"), linha["cc_cadastro"], "cadastro")
-            if not obra:
-                linha["situacao"] = "sem obra do nosso lado"
-                linha["obs"] = "sem batida no período e sem obra no cadastro"
-            elif not cc:
-                linha["situacao"] = "obra sem nome da contabilidade"
-                linha["obs"] = (f"a obra {obra} não tem o 'centro de custo da contabilidade' preenchido no "
-                                f"cadastro de obras — preencha para esta conferência funcionar")
-            elif cc == setor:
-                linha["situacao"] = "bate"
-                if fonte == "cadastro":
-                    linha["obs"] = "sem batida no período: conferido pela obra do cadastro"
-                elif pt.get("cc_ultima") and codigo_setor(pt["cc_ultima"]) == setor:
-                    pass
-            else:
-                ultima_cc = codigo_setor(pt.get("cc_ultima") or "")
-                if fonte == "ponto" and ultima_cc == setor:
-                    linha["situacao"] = "bate"
-                    linha["obs"] = (f"mudou de obra no período: mais dias em {obra}, mas está agora em "
-                                    f"{pt.get('ultima')} (a da folha)")
-                else:
-                    linha["situacao"] = "divergente"
-                    linha["obs"] = (f"pelo {fonte}, a obra é {obra} ({cc}); a folha está em {setor}")
-        saida.append(linha)
-    return saida
-
-
 # ---------------------------------------------------------------------------
-# O que o sistema sabe (com banco) — a obra de cada pessoa e, se faltar arquivo, o que o fechamento mandaria
+# O que foi mandado: o arquivo enviado ou, sem ele, o que o fechamento do ponto gera
 # ---------------------------------------------------------------------------
-def do_sistema(conn, quem, competencia: str) -> tuple[dict, dict]:
-    """(cadastro, ponto), os dois por código do Fortes (6 dígitos).
-
-    cadastro: a obra em que a pessoa está LOTADA no ERP. ponto: a obra onde ela MAIS bateu no período da folha
-    (do dia seguinte ao corte do mês anterior ao corte deste) e a do último dia batido — quem mudou de obra no meio
-    do mês aparece certo na folha pela obra de agora."""
-    from .. import db
-    from . import fechamento
-    per = fechamento.periodos(competencia, fechamento.dia_de_corte(conn))
-    ini, fim = per["anterior"][0], per["corrente"][1]
-    tem_erp = db.tem_coluna_em(conn, "public", "colaboradores", "id_fortes")
-    tem_copia = db.tem_coluna_em(conn, "analisesps", "colaborador", "id_fortes")
-    tem_cc = db.tem_coluna_em(conn, "public", "obras", "centro_custo_contabil")
-    idf = " , ".join(x for x in (
-        "NULLIF(c.id_fortes, '')" if tem_erp else "",
-        "(SELECT a.id_fortes FROM analisesps.colaborador a WHERE a.cpf = regexp_replace(c.cpf, '\\D', '', 'g') "
-        "LIMIT 1)" if tem_copia else "") if x) or "NULL"
-    cc = "o.centro_custo_contabil" if tem_cc else "NULL"
-    pessoas = db.todos(conn, f"""
-        SELECT c.id, c.nome, c.situacao, o.codigo AS obra, {cc} AS cc, COALESCE({idf}) AS idf
-          FROM public.colaboradores c LEFT JOIN public.obras o ON o.id = c.obra_id""")
-    cadastro: dict = {}
-    por_id: dict = {}
-    for r in pessoas:
-        i = _id6(r["idf"])
-        if not i:
-            continue
-        atual = cadastro.get(i)
-        if atual and atual["situacao"] == "ATIVO" and r["situacao"] != "ATIVO":
-            continue                    # o mesmo código em duas fichas: vale a ativa
-        cadastro[i] = {"nome": r["nome"], "obra": r["obra"], "cc": r["cc"], "situacao": r["situacao"]}
-        por_id[int(r["id"])] = i
-    escopo = "AND m.obra_id = ANY(:obras)" if quem is not None and quem.obras is not None else ""
-    linhas = db.todos(conn, f"""
-        SELECT m.colaborador_id, o.codigo AS obra, {cc} AS cc,
-               count(DISTINCT m.data_referencia) AS dias, max(m.data_referencia) AS ultima
-          FROM ponto.marcacoes m JOIN public.obras o ON o.id = m.obra_id
-         WHERE m.data_referencia BETWEEN :i AND :f AND m.status <> 'REJEITADA' {escopo}
-         GROUP BY m.colaborador_id, o.codigo, {cc}""",
-                      i=ini, f=fim, obras=list((quem.obras if quem is not None else None) or []))
-    juntos: dict = defaultdict(list)
-    for r in linhas:
-        i = por_id.get(int(r["colaborador_id"]))
-        if i:
-            juntos[i].append(r)
-    ponto = {}
-    for i, rs in juntos.items():
-        mais = max(rs, key=lambda r: (r["dias"], r["ultima"]))
-        ult = max(rs, key=lambda r: r["ultima"])
-        ponto[i] = {"obra": mais["obra"], "cc": mais["cc"], "dias": int(mais["dias"]),
-                    "ultima": ult["obra"], "cc_ultima": ult["cc"]}
-    return cadastro, ponto
-
-
 def enviados_de(separados: dict, gerar=None) -> tuple[dict, dict]:
     """Junta o que foi mandado. A parte que não veio em arquivo é pedida a `gerar()` (o fechamento, que devolve
     {'ps_faltas': bytes, 'ps_he': bytes, 'dre': bytes}) — e `origem` diz de onde veio cada uma."""
@@ -491,6 +386,21 @@ def enviados_de(separados: dict, gerar=None) -> tuple[dict, dict]:
            "meias": dre.get("meias") or {}, "faltas_anterior": dre.get("faltas_anterior") or {},
            "he_anterior": dre.get("he_anterior") or {}, "nomes": dre.get("nomes") or {}}
     return env, origem
+
+
+def gerar_do_fechamento(competencia: str, quem_nome: str = "") -> dict:
+    """O que o fechamento do ponto mandaria em `competencia` ('AAAA-MM'), com os parâmetros guardados da tela do
+    fechamento (hora extra mínima, abater atrasos, esquecidas) e TODAS as obras — é a folha da empresa inteira.
+    {'ps_faltas': bytes, 'ps_he': bytes, 'dre': bytes}."""
+    from .. import db
+    from . import fechamento
+    from .ocorrencias import Quem
+    quem = Quem(nome=quem_nome or "conferência da folha", supervisor=True, dp=True, obras=None)
+    with db.conexao() as conn:
+        f = fechamento.montar(conn, quem, competencia, {})
+    return {"ps_faltas": fechamento.arquivo_ps(f["ps_faltas"]),
+            "ps_he": fechamento.arquivo_ps_mes(f.get("ps_extras_mes") or []),
+            "dre": fechamento.excel_dre(f, {"anterior": [], "corrente": []})}
 
 
 def competencia_iso(analitica) -> str:
@@ -533,7 +443,6 @@ def excel(r: dict) -> bytes:
                    x["fora_da_folha"]] for x in r["resumo"]]
     linhas_res.append([])
     linhas_res += [[f"De onde veio: {k}", v] for k, v in origem.items()]
-    linhas_res += [[f"Obras — {k}", v] for k, v in sorted((r.get("obras_resumo") or {}).items())]
     linhas_res += [["Aviso", a] for a in r.get("avisos") or []]
     aba("Resumo", f"Conferência da folha {r['competencia']} — {r['pessoas_na_folha']} pessoas na folha",
         ["Parte", "Pessoas que mandamos", "Pessoas na folha", "Batem", "Divergem", "Mês inteiro (DESATIVAR)",
@@ -547,13 +456,6 @@ def excel(r: dict) -> bytes:
                 x["diferenca"], x["situacao"], x["obs"]]
     aba("Divergências", "O que a folha lançou diferente do que mandamos", cab, [it(x) for x in r["divergencias"]],
         larg)
-    aba("Obras", "A obra da folha × a obra do ponto (onde mais bateu no período) e a do cadastro",
-        ["ID Fortes", "Nome", "Setor na folha", "Obra no ponto", "Dias", "Nome contábil (ponto)", "Obra agora",
-         "Obra no cadastro", "Nome contábil (cadastro)", "Situação", "Obs."],
-        [[o["id_fortes"], o["nome"], o["setor_folha"], o["obra_ponto"], o["dias_ponto"] or "", o["cc_ponto"],
-          o["obra_ultima"], o["obra_cadastro"], o["cc_cadastro"], o["situacao"], o["obs"]]
-         for o in sorted(r["obras"], key=lambda o: (o["situacao"] == "bate", o["nome"]))],
-        [10, 34, 40, 18, 6, 12, 18, 18, 12, 24, 50], marca=lambda v: v[9] != "bate")
     aba("Fora da folha", "Mandamos, mas a pessoa não está nesta folha (desligada, outra folha ou código errado)",
         ["ID Fortes", "Nome", "O que mandamos"],
         [[x["id_fortes"], x["nome"], "; ".join(x["partes"])] for x in r["fora_da_folha"]], [10, 34, 90])

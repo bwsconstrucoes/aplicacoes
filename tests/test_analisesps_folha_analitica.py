@@ -145,7 +145,8 @@ def test_a_rota_de_importar_RECONHECE_a_analitica(app, monkeypatch):
         "folha": (io.BytesIO(b"xls"), "Folha_de_Pagamento.xls")},
         content_type="multipart/form-data")
     d = r.get_json()
-    assert d["ok"] and d["analitica"] and d["ir"].endswith("/folha/7")
+    # 31/12/2026: a analítica de fim de mês leva à conferência das faltas e horas com o ponto
+    assert d["ok"] and d["analitica"] and d["ir"].endswith("/folha/7/conferencia-ponto")
     assert "415" in d["mensagem"]
 
 

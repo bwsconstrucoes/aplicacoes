@@ -193,7 +193,7 @@ def _dia_do_corrente(banco, hoje: dt.date) -> tuple[dt.date, dt.date | None] | N
 
 
 @pytest.mark.banco
-def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_analisesps, monkeypatch):
+def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_analisesps):
     from app.apps.ponto import horario
     escolha = _dia_do_corrente(banco, horario.hoje())
     if not escolha:
@@ -295,35 +295,11 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
                      json={"itens": [{"colaborador_id": maria["colaborador_id"], "codigo": "777"}]}).get_json()
         assert ok["gravados"] == 1 and ok["resultados"][0]["codigo"] == "000777"
     assert como(app, mundo["sup"]).post("/erp/api/ponto/fechamento/id-fortes", json={"itens": []}).status_code == 403
-    # 31/12/2026 — a conferência da folha da contabilidade: a folha (aqui montada em memória, no lugar do .xls) ×
-    # o que o fechamento mandaria (nenhum arquivo nosso enviado: gerado na hora) e a obra pelo ponto
-    from app.apps.analisesps import folha_analitica as _fan
+    # 31/12/2026 — a conferência da folha (tela na Análise de SPs) pede ao ponto o que o fechamento mandaria
     from app.apps.ponto.core import conferencia_folha as _cf
-    with banco.connect() as conn:
-        conn.execute(text("UPDATE obras SET centro_custo_contabil = '111.01 - OBRA PG-A' WHERE codigo = 'PG-A'"))
-        conn.commit()
-    lida = _fan.FolhaAnalitica(mes=dia.month, ano=dia.year, pessoas=[_fan.PessoaAnalitica(
-        id_fortes="000123", nome="JOAO OBRA A", setor="999.01 - OBRA OUTRA/SETOR",
-        eventos=[_fan.Evento("064", "Hora Extra 70%", "2h30min")])])
-    _sep = _cf.separar
-    monkeypatch.setattr(_cf, "separar", lambda arqs: {**_sep([]), "analitica": lida})
-    envio = lambda **extra: {"arquivos": (io.BytesIO(b"folha"), "folha.xls"), **extra}   # noqa: E731
-    assert sup.post("/erp/api/ponto/fechamento/conferir-folha", data=envio(),
-                    content_type="multipart/form-data").status_code == 403
-    r = dp.post("/erp/api/ponto/fechamento/conferir-folha", data=envio(), content_type="multipart/form-data")
-    assert r.status_code == 200, r.get_json()
-    c = r.get_json()
-    assert all(v.startswith("gerado") for v in c["origem"].values())
-    he70 = next(x for x in c["resumo"] if x["parte"] == "he_mes:064")
-    assert he70["batem"] == 1 and he70["divergem"] == 0                    # 2h30 mandadas, 2h30 lançadas
-    joao_obra = next(o for o in c["obras"] if o["id_fortes"] == "000123")
-    assert joao_obra["situacao"] == "divergente" and joao_obra["obra_ponto"] == "PG-A"
-    assert "111.01" in joao_obra["obs"] and "999.01" in joao_obra["obs"]
-    x = dp.post("/erp/api/ponto/fechamento/conferir-folha", data=envio(formato="xlsx"),
-                content_type="multipart/form-data")
-    assert x.status_code == 200 and x.data[:2] == b"PK"
-    assert dp.post("/erp/api/ponto/fechamento/conferir-folha", data={},
-                   content_type="multipart/form-data").status_code == 400
+    gerado = _cf.gerar_do_fechamento(f"{dia:%Y-%m}", "teste")
+    assert _cf.ler_ps(gerado["ps_he"])["he"].get(("000123", "064")) == 150
+    assert _cf.e_dre(gerado["dre"])
     # a Maria não tem ID Fortes: fica fora do .ps e aparece na conferência (se tiver falta)
     if any(x["nome"] == "Maria Obra B" for x in f["cor_faltas_integrais"]):
         assert any("ID Fortes ausente" in x["aviso"] for x in f["conferencia"] if x["nome"] == "Maria Obra B")

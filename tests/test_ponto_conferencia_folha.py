@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Ponto — a conferência da folha da contabilidade (31/12/2026, core/conferencia_folha.py): a folha analítica que
-ela devolve × o que mandamos (o .ps das faltas, o .ps das horas do mês, o relatório da DRE) e a obra de cada um."""
+ela devolve × o que mandamos (o .ps das faltas, o .ps das horas do mês, o relatório da DRE). A tela é da Análise
+de SPs (`test_analisesps_folha_conferencia_ponto.py`)."""
 from __future__ import annotations
 
 import io
@@ -116,38 +117,6 @@ def test_sem_a_analitica_nao_confere():
         cf.conferir(None, {})
 
 
-def test_a_obra_da_folha_contra_a_do_ponto_e_a_do_cadastro():
-    pessoas = {p.id_fortes: p for p in (
-        pessoa("000001", "ANA", "161.01 - OBRA FLORESTA 1"),
-        pessoa("000002", "BETO", "162.01 - OBRA FLORESTA 2"),
-        pessoa("000003", "CAIO", "001.09 - CONSTRUTORA/DESATIVAR"),
-        pessoa("000004", "DORA", "001.08 - CONSTRUTORA/AFASTADO INSS"),
-        pessoa("000005", "EVA", "161.01 - OBRA FLORESTA 1"),
-        pessoa("000006", "FABIO", "163.01 - OBRA TERRA NOVA"),
-        pessoa("000007", "GIL", "161.01 - OBRA FLORESTA 1"),
-        pessoa("000008", "HUGO", "162.01 - OBRA FLORESTA 2"),
-    )}
-    fl1, fl2 = "161.01 - OBRA CREPE BL 02 5 CRECHE PE FLORESTA 1/SETOR PRODU", "162.01 - OBRA X"
-    cadastro = {"000001": {"obra": "CREPEFLORESTA1", "cc": fl1}, "000002": {"obra": "CREPEFLORESTA1", "cc": fl1},
-                "000003": {"obra": "CREPEFLORESTA1", "cc": fl1}, "000004": {"obra": "CREPEFLORESTA1", "cc": fl1},
-                "000005": {"obra": "CREPEFLORESTA1", "cc": fl1}, "000006": {"obra": "NOVA", "cc": None},
-                "000008": {"obra": "CREPEFLORESTA2", "cc": fl2}}
-    ponto = {"000001": {"obra": "CREPEFLORESTA1", "cc": fl1, "dias": 20, "ultima": "CREPEFLORESTA1", "cc_ultima": fl1},
-             "000002": {"obra": "CREPEFLORESTA1", "cc": fl1, "dias": 20, "ultima": "CREPEFLORESTA1", "cc_ultima": fl1},
-             "000003": {"obra": "CREPEFLORESTA1", "cc": fl1, "dias": 3, "ultima": "CREPEFLORESTA1", "cc_ultima": fl1},
-             "000008": {"obra": "CREPEFLORESTA1", "cc": fl1, "dias": 12, "ultima": "CREPEFLORESTA2", "cc_ultima": fl2}}
-    o = {x["id_fortes"]: x for x in cf.conferir_obras(pessoas, cadastro, ponto)}
-    assert o["000001"]["situacao"] == "bate"
-    assert o["000002"]["situacao"] == "divergente" and "162.01" in o["000002"]["obs"]
-    assert o["000003"]["situacao"] == "divergente" and "DESATIVAR" in o["000003"]["obs"]    # bateu ponto
-    assert o["000004"]["situacao"] == "bate"                                                # afastado, sem batida
-    assert o["000005"]["situacao"] == "bate" and "cadastro" in o["000005"]["obs"]          # sem batida: o cadastro
-    assert o["000006"]["situacao"] == "obra sem nome da contabilidade"
-    assert o["000007"]["situacao"] == "não achei no cadastro"
-    # mudou de obra no meio do período: vale a de agora
-    assert o["000008"]["situacao"] == "bate" and "mudou de obra" in o["000008"]["obs"]
-
-
 def test_a_parte_que_nao_veio_e_gerada_e_a_origem_diz_isso():
     import datetime as dt
     ps = fe.arquivo_ps([fe.linha_ps("000123", "001", dt.date.today(), 1)])
@@ -179,4 +148,4 @@ def test_o_zip_da_dre_e_aberto_e_a_planilha_sai_com_as_abas():
     r["origem"] = {"x": "y"}
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(cf.excel(r)))
-    assert wb.sheetnames == ["Resumo", "Divergências", "Obras", "Fora da folha", "Tudo"]
+    assert wb.sheetnames == ["Resumo", "Divergências", "Fora da folha", "Tudo"]

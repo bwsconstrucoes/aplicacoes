@@ -4261,6 +4261,76 @@ def folha_centros_de_custo_planilha(folha_id: int):
         headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
+# ---------------------------------------------------------------------------
+# A CONFERÊNCIA DA FOLHA COM O PONTO — faltas e horas (31/12/2026). Ver `folha_conferencia_ponto`.
+# ---------------------------------------------------------------------------
+@bp.route("/folha/<int:folha_id>/conferencia-ponto")
+@exige_consulta
+def tela_folha_conferencia_ponto(folha_id: int):
+    """A folha analítica × o que mandamos à contabilidade (faltas e horas). Mostra a última conferência guardada;
+    sem nenhuma e com a analítica importada, a tela confere sozinha ao abrir (é para onde a importação da
+    analítica de fim de mês leva)."""
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    if folha is None:
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Esta folha não existe."), 404
+    erro, resultado = None, None
+    try:
+        resultado = fcp.guardada(folha)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui ler a conferência com o ponto")
+        erro = f"Não foi possível ler a conferência guardada: {e}"
+    return render_template(
+        "analisesps_folha_conferencia_ponto.html", aba="folha", subaba="importar",
+        grupos=subtelas_agrupadas(), folha=folha, r=resultado, erro=erro, pronto=fcp.pronto(),
+        analitica=_analitica_da_folha(folha), pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/api/folha/<int:folha_id>/conferencia-ponto", methods=["POST"])
+@exige_operador
+def folha_conferencia_ponto_conferir(folha_id: int):
+    """Confere agora e guarda. Os arquivos que mandamos (campo `arquivos`) são opcionais."""
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    if folha is None:
+        return {"ok": False, "erro": "Esta folha não existe."}, 404
+    arquivos = []
+    for a in request.files.getlist("arquivos"):
+        dados = a.read(LIMITE_DA_CONFERENCIA + 1)
+        if len(dados) > LIMITE_DA_CONFERENCIA:
+            return {"ok": False, "erro": f"{a.filename}: arquivo grande demais (limite de 20 MB)."}, 400
+        arquivos.append((a.filename or "arquivo", dados))
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        r = fcp.conferir(folha, arquivos, quem)
+    except fcp.ErroDaConferencia as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou a conferência com o ponto")
+        return {"ok": False, "erro": f"Não foi possível conferir: {e}"}, 500
+    return {"ok": True, "divergencias": len(r["divergencias"])}
+
+
+LIMITE_DA_CONFERENCIA = 20 * 1024 * 1024
+
+
+@bp.route("/folha/<int:folha_id>/conferencia-ponto.xlsx")
+@exige_consulta
+def folha_conferencia_ponto_planilha(folha_id: int):
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    r = fcp.guardada(folha) if folha else None
+    if r is None:
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Esta folha ainda não foi conferida com o ponto."), 404
+    nome = f"Conferencia com o ponto {int(folha['mes']):02d}-{folha['ano']}.xlsx"
+    return Response(fcp.planilha(r), mimetype=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 @bp.route("/folha/<int:folha_id>/complementar/relatorio.<formato>")
 @exige_consulta
 def folha_complementar_relatorio(folha_id: int, formato: str):
@@ -5411,8 +5481,12 @@ def folha_importar():
         except Exception as e:  # noqa: BLE001
             logger.exception("Folha: falhou importar a folha analítica")
             return {"ok": False, "erro": f"Não foi possível importar a folha analítica: {e}"}, 500
-        return {"ok": True, "analitica": True,
-                "ir": url_for("analisesps.tela_folha_aberta", folha_id=feito["folha_id"]),
+        # 31/12/2026: a analítica de FIM DE MÊS leva direto à conferência com o ponto (faltas e horas), que
+        # confere sozinha ao abrir — o dono: "quando eu importo abre uma nova tela com o resultado?"
+        ir = url_for("analisesps.tela_folha_aberta", folha_id=feito["folha_id"])
+        if feito.get("tipo") == "fim_de_mes":
+            ir = url_for("analisesps.tela_folha_conferencia_ponto", folha_id=feito["folha_id"])
+        return {"ok": True, "analitica": True, "ir": ir,
                 "mensagem": (f"Folha analítica de {feito['competencia']} gravada: "
                              f"{feito['pessoas']} pessoa(s), {feito['batem']} com o "
                              "líquido igual ao da sintética.")}
