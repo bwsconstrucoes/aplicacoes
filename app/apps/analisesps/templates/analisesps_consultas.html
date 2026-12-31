@@ -1,0 +1,108 @@
+{% extends "analisesps_base.html" %}
+{% block titulo %}Consultas — Análise de SPs{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{# ---------------------------------------------------------------------------
+   CONSULTAS (31/12/2026) — só leitura, para o operador de IA do financeiro e
+   para o dono. Três abas; cada uma responde também em dados (formato=json).
+   SPs em aberto com anexo e card NÃO estão aqui de propósito: já existem nas
+   Solicitações (filtre "Pagar"), e a exportação traz "Card" e "Anexos".
+--------------------------------------------------------------------------- #}
+{% block conteudo %}
+<h2>Consultas <small>só leitura — para conferir SP contra o histórico e o ponto</small></h2>
+
+<div class="abas-folha" style="display:flex; gap:6px; margin:6px 0 12px; flex-wrap:wrap">
+  {% for chave, rotulo in [('historico','Histórico mês a mês'), ('ultima','Última SP por obra'), ('ponto','Ponto por obra')] %}
+    <a class="btn {{ '' if sub == chave else 'secundario' }}" href="{{ url_for('analisesps.tela_consultas', aba=chave) }}">{{ rotulo }}</a>
+  {% endfor %}
+  <a class="btn secundario" style="margin-left:auto"
+     href="{{ url_for('analisesps.tela_consultas', formato='json', **args.to_dict()) }}"
+     title="A mesma resposta em dados — é o que o operador de IA lê">dados (JSON)</a>
+</div>
+
+{% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+
+{% if sub == 'historico' %}
+  <form method="get" class="cartao" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap">
+    <input type="hidden" name="aba" value="historico">
+    <label>Por<br><select name="por" data-sem-busca>
+      {% for k, r in [('credor','Credor'), ('obra','Obra (centro de custo)'), ('tipo','Tipo de despesa')] %}
+        <option value="{{ k }}" {% if (args.get('por') or 'credor') == k %}selected{% endif %}>{{ r }}</option>{% endfor %}
+    </select></label>
+    <label>Nome (parte dele; sem acento serve)<br>
+      <input type="search" name="q" value="{{ args.get('q','') }}" placeholder="vazio = ranking"></label>
+    <label>Meses<br><input type="number" name="meses" min="1" max="36" value="{{ args.get('meses') or 12 }}" style="width:5em"></label>
+    <button class="btn">Consultar</button>
+  </form>
+  {% if dados %}
+    <p class="cartao-dica">Desde {{ dados.desde|data_br }} · o mês de cada SP é o do pagamento (ou do vencimento, se ainda em aberto) · canceladas fora.</p>
+    {% if dados.series %}
+      {% for s in dados.series %}
+        <div class="cartao"><h3 style="margin:0 0 6px">{{ s.nome }}</h3>
+          <div class="tabela-rolagem livre"><table class="sps"><thead><tr><th>Mês</th>
+            {% for m in s.por_mes %}<th class="num">{{ m.mes.strftime('%m/%y') }}</th>{% endfor %}</tr></thead>
+            <tbody><tr><td>SPs</td>{% for m in s.por_mes %}<td class="num">{{ m.sps or '—' }}</td>{% endfor %}</tr>
+              <tr><td>Total</td>{% for m in s.por_mes %}<td class="num">{{ m.total|moeda if m.sps else '—' }}</td>{% endfor %}</tr></tbody>
+          </table></div></div>
+      {% endfor %}
+    {% endif %}
+    <div class="cartao"><h3 style="margin:0 0 6px">{{ dados.rotulo }} — {{ 'os que casam' if dados.termo else 'os maiores do período' }}</h3>
+      <table class="sps"><thead><tr><th>{{ dados.rotulo }}</th><th class="num">SPs</th><th class="num">Total</th>
+        <th class="num">Meses com SP</th><th>Última</th><th class="num">Em aberto</th></tr></thead><tbody>
+        {% for r in dados.ranking %}<tr>
+          <td><a href="{{ url_for('analisesps.tela_consultas', aba='historico', por=dados.por, q=r.nome, meses=dados.meses) }}">{{ r.nome }}</a></td>
+          <td class="num">{{ r.sps }}</td><td class="num">{{ r.total|moeda }}</td>
+          <td class="num">{{ r.meses_com_sp }}</td><td>{{ r.ultima|data_br }}</td><td class="num">{{ r.em_aberto or '—' }}</td></tr>
+        {% else %}<tr><td colspan="6" class="cartao-dica">Nada no período.</td></tr>{% endfor %}
+      </tbody></table></div>
+  {% endif %}
+
+{% elif sub == 'ultima' %}
+  <p class="cartao-dica">Cada obra (centro de custo, como está na SP): a última SP pedida e há quantos dias — obra sem SP há muito tempo pode estar parada ou terminada. Canceladas fora.</p>
+  <div class="cartao"><table class="sps"><thead><tr><th>Obra</th><th>Última SP pedida</th><th class="num">Há (dias)</th>
+    <th>Último vencimento</th><th>Último pagamento</th><th class="num">SPs 30 dias</th><th class="num">SPs 90 dias</th>
+    <th class="num">Valor 90 dias</th><th class="num">Em aberto</th></tr></thead><tbody>
+    {% for o in dados.obras or [] %}<tr>
+      <td><a href="{{ url_for('analisesps.tela_consultas', aba='historico', por='obra', q=o.obra) }}">{{ o.obra }}</a></td>
+      <td>{{ o.ultima_solicitacao|data_br }}</td>
+      <td class="num">{% if o.dias_desde_a_ultima is not none %}<span class="{{ 'atrasado' if o.dias_desde_a_ultima > 60 }}">{{ o.dias_desde_a_ultima }}</span>{% else %}—{% endif %}</td>
+      <td>{{ o.ultimo_vencimento|data_br }}</td><td>{{ o.ultimo_pagamento|data_br }}</td>
+      <td class="num">{{ o.sps_30_dias }}</td><td class="num">{{ o.sps_90_dias }}</td>
+      <td class="num">{{ o.valor_90_dias|moeda }}</td><td class="num">{{ o.em_aberto or '—' }}</td></tr>
+    {% else %}<tr><td colspan="9" class="cartao-dica">Nenhuma SP.</td></tr>{% endfor %}
+  </tbody></table></div>
+
+{% else %}
+  <form method="get" class="cartao" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap">
+    <input type="hidden" name="aba" value="ponto">
+    <label>De<br><input type="date" name="de" value="{{ args.get('de') or (dados.de.isoformat() if dados and dados.de else '') }}"></label>
+    <label>Até<br><input type="date" name="ate" value="{{ args.get('ate') or (dados.ate.isoformat() if dados and dados.ate else '') }}"></label>
+    <label>Obra (vazio = todas)<br><input type="search" name="obra" value="{{ args.get('obra','') }}" placeholder="código, ex.: CREPEOLINDA"></label>
+    <button class="btn">Consultar</button>
+  </form>
+  <p class="cartao-dica">Pessoas que bateram ponto (batida não rejeitada), cada uma contada uma vez por dia. Quem não bate ponto (engenheiro, supervisor, terceirizado) não aparece — diferença com a alimentação é pergunta, não erro.</p>
+  {% if dados and dados.pessoas is defined %}
+    <div class="cartao"><h3 style="margin:0 0 6px">{{ dados.obra }} — {{ dados.de|data_br }} a {{ dados.ate|data_br }} · {{ dados.pessoa_dias }} pessoa-dia(s)</h3>
+      <div style="display:grid; grid-template-columns: 2fr 1fr; gap:14px">
+        <table class="sps"><thead><tr><th>Pessoa</th><th>Cargo</th><th class="num">Dias</th><th>Primeiro</th><th>Último</th></tr></thead><tbody>
+          {% for p in dados.pessoas %}<tr><td>{{ p.nome }}</td><td>{{ p.cargo }}</td><td class="num">{{ p.dias }}</td>
+            <td>{{ p.primeiro|data_br }}</td><td>{{ p.ultimo|data_br }}</td></tr>
+          {% else %}<tr><td colspan="5" class="cartao-dica">Ninguém bateu ponto nesta obra no período.</td></tr>{% endfor %}</tbody></table>
+        <table class="sps"><thead><tr><th>Dia</th><th class="num">Pessoas</th></tr></thead><tbody>
+          {% for d in dados.por_dia %}<tr><td>{{ d.data|data_br }}</td><td class="num">{{ d.pessoas }}</td></tr>{% endfor %}</tbody></table>
+      </div>
+      <p><a href="{{ url_for('analisesps.tela_consultas', aba='ponto', de=args.get('de'), ate=args.get('ate')) }}">← todas as obras</a></p>
+    </div>
+  {% elif dados %}
+    <div class="cartao"><table class="sps"><thead><tr><th>Obra</th><th>Nome</th><th class="num">Pessoas</th>
+      <th class="num">Pessoa-dias</th><th class="num">Dias com batida</th><th class="num">Média pessoas/dia</th><th>Último dia</th></tr></thead><tbody>
+      {% for o in dados.obras %}<tr>
+        <td><a href="{{ url_for('analisesps.tela_consultas', aba='ponto', obra=o.obra, de=dados.de.isoformat(), ate=dados.ate.isoformat()) }}">{{ o.obra }}</a></td>
+        <td>{{ o.nome }}</td><td class="num">{{ o.pessoas }}</td><td class="num">{{ o.pessoa_dias }}</td>
+        <td class="num">{{ o.dias_com_batida }}</td><td class="num">{{ o.media_pessoas_dia }}</td><td>{{ o.ultimo_dia|data_br }}</td></tr>
+      {% else %}<tr><td colspan="7" class="cartao-dica">Nenhuma batida no período.</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="cartao-dica">{{ dados.de|data_br }} a {{ dados.ate|data_br }} · {{ dados.total_pessoa_dias }} pessoa-dia(s) no total.</p></div>
+  {% endif %}
+{% endif %}
+{% endblock %}

@@ -11,6 +11,7 @@ onde o módulo mora.
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import logging
 import os
@@ -257,6 +258,9 @@ TELAS = [
     ("faturamento",   "Faturamento",   "analisesps.tela_faturamento"),
     ("auditoria",     "Auditoria",     "analisesps.auditoria"),
     ("ratear",        "Ratear",        "analisesps.ratear"),
+    # 31/12/2026: as consultas do operador de IA do financeiro, numa entrada só
+    # (histórico mês a mês, última SP por obra, ponto por obra). Ver `consultas_agente`.
+    ("consultas",     "Consultas",     "analisesps.tela_consultas"),
     # ⚠️ UMA ENTRADA SÓ PARA A FOLHA, e por dentro as subtelas. Correção do dono
     # em 27/09/2026, depois de ver duas entradas novas no menu:
     #
@@ -1203,7 +1207,10 @@ def exportar():
                  "Responsável", "Status Pgt", "Status Agend", "Autorização",
                  "Forma de Pagamento", "Conta", "Informação p/ Pgt", "Nº NF",
                  "Pedido", "Data do Pagamento", "Anuente", "Validação",
-                 "Código de Barras", "Análise IA", "Descrição"]
+                 "Código de Barras", "Análise IA", "Descrição",
+                 # 31/12/2026: no FIM, para não mudar a posição das outras —
+                 # o operador de IA do financeiro abre card e anexos daqui.
+                 "Card", "Anexos"]
 
     def campos(linha):
         return [
@@ -1215,7 +1222,8 @@ def exportar():
             linha["conta"], linha["info_pgt"], linha["nf"], linha["pedido"],
             data_br(linha["data_pagamento_d"]), linha["anuente"],
             linha["validacao"], linha["codigo_barras"], linha["analise_ia"],
-            linha["descricao"],
+            linha["descricao"], linha.get("card_link") or "",
+            " ".join(str(linha.get("anexo_link") or "").split()),
         ]
 
     def blocos():
@@ -8318,6 +8326,59 @@ def beevale_executar():
     logger.info("Análise de SPs: %s gerou BeeVale de %d SP(s).",
                 auth.nome_atual() or "sem nome", len(ids))
     return {"ok": True, **resultado}
+
+
+# ---------------------------------------------------------------------------
+# CONSULTAS — para o operador de IA do financeiro (31/12/2026). SÓ LEITURA.
+#
+# Uma entrada no menu, três abas: o histórico mês a mês (credor, obra, tipo de
+# despesa), a última SP de cada obra, e o ponto por obra (pessoas × dias). Com
+# `formato=json`, a mesma resposta em dados — é o que o agente lê.
+# ---------------------------------------------------------------------------
+@bp.route("/consultas")
+@exige_consulta
+def tela_consultas():
+    import json as _json
+    from . import consultas_agente, ponto_por_obra
+
+    aba = request.args.get("aba", "historico")
+    if aba not in ("historico", "ultima", "ponto"):
+        aba = "historico"
+
+    def _data(nome):
+        try:
+            return dt.date.fromisoformat(request.args.get(nome, ""))
+        except ValueError:
+            return None
+
+    dados, erro = {}, None
+    try:
+        if aba == "historico":
+            dados = consultas_agente.historico(
+                request.args.get("por", "credor"), request.args.get("q", ""),
+                int(request.args.get("meses") or 12))
+        elif aba == "ultima":
+            dados = consultas_agente.ultimo_por_obra()
+        else:
+            obra = request.args.get("obra", "").strip()
+            dados = (ponto_por_obra.detalhe(obra, _data("de"), _data("ate")) if obra
+                     else ponto_por_obra.resumo(_data("de"), _data("ate")))
+    except ponto_por_obra.ErroDoPonto as e:
+        erro = str(e)
+    except ValueError:
+        erro = "Número de meses inválido."
+    except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+        logger.exception("Análise de SPs: falhou a consulta %s", aba)
+        erro = f"Não consegui consultar: {e}"
+
+    if request.args.get("formato") == "json":
+        corpo = {"ok": erro is None, "aba": aba, **({"erro": erro} if erro else dados)}
+        return Response(_json.dumps(corpo, default=str, ensure_ascii=False),
+                        mimetype="application/json")
+    return render_template(
+        "analisesps_consultas.html", aba="consultas", sub=aba, dados=dados, erro=erro,
+        args=request.args, pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
 
 
 # ---------------------------------------------------------------------------

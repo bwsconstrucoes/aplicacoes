@@ -143,3 +143,119 @@ def test_REMOVER_RISCO_preserva_o_bloco_de_cada_SP(banco_acesso, app):  # noqa: 
     fila = dict(consultar("SELECT sp_id, valor FROM analisesps.fila WHERE coluna = 'analise_ia' "
                           "  AND sp_id IN ('1400000021','1400000022')"))
     assert fila["1400000021"].endswith(BLOCO) and fila["1400000022"].endswith(outro)
+
+
+# ---------------------------------------------------------------------------
+# Etapas 4 e 5 — as consultas do operador (só leitura)
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="session")
+def _schema_ponto(banco):
+    """O schema `ponto` pela migração de verdade (o mesmo jeito do conector).
+    Não derruba no fim: outros arquivos sobem o mesmo schema."""
+    from app.apps.ponto import migracoes_runner
+    resultado = migracoes_runner.aplicar_pendentes()
+    assert not resultado["erro"], resultado
+    return True
+
+
+def _cenario_ponto():
+    """Duas obras, três pessoas, batidas em dias relativos a hoje (data fixa em
+    teste é bomba-relógio — CLAUDE.md). Devolve o que limpar depois."""
+    import datetime as dt
+    from app.apps.analisesps.db import conexao
+    hoje = dt.date.today()
+    d1, d2 = hoje - dt.timedelta(days=3), hoje - dt.timedelta(days=2)
+    with conexao() as con:
+        obras = []
+        for cod in ("TSTPONTOA", "TSTPONTOB"):
+            cur = con.execute("INSERT INTO public.obras (codigo, nome, status, data_inicio) "
+                              "VALUES (?, ?, 'EM_ANDAMENTO', ?) RETURNING id",
+                              (cod, "Obra " + cod, hoje - dt.timedelta(days=90)))
+            obras.append(cur.fetchone()[0])
+        pessoas = []
+        for nome, cpf in (("ANA TESTE", "529.982.247-25"), ("BIA TESTE", "390.533.447-05"),
+                          ("CAIO TESTE", "111.444.777-35")):
+            cur = con.execute("INSERT INTO public.colaboradores (nome, cpf, situacao, etapa, obra_id) "
+                              "VALUES (?, ?, 'ATIVO', 'CONCLUIDO', ?) RETURNING id", (nome, cpf, obras[0]))
+            pessoas.append(cur.fetchone()[0])
+        nsr = con.execute("SELECT coalesce(max(nsr),0) FROM ponto.marcacoes").fetchone()[0]
+        batidas = [  # (pessoa, obra, dia, status)
+            (0, 0, d1, "VALIDA"), (0, 0, d1, "VALIDA"),          # duas batidas, um dia
+            (0, 0, d2, "VALIDA"), (1, 0, d1, "VALIDA"),
+            (1, 0, d2, "REJEITADA"),                              # rejeitada não conta
+            (2, 1, d1, "VALIDA")]
+        for i, (p, o, d, st) in enumerate(batidas, start=1):
+            con.execute("INSERT INTO ponto.marcacoes (nsr, colaborador_id, obra_id, data_referencia, "
+                        " timestamp_servidor, origem, status, hash_encadeado) "
+                        "VALUES (?, ?, ?, ?, now(), 'PWA', ?, ?)",
+                        (nsr + i, pessoas[p], obras[o], d, st, f"hash-tst-{nsr + i}"))
+        con.commit()
+    return obras, pessoas, d1, d2
+
+
+def _limpar_ponto(obras, pessoas):
+    from app.apps.analisesps.db import conexao
+    with conexao() as con:
+        con.execute("DELETE FROM ponto.marcacoes WHERE obra_id = ANY(?)", (obras,))
+        con.execute("DELETE FROM public.colaboradores WHERE id = ANY(?)", (pessoas,))
+        con.execute("DELETE FROM public.obras WHERE id = ANY(?)", (obras,))
+        con.commit()
+
+
+@pytest.mark.banco
+def test_PONTO_POR_OBRA_conta_pessoa_uma_vez_por_dia_e_ignora_rejeitada(_schema_ponto, banco_acesso):  # noqa: F811
+    from app.apps.analisesps import ponto_por_obra as ppo
+    obras, pessoas, d1, d2 = _cenario_ponto()
+    try:
+        r = ppo.resumo(d1, d2)
+        por = {o["obra"]: o for o in r["obras"]}
+        a = por["TSTPONTOA"]
+        assert (a["pessoas"], a["pessoa_dias"], a["dias_com_batida"]) == (2, 3, 2)
+        assert a["media_pessoas_dia"] == 1.5
+        assert por["TSTPONTOB"]["pessoa_dias"] == 1
+        det = ppo.detalhe("tstpontoa", d1, d2)
+        assert [(p["nome"], p["dias"]) for p in det["pessoas"]] == [("ANA TESTE", 2), ("BIA TESTE", 1)]
+        assert [d["pessoas"] for d in det["por_dia"]] == [2, 1] and det["pessoa_dias"] == 3
+        with pytest.raises(ppo.ErroDoPonto):
+            ppo.resumo(d1 - __import__("datetime").timedelta(days=400), d2)
+    finally:
+        _limpar_ponto(obras, pessoas)
+
+
+@pytest.mark.banco
+def test_CONSULTAS_historico_ultima_e_ponto_na_tela_e_em_json(_schema_ponto, banco_acesso, app):  # noqa: F811
+    import datetime as dt
+    from tests.test_analisesps_banco import semear, sp
+    hoje = dt.date.today()
+    mes_passado = (hoje.replace(day=1) - dt.timedelta(days=1)).replace(day=10)
+    br = lambda d: d.strftime("%d/%m/%Y")
+    semear([
+        sp("1400000031", credor="Restaurante São João", centro_custo="OBRAX", tipo_despesa="Alimentação",
+           valor="100,00", status_pgt="Pago", vencimento=br(mes_passado), data_pagamento=br(mes_passado),
+           solicitacao=br(mes_passado)),
+        sp("1400000032", credor="RESTAURANTE SAO JOAO", centro_custo="OBRAX", tipo_despesa="Alimentação",
+           valor="150,00", status_pgt="Pagar", vencimento=br(hoje), solicitacao=br(hoje)),
+        sp("1400000033", credor="OUTRO", centro_custo="OBRAY", tipo_despesa="Material",
+           valor="999,00", status_pgt="Cancelado", vencimento=br(hoje), solicitacao=br(hoje)),
+    ])
+    obras, pessoas, d1, d2 = _cenario_ponto()
+    try:
+        with app.test_client() as cliente:
+            cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_OPERADOR})
+            h = cliente.get("/analisesps/consultas?aba=historico&por=credor&q=sao joao&meses=3&formato=json").get_json()
+            u = cliente.get("/analisesps/consultas?aba=ultima&formato=json").get_json()
+            p = cliente.get(f"/analisesps/consultas?aba=ponto&de={d1}&ate={d2}&formato=json").get_json()
+            telas = [cliente.get(f"/analisesps/consultas?aba={a}").status_code
+                     for a in ("historico", "ultima", "ponto")]
+            csv = cliente.get("/analisesps/exportar?f=1").get_data(as_text=True)
+        assert h["ok"] and {r["nome"] for r in h["ranking"]} == {"Restaurante São João", "RESTAURANTE SAO JOAO"}, \
+            "acento e maiúscula não importam — e cada grafia aparece como está"
+        assert all(len(s["por_mes"]) == 3 for s in h["series"])
+        obra_x = next(o for o in u["obras"] if o["obra"] == "OBRAX")
+        assert obra_x["sps"] == 2 and obra_x["em_aberto"] == 1 and obra_x["dias_desde_a_ultima"] == 0
+        assert all(o["obra"] != "OBRAY" for o in u["obras"]), "cancelada fica de fora"
+        assert any(o["obra"] == "TSTPONTOA" and o["pessoa_dias"] == 3 for o in p["obras"])
+        assert telas == [200, 200, 200]
+        assert csv.splitlines()[0].rstrip().endswith("Card;Anexos") or "Card" in csv.splitlines()[0]
+    finally:
+        _limpar_ponto(obras, pessoas)

@@ -535,6 +535,8 @@ APOIO = {
 # Endpoint -> as telas que dão direito a ele. Quem tem QUALQUER uma delas
 # entra; quem não tem nenhuma, não.
 TELA_DA_ROTA = {
+    # 31/12/2026: as consultas do operador de IA do financeiro.
+    "analisesps.tela_consultas": ("consultas",),
     "analisesps.solicitacoes": ("solicitacoes",),
     "analisesps.detalhe": ("solicitacoes",),
     # 03/11/2026: o "Atualizar da planilha" da ficha — relê só a linha da SP.
