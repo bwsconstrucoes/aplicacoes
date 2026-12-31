@@ -12931,6 +12931,14 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 31/12/2026 — Operador de IA do financeiro, etapa 2: selo "analisada dd/mm" na lista
+
+Selo ao lado do número da SP (Solicitações, Lote e painel do Lote), na cor do veredito do
+último bloco [PROF]; o mouse mostra o veredito e os achados. Lido da coluna AL que a lista JÁ
+traz (`CAMPOS_LISTA`), pelo filtro `prof` → `analise_profunda.ultimo_bloco`: nenhuma consulta
+a mais, e a busca livre continua sem a AL (teste garante). Escondido no modo Portal (os
+achados trazem perguntas ao dono). NO RAMO — publicar só com o "pode" do dono.
+
 #### 31/12/2026 — Operador de IA do financeiro, etapa 1: o bloco "[PROF …]" na ficha
 
 Pedido do dono (briefing do operador financeiro, 31/12/2026), feito em etapas, mostrando

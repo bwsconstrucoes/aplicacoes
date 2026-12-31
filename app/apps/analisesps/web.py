@@ -377,6 +377,15 @@ def _filtro_moeda(valor):
     return moeda(valor)
 
 
+@bp.app_template_filter("prof")
+def _filtro_prof(linha):
+    """O último bloco "[PROF …]" da análise profunda (31/12/2026), ou None — para o
+    selo "analisada em dd/mm" da lista. Lido da coluna AL que a lista JÁ traz:
+    nenhuma consulta a mais, e a busca livre não muda (a AL saiu dela em 15/12)."""
+    from .analise_profunda import ultimo_bloco
+    return ultimo_bloco((linha or {}).get("analise_ia"))
+
+
 @bp.app_template_filter("atualizar_pix")
 def _filtro_atualizar_pix(linha) -> bool:
     """A etiqueta "Atualizar Pix" da lista (09/10/2026) — ver

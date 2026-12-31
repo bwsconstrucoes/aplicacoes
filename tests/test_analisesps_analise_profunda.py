@@ -88,3 +88,28 @@ def test_a_FICHA_mostra_o_bloco_com_e_sem_risco_e_o_link_so_vem_do_risco(banco_a
     assert "Análise profunda" in modal
     # Sem bloco: nada muda.
     assert "Análise profunda" not in sem_bloco
+
+
+@pytest.mark.banco
+def test_a_LISTA_poe_o_selo_analisada_sem_consulta_a_mais(banco_acesso, app):  # noqa: F811
+    """31/12/2026, etapa 2: o selo "analisada dd/mm" na lista, lido da AL que a
+    lista já traz — e a busca livre continua sem olhar a AL."""
+    from app.apps.analisesps import consultas
+    from tests.test_analisesps_banco import semear, sp
+    semear([
+        sp("1400000011", credor="CREDOR SELO", status_pgt="Pagar",
+           analise_ia="Sem risco aparente | " + BLOCO),
+        sp("1400000012", credor="CREDOR SELO", status_pgt="Pagar",
+           analise_ia="Sem risco aparente"),
+    ])
+    with app.test_client() as cliente:
+        cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_OPERADOR})
+        html = cliente.get("/analisesps/solicitacoes?f=1&busca=credor selo",
+                           follow_redirects=True).get_data(as_text=True)
+        lote = cliente.get("/analisesps/lote").status_code
+    assert "analisada 31/12" in html and "selo prof-atencao" in html
+    assert html.count("analisada 31/12") == 1, "só a SP que tem o bloco"
+    assert lote == 200
+    # A busca livre não passou a olhar a AL: achar pelo texto do bloco não acha.
+    assert consultas.listar({"busca": "reajuste"}) == []
+    assert "analise_ia" not in consultas.CAMPOS_BUSCA
