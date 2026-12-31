@@ -3127,3 +3127,14 @@ table.conciliacao thead th { position: static; background: #F7F9FC;
 table.conciliacao thead tr.filtros-coluna th { background: var(--papel); border-top: 0; }
 table.conciliacao thead { background: #F7F9FC; box-shadow: 0 1px 0 var(--borda); }
 table.conciliacao thead tr:first-child th { padding-top: 6px; padding-bottom: 6px; }
+
+/* A ANÁLISE PROFUNDA (31/12/2026): a caixa e o selo do bloco "[PROF …]",
+   pela cor do veredito. */
+.aviso.prof-ok       { background: #EEF7F0; border-color: #BFE0C8; color: var(--tinta); }
+.aviso.prof-atencao  { background: #FFF6E5; border-color: #F2D29B; color: var(--tinta); }
+.aviso.prof-suspeita { background: #FDECEA; border-color: #F1B8B2; color: var(--tinta); }
+.aviso.prof-sem      { background: #F2F4F8; border-color: var(--borda); color: var(--tinta); }
+.selo.prof-ok        { background: #E4F2E8; color: var(--verde); }
+.selo.prof-atencao   { background: #FDF0D5; color: var(--ambar); }
+.selo.prof-suspeita  { background: #FBE7E5; color: var(--vermelho); }
+.selo.prof-sem       { background: #EDEFF3; color: var(--cinza); }

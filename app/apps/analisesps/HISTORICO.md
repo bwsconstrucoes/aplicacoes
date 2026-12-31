@@ -12931,6 +12931,26 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 31/12/2026 — Operador de IA do financeiro, etapa 1: o bloco "[PROF …]" na ficha
+
+Pedido do dono (briefing do operador financeiro, 31/12/2026), feito em etapas, mostrando
+cada uma antes da próxima. O operador de IA grava a análise profunda de cada SP no FIM da
+coluna AL ("Análise IA"), depois do texto da IA de duplicidade, separado por " | ":
+`[PROF dd/mm vN #hash VEREDITO] achados; pergunta ao dono: …; decisão: …; revisar em dd/mm`.
+
+- `analise_profunda.py` (novo) só LÊ: separa o texto antigo dos blocos; o último vale.
+  Lê bloco escrito torto com o que der (sem data, sem veredito).
+- A ficha mostra o bloco SEMPRE que existe (com ou sem "COM RISCO"), numa caixa colorida
+  pelo veredito (OK verde, ATENÇÃO âmbar, SUSPEITA vermelho).
+- O aviso "Risco de duplicidade" passou a mostrar só o texto de antes, e os números que viram
+  "lançamento apontado" saem SÓ dele — número longo nos achados do bloco não vira link falso.
+- NÃO mudou: `SQL_RISCO` (o filtro continua olhando a coluna inteira por "COM RISCO") nem o
+  `tem_risco` da ficha. O bloco não pode conter "COM RISCO" (regra do operador).
+- Próximas etapas, cada uma mostrada antes: 2) selo "analisada em dd/mm" na lista; 3) "Remover
+  risco" preservando o bloco; 4) pessoas × dias por obra (ponto); 5) telas de consulta para o
+  agente; 6) página do operador (perguntar ao dono: ERP ou Análise de SPs).
+Publicado em 31/12/2026, sem migração.
+
 #### 30/12/2026 — Folha: a divisão entre obras volta para a janela de editar
 
 O dono: *"eu tenho um determinado rateio. Aí, se eu quiser editar, eu tenho que recriar ele

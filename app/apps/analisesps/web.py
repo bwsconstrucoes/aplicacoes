@@ -1062,7 +1062,12 @@ def detalhe(sp_id):
     # As SPs que a análise apontou como possível duplicidade. Ficam como link
     # para o card de cada uma — é o que o Streamlit fazia, e é o que resolve a
     # dúvida sem ter de procurar o número na mão.
-    analise = str(registro.get("analise_ia") or "")
+    # ⚠️ SÓ DO TEXTO DE DUPLICIDADE (31/12/2026): o bloco "[PROF …]" da análise
+    # profunda mora no fim da mesma coluna, e um número longo nos achados dele
+    # viraria um "lançamento apontado" falso. Ver `analise_profunda`.
+    from . import analise_profunda
+    analise_inteira = str(registro.get("analise_ia") or "")
+    analise, blocos_prof = analise_profunda.separar(analise_inteira)
     apontadas = [i for i in dict.fromkeys(re.findall(r"\d{9,}", analise))
                  if i != str(sp_id)][:8]
 
@@ -1074,6 +1079,8 @@ def detalhe(sp_id):
     contexto = dict(
         sp=registro, origem=_origem_pedida(),
         pendencias=faltando, risco_ids=apontadas, codigo=codigo,
+        analise_risco=analise, prof=(blocos_prof[-1] if blocos_prof else None),
+        prof_anteriores=max(0, len(blocos_prof) - 1),
         hook_omie=os.getenv("ANALISESPS_HOOK_OMIE", "").strip(),
         pode_operar=auth.pode_operar())
 

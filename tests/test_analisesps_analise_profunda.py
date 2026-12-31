@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""
+A ANÁLISE PROFUNDA — o bloco "[PROF …]" no fim da coluna AL (31/12/2026).
+
+O operador de IA do financeiro grava o bloco no fim da AL, depois do texto da
+IA de duplicidade, separado por " | ". A ficha mostra o bloco SEMPRE (com ou
+sem "COM RISCO"), e o texto de risco continua sendo só o de antes.
+"""
+import pytest
+
+from app.apps.analisesps import analise_profunda as ap
+from tests.test_analisesps_usuarios_banco import (  # noqa: F401 — fixtures
+    SENHA_MESTRE_OPERADOR, app, banco_acesso)
+
+RISCO = "Pagamento COM RISCO de duplicidade com a SP 1490000001"
+BLOCO = ("[PROF 31/12 v1 #a1b2c3 ATENÇÃO] valor 30% acima da média do credor; "
+         "pergunta ao dono: houve reajuste?; decisão: —; revisar em 15/01")
+
+
+def test_separa_o_texto_de_antes_do_bloco():
+    antes, blocos = ap.separar(RISCO + " | " + BLOCO)
+    assert antes == RISCO
+    [b] = blocos
+    assert (b["data"], b["versao"], b["hash"], b["veredito"], b["classe"]) == (
+        "31/12", "1", "a1b2c3", "ATENÇÃO", "atencao")
+    assert b["achados"].startswith("valor 30% acima") and b["revisar"] == "15/01"
+
+
+def test_sem_bloco_o_texto_volta_igual_e_bloco_sozinho_tambem_le():
+    assert ap.separar(RISCO) == (RISCO, [])
+    assert ap.separar("") == ("", []) and ap.separar(None) == ("", [])
+    antes, [b] = ap.separar(BLOCO)
+    assert antes == "" and b["veredito"] == "ATENÇÃO"
+
+
+def test_dois_blocos_o_ultimo_e_o_que_vale():
+    velho = "[PROF 10/12 v1 #000000 OK] tudo certo"
+    antes, blocos = ap.separar(RISCO + " | " + velho + " | " + BLOCO)
+    assert antes == RISCO and [b["data"] for b in blocos] == ["10/12", "31/12"]
+    assert ap.ultimo_bloco(RISCO + " | " + velho + " | " + BLOCO)["hash"] == "a1b2c3"
+
+
+def test_bloco_escrito_torto_aparece_mesmo_assim():
+    antes, [b] = ap.separar("texto | [PROF suspeita] sem data nem versão")
+    assert antes == "texto" and b["veredito"] == "SUSPEITA" and b["classe"] == "suspeita"
+    _, [b] = ap.separar("[PROF 31/12 v2 #abcdef] sem veredito")
+    assert b["veredito"] == "" and b["classe"] == "sem"
+
+
+def test_o_bloco_nao_conta_como_risco():
+    """O filtro de risco (SQL_RISCO) não foi tocado e procura "COM RISCO" na
+    coluna inteira; o bloco nunca tem essa expressão — então uma SP só com o
+    bloco continua fora do filtro."""
+    from app.apps.analisesps import consultas
+    assert "COM RISCO" in consultas.SQL_RISCO.upper()
+    assert "COM RISCO" not in BLOCO.upper()
+
+
+# ---------------------------------------------------------------------------
+# A ficha, com banco de verdade
+# ---------------------------------------------------------------------------
+@pytest.mark.banco
+def test_a_FICHA_mostra_o_bloco_com_e_sem_risco_e_o_link_so_vem_do_risco(banco_acesso, app):  # noqa: F811
+    from tests.test_analisesps_banco import semear, sp
+    achado_com_numero = BLOCO.replace("houve reajuste?", "igual à SP 1499999999?")
+    semear([
+        sp("1400000001", analise_ia=RISCO + " | " + achado_com_numero),
+        sp("1400000002", analise_ia="Sem risco aparente | " + BLOCO.replace("ATENÇÃO", "OK")),
+        sp("1400000003", analise_ia="Sem risco aparente"),
+    ])
+    with app.test_client() as cliente:
+        cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_OPERADOR})
+        com_risco = cliente.get("/analisesps/sp/1400000001").get_data(as_text=True)
+        sem_risco = cliente.get("/analisesps/sp/1400000002").get_data(as_text=True)
+        sem_bloco = cliente.get("/analisesps/sp/1400000003").get_data(as_text=True)
+        modal = cliente.get("/analisesps/sp/1400000002?modal=1").get_data(as_text=True)
+    # Com risco: as duas caixas; o aviso vermelho traz só o texto de antes.
+    assert "Análise profunda de 31/12" in com_risco and "Risco de duplicidade" in com_risco
+    aviso = com_risco[com_risco.index("Risco de duplicidade"):]
+    aviso = aviso[:aviso.index("</div>")]
+    assert "[PROF" not in aviso and "1490000001" in aviso
+    # O número dentro dos achados NÃO vira "lançamento apontado".
+    assert "open-cards/1490000001" in com_risco
+    assert "open-cards/1499999999" not in com_risco
+    # Sem risco: o bloco aparece; o aviso vermelho não.
+    assert "Análise profunda de 31/12" in sem_risco and 'prof-ok' in sem_risco
+    assert "Risco de duplicidade" not in sem_risco
+    assert "Análise profunda" in modal
+    # Sem bloco: nada muda.
+    assert "Análise profunda" not in sem_bloco
