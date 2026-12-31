@@ -4450,3 +4450,18 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
   sistema não sabe dizer qual dos três).
 - **Ainda não responde:** se o valor em reais do desconto está certo (confere quantidade, não dinheiro); atestados e
   licenças (não viram evento conferível); o DSR descontado.
+
+
+## Ponto: o afastamento e as férias do cadastro no espelho (31/12/2026)
+
+- "Por que fulano ficou com falta nos dias em que estava afastado?" — até 31/12/2026 o ponto não lia o afastamento
+  aberto em Pessoas: com a volta registrada, os dias viravam falta. Agora o dia SEM batida dentro do afastamento
+  aparece como "Afastamento (INSS) — do cadastro". ⚠️ "afastado" = do início até a VÉSPERA da data da volta.
+- "Fulano estava de férias nesses dias?" — as férias da programação do ERP (só as CONFIRMADAS pela contabilidade) e
+  as da folha do Análise de SPs aparecem no espelho como "Férias — da programação" / "Férias — da folha".
+- "Ele bateu ponto durante o afastamento?" — o dia com batida NÃO é justificado pelo cadastro: aparece com as horas
+  trabalhadas. ⚠️ responde diferente de "estava afastado?" — o cadastro diz que sim, o ponto diz que trabalhou.
+- **Ainda não responde:** o afastamento antigo (de antes de 18/11/2026) cuja data de início ficou estimada pela
+  ADMISSÃO não justifica nada até o DP corrigir a data na volta — a pergunta sobre ele cai em "não sei, falta a
+  data de início". O relatório "Faltas justificadas" lista só o que foi lançado NO PONTO; o que vem do cadastro
+  aparece no espelho e no fechamento, não nesse relatório.

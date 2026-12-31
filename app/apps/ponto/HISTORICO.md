@@ -4,6 +4,40 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 31/12/2026 (2) — O afastamento e as férias do cadastro chegam ao espelho — SEM MIGRAÇÃO
+
+**O que o dono viu:** um funcionário afastado pelo INSS voltou, e no fechamento seguinte os dias em que ele ainda
+estava afastado saíram como FALTA. A suspeita dele: *"a informação do afastamento reside lá nos cadastros, mas não
+está conversando com o ponto. Mesma coisa para as férias."*
+
+**Era exatamente isso.** O espelho (e, com ele, o Quadro, os relatórios e o fechamento) só conhecia as ocorrências
+lançadas NO PONTO. O afastamento aberto em Pessoas (`public.colaborador_afastamentos`) e as férias da programação
+(`public.ferias_programadas`) nunca chegavam. Enquanto a etapa era "Afastado", a pessoa saía das listas e o
+fechamento a mandava para a Conferência ("afastada no cadastro"); registrada a volta, ela voltava às listas e os
+dias do afastamento, sem nada no ponto, viravam falta. Não sumiu nada — nunca tinha chegado.
+
+**O conserto:** `core/ausencias_do_cadastro.py`, lido pelo espelho nos dois caminhos (um e o lote):
+- o afastamento do cadastro, do início até a VÉSPERA da volta (em curso: até o fim do período);
+- as férias da programação do ERP só quando CONFIRMADAS (a pedida não vale);
+- as férias da folha do Análise de SPs (`analisesps.ferias`), pelo CPF.
+Entram como ocorrência aprovada sem número (o dia mostra "Afastamento (INSS) — do cadastro", "Férias — da
+programação", "Férias — da folha" e não abre pedido). **Duas travas:** só valem no dia SEM batida (quem bateu
+trabalhou — e isso protege de data de início errada), e o afastamento antigo NAO_INFORMADO cuja data é a admissão
+(a estimativa da migração 111 do ERP) não conta. A ocorrência do ponto, quando existe, vem antes da do cadastro.
+Só lê o ERP e o Análise de SPs; nada é escrito lá.
+
+**O que fica igual, dito:** o relatório "Faltas justificadas" lista só o que foi lançado no ponto; o aviso de batida
+em atestado (`batida_em_abono.py`) também só olha o ponto. **O fechamento já gerado não se refaz sozinho:** depois
+de publicar, gerar de novo o do período e conferir antes de mandar.
+
+**Não conferido:** o caso real da pessoa — esta sessão não alcança o banco de produção. Se o afastamento dela foi
+aberto antes de 18/11/2026 com a data estimada pela admissão, ele continua sem justificar até o DP corrigir a data.
+
+Testes: `tests/test_ponto_ausencias_do_cadastro_banco.py` (6) — afastamento encerrado (um e lote), dia com batida
+julgado pelas batidas, afastamento antigo com a data da admissão, férias confirmadas × pedidas, a do ponto antes da
+do cadastro, férias da folha pelo CPF.
+
+
 ## 31/12/2026 — (chat do DP, a pedido do dono) A CONFERÊNCIA DA FOLHA DA CONTABILIDADE — A TELA FICOU NA ANÁLISE DE SPs (migração 062 de lá)
 
 **O pedido:** *"um comparador que confirme que todas as faltas, todas as horas foram aplicadas e que os funcionários
