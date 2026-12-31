@@ -633,8 +633,10 @@ def faltas_no_ponto(colaborador_id: int, ultimo: date,
             if fim < inicio:
                 return {**base, "integrais": 0, "dias": [], "parciais": []}
             esp = espelho.montar(conn, int(colaborador_id), inicio, fim)
-            integrais, parciais = [], []
+            integrais, parciais, reducao = [], [], []
             for d in esp.get("dias") or []:
+                if any(x.get("subtipo") == "AVISO_PREVIO" for x in (d.get("declaracoes") or [])):
+                    reducao.append(d["data"])
                 f = fechamento.falta_do_dia(d)
                 if not f:
                     continue
@@ -642,9 +644,16 @@ def faltas_no_ponto(colaborador_id: int, ultimo: date,
                     integrais.append(d["data"])
                 else:
                     parciais.append({"data": d["data"], "minutos": f["minutos"],
-                                     "rotulo": f["rotulo"]})
+                                     "rotulo": f["rotulo"],
+                                     # 31/12/2026: meia falta = meio período inteiro sem trabalhar
+                                     "meia": fechamento.e_meia_falta({"tipo": f["rotulo"],
+                                                                      "minutos": f["minutos"]})})
+            # o DSR: a estimativa de um descanso perdido por semana com falta (inteira ou meia)
+            semanas = {date.fromisoformat(str(x)[:10]).isocalendar()[:2]
+                       for x in integrais + [p["data"] for p in parciais if p["meia"]]}
             return {**base, "integrais": len(integrais), "dias": integrais,
-                    "parciais": parciais}
+                    "parciais": parciais, "meias": [p["data"] for p in parciais if p["meia"]],
+                    "dsr_estimado": len(semanas), "reducao_do_aviso": reducao}
     except Exception as e:  # noqa: BLE001
         import logging
         logging.getLogger(__name__).exception("ERP/DP: faltas do ponto para o desligamento")
@@ -748,6 +757,14 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
                 if forma == "ABANDONO"
                 else "sem aviso a projetar, a saída é o último dia")
 
+        # ⚑ 31/12/2026 — EM REGRA, 7 DIAS (o dono). No aviso trabalhado sem a opção marcada, a sugestão já vem com
+        # os 7 dias; o DP troca para 2 horas se o aviso assinado disser isso.
+        if forma == "AVISO_TRABALHADO" and \
+                str(dados.get("reducao_jornada") or "").upper() not in ("DUAS_HORAS", "SETE_DIAS"):
+            saida["valores"]["reducao_jornada"] = "SETE_DIAS"
+            saida["explicacoes"]["reducao_jornada"] = (
+                "em regra, 7 dias corridos de folga no fim do aviso (CLT art. 488). Se o aviso assinado marcar "
+                "2 horas por dia, troque aqui — o ponto segue o que estiver gravado")
         if forma == "PEDIDO_COLABORADOR":
             saida["explicacoes"]["reducao_jornada"] = (
                 "a redução de jornada (2 horas por dia ou 7 dias) é direito de "
@@ -773,6 +790,14 @@ def sugestoes_do_desligamento(s: Session, sol: dict[str, Any],
                           "dia inteiro sem justificativa"]
                 if f["dias"]:
                     partes.append("(" + ", ".join(_br(_data(x))[:5] for x in f["dias"]) + ")")
+                if f.get("meias"):
+                    partes.append(f"; meia falta em {len(f['meias'])} dia(s) ("
+                                  + ", ".join(_br(_data(x))[:5] for x in f["meias"]) + ")")
+                if f.get("dsr_estimado"):
+                    partes.append(f"; DSR estimado: {f['dsr_estimado']} (1 por semana com falta)")
+                if f.get("reducao_do_aviso"):
+                    partes.append(f"; NÃO contam os {len(f['reducao_do_aviso'])} dia(s) da redução do aviso ("
+                                  + ", ".join(_br(_data(x))[:5] for x in f["reducao_do_aviso"]) + ")")
                 if f["parciais"]:
                     minutos = sum(x["minutos"] for x in f["parciais"])
                     partes.append(f"; mais {len(f['parciais'])} dia(s) com horas a "

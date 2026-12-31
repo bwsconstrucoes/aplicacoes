@@ -27,6 +27,13 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 
 
 
+## 31/12/2026 — A redução do aviso (7 dias) ia como falta para a rescisão — corrigido no ponto
+
+Ver `app/apps/ponto/HISTORICO.md`, 31/12/2026. Do lado do DP: a sugestão do atendimento do desligamento (aviso
+trabalhado) já vem com **7 dias** marcado — o dono: *"em regra, são 7 dias"* —, o texto das faltas da rescisão
+mostra meia falta, DSR estimado e os dias da redução que não contaram, e o balcão de consulta tem `avisos_no_ponto`
+para o operador de IA reconferir as rescisões já enviadas.
+
 ## 31/12/2026 — A CAIXA DE E-MAIL ESCONDIA A RESPOSTA QUE ALGUÉM ABRISSE ANTES — corrigido
 
 **Achado** ao escrever o manual do operador de IA: a leitura da caixa pedia ao servidor **só as não lidas**. Se

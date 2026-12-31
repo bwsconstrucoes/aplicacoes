@@ -815,6 +815,14 @@ def faltas_sugeridas(s: Session, sol: dict[str, Any],
              f"{f['integrais']} falta(s) de dia inteiro sem justificativa")
     if f["dias"]:
         texto += " (" + ", ".join(br(x)[:5] for x in f["dias"]) + ")"
+    if f.get("meias"):
+        texto += (f"; meia falta em {len(f['meias'])} dia(s) ("
+                  + ", ".join(br(x)[:5] for x in f["meias"]) + ")")
+    if f.get("dsr_estimado"):
+        texto += f"; DSR estimado: {f['dsr_estimado']} (1 por semana com falta)"
+    if f.get("reducao_do_aviso"):
+        texto += (f"; os {len(f['reducao_do_aviso'])} dia(s) da redução do aviso ("
+                  + ", ".join(br(x)[:5] for x in f["reducao_do_aviso"]) + ") não são falta")
     if f["parciais"]:
         texto += (f"; mais {len(f['parciais'])} dia(s) com horas a menos, que "
                   "não entram neste número")

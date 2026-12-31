@@ -452,3 +452,54 @@ def situacao_do_pessoal(s: Session, *, obra: str = "", pagina: int = 1,
             "ultima_pagina": max(1, -(-total // por_pagina)),
             "aviso": ("Não consegui consultar as batidas (o módulo do ponto não respondeu): o último ponto saiu "
                       "vazio para todos, o que NÃO quer dizer que ninguém bateu.") if sem_ponto else None}
+
+
+# ===========================================================================
+# OS AVISOS TRABALHADOS × O PONTO — para reconferir rescisões (31/12/2026)
+# ===========================================================================
+def avisos_no_ponto(s: Session, *, dias: int = 120) -> dict[str, Any]:
+    """Cada desligamento com aviso TRABALHADO (não cancelado) cujo último dia caiu nos últimos `dias` ou ainda vai
+    chegar: a opção da redução (gravada ou presumida — em regra, 7 dias), a janela, e as faltas que o ponto conta
+    HOJE (inteiras, meias, DSR estimado, os dias da redução) ao lado das faltas que foram ao pedido.
+
+    ⚑ Nasceu de um achado do operador de IA do DP: os 7 dias da redução estavam indo como falta para a rescisão.
+    Com o ponto corrigido, esta lista diz em quem o número enviado e o de agora divergem — a lista para pedir à
+    contabilidade que refaça o termo. SÓ LEITURA.
+    """
+    from app.apps.erp.core import dp_analise
+    from app.apps.ponto.core import aviso_previo
+    dias = max(1, min(int(dias or 120), 400))
+    linhas = s.execute(text("""
+        SELECT s.id, s.numero, s.situacao, s.colaborador_id, c.nome, c.cpf,
+               s.dados->>'reducao_jornada' AS reducao, s.dados->>'aviso_previo' AS aviso,
+               COALESCE(NULLIF(s.dados->>'ultimo_dia', ''), CAST(c.ultimo_dia AS text)) AS ultimo,
+               s.dados->>'data_saida' AS data_saida, s.dados->>'faltas_a_descontar' AS faltas_enviadas
+          FROM dp_solicitacoes s JOIN colaboradores c ON c.id = s.colaborador_id
+         WHERE s.tipo = 'DESLIGAMENTO' AND s.situacao NOT IN ('CANCELADA', 'RECUSADA')
+           AND s.dados->>'forma_desligamento' = 'AVISO_TRABALHADO'
+         ORDER BY s.id DESC""")).mappings().all()
+    hoje = date.today()
+    saida = []
+    for l in linhas:
+        info = aviso_previo.periodo(l["reducao"], l["aviso"], l["ultimo"])
+        if not info or not info.get("ultimo") or info["ultimo"] < hoje - timedelta(days=dias):
+            continue
+        f = dp_analise.faltas_no_ponto(int(l["colaborador_id"]), info["ultimo"], hoje)
+        enviadas = str(l["faltas_enviadas"] or "").strip()
+        item = {"sdp": l["numero"], "situacao_do_pedido": l["situacao"], "nome": l["nome"], "cpf": l["cpf"],
+                "opcao": info["tipo"], "opcao_presumida": info["presumida"],
+                "aviso": info["aviso"], "ultimo_dia": info["ultimo"], "data_saida": l["data_saida"],
+                "janela_dos_7_dias": ([info["janela"][0], info["janela"][1]] if info["tipo"] == "SETE_DIAS" else None),
+                "faltas_enviadas": enviadas or None}
+        if f.get("disponivel"):
+            item.update({"periodo_contado": [f["inicio"], f["fim"]], "faltas_pelo_ponto": f["integrais"],
+                         "dias_de_falta": f["dias"], "meias_faltas": f.get("meias", []),
+                         "dsr_estimado": f.get("dsr_estimado", 0),
+                         "dias_da_reducao_abonados": f.get("reducao_do_aviso", []),
+                         "ultimo_dia_ainda_nao_chegou": f.get("parcial_ate_hoje", False)})
+            item["diverge_do_enviado"] = bool(enviadas) and enviadas != str(f["integrais"])
+        else:
+            item["aviso_do_ponto"] = f.get("motivo")
+        saida.append(item)
+    return {"avisos": _linhas(saida), "quantos": len(saida),
+            "divergem": sum(1 for x in saida if x.get("diverge_do_enviado"))}

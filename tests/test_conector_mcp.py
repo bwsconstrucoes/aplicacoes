@@ -146,7 +146,8 @@ def test_as_tres_ferramentas_estao_na_vitrine(app_conector):
     tools = _chamar(app_conector, "tools/list").get_json()["result"]["tools"]
     nomes = {t["name"] for t in tools}
     assert nomes == {"consultar_obra", "consultar_colaborador",
-                     "pessoas_da_obra", "situacao_do_pessoal"}
+                     "pessoas_da_obra", "situacao_do_pessoal",
+                     "avisos_no_ponto"}
     for t in tools:
         assert len(t["description"]) > 80, (
             f"{t['name']}: descrição curta faz o Claude escolher errado")

@@ -4477,3 +4477,11 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
   ADMISSÃO não justifica nada até o DP corrigir a data na volta — a pergunta sobre ele cai em "não sei, falta a
   data de início". O relatório "Faltas justificadas" lista só o que foi lançado NO PONTO; o que vem do cadastro
   aparece no espelho e no fechamento, não nesse relatório.
+
+## A redução do aviso prévio no ponto (31/12/2026)
+
+- "Quais rescisões foram com faltas a mais por causa dos 7 dias do aviso?" — `avisos_no_ponto` no balcão
+  (`diverge_do_enviado`). ⚠️ Só compara com o número que foi gravado no pedido.
+- "Esta pessoa teve 7 dias ou 2 horas?" — a opção do pedido; sem opção marcada, **7 dias presumidos** (alerta no
+  espelho). A resposta certa está no aviso assinado.
+- "Quais dias da redução não contaram como falta?" — a mesma consulta, e o espelho (declaração "Redução do aviso").

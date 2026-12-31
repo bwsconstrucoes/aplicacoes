@@ -127,7 +127,10 @@ Módulo **Ponto** no menu (`ponto/gestao.py`). As abas, na ordem do menu:
   dias**), `consultar_obra` (código, CNO, CNPJ, status…) e `pessoas_da_obra`
   (quem está lotado e quem bateu ponto na obra, com dias) e
   **`situacao_do_pessoal`** (TODOS os ativos, um por linha: etapa e desde quando, obra do cadastro, último dia de
-  ponto, em que obra e há quantos dias — paginado: percorra até `ultima_pagina`). É o jeito mais
+  ponto, em que obra e há quantos dias — paginado: percorra até `ultima_pagina`) e **`avisos_no_ponto`** (todo
+  aviso trabalhado recente: a opção da redução, a janela dos 7 dias, as faltas que o ponto conta hoje e as que
+  foram no pedido, com `diverge_do_enviado` — desde 31/12/2026 os 7 dias da redução não são mais falta; antes eram,
+  e rescisões foram com faltas a mais). É o jeito mais
   rápido de varrer muita gente. Quando a resposta trouxer `aviso_do_ponto`,
   não suponha a obra; quando trouxer `aviso_de_corte`, a lista está
   **incompleta** — não trate a contagem como total.

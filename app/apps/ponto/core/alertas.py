@@ -36,6 +36,9 @@ logger = logging.getLogger("ponto.alertas")
 GRAVIDADE = {
     "FALTA": "ATENCAO", "FALTA_PARCIAL": "ATENCAO", "BATIDA_FALTANDO": "ATENCAO",
     "COMPENSACAO_NAO_CUMPRIDA": "ATENCAO", "COMPENSACAO_INCOMPLETA": "ATENCAO", "TRABALHOU_NA_FOLGA": "ATENCAO", "ATRASO": "INFO",
+    # a redução do aviso prévio (31/12/2026, aviso_previo.py)
+    "AVISO_SEM_OPCAO": "ATENCAO", "AVISO_TRABALHOU_NA_REDUCAO": "ATENCAO", "AVISO_FOLGA_NA_REDUCAO": "ATENCAO",
+    "AVISO_SEM_A_REDUCAO": "INFO",
     "SAIDA_ANTECIPADA": "INFO", "EXTRA_ACIMA_DE_2H": "ATENCAO", "INTERVALO_CURTO": "ATENCAO",
     "INTERJORNADA_CURTA": "ATENCAO", "TRABALHO_EM_DESCANSO": "INFO", "FORA_DO_CICLO": "ATENCAO", "BATIDA_NO_MEIO_DO_TURNO": "ATENCAO", "TRABALHO_EM_FERIADO": "INFO",
     "BATIDA_EM_DIA_ABONADO": "ATENCAO", "SEM_ESCALA": "INFO", "BATIDA_REPETIDA": "INFO", "BATIDA_A_MAIS": "INFO",
@@ -55,6 +58,10 @@ ROTULO = {
     "COMPENSACAO_NAO_CUMPRIDA": "Compensação não cumprida — virou falta",
     "COMPENSACAO_INCOMPLETA": "Compensação incompleta — faltou parte das horas da folga",
     "TRABALHOU_NA_FOLGA": "Trabalhou no dia da folga compensatória",
+    "AVISO_SEM_OPCAO": "Redução do aviso sem opção marcada — considerado 7 dias; confira no aviso assinado",
+    "AVISO_TRABALHOU_NA_REDUCAO": "Bateu ponto num dos 7 dias da redução do aviso",
+    "AVISO_FOLGA_NA_REDUCAO": "Folga compensatória dentro dos 7 dias da redução do aviso — o DP decide as horas",
+    "AVISO_SEM_A_REDUCAO": "Jornada cheia no aviso com redução de 2 h — a redução não foi dada",
     "ATRASO": "Atraso", "SAIDA_ANTECIPADA": "Saída antecipada",
     "EXTRA_ACIMA_DE_2H": "Extra acima de 2 h", "INTERVALO_CURTO": "Intervalo curto",
     "INTERJORNADA_CURTA": "Menos de 11 h de descanso", "TRABALHO_EM_DESCANSO": "Trabalho em dia de descanso",
@@ -88,7 +95,8 @@ ROTULO = {
 # Os que nascem do cálculo de UM dia — podem ser resolvidos sozinhos.
 DO_DIA = {"FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COMPENSACAO_NAO_CUMPRIDA", "COMPENSACAO_INCOMPLETA", "TRABALHOU_NA_FOLGA", "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H",
           "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO", "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO",
-          "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA", "BATIDA_A_MAIS"}
+          "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA", "BATIDA_A_MAIS",
+          "AVISO_SEM_OPCAO", "AVISO_TRABALHOU_NA_REDUCAO", "AVISO_FOLGA_NA_REDUCAO", "AVISO_SEM_A_REDUCAO"}
 
 JANELA_DIAS = 7            # alertas de dia: só a última semana (sem enxurrada de histórico)
 JANELA_PADRAO = 28         # padrões: as últimas 4 semanas

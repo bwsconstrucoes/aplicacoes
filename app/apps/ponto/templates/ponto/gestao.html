@@ -1695,6 +1695,10 @@ const ROTULO_ALERTA_DIA = {
   COMPENSACAO_NAO_CUMPRIDA: "compensação não cumprida — virou falta",
   COMPENSACAO_INCOMPLETA: "compensação incompleta — faltou parte das horas",
   TRABALHOU_NA_FOLGA: "trabalhou no dia da folga compensatória (as horas contam)",
+  AVISO_SEM_OPCAO: "redução do aviso sem opção marcada — considerado 7 dias; confira no aviso assinado",
+  AVISO_TRABALHOU_NA_REDUCAO: "bateu ponto num dos 7 dias da redução do aviso",
+  AVISO_FOLGA_NA_REDUCAO: "folga compensatória dentro dos 7 dias da redução do aviso",
+  AVISO_SEM_A_REDUCAO: "jornada cheia no aviso com redução de 2 h",
   SAIDA_ANTECIPADA: "saída antecipada", EXTRA_ACIMA_DE_2H: "extra acima de 2 h",
   INTERVALO_CURTO: "intervalo curto", INTERJORNADA_CURTA: "menos de 11 h de descanso",
   TRABALHO_EM_DESCANSO: "trabalho em dia de descanso", TRABALHO_EM_FERIADO: "trabalho em feriado",
@@ -7837,7 +7841,7 @@ marcarAtalhoDoPeriodo();
 // "⭐ usar como foto de cadastro" direto no alerta do rosto: a foto da batida vira a de cadastro, e o alerta, resolvido
 let FOTO_CAD_ALERTA = Date.now();
 // os alertas de UM dia da pessoa: o atalho "abrir o dia" leva à janela dela naquele dia
-const ALERTA_DE_DIA = new Set(["FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COMPENSACAO_NAO_CUMPRIDA", "COMPENSACAO_INCOMPLETA", "TRABALHOU_NA_FOLGA",
+const ALERTA_DE_DIA = new Set(["AVISO_SEM_OPCAO", "AVISO_TRABALHOU_NA_REDUCAO", "AVISO_FOLGA_NA_REDUCAO", "AVISO_SEM_A_REDUCAO", "FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COMPENSACAO_NAO_CUMPRIDA", "COMPENSACAO_INCOMPLETA", "TRABALHOU_NA_FOLGA",
   "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H", "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO",
   "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO", "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA",
   "SEM_FOTO", "FOTO_ESCURA", "FOTO_REPETIDA", "CAMERA_TRAVADA", "ROSTO_NAO_CONFERE", "QR_ANTIGO_USADO",

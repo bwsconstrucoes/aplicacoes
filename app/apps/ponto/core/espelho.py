@@ -455,9 +455,16 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
                                 intervalo_pre_assinalado=so_duas)
         fora_do_calculo = _batidas_fora_do_calculo(dia, do_dia, r.desconsideradas)
         # A REDUÇÃO DO AVISO PRÉVIO (30/11/2026, aviso_previo.py): as 2 h do dia ou os 7 dias do fim, abonados
-        aviso_min = aviso_previo.abono_do_dia(aviso, dia, r.previsto) if dia >= vale_desde and not r.abonado else 0
+        aviso_min = (aviso_previo.abono_do_dia(aviso, dia, r.previsto, bool(do_dia))
+                     if dia >= vale_desde and not r.abonado else 0)
         aviso_decl = ({"id": None, "rotulo": aviso_previo.ROTULO[aviso["tipo"]], "subtipo": aviso_previo.SUBTIPO,
-                       "minutos": aviso_min} if aviso_min else None)
+                       "minutos": aviso_min, "pedido": aviso.get("numero")} if aviso_min else None)
+        aviso_alerta = (aviso_previo.alerta_do_dia(
+            aviso, dia, previsto=r.previsto, bateu=bool(do_dia), falta=bool(r.falta),
+            abonado_por=(aprovadas[0]["tipo"] if (r.abonado and aprovadas) else None),
+            trabalhado=r.trabalhado or 0) if dia >= vale_desde and aviso else None)
+        if aviso_alerta and aviso_alerta not in r.alertas:
+            r.alertas.append(aviso_alerta)
         abono_parcial += aviso_min
         pre_assinalado = (apuracao.intervalo_pre_assinalado(
             dia, escala, [horario.para_local(b["timestamp_servidor"]) for b in do_dia], bool(nome_feriado))

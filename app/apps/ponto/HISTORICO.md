@@ -4,6 +4,34 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 31/12/2026 — (chat do DP, a pedido do dono) A REDUÇÃO DO AVISO PRÉVIO ia como FALTA para a rescisão — corrigido
+
+**Achado pelo operador de IA do DP:** os 7 dias corridos da redução do aviso trabalhado (CLT art. 488) estavam
+saindo como falta, e o número foi para rescisões — gente descontada sem dever. O ponto já lia a redução desde
+30/11, mas com duas brechas (`core/aviso_previo.py`):
+1. **a janela era contada pela DATA DO AVISO** (os 7 últimos dos 30 dias). Na prática o DP grava como último dia o
+   fim do aviso trabalhado; agora a janela são **os 7 dias corridos que terminam no `ultimo_dia` do pedido** (ou do
+   cadastro), com ele incluído — nunca a data de saída. Se o último dia já foi gravado 7 dias antes do fim do aviso
+   (a sugestão do ERP), a folga fica depois dele e nada muda;
+2. **sem a opção marcada ("a pessoa escolhe" ou em branco) não fazia nada.** O dono: *"em regra, são 7 dias"*.
+   Agora vale 7 dias, presumida, com o alerta AVISO_SEM_OPCAO no dia; e a sugestão do atendimento do
+   desligamento já vem com "7 dias" marcado.
+
+**E mais, pelas regras que o operador escreveu:** dia da janela em que a pessoa BATEU é julgado pelas batidas (as
+horas ficam) com o alerta AVISO_TRABALHOU_NA_REDUCAO; folga compensatória na janela não é consumida
+(AVISO_FOLGA_NA_REDUCAO); nas 2 horas, jornada cheia ganha AVISO_SEM_A_REDUCAO. Atestado, férias e abono continuam
+na frente. **Nada é gravado**: é calculado na hora, por cima das batidas, a partir do pedido — mudou a opção, o
+último dia, a forma, ou cancelou o pedido, o espelho muda junto. ⚠️ Por isso também muda a leitura de **mês já
+fechado** — de propósito, para reconferir as rescisões.
+
+**As faltas da rescisão** (`erp/core/dp_analise.faltas_no_ponto`, a mesma conta do espelho) ganharam a meia falta
+separada, o DSR estimado (1 por semana com falta) e a lista dos dias da redução que não contaram. O balcão de
+consulta ganhou `avisos_no_ponto`: todo aviso trabalhado recente com a janela, as faltas de hoje e as enviadas no
+pedido, marcando quem diverge — a lista para pedir à contabilidade que refaça o termo.
+
+**Ficou de fora, de propósito:** travar o envio das faltas sem a opção (o dono decidiu que, sem ela, vale 7 dias);
+o período das faltas continua o do ciclo do último dia (do dia seguinte ao corte), não dois ciclos.
+
 ## 31/12/2026, 12h55 (Fortaleza) — PUBLICADO: o afastamento e as férias do cadastro no espelho (com o "pode" do dono; `main` em `3bdd3492`) — SEM MIGRAÇÃO
 
 Suíte inteira com banco RC=0, salvo 4 testes da Mensageria que caíram só porque a biblioteca `neonize` faltava nesta
