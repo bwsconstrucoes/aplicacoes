@@ -347,7 +347,7 @@ ajustáveis na tela — para o seu julgamento valem os ritmos que você aprender
 
 **Como a resposta é lida** (`AGENTE_DP.md` §6; `HISTORICO_PESSOAL.md`, 26/11/2026
 (10) a (12)): o agente interno abre a caixa **nos dias úteis às 8h30, 9h30,
-10h30, 11h30, 14h30, 15h30 e 18h30**, pega as **não lidas dos últimos 30 dias**
+10h30, 11h30, 14h30, 15h30 e 18h30**, pega **todas as mensagens dos últimos 30 dias, lidas ou não** (desde 31/12/2026; antes, só as não lidas)
 e casa cada uma com o pedido, nesta ordem: cabeçalho de resposta → `[SDP-…]`
 → `[CT-…]` → CPF (só se houver **um** pedido aberto da pessoa). O que casou vai
 para a pasta **"Agente"** da caixa, lido; os anexos vão para o Arquivo da
@@ -620,20 +620,16 @@ só depois de conferir o documento campo a campo **(incerto — ver Perguntas)**
 correção, responder), aceitar divergência, concluir com motivo, fechar sem
 mandar, e o "Sem dono" que você identificou (com a SDP sugerida).
 
-#### 4.4.1 O cuidado com o webmail — importante
+#### 4.4.1 O webmail
 
-O agente interno **só lê e-mail NÃO LIDO**. Se você abrir no webmail uma
-resposta da contabilidade antes dele, ela fica lida e **ele nunca mais a
-vê** — o pedido fica sem retorno e a contabilidade é cobrada à toa.
-Portanto:
-- **Leia pelo ERP primeiro** (Caixa de entrada e a conversa da SDP guardam o
-  texto desde 26/11/2026).
-- No webmail, abra à vontade a pasta **Agente** (já processada) e
-  **Enviados**. Na **Entrada**, não abra mensagem não lida; se precisar ler
-  uma, **marque como não lida de novo na mesma hora** e anote no caderno.
+Desde 31/12/2026 o agente interno lê **todas** as mensagens dos últimos 30 dias, lidas ou não, e descarta as que
+já processou (ele guarda o registro de cada uma). Abrir uma mensagem no webmail **não esconde mais nada dele**.
+Até essa data, só lia as não lidas — e resposta aberta antes por alguém se perdia em silêncio. Se achar um pedido
+antigo "sem retorno" cuja resposta está na caixa, é provável que seja desse tempo: monte o caso.
+- **Leia pelo ERP primeiro** (Caixa de entrada e a conversa da SDP guardam o texto desde 26/11/2026).
 - Não mova, não apague, não responda, não arquive nada na caixa.
-- Procure ali o que o ERP não vê: avisos de falha de entrega, respostas que
-  chegaram em outra conta, e-mails da contabilidade que nunca casaram.
+- Procure ali o que o ERP não vê: avisos de falha de entrega, respostas que chegaram em outra conta, e-mails da
+  contabilidade que nunca casaram, e respostas com mais de 30 dias que ficaram para trás.
 
 ### 4.5 O ponto: o dia e o mês
 

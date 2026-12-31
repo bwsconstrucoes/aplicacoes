@@ -379,7 +379,7 @@ def _tem_coluna_corpo(s: Session) -> bool:
 
 
 def _so_as_novas(s: Session, caixa, uids: list[bytes]) -> list[bytes]:
-    """Das não lidas, as que o sistema ainda não viu — pelo Message-ID, lido do
+    """Das mensagens do período, as que o sistema ainda não viu — pelo Message-ID, lido do
     cabeçalho SEM abrir a mensagem (PEEK). Uma ida ao servidor para todas."""
     if not uids:
         return []
@@ -538,7 +538,7 @@ def _mover_para_a_pasta_do_agente(s: Session, caixa, uids: list[bytes]) -> str:
 # ---------------------------------------------------------------------------
 def rodada(s: Session, usuario: Optional[Usuario] = None, *,
            gravar: bool = True, teto: Optional[int] = None) -> dict[str, Any]:
-    """Lê as não lidas, casa cada uma e entrega o retorno ao pedido.
+    """Lê as mensagens dos últimos dias (lidas ou não), casa cada uma e entrega o retorno ao pedido.
 
     `gravar=False` só olha e conta — é o botão "conferir" da tela, para ver o
     que ele FARIA antes de deixá-lo mexer em pedido nenhum.
@@ -574,7 +574,14 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
     try:
         from datetime import date, timedelta
         desde = (date.today() - timedelta(days=DIAS_OLHADOS)).strftime("%d-%b-%Y")
-        ok, dados = caixa.uid("SEARCH", None, "UNSEEN", "SINCE", desde)
+        # ⚑ 31/12/2026 — LIDA OU NÃO, TANTO FAZ: o que decide é o REGISTRO DO SISTEMA. Até aqui a busca pedia
+        # só as NÃO LIDAS, e isso escondia a resposta da contabilidade que alguém do DP abrisse no webmail antes
+        # da rodada: ficava lida, e o agente nunca mais a via — sem erro nenhum. O dono, ao saber: *"isso aí é
+        # grave. O agente tem que ler o e-mail mesmo que esteja lido. Ele tem que saber o que é que ele leu, o
+        # que é que ele não leu, e descarta."* É exatamente o que `_so_as_novas` faz pelo Message-ID guardado em
+        # `email_entrada_mensagens` (toda mensagem processada fica lá, casada ou não). A marca de "lida" do
+        # servidor é da pessoa; o agente não a usa para nada e continua não mexendo nela no que não é dele.
+        ok, dados = caixa.uid("SEARCH", None, "SINCE", desde)
         if ok != "OK":
             return {**rel, "erro": "o servidor não respondeu à busca"}
         uids = _so_as_novas(s, caixa,

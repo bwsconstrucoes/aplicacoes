@@ -27,6 +27,20 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 
 
 
+## 31/12/2026 — A CAIXA DE E-MAIL ESCONDIA A RESPOSTA QUE ALGUÉM ABRISSE ANTES — corrigido
+
+**Achado** ao escrever o manual do operador de IA: a leitura da caixa pedia ao servidor **só as não lidas**. Se
+alguém do DP abrisse no webmail a resposta da contabilidade antes da rodada, ela ficava lida e o agente **nunca
+mais a via** — pedido sem retorno, contabilidade cobrada à toa, e nenhum erro na tela. O dono: *"isso aí é grave.
+O agente tem que ler o e-mail mesmo que esteja lido. Ele tem que saber o que é que ele leu, o que é que ele não
+leu, e descarta. Isso tem que ser corrigido imediatamente."*
+
+**Conserto:** a busca agora pega tudo dos últimos 30 dias, lido ou não. O "já li" é o registro do próprio sistema
+(o Message-ID de toda mensagem processada fica em `email_entrada_mensagens`, casada ou não) — que já existia e já
+descartava as repetidas. A marca "lida" do servidor continua sendo só da pessoa: o agente não mexe nela no que não
+é dele. Efeito colateral bom: respostas dos últimos 30 dias que tinham se perdido assim entram na primeira rodada
+depois de publicar (no máximo 40 por rodada, até zerar). **O que tem mais de 30 dias não volta sozinho.**
+
 ## 31/12/2026 — O OPERADOR DE IA DO DP: o Claude no Chrome operando Pessoal e Ponto
 
 **O pedido**, com as palavras dele: o DP *"falha muito na parte de cadastro (…) não dá vazão (…) não cobra o que
