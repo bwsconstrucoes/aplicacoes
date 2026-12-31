@@ -165,7 +165,10 @@ def buscar_obra(s: Session, termo: str = "",
             f"{_SEM_ACENTO_SQL.format(col='o.nome')} LIKE :termo",
         ]
         p["termo"] = _como_termo(termo)
-        if digitos:
+        # ⚑ SÓ PROCURA POR DÍGITOS QUANDO O TERMO TEM CARA DE CNO/CNPJ (31/12/2026). Antes, o "1" de
+        # "CREPEFLORESTA1" virava busca por CNO contendo "1" — quase todos —, e a consulta pelo código
+        # respondia "achou mais de uma obra" com obras que não tinham nada a ver.
+        if len(digitos) >= 6:
             pedacos += [
                 "regexp_replace(COALESCE(o.cno, ''), '\\D', '', 'g') LIKE :dig",
                 "regexp_replace(COALESCE(o.cnpj_cliente, ''), '\\D', '', 'g')"
@@ -182,8 +185,8 @@ def buscar_obra(s: Session, termo: str = "",
                o.codigo_omie_depto
           FROM obras o
           {filtro}
-         ORDER BY (o.status = 'ATIVA') DESC, o.codigo
-         LIMIT :limite"""), p).mappings().all()
+         ORDER BY (upper(o.codigo) = upper(:exato)) DESC, (o.status = 'ATIVA') DESC, o.codigo
+         LIMIT :limite"""), {**p, "exato": termo}).mappings().all()
     linhas, cortou = _ate_o_teto(list(linhas), teto)
     return {"obras": _linhas(linhas), "quantas": len(linhas),
             "procurado": termo or "(todas)", "aviso_de_corte": cortou}
@@ -327,6 +330,10 @@ def pessoas_da_obra(s: Session, obra: str, *, de: Optional[date] = None,
     segunda; para saber a lotação formal, a primeira.
     """
     achadas = buscar_obra(s, obra, limite=2)["obras"]
+    # o código exato decide sozinho: CREPEFLORESTA1 não é "CREPEFLORESTA1 ou CREPEFLORESTA10"
+    exata = [o for o in achadas if (o["codigo"] or "").upper() == (obra or "").strip().upper()]
+    if exata:
+        achadas = exata[:1]
     if not achadas:
         return {"erro": f"Não achei obra com '{obra}'. Tente o código "
                         f"(ex.: CREPETRIUNFO), parte do nome ou o CNO."}
@@ -381,3 +388,67 @@ def pessoas_da_obra(s: Session, obra: str, *, de: Optional[date] = None,
                   "respondeu). A lista do cadastro acima continua valendo."),
         "aviso_de_corte": corte_cadastro or corte_ponto,
     }
+
+
+# ===========================================================================
+# A SITUAÇÃO DO PESSOAL — dado cru para o operador de IA do DP (31/12/2026)
+# ===========================================================================
+def situacao_do_pessoal(s: Session, *, obra: str = "", pagina: int = 1,
+                        por_pagina: int = 200) -> dict[str, Any]:
+    """Cada pessoa ATIVA: etapa do cadastro e desde quando, obra de cadastro, último dia de ponto e onde.
+
+    ⚑ SEM LIMIAR NENHUM, DE PROPÓSITO. O dono, ao ser perguntado quantos dias sem ponto pedem desligamento:
+    *"eu não queria precisar tomar decisão (…) isso aí às vezes varia (…) o próprio robô buscar informações,
+    entender como é que as coisas estão sendo operacionalizadas"*. Então o balcão entrega o fato — o último dia
+    de ponto e os dias desde então — e quem julga é o operador, cruzando com afastamento, férias, e-mail.
+
+    Paginado (e não cortado): o operador percorre todas as páginas; nada some calado.
+    """
+    por_pagina = max(1, min(int(por_pagina or 200), 500))
+    pagina = max(1, int(pagina or 1))
+    p: dict[str, Any] = {"lim": por_pagina, "off": (pagina - 1) * por_pagina}
+    filtro = ""
+    if (obra or "").strip():
+        filtro = " AND upper(ob.codigo) = upper(:obra)"
+        p["obra"] = obra.strip()
+    total = s.execute(text(f"""
+        SELECT count(*) FROM colaboradores c LEFT JOIN obras ob ON ob.id = c.obra_id
+         WHERE c.situacao = 'ATIVO'{filtro}"""), p).scalar() or 0
+    pessoas = s.execute(text(f"""
+        SELECT c.id, c.nome, c.cpf, cg.nome AS cargo, c.vinculo, c.admissao, c.etapa,
+               ob.codigo AS obra_cadastro,
+               (SELECT max(e.criado_em) FROM colaborador_etapas e
+                 WHERE e.colaborador_id = c.id AND e.para = c.etapa) AS etapa_desde
+          FROM colaboradores c
+          LEFT JOIN obras ob ON ob.id = c.obra_id
+          LEFT JOIN cargos cg ON cg.id = c.cargo_id
+         WHERE c.situacao = 'ATIVO'{filtro}
+         ORDER BY c.nome, c.id
+         LIMIT :lim OFFSET :off"""), p).mappings().all()
+    ids = [r["id"] for r in pessoas]
+    ponto: dict[int, dict] = {}
+    if ids:
+        linhas = _opcional(s, f"""
+            SELECT DISTINCT ON (m.colaborador_id) m.colaborador_id, m.data_referencia AS ultimo_ponto,
+                   ob.codigo AS obra_do_ultimo_ponto
+              FROM ponto.marcacoes m LEFT JOIN obras ob ON ob.id = m.obra_id
+             WHERE m.colaborador_id = ANY(:ids) AND {BATIDA_VALIDA}
+             ORDER BY m.colaborador_id, m.data_referencia DESC""", ids=ids)
+        for l in (linhas or []):
+            ponto[l["colaborador_id"]] = dict(l)
+        sem_ponto = linhas is None
+    else:
+        sem_ponto = False
+    hoje = date.today()
+    saida = []
+    for r in pessoas:
+        d = dict(r)
+        pt = ponto.get(d.pop("id"), {})
+        d["ultimo_ponto"] = pt.get("ultimo_ponto")
+        d["obra_do_ultimo_ponto"] = pt.get("obra_do_ultimo_ponto")
+        d["dias_desde_o_ultimo_ponto"] = (hoje - pt["ultimo_ponto"]).days if pt.get("ultimo_ponto") else None
+        saida.append(d)
+    return {"pessoas": _linhas(saida), "pagina": pagina, "por_pagina": por_pagina, "total_ativos": total,
+            "ultima_pagina": max(1, -(-total // por_pagina)),
+            "aviso": ("Não consegui consultar as batidas (o módulo do ponto não respondeu): o último ponto saiu "
+                      "vazio para todos, o que NÃO quer dizer que ninguém bateu.") if sem_ponto else None}

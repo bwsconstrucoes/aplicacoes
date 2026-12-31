@@ -4450,3 +4450,15 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
   sistema não sabe dizer qual dos três).
 - **Ainda não responde:** se o valor em reais do desconto está certo (confere quantidade, não dinheiro); atestados e
   licenças (não viram evento conferível); o DSR descontado.
+
+## O operador de IA do DP (Pessoal › Operador de IA, 31/12/2026)
+
+- "Quem está ativo e não bate ponto há tempo?" — `situacao_do_pessoal` no balcão (último ponto e dias). **Não há
+  número fixo de dias** (decisão do dono): quem julga é o operador, cruzando com afastamento, férias e e-mail.
+- "Quais cadastros estão parados na mesma etapa, e desde quando?" — mesma consulta (etapa e `etapa_desde`).
+- "Quem está lotado numa obra e bate ponto em outra?" — mesma consulta (obra do cadastro × obra do último ponto).
+- "O que o operador de IA aprendeu / deixou em aberto?" — o caderno, na mesma tela (com data e quem gravou).
+- "O que o operador alterou?" — pela auditoria, filtrando o usuário **Agente DP**. ⚠️ Só funciona se ele entrar
+  com o usuário próprio.
+- Ainda **não sei**: quanto tempo a contabilidade costuma levar para responder cada tipo de pedido — é o operador
+  quem vai medir e anotar no caderno.

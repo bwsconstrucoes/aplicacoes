@@ -42,6 +42,15 @@ se provou que o balcão subiu e que o `/erp` estava errado.
 
 ---
 
+## 31/12/2026 — (chat do DP) `situacao_do_pessoal` e a busca pelo código que errava
+
+- **Quarta ferramenta, `situacao_do_pessoal`**, para o operador de IA do DP (ver `erp/HISTORICO_PESSOAL.md`,
+  31/12): todo ativo com etapa e desde quando, obra do cadastro, último ponto (obra e dias desde então).
+  Paginada — o operador percorre até a última página. **Sem limiar**, por decisão do dono: o balcão dá o fato.
+- **Defeito achado usando:** `pessoas_da_obra` com `CREPEFLORESTA1` respondia "achou mais de uma obra" e listava
+  obras sem relação. O "1" do código virava busca por CNO contendo "1". Agora só se procura por dígitos com 6 ou
+  mais (cara de CNO/CNPJ), e o código exato vem primeiro e decide sozinho.
+
 ## 18/12/2026 — o PRIMEIRO USO DE VERDADE, e o defeito que ele achou
 
 Ligado o conector, ele apareceu **no próprio chat que o construiu** — então o

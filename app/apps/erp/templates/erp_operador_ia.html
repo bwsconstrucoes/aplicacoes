@@ -1,0 +1,35 @@
+{% extends "erp_base.html" %}
+{# 31/12/2026 — o manual e o caderno do operador de IA do DP (o Claude na extensão do Chrome). Uma página só:
+   o manual em cima, o caderno embaixo. Quem lê é a IA, e a pessoa do DP que quiser conferir o que ela aprendeu. #}
+{% block titulo %}Operador de IA do DP · ERP BWS{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+{% block conteudo %}
+<h1>Operador de IA do DP</h1>
+<p class="muted">Esta página é lida pelo Claude que opera o DP pela extensão do Chrome. O <b>manual</b> vem do
+sistema e se atualiza a cada publicação; o <b>caderno</b> é o que ele anota de uma rodada para a outra.</p>
+
+<section id="caderno" style="margin:16px 0">
+  <h2>Caderno do operador</h2>
+  <p class="muted">
+    {% if cad.em %}Última gravação: {{ cad.em.strftime('%d/%m/%Y %H:%M') }}{% if cad.por %} por {{ cad.por }}{% endif %}.
+    {% else %}Ainda vazio — a primeira rodada começa a escrever.{% endif %}
+  </p>
+  {% if erro %}<p class="erro" style="color:#b00020">{{ erro }}</p>{% endif %}
+  {% if salvo %}<p style="color:#1b5e20">Caderno gravado.</p>{% endif %}
+  <form method="post" action="{{ url_for('erp.operador_ia_caderno') }}">
+    <textarea name="caderno" id="caderno-texto" rows="28" style="width:100%;font-family:monospace;font-size:13px"
+              data-sem-mascara>{{ cad.texto }}</textarea>
+    <p>
+      <button type="submit" name="acao" value="gravar">Gravar caderno</button>
+      {% if cad.tem_anterior %}
+      <button type="submit" name="acao" value="desfazer" style="margin-left:8px">Voltar à versão anterior</button>
+      {% endif %}
+    </p>
+  </form>
+</section>
+
+<section id="manual" style="margin:16px 0">
+  <h2>Manual do operador</h2>
+  <pre style="white-space:pre-wrap;font-family:inherit;line-height:1.45;background:#fafafa;padding:12px;border:1px solid #ddd">{{ manual }}</pre>
+</section>
+{% endblock %}

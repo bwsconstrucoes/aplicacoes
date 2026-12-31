@@ -146,7 +146,7 @@ def test_as_tres_ferramentas_estao_na_vitrine(app_conector):
     tools = _chamar(app_conector, "tools/list").get_json()["result"]["tools"]
     nomes = {t["name"] for t in tools}
     assert nomes == {"consultar_obra", "consultar_colaborador",
-                     "pessoas_da_obra"}
+                     "pessoas_da_obra", "situacao_do_pessoal"}
     for t in tools:
         assert len(t["description"]) > 80, (
             f"{t['name']}: descrição curta faz o Claude escolher errado")
@@ -415,3 +415,43 @@ def test_busca_de_obra_folgada_nao_traz_aviso(app_conector, cenario):
 def test_pessoas_da_obra_no_teto_sai_com_aviso_de_corte(sessao_real, cenario):
     d = consultas.pessoas_da_obra(sessao_real, "CONEC-01", limite=1)
     assert "aviso_de_corte" in d
+
+
+def test_o_CODIGO_com_numero_acha_so_a_obra_dele(app_conector, cenario, sessao_real):
+    """31/12/2026: o "1" de CREPEFLORESTA1 virava busca por CNO contendo "1", e a consulta pelo código respondia
+    "achou mais de uma obra" com obras sem nada a ver. Código exato decide; dígito curto não é CNO."""
+    sessao_real.execute(text("""
+        INSERT INTO obras (codigo, nome, status, cno, data_inicio)
+        VALUES ('FLORESTA1', 'Creche Floresta 1', 'ATIVA', NULL, :i),
+               ('FLORESTA10', 'Creche Floresta 10', 'ATIVA', NULL, :i)"""), {"i": date.today()})
+    sessao_real.flush()
+    d = _ferramenta(app_conector, "consultar_obra", {"termo": "FLORESTA1"})
+    assert d["obras"][0]["codigo"] == "FLORESTA1"
+    assert "CONEC-01" not in [o["codigo"] for o in d["obras"]]     # o CNO dela tem "1", e não é ela
+    r = _ferramenta(app_conector, "pessoas_da_obra", {"obra": "FLORESTA1"})
+    assert r["obra"]["codigo"] == "FLORESTA1"
+
+
+def test_a_situacao_do_pessoal_traz_o_ultimo_ponto_e_a_etapa(app_conector, cenario, sessao_real):
+    """O operador de IA do DP: dado cru (sem limiar), para ele julgar quem já não trabalha."""
+    nsr = sessao_real.execute(text("SELECT COALESCE(MAX(nsr), 0) + 1 FROM ponto.marcacoes")).scalar()
+    sessao_real.execute(text("""
+        INSERT INTO ponto.marcacoes (nsr, colaborador_id, obra_id, data_referencia, timestamp_servidor, origem,
+                                     status, hash_encadeado)
+        VALUES (:n, :c, :o, :d, now(), 'PWA', 'VALIDA', 'hash-sit-' || :n)"""),
+        {"n": nsr, "c": cenario["pessoa"], "o": cenario["outra"], "d": date.today() - timedelta(days=12)})
+    sessao_real.execute(text("""
+        INSERT INTO colaboradores (nome, cpf, situacao, etapa, obra_id)
+        VALUES ('Maria Sem Ponto', '529.982.247-25', 'ATIVO', 'CONFERENCIA', :o),
+               ('Zé Desligado', '390.533.447-05', 'DESLIGADO', 'DESLIGADO', :o)"""), {"o": cenario["obra"]})
+    sessao_real.flush()
+    d = _ferramenta(app_conector, "situacao_do_pessoal", {"obra": "CONEC-01"})
+    por = {p["nome"]: p for p in d["pessoas"]}
+    assert set(por) == {"João Sebastião Conceição", "Maria Sem Ponto"} and d["total_ativos"] == 2
+    joao = por["João Sebastião Conceição"]
+    assert joao["dias_desde_o_ultimo_ponto"] == 12 and joao["obra_do_ultimo_ponto"] == "CONEC-02"
+    assert joao["obra_cadastro"] == "CONEC-01"
+    assert por["Maria Sem Ponto"]["ultimo_ponto"] is None and por["Maria Sem Ponto"]["etapa"] == "CONFERENCIA"
+    p1 = _ferramenta(app_conector, "situacao_do_pessoal", {"obra": "CONEC-01", "por_pagina": 1})
+    p2 = _ferramenta(app_conector, "situacao_do_pessoal", {"obra": "CONEC-01", "por_pagina": 1, "pagina": 2})
+    assert p1["ultima_pagina"] == 2 and p1["pessoas"][0]["nome"] != p2["pessoas"][0]["nome"]

@@ -171,6 +171,23 @@ FERRAMENTAS: list[dict[str, Any]] = [
             "required": ["obra"],
         },
     },
+    {
+        "name": "situacao_do_pessoal",
+        "description": (
+            "Todas as pessoas ATIVAS, uma linha cada: cargo, vínculo, admissão, etapa do cadastro e desde quando "
+            "está nela, obra do cadastro, último dia em que bateu ponto, em que obra e há quantos dias. Dado cru, "
+            "sem julgamento: serve para achar quem talvez já não trabalhe (e devia ser desligado), cadastro "
+            "parado numa etapa e lotação que não bate com o ponto. Paginado: percorra até 'ultima_pagina'. "
+            "SÓ LEITURA."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "obra": {"type": "string", "description": "Opcional: só quem está lotado nesta obra (código)."},
+                "pagina": {"type": "integer", "description": "Página, a partir de 1."},
+                "por_pagina": {"type": "integer", "description": "Linhas por página (até 500; padrão 200)."},
+            },
+        },
+    },
 ]
 
 
@@ -203,6 +220,11 @@ def _executar(nome: str, argumentos: dict[str, Any]) -> dict[str, Any]:
                 s, argumentos.get("obra") or "",
                 de=_data(argumentos.get("de")),
                 ate=_data(argumentos.get("ate")))
+        if nome == "situacao_do_pessoal":
+            return consultas.situacao_do_pessoal(
+                s, obra=argumentos.get("obra") or "",
+                pagina=argumentos.get("pagina") or 1,
+                por_pagina=argumentos.get("por_pagina") or 200)
     raise KeyError(nome)
 
 

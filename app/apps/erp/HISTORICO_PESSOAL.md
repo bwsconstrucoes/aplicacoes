@@ -27,6 +27,42 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 
 
 
+## 31/12/2026 — O OPERADOR DE IA DO DP: o Claude no Chrome operando Pessoal e Ponto
+
+**O pedido**, com as palavras dele: o DP *"falha muito na parte de cadastro (…) não dá vazão (…) não cobra o que
+precisa ser cobrado"* — naquele dia ele achou 4 pessoas que deviam estar desligadas e não estavam. Robô e script não
+resolvem: *"se não for a IA operando e fazendo a crítica, não é a mesma coisa"*. Quer o Claude na extensão do
+Chrome, como um operador do DP, deixando tudo em dia (cadastro, ponto, e-mails lidos pelo agente, prazos da
+contabilidade, o próprio DP, a pasta do Dropbox).
+
+**Decisões dele que moldaram tudo (não perguntar de novo):**
+- **sem limiar fixo.** *"Eu não queria precisar tomar decisão em relação a quantos dias sem ponto (…) o próprio robô
+  buscar informações, entender como é que as coisas estão sendo operacionalizadas (…) e a partir dessa análise ele
+  vai ganhando conhecimento"*. O sistema entrega o fato; o operador julga e anota o que aprendeu;
+- **custo não é critério.** *"Se fosse necessário passar 12 horas rodando (…) compensa"*; o plano dele é o de
+  R$ 1.000 e sobra. Não economizar rodada à custa de qualidade;
+- **tem de se atualizar daqui** (do Claude Code), porque o ERP muda sempre;
+- **Dropbox: "organiza, fica"** — pode arrumar a pasta do DP (mover/renomear; apagar de vez, não).
+
+**Como ficou:**
+- **o manual mora no repositório** (`agente_dp/MANUAL.md`) e o ERP o serve em Pessoal › **Operador de IA**
+  (`/erp/dp/operador-ia`). O skill que vai para a conta do Claude (`agente_dp/skill/operador-dp/SKILL.md`) é só a
+  porta: "abra a página e siga". **Mudou uma tela ou regra do DP/ponto → atualize o `MANUAL.md` no mesmo ramo**;
+  publicou, o operador já lê o novo;
+- **o caderno** (o que ele aprende entre rodadas) fica na mesma página, gravado em `parametros`
+  (`operador_ia_dp_caderno`), com a versão anterior ao lado e botão de voltar — sem migração;
+- **o balcão de consulta ganhou `situacao_do_pessoal`**: todo ativo com etapa e desde quando, obra do cadastro,
+  último ponto, onde e há quantos dias — paginado, sem corte calado. É o que acha "as 4 que deviam estar
+  desligadas" num passe, em vez de abrir cadastro por cadastro;
+- **limites** (sugeridos, ele não objetou): o operador corrige o que tem documento, avança etapa cuja regra está
+  cumprida, organiza o Dropbox e anota. **Não** desliga, não muda salário, não manda nada à contabilidade nem
+  apaga — monta o caso para alguém do DP confirmar. Entra com usuário próprio, **Agente DP** (perfil DP), para a
+  auditoria separar o que foi ele.
+
+**Pendente com o dono:** criar o usuário "Agente DP" (Configurações › Operadores, perfil Departamento Pessoal) e
+salvar o login no Chrome; subir o skill na conta (ou colar o texto dele como instrução da rotina do Chrome, se a
+extensão não usar os skills da conta — não verificado); primeira rodada acompanhada.
+
 ## 01/12/2026 — (feito pelo chat do Ponto) O mês fechado do ponto passou a ser o da folha: do 26 ao 25
 
 A pedido do dono, no chat do Ponto. Mexe em `app/apps/ponto/core/competencias.py`, onde este chat fez hoje o
