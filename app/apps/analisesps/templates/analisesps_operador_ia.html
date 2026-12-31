@@ -1,0 +1,39 @@
+{% extends "analisesps_base.html" %}
+{# 31/12/2026 — o manual e o caderno do operador de IA do financeiro (o Claude na
+   extensão do Chrome). Cópia da página do DP: o caderno em cima, o manual embaixo.
+   Quem lê é a IA, e quem quiser conferir o que ela aprendeu. #}
+{% block titulo %}Operador de IA do financeiro — Análise de SPs{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+{% block conteudo %}
+<h2>Operador de IA do financeiro
+  <a class="btn secundario" style="float:right" href="{{ url_for('analisesps.tela_consultas') }}">Consultas</a></h2>
+<p class="cartao-dica">Esta página é lida pelo Claude que opera o financeiro pela extensão do Chrome.
+  O <b>manual</b> vem do sistema e se atualiza a cada publicação; o <b>caderno</b> é o que ele anota de
+  uma rodada para a outra.</p>
+
+<section id="caderno" class="cartao">
+  <h3 style="margin:0 0 6px">Caderno do operador</h3>
+  <p class="cartao-dica">
+    {% if cad.em %}Última gravação: {{ cad.em }}{% if cad.por %} por {{ cad.por }}{% endif %}.
+    {% else %}Ainda vazio — a primeira rodada começa a escrever.{% endif %}
+  </p>
+  {% if cad.erro %}<div class="aviso erro">{{ cad.erro }}</div>{% endif %}
+  {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+  {% if salvo %}<div class="aviso">Caderno gravado.</div>{% endif %}
+  <form method="post" action="{{ url_for('analisesps.operador_financeiro_caderno') }}">
+    <textarea name="caderno" id="caderno-texto" rows="28" data-sem-mascara
+              style="width:100%; max-width:none; box-sizing:border-box; font-family:monospace; font-size:13px">{{ cad.texto }}</textarea>
+    <p>
+      <button class="btn" type="submit" name="acao" value="gravar">Gravar caderno</button>
+      {% if cad.tem_anterior %}
+      <button class="btn secundario" type="submit" name="acao" value="desfazer" style="margin-left:8px">Voltar à versão anterior</button>
+      {% endif %}
+    </p>
+  </form>
+</section>
+
+<section id="manual" class="cartao">
+  <h3 style="margin:0 0 6px">Manual do operador</h3>
+  <pre style="white-space:pre-wrap; font-family:inherit; line-height:1.45; margin:0">{{ manual }}</pre>
+</section>
+{% endblock %}

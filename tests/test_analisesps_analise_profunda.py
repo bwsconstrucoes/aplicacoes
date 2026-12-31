@@ -259,3 +259,40 @@ def test_CONSULTAS_historico_ultima_e_ponto_na_tela_e_em_json(_schema_ponto, ban
         assert csv.splitlines()[0].rstrip().endswith("Card;Anexos") or "Card" in csv.splitlines()[0]
     finally:
         _limpar_ponto(obras, pessoas)
+
+
+# ---------------------------------------------------------------------------
+# Etapa 6 — a página do operador (manual + caderno)
+# ---------------------------------------------------------------------------
+@pytest.mark.banco
+def test_PAGINA_DO_OPERADOR_grava_desfaz_e_refaz_o_caderno(banco_acesso, app):  # noqa: F811
+    from app.apps.analisesps import operador_financeiro as op
+    from tests.test_analisesps_usuarios_banco import SENHA_MESTRE_CONSULTA
+    with app.test_client() as cliente:
+        # Consulta BASTA: o login do agente pode ser só de consulta.
+        cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_CONSULTA})
+        pagina = cliente.get("/analisesps/operador-ia").get_data(as_text=True)
+        assert "Manual do operador" in pagina and "ANÁLISE PROFUNDA" in pagina
+        assert "Ainda vazio" in pagina
+        r1 = cliente.post("/analisesps/operador-ia/caderno", data={"caderno": "versão 1"})
+        r2 = cliente.post("/analisesps/operador-ia/caderno", data={"caderno": "versão 2\r\nlinha"})
+        assert r1.status_code == 302 and r2.status_code == 302
+        assert op.caderno()["texto"] == "versão 2\nlinha" and op.caderno()["tem_anterior"]
+        cliente.post("/analisesps/operador-ia/caderno", data={"acao": "desfazer"})
+        assert op.caderno()["texto"] == "versão 1"
+        cliente.post("/analisesps/operador-ia/caderno", data={"acao": "desfazer"})
+        assert op.caderno()["texto"] == "versão 2\nlinha", "desfazer de novo refaz"
+        depois = cliente.get("/analisesps/operador-ia?salvo=1").get_data(as_text=True)
+        assert "Última gravação" in depois and "Caderno gravado" in depois
+        # A consulta NÃO ganhou poder de alterar SP por causa disso.
+        assert cliente.post("/analisesps/api/sem-risco", json={"ids": ["1"]}).status_code == 403
+    with pytest.raises(ValueError):
+        op.gravar_caderno("x" * (op.LIMITE_CADERNO + 1))
+
+
+def test_o_MANUAL_existe_e_traz_as_regras_que_nao_podem_faltar():
+    from app.apps.analisesps import operador_financeiro as op
+    texto = op.manual()
+    for pedaco in ("[PROF dd/mm vN #hash VEREDITO]", "COM RISCO", "coluna V (carimbo)",
+                   "Alimentação × ponto", "só observe e relate", "aba=ponto"):
+        assert pedaco in texto, pedaco

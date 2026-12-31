@@ -16,6 +16,9 @@
     <a class="btn {{ '' if sub == chave else 'secundario' }}" href="{{ url_for('analisesps.tela_consultas', aba=chave) }}">{{ rotulo }}</a>
   {% endfor %}
   <a class="btn secundario" style="margin-left:auto"
+     href="{{ url_for('analisesps.pagina_operador_financeiro') }}"
+     title="Manual e caderno do operador de IA do financeiro">Operador de IA</a>
+  <a class="btn secundario"
      href="{{ url_for('analisesps.tela_consultas', formato='json', **args.to_dict()) }}"
      title="A mesma resposta em dados — é o que o operador de IA lê">dados (JSON)</a>
 </div>

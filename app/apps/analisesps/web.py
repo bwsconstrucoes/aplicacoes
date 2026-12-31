@@ -8382,6 +8382,47 @@ def tela_consultas():
 
 
 # ---------------------------------------------------------------------------
+# O OPERADOR DE IA DO FINANCEIRO (31/12/2026) — a porta dele: o manual (do
+# repositório, então se atualiza a cada publicação) e o caderno do que ele
+# aprendeu. Cópia do modelo do DP (`erp/core/operador_ia.py`). Ler e gravar o
+# caderno pedem a tela Consultas — e só isso. Ver `operador_financeiro`.
+# ---------------------------------------------------------------------------
+@bp.route("/operador-ia", methods=["GET"])
+@exige_consulta
+def pagina_operador_financeiro():
+    from . import operador_financeiro as op
+    try:
+        cad = op.caderno()
+    except Exception as e:  # noqa: BLE001 — a página abre com o manual mesmo assim
+        logger.exception("Operador financeiro: não li o caderno")
+        cad = {"texto": "", "em": "", "por": "", "tem_anterior": False,
+               "erro": f"Não consegui ler o caderno: {e}"}
+    return render_template(
+        "analisesps_operador_ia.html", aba="consultas", manual=op.manual(), cad=cad,
+        salvo=request.args.get("salvo") == "1", erro=request.args.get("erro"),
+        pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/operador-ia/caderno", methods=["POST"])
+@exige_consulta
+def operador_financeiro_caderno():
+    """⚠️ CONSULTA BASTA, DE PROPÓSITO: o login do agente ("Agente Financeiro") pode
+    ser só de consulta — lê tudo, escreve o caderno, e o sistema NÃO o deixa marcar
+    pago, agendar nem cancelar. O caderno é texto, com "voltar à versão anterior"."""
+    from . import operador_financeiro as op
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        if request.form.get("acao") == "desfazer":
+            op.desfazer(quem)
+        else:
+            op.gravar_caderno(request.form.get("caderno", ""), quem)
+    except ValueError as e:
+        return redirect(url_for("analisesps.pagina_operador_financeiro", erro=str(e)) + "#caderno")
+    return redirect(url_for("analisesps.pagina_operador_financeiro", salvo="1") + "#caderno")
+
+
+# ---------------------------------------------------------------------------
 # RATEAR
 # ---------------------------------------------------------------------------
 @bp.route("/ratear", methods=["GET", "POST"])

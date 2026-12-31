@@ -12931,13 +12931,50 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 31/12/2026 — Operador de IA do financeiro, etapas 3 a 6 (o dono: "faça tudo e depois publique")
+
+**3. "Remover risco" preserva o bloco.** `web.sem_risco` lê a AL de cada SP, escreve
+"SEM RISCO (revisado por … em …)" e devolve no fim o(s) bloco(s) [PROF] DELA; grava um grupo
+por texto final (quase sempre um). Sem conseguir ler a AL, grava como era (a gravação usa o
+mesmo banco). Teste com banco: três SPs, blocos diferentes, a fila leva o texto certo.
+
+**4. Ponto por obra (`ponto_por_obra.py`, só leitura).** Conferido antes: o conector
+(`pessoas_da_obra`) dá uma obra por vez e sem contagem por dia; o `folha_auxilio` é pessoa a
+pessoa, mês a mês. Faltava todas as obras de uma vez (pessoas, pessoa-dias, dias com batida,
+média pessoas/dia) e, por obra, as pessoas com os dias e as pessoas por dia. Lê
+`ponto.marcacoes`, `public.colaboradores/obras/cargos` — NÃO mexe no Ponto; a regra de
+"batida válida" é importada do conector (`BATIDA_VALIDA`) para os números nunca divergirem.
+Teto de 186 dias por consulta.
+
+**5. Consultas (`consultas_agente.py`, tela "Consultas", uma entrada no menu, três abas).**
+Conferido antes: "SPs em aberto com anexo e card" JÁ EXISTE (Solicitações + filtro Pagar) —
+a exportação CSV ganhou "Card" e "Anexos" no FIM (as outras colunas não mudaram de posição).
+O Relatório soma só tudo/semana/mês. Novo: histórico MÊS A MÊS por credor/obra/tipo (mês =
+pagamento, ou vencimento se em aberto; canceladas fora; nome sem acento serve) e ÚLTIMA SP
+POR OBRA (há quantos dias, SPs em 30/90 dias). Tudo com `formato=json` para o agente. O
+recorte do login (conta, portal) vale aqui (`consultas._condicoes({})`).
+
+**6. Página do operador (`/analisesps/operador-ia`, `operador_financeiro.py`).** Escolha minha
+(o dono disse "faça tudo"): na Análise de SPs, onde o financeiro vive. Cópia do modelo do DP:
+manual em `agente_financeiro/MANUAL.md` (servido pela página), skill-porta em
+`agente_financeiro/skill/operador-financeiro/SKILL.md`, caderno em `analisesps.meta`
+(chaves `operador_ia_fin_caderno` e `_anterior`, com quando/quem) — sem migração.
+⚠️ Gravar o caderno pede só a tela Consultas, NÃO perfil de operador: o login "Agente
+Financeiro" pode ser de CONSULTA (lê tudo, escreve o caderno, e o sistema não o deixa
+alterar SP) — casa com "na primeira rodada, só observa e relata".
+
+**Falta fora do código (do dono):** criar o usuário "Agente Financeiro" na Análise de SPs
+(perfil Consulta; telas Solicitações, Lote, Comprovantes, Relatório, Conciliação, Folha,
+Consultas) e subir o SKILL.md na conta do Claude (já existe um skill "operador-financeiro"
+na conta — conferir se é este ou trocar).
+
 #### 31/12/2026 — Operador de IA do financeiro, etapa 2: selo "analisada dd/mm" na lista
 
 Selo ao lado do número da SP (Solicitações, Lote e painel do Lote), na cor do veredito do
 último bloco [PROF]; o mouse mostra o veredito e os achados. Lido da coluna AL que a lista JÁ
 traz (`CAMPOS_LISTA`), pelo filtro `prof` → `analise_profunda.ultimo_bloco`: nenhuma consulta
 a mais, e a busca livre continua sem a AL (teste garante). Escondido no modo Portal (os
-achados trazem perguntas ao dono). NO RAMO — publicar só com o "pode" do dono.
+achados trazem perguntas ao dono). Publicado em 31/12/2026, junto com as etapas 3 a 6.
 
 #### 31/12/2026 — Operador de IA do financeiro, etapa 1: o bloco "[PROF …]" na ficha
 
