@@ -1890,7 +1890,34 @@ def sem_risco():
     quem = auth.nome_atual() or "sem nome"
     texto = (f"SEM RISCO (revisado por {quem} em "
              f"{agora().strftime('%d/%m/%Y')})")
-    return _gravar_alteracao(ids, "analise_ia", texto, "Remover risco")
+
+    # ⚠️ O BLOCO DA ANÁLISE PROFUNDA FICA (31/12/2026). O texto acima substitui a
+    # coluna AL inteira — e apagava junto o bloco "[PROF …]" que o operador de IA
+    # do financeiro grava no fim dela. Agora cada SP leva o seu próprio bloco de
+    # volta, depois do "SEM RISCO", separado por " | ". Como o texto final muda de
+    # SP para SP, grava-se um grupo por texto (quase sempre um só).
+    from . import analise_profunda
+    from .db import consultar
+    marcas = ",".join(["?"] * len(ids))
+    try:
+        atuais = {str(i): str(al or "") for i, al in consultar(
+            f"SELECT id, analise_ia FROM analisesps.sps WHERE id IN ({marcas})", tuple(ids))}
+    except Exception:  # noqa: BLE001 — sem ler, grava como era (a gravação usa o mesmo banco)
+        logger.exception("Análise de SPs: não li a AL antes de remover o risco")
+        atuais = {}
+    grupos: dict = {}
+    for sp_id in ids:
+        blocos = analise_profunda.separar(atuais.get(sp_id, ""))[1]
+        final = texto + "".join(analise_profunda.SEPARADOR + b["bruto"] for b in blocos)
+        grupos.setdefault(final, []).append(sp_id)
+    resposta = None
+    alteradas = 0
+    for final, do_grupo in grupos.items():
+        resposta = _gravar_alteracao(do_grupo, "analise_ia", final, "Remover risco")
+        if not (isinstance(resposta, dict) and resposta.get("ok")):
+            return resposta            # o erro do grupo vai para a tela como era
+        alteradas += resposta.get("alteradas", 0)
+    return dict(resposta, alteradas=alteradas)
 
 
 @bp.route("/api/validar", methods=["POST"])

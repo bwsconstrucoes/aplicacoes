@@ -113,3 +113,33 @@ def test_a_LISTA_poe_o_selo_analisada_sem_consulta_a_mais(banco_acesso, app):  #
     # A busca livre não passou a olhar a AL: achar pelo texto do bloco não acha.
     assert consultas.listar({"busca": "reajuste"}) == []
     assert "analise_ia" not in consultas.CAMPOS_BUSCA
+
+
+@pytest.mark.banco
+def test_REMOVER_RISCO_preserva_o_bloco_de_cada_SP(banco_acesso, app):  # noqa: F811
+    """31/12/2026, etapa 3: "Remover risco" troca o texto da IA de duplicidade por
+    "SEM RISCO (revisado…)" e devolve, no fim, o bloco [PROF] da própria SP."""
+    from app.apps.analisesps.db import consultar
+    from tests.test_analisesps_banco import semear, sp
+    outro = BLOCO.replace("#a1b2c3", "#ffffff").replace("ATENÇÃO", "SUSPEITA")
+    semear([
+        sp("1400000021", analise_ia=RISCO + " | " + BLOCO),
+        sp("1400000022", analise_ia=RISCO + " | " + outro),
+        sp("1400000023", analise_ia=RISCO),
+    ])
+    with app.test_client() as cliente:
+        cliente.post("/analisesps/entrar", data={"senha": SENHA_MESTRE_OPERADOR})
+        r = cliente.post("/analisesps/api/sem-risco",
+                         json={"ids": ["1400000021", "1400000022", "1400000023"]}).get_json()
+    assert r["ok"] and r["alteradas"] == 3
+    al = dict(consultar("SELECT id, analise_ia FROM analisesps.sps "
+                        " WHERE id IN ('1400000021','1400000022','1400000023')"))
+    for sp_id, bloco in (("1400000021", BLOCO), ("1400000022", outro)):
+        antes, blocos = ap.separar(al[sp_id])
+        assert antes.startswith("SEM RISCO (revisado") and "COM RISCO" not in al[sp_id].upper()
+        assert [b["bruto"] for b in blocos] == [bloco], sp_id
+    assert al["1400000023"].startswith("SEM RISCO") and "[PROF" not in al["1400000023"]
+    # A fila leva para a planilha o texto de CADA SP, com o bloco dela.
+    fila = dict(consultar("SELECT sp_id, valor FROM analisesps.fila WHERE coluna = 'analise_ia' "
+                          "  AND sp_id IN ('1400000021','1400000022')"))
+    assert fila["1400000021"].endswith(BLOCO) and fila["1400000022"].endswith(outro)
