@@ -39,7 +39,11 @@ leu, e descarta. Isso tem que ser corrigido imediatamente."*
 (o Message-ID de toda mensagem processada fica em `email_entrada_mensagens`, casada ou não) — que já existia e já
 descartava as repetidas. A marca "lida" do servidor continua sendo só da pessoa: o agente não mexe nela no que não
 é dele. Efeito colateral bom: respostas dos últimos 30 dias que tinham se perdido assim entram na primeira rodada
-depois de publicar (no máximo 40 por rodada, até zerar). **O que tem mais de 30 dias não volta sozinho.**
+depois de publicar (no máximo 40 por rodada, até zerar). **Recuperação de 90 dias, uma vez** (pedido dele, aceitando o risco de um papel que o DP já anexou à mão
+aparecer de novo): enquanto a marca `email_entrada_recuperacao_90d_feita` não existir em `parametros`, a janela é
+de 90 dias e a rodada lê até 120 mensagens; a rodada que não achar mais nada novo grava a marca e tudo volta aos 30
+dias / 40 mensagens. ⚠️ Só acontece com a caixa do agente em modo **FAZ** — em "sugere" ela só simula e não
+dispara a recuperação.
 
 ## 31/12/2026 — O OPERADOR DE IA DO DP: o Claude no Chrome operando Pessoal e Ponto
 

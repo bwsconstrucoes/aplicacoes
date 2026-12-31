@@ -64,6 +64,7 @@ CHAVES = {
     "senha": "email_entrada_senha",          # cifrada
     "pasta": "email_entrada_pasta",
     "ligado": "email_entrada_ligado",
+    "recuperacao": "email_entrada_recuperacao_90d_feita",
 }
 # Tamanho máximo de anexo que entra. Acima disso, a mensagem fica registrada com
 # o motivo e ninguém fica sem saber: anexo de 80 MB numa instância que divide
@@ -75,6 +76,10 @@ TETO_MENSAGENS = 40
 # Só as mensagens dos últimos N dias são olhadas (26/11/2026): a caixa do DP
 # guarda anos de e-mail, e o que não é do agente fica não lido de propósito.
 DIAS_OLHADOS = 30
+# A recuperação única de 31/12/2026 (ver `rodada`): janela maior até a marca existir.
+DIAS_DA_RECUPERACAO = 90
+TETO_DA_RECUPERACAO = 120
+CHAVE_RECUPERACAO = "recuperacao"          # chave em CHAVES
 # A pasta para onde vai, lida, a mensagem que o agente casou com um pedido.
 PASTA_DO_AGENTE = "Agente"
 MARCA_PEDIDO = re.compile(r"\[(CT-\d{4,6})\]")
@@ -573,7 +578,15 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
     para_a_pasta: list[bytes] = []
     try:
         from datetime import date, timedelta
-        desde = (date.today() - timedelta(days=DIAS_OLHADOS)).strftime("%d-%b-%Y")
+        # ⚑ 31/12/2026 — A RECUPERAÇÃO DE 90 DIAS, UMA VEZ. Pedido do dono depois do conserto da busca: as
+        # respostas abertas no webmail antes da rodada ficaram para trás, e as de 30 a 90 dias não voltariam
+        # sozinhas. Enquanto a marca `CHAVE_RECUPERACAO` não existir, a janela é de 90 dias; a rodada que olhar
+        # a janela toda e não achar mais nada novo grava a marca, e daí em diante volta aos 30. Ele aceitou o
+        # risco: um papel que o DP já anexou à mão pode aparecer de novo no pedido.
+        recuperando = gravar and _ler(s, CHAVE_RECUPERACAO) in (None, "")
+        dias = DIAS_DA_RECUPERACAO if recuperando else DIAS_OLHADOS
+        rel["janela_dias"] = dias
+        desde = (date.today() - timedelta(days=dias)).strftime("%d-%b-%Y")
         # ⚑ 31/12/2026 — LIDA OU NÃO, TANTO FAZ: o que decide é o REGISTRO DO SISTEMA. Até aqui a busca pedia
         # só as NÃO LIDAS, e isso escondia a resposta da contabilidade que alguém do DP abrisse no webmail antes
         # da rodada: ficava lida, e o agente nunca mais a via — sem erro nenhum. O dono, ao saber: *"isso aí é
@@ -584,8 +597,12 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
         ok, dados = caixa.uid("SEARCH", None, "SINCE", desde)
         if ok != "OK":
             return {**rel, "erro": "o servidor não respondeu à busca"}
-        uids = _so_as_novas(s, caixa,
-                            (dados[0] or b"").split())[:(teto or TETO_MENSAGENS)]
+        novas = _so_as_novas(s, caixa, (dados[0] or b"").split())
+        # na recuperação a caixa pode ter centenas de lidas para trás: rodada maior, para zerar em poucos dias
+        uids = novas[:(teto or (TETO_DA_RECUPERACAO if recuperando else TETO_MENSAGENS))]
+        if recuperando and not novas:
+            _gravar(s, CHAVE_RECUPERACAO, date.today().isoformat())
+            rel["recuperacao_concluida"] = True
         for uid in uids:
             rel["olhou"] += 1
             try:

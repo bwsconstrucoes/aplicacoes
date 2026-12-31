@@ -268,3 +268,27 @@ def test_a_resposta_que_alguem_JA_ABRIU_no_webmail_tambem_e_lida(sessao_real, mo
     assert caixa.movidas == {b"71": "INBOX.Agente"}
     # o que ele já processou é descartado na rodada seguinte — casado ou não
     assert ee.rodada(s, None, gravar=True)["olhou"] == 0
+
+
+def test_a_recuperacao_de_90_dias_roda_uma_vez_e_depois_volta_aos_30(sessao_real, monkeypatch):
+    """31/12/2026: pedido do dono — ler 90 dias uma vez, para recuperar as respostas que se perderam."""
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    caixa = CaixaFalsa({b"81": _msg("<antiga@escritorio>", "Boletim antigo", "x")})
+    desde = []
+    original = caixa.uid
+
+    def uid(cmd, *args):
+        if cmd.upper() == "SEARCH":
+            desde.append(args[-1])
+        return original(cmd, *args)
+    caixa.uid = uid
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    assert ee.rodada(s, None, gravar=True)["janela_dias"] == 90      # olhou e processou a antiga
+    r = ee.rodada(s, None, gravar=True)                                # nada novo na janela: marca feita
+    assert r["janela_dias"] == 90 and r.get("recuperacao_concluida")
+    s.flush()
+    assert ee.rodada(s, None, gravar=True)["janela_dias"] == 30
+    assert ee.rodada(s, None, gravar=False)["janela_dias"] == 30       # simular nunca dispara a recuperação
