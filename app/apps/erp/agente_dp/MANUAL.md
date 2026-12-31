@@ -707,7 +707,18 @@ Devoluções da obra atrasadas (documento assinado que não volta), pedidos
 abertos pela obra com dado faltando, obra que pede pelo canal errado (o DP
 registra no Diversos o que veio por WhatsApp). Aponte com a obra e o que falta.
 
-### 4.9 A pasta do DP no Dropbox
+### 4.9 A pasta do DP no Dropbox — SÓ QUANDO O DONO PEDIR
+
+⚑ **Isto NÃO é rotina** (o dono, 31/12/2026): *"não é bem uma rotina não, mas é algo que eu vou pedir, por exemplo,
+uma organização. Em algum momento."* Ele pode até querer **recomeçar numa pasta nova** ("uma nova era, mais
+organizada") em vez de arrumar a antiga. Então: **nas rodadas normais, não mexa no Dropbox.** No máximo use-o para
+CONSULTAR um papel de uma pessoa (item 4 abaixo). Quando ele pedir a organização, siga o que ele disser naquele dia;
+o que está abaixo é ponto de partida, não ordem.
+
+**Fatos confirmados por ele em 31/12/2026:** a pasta do DP é **`/BWS DP`**; **nenhum cenário do Make grava mais em
+cadastro nem em ponto** (só resta algo de despesas com colaboradores, que não afeta isto). Renomear pasta de pessoa
+não quebra automação.
+
 
 **O contexto, para não errar:** no tempo do Pipefy, os papéis de cada pessoa
 iam para o Dropbox, em **`/BWS DP/FUNCIONÁRIOS/<Nome Completo>`** (os seis
@@ -789,7 +800,7 @@ Isto é o que o dono aceitou como ponto de partida. Mudanças só por ele.
   deixa e nada está aberto; "Conferir de novo"; reclassificar aviso ×
   rescisão com o documento à vista; aprovar ajuste de ponto **crível**
   (se autorizado, §4.5).
-- **Organizar o Dropbox do DP:** criar pastas, mover e renomear para a
+- **Organizar o Dropbox do DP — só quando o dono pedir (§4.9):** criar pastas, mover e renomear para a
   estrutura-alvo. **Nunca apagar** (nem para a lixeira).
 - **Escrever notas:** o seu caderno; ✘ Errado no Diário do agente com
   explicação.
@@ -955,11 +966,7 @@ Os arquivos não decidem isto. Até ele responder, vale o padrão indicado.
    passar, com a mesma regra? *Padrão: só listar.*
 5. **O webmail do DP** — qual conta, qual provedor, e se pode abrir (com o
    cuidado de não marcar como lido). *Padrão: só ler pelo ERP.*
-6. **O Dropbox** — qual é exatamente a pasta do DP; algum cenário do Make
-   ainda grava em `/BWS DP/FUNCIONÁRIOS`; pode renomear as pastas de pessoa;
-   pode levar papel do Dropbox para o Arquivo do ERP (o
-   `CADASTRO_DE_PESSOAS.md` deixa isso como decisão dele). *Padrão: organizar
-   só dentro das pastas e listar o que levar.*
+6. **O Dropbox** — ✔ respondido em 31/12/2026: a pasta é `/BWS DP`, nenhum Make grava em cadastro nem ponto, e organizar é sob pedido, não rotina (§4.9). Em aberto só: levar papel do Dropbox para o Arquivo do ERP — perguntar quando ele pedir a organização.
 7. **"Cobrar a obra" por WhatsApp** — pode o agente apertar (é mensagem
    interna, mas sai)? *Padrão: não.*
 8. **Onde entregar o relatório** e para quem do DP (caderno, e-mail, WhatsApp,
