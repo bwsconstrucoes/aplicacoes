@@ -4,6 +4,14 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 31/12/2026, 12h55 (Fortaleza) — PUBLICADO: o afastamento e as férias do cadastro no espelho (com o "pode" do dono; `main` em `3bdd3492`) — SEM MIGRAÇÃO
+
+Suíte inteira com banco RC=0, salvo 4 testes da Mensageria que caíram só porque a biblioteca `neonize` faltava nesta
+máquina (está no `requirements.txt`; instalada, o arquivo passou inteiro). **Pendente com o dono:** gerar de novo o
+fechamento do período em que a pessoa voltou do INSS e conferir os dias; se continuarem como falta, ver em Pessoas a
+data de início do afastamento dela (a antiga, estimada pela admissão, não conta até ser corrigida).
+
+
 ## 31/12/2026 (2) — O afastamento e as férias do cadastro chegam ao espelho — SEM MIGRAÇÃO
 
 **O que o dono viu:** um funcionário afastado pelo INSS voltou, e no fechamento seguinte os dias em que ele ainda
