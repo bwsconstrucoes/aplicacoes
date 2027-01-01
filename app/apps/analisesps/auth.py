@@ -537,6 +537,7 @@ APOIO = {
 TELA_DA_ROTA = {
     # 31/12/2026: as consultas do operador de IA do financeiro.
     "analisesps.tela_consultas": ("consultas",),
+    "analisesps.gravar_liberados_mistura": ("consultas",),
     "analisesps.pagina_operador_financeiro": ("consultas",),
     "analisesps.operador_financeiro_caderno": ("consultas",),
     "analisesps.solicitacoes": ("solicitacoes",),

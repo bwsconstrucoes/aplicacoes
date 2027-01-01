@@ -287,6 +287,7 @@ TODAS_AS_TELAS = [
     ("GET", "/analisesps/auditoria"),
     ("GET", "/analisesps/ratear"),
     ("GET", "/analisesps/consultas"),
+    ("POST", "/analisesps/consultas/misturadas/liberados"),
     ("GET", "/analisesps/operador-ia"),
     ("POST", "/analisesps/operador-ia/caderno"),
     ("POST", "/analisesps/ratear"),

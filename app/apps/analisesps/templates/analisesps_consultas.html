@@ -12,7 +12,7 @@
 <h2>Consultas <small>só leitura — para conferir SP contra o histórico e o ponto</small></h2>
 
 <div class="abas-folha" style="display:flex; gap:6px; margin:6px 0 12px; flex-wrap:wrap">
-  {% for chave, rotulo in [('historico','Histórico mês a mês'), ('ultima','Última SP por obra'), ('ponto','Ponto por obra')] %}
+  {% for chave, rotulo in [('historico','Histórico mês a mês'), ('ultima','Última SP por obra'), ('ponto','Ponto por obra'), ('misturadas','Contas misturadas')] %}
     <a class="btn {{ '' if sub == chave else 'secundario' }}" href="{{ url_for('analisesps.tela_consultas', aba=chave) }}">{{ rotulo }}</a>
   {% endfor %}
   <a class="btn secundario" style="margin-left:auto"
@@ -24,6 +24,7 @@
 </div>
 
 {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+{% if args.get('aviso') %}<div class="aviso">{{ args.get('aviso') }}</div>{% endif %}
 
 {% if sub == 'historico' %}
   <form method="get" class="cartao" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap">
@@ -58,6 +59,59 @@
           <td class="num">{{ r.meses_com_sp }}</td><td>{{ r.ultima|data_br }}</td><td class="num">{{ r.em_aberto or '—' }}</td></tr>
         {% else %}<tr><td colspan="6" class="cartao-dica">Nada no período.</td></tr>{% endfor %}
       </tbody></table></div>
+  {% endif %}
+
+{% elif sub == 'misturadas' %}
+  {# CONTAS MISTURADAS, ETAPA 1 (01/01/2027) — SÓ OBSERVAÇÃO. Nada foi barrado, nenhum
+     card mudou: é o que a regra TERIA feito nas SPs novas. #}
+  <div class="aviso atencao"><b>Só observação.</b> Nenhuma SP foi barrada nem mudou: esta lista
+    mostra o que a regra <b>teria</b> feito em cada SP nova criada pelo sistema. Barrar na criação,
+    avisar no agendamento e gerar o ressarcimento são as próximas etapas.</div>
+  {% if dados and not dados.pronto %}
+    <div class="aviso erro">Falta aplicar a atualização do banco 063 (Configurações → "Aplicar atualizações do banco").</div>
+  {% elif dados %}
+    {% set c = dados.contagem %}
+    <div class="kpis" style="margin:10px 0">
+      {% for k, r, cls in [('todas','SPs observadas',''), ('misturadas','Misturadas','laranja'), ('barraria','Teriam sido barradas','vermelho'), ('incertas','Incertas (obra sem conta)','')] %}
+        <a class="kpi {{ cls }} {{ 'ativo' if dados.so == k }}" href="{{ url_for('analisesps.tela_consultas', aba='misturadas', so=k, dias=dados.dias) }}">
+          <div class="kpi-rotulo">{{ r }}</div><div class="kpi-valor">{{ c.get(k, 0) }}</div>
+          <div class="kpi-sub">últimos {{ dados.dias }} dia(s)</div></a>
+      {% endfor %}
+    </div>
+    <div class="cartao"><table class="sps"><thead><tr><th>SP</th><th>Quando</th><th>Credor</th><th>Responsável</th>
+      <th class="num">Valor</th><th>Paga pela conta</th><th>Partes por conta</th><th>Veredito</th></tr></thead><tbody>
+      {% for l in dados.linhas %}<tr>
+        <td class="id"><a href="{{ url_for('analisesps.detalhe', sp_id=l.sp_id) }}" data-ficha="{{ url_for('analisesps.detalhe', sp_id=l.sp_id) }}">{{ l.sp_id }}</a>
+          <br><span class="cartao-dica">{{ l.procedimento }}</span></td>
+        <td>{{ l.quando|momento_br }}</td><td>{{ l.credor or '—' }}</td>
+        <td>{{ l.responsavel or '—' }}{% if l.liberado %}<br><span class="selo agendado">financeiro</span>{% endif %}</td>
+        <td class="num">{{ l.total|moeda }}</td>
+        <td><b>{{ l.conta_paga or '?' }}</b><br><span class="cartao-dica">{{ l.regra_conta_paga }}</span></td>
+        <td>{% for ct in l.contas %}<b>{{ ct.conta }}</b> {{ (ct.valor|float)|moeda }} <span class="cartao-dica">({{ ct.percentual }}%: {{ ct.obras|join(', ') }})</span><br>{% endfor %}
+          {% if l.sem_conta %}<span class="selo risco">sem conta: {{ l.sem_conta|join(', ') }}</span>{% endif %}</td>
+        <td>{% if l.barraria %}<span class="selo risco">teria sido barrada</span>
+            {% elif l.misturada %}<span class="selo pix-atualizar">misturada · liberada</span>
+            {% elif l.incerta %}<span class="selo verificar">incerta</span>
+            {% else %}<span class="selo agendado">uma conta só</span>{% endif %}
+          {% if l.motivo %}<br><span class="cartao-dica">{{ l.motivo }}</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="8" class="cartao-dica">Nada neste recorte. A observação começa nas SPs criadas depois da publicação.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+    <details class="cartao" {% if not dados.liberados %}open{% endif %}>
+      <summary><b>Quem pode lançar SP misturada</b> — {{ dados.liberados|length }} pessoa(s)</summary>
+      <p class="cartao-dica">Uma pessoa por linha: <b>ID do registro; telefone; nome</b>. O ID é o da aba
+        "Colaborador (Cartões)" da planilha Bases de Dados Pipefy (a aba "Colaborador (Agenda)" tem outros IDs e não serve).
+        A comparação é pelo ID quando o card trouxer; senão, pelo telefone no fim do "Responsável". Nunca só pelo nome.</p>
+      {% if pode_operar %}
+      <form method="post" action="{{ url_for('analisesps.gravar_liberados_mistura') }}">
+        <textarea name="lista" rows="5" data-sem-mascara style="width:100%; max-width:none; box-sizing:border-box; font-family:monospace">{% for p in dados.liberados %}{{ p.registro_id }}; {{ p.telefone }}; {{ p.nome }}
+{% endfor %}</textarea>
+        <button class="btn">Gravar lista</button>
+      </form>
+      {% else %}
+        <ul>{% for p in dados.liberados %}<li>{{ p.nome }} ({{ p.registro_id or '—' }} · {{ p.telefone or '—' }})</li>{% endfor %}</ul>
+      {% endif %}
+    </details>
   {% endif %}
 
 {% elif sub == 'ultima' %}

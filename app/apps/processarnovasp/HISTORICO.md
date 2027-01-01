@@ -11,6 +11,14 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
+#### 01/01/2027 — Contas misturadas, etapa 1: a regra única e a observação (NO RAMO)
+
+`contas_misturadas.py` (novo, puro) é a regra única da mistura de contas — usada por todos os
+pontos das próximas etapas. `core._executar_com_prazo` passou a chamar
+`_observar_contas_misturadas` DEPOIS da SP criada (rotas padrão e parcelada; transferência fora):
+só grava no banco da Análise de SPs o que a regra TERIA feito; nunca levanta, não muda card,
+planilha nem Omie. Detalhes e decisões em `analisesps/HISTORICO.md` (01/01/2027).
+
 ## 29/12/2026 — A previsão nasce na conta da OBRA, não na 7011
 
 **Publicado em 30/12/2026**, com o "pode" do dono. **Falta conferir no Omie de verdade:**

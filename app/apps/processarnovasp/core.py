@@ -158,9 +158,27 @@ def _executar_com_prazo(payload: dict) -> dict:
     # Dispatch
     if rota == 'transferencia':
         return _executar_transferencia(gc, payload, result)
-    if rota == 'pagamento_futuro':
-        return _executar_pagamento_futuro(gc, payload, result)
-    return _executar_padrao(gc, payload, result)
+    try:
+        if rota == 'pagamento_futuro':
+            return _executar_pagamento_futuro(gc, payload, result)
+        return _executar_padrao(gc, payload, result)
+    finally:
+        _observar_contas_misturadas(gc, payload)
+
+
+def _observar_contas_misturadas(gc, payload: dict) -> None:
+    """CONTAS MISTURADAS, ETAPA 1 (01/01/2027): SÓ OBSERVA. Roda a regra única
+    (`contas_misturadas.analisar`) e guarda no banco da Análise de SPs o que TERIA
+    acontecido — nada muda no card, no Make, na planilha ou no Omie.
+
+    Depois da SP criada, e não antes: não atrasa nem arrisca a criação, e a aba
+    C. Diários já está guardada em memória (o lançamento acabou de lê-la para a conta
+    do Omie) — nenhuma ida a mais ao Google. NUNCA levanta."""
+    try:
+        from app.apps.analisesps.contas_misturadas_obs import observar_do_card
+        observar_do_card(payload, gc, origem='criacao')
+    except Exception:  # noqa: BLE001 — observação nunca derruba a criação
+        logger.exception('[contas_misturadas] observação falhou')
 
 
 # -----------------------------------------------------------------------------

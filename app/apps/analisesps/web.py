@@ -8342,7 +8342,7 @@ def tela_consultas():
     from . import consultas_agente, ponto_por_obra
 
     aba = request.args.get("aba", "historico")
-    if aba not in ("historico", "ultima", "ponto"):
+    if aba not in ("historico", "ultima", "ponto", "misturadas"):
         aba = "historico"
 
     def _data(nome):
@@ -8359,6 +8359,12 @@ def tela_consultas():
                 int(request.args.get("meses") or 12))
         elif aba == "ultima":
             dados = consultas_agente.ultimo_por_obra()
+        elif aba == "misturadas":
+            # CONTAS MISTURADAS, etapa 1 (01/01/2027): o que a regra TERIA feito.
+            from . import contas_misturadas_obs as obs
+            dados = obs.observadas(int(request.args.get("dias") or 30),
+                                   request.args.get("so", "misturadas"))
+            dados["liberados"] = obs.liberados()
         else:
             obra = request.args.get("obra", "").strip()
             dados = (ponto_por_obra.detalhe(obra, _data("de"), _data("ate")) if obra
@@ -8379,6 +8385,23 @@ def tela_consultas():
         "analisesps_consultas.html", aba="consultas", sub=aba, dados=dados, erro=erro,
         args=request.args, pode_operar=auth.pode_operar(),
         perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/consultas/misturadas/liberados", methods=["POST"])
+@exige_operador
+def gravar_liberados_mistura():
+    """Quem pode lançar SP misturada (contas misturadas, 01/01/2027). Uma pessoa por
+    linha: "ID do registro; telefone; nome". Nesta etapa só muda o RELATÓRIO (quem
+    "teria sido barrado"); barrar de verdade é a Frente A, com o "pode" do dono."""
+    from . import contas_misturadas_obs as obs
+    try:
+        n = obs.gravar_liberados(request.form.get("lista", ""))
+        aviso = f"{n} pessoa(s) na lista."
+    except ValueError as e:
+        aviso = str(e)
+    logger.info("Contas misturadas: %s gravou a lista de liberados (%s)",
+                auth.nome_atual() or "sem nome", aviso)
+    return redirect(url_for("analisesps.tela_consultas", aba="misturadas", aviso=aviso))
 
 
 # ---------------------------------------------------------------------------

@@ -12931,6 +12931,37 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
+#### 01/01/2027 — Contas misturadas, ETAPA 1: a regra única, só observando (NO RAMO)
+
+Orientação do dono (documento "Contas misturadas: barrar na criação, avisar no agendamento e
+gerar o ressarcimento", 01/01/2027). Pedido: só a etapa 1 da seção 9 — regra única rodando em
+leitura; sem mexer no Make e sem publicar sem o "pode".
+
+- **Regra única:** `processarnovasp/contas_misturadas.py` (pura, sem banco). Obras e valores do
+  card (Rateio Múltiplo > Centro de Custo 1 a 5 com "Ratear" > uma obra), fechados no centavo
+  (sobra na maior parte); obra → conta pela C. Diários com Código Primário (`conta_da_obra`).
+  Conta que paga = a regra da coluna U: "Conta Origem:" da descrição, senão a 1ª obra da coluna H
+  montada pela MESMA função que a grava (`sheets._formato_centro_custo_col7`).
+  ⚠️ No Rateio Múltiplo a coluna H é "CONS" → a conta que paga é a cadastrada para CONS na
+  C. Diários (é o que a planilha faz). Pergunta aberta ao dono: é isso mesmo na prática?
+  - misturada = alguma parte é de conta diferente da que paga (cobre também "uma conta só, mas
+    Conta Origem de outra"); obra sem conta → "incerta", nunca adivinha; Transferência de
+    Recursos fora; barrar = misturada e responsável fora da lista (ID do registro, senão telefone
+    no fim do texto; nunca só nome).
+- **Observação:** `processarnovasp/core._observar_contas_misturadas`, DEPOIS de a SP ser criada
+  (rotas padrão e parcelada), nunca levanta. Grava `sp_contas` e `sp_mistura_observada`
+  (`analisesps/contas_misturadas_obs.py`). Custo: nenhuma ida a mais ao Google na rota padrão
+  (C. Diários já em memória pela conta do Omie); na parcelada, no máximo uma leitura a cada 5 min;
+  uma gravação no banco por SP. Atualiza Título (botão) ainda NÃO observa — é Frente A.
+- **Migração 063:** `sp_contas`, `sp_mistura_observada`, `sp_ressarcimento` (criada, sem uso) e
+  `mistura_liberados` (a lista editável de quem pode lançar; começa VAZIA — os dados das três
+  pessoas não entraram no código; o dono cola na tela).
+- **Tela:** Consultas › Contas misturadas — contagem (observadas, misturadas, teriam sido barradas,
+  incertas), a lista com as partes por conta e o motivo, e a lista de liberados.
+- NÃO feito (próximas etapas, cada uma com "pode"): Frente A (rota + Make), B (aviso no agendar e
+  WhatsApp), C (SP de ressarcimento), D (baixa/Omie), e a regra dos credores × obras → BWSNE.
+- Testes: `tests/test_contas_misturadas.py` (os casos mínimos da orientação + banco + tela).
+
 #### 31/12/2026 — Operador de IA do financeiro, etapas 3 a 6 (o dono: "faça tudo e depois publique")
 
 **3. "Remover risco" preserva o bloco.** `web.sem_risco` lê a AL de cada SP, escreve
