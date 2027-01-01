@@ -154,5 +154,5 @@ def observadas(dias: int = 30, so: str = "misturadas") -> dict:
                        "regra_conta_paga": regra_paga, "misturada": mist, "incerta": inc,
                        "liberado": lib, "barraria": barr, "motivo": motivo,
                        "contas": r.get("contas", []), "sem_conta": r.get("sem_conta", []),
-                       "de_onde": r.get("de_onde", "")})
+                       "de_onde": r.get("de_onde", ""), "aviso": r.get("aviso", "")})
     return {"pronto": True, "linhas": linhas, "contagem": contagem, "dias": dias, "so": so}

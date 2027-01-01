@@ -96,16 +96,33 @@ def test_o_FINANCEIRO_pode_lancar_misturada_pelo_telefone_ou_pelo_ID(conta):
     assert not so_nome["responsavel_liberado"], "nunca só pelo nome"
 
 
-def test_RATEIO_MULTIPLO_conta_que_paga_e_a_do_CONS_como_na_planilha(conta):
-    """No Rateio Múltiplo a coluna H é "CONS" — a coluna U (conta que paga) sai da conta
-    de CONS na C. Diários, não da maior obra. A regra imita a planilha."""
+def test_RATEIO_MULTIPLO_paga_pela_CONTA_ORIGEM_da_descricao(conta):
+    """01/01/2027, o dono: *"Rateio múltiplo são pagas com a informação de dentro da
+    descrição: Conta Origem: 0000-0. A fórmula faz a leitura em SPsBD."*"""
+    r = regra.analisar(_sp(RateioMultiplo=_rateio(("OBRAA", 70, None), ("OBRAC", 30, None)),
+                           DescricaoDespesa="Conta Origem: 0050024-0\nguia única"), conta, LIBERADOS)
+    assert r["de_onde"] == "rateio_multiplo"
+    assert r["conta_paga"] == "50024-0" and r["regra_conta_paga"] == "Conta Origem na descrição"
+    assert r["misturada"] and not r["incerta"] and not r["aviso"]
+    assert [(c["conta"], c["valor"]) for c in r["devem"]] == [("92945-8", D("300.00"))]
+
+
+def test_RATEIO_MULTIPLO_SEM_CONTA_ORIGEM_fica_incerto_e_avisa(conta):
+    """Sem "Conta Origem:", a planilha cairia na conta do CONS — não deveria acontecer.
+    A regra não afirma quem paga: incerta, com o aviso dito."""
     r = regra.analisar(_sp(RateioMultiplo=_rateio(("OBRAA", 70, None), ("OBRAC", 30, None))),
                        conta, LIBERADOS)
-    assert r["de_onde"] == "rateio_multiplo"
-    assert r["conta_paga"] == "7011-4" and "CONS" in r["regra_conta_paga"]
-    assert r["misturada"]
-    assert sorted((c["conta"], c["valor"]) for c in r["devem"]) == [
-        ("50024-0", D("700.00")), ("92945-8", D("300.00"))]
+    assert r["incerta"] and r["conta_paga"] == "" and "SEM" in r["regra_conta_paga"]
+    assert "CONS" in r["aviso"]
+    assert r["misturada"], "duas contas nas obras: mistura é certa, só não se sabe quem paga"
+    assert r["devem"] == []
+
+
+def test_a_CONTA_ORIGEM_e_lida_no_texto_DECODIFICADO_como_a_planilha_grava(conta):
+    import base64
+    codificado = base64.b64encode("Conta Origem: 92945-8 guia".encode()).decode()
+    r = regra.analisar(_sp(CentroCusto1="OBRAC", DescricaoDespesa=codificado), conta, LIBERADOS)
+    assert r["conta_paga"] == "92945-8" and r["regra_conta_paga"] == "Conta Origem na descrição"
 
 
 def test_a_SOMA_fecha_no_CENTAVO(conta):

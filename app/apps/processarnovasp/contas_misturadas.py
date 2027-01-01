@@ -15,11 +15,16 @@ a leitura da aba C. Diários (`conta_da_obra._conta_da_obra`, que inclui o Códi
 Primário).
 
 A conta que paga segue a MESMA regra da coluna U da SPsBD (fórmula da planilha):
-  1. "Conta Origem: <conta>" na descrição da despesa, se houver;
+  1. "Conta Origem: <conta>" na descrição da despesa, se houver — lida do texto JÁ
+     DECODIFICADO, como a planilha grava (`utils.decodificar_b64_inline`), porque é nele
+     que a fórmula procura;
   2. senão, a conta da PRIMEIRA obra da coluna H — e a coluna H é montada pela MESMA
-     função que a grava (`sheets._formato_centro_custo_col7`). ⚠️ No Rateio Múltiplo a
-     coluna H é "CONS": a conta que paga é a cadastrada para "CONS" na C. Diários, e
-     não a da maior obra. É o que a planilha faz hoje; imitar evita divergir dela.
+     função que a grava (`sheets._formato_centro_custo_col7`).
+  ⚠️ RATEIO MÚLTIPLO (o dono, 01/01/2027): *"são pagas com a informação de dentro da
+  descrição: Conta Origem: 0000-0. A fórmula faz a leitura em SPsBD."* A coluna H dele é
+  "CONS"; sem "Conta Origem:" a fórmula cairia na conta do CONS — e isso não deveria
+  acontecer. Então Rateio Múltiplo SEM "Conta Origem:" fica INCERTO, com o motivo dito,
+  em vez de a regra afirmar quem paga.
 
 Obra sem conta cadastrada: NÃO adivinha — volta em `sem_conta`, e a SP fica "incerta".
 "Transferência de Recursos" fica fora da regra.
@@ -31,7 +36,8 @@ import json
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
-from .utils import as_string, limpar_colchetes, normalizar_texto, to_number_br
+from .utils import (as_string, decodificar_b64_inline, limpar_colchetes, normalizar_texto,
+                    to_number_br)
 
 CENTAVO = Decimal('0.01')
 PROCEDIMENTO_FORA = 'Transferência de Recursos'
@@ -112,7 +118,8 @@ def obras_e_valores(p: dict) -> tuple[list, Decimal, str]:
 
 
 def conta_origem_da_descricao(descricao) -> str:
-    achado = _CONTA_ORIGEM.search(as_string(descricao))
+    """A conta do "Conta Origem:", no texto como a SPsBD o grava (decodificado)."""
+    achado = _CONTA_ORIGEM.search(decodificar_b64_inline(as_string(descricao)))
     return achado.group(1) if achado else ''
 
 
@@ -178,8 +185,13 @@ def analisar(p: dict, conta_por_obra, liberados=None) -> dict:
                               if total else Decimal('0'))
 
     origem = conta_origem_da_descricao(p.get('DescricaoDespesa'))
+    aviso = ''
     if origem:
         conta_paga, regra_paga = origem, 'Conta Origem na descrição'
+    elif de_onde == 'rateio_multiplo':
+        conta_paga, regra_paga = '', 'Rateio Múltiplo SEM "Conta Origem:" na descrição'
+        aviso = ('Rateio Múltiplo sem "Conta Origem:" na descrição — a planilha cairia na '
+                 'conta do CONS. Confira a descrição do card.')
     else:
         primeira = primeira_obra_da_coluna_h(p)
         conta_paga = as_string(conta_por_obra(primeira)) if primeira else ''
@@ -197,7 +209,7 @@ def analisar(p: dict, conta_por_obra, liberados=None) -> dict:
         obras=por_obra, contas=sorted(contas.values(), key=lambda c: -c['valor']),
         conta_paga=conta_paga, regra_conta_paga=regra_paga,
         devem=sorted(devem, key=lambda c: -c['valor']),
-        sem_conta=sem_conta, incerta=incerta, misturada=misturada,
+        sem_conta=sem_conta, incerta=incerta, misturada=misturada, aviso=aviso,
         responsavel_liberado=liberado,
         barrar=misturada and not liberado,
         motivo=motivo_de_barrar(contas) if misturada else '')

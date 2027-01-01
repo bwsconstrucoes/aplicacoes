@@ -88,7 +88,9 @@
         <td class="num">{{ l.total|moeda }}</td>
         <td><b>{{ l.conta_paga or '?' }}</b><br><span class="cartao-dica">{{ l.regra_conta_paga }}</span></td>
         <td>{% for ct in l.contas %}<b>{{ ct.conta }}</b> {{ (ct.valor|float)|moeda }} <span class="cartao-dica">({{ ct.percentual }}%: {{ ct.obras|join(', ') }})</span><br>{% endfor %}
-          {% if l.sem_conta %}<span class="selo risco">sem conta: {{ l.sem_conta|join(', ') }}</span>{% endif %}</td>
+          {% if l.sem_conta %}<span class="selo risco">sem conta: {{ l.sem_conta|join(', ') }}</span>{% endif %}
+          {% if l.aviso %}<br><span class="selo verificar" title="{{ l.aviso }}">sem Conta Origem</span>
+            <span class="cartao-dica">{{ l.aviso }}</span>{% endif %}</td>
         <td>{% if l.barraria %}<span class="selo risco">teria sido barrada</span>
             {% elif l.misturada %}<span class="selo pix-atualizar">misturada · liberada</span>
             {% elif l.incerta %}<span class="selo verificar">incerta</span>

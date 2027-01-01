@@ -12943,7 +12943,11 @@ leitura; sem mexer no Make e sem publicar sem o "pode".
   Conta que paga = a regra da coluna U: "Conta Origem:" da descrição, senão a 1ª obra da coluna H
   montada pela MESMA função que a grava (`sheets._formato_centro_custo_col7`).
   ⚠️ No Rateio Múltiplo a coluna H é "CONS" → a conta que paga é a cadastrada para CONS na
-  C. Diários (é o que a planilha faz). Pergunta aberta ao dono: é isso mesmo na prática?
+  C. Diários (é o que a planilha faz). ✔ RESPONDIDO pelo dono no mesmo dia: *"Rateio
+  múltiplo são pagas com a informação de dentro da descrição: Conta Origem: 0000-0. A fórmula
+  faz a leitura em SPsBD."* Ajuste (no ramo): o "Conta Origem:" passa a ser lido no texto JÁ
+  DECODIFICADO (como a SPsBD grava — `utils.decodificar_b64_inline`), e Rateio Múltiplo SEM
+  "Conta Origem:" fica INCERTO com aviso, em vez de afirmar a conta do CONS.
   - misturada = alguma parte é de conta diferente da que paga (cobre também "uma conta só, mas
     Conta Origem de outra"); obra sem conta → "incerta", nunca adivinha; Transferência de
     Recursos fora; barrar = misturada e responsável fora da lista (ID do registro, senão telefone
