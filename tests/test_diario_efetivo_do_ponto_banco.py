@@ -135,7 +135,10 @@ def test_quatro_batidas_da_mesma_pessoa_contam_uma_pessoa(cenario):
         _bater(cenario, "Ana Pedreira", h)
     e = svc.efetivo_do_ponto(cenario["s"], cenario["obra"], HOJE)
     assert e["total"] == 1
-    assert e["por_funcao"] == [{"funcao": "—", "quantidade": 1}]
+    # Só a CONTAGEM (01/01/2027): a função vem do Registro pelo CPF, e o 529.982.247-25 é CPF de teste usado em
+    # vários arquivos — qualquer um que tenha deixado esse CPF com cargo no mesmo banco trocava o "—" por
+    # "Pedreiro", e a main ficava vermelha de vez em quando. A função tem o teste dela mais abaixo.
+    assert sum(f["quantidade"] for f in e["por_funcao"]) == 1
     assert e["pessoas"][0]["entrada"] == "07:00"
     assert e["pessoas"][0]["saida"] == "17:00"
 
