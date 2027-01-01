@@ -4,6 +4,16 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 01/01/2027, 11h37 (Fortaleza) — PUBLICADO (com o "pode" do dono; `main` em `dab547b1`): o teste instável do efetivo do diário — SEM MIGRAÇÃO
+
+Relato de outro chat, trazido pelo dono: `test_quatro_batidas_da_mesma_pessoa_contam_uma_pessoa`
+(`tests/test_diario_efetivo_do_ponto_banco.py`, área de Obras) deixava a `main` vermelha de vez em quando. A função vem
+do Registro (`analisesps.colaborador`) pelo CPF, e o 529.982.247-25 é CPF de teste de 118 arquivos: quando outro
+arquivo o deixava com cargo no mesmo banco, a função virava "Pedreiro" em vez de "—". **Reproduzido** (com a sobra,
+a versão antiga falha igual ao GitHub; a nova passa). O teste passou a conferir só a contagem — é o que ele promete;
+a função tem teste próprio no mesmo arquivo. Só teste, nada muda para quem usa. Suíte inteira com banco: RC=0.
+
+
 ## 31/12/2026 — (chat do DP, a pedido do dono) A REDUÇÃO DO AVISO PRÉVIO ia como FALTA para a rescisão — corrigido
 
 **Achado pelo operador de IA do DP:** os 7 dias corridos da redução do aviso trabalhado (CLT art. 488) estavam
