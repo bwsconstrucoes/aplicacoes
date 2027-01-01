@@ -307,6 +307,7 @@
   <p class="cartao-dica">
     {% if analitica %}Folha analítica (detalhamento por colaborador) importada em
       {{ analitica.importado_em|momento_br }}.
+      <a href="{{ url_for('analisesps.tela_folha_conferencia_ponto', folha_id=folha.id) }}">Conferir faltas e horas com o ponto</a>.
     {% else %}Folha analítica (detalhamento por colaborador e evento) ainda não
       importada.{% endif %}
   </p>
@@ -376,6 +377,7 @@
   <a href="{{ url_for('analisesps.tela_folha_aberta', folha_id=folha.id) }}" class="ativa">Folha</a>
   {% if folha_paga %}<a href="{{ url_for('analisesps.tela_folha_complementar', folha_id=folha.id) }}">Complementar</a>{% endif %}
   <a href="{{ url_for('analisesps.tela_folha_centros_de_custo', folha_id=folha.id) }}">Centros de custo</a>
+  <a href="{{ url_for('analisesps.tela_folha_conferencia_ponto', folha_id=folha.id) }}">Faltas e horas (ponto)</a>
 </nav>
 {% if folha_paga %}
 <div class="aviso ok">

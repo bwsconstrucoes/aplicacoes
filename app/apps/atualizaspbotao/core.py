@@ -18,6 +18,7 @@ from .boleto import secao_validacao_boleto_dda
 from .pipefy import secao_pipefy
 from .parametros_omie import secao_parametros_omie
 from .omie import secao_omie
+from app.apps.processarnovasp.conta_da_obra import conta_omie
 from .sheets import secao_atualiza_log_e_spsbd, atualizar_spsbd_codigo_integracao_omie
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,10 @@ def _executar(payload: dict, _medir) -> dict:
 
     # 5. Omie (API externa)
     if as_string(p.get('omieAppKey')) and as_string(p.get('omieAppSecret')):
+        # Mesma regra do lançamento: a conta é a de pagamento da obra.
+        p['omieIdContaCorrente'] = conta_omie(
+            gc, [p.get(f'OmieCentro{i}') for i in range(1, 6)],
+            p.get('OmieRateioMultiplo'), p.get('omieIdContaCorrente'))
         result['secoes']['omie'] = secao_omie(p, result['secoes']['parametrosOmie'])
         _medir('Omie')
 

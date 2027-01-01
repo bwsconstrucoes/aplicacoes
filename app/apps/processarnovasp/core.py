@@ -36,6 +36,7 @@ from . import sheets as sheets_mod
 from . import pedidos as pedidos_mod
 from . import notify as notify_mod
 from . import payload_adapter
+from .conta_da_obra import conta_omie
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,12 @@ SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/drive',
 ]
+
+# Só para escolher a conta corrente da parcela. Curto: passou disso, fica a reserva.
+PRAZO_CONTA_S = float(os.getenv("PROCESSARNOVASP_PRAZO_CONTA_S", "20"))
+
+# Bradesco 7011-4: a reserva de quando a conta da obra não pode ser descoberta.
+CONTA_RESERVA = '583772104'
 
 CONFIG = {
     'SECRET': os.getenv('PROCESSARNOVASP_SECRET', ''),
@@ -120,6 +127,16 @@ def _determinar_rota(payload: dict) -> str:
 def gravar_parcela(celulas: dict) -> dict:
     with prazo_do_google(PRAZO_PARCELA_S):
         return sheets_mod.inserir_parcela_spsbd(_get_gc(), celulas)
+
+
+def conta_das_obras(obras: list) -> str:
+    """Conta corrente do Omie para estas obras. Nunca falha: na dúvida, a reserva."""
+    try:
+        with prazo_do_google(PRAZO_CONTA_S):
+            return conta_omie(_get_gc(), obras, '', CONTA_RESERVA)
+    except Exception:  # noqa: BLE001 — a conta não pode impedir a parcela
+        logger.exception('[conta_da_obra] consulta falhou — fica a conta padrão')
+        return CONTA_RESERVA
 
 
 def executar(payload: dict) -> dict:
@@ -293,6 +310,10 @@ def _executar_padrao(gc, payload: dict, result: dict) -> dict:
     omie_ok = False
     if as_string(payload.get('omieAppKey')) and as_string(payload.get('omieAppSecret')):
         try:
+            # A previsão nasce na conta de pagamento da OBRA, não na 7011 fixa.
+            payload['omieIdContaCorrente'] = conta_omie(
+                gc, [payload.get(f'CentroCusto{i}') for i in range(1, 6)],
+                payload.get('RateioMultiplo'), payload.get('omieIdContaCorrente'))
             omie_secao = omie_mod.secao_omie(payload, rat['saida'], rat['descritivo'])
             result['secoes']['omie'] = omie_secao
             omie_ok = omie_secao.get('ok')

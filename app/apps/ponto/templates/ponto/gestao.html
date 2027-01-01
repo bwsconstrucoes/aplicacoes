@@ -509,6 +509,9 @@
   #dlg-faltas .ff-f { display:flex; align-items:center; gap:6px; margin:0 0 4px; white-space:nowrap; }
   #dlg-faltas .ff-f input[type=time] { width:110px; padding:2px 6px; }
   #dlg-faltas .ff-pessoa { display:flex; align-items:center; gap:6px; }
+  #dlg-faltas .ff-quem { font-size:11.5px; color:#5b6472; margin-top:2px; line-height:1.35; }
+  #dlg-faltas .ff-alerta { font-size:11.5px; color:#8A5A00; margin-top:2px; }
+  #dlg-faltas .ff-alerta.forte { color:#8A1C1C; font-weight:600; }
   #dlg-faltas .ff-esq { color:#9A5B00; font-weight:700; }
   #dlg-faltas tr.ff-fora { opacity:.7; }
   #dlg-faltas .ff-outra { margin-top:6px; }
@@ -1692,6 +1695,10 @@ const ROTULO_ALERTA_DIA = {
   COMPENSACAO_NAO_CUMPRIDA: "compensação não cumprida — virou falta",
   COMPENSACAO_INCOMPLETA: "compensação incompleta — faltou parte das horas",
   TRABALHOU_NA_FOLGA: "trabalhou no dia da folga compensatória (as horas contam)",
+  AVISO_SEM_OPCAO: "redução do aviso sem opção marcada — considerado 7 dias; confira no aviso assinado",
+  AVISO_TRABALHOU_NA_REDUCAO: "bateu ponto num dos 7 dias da redução do aviso",
+  AVISO_FOLGA_NA_REDUCAO: "folga compensatória dentro dos 7 dias da redução do aviso",
+  AVISO_SEM_A_REDUCAO: "jornada cheia no aviso com redução de 2 h",
   SAIDA_ANTECIPADA: "saída antecipada", EXTRA_ACIMA_DE_2H: "extra acima de 2 h",
   INTERVALO_CURTO: "intervalo curto", INTERJORNADA_CURTA: "menos de 11 h de descanso",
   TRABALHO_EM_DESCANSO: "trabalho em dia de descanso", TRABALHO_EM_FERIADO: "trabalho em feriado",
@@ -6201,6 +6208,34 @@ function fechFaltaContar() {
   const q = els("fech-falta-qtd");
   if (q) q.textContent = contar(FECH_FALTA.size, "dia marcado para incluir batida", "dias marcados para incluir batida");
 }
+// QUEM É A PESSOA E O QUE A ESCALA DIZ DO DIA (30/12/2026, o dono: "tudo isso aqui facilita a aplicação de uma
+// possível batida"): função, admissão, saída, desligamento em curso, obra do cadastro; no dia, a obra em que bateu,
+// a escala e o horário previsto — o vigia aparece com a escala dele.
+function ffQuemE(x) {
+  const p = [];
+  if (x.funcao) p.push(escapar(x.funcao));
+  if (x.admissao) p.push(`admissão ${dataBR(x.admissao)}`);
+  if (x.obra_cadastro) p.push(`obra ${escapar(x.obra_cadastro)}${x.obra_cadastro_nome ? " — " + escapar(x.obra_cadastro_nome) : ""}`);
+  const dsl = x.desligamento;
+  let alerta = "";
+  if (dsl) alerta = `<div class="ff-alerta">⚠️ em desligamento (${escapar(dsl.numero || "")})` +
+    (dsl.ultimo_dia ? ` · último dia trabalhado ${dataBR(dsl.ultimo_dia)}` : "") +
+    (dsl.data_saida ? ` · saída ${dataBR(dsl.data_saida)}` : "") + `</div>`;
+  else if (x.demissao) alerta = `<div class="ff-alerta">⚠️ saída em ${dataBR(x.demissao)}</div>`;
+  const depois = (dsl && dsl.ultimo_dia && x.data > dsl.ultimo_dia) || (!dsl && x.demissao && x.data > x.demissao);
+  const antes = x.admissao && x.data < x.admissao;
+  if (depois) alerta += `<div class="ff-alerta forte">este dia é DEPOIS da saída</div>`;
+  if (antes) alerta += `<div class="ff-alerta forte">este dia é ANTES da admissão</div>`;
+  return (p.length ? `<div class="ff-quem">${p.join(" · ")}</div>` : "") + alerta;
+}
+function ffDoDia(x) {
+  const p = [];
+  if (x.obra_do_dia) p.push(`obra do dia ${escapar(x.obra_do_dia)}`);
+  if (x.escala) p.push(`escala ${escapar(x.escala)}`);
+  const prev = (x.previstas || []).map(b => b.hora).join(" ");
+  if (prev) p.push(`previsto ${escapar(prev)}`);
+  return p.length ? `<div class="ff-quem">${p.join("<br>")}</div>` : "";
+}
 async function fechFaltaIncluir() {
   const chaves = [...FECH_FALTA];
   if (!chaves.length) return aviso("mensagem", "Marque no calendário, com um clique, os dias (no de hora extra, Shift + clique) — ou use “marcar todos os laranja”.", "erro");
@@ -6230,8 +6265,8 @@ async function fechFaltaIncluir() {
       || `<span class="suave">pela escala, nada falta${(x.pendentes || []).length ? " (há pedido esperando)" : ""}</span>`;
     const outra = `<label class="ff-f ff-outra"><span class="suave">outra batida</span><input type="time" data-ff-outra="${i}" step="60"></label>`;
     return `<tr data-ff-linha="${i}"><td><label class="ff-pessoa"><input type="checkbox" data-ff-l="${i}" ${(x.faltando || []).length ? "checked" : ""}>
-        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label></td>
-      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small></td>
+        <b>${escapar(x.nome || nomes[x.colaborador_id] || "")}</b></label>${ffQuemE(x)}</td>
+      <td class="dados">${dataBR(x.data).slice(0, 5)} <small>${escapar(x.dia_semana || "")}</small>${ffDoDia(x)}</td>
       <td>${bat}${(x.batidas || []).filter(b => !b.desconsiderada).length % 2 ? ` <small class="ff-esq">⏱️ ímpar</small>` : ""}</td>
       <td>${falt}${outra}</td></tr>`;
   };
@@ -6509,7 +6544,59 @@ if (els("rs-copiar")) els("rs-copiar").addEventListener("click", async () => {
   catch (e) { els("rs-texto").select(); aviso("rs-msg", "Não deu para copiar sozinho: o texto ficou selecionado, copie com Ctrl+C.", "erro"); }
 });
 
+// ⚑ O CÓDIGO DO FORTES ANTES DO .ps (30/12/2026, o dono: "na hora que a gente tentar gerar e alguém não tiver, aí já
+// abre uma telinha modal para a gente inserir (…) permitir, claro, gerar mesmo sem"). Quem fica sem código sai do .ps
+// (senão a importação dá erro); o que for digitado aqui grava no cadastro da pessoa.
+const FECH_COM_PS = new Set(["dre", "zip", "ps_faltas", "ps_extras", "ps_extras_mes"]);
 async function fechBaixar(arquivo) {
+  const faltam = (RL && RL.sem_id_fortes) || [];
+  if (!FECH_COM_PS.has(arquivo) || !faltam.length) return fechBaixarDireto(arquivo);
+  const antigo = els("dlg-id-fortes"); if (antigo) antigo.remove();
+  const dlg = document.createElement("dialog");
+  dlg.id = "dlg-id-fortes"; dlg.style.width = "min(760px, 96vw)";
+  document.body.appendChild(dlg);
+  dlg.innerHTML = `<div class="dlg-topo"><h3>Sem código do Fortes — ${contar(faltam.length, "pessoa", "pessoas")}</h3>
+      <button class="topo-btn" style="margin-left:auto" type="button" data-idf-fechar>Cancelar</button></div>
+    <div class="dlg-corpo">
+      <div class="aviso alerta">Estas pessoas têm falta ou hora extra para ir ao arquivo .ps, mas estão <b>sem o código do
+        Fortes</b> no cadastro. Sem ele, ficam <b>fora do .ps</b> (senão a importação dá erro). Digite o código e ele
+        fica gravado no cadastro da pessoa.</div>
+      <div style="max-height:52vh; overflow:auto"><table class="tabela"><thead><tr><th>Pessoa</th><th>O que iria ao .ps</th><th>Código do Fortes</th></tr></thead>
+      <tbody>${faltam.map((x, i) => `<tr><td><b>${escapar(x.nome)}</b><br><small class="suave">${escapar(x.funcao || "")}${x.obra ? " · " + escapar(x.obra) : ""}</small></td>
+        <td><small>${[x.faltas ? contar(x.faltas, "falta inteira", "faltas inteiras") : "", x.extras_minutos ? "hora extra " + hm(x.extras_minutos) : ""].filter(Boolean).join(" · ")}</small>
+          ${x.codigo_atual ? `<br><small style="color:#8A1C1C">gravado hoje: “${escapar(x.codigo_atual)}” (${escapar(x.motivo)})</small>` : ""}</td>
+        <td><input data-idf="${i}" inputmode="numeric" maxlength="6" placeholder="ex.: 000387" style="width:110px"></td></tr>`).join("")}</tbody></table></div>
+      <div id="idf-msg"></div>
+      <div class="barra-acoes" style="margin-top:10px">
+        <button class="btn" type="button" id="idf-gravar">Gravar os códigos e gerar</button>
+        <button class="btn secundario" type="button" id="idf-sem">Gerar sem eles (ficam fora do .ps)</button></div>
+    </div>`;
+  dlg.querySelector("[data-idf-fechar]").addEventListener("click", () => dlg.close());
+  els("idf-sem").addEventListener("click", () => { dlg.close(); fechBaixarDireto(arquivo); });
+  els("idf-gravar").addEventListener("click", async () => {
+    const itens = faltam.map((x, i) => ({colaborador_id: x.colaborador_id,
+      codigo: dlg.querySelector(`[data-idf="${i}"]`).value.trim()})).filter(x => x.codigo);
+    if (!itens.length) return aviso("idf-msg", "Digite ao menos um código — ou use “Gerar sem eles”.", "erro");
+    const b = els("idf-gravar"); b.disabled = true; b.textContent = "Gravando…";
+    let r;
+    try { r = await postar("/erp/api/ponto/fechamento/id-fortes", {itens}); }
+    catch (e) { b.disabled = false; b.textContent = "Gravar os códigos e gerar"; return aviso("idf-msg", escapar(e.message), "erro"); }
+    const gravados = new Set(r.resultados.filter(x => x.ok).map(x => x.colaborador_id));
+    RL.sem_id_fortes = faltam.filter(x => !gravados.has(x.colaborador_id));
+    const recusados = r.resultados.filter(x => !x.ok);
+    if (recusados.length) {
+      b.disabled = false; b.textContent = "Gravar os códigos e gerar";
+      return aviso("idf-msg", `${contar(gravados.size, "código gravado", "códigos gravados")}; não entraram:<ul style="margin:6px 0 0 18px">${
+        recusados.map(x => `<li>${escapar(x.erro || "")}</li>`).join("")}</ul>Corrija, ou use “Gerar sem eles”.`, "erro");
+    }
+    dlg.close();
+    aviso("mensagem", `${contar(gravados.size, "código do Fortes gravado", "códigos do Fortes gravados")} no cadastro — gerando o arquivo com eles…`, "ok");
+    RL_REFAZER = true;
+    fechBaixarDireto(arquivo);
+  });
+  dlg.showModal();
+}
+async function fechBaixarDireto(arquivo) {
   try {
     const resp = await fetch("/erp/api/ponto/fechamento/arquivo", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({competencia: RL.competencia, por_dia: RL.por_dia, arquivo, filtros: RL._filtros, he_minima: RL.he_minima,
@@ -6652,10 +6739,15 @@ function rlDesenhar() {
         ${RL.he_minima && t.atrasos_desconsiderados_dias ? k(`Atrasos de até ${RL.he_minima} min desconsiderados`, `${t.atrasos_desconsiderados_dias} dia(s) · ${hm(t.atrasos_desconsiderados_minutos)}`) : ""}
         ${RL.abater ? k("Atrasos abatidos das horas extras", hm(t.abatido_minutos || 0), "azul") : ""}</div>
       <div class="barra-acoes" style="margin:8px 0">
-        <button class="btn" type="button" data-fech-baixar="zip">⬇️ Os 3 arquivos (zip)</button>
+        <button class="btn" type="button" data-fech-baixar="dre"
+          title="Um zip com a planilha (faltas e ausências justificadas da competência, horas extras do mês anterior) e os dois .ps do mês corrente: faltas e horas extras em hora centesimal">📦 Relatório DRE (zip)</button>
+        ${(RL.sem_id_fortes || []).length ? `<span class="ff-esq" style="align-self:center" title="Ao baixar um arquivo .ps, abre o quadro para gravar o código">⚠️ ${contar(RL.sem_id_fortes.length, "pessoa sem código do Fortes", "pessoas sem código do Fortes")}</span>` : ""}
+        <button class="btn secundario" type="button" data-fech-baixar="zip">⬇️ Os 3 arquivos (zip)</button>
         <button class="btn secundario" type="button" data-fech-baixar="geral">📊 Relatório geral (Excel)</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_faltas">📄 .ps de faltas (${t.ps_faltas})</button>
         <button class="btn secundario" type="button" data-fech-baixar="ps_extras">📄 .ps de horas extras (${t.ps_extras})</button>
+        <button class="btn secundario" type="button" data-fech-baixar="ps_extras_mes"
+          title="O total do mês por pessoa, em hora centesimal (3h50 = 3,83), nos eventos 060/061/062/064 — o formato que a contabilidade pediu">📄 .ps de horas extras do mês — centesimal (${t.ps_extras_mes || 0})</button>
 </div>
       <div class="barra-acoes" style="margin:0 0 8px">
         <b style="align-self:center">Para a supervisão conferir:</b>
@@ -7749,7 +7841,7 @@ marcarAtalhoDoPeriodo();
 // "⭐ usar como foto de cadastro" direto no alerta do rosto: a foto da batida vira a de cadastro, e o alerta, resolvido
 let FOTO_CAD_ALERTA = Date.now();
 // os alertas de UM dia da pessoa: o atalho "abrir o dia" leva à janela dela naquele dia
-const ALERTA_DE_DIA = new Set(["FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COMPENSACAO_NAO_CUMPRIDA", "COMPENSACAO_INCOMPLETA", "TRABALHOU_NA_FOLGA",
+const ALERTA_DE_DIA = new Set(["AVISO_SEM_OPCAO", "AVISO_TRABALHOU_NA_REDUCAO", "AVISO_FOLGA_NA_REDUCAO", "AVISO_SEM_A_REDUCAO", "FALTA", "FALTA_PARCIAL", "BATIDA_FALTANDO", "COMPENSACAO_NAO_CUMPRIDA", "COMPENSACAO_INCOMPLETA", "TRABALHOU_NA_FOLGA",
   "ATRASO", "SAIDA_ANTECIPADA", "EXTRA_ACIMA_DE_2H", "INTERVALO_CURTO", "INTERJORNADA_CURTA", "TRABALHO_EM_DESCANSO",
   "TRABALHO_EM_FERIADO", "FORA_DO_CICLO", "BATIDA_NO_MEIO_DO_TURNO", "BATIDA_EM_DIA_ABONADO", "BATIDA_REPETIDA",
   "SEM_FOTO", "FOTO_ESCURA", "FOTO_REPETIDA", "CAMERA_TRAVADA", "ROSTO_NAO_CONFERE", "QR_ANTIGO_USADO",

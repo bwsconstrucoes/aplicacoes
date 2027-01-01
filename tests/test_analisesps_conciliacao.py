@@ -11,6 +11,7 @@ que todas: a amarra com o parser de OFX do ERP.
 from decimal import Decimal
 
 import pytest
+from pathlib import Path
 from flask import Flask
 
 from app.apps.analisesps import conciliacao, preferencias, web
@@ -475,7 +476,7 @@ def test_o_soltar_o_extrato_fica_na_BARRA_LATERAL(app_com_dados):
         "/analisesps/conciliacao").get_data(as_text=True)
 
     lateral = html.index('class="lateral-extrato"')
-    conteudo = html.index("<h2>Conciliação")
+    conteudo = html.index('<h2 class="conc-titulo">Conciliação')
     assert lateral < conteudo, "o bloco de soltar o arquivo saiu da barra lateral"
     # E a RESPOSTA da conferência fica no meio da tela, onde há largura.
     assert html.index('id="saida-extrato"') > conteudo
@@ -487,7 +488,7 @@ def test_a_busca_geral_fica_na_BARRA_LATERAL_e_a_resposta_no_meio(app_com_dados)
     html = como(app_com_dados).get(
         "/analisesps/conciliacao").get_data(as_text=True)
 
-    conteudo = html.index("<h2>Conciliação")
+    conteudo = html.index('<h2 class="conc-titulo">Conciliação')
     assert html.index('id="procura-valor"') < conteudo
     assert html.index('id="btn-procurar-tudo"') < conteudo
     assert html.index('id="achados-gerais"') > conteudo
@@ -504,13 +505,14 @@ def test_os_botoes_da_barra_de_acoes_nao_esticam(app_com_dados):
     html = como(app_com_dados).get(
         "/analisesps/conciliacao").get_data(as_text=True)
 
-    inicio = html.index('class="barra-acoes"')
+    # 29/12/2026: a barra virou a 2ª linha do TOPO FIXO, que é uma fileira
+    # (flex) e não a grade de três colunas — botão nenhum estica ali.
+    inicio = html.index('class="conc-linha2"')
     fim = html.index('id="recado-acao"', inicio)
     barra = html[inicio:fim]
-    assert 'class="ba-esquerda"' in barra
-    grupo = barra[barra.index('class="ba-esquerda"'):]
-    for botao in ("btn-conciliar", "btn-desmarcar", "btn-omie"):
-        assert f'id="{botao}"' in grupo, f"{botao} está solto na grade"
+    for botao in ("btn-conciliar", "btn-desmarcar", "btn-omie", "btn-excluir-sel"):
+        assert f'id="{botao}"' in barra, f"{botao} saiu da linha das ações"
+    assert "barra-acoes" not in barra
 
 
 def test_os_numeros_do_topo_SAO_FILTROS(app_com_dados):
@@ -539,7 +541,7 @@ def test_os_ajustes_saem_do_RODAPE_e_viram_janela(app_com_dados):
     assert 'id="btn-abrir-contas"' in html
     assert 'id="btn-abrir-planilha"' in html
     # E os botões que as abrem ficam na barra lateral, antes do conteúdo.
-    assert html.index('id="btn-abrir-contas"') < html.index("<h2>Conciliação")
+    assert html.index('id="btn-abrir-contas"') < html.index('<h2 class="conc-titulo">Conciliação')
 
 
 def test_a_largura_das_colunas_e_declarada(app_com_dados):
@@ -1577,3 +1579,20 @@ def test_a_PAGINACAO_diz_de_quantas_e_salta_para_as_pontas(app_com_dados,
     meio = como(app_com_dados).get(
         "/analisesps/conciliacao?conta=1&pagina=3").get_data(as_text=True)
     assert "página 3 de 4" in meio and "os mais recentes" in meio
+
+
+def test_o_TOPO_FIXO_junta_numeros_acoes_e_telas_irmas(app_com_dados):
+    """29/12/2026: *"esse cabeçalho (…) deveria ser sempre exibido (…) mas
+    precisa compactar mais"*. Números, ações, exportar e as telas irmãs no
+    mesmo bloco grudado; o resultado da importação fica FORA dele."""
+    html = como(app_com_dados).get(
+        "/analisesps/conciliacao").get_data(as_text=True)
+    inicio = html.index('id="conc-topo"')
+    fim = html.index('id="saida-extrato"')
+    topo = html[inicio:fim]
+    for pedaco in ('class="kpis kpis-compactos"', 'id="btn-conciliar"',
+                   "Exportar Excel", "Comparar com o OMIE", "Auditoria", "Panorama"):
+        assert pedaco in topo, pedaco
+    css = (Path(__file__).resolve().parents[1] / "app/apps/analisesps/static/analisesps.css").read_text()
+    assert ".conc-topo {" in css and "position: sticky" in css.split(".conc-topo {")[1][:120]
+

@@ -2008,6 +2008,8 @@ def ponto_api_fechamento_arquivo():
     try:
         with db.conexao() as conn:
             f = _fechamento(conn, quem, d)
+            if str(d.get("arquivo") or "") == "dre":        # 30/12/2026: as ausências da DRE, só na hora de baixar
+                f = {**f, "ausencias_dre": fechamento.ausencias_da_dre(conn, quem, f, d.get("filtros") or {})}
         conteudo, nome, tipo = fechamento.arquivo(f, str(d.get("arquivo") or ""))
     except relatorios.Ocupado as e:
         return jsonify({"ok": False, "erro": str(e), "ocupado": True}), 503
@@ -2016,6 +2018,21 @@ def ponto_api_fechamento_arquivo():
     logger.info("Ponto: fechamento %s baixado por %s (%s)", f["competencia"], quem.nome, nome)
     return Response(conteudo, mimetype=tipo, headers={"Content-Disposition": f'attachment; filename="{nome}"',
                                                        "Cache-Control": "no-store"})
+
+
+@bp.route("/erp/api/ponto/fechamento/id-fortes", methods=["POST"])
+@login_obrigatorio
+@permissao("aprovar_afastamento")
+@_api
+def ponto_api_fechamento_id_fortes():
+    """Grava o código do Fortes de quem ficaria fora do .ps (30/12/2026): no cadastro do ERP e na cópia que o ponto
+    lê. O fechamento guardado é esquecido, para o próximo arquivo já sair com o código."""
+    from .core import fechamento
+    quem, d = _quem(), _corpo()
+    with db.conexao() as conn:
+        r = fechamento.gravar_ids_fortes(conn, quem, d.get("itens") or [])
+    _FECHAMENTO_GUARDADO.clear()
+    return _ok(resultados=r, gravados=sum(1 for x in r if x.get("ok")))
 
 
 @bp.route("/erp/ponto/leaflet/<arquivo>")

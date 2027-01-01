@@ -228,6 +228,8 @@ MODULOS = [
             # mais ajuda na construção."* Esta tela MEDE a regra nos cadastros
             # em vez de perguntá-la — ver core/cadastros/regras_pelos_dados.py.
             ("dp_regras", "Regras do cadastro", "erp.pagina_dp_regras"),
+            # O operador de IA do DP (31/12/2026): o manual que o Claude do Chrome segue e o caderno dele.
+            ("operador_ia", "Operador de IA", "erp.pagina_operador_ia"),
         ],
     },
     {
@@ -15251,7 +15253,8 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                         "contabilidade", "termo", "termo_validar",
                         "cancelar_andamento", "despachar", "termo_papel",
                         "devolucao_papel", "para_obra", "fechar_sem_contabilidade",
-                        "lembrar_termo", "responder_email", "convocacao") \
+                        "lembrar_termo", "responder_email", "convocacao",
+                        "so_o_aviso", "e_a_rescisao") \
                     and not pode(usuario, "atender_dp"):
                 return jsonify({"ok": False, "erro":
                                 "Só o DP atende solicitação. Você pode abrir e "
@@ -15402,6 +15405,20 @@ def api_dp_solicitacao_acao(solicitacao_id: int, acao: str):
                 # ⚑ 19/11/2026: o DP corrige o pedido (e o pré-cadastro) na
                 # própria tela do atendimento, olhando o documento.
                 p = svc.corrigir(s, solicitacao_id, d, usuario)
+            elif acao == "so_o_aviso":
+                # ⚑ 30/12/2026 — o que voltou da contabilidade é só o aviso.
+                from app.apps.erp.core import desligamento_processo as svc_proc
+                feito = svc_proc.so_o_aviso_voltou(s, svc.ler(s, solicitacao_id), usuario)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = feito["aviso_texto"]
+            elif acao == "e_a_rescisao":
+                # ⚑ 30/12/2026 — o DP conferiu: o arquivo é a rescisão.
+                from app.apps.erp.core import desligamento_processo as svc_proc
+                svc_proc.a_rescisao_voltou(s, svc.ler(s, solicitacao_id), usuario)
+                s.flush()
+                p = svc.ler(s, solicitacao_id)
+                p["aviso"] = "Documentação rescisória registrada como recebida."
             elif acao == "convocacao":
                 # ⚑ 17/12/2026 — a convocação do abandono de emprego, com o
                 # comprovante (foto do AR, print do WhatsApp). Vem em
@@ -17665,6 +17682,40 @@ def api_dp_ferias_controle(colaborador_id: int):
         return jsonify({"ok": False, "erro": str(e)}), 400
     except ErroNaoEncontrado:
         raise
+
+
+# ⚑ O OPERADOR DE IA DO DP (31/12/2026) — o Claude na extensão do Chrome operando Pessoal e Ponto como um
+# operador do DP. Esta página é a porta dele: o manual (do repositório, então se atualiza a cada publicação — o
+# dono: "que a gente consiga ir atualizando a partir daqui, do Claude Code") e o caderno do que ele aprendeu.
+# Regra em `core/operador_ia.py`. Ação: `editar_colaboradores` — é ferramenta de quem opera o DP, e o manual
+# descreve como a empresa trabalha por dentro.
+@bp.route("/erp/dp/operador-ia", methods=["GET"])
+@login_obrigatorio
+@permissao("editar_colaboradores")
+def pagina_operador_ia():
+    from app.apps.erp.core import operador_ia
+    with get_session() as s:
+        cad = operador_ia.caderno(s)
+    return render_template("erp_operador_ia.html", manual=operador_ia.manual(), cad=cad,
+                           salvo=request.args.get("salvo") == "1", erro=request.args.get("erro"),
+                           **_contexto("operador_ia"))
+
+
+@bp.route("/erp/dp/operador-ia/caderno", methods=["POST"])
+@login_obrigatorio
+@permissao("editar_colaboradores")
+def operador_ia_caderno():
+    from app.apps.erp.core import operador_ia
+    uid = session.get("erp_usuario_id")
+    try:
+        with get_session() as s:
+            if request.form.get("acao") == "desfazer":
+                operador_ia.desfazer(s, uid)
+            else:
+                operador_ia.gravar_caderno(s, request.form.get("caderno", ""), uid)
+    except ValueError as e:
+        return redirect(url_for("erp.pagina_operador_ia", erro=str(e)) + "#caderno")
+    return redirect(url_for("erp.pagina_operador_ia", salvo="1") + "#caderno")
 
 
 @bp.route("/erp/dp/regras")

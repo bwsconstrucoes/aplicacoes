@@ -12,6 +12,31 @@ mexer; atualize este ao encerrar a sessão.
 
 ---
 
+## 31/12/2026 — (feito pelo chat do DP, a pedido do dono) A folha conferida com o ponto: faltas e horas — MIGRAÇÃO 062
+
+**O pedido:** *"um comparador que confirme que todas as faltas, todas as horas foram aplicadas e que os funcionários
+estão apropriados na obra correta"*. Começou no Fechamento do ponto; no mesmo dia o dono decidiu: *"acho melhor em
+análise sps"*, e perguntou se a tela abre sozinha ao importar e se fica salva. **Ficou aqui, e o ponto não tem botão
+nenhum** (uma porta só).
+
+**Como ficou:** terceira aba da folha — "Folha · Centros de custo · **Faltas e horas (ponto)**"
+(`/folha/<id>/conferencia-ponto`). Importar a analítica de **fim de mês** leva direto a ela; sem conferência
+guardada, a tela confere sozinha ao abrir. O resultado **fica guardado** com a folha (migração 062,
+`folha_conferencia_ponto`, uma por competência e tipo; conferir de novo substitui) e sai em planilha. Do lado do que
+mandamos: os arquivos que forem juntados (vale o .ps editado à mão — em 30/12 tiramos quem o Fortes recusou) e, o que
+não vier, gerado agora pelo fechamento do ponto da competência, com todas as obras. Código:
+`folha_conferencia_ponto.py` (guardar/ler), `folha_analitica_guardada.lida` (a analítica de volta do banco) e a regra
+em `ponto/core/conferencia_folha.py`.
+
+**A obra NÃO foi refeita:** a tela "Centros de custo" (11/11/2026) já compara o setor da folha com a obra do ponto.
+Uma segunda conferência de obra, com outra fonte (o cadastro de obras do ERP), um dia discordaria da primeira — e
+tinha sido escrita antes de eu achar a existente; saiu antes de publicar.
+
+**Como a contabilidade lança e o resultado de 12/2026** estão em `ponto/HISTORICO.md`, 31/12/2026.
+
+**Ao publicar:** apertar "Aplicar atualizações do banco" da Análise de SPs (062). Sem ela a tela diz o que falta e o
+resto do módulo segue normal.
+
 ## 25/12/2026 — (feito pelo chat do ProcessarNovaSP, a pedido do dono) limpar SPs repetidas podia apagar SP BOA
 
 **Publicado em 25/12/2026.** Testado só com planilha simulada: a primeira limpeza de
@@ -12905,6 +12930,144 @@ o DV não cabe no SQL.
 
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
+
+#### 31/12/2026 — Operador de IA do financeiro, etapas 3 a 6 (o dono: "faça tudo e depois publique")
+
+**3. "Remover risco" preserva o bloco.** `web.sem_risco` lê a AL de cada SP, escreve
+"SEM RISCO (revisado por … em …)" e devolve no fim o(s) bloco(s) [PROF] DELA; grava um grupo
+por texto final (quase sempre um). Sem conseguir ler a AL, grava como era (a gravação usa o
+mesmo banco). Teste com banco: três SPs, blocos diferentes, a fila leva o texto certo.
+
+**4. Ponto por obra (`ponto_por_obra.py`, só leitura).** Conferido antes: o conector
+(`pessoas_da_obra`) dá uma obra por vez e sem contagem por dia; o `folha_auxilio` é pessoa a
+pessoa, mês a mês. Faltava todas as obras de uma vez (pessoas, pessoa-dias, dias com batida,
+média pessoas/dia) e, por obra, as pessoas com os dias e as pessoas por dia. Lê
+`ponto.marcacoes`, `public.colaboradores/obras/cargos` — NÃO mexe no Ponto; a regra de
+"batida válida" é importada do conector (`BATIDA_VALIDA`) para os números nunca divergirem.
+Teto de 186 dias por consulta.
+
+**5. Consultas (`consultas_agente.py`, tela "Consultas", uma entrada no menu, três abas).**
+Conferido antes: "SPs em aberto com anexo e card" JÁ EXISTE (Solicitações + filtro Pagar) —
+a exportação CSV ganhou "Card" e "Anexos" no FIM (as outras colunas não mudaram de posição).
+O Relatório soma só tudo/semana/mês. Novo: histórico MÊS A MÊS por credor/obra/tipo (mês =
+pagamento, ou vencimento se em aberto; canceladas fora; nome sem acento serve) e ÚLTIMA SP
+POR OBRA (há quantos dias, SPs em 30/90 dias). Tudo com `formato=json` para o agente. O
+recorte do login (conta, portal) vale aqui (`consultas._condicoes({})`).
+
+**6. Página do operador (`/analisesps/operador-ia`, `operador_financeiro.py`).** Escolha minha
+(o dono disse "faça tudo"): na Análise de SPs, onde o financeiro vive. Cópia do modelo do DP:
+manual em `agente_financeiro/MANUAL.md` (servido pela página), skill-porta em
+`agente_financeiro/skill/operador-financeiro/SKILL.md`, caderno em `analisesps.meta`
+(chaves `operador_ia_fin_caderno` e `_anterior`, com quando/quem) — sem migração.
+⚠️ Gravar o caderno pede só a tela Consultas, NÃO perfil de operador: o login "Agente
+Financeiro" pode ser de CONSULTA (lê tudo, escreve o caderno, e o sistema não o deixa
+alterar SP) — casa com "na primeira rodada, só observa e relata".
+
+**Falta fora do código (do dono):** criar o usuário "Agente Financeiro" na Análise de SPs
+(perfil Consulta; telas Solicitações, Lote, Comprovantes, Relatório, Conciliação, Folha,
+Consultas) e subir o SKILL.md na conta do Claude (já existe um skill "operador-financeiro"
+na conta — conferir se é este ou trocar).
+
+#### 31/12/2026 — Operador de IA do financeiro, etapa 2: selo "analisada dd/mm" na lista
+
+Selo ao lado do número da SP (Solicitações, Lote e painel do Lote), na cor do veredito do
+último bloco [PROF]; o mouse mostra o veredito e os achados. Lido da coluna AL que a lista JÁ
+traz (`CAMPOS_LISTA`), pelo filtro `prof` → `analise_profunda.ultimo_bloco`: nenhuma consulta
+a mais, e a busca livre continua sem a AL (teste garante). Escondido no modo Portal (os
+achados trazem perguntas ao dono). Publicado em 31/12/2026, junto com as etapas 3 a 6.
+
+#### 31/12/2026 — Operador de IA do financeiro, etapa 1: o bloco "[PROF …]" na ficha
+
+Pedido do dono (briefing do operador financeiro, 31/12/2026), feito em etapas, mostrando
+cada uma antes da próxima. O operador de IA grava a análise profunda de cada SP no FIM da
+coluna AL ("Análise IA"), depois do texto da IA de duplicidade, separado por " | ":
+`[PROF dd/mm vN #hash VEREDITO] achados; pergunta ao dono: …; decisão: …; revisar em dd/mm`.
+
+- `analise_profunda.py` (novo) só LÊ: separa o texto antigo dos blocos; o último vale.
+  Lê bloco escrito torto com o que der (sem data, sem veredito).
+- A ficha mostra o bloco SEMPRE que existe (com ou sem "COM RISCO"), numa caixa colorida
+  pelo veredito (OK verde, ATENÇÃO âmbar, SUSPEITA vermelho).
+- O aviso "Risco de duplicidade" passou a mostrar só o texto de antes, e os números que viram
+  "lançamento apontado" saem SÓ dele — número longo nos achados do bloco não vira link falso.
+- NÃO mudou: `SQL_RISCO` (o filtro continua olhando a coluna inteira por "COM RISCO") nem o
+  `tem_risco` da ficha. O bloco não pode conter "COM RISCO" (regra do operador).
+- Próximas etapas, cada uma mostrada antes: 2) selo "analisada em dd/mm" na lista; 3) "Remover
+  risco" preservando o bloco; 4) pessoas × dias por obra (ponto); 5) telas de consulta para o
+  agente; 6) página do operador (perguntar ao dono: ERP ou Análise de SPs).
+Publicado em 31/12/2026, sem migração.
+
+#### 30/12/2026 — Folha: a divisão entre obras volta para a janela de editar
+
+O dono: *"eu tenho um determinado rateio. Aí, se eu quiser editar, eu tenho que recriar ele
+todo. Quando eu boto criar ou dividir, ele não aparece na tela, no modal"*. A janela "Obra
+que paga" abria sempre com a obra sugerida e uma linha vazia. Agora, havendo divisão, o
+botão diz **"editar divisão…"** e a janela abre com as obras e os percentuais gravados e a
+parte "dividir entre obras" já aberta. Vale nas DUAS telas que têm a divisão: Gratificados
+/ Pagamento via SP (`analisesps_folha_gratificados.html`) e Auxílio (alimentação e
+transporte, `analisesps_folha_auxilio.html`). O botão leva a divisão em `data-rateio`
+("OBRA=60.0000;OBRA2=40.0000", 4 casas para 33,33% x 3 fechar 100%). Publicado em 30/12/2026.
+
+#### 29/12/2026 — Conciliação: topo fixo e compacto + excluir conta — publicado em 29/12/2026, sem migração
+
+**1. Topo fixo.** O dono: *"esse cabeçalho, onde ele mostra os KPIs, os botões (…) o
+cabeçalho da planilha (…) deveria ser sempre exibido (…) mas precisa compactar mais"* —
+e pediu para ver antes. Eram ~440 px antes da 1ª linha do extrato; agora ~190 px:
+- linha 1: título + os 6 números em cartões baixos (o texto miúdo foi para a dica do
+  mouse; "sem data de início" virou ⚠ no rótulo do saldo);
+- linha 2: ações das marcadas (Conciliar, Desmarcar, Lançar no OMIE…, Excluir…) à
+  esquerda; à direita quantas linhas, Excel, PDF, Auditoria, Comparar com o OMIE, Panorama;
+- as duas linhas grudam no alto (`.conc-topo`); a tabela tem JANELA PRÓPRIA (rola nos
+  dois sentidos, altura = o que sobra da tela) e o cabeçalho com os filtros gruda nela.
+- ⚠️ Por que janela própria: as colunas de largura fixa somam ~850 px e a tabela é
+  SEMPRE mais larga que a tela abaixo de ~1.900 px — ela já rolava para o lado. Caixa que
+  rola para o lado não deixa cabeçalho grudar na página; tentar `overflow: clip` cortou
+  as últimas colunas numa tela de 1.280. Testado em 1.440 e 1.280.
+- ⚠️ Cabeçalho grudado + `border-collapse`: a borda das células grudadas não é pintada
+  pelo navegador e o texto de baixo aparece pela fresta — trocado por sombra.
+
+**2. Excluir conta.** O dono: *"tem uma conta que eu coloquei, mas depois eu desisti (…)
+tem como excluir a conta e as informações dela?"* Botão "Excluir…" na janela Contas:
+mostra antes quanto some (linhas, conciliadas, extratos, Auditoria, lançadas no OMIE),
+pede o NOME digitado e apaga tudo numa transação (`conciliacao.excluir_conta`). Recusa se
+a Auditoria estiver rodando na conta. O que já foi lançado no OMIE FICA no OMIE; linhas de
+outras contas que apontavam a excluída como destino de transferência ficam sem o destino.
+Fica no log (aviso) quem excluiu e quanto. Não existe "desativar" na tela (o campo `ativa`
+existe no banco) — se ele preferir esconder em vez de apagar, é pouco trabalho.
+
+#### 28/12/2026 — Botão "Copiar números" na barra das marcadas
+
+O dono: *"copiar a lista de SPs que estejam selecionadas numa lista simples separada por
+vírgula para a área de transferência"*. Ao lado de "Abrir cards" (Solicitações e Lote):
+copia `123, 456, 789` na ordem da tela, sem repetir (no Lote a mesma SP pode estar em dois
+grupos); o botão diz "Copiado (N)". Sem permissão para a área de transferência, abre a
+caixa com o texto para copiar à mão. Só copia — nada muda. Separador: vírgula e espaço
+(escolha minha; se o outro lugar pedir sem espaço, é uma troca de um caractere).
+Publicado junto com a busca (061).
+
+#### 28/12/2026 — A busca livre não achava o credor que estava na tela — migração 061
+
+O dono: *"na tela com mais informações eu vejo ele, na hora que eu coloco o nome dele
+específico, ele desaparece da filtragem"*.
+
+- **Causa:** a busca comparava o texto CRU da planilha. Nome com **dois espaços
+  seguidos**, **espaço duro** (o que vem colado do Pipefy/banco) ou **acento** diferente
+  do digitado não casava — e a tela não mostra isso (o navegador desenha dois espaços
+  como um). Reproduzido em teste: "FERRAGENS  CENTRAL" não aparecia buscando
+  "ferragens central". Não confirmei com o nome real dele (não tenho acesso à base de
+  produção); é a única causa que o código explica.
+- **Correção:** os dois lados passam pela mesma limpeza — sem acento, minúsculo,
+  qualquer sequência de espaços (o duro incluído) vira um. `consultas.normalizar_busca`
+  limpa o termo; a coluna **`busca_norm`** (migração 061, GERADA pelo banco) guarda o
+  texto limpo dos mesmos campos de `CAMPOS_BUSCA`.
+- **Por que coluna guardada, e não limpar na hora:** medido com 60 mil SPs, limpar na
+  hora levou a busca de 0,14 s para **2,5 s por clique** (o `translate` linha a linha).
+  Com a coluna: **~25 ms** — mais rápida que antes. A migração reescreve a tabela uma
+  vez (~3 s com 60 mil SPs aqui; a de produção tem textos maiores).
+- **Antes do botão**, a busca segue exatamente como era (`tem_coluna`), sem estourar.
+- ⚠️ A limpeza do Python e a da migração TÊM DE SER IGUAIS. Mudou `CAMPOS_BUSCA` ou a
+  tabela de acentos: migração nova recriando a coluna.
+- **Publicado em 28/12/2026**, com a migração 061 — o dono aperta "Aplicar atualizações do
+  banco" na tela de Configurações do Análise de SPs.
 
 #### 24/12/2026 — Etiqueta "Conciliado" (✓) nas Solicitações e no Lote
 

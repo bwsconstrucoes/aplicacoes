@@ -232,6 +232,51 @@ def test_busca_nao_diferencia_maiuscula(banco_analisesps):
     assert len(consultas.listar({"busca": "VOTORANTIM"})) == 1
 
 
+def test_busca_acha_o_credor_com_ESPACO_DUPLO_ESPACO_DURO_e_ACENTO(banco_analisesps):
+    """28/12/2026, o dono: *"na tela eu vejo ele, na hora que eu coloco o nome
+    dele específico, ele desaparece da filtragem"*. A tela mostra dois espaços
+    como um só; a busca comparava o texto cru da planilha."""
+    from app.apps.analisesps import consultas
+    semear([
+        sp("1", credor="FERRAGENS  CENTRAL LTDA"),          # dois espaços
+        sp("2", credor="MADEIREIRA\u00a0BOA VISTA"),        # espaço duro
+        sp("3", credor="CONSTRUÇÃO E SERVIÇOS SÃO JOSÉ"),    # acento
+        sp("4", credor="OUTRO FORNECEDOR"),
+    ])
+    def achar(busca):
+        return [l["id"] for l in consultas.listar({"busca": busca})]
+    assert achar("ferragens central") == ["1"]
+    assert achar("FERRAGENS CENTRAL") == ["1"]
+    assert achar("madeireira boa vista") == ["2"]
+    assert achar("construcao e servicos") == ["3"]
+    assert achar("São José") == ["3"]
+    assert achar("  sao   jose ") == ["3"]
+    # Só vírgulas não filtra nada (não some com a lista inteira).
+    assert len(achar(" , , ")) == 4
+
+
+def test_busca_ANTES_da_migracao_061_segue_como_era(banco_analisesps, monkeypatch):
+    """O código sobe antes do botão: sem a coluna limpa, a busca é a antiga
+    (sem estourar) — e acha o que achava."""
+    from app.apps.analisesps import consultas, db
+    semear([sp("1", credor="FERRAGENS CENTRAL"), sp("2", credor="FERRAGENS  CENTRAL")])
+    monkeypatch.setattr(db, "tem_coluna", lambda t, c: False if c == "busca_norm" else True)
+    assert [l["id"] for l in consultas.listar({"busca": "ferragens central"})] == ["1"]
+
+
+def test_busca_sem_acento_vale_tambem_fora_de_um_pedido(banco_analisesps):
+    """Sem a tela (sincronização, relatórios), a busca vai pelo caminho antigo
+    — que tem de limpar do mesmo jeito."""
+    from app.apps.analisesps import consultas
+    semear([sp("1", credor="AÇO  FORTE"), sp("2", credor="ACO FRACO")])
+    params: list = []
+    onde = consultas._likes_da_busca(("aço forte",), params)
+    from app.apps.analisesps.db import consultar
+    ids = [r[0] for r in consultar(
+        "SELECT id FROM analisesps.sps WHERE " + " AND ".join(onde), tuple(params))]
+    assert ids == ["1"]
+
+
 def test_busca_trata_por_cento_como_texto_e_nao_como_curinga(banco_analisesps):
     """A prova no banco de verdade do que o escape faz: procurar "100%" acha a
     SP que tem "100%" escrito, e NÃO a que tem "1000"."""

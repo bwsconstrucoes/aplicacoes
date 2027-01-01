@@ -803,6 +803,12 @@ function blocoDoProcesso(p){
     }
     if (!vivo) return "";
     const b = [];
+    {# ⚑ 30/12/2026 — a contabilidade mandou de volta só o aviso prévio, e o
+       sistema tomou pela documentação rescisória. #}
+    if (x.pode_confirmar_rescisao)
+      b.push(`<button class="btn" data-pr-e-rescisao="1">É a documentação rescisória</button>`);
+    if (x.pode_dizer_aviso)
+      b.push(`<button class="link-btn" data-pr-so-aviso="1">não é a rescisão, é só o aviso…</button>`);
     {# ⚑ O DOCUMENTO PARA A PESSOA ASSINAR (20/11/2026, noite): o aviso
        prévio e a autorização de desconto. #}
     if (x.gerar_termo)
@@ -1201,6 +1207,18 @@ function ligarBotoesDoProcesso(p){
   um("[data-pr-conv-desfaz]", b => {
     if (confirm("Desfazer o registro desta convocação? O comprovante continua no Arquivo da pessoa."))
       acao("convocacao", {passo: b.dataset.prConvDesfaz, acao: "desfazer"});
+  });
+  um("[data-pr-e-rescisao]", () => {
+    if (confirm("O arquivo que a contabilidade mandou é a documentação rescisória? "
+        + "O passo fica cumprido e o próximo é mandar para a obra assinar."))
+      acao("e_a_rescisao", {});
+  });
+  um("[data-pr-so-aviso]", () => {
+    if (confirm("O que a contabilidade mandou é só o aviso prévio, e não a "
+        + "documentação rescisória?\n\nO arquivo fica no Arquivo da pessoa como aviso "
+        + "prévio, o pedido volta a esperar a rescisão e, perto do último dia, o "
+        + "sistema pede as faltas e a documentação — como nos desligamentos novos."))
+      acao("so_o_aviso", {});
   });
   um("[data-pr-feito]", b => acao("passo", {passo: b.dataset.prFeito, acao: "feito"}));
   um("[data-pr-desfaz]", b => {

@@ -11,6 +11,7 @@ onde o módulo mora.
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import logging
 import os
@@ -257,6 +258,9 @@ TELAS = [
     ("faturamento",   "Faturamento",   "analisesps.tela_faturamento"),
     ("auditoria",     "Auditoria",     "analisesps.auditoria"),
     ("ratear",        "Ratear",        "analisesps.ratear"),
+    # 31/12/2026: as consultas do operador de IA do financeiro, numa entrada só
+    # (histórico mês a mês, última SP por obra, ponto por obra). Ver `consultas_agente`.
+    ("consultas",     "Consultas",     "analisesps.tela_consultas"),
     # ⚠️ UMA ENTRADA SÓ PARA A FOLHA, e por dentro as subtelas. Correção do dono
     # em 27/09/2026, depois de ver duas entradas novas no menu:
     #
@@ -375,6 +379,15 @@ def _comprimir(resposta):
 def _filtro_moeda(valor):
     from .formatos import moeda
     return moeda(valor)
+
+
+@bp.app_template_filter("prof")
+def _filtro_prof(linha):
+    """O último bloco "[PROF …]" da análise profunda (31/12/2026), ou None — para o
+    selo "analisada em dd/mm" da lista. Lido da coluna AL que a lista JÁ traz:
+    nenhuma consulta a mais, e a busca livre não muda (a AL saiu dela em 15/12)."""
+    from .analise_profunda import ultimo_bloco
+    return ultimo_bloco((linha or {}).get("analise_ia"))
 
 
 @bp.app_template_filter("atualizar_pix")
@@ -1062,7 +1075,12 @@ def detalhe(sp_id):
     # As SPs que a análise apontou como possível duplicidade. Ficam como link
     # para o card de cada uma — é o que o Streamlit fazia, e é o que resolve a
     # dúvida sem ter de procurar o número na mão.
-    analise = str(registro.get("analise_ia") or "")
+    # ⚠️ SÓ DO TEXTO DE DUPLICIDADE (31/12/2026): o bloco "[PROF …]" da análise
+    # profunda mora no fim da mesma coluna, e um número longo nos achados dele
+    # viraria um "lançamento apontado" falso. Ver `analise_profunda`.
+    from . import analise_profunda
+    analise_inteira = str(registro.get("analise_ia") or "")
+    analise, blocos_prof = analise_profunda.separar(analise_inteira)
     apontadas = [i for i in dict.fromkeys(re.findall(r"\d{9,}", analise))
                  if i != str(sp_id)][:8]
 
@@ -1074,6 +1092,8 @@ def detalhe(sp_id):
     contexto = dict(
         sp=registro, origem=_origem_pedida(),
         pendencias=faltando, risco_ids=apontadas, codigo=codigo,
+        analise_risco=analise, prof=(blocos_prof[-1] if blocos_prof else None),
+        prof_anteriores=max(0, len(blocos_prof) - 1),
         hook_omie=os.getenv("ANALISESPS_HOOK_OMIE", "").strip(),
         pode_operar=auth.pode_operar())
 
@@ -1187,7 +1207,10 @@ def exportar():
                  "Responsável", "Status Pgt", "Status Agend", "Autorização",
                  "Forma de Pagamento", "Conta", "Informação p/ Pgt", "Nº NF",
                  "Pedido", "Data do Pagamento", "Anuente", "Validação",
-                 "Código de Barras", "Análise IA", "Descrição"]
+                 "Código de Barras", "Análise IA", "Descrição",
+                 # 31/12/2026: no FIM, para não mudar a posição das outras —
+                 # o operador de IA do financeiro abre card e anexos daqui.
+                 "Card", "Anexos"]
 
     def campos(linha):
         return [
@@ -1199,7 +1222,8 @@ def exportar():
             linha["conta"], linha["info_pgt"], linha["nf"], linha["pedido"],
             data_br(linha["data_pagamento_d"]), linha["anuente"],
             linha["validacao"], linha["codigo_barras"], linha["analise_ia"],
-            linha["descricao"],
+            linha["descricao"], linha.get("card_link") or "",
+            " ".join(str(linha.get("anexo_link") or "").split()),
         ]
 
     def blocos():
@@ -1874,7 +1898,34 @@ def sem_risco():
     quem = auth.nome_atual() or "sem nome"
     texto = (f"SEM RISCO (revisado por {quem} em "
              f"{agora().strftime('%d/%m/%Y')})")
-    return _gravar_alteracao(ids, "analise_ia", texto, "Remover risco")
+
+    # ⚠️ O BLOCO DA ANÁLISE PROFUNDA FICA (31/12/2026). O texto acima substitui a
+    # coluna AL inteira — e apagava junto o bloco "[PROF …]" que o operador de IA
+    # do financeiro grava no fim dela. Agora cada SP leva o seu próprio bloco de
+    # volta, depois do "SEM RISCO", separado por " | ". Como o texto final muda de
+    # SP para SP, grava-se um grupo por texto (quase sempre um só).
+    from . import analise_profunda
+    from .db import consultar
+    marcas = ",".join(["?"] * len(ids))
+    try:
+        atuais = {str(i): str(al or "") for i, al in consultar(
+            f"SELECT id, analise_ia FROM analisesps.sps WHERE id IN ({marcas})", tuple(ids))}
+    except Exception:  # noqa: BLE001 — sem ler, grava como era (a gravação usa o mesmo banco)
+        logger.exception("Análise de SPs: não li a AL antes de remover o risco")
+        atuais = {}
+    grupos: dict = {}
+    for sp_id in ids:
+        blocos = analise_profunda.separar(atuais.get(sp_id, ""))[1]
+        final = texto + "".join(analise_profunda.SEPARADOR + b["bruto"] for b in blocos)
+        grupos.setdefault(final, []).append(sp_id)
+    resposta = None
+    alteradas = 0
+    for final, do_grupo in grupos.items():
+        resposta = _gravar_alteracao(do_grupo, "analise_ia", final, "Remover risco")
+        if not (isinstance(resposta, dict) and resposta.get("ok")):
+            return resposta            # o erro do grupo vai para a tela como era
+        alteradas += resposta.get("alteradas", 0)
+    return dict(resposta, alteradas=alteradas)
 
 
 @bp.route("/api/validar", methods=["POST"])
@@ -3768,6 +3819,38 @@ def conciliacao_gravar_conta():
     return {"ok": True, "id": conta_id}
 
 
+@bp.route("/api/conciliacao/conta/exclusao", methods=["GET"])
+@exige_operador
+def conciliacao_exclusao_previa():
+    """Quanto some se a conta for excluída — a tela mostra antes de pedir o nome."""
+    from . import conciliacao as conc
+    try:
+        return {"ok": True, **conc.o_que_a_exclusao_apaga(int(request.args.get("conta_id") or 0))}
+    except conc.ErroDaConciliacao as e:
+        return {"ok": False, "erro": str(e)}, 404
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Conciliação: falhou contar o que a exclusão apaga")
+        return {"ok": False, "erro": f"Não consegui contar: {e}"}, 500
+
+
+@bp.route("/api/conciliacao/conta/excluir", methods=["POST"])
+@exige_operador
+def conciliacao_excluir_conta():
+    """Exclui a conta e tudo dela (29/12/2026). Pede o nome digitado — sem volta."""
+    from . import conciliacao as conc
+    dados = request.get_json(silent=True) or {}
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        feito = conc.excluir_conta(int(dados.get("conta_id") or 0),
+                                   dados.get("nome") or "", quem)
+    except conc.ErroDaConciliacao as e:
+        return {"ok": False, "erro": str(e)}
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Conciliação: falhou excluir conta")
+        return {"ok": False, "erro": f"Não consegui excluir: {e}"}, 500
+    return {"ok": True, **feito}
+
+
 # ---------------------------------------------------------------------------
 # TRAZER A PLANILHA ANTIGA — uma aba por vez, com amostra antes de gravar
 #
@@ -4225,6 +4308,76 @@ def folha_centros_de_custo_planilha(folha_id: int):
                                mensagem=f"Não foi possível gerar a planilha: {e}"), 500
     nome = f"Centros de custo {montado['mes']:02d}-{montado['ano']}.xlsx"
     return Response(cc.planilha(montado), mimetype=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+# ---------------------------------------------------------------------------
+# A CONFERÊNCIA DA FOLHA COM O PONTO — faltas e horas (31/12/2026). Ver `folha_conferencia_ponto`.
+# ---------------------------------------------------------------------------
+@bp.route("/folha/<int:folha_id>/conferencia-ponto")
+@exige_consulta
+def tela_folha_conferencia_ponto(folha_id: int):
+    """A folha analítica × o que mandamos à contabilidade (faltas e horas). Mostra a última conferência guardada;
+    sem nenhuma e com a analítica importada, a tela confere sozinha ao abrir (é para onde a importação da
+    analítica de fim de mês leva)."""
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    if folha is None:
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Esta folha não existe."), 404
+    erro, resultado = None, None
+    try:
+        resultado = fcp.guardada(folha)
+    except Exception as e:  # noqa: BLE001 — a tela tem de dizer o que houve
+        logger.exception("Folha: não consegui ler a conferência com o ponto")
+        erro = f"Não foi possível ler a conferência guardada: {e}"
+    return render_template(
+        "analisesps_folha_conferencia_ponto.html", aba="folha", subaba="importar",
+        grupos=subtelas_agrupadas(), folha=folha, r=resultado, erro=erro, pronto=fcp.pronto(),
+        analitica=_analitica_da_folha(folha), pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/api/folha/<int:folha_id>/conferencia-ponto", methods=["POST"])
+@exige_operador
+def folha_conferencia_ponto_conferir(folha_id: int):
+    """Confere agora e guarda. Os arquivos que mandamos (campo `arquivos`) são opcionais."""
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    if folha is None:
+        return {"ok": False, "erro": "Esta folha não existe."}, 404
+    arquivos = []
+    for a in request.files.getlist("arquivos"):
+        dados = a.read(LIMITE_DA_CONFERENCIA + 1)
+        if len(dados) > LIMITE_DA_CONFERENCIA:
+            return {"ok": False, "erro": f"{a.filename}: arquivo grande demais (limite de 20 MB)."}, 400
+        arquivos.append((a.filename or "arquivo", dados))
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        r = fcp.conferir(folha, arquivos, quem)
+    except fcp.ErroDaConferencia as e:
+        return {"ok": False, "erro": str(e)}, 400
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Folha: falhou a conferência com o ponto")
+        return {"ok": False, "erro": f"Não foi possível conferir: {e}"}, 500
+    return {"ok": True, "divergencias": len(r["divergencias"])}
+
+
+LIMITE_DA_CONFERENCIA = 20 * 1024 * 1024
+
+
+@bp.route("/folha/<int:folha_id>/conferencia-ponto.xlsx")
+@exige_consulta
+def folha_conferencia_ponto_planilha(folha_id: int):
+    from . import folha_arquivo as fa, folha_conferencia_ponto as fcp
+    folha = fa.abrir(folha_id)
+    r = fcp.guardada(folha) if folha else None
+    if r is None:
+        return render_template("analisesps_erro.html", titulo="Não encontrado",
+                               mensagem="Esta folha ainda não foi conferida com o ponto."), 404
+    nome = f"Conferencia com o ponto {int(folha['mes']):02d}-{folha['ano']}.xlsx"
+    return Response(fcp.planilha(r), mimetype=(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
@@ -5379,8 +5532,12 @@ def folha_importar():
         except Exception as e:  # noqa: BLE001
             logger.exception("Folha: falhou importar a folha analítica")
             return {"ok": False, "erro": f"Não foi possível importar a folha analítica: {e}"}, 500
-        return {"ok": True, "analitica": True,
-                "ir": url_for("analisesps.tela_folha_aberta", folha_id=feito["folha_id"]),
+        # 31/12/2026: a analítica de FIM DE MÊS leva direto à conferência com o ponto (faltas e horas), que
+        # confere sozinha ao abrir — o dono: "quando eu importo abre uma nova tela com o resultado?"
+        ir = url_for("analisesps.tela_folha_aberta", folha_id=feito["folha_id"])
+        if feito.get("tipo") == "fim_de_mes":
+            ir = url_for("analisesps.tela_folha_conferencia_ponto", folha_id=feito["folha_id"])
+        return {"ok": True, "analitica": True, "ir": ir,
                 "mensagem": (f"Folha analítica de {feito['competencia']} gravada: "
                              f"{feito['pessoas']} pessoa(s), {feito['batem']} com o "
                              "líquido igual ao da sintética.")}
@@ -8169,6 +8326,100 @@ def beevale_executar():
     logger.info("Análise de SPs: %s gerou BeeVale de %d SP(s).",
                 auth.nome_atual() or "sem nome", len(ids))
     return {"ok": True, **resultado}
+
+
+# ---------------------------------------------------------------------------
+# CONSULTAS — para o operador de IA do financeiro (31/12/2026). SÓ LEITURA.
+#
+# Uma entrada no menu, três abas: o histórico mês a mês (credor, obra, tipo de
+# despesa), a última SP de cada obra, e o ponto por obra (pessoas × dias). Com
+# `formato=json`, a mesma resposta em dados — é o que o agente lê.
+# ---------------------------------------------------------------------------
+@bp.route("/consultas")
+@exige_consulta
+def tela_consultas():
+    import json as _json
+    from . import consultas_agente, ponto_por_obra
+
+    aba = request.args.get("aba", "historico")
+    if aba not in ("historico", "ultima", "ponto"):
+        aba = "historico"
+
+    def _data(nome):
+        try:
+            return dt.date.fromisoformat(request.args.get(nome, ""))
+        except ValueError:
+            return None
+
+    dados, erro = {}, None
+    try:
+        if aba == "historico":
+            dados = consultas_agente.historico(
+                request.args.get("por", "credor"), request.args.get("q", ""),
+                int(request.args.get("meses") or 12))
+        elif aba == "ultima":
+            dados = consultas_agente.ultimo_por_obra()
+        else:
+            obra = request.args.get("obra", "").strip()
+            dados = (ponto_por_obra.detalhe(obra, _data("de"), _data("ate")) if obra
+                     else ponto_por_obra.resumo(_data("de"), _data("ate")))
+    except ponto_por_obra.ErroDoPonto as e:
+        erro = str(e)
+    except ValueError:
+        erro = "Número de meses inválido."
+    except Exception as e:  # noqa: BLE001 — a tela diz o que houve
+        logger.exception("Análise de SPs: falhou a consulta %s", aba)
+        erro = f"Não consegui consultar: {e}"
+
+    if request.args.get("formato") == "json":
+        corpo = {"ok": erro is None, "aba": aba, **({"erro": erro} if erro else dados)}
+        return Response(_json.dumps(corpo, default=str, ensure_ascii=False),
+                        mimetype="application/json")
+    return render_template(
+        "analisesps_consultas.html", aba="consultas", sub=aba, dados=dados, erro=erro,
+        args=request.args, pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+# ---------------------------------------------------------------------------
+# O OPERADOR DE IA DO FINANCEIRO (31/12/2026) — a porta dele: o manual (do
+# repositório, então se atualiza a cada publicação) e o caderno do que ele
+# aprendeu. Cópia do modelo do DP (`erp/core/operador_ia.py`). Ler e gravar o
+# caderno pedem a tela Consultas — e só isso. Ver `operador_financeiro`.
+# ---------------------------------------------------------------------------
+@bp.route("/operador-ia", methods=["GET"])
+@exige_consulta
+def pagina_operador_financeiro():
+    from . import operador_financeiro as op
+    try:
+        cad = op.caderno()
+    except Exception as e:  # noqa: BLE001 — a página abre com o manual mesmo assim
+        logger.exception("Operador financeiro: não li o caderno")
+        cad = {"texto": "", "em": "", "por": "", "tem_anterior": False,
+               "erro": f"Não consegui ler o caderno: {e}"}
+    return render_template(
+        "analisesps_operador_ia.html", aba="consultas", manual=op.manual(), cad=cad,
+        salvo=request.args.get("salvo") == "1", erro=request.args.get("erro"),
+        pode_operar=auth.pode_operar(),
+        perfil=auth.ROTULOS.get(auth.perfil_atual(), ""), nome=auth.nome_atual())
+
+
+@bp.route("/operador-ia/caderno", methods=["POST"])
+@exige_consulta
+def operador_financeiro_caderno():
+    """⚠️ CONSULTA BASTA, DE PROPÓSITO: o login do agente ("Agente Financeiro") pode
+    ser só de consulta — lê tudo, escreve o caderno, e o sistema NÃO o deixa marcar
+    pago, agendar nem cancelar. O caderno é texto, com "voltar à versão anterior"."""
+    from . import operador_financeiro as op
+    quem = auth.nome_atual() or auth.ROTULOS.get(auth.perfil_atual(), "")
+    try:
+        if request.form.get("acao") == "desfazer":
+            op.desfazer(quem)
+        else:
+            op.gravar_caderno(request.form.get("caderno", ""), quem)
+    except ValueError as e:
+        return redirect(url_for("analisesps.pagina_operador_financeiro", erro=str(e)) + "#caderno")
+    return redirect(url_for("analisesps.pagina_operador_financeiro", salvo="1") + "#caderno")
 
 
 # ---------------------------------------------------------------------------

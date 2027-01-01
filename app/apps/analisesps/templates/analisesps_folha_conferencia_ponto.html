@@ -1,0 +1,143 @@
+{% extends "analisesps_base.html" %}
+{# ---------------------------------------------------------------------------
+   A CONFERÊNCIA DA FOLHA COM O PONTO — faltas e horas (31/12/2026). Ver
+   `folha_conferencia_ponto.py`. A folha analítica × o que mandamos (o .ps das
+   faltas, o .ps das horas do mês e o relatório da DRE). Fica guardada.
+   --------------------------------------------------------------------------- #}
+{% block titulo %}Faltas e horas {{ folha.competencia }} — Análise de SPs{% endblock %}
+{% block classe_corpo %}sem-filtros{% endblock %}
+
+{% block conteudo %}
+{% include "analisesps_folha_abas.html" %}
+
+<h2>Folha da contabilidade · {{ folha.competencia }} · {{ folha.rotulo_do_tipo }}</h2>
+<nav class="faixa-folha">
+  <a href="{{ url_for('analisesps.tela_folha_aberta', folha_id=folha.id) }}">Folha</a>
+  <a href="{{ url_for('analisesps.tela_folha_centros_de_custo', folha_id=folha.id) }}">Centros de custo</a>
+  <a href="{{ url_for('analisesps.tela_folha_conferencia_ponto', folha_id=folha.id) }}" class="ativa">Faltas e horas (ponto)</a>
+</nav>
+
+<p class="cartao-dica" style="margin:0 0 12px">
+  A folha analítica que a contabilidade devolveu × o que mandamos a ela: as <b>faltas do mês</b> (inteiras + meias,
+  no evento 321), as <b>faltas do mês anterior</b> (977), as <b>horas extras do mês</b> (060/061/062/064) e as
+  <b>do mês anterior</b> (157/144/162/143). A obra de cada pessoa é conferida em <b>Centros de custo</b>.
+</p>
+
+{% if folha.tipo != 'fim_de_mes' %}
+  <div class="aviso atencao">Esta é a folha de <b>{{ folha.rotulo_do_tipo }}</b>. Faltas e horas extras vão na folha de
+    <b>fim de mês</b> — confira por ela.</div>
+{% endif %}
+{% if not pronto %}
+  <div class="aviso erro">Atualização do banco da conferência não aplicada. Clique em "Aplicar atualizações do banco"
+    em Configurações.</div>
+{% elif not analitica %}
+  <div class="aviso atencao">Esta folha ainda não tem a <b>folha analítica</b> importada ("Folha de Pagamento" do
+    Fortes) — é nela que estão as faltas e as horas de cada pessoa. Importe-a na tela da folha.</div>
+{% endif %}
+{% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+<div id="cp-msg"></div>
+
+{% if pode_operar and pronto and analitica %}
+  <details class="cartao-dica" style="margin:0 0 12px" {{ 'open' if not r }}>
+    <summary><b>Conferir de novo</b>{% if r %} — a última foi em {{ r.feito_em|momento_br }}{% if r.feito_por %} por
+      {{ r.feito_por }}{% endif %}{% endif %}</summary>
+    <p>Se você <b>editou</b> algum arquivo antes de mandar (tirou gente que o Fortes recusou, por exemplo), junte aqui o
+      que foi de verdade: o .ps das faltas, o .ps das horas extras do mês e o relatório da DRE (ou o .zip). O que não
+      vier, o sistema gera agora pelo fechamento do ponto de {{ folha.competencia }}.</p>
+    <div class="barra-acoes">
+      <input type="file" id="cp-arquivos" multiple accept=".ps,.txt,.xlsx,.zip">
+      <button class="btn" type="button" id="cp-conferir">🔎 Conferir</button></div>
+  </details>
+{% endif %}
+
+{% if r %}
+  {% set div = r.divergencias|length %}
+  <div class="kpis">
+    <div class="kpi {{ 'vermelho' if div else 'verde' }}"><div class="kpi-rotulo">Lançamentos diferentes do que mandamos</div>
+      <div class="kpi-valor">{{ div }}</div></div>
+    <div class="kpi {{ 'ambar' if r.fora_da_folha else '' }}"><div class="kpi-rotulo">Mandamos e não estão na folha</div>
+      <div class="kpi-valor">{{ r.fora_da_folha|length }}</div></div>
+    <div class="kpi"><div class="kpi-rotulo">Pessoas na folha</div><div class="kpi-valor">{{ r.pessoas_na_folha }}</div></div>
+  </div>
+  {% for a in r.avisos or [] %}<div class="aviso atencao">{{ a }}</div>{% endfor %}
+  <p class="cartao-dica">Conferido em {{ r.feito_em|momento_br }}{% if r.feito_por %} por {{ r.feito_por }}{% endif %}.
+    {% for k, v in (r.origem or {}).items() %}<br>{{ k }}: {{ v }}{% endfor %}
+    {% for x in r.ignorados or [] %}<br>Ignorado: {{ x }}{% endfor %}</p>
+
+  <div class="cab-com-acoes" style="margin-top:14px">
+    <h3>Resumo</h3>
+    <span class="sobra"><a class="btn" href="{{ url_for('analisesps.folha_conferencia_ponto_planilha', folha_id=folha.id) }}">📊 Planilha</a></span>
+  </div>
+  <div class="tabela-wrap"><div class="tabela-rolagem livre">
+  <table class="sps">
+    <thead><tr><th>Parte</th><th>Mandamos</th><th>Na folha</th><th>Batem</th><th>Divergem</th>
+      <th>Mês inteiro (DESATIVAR)</th><th>Mandamos e não estão na folha</th></tr></thead>
+    <tbody>{% for x in r.resumo %}
+      <tr{% if x.divergem %} class="diverge"{% endif %}><td>{{ x.rotulo }}</td><td>{{ x.enviados }}</td><td>{{ x.na_folha }}</td>
+        <td>{{ x.batem }}</td><td><b>{{ x.divergem }}</b></td><td>{{ x.mes_inteiro }}</td><td>{{ x.fora_da_folha }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div></div>
+
+  <h3 style="margin-top:14px">Lançamentos diferentes do que mandamos <small>{{ div }}</small></h3>
+  <p class="cartao-dica">"Mês inteiro" é quem a contabilidade pôs no setor DESATIVAR: ela lança 30 dias de falta,
+    qualquer que seja o que mandamos — não é erro dela, mas vale saber quem está lá.</p>
+  <div class="tabela-wrap"><div class="tabela-rolagem livre">
+  <table class="sps">
+    <thead><tr><th>Parte</th><th>Colaborador</th><th>Setor na folha</th><th>Mandamos</th><th>Na folha</th>
+      <th>Situação</th><th>Observação</th></tr></thead>
+    <tbody>{% for x in r.divergencias %}
+      <tr class="{{ 'diverge' if not x.situacao.startswith('mês inteiro') }}"><td>{{ x.rotulo_parte }}</td>
+        <td><b>{{ x.nome }}</b><br><span class="cartao-dica">cód. {{ x.id_fortes }}</span></td>
+        <td class="cartao-dica">{{ x.setor }}</td><td>{{ x.enviado }}</td><td>{{ x.na_folha }}</td>
+        <td>{{ x.situacao }}</td><td class="cartao-dica">{{ x.obs }}</td></tr>
+    {% else %}<tr><td colspan="7" class="cartao-dica">Tudo o que mandamos foi lançado como mandamos.</td></tr>{% endfor %}
+    </tbody>
+  </table></div></div>
+
+  <h3 style="margin-top:14px">Mandamos, mas não estão nesta folha <small>{{ r.fora_da_folha|length }}</small></h3>
+  <p class="cartao-dica">Desligados, de outra folha, ou com o código do Fortes errado no nosso cadastro — o sistema
+    não sabe dizer qual dos três. O que mandamos para eles não foi lançado.</p>
+  <div class="tabela-wrap"><div class="tabela-rolagem livre">
+  <table class="sps">
+    <thead><tr><th>Colaborador</th><th>O que mandamos</th></tr></thead>
+    <tbody>{% for x in r.fora_da_folha %}
+      <tr><td><b>{{ x.nome or '—' }}</b><br><span class="cartao-dica">cód. {{ x.id_fortes }}</span></td>
+        <td class="cartao-dica">{{ x.partes|join('; ') }}</td></tr>
+    {% else %}<tr><td colspan="2" class="cartao-dica">Ninguém.</td></tr>{% endfor %}
+    </tbody>
+  </table></div></div>
+{% elif pronto and analitica and pode_operar %}
+  <div class="aviso" id="cp-andando">Conferindo — o sistema monta o fechamento do ponto de {{ folha.competencia }}
+    para comparar; pode levar alguns segundos…</div>
+{% endif %}
+
+<script>
+async function cpConferir() {
+  const b = document.getElementById("cp-conferir");
+  const fd = new FormData();
+  for (const f of (document.getElementById("cp-arquivos") || {files: []}).files) fd.append("arquivos", f);
+  if (b) { b.disabled = true; b.textContent = "conferindo…"; }
+  const msg = document.getElementById("cp-msg");
+  try {
+    const resp = await fetch("{{ url_for('analisesps.folha_conferencia_ponto_conferir', folha_id=folha.id) }}",
+                             {method: "POST", body: fd});
+    const r = await resp.json().catch(() => ({ok: false, erro: "resposta ilegível do servidor"}));
+    if (!r.ok) throw new Error(r.erro || "não deu para conferir");
+    location.reload();
+  } catch (e) {
+    msg.innerHTML = `<div class="aviso erro"></div>`; msg.firstChild.textContent = e.message;
+    const andando = document.getElementById("cp-andando"); if (andando) andando.remove();
+    if (b) { b.disabled = false; b.textContent = "🔎 Conferir"; }
+  }
+}
+document.getElementById("cp-conferir")?.addEventListener("click", cpConferir);
+{% if not r and pronto and analitica and pode_operar %}cpConferir();{% endif %}
+</script>
+<style>
+  .faixa-folha { display:flex; gap:6px; margin:4px 0 14px; }
+  .faixa-folha a { padding:7px 14px; border-radius:8px; border:1px solid var(--borda); background:#fff;
+    font-weight:700; font-size:13px; color:var(--tinta-suave); text-decoration:none; }
+  .faixa-folha a.ativa { background:var(--azul); color:#fff; border-color:var(--azul); }
+  table.sps tr.diverge td { background:#FEF2F2; }
+</style>
+{% endblock %}

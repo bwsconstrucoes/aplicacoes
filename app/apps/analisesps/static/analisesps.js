@@ -963,6 +963,27 @@ const LEMBRAR = {
     }
   });
 
+  // --- Copiar os números das marcadas (28/12/2026) --------------------------
+  //
+  // O dono: *"copiar a lista de SPs que estejam selecionadas numa lista simples
+  // separada por vírgula para a área de transferência"*. Na ordem da tela e sem
+  // repetir (no Lote a mesma SP pode estar em dois grupos).
+  const btnCopiarNumeros = document.getElementById("ba-copiar-numeros");
+  if (btnCopiarNumeros) btnCopiarNumeros.addEventListener("click", async () => {
+    const numeros = [...new Set(marcadas().map(c => c.value).filter(Boolean))];
+    if (!numeros.length) return;
+    const texto = numeros.join(", ");
+    const rotulo = btnCopiarNumeros.textContent;
+    try {
+      await navigator.clipboard.writeText(texto);
+      btnCopiarNumeros.textContent = `Copiado (${numeros.length})`;
+      setTimeout(() => { btnCopiarNumeros.textContent = rotulo; }, 1800);
+    } catch (e) {
+      // Sem permissão para a área de transferência: mostra para copiar à mão.
+      prompt("Copie os números (Ctrl+C):", texto);
+    }
+  });
+
   // A ORDEM importa: repor primeiro, e `reporMarcacao` chama `atualizar` só
   // quando repôs alguma coisa. Sem marcação guardada, a tela abre limpa.
   reporMarcacao();

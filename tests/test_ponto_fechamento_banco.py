@@ -24,6 +24,52 @@ def test_os_periodos_da_folha():
     assert fe.periodos("2027-01")["anterior"] == (dt.date(2026, 12, 26), dt.date(2026, 12, 31))
 
 
+def test_as_horas_extras_do_mes_em_hora_centesimal():
+    """30/12/2026 — o formato que a contabilidade pediu: o total do mês por pessoa e evento, 3h50 = 3,83."""
+    from app.apps.ponto.core import fechamento as fe
+    assert fe.horas_centesimais(230) == 3.83 and fe.horas_centesimais(90) == 1.5
+    assert fe.horas_centesimais(1) == 0.02 and fe.horas_centesimais(20) == 0.33
+    linhas = [fe.linha_ps_centesimal("000387", "006", 230), fe.linha_ps_centesimal("000387", "003", 90)]
+    assert linhas == ["10003870600000003.83000000000000.00", "10003870610000001.50000000000000.00"]
+    assert fe.linha_ps_centesimal("000001", "005", 60)[7:10] == "062"
+    assert fe.linha_ps_centesimal("000001", "004", 60)[7:10] == "064"
+    texto = fe.arquivo_ps_mes(linhas).decode("ascii").split("\r\n")
+    assert texto[0] == fe.CABECALHO_PS
+    assert texto[3] == "Z00002000000000005.33000000000000.00000000000000.00"
+    assert fe.arquivo_ps_mes([]).decode("ascii").split("\r\n")[1].startswith("Z00000")
+
+
+def test_a_dre_so_quer_falta_inteira_meia_falta_e_he_do_mes_anterior_com_os_dias():
+    from app.apps.ponto.core import fechamento as fe
+    hoje = dt.date.today()
+    d1, d2 = (hoje - dt.timedelta(days=40)).isoformat(), (hoje - dt.timedelta(days=39)).isoformat()
+    base = {"colaborador_id": 1, "nome": "Ana", "cpf": "1", "vinculo": "CTPS"}
+    f = {"anterior": {"de": d1, "ate": d2}, "corrente": {"de": d2, "ate": d2},
+         "ant_faltas": [{**base, "data": d1, "tipo": "Falta integral", "minutos": 480},
+                        {**base, "data": d2, "tipo": "Atraso ou saída antecipada", "minutos": 30},
+                        {**base, "data": d2, "tipo": "Desconto do banco de horas", "minutos": 60}],
+         "cor_faltas_integrais": [{**base, "data": d2, "tipo": "Falta integral", "minutos": 480}],
+         "cor_faltas_parciais": [
+             {**base, "data": d2, "tipo": "Falta parcial (tarde)", "minutos": 240},
+             {**base, "vinculo": "Prestador", "nome": "Beto", "data": d2, "tipo": "Falta integral", "minutos": 480},
+             # 30/12/2026: o almoço sem bater ("dia todo", 1 minuto) e a meia falta pequena não são meia falta
+             {**base, "data": d2, "tipo": "Falta parcial (dia todo)", "minutos": 1},
+             {**base, "data": d2, "tipo": "Falta parcial (manhã)", "minutos": 10}],
+         "he_minima": 15,
+         "ant_extras": [{**base, "he50": 150, "he100": 0, "he60": 0, "he70": 0, "minutos": 150}],
+         "ant_extras_dias": [{**base, "data": d1, "evento": "006", "minutos": 90},
+                             {**base, "data": d2, "evento": "006", "minutos": 60}],
+         "abatimentos": []}
+    # a inteira do corrente vai no .ps, não na planilha (30/12/2026)
+    fal = fe.faltas_da_dre(f)
+    assert [x["tipo"] for x in fal["anterior"]] == ["Falta integral"]
+    assert [x["tipo"] for x in fal["corrente"]] == ["Falta parcial (tarde)"]
+    he = fe.extras_anteriores_da_dre(f)
+    assert len(he) == 1 and he[0]["evento"] == "060" and he[0]["minutos"] == 150
+    assert he[0]["observacao"] == f"{d1[8:10]}/{d1[5:7]}: 1:30; {d2[8:10]}/{d2[5:7]}: 1:00"
+    assert fe.excel_dre(f, [])[:2] == b"PK"
+
+
 def test_o_arquivo_ps_do_fortes():
     """O exemplo do documento do dono (`prompt_geracao_ps.md`), linha por linha."""
     linhas = [fe.linha_ps("001234", "001", dt.date(2025, 5, 15), 1),
@@ -201,6 +247,31 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     assert len([l for l in f["ps_faltas"] if l[1:7] == "000123"]) == len(integrais)
     # o .ps leva o dia em que a hora foi feita (01/12/2026; antes, o total do período com a data do dia 25)
     assert f"3000123004{dia:%d%m%Y}0002" in f["ps_extras"]
+    # 30/12/2026 — as horas extras do mês em hora centesimal: 2h30 a 70% → evento 064, 2,50 h, o mês somado
+    assert "1000123064" + "0000002.50" + "000000000000.00" in f["ps_extras_mes"]
+    cent = dp.post("/erp/api/ponto/fechamento/arquivo", json={**corpo, "arquivo": "ps_extras_mes"})
+    assert cent.status_code == 200 and b"1000123064" in cent.data
+    assert "centesimal" in cent.headers["Content-Disposition"]
+    # 30/12/2026 — o relatório da DRE: um zip com a planilha de três abas e os dois .ps
+    import zipfile as _zf
+    dre = dp.post("/erp/api/ponto/fechamento/arquivo", json={**corpo, "arquivo": "dre"})
+    assert dre.status_code == 200, dre.data[:300]
+    z = _zf.ZipFile(io.BytesIO(dre.data))
+    nomes = sorted(z.namelist())
+    assert any(n.startswith("relatorio_dre_") and n.endswith(".xlsx") for n in nomes)
+    assert any(n.startswith("faltas_") for n in nomes) and any("centesimal" in n for n in nomes)
+    from openpyxl import load_workbook as _lw_dre
+    wb = _lw_dre(io.BytesIO(z.read(next(n for n in nomes if n.endswith(".xlsx")))))
+    assert wb.sheetnames == ["Faltas mês anterior", "Meias faltas mês corrente", "Ausências mês anterior",
+                             "Ausências mês corrente", "HE mês anterior"]
+    faltas_dre = [[c.value for c in l] for l in wb["Meias faltas mês corrente"].iter_rows(min_row=3)
+                  if l[0].value == "João Obra A"]
+    # a meia falta do João (a tarde do dia seguinte) entra como "Meia falta"; atraso não entra
+    assert any(str(l[7]).startswith("Meia falta") for l in faltas_dre), faltas_dre
+    assert not any("Atraso" in str(l[7]) for l in faltas_dre)
+    # sem linha em branco entre as pessoas
+    for ws in wb.worksheets:
+        assert all(any(c.value not in (None, "") for c in l) for l in ws.iter_rows(min_row=1))
     # para a supervisão: a hora extra do dia, na obra em que foi feita
     assert [(x["obra_do_dia"], x["data"], x["minutos"]) for x in f["he_dias"] if x["cpf"] == CPF_JOAO] == \
         [("PG-A", dia.isoformat(), 150)]
@@ -209,6 +280,26 @@ def test_o_fechamento_separa_o_inteiro_do_quebrado(app, mundo, banco, banco_anal
     ws = _lw(io.BytesIO(sup_xlsx.data))["Horas extras por obra"]
     assert ws.page_setup.orientation == "landscape"
     assert any(str(c.value or "").startswith("Obra PG-A") for c in ws["A"])
+    # 30/12/2026 — quem iria ao .ps sem código vem numa lista; o código gravado na tela vai ao cadastro e à cópia
+    for x in f["sem_id_fortes"]:
+        assert x["colaborador_id"] and x["motivo"]
+    with banco.connect() as conn:
+        mid = conn.execute(text("SELECT id FROM public.colaboradores WHERE nome = 'Maria Obra B'")).scalar()
+    assert mid, "a Maria do mundo de teste"
+    maria = {"colaborador_id": mid}
+    if mid:
+        ruim = dp.post("/erp/api/ponto/fechamento/id-fortes",
+                       json={"itens": [{"colaborador_id": maria["colaborador_id"], "codigo": "123"}]}).get_json()
+        assert ruim["gravados"] == 0 and "já é de João Obra A" in ruim["resultados"][0]["erro"]
+        ok = dp.post("/erp/api/ponto/fechamento/id-fortes",
+                     json={"itens": [{"colaborador_id": maria["colaborador_id"], "codigo": "777"}]}).get_json()
+        assert ok["gravados"] == 1 and ok["resultados"][0]["codigo"] == "000777"
+    assert como(app, mundo["sup"]).post("/erp/api/ponto/fechamento/id-fortes", json={"itens": []}).status_code == 403
+    # 31/12/2026 — a conferência da folha (tela na Análise de SPs) pede ao ponto o que o fechamento mandaria
+    from app.apps.ponto.core import conferencia_folha as _cf
+    gerado = _cf.gerar_do_fechamento(f"{dia:%Y-%m}", "teste")
+    assert _cf.ler_ps(gerado["ps_he"])["he"].get(("000123", "064")) == 150
+    assert _cf.e_dre(gerado["dre"])
     # a Maria não tem ID Fortes: fica fora do .ps e aparece na conferência (se tiver falta)
     if any(x["nome"] == "Maria Obra B" for x in f["cor_faltas_integrais"]):
         assert any("ID Fortes ausente" in x["aviso"] for x in f["conferencia"] if x["nome"] == "Maria Obra B")

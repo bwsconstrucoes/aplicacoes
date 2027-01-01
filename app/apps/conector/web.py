@@ -171,6 +171,38 @@ FERRAMENTAS: list[dict[str, Any]] = [
             "required": ["obra"],
         },
     },
+    {
+        "name": "situacao_do_pessoal",
+        "description": (
+            "Todas as pessoas ATIVAS, uma linha cada: cargo, vínculo, admissão, etapa do cadastro e desde quando "
+            "está nela, obra do cadastro, último dia em que bateu ponto, em que obra e há quantos dias. Dado cru, "
+            "sem julgamento: serve para achar quem talvez já não trabalhe (e devia ser desligado), cadastro "
+            "parado numa etapa e lotação que não bate com o ponto. Paginado: percorra até 'ultima_pagina'. "
+            "SÓ LEITURA."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "obra": {"type": "string", "description": "Opcional: só quem está lotado nesta obra (código)."},
+                "pagina": {"type": "integer", "description": "Página, a partir de 1."},
+                "por_pagina": {"type": "integer", "description": "Linhas por página (até 500; padrão 200)."},
+            },
+        },
+    },
+    {
+        "name": "avisos_no_ponto",
+        "description": (
+            "Os desligamentos com aviso prévio TRABALHADO (último dia recente ou futuro): a opção da redução "
+            "(7 dias ou 2 horas; sem opção marcada vale 7 dias, presumida), a janela dos 7 dias, e as faltas que o "
+            "ponto conta hoje — inteiras, meias, DSR estimado e os dias da redução abonados — ao lado das faltas "
+            "que foram no pedido, com a marca de quem diverge. Serve para reconferir rescisões e pedir à "
+            "contabilidade que refaça o termo. SÓ LEITURA."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dias": {"type": "integer", "description": "Quantos dias para trás olhar o último dia (padrão 120)."},
+            },
+        },
+    },
 ]
 
 
@@ -203,6 +235,13 @@ def _executar(nome: str, argumentos: dict[str, Any]) -> dict[str, Any]:
                 s, argumentos.get("obra") or "",
                 de=_data(argumentos.get("de")),
                 ate=_data(argumentos.get("ate")))
+        if nome == "situacao_do_pessoal":
+            return consultas.situacao_do_pessoal(
+                s, obra=argumentos.get("obra") or "",
+                pagina=argumentos.get("pagina") or 1,
+                por_pagina=argumentos.get("por_pagina") or 200)
+        if nome == "avisos_no_ponto":
+            return consultas.avisos_no_ponto(s, dias=argumentos.get("dias") or 120)
     raise KeyError(nome)
 
 

@@ -4140,6 +4140,17 @@ Respondidas por `core/dp_alertas.py` (cada pedido da fila traz `andamento`,
 - ⚑ Escopo: a fila já é recortada pela obra de quem pergunta; os contadores
   "Críticos" e "Precisam de alguém" contam só o que a pessoa enxerga.
 
+## O aviso que voltou no lugar da rescisão (30/12/2026)
+
+- A contabilidade já mandou a documentação rescisória de fulano? ⚠️ "mandou"
+  = voltou a RESCISÃO; aviso prévio de volta não conta (evento AVISO_DEVOLVIDO).
+- Quais desligamentos têm arquivo da contabilidade esperando o DP conferir?
+  (pedido com `retorno_a_conferir`; o passo diz "abra o e-mail e confira")
+- Quantos retornos a IA leu como aviso, e não como rescisão? (eventos
+  AVISO_DEVOLVIDO no pedido; diário do agente)
+- Já pedimos as faltas e a documentação de fulano? (passo das faltas; pedido
+  antigo, sem marca, também entra na regra das duas etapas)
+
 ## O quadro das solicitações (24/12/2026)
 
 - Quantos pedidos de desligamento estão parados esperando a contabilidade?
@@ -4422,3 +4433,55 @@ tiver esses cargos fazendo plantão 12x36, eles precisam ser tratados à parte.
 - **"Quais vigias estão na escala errada?"** Vigia admitido ANTES de 16/12/2026
   não passou por isto. Precisa de um cruzamento cargo × escala no ponto, que
   ninguém faz hoje.
+
+
+## Conferência da folha da contabilidade (Análise de SPs › folha › Faltas e horas, 31/12/2026)
+
+- "A contabilidade lançou todas as faltas que mandamos?" — sim/não por pessoa, na conferência (exige a folha analítica
+  importada; sem ela, **não sei**).
+- "Quem ela lançou falta a mais / a menos?" — a aba Divergências. ⚠️ "falta do mês" inclui as meias faltas (meio dia
+  cada, no evento 321); quem está no DESATIVAR leva 30 dias e não é erro.
+- "As horas extras do mês passado entraram?" — eventos 157/144/162/143. ⚠️ "mês passado" = do dia 26 ao fim do mês
+  anterior, não o mês do calendário.
+- "Quem está na obra errada na folha?" — não é esta conferência: é a aba "Centros de custo" da mesma folha
+  (11/11/2026).
+- "Quando foi conferida, e por quem?" — fica guardado com a folha; conferir de novo substitui.
+- "Quem mandamos e não está na folha?" — aba Fora da folha (desligado, outra folha ou código do Fortes errado — o
+  sistema não sabe dizer qual dos três).
+- **Ainda não responde:** se o valor em reais do desconto está certo (confere quantidade, não dinheiro); atestados e
+  licenças (não viram evento conferível); o DSR descontado.
+
+## O operador de IA do DP (Pessoal › Operador de IA, 31/12/2026)
+
+- "Quem está ativo e não bate ponto há tempo?" — `situacao_do_pessoal` no balcão (último ponto e dias). **Não há
+  número fixo de dias** (decisão do dono): quem julga é o operador, cruzando com afastamento, férias e e-mail.
+- "Quais cadastros estão parados na mesma etapa, e desde quando?" — mesma consulta (etapa e `etapa_desde`).
+- "Quem está lotado numa obra e bate ponto em outra?" — mesma consulta (obra do cadastro × obra do último ponto).
+- "O que o operador de IA aprendeu / deixou em aberto?" — o caderno, na mesma tela (com data e quem gravou).
+- "O que o operador alterou?" — pela auditoria, filtrando o usuário **Agente DP**. ⚠️ Só funciona se ele entrar
+  com o usuário próprio.
+- Ainda **não sei**: quanto tempo a contabilidade costuma levar para responder cada tipo de pedido — é o operador
+  quem vai medir e anotar no caderno.
+
+
+## Ponto: o afastamento e as férias do cadastro no espelho (31/12/2026)
+
+- "Por que fulano ficou com falta nos dias em que estava afastado?" — até 31/12/2026 o ponto não lia o afastamento
+  aberto em Pessoas: com a volta registrada, os dias viravam falta. Agora o dia SEM batida dentro do afastamento
+  aparece como "Afastamento (INSS) — do cadastro". ⚠️ "afastado" = do início até a VÉSPERA da data da volta.
+- "Fulano estava de férias nesses dias?" — as férias da programação do ERP (só as CONFIRMADAS pela contabilidade) e
+  as da folha do Análise de SPs aparecem no espelho como "Férias — da programação" / "Férias — da folha".
+- "Ele bateu ponto durante o afastamento?" — o dia com batida NÃO é justificado pelo cadastro: aparece com as horas
+  trabalhadas. ⚠️ responde diferente de "estava afastado?" — o cadastro diz que sim, o ponto diz que trabalhou.
+- **Ainda não responde:** o afastamento antigo (de antes de 18/11/2026) cuja data de início ficou estimada pela
+  ADMISSÃO não justifica nada até o DP corrigir a data na volta — a pergunta sobre ele cai em "não sei, falta a
+  data de início". O relatório "Faltas justificadas" lista só o que foi lançado NO PONTO; o que vem do cadastro
+  aparece no espelho e no fechamento, não nesse relatório.
+
+## A redução do aviso prévio no ponto (31/12/2026)
+
+- "Quais rescisões foram com faltas a mais por causa dos 7 dias do aviso?" — `avisos_no_ponto` no balcão
+  (`diverge_do_enviado`). ⚠️ Só compara com o número que foi gravado no pedido.
+- "Esta pessoa teve 7 dias ou 2 horas?" — a opção do pedido; sem opção marcada, **7 dias presumidos** (alerta no
+  espelho). A resposta certa está no aviso assinado.
+- "Quais dias da redução não contaram como falta?" — a mesma consulta, e o espelho (declaração "Redução do aviso").

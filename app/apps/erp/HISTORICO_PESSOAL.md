@@ -27,6 +27,67 @@ contexto, e perder memória é o pior estrago possível neste repositório. Ent�
 
 
 
+## 31/12/2026 — A redução do aviso (7 dias) ia como falta para a rescisão — corrigido no ponto
+
+Ver `app/apps/ponto/HISTORICO.md`, 31/12/2026. Do lado do DP: a sugestão do atendimento do desligamento (aviso
+trabalhado) já vem com **7 dias** marcado — o dono: *"em regra, são 7 dias"* —, o texto das faltas da rescisão
+mostra meia falta, DSR estimado e os dias da redução que não contaram, e o balcão de consulta tem `avisos_no_ponto`
+para o operador de IA reconferir as rescisões já enviadas.
+
+## 31/12/2026 — A CAIXA DE E-MAIL ESCONDIA A RESPOSTA QUE ALGUÉM ABRISSE ANTES — corrigido
+
+**Achado** ao escrever o manual do operador de IA: a leitura da caixa pedia ao servidor **só as não lidas**. Se
+alguém do DP abrisse no webmail a resposta da contabilidade antes da rodada, ela ficava lida e o agente **nunca
+mais a via** — pedido sem retorno, contabilidade cobrada à toa, e nenhum erro na tela. O dono: *"isso aí é grave.
+O agente tem que ler o e-mail mesmo que esteja lido. Ele tem que saber o que é que ele leu, o que é que ele não
+leu, e descarta. Isso tem que ser corrigido imediatamente."*
+
+**Conserto:** a busca agora pega tudo dos últimos 30 dias, lido ou não. O "já li" é o registro do próprio sistema
+(o Message-ID de toda mensagem processada fica em `email_entrada_mensagens`, casada ou não) — que já existia e já
+descartava as repetidas. A marca "lida" do servidor continua sendo só da pessoa: o agente não mexe nela no que não
+é dele. Efeito colateral bom: respostas dos últimos 30 dias que tinham se perdido assim entram na primeira rodada
+depois de publicar (no máximo 40 por rodada, até zerar). **Recuperação de 90 dias, uma vez** (pedido dele, aceitando o risco de um papel que o DP já anexou à mão
+aparecer de novo): enquanto a marca `email_entrada_recuperacao_90d_feita` não existir em `parametros`, a janela é
+de 90 dias e a rodada lê até 120 mensagens; a rodada que não achar mais nada novo grava a marca e tudo volta aos 30
+dias / 40 mensagens. ⚠️ Só acontece com a caixa do agente em modo **FAZ** — em "sugere" ela só simula e não
+dispara a recuperação.
+
+## 31/12/2026 — O OPERADOR DE IA DO DP: o Claude no Chrome operando Pessoal e Ponto
+
+**O pedido**, com as palavras dele: o DP *"falha muito na parte de cadastro (…) não dá vazão (…) não cobra o que
+precisa ser cobrado"* — naquele dia ele achou 4 pessoas que deviam estar desligadas e não estavam. Robô e script não
+resolvem: *"se não for a IA operando e fazendo a crítica, não é a mesma coisa"*. Quer o Claude na extensão do
+Chrome, como um operador do DP, deixando tudo em dia (cadastro, ponto, e-mails lidos pelo agente, prazos da
+contabilidade, o próprio DP, a pasta do Dropbox).
+
+**Decisões dele que moldaram tudo (não perguntar de novo):**
+- **sem limiar fixo.** *"Eu não queria precisar tomar decisão em relação a quantos dias sem ponto (…) o próprio robô
+  buscar informações, entender como é que as coisas estão sendo operacionalizadas (…) e a partir dessa análise ele
+  vai ganhando conhecimento"*. O sistema entrega o fato; o operador julga e anota o que aprendeu;
+- **custo não é critério.** *"Se fosse necessário passar 12 horas rodando (…) compensa"*; o plano dele é o de
+  R$ 1.000 e sobra. Não economizar rodada à custa de qualidade;
+- **tem de se atualizar daqui** (do Claude Code), porque o ERP muda sempre;
+- **Dropbox: "organiza, fica"** — pode arrumar a pasta do DP (mover/renomear; apagar de vez, não).
+
+**Como ficou:**
+- **o manual mora no repositório** (`agente_dp/MANUAL.md`) e o ERP o serve em Pessoal › **Operador de IA**
+  (`/erp/dp/operador-ia`). O skill que vai para a conta do Claude (`agente_dp/skill/operador-dp/SKILL.md`) é só a
+  porta: "abra a página e siga". **Mudou uma tela ou regra do DP/ponto → atualize o `MANUAL.md` no mesmo ramo**;
+  publicou, o operador já lê o novo;
+- **o caderno** (o que ele aprende entre rodadas) fica na mesma página, gravado em `parametros`
+  (`operador_ia_dp_caderno`), com a versão anterior ao lado e botão de voltar — sem migração;
+- **o balcão de consulta ganhou `situacao_do_pessoal`**: todo ativo com etapa e desde quando, obra do cadastro,
+  último ponto, onde e há quantos dias — paginado, sem corte calado. É o que acha "as 4 que deviam estar
+  desligadas" num passe, em vez de abrir cadastro por cadastro;
+- **limites** (sugeridos, ele não objetou): o operador corrige o que tem documento, avança etapa cuja regra está
+  cumprida, organiza o Dropbox e anota. **Não** desliga, não muda salário, não manda nada à contabilidade nem
+  apaga — monta o caso para alguém do DP confirmar. Entra com usuário próprio, **Agente DP** (perfil DP), para a
+  auditoria separar o que foi ele.
+
+**Pendente com o dono:** criar o usuário "Agente DP" (Configurações › Operadores, perfil Departamento Pessoal) e
+salvar o login no Chrome; subir o skill na conta (ou colar o texto dele como instrução da rotina do Chrome, se a
+extensão não usar os skills da conta — não verificado); primeira rodada acompanhada.
+
 ## 01/12/2026 — (feito pelo chat do Ponto) O mês fechado do ponto passou a ser o da folha: do 26 ao 25
 
 A pedido do dono, no chat do Ponto. Mexe em `app/apps/ponto/core/competencias.py`, onde este chat fez hoje o
@@ -170,6 +231,8 @@ seção "PENDENTE AGORA".
 mundo muda entre uma sessão e outra, e ele é a única fonte disso.
 
 ---
+
+## 30/12/2026, 13h15 (Fortaleza) — PUBLICADO: o aviso no lugar da rescisão, a leitura pela IA e o .ps centesimal (com o "pode" do dono; `main` em `3e10a79`) — SEM MIGRAÇÃO
 
 ## Decisões desta área
 
@@ -568,6 +631,63 @@ IA.
 `templates/erp_perguntar.html`. **Sem migração de banco.**
 
 ---
+### 30/12/2026 — O AVISO PRÉVIO DE VOLTA NÃO É A DOCUMENTAÇÃO RESCISÓRIA
+
+**O relato (DP, via dono).** *"a DRE endoidou o sistema, quando informamos o
+aviso, elas respondem com o aviso e o sistema está entendendo que é a
+documentação rescisória (…) chegou o dia de pedir os documentos e o sistema não
+pede."* A contabilidade disse que não recebeu pedido de documentação de DEZ
+desligamentos (SDP-000096 e outros).
+
+**As duas causas.**
+1. Qualquer anexo na resposta ao pedido de desligamento fechava a espera da
+   RESCISÃO: o pedido virava "respondido", a cobrança parava e o passo "a
+   contabilidade devolveu" ficava marcado. O arquivo era arquivado com o tipo
+   esperado (termo de rescisão), mesmo sendo o aviso.
+2. Os desligamentos enviados antes de 10/12 (a regra das duas etapas) não
+   tinham a marca `duas_etapas`; o passo das faltas dizia "foram junto" de quem
+   saiu com 28 dias de aviso pela frente — a segunda etapa (faltas + pedido da
+   documentação) nunca abriria.
+
+**O conserto.**
+- `contabilidade.e_so_o_aviso`: pelo NOME do arquivo (fala de aviso e de nada
+  da rescisão) ou pelo que a leitura diz que o documento é. Na caixa de
+  entrada, o anexo-aviso é arquivado como AVISO-PREVIO; se só o aviso voltou,
+  `aviso_no_lugar_da_rescisao` deixa o pedido esperando (ENVIADO/COBRADO),
+  com o evento AVISO_DEVOLVIDO — e o nome já basta, sem gastar a leitura por
+  IA. Na dúvida (nome sem pista, leitura vazia) vale como rescisão, como antes.
+- Botão do DP no passo "a contabilidade devolveu": **"não é a rescisão, é só o
+  aviso…"** — desfaz o retorno, reclassifica o arquivo e o pedido volta a
+  esperar. É ASSIM que os dez já marcados se corrigem (um clique cada; não fiz
+  correção em lote no banco).
+- `desligamento_processo.em_duas_etapas`: sem a marca, vale a conta — enviado
+  mais longe do último dia que a janela (7 dias) e documentação ainda não
+  voltou. Usada no passo das faltas, na confirmação das faltas e na cobrança do
+  agente (que espera o e-mail das faltas sair, como nos novos).
+
+**Segunda parte, no mesmo dia — A RESPOSTA LIDA INTEIRA PELA IA.** Ele: *"Será
+que a gente não poderia usar a IA para a leitura desses e-mails?"* e *"pode
+fazer, e se tiver como sanar a pane lá das SDP também"*.
+- `conferencia_retorno.conferir_resposta_da_rescisao`: na resposta a pedido de
+  DESLIGAMENTO, TODOS os anexos são lidos (antes, só o primeiro), com o texto
+  do e-mail junto. Cada um vira RESCISAO, AVISO ou OUTRO. Algum é rescisão →
+  é o retorno; todos aviso → continua esperando; o resto → **não assume mais
+  que é rescisão**: fica "a conferir" no passo, com o botão **"É a documentação
+  rescisória"** (e o "só o aviso"). Custo: uma leitura por anexo; o nome que já
+  diz "aviso" poupa a leitura. Com a conferência desligada, só o nome decide.
+- **O conserto dos dez:** `reconferir_retornos_de_rescisao`, chamado na rodada
+  diária do agente (junto do reconferir dos divergentes). Lê de novo, UMA vez
+  (marca `retorno_reconferido` no pedido), todo desligamento "respondido" cuja
+  documentação ainda não foi para a obra. Aviso → volta a esperar; dúvida → "a
+  conferir"; rescisão → fica como está. Os da DRE têm "AVISO PREVIO" no nome do
+  arquivo, então nem gastam IA.
+
+**Arquivos compartilhados:** `routes.py` (as ações `so_o_aviso` e
+`e_a_rescisao`, entre as do DP).
+Mexeu também em `comum/email_entrada.py`, `conferencia_retorno.py`,
+`contabilidade.py`, `agente_dp.py`. Teste novo:
+`tests/test_aviso_no_lugar_da_rescisao_banco.py`.
+
 ### 24/12/2026 — O QUADRO DAS SOLICITAÇÕES: abas por assunto, colunas pelo andamento
 
 **O pedido.** A pessoa que opera o DP vinha do Pipefy e não se achou na lista.

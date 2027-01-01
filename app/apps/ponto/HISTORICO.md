@@ -4,6 +4,228 @@ Memória da área. Escrito para quem nunca viu a conversa. Ler antes de mexer,
 junto com o `README.md` e o `PLANO.md`.
 
 
+## 31/12/2026 — (chat do DP, a pedido do dono) A REDUÇÃO DO AVISO PRÉVIO ia como FALTA para a rescisão — corrigido
+
+**Achado pelo operador de IA do DP:** os 7 dias corridos da redução do aviso trabalhado (CLT art. 488) estavam
+saindo como falta, e o número foi para rescisões — gente descontada sem dever. O ponto já lia a redução desde
+30/11, mas com duas brechas (`core/aviso_previo.py`):
+1. **a janela era contada pela DATA DO AVISO** (os 7 últimos dos 30 dias). Na prática o DP grava como último dia o
+   fim do aviso trabalhado; agora a janela são **os 7 dias corridos que terminam no `ultimo_dia` do pedido** (ou do
+   cadastro), com ele incluído — nunca a data de saída. Se o último dia já foi gravado 7 dias antes do fim do aviso
+   (a sugestão do ERP), a folga fica depois dele e nada muda;
+2. **sem a opção marcada ("a pessoa escolhe" ou em branco) não fazia nada.** O dono: *"em regra, são 7 dias"*.
+   Agora vale 7 dias, presumida, com o alerta AVISO_SEM_OPCAO no dia; e a sugestão do atendimento do
+   desligamento já vem com "7 dias" marcado.
+
+**E mais, pelas regras que o operador escreveu:** dia da janela em que a pessoa BATEU é julgado pelas batidas (as
+horas ficam) com o alerta AVISO_TRABALHOU_NA_REDUCAO; folga compensatória na janela não é consumida
+(AVISO_FOLGA_NA_REDUCAO); nas 2 horas, jornada cheia ganha AVISO_SEM_A_REDUCAO. Atestado, férias e abono continuam
+na frente. **Nada é gravado**: é calculado na hora, por cima das batidas, a partir do pedido — mudou a opção, o
+último dia, a forma, ou cancelou o pedido, o espelho muda junto. ⚠️ Por isso também muda a leitura de **mês já
+fechado** — de propósito, para reconferir as rescisões.
+
+**As faltas da rescisão** (`erp/core/dp_analise.faltas_no_ponto`, a mesma conta do espelho) ganharam a meia falta
+separada, o DSR estimado (1 por semana com falta) e a lista dos dias da redução que não contaram. O balcão de
+consulta ganhou `avisos_no_ponto`: todo aviso trabalhado recente com a janela, as faltas de hoje e as enviadas no
+pedido, marcando quem diverge — a lista para pedir à contabilidade que refaça o termo.
+
+**Ficou de fora, de propósito:** travar o envio das faltas sem a opção (o dono decidiu que, sem ela, vale 7 dias);
+o período das faltas continua o do ciclo do último dia (do dia seguinte ao corte), não dois ciclos.
+
+## 31/12/2026, 12h55 (Fortaleza) — PUBLICADO: o afastamento e as férias do cadastro no espelho (com o "pode" do dono; `main` em `3bdd3492`) — SEM MIGRAÇÃO
+
+Suíte inteira com banco RC=0, salvo 4 testes da Mensageria que caíram só porque a biblioteca `neonize` faltava nesta
+máquina (está no `requirements.txt`; instalada, o arquivo passou inteiro). **Pendente com o dono:** gerar de novo o
+fechamento do período em que a pessoa voltou do INSS e conferir os dias; se continuarem como falta, ver em Pessoas a
+data de início do afastamento dela (a antiga, estimada pela admissão, não conta até ser corrigida).
+
+
+## 31/12/2026 (2) — O afastamento e as férias do cadastro chegam ao espelho — SEM MIGRAÇÃO
+
+**O que o dono viu:** um funcionário afastado pelo INSS voltou, e no fechamento seguinte os dias em que ele ainda
+estava afastado saíram como FALTA. A suspeita dele: *"a informação do afastamento reside lá nos cadastros, mas não
+está conversando com o ponto. Mesma coisa para as férias."*
+
+**Era exatamente isso.** O espelho (e, com ele, o Quadro, os relatórios e o fechamento) só conhecia as ocorrências
+lançadas NO PONTO. O afastamento aberto em Pessoas (`public.colaborador_afastamentos`) e as férias da programação
+(`public.ferias_programadas`) nunca chegavam. Enquanto a etapa era "Afastado", a pessoa saía das listas e o
+fechamento a mandava para a Conferência ("afastada no cadastro"); registrada a volta, ela voltava às listas e os
+dias do afastamento, sem nada no ponto, viravam falta. Não sumiu nada — nunca tinha chegado.
+
+**O conserto:** `core/ausencias_do_cadastro.py`, lido pelo espelho nos dois caminhos (um e o lote):
+- o afastamento do cadastro, do início até a VÉSPERA da volta (em curso: até o fim do período);
+- as férias da programação do ERP só quando CONFIRMADAS (a pedida não vale);
+- as férias da folha do Análise de SPs (`analisesps.ferias`), pelo CPF.
+Entram como ocorrência aprovada sem número (o dia mostra "Afastamento (INSS) — do cadastro", "Férias — da
+programação", "Férias — da folha" e não abre pedido). **Duas travas:** só valem no dia SEM batida (quem bateu
+trabalhou — e isso protege de data de início errada), e o afastamento antigo NAO_INFORMADO cuja data é a admissão
+(a estimativa da migração 111 do ERP) não conta. A ocorrência do ponto, quando existe, vem antes da do cadastro.
+Só lê o ERP e o Análise de SPs; nada é escrito lá.
+
+**O que fica igual, dito:** o relatório "Faltas justificadas" lista só o que foi lançado no ponto; o aviso de batida
+em atestado (`batida_em_abono.py`) também só olha o ponto. **O fechamento já gerado não se refaz sozinho:** depois
+de publicar, gerar de novo o do período e conferir antes de mandar.
+
+**Não conferido:** o caso real da pessoa — esta sessão não alcança o banco de produção. Se o afastamento dela foi
+aberto antes de 18/11/2026 com a data estimada pela admissão, ele continua sem justificar até o DP corrigir a data.
+
+Testes: `tests/test_ponto_ausencias_do_cadastro_banco.py` (6) — afastamento encerrado (um e lote), dia com batida
+julgado pelas batidas, afastamento antigo com a data da admissão, férias confirmadas × pedidas, a do ponto antes da
+do cadastro, férias da folha pelo CPF.
+
+
+## 31/12/2026 — (chat do DP, a pedido do dono) A CONFERÊNCIA DA FOLHA DA CONTABILIDADE — A TELA FICOU NA ANÁLISE DE SPs (migração 062 de lá)
+
+**O pedido:** *"um comparador que confirme que todas as faltas, todas as horas foram aplicadas e que os funcionários
+estão apropriados na obra correta"*, com a folha analítica e a sintética que a contabilidade devolve e os três
+arquivos que mandamos (o .ps das faltas, o .ps das horas do mês e o relatório da DRE).
+
+**Onde ficou:** começou num botão do Fechamento do ponto e, no mesmo dia, o dono mudou: *"acho melhor em análise
+sps"*. A tela é a aba "Faltas e horas (ponto)" da folha na Análise de SPs, que já tem a analítica importada; o
+**ponto ficou sem botão** (ver `analisesps/HISTORICO.md`, 31/12/2026). O que mora aqui é a REGRA
+(`core/conferencia_folha.py`) e a geração do que o fechamento mandaria (`gerar_do_fechamento`, todas as obras, com
+os parâmetros guardados da tela do fechamento) — porque só o ponto sabe o que foi mandado.
+
+**Como a contabilidade lança — descoberto na folha de 12/2026, e é a base das regras:**
+
+| Mandamos | Ela lança |
+|---|---|
+| falta inteira do mês (.ps 001) | 321 "Falta", em dias |
+| meia falta do mês (DRE) | **meio dia no próprio 321** (não há evento separado) |
+| falta do mês anterior (DRE) | 977, em dias (meia = 0,5) |
+| HE do mês (.ps centesimal) | 060/061/062/064, em h:min (`17h56min` = 17,93) |
+| HE do mês anterior (DRE) | 157 (50%), 144 (100%), 162 (60%), 143 (70%) |
+| quem está no setor 001.09 DESATIVAR | **30 dias de falta**, qualquer que seja o .ps → situação própria, não erro |
+
+**O resultado de 12/2026 (os arquivos do dono):** horas extras do mês 172/172 batem; HE do mês anterior batem todas
+as que estão na folha (falta só 1: 003708, 0:24 a 70%); faltas do mês 138 batem, 18 "mês inteiro" (DESATIVAR) e 4 com
+a folha a mais (003714 18→22, 003843 10→11, 004058 12,5→14,5, 005001 14→16); faltas do mês anterior: 3 não lançadas,
+todas de gente no DESATIVAR. 37 pessoas que mandamos não estão nesta folha.
+
+**A obra NÃO é conferida aqui:** já existe a tela "Centros de custo" da folha na Análise de SPs (11/11/2026), que
+compara o setor da folha com a obra do ponto. Uma versão escrita aqui (pelo cadastro de obras do ERP) saiu antes de
+publicar, para não ter duas conferências que um dia discordam.
+
+**Testes:** `tests/test_ponto_conferencia_folha.py` (regras), `tests/test_analisesps_folha_conferencia_ponto.py`
+(guardar, reabrir, rotas) e um trecho no teste de banco do fechamento que confere `gerar_do_fechamento` de verdade.
+
+## 30/12/2026, 15h13 (Fortaleza) — PUBLICADO (chat do DP, com o "pode" do dono): DRE em cinco abas, meia falta só meio período, faltas inteiras do corrente fora da planilha — SEM MIGRAÇÃO
+
+## 30/12/2026, 13h41 (Fortaleza) — PUBLICADO (pelo chat do DP, com o "pode" do dono): relatório DRE, código do Fortes no quadro, quem é a pessoa no incluir batidas — `main` em `0967382`, SEM MIGRAÇÃO
+
+## 30/12/2026 (4) — (chat do DP, a pedido do dono) O código do Fortes gravado na hora de gerar o .ps — SEM MIGRAÇÃO
+
+O dono: *"eu quero um bloqueio, um alerta para a inserção do código fortes. Na hora que a gente tentar gerar e alguém
+não tiver, aí já abre uma telinha modal (…) permitir, claro, gerar mesmo sem (…) essas pessoas têm que ser excluídas
+do arquivo .ps (…) mas eu queria já poder lançar, gravar e atualizar o cadastro da pessoa na tela."*
+- O fechamento devolve `sem_id_fortes`: quem tem CTPS, falta inteira ou hora extra no mês corrente e está sem código
+  (ou com código inválido). A tela mostra "⚠️ N pessoas sem código do Fortes" ao lado dos botões.
+- Ao baixar qualquer arquivo com .ps (Relatório DRE, os 3 arquivos, os .ps avulsos), abre o quadro: digita o código e
+  **"Gravar os códigos e gerar"**, ou **"Gerar sem eles"** — sem código a pessoa continua fora do .ps, como sempre.
+- `fechamento.gravar_ids_fortes` grava no cadastro do ERP (`public.colaboradores.id_fortes`, a fonte) e na cópia da
+  Análise de SPs (`analisesps.colaborador`, que o ponto lê), cada pessoa no seu ponto de salvamento. **Um código, uma
+  pessoa:** o código que já é de outra pessoa é recusado com o nome dela. O fechamento guardado é esquecido.
+- Rota nova `/erp/api/ponto/fechamento/id-fortes`, mesma permissão do fechamento.
+
+## 30/12/2026 (3) — (chat do DP, a pedido do dono) O RELATÓRIO DA DRE, num zip — SEM MIGRAÇÃO
+
+O dono: *"esses relatórios tá meio bagunçado (…) um monte de botão (…) a gente pode gerar um novo relatório mais
+completo"*. No Fechamento da folha, o botão **"📦 Relatório DRE (zip)"** (`fechamento.zip_dre`), com:
+- **planilha de três abas**: *Faltas* (competência inteira, 26 a 25: falta inteira e meia falta, por pessoa, com as
+  datas — sem atraso/saída antecipada e sem o desconto do banco); *Ausências justificadas* (competência inteira: só
+  atestado — a declaração de comparecimento é um atestado com subtipo — e licença; dispensa, troca de plantão, folga
+  do banco ficam fora); *HE mês anterior* (uma linha por pessoa e percentual, total em h:mm e centesimal, evento
+  060/061/062/064, e na observação cada dia — "02/12: 2:00; 05/12: 3:30"; quando houve abatimento de atraso, diz quanto);
+- **o .ps das faltas inteiras** do mês corrente (o de sempre);
+- **o .ps das horas extras do mês corrente em hora centesimal** (inteiras e quebradas juntas).
+Só quem tem CTPS, como os .ps. As ausências são lidas só na hora de baixar (`ausencias_da_dre`).
+
+**Os botões antigos continuam** — tirar é decisão do dono, depois que a DRE confirmar.
+
+**Decidido pelo dono em 30/12/2026, depois de publicado:** o atraso acima da tolerância que não abateu hora extra
+NÃO entra no relatório DRE — *"os atrasos eu vejo no relatório que já tem e decido depois se entra ou não"*. O banco
+de horas (pagamento, desconto, saldo na rescisão) no relatório DRE: **em aberto**, "depois vemos".
+
+**Correção do dono, 30/12/2026 (depois de ver o relatório):** na aba Faltas, as faltas INTEIRAS do mês corrente NÃO
+entram — vão no .ps. Ficam: do mês anterior, inteiras e meias; do corrente, só as meias. Ausências: tudo, anterior e
+corrente (como estava). HE do mês anterior: sem a coluna "Total (centesimal)" — *"isso aí só confunde"*.
+
+**Meia falta é meio período (30/12/2026, o dono diante de "Meia falta (dia todo) 0:01": *"não era para aparecer
+nesse relatório"*).** O dia "parcial" do espelho inclui o de batida faltando em cada par (almoço sem bater) com o dia
+trabalhado. Na aba Faltas da DRE só entra a falta parcial de UM período (manhã, tarde ou noite) com mais horas a menos
+que a tolerância da tela (`e_meia_falta`). Os outros continuam no relatório de faltas parciais de sempre, para o DP ver.
+
+**Cinco abas, sem linha em branco (30/12/2026, o dono: "separar (…) faltas mês anterior, meias faltas mês corrente
+(…) ausências mês anterior, ausências mês corrente (…) não precisa deixar linha livre").** A planilha da DRE: Faltas
+mês anterior · Meias faltas mês corrente · Ausências mês anterior · Ausências mês corrente · HE mês anterior. A
+ausência que atravessa os dois meses aparece nos dois, com os dias de cada um.
+
+**O abatimento (pergunta do dono):** o .ps centesimal sai DEPOIS do abatimento, então segue o que está marcado na
+tela. Hoje: atraso de até a tolerância (15 min) é DESCONSIDERADO (não desconta nem abate); acima dela, com "abater"
+ligado, sai das horas extras do mesmo pedaço do mês.
+
+## 30/12/2026 (2) — (chat do DP, a pedido do dono) Quem é a pessoa, no quadro de incluir batidas — SEM MIGRAÇÃO
+
+O dono: *"qual é a função da pessoa, a data de início, se ela está em processo de desligamento ou não, data de saída
+(…) último dia trabalhado (…) a obra em que aquela pessoa trabalha (…) tudo isso aqui facilita a aplicação de uma
+possível batida"*. No quadro "Incluir as batidas que faltam" (fechamento › calendário), embaixo do nome: função,
+admissão, obra do cadastro e, em destaque, o desligamento em curso (número do pedido, último dia trabalhado, saída) ou
+a saída do cadastro. Embaixo do dia: obra em que bateu, escala e horário previsto. Aviso em vermelho quando o dia cai
+antes da admissão ou depois da saída. `quadro.faltando_dos_itens` (`_quem_e`, uma consulta por pessoa, não por dia).
+
+**O vigia já usava a escala dele** — a sugestão sempre veio da escala vigente no dia (`espelho`), inclusive a saída
+na madrugada seguinte; agora a escala aparece escrita no quadro, para conferir.
+
+## 30/12/2026, 13h15 (Fortaleza) — PUBLICADO (pelo chat do DP): o .ps de horas extras do mês, centesimal — `main` em `3e10a79`
+
+## 30/12/2026 — (feito pelo chat do DP, a pedido do dono) As horas extras do mês em hora centesimal — SEM MIGRAÇÃO
+
+**O pedido.** A contabilidade (DRE) orientou trocar o .ps de horas inteiras por dia
++ a planilha das quebradas por UM arquivo com a hora em centesimal (3h50 = 3,83),
+nos eventos dela para horas quebradas: **060 = 50%, 061 = 100%, 062 = 60%,
+064 = 70%** (a tabela que o dono mandou; os da esquerda, 003/004/005/006, eram os
+das horas inteiras). O dono: *"Vamos colocar aí horas extras do mês. E gerar esse
+arquivo aí. Então adicione esse botão."* Os arquivos antigos ficam — eliminar é
+decisão dele, "depois".
+
+**O que entrou.** No Fechamento da folha, o botão **"📄 .ps de horas extras do mês
+— centesimal"**. Um registro por pessoa e evento, o mês corrente somado (a mesma
+hora extra que vai ao .ps de inteiras, agora com os minutos todos):
+`1` + ID Fortes (6) + evento (3) + horas com 2 casas (10) + valor (15, zero — o
+Fortes calcula). Rodapé `Z` + quantidade + soma das horas + soma dos valores + um
+terceiro total. Fica fora quem não tem ID Fortes (como no .ps de hoje).
+
+**Em aberto, para a contabilidade responder:**
+- o terceiro total do rodapé (o exemplo dela traz 14000.00, que não é soma de nada
+  visível) — vai zero;
+- o código da empresa no cabeçalho: o exemplo traz 0001; mantido o 0013 de hoje;
+- o mês ANTERIOR (os últimos dias) continua fora: a contabilidade lança à mão.
+- Um exemplo à mão, com a Luelia (000387) e horas de teste, foi mandado ao dono
+  para a Rose testar a importação.
+
+**Arquivos:** `core/fechamento.py`, `templates/ponto/gestao.html`, teste em
+`tests/test_ponto_fechamento_banco.py`. Não é arquivo compartilhado entre áreas,
+mas é do chat do Ponto — avisar se ele estiver mexendo no fechamento ao mesmo tempo.
+
+## 16/12/2026 — O código congelado para o registro no INPI (orientação para o Claude no Chrome)
+
+O dono pediu a orientação para registrar o programa no INPI, para ele mandar o Claude da extensão do Chrome fazer.
+**A versão registrada é a pasta `app/apps/ponto` do commit `75c19d35cf8a518377d86fa7d12b3c8150dd93f2` da `main`**
+(16/12/2026). O arquivo é o `git archive --format=zip -9 --prefix=bws-ponto/ 75c19d35 app/apps/ponto`
+(203 arquivos, 7,8 MB) — refeito duas vezes, o mesmo resultado. **Resumo digital (SHA-512) do arquivo:**
+
+`e4e4ae766f8abe2cbf5de8ed25f2cab1e7e941f365c838ab3782b9eb11378ea4c48001d41880fca9b4b1665f8dd96107a20d5c70ab3bdfc55f9ed30d2dfd592d`
+
+O zip foi entregue ao dono para GUARDAR SEM ALTERAR (é a prova, se alguém contestar). Uma etiqueta (tag) no
+GitHub foi tentada e recusada pelo acesso desta sessão (403); o número do commit basta para refazer o arquivo.
+Ficha usada (a do Modelo 2 do documento de 07/11): título "BWS Ponto — Registrador Eletrônico de Ponto via
+Programa (REP-P) e tratamento de ponto"; criação 03/10/2026 (a Fase 1); publicação 16/10/2026 (o início do uso);
+Python, JavaScript, SQL, HTML; original, sem derivação. **Continua aberto, com o dono e o advogado:** quem
+aparece como AUTOR (o código foi escrito com IA). O que só ele faz: entrar no gov.br/e-INPI, pagar a GRU e
+assinar a Declaração de Veracidade com o certificado digital. Saiu o número do registro → ERP › Ponto ›
+Configuração › "Arquivos da fiscalização".
+
+
 ## 16/12/2026 — (feito pelo chat do DP, a pedido do dono) Os vigias em lote: escala, batidas e ronda juntos — SEM MIGRAÇÃO
 
 **O pedido:** depois de o vigia novo passar a entrar configurado ao ser admitido (ver

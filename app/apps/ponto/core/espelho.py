@@ -25,7 +25,7 @@ from sqlalchemy.engine import Connection
 
 from .. import db, horario
 from ..erros import ErroDeValidacao, NaoEncontrado
-from . import ajustes, apuracao, aviso_previo, cadastros, escalas, feriados
+from . import ajustes, apuracao, ausencias_do_cadastro, aviso_previo, cadastros, escalas, feriados
 from . import vigencia as vigencia_do_ponto
 
 MAX_DIAS = 400
@@ -57,6 +57,8 @@ def _nao_abonam(conn: Connection) -> set:
 
 def rotulo_da_ocorrencia(o: dict) -> str:
     """O nome do dia justificado: o tipo, ou o abono com nome próprio."""
+    if o.get("rotulo"):                    # a do cadastro do ERP / da folha já vem com nome (31/12/2026)
+        return str(o["rotulo"])
     if o.get("tipo") == "ABONO" and int(o.get("minutos") or 0) > 0:      # só as horas que faltaram
         m = int(o["minutos"])
         nome = SUBTIPOS_ABONO.get(o.get("subtipo") or "", ROTULO_TIPO["ABONO"])
@@ -130,6 +132,9 @@ class Lote:
                AND ((data_fim >= :i AND data_inicio <= :f) OR (dia_trabalhado BETWEEN :i AND :f))
              ORDER BY id""", ids=ids, i=inicio, f=fim):
             self.ocorrencias.setdefault(int(o["colaborador_id"]), []).append(o)
+        # o afastamento e as férias registrados FORA do ponto (31/12/2026, ausencias_do_cadastro.py)
+        for cid, de_fora in ausencias_do_cadastro.das_pessoas(conn, pessoas, inicio, fim).items():
+            self.ocorrencias.setdefault(cid, []).extend(de_fora)
         self.pre_assinaladas = _pre_assinaladas(conn)
         self.nao_abonam = _nao_abonam(conn)
         from . import he_negada
@@ -298,6 +303,8 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
                     OR (dia_trabalhado BETWEEN :i AND :f))
              ORDER BY id
         """, c=colaborador_id, i=inicio, f=fim)
+        # o afastamento e as férias registrados FORA do ponto (31/12/2026, ausencias_do_cadastro.py)
+        ocorrencias += ausencias_do_cadastro.da_pessoa(conn, pessoa, inicio, fim)
         pre_assinaladas = _pre_assinaladas(conn)
         nao_abonam = _nao_abonam(conn)
         vigencias = escalas.EscalasDaPessoa(conn, colaborador_id)
@@ -374,7 +381,11 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
                        else obra_vizinha(dias_com_batida, por_dia, dia) or pessoa.get("obra_id"))
         nome_feriado = calendario.feriado(dia, obra_do_dia)
         aprovadas = [o for o in ocorrencias if o["status"] == "APROVADA" and not compensacao_de_horas(o)
-                     and o["data_inicio"] <= dia <= o["data_fim"] and o["tipo"] in ABONO_POR_TIPO]
+                     and o["data_inicio"] <= dia <= o["data_fim"] and o["tipo"] in ABONO_POR_TIPO
+                     # o afastamento e as férias do cadastro só justificam o dia SEM batida (31/12/2026)
+                     and not (ausencias_do_cadastro.e_do_cadastro(o) and do_dia)]
+        # a ocorrência do próprio ponto vem antes da do cadastro: é a que tem pedido e documento para abrir
+        aprovadas.sort(key=ausencias_do_cadastro.e_do_cadastro)
         # A declaração de comparecimento (27/10/2026): abona o dia todo só se quem aprovou
         # escolheu "o dia todo"; "só o período" abona os minutos declarados; "nada", nada.
         compensacao_falhou, a_cumprir = None, None
@@ -444,9 +455,16 @@ def montar(conn: Connection, colaborador_id: int, inicio: dt.date, fim: dt.date,
                                 intervalo_pre_assinalado=so_duas)
         fora_do_calculo = _batidas_fora_do_calculo(dia, do_dia, r.desconsideradas)
         # A REDUÇÃO DO AVISO PRÉVIO (30/11/2026, aviso_previo.py): as 2 h do dia ou os 7 dias do fim, abonados
-        aviso_min = aviso_previo.abono_do_dia(aviso, dia, r.previsto) if dia >= vale_desde and not r.abonado else 0
+        aviso_min = (aviso_previo.abono_do_dia(aviso, dia, r.previsto, bool(do_dia))
+                     if dia >= vale_desde and not r.abonado else 0)
         aviso_decl = ({"id": None, "rotulo": aviso_previo.ROTULO[aviso["tipo"]], "subtipo": aviso_previo.SUBTIPO,
-                       "minutos": aviso_min} if aviso_min else None)
+                       "minutos": aviso_min, "pedido": aviso.get("numero")} if aviso_min else None)
+        aviso_alerta = (aviso_previo.alerta_do_dia(
+            aviso, dia, previsto=r.previsto, bateu=bool(do_dia), falta=bool(r.falta),
+            abonado_por=(aprovadas[0]["tipo"] if (r.abonado and aprovadas) else None),
+            trabalhado=r.trabalhado or 0) if dia >= vale_desde and aviso else None)
+        if aviso_alerta and aviso_alerta not in r.alertas:
+            r.alertas.append(aviso_alerta)
         abono_parcial += aviso_min
         pre_assinalado = (apuracao.intervalo_pre_assinalado(
             dia, escala, [horario.para_local(b["timestamp_servidor"]) for b in do_dia], bool(nome_feriado))

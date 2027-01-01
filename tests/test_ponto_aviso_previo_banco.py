@@ -26,7 +26,43 @@ def test_o_periodo_e_o_abono_do_dia():
     assert ap.abono_do_dia(sete, dt.date(2026, 11, 26), 540) == 540         # 26/11 a 02/12: os 7 últimos
     assert ap.abono_do_dia(sete, dt.date(2026, 12, 2), 480) == 480
     assert ap.abono_do_dia(sete, dt.date(2026, 12, 3), 540) == 0
-    assert ap.periodo("", "2026-11-02") is None and ap.periodo("DUAS_HORAS", "lixo") is None
+    assert ap.periodo("DUAS_HORAS", "lixo") is None
+    # 31/12/2026: sem a opção marcada vale 7 dias (o dono: "em regra, são 7 dias"), presumida
+    sem = ap.periodo("", "2026-11-02")
+    assert sem["tipo"] == "SETE_DIAS" and sem["presumida"]
+    assert ap.periodo("ESCOLHE", "2026-11-02")["presumida"] and not ap.periodo("SETE_DIAS", "2026-11-02")["presumida"]
+
+
+def test_a_janela_dos_7_dias_TERMINA_NO_ULTIMO_DIA():
+    """31/12/2026 — os casos que o operador de IA do DP achou (datas fixas DE PROPÓSITO: são os casos reais, e a
+    regra é pura). A janela são os 7 dias corridos que terminam no último dia gravado, com ele incluído — nunca a
+    data de saída, que tem a projeção do aviso."""
+    def janela(ultimo, aviso=None):
+        return ap.periodo("SETE_DIAS", aviso, ultimo)["janela"]
+    d = dt.date
+    assert janela("2026-12-27") == (d(2026, 12, 21), d(2026, 12, 27))       # SDP-106: 21 a 24 viram redução
+    assert janela("2026-12-25") == (d(2026, 12, 19), d(2026, 12, 25))       # SDP-031: o 18 continua falta
+    assert janela("2026-12-24") == (d(2026, 12, 18), d(2026, 12, 24))       # SDP-014: o 18 vira redução
+    assert janela("2026-12-30") == (d(2026, 12, 24), d(2026, 12, 30))       # SDP-071
+    # com a data do aviso também: o último dia gravado no fim do aviso → a mesma janela
+    assert janela("2026-12-30", "2026-11-30") == (d(2026, 12, 24), d(2026, 12, 30))
+    # o último dia gravado 7 dias ANTES do fim do aviso (a sugestão do ERP desde 30/11): a folga é depois dele
+    assert janela("2026-12-23", "2026-11-30") == (d(2026, 12, 24), d(2026, 12, 30))
+    info = ap.periodo("SETE_DIAS", None, "2026-12-27")
+    assert ap.abono_do_dia(info, d(2026, 12, 21), 540) == 540
+    assert ap.abono_do_dia(info, d(2026, 12, 21), 540, bateu=True) == 0      # quem bateu: julgado pelas batidas
+    assert ap.abono_do_dia(info, d(2026, 12, 20), 540) == 0
+    assert ap.alerta_do_dia(info, d(2026, 12, 21), previsto=540, bateu=True, falta=False, abonado_por=None,
+                            trabalhado=540) == "AVISO_TRABALHOU_NA_REDUCAO"
+    assert ap.alerta_do_dia(info, d(2026, 12, 22), previsto=540, bateu=False, falta=False,
+                            abonado_por="COMPENSACAO", trabalhado=0) == "AVISO_FOLGA_NA_REDUCAO"
+    presumida = ap.periodo(None, None, "2026-12-27")
+    assert ap.alerta_do_dia(presumida, d(2026, 12, 21), previsto=540, bateu=False, falta=False, abonado_por=None,
+                            trabalhado=0) == "AVISO_SEM_OPCAO"
+    duas = ap.periodo("DUAS_HORAS", "2026-11-30", "2026-12-30")
+    assert ap.alerta_do_dia(duas, d(2026, 12, 10), previsto=540, bateu=True, falta=False, abonado_por=None,
+                            trabalhado=540) == "AVISO_SEM_A_REDUCAO"
+    assert ap.abono_do_dia(duas, d(2026, 12, 10), 540) == 120
 
 
 def _desligamento(banco, cid, aviso, reducao):
@@ -58,10 +94,11 @@ def test_as_2_horas_e_os_7_dias_no_espelho(app, mundo, banco):
         assert d["debito"] == 0 and d["situacao"] == "OK", d
         assert any(x["subtipo"] == ap.SUBTIPO and x["minutos"] == 120 for x in d["declaracoes"])
         assert "SAIDA_ANTECIPADA" not in d["alertas"]
-        # os 7 dias: o dia cai entre os 7 últimos do aviso — nem falta, nem débito (até sem batida)
+        # os 7 dias: o dia cai entre os 7 últimos do aviso, mas ELE BATEU — o dia é julgado pelas batidas (as horas
+        # ficam) e o DP é avisado (31/12/2026)
         _desligamento(banco, mundo["joao"], dia - dt.timedelta(days=28), "SETE_DIAS")
         d = o_dia()
-        assert d["situacao"] == "ABONADO" and d["debito"] == 0, d
+        assert d["debito"] == 120 and "AVISO_TRABALHOU_NA_REDUCAO" in d["alertas"], d
         # o pedido cancelado não vale
         with banco.connect() as c:
             c.execute(text("UPDATE dp_solicitacoes SET situacao = 'CANCELADA' WHERE numero = 'SDP-T1'"))
@@ -91,4 +128,42 @@ def test_o_ponto_para_no_ultimo_dia_trabalhado(app, mundo, banco):
     finally:
         with banco.connect() as c:
             c.execute(text("UPDATE colaboradores SET ultimo_dia = NULL, demissao = NULL WHERE id = :i"), {"i": mundo["joao"]})
+            c.commit()
+
+
+@pytest.mark.banco
+def test_o_dia_SEM_batida_na_janela_vira_reducao_e_sai_das_faltas(app, mundo, banco):
+    """31/12/2026 — a janela termina no ÚLTIMO DIA do pedido; o dia sem batida nela não é falta, nem para a rescisão.
+    Sem a opção marcada vale 7 dias, com o alerta para o DP conferir."""
+    from app.apps.erp.core import dp_analise
+    from app.apps.ponto import db, horario
+    from app.apps.ponto.core import espelho
+    dia = dias_de_trabalho_antes(banco, horario.hoje(), quantos=1, dias_da_semana=(0, 1, 2, 3))[0]
+
+    def o_dia():
+        with db.conexao() as conn:
+            return espelho.montar(conn, mundo["joao"], dia, dia)["dias"][0]
+    assert o_dia()["situacao"] == "FALTA"
+    try:
+        for reducao, alerta in (("SETE_DIAS", None), ("ESCOLHE", "AVISO_SEM_OPCAO")):
+            with banco.connect() as c:
+                c.execute(text("DELETE FROM dp_solicitacoes WHERE numero = 'SDP-T2'"))
+                c.execute(text("""INSERT INTO dp_solicitacoes (numero, tipo, situacao, colaborador_id, dados)
+                                  VALUES ('SDP-T2', 'DESLIGAMENTO', 'ATENDIDA', :c, CAST(:d AS jsonb))"""),
+                          {"c": mundo["joao"], "d": json.dumps({
+                              "forma_desligamento": "AVISO_TRABALHADO", "reducao_jornada": reducao,
+                              # a data do aviso que daria OUTRA janela; vale o último dia
+                              "aviso_previo": (dia - dt.timedelta(days=40)).isoformat(),
+                              "ultimo_dia": (dia + dt.timedelta(days=2)).isoformat(),
+                              "data_saida": (dia + dt.timedelta(days=20)).isoformat()})})
+                c.commit()
+            d = o_dia()
+            assert d["situacao"] == "ABONADO" and not d["falta"], d
+            assert any(x["subtipo"] == ap.SUBTIPO and x.get("pedido") == "SDP-T2" for x in d["declaracoes"])
+            assert (alerta in d["alertas"]) if alerta else not any(a.startswith("AVISO_") for a in d["alertas"])
+        f = dp_analise.faltas_no_ponto(mundo["joao"], dia, dia + dt.timedelta(days=1))
+        assert f["integrais"] == 0 and dia.isoformat() in [str(x)[:10] for x in f["reducao_do_aviso"]], f
+    finally:
+        with banco.connect() as c:
+            c.execute(text("DELETE FROM dp_solicitacoes WHERE numero = 'SDP-T2'"))
             c.commit()

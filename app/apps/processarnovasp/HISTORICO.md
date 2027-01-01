@@ -11,6 +11,42 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
+## 29/12/2026 — A previsão nasce na conta da OBRA, não na 7011
+
+**Publicado em 30/12/2026**, com o "pode" do dono. **Falta conferir no Omie de verdade:**
+uma SP nova e um clique no Atualiza Título, em obra que não use a 7011.
+
+**Pedido do dono:** *"todas as previsões de conta corrente estão indo para Bradesco
+7011… Para cada obra existe uma conta de pagamento."*
+
+**Causa:** o número da conta (`583772104`) vinha FIXO do Make nos três caminhos: SP
+nova (3962373 → esta rota), botão Atualiza Título (643699 → `atualizaspbotao`) e SP
+parcelada (3964665, módulos 48 e 195, que falam direto com o Omie).
+
+**Conserto:** `conta_da_obra.py`, usado aqui e no botão. Obra → "Conta de Pagamento"
+da aba C. Diários → "Código Conta Omie" da aba BaseBancos (planilha Bases de Dados
+Pipefy). O número que o Make manda virou reserva.
+
+**Escolhas:**
+- SP rateada segue a PRIMEIRA obra do card (o título do Omie tem uma conta só); sem
+  centro no card, a maior fatia do rateio múltiplo;
+- obra sem conta, obra desconhecida ou planilha fora do ar NÃO impedem o lançamento:
+  fica a conta que o Make mandou, com aviso `[conta_da_obra]` no log;
+- obra que não está em "Centro de Custo" é procurada em "Código Primário", na mesma
+  leitura. O card manda o nome AGRUPADO (`QUADRASBJD`, `CEIPETRO`) e a primeira coluna
+  tem as obras separadas (`QUADRABJDHILDA`…): sem isso, elas ficavam na 7011 em vez da
+  50024. Achado em 30/12/2026 conferindo com SPs reais. Grupo com contas DIFERENTES
+  entre as obras não é adivinhado: fica a do Make, com aviso (hoje não existe nenhum);
+- "Bradesco Aplicação" tem o mesmo número da conta corrente e é ignorada.
+
+⚠️ **PARCELADA** (Make 3964665): os módulos 48 e 195 têm a 7011 fixa. O dono autorizou em
+30/12/2026: rota nova `POST /conta-da-obra` (ver README), chamada UMA vez por compra, entre
+os módulos 1 e 116; 48 e 195 passam a usar a resposta, com a 7011 de reserva. **O Make só
+muda depois da rota no ar.** Tabela de contas dentro do Make foi descartada: seria uma
+segunda lista, e obra nova cairia na 7011 em silêncio.
+
+---
+
 ## 25/12/2026 — PARCELADAS: a linha passa a ser gravada por aqui (Make ainda NÃO trocado)
 
 **Rota publicada em 25/12/2026. A troca no Make está PENDENTE**, com horário a combinar

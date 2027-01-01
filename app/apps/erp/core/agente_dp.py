@@ -536,14 +536,20 @@ def rodar_caixa(s: Session, usuario: Optional[Usuario] = None) -> dict[str, Any]
 def _faltas_ainda_nao_foram(s: Session, p: dict[str, Any]) -> bool:
     if p.get("template") != "DESLIGAMENTO":
         return False
-    return bool(s.execute(text("""
-        SELECT 1 FROM dp_pedidos p
-         WHERE p.id = :i AND p.dados ->> 'duas_etapas' = '1'
-           AND NOT EXISTS (SELECT 1 FROM dp_pedidos f
-                            WHERE f.solicitacao_id = p.solicitacao_id
-                              AND f.template = 'DESLIGAMENTO_FALTAS'
-                              AND f.situacao NOT IN ('RASCUNHO', 'CANCELADO'))"""),
-        {"i": p["id"]}).first())
+    # ⚑ 30/12/2026 — a regra das duas etapas vale também para o pedido antigo
+    # sem a marca (`desligamento_processo.em_duas_etapas`).
+    from app.apps.erp.core import desligamento_processo as proc
+    l = s.execute(text("""
+        SELECT p.id, p.situacao, p.dados, sol.dados AS ds,
+               EXISTS (SELECT 1 FROM dp_pedidos f
+                        WHERE f.solicitacao_id = p.solicitacao_id
+                          AND f.template = 'DESLIGAMENTO_FALTAS'
+                          AND f.situacao NOT IN ('RASCUNHO', 'CANCELADO')) AS foram
+          FROM dp_pedidos p LEFT JOIN dp_solicitacoes sol ON sol.id = p.solicitacao_id
+         WHERE p.id = :i"""), {"i": p["id"]}).mappings().first()
+    if not l or l["foram"]:
+        return False
+    return proc.em_duas_etapas(s, dict(l), l["ds"])
 
 
 def _ja_voltou_por_fora(s: Session, p: dict[str, Any]) -> bool:
@@ -587,6 +593,13 @@ def rodar_cobranca(s: Session, usuario: Optional[Usuario] = None,
         svc_ct.reconferir_divergentes(s)
     except Exception:                                    # noqa: BLE001
         logger.warning("Agente: não consegui reconferir os divergentes", exc_info=True)
+    # ⚑ 30/12/2026 — o desligamento marcado como "respondido" antes da leitura
+    # inteira é lido de novo, uma vez (o aviso tomado por rescisão).
+    try:
+        from app.apps.erp.core import conferencia_retorno
+        conferencia_retorno.reconferir_retornos_de_rescisao(s)
+    except Exception:                                    # noqa: BLE001
+        logger.warning("Agente: não consegui reconferir os retornos da rescisão", exc_info=True)
     m = modo(s, "cobranca")
     if m == "DESLIGADA":
         return {"modo": m, "olhou": 0, "cobrou": 0, "sugeriu": 0}

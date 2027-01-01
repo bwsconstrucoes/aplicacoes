@@ -70,7 +70,7 @@ app.register_blueprint(processarnovasp_bp, url_prefix='/api/processarnovasp')
   "secret":              "<PROCESSARNOVASP_SECRET>",
   "omieAppKey":          "...",
   "omieAppSecret":       "...",
-  "omieIdContaCorrente": "583772104",
+  "omieIdContaCorrente": "583772104",   // reserva: vale a conta da obra (conta_da_obra.py)
   "id":  "1351647768",
   "url": "https://app.pipefy.com/open-cards/1351647768",
   "ia": {
@@ -153,6 +153,18 @@ repetir: chamar de novo com a mesma SP é seguro.
 - **200:** `{"ok": true, "gravou": …, "ja_existia": …, "sem_numero": …}`
 - **401** senha errada · **400** coluna faltando · **500** não gravou: o Make repete.
 - **Prazo:** `PROCESSARNOVASP_PRAZO_PARCELA_S` (60 s). No Make, usar tempo limite de 120 s.
+
+---
+
+## 🏦 Conta da obra — `POST /api/processarnovasp/conta-da-obra`
+
+Usada pelo cenário "Processar SP Parcelado" do Make, uma vez por compra. Só leitura.
+
+- **Corpo:** formulário: `secret` e `obra1`…`obra5` (centros de custo como vêm do card).
+- **200:** `{"ok": true, "conta": "1282167581"}` (código da conta corrente no Omie). Sem
+  conseguir descobrir, devolve a 7011 (`583772104`) e avisa no log.
+- **401** senha errada.
+- **Prazo:** `PROCESSARNOVASP_PRAZO_CONTA_S` (20 s).
 
 ---
 

@@ -452,13 +452,41 @@ def condicoes_do_escopo_fiscal(mostrar_canceladas: bool = False):
 # ---------------------------------------------------------------------------
 # Montagem do filtro
 # ---------------------------------------------------------------------------
+# ⚠️ A BUSCA IGNORA ACENTO, MAIÚSCULA E ESPAÇO SOBRANDO (28/12/2026). O dono:
+# *"na tela eu vejo ele, na hora que eu coloco o nome dele específico, ele
+# desaparece da filtragem"*. A busca comparava o texto COMO ESTÁ NA PLANILHA, e a
+# planilha traz nome com dois espaços seguidos, espaço "duro" (o que vem colado do
+# Pipefy ou do banco) e acento — e a TELA ESCONDE isso: o navegador mostra dois
+# espaços como um só. Quem lê "FERRAGENS CENTRAL" e digita isso não achava
+# "FERRAGENS  CENTRAL". Agora os dois lados passam pela mesma limpeza: sem
+# acento, minúsculo, e qualquer sequência de espaços vira um espaço só.
+#
+# ⚠️ LIMPAR NA HORA DA BUSCA CUSTOU 2,5 s POR CLIQUE (60 mil SPs, eram 0,14 s) — o
+# `translate` linha a linha é caro. Por isso o texto limpo fica GUARDADO na coluna
+# `busca_norm` (migração 061, gerada pelo próprio banco), e a busca é um LIKE
+# simples nela. A limpeza daqui e a da migração TÊM DE SER A MESMA: mesma tabela de
+# acentos, minúsculo, espaços (o duro incluído) viram um só. Mudou uma, muda a outra.
+# Antes do botão "Aplicar atualizações do banco", a busca segue como era.
+def normalizar_busca(texto) -> str:
+    """O termo digitado como a busca compara: sem acento, minúsculo, um espaço
+    só entre as palavras (o espaço duro conta como espaço)."""
+    sem = str(texto or "").translate(_TIRA_ACENTO)
+    return " ".join(sem.lower().split())
+
+
 def _likes_da_busca(termos, params: list) -> list[str]:
     """Os pedaços da busca livre: TODOS os termos têm de aparecer em alguma das
     colunas de `CAMPOS_BUSCA`. Põe os parâmetros em `params`."""
-    alvo = " || ' ' || ".join(f"lower(coalesce({c},''))" for c in CAMPOS_BUSCA)
+    from .db import tem_coluna
+    limpa = tem_coluna("sps", "busca_norm")
+    alvo = ("busca_norm" if limpa else
+            "(" + " || ' ' || ".join(f"lower(coalesce({c},''))" for c in CAMPOS_BUSCA) + ")")
     onde = []
     for termo in termos:
-        onde.append(f"({alvo}) LIKE ?")
+        termo = normalizar_busca(termo) if limpa else str(termo or "").strip().lower()
+        if not termo:
+            continue
+        onde.append(f"{alvo} LIKE ?")
         params.append(f"%{_como_texto_literal(termo)}%")
     return onde
 
@@ -535,8 +563,10 @@ def _condicoes(f: dict) -> tuple[list[str], list]:
     busca = str(f.get("busca") or "").strip()
     if busca:
         termos = tuple(t.strip().lower() for t in busca.split(",") if t.strip())
-        achados = _ids_da_busca(termos)
-        if achados is not None:
+        achados = _ids_da_busca(termos) if termos else None
+        if not termos:
+            pass
+        elif achados is not None:
             # ⚑ A VARREDURA UMA VEZ SÓ POR CLIQUE (15/12/2026) — ver `_ids_da_busca`.
             onde.append("id = ANY(?)")
             params.append(list(achados))
@@ -661,6 +691,7 @@ def _condicoes(f: dict) -> tuple[list[str], list]:
 # um espaço só entre as palavras. As letras são as do português.
 _COM_ACENTO = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ"
 _SEM_ACENTO = "aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN"
+_TIRA_ACENTO = str.maketrans(_COM_ACENTO, _SEM_ACENTO)
 SQL_RESPONSAVEL_NORMAL = (
     "regexp_replace(upper(translate(trim(coalesce(responsavel,'')), "
     f"'{_COM_ACENTO}', '{_SEM_ACENTO}')), '\\s+', ' ', 'g')")

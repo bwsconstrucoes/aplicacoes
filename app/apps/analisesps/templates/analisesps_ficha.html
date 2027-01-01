@@ -115,9 +115,26 @@
   </div>
 {% endif %}
 
+{# A ANÁLISE PROFUNDA (31/12/2026): o bloco "[PROF …]" que o operador de IA do
+   financeiro grava no fim da coluna AL. Aparece SEMPRE que existe — com ou sem
+   "COM RISCO" —, numa caixa própria, colorida pelo veredito. #}
+{% if prof %}
+  <div class="aviso prof-{{ prof.classe }}">
+    <b>Análise profunda{% if prof.data %} de {{ prof.data }}{% endif %}:</b>
+    {% if prof.veredito %}<span class="selo prof-{{ prof.classe }}">{{ prof.veredito }}</span>{% endif %}
+    <div style="margin-top:4px">{{ prof.achados or '—' }}</div>
+    <small class="cartao-dica">
+      {% if prof.revisar and ('revisar em' not in (prof.achados or '')|lower) %}revisar em {{ prof.revisar }} · {% endif %}
+      {% if prof.versao %}regras v{{ prof.versao }} · {% endif %}
+      {% if prof.hash %}impressão digital #{{ prof.hash }}{% endif %}
+      {% if prof_anteriores %} · {{ prof_anteriores }} análise(s) anterior(es) na mesma coluna{% endif %}
+    </small>
+  </div>
+{% endif %}
+
 {% if tem_risco %}
   <div class="aviso erro">
-    <b>Risco de duplicidade:</b> {{ sp.analise_ia }}
+    <b>Risco de duplicidade:</b> {{ analise_risco if analise_risco is defined else sp.analise_ia }}
     {% if pode_operar %}
       <div style="margin-top:8px">
         <button class="btn secundario" id="ficha-sem-risco"

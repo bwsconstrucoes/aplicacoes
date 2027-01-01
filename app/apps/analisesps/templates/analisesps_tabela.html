@@ -109,7 +109,8 @@
             {% if not tem_coluna_id %}{{ marca_lote(l.no_lote, true) }}
               {% if l|precisa_validar %}<span class="selo validar" title="Não validada: o Agendar está bloqueado.">Validar</span>{% endif %}
               {% if l|atualizar_pix %}<span class="selo pix-atualizar" title="Sem chave Pix de verdade ('Atualizar Chave', só 'Chave Pix:', vazia ou a chave da conta do SomaPay): o Agendar está bloqueado.">Pix</span>{% endif %}
-              {% set bi = l|boleto_invalido %}{% if bi %}<span class="selo pix-atualizar" title="Boleto inválido: {{ bi }}. O Agendar está bloqueado.">Boleto</span>{% endif %}{% endif %}
+              {% set bi = l|boleto_invalido %}{% if bi %}<span class="selo pix-atualizar" title="Boleto inválido: {{ bi }}. O Agendar está bloqueado.">Boleto</span>{% endif %}
+              {% set pf = (l|prof) if not portal else None %}{% if pf %}<span class="selo prof-{{ pf.classe }}" title="Análise profunda{% if pf.data %} de {{ pf.data }}{% endif %}{% if pf.veredito %} — {{ pf.veredito }}{% endif %}">{{ pf.data or 'analisada' }}</span>{% endif %}{% endif %}
           </td>
 
           {% for c in colunas %}
@@ -139,6 +140,9 @@
                 {% if l|falta_nf %}<span class="selo sem-nf"
                      title="Esta SP está sem número de nota fiscal. Confira antes de pagar.">Sem NF</span>{% endif %}
                 {% if not tem_coluna_status %}{{ selo_conciliado(l.conciliada) }}{% endif %}
+                {# 31/12/2026: a análise profunda do operador de IA do financeiro. #}
+                {% set pf = (l|prof) if not portal else None %}{% if pf %}<span class="selo prof-{{ pf.classe }}"
+                     title="Análise profunda{% if pf.data %} de {{ pf.data }}{% endif %}{% if pf.veredito %} — {{ pf.veredito }}{% endif %}: {{ (pf.achados or '')|truncate(300) }}">analisada{% if pf.data %} {{ pf.data }}{% endif %}</span>{% endif %}
                 {{ icones_sp(l.anexo_link, l.comprovante) }}
               </td>
 

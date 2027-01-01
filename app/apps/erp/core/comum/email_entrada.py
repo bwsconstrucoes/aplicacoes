@@ -64,6 +64,7 @@ CHAVES = {
     "senha": "email_entrada_senha",          # cifrada
     "pasta": "email_entrada_pasta",
     "ligado": "email_entrada_ligado",
+    "recuperacao": "email_entrada_recuperacao_90d_feita",
 }
 # Tamanho máximo de anexo que entra. Acima disso, a mensagem fica registrada com
 # o motivo e ninguém fica sem saber: anexo de 80 MB numa instância que divide
@@ -75,6 +76,10 @@ TETO_MENSAGENS = 40
 # Só as mensagens dos últimos N dias são olhadas (26/11/2026): a caixa do DP
 # guarda anos de e-mail, e o que não é do agente fica não lido de propósito.
 DIAS_OLHADOS = 30
+# A recuperação única de 31/12/2026 (ver `rodada`): janela maior até a marca existir.
+DIAS_DA_RECUPERACAO = 90
+TETO_DA_RECUPERACAO = 120
+CHAVE_RECUPERACAO = "recuperacao"          # chave em CHAVES
 # A pasta para onde vai, lida, a mensagem que o agente casou com um pedido.
 PASTA_DO_AGENTE = "Agente"
 MARCA_PEDIDO = re.compile(r"\[(CT-\d{4,6})\]")
@@ -379,7 +384,7 @@ def _tem_coluna_corpo(s: Session) -> bool:
 
 
 def _so_as_novas(s: Session, caixa, uids: list[bytes]) -> list[bytes]:
-    """Das não lidas, as que o sistema ainda não viu — pelo Message-ID, lido do
+    """Das mensagens do período, as que o sistema ainda não viu — pelo Message-ID, lido do
     cabeçalho SEM abrir a mensagem (PEEK). Uma ida ao servidor para todas."""
     if not uids:
         return []
@@ -538,7 +543,7 @@ def _mover_para_a_pasta_do_agente(s: Session, caixa, uids: list[bytes]) -> str:
 # ---------------------------------------------------------------------------
 def rodada(s: Session, usuario: Optional[Usuario] = None, *,
            gravar: bool = True, teto: Optional[int] = None) -> dict[str, Any]:
-    """Lê as não lidas, casa cada uma e entrega o retorno ao pedido.
+    """Lê as mensagens dos últimos dias (lidas ou não), casa cada uma e entrega o retorno ao pedido.
 
     `gravar=False` só olha e conta — é o botão "conferir" da tela, para ver o
     que ele FARIA antes de deixá-lo mexer em pedido nenhum.
@@ -573,12 +578,31 @@ def rodada(s: Session, usuario: Optional[Usuario] = None, *,
     para_a_pasta: list[bytes] = []
     try:
         from datetime import date, timedelta
-        desde = (date.today() - timedelta(days=DIAS_OLHADOS)).strftime("%d-%b-%Y")
-        ok, dados = caixa.uid("SEARCH", None, "UNSEEN", "SINCE", desde)
+        # ⚑ 31/12/2026 — A RECUPERAÇÃO DE 90 DIAS, UMA VEZ. Pedido do dono depois do conserto da busca: as
+        # respostas abertas no webmail antes da rodada ficaram para trás, e as de 30 a 90 dias não voltariam
+        # sozinhas. Enquanto a marca `CHAVE_RECUPERACAO` não existir, a janela é de 90 dias; a rodada que olhar
+        # a janela toda e não achar mais nada novo grava a marca, e daí em diante volta aos 30. Ele aceitou o
+        # risco: um papel que o DP já anexou à mão pode aparecer de novo no pedido.
+        recuperando = gravar and _ler(s, CHAVE_RECUPERACAO) in (None, "")
+        dias = DIAS_DA_RECUPERACAO if recuperando else DIAS_OLHADOS
+        rel["janela_dias"] = dias
+        desde = (date.today() - timedelta(days=dias)).strftime("%d-%b-%Y")
+        # ⚑ 31/12/2026 — LIDA OU NÃO, TANTO FAZ: o que decide é o REGISTRO DO SISTEMA. Até aqui a busca pedia
+        # só as NÃO LIDAS, e isso escondia a resposta da contabilidade que alguém do DP abrisse no webmail antes
+        # da rodada: ficava lida, e o agente nunca mais a via — sem erro nenhum. O dono, ao saber: *"isso aí é
+        # grave. O agente tem que ler o e-mail mesmo que esteja lido. Ele tem que saber o que é que ele leu, o
+        # que é que ele não leu, e descarta."* É exatamente o que `_so_as_novas` faz pelo Message-ID guardado em
+        # `email_entrada_mensagens` (toda mensagem processada fica lá, casada ou não). A marca de "lida" do
+        # servidor é da pessoa; o agente não a usa para nada e continua não mexendo nela no que não é dele.
+        ok, dados = caixa.uid("SEARCH", None, "SINCE", desde)
         if ok != "OK":
             return {**rel, "erro": "o servidor não respondeu à busca"}
-        uids = _so_as_novas(s, caixa,
-                            (dados[0] or b"").split())[:(teto or TETO_MENSAGENS)]
+        novas = _so_as_novas(s, caixa, (dados[0] or b"").split())
+        # na recuperação a caixa pode ter centenas de lidas para trás: rodada maior, para zerar em poucos dias
+        uids = novas[:(teto or (TETO_DA_RECUPERACAO if recuperando else TETO_MENSAGENS))]
+        if recuperando and not novas:
+            _gravar(s, CHAVE_RECUPERACAO, date.today().isoformat())
+            rel["recuperacao_concluida"] = True
         for uid in uids:
             rel["olhou"] += 1
             try:
@@ -666,7 +690,7 @@ def _uma_mensagem(s: Session, caixa, num: bytes, rel: dict[str, Any],
         rel["casadas"] += 1
         if gravar:
             arquivados = _entregar_anexos(s, achado, anexos, de, assunto,
-                                          usuario, svc_ct)
+                                          usuario, svc_ct, corpo=corpo)
             rel["arquivados"] += arquivados
 
     casou = bool(achado.get("pedido_id") or achado.get("devolucao_id"))
@@ -695,7 +719,7 @@ def _uma_mensagem(s: Session, caixa, num: bytes, rel: dict[str, Any],
 
 def _entregar_anexos(s: Session, achado: dict[str, Any],
                      anexos: list[dict[str, Any]], de: str, assunto: str,
-                     usuario: Optional[Usuario], svc_ct) -> int:
+                     usuario: Optional[Usuario], svc_ct, *, corpo: str = "") -> int:
     """Arquiva no Drive, com o TIPO que o pedido espera, e confere o retorno.
 
     O tipo vem do pedido, não do nome do arquivo: "doc1.pdf" não diz nada, e o
@@ -704,8 +728,12 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
     from app.apps.erp.core.arquivo import service as svc_arq
 
     quantos, primeiro_id, primeiro = 0, None, None
+    aviso_id, aviso = None, None
+    desligamento = False
+    todos: list[tuple[int, bytes, str]] = []
     if achado.get("pedido_id"):
         p = svc_ct.ler(s, achado["pedido_id"])
+        desligamento = p["template"] == "DESLIGAMENTO"
         tipo = p.get("documento_esperado") or "DOC-PESSOA-OUTRO"
         dono = {"colaborador_id": p["colaborador_id"]}
         referencia = f"{p['numero']} — retorno da contabilidade"
@@ -730,20 +758,38 @@ def _entregar_anexos(s: Session, achado: dict[str, Any],
             # como anexo. Arquivar isso enche o Drive de lixo com cara de
             # documento.
             continue
+        # ⚑ 30/12/2026 — no desligamento, o AVISO PRÉVIO que volta junto (ou
+        # sozinho) é arquivado como aviso, e não como a rescisão esperada.
+        e_aviso = desligamento and svc_ct.e_so_o_aviso(a["nome"])
         try:
             original = (a["nome"] or "").rsplit(".", 1)[0][:60]
             d = svc_arq.arquivar(
-                s, a["conteudo"], a["nome"], tipo_codigo=tipo, **dono,
+                s, a["conteudo"], a["nome"],
+                tipo_codigo="AVISO-PREVIO" if e_aviso else tipo, **dono,
                 referencia=f"{referencia} — {original}" if original else referencia,
                 origem="EMAIL",
                 observacao=f"recebido de {de} — assunto: {assunto}",
                 usuario=usuario)
             quantos += 1
-            if primeiro_id is None:
+            todos.append((d.id, a["conteudo"], a["nome"] or ""))
+            if e_aviso:
+                if aviso_id is None:
+                    aviso_id, aviso = d.id, a
+            elif primeiro_id is None:
                 primeiro_id, primeiro = d.id, a
         except ErroValidacao as e:
             logger.warning("ERP/caixa: não arquivei %s — %s", a["nome"], e)
 
+    if achado.get("pedido_id") and desligamento and todos:
+        # ⚑ 30/12/2026 — a resposta da rescisão é lida INTEIRA: todos os
+        # anexos, com o texto do e-mail (`conferencia_retorno`).
+        from app.apps.erp.core import conferencia_retorno
+        conferencia_retorno.conferir_resposta_da_rescisao(
+            s, achado["pedido_id"], todos, corpo, usuario)
+        return quantos
+    if achado.get("pedido_id") and primeiro_id is None and aviso_id:
+        # Só o aviso voltou: o pedido continua esperando a rescisão.
+        primeiro_id, primeiro = aviso_id, aviso
     if achado.get("pedido_id") and primeiro_id:
         # O RETORNO CHEGOU. A conferência roda com o que o documento trouxer —
         # e, por enquanto, isso é vazio: a leitura do CONTEÚDO é a rotina de

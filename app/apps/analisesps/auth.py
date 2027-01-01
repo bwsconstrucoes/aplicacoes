@@ -535,6 +535,10 @@ APOIO = {
 # Endpoint -> as telas que dão direito a ele. Quem tem QUALQUER uma delas
 # entra; quem não tem nenhuma, não.
 TELA_DA_ROTA = {
+    # 31/12/2026: as consultas do operador de IA do financeiro.
+    "analisesps.tela_consultas": ("consultas",),
+    "analisesps.pagina_operador_financeiro": ("consultas",),
+    "analisesps.operador_financeiro_caderno": ("consultas",),
     "analisesps.solicitacoes": ("solicitacoes",),
     "analisesps.detalhe": ("solicitacoes",),
     # 03/11/2026: o "Atualizar da planilha" da ficha — relê só a linha da SP.
@@ -737,6 +741,10 @@ TELA_DA_ROTA = {
     # 11/11/2026: os centros de custo da contabilidade × o ponto.
     "analisesps.tela_folha_centros_de_custo": ("folha",),
     "analisesps.folha_centros_de_custo_planilha": ("folha",),
+    # A conferência das faltas e horas com o ponto (31/12/2026): é da folha, como os centros de custo.
+    "analisesps.tela_folha_conferencia_ponto": ("folha",),
+    "analisesps.folha_conferencia_ponto_conferir": ("folha",),
+    "analisesps.folha_conferencia_ponto_planilha": ("folha",),
     # 11/11/2026: a complementar das diárias (a diferença de uma quinzena já paga).
     # 09/12/2026: a complementar do auxílio (alimentação e transporte).
     "analisesps.tela_folha_auxilio_complementar": ("folha",),

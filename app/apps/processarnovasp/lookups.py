@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 # IDs das planilhas
 PLANILHA_OMIE      = '1FyswS4ZlCr2f8VaVvA52hOmajLIQhQISh49S2l-75Wc'
 PLANILHA_PRINCIPAL = '1lrP1HOvwqyXiVdP2kuTgG7sJjl2QXl0WT4lwkd392DA'
+PLANILHA_BASES     = '1C7MWQmr5uFGWuJ18osUNDapiojVXzQ_GxMMDQqxPsBk'   # Bases de Dados Pipefy
 
 # Configuração das colunas (1-based, igual ao Sheets)
 SHEETS_CONFIG = {
@@ -67,6 +68,23 @@ SHEETS_CONFIG = {
         'col_chave':      2,    # B = código de barras
         'col_valor':      3,    # C = ID da SP
         'normaliza_chave': False,
+    },
+    # Estas duas são achadas pelo NOME do cabeçalho, não pela posição: a
+    # C. Diários tem 38 colunas e ganha coluna nova com frequência.
+    'conta_da_obra': {
+        'spreadsheet_id': PLANILHA_BASES,
+        'sheet_name':     'C. Diários',
+        'cab_chave':      'Centro de Custo',
+        # O card manda o nome AGRUPADO ("QUADRASBJD"); a coluna acima tem as obras
+        # separadas ("QUADRABJDHILDA"). O agrupado está nesta coluna.
+        'cab_chave_reserva': 'Código Primário',
+        'cab_valor':      'Conta de Pagamento',   # "0624 | 0050024-0 | Conta-Corrente"
+    },
+    'base_bancos': {
+        'spreadsheet_id': PLANILHA_BASES,
+        'sheet_name':     'BaseBancos',
+        'cab_chave':      'Banco e Conta',        # "Bradesco - 50024-0"
+        'cab_valor':      'Código Conta Omie',
     },
 }
 
@@ -146,6 +164,45 @@ def _carregar_tabela(gc, tabela: str) -> dict:
             lock.release()
 
 
+def _colunas(cfg: dict, todas: list) -> tuple:
+    """(coluna da chave, coluna do valor), contando a partir de 1."""
+    if 'cab_chave' not in cfg:
+        return cfg['col_chave'], cfg['col_valor']
+    cabecalho = [str(c).strip() for c in (todas[0] if todas else [])]
+    faltando = [n for n in (cfg['cab_chave'], cfg['cab_valor']) if n not in cabecalho]
+    if faltando:
+        raise ValueError(f'aba "{cfg["sheet_name"]}" sem a coluna {", ".join(faltando)}')
+    return cabecalho.index(cfg['cab_chave']) + 1, cabecalho.index(cfg['cab_valor']) + 1
+
+
+def _completar_com_reserva(mapa: dict, cfg: dict, todas: list, col_valor: int) -> None:
+    """Acrescenta ao mapa as chaves da coluna de reserva que ainda não estão nele.
+
+    Grupo cujas linhas têm valores DIFERENTES fica de fora: não há como saber qual
+    vale, e escolher um seria chute em conta de pagamento."""
+    nome = cfg.get('cab_chave_reserva')
+    cabecalho = [str(c).strip() for c in todas[0]]
+    if not nome:
+        return
+    if nome not in cabecalho:
+        logger.warning(f'[lookups] aba "{cfg["sheet_name"]}" sem a coluna {nome}')
+        return
+    col = cabecalho.index(nome)
+    grupos: dict = {}
+    for row in todas[1:]:
+        if len(row) <= max(col, col_valor - 1):
+            continue
+        chave, valor = row[col].strip(), row[col_valor - 1].strip()
+        if chave and valor and chave not in mapa:
+            grupos.setdefault(chave, set()).add(valor)
+    for chave, valores in grupos.items():
+        if len(valores) == 1:
+            mapa[chave] = valores.pop()
+        else:
+            logger.warning(f'[lookups] {chave}: obras do grupo com valores diferentes '
+                           f'em "{cfg["cab_valor"]}" — grupo ignorado')
+
+
 def _ler_e_guardar(gc, tabela: str) -> dict:
     """Lê a aba inteira e guarda no cache por TTL."""
     cfg = SHEETS_CONFIG[tabela]
@@ -154,11 +211,12 @@ def _ler_e_guardar(gc, tabela: str) -> dict:
                       descricao=f'read lookup {tabela}')
     mapa = {}
     normaliza = cfg.get('normaliza_chave', False)
+    col_chave, col_valor = _colunas(cfg, todas)
     for row in todas[1:]:  # pula header
-        if len(row) < max(cfg['col_chave'], cfg['col_valor']):
+        if len(row) < max(col_chave, col_valor):
             continue
-        chave_raw = row[cfg['col_chave'] - 1].strip()
-        valor     = row[cfg['col_valor'] - 1].strip()
+        chave_raw = row[col_chave - 1].strip()
+        valor     = row[col_valor - 1].strip()
         if not chave_raw or not valor:
             continue
         if normaliza:
@@ -167,6 +225,8 @@ def _ler_e_guardar(gc, tabela: str) -> dict:
             chave = chave_raw
         if chave and chave not in mapa:
             mapa[chave] = valor
+    if cfg.get('cab_chave_reserva'):
+        _completar_com_reserva(mapa, cfg, todas, col_valor)
 
     with _CACHE_LOCK:
         _CACHE[tabela] = {'expira': _agora() + _CACHE_TTL_S, 'mapa': mapa}

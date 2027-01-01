@@ -671,6 +671,80 @@ def etapas_da_rescisao(s: Session, solicitacao_id: int,
     return saida
 
 
+def _aviso_devolvido_em(s: Session, pedido_id: int) -> Optional[date]:
+    em = s.execute(text("""SELECT max(criado_em) FROM dp_pedido_eventos
+                            WHERE pedido_id = :p AND tipo = 'AVISO_DEVOLVIDO'"""),
+                   {"p": pedido_id}).scalar()
+    return em.date() if em else None
+
+
+def so_o_aviso_voltou(s: Session, sol: dict[str, Any],
+                      usuario: Optional[Usuario]) -> dict[str, Any]:
+    """O DP diz: o que a contabilidade mandou é só o aviso prévio, não a
+    documentação rescisória. O pedido volta a esperar, e o passo das faltas
+    reabre quando o desligamento é de aviso (ver `em_duas_etapas`)."""
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.pessoal_solicitacoes import _evento
+    _exigir_em_andamento(sol)
+    ped = _pedido_a_contabilidade(s, sol)
+    a_conferir = ped is not None and (ped.get("dados") or {}).get("retorno_a_conferir")
+    if ped is None or (ped["situacao"] != "RESPONDIDO" and not a_conferir):
+        raise ErroValidacao("Não há retorno da contabilidade para desfazer neste pedido.")
+    if a_conferir:
+        svc_ct.retipar_como_aviso(s, int(ped["id"]), int(a_conferir))
+    r = svc_ct.aviso_no_lugar_da_rescisao(s, int(ped["id"]), None, usuario,
+                                          motivo="o DP conferiu")
+    _evento(s, sol["id"], "AVISO_NAO_E_RESCISAO", {"pedido": ped["marca"]}, usuario)
+    return {**r, "aviso_texto": f"{ped['marca']} voltou a esperar a documentação "
+                                "rescisória. O arquivo ficou no Arquivo da pessoa, "
+                                "como aviso prévio."}
+
+
+def a_rescisao_voltou(s: Session, sol: dict[str, Any],
+                      usuario: Optional[Usuario]) -> dict[str, Any]:
+    """O DP conferiu o arquivo "a conferir": é a documentação rescisória."""
+    from app.apps.erp.core import contabilidade as svc_ct
+    from app.apps.erp.core.pessoal_solicitacoes import _evento
+    _exigir_em_andamento(sol)
+    ped = _pedido_a_contabilidade(s, sol)
+    if ped is None:
+        raise ErroValidacao("Este desligamento não tem pedido à contabilidade.")
+    r = svc_ct.e_a_rescisao(s, int(ped["id"]), usuario)
+    _evento(s, sol["id"], "RESCISAO_CONFIRMADA_PELO_DP", {"pedido": ped["marca"]}, usuario)
+    return r
+
+
+def _enviado_em(s: Session, pedido_id: int) -> Optional[date]:
+    em = s.execute(text("""SELECT min(criado_em) FROM dp_pedido_eventos
+                            WHERE pedido_id = :p AND tipo = 'ENVIADO'"""),
+                   {"p": pedido_id}).scalar()
+    return em.date() if em else None
+
+
+def em_duas_etapas(s: Session, pedido: Optional[dict[str, Any]],
+                   dados_da_solicitacao: Optional[dict[str, Any]] = None) -> bool:
+    """O pedido de rescisão é da regra de duas etapas (o aviso agora; as
+    faltas e a documentação perto da saída)?
+
+    ⚑ 30/12/2026 — o PEDIDO ANTIGO TAMBÉM. Os desligamentos enviados antes de
+    10/12/2026 não têm a marca, e o passo das faltas dizia "foram junto" de
+    quem saiu com 28 dias de aviso pela frente: as faltas do aviso nunca
+    seriam informadas, e a documentação nunca seria pedida. Sem a marca, vale
+    a conta: enviado mais longe do último dia que a janela — e a documentação
+    ainda não voltou (pedido já respondido segue como estava).
+    """
+    if not pedido:
+        return False
+    pd = pedido.get("dados") or {}
+    if pd.get("duas_etapas"):
+        return True
+    if pedido.get("situacao") not in ("ENVIADO", "COBRADO"):
+        return False
+    limite = _limite(pd) or _limite(dados_da_solicitacao or {})
+    enviado = _enviado_em(s, int(pedido["id"]))
+    return bool(limite and enviado and (limite - enviado).days > JANELA_DAS_FALTAS)
+
+
 def _complemento_das_faltas(s: Session, solicitacao_id: int) -> Optional[dict[str, Any]]:
     linha = s.execute(text("""
         SELECT id, numero, situacao, dados,
@@ -688,7 +762,7 @@ def _passo_das_faltas(s: Session, sol: dict[str, Any], pedido: Optional[dict],
         item["detalhe"] = "depois do pedido à contabilidade"
         return
     pd = pedido.get("dados") or {}
-    if not pd.get("duas_etapas"):
+    if not em_duas_etapas(s, pedido, sol.get("dados")):
         item["estado"] = "FEITO"
         item["detalhe"] = (f"as faltas foram junto com o {pedido['marca']}"
                            if pd.get("faltas") not in (None, "") else
@@ -741,6 +815,14 @@ def faltas_sugeridas(s: Session, sol: dict[str, Any],
              f"{f['integrais']} falta(s) de dia inteiro sem justificativa")
     if f["dias"]:
         texto += " (" + ", ".join(br(x)[:5] for x in f["dias"]) + ")"
+    if f.get("meias"):
+        texto += (f"; meia falta em {len(f['meias'])} dia(s) ("
+                  + ", ".join(br(x)[:5] for x in f["meias"]) + ")")
+    if f.get("dsr_estimado"):
+        texto += f"; DSR estimado: {f['dsr_estimado']} (1 por semana com falta)"
+    if f.get("reducao_do_aviso"):
+        texto += (f"; os {len(f['reducao_do_aviso'])} dia(s) da redução do aviso ("
+                  + ", ".join(br(x)[:5] for x in f["reducao_do_aviso"]) + ") não são falta")
     if f["parciais"]:
         texto += (f"; mais {len(f['parciais'])} dia(s) com horas a menos, que "
                   "não entram neste número")
@@ -761,7 +843,7 @@ def pedir_faltas(s: Session, sol: dict[str, Any], dados: dict[str, Any],
     ped = _pedido_a_contabilidade(s, sol)
     if ped is None or ped["situacao"] == "RASCUNHO":
         raise ErroValidacao("Primeiro envie o pedido de rescisão à contabilidade.")
-    if not (ped.get("dados") or {}).get("duas_etapas"):
+    if not em_duas_etapas(s, ped, sol.get("dados")):
         raise ErroValidacao(f"As faltas já foram junto com o {ped['marca']}.")
     comp = _complemento_das_faltas(s, int(sol["id"]))
     if comp is not None and comp["situacao"] != "RASCUNHO":
@@ -1029,6 +1111,9 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
             elif pedido["situacao"] in ("RESPONDIDO", "CONCLUIDO"):
                 item["estado"] = "FEITO"
                 item["detalhe"] = f"voltou no {pedido['marca']}"
+                # ⚑ 30/12/2026 — o DP corrige quando o que voltou era só o aviso.
+                if pedido["situacao"] == "RESPONDIDO":
+                    item["pode_dizer_aviso"] = True
             elif pedido["situacao"] == "DIVERGENTE":
                 item["detalhe"] = (f"voltou no {pedido['marca']} com dado "
                                    "diferente do cadastro — resolva no pedido")
@@ -1037,6 +1122,16 @@ def passos(s: Session, sol: dict[str, Any]) -> dict[str, Any]:
                 prazo = pedido.get("prazo")
                 item["detalhe"] = ("esperando a contabilidade"
                                    + (f", prazo {prazo:%d/%m/%Y}" if prazo else ""))
+                if (pedido.get("dados") or {}).get("retorno_a_conferir"):
+                    item["detalhe"] = ("a contabilidade mandou um arquivo que o sistema "
+                                       "não reconheceu como a documentação rescisória — "
+                                       "abra o e-mail e confira")
+                    item["pode_confirmar_rescisao"] = True
+                    item["pode_dizer_aviso"] = True
+                so_aviso = _aviso_devolvido_em(s, int(pedido["id"]))
+                if so_aviso:
+                    item["detalhe"] += (f" — em {so_aviso:%d/%m/%Y} ela devolveu só o "
+                                        "aviso prévio (está no Arquivo da pessoa)")
                 item["atrasado"] = bool(prazo and prazo < hoje)
 
         elif cod == "ENCAMINHADA":

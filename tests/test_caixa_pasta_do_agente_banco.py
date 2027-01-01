@@ -243,3 +243,52 @@ def test_responder_a_contabilidade_de_dentro_da_sdp(sessao_real, monkeypatch):
     assert not svc_ct.a_vez_e_nossa(s, pid)
     with pytest.raises(Exception):
         svc_ct.responder(s, pid, mid, "   ", None)
+
+
+def test_a_resposta_que_alguem_JA_ABRIU_no_webmail_tambem_e_lida(sessao_real, monkeypatch):
+    """31/12/2026 — a busca pedia só as não lidas: a resposta da contabilidade aberta por alguém do DP antes da
+    rodada sumia para o agente, sem erro. O dono: *"o agente tem que ler o e-mail mesmo que esteja lido (…)
+    saber o que é que ele leu, o que é que ele não leu, e descarta."*"""
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    pid = s.execute(text("INSERT INTO dp_pedidos (numero, template, situacao) "
+                         "VALUES ('CT-09007', 'DEPENDENTE', 'ENVIADO') RETURNING id")).scalar()
+    caixa = CaixaFalsa({
+        b"71": _msg("<ja-aberta@escritorio>", "Re: [CT-09007] Dependente — FULANO", "Segue o retorno."),
+        b"72": _msg("<lida-sem-dono@loja>", "Boletim", "nada a ver"),
+    })
+    caixa.lidas = {b"71", b"72"}              # o DP abriu as duas no webmail antes da rodada
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    r = ee.rodada(s, None, gravar=True)
+    assert r["olhou"] == 2, "lida ou não, o agente olha"
+    assert s.execute(text("SELECT count(*) FROM email_entrada_mensagens WHERE pedido_id = :p"),
+                     {"p": pid}).scalar() == 1, "a resposta já aberta chegou ao pedido"
+    assert caixa.movidas == {b"71": "INBOX.Agente"}
+    # o que ele já processou é descartado na rodada seguinte — casado ou não
+    assert ee.rodada(s, None, gravar=True)["olhou"] == 0
+
+
+def test_a_recuperacao_de_90_dias_roda_uma_vez_e_depois_volta_aos_30(sessao_real, monkeypatch):
+    """31/12/2026: pedido do dono — ler 90 dias uma vez, para recuperar as respostas que se perderam."""
+    from app.apps.erp.core.comum import email_entrada as ee
+    s = sessao_real
+    caixa = CaixaFalsa({b"81": _msg("<antiga@escritorio>", "Boletim antigo", "x")})
+    desde = []
+    original = caixa.uid
+
+    def uid(cmd, *args):
+        if cmd.upper() == "SEARCH":
+            desde.append(args[-1])
+        return original(cmd, *args)
+    caixa.uid = uid
+    monkeypatch.setattr(ee, "configuracao", lambda s_: {"usavel": True})
+    monkeypatch.setattr(ee, "_conectar", lambda s_: caixa)
+    ee._COLUNA_CORPO.clear()
+    assert ee.rodada(s, None, gravar=True)["janela_dias"] == 90      # olhou e processou a antiga
+    r = ee.rodada(s, None, gravar=True)                                # nada novo na janela: marca feita
+    assert r["janela_dias"] == 90 and r.get("recuperacao_concluida")
+    s.flush()
+    assert ee.rodada(s, None, gravar=True)["janela_dias"] == 30
+    assert ee.rodada(s, None, gravar=False)["janela_dias"] == 30       # simular nunca dispara a recuperação
