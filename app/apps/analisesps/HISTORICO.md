@@ -12994,9 +12994,10 @@ manual em `agente_financeiro/MANUAL.md` (servido pela página), skill-porta em
 Financeiro" pode ser de CONSULTA (lê tudo, escreve o caderno, e o sistema não o deixa
 alterar SP) — casa com "na primeira rodada, só observa e relata".
 
-**Falta fora do código (do dono):** criar o usuário "Agente Financeiro" na Análise de SPs
+**✔ 01/01/2027: o dono criou o login "Agente Financeiro", testou e funcionou.**
+**Falta fora do código (do dono):** ~~criar o usuário "Agente Financeiro" na Análise de SPs
 (perfil Consulta; telas Solicitações, Lote, Comprovantes, Relatório, Conciliação, Folha,
-Consultas) e subir o SKILL.md na conta do Claude (já existe um skill "operador-financeiro"
+Consultas)~~ e subir o SKILL.md na conta do Claude (já existe um skill "operador-financeiro"
 na conta — conferir se é este ou trocar).
 
 #### 31/12/2026 — Operador de IA do financeiro, etapa 2: selo "analisada dd/mm" na lista
