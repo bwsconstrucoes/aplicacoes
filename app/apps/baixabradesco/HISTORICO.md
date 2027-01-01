@@ -2884,3 +2884,22 @@ sem perceber ao "simplificar".
 
 **Verificado:** 345 testes da área passando, suíte completa com as 2 falhas de
 biblioteca ausente neste ambiente, aplicação subindo.
+
+### 30/12/2026 — o zero que escondia o valor, e o pagamento a maior esperado
+
+Todo Pix por QR Code salvo na hora do pagamento (BeeVale e SomaPay) caía em "não
+achei a SP" com valor 0,00. O papel traz `Valor: R$ 6.343,96` e, mais abaixo,
+`Valor final R$ 0,00`; o leitor testa "Valor final" primeiro e ficava com o zero.
+A 2ª via do mesmo Pix tem outro leiaute, sem esse campo, e baixava. Agora
+`extract_valor_pago` pula o zero enquanto houver outro valor no papel.
+
+Junto, `parcial.excesso_explicado`: a trava do pagamento a maior deixa passar a
+diferença que FECHA com a multa + juros do comprovante ou com a taxa de 1,5% da
+BeeVale. Qualquer outra sobra, ou SP com pagamento anterior, continua parada.
+
+### 31/12/2026 — a mesma trava parava a folha da SomaPay
+
+A folha paga pela SomaPay sai com R$ 1,00 por colaborador a mais que a SP. A
+regra de 16/12 (`_conferir_taxa_da_folha`) confere e aprova essa diferença, mas a
+trava do pagamento a maior, criada em 24/12, roda depois e recusava assim mesmo.
+Quem casou pelo arquivo de pagamento e passou na conferência agora segue.

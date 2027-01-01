@@ -63,6 +63,9 @@ TOLERANCIA = Decimal('0.01')
 
 ZERO = Decimal('0')
 
+# A BeeVale cobra 1,5% sobre a recarga; a SP traz o valor base.
+TAXA_BEEVALE = Decimal('0.015')
+
 
 def normalizar_modo(valor) -> str:
     """O que veio no pedido, reduzido a um dos modos conhecidos.
@@ -115,6 +118,38 @@ def analisar_valor(valor_pago, valor_sp, ja_pago=None) -> Dict[str, object]:
         'fecha': abs(saldo_depois) <= TOLERANCIA,
         'excede': saldo_depois < -TOLERANCIA,
     }
+
+
+def excesso_explicado(conta: Dict[str, object], acrescimos=None, beevale: bool = False,
+                      folha_conferida: bool = False) -> bool:
+    """O que passou do saldo é multa/juros do próprio papel, ou a taxa da BeeVale?
+
+    ⚠️ 30/12/2026. A trava do pagamento a maior recusava casos em que pagar
+    a mais é o esperado, e eles iam para a baixa à mão:
+
+    - boleto pago em atraso: a diferença é a multa + juros que o comprovante
+      mostra. Segue a baixa de sempre, que leva o acréscimo ao Omie como juros;
+    - BeeVale: a SP é o valor base e o Pix sai com 1,5% de taxa;
+    - folha da SomaPay (31/12/2026): R$ 1,00 por colaborador. Quem confere essa
+      conta é `core._conferir_taxa_da_folha`, que roda ANTES desta trava e recusa
+      a que não fecha. `folha_conferida` diz que ela passou.
+
+    Só passa quando a diferença FECHA com um deles. Qualquer outra sobra
+    continua parada. E só na SP sem pagamento anterior: com parte já paga, a
+    conta deixa de ser certa e é melhor alguém olhar.
+    """
+    if not conta.get('legivel') or not conta.get('excede') or conta['ja_pago'] > ZERO:
+        return False
+    if folha_conferida:
+        return True
+    sobra = conta['pago'] - conta['total']
+    juros = money_to_decimal(acrescimos) or ZERO
+    if juros > ZERO and abs(sobra - juros) <= TOLERANCIA:
+        return True
+    if beevale:
+        taxa = (conta['total'] * TAXA_BEEVALE).quantize(Decimal('0.01'))
+        return abs(sobra - taxa) <= Decimal('0.02')
+    return False
 
 
 def precisa_de_decisao(conta: Dict[str, object], modo: str) -> bool:

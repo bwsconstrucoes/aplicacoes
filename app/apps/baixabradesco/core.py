@@ -24,7 +24,7 @@ from .omie import build_omie_plan, execute_omie, codigo_integracao
 from .pipefy import (build_get_cards_query, build_update_card_mutation,
                      build_update_cards_mutation, cards_recusados, execute_graphql)
 from .zapi import build_whatsapp_messages, send_messages_batch, resolve_zapi_auth, validate_zapi_auth
-from .parcial import (MODO_PARCIAL, MODO_REDUZIR, analisar_valor,
+from .parcial import (MODO_PARCIAL, MODO_REDUZIR, analisar_valor, excesso_explicado,
                       comprovantes_da_sp, frase_da_decisao, normalizar_modo,
                       pagamentos_da_sp, precisa_de_decisao)
 from .storage import (upload_dropbox_bytes, build_receipt_page_filename,
@@ -561,7 +561,12 @@ def _processar_lote(payload: Dict[str, Any]) -> Dict[str, Any]:
                 ja_pago = pagamentos_da_sp(match.id, baixas_registradas,
                                            ignorar_fingerprint=rec.fingerprint)
                 conta_valor = analisar_valor(rec.valor_pago, match.sp.valor_total, ja_pago)
-                if conta_valor.get('excede'):
+                if conta_valor.get('excede') and not excesso_explicado(
+                        conta_valor, rec.acrescimos,
+                        beevale=rec.tipo_comprovante == 'beevale',
+                        # Chegou aqui como "localizado" pelo arquivo de pagamento:
+                        # a taxa de R$ 1,00 por colaborador já foi conferida acima.
+                        folha_conferida=match.metodo == 'payment_file'):
                     match = MatchResult(
                         status='pendente_validacao', metodo=match.metodo,
                         id=match.id, sp=match.sp, candidatos=[],

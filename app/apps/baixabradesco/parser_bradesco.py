@@ -176,18 +176,30 @@ def extract_descricao(text: str) -> str:
     return as_string(m.group(1)) if m else ''
 
 
-def _first_money_after(patterns, text: str) -> str:
+def _first_money_after(patterns, text: str, ignorar_zero: bool = False) -> str:
+    zerado = ''
     for p in patterns:
         m = re.search(p, text or '', flags=re.I | re.S)
         if m:
             val = money_to_decimal(m.group(1))
-            if val is not None:
-                return decimal_to_br(val)
-    return ''
+            if val is None:
+                continue
+            if ignorar_zero and val == 0:
+                # Guarda o zero só para o caso de não haver outro valor no papel.
+                zerado = zerado or decimal_to_br(val)
+                continue
+            return decimal_to_br(val)
+    return zerado
 
 
 def extract_valor_pago(text: str) -> str:
     # Prioriza "Valor total" (total pago) sobre "Valor R$" (valor original do boleto)
+    #
+    # ⚠️ ZERO NÃO É VALOR PAGO — 30/12/2026. O Pix por QR Code, quando salvo na
+    # hora do pagamento, traz "Valor: R$ 6.343,96" e, mais abaixo, "Valor final
+    # R$ 0,00". Como "Valor final" vem antes na lista, a leitura devolvia 0,00 e
+    # nenhuma SP casava: foi assim com toda BeeVale e toda SomaPay desse leiaute.
+    # A 2ª via do mesmo Pix não tem esse campo, e por isso baixava.
     return _first_money_after([
         r'Valor\s+Depositado\s*:?\s*R?\$?\s*([\d\.]+,\d{2})',
         r'Valor\s+total\s*:?\s*R?\$?\s*([\d\.]+,\d{2})',
@@ -196,7 +208,7 @@ def extract_valor_pago(text: str) -> str:
         r'Valor\s+final\s*R?\$?\s*([\d\.]+,\d{2})',
         r'Valor\s*:?\s*R\$\s*([\d\.]+,\d{2})',
         r'R\$\s*([\d\.]+,\d{2})',
-    ], text)
+    ], text, ignorar_zero=True)
 
 
 def extract_acrescimos(text: str) -> str:
