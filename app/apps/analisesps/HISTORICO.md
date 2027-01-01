@@ -12931,7 +12931,7 @@ o DV não cabe no SQL.
 Testes: `test_analisesps_pagamento_omie.py` (códigos montados com as contas FEBRABAN escritas
 de novo no teste) e `test_a_LISTA_e_a_FICHA_mostram_BOLETO_INVALIDO`.
 
-#### 01/01/2027 — Contas misturadas, ETAPA 1: a regra única, só observando (NO RAMO)
+#### 01/01/2027 — Contas misturadas, ETAPA 1: a regra única, só observando — publicado em 01/01/2027 (migração 063)
 
 Orientação do dono (documento "Contas misturadas: barrar na criação, avisar no agendamento e
 gerar o ressarcimento", 01/01/2027). Pedido: só a etapa 1 da seção 9 — regra única rodando em

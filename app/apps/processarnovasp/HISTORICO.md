@@ -11,7 +11,7 @@ ficado aqui meses depois de consertado lá.
 
 ---
 
-#### 01/01/2027 — Contas misturadas, etapa 1: a regra única e a observação (NO RAMO)
+#### 01/01/2027 — Contas misturadas, etapa 1: a regra única e a observação — publicado em 01/01/2027
 
 `contas_misturadas.py` (novo, puro) é a regra única da mistura de contas — usada por todos os
 pontos das próximas etapas. `core._executar_com_prazo` passou a chamar
